@@ -71,11 +71,25 @@
 ### Blocked
 ### Needs input
 - DONE 2026-11-23 (the developer: "the PC is quiet now"): `scripts/microbench-leg.sh --verify` PASSED against the committed baseline (no flips, all output-identical; floatmul 1.051, dbwork 1.076: the cloud audit's floatmul flip does not reproduce on the PC), clearing `microbench`. Then a 7-run quiet-PC `--emit` (load 0.68): namedtuplefield 1.385 and nestedlist 1.003 are WINs again, the five new benches enter `_owed` (coalesceor 0.026, constmap 0.008, mapunion 0.07, throwexpr 0.025, trimascii 0.059: stable across two emits), 13 carried losses (was 10). A first 3-run emit was DISCARDED: it recorded floatmul 0.944 and dbwork 0.957, two WINs demoted to carried losses by one noisy sample (`--emit` has no re-measure); the 7-run emit kept both WINs (`scripts/dk` forwards `MICROBENCH_*`, line 75; measuring took ~6 min vs ~2). mapinsert 1.095 on the PC. `microbench-baseline` reopened at the push of `cef9aca1` (`fix(gates): a cloud session prints what is owed and is never refused for it`): deepjson RECOVERED 0.975 -> 1.269 in one sample; it flaps near parity (see Known issues).
+- OPEN 2026-11-30: the cloud proof run's findings F4-F7 were "reported only" and their text was not found in this
+  repo. The search of the PC's transcripts was partial, and the kit session's logs were not checked: look under the
+  kit session's `cloud-audit/` folder in the home config's per-project store (its `session-20261124/` logs) first,
+  then ask the developer for the cloud session's report. The memory note `cloud-proof-run-2026-11-23.md` holds four
+  facts that are probably them (the push guard reading "push" in any command text; the harness's global git config;
+  the floatloop readings 0.770 / 0.868 / 0.683 against a baseline of 1.003; the 18 `scripts/test-docker.sh` cases that
+  fail in any cloud session) but the mapping is a guess.
+- OPEN 2026-11-30: the proof run happened (its branch went through the cloud pre-push and CI was green on its tip,
+  the commit `docs: three comments still said a cloud microbench run never holds the push`). Of the Fragile list
+  below, the same memory note answers two items: sury served the php8.5 and php8.6 packages (B2), and with docker up
+  the cloud gate measured on Docker Hub `php:8.5-cli`. The rest (the rm-guard and GIT_CONFIG models, B1, the 120 s
+  budget, the OWED lines printed with no refusal, the leg's wall time) has no written proof and stands as unproven.
 ### Needs research
 ### Fragile
 - B0b's rm-guard is a model of the hosted harness's guard: a fresh cloud session proves it.
 - Needs a fresh cloud session to prove: B0 (the rm-guard and GIT_CONFIG models), B1, B2 (the forward install inside the 120 s budget, and that sury serves the 8.6 packages), the cloud push printing its OWED lines and going through with no refusal and no SLICE-STATE edit, and the cloud identity check (which comparator the gate resolves: with docker it pulls `php:8.5-cli` from Docker Hub, without it the host php8.5 for identity only; and the leg's wall time there).
 ### Known issues
+- The landing on the PC (2026-11-24) found that F3 had changed the PC's own pre-push; the follow-up commit
+  `fix(cloud): the forward PHP is exported on the host runner only` restored it.
 - The owed list FLAPS on a near-parity bench: a RECOVERED line (one sample) opens `microbench-baseline`, and the next pass without one clears it, so most pushes rewrite SLICE-STATE (deepjson: 0.967 / 0.975 at emit, 1.269 at a push). A margin alone does not absorb a 30% swing. RULED 2026-11-23 (re-measure to confirm) and BUILT: the leg re-runs the gate on the RECOVERED benches alone (`MICROBENCH_ONLY`, refused by `--emit`) and opens the entry only when the re-run agrees; a re-run that cannot measure leaves it as it was.
 - `_baseline_php_digest` is empty since the 2026-11-19 dockerize: `--emit` runs in the toolchain image, which cannot see the docker digest of its own php; the build line (`PHP 8.5.13 … built: Nov 19 2026`) is the remaining provenance. P3, not fixed here.
 - `--emit` takes one sample per bench (MICROBENCH_RUNS, default 3) with no re-measure, so a near-parity WIN can be written as a carried loss; use MICROBENCH_RUNS=7 and compare with a `--verify` run before committing an emit.

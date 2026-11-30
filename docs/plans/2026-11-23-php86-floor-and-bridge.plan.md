@@ -48,7 +48,7 @@
 | # | Step | Size | State | Evidence | Files |
 |---|------|------|-------|----------|-------|
 | 0 | Secure R9-AE-4 (`fix(transpile): a number with a trailing newline is not a number on the PHP leg`) | S | done | cc443044 | src/transpile/runtime_php.rs tests/differential.rs |
-| 1 | PHP 8.6 floor: 1a DEC-588 + DEC-594 built; 1b DEC-595 + DEC-596 built; 1c image, CI, docs, perf rebaseline | M | doing | - | src/native/registry_modules/trim_ascii.rs src/php_names.rs src/checker/common.rs docker/** .github/workflows/** |
+| 1 | PHP 8.6 floor: 1a DEC-588 + DEC-594 built; 1b DEC-595 + DEC-596 built (certification owed: see Fragile); 1c image, CI, docs, perf rebaseline | M | doing | - | src/native/registry_modules/trim_ascii.rs src/php_names.rs src/checker/common.rs docker/** .github/workflows/** |
 | 2 | Rulings session for the PENDING rows blocking P0/P1 | M | todo | - | docs/research/full-audit/raw/C-decisions.md |
 | 3 | Defect burn, bridge defects first, plus the census ratchet | L | todo | - | - |
 | 4 | First stable pre-release | M | todo | - | - |
@@ -61,6 +61,33 @@
 - The PHP 8.6 features the survey found untracked (partial function application, readonly property defaults,
   `#[\Override]` on constants, the URI builders, the stream-error and polling APIs): which belong in the gap
   matrix. A lead, graded by keyword search only.
+- Leads for the next session (2026-11-30; ideas, not rulings, none measured): (a) step 1c could single-source the
+  floor and forward PHP versions in the `docker/Dockerfile` ARGs and have CI and the docs guard read them, so the next
+  floor move is a one-line change with a guard that catches a stale floor statement; (b) the census ratchet (DEC-593)
+  could print a histogram of refusal reasons per file, so step 5's feature order comes from counts; (c) `constmap`
+  at 0.008 suggests a constant map rebuilt on every iteration: check whether constant aggregates can live in the
+  constant pool before treating the five losses one by one.
 ### Fragile
 - `/stack`'s image tagged `php8-5` reports PHP 8.6.0 (2026-11-23): never use it as an 8.5 oracle; phorj's own image is 8.5.13.
+- **Step 1b's certification is UNFINISHED (found 2026-11-30; the note that carried it was overwritten).** The
+  `E-FINALLY-EXIT` commit passed the full gate and three sabotage mutants reddened their tests, but two mutants never
+  gave a result: `jump-never` printed no tally (probably an unused-variable warning, which is a compile error here, so
+  pick a mutant that compiles) and `lambda-finally` was interrupted. The 6C `advisor()` on step 1b never ran. Targets:
+  `src/checker/stmt/jumps.rs`, `src/checker/expr/lambda.rs`, tests in `src/checker/tests/finally_exits.rs`. Do this
+  before step 1c.
+- 2026-11-30: the box had no `target/` and no toolchain image. The first `scripts/dk` call rebuilds the image (about
+  6 min), a release build takes about 4 min more; neither is a regression.
 ### Known issues
+- Step 1c touchpoints found by grep on 2026-11-30 (NOT exhaustive: `scripts/dk`, `scripts/gate-legs.tsv`, the
+  `scripts/test-*` suites and the pre-push hook were not searched): `docker/Dockerfile` (`ARG PHP_MINOR=8.5`,
+  `ARG FORWARD_PHP_MINOR=8.6`; `.claude/cloud-setup.sh` reads `PHP_MINOR` from it), `.github/workflows/ci.yml` (job
+  `gate-php86`, and a `php-version: '8.7'` job), `scripts/toolchain.env` (the host-runner resolver, still "MUST be the
+  8.5 transpile-floor build"), `scripts/php-forward-probe.sh`, `scripts/validate-infra.sh`,
+  `bench/micro-baseline.json` (`_baseline_php` is `docker php:8.5-cli`; re-emit on a quiet PC with
+  `MICROBENCH_RUNS=7`, compare with a `--verify` run first), and the floor statements in `CLAUDE.md`,
+  `.claude/rules/php-oracle.md`, `docs/INVARIANTS.md`, `docs/specs/UNIFIED-SPEC.md`, `KNOWN_ISSUES.md`, `README.md`,
+  `FEATURES.md`, `tests/php_86_compat.rs`.
+- Five benches entered `_owed` at the 2026-11-23 re-emit, losing to PHP by 14x to 125x (coalesceor 0.026, constmap
+  0.008, mapunion 0.07, throwexpr 0.025, trimascii 0.059); nobody has looked at why. North-star axis 1 lets no flag
+  survive to the goal, so each needs a cause before the goal; whether they gate the first stable pre-release is not
+  ruled (north-star, "Open": whether a perf row is a feature row).
