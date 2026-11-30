@@ -45,6 +45,8 @@ check "cwd is the repo at its host path" grep -qx "pwd=$root" <<<"$out"
 
 # 2. A file the container writes belongs to the developer.
 probe="$root/target/.dk-owner-probe"
+# A fresh clone or a wiped target/ has no target/ yet: create it through dk, so it is host-owned like cargo's own.
+"$dk" mkdir -p "$root/target"
 rm -f -- "$probe"
 "$dk" touch "$probe"
 check "a written file is owned by the host uid" test "$(stat -c %u "$probe")" = "$(id -u)"
