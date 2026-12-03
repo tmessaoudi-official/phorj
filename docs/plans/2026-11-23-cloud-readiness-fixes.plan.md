@@ -22,6 +22,7 @@
 - [2026-11-23 20:29] AGREED: The PC is quiet now: run the D3 re-baseline (microbench-gate.sh --emit) then microbench-leg.sh --verify. Alternative: wait.
 - [2026-11-23 21:25] AGREED: The owed-list flap: a RECOVERED reading opens microbench-baseline only after a re-measure confirms it, as WIN->LOSS flips are confirmed. Alternatives: open only for a bench missing from the baseline; leave as is.
 - [2026-11-23 22:43] AGREED: Cloud proof run (a fresh cloud session): fix F1 (test-cloud-setup's 'no php8.6' case read /usr/bin, where B2 installs php8.6, so every cloud gate run before publishing was red), F2 (a phg failure inside the microbench harness was read as infra and printed OWED in the cloud) and F3 (the host-runner gate never handed the forward PHP to test-php-forward-probe), each test-first, one commit each, on the cloud branch; F4-F7 reported only. Certification: advisor() only. Alternatives: F1 only; publish at HEAD with no fix.
+- [2026-12-03 15:24] AGREED: /cloud-ready --check 2026-12-03 (report at dd81823a, `fix(gates): test-docker creates target/ before its owner probe; pre-push died on a fresh clone`): record CR4 and CR5 as open items. CR5's fix is the GitHub ruleset (kit plan W90), NOT a new pre-push step: phorj's master-signed ruleset is made to match twes-in's (bypass [] and no update rule), so GitHub refuses every unsigned push to master whatever the route; the developer makes it in the GitHub UI; CR5 closes once gh api repos/tmessaoudi-official/phorj/rulesets shows master-signed with bypass [] and no update rule. CR9 and the kit's 'ruleset is the real guarantee' wording are left to the kit session. Alternatives: a cloud-only master refusal in phorj's pre-push; leave unrecorded.
 
 ## Formal Plan
 
@@ -83,11 +84,28 @@
   below, the same memory note answers two items: sury served the php8.5 and php8.6 packages (B2), and with docker up
   the cloud gate measured on Docker Hub `php:8.5-cli`. The rest (the rm-guard and GIT_CONFIG models, B1, the 120 s
   budget, the OWED lines printed with no refusal, the leg's wall time) has no written proof and stands as unproven.
+- OPEN 2026-12-03, CR5 of `/cloud-ready --check` (at `dd81823a`): fix: ruleset change pending (W90). In a cloud
+  session the kit's two push guards are the Bash guard on Claude's own commands (still active) and a git pre-push hook,
+  which phorj's local `core.hooksPath` (`.claude/cloud-setup.sh`, the `hooks_path` step) replaces: an alias, a script's
+  own `gh`/API call or an MCP write reaches GitHub unchecked (no tracked script pushes today). The `master-signed`
+  ruleset does not stop it: its only bypass actor is the admin role in mode `always`, plus an `update` rule, and the
+  proof branch `claude/festive-mendel-7ualmb` was pushed as the developer's account (GitHub events; that it came from
+  the cloud VM is inferred from timing). Never test this by pushing. The fix is NOT a new pre-push step: the developer
+  makes `master-signed` match twes-in's in the GitHub UI (bypass `[]`, no `update` rule), so GitHub refuses every
+  unsigned push to `master` whatever the route; cloud commits are unsigned, PC commits are signed (200/200 `G` on
+  2026-12-03). No phorj workflow pushes to `master` (`release.yml` pushes only the `dev` tag, outside the `v*` tag
+  ruleset). Close it once `gh api repos/tmessaoudi-official/phorj/rulesets` shows `master-signed` with bypass `[]` and
+  no `update` rule.
 ### Needs research
 ### Fragile
 - B0b's rm-guard is a model of the hosted harness's guard: a fresh cloud session proves it.
 - Needs a fresh cloud session to prove: B0 (the rm-guard and GIT_CONFIG models), B1, B2 (the forward install inside the 120 s budget, and that sury serves the 8.6 packages), the cloud push printing its OWED lines and going through with no refusal and no SLICE-STATE edit, and the cloud identity check (which comparator the gate resolves: with docker it pulls `php:8.5-cli` from Docker Hub, without it the host php8.5 for identity only; and the leg's wall time there).
 ### Known issues
+- CR4 of `/cloud-ready --check` (2026-12-03, low): nothing in the repo hands the agent proxy's CA
+  (`$CCS_EXTRA_CA_FILE`) to a build. The used cloud path (the host runner, D2) worked in the proof run; the
+  `docker/Dockerfile` downloads (rustup, zig, apt) would fail TLS if a cloud session built the toolchain image. Fix when
+  that path is needed: an optional BuildKit secret behind `${CCS_EXTRA_CA_FILE:+...}`, a no-op on the PC (twes-in's
+  `compose.extra-ca.yaml` is the model).
 - The landing on the PC (2026-11-24) found that F3 had changed the PC's own pre-push; the follow-up commit
   `fix(cloud): the forward PHP is exported on the host runner only` restored it.
 - The owed list FLAPS on a near-parity bench: a RECOVERED line (one sample) opens `microbench-baseline`, and the next pass without one clears it, so most pushes rewrite SLICE-STATE (deepjson: 0.967 / 0.975 at emit, 1.269 at a push). A margin alone does not absorb a 30% swing. RULED 2026-11-23 (re-measure to confirm) and BUILT: the leg re-runs the gate on the RECOVERED benches alone (`MICROBENCH_ONLY`, refused by `--emit`) and opens the entry only when the re-run agrees; a re-run that cannot measure leaves it as it was.
