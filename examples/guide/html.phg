@@ -3,7 +3,8 @@ package Main;
 // Core.Html — typed, auto-escaping HTML.
 // `Html` and `Attr` are DISTINCT types from `string`: untrusted text only reaches
 // rendered HTML through `Html.text` (auto-escape) or the audited `Html.raw`. That
-// non-interchangeability is the XSS-safety wall — enforced by the type checker.
+// non-interchangeability is the escaping wall — enforced by the type checker. It covers
+// text and attribute values; a URL scheme such as `javascript:` is not checked.
 //
 //   Wave 1  the escape KERNEL    text / raw / render
 //   Wave 2  the element BUILDERS  attr / boolAttr / el / voidEl / concat

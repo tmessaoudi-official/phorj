@@ -54,8 +54,8 @@ The same mistake in PHP 8.6 runs, prints an empty string and a deprecation notic
   keep deploying on the PHP they already run. `phg lift` brings existing PHP code onto a typed
   foundation. The bridge works in both directions, so nobody is stranded.
 - **Better is measured, not claimed.** Speed, memory, safety and clarity each have a bar to beat PHP
-  on. Where Phorj is not there yet, it is written down in [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) and
-  the [roadmap](ROADMAP.md), not hidden.
+  on. Where Phorj is not there yet, it is written down in [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md), the
+  [open-defect queue](docs/plans/SLICE-STATE.md#defect-queue-dec-578--the-one-list-grades-ratified-2026-11-17-seeded-2026-11-13) and the [roadmap](ROADMAP.md), not hidden.
 
 The longer version is in [`VISION.md`](VISION.md).
 
@@ -69,6 +69,97 @@ The longer version is in [`VISION.md`](VISION.md).
 - **Native when you want it.** `phg build` produces a single executable with no runtime to install.
 - **Tooling included.** A language server (VS Code and JetBrains), formatter, test runner, debugger,
   package manager and an HTTP server (`phg serve`).
+
+## A quick tour
+
+Six things PHP either cannot do or only checks at run time, each a few lines long. The full programs are in
+[`examples/showcase/`](examples/showcase/) and in the [playground](https://tmessaoudi-official.github.io/phorj/),
+and every one prints the same output on the VM, the tree-walker and the transpiled PHP. The
+excerpts below are trimmed: imports, `main` and helper functions are left out.
+
+**Enums that carry data, and a `match` the compiler checks.** PHP enum cases cannot hold data, and
+an incomplete `match` only fails at run time, on the input nobody tested.
+
+```phorj
+enum Payment { Card(string last4), Transfer(string iban), Cash }
+
+function label(Payment p): string {
+    return match (p) {
+        Card(last4) => "card ending {last4}",
+        Transfer(iban) => "transfer from {iban}",
+        Cash() => "cash"
+    };
+}
+```
+
+Delete the `Cash()` arm and `phg check` answers `non-exhaustive match: missing Cash`.
+
+**Generics.** Type parameters are checked at compile time and inferred where they can be. PHP has
+no generics (`class Box<T>` is a parse error); the transpiled PHP erases `T` once the checker is done.
+
+```phorj
+class Box<T> {
+    constructor(private T value) {}
+
+    function get(): T {
+        return this.value;
+    }
+}
+
+var price = new Box(42);       // inferred: Box<int>
+string s = price.get();        // a mistake: "expected `string`, found `int`"
+```
+
+**Typed errors.** A function's signature says how it can fail, `?` passes a failure up, and the
+caller has to handle every case. In PHP, failure modes live in docblocks and runtime exceptions.
+
+```phorj
+function nextYear(string s): Result<int, Problem> {
+    var age = parseAge(s)?;    // a failure returns early, still typed
+    return new Result.Success(age + 1);
+}
+```
+
+Writing `int age = parseAge(s);` is refused: ``expected `int`, found `Result<int, Problem>` ``.
+
+**Overloading.** Functions can share a name and differ by parameter types or count. PHP refuses
+the second declaration, so the PHP habit is one function full of `is_int()` checks.
+
+```phorj
+function describe(int n): string { return "an int: {n}"; }
+function describe(string s): string { return "a string: \"{s}\""; }
+```
+
+**Extension methods.** Any function in scope can be called with method syntax on its first
+argument, even on an `int`. Helpers read left to right instead of inside out.
+
+```phorj
+"hello".shout()                // same as shout("hello")
+5.doubled().doubled()          // 20
+```
+
+**Dependency injection checked at compile time.** `inject()` builds the object graph from the
+`#[Injectable]` classes and compiles to plain `new` calls: no container at run time.
+
+```phorj
+#[Injectable]
+class Greeter {
+    constructor(private Clock clock) {}
+}
+
+function app(): Greeter {
+    return inject();
+}
+```
+
+Forget `#[Injectable]` on `Clock` and the build fails with `E-DI-MISSING`, where a PHP container
+would fail at run time.
+
+Also in the box: exact `decimal` arithmetic for money (`0.1d + 0.2d == 0.3d` is `true`; some bugs on
+its PHP output are still open, see the [defect queue](docs/plans/SLICE-STATE.md#defect-queue-dec-578--the-one-list-grades-ratified-2026-11-17-seeded-2026-11-13)), checked integer overflow,
+union and intersection types, traits, pipes (`|>`), typed configuration, an HTTP server, SQL, and
+green-thread concurrency with `spawn` and channels (native engines only: it has no PHP translation,
+and `phg transpile` says so with a clear error).
 
 ## Try it
 

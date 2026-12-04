@@ -1,0 +1,44 @@
+package Main;
+
+// Showcase: typed errors with `Result<T, E>` and `?`. A function says in its signature how it
+// can fail; `?` returns the failure early, still typed, and the caller's `match` must handle
+// every case. Assigning `parseAge(s)` straight to an `int` is refused: "expected `int`, found
+// `Result<int, Problem>`". In PHP the failure modes live in docblocks and runtime exceptions.
+import Core.Output;
+import Core.Result;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+enum Problem { Empty, NotANumber(string text) }
+
+function parseAge(string s): Result<int, Problem> {
+    if (s == "") {
+        return new Result.Failure(new Empty());
+    }
+    if (s == "42") {
+        return new Result.Success(42);
+    }
+    return new Result.Failure(new NotANumber(s));
+}
+
+function nextYear(string s): Result<int, Problem> {
+    // a failure returns early, still typed
+    var age = parseAge(s)?;
+    return new Result.Success(age + 1);
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    var outcomes = [nextYear("42"), nextYear(""), nextYear("abc")];
+    for (Result<int, Problem> r in outcomes) {
+        Output.printLine(
+            match (r) {
+                Result.Success(v) => "next year: {v}",
+                Result.Failure(e) => match (e) {
+                    Empty() => "no input",
+                    NotANumber(t) => "not a number: {t}"
+                }
+            }
+        );
+    }
+}

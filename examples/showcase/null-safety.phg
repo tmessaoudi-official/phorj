@@ -1,0 +1,23 @@
+package Main;
+
+// Showcase: null safety. A `string?` may be null, a `string` never is, and the compiler
+// holds you to it. Drop the `?.` below and `phg check` refuses the program (E-OPT-USE).
+// The same mistake in PHP 8.6 runs: `strtoupper(null)` prints an empty string, logs a
+// deprecation notice and exits 0.
+import Core.Output;
+import Core.Map;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function findUser(Map<string, string> users, string name): string? {
+    // an absent key gives null, never a crash
+    return users.get(name);
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    var users = ["ann" => "Ann"];
+    string? user = findUser(users, "bob");
+    Output.printLine(user?.upperCase() ?? "no such user");
+}

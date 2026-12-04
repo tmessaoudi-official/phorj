@@ -11,6 +11,13 @@ so a new example is auto-gated the moment it lands. This page is updated as exam
 | `hello.phg` | the minimal program — `package Main;` + `import Core.Output;` + `Output.printLine` |
 | `fib.phg` | recursion, `for…in`, `List<int>` |
 | `grades.phg` | enums + `match`, a class with a method, `List`, `for…in` |
+| `showcase/null-safety.phg` | **showcase (the README hero)** — `string?` vs `string`, `Map.get` giving `null` for an absent key, `?.` + `??`; dropping the `?.` is `E-OPT-USE` |
+| `showcase/enums-match.phg` | **showcase** — an enum whose variants carry data (`Card(string last4)`) and an exhaustiveness-checked `match`; deleting an arm is `non-exhaustive match: missing Cash` |
+| `showcase/generics.phg` | **showcase** — `class Box<T>`, the type argument inferred at `new` (`Box<int>`) and enforced at every use; erased to `mixed` in the PHP output |
+| `showcase/typed-errors.phg` | **showcase** — `Result<int, Problem>` with a payload error enum, `?` early return, a nested `match` that handles every failure |
+| `showcase/overloading.phg` | **showcase** — overloads by parameter type (`describe(int)`/`describe(string)`) and by arity (`total` with 2 or 3 args) |
+| `showcase/extension-methods.phg` | **showcase** — UFCS: `"hello".shout()`, `21.doubled()`, a left-to-right chain |
+| `showcase/dependency-injection.phg` | **showcase** — `#[Injectable]` + `inject()` wired at compile time into plain `new` calls; a missing provider is `E-DI-MISSING` |
 | `realworld/ledger.phg` | bank accounts: classes + methods + `this`, payload enum + `match`, recursion (compound interest), integer-cents arithmetic, immutability (`apply` returns a fresh `Account`) |
 | `realworld/library.phg` | catalogue: zero-payload + payload variants, `match`, a class, `List` + `for`, float arithmetic |
 | `realworld/shop.phg` | cart + discounts: enum + `match`, class composition, recursion (bulk pricing), integer arithmetic |

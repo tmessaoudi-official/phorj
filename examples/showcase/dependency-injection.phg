@@ -1,0 +1,37 @@
+package Main;
+
+// Showcase: dependency injection checked at compile time. `inject()` builds the object graph
+// from the `#[Injectable]` classes; the compiler turns it into plain `new` calls, so there is
+// no container at run time. Remove `#[Injectable]` from `Clock` and `phg check` fails with
+// E-DI-MISSING ("cannot inject `Clock`"), where a PHP container would fail at run time.
+import Core.Output;
+import Core.DependencyInjection.Injectable;
+import Core.DependencyInjection.inject;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Injectable]
+class Clock {
+    constructor() {}
+    function now(): string {
+        return "09:00";
+    }
+}
+
+#[Injectable]
+class Greeter {
+    constructor(private Clock clock) {}
+    function greet(): string {
+        return "hello at {this.clock.now()}";
+    }
+}
+
+function app(): Greeter {
+    // wired at compile time into plain `new` calls
+    return inject();
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine(app().greet());
+}

@@ -1,0 +1,27 @@
+package Main;
+
+// Showcase: extension methods. Any function in scope can be called with method syntax on its
+// first argument, even on an `int`: `21.doubled()` is `doubled(21)`. Helpers read left to
+// right instead of inside out. In PHP, `21->doubled()` is a parse error.
+import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function shout(string s): string {
+    return String.upperCase(s) + "!";
+}
+
+function doubled(int n): int {
+    return n * 2;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    // same as shout("hello")
+    Output.printLine("hello".shout());
+    // even on an int
+    Output.printLine("{21.doubled()}");
+    // chains read left to right
+    Output.printLine("{5.doubled().doubled()}");
+}

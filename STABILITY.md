@@ -42,7 +42,7 @@ are allowed when — is defined in [`SEMVER.md`](SEMVER.md).
   uncatchable faults/panics.
 
 ### experimental
-- **HTML templating** — `Core.Html` + the `html"…"` template literal (XSS-safe builders).
+- **HTML templating** — `Core.Html` + the `html"…"` template literal (escaping builders: interpolated text and attribute values are escaped; URL schemes such as `javascript:` are not checked).
 - **Reflection** — `Core.Reflection` (runtime kind/type queries).
 - **Cast operator** — `value as Type` over the full primitive/union matrix (fallibility-typed).
 - **`Secret<T>`** — the opaque, non-printable wrapper (security primitive; surface still settling).

@@ -1,0 +1,27 @@
+package Main;
+
+// Showcase: generic classes. `Box<T>` is checked at compile time and the type argument is
+// inferred: `new Box(42)` is a `Box<int>`, so `string s = price.get();` is refused with
+// "expected `string`, found `int`". PHP has no generics (`class Box<T>` is a parse error);
+// the transpiled PHP erases `T` to `mixed`, after the checker has done its job.
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class Box<T> {
+    constructor(private T value) {}
+    function get(): T {
+        return this.value;
+    }
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    // inferred: Box<int>
+    var price = new Box(42);
+    // the compiler knows it is an int
+    int cents = price.get();
+    // Box<string>
+    var name = new Box("Ann");
+    Output.printLine("{name.get()} owes {cents}");
+}

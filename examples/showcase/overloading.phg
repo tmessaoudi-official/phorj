@@ -1,0 +1,31 @@
+package Main;
+
+// Showcase: overloading. Several functions share a name and differ by parameter types or
+// count; the right one is chosen from the arguments. PHP 8.6 refuses the second declaration
+// ("Cannot redeclare function"), so the PHP habit is one function full of `is_int()` checks.
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function describe(int n): string {
+    return "an int: {n}";
+}
+
+function describe(string s): string {
+    return "a string: \"{s}\"";
+}
+
+function total(int a, int b): int {
+    return a + b;
+}
+
+function total(int a, int b, int c): int {
+    return a + b + c;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine(describe(42));
+    Output.printLine(describe("hello"));
+    Output.printLine("{total(1, 2)} and {total(1, 2, 3)}");
+}

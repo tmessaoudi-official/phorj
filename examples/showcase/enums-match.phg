@@ -1,0 +1,26 @@
+package Main;
+
+// Showcase: enums that carry data, and a `match` the compiler checks for completeness.
+// Delete the `Cash()` arm and `phg check` says: non-exhaustive match: missing Cash.
+// PHP 8.6 enum cases cannot carry data, and an incomplete `match` only fails at run time
+// (UnhandledMatchError), on the input nobody tested.
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+enum Payment { Card(string last4), Transfer(string iban), Cash }
+
+function label(Payment p): string {
+    return match (p) {
+        Card(last4) => "card ending {last4}",
+        Transfer(iban) => "transfer from {iban}",
+        Cash() => "cash"
+    };
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine(label(new Card("4242")));
+    Output.printLine(label(new Transfer("FR76 3000 6000")));
+    Output.printLine(label(new Cash()));
+}
