@@ -206,14 +206,15 @@ impl Transpiler {
                 }
                 // R9-AE-1: INT `**` faults on a negative exponent and on overflow; bare PHP `**` returns
                 // a float for both. FLOAT `**` of a zero base to a negative power prints PHP 8.4+'s
-                // deprecation notice (FLOAT-POW-ZERO-NEGATIVE).
+                // deprecation notice (FLOAT-POW-ZERO-NEGATIVE). One typed operand is enough: the
+                // checker never mixes int and float under `**` (UNTYPED-CHECKED-OPERAND).
                 if matches!(op, BinaryOp::Pow) {
                     match (self.operand_kind(lhs), self.operand_kind(rhs)) {
-                        (OpKind::Int, OpKind::Int) => {
+                        (OpKind::Int, _) | (_, OpKind::Int) => {
                             self.gates.uses_checked_pow = true;
                             return Ok(format!("{bs}__phorj_checked_pow({l}, {r})"));
                         }
-                        (OpKind::Float, OpKind::Float) => {
+                        (OpKind::Float, _) | (_, OpKind::Float) => {
                             self.gates.uses_float_pow = true;
                             return Ok(format!("{bs}__phorj_float_pow({l}, {r})"));
                         }

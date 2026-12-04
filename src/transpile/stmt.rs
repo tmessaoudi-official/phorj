@@ -28,6 +28,7 @@ impl Transpiler {
                 self.emit_match(scrutinee, arms, MatchTarget::Return)?;
             }
             Stmt::VarDecl {
+                ty,
                 name,
                 init: Expr::Match {
                     scrutinee, arms, ..
@@ -36,21 +37,30 @@ impl Transpiler {
             } => {
                 self.declare(name);
                 self.emit_match(scrutinee, arms, MatchTarget::Assign(name.clone()))?;
+                // UNTYPED-CHECKED-OPERAND: like the generic arm, keep the local's operand kind (an
+                // untyped `int mv = match …` made `mv * 4` skip `__phorj_checked_mul`).
+                let kind = match kind_of_type(ty) {
+                    OpKind::Other => self.branches_kind_of_arms(arms),
+                    k => k,
+                };
+                self.declare_kind(name, kind);
             }
             // `T x = expr?;` (M-faults 2a) — PHP cannot caller-return from an expression, so the `?` is
             // hoisted to statements here: stash the Result in `$x`, return it unchanged if it is `Failure`,
             // else unwrap the `Success` payload in place. The checker restricts `?` to this position, so the
             // expression-level `Expr::Propagate` arm in `emit_expr` is unreachable.
             Stmt::VarDecl {
+                ty,
                 name,
                 init: Expr::Propagate { inner, .. },
                 ..
             } => {
                 let v = self.emit_expr(inner)?;
                 self.declare(name);
-                // DEC-329.3: `?` is DUCK-TYPED (any Result-shaped enum), and variant classes are
-                // enum-scoped — so the `Failure` test covers EVERY enum declaring one (sorted for
-                // determinism; a single owner — the common case — is a single `instanceof`).
+                self.declare_kind(name, kind_of_type(ty)); // UNTYPED-CHECKED-OPERAND
+                                                           // DEC-329.3: `?` is DUCK-TYPED (any Result-shaped enum), and variant classes are
+                                                           // enum-scoped — so the `Failure` test covers EVERY enum declaring one (sorted for
+                                                           // determinism; a single owner — the common case — is a single `instanceof`).
                 let mut fail_owners: Vec<&String> = self
                     .variant_fields
                     .keys()

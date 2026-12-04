@@ -14,7 +14,7 @@
 > in the "left the queue" paragraph of § DEFECT QUEUE. New PENDING: DEC-590 (non-UTF-8 process input; the native/PHP
 > split is disclosed as KNOWN_ISSUES NONUTF8-PROCESS-INPUT). OWED: no gate runs a `Process`/`Environment` program under
 > PHP except `tests/cli_argv.rs`, which is how PROCESS-ARGS-PHP-SCOPE hid. Next: the remaining P1 quick wins
-> (R9-AE-4 FIXED 2026-11-23; R9-CJ-1, R9-K3, R9-K4, R9-K5, R9-AE-12, R9-AE-1, LIFT-MATCH-DEFAULT-ORDER and FLOAT-POW-ZERO-NEGATIVE FIXED 2026-12-03; new PENDING for the rulings session: DEC-601, DEC-602).
+> (R9-AE-4 FIXED 2026-11-23; R9-CJ-1, R9-K3, R9-K4, R9-K5, R9-AE-12, R9-AE-1, LIFT-MATCH-DEFAULT-ORDER, FLOAT-POW-ZERO-NEGATIVE and UNTYPED-CHECKED-OPERAND FIXED 2026-12-03; new PENDING for the rulings session: DEC-601, DEC-602).
 >
 > **▶ 2026-11-20 — TOOLCHAIN IN DOCKER (plan `docs/plans/2026-11-19-dockerize.plan.md`, developer directive 2026-11-19).** Every gate, git hook and CI gating job now runs in the `docker/Dockerfile` image through `scripts/dk`; the host needs docker (with its compose plugin), bash, git and coreutils. Infrastructure, not a feature row: ruled to run before TRY-UNWRAP-OPERAND, which followed and was FIXED 2026-11-20 (plan `docs/plans/2026-11-20-try-unwrap-operand.plan.md`). DONE: CI 44649680637 on `148a5717` is green in the image except `gate-php86`, red on `trim_default_set` alone (DEC-588, PENDING). Open: the G-8 microbench ratchet has not yet measured in the container (load); the `completeness-reviewer.md` command lines await the developer (agent definition).
 >
@@ -564,6 +564,8 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | R9-AE-11 BASE64-DECODE-STRICTNESS | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-11 | P1 | padding and whitespace are accepted differently from `base64_decode($s, true)`; row 9 flagged the direction as a decision (Conflicts, item 9). |
 | R9-AE-8 SORT-FLOAT-ZERO-NAN | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-8 (+ CJ-5) | P1 | `List.sort` orders -0.0 and NaN differently from PHP's `<=>`. |
 | R9-CJ-4 CSV-TRAILING-CR | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-4 | P1 | a field ending in `\r` has a different length on the PHP leg. |
+| GENERIC-OPERAND-CHECKED-ARITH | found 2026-12-03 closing UNTYPED-CHECKED-OPERAND (a context probe) | P1 (proposed) | `Holder<int> h; h.v * big` faults natively and prints a float on PHP: `generic_member_kind` keeps a type argument only when it is `decimal`, so an int field read off a generic instantiation is untyped and `+`, `-`, `*` take the bare operator (`**` routes on one typed operand, so only `h.v ** h.v` is still bare there). |
+| HARNESS-PHP-NOTICES-HIDDEN | found 2026-12-03 while fixing FLOAT-POW-ZERO-NEGATIVE | P2 (proposed) | `php_n_args` in `tests/differential.rs` adds `display_errors=stderr` whenever it loads bcmath with `-d` (the cloud host runner), so a PHP notice or deprecation on stdout never reaches the compared output there; plain `php -n` (the toolchain image) prints it. No program output differs, but it hides defects of that class. |
 | R9-AE-7 MAP-KEY-INT-COERCION | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-7; KNOWN_ISSUES (the Maps key-coercion notes) | P1; re-probe owed | an integer-like `string` key comes back as an `int` on the PHP leg, so using it as a `string` is a TypeError there while native runs. Disclosed as a caveat ("use plain string keys when transpiling", KNOWN_ISSUES' Maps notes) but never queued; row 9 graded it P2 (Conflicts, items 1 and 4). |
 | R9-AE-10 BYTE-NATIVES-LOSSY | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-10 | P1; re-probe owed | by rule 1's letter (row 9 graded it P2: Conflicts, item 1): U+FFFD natively, the raw byte in PHP. |
 | R9-CJ-6 LOADER-ERRORS-NOT-IN-LSP | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-6 (= forge H6) | P2 | loader-stage errors (`E-UNUSED-IMPORT`) never reach the LSP, so `phg check` and the LSP disagree (DEC-252); no program output (row 9 graded P1: Conflicts, item 1). |
@@ -727,6 +729,14 @@ left the queue the same day: a float zero to a negative power is `inf` or `-inf`
 through `__phorj_float_pow`, which returns the IEEE 754 value without the notice (`-inf` only for `-0.0` to a negative
 odd integer). The test runs the PHP leg a second time with `display_errors=1`: the oracle harness sends notices to
 stderr where it loads bcmath with `-d`, which hid this one on the cloud host runner.
+UNTYPED-CHECKED-OPERAND (2026-12-03, found by its 6C probe; regression
+`checked_ops_type_match_locals_if_values_and_one_sided_powers`) never entered the queue: the transpiler picks a
+checked helper only for an operand it can type, and a local declared from a `match` or from `f()?` lost its declared
+type, an `if`/`match` value had none, and `**` needed both operands typed. So `int mv = match …; mv * 4` printed a
+float and exited 0 on PHP where every native leg faults, and a float zero to a negative power through such an operand
+still printed the notice. Both special `VarDecl` arms now record the kind, an `if`/`match` value takes the kind its
+branches agree on (arms that bind a name are skipped), and `**` routes on one typed operand. Left over and queued:
+GENERIC-OPERAND-CHECKED-ARITH, HARNESS-PHP-NOTICES-HIDDEN.
 
 **Left the queue at ratification (2026-11-17):** STATIC-COMPOSITION-PARITY (its five items FIXED; its open remainder is
 DECOMPOSED-PARENT-TRAITS); DEV-PRERELEASE-FROM-BRANCH (accepted by the developer 2026-11-07); `Expr::New` inside an

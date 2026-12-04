@@ -216,6 +216,13 @@ impl Transpiler {
             },
             // A call result (T6c) — see `kinds_calls.rs`.
             Expr::Call { callee, args, .. } => self.call_kind(callee, args),
+            // UNTYPED-CHECKED-OPERAND: an `if`/`match` value has the kind its branches agree on.
+            Expr::If {
+                then_expr,
+                else_expr,
+                ..
+            } => self.branches_kind([&**then_expr, &**else_expr]),
+            Expr::Match { arms, .. } => self.branches_kind_of_arms(arms),
             _ => OpKind::Other,
         }
     }

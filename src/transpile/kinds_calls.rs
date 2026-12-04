@@ -89,7 +89,47 @@ fn subst(ty: &Ty, b: &HashMap<String, OpKind>) -> OpKind {
     }
 }
 
+/// True when a `match` pattern introduces no name. A bound name is untyped here (the checker forbids
+/// shadowing a local, E-SHADOW-LOCAL), so an arm that reads one would make the join `Other`; the
+/// arms that bind nothing are typed in the enclosing scope, and the checker makes every arm agree.
+fn binds_nothing(p: &Pattern) -> bool {
+    match p {
+        Pattern::Wildcard(_)
+        | Pattern::Int(..)
+        | Pattern::Float(..)
+        | Pattern::Decimal { .. }
+        | Pattern::Str(..)
+        | Pattern::Bool(..)
+        | Pattern::Null(_) => true,
+        Pattern::Type { binding, .. } => binding.is_none(),
+        Pattern::Variant { fields, .. } => fields.iter().all(binds_nothing),
+        Pattern::Struct { fields, .. } => fields.iter().all(|f| binds_nothing(&f.pat)),
+        Pattern::Binding { .. } => false,
+    }
+}
+
 impl Transpiler {
+    /// UNTYPED-CHECKED-OPERAND: the kind of an `if`/`match` VALUE, the kind every branch agrees on.
+    /// A `throw` branch (typed `never`) is skipped; `Other` when the branches differ or none remain.
+    pub(super) fn branches_kind<'e>(&self, branches: impl IntoIterator<Item = &'e Expr>) -> OpKind {
+        let mut kinds = branches
+            .into_iter()
+            .filter(|e| !matches!(e, Expr::Throw { .. }))
+            .map(|e| self.expr_kind(e));
+        match kinds.next() {
+            Some(first) if kinds.all(|k| k == first) => first,
+            _ => OpKind::Other,
+        }
+    }
+    /// [`Self::branches_kind`] over the arms whose pattern binds nothing (see [`binds_nothing`]).
+    pub(super) fn branches_kind_of_arms(&self, arms: &[MatchArm]) -> OpKind {
+        self.branches_kind(
+            arms.iter()
+                .filter(|a| binds_nothing(&a.pattern))
+                .map(|a| &a.body),
+        )
+    }
+
     /// The kind of an operand the checker proves NON-null — an arithmetic or negation operand, an
     /// interpolation hole, a `for` source — with one optional peeled. The only `Wrapped([k])` that can
     /// reach one is a `??` whose default the transpiler could not prove non-null ([`coalesce_kind`]),

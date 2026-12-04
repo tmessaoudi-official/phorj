@@ -5169,6 +5169,79 @@ function main(): void {
     );
 }
 
+/// UNTYPED-CHECKED-OPERAND: the transpiler picks a checked helper only for an operand it can type.
+/// A local declared from a `match` or from `f()?` lost its declared type, and an `if`/`match` VALUE
+/// had none, so `mv * 4` printed a float and exited 0 on PHP where every native leg faults. `**`
+/// now also routes when only one operand is typed (the checker never mixes int and float there),
+/// which covers a generic field. Each int case faults after `before`; the float cases print no PHP
+/// deprecation notice with notices on stdout (see the FLOAT-POW-ZERO-NEGATIVE test).
+#[test]
+fn checked_ops_type_match_locals_if_values_and_one_sided_powers() {
+    for expr in [
+        "mv * 4",
+        "pv * 4",
+        "(if (c) { big } else { 1 }) * 4",
+        "(if (c) { big } else { 1 }) + big",
+        "(match (c) { true => big, default => 1 }) - (0 - big)",
+        "h.v ** 63",
+        "(if (c) { 2 } else { 3 }) ** 63",
+        "mv ** 2",
+        // `A(k) => k` binds `k`, which the transpiler cannot type; the `default` arm decides.
+        "sv * 4",
+    ] {
+        let src = format!(
+            r#"import Core.Output; import Core.Result.Success; enum Two {{ A(int n), B(int n) }} class Holder<T> {{ public T v; constructor(T v) {{ this.v = v; }} }} function wrap(int n): Result<int, string> {{ return new Success(n); }} function prop(int n): Result<int, string> {{ bool c = true; int big = n; int mv = match (c) {{ true => big, default => 1 }}; Holder<int> h = new Holder(2); int pv = wrap(n)?; Two t = new A(big); var sv = match (t) {{ A(k) => k, default => 0 }}; Output.printLine("before"); int r = {expr}; Output.printLine("{{r}}"); return new Success(pv); }} #[Entry(kind: EntryKind.Cli)] function main() -> void {{ discard prop(4611686018427387904); }}"#
+        );
+        let pkg = with_pkg(&src);
+        assert_eq!(pre_fault_stdout(cmd_run_exit(&pkg)), "before\n", "{expr}");
+        agree_err_php(&src);
+    }
+    let src = r#"package Main;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class Holder<T> {
+    public T v;
+    constructor(T v) { this.v = v; }
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    bool c = true;
+    float mv = match (c) { true => 0.0, default => 1.0 };
+    Holder<float> h = new Holder(0.0);
+    float iv = (if (c) { 0.0 } else { 1.0 }) ** -1.0;
+    Output.printLine("{mv ** -1.0} {h.v ** -1.0} {iv}");
+}
+"#;
+    let expected = "inf inf inf\n";
+    let label = "checked_ops_type_match_locals_if_values_and_one_sided_powers";
+    agree_out_php(src, expected, label);
+    let Some(php) = php_or_gate(label) else {
+        return;
+    };
+    let path = std::env::temp_dir().join(format!("phorj_uco_{}.php", std::process::id()));
+    std::fs::write(
+        &path,
+        cli::cmd_transpile(&with_pkg(src)).expect("transpile ok"),
+    )
+    .unwrap();
+    let out = Command::new(&php)
+        .args(php_n_args(&php))
+        .args(["-d", "display_errors=1", "-d", "display_startup_errors=0"])
+        .arg(&path)
+        .output()
+        .expect("spawn php");
+    let _ = std::fs::remove_file(&path);
+    assert!(out.status.success(), "{label}: php exited non-zero");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        expected,
+        "{label}: php stdout with notices on"
+    );
+}
+
 /// TRY-UNWRAP-OPERAND: programs that already ran now type their `var x = f()?` local, so it must behave
 /// exactly as before outside arithmetic — a subclass payload keeps its runtime class through `with`, hooks
 /// and `instanceof`; an interface payload dispatches; an optional, a bool, a string, a float and a list

@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — checked integer operators reach more operands on the PHP leg (UNTYPED-CHECKED-OPERAND)
+
+The transpiler routes integer `+`, `-`, `*`, `%` and `**` through their checked helpers only when it can type the
+operand. A local declared from a `match` or from `f()?` lost its declared type, and an `if` or `match` value had none,
+so `int mv = match (c) { true => big, default => 1 }; mv * 4` printed a float and exited 0 on PHP where `phg run`
+faults with `integer overflow`. Those locals now keep their type, an `if`/`match` value takes the type its branches
+agree on, and `**` (which never mixes int and float) routes when one operand is typed, which also covers a field read
+off a generic instance. A generic field in `+`, `-`, `*` is still untyped (GENERIC-OPERAND-CHECKED-ARITH, queued).
+
 ### Fixed — float `**` and `Math.pow` of a zero base print no PHP deprecation notice (FLOAT-POW-ZERO-NEGATIVE)
 
 `0.0 ** -1.0` prints `inf` on `phg run`, but the transpiled PHP also printed `Deprecated: Power of base 0 and negative
