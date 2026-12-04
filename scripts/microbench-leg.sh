@@ -41,7 +41,7 @@ owed() {
   (cd "$root" && bash scripts/owed-legs.sh "$@")
 }
 # A cloud run measures anyway: past the load guard, and past a php SOURCE MISMATCH (a cloud host without docker measures
-# on its own php8.5, not the baseline's `docker php:8.5-cli`), since output identity needs no baseline. Its ratios are
+# on its own php<oracle minor>, not the baseline's `docker php:<minor>-cli`), since output identity needs no baseline. Its ratios are
 # never a verdict; everything below reports them OWED (printed in the cloud, recorded on the PC: owed() above).
 if [[ "$env" == cloud ]]; then export MICROBENCH_MAX_LOAD=1000 MICROBENCH_IDENTITY_ONLY=1; fi
 if [[ "${1:-}" == --verify ]]; then

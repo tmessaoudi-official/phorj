@@ -86,7 +86,7 @@ done < <(git ls-files -s -z 2>/dev/null)
 [[ $EXE_N -eq 0 ]] && say "  (no extensionless shebang files found)"
 
 # ── No hardcoded php-oracle pin in the gate scripts ────────────────────────────────────────────
-# The oracle is resolved ONCE, by scripts/toolchain.env, which globs `php-8.5.*` newest-first and
+# The oracle is resolved ONCE, by scripts/toolchain.env, which globs `php-<minor>.*` (the minor docker/Dockerfile's PHP_MINOR names) newest-first and
 # capability-checks bcmath. A literal `phpbrew/php/php-<x.y.z>/` anywhere else is a SECOND source of
 # truth that goes stale the moment the stack bumps a patch version — and it fails WORSE than having
 # no fallback at all: the gate then hands the test suite a path that does not exist, so the failure
