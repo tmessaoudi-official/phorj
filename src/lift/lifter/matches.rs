@@ -11,14 +11,20 @@ pub(super) fn lift_match(
         return lift_match_true(arms);
     }
     let mut out = Vec::new();
+    // PHP tries `default` after every other arm wherever it is written; phorj's `match` is
+    // first-match, so the fallback goes last (LIFT-MATCH-DEFAULT-ORDER). The conditions are literal
+    // patterns, so no evaluation moves.
+    let mut fallback = None;
     for arm in arms {
         match &arm.conds {
-            None => out.push(MatchArm {
-                pattern: Pattern::Wildcard(SP),
-                guard: None,
-                body: super::throw_expr::lift_throwable(&arm.body)?,
-                span: SP,
-            }),
+            None => {
+                fallback = Some(MatchArm {
+                    pattern: Pattern::Wildcard(SP),
+                    guard: None,
+                    body: super::throw_expr::lift_throwable(&arm.body)?,
+                    span: SP,
+                })
+            }
             Some(conds) => {
                 // PHP shares one body across comma-separated conditions; Phorj has one pattern per
                 // arm, so duplicate the (cloned) body per literal condition.
@@ -34,6 +40,7 @@ pub(super) fn lift_match(
             }
         }
     }
+    out.extend(fallback);
     Ok(Expr::Match {
         scrutinee: Box::new(lift_expr(subject)?),
         arms: out,

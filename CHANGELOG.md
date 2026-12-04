@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `phg lift` keeps PHP's `default`-last rule for `match` (LIFT-MATCH-DEFAULT-ORDER)
+
+PHP tries a `match`'s `default` arm only after every other arm, wherever it is written:
+`match ($n) { default => 'd', 3 => 'three' }` returns `three` for `3`. The lifted draft kept the arm order, and
+phorj's `match` takes the first arm that matches, so it returned `d`. The lifter now emits the fallback last.
+
 ### Fixed — integer `**` and `Math.integerPower` fault on the PHP leg like everywhere else (R9-AE-1)
 
 On `phg run`, `2 ** -1` faults with `negative exponent` and `2 ** 63` with `integer overflow`, but the transpiled PHP

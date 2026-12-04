@@ -52,6 +52,19 @@ fn a_default_written_first_is_still_the_fallback() {
     assert!(one < d, "{out}");
 }
 
+/// LIFT-MATCH-DEFAULT-ORDER: the same rule for a value `match` — PHP tries `default` last.
+#[test]
+fn a_default_written_first_in_a_value_match_is_tried_last() {
+    let out = lift_source(
+        "<?php function f(int $n): string { return match ($n) { default => 'd', 3 => 'three' }; }",
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    checks_clean(&out);
+    let three = out.find("\"three\"").expect("literal arm");
+    let d = out.find("\"d\"").expect("default arm");
+    assert!(three < d, "{out}");
+}
+
 #[test]
 fn a_match_true_without_default_is_refused_by_name() {
     let e = refused("<?php function f(int $n): int { return match (true) { $n > 0 => 1 }; }");

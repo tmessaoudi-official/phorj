@@ -441,6 +441,15 @@ function d(int $n): string { return match (true) { default => 'd', $n === 1 => '
 echo k(-1); echo "|"; echo k(12); echo "|"; echo k(5); echo "|"; echo k(3);
 echo "|"; echo d(2); echo "|"; echo d(1); echo "|"; echo d(9);"#,
         ),
+        // LIFT-MATCH-DEFAULT-ORDER: a value `match` tries `default` last wherever it is written; the
+        // lift kept the order and phorj's first-match `match` returned the fallback for `3`.
+        (
+            "match_default_written_first_or_middle",
+            r#"<?php
+function f(int $n): string { return match ($n) { default => 'd', 3 => 'three' }; }
+function g(int $n): string { return match ($n) { 1, 2 => 'low', default => 'd', 3 => 'three' }; }
+echo f(3) . "|" . f(4) . "|" . g(1) . "|" . g(3) . "|" . g(7);"#,
+        ),
         // Row 4e: scout's TenureClassifier shape. A `?callable` ctor param typed by a PARENTHESIZED
         // docblock signature defaults through a ternary to a `static fn` or `\Closure::fromCallable`,
         // lands in a `\Closure` property typed by `@var`, is passed on as an argument, and is called
