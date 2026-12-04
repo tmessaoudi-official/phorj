@@ -50,7 +50,7 @@
 | # | Step | Size | State | Evidence | Files |
 |---|------|------|-------|----------|-------|
 | 0 | Secure R9-AE-4 (`fix(transpile): a number with a trailing newline is not a number on the PHP leg`) | S | done | cc443044 | src/transpile/runtime_php.rs tests/differential.rs |
-| 1 | PHP 8.6 floor: 1a DEC-588 + DEC-594 built; 1b DEC-595 + DEC-596 built and certified 2026-12-03 (see Fragile); 1c image, CI, host resolver, docs BUILT 2026-12-03 on the cloud branch (outstanding: CI's `gate` + `gate-php85` green, the PC perf rebaseline (Needs input), and the forward probe, deferred until an 8.7 image exists) | M | doing | - | src/native/registry_modules/trim_ascii.rs src/php_names.rs src/checker/common.rs docker/** .github/workflows/** compose.yaml scripts/dk scripts/toolchain.env scripts/validate-infra.sh .claude/cloud-setup.sh |
+| 1 | PHP 8.6 floor: 1a DEC-588 + DEC-594 built; 1b DEC-595 + DEC-596 built and certified 2026-12-03 (see Fragile); 1c image, CI, host resolver, docs BUILT 2026-12-03 on the cloud branch (CI run 47149632623 on `153143a6` green: `gate` built `php:8.6-cli-trixie`, `gate-php85` `php:8.5-cli-trixie`; outstanding: the PC perf rebaseline (Needs input), and the forward probe, deferred until an 8.7 image exists) | M | doing | - | src/native/registry_modules/trim_ascii.rs src/php_names.rs src/checker/common.rs docker/** .github/workflows/** compose.yaml scripts/dk scripts/toolchain.env scripts/validate-infra.sh .claude/cloud-setup.sh |
 | 2 | Rulings session for the PENDING rows blocking P0/P1 | M | todo | - | docs/research/full-audit/raw/C-decisions.md |
 | 3 | Defect burn, bridge defects first, plus the census ratchet | L | todo | - | - |
 | 4 | First stable pre-release | M | todo | - | - |
@@ -68,7 +68,12 @@
   below 1.0 lands in `_owed` and is disclosed (Invariant 18, never re-baselined to hide a loss); (3) a plain push, whose
   leg then compares 8.6 with 8.6. The out-of-image fallback `MICROBENCH_PHP_IMAGE` default (`php:8.5-cli` in
   `scripts/microbench.sh` and `scripts/microbench-gate.sh`) moves to `php:8.6-cli` in the same commit as (2), since it
-  must name the comparator the baseline was recorded on. Step (1) labelling itself `docker php:8.5-cli` inside `dev85`
+  must name the comparator the baseline was recorded on. The cloud push of `153143a6` printed, not recorded (DEC-597),
+  two unconfirmed timing verdicts measured on PHP 8.6 on a shared VM against the 8.5 baseline: `constmap` (an owed loss
+  0.008 -> 0.005) and `mapinsert` (1.096 -> 0.840, a possible WIN->LOSS flip); the PC's `--verify` (1) judges both.
+  `scripts/test-docker.sh` (its new check reads `PHP_MINOR`) has not run anywhere yet: the cloud's docker build stops
+  at the rustup download (`curl: (60) SSL certificate problem`, the agent proxy's CA is not handed to that step), a
+  machine condition; it first runs on the PC push after landing. Step (1) labelling itself `docker php:8.5-cli` inside `dev85`
   is [Inferred: `scripts/microbench-gate.sh` sets `MICROBENCH_PHP_BIN=$PHORJ_PHP` when docker is unusable and then takes
   the image's `PHORJ_PHP_SOURCE`, which `docker/Dockerfile` derives from `PHP_MINOR`; not executed in the cloud].
 ### Needs research
