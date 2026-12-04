@@ -5028,6 +5028,42 @@ function main(): void {
     );
 }
 
+/// R9-AE-12 MATCH-ARM-AFTER-CATCHALL: an arm after an unguarded catch-all never runs
+/// (W-MATCH-UNREACHABLE), but the if-chain lowering kept emitting it as an `elseif` after the
+/// catch-all's `else` (or its bare block when the catch-all is the first arm), which PHP rejects at
+/// parse time. One line per position: assign, operand, return, statement, binding catch-all first;
+/// the last line pins that a GUARDED binding is not a catch-all, so the arms after it survive.
+#[test]
+fn match_arm_after_a_catch_all_transpiles_on_every_leg() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function pick(int n): string {
+    return match (n) { 1 => "one", default => "other", 3 => "three" };
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    int n = 3;
+    string s = match (n) { 1 => "one", default => "other", 3 => "three" };
+    Output.printLine(s);
+    Output.printLine(match (n) { 1 => "one", default => "other", 3 => "three" } + "!");
+    Output.printLine(pick(3));
+    match (n) { default => Output.printLine("first"), 3 => Output.printLine("three") };
+    string t = match (n) { k => "bound {k}", 3 => "three" };
+    Output.printLine(t);
+    string u = match (n) { k when k > 5 => "big {k}", 3 => "kept", default => "other" };
+    Output.printLine(u);
+}
+"#,
+        "other\nother!\nother\nfirst\nbound 3\nkept\n",
+        "match_arm_after_a_catch_all_transpiles_on_every_leg",
+    );
+}
+
 /// TRY-UNWRAP-OPERAND: programs that already ran now type their `var x = f()?` local, so it must behave
 /// exactly as before outside arithmetic — a subclass payload keeps its runtime class through `with`, hooks
 /// and `instanceof`; an interface payload dispatches; an optional, a bool, a string, a float and a list

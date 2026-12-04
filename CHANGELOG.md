@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a `match` with an arm after its catch-all transpiles to valid PHP (R9-AE-12)
+
+`match (n) { 1 => "one", default => "other", 3 => "three" }` already warned that the last arm can never run
+(`W-MATCH-UNREACHABLE`), but its transpiled PHP put an `elseif` after the catch-all's `else` and did not parse. The
+lowering now stops at the catch-all, so the program runs on PHP and prints what `phg run` prints.
+
 ### Fixed — the PHP leg prints a float tie and a power of two with the native digits (R9-K3)
 
 The transpiled PHP printed some floats with a different last digit than `phg run`: an exact decimal tie

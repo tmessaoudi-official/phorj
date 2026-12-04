@@ -14,7 +14,7 @@
 > in the "left the queue" paragraph of § DEFECT QUEUE. New PENDING: DEC-590 (non-UTF-8 process input; the native/PHP
 > split is disclosed as KNOWN_ISSUES NONUTF8-PROCESS-INPUT). OWED: no gate runs a `Process`/`Environment` program under
 > PHP except `tests/cli_argv.rs`, which is how PROCESS-ARGS-PHP-SCOPE hid. Next: the remaining P1 quick wins
-> (R9-AE-4 FIXED 2026-11-23; R9-CJ-1, R9-K3, R9-K4 and R9-K5 FIXED 2026-12-03; new PENDING for the rulings session: DEC-601, DEC-602).
+> (R9-AE-4 FIXED 2026-11-23; R9-CJ-1, R9-K3, R9-K4, R9-K5 and R9-AE-12 FIXED 2026-12-03; new PENDING for the rulings session: DEC-601, DEC-602).
 >
 > **▶ 2026-11-20 — TOOLCHAIN IN DOCKER (plan `docs/plans/2026-11-19-dockerize.plan.md`, developer directive 2026-11-19).** Every gate, git hook and CI gating job now runs in the `docker/Dockerfile` image through `scripts/dk`; the host needs docker (with its compose plugin), bash, git and coreutils. Infrastructure, not a feature row: ruled to run before TRY-UNWRAP-OPERAND, which followed and was FIXED 2026-11-20 (plan `docs/plans/2026-11-20-try-unwrap-operand.plan.md`). DONE: CI 44649680637 on `148a5717` is green in the image except `gate-php86`, red on `trim_default_set` alone (DEC-588, PENDING). Open: the G-8 microbench ratchet has not yet measured in the container (load); the `completeness-reviewer.md` command lines await the developer (agent definition).
 >
@@ -560,7 +560,6 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | R9-K6 FAULT-SKIPS-FINALLY | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth K6 | P1; awaits a ruling — does not block | Invariant 15: does a fault run pending `finally` and `using` cleanup? The VM skips it, the tree-walker and PHP run it. No register row yet. |
 | R9-AE-14 CALL-DEPTH-VS-PHP | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-14 | P1; awaits a ruling — does not block | the 4096 call-depth bound faults where PHP runs deeper: raise it, quarantine deep recursion, or disclose it (Conflicts, item 2). No register row yet. |
 | R9-AE-2 SPLITONCE-EMPTY-SEPARATOR | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-2 | P1 | native succeeds, PHP throws `ValueError`; row 9 flagged the fault kind as a decision (Conflicts, item 9). |
-| R9-AE-12 MATCH-ARM-AFTER-CATCHALL | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-12 | P1 | the transpiled PHP of a `match` with an arm after a catch-all does not parse. |
 | R9-CJ-2 MATH-ROUND-NONFINITE | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-2 (= AE-6) | P1 | NaN, infinities and huge values: natives saturate, PHP warns and wraps; row 9 flagged the contract as a decision (Conflicts, item 9). |
 | R9-AE-11 BASE64-DECODE-STRICTNESS | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-11 | P1 | padding and whitespace are accepted differently from `base64_decode($s, true)`; row 9 flagged the direction as a decision (Conflicts, item 9). |
 | R9-AE-1 INT-POW | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-1 (= gaps N1) | P1 | the exponent bound and a negative exponent: native faults where PHP returns a float. One kernel, one row. |
@@ -707,6 +706,11 @@ never queued: on a power of two the nearest candidate can fall outside the narro
 prints the one a unit above. The helper (now `src/transpile/runtime_php_float.rs`) picks Rust's digits in both cases:
 0 of 32,800 random, power-of-two and tie values and 0 of 12,000 constructed ties differ on 8.6 and 8.5 (before: 101
 and 1,517).
+R9-AE-12 MATCH-ARM-AFTER-CATCHALL (2026-12-03, same plan step; regression
+`match_arm_after_a_catch_all_transpiles_on_every_leg`) left the queue: the `if`/`elseif` lowering of a `match` kept
+emitting the arms after an unguarded catch-all as `elseif` after its `else` (or after its bare block when the catch-all
+came first), which PHP rejects at parse time, in every position (assign, operand, return, statement). The chain now
+ends at the catch-all; those arms never run (W-MATCH-UNREACHABLE), and a guarded binding keeps its successors.
 
 **Left the queue at ratification (2026-11-17):** STATIC-COMPOSITION-PARITY (its five items FIXED; its open remainder is
 DECOMPOSED-PARENT-TRAITS); DEV-PRERELEASE-FROM-BRANCH (accepted by the developer 2026-11-07); `Expr::New` inside an

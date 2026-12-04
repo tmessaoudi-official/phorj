@@ -293,6 +293,11 @@ impl Transpiler {
                         has_catch_all = true;
                         let else_kw = if first { "" } else { "else " };
                         self.line(&format!("{else_kw}{{ {body_binds}{yield_s} }}"));
+                        // The chain ends here: an arm after an unguarded catch-all never runs
+                        // (W-MATCH-UNREACHABLE), and PHP rejects an `elseif` after `else` or a bare
+                        // block (R9-AE-12).
+                        self.pop_scope();
+                        break;
                     } else {
                         self.line(&format!(
                             "{cond_kw} ({}) {{ {body_binds}{yield_s} }}",
