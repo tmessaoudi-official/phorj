@@ -39,6 +39,7 @@ mod process_php;
 mod program_emit;
 mod runtime_php;
 mod runtime_php_eq;
+mod runtime_php_float;
 mod runtime_php_http;
 mod runtime_php_regex;
 mod runtime_tables;

@@ -45,7 +45,7 @@
 622	src/parser/tests/stmts.rs
 699	src/tokenizer/tests.rs
 757	src/transpile/expr.rs
-1374	src/transpile/runtime_php.rs
+1288	src/transpile/runtime_php.rs
 596	src/types.rs
 526	src/value/decimal.rs
 666	src/value/mod.rs

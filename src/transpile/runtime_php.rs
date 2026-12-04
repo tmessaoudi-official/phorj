@@ -64,47 +64,7 @@ impl Transpiler {
             || self.gates.uses_json_encode
             || self.gates.uses_math_number_format
         {
-            // Reproduce Rust's `f64` Display exactly (EV-6): the shortest decimal that round-trips to
-            // the same double, in positional notation (never scientific, for any magnitude), with an
-            // integer-valued float rendered without a trailing `.0`. The `%.{p}e` loop finds the
-            // minimal precision that round-trips (Ryū/Grisu shortest is unique); the mantissa digits
-            // are then placed positionally. Only tier-1 PHP functions, so it is correct under `php -n`.
-            self.line("function __phorj_float($v) {");
-            self.indent += 1;
-            self.line("if (is_nan($v)) { return \"NaN\"; }");
-            self.line("if (is_infinite($v)) { return $v < 0 ? \"-inf\" : \"inf\"; }");
-            self.line("if ($v == 0.0) { return (fdiv(1.0, $v) < 0) ? \"-0\" : \"0\"; }");
-            self.line("$neg = $v < 0;");
-            self.line("$a = $neg ? -$v : $v;");
-            self.line("$repr = sprintf(\"%.16e\", $a);");
-            self.line("for ($p = 0; $p <= 16; $p++) {");
-            self.indent += 1;
-            self.line("$cand = sprintf(\"%.{$p}e\", $a);");
-            self.line("if ((float)$cand === $a) { $repr = $cand; break; }");
-            self.indent -= 1;
-            self.line("}");
-            self.line("$epos = strpos($repr, \"e\");");
-            self.line("$exp = (int)substr($repr, $epos + 1);");
-            self.line("$mant = str_replace(\".\", \"\", substr($repr, 0, $epos));");
-            self.line("$mant = rtrim($mant, \"0\");");
-            self.line("if ($mant === \"\") { $mant = \"0\"; }");
-            self.line("$ndig = strlen($mant);");
-            self.line("if ($exp >= $ndig - 1) {");
-            self.indent += 1;
-            self.line("$s = $mant . str_repeat(\"0\", $exp - ($ndig - 1));");
-            self.indent -= 1;
-            self.line("} elseif ($exp >= 0) {");
-            self.indent += 1;
-            self.line("$s = substr($mant, 0, $exp + 1) . \".\" . substr($mant, $exp + 1);");
-            self.indent -= 1;
-            self.line("} else {");
-            self.indent += 1;
-            self.line("$s = \"0.\" . str_repeat(\"0\", -$exp - 1) . $mant;");
-            self.indent -= 1;
-            self.line("}");
-            self.line("return $neg ? \"-\" . $s : $s;");
-            self.indent -= 1;
-            self.line("}");
+            self.emit_float_helper(); // `runtime_php_float.rs` (EV-6, R9-K3)
         }
         if self.gates.uses_range {
             // Phorj range: empty when start > hi; never descends (PHP `range()` descends — QW-13).

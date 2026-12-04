@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — the PHP leg prints a float tie and a power of two with the native digits (R9-K3)
+
+The transpiled PHP printed some floats with a different last digit than `phg run`: an exact decimal tie
+(`2776729345073.15625` printed `…073.1562` where the native legs print `…073.1563`), because PHP's `sprintf` rounds
+half-even and Rust's shortest Display rounds up; and some powers of two (`2^172`, `2^-24`), which came out one digit
+longer. `__phorj_float` now picks the native digits in both cases (0 differences in 32,800 random, power-of-two and
+tie values and 12,000 constructed ties, on PHP 8.6 and 8.5). Every PHP-leg path that prints a float goes through it
+(string conversion and interpolation, JSON encoding, `Math.numberFormat`).
+
 ### Fixed — `Math.atanh`, `Math.degToRad` and `Math.radToDeg` print PHP's digits (R9-K5)
 
 The native legs computed `atanh` with Rust's own formula and the angle conversions by multiplying with a folded

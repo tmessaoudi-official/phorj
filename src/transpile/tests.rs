@@ -320,7 +320,7 @@ fn float_interpolation_emits_phorj_float_helper() {
     );
     assert!(
         out.contains("function __phorj_float($v) {")
-            && out.contains(r#"$cand = sprintf("%.{$p}e", $a);"#),
+            && out.contains(r#"$repr = sprintf("%.{$p}e", $a);"#),
         "__phorj_float helper is defined with the shortest-round-trip loop: {out}"
     );
     // Only tier-1 PHP functions — must stay correct under `php -n` (extension policy).

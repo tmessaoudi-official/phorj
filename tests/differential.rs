@@ -3793,6 +3793,8 @@ const TIER1_PHP: &[&str] = &[
     "similar_text",
     // DEC-256: `String.codepoints`' pure-PHP UTF-8 byte decode (core, no extension).
     "unpack",
+    // R9-K3: `__phorj_float` reads a double's bits (`pack("E", …)`) to spot a power of two (core).
+    "pack",
     // DEC-281 `Core.Input`: the stdin legs — all core/standard, no ini extension
     // (`stream_isatty` is core since PHP 7.2; STDIN is the CLI SAPI constant).
     "defined",
@@ -4995,6 +4997,34 @@ function main(): void {
 "#,
         "-0.18281437694343353 -1.932504878139733 -2.329386835868484\n0 -0 inf -inf\nNaN 0.000000001\n9.265429838803165 -3.0005646248646576\n-7.896003415639051 3.141592653589793\n3257.9981833241372 -425.0380339138498\n1835.3529437151765 180\n",
         "math_atanh_and_angle_conversions_match_php_on_every_leg",
+    );
+}
+
+/// R9-K3 FLOAT-TIE-PRINT: the PHP leg's float printer must pick Rust's shortest digits. Line 1: exact
+/// decimal ties (`sprintf` rounds half-even, Rust up). Line 2: powers of two (2^172, 2^-24, -2^305),
+/// whose narrow lower interval makes Rust print the candidate a unit above the nearest one. Line 3:
+/// `614964354238347600.0` has a 5 after its shortest digits but is not an exact tie, so it stays
+/// down, and three ordinary values keep their digits.
+#[test]
+fn float_ties_and_powers_of_two_print_rust_digits_on_every_leg() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("{2776729345073.15625} {1023143830883728.25} {-0.0 - 1.5} {0.0 - 2.5}");
+    Output.printLine("{5.986310706507379e51} {5.960464477539063e-8} {0.0 - 6.518515124270356e91}");
+    Output.printLine("{614964354238347600.0} {0.1 + 0.2} {1.0 / 3.0} {100.0}");
+}
+"#,
+        "2776729345073.1563 1023143830883728.3 -1.5 -2.5\n\
+         5986310706507379000000000000000000000000000000000000 0.00000005960464477539063 \
+         -65185151242703560000000000000000000000000000000000000000000000000000000000000000000000000000\n\
+         614964354238347600 0.30000000000000004 0.3333333333333333 100\n",
+        "float_ties_and_powers_of_two_print_rust_digits_on_every_leg",
     );
 }
 

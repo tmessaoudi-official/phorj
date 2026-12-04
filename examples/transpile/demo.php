@@ -30,10 +30,36 @@ function __phorj_float($v) {
     if ($v == 0.0) { return (fdiv(1.0, $v) < 0) ? "-0" : "0"; }
     $neg = $v < 0;
     $a = $neg ? -$v : $v;
-    $repr = sprintf("%.16e", $a);
+    $bits = unpack("J", pack("E", $a))[1];
+    $pow2 = ($bits & 0xFFFFFFFFFFFFF) === 0 && ($bits >> 52) > 1;
+    $nearest = false;
     for ($p = 0; $p <= 16; $p++) {
-        $cand = sprintf("%.{$p}e", $a);
-        if ((float)$cand === $a) { $repr = $cand; break; }
+        $repr = sprintf("%.{$p}e", $a);
+        if ((float)$repr === $a) { $nearest = true; break; }
+        if ($pow2) {
+            $epos = strpos($repr, "e");
+            $d = (string)((int)str_replace(".", "", substr($repr, 0, $epos)) + 1);
+            $repr = $d[0] . "." . substr($d, 1) . "e" . ((int)substr($repr, $epos + 1) + strlen($d) - $p - 1);
+            if ((float)$repr === $a) { break; }
+        }
+    }
+    if ($nearest) {
+        $t = sprintf("%." . ($p + 1) . "e", $a);
+        $epos = strpos($t, "e");
+        if ($t[$epos - 1] === "5") {
+            $n = (int)str_replace(".", "", substr($t, 0, $epos));
+            $et = (int)substr($t, $epos + 1);
+            $sc = $et - $p - 1;
+            $m = $n; $b = 0; $c = 0;
+            while ($m % 2 === 0) { $m = intdiv($m, 2); $b++; }
+            while ($m % 5 === 0) { $m = intdiv($m, 5); $c++; }
+            for ($k = $c + $sc; $k > 0 && $m <= 1801439850948198; $k--) { $m *= 5; }
+            if ($k === 0 && $m < 9007199254740992 && $b + $sc >= -1074 && (float)$m * 2.0 ** ($b + $sc) === $a) {
+                $d = (string)(intdiv($n, 10) + 1);
+                $up = $d[0] . "." . substr($d, 1) . "e" . ($et + strlen($d) - $p - 1);
+                if ((float)$up === $a) { $repr = $up; }
+            }
+        }
     }
     $epos = strpos($repr, "e");
     $exp = (int)substr($repr, $epos + 1);

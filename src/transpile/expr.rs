@@ -579,7 +579,7 @@ impl Transpiler {
 
     /// Coerce a non-embeddable interpolation hole to a string for concatenation — the pre-B-1
     /// type-directed path: `string` as-is · `int` → `(string)` · `bool` → ternary · `float` →
-    /// `__phorj_float` (Ryū, irreducible) · class/list/map/unknown → the `__phorj_str` dispatch.
+    /// `__phorj_float` (shortest round-trip, irreducible) · class/list/map/unknown → the `__phorj_str` dispatch.
     fn coerce_hole_concat(&mut self, e: &Expr, code: String) -> String {
         let bs = if self.namespaced { "\\" } else { "" };
         match self.operand_kind(e) {
