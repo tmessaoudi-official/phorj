@@ -1,49 +1,96 @@
 # Phorj
 
 [![CI](https://github.com/tmessaoudi-official/phorj/actions/workflows/ci.yml/badge.svg)](https://github.com/tmessaoudi-official/phorj/actions/workflows/ci.yml)
+[![Playground](https://img.shields.io/badge/try_it-playground-blue)](https://tmessaoudi-official.github.io/phorj/)
 
-**A statically-typed, PHP-inspired programming language — implemented in Rust with a std-first
-core and a small set of vetted, feature-gated dependencies (15 crates, 10 in the default build —
-see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).**
+> **Developer preview, not production-ready.** Phorj is a pre-1.0 project built by one developer.
+> Things will change and some will break. Bug reports and honest feedback are very welcome.
 
-Phorj takes the ergonomics that make PHP pleasant to write (familiar syntax, string interpolation,
-classes) and puts them on a **statically-typed, immutable-by-default** footing with a clean compiler
-pipeline. It runs on **two byte-identical backends** — a tree-walking interpreter and a bytecode
-stack VM — transpiles to **real PHP**, and can compile a program into a **single standalone native
-executable** with no runtime to install.
+**The approachability of PHP, with a compiler that catches your mistakes before production does.**
 
-Phorj is built to grow into a **full, general-purpose language** — aiming to match the breadth that
-makes PHP productive (and then some), not a toy DSL. **Performance is a first-class goal:** programs
-run on a bytecode VM, and an early three-way benchmark (`phg benchmark --vs-php`) already shows the VM
-ahead of PHP on a sample workload — with rigorous, comprehensive benchmarks a tracked milestone on
-the road to GA.
+Phorj is a statically-typed language that keeps PHP's mental model: classes, string interpolation, a
+short path from idea to running program. It adds what PHP checks too late or never: types checked
+before the program runs, immutable bindings by default, null safety, and integer overflow that is an
+error instead of a silent switch to float.
 
 ```phorj
 package Main;
+
 import Core.Output;
+import Core.Map;
+import Core.String;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
-enum Shape {
-    Circle(float radius),
-    Rect(float w, float h),
-}
-
-function area(Shape s): float {
-    return match s {
-        Circle(r)  => 3.14159 * r * r,
-        Rect(w, h) => w * h,
-    };
+function findUser(Map<string, string> users, string name): string? {
+    return users.get(name);            // an absent key gives null, never a crash
 }
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
-    List<Shape> shapes = [new Circle(2.0), new Rect(3.0, 4.0)];
-    for (Shape s in shapes) {
-        Output.printLine("area = {area(s)}");
-    }
+    var users = ["ann" => "Ann"];
+    string? user = findUser(users, "bob");
+    Output.printLine(user?.upperCase() ?? "no such user");
 }
 ```
+
+Forget the `?.` and the program does not compile:
+
+```text
+type error at 17:36: cannot call method `upperCase` of optional `string?`; use `?.` for null-safe access or unwrap with `!`
+  [E-OPT-USE]
+```
+
+The same mistake in PHP 8.6 runs, prints an empty string and a deprecation notice, and exits 0.
+
+## What Phorj stands for
+
+- **A complete language, not a toy.** Phorj aims to be a fully featured, general-purpose language:
+  web servers, databases, concurrency, native binaries and the tooling around them. It is not a PHP
+  runtime and not a PHP dialect.
+- **PHP is the starting point, not the ceiling.** What PHP gets right stays; what breaks sound design
+  changes, syntax included. An experienced PHP developer should recognise the concepts on day one.
+- **Built to help the PHP community.** `phg transpile` lets a team adopt Phorj one file at a time and
+  keep deploying on the PHP they already run. `phg lift` brings existing PHP code onto a typed
+  foundation. The bridge works in both directions, so nobody is stranded.
+- **Better is measured, not claimed.** Speed, memory, safety and clarity each have a bar to beat PHP
+  on. Where Phorj is not there yet, it is written down in [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) and
+  the [roadmap](ROADMAP.md), not hidden.
+
+The longer version is in [`VISION.md`](VISION.md).
+
+## What makes it different
+
+- **One program, three engines, one output.** A tree-walking interpreter (the reference), a bytecode
+  VM with a Cranelift JIT, and the program transpiled to PHP must print the same bytes and fail the
+  same way. Differential tests enforce it on every example.
+- **A bridge to PHP in both directions.** `phg transpile` turns Phorj into plain PHP you can deploy
+  anywhere PHP 8.5+ runs. `phg lift` turns existing PHP into a Phorj draft that you review and finish.
+- **Native when you want it.** `phg build` produces a single executable with no runtime to install.
+- **Tooling included.** A language server (VS Code and JetBrains), formatter, test runner, debugger,
+  package manager and an HTTP server (`phg serve`).
+
+## Try it
+
+- **In your browser:** the [playground](https://tmessaoudi-official.github.io/phorj/) runs Phorj and
+  its PHP output side by side.
+- **On your machine:** prebuilt binaries for Linux x86_64, macOS (Intel and Apple Silicon) and
+  Windows x86_64 are on the [rolling `dev` release](https://github.com/tmessaoudi-official/phorj/releases/tag/dev).
+
+```sh
+tar xzf phg-linux-x86_64.tar.gz
+./phg run hello.phg
+```
+
+## How is Phorj built?
+
+By one developer, part-time since June 2026, with AI as a pair programmer, under a strict
+discipline: every change must pass the differential tests across all engines against a real PHP,
+lints run with warnings denied, and no new feature starts while a serious bug is open. The rules
+the AI works under are public in [`CLAUDE.md`](CLAUDE.md).
+
+It is written in Rust with a small, vetted dependency set (15 crates, 10 in the default build; see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
 
 ---
 
