@@ -89,9 +89,10 @@ fn subst(ty: &Ty, b: &HashMap<String, OpKind>) -> OpKind {
     }
 }
 
-/// True when the `match` pattern `p` binds `name`. Such a name is untyped here (the checker forbids
-/// shadowing a local, E-SHADOW-LOCAL), so an arm whose body is just that name says nothing.
-fn binds(p: &Pattern, name: &str) -> bool {
+/// True when the `match` pattern `p` binds no name. A bound name is untyped where the join is
+/// computed (outside the arm's scope), and `expr_kind` reads `k + 1` as `Int` even when `k` is a
+/// `decimal`, so an arm that binds anything is left out of the join.
+fn binds_nothing(p: &Pattern) -> bool {
     match p {
         Pattern::Wildcard(_)
         | Pattern::Int(..)
@@ -99,11 +100,11 @@ fn binds(p: &Pattern, name: &str) -> bool {
         | Pattern::Decimal { .. }
         | Pattern::Str(..)
         | Pattern::Bool(..)
-        | Pattern::Null(_) => false,
-        Pattern::Binding { name: n, .. } => n == name,
-        Pattern::Type { binding, .. } => binding.as_deref() == Some(name),
-        Pattern::Variant { fields, .. } => fields.iter().any(|f| binds(f, name)),
-        Pattern::Struct { fields, .. } => fields.iter().any(|f| binds(&f.pat, name)),
+        | Pattern::Null(_) => true,
+        Pattern::Binding { .. } => false,
+        Pattern::Type { binding, .. } => binding.is_none(),
+        Pattern::Variant { fields, .. } => fields.iter().all(binds_nothing),
+        Pattern::Struct { fields, .. } => fields.iter().all(|f| binds_nothing(&f.pat)),
     }
 }
 
@@ -120,12 +121,12 @@ impl Transpiler {
             _ => OpKind::Other,
         }
     }
-    /// [`Self::branches_kind`] over the arms, minus an arm whose body is a name it binds (`A(k) => k`;
-    /// see [`binds`]). Every other arm takes part, so arms of different kinds still give `Other`.
+    /// [`Self::branches_kind`] over the arms whose pattern binds nothing (see [`binds_nothing`]); the
+    /// checker makes every arm's type agree, so those arms decide it, and none left gives `Other`.
     pub(super) fn branches_kind_of_arms(&self, arms: &[MatchArm]) -> OpKind {
         self.branches_kind(
             arms.iter()
-                .filter(|a| !matches!(&a.body, Expr::Ident(n, _) if binds(&a.pattern, n)))
+                .filter(|a| binds_nothing(&a.pattern))
                 .map(|a| &a.body),
         )
     }

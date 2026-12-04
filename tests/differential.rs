@@ -5290,6 +5290,19 @@ function main(): void {
     );
 }
 
+/// UNTYPED-CHECKED-OPERAND: a `match` value's kind comes only from arms that bind nothing. `A(k) =>
+/// k + 1` with a `decimal` `k` reads as `Int` outside the arm (the arithmetic kind trusts the one
+/// typed operand), which disagreed with the `decimal` default arm and left `r` untyped: PHP printed
+/// `r * 2` as the float `4.5` where the native legs print `4.50`.
+#[test]
+fn match_value_kind_ignores_arms_that_bind_names() {
+    agree_out_php(
+        r#"import Core.Output; enum Dm { A(decimal n), B(decimal n) } #[Entry(kind: EntryKind.Cli)] function main() -> void { Dm m = new A(1.25d); var r = match (m) { A(k) => k + 1, default => 2.5d }; var z = r * 2; Output.printLine("{z}"); }"#,
+        "4.50\n",
+        "match_value_kind_ignores_arms_that_bind_names",
+    );
+}
+
 /// UNTYPED-CHECKED-OPERAND: `var x = f()?` is not typed from the `Result`'s type arguments. `?` is
 /// duck-typed (DEC-329.3): a program's own `enum Result<E, T>` puts the `Success` payload second, so
 /// reading the first argument made `x + 1` a PHP string concatenation (`411`, not `42`).
