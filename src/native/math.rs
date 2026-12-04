@@ -1,3 +1,4 @@
+use super::math_libm::math_log2;
 use super::*;
 use crate::types::Ty;
 use crate::value::Value;
@@ -284,14 +285,6 @@ math_unary!(math_log1p, ln_1p, "log1p");
 math_unary!(math_expm1, exp_m1, "expm1");
 math_unary!(math_deg_to_rad, to_radians, "degToRad");
 math_unary!(math_rad_to_deg, to_degrees, "radToDeg");
-// `log2` uses `x.log(2.0)` (= ln(x)/ln(2)) — the SAME formula as the PHP emitter `log($x, 2)` — so the
-// three backends agree bit-for-bit. `x.log2()` (a direct libm call) could differ by a ULP from PHP.
-fn math_log2(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Float(x)] => Ok(Value::Float(x.log(2.0))),
-        _ => Err("Math.log2 expects (float)".into()),
-    }
-}
 fn math_atan2(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Float(y), Value::Float(x)] => Ok(Value::Float(y.atan2(*x))),

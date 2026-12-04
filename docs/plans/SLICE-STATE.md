@@ -14,7 +14,7 @@
 > in the "left the queue" paragraph of § DEFECT QUEUE. New PENDING: DEC-590 (non-UTF-8 process input; the native/PHP
 > split is disclosed as KNOWN_ISSUES NONUTF8-PROCESS-INPUT). OWED: no gate runs a `Process`/`Environment` program under
 > PHP except `tests/cli_argv.rs`, which is how PROCESS-ARGS-PHP-SCOPE hid. Next: the remaining P1 quick wins
-> (R9-AE-4 FIXED 2026-11-23; R9-CJ-1 FIXED 2026-12-03; R9-K4).
+> (R9-AE-4 FIXED 2026-11-23; R9-CJ-1 and R9-K4 FIXED 2026-12-03).
 >
 > **▶ 2026-11-20 — TOOLCHAIN IN DOCKER (plan `docs/plans/2026-11-19-dockerize.plan.md`, developer directive 2026-11-19).** Every gate, git hook and CI gating job now runs in the `docker/Dockerfile` image through `scripts/dk`; the host needs docker (with its compose plugin), bash, git and coreutils. Infrastructure, not a feature row: ruled to run before TRY-UNWRAP-OPERAND, which followed and was FIXED 2026-11-20 (plan `docs/plans/2026-11-20-try-unwrap-operand.plan.md`). DONE: CI 44649680637 on `148a5717` is green in the image except `gate-php86`, red on `trim_default_set` alone (DEC-588, PENDING). Open: the G-8 microbench ratchet has not yet measured in the container (load); the `completeness-reviewer.md` command lines await the developer (agent definition).
 >
@@ -561,7 +561,6 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | R9-AE-14 CALL-DEPTH-VS-PHP | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-14 | P1; awaits a ruling — does not block | the 4096 call-depth bound faults where PHP runs deeper: raise it, quarantine deep recursion, or disclose it (Conflicts, item 2). No register row yet. |
 | R9-AE-2 SPLITONCE-EMPTY-SEPARATOR | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-2 | P1 | native succeeds, PHP throws `ValueError`; row 9 flagged the fault kind as a decision (Conflicts, item 9). |
 | R9-AE-12 MATCH-ARM-AFTER-CATCHALL | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-12 | P1 | the transpiled PHP of a `match` with an arm after a catch-all does not parse. |
-| R9-K4 MATH-LOG2 | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth K4 | P1 | last-digit differences from PHP's libm (116 of 400 inputs). |
 | R9-K5 MATH-ATANH | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth K5 | P1 | last-digit differences from PHP's libm. |
 | R9-K3 FLOAT-TIE-PRINT | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth K3 | P1 | an exact-tie float prints a different last digit on the PHP leg. |
 | R9-CJ-2 MATH-ROUND-NONFINITE | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-2 (= AE-6) | P1 | NaN, infinities and huge values: natives saturate, PHP warns and wraps; row 9 flagged the contract as a decision (Conflicts, item 9). |
@@ -691,6 +690,11 @@ unrenamed (`Cannot redeclare`); an `#[Entry]` function named `exec` was defined 
 regression `parse_int_accepts_the_most_negative_int_on_every_leg`) left the queue: `__phorj_parse_int` detected a clamped
 `(int)` by negating the cast value, and `-PHP_INT_MIN` is a float, so `String.parseInt("-9223372036854775808")` was null
 on the PHP leg only; it now compares the printed cast value with the input's canonical form (sign kept, `-0` → `0`).
+R9-K4 MATH-LOG2 (2026-12-03, same plan step; regression `math_log2_matches_php_log_base_two_on_every_leg`) left the
+queue: the native `Math.log2` computed ln(x)/ln(2) believing PHP's `log($x, 2)` does, but PHP calls C `log2()` for base
+2, so natively `Math.log2` of 2^29 printed `29.000000000000004` and 111 of 400 random inputs differed from the PHP leg;
+the native leg now calls `f64::log2` (0 of 400 differ on 8.6 and 8.5). The native leg moved, not the PHP emit: the
+comment it replaces stated the intent was to equal PHP's `log($x, 2)`, and C `log2` is the exact one.
 
 **Left the queue at ratification (2026-11-17):** STATIC-COMPOSITION-PARITY (its five items FIXED; its open remainder is
 DECOMPOSED-PARENT-TRAITS); DEV-PRERELEASE-FROM-BRANCH (accepted by the developer 2026-11-07); `Expr::New` inside an

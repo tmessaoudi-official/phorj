@@ -4940,6 +4940,33 @@ function main(): void {
     );
 }
 
+/// R9-K4 MATH-LOG2: the native `Math.log2` computed `ln(x) / ln(2)` on the claim that PHP's
+/// `log($x, 2)` does the same, but PHP calls C `log2()` for base 2: natively `Math.log2` of 2^29
+/// printed `29.000000000000004` where PHP prints `29`, and 111 of 400 random inputs differed in the
+/// last digit. Exact powers of two pin it on any platform (C `log2` is exact there); `3.0` is the
+/// glibc digit string, and the edges must agree too.
+#[test]
+fn math_log2_matches_php_log_base_two_on_every_leg() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Math;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("{Math.log2(536870912.0)} {Math.log2(2147483648.0)}");
+    Output.printLine("{Math.log2(140737488355328.0)} {Math.log2(4611686018427387904.0)}");
+    Output.printLine("{Math.log2(0.5)} {Math.log2(1.0)} {Math.log2(3.0)}");
+    Output.printLine("{Math.log2(0.0)} {Math.log2(-1.0)} {Math.log2(5e-324)}");
+}
+"#,
+        "29 31\n47 62\n-1 0 1.584962500721156\n-inf NaN -1074\n",
+        "math_log2_matches_php_log_base_two_on_every_leg",
+    );
+}
+
 /// TRY-UNWRAP-OPERAND: programs that already ran now type their `var x = f()?` local, so it must behave
 /// exactly as before outside arithmetic — a subclass payload keeps its runtime class through `with`, hooks
 /// and `instanceof`; an interface payload dispatches; an optional, a bool, a string, a float and a list

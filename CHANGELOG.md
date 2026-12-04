@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Math.log2` of a power of two is exact, and equals the PHP leg (R9-K4)
+
+`Math.log2(536870912.0)` (2^29) printed `29.000000000000004` natively and `29` in transpiled PHP: the native leg
+computed ln(x)/ln(2), while PHP's `log($x, 2)` calls C `log2()`. The native leg now calls `log2` too; 111 of 400 random
+inputs used to differ from the PHP leg in the last digit, none do now. Programs printing `Math.log2` results see the
+corrected digits.
+
 ### Fixed — `String.parseInt` accepts the most negative `int` on the PHP leg (R9-CJ-1)
 
 `String.parseInt("-9223372036854775808")` returned the value natively and `null` in transpiled PHP: the PHP helper
