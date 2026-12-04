@@ -57,10 +57,14 @@ impl Transpiler {
             } => {
                 let v = self.emit_expr(inner)?;
                 self.declare(name);
-                self.declare_kind(name, kind_of_type(ty)); // UNTYPED-CHECKED-OPERAND
-                                                           // DEC-329.3: `?` is DUCK-TYPED (any Result-shaped enum), and variant classes are
-                                                           // enum-scoped — so the `Failure` test covers EVERY enum declaring one (sorted for
-                                                           // determinism; a single owner — the common case — is a single `instanceof`).
+                let kind = match kind_of_type(ty) {
+                    OpKind::Other => self.propagate_kind(inner),
+                    k => k,
+                };
+                self.declare_kind(name, kind); // UNTYPED-CHECKED-OPERAND
+                                               // DEC-329.3: `?` is DUCK-TYPED (any Result-shaped enum), and variant classes are
+                                               // enum-scoped — so the `Failure` test covers EVERY enum declaring one (sorted for
+                                               // determinism; a single owner — the common case — is a single `instanceof`).
                 let mut fail_owners: Vec<&String> = self
                     .variant_fields
                     .keys()
@@ -156,6 +160,8 @@ impl Transpiler {
                 self.push_scope();
                 if let Some(name) = bind {
                     self.declare(name);
+                    // UNTYPED-CHECKED-OPERAND: `if (var x = opt)` binds the non-null payload.
+                    self.declare_kind(name, self.operand_kind(cond));
                 }
                 for st in then_block {
                     self.emit_stmt(st)?;
@@ -379,13 +385,15 @@ impl Transpiler {
             } => {
                 use crate::ast::DestructurePat;
                 let e = self.emit_expr(init)?;
+                let kinds = self.destructure_kinds(pat, init); // UNTYPED-CHECKED-OPERAND
                 let tmp = format!("__phorj_d{}", self.tmp);
                 self.tmp += 1;
                 self.line(&format!("${tmp} = {e};"));
                 match pat {
                     DestructurePat::Struct { fields, .. } => {
-                        for f in fields {
+                        for (f, k) in fields.iter().zip(kinds) {
                             self.declare(&f.binding);
+                            self.declare_kind(&f.binding, k);
                             self.line(&format!("${} = ${tmp}->{};", f.binding, f.field));
                         }
                     }
@@ -403,8 +411,10 @@ impl Transpiler {
                         }
                         let targets: Vec<String> = binders
                             .iter()
-                            .map(|(name, _)| {
+                            .zip(kinds)
+                            .map(|((name, _), k)| {
                                 self.declare(name);
+                                self.declare_kind(name, k);
                                 format!("${name}")
                             })
                             .collect();
@@ -415,8 +425,10 @@ impl Transpiler {
                     DestructurePat::Tuple { binders, .. } => {
                         let targets: Vec<String> = binders
                             .iter()
-                            .map(|(_, name, _)| {
+                            .zip(kinds)
+                            .map(|((_, name, _), k)| {
                                 self.declare(name);
+                                self.declare_kind(name, k);
                                 format!("${name}")
                             })
                             .collect();
@@ -433,9 +445,14 @@ impl Transpiler {
     /// …`), or a bare expression.
     pub(super) fn emit_for_clause(&mut self, s: &Stmt) -> Result<String, String> {
         Ok(match s {
-            Stmt::VarDecl { name, init, .. } => {
+            Stmt::VarDecl { ty, name, init, .. } => {
                 let e = self.emit_expr(init)?;
                 self.declare(name);
+                let kind = match kind_of_type(ty) {
+                    OpKind::Other => self.expr_kind(init),
+                    k => k,
+                };
+                self.declare_kind(name, kind); // UNTYPED-CHECKED-OPERAND
                 format!("${name} = {e}")
             }
             Stmt::Assign { target, value, .. } => {

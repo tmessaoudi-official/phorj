@@ -42,6 +42,7 @@ impl Transpiler {
         for (ps, _) in &plan {
             for p in ps {
                 self.declare(&p.name);
+                self.declare_kind(&p.name, kind_of_type(&p.ty)); // UNTYPED-CHECKED-OPERAND
             }
         }
         // The native order (plan row 4c item 4): every promoted param across the plan, then the

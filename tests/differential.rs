@@ -5180,6 +5180,7 @@ fn checked_ops_type_match_locals_if_values_and_one_sided_powers() {
     for expr in [
         "mv * 4",
         "pv * 4",
+        "qv * 4",
         "(if (c) { big } else { 1 }) * 4",
         "(if (c) { big } else { 1 }) + big",
         "(match (c) { true => big, default => 1 }) - (0 - big)",
@@ -5190,12 +5191,60 @@ fn checked_ops_type_match_locals_if_values_and_one_sided_powers() {
         "sv * 4",
     ] {
         let src = format!(
-            r#"import Core.Output; import Core.Result.Success; enum Two {{ A(int n), B(int n) }} class Holder<T> {{ public T v; constructor(T v) {{ this.v = v; }} }} function wrap(int n): Result<int, string> {{ return new Success(n); }} function prop(int n): Result<int, string> {{ bool c = true; int big = n; int mv = match (c) {{ true => big, default => 1 }}; Holder<int> h = new Holder(2); int pv = wrap(n)?; Two t = new A(big); var sv = match (t) {{ A(k) => k, default => 0 }}; Output.printLine("before"); int r = {expr}; Output.printLine("{{r}}"); return new Success(pv); }} #[Entry(kind: EntryKind.Cli)] function main() -> void {{ discard prop(4611686018427387904); }}"#
+            r#"import Core.Output; import Core.Result.Success; enum Two {{ A(int n), B(int n) }} class Holder<T> {{ public T v; constructor(T v) {{ this.v = v; }} }} function wrap(int n): Result<int, string> {{ return new Success(n); }} function prop(int n): Result<int, string> {{ bool c = true; int big = n; int mv = match (c) {{ true => big, default => 1 }}; Holder<int> h = new Holder(2); int pv = wrap(n)?; var qv = wrap(n)?; Two t = new A(big); var sv = match (t) {{ A(k) => k, default => 0 }}; Output.printLine("before"); int r = {expr}; Output.printLine("{{r}}"); return new Success(pv); }} #[Entry(kind: EntryKind.Cli)] function main() -> void {{ discard prop(4611686018427387904); }}"#
         );
         let pkg = with_pkg(&src);
         assert_eq!(pre_fault_stdout(cmd_run_exit(&pkg)), "before\n", "{expr}");
         agree_err_php(&src);
     }
+    // A constructor parameter, a property `set` parameter, a promoted-parameter constructor, the
+    // explicit constructor of a multi-parent ancestor (`emit_synth_construct`) and a C-`for` init
+    // local, each destructuring binder (tuple, typed tuple, list, struct) and an `if (var x = opt)`
+    // bind are typed as well. Each prints the product: storing it in an `int` property would make
+    // PHP throw a TypeError, a fault that hides the missing helper.
+    for (body, printed) in [
+        ("C c = new C(big); Output.printLine(\"{c.raw}\");", ""),
+        // `new C(1)` prints its own `4` first.
+        (
+            "C c = new C(1); c.v = big; Output.printLine(\"{c.raw}\");",
+            "4\n",
+        ),
+        ("D d = new D(big); Output.printLine(\"{d.n}\");", ""),
+        ("P p = new P(big); Output.printLine(\"{p.r}\");", ""),
+        (
+            "for (mutable int i = big; i > 0; i = 0) { int r = i * 4; Output.printLine(\"{r}\"); }",
+            "",
+        ),
+        (
+            "for (mutable var i = big; i > 0; i = 0) { int r = i * 4; Output.printLine(\"{r}\"); }",
+            "",
+        ),
+        ("var (a, b) = (big, 1); int r = a * 4; Output.printLine(\"{r}\");", ""),
+        ("(int a, int b) = (big, 1); int r = a * 4; Output.printLine(\"{r}\");", ""),
+        ("var (s, n) = pair(big); int r = n * 4; Output.printLine(\"{s}{r}\");", ""),
+        ("var (s, n) = (\"x\", big); int r = n * 4; Output.printLine(\"{s}{r}\");", ""),
+        ("List<int> xs = [big, 1]; var [a, b] = xs else { return; } int r = a * 4; Output.printLine(\"{r}\");", ""),
+        ("Pt p = new Pt(big, 1); var Pt { x, y } = p; int r = x * 4; Output.printLine(\"{r}\");", ""),
+        (
+            "H<(int, int)> h = new H((big, 1)); (int a, int b) = h.v; int r = a * 4; Output.printLine(\"{r}\");",
+            "",
+        ),
+        ("int? o = big; if (var x = o) { int r = x * 4; Output.printLine(\"{r}\"); }", ""),
+    ] {
+        let src = format!(
+            r#"import Core.Output; class C {{ public mutable int raw; constructor(int n) {{ Output.printLine("{{n * 4}}"); this.raw = n; }} int v {{ get => this.raw; set(int n) {{ Output.printLine("{{n * 4}}"); this.raw = n; }} }} }} class D {{ constructor(public int n) {{ Output.printLine("{{n * 4}}"); }} }} open class P {{ public int r; constructor(int n) {{ Output.printLine("{{n * 4}}"); this.r = n; }} }} open class Q {{ }} class M extends P, Q {{ }} class Pt {{ constructor(public int x, public int y) {{}} }} class H<T> {{ public T v; constructor(T v) {{ this.v = v; }} }} function pair(int n): (string, int) {{ return ("s", n); }} #[Entry(kind: EntryKind.Cli)] function main() -> void {{ int big = 4611686018427387904; Output.printLine("before"); {body} }}"#
+        );
+        let pkg = with_pkg(&src);
+        let pre = format!("before\n{printed}");
+        assert_eq!(pre_fault_stdout(cmd_run_exit(&pkg)), pre, "{body}");
+        agree_err_php(&src);
+    }
+    // A tuple literal is read position by position, never as its first element's kind.
+    agree_out_php(
+        r#"import Core.Output; #[Entry(kind: EntryKind.Cli)] function main() -> void { var (f, n) = (1.5, 2); var (s, m) = ("ab", 2); string t = s + "c"; Output.printLine("{f * 2.0} {n * 3} {t} {m + 1}"); }"#,
+        "3 6 abc 3\n",
+        "destructured mixed tuple",
+    );
     let src = r#"package Main;
 import Core.Output;
 import Core.Runtime.Entry;

@@ -564,7 +564,7 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | R9-AE-11 BASE64-DECODE-STRICTNESS | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-11 | P1 | padding and whitespace are accepted differently from `base64_decode($s, true)`; row 9 flagged the direction as a decision (Conflicts, item 9). |
 | R9-AE-8 SORT-FLOAT-ZERO-NAN | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-8 (+ CJ-5) | P1 | `List.sort` orders -0.0 and NaN differently from PHP's `<=>`. |
 | R9-CJ-4 CSV-TRAILING-CR | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-4 | P1 | a field ending in `\r` has a different length on the PHP leg. |
-| GENERIC-OPERAND-CHECKED-ARITH | found 2026-12-03 closing UNTYPED-CHECKED-OPERAND (a context probe) | P1 (proposed) | `Holder<int> h; h.v * big` faults natively and prints a float on PHP: `generic_member_kind` keeps a type argument only when it is `decimal`, so an int field read off a generic instantiation is untyped and `+`, `-`, `*` take the bare operator (`**` routes on one typed operand, so only `h.v ** h.v` is still bare there). |
+| GENERIC-OPERAND-CHECKED-ARITH | found 2026-12-03 closing UNTYPED-CHECKED-OPERAND (a context probe) | P1 (proposed) | `Holder<int> h; h.v * big` faults natively and prints a float on PHP: `generic_member_kind` keeps a type argument only when it is `decimal`, so an int field read off a generic instantiation is untyped and `+`, `-`, `*` take the bare operator (`**` routes on one typed operand, so only `h.v ** h.v` is still bare there). A `var` local initialized from such a read (`var x = h.v`) is untyped the same way (a `var (a, b)` binder is not: the checker fills its type). |
 | HARNESS-PHP-NOTICES-HIDDEN | found 2026-12-03 while fixing FLOAT-POW-ZERO-NEGATIVE | P2 (proposed) | `php_n_args` in `tests/differential.rs` adds `display_errors=stderr` whenever it loads bcmath with `-d` (the cloud host runner), so a PHP notice or deprecation on stdout never reaches the compared output there; plain `php -n` (the toolchain image) prints it. No program output differs, but it hides defects of that class. |
 | R9-AE-7 MAP-KEY-INT-COERCION | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-7; KNOWN_ISSUES (the Maps key-coercion notes) | P1; re-probe owed | an integer-like `string` key comes back as an `int` on the PHP leg, so using it as a `string` is a TypeError there while native runs. Disclosed as a caveat ("use plain string keys when transpiling", KNOWN_ISSUES' Maps notes) but never queued; row 9 graded it P2 (Conflicts, items 1 and 4). |
 | R9-AE-10 BYTE-NATIVES-LOSSY | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-10 | P1; re-probe owed | by rule 1's letter (row 9 graded it P2: Conflicts, item 1): U+FFFD natively, the raw byte in PHP. |
@@ -735,8 +735,13 @@ checked helper only for an operand it can type, and a local declared from a `mat
 type, an `if`/`match` value had none, and `**` needed both operands typed. So `int mv = match …; mv * 4` printed a
 float and exited 0 on PHP where every native leg faults, and a float zero to a negative power through such an operand
 still printed the notice. Both special `VarDecl` arms now record the kind, an `if`/`match` value takes the kind its
-branches agree on (arms that bind a name are skipped), and `**` routes on one typed operand. Left over and queued:
-GENERIC-OPERAND-CHECKED-ARITH, HARNESS-PHP-NOTICES-HIDDEN.
+branches agree on (an arm whose body is a name its own pattern binds is skipped), and `**` routes on one typed operand,
+Float tried first. A follow-up swept every `declare` site of the transpiler: constructor, property `set` and
+synthesized-constructor parameters, the C-`for` init local, destructuring binders and the `if (var x = opt)` bind
+were untyped too (a constructor case faulted on PHP only through a `TypeError` on the typed property, which is why the
+regression prints the product instead of storing it); all now record their kind. Left over and queued:
+GENERIC-OPERAND-CHECKED-ARITH (which also covers a binder whose initializer is a generic read),
+HARNESS-PHP-NOTICES-HIDDEN.
 
 **Left the queue at ratification (2026-11-17):** STATIC-COMPOSITION-PARITY (its five items FIXED; its open remainder is
 DECOMPOSED-PARENT-TRAITS); DEV-PRERELEASE-FROM-BRANCH (accepted by the developer 2026-11-07); `Expr::New` inside an

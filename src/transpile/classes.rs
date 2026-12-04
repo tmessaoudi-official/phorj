@@ -347,6 +347,7 @@ impl Transpiler {
                         self.push_scope();
                         for p in params {
                             self.declare(&p.name);
+                            self.declare_kind(&p.name, kind_of_type(&p.ty)); // UNTYPED-CHECKED-OPERAND
                         }
                         if let Some(args) = parent_args {
                             self.line(&format!("parent::__construct({args});"));
@@ -396,6 +397,7 @@ impl Transpiler {
                         self.indent += 1;
                         self.push_scope();
                         self.declare(&p.name);
+                        self.declare_kind(&p.name, kind_of_type(&p.ty)); // UNTYPED-CHECKED-OPERAND
                         for s in body {
                             self.emit_stmt(s)?;
                         }

@@ -89,10 +89,9 @@ fn subst(ty: &Ty, b: &HashMap<String, OpKind>) -> OpKind {
     }
 }
 
-/// True when a `match` pattern introduces no name. A bound name is untyped here (the checker forbids
-/// shadowing a local, E-SHADOW-LOCAL), so an arm that reads one would make the join `Other`; the
-/// arms that bind nothing are typed in the enclosing scope, and the checker makes every arm agree.
-fn binds_nothing(p: &Pattern) -> bool {
+/// True when the `match` pattern `p` binds `name`. Such a name is untyped here (the checker forbids
+/// shadowing a local, E-SHADOW-LOCAL), so an arm whose body is just that name says nothing.
+fn binds(p: &Pattern, name: &str) -> bool {
     match p {
         Pattern::Wildcard(_)
         | Pattern::Int(..)
@@ -100,11 +99,11 @@ fn binds_nothing(p: &Pattern) -> bool {
         | Pattern::Decimal { .. }
         | Pattern::Str(..)
         | Pattern::Bool(..)
-        | Pattern::Null(_) => true,
-        Pattern::Type { binding, .. } => binding.is_none(),
-        Pattern::Variant { fields, .. } => fields.iter().all(binds_nothing),
-        Pattern::Struct { fields, .. } => fields.iter().all(|f| binds_nothing(&f.pat)),
-        Pattern::Binding { .. } => false,
+        | Pattern::Null(_) => false,
+        Pattern::Binding { name: n, .. } => n == name,
+        Pattern::Type { binding, .. } => binding.as_deref() == Some(name),
+        Pattern::Variant { fields, .. } => fields.iter().any(|f| binds(f, name)),
+        Pattern::Struct { fields, .. } => fields.iter().any(|f| binds(&f.pat, name)),
     }
 }
 
@@ -121,13 +120,57 @@ impl Transpiler {
             _ => OpKind::Other,
         }
     }
-    /// [`Self::branches_kind`] over the arms whose pattern binds nothing (see [`binds_nothing`]).
+    /// [`Self::branches_kind`] over the arms, minus an arm whose body is a name it binds (`A(k) => k`;
+    /// see [`binds`]). Every other arm takes part, so arms of different kinds still give `Other`.
     pub(super) fn branches_kind_of_arms(&self, arms: &[MatchArm]) -> OpKind {
         self.branches_kind(
             arms.iter()
-                .filter(|a| binds_nothing(&a.pattern))
+                .filter(|a| !matches!(&a.body, Expr::Ident(n, _) if binds(&a.pattern, n)))
                 .map(|a| &a.body),
         )
+    }
+    /// UNTYPED-CHECKED-OPERAND: one kind per binder of a destructuring, in binder order. A struct
+    /// field takes its declared kind, a list binder the list's element kind, a tuple binder its type.
+    pub(super) fn destructure_kinds(
+        &self,
+        pat: &crate::ast::DestructurePat,
+        init: &Expr,
+    ) -> Vec<OpKind> {
+        use crate::ast::DestructurePat;
+        match pat {
+            DestructurePat::Struct {
+                type_name, fields, ..
+            } => fields
+                .iter()
+                .map(|f| self.lookup_field_kind(type_name, &f.field))
+                .collect(),
+            DestructurePat::List { binders, .. } => {
+                let elem = match unwrap_optional(self.expr_kind(init)) {
+                    OpKind::List(e) => *e,
+                    _ => OpKind::Other,
+                };
+                vec![elem; binders.len()]
+            }
+            // The checker fills each `var (a, b)` binder's type from its tuple position (DEC-288).
+            DestructurePat::Tuple { binders, .. } => binders
+                .iter()
+                .map(|(ty, _, _)| ty.as_ref().map_or(OpKind::Other, kind_of_type))
+                .collect(),
+        }
+    }
+    /// UNTYPED-CHECKED-OPERAND: the kind of `var x = e?`, the `Success` payload: `Result<T, E>`'s
+    /// `T`. `Other` for any other Result-shaped enum (`?` is duck-typed, DEC-329.3), including a
+    /// program's own class named `Result`, whose type parameters may be in another order.
+    pub(super) fn propagate_kind(&self, inner: &Expr) -> OpKind {
+        match self.expr_kind(inner) {
+            OpKind::Wrapped(parts)
+                if !self.classes.contains("Result")
+                    && matches!(parts.first(), Some(OpKind::Class(c)) if c == "Result") =>
+            {
+                parts.get(1).cloned().unwrap_or(OpKind::Other)
+            }
+            _ => OpKind::Other,
+        }
     }
 
     /// The kind of an operand the checker proves NON-null — an arithmetic or negation operand, an
