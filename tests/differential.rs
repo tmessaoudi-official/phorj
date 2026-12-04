@@ -6551,6 +6551,107 @@ function key(): string { return "k"; }
     agree_out_php(src, "42\n7\nk\n", "php_builtin_function_name_collision");
 }
 
+/// PHP-BUILTIN-FN-COLLISION — `getopt` is a PHP internal function the hand-curated DEC-420 list never
+/// named, so `function getOpt()` ran natively and its PHP leg died `Cannot redeclare function getOpt()`.
+/// Every call shape that names the function goes through the mangle: a direct call, a call inside an
+/// interpolation, a first-class reference passed to a higher-order function, a bare value binding and a
+/// pipe; an OVERLOADED `count` exercises the overload dispatcher, which is a free function too.
+#[test]
+fn a_function_named_after_any_php_internal_function_runs_on_the_php_leg() {
+    let src = r#"import Core.Output;
+function getOpt(int n): int { return n * 3; }
+function strRev(string s): string { return s + "!"; }
+function count(int n): int { return n; }
+function count(string s): int { return 7; }
+function applyTwice(int x, (int) => int f): int { return f(f(x)); }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  Output.printLine("{getOpt(1)}");
+  Output.printLine("{applyTwice(1, getOpt)}");
+  var g = getOpt;
+  Output.printLine("{g(4)}");
+  Output.printLine("{5 |> getOpt}");
+  Output.printLine(strRev("a"));
+  Output.printLine("{count(2)} {count("x")}");
+}"#;
+    agree_out_php(
+        src,
+        "3\n9\n12\n15\na!\n2 7\n",
+        "php_internal_function_name_collision",
+    );
+}
+
+/// The same collision in a PROJECT, where the transpiler emits `namespace … { }` blocks. A function
+/// declared inside a namespace never collides with a global PHP function, so its definition is emitted
+/// unmangled, and every call to it must stay unmangled too (a bare same-namespace call, a qualified
+/// cross-package call, a bare function import, a first-class reference). Found while fixing
+/// PHP-BUILTIN-FN-COLLISION: a `Main` function named `count` was defined `count` and called `count_()`,
+/// and `let` (DEC-594) stayed unrenamed in a namespace, where PHP 8.6 still prints `Deprecated:`. Both
+/// modes now rename the leaf at every site, `use function \Main\…` included.
+#[test]
+fn builtin_named_functions_in_a_namespaced_project_run_on_the_php_leg() {
+    let main_src = r#"package Main;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Acme.Util;
+import Acme.Util.getOpt as pick;
+function count(int n): int { return n + 1; }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("{count(1)}");
+    Output.printLine("{Util.getOpt(2)}");
+    Output.printLine("{pick(3)}");
+    var c = count;
+    Output.printLine("{c(10)}");
+}
+"#;
+    let lib_src = r#"package Acme.Util;
+function count(int c): int { return c * 2; }
+function let(int c): int { return c; }
+function getOpt(int n): int { return count(let(n)) + 100; }
+"#;
+    let entry = write_plain_project(
+        "builtin_ns",
+        &[("main.phg", main_src), ("Acme/Util/Util.phg", lib_src)],
+    );
+    project_agrees_php(&entry, "2\n104\n106\n11\n", "builtin_named_fns_namespaced");
+}
+
+/// The mangle set must cover every GLOBAL internal function of the gating PHP, or a newer PHP brings a
+/// `Cannot redeclare` back silently (8.6 added `clamp`; the hand list missed `getopt` for months). Only
+/// names a Phorj function can spell are checked: no `_` (Phorj names are camelCase, E-NAME-CASE) and no
+/// `\` (a namespaced internal function cannot collide with a global user one).
+#[test]
+fn every_internal_function_of_the_oracle_php_is_mangled() {
+    let Some(php) = php_or_gate("every_internal_function_of_the_oracle_php_is_mangled") else {
+        return;
+    };
+    let out = Command::new(&php)
+        .args(php_n_args(&php))
+        .args([
+            "-r",
+            r#"foreach (get_defined_functions()["internal"] as $f) { echo $f, "\n"; }"#,
+        ])
+        .output()
+        .expect("php runs");
+    assert!(out.status.success(), "php failed: {out:?}");
+    let names = String::from_utf8(out.stdout).expect("utf-8 names");
+    assert!(
+        names.lines().count() > 500,
+        "too few internal functions listed: {names}"
+    );
+    let missing: Vec<&str> = names
+        .lines()
+        .filter(|n| !n.contains('_') && !n.contains('\\'))
+        .filter(|n| !phorj::php_names::is_php_builtin_function_name(n))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "internal functions of {php} the mangle set does not cover (add them to \
+         src/lift/lifter/php_internal_functions.txt): {missing:?}"
+    );
+}
+
 /// Write a throwaway multi-package project whose construction sites sit at the SAME byte offset in
 /// every file. `files` is `(relative path under src/, source)`, entry FIRST; each file shorter up to
 /// `needle` gets a comment line spliced after its package line, so the alignment is computed, not a

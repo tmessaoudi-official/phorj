@@ -100,10 +100,10 @@ impl Transpiler {
             }
             // A resolved cross-package call carries a mangled (`\`-bearing) name → emit it
             // fully-qualified (leading `\`). A bare name (same-`Main`-namespace call) stays bare.
+            // DEC-420: mangled iff the leaf collides with a PHP builtin — same helper as the definition.
             if self.namespaced && name.contains('\\') {
-                return Ok(format!("\\{name}({argv})"));
+                return Ok(format!("\\{}({argv})", php_free_fn_name(name)));
             }
-            // DEC-420: mangled iff the name collides with a PHP builtin — same helper as the definition.
             return Ok(format!("{}({argv})", php_free_fn_name(name))); // free function
         }
         if let Expr::Member { .. } = callee {

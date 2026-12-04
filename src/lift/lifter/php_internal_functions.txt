@@ -117,7 +117,9 @@ chmod
 chop
 chown
 chr
+chroot
 chunk_split
+clamp
 class_alias
 class_exists
 class_implements
@@ -1408,6 +1410,7 @@ stream_bucket_append
 stream_bucket_make_writeable
 stream_bucket_new
 stream_bucket_prepend
+stream_clear_errors
 stream_context_create
 stream_context_get_default
 stream_context_get_options
@@ -1429,6 +1432,7 @@ stream_get_transports
 stream_get_wrappers
 stream_is_local
 stream_isatty
+stream_last_errors
 stream_register_wrapper
 stream_resolve_include_path
 stream_select
@@ -1440,6 +1444,7 @@ stream_set_write_buffer
 stream_socket_accept
 stream_socket_client
 stream_socket_enable_crypto
+stream_socket_get_crypto_status
 stream_socket_get_name
 stream_socket_pair
 stream_socket_recvfrom

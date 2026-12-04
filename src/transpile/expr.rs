@@ -710,10 +710,10 @@ impl Transpiler {
         } else if self.funcs.contains(name) {
             // Bare named-function reference in value position — PHP 8.1 first-class callable.
             // Reuses the same FQN logic as emit_call: cross-package mangled names get a leading `\`.
+            // DEC-420: the reference must name the SAME symbol the definition emitted.
             if self.namespaced && name.contains('\\') {
-                format!("\\{name}(...)")
+                format!("\\{}(...)", php_free_fn_name(name))
             } else {
-                // DEC-420: the reference must name the SAME symbol the definition emitted.
                 format!("{}(...)", php_free_fn_name(name))
             }
         } else {

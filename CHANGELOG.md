@@ -6,6 +6,20 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a function named after ANY PHP internal function runs on the PHP leg (PHP-BUILTIN-FN-COLLISION)
+
+A user `function getOpt()` ran natively and its transpiled PHP died `Cannot redeclare function getOpt()`: the DEC-420
+rename (`count` → `count_`) covered only a hand-picked ~160 names, and 231 single-word internal functions were missing.
+The set is now `src/lift/lifter/php_internal_functions.txt`, the list the lifter already reads (php-8.5.11's
+`get_defined_functions()["internal"]`, extensions included), plus PHP 8.6.0's `clamp` and `chroot` and its three new
+`stream_*` functions; reserved words and the DEC-594 words stay listed by hand. A drift test fails when the gating PHP
+reports a global internal function the set lacks. Three splits found fixing it: in a project's namespaced emit a
+`Main` function named after a builtin was defined unrenamed and called renamed, and was `use function`-imported into
+every other namespace under its bare name, shadowing the builtin there; a `let` function stayed unrenamed inside a
+namespace (PHP 8.6 deprecates it there too); an overloaded `count` emitted an unrenamed dispatcher. Every site now
+renames the leaf in both the flat and the namespaced emit. Generated PHP changes: functions with such names gain a
+trailing `_`, now in projects too.
+
 ### Fixed — the forward PHP is exported on the host runner only; the PC's forward probe is unchanged (F3 follow-up)
 
 F3 made `scripts/toolchain.env` export `PHORJ_FORWARD_PHPS = php<FORWARD_PHP_MINOR>` wherever the machine has that

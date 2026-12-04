@@ -45,12 +45,16 @@ pub(super) fn php_scoped_variant_name(enum_name: &str, variant: &str) -> String 
 ///
 /// **Both the definition and every call site must route through here**, or the mangle turns one fatal
 /// (`Cannot redeclare function count()`) into a different one (`Call to undefined function count_()`).
-/// The three sites are: the definition (`emit_function_named`), the call (`emit_call`), and the
-/// first-class-callable reference (`name(...)`).
+/// The sites are: the definition (`emit_function_named`) and an overload set's dispatcher
+/// (`emit_overload_set`), the call (`emit_call`), the first-class-callable reference (`name(...)`) and
+/// the `use function \Main\…` import of each other namespace block (`program_emit`).
 ///
-/// Only the LAST segment is considered and rewritten: a namespaced `Acme\Util\count` does not collide
-/// with the global builtin at all, but keeping the mangle keyed on the leaf means the definition and the
-/// call agree no matter which form each site happens to hold.
+/// Only the LAST segment is considered and rewritten, and it is rewritten in the namespaced (project)
+/// emission too: a namespaced `Acme\Util\count` does not collide with the global builtin, but every
+/// `Main` function is also `use function`-imported into each other namespace block, where a bare
+/// `count` would hijack the builtin the emitted code calls there, and PHP 8.6 deprecates `let`/`is`
+/// even namespaced (DEC-594). Keying on the leaf in both modes keeps the definition, every call, every
+/// reference and every `use function` line on one name.
 ///
 /// METHODS are never passed here — a `count()` method on a class is perfectly legal PHP.
 pub(super) fn php_free_fn_name(name: &str) -> String {

@@ -8,8 +8,10 @@
 //! The scan runs over the LIFTED draft rather than the PHP AST, so it needs no knowledge of which builtins
 //! the lifter mapped: whatever survives as a free call to a PHP internal function is, by construction,
 //! unmapped. `php_internal_functions.txt` is `get_defined_functions()["internal"]` from the php-8.5.11
-//! oracle (1637 names, every extension that build loads); a user cannot declare a function with one of
-//! these names in PHP, so a free call to one that is not declared in the draft is never a user function.
+//! oracle (every extension that build loads) plus the PHP 8.6.0 build's additions, 1642 names, read
+//! through [`crate::php_names::php_internal_function_names`] (the transpiler's DEC-420 mangle reads the
+//! same set); a user cannot declare a function with one of these names in PHP, so a free call to one
+//! that is not declared in the draft is never a user function.
 
 use crate::token::TokenKind;
 use std::collections::HashSet;
@@ -20,10 +22,7 @@ use std::sync::OnceLock;
 fn internal_functions() -> &'static HashSet<&'static str> {
     static SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
     SET.get_or_init(|| {
-        let mut set: HashSet<&'static str> = include_str!("php_internal_functions.txt")
-            .lines()
-            .filter(|l| !l.is_empty())
-            .collect();
+        let mut set = crate::php_names::php_internal_function_names().clone();
         set.insert("empty");
         set
     })

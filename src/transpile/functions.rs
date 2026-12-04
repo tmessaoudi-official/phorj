@@ -37,14 +37,18 @@ impl Transpiler {
             .collect();
         // In namespaced mode a top-level function is declared inside its `namespace` block, so emit
         // only its trailing segment (`Acme\Util\compute` ⇒ `compute`). Methods keep their name.
-        // DEC-420: a FREE function whose name is a PHP builtin is emitted mangled, and every call site
-        // routes through the same helper so the two cannot disagree.
+        // DEC-420: a FREE function whose name is a PHP builtin is emitted mangled, in BOTH modes, and
+        // every call site routes through the same helper so the two cannot disagree.
         let mangled;
         let disp = match name_override {
             Some(n) => n,
-            None if self.namespaced && !is_method => last_segment(&f.name),
             None if !is_method => {
-                mangled = php_free_fn_name(&f.name);
+                let base = if self.namespaced {
+                    last_segment(&f.name)
+                } else {
+                    &f.name
+                };
+                mangled = php_free_fn_name(base);
                 &mangled
             }
             None => &f.name,
@@ -160,10 +164,13 @@ impl Transpiler {
                 std::cmp::Ordering::Equal
             }
         });
-        let disp = if self.namespaced && !is_method {
-            leaf.clone()
-        } else {
+        // DEC-420: a free dispatcher is named like any free function (the bodies are `…__ovl_N`).
+        let disp = if is_method {
             name.to_string()
+        } else if self.namespaced {
+            php_free_fn_name(&leaf)
+        } else {
+            php_free_fn_name(name)
         };
         // Statics-B: a static overload set's dispatcher must itself be `static` (so `Class::m(args)`
         // is not a "non-static method called statically" fatal), and its branches call the mangled

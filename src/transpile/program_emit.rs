@@ -294,7 +294,8 @@ impl Transpiler {
                         continue;
                     }
                     if *is_fn {
-                        self.line(&format!("use function \\Main\\{name};"));
+                        // DEC-420: the same mangled name the `Main` definition carries.
+                        self.line(&format!("use function \\Main\\{};", php_free_fn_name(name)));
                     } else {
                         self.line(&format!("use \\Main\\{name};"));
                     }
