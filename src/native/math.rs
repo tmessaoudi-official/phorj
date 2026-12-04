@@ -443,7 +443,7 @@ pub(crate) fn math_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(math_pow),
             lift_from: &["pow"],
-            php: |a| format!("pow({}, {})", parg(a, 0), parg(a, 1)),
+            php: |a| format!("__phorj_float_pow({}, {})", parg(a, 0), parg(a, 1)),
         },
         NativeFn {
             // `Math.integerPower(int, int) -> int` — integer power as a value (the `**` operator's named twin,

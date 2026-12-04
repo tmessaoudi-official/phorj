@@ -36,7 +36,7 @@
 //! ## The count was wrong three times
 //!
 //! DEC-377 said **168**; DEC-412 corrected to **149 real**; the audited figure was **165**, and it is
-//! **196** as of R9-AE-1 (`__phorj_checked_pow`: `**` and `Math.integerPower` fault on a negative exponent and on overflow where PHP returns a float); **195** as of DEC-575 (row 4h added `__phorj_inits`, the per-class initializer-chain dispatcher: PHP has no field-initializer expressions and never chains constructors); **194** as of DEC-561 (DEC-560 added `__phorj_checked_rem` and `__phorj_substring`, DEC-561 `__phorj_verify_password`; DEC-557 reached 191; DEC-348 added six lock helpers, DEC-347 two streaming-lines helpers,
+//! **197** as of FLOAT-POW-ZERO-NEGATIVE (`__phorj_float_pow`: float `**` and `Math.pow` of a zero base to a negative power return +-inf without PHP 8.4+'s deprecation notice); **196** as of R9-AE-1 (`__phorj_checked_pow`: `**` and `Math.integerPower` fault on a negative exponent and on overflow where PHP returns a float); **195** as of DEC-575 (row 4h added `__phorj_inits`, the per-class initializer-chain dispatcher: PHP has no field-initializer expressions and never chains constructors); **194** as of DEC-561 (DEC-560 added `__phorj_checked_rem` and `__phorj_substring`, DEC-561 `__phorj_verify_password`; DEC-557 reached 191; DEC-348 added six lock helpers, DEC-347 two streaming-lines helpers,
 //! DEC-494/496/487/489/472 the charset, accent-fold, sleep, word-wrap and process rows, DEC-554 the
 //! three typed-match helpers, DEC-557 the structural `__phorj_eq`). The number moves whenever a
 //! helper is added, which is fine; what must never drift again is the number stated here versus the
@@ -45,7 +45,7 @@
 //! table, and is asserted by the test below. `__phorj_unwrap` appears in comments but was inlined at
 //! M3 S2.5 and is not a helper.
 //!
-//! ## Bucket 1 — semantic necessity (76)
+//! ## Bucket 1 — semantic necessity (77)
 //!
 //! `checked_*` PHP overflows int→float instead of faulting · `dec_*` bcmath fixed-point, PHP has no
 //! decimal · `float_*` `round_*` `trunc` `div` `rem` `add` PHP's rounding/division differ at the edges ·
@@ -68,7 +68,7 @@
 //!   `__phorj_dec_fmt` `__phorj_dec_mul` `__phorj_dec_of` `__phorj_dec_rem`
 //!   `__phorj_dec_round` `__phorj_dec_scale` `__phorj_dec_sub` `__phorj_dec_to_int`
 //!   `__phorj_dec_to_int_exact` `__phorj_dec_unscaled` `__phorj_div` `__phorj_eq`
-//!   `__phorj_float`
+//!   `__phorj_float` `__phorj_float_pow`
 //!   `__phorj_float_to_int` `__phorj_float_to_int_exact` `__phorj_index` `__phorj_index_of`
 //!   `__phorj_json_build` `__phorj_json_decode` `__phorj_json_encode` `__phorj_json_encode_pretty`
 //!   `__phorj_json_parse_lines` `__phorj_json_pretty` `__phorj_json_stringify_lines` `__phorj_kind`
@@ -192,6 +192,7 @@ const HELPER_BUCKETS: &[(&str, u8)] = &[
     ("__phorj_eq", 1),
     ("__phorj_find", 2),
     ("__phorj_float", 1),
+    ("__phorj_float_pow", 1),
     // DEC-468 — accent folding. Bucket 2: `strtr` alone would do it, but the map is a 190-entry
     // literal generated from `crate::fold_accents::FOLD`, so the alternative is emitting 4 kB of
     // array literal at every call site. PHP's nearest native, `iconv(…,'ASCII//TRANSLIT',…)`, is an

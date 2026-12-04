@@ -5118,6 +5118,57 @@ function main(): void {
     }
 }
 
+/// FLOAT-POW-ZERO-NEGATIVE: a float zero to a negative power is +-inf on every leg, but PHP 8.4+ also
+/// printed "Deprecated: Power of base 0 and negative exponent" on stdout for bare `**` and `pow`. The
+/// signs follow IEEE 754 `pow`: -inf only for -0.0 to a negative odd integer; -1.5 and -2.0 are not
+/// odd integers, and -inf is not one (`is_finite`). Ordinary values pin that the helper's float path
+/// still returns PHP's `**`. `php_n_args` sends notices to stderr where bcmath is loaded by `-d`, which
+/// hides this one, so the PHP leg is run again with `display_errors=1` (stdout, as plain `php -n`).
+#[test]
+fn float_zero_to_a_negative_power_prints_no_php_notice() {
+    let src = r#"package Main;
+import Core.Output;
+import Core.Math;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    float z = 0.0;
+    float nz = -0.0;
+    Output.printLine("{z ** -1.0} {nz ** -1.0} {z ** -2.0} {nz ** -2.0} {nz ** -1.5} {nz ** -3.0}");
+    Output.printLine("{Math.pow(z, -1.0)} {Math.pow(nz, -3.0)} {Math.pow(nz, -4.0)} {nz ** -(z ** -1.0)}");
+    Output.printLine("{2.0 ** 0.5} {2.0 ** 10.0} {z ** 0.0} {z ** 2.0} {nz ** 3.0} {Math.pow(9.0, 0.5)}");
+}
+"#;
+    let expected =
+        "inf -inf inf inf inf -inf\ninf -inf inf inf\n1.4142135623730951 1024 1 0 -0 3\n";
+    let label = "float_zero_to_a_negative_power_prints_no_php_notice";
+    agree_out_php(src, expected, label);
+    let Some(php) = php_or_gate(label) else {
+        return;
+    };
+    let path = std::env::temp_dir().join(format!("phorj_fpz_{}.php", std::process::id()));
+    std::fs::write(
+        &path,
+        cli::cmd_transpile(&with_pkg(src)).expect("transpile ok"),
+    )
+    .unwrap();
+    let out = Command::new(&php)
+        .args(php_n_args(&php))
+        .args(["-d", "display_errors=1", "-d", "display_startup_errors=0"])
+        .arg(&path)
+        .output()
+        .expect("spawn php");
+    let _ = std::fs::remove_file(&path);
+    assert!(out.status.success(), "{label}: php exited non-zero");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        expected,
+        "{label}: php stdout with notices on"
+    );
+}
+
 /// TRY-UNWRAP-OPERAND: programs that already ran now type their `var x = f()?` local, so it must behave
 /// exactly as before outside arithmetic — a subclass payload keeps its runtime class through `with`, hooks
 /// and `instanceof`; an interface payload dispatches; an optional, a bool, a string, a float and a list

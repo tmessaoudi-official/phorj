@@ -328,8 +328,7 @@ impl Transpiler {
                         }
                         // `Math.gcd`/`numberFormat` erase to gated `__phorj_*` helpers (M-NUM S4):
                         // gmp is absent under `php -n`, and `number_format` is single-sourced with the
-                        // Rust kernel to dodge PHP's `-0`/locale quirks. The rest of `Core.Math` erases
-                        // to a same-named PHP builtin (no helper).
+                        // Rust kernel (`-0`/locale quirks); the two powers too. Rest: a PHP builtin.
                         if nat.module == "Core.Math" {
                             match nat.name {
                                 "gcd" => self.gates.uses_math_gcd = true,
@@ -337,6 +336,7 @@ impl Transpiler {
                                 "lcm" => self.gates.uses_math_lcm = true,
                                 "numberFormat" => self.gates.uses_math_number_format = true,
                                 "integerPower" => self.gates.uses_checked_pow = true,
+                                "pow" => self.gates.uses_float_pow = true,
                                 _ => {}
                             }
                         }

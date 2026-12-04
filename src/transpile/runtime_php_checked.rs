@@ -1,6 +1,7 @@
 //! The PHP leg's checked integer helpers. phorj int arithmetic faults on overflow (DEC-255) where
 //! bare PHP silently promotes to float, so `+`/`-`/`*`/negation, `%` by `-1` (DEC-560) and `**`
-//! (R9-AE-1) go through `__phorj_checked_*` when both operands are statically `int`.
+//! (R9-AE-1) go through `__phorj_checked_*` when both operands are statically `int`. `**` on two
+//! floats and `Math.pow` go through `__phorj_float_pow` (FLOAT-POW-ZERO-NEGATIVE).
 
 use super::*;
 
@@ -60,6 +61,23 @@ impl Transpiler {
                 crate::value::faults::FAULT_INT_OVERFLOW
             ));
             self.line("return $r;");
+            self.indent -= 1;
+            self.line("}");
+        }
+        if self.gates.uses_float_pow {
+            // FLOAT-POW-ZERO-NEGATIVE: a zero base to a negative power is +-inf on every leg (IEEE 754
+            // `pow`: -inf only for -0.0 to a negative odd integer), but PHP 8.4+ `**`/`pow` also print
+            // a deprecation notice on stdout. This returns the value without it; every other pair is
+            // PHP's own `**`, which never faults on floats. Shared by float `**` and `Math.pow`.
+            self.line("function __phorj_float_pow($a, $b) {");
+            self.indent += 1;
+            self.line("if ($a == 0 && $b < 0) {");
+            self.indent += 1;
+            self.line("$odd = is_finite($b) && floor($b) == $b && fmod($b, 2.0) != 0.0;");
+            self.line("return ($odd && fdiv(1.0, $a) < 0) ? -INF : INF;");
+            self.indent -= 1;
+            self.line("}");
+            self.line("return $a ** $b;");
             self.indent -= 1;
             self.line("}");
         }

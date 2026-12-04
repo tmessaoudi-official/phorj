@@ -205,13 +205,20 @@ impl Transpiler {
                     return Ok(format!("{bs}{helper}({l}, {r})"));
                 }
                 // R9-AE-1: INT `**` faults on a negative exponent and on overflow; bare PHP `**` returns
-                // a float for both. A float operand keeps the bare operator (C `pow`, no fault).
-                if matches!(op, BinaryOp::Pow)
-                    && self.operand_kind(lhs) == OpKind::Int
-                    && self.operand_kind(rhs) == OpKind::Int
-                {
-                    self.gates.uses_checked_pow = true;
-                    return Ok(format!("{bs}__phorj_checked_pow({l}, {r})"));
+                // a float for both. FLOAT `**` of a zero base to a negative power prints PHP 8.4+'s
+                // deprecation notice (FLOAT-POW-ZERO-NEGATIVE).
+                if matches!(op, BinaryOp::Pow) {
+                    match (self.operand_kind(lhs), self.operand_kind(rhs)) {
+                        (OpKind::Int, OpKind::Int) => {
+                            self.gates.uses_checked_pow = true;
+                            return Ok(format!("{bs}__phorj_checked_pow({l}, {r})"));
+                        }
+                        (OpKind::Float, OpKind::Float) => {
+                            self.gates.uses_float_pow = true;
+                            return Ok(format!("{bs}__phorj_float_pow({l}, {r})"));
+                        }
+                        _ => {}
+                    }
                 }
                 if matches!(op, BinaryOp::Eq | BinaryOp::NotEq) {
                     return Ok(self.emit_eq(lhs, rhs, l, r, matches!(op, BinaryOp::NotEq)));

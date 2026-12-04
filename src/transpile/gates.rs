@@ -233,6 +233,9 @@ pub(in crate::transpile) struct HelperGates {
     /// R9-AE-1: an int `**` or `Math.integerPower` was emitted → `__phorj_checked_pow` faults on a
     /// negative exponent and on overflow, where bare PHP returns a float.
     pub(in crate::transpile) uses_checked_pow: bool,
+    /// FLOAT-POW-ZERO-NEGATIVE: a float `**` or `Math.pow` was emitted → `__phorj_float_pow` returns
+    /// +-inf for a zero base and a negative exponent without PHP 8.4+'s deprecation notice.
+    pub(in crate::transpile) uses_float_pow: bool,
     /// DEC-560: `String.substring` was emitted → `__phorj_substring` throws when the byte-indexed slice
     /// splits a multibyte character (PHP's `substr` returns the broken bytes, phorj faults).
     pub(in crate::transpile) uses_substring: bool,

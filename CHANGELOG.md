@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — float `**` and `Math.pow` of a zero base print no PHP deprecation notice (FLOAT-POW-ZERO-NEGATIVE)
+
+`0.0 ** -1.0` prints `inf` on `phg run`, but the transpiled PHP also printed `Deprecated: Power of base 0 and negative
+exponent is deprecated` on stdout under PHP 8.4 and later, for bare `**` and for `pow`. Float `**` and `Math.pow` now
+go through `__phorj_float_pow`, which returns `inf` or `-inf` (IEEE 754: `-inf` only for `-0.0` to a negative odd
+integer) without the notice, and PHP's own `**` for every other pair.
+
 ### Fixed — `phg lift` keeps PHP's `default`-last rule for `match` (LIFT-MATCH-DEFAULT-ORDER)
 
 PHP tries a `match`'s `default` arm only after every other arm, wherever it is written:
@@ -17,7 +24,8 @@ phorj's `match` takes the first arm that matches, so it returned `d`. The lifter
 On `phg run`, `2 ** -1` faults with `negative exponent` and `2 ** 63` with `integer overflow`, but the transpiled PHP
 printed `0.5` and a rounded float and exited 0; `1 ** 5000000000` printed `1` where phorj rejects an exponent past
 `u32::MAX`. Both forms now go through `__phorj_checked_pow`, which faults in the same order, and an integer `**`
-result keeps its type in the transpiler, so `(b ** 62) * 4` faults on overflow too. A `float ** float` is unchanged.
+result keeps its type in the transpiler, so `(b ** 62) * 4` faults on overflow too. A `float ** float` keeps PHP's
+`**` (see FLOAT-POW-ZERO-NEGATIVE for its zero-base case).
 
 ### Fixed — a `match` with an arm after its catch-all transpiles to valid PHP (R9-AE-12)
 
