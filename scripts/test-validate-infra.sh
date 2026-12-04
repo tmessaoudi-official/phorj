@@ -113,11 +113,14 @@ minor_case "a workflow php-minor the Dockerfile does not name FAILS" .github/wor
 minor_case "compose's default service on the floor, not the oracle, FAILS" compose.yaml '0,/"8.6"/s//"8.5"/' 'compose\.yaml.*dev.*8\.5.*8\.6' dev
 minor_case "a compose image tag that is not its PHP_MINOR FAILS" compose.yaml 's/phorj-dev:php8.5/phorj-dev:php8.6/' 'compose\.yaml.*dev85.*image' tag
 minor_case "the image action's default on the floor FAILS" .github/actions/img/action.yml 's/"8.6"/"8.5"/' 'action\.yml.*default.*8\.5' act
-printf '#!/usr/bin/env bash\nservice=dev image=phorj-dev:php8.6 php_ver=""\n' > "$R/scripts/dk"; chmod +x "$R/scripts/dk"
+printf '#!/usr/bin/env bash\nservice=dev image=phorj-dev:php8.6 php_ver=""\ncase "$1" in\n  8.6) service=dev ;;\n  8.5) service=dev85 image=phorj-dev:php8.5 ;;\nesac\n' > "$R/scripts/dk"; chmod +x "$R/scripts/dk"
 ( cd "$R" && git add -A && git -c user.email=t@t -c user.name=t commit -qm x ) 2>/dev/null
 out=$(cd "$R" && bash "$TOOL" 2>&1); rc=$?
-[[ $rc -eq 0 ]] && grep -qE 'PHP minors match docker/Dockerfile \| 7/7' <<<"$out" && ok "scripts/dk's default image is compared too" || bad "dk default image not compared: $out"
-minor_case "scripts/dk's default image on the floor FAILS" scripts/dk 's/php8.6/php8.5/' 'scripts/dk default image.*php8\.5' dk
+[[ $rc -eq 0 ]] && grep -qE 'PHP minors match docker/Dockerfile \| 10/10' <<<"$out" && ok "scripts/dk's default image and its --php arms are compared too" || bad "dk default image or arms not compared: $out"
+minor_case "scripts/dk's default image on the floor FAILS" scripts/dk '0,/php8.6/s//php8.5/' 'scripts/dk default image.*php8\.5' dk
+minor_case "a scripts/dk --php arm for a minor the Dockerfile does not name FAILS" scripts/dk 's/8.5) service=dev85 image=phorj-dev:php8.5/8.4) service=dev85 image=phorj-dev:php8.4/' 'scripts/dk --php 8\.4 arm' dkarm
+minor_case "a scripts/dk --php arm whose image is another minor FAILS" scripts/dk 's/image=phorj-dev:php8.5 ;;/image=phorj-dev:php8.6 ;;/' 'scripts/dk --php 8\.5 arm image' dkimg
+minor_case "the scripts/dk arm selecting compose's dev on the floor FAILS" scripts/dk 's/8.6) service=dev ;;/8.5) service=dev ;;/' "scripts/dk --php 8\\.5 arm \\(compose's dev\\)" dkdev
 R2="$TMP/minors-dark"; cp -a "$R" "$R2"; rm "$R2/compose.yaml" "$R2/.github/workflows/g.yml" "$R2/.github/actions/img/action.yml" "$R2/scripts/dk"
 ( cd "$R2" && git add -A && git -c user.email=t@t -c user.name=t commit -qm x ) 2>/dev/null
 out=$(cd "$R2" && bash "$TOOL" 2>&1); rc=$?

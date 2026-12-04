@@ -188,6 +188,16 @@ if [[ -n "$want_minor" ]]; then
   if [[ -f scripts/dk ]]; then
     got="$(sed -nE 's/^service=dev image=(phorj-dev:php[0-9.]+) .*/\1/p' scripts/dk | head -n1)"
     minor_cmp "scripts/dk default image (compose's dev)" "${got:-none found}" "phorj-dev:php$want_minor"
+    # Each `--php X.Y)` arm: the one selecting compose's dev must be the oracle; any other must be the floor, with the
+    # image tag of its own minor (`8.5) service=dev85 image=phorj-dev:php8.5 ;;`).
+    while read -r lbl svc img; do
+      if [[ "$svc" == dev ]]; then
+        minor_cmp "scripts/dk --php $lbl arm (compose's dev)" "$lbl" "$want_minor"
+      else
+        minor_cmp "scripts/dk --php $lbl arm ($svc)" "$lbl" "$floor_minor"
+        minor_cmp "scripts/dk --php $lbl arm image" "${img:-none found}" "phorj-dev:php$lbl"
+      fi
+    done < <(sed -nE 's/^[[:space:]]*([0-9]+\.[0-9]+)\) service=([A-Za-z0-9_]+)( image=(phorj-dev:php[0-9.]+))?.*/\1 \2 \4/p' scripts/dk)
   fi
   for f in "${YML_FILES[@]:-}"; do
     [[ -n "$f" && -f "$f" ]] || continue

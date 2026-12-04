@@ -50,7 +50,7 @@
 | # | Step | Size | State | Evidence | Files |
 |---|------|------|-------|----------|-------|
 | 0 | Secure R9-AE-4 (`fix(transpile): a number with a trailing newline is not a number on the PHP leg`) | S | done | cc443044 | src/transpile/runtime_php.rs tests/differential.rs |
-| 1 | PHP 8.6 floor: 1a DEC-588 + DEC-594 built; 1b DEC-595 + DEC-596 built and certified 2026-12-03 (see Fragile); 1c image, CI, host resolver, docs BUILT 2026-12-03 on the cloud branch (CI's `gate` + `gate-php85` and the PC perf rebaseline outstanding, Needs input) | M | doing | - | src/native/registry_modules/trim_ascii.rs src/php_names.rs src/checker/common.rs docker/** .github/workflows/** compose.yaml scripts/dk scripts/toolchain.env scripts/validate-infra.sh .claude/cloud-setup.sh |
+| 1 | PHP 8.6 floor: 1a DEC-588 + DEC-594 built; 1b DEC-595 + DEC-596 built and certified 2026-12-03 (see Fragile); 1c image, CI, host resolver, docs BUILT 2026-12-03 on the cloud branch (outstanding: CI's `gate` + `gate-php85` green, the PC perf rebaseline (Needs input), and the forward probe, deferred until an 8.7 image exists) | M | doing | - | src/native/registry_modules/trim_ascii.rs src/php_names.rs src/checker/common.rs docker/** .github/workflows/** compose.yaml scripts/dk scripts/toolchain.env scripts/validate-infra.sh .claude/cloud-setup.sh |
 | 2 | Rulings session for the PENDING rows blocking P0/P1 | M | todo | - | docs/research/full-audit/raw/C-decisions.md |
 | 3 | Defect burn, bridge defects first, plus the census ratchet | L | todo | - | - |
 | 4 | First stable pre-release | M | todo | - | - |
@@ -68,7 +68,9 @@
   below 1.0 lands in `_owed` and is disclosed (Invariant 18, never re-baselined to hide a loss); (3) a plain push, whose
   leg then compares 8.6 with 8.6. The out-of-image fallback `MICROBENCH_PHP_IMAGE` default (`php:8.5-cli` in
   `scripts/microbench.sh` and `scripts/microbench-gate.sh`) moves to `php:8.6-cli` in the same commit as (2), since it
-  must name the comparator the baseline was recorded on.
+  must name the comparator the baseline was recorded on. Step (1) labelling itself `docker php:8.5-cli` inside `dev85`
+  is [Inferred: `scripts/microbench-gate.sh` sets `MICROBENCH_PHP_BIN=$PHORJ_PHP` when docker is unusable and then takes
+  the image's `PHORJ_PHP_SOURCE`, which `docker/Dockerfile` derives from `PHP_MINOR`; not executed in the cloud].
 ### Needs research
 - The PHP 8.6 features the survey found untracked (partial function application, readonly property defaults,
   `#[\Override]` on constants, the URI builders, the stream-error and polling APIs): which belong in the gap
@@ -101,7 +103,11 @@
   transpile-floor statements that stay true (the floor IS still 8.5: INVARIANTS, UNIFIED-SPEC, FEATURES) and dated
   measurements (KNOWN_ISSUES, the archives) were left as written. `.claude/skills/domain-phorj-php-bridge/SKILL.md`
   and `.claude/agents/backend-parity-reviewer.md` say "the PHP 8.5 floor", still true; the agent definition is not
-  edited from a session. The forward probe is inert until an official 8.7 image exists (Decisions Log, ASSUMED).
+  edited from a session. The forward probe is inert until an official 8.7 image exists (Decisions Log, ASSUMED); in the
+  `dev85` image it still lints the 8.6 forward build against 8.5. CI's `oracle-nightly` runs the differential on
+  8.7-dev, so a `Deprecated:` line 8.7 prints for a program the differential runs (compile-time ones included, since
+  `php` compiles the file it runs) makes that program differ there, in a NON-gating job; the probe's extra reach is
+  every transpilable file, run or not [Inferred: from the job's `cargo test --test differential` step, not observed].
 - Step 1c touchpoints found by grep on 2026-11-30 (NOT exhaustive: `scripts/dk`, `scripts/gate-legs.tsv`, the
   `scripts/test-*` suites and the pre-push hook were not searched): `docker/Dockerfile` (`ARG PHP_MINOR=8.5`,
   `ARG FORWARD_PHP_MINOR=8.6`; `.claude/cloud-setup.sh` reads `PHP_MINOR` from it), `.github/workflows/ci.yml` (job

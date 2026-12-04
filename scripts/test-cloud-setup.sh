@@ -301,6 +301,20 @@ want="$(cd "$D" && env -u PHORJ_PHP PATH="$TMP/dkshim:/usr/bin:/bin" bash -c 'so
 dkrun env -u PHORJ_PHP scripts/dk showphp
 check "runner=host: dk exports the PHORJ_PHP scripts/toolchain.env resolves (as pre-push does)" \
   '[[ $RC -eq 0 && -n "$want" && "$OUT" == *"PHORJ_PHP=$want"* ]]'
+# toolchain.env reads the oracle minor from docker/Dockerfile, never a literal (step 1c of the php86 plan): a fixture
+# Dockerfile naming 9.9 resolves the php9.9 shim even with a php<oracle> shim first on the PATH, and with no Dockerfile
+# PHORJ_PHP is exported empty (a loud warning), even though this machine has real php builds in /usr/bin.
+TC="$TMP/tc-minor"; mkdir -p "$TC/scripts" "$TC/docker" "$TMP/tcshim"
+cp "$ROOT/scripts/toolchain.env" "$TC/scripts/toolchain.env"
+sed 's/^ARG PHP_MINOR=.*/ARG PHP_MINOR=9.9/' "$ROOT/docker/Dockerfile" >"$TC/docker/Dockerfile"
+for v in 9.9 "$OR" "$FL"; do cp "$TMP/dkshim/php$OR" "$TMP/tcshim/php$v"; done
+tcphp() { (cd "$TC" && env -u PHORJ_PHP PATH="$TMP/tcshim:/usr/bin:/bin" bash -c 'source scripts/toolchain.env; printf "PHP=%s" "${PHORJ_PHP:-unset}"' 2>&1); }
+check "fixture: docker/Dockerfile's oracle minor is not 9.9 (else the next case proves nothing)" '[[ "$OR" != 9.9 ]]'
+check "toolchain.env resolves the minor docker/Dockerfile names (a fixture naming 9.9 resolves php9.9)" \
+  '[[ "$(tcphp)" == *"PHP=$TMP/tcshim/php9.9" ]]'
+rm "$TC/docker/Dockerfile"
+check "no docker/Dockerfile: toolchain.env resolves no oracle and says why" \
+  'o="$(tcphp)"; [[ "$o" == *"PHP=unset" && "$o" == *"no ARG PHP_MINOR"* ]]'
 # "No php<floor>" must be true by construction: a cloud VM has /usr/bin/php<floor> (the hook installs it), so this case read the
 # machine and was red on every cloud pre-push (cloud proof run 2026-11-23, F1). It runs on the closed PATH instead:
 # the shims, then the fixture's system tools plus the three dk and scripts/toolchain.env use (ls, sort, id).
