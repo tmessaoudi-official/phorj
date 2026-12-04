@@ -48,7 +48,7 @@
 | # | Step | Size | State | Evidence | Files |
 |---|------|------|-------|----------|-------|
 | 0 | Secure R9-AE-4 (`fix(transpile): a number with a trailing newline is not a number on the PHP leg`) | S | done | cc443044 | src/transpile/runtime_php.rs tests/differential.rs |
-| 1 | PHP 8.6 floor: 1a DEC-588 + DEC-594 built; 1b DEC-595 + DEC-596 built (certification owed: see Fragile); 1c image, CI, docs, perf rebaseline | M | doing | - | src/native/registry_modules/trim_ascii.rs src/php_names.rs src/checker/common.rs docker/** .github/workflows/** |
+| 1 | PHP 8.6 floor: 1a DEC-588 + DEC-594 built; 1b DEC-595 + DEC-596 built and certified 2026-12-03 (see Fragile); 1c image, CI, docs, perf rebaseline | M | doing | - | src/native/registry_modules/trim_ascii.rs src/php_names.rs src/checker/common.rs docker/** .github/workflows/** |
 | 2 | Rulings session for the PENDING rows blocking P0/P1 | M | todo | - | docs/research/full-audit/raw/C-decisions.md |
 | 3 | Defect burn, bridge defects first, plus the census ratchet | L | todo | - | - |
 | 4 | First stable pre-release | M | todo | - | - |
@@ -69,12 +69,18 @@
   constant pool before treating the five losses one by one.
 ### Fragile
 - `/stack`'s image tagged `php8-5` reports PHP 8.6.0 (2026-11-23): never use it as an 8.5 oracle; phorj's own image is 8.5.13.
-- **Step 1b's certification is UNFINISHED (found 2026-11-30; the note that carried it was overwritten).** The
-  `E-FINALLY-EXIT` commit passed the full gate and three sabotage mutants reddened their tests, but two mutants never
-  gave a result: `jump-never` printed no tally (probably an unused-variable warning, which is a compile error here, so
-  pick a mutant that compiles) and `lambda-finally` was interrupted. The 6C `advisor()` on step 1b never ran. Targets:
-  `src/checker/stmt/jumps.rs`, `src/checker/expr/lambda.rs`, tests in `src/checker/tests/finally_exits.rs`. Do this
-  before step 1c.
+- RESOLVED 2026-12-03 (cloud session, host runner): **step 1b's certification is finished.** The two mutants that
+  gave no result in 2026-11-23's series were re-run, each restored byte-exact (sha-checked) and the restored tree
+  re-run green (8 passed). `jump-never` (`Some(_) => { let _ = base; false }` in `src/checker/stmt/jumps.rs`): 7 passed, 1 failed,
+  `a_break_or_continue_leaving_finally_is_refused`. `lambda-finally` (`src/checker/expr/lambda.rs` copies
+  `finally_loop_base` instead of `take()`): 6 passed, 2 failed, `a_return_inside_a_lambda_written_in_finally_is_legal`
+  and `a_lambda_written_inside_finally_may_loop_and_break`. The earlier `jump-never` attempt's missing tally was not
+  re-established; this mutant keeps `base` in use so it compiles whatever the field's type. A `?` or a `throw` inside
+  a `finally` is outside DEC-595/596 and agrees on every leg: the new error replaces the pending one (VM, tree-walker,
+  PHP 8.5.13 and 8.6, no deprecation), so it is no defect. The lambda is the only expression-level callable boundary
+  (every other `cur_ret` save is an item body; no `Expr`/`Stmt` variant other than `Lambda` holds a body, `Spawn`
+  wraps a call). The lift surface was probed: queue entry LIFT-FINALLY-EXIT (proposed
+  P3, needs a ruling). The 6C `advisor()` ran on this evidence.
 - 2026-11-30: the box had no `target/` and no toolchain image. The first `scripts/dk` call rebuilds the image (about
   6 min), a release build takes about 4 min more; neither is a regression.
 ### Known issues
