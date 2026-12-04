@@ -80,7 +80,7 @@
   PHP 8.5.13 and 8.6, no deprecation), so it is no defect. The lambda is the only expression-level callable boundary
   (every other `cur_ret` save is an item body; no `Expr`/`Stmt` variant other than `Lambda` holds a body, `Spawn`
   wraps a call). The lift surface was probed: queue entry LIFT-FINALLY-EXIT (proposed
-  P3, needs a ruling). The 6C `advisor()` ran on this evidence.
+  P3), its ruling DEC-600 PENDING for step 2. The 6C `advisor()` ran on this evidence.
 - 2026-11-30: the box had no `target/` and no toolchain image. The first `scripts/dk` call rebuilds the image (about
   6 min), a release build takes about 4 min more; neither is a regression.
 ### Known issues
