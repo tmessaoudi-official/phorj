@@ -36,6 +36,7 @@ JSON_OK=0; JSON_N=0
 PIN_OK=0;  PIN_N=0
 EXE_OK=0;  EXE_N=0
 VER_OK=0;  VER_N=0
+PMIN_OK=0; PMIN_N=0
 declare -a FAILED_LINES=()
 
 record_fail() { FAILURES=$((FAILURES + 1)); FAILED_LINES+=("$1"); }
@@ -133,7 +134,7 @@ say "-- tool versions match docker/Dockerfile --"
 if [[ -f docker/Dockerfile ]]; then
   while IFS='=' read -r name want; do
     for f in "${YML_FILES[@]:-}"; do
-      # Workflows only: compose.yaml passes the same names as build-arg OVERRIDES (PHP_MINOR 8.6 for dev86).
+      # Workflows only: compose.yaml passes the same names as build-arg OVERRIDES (PHP_MINOR 8.5 for dev85, the floor).
       [[ -n "$f" && -f "$f" && "$f" == .github/workflows/* ]] || continue
       while IFS= read -r hit; do
         VER_N=$((VER_N + 1))
@@ -150,6 +151,63 @@ if [[ -f docker/Dockerfile ]]; then
   [[ $VER_N -eq 0 ]] && say "  (no workflow restates a Dockerfile version)"
 else
   say "  (no docker/Dockerfile)"
+fi
+
+# ── PHP minors: compose, the workflows and the image action repeat the Dockerfile's as literals ──
+# docker/Dockerfile names the primary oracle (PHP_MINOR) and the second gate (FLOOR_PHP_MINOR, DEC-592). compose.yaml
+# (one service per PHP, the default `dev` on the oracle), a workflow's `php-minor:` and the image action's default
+# cannot read an ARG, so each literal is compared here: a value left behind when the oracle moves (8.5 -> 8.6, php86
+# plan step 1c) would build the wrong PHP under a right-looking name. A Dockerfile that names PHP_MINOR with nothing to
+# compare is a dark check, not a clean one.
+say ""
+say "-- PHP minors match docker/Dockerfile --"
+want_minor="$(sed -n 's/^ARG PHP_MINOR=//p' docker/Dockerfile 2>/dev/null | head -n1)"
+floor_minor="$(sed -n 's/^ARG FLOOR_PHP_MINOR=//p' docker/Dockerfile 2>/dev/null | head -n1)"
+minor_cmp() { # <where> <value> <allowed...>: one comparison
+  local where="$1" got="$2" a; shift 2
+  PMIN_N=$((PMIN_N + 1))
+  for a in "$@"; do [[ -n "$a" && "$got" == "$a" ]] && { PMIN_OK=$((PMIN_OK + 1)); say "  PASS $where = $got"; return; }; done
+  say "  FAIL $where is \"$got\", docker/Dockerfile allows: $*"; record_fail "php-minor FAIL $where: $got not in ($*)"
+}
+if [[ -n "$want_minor" ]]; then
+  if [[ -f compose.yaml ]]; then
+    # One line per service: `<service> <PHP_MINOR or -> <image or ->`, read from the two-space service keys.
+    while read -r svc arg img; do
+      [[ "$arg" == - ]] && continue
+      if [[ "$svc" == dev ]]; then minor_cmp "compose.yaml service dev PHP_MINOR (the default oracle)" "$arg" "$want_minor"
+      else minor_cmp "compose.yaml service $svc PHP_MINOR" "$arg" "$want_minor" "$floor_minor"; fi
+      [[ "$img" == - ]] || minor_cmp "compose.yaml service $svc image tag (phorj-dev:php<its PHP_MINOR>)" "$img" "phorj-dev:php$arg"
+    done < <(awk '
+      /^services:/ { s = 1; next }
+      s && /^[^ #]/ { s = 0 }
+      s && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (svc != "") print svc, (arg == "" ? "-" : arg), (img == "" ? "-" : img); svc = $1; sub(/:$/, "", svc); arg = ""; img = "" }
+      s && /^ +PHP_MINOR:/ { v = $2; gsub(/"/, "", v); arg = v }
+      s && /^    image:/ { img = $2 }
+      END { if (svc != "") print svc, (arg == "" ? "-" : arg), (img == "" ? "-" : img) }' compose.yaml)
+  fi
+  if [[ -f scripts/dk ]]; then
+    got="$(sed -nE 's/^service=dev image=(phorj-dev:php[0-9.]+) .*/\1/p' scripts/dk | head -n1)"
+    minor_cmp "scripts/dk default image (compose's dev)" "${got:-none found}" "phorj-dev:php$want_minor"
+  fi
+  for f in "${YML_FILES[@]:-}"; do
+    [[ -n "$f" && -f "$f" ]] || continue
+    case "$f" in
+      .github/workflows/*)
+        while IFS= read -r hit; do
+          got="$(sed -E "s/^[^:]*:[[:space:]]*php-minor:[[:space:]]*//; s/['\"]//g; s/[[:space:]]+$//" <<<"$hit")"
+          minor_cmp "$f:${hit%%:*} php-minor" "$got" "$want_minor" "$floor_minor"
+        done < <(grep -nE "^[[:space:]]*php-minor:[[:space:]]*['\"]?[0-9]" "$f" || true) ;;
+      .github/actions/*/action.yml)
+        got="$(awk '/^  php-minor:/ { p = 1; next } p && /^  [^ ]/ { p = 0 } p && /^ +default:/ { v = $2; gsub(/["'"'"']/, "", v); print v; exit }' "$f")"
+        [[ -n "$got" ]] && minor_cmp "$f php-minor default (the oracle)" "$got" "$want_minor" ;;
+    esac
+  done
+  if [[ $PMIN_N -eq 0 ]]; then
+    say "  FAIL: docker/Dockerfile names PHP_MINOR=$want_minor and the scan compared ZERO values — the check is dark, not clean"
+    record_fail "php-minor FAIL: scan compared 0 values"
+  fi
+else
+  say "  (no ARG PHP_MINOR in docker/Dockerfile)"
 fi
 
 # ── YAML: parse with python3 (yamllint is absent here; a parse is the load-bearing check) ──────
@@ -210,6 +268,7 @@ say "| bash -n | ${SH_OK}/${SH_N} pass |"
 say "| no pinned php oracle | ${PIN_OK}/${PIN_N} clean |"
 say "| executable in the index | ${EXE_OK}/${EXE_N} pass |"
 say "| tool versions match docker/Dockerfile | ${VER_OK}/${VER_N} pass |"
+say "| PHP minors match docker/Dockerfile | ${PMIN_OK}/${PMIN_N} pass |"
 say "| YAML parse | ${YML_OK}/${YML_N} pass |"
 say "| JSON parse | ${JSON_OK}/${JSON_N} pass |"
 # Report what is TRUE, computed — this row was a hardcoded "SKIPPED — absent from PATH" literal

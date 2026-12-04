@@ -7,16 +7,18 @@
 #                                          fail-closed, so a push needs step 3's oracle;
 #   2. gpg + PyYAML                      — only when absent, from the image's own archive: step 3's trust check needs gpg, and
 #                                          scripts/test-cloud-ready.sh (run by pre-push) imports yaml;
-#   3. PHP 8.5 + bcmath                  — the byte-identity oracle, from packages.sury.org (D2; Ubuntu ships 8.3 and the
+#   3. PHP <PHP_MINOR> + bcmath          — the byte-identity oracle (8.6 since 2026-12-03, DEC-592), from packages.sury.org (D2; Ubuntu ships 8.3 and the
 #                                          Launchpad PPA is being merged into sury). The key file is trusted only when gpg
 #                                          parses it cleanly and it holds exactly ONE key (public or secret) with the
 #                                          pinned fingerprint, and the keyring apt gets is `gpg --export` of that one
 #                                          fingerprint, never the downloaded file; the patch version floats
 #                                          (scripts/validate-infra.sh forbids patch pins);
-#   3b. PHP <FORWARD_PHP_MINOR>          — the forward build (8.6), step 3's package set, from the same sury source, in its own apt call: what
-#                                          `scripts/dk --php 8.6` and scripts/php-forward-probe.sh use here (B2). Not a
-#                                          pre-push need yet, so a failure is a WARN, and it runs LAST (after steps 4-5) so
-#                                          it never spends a needed step's share of the budget; plan step 1c makes 8.6 the oracle;
+#   3b. PHP <FLOOR_PHP_MINOR>            — the compatibility floor (8.5, DEC-592; CI's gate-php85), step 3's package set, from
+#                                          the same sury source, in its own apt call: what `scripts/dk --php 8.5` uses here;
+#   3c. PHP <FORWARD_PHP_MINOR>          — the forward build scripts/php-forward-probe.sh lints on (B2), skipped while it is
+#                                          the oracle's own minor. Neither 3b nor 3c is a pre-push need, so a failure is a
+#                                          WARN, and both run LAST (after steps 4-5) so they never spend a needed step's
+#                                          share of the budget;
 #   4. cargo-nextest                     — a pinned release, sha256-checked (the hooks fall back to cargo test without it);
 #   5. llvm-objcopy                      — checked only: tests/build.rs asserts it; a WARN names the remedy.
 # Rules: a no-op off the cloud (the kit's own test, inline: this runs even when the kit's install failed); idempotent;
@@ -42,6 +44,7 @@ DOCKERFILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docker/Dockerfile"
 dockerfile_arg() { sed -n "s/^ARG $1=//p" "$DOCKERFILE" 2>/dev/null | head -n1; }
 PHP_MINOR="$(dockerfile_arg PHP_MINOR)"
 PHP_PKGS=("php$PHP_MINOR-cli" "php$PHP_MINOR-bcmath" "php$PHP_MINOR-mbstring" "php$PHP_MINOR-sqlite3")
+FLOOR_PHP_MINOR="$(dockerfile_arg FLOOR_PHP_MINOR)"
 FORWARD_PHP_MINOR="$(dockerfile_arg FORWARD_PHP_MINOR)"
 NEXTEST_VER="$(dockerfile_arg NEXTEST_VERSION)"
 NEXTEST_SHA_FOR=0.9.152                               # the version the sha256 below was computed for, 2026-11-19
@@ -129,23 +132,27 @@ php_oracle() {
   rm -rf -- "$t"
 }
 
-php_forward() {
-  local v="$FORWARD_PHP_MINOR" p
-  if [[ -z "$v" ]]; then say WARN "php-forward: no ARG FORWARD_PHP_MINOR in $DOCKERFILE: skipped"; return 0; fi
+# php_extra <label> <ARG name> <minor>: a second PHP beside the oracle (steps 3b and 3c), never a pre-push need.
+php_extra() {
+  local label="$1" arg="$2" v="$3" p
+  if [[ -z "$v" ]]; then say WARN "$label: no ARG $arg in $DOCKERFILE: skipped"; return 0; fi
+  if [[ "$v" == "$PHP_MINOR" ]]; then say INFO "$label: $arg is the oracle's own minor ($v): nothing to install"; return 0; fi
   if p="$(command -v "php$v")" && [[ "$("$p" -m 2>/dev/null | grep -cx bcmath)" != 0 ]]; then
-    say INFO "php-forward: php$v with bcmath already present ($p)"; return 0
+    say INFO "$label: php$v with bcmath already present ($p)"; return 0
   fi
   if [[ ! -f "$P/etc/apt/sources.list.d/php.list" ]]; then
-    say WARN "php-forward: no sury apt source (the php step wrote none): php$v not installed, scripts/dk --php $v refuses"
+    say WARN "$label: no sury apt source (the php step wrote none): php$v not installed, scripts/dk --php $v refuses"
     return 0
   fi
   if apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${PHP_PKGS[@]//php$PHP_MINOR-/php$v-}" \
      && p="$(command -v "php$v")" && [[ "$("$p" -m 2>/dev/null | grep -cx bcmath)" != 0 ]]; then
-    say INFO "php-forward: $p with bcmath installed from sury"
+    say INFO "$label: $p with bcmath installed from sury"
   else
-    say WARN "php-forward: ${PHP_PKGS[*]//php$PHP_MINOR-/php$v-} not installed (output above): scripts/dk --php $v refuses; the oracle is unaffected"
+    say WARN "$label: ${PHP_PKGS[*]//php$PHP_MINOR-/php$v-} not installed (output above): scripts/dk --php $v refuses; the oracle is unaffected"
   fi
 }
+php_floor() { php_extra php-floor FLOOR_PHP_MINOR "$FLOOR_PHP_MINOR"; }
+php_forward() { php_extra php-forward FORWARD_PHP_MINOR "$FORWARD_PHP_MINOR"; }
 
 nextest() {
   if command -v cargo-nextest >/dev/null; then say INFO "nextest: already present ($(command -v cargo-nextest))"; return 0; fi
@@ -178,5 +185,6 @@ timed prereqs prereqs
 timed php php_oracle
 timed nextest nextest
 timed llvm-objcopy objcopy
-timed php-forward php_forward   # last: the one optional step, so it never costs a needed one the shared time budget
+timed php-floor php_floor       # last: the two optional steps, so they never cost a needed one the shared time budget
+timed php-forward php_forward
 exit 0

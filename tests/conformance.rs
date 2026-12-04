@@ -23,7 +23,7 @@ use std::process::Command;
 fn php_bin() -> Option<String> {
     // `PHORJ_SKIP_PHP=1` forces the deterministic Rust-only gate (run == vm, no oracle)
     // regardless of what `php` is on PATH — set by the pre-commit hook. The full PHP-oracle spine
-    // check moves to pre-push (`PHORJ_REQUIRE_PHP=1` against the 8.5 floor).
+    // check moves to pre-push (`PHORJ_REQUIRE_PHP=1` against the 8.6 oracle; CI's `gate-php85` the 8.5 floor).
     if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
         return None;
     }

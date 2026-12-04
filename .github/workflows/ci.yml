@@ -14,7 +14,7 @@ name: CI
 
 # `ccr-*`, `claude/**` and `cloud/**` are cloud-session branches (DEC-569, DEC-577): cloud work never
 # lands on master, so CI runs the gate on them on GitHub's runners, independently of the cloud box (whose
-# pre-push is fail-closed: it needs the PHP 8.5 oracle that .claude/cloud-setup.sh installs).
+# pre-push is fail-closed: it needs the PHP oracle that .claude/cloud-setup.sh installs).
 # scripts/test-cloud-ready.sh, run by pre-push, keeps these patterns from drifting.
 on:
   push:
@@ -39,10 +39,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The image carries the toolchain rust-toolchain.toml pins, PHP 8.5 (the transpile floor) with bcmath,
-      # llvm-objcopy (the host `phg build` tests: without it built_binary_keeps_stdout_written_before_a_fault
-      # fails by design, DEC-530) and cargo-nextest. Testing against the floor is the strict gate; `gate-php86`
-      # below runs the same tests on 8.6, because a PHP default can change between minors (DEC-588, ruled 2026-11-23).
+      # The image carries the toolchain rust-toolchain.toml pins, PHP 8.6 (the oracle, docker/Dockerfile PHP_MINOR;
+      # DEC-592) with bcmath, llvm-objcopy (the host `phg build` tests: without it
+      # built_binary_keeps_stdout_written_before_a_fault fails by design, DEC-530) and cargo-nextest. `gate-php85`
+      # below runs the same tests on the 8.5 compatibility floor, because a PHP default can change between minors
+      # (DEC-588, ruled 2026-11-23).
       - uses: ./.github/actions/phorj-image
         with:
           cache-key: gate
@@ -122,28 +123,28 @@ jobs:
       - name: "cargo test — JIT lib tests"
         run: "scripts/dk cargo test -p phorj --features jit --lib jit::"
 
-  gate-php86:
-    # The same test run on PHP 8.6 (GA 2026-11-19), GATING: the transpile floor stays 8.5 (the `gate`
-    # job), and 8.6 must pass too, so an 8.6 incompatibility in transpiled output blocks the push
-    # (developer ruling 2026-11-19, docs/plans/2026-11-19-dependency-refresh.plan.md). A separate job
-    # rather than a matrix on `gate`, so the `gate` check keeps its name. Same Dockerfile, PHP_MINOR=8.6.
-    name: gate on PHP 8.6 (test + PHP oracle)
+  gate-php85:
+    # The same test run on PHP 8.5, GATING: 8.6 is the oracle (the `gate` job) since 2026-12-03, and the transpiled
+    # output must still run on 8.5 until the first stable release (DEC-592, docker/Dockerfile FLOOR_PHP_MINOR), so an
+    # 8.5 incompatibility blocks the push. A separate job rather than a matrix on `gate`, so the `gate` check keeps
+    # its name. Same Dockerfile, PHP_MINOR=8.5. It was `gate-php86`, the 8.6 run beside the 8.5 oracle, until then.
+    name: gate on PHP 8.5 (test + PHP oracle, compatibility floor)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/phorj-image
         with:
-          php-minor: '8.6'
-          cache-key: gate86
-      - name: cargo test (PHP oracle enforced, 8.6)
+          php-minor: '8.5'
+          cache-key: gate85
+      - name: cargo test (PHP oracle enforced, 8.5)
         env:
           PHORJ_REQUIRE_PHP: '1'
-        run: scripts/dk --php 8.6 cargo test --workspace --no-fail-fast
+        run: scripts/dk --php 8.5 cargo test --workspace --no-fail-fast
 
   oracle-nightly:
     # Non-gating canary: run the PHP oracle against the in-development 8.7 (php-src master) so
     # bleeding-edge breakage surfaces early. continue-on-error keeps a flaky/unavailable dev build from
-    # failing CI — the 8.5 `gate` and 8.6 `gate-php86` jobs are the reproducible source of truth.
+    # failing CI — the 8.6 `gate` and 8.5 `gate-php85` jobs are the reproducible source of truth.
     # DECLARED EXCEPTION to the docker rule (docs/plans/2026-11-19-dockerize.plan.md): php-src master has no
     # official image, so this job alone installs its toolchain on the runner.
     name: oracle on 8.7-dev (non-gating)

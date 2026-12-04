@@ -11,7 +11,7 @@ in a large change, please open an issue to discuss it first (see [SUPPORT.md](SU
 
 You need **Docker** (with the compose plugin), `bash`, `git` and coreutils (`scripts/test-docker.sh` pins the set).
 Nothing else: the whole toolchain (the pinned
-Rust from `rust-toolchain.toml`, PHP 8.5 with bcmath as the byte-identity oracle, cargo-nextest, `llvm-objcopy`,
+Rust from `rust-toolchain.toml`, PHP 8.6 with bcmath as the byte-identity oracle (8.5, the compatibility floor, in a second image), cargo-nextest, `llvm-objcopy`,
 zig and cargo-zigbuild for `phg build --target`, wasm-pack and node for the playground) lives in one image,
 `docker/Dockerfile`, which is also the one place a tool version is written. `scripts/dk` runs any command in it,
 from anywhere in the repo, as you (the files it writes are yours) and with the repo at its own path:

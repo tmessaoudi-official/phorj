@@ -1,7 +1,8 @@
 //! PHP 8.6/8.7 forward-compat of the TRANSPILED output (parity review 2026-10-01, finding D-4.1–4.3).
 //!
-//! The 8.5 oracle that gates every commit cannot see these: each is clean on 8.5 and breaks on 8.6+
-//! (a name PHP took, and a default `trim()` character list that grew `\f`). They are asserted on the
+//! The 8.5 oracle that gated every commit when they were written could not see these: each is clean on 8.5 and
+//! breaks on 8.6+ (a name PHP took, and a default `trim()` character list that grew `\f`); 8.6 is the oracle since
+//! 2026-12-03 (DEC-592) and 8.5 the compatibility floor, so both legs now run them. They are asserted on the
 //! emitted PHP text, which is version-independent, and each case is sabotaged (drop the reserve /
 //! restore the bare `trim`) so a regression reddens it.
 

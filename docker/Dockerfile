@@ -4,12 +4,20 @@
 #
 # THIS FILE IS THE ONE PLACE A TOOL VERSION LIVES (the ARGs below), apart from two that have their own SSOT:
 #   - Rust: `rust-toolchain.toml` (copied in and installed as written: no second version entry here);
-#   - PHP: the minor only. The tag floats the patch, as `scripts/toolchain.env`'s `php-8.5.*` glob does, because the
-#     oracle is never pinned to a patch (CLAUDE.md, "Toolchain & quality gate"). PHP_MINOR=8.6 builds the image of
-#     CI's `gate-php86` job. `.claude/cloud-setup.sh` reads PHP_MINOR from here for the cloud fallback.
-ARG PHP_MINOR=8.5
+#   - PHP: the minor only. The tag floats the patch, as `scripts/toolchain.env`'s glob does, because the oracle is
+#     never pinned to a patch (CLAUDE.md, "Toolchain & quality gate"). PHP_MINOR is the primary oracle (8.6 since
+#     2026-12-03, DEC-592). FLOOR_PHP_MINOR is the oldest PHP the transpiled output must still run on until the first
+#     stable release (DEC-592): nothing here reads it; compose's `dev85` and CI's `gate-php85` build this file with
+#     PHP_MINOR set to it, and `.claude/cloud-setup.sh` installs it on the host runner. `.claude/cloud-setup.sh` and
+#     `scripts/toolchain.env` read all three PHP minors from here; scripts/validate-infra.sh compares the literals
+#     compose.yaml, the workflows and the image action repeat.
+ARG PHP_MINOR=8.6
+ARG FLOOR_PHP_MINOR=8.5
 ARG NODE_MAJOR=26
-# The newest PHP after the floor, for scripts/php-forward-probe.sh (lint only).
+# The newest PHP after the oracle, for scripts/php-forward-probe.sh (lint only). No official image exists for the minor
+# after 8.6 yet (php-src master, 2026-12-03), so this names the oracle's own minor and the probe finds nothing newer:
+# raise it when `php:<next>-cli-trixie` is published. CI's non-gating `oracle-nightly` job is the only next-PHP signal
+# until then.
 ARG FORWARD_PHP_MINOR=8.6
 
 FROM node:${NODE_MAJOR}-trixie-slim AS node
@@ -98,7 +106,7 @@ RUN apt-get update \
 
 # scripts/php-forward-probe.sh lints transpiled output on every PHP newer than the oracle: the next minor's CLI binary,
 # from the official image of the same Debian release (its shared libraries are a subset of this image's, checked
-# with ldd 2026-11-19). `php -l` needs no extension. In the PHP_MINOR=8.6 image it equals the oracle and is ignored.
+# with ldd 2026-11-19). `php -l` needs no extension. While it equals the image's own minor the probe ignores it.
 ARG FORWARD_PHP_MINOR
 COPY --from=forward-php /usr/local/bin/php /opt/php-forward/php-${FORWARD_PHP_MINOR}/bin/php
 RUN /opt/php-forward/php-${FORWARD_PHP_MINOR}/bin/php -v | head -n1

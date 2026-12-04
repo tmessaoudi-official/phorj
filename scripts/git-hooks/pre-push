@@ -4,7 +4,7 @@
 # Pre-commit runs the fast Rust-only gate (fast tier: run == run --tree-walker parity + every unit/integration
 # test EXCEPT the two heavy sweeps). THIS hook runs the FULL suite — including those two sweeps
 # (`every_repo_phg_formats_idempotently_and_safely` + `shipped_manual_example_runs_on_both_backends`)
-# — plus the PHP-oracle differential against the 8.5 transpile floor before anything is published:
+# — plus the PHP-oracle differential against the oracle docker/Dockerfile names (PHP_MINOR) before anything is published:
 # with PHORJ_REQUIRE_PHP=1 a missing php FAILS the run (never silently skips), so a push can never
 # bypass the spine check. `jit` is a DEFAULT feature (the explicit flag is a harmless no-op). `clippy`
 # lives HERE now (moved off pre-commit 2026-07-08 — a lint is zero correctness-risk and batches
@@ -39,13 +39,14 @@ cat >/dev/null || true
 # incremental). Root cause: stale incremental units; fix: from-scratch codegen (no stale units).
 export CARGO_INCREMENTAL=0
 
-# Gate against the 8.5 transpile floor (NOT the dev-build php on PATH). A missing php FAILS.
-# The oracle path is configured in scripts/toolchain.env (edit there when the stack php version
-# changes); resolve it via the repo root so this works whichever way the hook is invoked.
+# Gate against the oracle minor docker/Dockerfile names (ARG PHP_MINOR; NOT the dev-build php on PATH). A missing
+# php FAILS. In the image PHORJ_PHP is set; on a host runner scripts/toolchain.env resolves it (reading the minor from
+# the Dockerfile); resolve it via the repo root so this works whichever way the hook is invoked. The 8.5 compatibility
+# floor (FLOOR_PHP_MINOR, DEC-592) is CI's gate-php85, not this hook.
 _gate_root="$(git rev-parse --show-toplevel 2>/dev/null || echo .)"
 # shellcheck source=/dev/null
 [[ -f "$_gate_root/scripts/toolchain.env" ]] && source "$_gate_root/scripts/toolchain.env"
-# NO fallback pin here — toolchain.env is the ONLY resolver (it globs php-8.5.* newest-first and
+# NO fallback pin here — toolchain.env is the ONLY resolver (it globs php-<minor>.* newest-first and
 # capability-checks bcmath). This line used to read `${PHORJ_PHP:-…/php-8.5.8/bin/php}`, a second
 # source of truth that went stale when the stack moved to 8.5.9: the hook then handed the suite a
 # path that does not exist, and the failure surfaced as three opaque `php required (PHORJ_REQUIRE_PHP=1)
@@ -54,7 +55,7 @@ _gate_root="$(git rev-parse --show-toplevel 2>/dev/null || echo .)"
 # oracle means the byte-identity spine cannot be gated, which must never look like a test bug.
 # scripts/validate-infra.sh enforces the no-pin rule mechanically.
 if [[ -z "${PHORJ_PHP:-}" ]]; then
-  echo "[pre-push] FATAL: no PHP 8.5 build with bcmath resolved — see the toolchain.env warning above." >&2
+  echo "[pre-push] FATAL: no PHP oracle build (docker/Dockerfile PHP_MINOR) with bcmath resolved — see the toolchain.env warning above." >&2
   echo "[pre-push] The PHP leg of the byte-identity spine cannot be gated without it." >&2
   echo "[pre-push] Fix: run the hook through scripts/dk (the image sets PHORJ_PHP), or on a host-runner" >&2
   echo "[pre-push] checkout re-run .claude/cloud-setup.sh." >&2
@@ -186,7 +187,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 # mysql surfaces. The live DB/mail/http round-trips self-skip when their `PHORJ_*_TEST_DSN` / server env
 # is absent (skip-loud, never silently green), so the gate needs no live servers.
 if cargo nextest --version >/dev/null 2>&1; then
-  echo "[pre-push] cargo nextest run --all-features (FULL suite + PHP oracle, 8.5 floor)"
+  echo "[pre-push] cargo nextest run --all-features (FULL suite + PHP oracle ${PHORJ_PHP_SOURCE:-$PHORJ_PHP})"
   cargo nextest run --all-features --status-level fail
   echo "[pre-push] cargo test --doc --all-features"
   cargo test --doc --all-features --quiet

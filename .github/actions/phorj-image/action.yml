@@ -5,8 +5,8 @@ description: >
   Later steps run `scripts/dk <command>`; DK_NO_BUILD=1 tells dk the image is already built.
 inputs:
   php-minor:
-    description: PHP minor the image is built on (8.5 = the floor, 8.6 = gate-php86)
-    default: "8.5"
+    description: PHP minor the image is built on (docker/Dockerfile PHP_MINOR = the oracle, FLOOR_PHP_MINOR = gate-php85)
+    default: "8.6"
   cache-key:
     description: Distinguishes the target/ cache of jobs that build different things
     required: true

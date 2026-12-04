@@ -205,7 +205,7 @@ printf '#!/bin/sh\necho "$(basename "$0") $*" >>"%s/hook.calls"\nexit 0\n' "$TMP
 : >"$TMP/hook.calls"; (cd "$H" && CLAUDE_CODE_REMOTE=true PATH="$TMP/hbin:$PATH" bash scripts/git-hooks/pre-push origin url </dev/null >"$TMP/hookout" 2>&1)
 # The PHP oracle step comes after the point where the old refusal exited: reaching it proves the push went on. On a
 # PC host it stops there (the fixture has no toolchain.env); in the image the oracle resolves and the legs run.
-check "cloud pre-push: no refusal, it goes on to the gate (reaches the PHP oracle step)" '! grep -q "REFUSED" "$TMP/hookout" && grep -qE "PHP 8.5 build|PHP oracle:" "$TMP/hookout"'
+check "cloud pre-push: no refusal, it goes on to the gate (reaches the PHP oracle step)" '! grep -q "REFUSED" "$TMP/hookout" && grep -qE "PHP oracle build|PHP oracle:" "$TMP/hookout"'
 check "...and it writes no OWED entry (the tree stays clean)" 'git -C "$H" diff --quiet && ! grep -q "^- OPEN" "$H/docs/plans/SLICE-STATE.md"'
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"

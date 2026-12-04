@@ -3369,7 +3369,7 @@ fn transpiles_named_tag_to_baked_php() {
 fn php_bin() -> Option<String> {
     // `PHORJ_SKIP_PHP=1` forces the deterministic Rust-only gate (run == vm, no oracle)
     // regardless of what `php` is on PATH — set by the pre-commit hook. The full PHP-oracle spine
-    // check moves to pre-push (`PHORJ_REQUIRE_PHP=1` against the 8.5 floor).
+    // check moves to pre-push (`PHORJ_REQUIRE_PHP=1` against the 8.6 oracle; CI's `gate-php85` the 8.5 floor).
     if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
         return None;
     }
@@ -8123,7 +8123,7 @@ function main(): void {
 /// DEC-594: a function named `let`, `is` or `readonly` (each deprecated as a PHP function name by
 /// 8.6) is renamed in the PHP output, at its definition AND at every way of calling it — directly,
 /// through UFCS and as a function value — so the PHP leg prints no `Deprecated:` line on 8.6 (CLI
-/// `php -n` prints it to stdout, so this case fails on `gate-php86` if a call site escapes the rename).
+/// `php -n` prints it to stdout, so this case fails on the 8.6 `gate` if a call site escapes the rename).
 #[test]
 fn functions_named_after_8_6_deprecated_words_run_on_every_leg() {
     agree_out_php(

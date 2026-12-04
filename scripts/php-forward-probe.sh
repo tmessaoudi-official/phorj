@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PHP forward-compat probe: does the PHP we emit stay clean on the PHP builds AFTER the oracle?
 #
-# The byte-identity gate runs the transpiled output on the 8.5 floor and nothing newer, so a name PHP
+# The byte-identity gate runs the transpiled output on the oracle (docker/Dockerfile PHP_MINOR) and the compatibility
+# floor (FLOOR_PHP_MINOR) and nothing newer, so a name PHP
 # takes in a later release, or a construct it starts to deprecate, is invisible to it. Measured
 # 2026-11-15 on this machine's 8.6 release candidate: the output for a user function named `let`,
 # `is` or `readonly`, a class named `Let` or `Is`, and a `return` inside `finally` lints clean on the

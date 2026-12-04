@@ -10,12 +10,12 @@
 #     is `gpg --export` of the pinned fingerprint;
 #   - prerequisites: gpg and PyYAML are installed only when absent, judged afterwards by what is there; gpg missing is
 #     reported as gpg missing, never as a bad key;
-#   - every other failure branch (apt fails, no VERSION_CODENAME, keyring unwritable, php8.5 without bcmath, not
+#   - every other failure branch (apt fails, no VERSION_CODENAME, keyring unwritable, the oracle php without bcmath, not
 #     phorj's root) is logged and leaves nothing half-installed;
 #   - cargo-nextest is installed only when the download matches the pinned sha256;
 #   - every step logs its seconds; the hook always exits 0 (it must never fail the environment); no run leaves a
 #     temp dir.
-# Isolation: a closed PATH (fake curl/apt-get + symlinks to the real tools the hook needs; this PC's own php8.5,
+# Isolation: a closed PATH (fake curl/apt-get + symlinks to the real tools the hook needs; this PC's own php builds,
 # llvm-objcopy and cargo-nextest must be invisible), root-only paths under PHORJ_CLOUD_SETUP_PREFIX, a private
 # TMPDIR, a throwaway git repo. Real gpg (on a temp --homedir) parses the real sury public key in
 # scripts/testdata/sury-php-apt.gpg. No network, nothing written outside $TMP.
@@ -24,6 +24,11 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 HOOK="$ROOT/.claude/cloud-setup.sh"
+# The three PHP minors come from docker/Dockerfile, as the hook reads them: the oracle, the compatibility floor
+# (DEC-592) and the forward build. The fakes below follow them, so a floor or oracle move needs no edit here.
+dfarg() { sed -n "s/^ARG $1=//p" "$ROOT/docker/Dockerfile" | head -n1; }
+OR="$(dfarg PHP_MINOR)"; FL="$(dfarg FLOOR_PHP_MINOR)"; FWD="$(dfarg FORWARD_PHP_MINOR)"
+ORE="${OR//./\\.}"
 KEY="$HERE/testdata/sury-php-apt.gpg"
 PASS=0
 FAIL=0
@@ -97,23 +102,23 @@ case "$url" in
   *) exit 22 ;;
 esac
 EOF
-# fake apt-get: records. `install` of php8.5-cli puts a fake php8.5 (with bcmath unless CS_NO_BCMATH=1) where the hook
-# will find it; `install` of gnupg links the real gpg in when CS_GPG names it; CS_APT_FAIL=1 makes every install fail.
+# fake apt-get: records. `install` of php<X.Y>-cli puts a fake php<X.Y> with bcmath where the hook will find it (the
+# oracle's, CS_ORACLE, without bcmath when CS_NO_BCMATH=1); `install` of gnupg links the real gpg in when CS_GPG names
+# it; CS_APT_FAIL=1 makes every install fail, CS_FLOOR_FAIL=1 only the floor's (CS_FLOOR) own apt call.
 cat >"$FAKE/apt-get" <<'EOF'
 #!/bin/bash
 echo "apt-get $*" >>"$CS_CALLS"
 [[ " $* " == *" install "* ]] || exit 0
 [[ "${CS_APT_FAIL:-}" == 1 ]] && exit 100
 [[ " $* " == *" gnupg "* && -n "${CS_GPG:-}" ]] && ln -sf "$CS_GPG" "$CS_FAKE/gpg"
-if [[ " $* " == *" php8.6-cli "* ]]; then   # the forward PHP (B2): its own apt call; CS_FWD_FAIL=1 fails it alone
-  [[ "${CS_FWD_FAIL:-}" == 1 ]] && exit 100
-  printf '#!/bin/sh\n[ "$1" = -m ] && printf "Core\\nbcmath\\n"\n' >"$CS_FAKE/php8.6"; chmod +x "$CS_FAKE/php8.6"
-fi
-if [[ " $* " == *" php8.5-cli "* ]]; then
-  if [[ "${CS_NO_BCMATH:-}" == 1 ]]; then printf '#!/bin/sh\n[ "$1" = -m ] && printf "Core\\n"\n' >"$CS_FAKE/php8.5"
-  else printf '#!/bin/sh\n[ "$1" = -m ] && printf "Core\\nbcmath\\n"\n' >"$CS_FAKE/php8.5"; fi
-  chmod +x "$CS_FAKE/php8.5"
-fi
+[[ "${CS_FLOOR_FAIL:-}" == 1 && " $* " == *" php$CS_FLOOR-cli "* ]] && exit 100
+for a in "$@"; do
+  [[ "$a" =~ ^php([0-9]+\.[0-9]+)-cli$ ]] || continue
+  v="${BASH_REMATCH[1]}"
+  if [[ "$v" == "$CS_ORACLE" && "${CS_NO_BCMATH:-}" == 1 ]]; then printf '#!/bin/sh\n[ "$1" = -m ] && printf "Core\\n"\n' >"$CS_FAKE/php$v"
+  else printf '#!/bin/sh\n[ "$1" = -m ] && printf "Core\\nbcmath\\n"\n' >"$CS_FAKE/php$v"; fi
+  chmod +x "$CS_FAKE/php$v"
+done
 EOF
 # fake python3: only `python3 -c 'import yaml'` is asked; CS_NO_YAML=1 = PyYAML absent
 cat >"$FAKE/python3" <<'EOF'
@@ -125,7 +130,7 @@ chmod +x "$FAKE/curl" "$FAKE/apt-get" "$FAKE/python3"
 
 # One run: a fresh prefix + repo per case unless KEEP=1; prints the hook's output into $OUT, rc into $RC.
 fresh() {
-  rm -rf "$TMP/p" "$TMP/repo" "$TMP/tmp" "$TMP/calls" "$FAKE/php8.5" "$FAKE/php8.6" "$FAKE/gpg"
+  rm -rf "$TMP/p" "$TMP/repo" "$TMP/tmp" "$TMP/calls" "$FAKE"/php[0-9]* "$FAKE/gpg"
   mkdir -p "$TMP/p/etc" "$TMP/tmp" "$TMP/repo/scripts/git-hooks"
   printf 'NAME="Ubuntu"\nVERSION_CODENAME=noble\n' >"$TMP/p/etc/os-release"
   git -C "$TMP/repo" init -q; : >"$TMP/repo/scripts/git-hooks/pre-push"; : >"$TMP/calls"
@@ -133,12 +138,12 @@ fresh() {
 run() {   # $1 = HOME, $2 = CLAUDE_CODE_REMOTE ("" = unset)
   OUT="$(cd "$TMP/repo" && env -i PATH="$FAKE:${CS_TOOLS:-$TOOLS}" HOME="$1" ${2:+CLAUDE_CODE_REMOTE="$2"} TMPDIR="$TMP/tmp" \
          PHORJ_CLOUD_SETUP_PREFIX="$TMP/p" CS_CALLS="$TMP/calls" CS_FAKE="$FAKE" CS_KEY="${CS_KEY:-$KEY}" \
-         CS_NEXTEST="$TMP/nextest.tgz" ${CS_FAIL:+CS_FAIL=1} ${CS_APT_FAIL:+CS_APT_FAIL=1} ${CS_FWD_FAIL:+CS_FWD_FAIL=1} \
+         CS_NEXTEST="$TMP/nextest.tgz" ${CS_FAIL:+CS_FAIL=1} ${CS_APT_FAIL:+CS_APT_FAIL=1} ${CS_FLOOR_FAIL:+CS_FLOOR_FAIL=1} CS_ORACLE="$OR" CS_FLOOR="$FL" \
          ${CS_NO_BCMATH:+CS_NO_BCMATH=1} ${CS_NO_YAML:+CS_NO_YAML=1} ${CS_GPG:+CS_GPG="$CS_GPG"} bash "$HOOK" 2>&1)"; RC=$?
   [[ -d "$TMP/tmp" && -z "$(ls -A "$TMP/tmp")" ]] || LEAKED+=" [${CASE:-?}]"   # fresh() empties it, so check every run
 }
 LEAKED=""
-php_installed() { grep -qE "^apt-get .*install .*php8\.5-cli" "$TMP/calls"; }
+php_installed() { grep -qE "^apt-get .*install .*php$ORE-cli" "$TMP/calls"; }
 KR="$TMP/p/usr/share/keyrings/debsuryorg-archive-keyring.gpg"
 SRC="$TMP/p/etc/apt/sources.list.d/php.list"
 # --local: the repo's own setting only (a cloud session has a global core.hooksPath; this suite plants a foreign one)
@@ -168,9 +173,11 @@ gpg --homedir "$G2" --batch --export 15058500A0235D97F5D10063B188E2B695BD4743 >"
 check "the keyring is gpg --export of the pinned fingerprint (never the downloaded file itself)" 'cmp -s "$KR" "$TMP/pinned-expected.gpg"'
 check "the apt source names the real keyring path and the os-release codename" \
   '[[ "$(cat "$SRC" 2>/dev/null)" == "deb [signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg] https://packages.sury.org/php/ noble main" ]]'
-check "apt-get update runs, then the four php8.5 packages are installed" \
-  'grep -q "^apt-get update" $TMP/calls && grep -qE "^apt-get .*install .*php8\.5-cli php8\.5-bcmath php8\.5-mbstring php8\.5-sqlite3" $TMP/calls'
-check "php8.5 with bcmath is reported present after the install" 'grep -qE "INFO \| php: .*bcmath" <<<"$OUT"'
+check "fixture: docker/Dockerfile names an oracle and a different compatibility floor (here $OR and $FL)" \
+  '[[ "$OR" =~ ^[0-9]+\.[0-9]+$ && "$FL" =~ ^[0-9]+\.[0-9]+$ && "$OR" != "$FL" ]]'
+check "apt-get update runs, then the oracle's four packages (php$OR) are installed" \
+  'grep -q "^apt-get update" $TMP/calls && grep -qE "^apt-get .*install .*php$ORE-cli php$ORE-bcmath php$ORE-mbstring php$ORE-sqlite3" $TMP/calls'
+check "the oracle php$OR with bcmath is reported present after the install" 'grep -qE "INFO \| php: .*php$ORE.*bcmath" <<<"$OUT"'
 check "core.hooksPath = scripts/git-hooks" '[[ "$(hooks_path)" == scripts/git-hooks ]]'
 check "phorj.runner = host (scripts/dk runs on this machine: the host runner, D2)" \
   '[[ "$(git -C "$TMP/repo" config --local --get phorj.runner)" == host ]]'
@@ -233,21 +240,26 @@ fresh; mkdir -p "$TMP/p/usr/share"; : >"$TMP/p/usr/share/keyrings"; run /root tr
 check "the keyring cannot be written: ERROR, no apt source, no PHP install" \
   '[[ $RC -eq 0 && ! -e $SRC ]] && ! php_installed && grep -qE "ERROR \| php: .*keyring" <<<"$OUT"'
 fresh; CS_NO_BCMATH=1 run /root true
-check "php8.5 installed without bcmath: ERROR" 'grep -qE "ERROR \| php: .*no bcmath" <<<"$OUT"'
+check "the oracle installed without bcmath: ERROR" 'grep -qE "ERROR \| php: .*no bcmath" <<<"$OUT"'
 
-# ── 6c. The forward PHP (B2): docker/Dockerfile's FORWARD_PHP_MINOR, cli + bcmath, its own apt call ────────
-FWD="$(sed -n 's/^ARG FORWARD_PHP_MINOR=//p' "$ROOT/docker/Dockerfile")"
-check "fixture: docker/Dockerfile names FORWARD_PHP_MINOR (8.6), as the fake apt-get assumes" '[[ "$FWD" == 8.6 ]]'
+# ── 6c. The compatibility floor (DEC-592: FLOOR_PHP_MINOR, `scripts/dk --php <floor>`) and the forward PHP (B2) ──
+FLE="${FL//./\\.}"
 fresh; run /root true
-check "the forward PHP gets the oracle's package set (cli, bcmath, mbstring, sqlite3), in an apt call of its own" \
-  'l="$(grep -E "^apt-get .*install .*php$FWD-cli" $TMP/calls)"; n=0; for x in bcmath mbstring sqlite3; do grep -q "php$FWD-$x" <<<"$l" && n=$((n + 1)); done; [[ $n == 3 ]] && ! grep -q "php8\.5-cli" <<<"$l"'
-check "the forward PHP is reported present (INFO php-forward)" 'grep -qE "INFO \| php-forward: .*php$FWD.*bcmath" <<<"$OUT"'
-fresh; CS_FWD_FAIL=1 run /root true
-check "the forward install fails: a WARN, never an ERROR, and the oracle is still installed" \
-  '[[ $RC -eq 0 ]] && grep -qE "WARN \| php-forward: " <<<"$OUT" && ! grep -qE "ERROR \| php" <<<"$OUT" && php_installed'
+check "the floor gets the oracle's package set (cli, bcmath, mbstring, sqlite3), in an apt call of its own" \
+  'l="$(grep -E "^apt-get .*install .*php$FLE-cli" $TMP/calls)"; n=0; for x in bcmath mbstring sqlite3; do grep -q "php$FL-$x" <<<"$l" && n=$((n + 1)); done; [[ $n == 3 ]] && ! grep -q "php$ORE-cli" <<<"$l"'
+check "the floor PHP is reported present (INFO php-floor)" 'grep -qE "INFO \| php-floor: .*php$FLE.*bcmath" <<<"$OUT"'
+if [[ "$FWD" == "$OR" ]]; then
+  check "the forward minor is the oracle's own ($FWD): INFO, and no apt call of its own" \
+    'grep -qE "INFO \| php-forward: FORWARD_PHP_MINOR is the oracle" <<<"$OUT" && [[ $(grep -cE "^apt-get .*install .*php$ORE-cli" $TMP/calls) -eq 1 ]]'
+else
+  check "the forward PHP (php$FWD) is installed in an apt call of its own" 'grep -qE "^apt-get .*install .*php${FWD//./\\.}-cli" $TMP/calls'
+fi
+fresh; CS_FLOOR_FAIL=1 run /root true
+check "the floor install fails: a WARN, never an ERROR, and the oracle is still installed" \
+  '[[ $RC -eq 0 ]] && grep -qE "WARN \| php-floor: " <<<"$OUT" && ! grep -qE "ERROR \| php" <<<"$OUT" && php_installed'
 fresh; printf 'NAME="Ubuntu"\n' >"$TMP/p/etc/os-release"; run /root true
-check "no sury source (the oracle step failed): the forward PHP is not attempted, a WARN says why" \
-  '! grep -qE "^apt-get .*install .*php$FWD-cli" $TMP/calls && grep -qE "WARN \| php-forward: " <<<"$OUT"'
+check "no sury source (the oracle step failed): the floor PHP is not attempted, a WARN says why" \
+  '! grep -qE "^apt-get .*install .*php$FLE-cli" $TMP/calls && grep -qE "WARN \| php-floor: " <<<"$OUT"'
 
 # ── 6d. D1: every tool docker/Dockerfile pins is installed here or declared CI-only ────────────────────────
 for arg in $(sed -n 's/^ARG \([A-Z_0-9]*\)=.*/\1/p' "$ROOT/docker/Dockerfile" | grep -vE '_SHA256$|^PHORJ_INPUTS$' | sort -u); do
@@ -279,16 +291,17 @@ check "runner=host: dk runs the host cargo" '[[ $RC -eq 0 && "$OUT" == *shim-car
 check "runner=host: dk never calls docker" '! grep -q "^docker" "$TMP/dkshim.calls"'
 # B1 (cloud audit 2026-11-23): on the host runner, dk resolves PHP as pre-push does (scripts/toolchain.env), so a
 # manual `scripts/dk cargo nextest …` never gates against the machine's bare `php` (Ubuntu's 8.3, no bcmath). A fake
-# php8.5 with bcmath on the shim PATH makes the resolution deterministic; PHORJ_PHP is unset so nothing is inherited.
+# php<oracle> with bcmath on the shim PATH makes the resolution deterministic; PHORJ_PHP is unset so nothing is inherited.
+# toolchain.env reads the oracle minor from docker/Dockerfile beside it, so the fixture carries the real one.
 cp "$ROOT/scripts/toolchain.env" "$D/scripts/toolchain.env"
-printf '#!/bin/sh\n[ "$1" = -m ] && printf "Core\\nbcmath\\n"\n' >"$TMP/dkshim/php8.5"; chmod +x "$TMP/dkshim/php8.5"
+mkdir -p "$D/docker"; cp "$ROOT/docker/Dockerfile" "$D/docker/Dockerfile"
+printf '#!/bin/sh\n[ "$1" = -m ] && printf "Core\\nbcmath\\n"\n' >"$TMP/dkshim/php$OR"; chmod +x "$TMP/dkshim/php$OR"
 printf '#!/bin/sh\necho "PHORJ_PHP=$PHORJ_PHP"\n' >"$TMP/dkshim/showphp"; chmod +x "$TMP/dkshim/showphp"
 want="$(cd "$D" && env -u PHORJ_PHP PATH="$TMP/dkshim:/usr/bin:/bin" bash -c 'source scripts/toolchain.env 2>/dev/null; printf %s "$PHORJ_PHP"')"
 dkrun env -u PHORJ_PHP scripts/dk showphp
 check "runner=host: dk exports the PHORJ_PHP scripts/toolchain.env resolves (as pre-push does)" \
   '[[ $RC -eq 0 && -n "$want" && "$OUT" == *"PHORJ_PHP=$want"* ]]'
-mkdir -p "$D/docker"; cp "$ROOT/docker/Dockerfile" "$D/docker/Dockerfile"
-# "No php8.6" must be true by construction: a cloud VM has /usr/bin/php8.6 (B2 installs it), so this case read the
+# "No php<floor>" must be true by construction: a cloud VM has /usr/bin/php<floor> (the hook installs it), so this case read the
 # machine and was red on every cloud pre-push (cloud proof run 2026-11-23, F1). It runs on the closed PATH instead:
 # the shims, then the fixture's system tools plus the three dk and scripts/toolchain.env use (ls, sort, id).
 DKTOOLS="$TMP/tools-dk"; cp -a "$TOOLS" "$DKTOOLS"
@@ -296,31 +309,32 @@ for t in ls sort id; do
   p=""; for d in /usr/bin /bin; do [[ -x "$d/$t" ]] && { p="$d/$t"; break; }; done
   if [[ -n "$p" ]]; then ln -sf "$p" "$DKTOOLS/$t"; else bad "fixture: $t is in /usr/bin or /bin"; fi
 done
-check "fixture: no php8.6 resolves on the closed dk PATH (whatever this machine has installed)" \
-  '! PATH="$TMP/dkshim:$DKTOOLS" command -v php8.6 >/dev/null'
-: > "$TMP/dkshim.calls"; OUT="$(cd "$D" && timeout 60 env -u PHORJ_IN_DOCKER PATH="$TMP/dkshim:$DKTOOLS" scripts/dk --php 8.6 cargo --version 2>&1)"; RC=$?
-check "runner=host, no php8.6: dk --php 8.6 refuses, naming .claude/cloud-setup.sh, never docker" \
+check "fixture: no php$FL resolves on the closed dk PATH (whatever this machine has installed)" \
+  '! PATH="$TMP/dkshim:$DKTOOLS" command -v php$FL >/dev/null'
+: > "$TMP/dkshim.calls"; OUT="$(cd "$D" && timeout 60 env -u PHORJ_IN_DOCKER PATH="$TMP/dkshim:$DKTOOLS" scripts/dk --php "$FL" cargo --version 2>&1)"; RC=$?
+check "runner=host, no php$FL: dk --php $FL refuses, naming .claude/cloud-setup.sh, never docker" \
   '[[ $RC -ne 0 && "$OUT" == *cloud-setup.sh* ]] && ! grep -q "^docker" "$TMP/dkshim.calls"'
-cp "$TMP/dkshim/php8.5" "$TMP/dkshim/php8.6"
-dkrun env -u PHORJ_PHP scripts/dk --php 8.6 showphp
-check "runner=host: dk --php 8.6 runs on the host with PHORJ_PHP = php8.6 (B2)" '[[ $RC -eq 0 && "$OUT" == *"PHORJ_PHP=$TMP/dkshim/php8.6"* ]] && ! grep -q "^docker" "$TMP/dkshim.calls"'
+cp "$TMP/dkshim/php$OR" "$TMP/dkshim/php$FL"
+dkrun env -u PHORJ_PHP scripts/dk --php "$FL" showphp
+check "runner=host: dk --php $FL runs on the host with PHORJ_PHP = php$FL (the floor)" '[[ $RC -eq 0 && "$OUT" == *"PHORJ_PHP=$TMP/dkshim/php$FL"* ]] && ! grep -q "^docker" "$TMP/dkshim.calls"'
 printf '#!/bin/sh\necho "FWD=$PHORJ_FORWARD_PHPS"\n' >"$TMP/dkshim/showfwd"; chmod +x "$TMP/dkshim/showfwd"
 dkrun env -u PHORJ_FORWARD_PHPS scripts/dk showfwd
-check "runner=host: dk exports PHORJ_FORWARD_PHPS = php8.6, as the image's ENV does (B2)" '[[ $RC -eq 0 && "$OUT" == *"FWD=$TMP/dkshim/php8.6"* ]]'
+[[ -x "$TMP/dkshim/php$FWD" ]] || cp "$TMP/dkshim/php$OR" "$TMP/dkshim/php$FWD"
+check "runner=host: dk exports PHORJ_FORWARD_PHPS = php$FWD, as the image's ENV does (B2)" '[[ $RC -eq 0 && "$OUT" == *"FWD=$TMP/dkshim/php$FWD"* ]]'
 # F3 (cloud proof run 2026-11-23): on the host runner pre-push sources scripts/toolchain.env and never goes through dk,
 # so the forward PHP must come from toolchain.env itself, or test-php-forward-probe's real probe SKIPs in every cloud push.
 tcfwd() { (cd "$D" && env -u PHORJ_PHP "$@" PATH="$TMP/dkshim:$DKTOOLS" bash -c 'source scripts/toolchain.env 2>/dev/null; printf %s "${PHORJ_FORWARD_PHPS-unset}"'); }
-check "toolchain.env exports PHORJ_FORWARD_PHPS = php8.6 (what pre-push sources on the host runner: F3)" \
-  '[[ "$(tcfwd -u PHORJ_FORWARD_PHPS)" == "$TMP/dkshim/php8.6" ]]'
+check "toolchain.env exports PHORJ_FORWARD_PHPS = php$FWD (what pre-push sources on the host runner: F3)" \
+  '[[ "$(tcfwd -u PHORJ_FORWARD_PHPS)" == "$TMP/dkshim/php$FWD" ]]'
 check "toolchain.env keeps an inherited PHORJ_FORWARD_PHPS (the image's ENV)" '[[ "$(tcfwd PHORJ_FORWARD_PHPS=/image/php86)" == /image/php86 ]]'
 # The PC is unchanged by F3: with phorj.runner unset, a php8.6 on the PATH (the developer's PC has /usr/bin/php8.6) is
 # not exported, so php-forward-probe keeps its phpbrew glob (8.6 AND php-master) instead of that one apt build.
 git -C "$D" config --unset phorj.runner
-check "PC (runner unset): toolchain.env leaves PHORJ_FORWARD_PHPS unset even with a php8.6 on the PATH" \
+check "PC (runner unset): toolchain.env leaves PHORJ_FORWARD_PHPS unset even with a php$FWD on the PATH" \
   '[[ "$(tcfwd -u PHORJ_FORWARD_PHPS)" == unset ]]'
 git -C "$D" config phorj.runner host
-rm -f "$TMP/dkshim/php8.6"
-check "toolchain.env with no php8.6 leaves PHORJ_FORWARD_PHPS unset" '[[ "$(tcfwd -u PHORJ_FORWARD_PHPS)" == unset ]]'
+rm -f "$TMP/dkshim/php$FWD"
+check "toolchain.env with no php$FWD leaves PHORJ_FORWARD_PHPS unset" '[[ "$(tcfwd -u PHORJ_FORWARD_PHPS)" == unset ]]'
 dkrun bash scripts/git-hooks/pre-commit
 # The fixture is not a whole checkout, so the body stops at its first missing script; reaching it is the point.
 check "runner=host: the pre-commit hook runs its body here, never through docker" '[[ "$OUT" == *"[pre-commit] "* ]] && ! grep -q "^docker" "$TMP/dkshim.calls"'

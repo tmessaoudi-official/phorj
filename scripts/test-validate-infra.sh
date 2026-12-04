@@ -77,6 +77,52 @@ out=$(cd "$R" && bash "$TOOL" 2>&1); rc=$?
 [[ $rc -eq 0 ]] && ok "equal values pass" || bad "equal versions failed: $out"
 grep -qE 'tool versions match docker/Dockerfile \| 2/2' <<<"$out" && ok "both restated values were compared (not dark)" || bad "drift scan count missing: $out"
 
+# ── 2d. Every PHP minor compose, a workflow or the image action names is the Dockerfile's ─
+# docker/Dockerfile names the primary oracle (PHP_MINOR) and the second gate (FLOOR_PHP_MINOR, DEC-592); compose,
+# ci.yml and the image action repeat them as literals (neither can read an ARG). Step 1c of the php86 plan moved the
+# oracle from 8.5 to 8.6: a literal left behind would build the wrong image under a right-looking name.
+R="$TMP/minors"; mkrepo "$R"; mkdir -p "$R/docker" "$R/.github/actions/img"
+printf 'ARG PHP_MINOR=8.6\nARG FLOOR_PHP_MINOR=8.5\nFROM php:${PHP_MINOR}-cli-trixie\n' > "$R/docker/Dockerfile"
+cat > "$R/compose.yaml" <<'EOF'
+services:
+  dev:
+    build:
+      args:
+        PHP_MINOR: "8.6"
+    image: phorj-dev:php8.6
+  dev85:
+    extends: dev
+    build:
+      args:
+        PHP_MINOR: "8.5"
+    image: phorj-dev:php8.5
+EOF
+printf 'name: g\non: [push]\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/img\n        with:\n          php-minor: '"'"'8.5'"'"'\n' > "$R/.github/workflows/g.yml"
+printf 'name: img\ninputs:\n  php-minor:\n    description: d\n    default: "8.6"\n  cache-key:\n    required: true\nruns:\n  using: composite\n  steps: []\n' > "$R/.github/actions/img/action.yml"
+( cd "$R" && git add -A && git -c user.email=t@t -c user.name=t commit -qm x ) 2>/dev/null
+out=$(cd "$R" && bash "$TOOL" 2>&1); rc=$?
+[[ $rc -eq 0 ]] && ok "minors that are the Dockerfile's pass" || bad "consistent minors failed: $out"
+grep -qE 'PHP minors match docker/Dockerfile \| 6/6' <<<"$out" && ok "all six values were compared (not dark)" || bad "minor scan count missing: $out"
+minor_case() { # $1 = label, $2 = file, $3 = sed expression that breaks it, $4 = what the failure must name
+  local r="$TMP/minors-$5"; cp -a "$R" "$r"; sed -i "$3" "$r/$2"
+  ( cd "$r" && git add -A && git -c user.email=t@t -c user.name=t commit -qm x ) 2>/dev/null
+  out=$(cd "$r" && bash "$TOOL" 2>&1); rc=$?
+  if [[ $rc -ne 0 ]] && grep -qE "$4" <<<"$out"; then ok "$1"; else bad "$1 (rc $rc): $out"; fi
+}
+minor_case "a workflow php-minor the Dockerfile does not name FAILS" .github/workflows/g.yml "s/'8.5'/'8.4'/" 'g\.yml.*php-minor.*8\.4' wf
+minor_case "compose's default service on the floor, not the oracle, FAILS" compose.yaml '0,/"8.6"/s//"8.5"/' 'compose\.yaml.*dev.*8\.5.*8\.6' dev
+minor_case "a compose image tag that is not its PHP_MINOR FAILS" compose.yaml 's/phorj-dev:php8.5/phorj-dev:php8.6/' 'compose\.yaml.*dev85.*image' tag
+minor_case "the image action's default on the floor FAILS" .github/actions/img/action.yml 's/"8.6"/"8.5"/' 'action\.yml.*default.*8\.5' act
+printf '#!/usr/bin/env bash\nservice=dev image=phorj-dev:php8.6 php_ver=""\n' > "$R/scripts/dk"; chmod +x "$R/scripts/dk"
+( cd "$R" && git add -A && git -c user.email=t@t -c user.name=t commit -qm x ) 2>/dev/null
+out=$(cd "$R" && bash "$TOOL" 2>&1); rc=$?
+[[ $rc -eq 0 ]] && grep -qE 'PHP minors match docker/Dockerfile \| 7/7' <<<"$out" && ok "scripts/dk's default image is compared too" || bad "dk default image not compared: $out"
+minor_case "scripts/dk's default image on the floor FAILS" scripts/dk 's/php8.6/php8.5/' 'scripts/dk default image.*php8\.5' dk
+R2="$TMP/minors-dark"; cp -a "$R" "$R2"; rm "$R2/compose.yaml" "$R2/.github/workflows/g.yml" "$R2/.github/actions/img/action.yml" "$R2/scripts/dk"
+( cd "$R2" && git add -A && git -c user.email=t@t -c user.name=t commit -qm x ) 2>/dev/null
+out=$(cd "$R2" && bash "$TOOL" 2>&1); rc=$?
+[[ $rc -ne 0 ]] && grep -qiE 'minor.*(zero|0 values)' <<<"$out" && ok "a Dockerfile PHP_MINOR with nothing to compare FAILS (dark, not clean)" || bad "dark minor scan passed: $out"
+
 # ── 2b. A pinned php-oracle path FAILS — and a pin in a NON-hook script fails too ────────
 # The check shipped 2026-08-20 with no test and, in this harness's fixture, scanned ZERO files while
 # printing a pass — the probe-that-cannot-fail shape. These cases are the guard against it going

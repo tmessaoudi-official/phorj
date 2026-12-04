@@ -13,9 +13,9 @@ services:
       context: .
       dockerfile: docker/Dockerfile
       args:
-        PHP_MINOR: "8.5"
+        PHP_MINOR: "8.6"
         PHORJ_INPUTS: "${PHORJ_INPUTS:-unset}"
-    image: phorj-dev:php8.5
+    image: phorj-dev:php8.6
     user: "${PHORJ_UID:?run through scripts/dk, or set PHORJ_UID}:${PHORJ_GID:?set PHORJ_GID}"
     working_dir: "${PHORJ_ROOT:?set PHORJ_ROOT to the repo path}"
     volumes:
@@ -25,16 +25,17 @@ services:
     network_mode: host
     init: true
 
-  # CI's gate-php86 image (the newest gating PHP); `scripts/dk --php 8.6 <cmd>`.
-  dev86:
+  # CI's gate-php85 image: the compatibility floor the transpiled output keeps until the first stable release
+  # (docker/Dockerfile FLOOR_PHP_MINOR, DEC-592); `scripts/dk --php 8.5 <cmd>`.
+  dev85:
     extends: dev
     build:
       context: .
       dockerfile: docker/Dockerfile
       args:
-        PHP_MINOR: "8.6"
+        PHP_MINOR: "8.5"
         PHORJ_INPUTS: "${PHORJ_INPUTS:-unset}"
-    image: phorj-dev:php8.6
+    image: phorj-dev:php8.5
 
 volumes:
   cargo:

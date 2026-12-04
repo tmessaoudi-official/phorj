@@ -21,7 +21,9 @@ about the oracle belongs HERE, not in `CLAUDE.md`.
 
 **Since 2026-11-19 there is ONE resolution path, the toolchain image** (`docker/Dockerfile`, plan
 `docs/plans/2026-11-19-dockerize.plan.md`): the local hooks and gates (through `scripts/dk`) and the CI jobs all run
-in the image built `FROM php:8.5-cli-trixie` (8.6 for `gate-php86`, the same Dockerfile with `PHP_MINOR=8.6`), which
+in the image built `FROM php:8.6-cli-trixie` since 2026-12-03 (DEC-592; `docker/Dockerfile` `PHP_MINOR`), and on 8.5
+for `gate-php85` and `scripts/dk --php 8.5` (the same Dockerfile with `PHP_MINOR=8.5`, the `FLOOR_PHP_MINOR` the
+generated PHP must still run on until the first stable release), which
 sets `PHORJ_PHP=/usr/local/bin/php`. The tag floats the patch, like the old glob. bcmath (and the PDO drivers) are
 shared extensions there, so `/usr/local/bin/php` is a wrapper that names them on the command line when `-n` is given
 (`php -n` loads no ini); everything else passes through to `php.real`. One PHP build means one PCRE2 (10.44 in both
@@ -32,7 +34,9 @@ CI (DEC-522: `{,n}`) is gone, and a `preg_*` pin now holds wherever the gate hol
 `scripts/toolchain.env` stays as the HOST-runner resolver (claude.ai cloud sessions, `git config phorj.runner host`):
 it capability-checks an inherited `PHORJ_PHP` (bcmath, probed with a DRAINING pipe: `grep -q` closes the pipe early,
 php dies with SIGPIPE, and under `pipefail` a valid oracle is rejected ~13% of the time — measured, DEC-456), then
-globs `php-8.5.*` and `php8.5`. It also exports the forward PHP `PHORJ_FORWARD_PHPS` (kept when inherited, as from the
+globs `php-<minor>.*` and `php<minor>`, the minor READ from `docker/Dockerfile` (`ARG PHP_MINOR`; no Dockerfile, no
+oracle). `scripts/validate-infra.sh` checks that every minor compose, `scripts/dk`, a workflow and the image action
+name is the Dockerfile's oracle or floor. It also exports the forward PHP `PHORJ_FORWARD_PHPS` (kept when inherited, as from the
 image's `ENV`; else `php<FORWARD_PHP_MINOR>` from `docker/Dockerfile` when installed), so dk and the host-runner
 pre-push see the same build (cloud proof run 2026-11-23, F3). Its phpbrew glob (`/stack/tools/phpbrew/php/`) is obsolete on this machine now that
 the hooks run in the image; it is kept until the developer agrees to remove it. No script may pin a patch version —
@@ -43,6 +47,6 @@ the check itself from going dark.
 **A PHP-side expectation must hold on every gating PHP, not only the floor.** The transpiled PHP is version-stable
 when it passes its arguments explicitly (`trimAscii` emits `trim($s, " \t\n\r\0\x0B\x0C")`), but `tests/lift_roundtrip.rs`
 runs the ORIGINAL PHP source on whichever PHP the job installs, so a PHP default that changes between 8.5 and 8.6 reds
-`gate-php86` alone. First case: 8.6 added `\f` to `trim()`'s default set (DEC-588, ruled 2026-11-23: `trimAscii`
+one of `gate` and `gate-php85` alone. First case: 8.6 added `\f` to `trim()`'s default set (DEC-588, ruled 2026-11-23: `trimAscii`
 follows 8.6, and the round-trip fixture that leans on `\f` asserts the 8.5 split instead of skipping it). Compare
-`scripts/dk php …` against `scripts/dk --php 8.6 php …` before adding a fixture that leans on a PHP default.
+`scripts/dk php …` against `scripts/dk --php 8.5 php …` before adding a fixture that leans on a PHP default.

@@ -20,6 +20,8 @@
 - [2026-11-23 12:00] AGREED: DEC-595 — a return inside finally is a check error on every leg (it silently discards a pending exception; C# CS0157; PHP 8.6 deprecates it). break and continue leaving a finally are NOT included by this ruling. The E-code's name is asked with the build. Alternatives: keep it and silence 8.6 in the transpiled PHP; reject break and continue too.
 - [2026-11-23 14:05] AGREED: DEC-596 — a break or continue that leaves a finally block is a check error on every leg, the same rule as DEC-595's return (option a; developer, AskUserQuestion). Found probing DEC-595: the native legs ran it, the transpiled PHP is a compile fatal on 8.5 and 8.6. A loop wholly inside the finally stays legal.
 - [2026-11-23 14:05] AGREED: DEC-595/596 code name: E-FINALLY-EXIT, one code for return, break and continue leaving a finally; the message names the statement (developer, AskUserQuestion). Rejected: E-RETURN-IN-FINALLY (+ a second code for jumps), E-FINALLY-CONTROL-FLOW.
+- [2026-12-03 17:05] ASSUMED (review): step 1c: a new docker/Dockerfile ARG FLOOR_PHP_MINOR=8.5 names the compatibility floor beside PHP_MINOR=8.6 (the oracle); compose dev85, scripts/dk --php 8.5, CI gate-php85 and .claude/cloud-setup.sh read or are checked against it (scripts/validate-infra.sh compares every minor literal) — because DEC-592 keeps 8.5 as a second gate until the first stable release and a one-place version is the dockerize rule. Alternatives: keep 8.5 as a literal in compose and CI only (no guard against drift).
+- [2026-12-03 17:05] ASSUMED (review): step 1c: FORWARD_PHP_MINOR stays 8.6, equal to the new oracle, so scripts/php-forward-probe.sh probes nothing (it SKIPs loudly: no newer build) and cloud-setup installs no forward PHP, until an official php:8.7-cli-trixie image exists; CI oracle-nightly (8.7-dev via setup-php) is the only next-PHP signal until then — because no official 8.7 image or sury package exists to pin to. Alternatives: point the probe at a phpbrew php-master build (PC only, not reproducible in CI or the cloud).
 
 ## Formal Plan
 
@@ -48,7 +50,7 @@
 | # | Step | Size | State | Evidence | Files |
 |---|------|------|-------|----------|-------|
 | 0 | Secure R9-AE-4 (`fix(transpile): a number with a trailing newline is not a number on the PHP leg`) | S | done | cc443044 | src/transpile/runtime_php.rs tests/differential.rs |
-| 1 | PHP 8.6 floor: 1a DEC-588 + DEC-594 built; 1b DEC-595 + DEC-596 built and certified 2026-12-03 (see Fragile); 1c image, CI, docs, perf rebaseline | M | doing | - | src/native/registry_modules/trim_ascii.rs src/php_names.rs src/checker/common.rs docker/** .github/workflows/** |
+| 1 | PHP 8.6 floor: 1a DEC-588 + DEC-594 built; 1b DEC-595 + DEC-596 built and certified 2026-12-03 (see Fragile); 1c image, CI, host resolver, docs BUILT 2026-12-03 on the cloud branch (CI's `gate` + `gate-php85` and the PC perf rebaseline outstanding, Needs input) | M | doing | - | src/native/registry_modules/trim_ascii.rs src/php_names.rs src/checker/common.rs docker/** .github/workflows/** compose.yaml scripts/dk scripts/toolchain.env scripts/validate-infra.sh .claude/cloud-setup.sh |
 | 2 | Rulings session for the PENDING rows blocking P0/P1 | M | todo | - | docs/research/full-audit/raw/C-decisions.md |
 | 3 | Defect burn, bridge defects first, plus the census ratchet | L | todo | - | - |
 | 4 | First stable pre-release | M | todo | - | - |
@@ -57,6 +59,16 @@
 ### Blocked
 ### Needs input
 - Step 1: DEC-588, DEC-594, DEC-595 and DEC-596 RULED 2026-11-23, code `E-FINALLY-EXIT`. None open.
+- Step 1c, on the PC after landing (the cloud cannot judge ratios, DEC-597/598). The image now says
+  `PHORJ_PHP_SOURCE="docker php:8.6-cli"` while `bench/micro-baseline.json` was recorded on `docker php:8.5-cli`, so
+  the dk microbench leg SKIPs as a source mismatch and the landing push records it OWED. On a quiet box: (1)
+  `scripts/dk --php 8.5 bash scripts/microbench-leg.sh --verify`, which judges the landed code against the 8.5
+  baseline it was recorded on (the `dev85` image labels itself `docker php:8.5-cli`); (2)
+  `MICROBENCH_RUNS=7 scripts/dk bash scripts/microbench-gate.sh --emit`, the 8.6 baseline: every feature with a ratio
+  below 1.0 lands in `_owed` and is disclosed (Invariant 18, never re-baselined to hide a loss); (3) a plain push, whose
+  leg then compares 8.6 with 8.6. The out-of-image fallback `MICROBENCH_PHP_IMAGE` default (`php:8.5-cli` in
+  `scripts/microbench.sh` and `scripts/microbench-gate.sh`) moves to `php:8.6-cli` in the same commit as (2), since it
+  must name the comparator the baseline was recorded on.
 ### Needs research
 - The PHP 8.6 features the survey found untracked (partial function application, readonly property defaults,
   `#[\Override]` on constants, the URI builders, the stream-error and polling APIs): which belong in the gap
@@ -84,6 +96,12 @@
 - 2026-11-30: the box had no `target/` and no toolchain image. The first `scripts/dk` call rebuilds the image (about
   6 min), a release build takes about 4 min more; neither is a regression.
 ### Known issues
+- RESOLVED 2026-12-03 (step 1c, cloud branch): the touchpoint list below was worked through and widened by grep of
+  `scripts/`, the hooks, the `scripts/test-*` suites, `tests/*.rs` comments and the always-loaded files. The
+  transpile-floor statements that stay true (the floor IS still 8.5: INVARIANTS, UNIFIED-SPEC, FEATURES) and dated
+  measurements (KNOWN_ISSUES, the archives) were left as written. `.claude/skills/domain-phorj-php-bridge/SKILL.md`
+  and `.claude/agents/backend-parity-reviewer.md` say "the PHP 8.5 floor", still true; the agent definition is not
+  edited from a session. The forward probe is inert until an official 8.7 image exists (Decisions Log, ASSUMED).
 - Step 1c touchpoints found by grep on 2026-11-30 (NOT exhaustive: `scripts/dk`, `scripts/gate-legs.tsv`, the
   `scripts/test-*` suites and the pre-push hook were not searched): `docker/Dockerfile` (`ARG PHP_MINOR=8.5`,
   `ARG FORWARD_PHP_MINOR=8.6`; `.claude/cloud-setup.sh` reads `PHP_MINOR` from it), `.github/workflows/ci.yml` (job

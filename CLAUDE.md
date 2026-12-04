@@ -65,7 +65,7 @@ stay in `.claude/agents/`.
   uid, with the repo at its host path, so `target/` and every path are shared. Never call a host `cargo`, `php`,
   `node` or `/stack/tools/*` path; the git hooks re-run themselves through `dk`. Cloud sessions are the one host
   runner (D2, 2026-11-23: docker may run there, but the host runner is the proven path): `.claude/cloud-setup.sh`
-  installs the Dockerfile's versions of every pre-push need, PHP 8.5 and 8.6 included, and sets
+  installs the Dockerfile's versions of every pre-push need, the 8.6 oracle and the 8.5 floor included, and sets
   `git config phorj.runner host`. CI-only in a cloud session (D1): zig + cargo-zigbuild, wasm-pack, node and the
   pdo_mysql/pdo_pgsql extensions; CI's image carries them on every cloud branch (the live DB round-trips still run
   nowhere: LIVE-ROUNDTRIPS-NOWHERE).
@@ -73,8 +73,8 @@ stay in `.claude/agents/`.
   | command | runs | replaces |
   |---|---|---|
   | `scripts/dk cargo …` | the pinned Rust, cargo-nextest, llvm-objcopy, zig + cargo-zigbuild | host `/stack/tools/cargo` |
-  | `scripts/dk php -n …` | PHP 8.5 + bcmath (`PHORJ_PHP` is set in the image) | phpbrew `php-8.5.*` via `scripts/toolchain.env` |
-  | `scripts/dk --php 8.6 …` | the same image on PHP 8.6 (CI's `gate-php86`) | host php 8.6 |
+  | `scripts/dk php -n …` | PHP 8.6 + bcmath, the oracle (`PHORJ_PHP` is set in the image) | phpbrew `php-8.5.*` via `scripts/toolchain.env` |
+  | `scripts/dk --php 8.5 …` | the same image on PHP 8.5, the compatibility floor (CI's `gate-php85`) | host php 8.5 |
   | `scripts/dk wasm-pack …` / `node …` / `npm …` | the playground and the VS Code extension | host node, wasm-pack |
   | `scripts/dk` | a shell in the toolchain | — |
 - **Green means ALL of:** `cargo test --workspace` + `cargo clippy --all-targets`
@@ -98,8 +98,10 @@ stay in `.claude/agents/`.
   by the gate — the `--features jit`-only gate hid real clippy lints in those files (DEC-264 build).
   The live DB/mail/http round-trips self-skip when their `PHORJ_*_TEST_DSN`/server env is absent
   (skip-loud). With `PHORJ_REQUIRE_PHP=1` a missing `php` FAILS the oracle (never skips).
-  Transpile floor = **PHP 8.5**: the image's `php:8.5-cli-trixie` base, whose tag floats the patch (never pinned —
-  no script may pin a patch version). Any `php` on the host is whatever the machine carries (a dev build,
+  PHP oracle = **PHP 8.6** (DEC-592, since 2026-12-03): the image's `php:8.6-cli-trixie` base (`docker/Dockerfile`
+  `PHP_MINOR`), whose tag floats the patch (never pinned — no script may pin a patch version). Transpile floor =
+  **PHP 8.5** until the first stable release: the generated PHP must still run there (`FLOOR_PHP_MINOR`, CI's
+  `gate-php85`, `scripts/dk --php 8.5`). Any `php` on the host is whatever the machine carries (a dev build,
   8.7.0-dev, on 2026-09-29; 8.5.4 with JIT off on 2026-11-15) and is never the oracle — never gate against it.
 - **PHP oracle resolution** — the image's PHP (one path for local and CI, so one PCRE2), the `php -n` wrapper, the
   host-runner fallback (`scripts/toolchain.env`) and the no-pin check → `.claude/rules/php-oracle.md` (loads when
@@ -169,7 +171,7 @@ is green. Limits:
   and its Stop hook's "Unverified … `--reset-author`" advice is wrong here. **Setup (DEC-577):** the
   developer's global kit `claude-code-setup` (a second repository of the environment, its
   `cloud/setup.sh` pasted as the setup script) installs `~/.claude` and runs this repo's
-  `.claude/cloud-setup.sh` as root: gpg and PyYAML when absent, PHP 8.5 + bcmath from `packages.sury.org`
+  `.claude/cloud-setup.sh` as root: gpg and PyYAML when absent, the oracle PHP (8.6) and the floor (8.5) + bcmath from `packages.sury.org`
   (key fingerprint checked), `cargo-nextest`, and `core.hooksPath scripts/git-hooks`, so pre-commit and the
   FULL pre-push gate run here as on the PC. pre-push stays fail-closed: when `/tmp/ccs-setup.log` shows the
   PHP step skipped or a prereq still missing, every push is refused; report that to the developer, never
