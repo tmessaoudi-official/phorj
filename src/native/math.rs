@@ -1,4 +1,4 @@
-use super::math_libm::math_log2;
+use super::math_libm::{math_atanh, math_deg_to_rad, math_log2, math_rad_to_deg};
 use super::*;
 use crate::types::Ty;
 use crate::value::Value;
@@ -275,16 +275,13 @@ math_unary!(math_atan, atan, "atan");
 math_unary!(math_sinh, sinh, "sinh");
 math_unary!(math_cosh, cosh, "cosh");
 math_unary!(math_tanh, tanh, "tanh");
-// Inverse hyperbolics — same platform libm as PHP's asinh/acosh/atanh, so bit-for-bit identical.
-// Domain violations return NaN (acosh(x<1), atanh(|x|>1)) — rendered "NaN" byte-identically on all
-// three legs (same as the shipped asin/acos out-of-domain path).
+// Inverse hyperbolics — `asinh`/`acosh` agree with PHP's on 400 random inputs (class sweep, R9-K5);
+// `atanh` is NOT a libm call in Rust and lives in `math_libm.rs`. Domain violations return NaN
+// (acosh(x<1), atanh(|x|>1)) — rendered "NaN" byte-identically on all three legs.
 math_unary!(math_asinh, asinh, "asinh");
 math_unary!(math_acosh, acosh, "acosh");
-math_unary!(math_atanh, atanh, "atanh");
 math_unary!(math_log1p, ln_1p, "log1p");
 math_unary!(math_expm1, exp_m1, "expm1");
-math_unary!(math_deg_to_rad, to_radians, "degToRad");
-math_unary!(math_rad_to_deg, to_degrees, "radToDeg");
 fn math_atan2(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Float(y), Value::Float(x)] => Ok(Value::Float(y.atan2(*x))),

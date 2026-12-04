@@ -14,7 +14,7 @@
 > in the "left the queue" paragraph of § DEFECT QUEUE. New PENDING: DEC-590 (non-UTF-8 process input; the native/PHP
 > split is disclosed as KNOWN_ISSUES NONUTF8-PROCESS-INPUT). OWED: no gate runs a `Process`/`Environment` program under
 > PHP except `tests/cli_argv.rs`, which is how PROCESS-ARGS-PHP-SCOPE hid. Next: the remaining P1 quick wins
-> (R9-AE-4 FIXED 2026-11-23; R9-CJ-1 and R9-K4 FIXED 2026-12-03).
+> (R9-AE-4 FIXED 2026-11-23; R9-CJ-1, R9-K4 and R9-K5 FIXED 2026-12-03; new PENDING for the rulings session: DEC-601, DEC-602).
 >
 > **▶ 2026-11-20 — TOOLCHAIN IN DOCKER (plan `docs/plans/2026-11-19-dockerize.plan.md`, developer directive 2026-11-19).** Every gate, git hook and CI gating job now runs in the `docker/Dockerfile` image through `scripts/dk`; the host needs docker (with its compose plugin), bash, git and coreutils. Infrastructure, not a feature row: ruled to run before TRY-UNWRAP-OPERAND, which followed and was FIXED 2026-11-20 (plan `docs/plans/2026-11-20-try-unwrap-operand.plan.md`). DONE: CI 44649680637 on `148a5717` is green in the image except `gate-php86`, red on `trim_default_set` alone (DEC-588, PENDING). Open: the G-8 microbench ratchet has not yet measured in the container (load); the `completeness-reviewer.md` command lines await the developer (agent definition).
 >
@@ -561,7 +561,6 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | R9-AE-14 CALL-DEPTH-VS-PHP | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-14 | P1; awaits a ruling — does not block | the 4096 call-depth bound faults where PHP runs deeper: raise it, quarantine deep recursion, or disclose it (Conflicts, item 2). No register row yet. |
 | R9-AE-2 SPLITONCE-EMPTY-SEPARATOR | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-2 | P1 | native succeeds, PHP throws `ValueError`; row 9 flagged the fault kind as a decision (Conflicts, item 9). |
 | R9-AE-12 MATCH-ARM-AFTER-CATCHALL | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-12 | P1 | the transpiled PHP of a `match` with an arm after a catch-all does not parse. |
-| R9-K5 MATH-ATANH | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth K5 | P1 | last-digit differences from PHP's libm. |
 | R9-K3 FLOAT-TIE-PRINT | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth K3 | P1 | an exact-tie float prints a different last digit on the PHP leg. |
 | R9-CJ-2 MATH-ROUND-NONFINITE | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-2 (= AE-6) | P1 | NaN, infinities and huge values: natives saturate, PHP warns and wraps; row 9 flagged the contract as a decision (Conflicts, item 9). |
 | R9-AE-11 BASE64-DECODE-STRICTNESS | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-11 | P1 | padding and whitespace are accepted differently from `base64_decode($s, true)`; row 9 flagged the direction as a decision (Conflicts, item 9). |
@@ -695,6 +694,13 @@ queue: the native `Math.log2` computed ln(x)/ln(2) believing PHP's `log($x, 2)` 
 2, so natively `Math.log2` of 2^29 printed `29.000000000000004` and 111 of 400 random inputs differed from the PHP leg;
 the native leg now calls `f64::log2` (0 of 400 differ on 8.6 and 8.5). The native leg moved, not the PHP emit: the
 comment it replaces stated the intent was to equal PHP's `log($x, 2)`, and C `log2` is the exact one.
+R9-K5 MATH-ATANH (2026-12-03, same plan step; regression `math_atanh_and_angle_conversions_match_php_on_every_leg`)
+left the queue: `f64::atanh` is a Rust formula, not C `atanh`, and differed from the PHP leg on 135 of 400 inputs; the
+native leg now runs glibc's `atanh` algorithm (0 of 20014 differ on 8.6 and 8.5, host glibc 2.39 and image 2.41).
+Mirroring one libm's algorithm can expire with a libm change; the alternative is PENDING as DEC-602. A class sweep of
+every `Core.Math` float native against the PHP leg found two siblings, fixed in the same change, never queued:
+`degToRad` and `radToDeg` (116 and 101 of 400 differed: Rust multiplies by a folded constant, PHP's `deg2rad` and
+`rad2deg` divide first). The sweep's one other hit, a `cosh` value that is an exact decimal tie, is R9-K3.
 
 **Left the queue at ratification (2026-11-17):** STATIC-COMPOSITION-PARITY (its five items FIXED; its open remainder is
 DECOMPOSED-PARENT-TRAITS); DEV-PRERELEASE-FROM-BRANCH (accepted by the developer 2026-11-07); `Expr::New` inside an

@@ -27,6 +27,7 @@
 - [2026-12-03 18:01] ASSUMED (review): PHP-BUILTIN-FN-COLLISION follow-up (6C round 1): the namespaced rename is a correctness fix, not a discretionary scope choice. PHP resolves an unqualified call to the current namespace's function first, case-insensitively, so an unrenamed library function intDiv captures the intdiv( the emitted code writes for an integer division (a PHP probe printed 1000 instead of 4 on 8.6.0 and 8.5.13). Pinned by builtin_named_functions_never_capture_the_builtins_the_emitted_code_calls. The entry bootstrap (an #[Entry] exec called PHP's exec) was the fifth site. Alternatives: none that keeps the PHP leg correct. CORRECTED by 6C round 2: qualifying every builtin the emitter writes (`\intdiv(`) would also stop the capture and keep a split build's host-facing names; recorded as DEC-601 PENDING (Invariant 15), shipped code = its option (a).
 - [2026-12-03 18:27] ASSUMED (review): Step 3 defect burn: R9-CJ-1 PARSEINT-INT-MIN fixed (helper compares the printed cast with the input's canonical form instead of negating it); taken next as the first P1 in queue order that needs no ruling. Alternatives: R9-K4 MATH-LOG2 first (also P1, no ruling; queue order decided).
 - [2026-12-03 18:42] ASSUMED (review): R9-K4 MATH-LOG2: the NATIVE leg (the Invariant-2 oracle) moved to f64::log2 to equal PHP's log($x, 2), not the PHP emit to ln/ln2 — the replaced comment stated PHP-equality was the intent, C log2 is the exact function (2^29 printed one ulp above 29 natively), no prior ruling (git log -S, register). Alternatives: emit log($x)/log(2) in PHP and keep the native formula (keeps today's native digits, keeps the inexact powers of two). Found alongside: phg lift refuses a two-argument log() (CANNOT LIFT), a lift gap, not this defect.
+- [2026-12-03 19:02] ASSUMED (review): R9-K5 MATH-ATANH: native atanh mirrors glibc's e_atanh.c algorithm (shipped option (a) of DEC-602, recorded PENDING under Invariant 16 since it trades cross-platform identity against lifted-program digits); degToRad/radToDeg, found by a class sweep of every Core.Math float native, follow PHP's divide-first formulas (no ruling: pure IEEE, platform-independent). Alternatives: one owned atanh formula on both legs via a PHP helper (DEC-602 b).
 
 ## Formal Plan
 
@@ -64,7 +65,8 @@
 ### Blocked
 ### Needs input
 - Step 1: DEC-588, DEC-594, DEC-595 and DEC-596 RULED 2026-11-23, code `E-FINALLY-EXIT`. None open.
-- Step 2 additions (recorded 2026-12-03 during step 3, neither blocks): DEC-601 PENDING (rename a builtin-named
+- Step 2 additions (recorded 2026-12-03 during step 3, none blocks): DEC-602 PENDING (`Math.atanh` mirrors
+  glibc's algorithm, shipped, or one owned formula on both legs through a PHP helper); DEC-601 PENDING (rename a builtin-named
   function in the namespaced emit, shipped, or qualify the emitted builtins and keep a split build's host-facing
   names); PROJECT-FN-OVERLOAD-DUP-DEF (SLICE-STATE defect queue: overloads are refused in any project; fix the loader
   or disclose single-file-only overloading).

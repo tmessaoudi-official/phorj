@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Math.atanh`, `Math.degToRad` and `Math.radToDeg` print PHP's digits (R9-K5)
+
+The native legs computed `atanh` with Rust's own formula and the angle conversions by multiplying with a folded
+constant, so the last digit differed from the PHP leg on 135, 116 and 101 of 400 random inputs. `degToRad` and
+`radToDeg` now compute `(x / 180) * pi` and `(x / pi) * 180` as PHP's `deg2rad` and `rad2deg` do, on every platform;
+`atanh` runs glibc's algorithm (whether to keep that or use one formula on both legs is PENDING as DEC-602). Programs
+printing these results see the corrected last digit.
+
 ### Fixed — `Math.log2` of a power of two is exact, and equals the PHP leg (R9-K4)
 
 `Math.log2(536870912.0)` (2^29) printed `29.000000000000004` natively and `29` in transpiled PHP: the native leg

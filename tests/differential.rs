@@ -4967,6 +4967,37 @@ function main(): void {
     );
 }
 
+/// R9-K5 MATH-ATANH and its siblings found by a class sweep of every `Core.Math` float native (400
+/// random inputs each against the PHP leg): `f64::atanh` is a Rust formula, not C `atanh`, and
+/// `to_radians`/`to_degrees` multiply by a folded constant where PHP's `deg2rad`/`rad2deg` divide
+/// first. The `degToRad`/`radToDeg` lines and the `atanh` edges (0, -0, ±1, out of domain, tiny) pin
+/// on any platform; the other `atanh` lines are glibc's digits (host 2.39, image 2.41), so a red here
+/// after an image bump means the libm changed its `atanh` (DEC-602).
+#[test]
+fn math_atanh_and_angle_conversions_match_php_on_every_leg() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Math;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("{Math.atanh(-0.180804621)} {Math.atanh(-0.95893539)} {Math.atanh(-0.981221824)}");
+    Output.printLine("{Math.atanh(0.0)} {Math.atanh(-0.0)} {Math.atanh(1.0)} {Math.atanh(-1.0)}");
+    Output.printLine("{Math.atanh(2.0)} {Math.atanh(0.000000001)}");
+    Output.printLine("{Math.degToRad(530.870025138)} {Math.degToRad(-171.919689161)}");
+    Output.printLine("{Math.degToRad(-452.407670737)} {Math.degToRad(180.0)}");
+    Output.printLine("{Math.radToDeg(56.862795323)} {Math.radToDeg(-7.418313138)}");
+    Output.printLine("{Math.radToDeg(32.032951804)} {Math.radToDeg(Math.pi())}");
+}
+"#,
+        "-0.18281437694343353 -1.932504878139733 -2.329386835868484\n0 -0 inf -inf\nNaN 0.000000001\n9.265429838803165 -3.0005646248646576\n-7.896003415639051 3.141592653589793\n3257.9981833241372 -425.0380339138498\n1835.3529437151765 180\n",
+        "math_atanh_and_angle_conversions_match_php_on_every_leg",
+    );
+}
+
 /// TRY-UNWRAP-OPERAND: programs that already ran now type their `var x = f()?` local, so it must behave
 /// exactly as before outside arithmetic — a subclass payload keeps its runtime class through `with`, hooks
 /// and `instanceof`; an interface payload dispatches; an optional, a bool, a string, a float and a list
