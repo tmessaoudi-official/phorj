@@ -47,7 +47,8 @@ fn main_bootstrap_stmt(program: &Program, ns_prefix: &str) -> String {
     // DEC-191: the entry's NAME is whatever the program chose — key on the resolved decl.
     let callee = match entry_class {
         Some(c) => format!("{ns_prefix}{c}::{}", entry_decl.name),
-        None => format!("{ns_prefix}{}", entry_decl.name),
+        // DEC-420: a free entry carries the name its definition was emitted under (`exec` → `exec_`).
+        None => format!("{ns_prefix}{}", php_free_fn_name(&entry_decl.name)),
     };
     let call = if has_argv {
         format!("{callee}({})", crate::native::PHP_PROGRAM_ARGS)

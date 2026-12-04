@@ -681,11 +681,13 @@ at compile time and the tree-walker ran it), never entered the queue. PHP-BUILTI
 `builtin_named_functions_in_a_namespaced_project_run_on_the_php_leg` and the drift guard
 `every_internal_function_of_the_oracle_php_is_mangled`) left the queue: the DEC-420 mangle set is now
 `src/lift/lifter/php_internal_functions.txt` (the lifter's list, plus PHP 8.6.0's `clamp` and `chroot`) instead of a
-hand list. Two splits found fixing it and fixed in the same change never entered the queue: in a project's namespaced
+hand list. Five sites found fixing it, fixed in the same change, never entered the queue: in a project's namespaced
 emit a `Main` function named after a builtin was defined unrenamed and called renamed (`Call to undefined function
-Main\count_()`), and a DEC-594 word (`let`) stayed unrenamed inside a namespace, where PHP 8.6 still prints
-`Deprecated:`; an overloaded builtin-named function's dispatcher was emitted unrenamed (`Cannot redeclare`). Every site
-now renames the leaf in both modes.
+Main\count_()`) and was `use function`-imported unrenamed into every other namespace, where it captured the bare
+builtin calls the emitted code makes (`intdiv(` for an integer `/`); a DEC-594 word (`let`) stayed unrenamed inside a
+namespace, where PHP 8.6 still prints `Deprecated:`; an overloaded builtin-named function's dispatcher was emitted
+unrenamed (`Cannot redeclare`); an `#[Entry]` function named `exec` was defined `exec_` and bootstrapped as PHP's own
+`exec()`. Every site now renames the leaf in both modes.
 
 **Left the queue at ratification (2026-11-17):** STATIC-COMPOSITION-PARITY (its five items FIXED; its open remainder is
 DECOMPOSED-PARENT-TRAITS); DEV-PRERELEASE-FROM-BRANCH (accepted by the developer 2026-11-07); `Expr::New` inside an

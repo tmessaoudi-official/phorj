@@ -6617,6 +6617,62 @@ function getOpt(int n): int { return count(let(n)) + 100; }
     project_agrees_php(&entry, "2\n104\n106\n11\n", "builtin_named_fns_namespaced");
 }
 
+/// The entry bootstrap and a UFCS call name a free function too: an `#[Entry]` function named `exec`
+/// is emitted `exec_`, so the bootstrap must call `exec_()` (it called PHP's own `exec()`), and
+/// `"a".strRev()` must reach the user's `strRev`, not PHP's `strrev`.
+#[test]
+fn an_entry_and_a_ufcs_call_named_after_php_builtins_run_on_the_php_leg() {
+    let src = r#"import Core.Output;
+function strRev(string s): string { return s + "!"; }
+#[Entry(kind: EntryKind.Cli)] function exec(): void {
+  Output.printLine("a".strRev());
+}"#;
+    agree_out_php(src, "a!\n", "php_builtin_named_entry_and_ufcs");
+}
+
+/// A builtin-named function in a NON-`Main` package. Inside `namespace Acme\Util` the emitted code
+/// calls PHP builtins bare (`intdiv(` for an integer `/`), so an unrenamed `function intDiv` declared
+/// there would capture them; in `Main` it would be `use function`-imported into every other namespace
+/// and capture them there. Covers the cross-package first-class reference. (No overload set: a project
+/// refuses one in any package, `E-DUP-DEF`, so the namespaced dispatcher is never emitted.)
+#[test]
+fn builtin_named_functions_never_capture_the_builtins_the_emitted_code_calls() {
+    let main_src = r#"package Main;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Acme.Calc;
+import Acme.Util;
+import Acme.Util.getOpt;
+function intDiv(int a, int b): int { return 99; }
+function applyTwice(int x, (int) => int f): int { return f(f(x)); }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("{intDiv(7, 2)}");
+    Output.printLine("{Calc.half(7)}");
+    Output.printLine("{Util.halve(9)}");
+    Output.printLine("{applyTwice(1, getOpt)}");
+}
+"#;
+    let calc_src = r#"package Acme.Calc;
+function half(int n): int { return n / 2; }
+"#;
+    let util_src = r#"package Acme.Util;
+function intDiv(int a, int b): int { return a * 1000 + b; }
+function halve(int n): int { return n / 2 + intDiv(0, 1); }
+function getOpt(int n): int { return n + 10; }
+"#;
+    let entry = write_plain_project(
+        "builtin_capture",
+        &[
+            ("main.phg", main_src),
+            ("Acme/Calc/Calc.phg", calc_src),
+            ("Acme/Util/Util.phg", util_src),
+        ],
+    );
+    project_agrees_php(&entry, "99\n3\n5\n21\n", "builtin_named_fns_capture");
+}
+
 /// The mangle set must cover every GLOBAL internal function of the gating PHP, or a newer PHP brings a
 /// `Cannot redeclare` back silently (8.6 added `clamp`; the hand list missed `getopt` for months). Only
 /// names a Phorj function can spell are checked: no `_` (Phorj names are camelCase, E-NAME-CASE) and no
