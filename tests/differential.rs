@@ -5180,7 +5180,6 @@ fn checked_ops_type_match_locals_if_values_and_one_sided_powers() {
     for expr in [
         "mv * 4",
         "pv * 4",
-        "qv * 4",
         "(if (c) { big } else { 1 }) * 4",
         "(if (c) { big } else { 1 }) + big",
         "(match (c) { true => big, default => 1 }) - (0 - big)",
@@ -5191,7 +5190,7 @@ fn checked_ops_type_match_locals_if_values_and_one_sided_powers() {
         "sv * 4",
     ] {
         let src = format!(
-            r#"import Core.Output; import Core.Result.Success; enum Two {{ A(int n), B(int n) }} class Holder<T> {{ public T v; constructor(T v) {{ this.v = v; }} }} function wrap(int n): Result<int, string> {{ return new Success(n); }} function prop(int n): Result<int, string> {{ bool c = true; int big = n; int mv = match (c) {{ true => big, default => 1 }}; Holder<int> h = new Holder(2); int pv = wrap(n)?; var qv = wrap(n)?; Two t = new A(big); var sv = match (t) {{ A(k) => k, default => 0 }}; Output.printLine("before"); int r = {expr}; Output.printLine("{{r}}"); return new Success(pv); }} #[Entry(kind: EntryKind.Cli)] function main() -> void {{ discard prop(4611686018427387904); }}"#
+            r#"import Core.Output; import Core.Result.Success; enum Two {{ A(int n), B(int n) }} class Holder<T> {{ public T v; constructor(T v) {{ this.v = v; }} }} function wrap(int n): Result<int, string> {{ return new Success(n); }} function prop(int n): Result<int, string> {{ bool c = true; int big = n; int mv = match (c) {{ true => big, default => 1 }}; Holder<int> h = new Holder(2); int pv = wrap(n)?; Two t = new A(big); var sv = match (t) {{ A(k) => k, default => 0 }}; Output.printLine("before"); int r = {expr}; Output.printLine("{{r}}"); return new Success(pv); }} #[Entry(kind: EntryKind.Cli)] function main() -> void {{ discard prop(4611686018427387904); }}"#
         );
         let pkg = with_pkg(&src);
         assert_eq!(pre_fault_stdout(cmd_run_exit(&pkg)), "before\n", "{expr}");
@@ -5288,6 +5287,18 @@ function main(): void {
         String::from_utf8_lossy(&out.stdout),
         expected,
         "{label}: php stdout with notices on"
+    );
+}
+
+/// UNTYPED-CHECKED-OPERAND: `var x = f()?` is not typed from the `Result`'s type arguments. `?` is
+/// duck-typed (DEC-329.3): a program's own `enum Result<E, T>` puts the `Success` payload second, so
+/// reading the first argument made `x + 1` a PHP string concatenation (`411`, not `42`).
+#[test]
+fn propagated_var_from_a_flipped_user_result_keeps_its_operator() {
+    agree_out_php(
+        r#"import Core.Output; enum Result<E, T> { Success(T value), Failure(E error) } function f(int n): Result<string, int> { return new Success(n); } function g(int n): Result<string, int> { var x = f(n)?; int y = x + 1; Output.printLine("{y}"); return new Success(y); } #[Entry(kind: EntryKind.Cli)] function main() -> void { discard g(41); }"#,
+        "42\n",
+        "propagated_var_from_a_flipped_user_result_keeps_its_operator",
     );
 }
 

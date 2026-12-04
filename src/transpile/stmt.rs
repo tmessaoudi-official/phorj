@@ -57,14 +57,13 @@ impl Transpiler {
             } => {
                 let v = self.emit_expr(inner)?;
                 self.declare(name);
-                let kind = match kind_of_type(ty) {
-                    OpKind::Other => self.propagate_kind(inner),
-                    k => k,
-                };
-                self.declare_kind(name, kind); // UNTYPED-CHECKED-OPERAND
-                                               // DEC-329.3: `?` is DUCK-TYPED (any Result-shaped enum), and variant classes are
-                                               // enum-scoped — so the `Failure` test covers EVERY enum declaring one (sorted for
-                                               // determinism; a single owner — the common case — is a single `instanceof`).
+                // UNTYPED-CHECKED-OPERAND: the declared type only. A `var` stays untyped: `?` is
+                // duck-typed (DEC-329.3), so a program's own `enum Result<E, T>` puts the payload
+                // at another position (queued with GENERIC-OPERAND-CHECKED-ARITH).
+                self.declare_kind(name, kind_of_type(ty));
+                // DEC-329.3: `?` is DUCK-TYPED (any Result-shaped enum), and variant classes are
+                // enum-scoped — so the `Failure` test covers EVERY enum declaring one (sorted for
+                // determinism; a single owner — the common case — is a single `instanceof`).
                 let mut fail_owners: Vec<&String> = self
                     .variant_fields
                     .keys()

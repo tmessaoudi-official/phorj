@@ -16,7 +16,9 @@ a destructuring binder (tuple, list, struct) and the `x` of `if (var x = opt)`. 
 (a `var` binder its initializer's, a tuple binder its position's), an `if`/`match` value takes the type its branches
 agree on, and `**` (which never mixes int and float) routes when one operand is typed, which also covers a field read
 off a generic instance. A generic field in `+`, `-`, `*` is still untyped (GENERIC-OPERAND-CHECKED-ARITH, queued), and
-so is a `var` local initialized from such a read.
+so is a `var` local initialized from such a read or from `f()?`. Typing `var x = f()?` from the `Result`'s first
+type argument was tried and reverted: `?` accepts any Result-shaped enum, and a program's own `enum Result<E, T>`
+made `x + 1` a PHP string concatenation (`411` for `42`).
 
 ### Fixed — float `**` and `Math.pow` of a zero base print no PHP deprecation notice (FLOAT-POW-ZERO-NEGATIVE)
 

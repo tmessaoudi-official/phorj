@@ -158,21 +158,6 @@ impl Transpiler {
                 .collect(),
         }
     }
-    /// UNTYPED-CHECKED-OPERAND: the kind of `var x = e?`, the `Success` payload: `Result<T, E>`'s
-    /// `T`. `Other` for any other Result-shaped enum (`?` is duck-typed, DEC-329.3), including a
-    /// program's own class named `Result`, whose type parameters may be in another order.
-    pub(super) fn propagate_kind(&self, inner: &Expr) -> OpKind {
-        match self.expr_kind(inner) {
-            OpKind::Wrapped(parts)
-                if !self.classes.contains("Result")
-                    && matches!(parts.first(), Some(OpKind::Class(c)) if c == "Result") =>
-            {
-                parts.get(1).cloned().unwrap_or(OpKind::Other)
-            }
-            _ => OpKind::Other,
-        }
-    }
-
     /// The kind of an operand the checker proves NON-null — an arithmetic or negation operand, an
     /// interpolation hole, a `for` source — with one optional peeled. The only `Wrapped([k])` that can
     /// reach one is a `??` whose default the transpiler could not prove non-null ([`coalesce_kind`]),
