@@ -336,6 +336,7 @@ impl Transpiler {
                                 "clamp" => self.gates.uses_math_clamp = true,
                                 "lcm" => self.gates.uses_math_lcm = true,
                                 "numberFormat" => self.gates.uses_math_number_format = true,
+                                "integerPower" => self.gates.uses_checked_pow = true,
                                 _ => {}
                             }
                         }
@@ -436,16 +437,15 @@ impl Transpiler {
                         };
                         // An operator-shaped erasure is ONE operand to whatever encloses it (row 4h0).
                         let php = one_operand(php, matches!(nat.ret, crate::types::Ty::Void));
-                        // DEC-255: three natives return an int the underlying PHP builtin SILENTLY
-                        // promotes to float on overflow (`Math.abs` at `i64::MIN`, `Math.integerPower`
-                        // on overflow/negative-exponent, `List.sum` on overflow) — exactly where phorj
-                        // faults. Wrap the (already namespace-resolved) builtin in `__phorj_checked_int`,
-                        // which throws on the promotion (`is_float`), so the PHP leg faults in lockstep.
+                        // DEC-255: these natives return an int their PHP builtin SILENTLY promotes to
+                        // float on overflow (`Math.abs` at `i64::MIN`, `List.sum`/`List.product`), where
+                        // phorj faults (`Math.integerPower` erases to `__phorj_checked_pow`, R9-AE-1).
+                        // Wrap the (already namespace-resolved) builtin in `__phorj_checked_int`, which
+                        // throws on the promotion (`is_float`), so the PHP leg faults in lockstep.
                         return Ok(
                             if matches!(
                                 (nat.module, nat.name),
                                 ("Core.Math", "abs")
-                                    | ("Core.Math", "integerPower")
                                     | ("Core.List", "sum")
                                     | ("Core.List", "product") // DEC-560
                             ) {

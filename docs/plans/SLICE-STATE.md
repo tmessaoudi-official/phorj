@@ -14,7 +14,7 @@
 > in the "left the queue" paragraph of § DEFECT QUEUE. New PENDING: DEC-590 (non-UTF-8 process input; the native/PHP
 > split is disclosed as KNOWN_ISSUES NONUTF8-PROCESS-INPUT). OWED: no gate runs a `Process`/`Environment` program under
 > PHP except `tests/cli_argv.rs`, which is how PROCESS-ARGS-PHP-SCOPE hid. Next: the remaining P1 quick wins
-> (R9-AE-4 FIXED 2026-11-23; R9-CJ-1, R9-K3, R9-K4, R9-K5 and R9-AE-12 FIXED 2026-12-03; new PENDING for the rulings session: DEC-601, DEC-602).
+> (R9-AE-4 FIXED 2026-11-23; R9-CJ-1, R9-K3, R9-K4, R9-K5, R9-AE-12 and R9-AE-1 FIXED 2026-12-03; new PENDING for the rulings session: DEC-601, DEC-602).
 >
 > **▶ 2026-11-20 — TOOLCHAIN IN DOCKER (plan `docs/plans/2026-11-19-dockerize.plan.md`, developer directive 2026-11-19).** Every gate, git hook and CI gating job now runs in the `docker/Dockerfile` image through `scripts/dk`; the host needs docker (with its compose plugin), bash, git and coreutils. Infrastructure, not a feature row: ruled to run before TRY-UNWRAP-OPERAND, which followed and was FIXED 2026-11-20 (plan `docs/plans/2026-11-20-try-unwrap-operand.plan.md`). DONE: CI 44649680637 on `148a5717` is green in the image except `gate-php86`, red on `trim_default_set` alone (DEC-588, PENDING). Open: the G-8 microbench ratchet has not yet measured in the container (load); the `completeness-reviewer.md` command lines await the developer (agent definition).
 >
@@ -562,9 +562,9 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | R9-AE-2 SPLITONCE-EMPTY-SEPARATOR | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-2 | P1 | native succeeds, PHP throws `ValueError`; row 9 flagged the fault kind as a decision (Conflicts, item 9). |
 | R9-CJ-2 MATH-ROUND-NONFINITE | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-2 (= AE-6) | P1 | NaN, infinities and huge values: natives saturate, PHP warns and wraps; row 9 flagged the contract as a decision (Conflicts, item 9). |
 | R9-AE-11 BASE64-DECODE-STRICTNESS | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-11 | P1 | padding and whitespace are accepted differently from `base64_decode($s, true)`; row 9 flagged the direction as a decision (Conflicts, item 9). |
-| R9-AE-1 INT-POW | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-1 (= gaps N1) | P1 | the exponent bound and a negative exponent: native faults where PHP returns a float. One kernel, one row. |
 | R9-AE-8 SORT-FLOAT-ZERO-NAN | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-8 (+ CJ-5) | P1 | `List.sort` orders -0.0 and NaN differently from PHP's `<=>`. |
 | R9-CJ-4 CSV-TRAILING-CR | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-4 | P1 | a field ending in `\r` has a different length on the PHP leg. |
+| LIFT-MATCH-DEFAULT-ORDER | found 2026-12-03 while closing R9-AE-12 (a `phg lift` probe) | P1 (proposed) | PHP's `match` tries `default` last wherever it is written; `phg lift` keeps the order and phorj's `match` is first-match, so `match ($n) { default => "other", 3 => "three" }` with `$n = 3` prints `three` in PHP and `other` after the lift (only `W-MATCH-UNREACHABLE` hints at it). Wrong output after a lift. |
 | R9-AE-7 MAP-KEY-INT-COERCION | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-7; KNOWN_ISSUES (the Maps key-coercion notes) | P1; re-probe owed | an integer-like `string` key comes back as an `int` on the PHP leg, so using it as a `string` is a TypeError there while native runs. Disclosed as a caveat ("use plain string keys when transpiling", KNOWN_ISSUES' Maps notes) but never queued; row 9 graded it P2 (Conflicts, items 1 and 4). |
 | R9-AE-10 BYTE-NATIVES-LOSSY | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-10 | P1; re-probe owed | by rule 1's letter (row 9 graded it P2: Conflicts, item 1): U+FFFD natively, the raw byte in PHP. |
 | R9-CJ-6 LOADER-ERRORS-NOT-IN-LSP | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-6 (= forge H6) | P2 | loader-stage errors (`E-UNUSED-IMPORT`) never reach the LSP, so `phg check` and the LSP disagree (DEC-252); no program output (row 9 graded P1: Conflicts, item 1). |
@@ -711,6 +711,12 @@ R9-AE-12 MATCH-ARM-AFTER-CATCHALL (2026-12-03, same plan step; regression
 emitting the arms after an unguarded catch-all as `elseif` after its `else` (or after its bare block when the catch-all
 came first), which PHP rejects at parse time, in every position (assign, operand, return, statement). The chain now
 ends at the catch-all; those arms never run (W-MATCH-UNREACHABLE), and a guarded binding keeps its successors.
+R9-AE-1 INT-POW (2026-12-03, same plan step; regression `int_power_faults_like_the_kernel_on_every_leg`) left the
+queue: `int ** int` and `Math.integerPower` returned a float on the PHP leg (`2 ** -1` printed `0.5`, `2 ** 63` a
+rounded float, `1 ** 5000000000` printed `1`) where the native legs fault. Both now erase to `__phorj_checked_pow`,
+which faults like `value::int_pow` in its order (negative exponent, exponent past `u32::MAX`, overflow), and `**`
+keeps its int kind in the transpiler, so `(b ** 62) * 4` takes `__phorj_checked_mul`. Seven of the ten fault cases
+were silent successes on PHP before; LIFT-MATCH-DEFAULT-ORDER joined the queue (found while closing R9-AE-12).
 
 **Left the queue at ratification (2026-11-17):** STATIC-COMPOSITION-PARITY (its five items FIXED; its open remainder is
 DECOMPOSED-PARENT-TRAITS); DEV-PRERELEASE-FROM-BRANCH (accepted by the developer 2026-11-07); `Expr::New` inside an

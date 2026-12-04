@@ -89,7 +89,13 @@ impl Transpiler {
             Expr::Binary { op, lhs, rhs, .. } => match op {
                 // Arithmetic: result kind follows the operands (the checker guarantees they agree).
                 // `+` over strings is concatenation → `Str`; otherwise numeric (Float dominates Int).
-                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                // `**` too (R9-AE-1): without it `(b ** 62) * 4` skipped `__phorj_checked_mul`.
+                BinaryOp::Add
+                | BinaryOp::Sub
+                | BinaryOp::Mul
+                | BinaryOp::Div
+                | BinaryOp::Rem
+                | BinaryOp::Pow => {
                     let (l, r) = (self.operand_kind(lhs), self.operand_kind(rhs));
                     if matches!(op, BinaryOp::Add) && (l == OpKind::Str || r == OpKind::Str) {
                         OpKind::Str

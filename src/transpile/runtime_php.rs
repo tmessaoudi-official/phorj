@@ -537,38 +537,7 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
         }
-        if self.gates.uses_checked_arith {
-            // DEC-255: phorj int arithmetic is checked (overflow faults). Bare PHP int `+`/`-`/`*`/neg
-            // silently PROMOTES to float on overflow (exit 0), so these helpers detect that promotion
-            // (`is_float` of an int-int result ⇒ overflow) and THROW, matching phorj's fault. In-range
-            // results stay int and pass through unchanged → stdout byte-identical.
-            for (name, expr) in [
-                ("__phorj_checked_add($a, $b)", "$a + $b"),
-                ("__phorj_checked_sub($a, $b)", "$a - $b"),
-                ("__phorj_checked_mul($a, $b)", "$a * $b"),
-                ("__phorj_checked_neg($a)", "-$a"),
-            ] {
-                self.line(&format!("function {name} {{"));
-                self.indent += 1;
-                self.line(&format!("$r = {expr};"));
-                self.line(
-                    "if (is_float($r)) { throw new \\OverflowException('integer overflow'); }",
-                );
-                self.line("return $r;");
-                self.indent -= 1;
-                self.line("}");
-            }
-        }
-        if self.gates.uses_checked_rem {
-            // DEC-560: `PHP_INT_MIN % -1` is `0` in PHP; phorj faults (the quotient overflows). A zero
-            // divisor still reaches PHP's own `%`, which throws `DivisionByZeroError` like phorj.
-            self.line("function __phorj_checked_rem($a, $b) {");
-            self.indent += 1;
-            self.line("if ($b === -1 && $a === PHP_INT_MIN) { throw new \\OverflowException('integer overflow'); }");
-            self.line("return $a % $b;");
-            self.indent -= 1;
-            self.line("}");
-        }
+        self.emit_checked_int_helpers(); // `runtime_php_checked.rs` (DEC-255, DEC-560, R9-AE-1)
         if self.gates.uses_verify_password {
             // DEC-561: phorj admits only argon2, so a bcrypt hash (`$2a$`/`$2b$`/`$2x$`/`$2y$`, PHP's
             // `password_hash` default) can never verify on the native legs — they FAULT rather than
@@ -594,8 +563,8 @@ impl Transpiler {
             self.line("}");
         }
         if self.gates.uses_checked_int {
-            // DEC-255: `Math.abs`/`Math.integerPower`/`List.sum` return an int in phorj and FAULT on
-            // overflow; the equivalent PHP builtins (`abs`/`pow`/`array_sum`) silently PROMOTE to float
+            // DEC-255: `Math.abs`/`List.sum`/`List.product` return an int in phorj and FAULT on
+            // overflow; the equivalent PHP builtins (`abs`/`array_sum`/`array_product`) silently PROMOTE to float
             // instead of erroring. This helper receives the builtin's result and THROWS on the promotion
             // (`is_float` of a would-be-int result ⇒ overflow), matching phorj. In-range results are int
             // and pass through unchanged → stdout byte-identical.

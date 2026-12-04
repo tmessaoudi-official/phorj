@@ -34,7 +34,7 @@ fn math_natives_eval_and_emit() {
     assert!(math_ipow(&[Value::Int(2), Value::Int(-1)], &mut out).is_err());
     assert_eq!(
         (registry()[index_of("Core.Math", "integerPower").unwrap()].php)(&["5".into(), "2".into()]),
-        "pow(5, 2)"
+        "__phorj_checked_pow(5, 2)"
     );
     // resolvable by both index forms + PHP erasure to the same-named builtin
     let i = index_of("Core.Math", "pow").expect("pow registered");

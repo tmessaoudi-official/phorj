@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — integer `**` and `Math.integerPower` fault on the PHP leg like everywhere else (R9-AE-1)
+
+On `phg run`, `2 ** -1` faults with `negative exponent` and `2 ** 63` with `integer overflow`, but the transpiled PHP
+printed `0.5` and a rounded float and exited 0; `1 ** 5000000000` printed `1` where phorj rejects an exponent past
+`u32::MAX`. Both forms now go through `__phorj_checked_pow`, which faults in the same order, and an integer `**`
+result keeps its type in the transpiler, so `(b ** 62) * 4` faults on overflow too. A `float ** float` is unchanged.
+
 ### Fixed — a `match` with an arm after its catch-all transpiles to valid PHP (R9-AE-12)
 
 `match (n) { 1 => "one", default => "other", 3 => "three" }` already warned that the last arm can never run

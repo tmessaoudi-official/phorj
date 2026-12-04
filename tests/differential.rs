@@ -5064,6 +5064,60 @@ function main(): void {
     );
 }
 
+/// R9-AE-1 INT-POW: `int ** int` and `Math.integerPower` fault on a negative exponent and on
+/// overflow (an exponent past `u32::MAX` included) on the native legs, while bare PHP `**`/`pow`
+/// returned a float and exited 0. The first program pins the in-range values (PHP_INT_MIN, `0 ** 0`);
+/// each fault program prints a line first, so the pre-fault stdout is compared too.
+#[test]
+fn int_power_faults_like_the_kernel_on_every_leg() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Math;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    int b = 2;
+    int z = 0;
+    int m = -2;
+    Output.printLine("{b ** 10} {b ** 62} {m ** 63} {m ** 3} {z ** z} {b ** z}");
+    Output.printLine("{Math.integerPower(3, 4)} {Math.integerPower(m, 63)}");
+}
+"#,
+        "1024 4611686018427387904 -9223372036854775808 -8 1 1\n81 -9223372036854775808\n",
+        "int_power_faults_like_the_kernel_on_every_leg",
+    );
+    for expr in [
+        "b ** e",
+        "b ** 63",
+        "one ** big",
+        "z ** big",
+        "Math.integerPower(b, e)",
+        "Math.integerPower(b, 64)",
+        "b.integerPower(e)",
+        "Math.integerPower(one, big)",
+        "(b ** 62) * 4",
+        "b ** 62 + b ** 62",
+    ] {
+        // `Core.Math` only where it is used: an unused import is a check error, and a program that
+        // fails its check "agrees" on every leg without running a single `**`.
+        let math = if expr.contains("integerPower") {
+            " import Core.Math;"
+        } else {
+            ""
+        };
+        let src = format!(
+            r#"import Core.Output;{math} #[Entry(kind: EntryKind.Cli)] function main() -> void {{ int b = 2; int e = -1; int one = 1; int z = 0; int big = 5000000000; Output.printLine("before"); Output.printLine("{{{expr}}}"); }}"#
+        );
+        // Non-vacuous: the fault is a RUNTIME one, after the first line printed.
+        let pkg = with_pkg(&src);
+        assert_eq!(pre_fault_stdout(cmd_run_exit(&pkg)), "before\n", "{expr}");
+        agree_err_php(&src);
+    }
+}
+
 /// TRY-UNWRAP-OPERAND: programs that already ran now type their `var x = f()?` local, so it must behave
 /// exactly as before outside arithmetic — a subclass payload keeps its runtime class through `with`, hooks
 /// and `instanceof`; an interface payload dispatches; an optional, a bool, a string, a float and a list

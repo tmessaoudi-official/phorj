@@ -180,8 +180,8 @@ fn if_and_for_and_unary() {
 
 #[test]
 fn checked_int_natives_wrap_overflow_promoting_builtins() {
-    // DEC-255: `Math.abs`/`Math.integerPower`/`List.sum` fault on int overflow in phorj, but the
-    // underlying PHP builtins (`abs`/`pow`/`array_sum`) silently promote to float. Each emit is
+    // DEC-255: `Math.abs`/`List.sum` fault on int overflow in phorj, but the
+    // underlying PHP builtins (`abs`/`array_sum`) silently promote to float. Each emit is
     // wrapped in `__phorj_checked_int`, which throws on the promotion — matching phorj's fault.
     let a = php("import Core.Math; function f(int n) -> int { return Math.abs(n); }");
     assert!(a.contains("__phorj_checked_int(abs($n))"), "{a}");
@@ -189,7 +189,8 @@ fn checked_int_natives_wrap_overflow_promoting_builtins() {
     let p = php(
         "import Core.Math; function f(int b, int e) -> int { return Math.integerPower(b, e); }",
     );
-    assert!(p.contains("__phorj_checked_int(pow($b, $e))"), "{p}");
+    // R9-AE-1: `integerPower` erases to `__phorj_checked_pow`, which checks the exponent itself.
+    assert!(p.contains("return __phorj_checked_pow($b, $e);"), "{p}");
 
     let s = php("import Core.List; function f(List<int> xs) -> int { return List.sum(xs); }");
     assert!(s.contains("__phorj_checked_int(array_sum($xs))"), "{s}");

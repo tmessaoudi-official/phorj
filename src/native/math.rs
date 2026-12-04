@@ -457,7 +457,7 @@ pub(crate) fn math_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(math_ipow),
             lift_from: &[],
-            php: |a| format!("pow({}, {})", parg(a, 0), parg(a, 1)),
+            php: |a| format!("__phorj_checked_pow({}, {})", parg(a, 0), parg(a, 1)),
         },
         NativeFn {
             module: "Core.Math",
