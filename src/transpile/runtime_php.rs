@@ -144,9 +144,11 @@ impl Transpiler {
             // Mirror Rust's `i64::from_str`: `^[+-]?[0-9]+$`, in i64 range, no surrounding whitespace. Every
             // anchored helper regex here carries `D`: without it `$` also matches before a final `\n`
             // (R9-AE-4: `parseFloat("1.5\n")` was 1.5 and `Decimal.of("1.5\n")` died in `bccomp`).
-            // PHP's `(int)` clamps on overflow (≠ Rust's None), so detect overflow by re-deriving the
-            // magnitude digits from the cast value and comparing to the input's (sign + leading zeros
-            // stripped) — a mismatch means it clamped. Tier-1 only (PCRE), correct under `php -n`.
+            // PHP's `(int)` clamps on overflow (≠ Rust's None), so detect overflow by printing the cast
+            // value and comparing it to the input's canonical form (sign kept, leading zeros and `+`
+            // stripped, `-0` → `0`) — a mismatch means it clamped. Never negate the cast value:
+            // `-PHP_INT_MIN` is a float, which made the most negative `int` parse as null (R9-CJ-1).
+            // Tier-1 only (PCRE), correct under `php -n`.
             self.line("function __phorj_parse_int($s) {");
             self.indent += 1;
             self.line("if (preg_match('/^[+-]?[0-9]+$/D', $s) !== 1) { return null; }");
@@ -154,7 +156,7 @@ impl Transpiler {
             self.line("$neg = ($s[0] === '-');");
             self.line("$digits = ltrim(ltrim($s, '+-'), '0');");
             self.line("if ($digits === '') { $digits = '0'; }");
-            self.line("if ((string)($neg ? -$n : $n) !== $digits) { return null; }");
+            self.line("if ((string)$n !== (($neg && $digits !== '0') ? '-' . $digits : $digits)) { return null; }");
             self.line("return $n;");
             self.indent -= 1;
             self.line("}");

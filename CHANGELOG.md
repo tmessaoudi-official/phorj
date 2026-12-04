@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `String.parseInt` accepts the most negative `int` on the PHP leg (R9-CJ-1)
+
+`String.parseInt("-9223372036854775808")` returned the value natively and `null` in transpiled PHP: the PHP helper
+checked for an overflow-clamped `(int)` by negating the cast value, and negating `PHP_INT_MIN` gives a float. It now
+compares the printed cast value with the input's canonical form; one past either end is still `null` on every leg.
+
 ### Fixed — a function named after ANY PHP internal function runs on the PHP leg (PHP-BUILTIN-FN-COLLISION)
 
 A user `function getOpt()` ran natively and its transpiled PHP died `Cannot redeclare function getOpt()`: the DEC-420

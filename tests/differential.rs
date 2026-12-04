@@ -4912,6 +4912,34 @@ function main(): void {
     );
 }
 
+/// R9-CJ-1 PARSEINT-INT-MIN: the PHP helper checked for a clamped `(int)` by negating the cast
+/// value and comparing it to the input's digits, and `-PHP_INT_MIN` overflows to a float, so the
+/// most negative `int` (with or without leading zeros) parsed as null on the PHP leg only. One past
+/// either end still clamps in PHP and must stay null everywhere; `-0` is `0`.
+#[test]
+fn parse_int_accepts_the_most_negative_int_on_every_leg() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("min {String.parseInt("-9223372036854775808") ?? 0}");
+    Output.printLine("lead {String.parseInt("-0009223372036854775808") ?? 0}");
+    Output.printLine("max {String.parseInt("+9223372036854775807") ?? 0}");
+    Output.printLine("over {String.parseInt("9223372036854775808") ?? 0}");
+    Output.printLine("under {String.parseInt("-9223372036854775809") ?? 0}");
+    Output.printLine("negzero {String.parseInt("-000") ?? 7}");
+}
+"#,
+        "min -9223372036854775808\nlead -9223372036854775808\nmax 9223372036854775807\nover 0\nunder 0\nnegzero 0\n",
+        "parse_int_accepts_the_most_negative_int_on_every_leg",
+    );
+}
+
 /// TRY-UNWRAP-OPERAND: programs that already ran now type their `var x = f()?` local, so it must behave
 /// exactly as before outside arithmetic — a subclass payload keeps its runtime class through `with`, hooks
 /// and `instanceof`; an interface payload dispatches; an optional, a bool, a string, a float and a list
