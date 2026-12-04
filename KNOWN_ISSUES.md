@@ -3849,12 +3849,13 @@ are byte-identical by construction — the helper throws the same string on both
   source line — inherent to transpilation (a PHP exception has no Phorj source position) and
   fault-domain (the differential harness excludes fault cases by design), so it never affects the
   byte-identity spine. The *present-value* case is fully byte-identical.
-- **`package Main` function names must avoid PHP built-in names (transpile target).** A top-level
-  function in `package Main` transpiles to a *global* PHP function, so naming one `serialize`,
-  `strlen`, `header`, … collides with the PHP builtin (`Cannot redeclare function …`). The Phorj
-  backends are unaffected (everything is namespaced); only the PHP round-trip fails. Library packages
-  are namespaced and immune. Pick non-builtin names for `package Main` functions intended to transpile
-  (e.g. `serializeResponse`, not `serialize`).
+- **RESOLVED — a function named after a PHP builtin (`serialize`, `strlen`, `getOpt`, …).** It used to
+  transpile to `Cannot redeclare function …`. Since DEC-420 (2026-07-31) the PHP output renames it with a
+  trailing `_` (`serialize_`), at the definition and every use. Since PHP-BUILTIN-FN-COLLISION
+  (2026-12-03) the set is every PHP internal function, and the rename also applies inside a project's
+  namespaces. Library packages were NOT immune: an unrenamed namespaced `intDiv` captured the `intdiv(`
+  the emitted code writes for `/`. The one visible effect is the PHP name a split build's host app calls
+  (`\Acme\Util\serialize_`), which DEC-601 (PENDING) may change.
 - **Member visibility is enforced (Wave 1.1 — was a byte-identity hole).** An external read/write of a
   `private`/`protected` instance field (incl. a promoted ctor param), or an external call of a
   `private`/`protected` method, is now a **compile error** (`E-FIELD-VISIBILITY`/`E-METHOD-VISIBILITY`)

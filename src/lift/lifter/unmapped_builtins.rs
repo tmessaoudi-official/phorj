@@ -8,7 +8,8 @@
 //! The scan runs over the LIFTED draft rather than the PHP AST, so it needs no knowledge of which builtins
 //! the lifter mapped: whatever survives as a free call to a PHP internal function is, by construction,
 //! unmapped. `php_internal_functions.txt` is `get_defined_functions()["internal"]` from the php-8.5.11
-//! oracle (every extension that build loads) plus the PHP 8.6.0 build's additions, 1642 names, read
+//! oracle (every extension that build loads) plus the PHP 8.6.0 build's additions and `iconv` (compiled
+//! into the official php images, absent from the 8.5.11 build), 1643 names, read
 //! through [`crate::php_names::php_internal_function_names`] (the transpiler's DEC-420 mangle reads the
 //! same set); a user cannot declare a function with one of these names in PHP, so a free call to one
 //! that is not declared in the draft is never a user function.

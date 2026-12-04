@@ -164,7 +164,8 @@ pub fn is_php_builtin_class_name(name: &str) -> bool {
 ///
 /// The data is `src/lift/lifter/php_internal_functions.txt`, ONE list the lifter reads too
 /// ([`php_internal_function_names`]): `get_defined_functions()["internal"]` of the php-8.5.11 oracle
-/// plus the PHP 8.6.0 build's additions (`clamp`, `chroot`, …). It was a hand-curated ~160-name list
+/// plus the PHP 8.6.0 build's additions (`clamp`, `chroot`, …) and `iconv` (compiled into the official
+/// php images the gate runs on, absent from that build). It was a hand-curated ~160-name list
 /// until PHP-BUILTIN-FN-COLLISION (2026-12-03): `getopt` and 230 other single-word internals were
 /// missing, so `function getOpt()` died on the PHP leg. It includes extension functions (`bcadd`,
 /// `bzopen`): a name is only ever RENAMED here, never rejected, so covering a function some PHP build
