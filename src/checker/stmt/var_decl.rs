@@ -189,10 +189,11 @@ impl Checker {
         // plain list — and a list's element type is position 0's, so `var t = (source: "z",
         // bp: 7); t.bp + 1` resolves `bp` as a string: the VM refuses to infer a numeric
         // type where the interpreter reads an int, and the PHP leg emits `.` for the `+`.
-        // Tuples only: every other `var` is already served correctly by that fallback.
-        if matches!(ty, crate::ast::Type::Infer(_)) && matches!(declared, Ty::Tuple(..)) {
-            self.inferred_type_resolutions
-                .insert(span.start, declared.clone());
+        // UNTYPED-DECIMAL-OPERAND widens it to `int` and `decimal`: the transpiler's fallback is
+        // `Other` for a match whose arms all bind and for `?`, so `r * 2` took the bare PHP operator
+        // (`4.5`, or a float past `i64` where the native legs fault) — see `record_inferred_var`.
+        if matches!(ty, crate::ast::Type::Infer(_)) {
+            self.record_inferred_var(&declared, span);
         }
         self.declare_binding(name, declared, mutable, span);
     }

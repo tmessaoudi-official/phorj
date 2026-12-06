@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a `var` local keeps its `int` or `decimal` operator on the PHP leg (UNTYPED-DECIMAL-OPERAND, narrowed)
+
+The transpiler types an unannotated `var` from its initializer, and it could not type a `match` whose arms all bind a
+name, a `?`, or a field read off a generic instance. So `var r = match (m) { A(k) => k + 1, B(k) => k + 2 }; r * 2`
+printed `4.5` on PHP for a `decimal` where `phg run` prints `4.50`, the same with an `int` past `i64` printed a float
+and exited 0 where the native legs fault, and `var x = f()?` with a `decimal` payload made `(x + 1) * 2` die with an
+`OverflowException`. The checker already knew every `var`'s type; it now hands an inferred `int` or `decimal` to the
+backends the way it hands a tuple, and a disagreement at one position is left untyped. Still open: the same `match`
+used directly as an operand, without a `var`.
+
 ### Fixed — checked integer operators reach more operands on the PHP leg (UNTYPED-CHECKED-OPERAND)
 
 The transpiler routes integer `+`, `-`, `*`, `%` and `**` through their checked helpers only when it can type the
@@ -15,8 +25,8 @@ faults with `integer overflow`. The same held for a constructor or property `set
 a destructuring binder (tuple, list, struct) and the `x` of `if (var x = opt)`. All of these now carry their type
 (a `var` binder its initializer's, a tuple binder its position's), an `if`/`match` value takes the type its branches
 agree on, and `**` (which never mixes int and float) routes when one operand is typed, which also covers a field read
-off a generic instance. A generic field in `+`, `-`, `*` is still untyped (GENERIC-OPERAND-CHECKED-ARITH, queued), and
-so is a `var` local initialized from such a read or from `f()?`. Typing `var x = f()?` from the `Result`'s first
+off a generic instance. A generic field in `+`, `-`, `*` is still untyped (GENERIC-OPERAND-CHECKED-ARITH, queued); a
+`var` local initialized from such a read or from `f()?` was too, until UNTYPED-DECIMAL-OPERAND (above). Typing `var x = f()?` from the `Result`'s first
 type argument was tried and reverted: `?` accepts any Result-shaped enum, and a program's own `enum Result<E, T>`
 made `x + 1` a PHP string concatenation (`411` for `42`).
 

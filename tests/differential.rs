@@ -5303,6 +5303,56 @@ fn match_value_kind_ignores_arms_that_bind_names() {
     );
 }
 
+/// UNTYPED-DECIMAL-OPERAND: a `var` the transpiler could not type took the PHP operator meant for an
+/// untyped number. A match value whose arms all bind, and a `?`-unwrapped payload (core `Result` or a
+/// program's own flipped one), lost their `decimal` kind: PHP printed `r * 2` as `4.5`, and read
+/// `x + 1` as `Int` (its one typed operand) so `* 2` threw `OverflowException` from
+/// `__phorj_checked_mul`. The checker now hands the backends the `var`'s inferred `int`/`decimal`.
+/// The `int` all-binding match value faulted natively and printed a float, exit 0, on PHP.
+#[test]
+fn inferred_scalar_var_keeps_its_operator() {
+    for (label, src) in [
+        (
+            "decimal all-binding match value",
+            r#"import Core.Output; enum Dm { A(decimal n), B(decimal n) } #[Entry(kind: EntryKind.Cli)] function main() -> void { Dm m = new A(1.25d); var r = match (m) { A(k) => k + 1, B(k) => k + 2 }; var z = r * 2; Output.printLine("{z}"); }"#,
+        ),
+        (
+            "decimal ?-local, core Result",
+            r#"import Core.Output; import Core.Result.Success; function f(): Result<decimal, string> { return new Success(1.25d); } function g(): Result<decimal, string> { var x = f()?; var y = (x + 1) * 2; Output.printLine("{y}"); return new Success(y); } #[Entry(kind: EntryKind.Cli)] function main() -> void { discard g(); }"#,
+        ),
+        (
+            "decimal ?-local, flipped user Result",
+            r#"import Core.Output; enum Result<E, T> { Success(T value), Failure(E error) } function f(): Result<string, decimal> { return new Success(1.25d); } function g(): Result<string, decimal> { var x = f()?; var y = (x + 1) * 2; Output.printLine("{y}"); return new Success(y); } #[Entry(kind: EntryKind.Cli)] function main() -> void { discard g(); }"#,
+        ),
+    ] {
+        agree_out_php(src, "4.50\n", label);
+    }
+    // The product is PRINTED, never stored through a typed slot (a PHP TypeError would pass as parity).
+    // The `?` and generic-field shapes were listed under GENERIC-OPERAND-CHECKED-ARITH; a `var`
+    // now carries the checker's `int`, so both route through `__phorj_checked_mul`.
+    for (label, src) in [
+        (
+            "int all-binding match value",
+            r#"import Core.Output; enum Im { A(int n), B(int n) } #[Entry(kind: EntryKind.Cli)] function main() -> void { Im m = new A(4611686018427387903); var r = match (m) { A(k) => k + 1, B(k) => k + 2 }; Output.printLine("before"); var z = r * 4; Output.printLine("{z}"); }"#,
+        ),
+        (
+            "int ?-local, core Result",
+            r#"import Core.Output; import Core.Result.Success; function f(): Result<int, string> { return new Success(4611686018427387903); } function g(): Result<int, string> { var x = f()?; Output.printLine("before"); var z = x * 4; Output.printLine("{z}"); return new Success(z); } #[Entry(kind: EntryKind.Cli)] function main() -> void { discard g(); }"#,
+        ),
+        (
+            "int var from a generic field",
+            r#"import Core.Output; class Holder<T> { public T v; constructor(T v) { this.v = v; } } #[Entry(kind: EntryKind.Cli)] function main() -> void { Holder<int> h = new Holder(4611686018427387903); var x = h.v; Output.printLine("before"); var z = x * 4; Output.printLine("{z}"); }"#,
+        ),
+    ] {
+        assert_eq!(
+            pre_fault_stdout(cmd_run_exit(&with_pkg(src))),
+            "before\n",
+            "{label}"
+        );
+        agree_err_php(src);
+    }
+}
+
 /// UNTYPED-CHECKED-OPERAND: `var x = f()?` is not typed from the `Result`'s type arguments. `?` is
 /// duck-typed (DEC-329.3): a program's own `enum Result<E, T>` puts the `Success` payload second, so
 /// reading the first argument made `x + 1` a PHP string concatenation (`411`, not `42`).

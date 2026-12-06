@@ -95,6 +95,31 @@ impl Checker {
             Some(_) => {}
         }
     }
+
+    /// DEC-504 / UNTYPED-DECIMAL-OPERAND: record a `var`'s inferred type for
+    /// `materialize_inferred_types`, keyed by the declaration's `span.start` (the `var` token, never a
+    /// lambda parameter's name token, so the shared table cannot cross the two). Only a tuple, an
+    /// `int` or a `decimal` is materialized; any other type is recorded as unknown (`Ty::Error`), so a
+    /// span checked twice — a body re-checked under another context — that once yields a scalar and
+    /// once something else is left un-annotated rather than mis-annotated. Same rule as
+    /// [`Self::record_propagate`]: a zero-length (synthesized) span is skipped, a disagreement is unknown.
+    pub(super) fn record_inferred_var(&mut self, ty: &Ty, span: Span) {
+        if span.len == 0 {
+            return;
+        }
+        let ty = match ty {
+            Ty::Tuple(..) | Ty::Int | Ty::Decimal => ty.clone(),
+            _ => Ty::Error,
+        };
+        let map = &mut self.inferred_type_resolutions;
+        match map.get_mut(&span.start) {
+            None => {
+                map.insert(span.start, ty);
+            }
+            Some(old) if *old != ty => *old = Ty::Error,
+            Some(_) => {}
+        }
+    }
 }
 
 pub fn check_resolutions(program: &Program) -> ResolutionsOut {
@@ -235,5 +260,39 @@ mod pattern_bind_tests {
         let t = Ty::Param("T".to_string());
         assert_eq!(propagates(&[(t, 1)]).get(&5), Some(&Ty::Error));
         assert!(propagates(&[(Ty::Int, 0)]).is_empty());
+    }
+
+    /// The same rule for [`Checker::record_inferred_var`] (UNTYPED-DECIMAL-OPERAND): only a tuple, an
+    /// `int` or a `decimal` is kept; anything else, or a disagreement, is unknown.
+    #[test]
+    fn an_inferred_var_keeps_only_an_agreed_scalar_or_tuple() {
+        let vars = |tys: &[(Ty, usize)]| {
+            let mut c = Checker::new();
+            for (ty, len) in tys {
+                let (start, line, col) = (5, 1, 1);
+                c.record_inferred_var(
+                    ty,
+                    Span {
+                        start,
+                        len: *len,
+                        line,
+                        col,
+                    },
+                );
+            }
+            c.inferred_type_resolutions.get(&5).cloned()
+        };
+        assert_eq!(
+            vars(&[(Ty::Decimal, 1), (Ty::Decimal, 1)]),
+            Some(Ty::Decimal)
+        );
+        assert_eq!(vars(&[(Ty::Int, 1)]), Some(Ty::Int));
+        let tup = Ty::Tuple(vec![Ty::Int, Ty::String], None);
+        assert_eq!(vars(&[(tup.clone(), 1)]), Some(tup));
+        assert_eq!(vars(&[(Ty::String, 1)]), Some(Ty::Error));
+        assert_eq!(vars(&[(Ty::Int, 1), (Ty::String, 1)]), Some(Ty::Error));
+        assert_eq!(vars(&[(Ty::Int, 1), (Ty::Decimal, 1)]), Some(Ty::Error));
+        assert_eq!(vars(&[(Ty::String, 1), (Ty::Int, 1)]), Some(Ty::Error));
+        assert_eq!(vars(&[(Ty::Int, 0)]), None);
     }
 }

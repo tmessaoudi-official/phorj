@@ -7,9 +7,12 @@
 //!
 //! - **Contextual pipe-lambda params** (DEC-239). `x |> (v => v * 2)` (and the multi-`%` IIFE)
 //!   parses with `Type::Infer` on its one param; the checker resolves it from the piped value.
-//! - **`var` declarations whose inferred type is a TUPLE** (DEC-504). Scoped to tuples on purpose:
-//!   every other `var` is already served by the consumers' initializer fallback, and annotating all
-//!   of them would be a large, untested change in what the backends see.
+//! - **`var` declarations whose inferred type is a TUPLE** (DEC-504), **an `int` or a `decimal`**
+//!   (UNTYPED-DECIMAL-OPERAND, 2026-12-05). Scoped on purpose: annotating every `var` would be a
+//!   large, untested change in what the backends see. The two scalars are there because the
+//!   transpiler's initializer fallback is `Other` for a match whose arms all bind and for `?`, so a
+//!   `decimal` took PHP's float operator (`4.5`) and an `int` past `i64` printed a float where the
+//!   native legs fault. Every other `var` is recorded as unknown and left alone (see the walk below).
 //!
 //! Why the tuple case is not optional. Both consumers prefer the annotation and fall back to the
 //! INITIALIZER when there is none — `compiler::stmt` (`Type::Infer(_) => self.ctype(init)`) and
@@ -41,7 +44,8 @@ pub fn materialize_inferred_types(mut program: Program, inferred: &HashMap<usize
     let write_decl = &mut |s: &mut Stmt| {
         if let Stmt::VarDecl { ty, span, .. } = s {
             if matches!(ty, Type::Infer(_)) {
-                if let Some(t) = inferred.get(&span.start) {
+                // `Ty::Error` = recorded but not materialized (`Checker::record_inferred_var`).
+                if let Some(t) = inferred.get(&span.start).filter(|t| **t != Ty::Error) {
                     *ty = ty_to_ast_type(t, *span);
                 }
             }
