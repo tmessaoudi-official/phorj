@@ -18,6 +18,7 @@
 - [2026-12-05 23:11] ASSUMED (review): scope: record int, float and decimal var types (not decimal only), because the int sibling (an all-binding match value printed past i64) faults natively and prints a float on PHP through the same missing record; fixed by the same line. Alternatives: decimal only (leaves a P1-shaped int divergence), every var type (the large untested change materialize.rs warns about).
 - [2026-12-05 23:11] ASSUMED (review): the row stays OPEN, narrowed: the direct match operand with every arm binding and a generic arm binder are not reached by a var-level record; typing them needs the checker's facts in the transpiler (a pipeline change), out of proportion for this row. Alternatives: an arm-binding overlay in expr_kind (needs interior mutability on local_kinds).
 - [2026-12-05 23:13] ASSUMED (review): scope narrowed to int and decimal (float dropped): an all-binding float match value and a float ?-local under ** -1.0 print inf on every leg with notices on (3C round 2 probe), so no red test exists for float. Alternative: keep float (a test that was never red proves nothing).
+- [2026-12-05 23:48] ASSUMED (review): Shipped scope is int and decimal only (float dropped at 23:13; the first entry's 'int, float and decimal' is superseded). Basis: a float var never routes to a checked helper, so it has no wrong-operator shape to fix.
 
 ## Formal Plan
 
@@ -41,7 +42,7 @@ Not reached by this fix, stays queued: a match value used DIRECTLY as an operand
 |---|------|------|-------|----------|-------|
 | 1 | Failing three-leg differential test | S | done | `inferred_scalar_var_keeps_its_operator` red before the fix (decimal `4.5`, int float exit 0), green after; int `?` and generic-field cases added after baseline transpiles showed bare `*` | tests/differential.rs |
 | 2 | Checker records scalar `var` types | S | done | unit test `an_inferred_var_keeps_only_an_agreed_scalar_or_tuple`; corpus diff vs baseline: only intended transpile changes | src/checker/stmt/var_decl.rs src/checker/resolutions.rs src/checker/rewrite_pipe/materialize.rs |
-| 3 | Sabotage, SSOT, gate | S | doing | 5 mutants all reddened; full gate on PHP 8.6 + 8.5 running; perf OWED (microbench on the PC) | docs/plans/SLICE-STATE.md CHANGELOG.md |
+| 3 | Sabotage, SSOT, gate | S | done | commit `fix: a var local keeps its int or decimal operator on the PHP leg`: 5 mutants + an int-arm sabotage reddened; full gate green on PHP 8.6 + 8.5, pre-push OK, pushed; VM bytecode unchanged on the repro shapes (disassemble diffs = DISASSEMBLE-OVERLOAD-ORDER noise); perf OWED (microbench on the PC) | docs/plans/SLICE-STATE.md CHANGELOG.md |
 <!-- /progress-block -->
 ### Blocked
 ### Needs input

@@ -661,6 +661,9 @@ pub struct Checker {
     /// each into the AST param (`checker::materialize_inferred_types`, LAST in the rewrite chain) so
     /// the VM compiler's `resolve_cty` and the transpiler's kind analysis see a concrete type —
     /// leaving `Infer` in a backend-bound param is exactly the interp ≠ VM CTy-operand trap.
+    /// The same table carries each unannotated `var`'s inferred type, keyed by the `var` token's
+    /// `span.start`: a tuple (DEC-504), an `int` or a `decimal` (UNTYPED-DECIMAL-OPERAND), else
+    /// `Ty::Error`, which the materializer skips (`Checker::record_inferred_var`).
     inferred_type_resolutions: HashMap<usize, Ty>,
     /// DEC-504: named-tuple field resolutions — a `t.bp` `Member` span → the field's POSITION in
     /// the tuple. `cli::check_and_expand_reified` rewrites each into an `Index` before the tuple

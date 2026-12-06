@@ -3,7 +3,8 @@
 //!
 //! Split out of `stmt/core.rs` (Invariant 13): the arm had grown to ~180 lines of its own — the
 //! `?`-propagation forms, the return-overload and `Channel<T>` sinks, literal expected-type
-//! threading, fixed-length checking, `void`-capture, and the DEC-504 inferred-tuple recording —
+//! threading, fixed-length checking, `void`-capture, and the inferred-type recording (DEC-504
+//! tuples; `int`/`decimal` since UNTYPED-DECIMAL-OPERAND) —
 //! while every other arm in `check_stmt` is a handful of lines or a call.
 
 use super::*;
