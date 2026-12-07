@@ -2,7 +2,7 @@
 
 > Defect-queue entry GENERIC-OPERAND-CHECKED-ARITH (P1, proposed; SLICE-STATE § DEFECT QUEUE), taken next after
 > UNTYPED-DECIMAL-OPERAND in the away window (autonomous; cloud branch `claude/exciting-keller-qz3uq7`). Reproduced on
-> the release binary at `d20ceea8`: `Holder<int> h; h.v * 4` past `i64` faults natively and prints `1.844674407371E+19`
+> the release binary at `a5c8257b`: `Holder<int> h; h.v * 4` past `i64` faults natively and prints `1.844674407371E+19`
 > on PHP 8.6 and 8.5; the same for `h.get()`, `Pair<string, int>.b`, a `List<T>` member and a generic enum payload
 > binder (`Gx<int>`, `R<string, int>` with `T` second). A `decimal` payload beside a typed arm
 > (`P(k) => k + 1, N() => 0d`) stopped PHP with `strpos(): Argument #1 ($haystack) must be of type string`. Root cause,

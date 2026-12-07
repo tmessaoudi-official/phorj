@@ -16,9 +16,9 @@
 <!-- progress-block v1 -->
 | # | Step | Size | State | Evidence | Files |
 |---|------|------|-------|----------|-------|
-| 1 | Split the head of `http_prelude.rs` (311 lines, over the soft cap) into `http_header_prelude.rs`, first in `Core.Http`'s `srcs`; 24 HTTP examples transpile byte-identically on the old and new binaries | S | done | aa5022d0 | src/cli/http_header_prelude.rs src/cli/http_prelude.rs src/cli/preludes.rs |
-| 2 | `Response.reason`: the 61 registered codes, 200 first then one class test; unregistered code: empty phrase; test `response_reason_names_every_registered_status` (every code plus 0, 99, 104, 199, 299, 306, 418, 427, 600, 1000, -1 and two serialized status lines) red first, green after; mutants S1-S4 red | M | done | 36eba65e | src/cli/http_prelude.rs tests/differential.rs |
-| 3 | `examples/web/handler.phg` fallback empty; records (KNOWN_ISSUES, SLICE-STATE, CHANGELOG, DEC-607 PENDING for SERVE-STATUS-RANGE); `playground/web/examples.js` regenerated for the example | S | done | 36eba65e | examples/web/handler.phg KNOWN_ISSUES.md docs/plans/SLICE-STATE.md |
+| 1 | Split the head of `http_prelude.rs` (311 lines, over the soft cap) into `http_header_prelude.rs`, first in `Core.Http`'s `srcs`; 24 HTTP examples transpile byte-identically on the old and new binaries | S | done | 32e96dfe | src/cli/http_header_prelude.rs src/cli/http_prelude.rs src/cli/preludes.rs |
+| 2 | `Response.reason`: the 61 registered codes, 200 first then one class test; unregistered code: empty phrase; test `response_reason_names_every_registered_status` (every code plus 0, 99, 104, 199, 299, 306, 418, 427, 600, 1000, -1 and two serialized status lines) red first, green after; mutants S1-S4 red | M | done | b0bbfc68 | src/cli/http_prelude.rs tests/differential.rs |
+| 3 | `examples/web/handler.phg` fallback empty; records (KNOWN_ISSUES, SLICE-STATE, CHANGELOG, DEC-607 PENDING for SERVE-STATUS-RANGE); `playground/web/examples.js` regenerated for the example | S | done | b0bbfc68 | examples/web/handler.phg KNOWN_ISSUES.md docs/plans/SLICE-STATE.md |
 <!-- /progress-block -->
 ### Known issues
 - SERVE-STATUS-RANGE (table D, PENDING DEC-607): a status outside 100..599 is written as given.

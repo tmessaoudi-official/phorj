@@ -90,7 +90,7 @@ Found with them, separate root (the checker): PARENT-CTOR-DEFAULT-ARGS, `parent.
   leg and are recorded, not decided: FORWARD-MULTI-TARGET (PENDING DEC-613).
   Correction (step 9): subtracting every forward's target assumed every forward runs. On exclusive branches it
   broke even a single chain (`if (f) { parent(A).constructor(); } else { parent(B).constructor(); }` in
-  `D extends C extends B extends A`: `no field b on D`, every leg, where `6ed93191` printed `2`), and its record's
+  `D extends C extends B extends A`: `no field b on D`, every leg, where `34ea4558` printed `2`), and its record's
   "every version before step 8 faulted here too" was false (step 7 initialized `B` in the two-parent branch shape). `build_inline` and `Cx::call` moved to
   `forward.rs` (Invariant 13: `mod.rs` was past the soft cap). Mutants B1 (no subtraction), B2 (first parent only)
   and B3 (each forward subtracts only its own target) each redden the test; green on PHP 8.6 and 8.5.

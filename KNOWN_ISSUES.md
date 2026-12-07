@@ -203,7 +203,7 @@ step-9 review]:
 - a forward in a loop, or an early `return` between forwards (not probed).
 Steps 7 and 8 got other shapes wrong on the way, all fixed in step 9: two direct forwards through one skipped class
 initialized it twice (step 8), and forwards to different parents, or to two named ancestors of one chain, on exclusive
-branches left the other's fields unset (step 8; `6ed93191` got the single-chain shape right).
+branches left the other's fields unset (step 8; `34ea4558` got the single-chain shape right).
 
 What a constructor with several forwards means is a language question: PENDING DEC-613.
 
@@ -369,7 +369,7 @@ why CI stayed green. Owner: plan row 4c (close round 3). Probes: the round-2 rep
 Found probing DECOMPOSED-PARENT-TRAITS. `trait T { static mutable int s = 0; function bump(): int { T.s = T.s + 1;
 return T.s; } } class U { use T; }`, then `u.bump()` twice and `U.s`: VM `1 2 0` (a slot on the trait, apart from
 `U`'s copy), tree-walker `no static field s on T`, PHP `Undefined variable $T` and a blank line; `T.s` read from `main`
-gives VM `1`, the same tree-walker fault and PHP warning [Verified: release `phg` at 523c1eac plus this plan's change,
+gives VM `1`, the same tree-walker fault and PHP warning [Verified: release `phg` at 51860809 plus this plan's change,
 PHP 8.6, probes p16/p25/p26]. `phg check` accepts both. PHP deprecates a static accessed on a trait directly (8.6: `Accessing static trait property T::$s is deprecated, it should only be accessed on a class using the trait`), and inside a trait `self::$s` names the using class's copy. Which meaning `T.s` takes (the using class's copy,
 a check error, or one trait-wide slot) is a language decision: PENDING DEC-612. A trait's static methods named the same
 way are not probed [Unverified].
