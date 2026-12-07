@@ -508,6 +508,19 @@ searches as well as `==`. The twin of DECIMAL-ORDER, whose entry
 had said equality was not affected. The fix is the same: compare decimals with `bccomp` in a helper, which is the
 Invariant 16 trade banked as Q-0908-3, so this waits on that ruling.
 
+## SERVE-STATUS-RANGE — a `Response` status outside 100..599 goes on the wire as written (found 2026-12-07 by the 3C of SERVE-REASON-PHRASE)
+
+```phorj
+bytes wire = Response.text(1000, "x").serialize();   // "HTTP/1.1 1000 \r\nContent-Length: 1\r\n…"
+```
+
+[Verified 2026-12-07 on the release binary: `1000` and `-5` both serialize, every leg alike.] RFC 9110 section 15
+makes a status code three digits, 100 to 599, so a client rejects that status line (a malformed response, where the
+handler meant something else). Nothing checks the range: not `Response`'s constructor, `text`, `status()`, nor
+`serialize()`. Whether an out-of-range code is a programming error (fault, like DEC-363's header guard: `serve`
+turns it into a 500) or is clamped or left alone is an API decision: PENDING DEC-607 (Invariant 15). Graded with the
+membership-unconfirmed entries until then.
+
 ## SET-ELEMENT-KIND — `Set<decimal>` and `Set<C>` check clean, then fault on the native legs while PHP runs (found 2026-12-07 by the 3C of LIST-CONTAINS-INSTANCES)
 
 ```phorj
@@ -1822,9 +1835,12 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    line-folding parser joins to the previous header; and a handler-supplied `Content-Length` or
    `Transfer-Encoding` line, which `serialize()` emits after its own `Content-Length`, so a proxy
    may frame the body differently from the client. The per-line scan on the serve path is
-   unmeasured — **perf OWED** (DEC-365). Separately, `Response.reason()` names only 200/400/404, so
+   unmeasured — **perf OWED** (DEC-365). ~~Separately, `Response.reason()` names only 200/400/404, so
    any other status serializes as `Internal Server Error` (e.g. `HTTP/1.1 302 Internal Server
-   Error`).
+   Error`).~~ **FIXED 2026-12-07 (SERVE-REASON-PHRASE):** `Response.reason` names every code of the
+   IANA registry by its RFC 9110 name (`HTTP/1.1 302 Found`), and an unregistered code has an empty
+   phrase (`HTTP/1.1 299 `); test `response_reason_names_every_registered_status`. A status outside
+   100..599 is still written as given (SERVE-STATUS-RANGE, PENDING DEC-607).
 4b. ~~**P2 SECURITY-HARDENING — the DEC-316 PM git path carries none of the retired vendor path's
    argument hardening**~~ — **FIXED 2026-07-29 (Q28 / DEC-414).** `src/pm/fetch.rs` now rejects the
    injection shapes before spawning git (`ext::`/`file::` remote helpers case-insensitively, a leading

@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Response.reason` names every registered HTTP status (SERVE-REASON-PHRASE)
+
+`Core.Http`'s `Response` named only 200, 400 and 404, so every other status went on the wire with the phrase
+`Internal Server Error` (`HTTP/1.1 302 Internal Server Error`, `HTTP/1.1 201 Internal Server Error`). It now names the
+61 codes of the IANA status-code registry by their RFC 9110 names (`302 Found`, `413 Content Too Large`), and an
+unregistered code has an empty phrase (`HTTP/1.1 299 `), which RFC 9112 allows. Identical on every leg.
+
 ### Fixed — `List.contains`, `indexOf`, `lastIndexOf`, `unique`, `difference`, `intersection` and `Map.containsValue` compare by value on the PHP leg (LIST-CONTAINS-INSTANCES)
 
 `List.contains([new Pt(1)], new Pt(1))` was `true` natively and `false` on PHP: the transpiled `in_array(…, true)`

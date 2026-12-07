@@ -46,9 +46,11 @@ class Response {
 
 // The handler supplies headers as a fixed `List<string>` literal (Content-Length is added by
 // `serializeResponse`). At least one header is expected for the spike.
-// status code → reason phrase, as nested expression-`if` (match is over enums, not ints).
+// status code → reason phrase, as nested expression-`if` (match is over enums, not ints). This spike
+// names only the codes it sends; any other code gets an EMPTY phrase (`HTTP/1.1 299 `, legal per
+// RFC 9112), never a wrong one. `Core.Http`'s `Response.reason` names the whole IANA registry.
 function reasonPhrase(int s): string {
-    return if (s == 200) { "OK" } else { if (s == 400) { "Bad Request" } else { if (s == 404) { "Not Found" } else { "Internal Server Error" } } };
+    return if (s == 200) { "OK" } else { if (s == 400) { "Bad Request" } else { if (s == 404) { "Not Found" } else { "" } } };
 }
 
 // Parse a raw HTTP/1.1 request. Returns `null` (→ a 400 at the socket layer) when malformed.

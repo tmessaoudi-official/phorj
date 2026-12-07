@@ -623,6 +623,41 @@ import Core.Http;
     );
 }
 
+/// SERVE-REASON-PHRASE: `Response.reason` names every code of the IANA HTTP status-code registry
+/// (RFC 9110 section 15 names, e.g. `413 Content Too Large`, as `src/serve/framing.rs` writes it), and an
+/// unregistered code (`(Unused)` 306 and 418, the expired temporary 104, anything outside 100..599) has an
+/// EMPTY phrase, so the status line keeps its separating space (`HTTP/1.1 299 `, RFC 9112 section 4). It
+/// was `Internal Server Error` for everything but 200, 400 and 404 (`HTTP/1.1 302 Internal Server Error`).
+/// The expected text is generated from the registry's CSV, every registered code listed.
+#[test]
+fn response_reason_names_every_registered_status() {
+    let codes = "100, 101, 102, 103, 200, 201, 202, 203, 204, 205, 206, 207, 208, 226, 300, 301, 302, 303, 304, 305, 307, 308, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 421, 422, 423, 424, 425, 426, 428, 429, 431, 451, 500, 501, 502, 503, 504, 505, 506, 507, 508, 510, 511, 0, 99, 104, 199, 299, 306, 418, 427, 600, 1000, -1";
+    let src = format!(
+        r#"import Core.Output;
+import Core.Http;
+import Core.Http.Response;
+import Core.Bytes;
+import Core.String;
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+    List<int> codes = [{codes}];
+    for (int c in codes) {{
+        Output.printLine("{{c}} [{{Response.reason(c)}}]");
+    }}
+    string nl = Bytes.toString(b"\x0d\x0a") ?? "";
+    for (int c in [302, 299]) {{
+        string wire = Bytes.toString(Response.text(c, "x").serialize()) ?? "";
+        string head = String.split(wire, nl)[0];
+        Output.printLine("{{head}}|");
+    }}
+}}"#
+    );
+    agree_out_php(
+        &src,
+        "100 [Continue]\n101 [Switching Protocols]\n102 [Processing]\n103 [Early Hints]\n200 [OK]\n201 [Created]\n202 [Accepted]\n203 [Non-Authoritative Information]\n204 [No Content]\n205 [Reset Content]\n206 [Partial Content]\n207 [Multi-Status]\n208 [Already Reported]\n226 [IM Used]\n300 [Multiple Choices]\n301 [Moved Permanently]\n302 [Found]\n303 [See Other]\n304 [Not Modified]\n305 [Use Proxy]\n307 [Temporary Redirect]\n308 [Permanent Redirect]\n400 [Bad Request]\n401 [Unauthorized]\n402 [Payment Required]\n403 [Forbidden]\n404 [Not Found]\n405 [Method Not Allowed]\n406 [Not Acceptable]\n407 [Proxy Authentication Required]\n408 [Request Timeout]\n409 [Conflict]\n410 [Gone]\n411 [Length Required]\n412 [Precondition Failed]\n413 [Content Too Large]\n414 [URI Too Long]\n415 [Unsupported Media Type]\n416 [Range Not Satisfiable]\n417 [Expectation Failed]\n421 [Misdirected Request]\n422 [Unprocessable Content]\n423 [Locked]\n424 [Failed Dependency]\n425 [Too Early]\n426 [Upgrade Required]\n428 [Precondition Required]\n429 [Too Many Requests]\n431 [Request Header Fields Too Large]\n451 [Unavailable For Legal Reasons]\n500 [Internal Server Error]\n501 [Not Implemented]\n502 [Bad Gateway]\n503 [Service Unavailable]\n504 [Gateway Timeout]\n505 [HTTP Version Not Supported]\n506 [Variant Also Negotiates]\n507 [Insufficient Storage]\n508 [Loop Detected]\n510 [Not Extended]\n511 [Network Authentication Required]\n0 []\n99 []\n104 []\n199 []\n299 []\n306 []\n418 []\n427 []\n600 []\n1000 []\n-1 []\nHTTP/1.1 302 Found|\nHTTP/1.1 299 |\n",
+        "serve_reason_phrase_every_registered_status",
+    );
+}
+
 /// M-RT S6a — single inheritance: an inherited method, an overridden method (via a subclass ref),
 /// and dynamic dispatch (via a superclass-typed ref holding the subclass) all resolve identically on
 /// `run` and the VM. The interpreter walks the parent chain; the compiler pre-flattens the same

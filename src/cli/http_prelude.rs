@@ -45,11 +45,88 @@ class Response {
     }
     return r;
   }
+  // SERVE-REASON-PHRASE: every code of the IANA HTTP status-code registry, by its RFC 9110 section 15
+  // name; an unregistered code (306 and 418 are "(Unused)", anything outside 100..599) has an EMPTY
+  // phrase, the status line keeping its space (RFC 9112 section 4: `status-code SP [reason-phrase]`).
+  // 200 first, then one class test, so the common response costs one comparison.
   static function reason(int s): string {
-    return if (s == 200) { "OK" }
-      else { if (s == 400) { "Bad Request" }
-      else { if (s == 404) { "Not Found" }
-      else { "Internal Server Error" } } };
+    if (s == 200) { return "OK"; }
+    if (s >= 400 && s < 500) {
+      if (s == 400) { return "Bad Request"; }
+      if (s == 401) { return "Unauthorized"; }
+      if (s == 402) { return "Payment Required"; }
+      if (s == 403) { return "Forbidden"; }
+      if (s == 404) { return "Not Found"; }
+      if (s == 405) { return "Method Not Allowed"; }
+      if (s == 406) { return "Not Acceptable"; }
+      if (s == 407) { return "Proxy Authentication Required"; }
+      if (s == 408) { return "Request Timeout"; }
+      if (s == 409) { return "Conflict"; }
+      if (s == 410) { return "Gone"; }
+      if (s == 411) { return "Length Required"; }
+      if (s == 412) { return "Precondition Failed"; }
+      if (s == 413) { return "Content Too Large"; }
+      if (s == 414) { return "URI Too Long"; }
+      if (s == 415) { return "Unsupported Media Type"; }
+      if (s == 416) { return "Range Not Satisfiable"; }
+      if (s == 417) { return "Expectation Failed"; }
+      if (s == 421) { return "Misdirected Request"; }
+      if (s == 422) { return "Unprocessable Content"; }
+      if (s == 423) { return "Locked"; }
+      if (s == 424) { return "Failed Dependency"; }
+      if (s == 425) { return "Too Early"; }
+      if (s == 426) { return "Upgrade Required"; }
+      if (s == 428) { return "Precondition Required"; }
+      if (s == 429) { return "Too Many Requests"; }
+      if (s == 431) { return "Request Header Fields Too Large"; }
+      if (s == 451) { return "Unavailable For Legal Reasons"; }
+      return "";
+    }
+    if (s >= 300 && s < 400) {
+      if (s == 300) { return "Multiple Choices"; }
+      if (s == 301) { return "Moved Permanently"; }
+      if (s == 302) { return "Found"; }
+      if (s == 303) { return "See Other"; }
+      if (s == 304) { return "Not Modified"; }
+      if (s == 305) { return "Use Proxy"; }
+      if (s == 307) { return "Temporary Redirect"; }
+      if (s == 308) { return "Permanent Redirect"; }
+      return "";
+    }
+    if (s >= 500 && s < 600) {
+      if (s == 500) { return "Internal Server Error"; }
+      if (s == 501) { return "Not Implemented"; }
+      if (s == 502) { return "Bad Gateway"; }
+      if (s == 503) { return "Service Unavailable"; }
+      if (s == 504) { return "Gateway Timeout"; }
+      if (s == 505) { return "HTTP Version Not Supported"; }
+      if (s == 506) { return "Variant Also Negotiates"; }
+      if (s == 507) { return "Insufficient Storage"; }
+      if (s == 508) { return "Loop Detected"; }
+      if (s == 510) { return "Not Extended"; }
+      if (s == 511) { return "Network Authentication Required"; }
+      return "";
+    }
+    if (s >= 200 && s < 300) {
+      if (s == 201) { return "Created"; }
+      if (s == 202) { return "Accepted"; }
+      if (s == 203) { return "Non-Authoritative Information"; }
+      if (s == 204) { return "No Content"; }
+      if (s == 205) { return "Reset Content"; }
+      if (s == 206) { return "Partial Content"; }
+      if (s == 207) { return "Multi-Status"; }
+      if (s == 208) { return "Already Reported"; }
+      if (s == 226) { return "IM Used"; }
+      return "";
+    }
+    if (s >= 100 && s < 200) {
+      if (s == 100) { return "Continue"; }
+      if (s == 101) { return "Switching Protocols"; }
+      if (s == 102) { return "Processing"; }
+      if (s == 103) { return "Early Hints"; }
+      return "";
+    }
+    return "";
   }
   function serialize(): bytes {
     string nl = Bytes.toString(b"\x0d\x0a") ?? "";
