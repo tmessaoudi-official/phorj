@@ -1980,7 +1980,11 @@ Dev to choose. Not a correctness issue; interp ≡ VM≡php byte-identical throu
 Related: the un-benched-stdlib COVERAGE gap — only **28 of 286 natives** are perf-benched (Invariant 18
 wants all with a php equivalent); these losses were hidden precisely because they weren't benched until now.
 
-## VALIDATION-regex-trailing-newline — the 5 original `Core.Validation` preg_match predicates diverge on a trailing `\n` (FLAGGED 2026-07-19, DEC-310; PRE-EXISTING latent)
+## VALIDATION-regex-trailing-newline — FIXED 2026-12-06: the 5 original `Core.Validation` preg_match predicates diverged on a trailing `\n` (FLAGGED 2026-07-19, DEC-310)
+
+**FIXED 2026-12-06** (regression `validation_predicates_reject_a_trailing_newline_on_every_leg`): the five patterns
+carry the `D` flag, like the char-class predicates; a trailing `\n` or `\r` and an inner `\n` are `false` on every
+leg. The original entry follows.
 
 The 5 original predicates (`isInt`/`isNumber`/`isAlpha`/`isAlnum`/`isHex`) transpile to `preg_match('/^…$/', $s)`.
 PHP's `$` (without the `D` flag) matches at end-of-string **OR immediately before a final `\n`** — so

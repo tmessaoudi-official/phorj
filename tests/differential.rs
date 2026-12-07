@@ -5758,6 +5758,25 @@ function half<T>(T x): string { var p = new Pair(x, 1.25d); return "{p.b * 2}"; 
     }
 }
 
+/// VALIDATION-regex-trailing-newline: `isInt`/`isNumber`/`isAlpha`/`isAlnum`/`isHex` transpiled to
+/// `preg_match('/^…$/')`, whose `$` also matches before a final `\n`, so `isAlpha("abc\n")` was
+/// `true` on PHP and `false` natively. Every predicate, on a trailing `\n`, a trailing `\r`, an inner
+/// `\n` and the clean input.
+#[test]
+fn validation_predicates_reject_a_trailing_newline_on_every_leg() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Validation;
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    for (string s in ["42", "42\n", "-7\n", "3.5\n", "abc\n", "ab1\n", "ff\n", "ff\r", "a\nb", "ff"]) {
+        Output.printLine("{Validation.isInt(s)} {Validation.isNumber(s)} {Validation.isAlpha(s)} {Validation.isAlnum(s)} {Validation.isHex(s)}");
+    }
+}"#,
+        "true true false true true\nfalse false false false false\nfalse false false false false\nfalse false false false false\nfalse false false false false\nfalse false false false false\nfalse false false false false\nfalse false false false false\nfalse false false false false\nfalse false true true true\n",
+        "validation_predicates_reject_a_trailing_newline_on_every_leg",
+    );
+}
+
 /// ARM-JOIN-NARROW: a `match` or list literal whose first arm is a subclass and a later one its parent
 /// was typed as the subclass, so `Kid om = match (…)` held a `Par` and the VM's `with` rebuilt it as
 /// a `Kid` (`match kid` natively on the VM, `match par` on the tree-walker and PHP). The wider type

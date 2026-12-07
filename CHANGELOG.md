@@ -6,6 +6,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Validation.isInt`/`isNumber`/`isAlpha`/`isAlnum`/`isHex` reject a trailing newline on the PHP leg (VALIDATION-regex-trailing-newline)
+
+`Validation.isAlpha("abc\n")` was `true` on PHP and `false` natively: the transpiled `preg_match('/^…$/')` lets `$`
+match before a final `\n`. The five patterns now carry the `D` flag, like the other `Validation` predicates.
+
 ### Fixed — a `match`, list or map of a class and its parent has the parent's type (ARM-JOIN-NARROW)
 
 `match (k) { 0 => new Kid(0), default => new Par(3) }` was typed `Kid`, the first arm's type, so `Kid om = match …`

@@ -260,28 +260,29 @@ pub(crate) fn validate_natives() -> Vec<NativeFn> {
     }
     vec![
         entry("isInt", is_int_native, &[], |a| {
-            format!("(preg_match('/^[+-]?[0-9]+$/', {}) === 1)", parg(a, 0))
+            format!("(preg_match('/^[+-]?[0-9]+$/D', {}) === 1)", parg(a, 0))
         }),
         entry("isNumber", is_number_native, &[], |a| {
             format!(
-                "(preg_match('/^[+-]?[0-9]+(\\.[0-9]+)?$/', {}) === 1)",
+                "(preg_match('/^[+-]?[0-9]+(\\.[0-9]+)?$/D', {}) === 1)",
                 parg(a, 0)
             )
         }),
         entry("isAlpha", is_alpha_native, &[], |a| {
-            format!("(preg_match('/^[A-Za-z]+$/', {}) === 1)", parg(a, 0))
+            format!("(preg_match('/^[A-Za-z]+$/D', {}) === 1)", parg(a, 0))
         }),
         entry("isAlnum", is_alnum_native, &[], |a| {
-            format!("(preg_match('/^[A-Za-z0-9]+$/', {}) === 1)", parg(a, 0))
+            format!("(preg_match('/^[A-Za-z0-9]+$/D', {}) === 1)", parg(a, 0))
         }),
         entry("isHex", is_hex_native, &[], |a| {
-            format!("(preg_match('/^[0-9A-Fa-f]+$/', {}) === 1)", parg(a, 0))
+            format!("(preg_match('/^[0-9A-Fa-f]+$/D', {}) === 1)", parg(a, 0))
         }),
         // ctype-class predicates → `preg_match` over an explicit `\xNN` char class with the `D`
         // (PCRE_DOLLAR_ENDONLY) flag. PCRE is always compiled (`ctype_*` is a SHARED extension absent
         // under the hermetic `php -n` oracle — the ctype_digit bug); `\xNN` ranges avoid delimiter
         // escaping and match the Rust `is_ascii_*` kernels exactly; `D` makes `$` match only the
-        // absolute end, killing the trailing-`\n` divergence the pre-D validators above still carry.
+        // absolute end (the five validators above carry it too since VALIDATION-regex-trailing-newline:
+        // without it `isAlpha("abc\n")` was `true` on PHP).
         entry("isLower", is_lower_native, &[], |a| {
             format!("(preg_match('/^[a-z]+$/D', {}) === 1)", parg(a, 0))
         }),
