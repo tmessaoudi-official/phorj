@@ -770,8 +770,9 @@ static type:
   compiler cannot type (a `Result` binder, `m ?? …`), and whatever members named `value` the program's classes declare.
 
 The VM decides at compile time only when it is exact (a class no class extends) and otherwise emits
-`CloneInstance` / `GetFieldOrHook` / `SetFieldOrHook`. Those are emitted only when the receiver's class or a descendant
-has the hook, which is an implementation detail with no observable effect.
+`CloneInstance` / `GetFieldOrHook` / `SetFieldOrHook`. The hook-aware ops are emitted when some class in the program has
+the hook (an exact class decides from its own hooks, constructors and `with` included), which is an implementation
+detail with no observable effect.
 
 **RULED 2026-10-26 (developer, option (a) each):** DEC-571 — a subclass's set hook runs during
 parent-constructor promotion and `with`, as in PHP (plan row 4f, BUILT 2026-12-07); DEC-572 — a subclass inherits its

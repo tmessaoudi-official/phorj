@@ -55,8 +55,9 @@ that either side changing reopens it.
 leg): construction writes each promoted parameter through the runtime class's set hook after every promotion and before
 any constructor body, and each field initializer likewise; `with` evaluates every override first, then writes each in
 source order through the set hook (the tree-walker's `construct`/`run_field_inits`/`with`, the VM's constructor and
-`compile_clone_with`). The VM decides the constructor's calls from the exact class, so a class with no hook compiles to
-the same instructions as before. A hook body that reads its own property, which construction now reaches, is the
+`compile_clone_with`). The VM decides the constructor's calls, and a `with` on a class nothing extends, from that
+class's own hooks, so such a class with no hook compiles to the same instructions as before; a `with` on a class that is
+extended writes a field through `SetFieldOrHook` when any class in the program hooks its name. A hook body that reads its own property, which construction now reaches, is the
 separate defect HOOK-SELF-ACCESS below.
 
 ## HOOK-SELF-ACCESS — a hook that reads or writes its own property recurses on the native legs; PHP uses the stored value (found 2026-12-07)

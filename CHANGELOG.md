@@ -13,8 +13,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 tree-walker, and PHP printed `set:d`; `d with { name = "w" }` wrote the slot natively and ran the setter on PHP. As
 ruled (DEC-571, option (a)), both native legs now run the runtime class's set hook for each promoted constructor
 parameter (after every promotion, before any constructor body), for each field initializer, and for each `with`
-override (every override evaluated first, then written in source order, as PHP's `clone($o, [...])` does). A class
-with no hook compiles to the same instructions as before. Found alongside and recorded, not fixed: HOOK-SELF-ACCESS
+override (every override evaluated first, then written in source order, as PHP's `clone($o, [...])` does). The
+constructor of a class with no hook, and a `with` on a class nothing extends that has no hook, compile to the same
+instructions as before, whatever other classes hook. Found alongside and recorded, not fixed: HOOK-SELF-ACCESS
 (a hook reading its own property recurses natively, PHP uses the stored value; PENDING DEC-608).
 
 ### Fixed — `x?.name` on a receiver typed `null` runs on the VM (NULL-SAFE-UNKNOWN-MEMBER)

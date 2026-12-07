@@ -10325,6 +10325,32 @@ fn a_subclass_set_hook_runs_at_construction_and_with_on_every_leg() {
             "tset:d\ntset:w\ntrait\n",
             "sethook_trait_hook",
         ),
+        // An exact class with no hook keeps the plain `with` while another class hooks the name.
+        (
+            "open class Animal { constructor(public mutable string name) {} } \
+             class Dog extends Animal { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+             class Cat extends Animal {} \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { Cat c = new Cat(\"c\"); Cat e = c with { name = \"k\" }; Output.printLine(\"{e.name} {c.name}\"); }",
+            "k c\n",
+            "sethook_exact_unhooked_with",
+        ),
+        // The promoted parameter's setter runs before the field initializers: the initializer wins.
+        (
+            "open class Animal { constructor(public mutable string name) {} } \
+             class Dog extends Animal { mutable string log = \"init\"; string name { get => this.log; set(string v) { this.log = \"set:\" + v; } } } \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { Dog d = new Dog(\"d\"); Output.printLine(d.name); }",
+            "init\n",
+            "sethook_before_initializers",
+        ),
+        // The hook two levels below an explicit `parent.constructor` call.
+        (
+            "open class A { constructor(public mutable string name) { Output.printLine(\"body\"); } } \
+             open class B extends A { constructor(string n) { Output.printLine(\"pre\"); parent.constructor(n); Output.printLine(\"post\"); } } \
+             class C extends B { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(\"c\"); Output.printLine(c.name); }",
+            "pre\nset:c\nbody\npost\nhooked\n",
+            "sethook_two_levels_below_explicit_parent",
+        ),
     ];
     for (src, expected, label) in more {
         agree_out_php(&format!("import Core.Output; {src}"), expected, label);

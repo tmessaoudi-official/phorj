@@ -21,11 +21,21 @@ impl Compiler<'_> {
         // writes each override in SOURCE order, exactly as the interpreter does.
         // DEC-571: when some class hooks an overridden field, clone the runtime instance, evaluate every
         // override, then write each in source order through `SetFieldOrHook` (the runtime class's set
-        // hook, else the slot), as PHP's `clone($o, [...])` does. The interpreter mirrors it.
-        if fields
-            .iter()
-            .any(|(f, _)| self.any_class_has(&format!("{f}$set")))
-        {
+        // hook, else the slot), as PHP's `clone($o, [...])` does. The interpreter mirrors it. An exact
+        // receiver class (nothing extends it) decides from its own `method_rets`, as the constructor
+        // does, so an unhooked class keeps the static build whatever other classes hook.
+        let exact = match self.ctype(object)? {
+            CTy::Class(name) if self.is_exact_class(&name) => Some(name),
+            _ => None,
+        };
+        let hooked = |c: &Self, f: &str| {
+            let setter = format!("{f}$set");
+            match &exact {
+                Some(cls) => c.method_rets.contains_key(&(cls.clone(), setter)),
+                None => c.any_class_has(&setter),
+            }
+        };
+        if fields.iter().any(|(f, _)| hooked(self, f)) {
             self.expr(object)?; // [.., src]
             self.emit(Op::CloneInstance, line); // [.., copy]
             let copy_slot = self.height - 1;
@@ -36,9 +46,8 @@ impl Compiler<'_> {
                 self.emit(Op::GetLocal(copy_slot), line); // [.., copy, vs.., copy]
                 self.emit(Op::GetLocal(copy_slot + 1 + i), line); // [.., copy, vs.., copy, vi]
                 let fidx = self.field_name_index(fname)?;
-                let setter = format!("{fname}$set");
-                if self.any_class_has(&setter) {
-                    let hidx = self.field_name_index(&setter)?;
+                if hooked(self, fname) {
+                    let hidx = self.field_name_index(&format!("{fname}$set"))?;
                     self.emit(Op::SetFieldOrHook(fidx, hidx), line); // [.., copy, vs.., unit]
                     self.emit(Op::Pop, line);
                 } else {

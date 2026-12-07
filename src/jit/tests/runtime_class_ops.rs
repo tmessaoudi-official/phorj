@@ -269,3 +269,32 @@ fn a_map_field_or_a_parameter_receiver_declines_the_clone_cleanly() {
         crate::cli::cmd_treewalk(DECLINE_SRC).expect("oracle")
     );
 }
+
+/// DEC-571: `with` on an EXACT class with no set hook keeps the static build (`MakeInstance`, no
+/// `CloneInstance`/`SetFieldOrHook`) while another class hooks the same field name, and stays on the
+/// unboxed tier: the hooked path is decided from the exact class's own hooks, as the constructor is.
+const EXACT_WITH_SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
+    import Core.Output;\n\
+    class Other { int n { get => 1; set(int v) {} } }\n\
+    class Plain { constructor(public int n) {} }\n\
+    function cloneExact(int k): int { Plain p = new Plain(1); mutable int s = 0; \
+      for (mutable int i = 0; i < k; i++) { Plain c = p with { n = i }; s = s + c.n; } return s; }\n\
+    #[Entry(kind: EntryKind.Cli)]\n\
+    function main(): void { Output.printLine(\"{cloneExact(10)}\"); }\n";
+
+#[test]
+fn a_with_on_an_exact_unhooked_class_ignores_other_classes_hooks() {
+    let program = compile_source(EXACT_WITH_SRC);
+    let f = func_index(&program, "cloneExact");
+    assert!(
+        !emits_clone_instance(&program, f),
+        "an exact unhooked class's `with` must stay the static build"
+    );
+    let args = [Value::Int(1000)];
+    assert_eq!(ub_int(&program, f, &args), 499_500, "unboxed JIT result");
+    assert_eq!(vm_int(&program, f, args.to_vec()), 499_500, "VM oracle");
+    assert_eq!(
+        crate::cli::cmd_run(EXACT_WITH_SRC).expect("jit-wired run ok"),
+        "45\n"
+    );
+}
