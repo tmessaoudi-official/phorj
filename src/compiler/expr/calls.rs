@@ -237,10 +237,15 @@ impl Compiler<'_> {
             // method is NOT dispatched (the null-skip lowering jumps over the whole `access`).
             if *safe {
                 return self.compile_safe_access(object, line, |c| {
+                    // A method the program never declares: dead after `?.` (`compile_member`); its
+                    // args are not compiled either, so the branch holds exactly the receiver.
+                    let Ok(idx) = c.field_name_index(name) else {
+                        c.emit(Op::Fault(FaultMsg::Unreachable), line);
+                        return Ok(());
+                    };
                     for a in args {
                         c.expr(a)?;
                     }
-                    let idx = c.field_name_index(name)?;
                     c.emit(Op::CallMethod(idx, args.len()), line);
                     Ok(())
                 });

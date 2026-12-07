@@ -483,6 +483,7 @@ use variants::{VariantIndex, VariantMeta};
 
 mod ctors;
 mod cty;
+mod cty_call;
 mod cty_members;
 mod emit;
 mod narrow;

@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `x?.name` on a receiver typed `null` runs on the VM (NULL-SAFE-UNKNOWN-MEMBER)
+
+`int? a = null?.foo;` printed the coalesced value on the tree-walker and on PHP, while `phg run` stopped with
+``compile error: unknown field `foo` ``; `(null?.a ?? 7) + 1` stopped it with ``cannot infer type of field `a` ``.
+The access can never run (the receiver is `null`), so the VM now compiles it like the other legs: `8` everywhere.
+
 ### Fixed — `Response.reason` names every registered HTTP status (SERVE-REASON-PHRASE)
 
 `Core.Http`'s `Response` named only 200, 400 and 404, so every other status went on the wire with the phrase

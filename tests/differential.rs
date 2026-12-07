@@ -658,6 +658,42 @@ import Core.String;
     );
 }
 
+/// NULL-SAFE-UNKNOWN-MEMBER: the checker types `x?.name` with an `x` it typed `null` as `null` and
+/// accepts any `name` there (a literal `null`, `(null)`, `null?.a?.b`, an `if` of two nulls), so the
+/// access is dead. The VM compiler looked the name up anyway and stopped with ``compile error: unknown
+/// field `foo` `` where the tree-walker and PHP (`null?->foo`) give `null`, and `(null?.a ?? 7) + 1`
+/// with ``cannot infer type of field `a` ``. It now compiles an undeclared name to the `unreachable`
+/// fault behind the receiver's null check (never reached: `side()` never prints), and types a safe
+/// member on an untyped receiver as untyped, so the `??` takes its right-hand side's type.
+#[test]
+fn a_null_safe_access_to_an_undeclared_member_is_null_on_every_leg() {
+    agree_out_php(
+        r#"import Core.Output;
+class C { constructor(public int a) {} }
+function side(): int { Output.printLine("never"); return 1; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    int? a = null?.foo;
+    int? b = (null)?.foo;
+    int? c = null?.foo?.bar;
+    int? d = null?.foo(side(), 2);
+    bool t = true;
+    int? e = (if (t) { null } else { null })?.foo;
+    int? f = null?.a;
+    Output.printLine("{a ?? 1} {b ?? 2} {c ?? 3} {d ?? 4} {e ?? 5} {f ?? 6} {(null?.foo ?? 7) + 1}");
+    // Invariant 8: two in one expression, the member form and the argument-popping call form.
+    Output.printLine("{(null?.foo ?? 1) + (null?.bar(side()) ?? 2)}");
+    Output.printLine("{(null?.a ?? 7) + 1}");
+    int g = ((if (t) { null } else { null })?.foo ?? 7) + 1;
+    Output.printLine("{((null)?.foo ?? 7) + 1} {(null?.foo?.bar ?? 7) + 1} {g}");
+    Output.printLine("{(null?.bar(side()) ?? 2) + (null?.foo ?? 1) + (null?.a ?? 3)}");
+    int? v = null?.value;
+    Output.printLine("{v ?? 9}");
+}"#,
+        "1 2 3 4 5 6 8\n3\n8\n8 8 8\n6\n9\n",
+        "null_safe_undeclared_member",
+    );
+}
+
 /// M-RT S6a — single inheritance: an inherited method, an overridden method (via a subclass ref),
 /// and dynamic dispatch (via a superclass-typed ref holding the subclass) all resolve identically on
 /// `run` and the VM. The interpreter walks the parent chain; the compiler pre-flattens the same

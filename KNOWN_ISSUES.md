@@ -123,14 +123,20 @@ every leg runs it the same way. But the listing is user-facing, and Invariant 10
 `HashMap` iteration to be sorted before it is rendered. This predates the 2026-10-26 work. Likely cause [Inferred]:
 overload sets are numbered by iterating a `HashMap` in the compiler. Not yet fixed.
 
-## NULL-SAFE-UNKNOWN-MEMBER — `null?.foo` on a literal `null` fails to compile on the VM (found 2026-10-26)
+## FIXED — NULL-SAFE-UNKNOWN-MEMBER — `null?.foo` on a receiver typed `null` fails to compile on the VM (found 2026-10-26, fixed 2026-12-07)
 
 Found by row 4b's close panel (round 4, correctness lens); it predates the row. The checker types any `null?.x` as
 `null`, so it accepts a member name that nothing declares: `int? a = null?.foo; int t = a ?? 3;` then printing `t`
 gives `3` on the tree-walker, while `phg run` (and `--no-jit`) stop with exit 1, `compile error: unknown field
 \`foo\``, because the name was never interned; `null?.foo()` fails the same way [Verified: `target/release/phg`, all
-three legs, 2026-10-26]. Only a literal `null` receiver reaches it [Inferred: any other receiver the checker
-accepts names a declared member, which is interned; `var z = null` is already rejected]. Owner: plan row 9 (the craftsmanship batch).
+three legs, 2026-10-26]. The entry said only a literal `null` receiver reaches it; the 2026-12-07 probe refuted that:
+any receiver the checker types `null` does (`(null)?.foo`, `null?.foo?.bar`, `(if (t) { null } else { null })?.foo`),
+and `(null?.a ?? 7) + 1` failed even for a declared `a` (``cannot infer type of field `a` ``).
+
+**Fixed 2026-12-07** (plan `docs/plans/2026-12-07-null-safe-unknown-member.plan.md`, regression
+`a_null_safe_access_to_an_undeclared_member_is_null_on_every_leg`): the access is dead, so the VM compiler emits the
+`unreachable` fault for a name the program never declares (the receiver's null check skips it), and types a safe
+field read or method call on an untyped receiver as untyped, so a `??` around it takes its right-hand side's type.
 
 ## TEST-STDIN-INHERIT — the format-safety sweep blocks when the test process's stdin is open (found 2026-10-27)
 

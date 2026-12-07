@@ -63,7 +63,17 @@ impl Compiler<'_> {
                 self.emit(Op::EnumValue, line);
             }
         } else if safe {
-            self.compile_safe_access(object, line, |c| c.emit_field_read(name, line))?;
+            // NULL-SAFE-UNKNOWN-MEMBER: the checker accepts ANY name after `?.` on a receiver it typed
+            // `null` (`null?.foo`, `null?.a?.b`), and nothing interned `foo`. That access is dead: the
+            // null test jumps over it. A name the program never declares therefore compiles to the
+            // `unreachable` fault, never a guessed value, so a receiver that is not null after all faults.
+            self.compile_safe_access(object, line, |c| {
+                if c.field_name_index(name).is_err() && name != "value" {
+                    c.emit(Op::Fault(FaultMsg::Unreachable), line);
+                    return Ok(());
+                }
+                c.emit_field_read(name, line)
+            })?;
         } else {
             self.expr(object)?;
             self.emit_field_read(name, line)?;
