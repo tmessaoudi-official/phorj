@@ -1,7 +1,7 @@
 //! `Core.List` native registrations (kernels live in list.rs).
 
-use super::list::*;
 use super::*;
+use super::{list::*, list_order::*};
 use crate::types::Ty;
 
 pub(crate) fn list_natives() -> Vec<NativeFn> {

@@ -34,6 +34,7 @@ mod html;
 pub(crate) mod http;
 mod input;
 mod list;
+mod list_order;
 mod list_registry;
 pub(crate) mod log;
 mod map;

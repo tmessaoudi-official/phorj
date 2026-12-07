@@ -6,6 +6,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `List.sortWith` with a comparator that is not a total order no longer aborts the program (SORTWITH-PANIC)
+
+`List.sortWith(xs, function(float a, float b): int { return a <=> b; })` over a list holding a NaN aborted `phg run` and
+`phg run --tree-walker` alike (exit 101, a Rust panic: since Rust 1.81 std's sort may panic when the comparator is not a
+total order, and NaN makes `<=>` non-total). PHP's `usort` returns some order. A user comparator, however wrong, must not
+abort `phg`: every `Core.List` sort (`sort`, `sortDescending`, `sortWith`) now runs on a stable merge sort over
+insertion-sorted runs of 16 that cannot panic or loop, and a comparator fault stops further comparator calls. For a
+total order the result is unchanged (a stable sort has one answer); up to 16 elements the comparator now sees the same
+pairs in the same order as `usort` (the earlier element first). Above that, and for a non-total comparator, the order
+can still differ from PHP's (SORT-ALGORITHM-PARITY, PENDING DEC-603). Measured: `bench/micro/spaceshipsort.phg` median
+108.6 → 104.3 ms, 200 natural `List.sort` calls on 5 000 ints 44.4 → 36.0 ms (7 interleaved runs each, same results).
+
 ### Fixed — a read off a generic instance keeps its type argument's operator on the PHP leg (GENERIC-OPERAND-CHECKED-ARITH)
 
 Generic type parameters are erased before the PHP leg is emitted, so `Holder<int> h; h.v * 4` had no type there and took
@@ -16,7 +28,10 @@ payload was worse: `P(k) => k + 1` turned the decimal into a float, and a decima
 stopped the PHP leg with `strpos(): Argument #1 ($haystack) must be of type string`. Erasure now keeps each class, enum
 or interface parameter's position, and the transpiler substitutes the instance's type argument there. The position is
 the declaring type's own: a program's `enum R<E, T>` types its `Good(T t)` payload from the second argument. Still
-untyped: a read off a receiver whose type the program never writes (`var h = new Holder(…)`).
+untyped: a read off a receiver whose type the program never writes (`var h = new Holder(…)`), and a method result read
+through a generic INTERFACE receiver (`Src<int> s = new Box(…); s.get() * 4`, GENERIC-INTERFACE-RECEIVER): the position
+is kept for an interface parameter, but the transpiler substitutes it for class and enum receivers only (corrected
+2026-12-06; this entry first said the interface case was covered).
 
 ### Fixed — a `match` used directly as an operand keeps its `int` or `decimal` operator on the PHP leg (UNTYPED-DECIMAL-OPERAND, closed)
 

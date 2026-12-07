@@ -6,7 +6,12 @@
 `d20ceea8` commit message says its gate ran on "PHP 8.6 oracle + 8.5 floor"; the suite ran on the 8.6 oracle only (the
 8.5 floor is CI's `gate-php85`, never pre-push), so the floor verdict for `d20ceea8` is CI's. GENERIC-OPERAND-CHECKED-ARITH
 then CLOSED the same day (`src/transpile/kinds_generic.rs`); its probes added GENERIC-INFERRED-RECEIVER (P1, proposed),
-MATCH-ARM-FAULT-LINE and GENERIC-STRUCT-PATTERN-FIELD (P2, proposed). **Next:** GENERIC-INFERRED-RECEIVER, R9-AE-8, R9-CJ-4.
+MATCH-ARM-FAULT-LINE and GENERIC-STRUCT-PATTERN-FIELD (P2, proposed). Pushed `eb99ce25`; CI for `d20ceea8` green on
+every job, `gate-php85` included. **Later the same day:** probing R9-AE-8 found SORTWITH-PANIC (P0: `List.sortWith`
+with a NaN-holding `a <=> b` aborted both native legs), CLOSED in the next commit (`src/native/list_order.rs`, plan
+`docs/plans/2026-12-06-list-ordering.plan.md`), plus SORT-ALGORITHM-PARITY (PENDING DEC-603), LIST-DECIMAL-ORDER
+(PENDING DEC-604) and GENERIC-INTERFACE-RECEIVER. **Next:** R9-AE-8 (the comparator: `-0 == 0`; the folds take `<=>`;
+the native `decimal` arm), then GENERIC-INFERRED-RECEIVER, GENERIC-INTERFACE-RECEIVER, R9-CJ-4.
 
 > **▶ 2026-12-05 — RESUME POINT (cloud branch `ccr-1df32f32-pntke2`, to be re-signed and landed on the PC).** UNTYPED-DECIMAL-OPERAND NARROWED (plan `docs/plans/2026-12-05-untyped-decimal-operand.plan.md`): a `var` now carries the checker's inferred `int`/`decimal` to the backends, which fixes its two `var` shapes and the `var x = h.v` / `var x = f()?` part of GENERIC-OPERAND-CHECKED-ARITH. Left on the row: a match whose arms all bind used directly as an operand. OWED on landing: the microbench leg (perf of the change unmeasured here, Invariant 11) and the docker image legs. **Next, in queue order:** UNTYPED-DECIMAL-OPERAND's direct-match remainder, GENERIC-OPERAND-CHECKED-ARITH, R9-AE-8, R9-CJ-4.
 
@@ -538,7 +543,7 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 > **Upkeep.** An entry leaves this list in the change that fixes it or the ruling that excludes it; a new defect is
 > added here, with its grade and reason, in the change that records it.
 
-**A. Wrong behaviour (51)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
+**A. Wrong behaviour (54)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
 
 | Entry (id in `KNOWN_ISSUES.md` or plan row) | Where | Grade | Note |
 |---|---|---|---|
@@ -578,6 +583,9 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | GENERIC-INFERRED-RECEIVER | found 2026-12-06 closing GENERIC-OPERAND-CHECKED-ARITH (a residual probe) | P1 (proposed) | `var h = new Holder(4611686018427387904); h.v * 4` faults natively and prints a float on PHP: a receiver whose type the program never writes reaches the transpiler as `Class(Holder)` with no type arguments, so its generic members stay untyped (the annotated `Holder<int> h` is typed since 2026-12-06). With a `decimal`, `(match (h.v) { x => x + 1 }) * 2` prints `4.5` on PHP. A fix carries the checker's inferred type arguments to the backends (the `record_inferred_var` route handles `int`/`decimal` only). |
 | MATCH-ARM-FAULT-LINE | found 2026-12-06 probing GENERIC-OPERAND-CHECKED-ARITH | P2 (proposed) | a runtime fault in a `match` arm body reports the ARM's line on the VM and the `match`'s line on the tree-walker (`runtime error at 17` vs `at 16`); stdout, the fault kind and the exit code agree, so the differential stays green (only `interpolation_fault_line_matches_between_backends` compares lines). Which line is right is the interpreter's by Invariant 2 unless a ruling prefers the arm's. |
 | GENERIC-STRUCT-PATTERN-FIELD | found 2026-12-06 writing GENERIC-OPERAND-CHECKED-ARITH's regression | P2 (proposed) | `Holder<decimal> h; match (h) { Holder { v } => v + 1, … }` is rejected: the checker types a struct-pattern field of a generic class as the bare parameter (`found T and int`), while a variant payload of a generic enum takes the type argument. All legs agree (it never runs); whether such a pattern must type-check is unruled. The transpiler side already substitutes (`struct_field_kind`). |
+| SORT-ALGORITHM-PARITY | found 2026-12-06 probing R9-AE-8; PENDING DEC-603 | P1 (proposed); awaits a ruling — does not block | the native sort and PHP's `usort` are different algorithms, so they agree only for a comparator that is a total order and has no side effects. Above 16 elements a printing comparator prints different pairs, and a non-total comparator (`a <=> b` over floats with a NaN) returns a different order (60 floats: native `NaN 5.5 15.5 …`, PHP `3.5 NaN 2.5 …`). Up to 16 elements the call sequence already matches `usort` (`[5,3,9,1,7,2]`: `cmp 5 3 | cmp 5 9 | …` on every leg since SORTWITH-PANIC). The NaN placement R9-AE-8 cannot fix in the comparator lands here. |
+| LIST-DECIMAL-ORDER | found 2026-12-06 probing R9-AE-8; PENDING DEC-604 | P1 (proposed); the PHP half awaits a ruling | `List<decimal>` `sort`/`sortDescending`/`min`/`max` and a `decimal` `minBy`/`maxBy` key are wrong on EVERY leg: the native comparator has no `decimal` arm (`_ => Equal`, so the list stays in input order), and PHP compares the bcmath strings with `strcmp` (`[10.5d, 9.25d, 100d, -2d, 9.3d].sort()`: native unchanged, PHP `-2 10.5 100 9.25 9.3`; `min` is `10.5` natively and `-2` on PHP). Same family as DECIMAL-ORDER (Q-0908-3), which only `<` carried. |
+| GENERIC-INTERFACE-RECEIVER | found 2026-12-06 in the 6C of GENERIC-OPERAND-CHECKED-ARITH | P1 (proposed) | `interface Src<T> { function get(): T; }`, `Src<int> s = new Box(4611686018427387904); s.get() * 4` faults natively and prints `1.844674407371E+19` on PHP 8.6 and 8.5: a generic INTERFACE receiver's method result is still untyped on the PHP leg (`eb99ce25` covers class and enum receivers; its CHANGELOG entry said "interface" too, corrected 2026-12-06). |
 | HARNESS-PHP-NOTICES-HIDDEN | found 2026-12-03 while fixing FLOAT-POW-ZERO-NEGATIVE | P2 (proposed) | `php_n_args` in `tests/differential.rs` adds `display_errors=stderr` whenever it loads bcmath with `-d` (the cloud host runner), so a PHP notice or deprecation on stdout never reaches the compared output there; plain `php -n` (the toolchain image) prints it. No program output differs, but it hides defects of that class. |
 | HARNESS-FAULT-KIND-NOT-COMPARED | found 2026-12-03 closing UNTYPED-CHECKED-OPERAND (a mutant survived) | P2 (proposed) | `agree_err_php` in `tests/differential.rs` checks only that PHP faults and prints the same stdout before it, so any PHP fault counts as parity: a `TypeError` from storing a float into an `int` property passed as parity with `integer overflow` while the checked helper was missing (three constructor mutants survived until the test printed the product). Older overflow tests that store into a typed property or return through a typed signature may pass the same way; comparing the fault message would close it. |
 | R9-AE-7 MAP-KEY-INT-COERCION | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-7; KNOWN_ISSUES (the Maps key-coercion notes) | P1; re-probe owed | an integer-like `string` key comes back as an `int` on the PHP leg, so using it as a `string` is a TypeError there while native runs. Disclosed as a caveat ("use plain string keys when transpiling", KNOWN_ISSUES' Maps notes) but never queued; row 9 graded it P2 (Conflicts, items 1 and 4). |
@@ -614,10 +622,11 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | QA-N9 COOKIE-ATTRIBUTE-INJECTION | ground-prep row 8 (`/cross-check` Q4-16, reproduced 2026-11-16); not in KNOWN_ISSUES; DEC-581 RULED 2026-11-17 | P1 | DEC-581 RULED (reject, like `setrawcookie`): the constructor faults on `;` `,` space and tab in `value` and `cookiePath` on every leg; build queued, it blocks. `Http.Cookie` guards CR/LF/NUL only (DEC-363), so a `;` in `value` or `cookiePath` adds cookie attributes, identically on the VM, the tree-walker, `--no-jit` and the transpiled PHP; PHP's own API refuses (`setrawcookie`) or encodes (`setcookie`) it. The reproduction is kept out of this public file by the developer's ruling of 2026-11-16; browser handling not tested |
 | SERVE-SPILL | KNOWN_ISSUES (the `serve` body-spill item, "Spill temp files outlive the process"); audit plan row 5 | P2 | an earlier request's spilled body stays readable from a later one on the same worker, but only through a handle the app's own code forges (the entry: "not reachable without the app's own code forging a handle"); the spill files are never deleted. No remote exposure (Conflicts, item 10). |
 
-**D. Membership unconfirmed (11)** — the grade says whether it is a defect under rule 1, and at what grade.
+**D. Membership unconfirmed (14)** — the grade says whether it is a defect under rule 1, and at what grade.
 
 | Entry | Where | Grade | Open point |
 |---|---|---|---|
+| UNKNOWN-NATIVE-BLAMES-MODULE | found 2026-12-06 (a probe misspelled `Math.negativeInfinity`) | P3 (proposed): a diagnostic's wording, no program's output or exit | `Math.negInfinity()` inside a list literal reports ``unknown identifier `Math` `` with the caret on `Math`, although `Math` is imported and used two lines above; the unknown name is the member | whether a misleading diagnostic is a defect under rule 1 at all |
 | DIAMOND-EXPONENTIAL | KNOWN_ISSUES | P2: a cost exponential in diamond depth (18 stacked, about 12 s), never a crash; a hang only at depths no example reaches (Conflicts, item 2) | a hang, or a cost with a bound |
 | LIBRARY-REACHES-MAIN | KNOWN_ISSUES | P1; awaits a ruling — does not block: every leg agrees on a symbol used with no import; the "nothing in the wind" rule (2026-07-10) may already decide it (Conflicts, item 8) | awaits a ruling |
 | PLAYGROUND-PHP-WASM | KNOWN_ISSUES | split: the `STDOUT`/`STDERR` constants make transpiled logging programs fail under php-fpm and mod_php, P1, awaits a ruling (the entry leaves the emit choice OPEN, Invariant 14/16); the php-wasm 8.4 / 32-bit part is the playground's environment, not a leg, and left the queue at ratification | defect or missing feature |
@@ -767,7 +776,12 @@ regression `generic_member_read_takes_its_type_arguments_operator`) left the que
 enum or interface parameter's position on `Type::Erased`, and the transpiler substitutes the instance's type argument into
 a member's or payload's declared type (`src/transpile/kinds_generic.rs`), for the arm's emission and the match value's
 join alike. Its residual, a receiver whose type the program never writes, is GENERIC-INFERRED-RECEIVER; the two other
-rows its probes found are MATCH-ARM-FAULT-LINE and GENERIC-STRUCT-PATTERN-FIELD (table A, 51).
+rows its probes found are MATCH-ARM-FAULT-LINE and GENERIC-STRUCT-PATTERN-FIELD (table A, 51). SORTWITH-PANIC (P0,
+found and closed 2026-12-06 probing R9-AE-8, so it never sat in table B; plan `docs/plans/2026-12-06-list-ordering.plan.md`,
+regression `sort_with_a_non_total_comparator_never_aborts`): `List.sortWith` with `a <=> b` over floats holding a NaN
+aborted both native legs (rc=101, std's sort panics on a comparator that is not a total order since Rust 1.81). Every
+`Core.List` sort now goes through `stable_order` (`src/native/list_order.rs`), which cannot panic. The same probes added
+SORT-ALGORITHM-PARITY (PENDING DEC-603), LIST-DECIMAL-ORDER (PENDING DEC-604) and GENERIC-INTERFACE-RECEIVER (table A, 54).
 
 **Left the queue at ratification (2026-11-17):** STATIC-COMPOSITION-PARITY (its five items FIXED; its open remainder is
 DECOMPOSED-PARENT-TRAITS); DEV-PRERELEASE-FROM-BRANCH (accepted by the developer 2026-11-07); `Expr::New` inside an

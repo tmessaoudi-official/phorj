@@ -5489,6 +5489,45 @@ fn generic_member_read_takes_its_type_arguments_operator() {
     );
 }
 
+/// SORTWITH-PANIC (P0, 2026-12-06): `a <=> b` over floats is not a total order once a NaN is in the
+/// list, and std's `sort_by` (Rust ≥ 1.81) may detect that and PANIC — this exact program aborted
+/// both native legs with rc=101 (`user-provided comparison function does not correctly implement a
+/// total order`). A user comparator, however wrong, must never abort `phg`. The ORDER a non-total
+/// comparator produces is not asserted here (it differs from PHP's `usort`: SORT-ALGORITHM-PARITY,
+/// pending a ruling); only that both legs run, agree, and return a permutation of the input.
+#[test]
+fn sort_with_a_non_total_comparator_never_aborts() {
+    let vals: Vec<String> = (0..60)
+        .map(|i| {
+            if i % 7 == 0 {
+                "n".to_string()
+            } else {
+                format!("{}.5", (i * 37) % 101)
+            }
+        })
+        .collect();
+    let src = format!(
+        r#"import Core.Output; import Core.List; import Core.Math; #[Entry(kind: EntryKind.Cli)] function main() -> void {{ var n = Math.nan(); List<float> xs = [{}]; var s = List.sortWith(xs, function(float a, float b): int {{ return a <=> b; }}); foreach (s as x) {{ Output.printLine("{{x}}"); }} }}"#,
+        vals.join(", ")
+    );
+    agree_ran(&src);
+    let out = cmd_treewalk(&with_pkg(&src)).expect("the sort runs");
+    let mut got: Vec<&str> = out.lines().collect();
+    let mut want: Vec<String> = vals
+        .iter()
+        .map(|v| {
+            if v == "n" {
+                "NaN".to_string()
+            } else {
+                v.clone()
+            }
+        })
+        .collect();
+    got.sort_unstable();
+    want.sort_unstable();
+    assert_eq!(got, want, "the sorted list is a permutation of its input");
+}
+
 /// UNTYPED-CHECKED-OPERAND: `var x = f()?` is not typed from the `Result`'s type arguments. `?` is
 /// duck-typed (DEC-329.3): a program's own `enum Result<E, T>` puts the `Success` payload second, so
 /// reading the first argument made `x + 1` a PHP string concatenation (`411`, not `42`).
