@@ -298,3 +298,53 @@ fn a_with_on_an_exact_unhooked_class_ignores_other_classes_hooks() {
         "45\n"
     );
 }
+
+/// DEC-571: a `with` on a class that is extended, when another class hooks the overridden names,
+/// takes the hooked sequence (`CloneInstance`, every override evaluated, then `SetFieldOrHook` per
+/// field from the stashed values). The runtime class has no hook, so nothing calls a setter. Int
+/// overrides compile unboxed and agree with the VM; a string override is read back from its stash
+/// slot as a borrowed word, which the unboxed tier declines (fails closed to the VM), pinned here.
+const HOOKED_WITH_SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
+    import Core.Output;\n\
+    class Hooker { int n { get => 1; set(int v) {} } int m { get => 1; set(int v) {} } \
+      string tag { get => \"h\"; set(string v) {} } }\n\
+    open class Base { constructor(public int n, public int m, public mutable string tag) {} }\n\
+    class Sub extends Base {}\n\
+    function cloneHookedInt(int k): int { Base b = new Base(1, 2, \"ab\"); mutable int s = 0; \
+      for (mutable int i = 0; i < k; i++) { Base c = b with { m = i + 1, n = i }; s = s + c.n * 2 + c.m; } \
+      return s + b.n + b.m; }\n\
+    function cloneHookedStr(int k): int { Base b = new Base(1, 2, \"ab\"); b.tag = b.tag + \"x\"; mutable int s = 0; \
+      for (mutable int i = 0; i < k; i++) { Base c = b with { tag = b.tag + \"y\", n = i }; \
+        string probe = c.tag + \"!\"; if (probe == \"abxy!\") { s = s + c.n; } } return s + b.n; }\n\
+    #[Entry(kind: EntryKind.Cli)]\n\
+    function main(): void { Output.printLine(\"{cloneHookedInt(10)} {cloneHookedStr(10)}\"); }\n";
+
+#[test]
+fn the_hooked_with_sequence_agrees_under_the_unboxed_jit() {
+    let program = compile_source(HOOKED_WITH_SRC);
+    for name in ["cloneHookedInt", "cloneHookedStr"] {
+        let f = func_index(&program, name);
+        assert!(
+            emits_clone_instance(&program, f) && emits_set_field_or_hook(&program, f),
+            "{name}: the `with` must take the hooked sequence"
+        );
+    }
+    let f = func_index(&program, "cloneHookedInt");
+    let args = [Value::Int(1000)];
+    // sum over i of (2i + i + 1), plus the source's 1 + 2 (weighted, so a swapped stash slot shows)
+    assert_eq!(ub_int(&program, f, &args), 1_499_503, "unboxed JIT result");
+    assert_eq!(vm_int(&program, f, args.to_vec()), 1_499_503, "VM oracle");
+    let f = func_index(&program, "cloneHookedStr");
+    let err = crate::jit::Compiled::compile_unboxed(&program, f)
+        .err()
+        .expect("cloneHookedStr must decline — if it compiles, add a ub_int proof");
+    assert!(
+        format!("{err:?}").contains("Str(Borrowed) into Str(Owned)"),
+        "{err:?}"
+    );
+    assert_eq!(vm_int(&program, f, args.to_vec()), 499_501, "VM oracle");
+    assert_eq!(
+        crate::cli::cmd_run(HOOKED_WITH_SRC).expect("jit-wired run ok"),
+        crate::cli::cmd_treewalk(HOOKED_WITH_SRC).expect("oracle")
+    );
+}

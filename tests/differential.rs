@@ -10289,6 +10289,11 @@ fn a_subclass_set_hook_runs_at_construction_and_with_on_every_leg() {
             "set:d\nbody\neval:a\nset:a\neval:b\nset:b\nhookedhooked\n",
             "sethook_two_with_in_one_expression",
         ),
+        (
+            "Puppy p = new Puppy(\"p\", 1); Puppy e = p with { name = ev(\"x\") }; Output.printLine(e.name);",
+            "set:p\nbody\neval:x\nset:x\nhooked\n",
+            "sethook_with_exact_class_inheriting_the_hook",
+        ),
     ];
     for (body, expected, label) in cases {
         agree_out_php(
