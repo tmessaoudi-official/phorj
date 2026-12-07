@@ -63,8 +63,8 @@ impl Compiler<'_> {
         //    *immediately after* it, so they start at `fn_idx + 1`. The sub-compiler therefore
         //    treats `fn_idx + 1` as the start of its own (nested) lambda slice.
         let sub_base = fn_idx + 1;
-        // A lambda body cannot reference `this` or bare fields (checker enforces E-LAMBDA-THIS),
-        // so we create the sub-compiler without field scope or a class context.
+        // A lambda body that does not use `this` (checker enforces E-LAMBDA-THIS) needs no class
+        // context, so the sub-compiler is created without one.
         let mut sub = Compiler::new(
             self.fns,
             self.arities,

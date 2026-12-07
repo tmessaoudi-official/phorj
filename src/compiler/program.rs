@@ -176,7 +176,7 @@ pub(super) fn compile_program_with(
     // `class_descs` lists the promoted fields a `MakeInstance` populates (mirroring the
     // interpreter's runtime promotion); the `names` pool interns every readable field name AND
     // every method name (so `obj.field`/`obj.m()` lower to a name-pool index); `class_field_tags`
-    // records each class's field types for bare-field (`this.field`) resolution; `methods` is the
+    // records each class's field types for `this.field` / `obj.field` resolution; `methods` is the
     // `(class, method) → fn index` dispatch table `Op::CallMethod` reads at runtime. Explicit
     // `Field` members are named but absent from `class_descs.fields` — like the interpreter they
     // are unpopulated, so reading one faults.

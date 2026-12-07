@@ -54,7 +54,7 @@ impl Compiler<'_> {
     /// Resolve an expression's class-aware type (M2 Wave 4), mirroring `expr`'s resolution order so
     /// a field read / method result / nested member / class-typed payload each resolve once,
     /// recursively. Generalizes the old per-arm `num_ty`: an `Ident` resolves through a `match`-arm
-    /// binding, then a local, then a bare field of `this`; `This` is the current class; `Member`
+    /// binding, then a local, then a named function (never a field: DEC-573); `This` is the current class; `Member`
     /// walks the object's class to the field's type; a `Call` resolves to a function/constructor or
     /// method return type. Anything it can name but isn't numeric/class collapses to `Other`; only a
     /// genuinely unresolvable operand errors (the same surface that errored pre-Wave-4).

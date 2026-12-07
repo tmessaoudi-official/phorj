@@ -12,6 +12,7 @@ every leg (KNOWN_ISSUES BARE-NAME-SUBCLASS, P1).
 | 4 | Sabotage: each leg's old fallback restored in turn (B1 tree-walker, B2 VM, B3 transpiler) | S | done | all three red on the regression, restored byte-exact | - |
 | 5 | Records: KNOWN_ISSUES (entry FIXED; the "no bare field access" backend note corrected), SLICE-STATE (table A 47, cursor), CHANGELOG, UNIFIED-SPEC, MASTER-PLAN, register DEC-573 BUILT, audit plan row 4g | S | done | doc-guards green | KNOWN_ISSUES.md docs/plans/SLICE-STATE.md CHANGELOG.md docs/specs/UNIFIED-SPEC.md docs/plans/MASTER-PLAN.md docs/research/full-audit/raw/C-decisions.md docs/plans/2026-10-08-audit-remediation.plan.md |
 | 6 | 6C round 1 (advisor): every other bare-name site checked (bare callee, assignment target, member reads: none reads a field); a callable subclass field case added; mutants rerun naming the failing case; the trait-user `E-BARE-FIELD` recorded PENDING DEC-609 instead of ASSUMED; HOOK-SELF-ACCESS and TRACE-FRAME-NAMES item (2) cross-referenced | S | done | `bare_name_callable_field` green on three legs; B1/B2/B3 red on their own leg's case; doc-guards green | tests/differential.rs KNOWN_ISSUES.md CHANGELOG.md docs/specs/UNIFIED-SPEC.md docs/plans/SLICE-STATE.md docs/research/full-audit/raw/C-decisions.md docs/plans/2026-12-07-bare-name-subclass.plan.md |
+| 7 | 6C round 2 (advisor, clean): five compiler comments that still described the removed bare-field path reworded; the conformance note added; INIT-READ-BEFORE-SET's E-code name, noted pending since 2026-11-20 with no register row, recorded PENDING as DEC-610 and the cursor corrected (it does not block) | S | done | build clean, doc-guards green | src/compiler/mod.rs src/compiler/cty.rs src/compiler/ctors.rs src/compiler/program.rs src/compiler/expr/lambda.rs docs/plans/SLICE-STATE.md docs/research/full-audit/raw/C-decisions.md docs/plans/2026-12-07-bare-name-subclass.plan.md |
 <!-- /progress-block -->
 
 ## Notes
@@ -25,6 +26,8 @@ every leg (KNOWN_ISSUES BARE-NAME-SUBCLASS, P1).
 - Sabotage B2 and B3 are reconstructions of the deleted paths (the VM's from `class_field_ctys` of the current class,
   the transpiler's from `class_field_types`), not the old code restored; each went red on its own leg's case (B1 on
   `bare_name_subclass_method`, B2 on `bare_name_inherited_ctor_body`, B3 on `bare_name_explicit_parent_ctor_body`).
+- No conformance fixture: the change removes no diagnostic and adds none (`E-BARE-FIELD` keeps its golden,
+  `conformance/diagnostics/trait-bare-name.phg`), and the run behaviour is pinned on three legs by the regression.
 - The trait-user `E-BARE-FIELD` is PENDING DEC-609, not decided here (the first Decisions Log entry below is superseded).
 
 ## Decisions Log

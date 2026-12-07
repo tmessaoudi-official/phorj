@@ -75,7 +75,7 @@ pub(super) fn compile_constructor<'a>(
     }
     comp.emit(Op::MakeInstance(desc_idx), line);
     let inst_slot = comp.add_local("$this", CTy::Other);
-    comp.this_slot = Some(inst_slot); // a ctor body may reference `this` / bare fields
+    comp.this_slot = Some(inst_slot); // a ctor body may reference `this`
 
     // DEC-571 (SET-HOOK-DURING-CONSTRUCTION): a promoted param whose name this class hooks (its own,
     // a `use`d trait's or an inherited hook: `method_rets` aliases them, the table the exact-class

@@ -11,8 +11,8 @@
 //! function (promoted-field `MakeInstance` + body with the instance in scope), `ClassName(args)`
 //! resolves to a `Call` into it, and `obj.field` lowers to `GetField` (decisions P4-4/P4-5). P4c
 //! adds methods + `this`: each method compiles to a function with the receiver at slot 0,
-//! `obj.m(args)` lowers to `CallMethod` (runtime dispatch on the receiver's class), and `this` /
-//! bare field reads resolve against the receiver (decision P4-6). The compiler now covers the full
+//! `obj.m(args)` lowers to `CallMethod` (runtime dispatch on the receiver's class), and `this`
+//! resolves to the receiver (decision P4-6); a bare name is never a field (DEC-573). The compiler now covers the full
 //! M1 surface. Enums, instances, and lists are value-native `Value` (no heap; P4-1).
 
 use crate::ast::{
