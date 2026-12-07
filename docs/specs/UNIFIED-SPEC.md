@@ -2520,7 +2520,7 @@ deterministic input (Invariant 10). That parity story needs a ruling before it i
 **Status: SHIPPED — DEC-363, ruled 2026-07-26, built.** Source:
 `2026-07-26-response-header-injection-guard.md`; original analysis
 `docs/research/2026-07-25-completeness-register.md` §7.3. Code: the `HeaderSafety` class in
-`src/cli/http_prelude.rs`.
+`src/cli/http_header_prelude.rs`.
 
 **The vulnerability this closes.** `Response.withHeader(name, value)` interpolated BOTH arguments
 straight into a header line with zero validation, `Cookie.render()` did the same for its string
@@ -2582,7 +2582,7 @@ None of these needs CR/LF, and widening the rejected set is a language/API decis
    while PHP's own `header()` does reject it; the request side was widened in the same change so the
    two gates stay identical and a known header-truncation trick is closed.
 2. **Pre-check helpers ship** — as `HeaderSafety.isValidName(string): bool` and
-   `HeaderSafety.isValidValue(string): bool` (`src/cli/http_prelude.rs`). ⚠ The ruling text said
+   `HeaderSafety.isValidValue(string): bool` (`src/cli/http_header_prelude.rs`). ⚠ The ruling text said
    `Http.isValidHeaderName`/`isValidHeaderValue`; the SHIPPED spelling differs, recorded as CD-12 in
    the register. This section carried the ruled names verbatim when the spec was folded on 2026-09-02
    and a milestone panel caught the SSOT advertising an API that does not exist. Because a violation is a 500 rather than a 400, a handler

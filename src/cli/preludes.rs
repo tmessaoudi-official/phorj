@@ -657,9 +657,11 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
     VirtualModule {
         module: &["Core", "Http"],
         qualifier: "Http",
-        // Three fragments (Inv-13 split): the classic surface, the DEC-331 slice-2 rich Request,
-        // and the slice-3 D4 serve configuration.
+        // Five fragments (Inv-13 split): the header-safety policy and the cookie type (FIRST: it
+        // carries the imports and keeps the items' order), the classic surface, the DEC-331 slice-2
+        // rich Request, the slice-3 D4 serve configuration and the serve bridge.
         srcs: &[
+            crate::cli::http_header_prelude::HEADER_PRELUDE,
             crate::cli::http_prelude::HTTP_PRELUDE,
             crate::cli::http_request_prelude::REQUEST_PRELUDE,
             crate::cli::serve_config_prelude::SERVE_CONFIG_PRELUDE,

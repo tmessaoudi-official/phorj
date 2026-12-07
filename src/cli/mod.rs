@@ -22,6 +22,7 @@ mod explain;
 mod explain_config;
 mod explain_invoke;
 mod format_cmd;
+pub(crate) mod http_header_prelude;
 pub(crate) mod http_prelude;
 pub(crate) mod http_request_prelude;
 pub(crate) mod http_serve_prelude;

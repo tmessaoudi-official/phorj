@@ -43,7 +43,7 @@
 ///
 /// `NativeHttp` is the `Core.Native.Http` alias imported by the sibling `http_request_prelude`
 /// fragment. Prelude imports are program-wide once injected, so this fragment relies on it exactly
-/// as `http_prelude`'s `HeaderSafety.reject` relies on it for `NativeHttp.headerFault` — repeating
+/// as `http_header_prelude`'s `HeaderSafety.reject` relies on it for `NativeHttp.headerFault` — repeating
 /// the import here would be a second, drifting declaration of the same alias.
 pub(crate) const HTTP_SERVE_PRELUDE: &str = r#"
 class Http {

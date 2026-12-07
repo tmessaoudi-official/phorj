@@ -1805,7 +1805,7 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    only the REQUEST rebuild path (fake/withers fault on CR/LF) while `Response.withHeader` and
    `Cookie.render` still interpolated unchecked — the actual outbound injection sink, and a
    request-smuggling shape rather than mere response splitting. The guard now lives in the phorj
-   prelude (`HeaderSafety` in `src/cli/http_prelude.rs`), so all three legs reject CR/LF/NUL — and `:`
+   prelude (`HeaderSafety` in `src/cli/http_header_prelude.rs`), so all three legs reject CR/LF/NUL — and `:`
    in a name — identically by construction; `HeaderSafety.isValidName`/`isValidValue` ship (the
    ruling's `Http.isValidHeaderName` spelling was never built, CD-12) so a
    handler can return a clean 400 for user-derived input. Rule:
