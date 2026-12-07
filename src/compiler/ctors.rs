@@ -117,7 +117,22 @@ pub(super) fn compile_constructor<'a>(
     // Each plan entry's body runs in sequence on the one instance. An early `return` ends *that*
     // body only (matching the interpreter's separate per-parent call) — so each gets its own
     // return-jump set, patched to the end of that body, never skipping a later parent's init.
-    for (_, body) in &plan {
+    // CTOR-PLAN-SHARED-SCOPE: each body also sees only its own entry's parameters and its own
+    // locals, as the interpreter's separate call does. Every other local of the shared frame
+    // (another entry's parameter, an earlier body's local) is hidden under a name no identifier
+    // can spell while the body compiles, so a same-named parameter or local never resolves to it.
+    let names: Vec<String> = comp.locals.iter().map(|l| l.name.clone()).collect();
+    let mut first = 0;
+    for (params, body) in &plan {
+        let own = first..first + params.len();
+        first = own.end;
+        for (slot, l) in comp.locals.iter_mut().enumerate() {
+            if own.contains(&slot) {
+                l.name.clone_from(&names[slot]); // hidden by an earlier entry's pass
+            } else if slot != inst_slot && !l.name.ends_with('#') {
+                l.name.push('#');
+            }
+        }
         comp.ctor_return_jumps = Some(Vec::new());
         for s in body {
             comp.stmt(s)?;
@@ -126,6 +141,9 @@ pub(super) fn compile_constructor<'a>(
         for j in jumps {
             comp.patch_jump(j);
         }
+    }
+    for (l, name) in comp.locals.iter_mut().zip(names) {
+        l.name = name;
     }
     // Epilogue: load and return the constructed instance (a ctor body cannot change the result).
     comp.emit(Op::GetLocal(inst_slot), line);

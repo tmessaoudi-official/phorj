@@ -51,6 +51,7 @@ mod runtime_tables;
 pub mod split;
 mod state;
 mod stmt;
+mod synth_ctor;
 mod trait_clauses;
 mod types;
 mod wordwrap_php;

@@ -10896,6 +10896,42 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "a a\n",
             "dpt_parent_overrides_its_trait",
         ),
+        // 6C round 1: a multi-parent class that is itself a parent, with constructors, initializers, a static and
+        // a parent call; trait constructors, statics through two parents, computed statics, static methods.
+        (
+            "open class P { constructor(public int x) {} function m(): int { return this.x; } } open class Q { int y = 2; } \
+             open class A extends P, Q { static int s = 7; } open class B {} class M extends A, B {} ",
+            "M o = new M(5); A a = new A(4); Output.printLine(\"{o.x} {o.y} {o.m()} {M.s} {a.x} {a.y}\");",
+            "5 2 5 7 4 2\n",
+            "dpt_multi_parent_parent_with_members",
+        ),
+        (
+            "open class P { function m(): int { return 1; } } open class Q { int y = 2; } \
+             open class A extends P, Q { int z; constructor(int z) { this.z = z; } function n(): int { return parent(P).m() + this.z; } } \
+             open class B {} class M extends A, B {} ",
+            "M o = new M(5); Output.printLine(\"{o.n()} {o.y} {new A(1).n()}\");",
+            "6 2 2\n",
+            "dpt_multi_parent_parent_own_ctor_and_parent_call",
+        ),
+        (
+            "trait U { constructor(public int v) {} } open class A { use U; } open class B {} class M extends A, B {} ",
+            "Output.printLine(\"{new A(5).v} {new M(6).v}\");",
+            "5 6\n",
+            "dpt_trait_ctor_through_parent",
+        ),
+        (
+            "trait U { static mutable int s = 3; } open class A { use U; } open class B { use U; } class M extends A, B {} ",
+            "A.s = 4; B.s = 5; Output.printLine(\"{M.s} {A.s} {B.s}\");",
+            "4 4 5\n",
+            "dpt_trait_static_through_two_parents",
+        ),
+        (
+            "function k(): int { return 40; } trait U { static int s = k() + 2; static function f(): int { return 11; } } \
+             open class A { use U; } open class B {} class M extends A, B {} ",
+            "Output.printLine(\"{M.s} {A.s} {M.f()} {A.f()}\");",
+            "42 42 11 11\n",
+            "dpt_trait_computed_static_and_static_method",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(
@@ -10942,6 +10978,151 @@ fn decomposed_trait_open_shapes_agree_on_the_native_legs() {
             "{label}"
         );
     }
+}
+
+/// KNOWN_ISSUES CTOR-PLAN-SHARED-SCOPE (found 2026-12-07 working MI-TRANSPILE-COMPOSITION): a class with no own
+/// constructor and several parents runs each parent's constructor in `extends` order. The tree-walker runs each
+/// as its own call; the VM compiled every body into one frame (a body read a later entry's same-named parameter,
+/// or an earlier body's local), and PHP into one `__construct` (a repeated parameter name was a compile fatal, a
+/// local leaked forward, an early `return` skipped the later bodies). Each body now has its own scope on every leg.
+#[test]
+fn each_parent_constructor_body_has_its_own_scope_on_every_leg() {
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "open class R { constructor(public mutable int raw) {} } open class A extends R {} open class B extends R {} \
+             class C extends A, B {} ",
+            "C c = new C(4, 5); Output.printLine(\"{c.raw}\");",
+            "5\n",
+            "cps_diamond_promoted_param",
+        ),
+        (
+            "open class A { constructor(int x) { Output.printLine(\"a{x + 1}\"); } } \
+             open class B { constructor(string x) { Output.printLine(\"b{x}\"); } } class C extends A, B {} ",
+            "C c = new C(4, \"s\"); Output.printLine(\"ok\");",
+            "a5\nbs\nok\n",
+            "cps_same_name_int_then_string",
+        ),
+        (
+            "open class A { constructor(string x) { Output.printLine(\"a{x}\"); } } \
+             open class B { constructor(int x) { Output.printLine(\"b{x + 1}\"); } } class C extends A, B {} ",
+            "C c = new C(\"s\", 4); Output.printLine(\"ok\");",
+            "as\nb5\nok\n",
+            "cps_same_name_string_then_int",
+        ),
+        (
+            "open class A { constructor(decimal x) { Output.printLine(\"a{x + 1.5d}\"); } } \
+             open class B { constructor(int x) { Output.printLine(\"b{x + 1}\"); } } class C extends A, B {} ",
+            "C c = new C(2.25d, 7); Output.printLine(\"ok\");",
+            "a3.75\nb8\nok\n",
+            "cps_same_name_decimal_then_int",
+        ),
+        (
+            "open class R { int got; constructor(int raw) { this.got = raw * 10; Output.printLine(\"r{raw}\"); } } \
+             open class A extends R {} open class B extends R {} class C extends A, B {} ",
+            "C c = new C(4, 5); Output.printLine(\"{c.got}\");",
+            "r4\nr5\n50\n",
+            "cps_diamond_body_reads_its_param",
+        ),
+        (
+            "open class A { constructor() { int y = 3; Output.printLine(\"a{y}\"); } } \
+             open class B { constructor(int y) { Output.printLine(\"b{y}\"); } } class C extends A, B {} ",
+            "C c = new C(8); Output.printLine(\"ok\");",
+            "a3\nb8\nok\n",
+            "cps_body_local_does_not_leak",
+        ),
+        (
+            "open class A { mutable () => int f = function(): int { return 0; }; \
+             constructor(int x) { this.f = function(): int { return x * 2; }; } } \
+             open class B { constructor(int x) { Output.printLine(\"b{x}\"); } } class C extends A, B {} ",
+            "C c = new C(4, 9); () => int g = c.f; Output.printLine(\"{g()}\");",
+            "b9\n8\n",
+            "cps_closure_captures_its_param",
+        ),
+        (
+            "open class A { constructor(int x) { Output.printLine(\"a{x}\"); } } \
+             open class B { constructor(int y, int x) { Output.printLine(\"b{x}{y}\"); } } \
+             open class D { constructor(int x) { Output.printLine(\"d{x}\"); } } class C extends A, B, D {} ",
+            "C c = new C(1, 2, 3, 4); Output.printLine(\"ok\");",
+            "a1\nb32\nd4\nok\n",
+            "cps_three_entries",
+        ),
+        (
+            "open class A { constructor(int x) { if (x > 0) { Output.printLine(\"a-early\"); return; } Output.printLine(\"a-late\"); } } \
+             open class B { constructor(int y) { Output.printLine(\"b{y}\"); } } class C extends A, B {} ",
+            "C c = new C(1, 2); Output.printLine(\"ok\");",
+            "a-early\nb2\nok\n",
+            "cps_early_return_ends_one_body",
+        ),
+        (
+            "open class A { constructor(int x) { Output.printLine(\"a{x + 1}\"); } } \
+             open class B { constructor(string x) { Output.printLine(\"b{x}\"); } } open class C extends A, B {} class E extends C {} ",
+            "E e = new E(7, \"t\"); Output.printLine(\"ok\");",
+            "a8\nbt\nok\n",
+            "cps_subclass_inherits_the_plan",
+        ),
+        (
+            "open class R { constructor(public mutable int raw) {} function get(): int { return this.raw; } } \
+             open class A extends R {} open class B extends R {} class C extends A, B {} ",
+            "C c = new C(4, 5); c.raw = 9; C d = c with { raw = 11 }; Output.printLine(\"{c.raw} {c.get()} {d.get()}\");",
+            "9 9 11\n",
+            "cps_diamond_promoted_field_after_construction",
+        ),
+    ];
+    for (decls, body, expected, label) in cases {
+        agree_out_php(
+            &format!(
+                "import Core.Output; {decls}#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}"
+            ),
+            expected,
+            label,
+        );
+    }
+}
+
+/// CTOR-PLAN-SHARED-SCOPE: a fault in a later entry's body (its own PHP method since the fix) fails the
+/// same way on every leg, after the earlier body's output; and a multi-parent class declared in another
+/// package runs its whole plan (native legs: MI-CROSS-PACKAGE-TRANSPILE).
+#[test]
+fn a_multi_parent_constructor_plan_faults_alike_and_runs_across_packages() {
+    agree_err_php(
+        "import Core.Output; open class A { constructor(int x) { Output.printLine(\"a{x}\"); } } \
+         open class B { constructor(int x) { int z = 10 / x; Output.printLine(\"b{z}\"); } } class C extends A, B {} \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(1, 0); Output.printLine(\"ok\"); }",
+    );
+    let entry = write_plain_project(
+        "ctor_plan_xpkg",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Lib.C;\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    C c = new C(4, \"s\");\n    Output.printLine(\"ok {c.n}\");\n}\n",
+            ),
+            (
+                "Lib/A.phg",
+                "package Lib;\nimport Core.Output;\nopen class A {\n    public constructor(public int n) { Output.printLine(\"a{n + 1}\"); }\n}\n",
+            ),
+            (
+                "Lib/B.phg",
+                "package Lib;\nimport Core.Output;\nopen class B {\n    public constructor(string n) { Output.printLine(\"b{n}\"); }\n}\n",
+            ),
+            ("Lib/C.phg", "package Lib;\nclass C extends A, B {}\n"),
+        ],
+    );
+    // The PHP leg is MI-CROSS-PACKAGE-TRANSPILE (KNOWN_ISSUES): a multi-package program emits a
+    // multi-parent class as single inheritance (`C extends \\Lib\\A`, `B` dropped). Native legs only
+    // until it is fixed; then this becomes `project_agrees_php`.
+    let unit =
+        loader::load(&entry).unwrap_or_else(|e| panic!("ctor_plan_across_packages: load: {e}"));
+    let tree = cli::treewalk_program(&unit);
+    assert_eq!(
+        tree,
+        cli::run_program(&unit),
+        "interp vs VM for ctor_plan_across_packages"
+    );
+    assert_eq!(
+        tree.as_deref(),
+        Ok("a5\nbs\nok 4\n"),
+        "ctor_plan_across_packages"
+    );
 }
 
 /// Item 2: a static field read or written through a subclass is the declaring class's ONE slot, as in

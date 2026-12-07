@@ -1,5 +1,5 @@
-//! PHP transpiler — synthetic construction, MI decomposition (interface+trait), interfaces,
-//! and the MI parent-call alias table (the scan itself lives in `parent_calls.rs`).
+//! PHP transpiler — MI decomposition (interface+trait), interfaces, and the MI parent-call alias
+//! table (the scan itself lives in `parent_calls.rs`; the synthetic `__construct` in `synth_ctor.rs`).
 
 use super::parent_calls::collect_parent_method_calls;
 use super::program_emit::ParentAliasMap;
@@ -13,59 +13,6 @@ impl Transpiler {
     /// instantiable and single-`extends`able. An ancestor's own parents are decomposed too, so the
     /// interface `extends I<parent>` and the trait `use T<parent>` (which is how a diamond shared base
     /// auto-merges — both arms reach the same flattened trait method).
-    /// M-RT S6c.2b: emit an explicit-assignment `__construct` from a class's constructor *plan*
-    /// (`ast::ctor_plan`) — used where promotion cannot be (a decomposed concrete class and a
-    /// multi-parent subclass, whose fields live in `use`d traits as plain properties). Params are the
-    /// plan entries' params concatenated; the body sets each promoted param (`$this->p = $p;`) then runs
-    /// the initializer set, then each entry's body, in order — the interpreter's and the VM's order
-    /// (promote all, initialize, run bodies). Emits nothing for an empty plan with no initializers.
-    pub(super) fn emit_synth_construct(
-        &mut self,
-        c: &ClassDecl,
-        program: &Program,
-    ) -> Result<(), String> {
-        let plan = crate::ast::ctor_plan(program, &c.name);
-        if plan.is_empty() && !self.inits_needed(&c.name) {
-            return Ok(());
-        }
-        let params: Vec<String> = plan
-            .iter()
-            .flat_map(|(ps, _)| ps.iter())
-            .map(|p| format!("{} ${}", self.emit_type(&p.ty), p.name))
-            .collect();
-        self.line(&format!(
-            "public function __construct({}) {{",
-            params.join(", ")
-        ));
-        self.indent += 1;
-        self.push_scope();
-        for (ps, _) in &plan {
-            for p in ps {
-                self.declare(&p.name);
-                self.declare_kind(&p.name, kind_of_type(&p.ty)); // UNTYPED-CHECKED-OPERAND
-            }
-        }
-        // The native order (plan row 4c item 4): every promoted param across the plan, then the
-        // initializer set (`ast::field_initializers`), then each plan entry's body.
-        for (ps, _) in &plan {
-            for p in ps {
-                if is_promoted(&p.modifiers) {
-                    self.line(&format!("$this->{0} = ${0};", p.name));
-                }
-            }
-        }
-        self.emit_inits_call(&c.name); // the chain, through `__phorj_inits` (DEC-575)
-        for (_, body) in &plan {
-            for s in body {
-                self.emit_stmt(s)?;
-            }
-        }
-        self.pop_scope();
-        self.indent -= 1;
-        self.line("}");
-        Ok(())
-    }
-
     pub(super) fn emit_decomposed_class(
         &mut self,
         c: &ClassDecl,

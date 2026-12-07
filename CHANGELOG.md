@@ -6,6 +6,21 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — each parent constructor of a multi-parent class runs in its own scope (CTOR-PLAN-SHARED-SCOPE)
+
+`open class A { constructor(int x) { Output.printLine("a{x + 1}"); } }`, `open class B { constructor(string x) {
+Output.printLine("b{x}"); } }` and `class C extends A, B {}`: `new C(4, "s")` printed `a5` then `bs` on the
+tree-walker, `as1` then `bs` on the VM (A's body read B's `x`), and PHP stopped with `Redefinition of parameter $x`. A
+class with no constructor of its own runs each parent's constructor in `extends` order; the VM compiled them into one
+frame and PHP into one `__construct`, so a body could read another parent's parameter or an earlier body's local, and in
+PHP an early `return` skipped the later bodies. Each body now sees only its own parameters and locals on every leg; in
+PHP each runs as its own private `__phorj_ctor_<Class>_<k>` method. This also fixes the constructor of a diamond
+whose shared base promotes a parameter (MI-TRANSPILE-COMPOSITION; a hooked property on that base still stops PHP at
+composition). Found while probing, all open: `parent.constructor(…)` into a multi-parent parent runs only its first
+parent's body (PARENT-CTOR-INTO-MULTI-PARENT); a `return` in a forwarded parent constructor ends the child's
+constructor (PARENT-CTOR-RETURN-ESCAPES); in a multi-package program PHP drops every parent of a multi-parent class
+after the first (MI-CROSS-PACKAGE-TRANSPILE).
+
 ### Fixed — a multi-parent class and its parents keep their traits in PHP (DECOMPOSED-PARENT-TRAITS)
 
 `trait T { function hi(): string { return "hi"; } }`, `open class A { use T; }`, `open class B {}` and `class M extends

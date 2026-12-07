@@ -4576,6 +4576,74 @@ through two parents would have to be composed once, in the multi-parent class, n
 same trait's hook through ONE parent works (`dpt_trait_hook_through_one_parent`). The first row (the diamond's
 repeated constructor parameter) is unchanged.
 
+**2026-12-07, CTOR-PLAN-SHARED-SCOPE's fix (below):** the first row's constructor is FIXED: the unhooked diamond
+`new C(4, 5)` prints `5` on every leg, pinned in `each_parent_constructor_body_has_its_own_scope_on_every_leg`
+(`cps_diamond_promoted_param`). With the hook the row names (`int view { get => this.raw + 1; }` on `R`), PHP now gets
+past the constructor and stops at the third row's cause instead: `TA and TB define the same hooked property ($view)
+in the composition of C` (8.6 and 8.5; native `6 6`). Open: a hooked property reached through two parents, rows 1
+and 3.
+
+## CTOR-PLAN-SHARED-SCOPE — FIXED 2026-12-07: each parent constructor body of a multi-parent class has its own scope
+
+Found 2026-12-07 tracing MI-TRANSPILE-COMPOSITION's first row (plan `docs/plans/2026-12-07-ctor-plan-shared-scope.plan.md`).
+A class with no own constructor and two or more parents runs a constructor plan, each parent's constructor in
+`extends` order (`ast::ctor_plan`). The tree-walker (the oracle) runs each entry as its own call. The VM compiled every
+entry into one frame and `resolve_local` searches from the end, so a body read a LATER entry's same-named parameter, or
+an earlier body's local named like its own parameter; PHP emitted one `__construct` whose parameter list repeated a
+shared name (a compile fatal), where an earlier body's local overwrote a later entry's parameter and an early `return`
+skipped every later body. With `open class A { constructor(int x) { Output.printLine("a{x + 1}"); } }`,
+`open class B { constructor(string x) { Output.printLine("b{x}"); } }` and `class C extends A, B {}`, `new C(4, "s")`
+printed `a5 bs` on the tree-walker, `as1 bs` on the VM (the default engine: P0) and `Redefinition of parameter $x` on PHP.
+
+Fixed: the VM hides, while entry k's body compiles, every local of the shared frame except entry k's own parameters and
+`this` (`compile_constructor`, `src/compiler/ctors.rs`). PHP gives each entry with a body its own `private function
+__phorj_ctor_<Class>_<k>(<its params>): void`, called from `__construct` after promotion and the initializers, in
+plan order; a parameter name two entries share is `__phorj_ctor<k>_<name>` in `__construct` (`src/transpile/synth_ctor.rs`,
+split out of `classes_synth.rs`). A one-entry plan emits what it did. Regression: `each_parent_constructor_body_has_its_own_scope_on_every_leg`, eleven shapes with
+expected output on the three legs (PHP 8.6 and 8.5): the diamond's promoted parameter, the same name with an int, a
+string and a decimal, a diamond body reading its parameter, a body local against the next entry's parameter, a closure
+over a parameter, three entries, an early `return`, a subclass inheriting the plan, and the promoted field after
+construction.
+
+## PARENT-CTOR-INTO-MULTI-PARENT — `parent.constructor(…)` into a multi-parent parent runs only its first entry (found 2026-12-07)
+
+Found probing CTOR-PLAN-SHARED-SCOPE. With `open class A { constructor(int x) { Output.printLine("a{x + 1}"); } }`,
+`open class B { constructor(string x) { Output.printLine("b{x}"); } }`, `open class C extends A, B {}` and
+`class D extends C { constructor() { parent.constructor(4, "s"); } }`, `new D()` prints `a5` on all three legs: the
+checker accepts both arguments (C's plan takes `int, string`), and `B`'s body never runs (`bs` is missing), where a
+plain `new C(4, "s")` prints `a5 bs`. The legs agree on output the plan says is wrong, a north-star rule-1 defect of
+the second kind. Cause not traced [Unverified]: the parent-constructor call is lowered as a call to ONE parent
+constructor (the first of `C`'s plan), on every leg. Queued as PARENT-CTOR-INTO-MULTI-PARENT (P1 proposed).
+
+Cause [Verified: read 2026-12-07]: `parent.constructor(…)` is lowered by the front-end pass `inline_parent_ctors`
+(`src/checker/inline_parent_ctor/`), which splices ONE constructor body: `find_owner` walks `extends.first()` from the
+target to the nearest class with its own constructor (`A` here), while the checker types the arguments against the
+target's whole effective constructor (`C`'s concatenated plan). The second argument is evaluated nowhere.
+
+## PARENT-CTOR-RETURN-ESCAPES — a `return` in a forwarded parent constructor ends the child's constructor (found 2026-12-07)
+
+Found probing CTOR-PLAN-SHARED-SCOPE. With `open class A { constructor(int x) { if (x > 0) {
+Output.printLine("a-early"); return; } Output.printLine("a-late"); } }` and `class D extends A { constructor() {
+parent.constructor(1); Output.printLine("d-after"); } }`, `new D()` prints `a-early` and never `d-after`, on all three
+legs; PHP's `parent::__construct(1)` returns to the child, and Phorj's own rule for a constructor plan is that an early
+`return` ends that body only (`compile_constructor`). Cause [Verified: read 2026-12-07]: `inline_parent_ctors` splices
+the parent's body, `return` included, into the child's constructor body, so the `return` is the child's. The legs
+agree on wrong output (north-star rule 1, second kind). Queued as PARENT-CTOR-RETURN-ESCAPES (P1 proposed). It shares
+its root with PARENT-CTOR-INTO-MULTI-PARENT (the forwarded constructor is spliced, not called).
+
+## MI-CROSS-PACKAGE-TRANSPILE — in a multi-package program a multi-parent class transpiles as single inheritance (found 2026-12-07)
+
+Found probing CTOR-PLAN-SHARED-SCOPE across packages. `Lib/A.phg` (`open class A { public constructor(public int n)
+{ Output.printLine("a{n + 1}"); } }`), `Lib/B.phg` (`open class B { public constructor(string n) {
+Output.printLine("b{n}"); } }`), `Lib/C.phg` (`class C extends A, B {}`) and `main.phg` printing after `new C(4,
+"s")`: both native legs print `a5`, `bs`, `ok 4`; PHP prints `a5`, `ok 4`, silently, because the class is emitted as
+`final class C extends \Lib\A` and `B` is dropped. Cause [Verified: read 2026-12-07]: the namespaced emit path
+(`src/transpile/program_emit.rs`, the per-namespace `runs` loop) calls `emit_class` for every class; only the flat
+single-package path dispatches to `emit_decomposed_class` / `emit_multi_class`. Every multi-package program that uses
+multiple inheritance is affected. Native legs pinned in
+`a_multi_parent_constructor_plan_faults_alike_and_runs_across_packages`. Queued as MI-CROSS-PACKAGE-TRANSPILE (P1
+proposed: wrong output on the PHP leg, silent).
+
 ## LIFT-PROPERTY-HOOKS — `phg lift` refuses any PHP property hook (found 2026-11-17)
 
 Found walking `/phg-ship-slice` for HOOK-INHERITANCE (plan `docs/plans/2026-11-17-hook-inheritance.plan.md`). A PHP 8.4

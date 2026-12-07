@@ -126,7 +126,8 @@ fn a_trait_constructor_user_keeps_it_and_its_prelude_runs_the_users_set() {
 fn a_synthesized_constructor_promotes_initializes_then_runs_bodies() {
     // The native order across a multi-parent plan: every promoted param, the initializer set, then the
     // bodies (it interleaved promotion and bodies per parent before). A decomposed parent with no
-    // constructor still runs its own initializer.
+    // constructor still runs its own initializer. CTOR-PLAN-SHARED-SCOPE: each body with a statement
+    // runs as its own private method, after the initializers; an empty body gets no call.
     let out = php(
         "open class A { mutable int x = 1; constructor(public int a) { this.x = this.a + 10; } } \
          open class B { int y = 2; constructor(public int b) {} } class M extends A, B {}",
@@ -134,8 +135,10 @@ fn a_synthesized_constructor_promotes_initializes_then_runs_bodies() {
     let m = out.split("final class M").nth(1).unwrap();
     assert!(
         m.contains(
-            "$this->a = $a;\n        $this->b = $b;\n        $this->__phorj_inits();\n        $this->x = $this->a + 10;"
+            "$this->a = $a;\n        $this->b = $b;\n        $this->__phorj_inits();\n        $this->__phorj_ctor_M_0($a);\n    }"
         ) && m.contains(
+            "private function __phorj_ctor_M_0(int $a): void {\n        $this->x = $this->a + 10;\n    }"
+        ) && !m.contains("__phorj_ctor_M_1") && m.contains(
             "function __phorj_inits(): void {\n        $this->__phorj_init_A();\n        $this->__phorj_init_B();"
         ),
         "{out}"
