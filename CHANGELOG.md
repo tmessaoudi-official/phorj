@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — object `==` sees a `decimal` held by a trait on the PHP leg (TRAIT-DECIMAL-EQ)
+
+Two objects whose only `decimal` comes from a used trait (a field, or a promoted parameter of the trait's constructor)
+compared with the strict helper on PHP, so `1.10d` against `1.1d` was unequal there and equal natively. The PHP leg now
+counts a used trait's fields when it decides whether a class holds a `decimal`.
+
 ### Fixed — `Csv.parse` follows PHP on line endings and whitespace before a quote (R9-CJ-4)
 
 `Csv.parse("a\r")` gave `["a\r"]` natively and `["a"]` on PHP: `str_getcsv` cuts one line ending (`\r\n`, `\n` or

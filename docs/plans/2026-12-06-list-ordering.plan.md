@@ -24,4 +24,4 @@
 ## Residuals (queued, not this row)
 - The native `decimal` arm of the comparators: with LIST-DECIMAL-ORDER (PENDING DEC-604). The NaN placement inside a sort is DEC-603's.
 - CLASS-DECL-ORDER (table A), then the large-overload dispatch re-probe it unblocks: both done in `docs/plans/2026-12-06-class-decl-order.plan.md` (the re-probe found OVERLOAD-DISPATCH-ORDER).
-- SORT-ALGORITHM-PARITY (PENDING DEC-603), LIST-DECIMAL-ORDER (PENDING DEC-604), GENERIC-INTERFACE-RECEIVER.
+- SORT-ALGORITHM-PARITY (PENDING DEC-603), LIST-DECIMAL-ORDER (PENDING DEC-604), GENERIC-INTERFACE-RECEIVER (closed 2026-12-06, widened as INTERFACE-RECEIVER: `docs/plans/2026-12-06-class-decl-order.plan.md` Residuals).

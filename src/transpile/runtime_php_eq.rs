@@ -103,10 +103,16 @@ impl Transpiler {
                 }) {
                     return true;
                 }
-                let own = self
-                    .class_field_kinds
-                    .get(name)
-                    .is_some_and(|m| m.values().any(|k| self.kind_has_decimal(k, seen)));
+                let fields_hold = |owner: &str, seen: &mut Vec<String>| {
+                    self.class_field_kinds
+                        .get(owner)
+                        .is_some_and(|m| m.values().any(|k| self.kind_has_decimal(k, seen)))
+                };
+                // A used trait's fields are the class's own (TRAIT-DECIMAL-EQ). `method_supers` also
+                // lists interfaces, which hold no fields in `class_field_kinds`, so only traits count.
+                let traits = self.method_supers.get(name).into_iter().flatten();
+                let own =
+                    fields_hold(name, seen) || traits.into_iter().any(|t| fields_hold(t, seen));
                 own || self.class_parents.get(name).is_some_and(|ps| {
                     ps.iter()
                         .any(|p| self.kind_has_decimal(&OpKind::Class(p.clone()), seen))

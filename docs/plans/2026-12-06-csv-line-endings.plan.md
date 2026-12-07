@@ -19,4 +19,6 @@
 - [2026-12-06 22:01] ASSUMED (review): The native parser follows str_getcsv (cuts line endings, skips C whitespace before a quote) rather than PHP following the native leg, because the module's recorded contract is str_getcsv parity (natives.rs module doc, examples/README.md row: every quirk pinned to php -n). Alternative: record it PENDING as an RFC-4180 question.
 
 ## Residuals
-- None for this row. Multi-row parsing stays deferred (module doc).
+- Multi-row parsing stays deferred (module doc).
+- A PHP HOST that sets `LC_CTYPE` to `C` itself (an embedding of a DEC-320 split build): there `str_getcsv`'s line-end scan reads a multibyte character byte by byte and cuts its last byte after a `\r` (`a\r\xc3\xa9` gives `610dc3`), so the PHP leg would differ. Not reachable from a Phorj program: PHP 8 starts in `C.UTF-8` even with an empty environment (probed `env -i php -n`), and Phorj has no `setlocale`.
+- Perf (Invariant 11): a `Csv.parse` loop (400k rows) under `phg benchmark`, old and new binary interleaved and pinned to one core: VM median 201.9 / 207.7 ms before, 204.8 / 205.7 ms after, tree-walker 427.0 / 434.7 before, 425.4 / 428.3 after: neutral; output identical. The microbench leg stays OWED to the PC.

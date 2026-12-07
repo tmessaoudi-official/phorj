@@ -5686,6 +5686,31 @@ fn a_child_in_an_earlier_package_than_its_parent_runs_on_the_php_leg() {
     );
 }
 
+/// TRAIT-DECIMAL-EQ (found by the 6C of INTERFACE-RECEIVER): object `==` on the PHP leg picks the
+/// decimal-aware helper only when the class holds a `decimal`, and that test read a class's own fields
+/// and parents, never a used trait's: `1.10d` against `1.1d` in a trait's field or promoted
+/// constructor param compared unequal on PHP and equal natively.
+#[test]
+fn object_equality_sees_a_trait_decimal_field() {
+    agree_out_php(
+        r#"import Core.Output;
+trait Holds { public constructor(public decimal d) {} }
+class U { use Holds; }
+trait Fld { public mutable decimal p = 1.10d; }
+class V { use Fld; public constructor(public int k) {} }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    U a = new U(1.10d);
+    U b = new U(1.1d);
+    V c = new V(1);
+    V e = new V(1);
+    e.p = 1.1d;
+    Output.printLine("{a == b} {c == e} {a != b}");
+}"#,
+        "true true false\n",
+        "object_equality_sees_a_trait_decimal_field",
+    );
+}
+
 /// R9-CJ-4 CSV-TRAILING-CR: `Csv.parse` follows `str_getcsv` on line endings (one cut off the row, one
 /// more off every unquoted field) and on whitespace before an opening quote (any C `isspace`). A row
 /// that is only a line ending gives zero fields, like `""`: `str_getcsv` gives `[null]` for both, which
