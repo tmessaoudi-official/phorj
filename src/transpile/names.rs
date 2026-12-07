@@ -88,6 +88,23 @@ pub(super) fn is_error_marker_type(ty: &Type) -> bool {
     }
 }
 
+/// The PHP name of a multiple-inheritance companion of class `name`: its interface (`prefix` `I`) or its
+/// trait (`T`). The prefix goes on the leaf and the namespace is kept (`Lib\A` ⇒ `\Lib\IA`), so it resolves
+/// from any namespace block like [`php_type_ref`]; a bare name stays bare (`A` ⇒ `IA`), so a single-package
+/// program is byte-identical (MI-CROSS-PACKAGE-TRANSPILE).
+pub(super) fn mi_companion_ref(prefix: &str, name: &str) -> String {
+    let leaf = last_segment(name);
+    php_type_ref(&format!(
+        "{}{prefix}{leaf}",
+        &name[..name.len() - leaf.len()]
+    ))
+}
+
+/// The declared name of that companion, written in the class's own namespace block (the leaf only).
+pub(super) fn mi_companion_decl(prefix: &str, name: &str) -> String {
+    format!("{prefix}{}", last_segment(name))
+}
+
 /// A type *reference* in PHP: a mangled (`\`-bearing) cross-package name becomes an absolute FQN
 /// (leading `\`, so it resolves regardless of the surrounding `namespace` block — uniform with
 /// function de-mangling, no `use`); a bare same-/`Main`-namespace name stays bare (M-RT cross-package

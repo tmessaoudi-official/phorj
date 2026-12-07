@@ -76,6 +76,19 @@ fn class_has_restricted_ctor(program: &Program, cls: &str) -> bool {
 }
 
 impl Transpiler {
+    /// M-RT S6b: multiple inheritance lowers to traits/interfaces (PHP has no MI). A multi-parent class
+    /// that is itself a parent of one is decomposed: its children `use` its `T<name>` and implement its
+    /// `I<name>`. One dispatch for the flat and the namespaced emit (MI-CROSS-PACKAGE-TRANSPILE).
+    fn emit_class_dispatch(&mut self, c: &ClassDecl, program: &Program) -> Result<(), String> {
+        if self.decomposed.contains(&c.name) {
+            self.emit_decomposed_class(c, program)
+        } else if c.extends.len() >= 2 {
+            self.emit_multi_class(c, program)
+        } else {
+            self.emit_class(c, program)
+        }
+    }
+
     pub(super) fn emit_program(&mut self, program: &Program) -> Result<(), String> {
         // A mangled (`\`-bearing) top-level name means a multi-package project (M5 S2c): switch to
         // the brace-namespace form. A single-package program (every existing example) has no `\`
@@ -124,13 +137,7 @@ impl Transpiler {
                     // M-RT S6b: multiple inheritance lowers to traits/interfaces (PHP has no MI). A
                     // multi-parent class that is itself a parent of one is decomposed: its children
                     // `use` its `T<name>` and implement its `I<name>`.
-                    if self.decomposed.contains(&c.name) {
-                        self.emit_decomposed_class(c, program)?;
-                    } else if c.extends.len() >= 2 {
-                        self.emit_multi_class(c, program)?;
-                    } else {
-                        self.emit_class(c, program)?;
-                    }
+                    self.emit_class_dispatch(c, program)?;
                 }
                 Item::Interface(i) => self.emit_interface(i)?,
                 // M-RT S8: a native PHP `trait` (composed by classes via `use`).
@@ -353,7 +360,8 @@ impl Transpiler {
                         }
                     }
                     Item::Enum(e) => self.emit_enum(e)?,
-                    Item::Class(c) => self.emit_class(c, program)?,
+                    // MI-CROSS-PACKAGE-TRANSPILE: the same multiple-inheritance dispatch as the flat path.
+                    Item::Class(c) => self.emit_class_dispatch(c, program)?,
                     Item::Interface(i) => self.emit_interface(i)?,
                     // M-RT S8 cross-package: a native PHP `trait` declared in its package's block.
                     Item::Trait(t) => self.emit_trait(t)?,

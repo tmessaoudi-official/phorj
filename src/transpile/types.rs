@@ -38,10 +38,10 @@ impl Transpiler {
     /// `I<name>` — a multi-parent subtype `implements I<name>` but does NOT `extends <name>`, so a
     /// `<name>`-typed slot or `instanceof <name>` would reject it under PHP. Construction (`new <name>`)
     /// and single `extends <name>` keep the concrete class (they use `php_type_ref` directly). S6 is
-    /// `package Main`-only, so a decomposed name is bare ⇒ `I<name>` needs no namespace.
+    /// namespaced like any type reference (`mi_companion_ref`, MI-CROSS-PACKAGE-TRANSPILE).
     pub(super) fn type_pos_ref(&self, name: &str) -> String {
         if self.decomposed.contains(name) {
-            format!("I{name}")
+            mi_companion_ref("I", name)
         } else {
             php_type_ref(name)
         }

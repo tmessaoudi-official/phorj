@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — multiple inheritance across packages on the PHP leg (MI-CROSS-PACKAGE-TRANSPILE)
+
+In a program of several packages, a class with several parents (`class C extends A, B`) transpiled to
+`class C extends \Lib\A`, dropping every parent after the first: PHP printed `a5 ok 4` where both native legs print
+`a5 bs ok 4`. Such a class now transpiles as it does in a single file (each parent an interface and a trait in its
+own namespace), wherever the class, its parents and their users live. Still open, found on the way: a static
+field or class constant of a class in another package fails on PHP (XPKG-STATIC-NAME), and a `match` type
+pattern cannot name an imported class (XPKG-TYPE-PATTERN).
+
 ### Fixed — `parent` inside a lambda (PARENT-IN-LAMBDA)
 
 `class B extends A { public function run(): int { var f = function(): int { return parent.m(); }; return f(); } }`

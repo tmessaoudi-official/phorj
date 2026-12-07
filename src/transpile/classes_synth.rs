@@ -19,13 +19,17 @@ impl Transpiler {
         program: &Program,
     ) -> Result<(), String> {
         // interface I<name> [extends I<parent>, …] { method signatures }
-        let iparents: Vec<String> = c.extends.iter().map(|p| format!("I{p}")).collect();
+        let iparents: Vec<String> = c.extends.iter().map(|p| mi_companion_ref("I", p)).collect();
         let iext = if iparents.is_empty() {
             String::new()
         } else {
             format!(" extends {}", iparents.join(", "))
         };
-        self.line(&format!("interface I{}{} {{", c.name, iext));
+        self.line(&format!(
+            "interface {}{} {{",
+            mi_companion_decl("I", &c.name),
+            iext
+        ));
         self.indent += 1;
         let mut sig_emitted: HashSet<String> = HashSet::new();
         for m in &c.members {
@@ -59,7 +63,7 @@ impl Transpiler {
         self.line("}");
 
         // trait T<name> { [use T<parent>, …, <own traits> [{ clauses }];] members }
-        self.line(&format!("trait T{} {{", c.name));
+        self.line(&format!("trait {} {{", mi_companion_decl("T", &c.name)));
         self.indent += 1;
         // B2: a decomposed ancestor's own `parent.m(…)` calls (to its direct parent) need the same
         // trait-alias lowering — `parent::` is wrong inside a trait body. The alias clauses ride this
@@ -82,9 +86,13 @@ impl Transpiler {
         // instantiable + single-`extends`able. The constructor logic the trait dropped lives here as an
         // explicit-assignment ctor (M-RT S6c.2b). `parent_aliases` stays active: a synth ctor body's
         // `parent.m(…)` resolves to the same `private` alias (declared in `use T<name>`).
-        self.line(&format!("class {0} implements I{0} {{", c.name));
+        self.line(&format!(
+            "class {} implements {} {{",
+            php_class_name(last_segment(&c.name)),
+            mi_companion_decl("I", &c.name)
+        ));
         self.indent += 1;
-        self.line(&format!("use T{};", c.name));
+        self.line(&format!("use {};", mi_companion_decl("T", &c.name)));
         self.emit_synth_construct(c, program)?;
         self.emit_inits_dispatch(&c.name); // its `__phorj_init_<C>` went to `T<C>` (init_chain.rs)
         self.indent -= 1;
@@ -102,11 +110,11 @@ impl Transpiler {
         c: &ClassDecl,
         program: &Program,
     ) -> Result<(), String> {
-        let iparents: Vec<String> = c.extends.iter().map(|p| format!("I{p}")).collect();
+        let iparents: Vec<String> = c.extends.iter().map(|p| mi_companion_ref("I", p)).collect();
         let final_kw = if c.open { "" } else { "final " };
         self.line(&format!(
             "{final_kw}class {} implements {} {{",
-            c.name,
+            php_class_name(last_segment(&c.name)),
             iparents.join(", ")
         ));
         self.indent += 1;
@@ -140,7 +148,7 @@ impl Transpiler {
     /// block so an `insteadof` may name a parent's trait and an own trait together. Nothing when both
     /// lists are empty (a decomposed root class with no traits).
     fn emit_composed_use(&mut self, c: &ClassDecl, clauses: &[String]) {
-        let mut sources: Vec<String> = c.extends.iter().map(|p| format!("T{p}")).collect();
+        let mut sources: Vec<String> = c.extends.iter().map(|p| mi_companion_ref("T", p)).collect();
         sources.extend(c.uses.iter().map(|u| self.type_pos_ref(&u.name)));
         if sources.is_empty() {
             return;
@@ -200,8 +208,13 @@ impl Transpiler {
                 }
             };
             if let Some(dp) = dp {
-                let alias = format!("__super_{dp}_{method}");
-                clauses.insert(format!("T{dp}::{method} as private {alias};"));
+                let safe: String = dp
+                    .chars()
+                    .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
+                    .collect();
+                let alias = format!("__super_{safe}_{method}");
+                let tdp = mi_companion_ref("T", &dp);
+                clauses.insert(format!("{tdp}::{method} as private {alias};"));
                 lookup.insert((ancestor, method), alias);
             }
         }

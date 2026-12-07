@@ -69,7 +69,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-PARENT-CTOR-OUTSIDE" => {
             "E-PARENT-CTOR-OUTSIDE — `parent.constructor(…)` used outside a constructor body.\n\n\
              Forwarding to the parent constructor only makes sense while constructing the instance.\n\
-             Call `parent.constructor(…);` from inside this class's `constructor(…)` body.\n"
+             Call `parent.constructor(…);` from inside this class's `constructor(…)` body. A lambda\n\
+             body is not the constructor's body, even when the lambda is written inside one.\n"
         }
         "E-PARENT-CTOR-STMT" => {
             "E-PARENT-CTOR-STMT — `parent.constructor(…)` used as a value.\n\n\

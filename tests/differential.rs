@@ -11107,22 +11107,82 @@ fn a_multi_parent_constructor_plan_faults_alike_and_runs_across_packages() {
             ("Lib/C.phg", "package Lib;\nclass C extends A, B {}\n"),
         ],
     );
-    // The PHP leg is MI-CROSS-PACKAGE-TRANSPILE (KNOWN_ISSUES): a multi-package program emits a
-    // multi-parent class as single inheritance (`C extends \\Lib\\A`, `B` dropped). Native legs only
-    // until it is fixed; then this becomes `project_agrees_php`.
-    let unit =
-        loader::load(&entry).unwrap_or_else(|e| panic!("ctor_plan_across_packages: load: {e}"));
-    let tree = cli::treewalk_program(&unit);
-    assert_eq!(
-        tree,
-        cli::run_program(&unit),
-        "interp vs VM for ctor_plan_across_packages"
+    // MI-CROSS-PACKAGE-TRANSPILE: before the fix a multi-package program emitted a multi-parent class
+    // as single inheritance (`C extends \\Lib\\A`, `B` dropped), so PHP never ran B's constructor.
+    project_agrees_php(&entry, "a5\nbs\nok 4\n", "ctor_plan_across_packages");
+}
+
+/// MI-CROSS-PACKAGE-TRANSPILE: a multi-parent class, its parents and its users in different packages
+/// run alike on every leg. The PHP leg lowers each parent to `interface I<leaf>` + `trait T<leaf>` in
+/// the parent's own namespace, and every reference to them is namespaced (`\Lib\IA`, `\Lib\TA`).
+#[test]
+fn a_multi_parent_class_across_packages_runs_alike_on_every_leg() {
+    // The multi-parent class in Main, its parents in Lib: `parent(B)`, a parent-typed parameter, `instanceof`.
+    let entry = write_plain_project(
+        "mi_xpkg_child_in_main",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Lib.A;\nimport Lib.B;\nclass C extends A, B {\n    public function m(): string { return \"C:\" + parent(B).m() + parent(A).m(); }\n}\n\
+                 function show(A x): string { return x.m(); }\n\
+                 #[Entry(kind: EntryKind.Cli)]\nfunction main(): void { C c = new C(); Output.printLine(\"{c.a} {c.b} {c.m()} {show(c)}\"); if (c instanceof B) { Output.printLine(\"isB\"); } }\n",
+            ),
+            ("Lib/A.phg", "package Lib;\nopen class A {\n    public int a = 1;\n    public open function m(): string { return \"A.m\"; }\n}\n"),
+            ("Lib/B.phg", "package Lib;\nopen class B {\n    public int b = 2;\n    public open function m(): string { return \"B.m\"; }\n}\n"),
+        ],
     );
-    assert_eq!(
-        tree.as_deref(),
-        Ok("a5\nbs\nok 4\n"),
-        "ctor_plan_across_packages"
+    project_agrees_php(
+        &entry,
+        "1 2 C:B.mA.m C:B.mA.m\nisB\n",
+        "mi_xpkg_child_in_main",
     );
+    // A multi-parent class in Lib that is itself a parent of a multi-parent class in Main.
+    let entry = write_plain_project(
+        "mi_xpkg_decomposed_twice",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Lib.M;\nimport Lib.A;\nopen class Q { public int q = 4; }\nclass N extends M, Q {}\n\
+                 function asM(M x): int { return x.mm(); }\n\
+                 #[Entry(kind: EntryKind.Cli)]\nfunction main(): void { N n = new N(); Output.printLine(\"{n.a} {n.b} {n.m} {n.q} {n.am()} {asM(n)}\"); if (n instanceof A) { Output.printLine(\"isA\"); } }\n",
+            ),
+            ("Lib/A.phg", "package Lib;\nopen class A {\n    public int a = 1;\n    public function am(): int { return this.a + 10; }\n}\n"),
+            ("Lib/B.phg", "package Lib;\nopen class B {\n    public int b = 2;\n}\n"),
+            ("Lib/M.phg", "package Lib;\nopen class M extends A, B {\n    public int m = 3;\n    public function mm(): int { return this.a + this.b + this.m; }\n}\n"),
+        ],
+    );
+    project_agrees_php(&entry, "1 2 3 4 11 6\nisA\n", "mi_xpkg_decomposed_twice");
+    // An own constructor forwarding to a parent in another package, and `parent.m()` in a method.
+    let entry = write_plain_project(
+        "mi_xpkg_forward",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Lib.A;\nimport Lib.B;\nclass C extends A, B {\n    public constructor() { parent(A).constructor(7); Output.printLine(\"C\"); }\n    public function m(): int { return parent.m() + 100; }\n}\n\
+                 #[Entry(kind: EntryKind.Cli)]\nfunction main(): void { C c = new C(); Output.printLine(\"{c.a} {c.b} {c.m()} {c.n()}\"); }\n",
+            ),
+            ("Lib/A.phg", "package Lib;\nimport Core.Output;\nopen class A {\n    public int a = 5;\n    public constructor(int x) { Output.printLine(\"A{x}\"); }\n    public open function m(): int { return 1; }\n}\n"),
+            ("Lib/B.phg", "package Lib;\nopen class B {\n    public int b = 6;\n    public open function n(): int { return 2; }\n}\n"),
+        ],
+    );
+    project_agrees_php(&entry, "A7\nC\n5 6 101 2\n", "mi_xpkg_forward");
+    // Parents from two packages, the multi-parent class in a third using a trait from another.
+    let entry = write_plain_project(
+        "mi_xpkg_three_packages",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Mid.M;\nimport Other.B;\nopen class Z { public int z = 9; }\nclass N extends M, Z {}\n\
+                 function kind(B x): string { if (x instanceof N) { return \"N\"; } if (x instanceof M) { return \"M\"; } return \"B\"; }\n\
+                 #[Entry(kind: EntryKind.Cli)]\nfunction main(): void { N n = new N(); M m = new M(); Output.printLine(\"{n.a} {n.b} {n.z} {n.who()} {n.tag()} {kind(n)} {kind(m)}\"); }\n",
+            ),
+            ("Lib/A.phg", "package Lib;\nopen class A {\n    public int a = 1;\n}\n"),
+            ("Other/B.phg", "package Other;\nopen class B {\n    public int b = 2;\n    public open function who(): string { return \"B\"; }\n}\n"),
+            ("Other/T.phg", "package Other;\ntrait T {\n    public function tag(): string { return \"T\"; }\n}\n"),
+            ("Mid/M.phg", "package Mid;\nimport Lib.A;\nimport Other.B;\nimport Other.T;\nopen class M extends A, B {\n    use T;\n    public function who(): string { return \"M>\" + parent.who(); }\n}\n"),
+        ],
+    );
+    project_agrees_php(&entry, "1 2 9 M>B T N M\n", "mi_xpkg_three_packages");
 }
 
 /// PARENT-CTOR-AS-CALL: a fault inside a forwarded body fails alike on every leg, after the output

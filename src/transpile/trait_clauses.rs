@@ -46,7 +46,7 @@ impl Transpiler {
         // A parent is `use`d as its trait `T<P>`, a trait under its own name.
         let src = |n: &str| -> String {
             if c.extends.iter().any(|p| p == n) {
-                format!("T{n}")
+                mi_companion_ref("T", n)
             } else {
                 self.type_pos_ref(n)
             }

@@ -2906,6 +2906,7 @@ not a panic:
   **B2 shipped (multiple-inheritance parent-*method* dispatch, transpiler trait aliasing):**
   `parent(A).m(…)` / `parent.m(…)` inside an MI class (or a decomposed-ancestor trait body) lower to a
   `private` trait alias — `use … { T<dp>::m as private __super_<dp>_<m>; }` ⇒ `$this->__super_<dp>_<m>(…)`
+  (in a multi-package program `T<dp>` is namespaced and `<dp>` in the alias has each separator as `_`)
   (the interp/VM backends already dispatched MI via `Op::CallParent`; B2 fixes only the PHP emission).
   Byte-identical interp ≡ VM≡real PHP (`guide/parent-dispatch-mi.phg`). **Deferred:**
   (a) **multiple-inheritance constructor forwarding** via the bare form (`E-PARENT-CTOR-MI`) — the
@@ -4748,7 +4749,7 @@ extends A { constructor() { parent.constructor(1); } }` is refused on every leg 
 default and no fill (`check_parent_ctor_call`, `src/checker/calls/overloads.rs`). Queued as PARENT-CTOR-DEFAULT-ARGS
 (P2 proposed: a valid program is refused; no program's output differs).
 
-## MI-CROSS-PACKAGE-TRANSPILE — in a multi-package program a multi-parent class transpiles as single inheritance (found 2026-12-07)
+## FIXED — MI-CROSS-PACKAGE-TRANSPILE — in a multi-package program a multi-parent class transpiles as single inheritance (found 2026-12-07, fixed 2026-12-07)
 
 Found probing CTOR-PLAN-SHARED-SCOPE across packages. `Lib/A.phg` (`open class A { public constructor(public int n)
 { Output.printLine("a{n + 1}"); } }`), `Lib/B.phg` (`open class B { public constructor(string n) {
@@ -4760,6 +4761,39 @@ single-package path dispatches to `emit_decomposed_class` / `emit_multi_class`. 
 multiple inheritance is affected. Native legs pinned in
 `a_multi_parent_constructor_plan_faults_alike_and_runs_across_packages`. Queued as MI-CROSS-PACKAGE-TRANSPILE (P1
 proposed: wrong output on the PHP leg, silent).
+
+Fixed: both emit paths share one dispatch (`emit_class_dispatch`), and the multiple-inheritance companions are
+namespaced like any type reference: a parent `Lib.A` lowers to `interface IA` + `trait TA` in the `Lib` block, and
+every reference to them, from any block, is `\Lib\IA` / `\Lib\TA` (`mi_companion_ref`); a single-package program
+emits the same bytes as before. The `parent` trait alias takes the parent's name with every separator as `_`.
+Tests: the test above now runs the PHP leg too, and
+`a_multi_parent_class_across_packages_runs_alike_on_every_leg` adds four shapes (the multi-parent class in `Main`
+with `parent(B)` and `instanceof`; a multi-parent parent of a multi-parent class; an own constructor forwarding
+across packages; parents from two packages, the class in a third using a trait from a fourth file), green on
+PHP 8.6 and 8.5.
+
+## XPKG-STATIC-NAME — a static field or class constant of a namespaced class transpiles to a relative PHP name (found 2026-12-07)
+
+Found probing MI-CROSS-PACKAGE-TRANSPILE; it predates it (no multiple inheritance needed). `Lib/A.phg`
+(`open class A { public static mutable int count = 0; public const int MAX = 5; public function am(): int {
+A.count = A.count + 1; return A.count + A.MAX; } }`) and `main.phg` (`import Lib.A;` … `A a = new A(); A.count = 3;
+Output.printLine("{a.am()} {A.count} {A.MAX}");`): both native legs print `9 4 5`; PHP stops with `Class
+"Main\Lib\A" not found`. The transpiler writes `Lib\A::$count` and `Lib\A::MAX`, a relative name, so PHP
+resolves it against the current namespace block (`Main\Lib\A`, and `Lib\Lib\A` inside `A`'s own methods). Cause
+[Verified: read 2026-12-07]: `static_ref` and `const_ref` (`src/transpile/types.rs`) format the class name raw
+where every other class reference goes through `php_type_ref`. Every multi-package program that reads a static
+field or a class constant of a packaged class is affected. Queued as XPKG-STATIC-NAME (P1 proposed: the PHP leg
+fails on a program both native legs run).
+
+## XPKG-TYPE-PATTERN — a match type pattern cannot name an imported class (found 2026-12-07)
+
+Found probing MI-CROSS-PACKAGE-TRANSPILE. `Lib/P.phg` (`open class P {}`), `Lib/K.phg` (`class K extends P {}`)
+and `main.phg` (`import Lib.P; import Lib.K;` … `function kind(P x): string { return match (x) { K k => "K",
+default => "P" }; }`) is refused on every leg: ``type pattern `K` must name a class or interface`` (E-MATCH-TYPE),
+where `x instanceof K` checks and runs. Cause [Inferred: read 2026-12-07, not traced]: the type-pattern check in
+`src/checker/matches.rs` looks the written name up in the class and interface tables, which are keyed by the
+qualified name (`Lib.K`), without resolving it through the file's imports first. Queued as XPKG-TYPE-PATTERN (P2
+proposed: a valid program is refused, no program's output differs).
 
 ## LIFT-PROPERTY-HOOKS — `phg lift` refuses any PHP property hook (found 2026-11-17)
 
