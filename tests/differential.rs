@@ -10356,6 +10356,14 @@ fn a_subclass_set_hook_runs_at_construction_and_with_on_every_leg() {
             "pre\nset:c\nbody\npost\nhooked\n",
             "sethook_two_levels_below_explicit_parent",
         ),
+        // A promoted parameter's default, omitted at `new`, goes through the setter too.
+        (
+            "open class Animal { constructor(public mutable string name = \"dflt\", public mutable int n = 3) { Output.printLine(\"body\"); } } \
+             class Dog extends Animal { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { Dog d = new Dog(); Dog e = new Dog(\"x\"); Output.printLine(\"{d.name} {d.n} {e.n}\"); }",
+            "set:dflt\nbody\nset:x\nbody\nhooked 3 3\n",
+            "sethook_promoted_default_omitted",
+        ),
     ];
     for (src, expected, label) in more {
         agree_out_php(&format!("import Core.Output; {src}"), expected, label);

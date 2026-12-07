@@ -12,7 +12,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 => "hooked"; set(string v) { Output.printLine("set:{v}"); } } }`: `new Dog("d")` printed nothing on the VM and the
 tree-walker, and PHP printed `set:d`; `d with { name = "w" }` wrote the slot natively and ran the setter on PHP. As
 ruled (DEC-571, option (a)), both native legs now run the runtime class's set hook for each promoted constructor
-parameter (after every promotion, before any constructor body), for each field initializer, and for each `with`
+parameter (after every promotion, before the body of the constructor that promotes it; through an explicit
+`parent.constructor(…)`, at that call), for each field initializer, and for each `with`
 override (every override evaluated first, then written in source order, as PHP's `clone($o, [...])` does). The
 constructor of a class with no hook, and a `with` on a class nothing extends that has no hook, compile to the same
 instructions as before, whatever other classes hook. Found alongside and recorded, not fixed: HOOK-SELF-ACCESS

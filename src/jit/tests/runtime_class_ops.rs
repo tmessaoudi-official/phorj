@@ -304,6 +304,8 @@ fn a_with_on_an_exact_unhooked_class_ignores_other_classes_hooks() {
 /// field from the stashed values). The runtime class has no hook, so nothing calls a setter. Int
 /// overrides compile unboxed and agree with the VM; a string override is read back from its stash
 /// slot as a borrowed word, which the unboxed tier declines (fails closed to the VM), pinned here.
+/// Without `Hooker` the same function compiles unboxed: the decline is a cost of the hooked
+/// sequence, KNOWN_ISSUES HOOKED-WITH-STR-JIT.
 const HOOKED_WITH_SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
     import Core.Output;\n\
     class Hooker { int n { get => 1; set(int v) {} } int m { get => 1; set(int v) {} } \

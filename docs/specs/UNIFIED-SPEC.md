@@ -753,7 +753,8 @@ static type:
   overrides in **source order**; then it writes each override, again in source order, through the runtime class's set
   hook when that class has one, as PHP's `clone($o, [...])` does (DEC-571, built 2026-12-07).
 - **Construction writes through the set hook too** (DEC-571): each promoted constructor parameter, after every
-  promotion and before any constructor body, and each field initializer, as PHP's promotion assignment does, so a
+  promotion and before the body of the constructor that promotes it (so at the call, when a subclass constructor calls
+  `parent.constructor(…)` after statements of its own), and each field initializer, as PHP's promotion assignment does, so a
   subclass that re-declares a parent's promoted field with a hook sees the parent constructor's value in its setter.
 - **A property hook** (`T name { get => …; set(T v) { … } }`) is looked up on the runtime class's own members and the
   traits it `use`s, then inherited from its parents like a method, **per accessor** (DEC-572, built 2026-11-17: a child

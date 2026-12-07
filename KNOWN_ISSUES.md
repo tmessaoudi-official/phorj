@@ -53,12 +53,26 @@ that either side changing reopens it.
 **Fixed 2026-12-07** (plan `docs/plans/2026-12-07-set-hook-during-construction.plan.md`, regression
 `a_subclass_set_hook_runs_at_construction_and_with_on_every_leg`; the pin above now expects `set:d` / `set:w` on every
 leg): construction writes each promoted parameter through the runtime class's set hook after every promotion and before
-any constructor body, and each field initializer likewise; `with` evaluates every override first, then writes each in
+the body of the constructor that promotes it (at the call, through an explicit `parent.constructor(…)`), and each field
+initializer likewise; `with` evaluates every override first, then writes each in
 source order through the set hook (the tree-walker's `construct`/`run_field_inits`/`with`, the VM's constructor and
 `compile_clone_with`). The VM decides the constructor's calls, and a `with` on a class nothing extends, from that
 class's own hooks, so such a class with no hook compiles to the same instructions as before; a `with` on a class that is
 extended writes a field through `SetFieldOrHook` when any class in the program hooks its name. A hook body that reads its own property, which construction now reaches, is the
 separate defect HOOK-SELF-ACCESS below.
+
+## HOOKED-WITH-STR-JIT — a string `with` override leaves the unboxed JIT when any class hooks the name (perf, found 2026-12-07)
+
+A cost of the DEC-571 fix, no output difference. A `with` on a class that is extended writes its overrides through
+`SetFieldOrHook` when ANY class in the program set-hooks one of the overridden names (the receiver's runtime class may
+be one). That sequence reads each override back from a stash slot as a borrowed word, and the unboxed tier declines a
+borrowed string stored into an owned string field (`unboxed: SetField value kind Str(Borrowed) into Str(Owned) field`),
+so such a function falls back to the VM. [Verified 2026-12-07: `cloneHookedStr` in
+`src/jit/tests/runtime_class_ops.rs` declines with that reason; the same function with the hooking class removed
+compiles unboxed.] Int overrides still compile unboxed and agree with the VM; an exact receiver class (nothing extends
+it) decides from its own hooks and keeps the static build. Fix (not done): the unboxed tier clones a borrowed string
+word on that store, or the compiler keeps the static build when no class that the receiver's static class covers
+hooks the name. Not measured with `phg benchmark` (Invariant 11): OWED.
 
 ## HOOK-SELF-ACCESS — a hook that reads or writes its own property recurses on the native legs; PHP uses the stored value (found 2026-12-07)
 
