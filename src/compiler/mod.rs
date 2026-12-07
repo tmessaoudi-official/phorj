@@ -180,13 +180,8 @@ struct Compiler<'a> {
     names_index: &'a HashMap<String, usize>,
     /// In a method or constructor body, the local slot holding the receiver (`this`): `0` for a
     /// method, the post-promotion instance slot for a constructor. `None` in a free function.
-    /// `Expr::This` and a bare field read both load from this slot (decision P4-5/P4-6).
+    /// `Expr::This` loads from this slot (decision P4-5/P4-6); a bare name is never a field (DEC-573).
     this_slot: Option<usize>,
-    /// Field name → class-aware type of the *current* class (empty outside a method/ctor). Lets a
-    /// bare field name (`total`, resolved as `this.total`) work as an arithmetic operand and lets
-    /// `expr` lower it to `GetLocal(this) + GetField` when it isn't a local/param/binding. This is
-    /// exactly `class_field_ctys[cur_class]`, kept as a direct ref for the bare-field path.
-    field_tags: &'a HashMap<String, CTy>,
     /// Program-wide class name → (field name → type) table (M2 Wave 4). `ctype` walks it to resolve
     /// a field read on an *arbitrary* instance (`p.x`, `a.inner.x`), not just `this`.
     class_field_ctys: &'a HashMap<String, HashMap<String, CTy>>,

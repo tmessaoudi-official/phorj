@@ -133,12 +133,10 @@ impl Transpiler {
             }
         }
         let prev_aliases = self.parent_aliases.replace(parent_aliases);
-        let (promoted_names, fields, is_error) = self.class_field_context(c);
-        let prev = self.cur_class_fields.replace(fields);
+        let (promoted_names, is_error) = self.class_field_context(c);
         // `as_trait = true`: promoted ctor params become plain fields, the constructor is NOT emitted
         // here (it would be a colliding trait `__construct`).
         self.emit_class_members(c, &promoted_names, is_error, true)?;
-        self.cur_class_fields = prev;
         self.indent -= 1;
         self.line("}");
 
@@ -149,10 +147,8 @@ impl Transpiler {
         self.line(&format!("class {0} implements I{0} {{", c.name));
         self.indent += 1;
         self.line(&format!("use T{};", c.name));
-        let prev = self.cur_class_fields.replace(self.class_field_context(c).1);
         self.emit_synth_construct(c, program)?;
         self.emit_inits_dispatch(&c.name); // its `__phorj_init_<C>` went to `T<C>` (init_chain.rs)
-        self.cur_class_fields = prev;
         self.indent -= 1;
         self.line("}");
         self.parent_aliases = prev_aliases;
@@ -194,8 +190,7 @@ impl Transpiler {
             self.line("}");
         }
         let prev_aliases = self.parent_aliases.replace(parent_aliases);
-        let (promoted_names, fields, is_error) = self.class_field_context(c);
-        let prev = self.cur_class_fields.replace(fields);
+        let (promoted_names, is_error) = self.class_field_context(c);
         self.emit_class_members(c, &promoted_names, is_error, false)?;
         // M-RT S6c.2b: a multi-parent class with no own constructor gets a synthesized orchestrating
         // `__construct` (explicit assignments + each parent body, from `ctor_plan`); its fields live in
@@ -207,7 +202,6 @@ impl Transpiler {
         {
             self.emit_synth_construct(c, program)?;
         }
-        self.cur_class_fields = prev;
         self.parent_aliases = prev_aliases;
         self.indent -= 1;
         self.line("}");
@@ -264,12 +258,9 @@ impl Transpiler {
         (lookup, clauses)
     }
 
-    /// The `(promoted ctor-param names, instance-field set, is_error)` context a class body needs to
+    /// The `(promoted ctor-param names, is_error)` context a class body needs to
     /// emit its members — shared setup for `emit_class`, `emit_multi_class`, and `emit_decomposed_class`.
-    pub(super) fn class_field_context(
-        &self,
-        c: &ClassDecl,
-    ) -> (HashSet<String>, HashSet<String>, bool) {
+    pub(super) fn class_field_context(&self, c: &ClassDecl) -> (HashSet<String>, bool) {
         let mut promoted_names: HashSet<String> = HashSet::new();
         for m in &c.members {
             if let ClassMember::Constructor { params, .. } = m {
@@ -280,19 +271,8 @@ impl Transpiler {
                 }
             }
         }
-        let mut fields: HashSet<String> = promoted_names.clone();
-        for m in &c.members {
-            if let ClassMember::Field {
-                name, modifiers, ..
-            } = m
-            {
-                if is_instance_field(modifiers) {
-                    fields.insert(name.clone());
-                }
-            }
-        }
         let is_error = c.implements.iter().any(|i| last_segment(i) == "Error");
-        (promoted_names, fields, is_error)
+        (promoted_names, is_error)
     }
 
     /// Emit a PHP `interface` (M-RT S2): the name, an optional `extends A, B` clause, and one
@@ -329,11 +309,4 @@ impl Transpiler {
         self.line("}");
         Ok(())
     }
-}
-
-/// The field set behind `$this->` resolution holds instance fields only: a `static` or `const` field is
-/// never a bare name (the checker's field map excludes both), and counting one emitted `$this->k` for
-/// a function named `k`.
-pub(super) fn is_instance_field(modifiers: &[Modifier]) -> bool {
-    !modifiers.contains(&Modifier::Static) && !modifiers.contains(&Modifier::Const)
 }

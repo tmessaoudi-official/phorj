@@ -90,19 +90,14 @@ impl Compiler<'_> {
             Expr::Ident(name, sp) => {
                 // Resolution order mirrors the interpreter's `eval_ident`: a `match`-arm binding
                 // (re-extracted from `$match` along its payload path; P4-7) shadows a local/param,
-                // which shadows a bare field of `this` (a method/ctor body, lowered to
-                // `this.field`). An unresolved name is a compiler bug (the checker ran first).
+                // then a named function. A bare name is never a field (DEC-573): a parent
+                // constructor body compiled into a subclass's `new` must not read the subclass's
+                // field. An unresolved name is a compiler bug (the checker ran first).
                 if let Some((slot, path)) = self.resolve_binding(name) {
                     self.emit(Op::GetLocal(slot), sp.line);
                     self.emit_path(&path, sp.line);
                 } else if let Some(slot) = self.resolve_local(name) {
                     self.emit(Op::GetLocal(slot), sp.line);
-                } else if let (Some(this), true) =
-                    (self.this_slot, self.field_tags.contains_key(name))
-                {
-                    let idx = self.field_name_index(name)?;
-                    self.emit(Op::GetLocal(this), sp.line);
-                    self.emit(Op::GetField(idx), sp.line);
                 } else if let Some(idx) = self.fns.get(name).map(|m| m.index) {
                     // Bare named-function reference in value position → a zero-capture closure.
                     // Read the index from the immutable `self.fns` borrow into a local before

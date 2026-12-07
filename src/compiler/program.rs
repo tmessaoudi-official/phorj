@@ -437,7 +437,6 @@ pub(super) fn compile_program_with(
     }
 
     // Free functions have no enclosing class, so no `this` and no field scope.
-    let empty_fields: HashMap<String, CTy> = HashMap::new();
     let mut functions = Vec::with_capacity(next_idx);
     // Lambdas live in a trailing block *after* all `next_idx` named functions, so every named
     // function keeps its hoist-order index (`Op::Call` targets and the `main` entry stay valid even
@@ -459,7 +458,6 @@ pub(super) fn compile_program_with(
             &consts_index,
             &class_descs,
             &names_index,
-            &empty_fields,
             &class_field_ctys,
             &method_rets,
             &method_generic_ret_from_param,
@@ -523,7 +521,6 @@ pub(super) fn compile_program_with(
             &consts_index,
             &class_descs,
             &names_index,
-            &class_field_ctys[&cd.name],
             &class_field_ctys,
             &method_rets,
             &method_generic_ret_from_param,
@@ -562,7 +559,6 @@ pub(super) fn compile_program_with(
             &consts_index,
             &class_descs,
             &names_index,
-            &class_field_ctys[class_name],
             &class_field_ctys,
             &method_rets,
             &method_generic_ret_from_param,

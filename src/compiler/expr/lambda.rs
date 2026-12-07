@@ -63,7 +63,6 @@ impl Compiler<'_> {
         //    *immediately after* it, so they start at `fn_idx + 1`. The sub-compiler therefore
         //    treats `fn_idx + 1` as the start of its own (nested) lambda slice.
         let sub_base = fn_idx + 1;
-        let empty_fields: HashMap<String, CTy> = HashMap::new();
         // A lambda body cannot reference `this` or bare fields (checker enforces E-LAMBDA-THIS),
         // so we create the sub-compiler without field scope or a class context.
         let mut sub = Compiler::new(
@@ -77,7 +76,6 @@ impl Compiler<'_> {
             self.consts_index,
             self.class_descs,
             self.names_index,
-            &empty_fields,
             self.class_field_ctys,
             self.method_rets,
             self.method_generic_ret_from_param,

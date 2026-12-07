@@ -99,7 +99,7 @@
   - [Comment syntax](#comment-syntax) *(2026-07-31 — DEC-419, SHIPPED)*
 - **Part III — Type system & semantics**
   - [Comprehensive statics](#comprehensive-statics) *(2026-06-28 — A+B SHIPPED, LSB deferred)*
-  - [Runtime-class dispatch — `with` and property hooks](#runtime-class-dispatch--with-and-property-hooks) *(2026-10-26 — row 4b, SHIPPED; row 4e built 2026-11-17, row 4f built 2026-12-07, row 4g queued)*
+  - [Runtime-class dispatch — `with` and property hooks](#runtime-class-dispatch--with-and-property-hooks) *(2026-10-26 — row 4b, SHIPPED; row 4e built 2026-11-17, row 4f built 2026-12-07, row 4g built 2026-12-07)*
   - [Secret type](#secret-type) *(2026-06-28 — SHIPPED)*
   - [Nested-value index-assignment](#nested-value-index-assignment) *(2026-07-01 — SHIPPED)*
   - [`using` — the scope guard](#using--the-scope-guard) *(2026-07-30 — DEC-364, SHIPPED)*
@@ -778,7 +778,8 @@ detail with no observable effect.
 **RULED 2026-10-26 (developer, option (a) each):** DEC-571 — a subclass's set hook runs during
 parent-constructor promotion and `with`, as in PHP (plan row 4f, BUILT 2026-12-07); DEC-572 — a subclass inherits its
 parent's hooks, as in PHP (row 4e, BUILT 2026-11-17); DEC-573 — a bare name never reads a field, so a name matching only a subclass's field is the top-level
-function (row 4g). Until row 4g lands, its shape remains a disclosed split in KNOWN_ISSUES.
+function on every leg (row 4g, BUILT 2026-12-07; no leg keeps a bare-field path, and `E-BARE-FIELD` stays a lint for
+the class's own fields and a trait's users' fields).
 
 ## Secret type
 

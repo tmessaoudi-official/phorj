@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a bare name that only a subclass stores as a field is the function on every leg (BARE-NAME-SUBCLASS, DEC-573)
+
+With `function k(): int { return 5; }`, `open class C { function m(): int { return apply(k); } }` and `class D extends
+C { int k = 9; }`, `new D().m()` printed `5` on the VM and PHP while the tree-walker read `D`'s field and faulted; the
+same name inside a parent constructor body run for `D` split all three legs (the VM stopped with `cannot call int as a
+function`). Phorj has no bare field access (`this.k` reads a field), so as ruled (DEC-573, option (a)) no leg resolves a
+bare name to a field any more: `5` everywhere. `E-BARE-FIELD` still rejects a bare reference to the current class's own
+fields and a trait's users' fields.
+
 ### Fixed — a subclass's set hook runs at construction and in `with` (SET-HOOK-DURING-CONSTRUCTION, DEC-571)
 
 `open class Animal { constructor(public mutable string name) {} }` with `class Dog extends Animal { string name { get

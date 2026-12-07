@@ -10680,6 +10680,59 @@ fn trait_bare_name_without_a_using_field_is_the_function_on_every_leg() {
     );
 }
 
+/// DEC-573 RULED (a) (BARE-NAME-SUBCLASS, audit plan row 4g): a bare name is never a field, so one
+/// that matches a field only a SUBCLASS stores is the top-level function on every leg, as in PHP. Before
+/// the fix the tree-walker read the runtime instance's field (`f` is not a function) from a method or a
+/// trait body, and both native legs read it from a parent constructor body the subclass inherits (the
+/// VM compiled that body with the subclass's fields).
+#[test]
+fn a_bare_name_matching_only_a_subclass_field_is_the_function_on_every_leg() {
+    let fns = "function k(): int { return 5; } function apply(() => int f): int { return f(); } ";
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "open class C { function m(): int { return apply(k); } } class D extends C { int k = 9; } ",
+            "C c = new D(); Output.printLine(\"{c.m()}\");",
+            "5\n",
+            "bare_name_subclass_method",
+        ),
+        (
+            "trait T { function m(): int { return apply(k); } } open class C { use T; } class D extends C { int k = 9; } ",
+            "C c = new D(); Output.printLine(\"{c.m()}\");",
+            "5\n",
+            "bare_name_subclass_trait",
+        ),
+        (
+            "open class C { constructor() { Output.printLine(\"{apply(k)}\"); } } class D extends C { int k = 9; } ",
+            "C c = new D(); Output.printLine(\"ok\");",
+            "5\nok\n",
+            "bare_name_inherited_ctor_body",
+        ),
+        (
+            "open class C { constructor(public int n) { Output.printLine(\"{apply(k) + n}\"); } } \
+             class D extends C { constructor(int x) { parent.constructor(x); } int k = 9; } ",
+            "D d = new D(1); Output.printLine(\"{d.n}\");",
+            "6\n1\n",
+            "bare_name_explicit_parent_ctor_body",
+        ),
+        (
+            "open class C { function m(): int { return apply(k) + k(); } } open class D extends C { int k = 9; } \
+             class E extends D {} ",
+            "C c = new E(); C d = new C(); Output.printLine(\"{c.m()} {d.m()}\");",
+            "10 10\n",
+            "bare_name_grandchild_field",
+        ),
+    ];
+    for (decls, body, expected, label) in cases {
+        agree_out_php(
+            &format!(
+                "import Core.Output; {fns}{decls}#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}"
+            ),
+            expected,
+            label,
+        );
+    }
+}
+
 // ── Plan row 4c — statics and composition parity (KNOWN_ISSUES STATIC-COMPOSITION-PARITY) ──
 
 /// Item 3: a multi-parent class whose parent has a static method. The native legs agreed; the PHP leg was fatal (`Cannot make non static method IA::fa() static in class A`) because

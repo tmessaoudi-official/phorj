@@ -161,8 +161,6 @@ impl Compiler<'_> {
                         .find(|(slot, _)| *slot == s)
                         .map(|(_, c)| c.clone());
                     Ok(narrowed.unwrap_or_else(|| self.locals[s].ty.clone()))
-                } else if let Some(t) = self.field_tags.get(name) {
-                    Ok(t.clone())
                 } else if let Some(meta) = self.fns.get(name) {
                     // A bare named-function reference in value position (e.g. `var f = dbl`) is a
                     // function value, so `f(x)` dispatches through `CallValue` like a lambda local.

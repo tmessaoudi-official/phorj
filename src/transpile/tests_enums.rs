@@ -121,18 +121,16 @@ fn free_function_call_no_new() {
 #[test]
 fn class_with_promotion_and_method() {
     let out = php("class Greeter { constructor(private string name) {} \
-               function greet() -> string { return \"Hello {name}\"; } }");
+               function greet() -> string { return \"Hello {this.name}\"; } }");
     assert!(out.contains("class Greeter {"), "{out}");
     assert!(
         out.contains("function __construct(private string $name) {}"),
         "{out}"
     );
     assert!(out.contains("function greet(): string {"), "{out}");
-    // bare field ref inside a method resolves to $this->name (coerced via __phorj_str — P0-3)
-    assert!(
-        out.contains(r#"return "Hello " . __phorj_str($this->name);"#),
-        "{out}"
-    );
+    // `this.name` inside a method is `$this->name`; its kind is a known `string`, so it interpolates
+    // natively with no `__phorj_str` coercion. A bare name is never a field (DEC-573).
+    assert!(out.contains(r#"return "Hello {$this->name}";"#), "{out}");
 }
 
 #[test]

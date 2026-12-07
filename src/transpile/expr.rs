@@ -717,14 +717,10 @@ impl Transpiler {
     }
 
     pub(super) fn resolve_ident(&self, name: &str) -> String {
+        // A bare name is never a field (DEC-573): a parent constructor body inlined into a
+        // subclass's `__construct` must not read the subclass's field.
         if self.is_local(name) {
             format!("${name}")
-        } else if self
-            .cur_class_fields
-            .as_ref()
-            .is_some_and(|f| f.contains(name))
-        {
-            format!("$this->{name}")
         } else if self.funcs.contains(name) {
             // Bare named-function reference in value position — PHP 8.1 first-class callable.
             // Reuses the same FQN logic as emit_call: cross-package mangled names get a leading `\`.

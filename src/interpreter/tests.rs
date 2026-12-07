@@ -191,7 +191,7 @@ fn class_construction_promotion_and_method() {
             class Greeter {
                 private string name;
                 constructor(private string name) {}
-                function greet() -> string { return "Hi {name}"; }
+                function greet() -> string { return "Hi {this.name}"; }
             }
             function main() -> void { Greeter g = Greeter("Tak"); Output.printLine(g.greet()); }
         "#;

@@ -14,12 +14,9 @@ impl<'c> Interp<'c> {
         if let Some(v) = self.frame.lookup(name) {
             return Ok(v.clone());
         }
-        // bare field reference inside a method body (mirrors checker scope seeding)
-        if let Some(Value::Instance(inst)) = &self.this {
-            if let Some(v) = inst.get_field(name) {
-                return Ok(v);
-            }
-        }
+        // A bare name is never a field (DEC-573): a field is always `this.x`, and the checker rejects
+        // a bare reference to one the current class or a trait's user stores (`E-BARE-FIELD`), so a
+        // bare name that only a SUBCLASS stores is the function below, as on the VM and in PHP.
         // A4: bare named-function reference in value position (e.g. passing `f` to a higher-order
         // function that takes `(int)->int`).  The checker already verified the type; the interpreter
         // wraps it in a `Named` closure so `eval_call` can dispatch it uniformly.

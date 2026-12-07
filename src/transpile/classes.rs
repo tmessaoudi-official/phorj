@@ -1,12 +1,11 @@
 //! PHP transpiler — type declarations: classes, traits, members. Enums live in `enums.rs`.
 
-use super::classes_synth::is_instance_field;
 use super::*;
 
 impl Transpiler {
     pub(super) fn emit_class(&mut self, c: &ClassDecl, program: &Program) -> Result<(), String> {
-        // Promoted ctor params, and the field set for `$this->` resolution (instance fields only).
-        let (promoted_names, fields, _) = self.class_field_context(c);
+        // Promoted ctor params (a bare name is never a field: DEC-573, so no field set is kept).
+        let (promoted_names, _) = self.class_field_context(c);
         // M-faults 2b: a class `implements Error` becomes a real PHP exception — `extends \Exception`
         // (so `throw` targets a `\Throwable`, and native `getMessage()` works). The built-in `Error`
         // marker has no PHP declaration, so it is dropped from the `implements` list; any *other*
@@ -75,10 +74,8 @@ impl Transpiler {
                 self.line("}");
             }
         }
-        let prev = self.cur_class_fields.replace(fields);
         self.emit_class_members(c, &promoted_names, is_error, false)?;
         self.emit_tostring_delegate(c)?; // DEC-331 D9b (magic_php.rs)
-        self.cur_class_fields = prev;
         self.indent -= 1;
         self.line("}");
         Ok(())
@@ -89,23 +86,13 @@ impl Transpiler {
     /// shared `emit_class_members`. A trait is `package Main`-only this slice, so its name is bare.
     pub(super) fn emit_trait(&mut self, t: &crate::ast::TraitDecl) -> Result<(), String> {
         let mut promoted_names: HashSet<String> = HashSet::new();
-        let mut fields: HashSet<String> = HashSet::new();
         for m in &t.members {
-            match m {
-                ClassMember::Constructor { params, .. } => {
-                    for p in params {
-                        if is_promoted(&p.modifiers) {
-                            promoted_names.insert(p.name.clone());
-                            fields.insert(p.name.clone());
-                        }
+            if let ClassMember::Constructor { params, .. } = m {
+                for p in params {
+                    if is_promoted(&p.modifiers) {
+                        promoted_names.insert(p.name.clone());
                     }
                 }
-                ClassMember::Field {
-                    name, modifiers, ..
-                } if is_instance_field(modifiers) => {
-                    fields.insert(name.clone());
-                }
-                _ => {}
             }
         }
         let synthetic = ClassDecl {
@@ -134,14 +121,12 @@ impl Transpiler {
         };
         self.line(&format!("trait {disp} {{"));
         self.indent += 1;
-        let prev = self.cur_class_fields.replace(fields);
         // `as_trait = false`: a USER trait emits like a normal class body — including a real
         // `__construct` with promotion (M-RT S8 T3). PHP makes that `__construct` the using class's
         // constructor automatically (a class composes at most one trait ctor — the checker rejects two
         // via `E-TRAIT-CTOR-COLLISION`). This differs from the S6 MI decomposition, which uses
         // `as_trait = true` precisely to suppress colliding multi-parent trait ctors.
         self.emit_class_members(&synthetic, &promoted_names, false, false)?;
-        self.cur_class_fields = prev;
         self.indent -= 1;
         self.line("}");
         Ok(())
@@ -149,8 +134,7 @@ impl Transpiler {
 
     /// Emit a class's members (fields, constructor, methods, hooks) — the shared body used by a plain
     /// `class` (`emit_class`) and a multi-parent class (`emit_multi_class`, M-RT S6b). The caller has
-    /// already emitted the class header + opening `{`, raised the indent, and set `cur_class_fields`;
-    /// it restores them after.
+    /// already emitted the class header + opening `{`, raised the indent; it restores the indent after.
     ///
     /// `as_trait` (M-RT S6c.2b): when emitting a decomposed class's *trait* body, a constructor cannot
     /// be a `__construct` (two trait constructors collide fatally in PHP), so its promoted params are

@@ -126,7 +126,16 @@ between hooked properties is currently not supported"). One declaration reached 
 `use`) is not a clash and is inherited. Whether to reject the shape is PENDING as DEC-584,
 pinned natively in `hook_from_two_parents_is_pending_dec_584`. Construction-time and `with` setter runs are SET-HOOK-DURING-CONSTRUCTION (row 4f, FIXED 2026-12-07).
 
-## BARE-NAME-SUBCLASS — a bare name that matches a field only a SUBCLASS stores splits the legs (found 2026-10-26)
+## BARE-NAME-SUBCLASS — FIXED 2026-12-07: a bare name that matches a field only a SUBCLASS stores splits the legs (found 2026-10-26)
+
+**FIXED 2026-12-07 (DEC-573 (a), audit plan row 4g; regression
+`a_bare_name_matching_only_a_subclass_field_is_the_function_on_every_leg`).** No leg resolves a bare name to a field any
+more: the tree-walker, the VM compiler (its operand typer included) and the transpiler each lost their bare-field path,
+so `k` is the function on every leg. The fix also covers a shape none of the three agreed on: a parent constructor body
+that a subclass inherits or forwards to (`open class C { constructor(public int n) { … apply(k) … } }` under `class D
+extends C { int k = 9; }`) printed `5` on PHP only when the subclass forwarded explicitly; the VM stopped with `cannot
+call int as a function` and the tree-walker faulted. `E-BARE-FIELD` stays for the current class's own fields and a
+trait's users' fields (DEC-573 (a): a lint, since phorj has no bare field access). The text below is the record as found.
 
 Found by row 4b's close panel (all three lenses). It predates the row and is the sibling TRAIT-BARE-NAME leaves out:
 
@@ -3344,9 +3353,9 @@ or simply unavailable, never a crash):
   consistent (the old "bare field works in a method but not its lambda" gap is gone). Diagnostic-quality
   limitation: a bare field used *inside a string interpolation* (`"{name}"`) reports the error at line
   `1:1` rather than the real position (the interpolation sub-expression's span) — the error fires
-  correctly, only the location is imprecise; a follow-up. Backend note: the interpreter/compiler retain
-  their bare-field resolution paths, but the checker gates every program, so they are unreachable for
-  valid code.
+  correctly, only the location is imprecise; a follow-up. Backend note: the three legs no longer carry
+  any bare-field resolution path (DEC-573, 2026-12-07). The ones they kept until then were NOT
+  unreachable: a bare name only a subclass stores passed the checker and reached them (BARE-NAME-SUBCLASS).
 - **Lambdas and first-class function references now work inside library (non-`main`) packages**
   (validated 2026-06-29). The loader's name-mangling pass rewrites a same-package function reference in
   every position — at a call site, inside a lambda body (`function(int x) => dbl(x)`), AND in value position

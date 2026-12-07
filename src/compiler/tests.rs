@@ -168,9 +168,10 @@ class C { constructor(public int x) { if (x > 0) { return; } Output.printLine("n
 
 #[test]
 fn method_reads_bare_field_and_dispatches() {
-    // `total` in the method body resolves to `this.total`; `c.add(23)` dispatches on the class.
+    // `this.total` reads the promoted field (a bare name is never a field, DEC-573); `c.add(23)`
+    // dispatches on the class.
     let src = r#"import Core.Output;
-class Counter { constructor(private int total) {} function add(int n) -> int { return total + n; } }
+class Counter { constructor(private int total) {} function add(int n) -> int { return this.total + n; } }
             function main() -> void { Counter c = Counter(100); Output.printLine("{c.add(23)}"); }"#;
     assert_eq!(out(src), "123\n");
 }
