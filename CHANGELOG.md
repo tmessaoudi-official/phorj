@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a method result read through an interface, or a method or field from a trait, keeps its operator on the PHP leg (INTERFACE-RECEIVER)
+
+A method called on an interface-typed value (`Cnt c = new Big(); c.n() * 4`), on a generic interface
+(`Src<decimal> s; s.get() * 2`), through a parent interface, or a method or field inherited from a `use`d trait reached the transpiler
+with no type, so it took PHP's bare operator: an `int` past i64 printed a float on PHP where both native legs fault,
+and a `decimal` printed `3.3` where they print `3.30`. The transpiler now records interface and trait methods' result
+types and trait fields like a class's, and looks a method or field up through a class's interfaces and traits and an
+interface's parents.
+
 ### Fixed — the PHP leg declares every type after its parents, and dispatches overloads most-specific-first (CLASS-DECL-ORDER, OVERLOAD-DISPATCH-ORDER)
 
 A class declared before its parent (`class C extends B`, then `open class B extends A`, then `open class A`) ran on the

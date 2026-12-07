@@ -62,6 +62,12 @@ impl Transpiler {
                     // T6b: record this class's own field/hook/promoted-ctor-param operand kinds and
                     // its parents, so field reads (`p.x`, `this.x`) resolve to a native operand.
                     self.class_parents.insert(c.name.clone(), c.extends.clone());
+                    // INTERFACE-RECEIVER: a method can also come from an interface or a used trait.
+                    let supers = c.implements.iter().cloned();
+                    let supers = supers
+                        .chain(c.uses.iter().map(|u| u.name.clone()))
+                        .collect();
+                    self.method_supers.insert(c.name.clone(), supers);
                     let mut fields: HashMap<String, OpKind> = HashMap::new();
                     let mut types: HashMap<String, Type> = HashMap::new();
                     for m in &c.members {
@@ -81,40 +87,21 @@ impl Transpiler {
                                 }
                             }
                             // T6c: method return kinds — differing overloads collapse to `Other`.
-                            ClassMember::Method(f) => {
-                                let key = (c.name.clone(), f.name.clone());
-                                let rk = f.ret.as_ref().map_or(OpKind::Other, member_kind);
-                                if let Some(i) = f.generic_ret_from_param {
-                                    self.method_echo_param.insert(key.clone(), i);
-                                }
-                                // GENERIC-OPERAND-CHECKED-ARITH: the declared return type, kept for
-                                // substitution; overloads that disagree (spans included) give `None`.
-                                self.method_ret_types
-                                    .entry(key.clone())
-                                    .and_modify(|t| {
-                                        if *t != f.ret {
-                                            *t = None;
-                                        }
-                                    })
-                                    .or_insert_with(|| f.ret.clone());
-                                match self.method_ret_kinds.get(&key) {
-                                    Some(existing) if *existing != rk => {
-                                        self.method_ret_kinds.insert(key, OpKind::Other);
-                                    }
-                                    None => {
-                                        self.method_ret_kinds.insert(key, rk);
-                                    }
-                                    _ => {}
-                                }
-                            }
+                            ClassMember::Method(f) => self.record_method_ret(&c.name, f),
                         }
                     }
                     self.class_field_kinds.insert(c.name.clone(), fields);
                     self.class_field_types.insert(c.name.clone(), types);
                 }
                 // Interfaces are not callable/constructible, so they need no resolution index;
-                // they are emitted as PHP `interface` blocks in pass 2.
-                Item::Interface(_) => {}
+                // they are emitted as PHP `interface` blocks in pass 2. Their method results are typed
+                // like a class's (INTERFACE-RECEIVER: `Cnt c; c.n() * 4` took PHP's bare `*`).
+                Item::Interface(i) => {
+                    self.method_supers.insert(i.name.clone(), i.extends.clone());
+                    for f in &i.methods {
+                        self.record_method_ret(&i.name, f);
+                    }
+                }
                 Item::Enum(e) => {
                     self.enums.insert(e.name.clone()); // DEC-302: route Enum.cases()/from/tryFrom
                     for v in &e.variants {
@@ -160,7 +147,26 @@ impl Transpiler {
                 }
                 // M-RT S8: a trait is emitted as a native PHP `trait` in pass 2; it needs no call/
                 // construction resolution index (it is never called or constructed by name).
-                Item::Trait(_) => {}
+                // Its method results and fields are typed like a class's (INTERFACE-RECEIVER).
+                Item::Trait(t) => {
+                    let mut fields: HashMap<String, OpKind> = HashMap::new();
+                    for m in &t.members {
+                        match m {
+                            ClassMember::Method(f) => self.record_method_ret(&t.name, f),
+                            ClassMember::Field { ty, name, .. }
+                            | ClassMember::Hook { ty, name, .. } => {
+                                fields.insert(name.clone(), member_kind(ty));
+                            }
+                            // Promoted params become fields of the using class, as for a class.
+                            ClassMember::Constructor { params, .. } => {
+                                for p in params {
+                                    fields.insert(p.name.clone(), member_kind(&p.ty));
+                                }
+                            }
+                        }
+                    }
+                    self.class_field_kinds.insert(t.name.clone(), fields);
+                }
                 // Aliases are expanded out of the AST before transpiling; arm only for exhaustiveness.
                 Item::TypeAlias { .. } => {}
                 // M-Test: `test` items are checker-gated out of any transpiled build.
@@ -180,6 +186,34 @@ impl Transpiler {
             for i in ifaces {
                 self.class_subtypes.entry(i).or_default().push(cls.clone());
             }
+        }
+    }
+
+    /// T6c: a class's, interface's or trait's method return kind and type; overloads that differ
+    /// collapse to `Other` (kind) and `None` (type, spans included).
+    fn record_method_ret(&mut self, owner: &str, f: &FunctionDecl) {
+        let key = (owner.to_string(), f.name.clone());
+        let rk = f.ret.as_ref().map_or(OpKind::Other, member_kind);
+        if let Some(i) = f.generic_ret_from_param {
+            self.method_echo_param.insert(key.clone(), i);
+        }
+        // GENERIC-OPERAND-CHECKED-ARITH: the declared return type, kept for substitution.
+        self.method_ret_types
+            .entry(key.clone())
+            .and_modify(|t| {
+                if *t != f.ret {
+                    *t = None;
+                }
+            })
+            .or_insert_with(|| f.ret.clone());
+        match self.method_ret_kinds.get(&key) {
+            Some(existing) if *existing != rk => {
+                self.method_ret_kinds.insert(key, OpKind::Other);
+            }
+            None => {
+                self.method_ret_kinds.insert(key, rk);
+            }
+            _ => {}
         }
     }
 }

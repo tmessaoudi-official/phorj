@@ -5686,6 +5686,70 @@ fn a_child_in_an_earlier_package_than_its_parent_runs_on_the_php_leg() {
     );
 }
 
+/// INTERFACE-RECEIVER (widens GENERIC-INTERFACE-RECEIVER): a method result read through an interface-typed
+/// receiver, or a method or field from a `use`d trait, reached the transpiler untyped, so it took PHP's bare operator: a
+/// `decimal` through an interface printed `3.3` where the native legs print `3.30`, and an `int` past i64
+/// printed a float on PHP where both native legs fault. Every scalar kind is checked through the interface
+/// (a wrong kind is worse than none).
+#[test]
+fn interface_and_trait_method_results_take_their_operator() {
+    agree_out_php(
+        r#"import Core.Output;
+interface Kinds { function f(): float; function b(): bool; function s(): string; function d(): decimal; }
+class K implements Kinds {
+    public constructor() {}
+    public function f(): float { return 2.5; }
+    public function b(): bool { return true; }
+    public function s(): string { return "7"; }
+    public function d(): decimal { return 1.10d; }
+}
+interface Src<T> { function get(): T; }
+class Box<T> implements Src<T> { public constructor(public T v) {} public function get(): T { return this.v; } }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Kinds k = new K();
+    Output.printLine("f {k.f() * 2.0} b {k.b()} s {k.s() + "1"} d {k.d() * 3} eq {k.d() == 1.1d}");
+    Src<decimal> s = new Box(1.25d);
+    Output.printLine("src {s.get() * 2}");
+    UsesP u = new UsesP();
+    Output.printLine("trait {u.p * 3} {u.q() * 3}");
+}
+trait Priced { public decimal p = 1.10d; public function q(): decimal { return 2.10d; } }
+class UsesP { use Priced; public constructor() {} }"#,
+        "f 5 b true s 71 d 3.30 eq true\nsrc 2.50\ntrait 3.30 6.30\n",
+        "interface_and_trait_method_results_take_their_operator",
+    );
+    // The product is PRINTED, never stored through a typed slot (a PHP TypeError would pass as parity).
+    for (label, src) in [
+        (
+            "interface method",
+            r#"import Core.Output; interface Cnt { function n(): int; } class Big implements Cnt { public constructor() {} public function n(): int { return 4611686018427387904; } } #[Entry(kind: EntryKind.Cli)] function main() -> void { Cnt c = new Big(); Output.printLine("before"); Output.printLine("{c.n() * 4}"); }"#,
+        ),
+        (
+            "method of a parent interface",
+            r#"import Core.Output; interface Cnt { function n(): int; } interface Cnt2 extends Cnt { function m(): int; } class Big implements Cnt2 { public constructor() {} public function n(): int { return 4611686018427387904; } public function m(): int { return 1; } } #[Entry(kind: EntryKind.Cli)] function main() -> void { Cnt2 c = new Big(); Output.printLine("before"); Output.printLine("{c.n() * 4}"); }"#,
+        ),
+        (
+            "generic interface",
+            r#"import Core.Output; interface Src<T> { function get(): T; } class Box<T> implements Src<T> { public constructor(public T v) {} public function get(): T { return this.v; } } #[Entry(kind: EntryKind.Cli)] function main() -> void { Src<int> s = new Box(4611686018427387904); Output.printLine("before"); Output.printLine("{s.get() * 4}"); }"#,
+        ),
+        (
+            "trait field",
+            r#"import Core.Output; trait Holds { public int n = 4611686018427387904; } class UsesH { use Holds; public constructor() {} } #[Entry(kind: EntryKind.Cli)] function main() -> void { UsesH u = new UsesH(); Output.printLine("before"); Output.printLine("{u.n * 4}"); }"#,
+        ),
+        (
+            "trait method",
+            r#"import Core.Output; trait Counts { public function t(): int { return 4611686018427387904; } } class UsesT { use Counts; public constructor() {} } #[Entry(kind: EntryKind.Cli)] function main() -> void { UsesT u = new UsesT(); Output.printLine("before"); Output.printLine("{u.t() * 4}"); }"#,
+        ),
+    ] {
+        assert_eq!(
+            pre_fault_stdout(cmd_run_exit(&with_pkg(src))),
+            "before\n",
+            "{label}"
+        );
+        agree_err_php(src);
+    }
+}
+
 /// UNTYPED-CHECKED-OPERAND: `var x = f()?` is not typed from the `Result`'s type arguments. `?` is
 /// duck-typed (DEC-329.3): a program's own `enum Result<E, T>` puts the `Success` payload second, so
 /// reading the first argument made `x + 1` a PHP string concatenation (`411`, not `42`).

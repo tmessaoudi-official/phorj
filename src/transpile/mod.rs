@@ -169,6 +169,10 @@ struct Transpiler {
     class_field_types: HashMap<String, HashMap<String, Type>>,
     /// `class → direct parents` (`extends`), for inherited-field kind lookup (T6b).
     class_parents: HashMap<String, Vec<String>>,
+    /// The other types a method result can come from (INTERFACE-RECEIVER): a class's interfaces and
+    /// used traits, an interface's parent interfaces. Kept apart from `class_parents`, whose readers
+    /// mean classes only (the reverse index, `==` on decimal fields).
+    method_supers: HashMap<String, Vec<String>>,
     /// `type -> every class that extends or implements it`: the REVERSE of `class_parents` plus the
     /// interface edges, so `==` on an interface- or base-typed operand can see its implementers'
     /// decimal fields (DEC-557).

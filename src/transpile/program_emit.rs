@@ -198,7 +198,8 @@ impl Transpiler {
         Ok(())
     }
 
-    /// Multi-package emission (M5 S2c, M5-7): one `namespace …{}` brace-block per package, then a
+    /// Multi-package emission (M5 S2c, M5-7): `namespace …{}` brace-blocks, one per package in name order unless a
+    /// type must follow one in a later-sorting package (CLASS-DECL-ORDER: a package may then span several blocks), then a
     /// nameless `namespace {}` block that bootstraps `\Main\main()` and holds the global `opt!`
     /// helper. A definition's namespace is its mangled prefix (`Acme\Util\compute` ⇒ `Acme\Util`,
     /// `Acme\Geometry\Point` ⇒ `Acme\Geometry`); bare names (the `main` package) land in `Main`. A

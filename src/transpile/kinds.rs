@@ -40,12 +40,12 @@ impl Transpiler {
         {
             return k.clone();
         }
-        if let Some(parents) = self.class_parents.get(class) {
-            for p in parents {
-                let k = self.lookup_method_ret_kind(p, method);
-                if k != OpKind::Other {
-                    return k;
-                }
+        // A method also comes from an interface, a parent interface or a used trait (INTERFACE-RECEIVER).
+        let parents = self.class_parents.get(class).into_iter().flatten();
+        for p in parents.chain(self.method_supers.get(class).into_iter().flatten()) {
+            let k = self.lookup_method_ret_kind(p, method);
+            if k != OpKind::Other {
+                return k;
             }
         }
         OpKind::Other
@@ -57,12 +57,12 @@ impl Transpiler {
         if let Some(k) = self.class_field_kinds.get(class).and_then(|m| m.get(field)) {
             return k.clone();
         }
-        if let Some(parents) = self.class_parents.get(class) {
-            for p in parents {
-                let k = self.lookup_field_kind(p, field);
-                if k != OpKind::Other {
-                    return k;
-                }
+        // A field also comes from a used trait (INTERFACE-RECEIVER).
+        let parents = self.class_parents.get(class).into_iter().flatten();
+        for p in parents.chain(self.method_supers.get(class).into_iter().flatten()) {
+            let k = self.lookup_field_kind(p, field);
+            if k != OpKind::Other {
+                return k;
             }
         }
         OpKind::Other
