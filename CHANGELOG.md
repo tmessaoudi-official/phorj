@@ -11,12 +11,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 `List.sortWith(xs, function(float a, float b): int { return a <=> b; })` over a list holding a NaN aborted `phg run` and
 `phg run --tree-walker` alike (exit 101, a Rust panic: since Rust 1.81 std's sort may panic when the comparator is not a
 total order, and NaN makes `<=>` non-total). PHP's `usort` returns some order. A user comparator, however wrong, must not
-abort `phg`: every `Core.List` sort (`sort`, `sortDescending`, `sortWith`) now runs on a stable merge sort over
-insertion-sorted runs of 16 that cannot panic or loop, and a comparator fault stops further comparator calls. For a
-total order the result is unchanged (a stable sort has one answer); up to 16 elements the comparator now sees the same
-pairs in the same order as `usort` (the earlier element first). Above that, and for a non-total comparator, the order
-can still differ from PHP's (SORT-ALGORITHM-PARITY, PENDING DEC-603). Measured: `bench/micro/spaceshipsort.phg` median
-108.6 → 104.3 ms, 200 natural `List.sort` calls on 5 000 ints 44.4 → 36.0 ms (7 interleaved runs each, same results).
+abort `phg`: every `Core.List` sort (`sort`, `sortDescending`, `sortWith`) now runs on a stable natural merge sort
+(ascending runs, strictly descending runs reversed, short runs extended to 16 by insertion, an ordered pair of runs
+not merged) that cannot panic or loop, and a comparator fault stops further comparator calls. For a
+total order the result is unchanged (a stable sort has one answer), and the comparator gets the earlier element first,
+as `usort` does. Which pairs it sees, and the order of a non-total comparator, can still differ from PHP's: measured 2026-12-06 over 39 inputs, n = 2 to 32: the sequence equals `usort`'s for every already-sorted input up to 16 elements (n - 1 calls on both), for n = 2 and for a shuffled n = 3, and differs for reversed input from n = 3 and for most other inputs (32 reversed: 31 calls natively, 104 on PHP; 32 shuffled: 168 and 138) (SORT-ALGORITHM-PARITY, PENDING DEC-603). Measured against std's sort (interleaved, same results):
+`bench/micro/spaceshipsort.phg` median 93.5 → 91.0 ms, 200 natural `List.sort` calls on 5 000 shuffled ints 46.4 → 41.8
+ms; on 5 000 already-sorted or reversed ints (40 `sortWith` + `sort` rounds) 14.1–14.4 → 14.6–14.7 ms. The first
+version of this fix merged blindly and took 70 ms sorted and 140 ms reversed; it was replaced before landing.
 
 ### Fixed — a read off a generic instance keeps its type argument's operator on the PHP leg (GENERIC-OPERAND-CHECKED-ARITH)
 

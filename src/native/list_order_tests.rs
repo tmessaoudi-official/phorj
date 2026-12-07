@@ -28,6 +28,69 @@ fn stable_order_matches_std_stable_sort_for_a_total_order() {
     }
 }
 
+/// Structured shapes (runs ascending and descending, with ties), where an adaptive sort takes its shortcuts.
+fn shapes(n: usize) -> Vec<(&'static str, Vec<i64>)> {
+    let n64 = n as i64;
+    vec![
+        ("sorted", (0..n64).collect()),
+        ("reversed", (0..n64).rev().collect()),
+        ("reversed-ties", (0..n64).rev().map(|k| k / 3).collect()),
+        ("sawtooth", (0..n64).map(|k| k % 37).collect()),
+        ("down-sawtooth", (0..n64).map(|k| 36 - k % 37).collect()),
+        ("organ-pipe", (0..n64).map(|k| k.min(n64 - 1 - k)).collect()),
+        ("constant", vec![5; n]),
+    ]
+}
+
+#[test]
+fn stable_order_matches_std_stable_sort_on_structured_shapes() {
+    for n in [0, 1, 2, 3, 15, 16, 17, 31, 33, 100, 257, 1000] {
+        for (shape, keys) in shapes(n) {
+            let xs: Vec<Value> = keys.iter().map(|k| Value::Int(*k)).collect();
+            let mut want: Vec<usize> = (0..n).collect();
+            want.sort_by_key(|&i| keys[i]);
+            assert_eq!(stable_order(&xs, natural_cmp), want, "{shape} n={n}");
+        }
+    }
+}
+
+/// SORTWITH-PANIC follow-up (6C, 2026-12-06): an already-ordered or reversed list costs about one comparator
+/// call per element, as with std's adaptive sort; the first version ran every merge pass and was 5-10x slower
+/// on such input (`sortWith` over 5 000 ints: 14 ms with std, 70 ms sorted and 140 ms reversed).
+#[test]
+fn stable_order_is_linear_on_sorted_and_reversed_input() {
+    let n = 5000;
+    // Blocks of 16, each reversed but ascending across blocks: every run is in order against the next, so
+    // only the merge skip keeps this linear.
+    let blocks: Vec<i64> = (0..n as i64).map(|k| 16 * (k / 16) + 15 - k % 16).collect();
+    let cases = shapes(n)
+        .into_iter()
+        .take(2)
+        .chain([("block-reversed", blocks)]);
+    for (shape, keys) in cases {
+        let xs: Vec<Value> = keys.iter().map(|k| Value::Int(*k)).collect();
+        let mut calls = 0usize;
+        stable_order(&xs, |a, b| {
+            calls += 1;
+            natural_cmp(a, b)
+        });
+        assert!(
+            calls < 2 * n,
+            "{shape}: {calls} comparator calls for {n} elements"
+        );
+    }
+    // An ordered list asks about each adjacent pair exactly once (n - 1 calls), as `usort` does.
+    for n in [2, 3, 16, 17, 100] {
+        let xs: Vec<Value> = (0..n as i64).map(Value::Int).collect();
+        let mut calls = 0usize;
+        stable_order(&xs, |a, b| {
+            calls += 1;
+            natural_cmp(a, b)
+        });
+        assert_eq!(calls, n - 1, "sorted n={n}");
+    }
+}
+
 /// A boxed comparator, so one test can try several.
 type Cmp = dyn FnMut(&Value, &Value) -> Ordering;
 

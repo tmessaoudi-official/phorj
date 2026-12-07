@@ -28,53 +28,85 @@ pub(super) fn natural_cmp(a: &Value, b: &Value) -> Ordering {
     }
 }
 
-/// Insertion-sorted run length before the merge passes.
+/// The shortest run: a natural run shorter than this is extended by insertion before merging.
 const RUN: usize = 16;
 
-/// The stable ascending order of `xs` under `cmp`, as indices into `xs` — a bottom-up merge sort over
-/// insertion-sorted runs. It cannot panic or loop whatever `cmp` answers: every loop is bounded by an
-/// index, and `cmp` only ever chooses which of two in-bounds indices moves first. The comparator always
-/// receives the EARLIER element first (`cmp(earlier, later) == Greater` ⇒ they swap), the argument order
-/// PHP's `usort` uses. Sorting indices moves `usize`s, never `Value`s; the caller clones each element
-/// once, as the old `(**xs).clone()` did.
+/// The stable ascending order of `xs` under `cmp`, as indices into `xs`: a natural merge sort. It splits
+/// the input into runs (ascending, or STRICTLY descending and then reversed, so no tie is reordered),
+/// extends each short run to [`RUN`] by insertion, and merges adjacent runs pairwise until one remains,
+/// skipping a merge whose left tail is not greater than its right head. An already-ordered or reversed
+/// list thus costs about one comparator call per element, as with std's adaptive sort.
+///
+/// It cannot panic or loop whatever `cmp` answers: every loop is bounded by an index, and `cmp` only
+/// ever chooses which of two in-bounds indices moves first, so the result is always a permutation. The
+/// comparator always receives the EARLIER element first, the argument order PHP's `usort` uses (which
+/// pairs it sees still differs from `usort`: SORT-ALGORITHM-PARITY). Sorting indices moves `usize`s,
+/// never `Value`s; the caller clones each element once.
 pub(super) fn stable_order(
     xs: &[Value],
     mut cmp: impl FnMut(&Value, &Value) -> Ordering,
 ) -> Vec<usize> {
     let n = xs.len();
     let mut a: Vec<usize> = (0..n).collect();
-    for start in (0..n).step_by(RUN) {
-        let end = (start + RUN).min(n);
-        for i in start + 1..end {
-            let mut j = i;
-            while j > start && cmp(&xs[a[j - 1]], &xs[a[j]]) == Ordering::Greater {
+    let mut gt = |a: &[usize], i: usize, j: usize| cmp(&xs[a[i]], &xs[a[j]]) == Ordering::Greater;
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut start = 0;
+    while start < n {
+        let mut end = start + 1;
+        if end < n && gt(&a, start, end) {
+            while end + 1 < n && gt(&a, end, end + 1) {
+                end += 1;
+            }
+            end += 1;
+            a[start..end].reverse();
+        } else if end < n {
+            // The first pair is already known to be in order: never ask the comparator twice.
+            end += 1;
+            while end < n && !gt(&a, end - 1, end) {
+                end += 1;
+            }
+        }
+        // Extend a short run by insertion (stable: an element moves left only past a STRICTLY greater one).
+        let target = (start + RUN).min(n);
+        while end < target {
+            let mut j = end;
+            while j > start && gt(&a, j - 1, j) {
                 a.swap(j - 1, j);
                 j -= 1;
             }
+            end += 1;
         }
+        runs.push((start, end));
+        start = end;
     }
     let mut b = vec![0usize; n];
-    let mut width = RUN;
-    while width < n {
-        for lo in (0..n).step_by(2 * width) {
-            let mid = (lo + width).min(n);
-            let hi = (lo + 2 * width).min(n);
-            let (mut i, mut j) = (lo, mid);
-            for slot in &mut b[lo..hi] {
-                // Take the right run's head only when the left one is STRICTLY greater: ties keep the
-                // earlier element first (stability).
-                let right = i == mid || (j < hi && cmp(&xs[a[i]], &xs[a[j]]) == Ordering::Greater);
-                if right {
-                    *slot = a[j];
-                    j += 1;
-                } else {
-                    *slot = a[i];
-                    i += 1;
+    while runs.len() > 1 {
+        let mut merged = Vec::with_capacity(runs.len().div_ceil(2));
+        for pair in runs.chunks(2) {
+            let (lo, mid) = pair[0];
+            let hi = pair.get(1).map_or(mid, |r| r.1);
+            // One run left over, or already in order: copy it across unchanged.
+            if hi == mid || !gt(&a, mid - 1, mid) {
+                b[lo..hi].copy_from_slice(&a[lo..hi]);
+            } else {
+                let (mut i, mut j) = (lo, mid);
+                for slot in &mut b[lo..hi] {
+                    // Take the right run's head only when the left one is STRICTLY greater: ties keep the
+                    // earlier element first (stability).
+                    let right = i == mid || (j < hi && gt(&a, i, j));
+                    if right {
+                        *slot = a[j];
+                        j += 1;
+                    } else {
+                        *slot = a[i];
+                        i += 1;
+                    }
                 }
             }
+            merged.push((lo, hi));
         }
         std::mem::swap(&mut a, &mut b);
-        width *= 2;
+        runs = merged;
     }
     a
 }
