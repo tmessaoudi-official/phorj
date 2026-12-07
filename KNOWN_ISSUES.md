@@ -501,7 +501,10 @@ Output.printLine("{a == b}");   // false on the VM and the tree-walker, true on 
 [Verified 2026-12-07 on the release binary and `/usr/bin/php8.6 -n`.] A kind that holds a `decimal` takes PHP's loose
 `==` (DEC-557: it makes `1.50d == 1.5d` true), and PHP compares two numeric strings as FLOATS, so digits past a double's
 precision are lost; the integer part above 2^53 likewise. The same loose comparison now serves the list searches
-(LIST-CONTAINS-INSTANCES), so `List.contains([a], b)` is `true` on PHP as well. The twin of DECIMAL-ORDER, whose entry
+(LIST-CONTAINS-INSTANCES), so `List.contains([a], b)` is `true` on PHP as well. That case is NEW in the searches: their
+old strict search compared the two strings byte for byte, right for two decimals of the same scale and wrong for
+`1.50d` against `1.5d`; the change traded the narrow case for the common one, so the Q-0908-3 ruling covers the list
+searches as well as `==`. The twin of DECIMAL-ORDER, whose entry
 had said equality was not affected. The fix is the same: compare decimals with `bccomp` in a helper, which is the
 Invariant 16 trade banked as Q-0908-3, so this waits on that ruling.
 

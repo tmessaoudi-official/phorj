@@ -5843,6 +5843,35 @@ function has<T>(List<T> xs, T v): bool { return List.contains(xs, v); }
     );
 }
 
+/// LIST-CONTAINS-INSTANCES, the other structural kinds: an enum variant is a class on the PHP leg, so
+/// strict `in_array` was identity there too (`[new Color.Red()]` did not contain `new Color.Red()`),
+/// and tuples and nested lists take the same `__phorj_eq` path; the pipe form reaches the same lowering.
+#[test]
+fn list_searches_on_enums_tuples_and_nested_lists_agree() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.List;
+import Core.Map;
+enum Color { Red, Green, Blue }
+enum Shape { Circle(int r), Square(int s) }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    List<Color> cs = [new Color.Red(), new Color.Green(), new Color.Red()];
+    Output.printLine("unit {List.contains(cs, new Color.Green())} {List.contains(cs, new Color.Blue())} {List.indexOf(cs, new Color.Red()) ?? -1} {List.lastIndexOf(cs, new Color.Red()) ?? -1} {List.length(List.unique(cs))} {List.length(List.difference(cs, [new Color.Red()]))}");
+    List<Shape> ss = [new Shape.Circle(1), new Shape.Square(2), new Shape.Circle(1)];
+    Output.printLine("payload {List.contains(ss, new Shape.Square(2))} {List.contains(ss, new Shape.Square(3))} {List.lastIndexOf(ss, new Shape.Circle(1)) ?? -1} {List.length(List.intersection(ss, [new Shape.Circle(1)]))}");
+    Map<string, Color> mc = ["a" => new Color.Red()];
+    Output.printLine("map {Map.containsValue(mc, new Color.Red())} {Map.containsValue(mc, new Color.Blue())}");
+    List<(int, string)> ts = [(1, "a"), (2, "b")];
+    List<List<int>> ns = [[1, 2], [3]];
+    Output.printLine("tuple {List.indexOf(ts, (2, "b")) ?? -1} {List.contains(ts, (2, "c"))} nested {List.contains(ns, [3])} {List.contains(ns, [2, 1])}");
+    bool p = ss |> List.contains(%, new Shape.Circle(1));
+    Output.printLine("pipe {p}");
+}"#,
+        "unit true false 0 2 2 1\npayload true false 2 2\nmap true false\ntuple 1 false nested true false\npipe true\n",
+        "list searches on enums, tuples and nested lists",
+    );
+}
+
 /// LIST-CONTAINS-INSTANCES: the comparison is chosen from the kinds. Scalars and strings keep PHP's
 /// strict search byte for byte (no helper, no loop); a decimal list compares with `==` (mode 1) and an
 /// instance list with `__phorj_eq` (mode 2).
