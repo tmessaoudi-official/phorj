@@ -10908,6 +10908,42 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
     }
 }
 
+/// The two shapes DECOMPOSED-PARENT-TRAITS's fix left open, pinned on the native legs: a `protected` trait static
+/// owned by a decomposed parent, named from a multi-parent child (PHP `Cannot access protected property A::$s`,
+/// PENDING DEC-611), and a hooked trait reached through two parents (PHP rejects the composition,
+/// MI-TRANSPILE-COMPOSITION). Move each to the three-leg test above once its PHP leg is fixed or ruled.
+#[test]
+fn decomposed_trait_open_shapes_agree_on_the_native_legs() {
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "trait T { protected static int s = 3; } \
+             open class A { use T; static function get(): int { return A.s; } } open class B {} class M extends A, B {} ",
+            "Output.printLine(\"{M.get()}\");",
+            "3\n",
+            "dpt_open_protected_trait_static",
+        ),
+        (
+            "trait T { int label { get => 7; } } open class A { use T; } open class B { use T; } class C extends A, B {} ",
+            "C c = new C(); Output.printLine(\"{c.label} {c.label}\");",
+            "7 7\n",
+            "dpt_open_hooked_trait_two_parents",
+        ),
+    ];
+    for (decls, body, expected, label) in cases {
+        let src = with_pkg(&format!(
+            "import Core.Output; {decls}#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}"
+        ));
+        let tree = cmd_treewalk(&src);
+        let vm = cmd_run(&src);
+        assert_eq!(tree, vm, "interp vs VM for {label}");
+        assert_eq!(
+            tree.unwrap_or_else(|e| panic!("{label}: {e}")),
+            *expected,
+            "{label}"
+        );
+    }
+}
+
 /// Item 2: a static field read or written through a subclass is the declaring class's ONE slot, as in
 /// PHP (spec "Comprehensive statics", Area A: statics are inherited, resolved to the declaring class,
 /// the most-derived owner first). A redeclaring subclass keeps its own slot; a trait's static stays a

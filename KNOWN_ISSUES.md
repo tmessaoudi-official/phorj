@@ -288,8 +288,7 @@ Found probing DECOMPOSED-PARENT-TRAITS. `trait T { static mutable int s = 0; fun
 return T.s; } } class U { use T; }`, then `u.bump()` twice and `U.s`: VM `1 2 0` (a slot on the trait, apart from
 `U`'s copy), tree-walker `no static field s on T`, PHP `Undefined variable $T` and a blank line; `T.s` read from `main`
 gives VM `1`, the same tree-walker fault and PHP warning [Verified: release `phg` at 523c1eac plus this plan's change,
-PHP 8.6, probes p16/p25/p26]. `phg check` accepts both. PHP has deprecated a static accessed on a trait directly since
-8.1, and inside a trait `self::$s` names the using class's copy. Which meaning `T.s` takes (the using class's copy,
+PHP 8.6, probes p16/p25/p26]. `phg check` accepts both. PHP deprecates a static accessed on a trait directly (8.6: `Accessing static trait property T::$s is deprecated, it should only be accessed on a class using the trait`), and inside a trait `self::$s` names the using class's copy. Which meaning `T.s` takes (the using class's copy,
 a check error, or one trait-wide slot) is a language decision: PENDING DEC-612. A trait's static methods named the same
 way are not probed [Unverified].
 

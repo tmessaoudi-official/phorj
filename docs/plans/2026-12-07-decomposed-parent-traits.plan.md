@@ -1,7 +1,7 @@
 # DECOMPOSED-PARENT-TRAITS — a multi-parent class and its parents keep their `use`d traits in PHP
 
-Defect: KNOWN_ISSUES DECOMPOSED-PARENT-TRAITS (P1, table A), row 4c's close round 3; also the trait half of
-MI-TRANSPILE-COMPOSITION (rows 2 and 3 of its table). Defects first (DEC-578).
+Defect: KNOWN_ISSUES DECOMPOSED-PARENT-TRAITS (P1, table A), row 4c's close round 3; also the trait rows of
+MI-TRANSPILE-COMPOSITION (row 2 closed; row 3, a hooked trait through two parents, is now a PHP composition error). Defects first (DEC-578).
 
 <!-- progress-block v1 -->
 | # | Step | State | Evidence | Files |
@@ -10,7 +10,7 @@ MI-TRANSPILE-COMPOSITION (rows 2 and 3 of its table). Defects first (DEC-578).
 | 2 | Red differential test, every shape | done | red on PHP: `Call to undefined method M::hi()` (dpt_parent_uses_trait) | tests/differential.rs |
 | 3 | Fix: the decomposed `trait T<C>` and the multi-parent class `use` the class's own traits, with their clauses | done | 19 cases green on PHP 8.6 and 8.5; mutants M1-M5 each reddened | src/transpile/classes_synth.rs src/transpile/trait_clauses.rs src/transpile/program_emit.rs |
 | 4 | The protected trait static (second half): fix or PENDING ladder question | blocked | PENDING DEC-611 | docs/research/full-audit/raw/C-decisions.md |
-| 5 | PHP 8.5 floor, mutants, records, gate, commit, push | doing | — | KNOWN_ISSUES.md docs/plans/SLICE-STATE.md CHANGELOG.md |
+| 5 | PHP 8.5 floor, mutants, records, gate, commit, push | done | "fix: a multi-parent class and its parents keep their traits in PHP (DECOMPOSED-PARENT-TRAITS)" | KNOWN_ISSUES.md docs/plans/SLICE-STATE.md CHANGELOG.md |
 <!-- /progress-block -->
 
 ## Cause
@@ -56,7 +56,14 @@ still pass after the fix (the `insteadof` clause from `build_trait_clauses` cove
 - The dispatch now decomposes a multi-parent class that is itself a parent (p21: `Trait "TA" not found`).
 - Mutants: M1 (no trait sources in the clauses), M2 (no own traits in the `use` list), M3 (every source named
   `T<x>`), M4 (the old dispatch order), M5 (the decomposed trait without collision clauses): each reddened the new test.
+- 6C round 1 probes, the release binary with the fix, PHP 8.6 and 8.5: a decomposed multi-parent parent with a promoted
+  parent constructor, a field initializer, a static, its own constructor and a `parent(P).m()` call (q1, q2); a trait
+  constructor through a decomposed parent (q3); a trait static reached through two parents (q4); a trait's computed
+  static (q5): all agree on the three legs. The whole p-set on 8.5 fails only on the recorded open shapes (p6, p8,
+  p16, p25, p26).
 - Recorded, not fixed: p6 (DEC-611), p8 (MI-TRANSPILE-COMPOSITION, now a composition fatal), p16/p25/p26
   (TRAIT-STATIC-BY-TRAIT-NAME, DEC-612).
 
 ## Decisions Log
+- [2026-12-07 05:51] ASSUMED (review): Compose a decomposed class's own traits inside its T<name> (nested), not in the concrete class and the multi-parent class (flattened) — because PHP gives a trait's own members precedence over the traits it uses, so a class overriding its trait's method needs no clause; probed on 8.6 and 8.5. Cost: a hooked trait reached through two parents is a PHP composition error (MI-TRANSPILE-COMPOSITION row 3, open). Alternatives: flatten every trait (needs an insteadof clause for every own override); flatten only hooked traits.
+- [2026-12-07 05:51] ASSUMED (review): Fix in the same change the dispatch of a multi-parent class that is itself a parent (decompose it first) — because the probe p21 showed it had no I<A>/T<A> (every such program failed with Trait TA not found, so no working PHP output can regress), and the shared clause builder is what it needed. Alternative: record it as its own defect and leave it.
