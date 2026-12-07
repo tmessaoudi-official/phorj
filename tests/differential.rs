@@ -11324,6 +11324,31 @@ fn a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg() {
             "init z\nb5\n1 2 3 4\n",
             "pcc_named_ancestor_in_a_diamond_initializes_each_class_once",
         ),
+        (
+            "function mark(string s): int { Output.printLine(\"init {s}\"); return 1; } \
+             open class A { int a = mark(\"a\"); constructor(int x) { Output.printLine(\"a{x}\"); } } \
+             open class B { int b = mark(\"b\"); constructor(int x) { Output.printLine(\"b{x}\"); } } \
+             class C extends A, B { constructor() { parent(A).constructor(1); parent(B).constructor(2); } } ",
+            "C c = new C(); Output.printLine(\"ok\");",
+            "init a\na1\ninit b\nb2\nok\n",
+            "pcc_each_parent_forwarded_initializes_once_before_its_body",
+        ),
+        (
+            "open class A { mutable int a = 5; constructor(int x) { this.a = x; } } \
+             open class B { int b = 3; constructor(int x) { Output.printLine(\"b{x}\"); } } \
+             class C extends A, B { constructor() { parent(A).constructor(1); parent(B).constructor(2); } } ",
+            "C c = new C(); Output.printLine(\"{c.a} {c.b}\");",
+            "b2\n1 3\n",
+            "pcc_a_later_forward_keeps_an_earlier_bodys_write",
+        ),
+        (
+            "open class A { constructor(int x) { Output.printLine(\"a{x}\"); } } \
+             open class B { int b = 3; constructor(int x) { Output.printLine(\"b{x}\"); } } \
+             class C extends A, B { constructor() { parent(A).constructor(1); } } ",
+            "C c = new C(); Output.printLine(\"{c.b}\");",
+            "a1\n3\n",
+            "pcc_a_parent_no_forward_names_is_still_initialized",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(

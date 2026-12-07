@@ -71,31 +71,40 @@ pub(super) fn resolve_target(lexical: &str, ancestor: Option<&str>, snap: &Snap)
     }
 }
 
-/// The ancestors of `lexical` whose initializers a forward to `target` must still run, base-first in
-/// `extends` order: every ancestor of `lexical`, through every parent, that the construction of
-/// `target` does not initialize itself (`target` and all of its ancestors). A named-ancestor forward
-/// skips those classes' constructors, never their initializers (DEC-575): the middle of the chain, and
-/// under multiple inheritance a parent's other branches too. Empty for a direct parent.
-pub(super) fn between(lexical: &str, target: &str, snap: &Snap) -> Vec<String> {
-    fn post_order(class: &str, snap: &Snap, out: &mut Vec<String>) {
+/// The ancestors whose initializers the forwards of one constructor (written in `lexical`, to
+/// `targets`) must run besides each target's own chain, base-first in `extends` order: every ancestor of
+/// `lexical` that no target's construction initializes (a target and all of its ancestors). A
+/// named-ancestor forward skips the constructors it passes, never their initializers (DEC-575); under
+/// multiple inheritance that takes in a skipped class's other branches, and a direct parent no forward
+/// names. Empty when the forwards cover every ancestor (one direct parent; each parent of a
+/// multi-parent class forwarded to in turn).
+pub(super) fn skipped_inits(lexical: &str, targets: &[String], snap: &Snap) -> Vec<String> {
+    let covered: Vec<String> = targets
+        .iter()
+        .flat_map(|t| ancestors(t, snap).into_iter().chain([t.clone()]))
+        .collect();
+    let mut out = ancestors(lexical, snap);
+    out.retain(|c| !covered.contains(c));
+    out
+}
+
+/// Every ancestor of `class`, base-first in `extends` order (a post-order walk), each once.
+fn ancestors(class: &str, snap: &Snap) -> Vec<String> {
+    fn walk(class: &str, snap: &Snap, out: &mut Vec<String>) {
         for p in snap
             .get(class)
             .map(|c| c.extends.as_slice())
             .unwrap_or_default()
         {
             if !out.contains(p) {
-                post_order(p, snap, out);
+                walk(p, snap, out);
                 out.extend([p.clone()]);
             }
         }
     }
-    let mut covered = Vec::new();
-    post_order(target, snap, &mut covered);
-    covered.extend([target.to_string()]);
-    let mut all = Vec::new();
-    post_order(lexical, snap, &mut all);
-    all.retain(|c| !covered.contains(c));
-    all
+    let mut out = Vec::new();
+    walk(class, snap, &mut out);
+    out
 }
 
 /// The classes whose constructor bodies a construction of `target` runs, in order: the same walk as

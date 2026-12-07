@@ -154,6 +154,22 @@ is right is a language question, recorded PENDING as DEC-573 (Invariant 15); **R
 is never a field, so `k` is the function on every leg** — queued as plan row 4g. Workaround until then: rename the
 function or the field.
 
+## FORWARD-MULTI-TARGET — several forwards in one constructor: a skipped class initialized twice, or a parent never (found 2026-12-07)
+
+Found at the 6C of NAMED-ANCESTOR-SKIPPED-INITS (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`, step 8). A
+forward initializes the target's chain, then every ancestor that no forward of its constructor names (the classes it
+skips). The lowering is static, so it cannot know which forwards one construction runs. Two shapes are left, both on
+every leg alike [Verified: release `phg` with step 8, PHP 8.6, probes p3 and p6]:
+- two forwards through one skipped class: `open class A { int a = mark("a"); constructor(int x) {…} } open class B { int b = mark("b"); constructor(int x) {…} } open class C extends A, B { int c = mark("c"); constructor() {…} } class D extends C { constructor() { parent(A).constructor(1); parent(B).constructor(2); } }`, then `new D()`, prints `init a`, `init c`, `a1`, `init b`,
+  `init c`, `b2`: `C`'s initializers run once per forward (`C`'s constructor never runs, so no body's write is lost, but
+  a write the forwarding constructor makes between the two forwards would be);
+- forwards to different parents on exclusive branches: `class C extends A, B { constructor(bool f) { if (f) {
+  parent(A).constructor(1); } else { parent(B).constructor(2); } } }` with `B { int b = 3; … }`, then `new C(true)` and
+  `c.b`: `no field b on C` (PHP `Typed property C::$b must not be accessed before initialization`); each branch counts the
+  other's target as initialized. Pre-existing: every version before step 8 faulted here too.
+
+What a constructor with several forwards means is a language question: PENDING DEC-613.
+
 ## TRACE-FRAME-NAMES — three stack-trace frame-name forms differ between the native legs (found 2026-10-26)
 
 Found by row 4b's close panel (rounds 2 and 3, correctness lens); all three predate the row and change no output, fault kind,
@@ -162,7 +178,10 @@ message or exit code — only the frame names in the trace. (1) A fault inside a
 (`get => this.name`) overflows the stack on both legs, with different frame names in the trace; PHP reads the stored
 value there instead, which is HOOK-SELF-ACCESS (PENDING DEC-608). (3) A fault inside a get
 hook reports the hook's line and a `Sub::name$get` frame on the VM, the caller's line and no hook frame on the
-tree-walker (round 3, correctness lens; the exact-class path too). Owner: plan row 9 (the craftsmanship batch), with
+tree-walker (round 3, correctness lens; the exact-class path too). (4) Since PARENT-CTOR-AS-CALL (2026-12-07), a fault
+inside a forwarded parent constructor shows the lowering's synthesized method as a frame, named `A::__phorj_ctorbody_A`
+on the VM and `D::__phorj_ctorbody_A` on the tree-walker, above `D::new` (before, only `D::new`); PHP's trace shows
+`A->__phorj_ctorbody_A(0)` [Verified: probe p5, 2026-12-07]. Owner: plan row 9 (the craftsmanship batch), with
 DISASSEMBLE-OVERLOAD-ORDER.
 
 ## DISASSEMBLE-OVERLOAD-ORDER — `phg disassemble` numbers overload sets nondeterministically (found 2026-10-26)

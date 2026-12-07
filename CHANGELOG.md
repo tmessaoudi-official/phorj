@@ -12,9 +12,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 `new D()` then `d.c` stopped with a missing-field fault (`no field c on D`) on every leg (PHP: `Typed property C::$c must not be accessed
 before initialization`); so did `parent(A).constructor(1)` when the second parent `B` (or its own parent) declares a
 field. A forward to a named ancestor skips the constructors of the classes it passes, never their initializers
-(DEC-575); only the classes on the first-parent chain were initialized. Now every ancestor that the target's own
-construction does not initialize is initialized, base-first in `extends` order, each once (a diamond's shared base
-too).
+(DEC-575); only the classes on the first-parent chain were initialized. Now every ancestor that no forward of the
+constructor names is initialized, base-first in `extends` order, after the target's own (a diamond's shared base once),
+and a parent of a multi-parent class that no forward names is initialized too (it used to stay unset). Still open, both
+on every leg: two forwards through one skipped class run its initializers twice, and forwards to different parents on
+exclusive branches leave the other parent unset (FORWARD-MULTI-TARGET, a pending language question).
 
 ### Fixed — `parent.constructor(…)` runs the parent's constructor as its own call (PARENT-CTOR-AS-CALL)
 

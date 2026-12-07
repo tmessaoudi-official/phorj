@@ -19,6 +19,7 @@
 //! `E-PARENT-CTOR-STMT`/`-OUTSIDE`), so every occurrence is reachable here and the backends never see
 //! a `ParentCall{method:"constructor"}`.
 
+mod forward;
 mod snap;
 mod synth;
 
@@ -27,7 +28,8 @@ use crate::ast::{
     Program, Stmt,
 };
 use crate::token::Span;
-use snap::{between, plan_owners, resolve_target, snapshot, Snap};
+use forward::build_inline;
+use snap::{skipped_inits, snapshot, Snap};
 use std::collections::BTreeMap;
 use synth::{assign_this, ctor_method, is_promoted, plain_param};
 
@@ -48,6 +50,10 @@ struct Cx<'a> {
     snap: &'a Snap,
     /// Each method a call needs, with the first call site's span.
     needed: BTreeMap<(Kind, String), Span>,
+    /// While a constructor body is scanned (first pass): the forward targets found, nothing rewritten.
+    targets: Option<Vec<String>>,
+    /// The constructor body being lowered: what its forwards initialize besides each target's chain.
+    skipped: Vec<String>,
 }
 
 /// Inline every `parent.constructor(…)` forwarding statement (B1b). Returns the rewritten program.
@@ -66,13 +72,15 @@ pub fn inline_parent_ctors(mut program: Program) -> Program {
     let mut cx = Cx {
         snap: &snap,
         needed: BTreeMap::new(),
+        targets: None,
+        skipped: Vec::new(),
     };
     for item in &mut program.items {
         if let Item::Class(c) = item {
             let lexical = c.name.clone();
             for m in &mut c.members {
                 if let ClassMember::Constructor { body, .. } = m {
-                    inline_stmts(body, &lexical, &mut cx);
+                    lower_ctor_body(body, &lexical, &mut cx);
                 }
             }
         }
@@ -110,7 +118,7 @@ pub fn inline_parent_ctors(mut program: Program) -> Program {
             }
             Kind::Body => {
                 let (ps, mut body) = snap[class].own_ctor.clone().expect("plan_owners: own ctor");
-                inline_stmts(&mut body, class, &mut cx);
+                lower_ctor_body(&mut body, class, &mut cx);
                 (ps.iter().map(plain_param).collect(), body)
             }
         };
@@ -128,6 +136,16 @@ pub fn inline_parent_ctors(mut program: Program) -> Program {
         }
     }
     program
+}
+
+/// Lower one constructor body written in `lexical`: a first pass finds every forward's target (so the
+/// classes no target initializes are known, [`skipped_inits`]), the second rewrites each forward.
+fn lower_ctor_body(body: &mut [Stmt], lexical: &str, cx: &mut Cx) {
+    cx.targets = Some(Vec::new());
+    inline_stmts(&mut body.to_vec(), lexical, cx);
+    let targets = cx.targets.take().unwrap_or_default();
+    cx.skipped = skipped_inits(lexical, &targets, cx.snap);
+    inline_stmts(body, lexical, cx);
 }
 
 /// Rewrite every statement-position `parent.constructor(…)` within `stmts` (and nested bodies). The
@@ -209,105 +227,5 @@ fn inline_stmt(s: &mut Stmt, lexical: &str, cx: &mut Cx) {
             else_block: None, ..
         }
         | crate::stmt_leaves!() => {}
-    }
-}
-
-/// Build the block that replaces `parent.constructor(args)` written in `lexical`: resolve the target
-/// (direct parent, or the named `ancestor`), evaluate every argument once into a temp, then, as calls
-/// so each runs in its own class's scope (PHP's `private`), promote, run the forwarded initializers,
-/// and run each owner body of the target's plan. Returns an empty block when there is nothing to run
-/// (a no-op forward, checker-validated to take no arguments).
-fn build_inline(
-    lexical: &str,
-    ancestor: Option<&str>,
-    args: &[Expr],
-    cx: &mut Cx,
-    span: Span,
-) -> Stmt {
-    let snap = cx.snap;
-    let Some(target) = resolve_target(lexical, ancestor, snap) else {
-        return Stmt::Block(Vec::new(), span);
-    };
-    let owners = plan_owners(&target, snap);
-    let entries: Vec<(&str, &[CtorParam], bool)> = owners
-        .iter()
-        .map(|o| {
-            let (params, body) = snap[o].own_ctor.as_ref().expect("plan_owners: own ctor");
-            (o.as_str(), params.as_slice(), !body.is_empty())
-        })
-        .collect();
-    let params: Vec<&CtorParam> = entries.iter().flat_map(|e| e.1).collect();
-    let temp = |i: usize| format!("__phorj_pc{}_{i}", span.start);
-    let mut out: Vec<Stmt> = Vec::new();
-    // (1) each argument, once and in order, into a temp typed by the parameter it feeds (a let-init
-    //     reads the forwarding scope, so `parent.constructor(x)` with a parent param `x` is correct).
-    for (i, (p, arg)) in params.iter().zip(args).enumerate() {
-        out.extend([Stmt::VarDecl {
-            ty: p.ty.clone(),
-            name: temp(i),
-            init: arg.clone(),
-            mutable: false,
-            span,
-        }]);
-    }
-    let ident = |i: usize| Expr::Ident(temp(i), span);
-    let mut ranges = Vec::new();
-    let mut first = 0;
-    for (_, ps, _) in &entries {
-        ranges.extend(std::iter::once(first..first + ps.len()));
-        first += ps.len();
-    }
-    // (2) each owner's promoted parameters, in plan order.
-    for ((owner, _, _), own) in entries.iter().zip(&ranges) {
-        let promoted: Vec<Expr> = own
-            .clone()
-            .filter(|&i| is_promoted(params[i]))
-            .map(ident)
-            .collect();
-        if !promoted.is_empty() {
-            out.extend([cx.call(Kind::Promote, owner, promoted, span)]);
-        }
-    }
-    // (3) initialize the forwarded ancestors (DEC-585): the target's chain, base-first, stopping at a
-    //     class whose own constructor forwards (its body initializes what lies above it); then any
-    //     class between the target and `lexical` (a named-ancestor forward skips their constructors,
-    //     never their initializers: DEC-575).
-    for k in snap[&target]
-        .init_chain
-        .iter()
-        .chain(&between(lexical, &target, snap))
-    {
-        if !snap[k].field_inits.is_empty() {
-            out.extend([cx.call(Kind::Init, k, Vec::new(), span)]);
-        }
-    }
-    // (4) each owner body with a statement, in plan order.
-    for ((owner, _, has_body), own) in entries.iter().zip(ranges) {
-        if *has_body {
-            out.extend([cx.call(Kind::Body, owner, own.map(ident).collect(), span)]);
-        }
-    }
-    Stmt::Block(out, span)
-}
-
-impl Cx<'_> {
-    /// `this.__phorj_ctor<kind>_<class>(args);`, recording that the method is needed.
-    fn call(&mut self, kind: Kind, class: &str, args: Vec<Expr>, span: Span) -> Stmt {
-        self.needed.entry((kind, class.to_string())).or_insert(span);
-        Stmt::Expr(
-            Expr::Call {
-                callee: Box::new(Expr::Member {
-                    object: Box::new(Expr::This(span)),
-                    name: ctor_method(kind, class),
-                    safe: false,
-                    sep: crate::ast::MemberSep::Dot,
-                    span,
-                }),
-                args,
-                type_args: Vec::new(),
-                span,
-            },
-            span,
-        )
     }
 }

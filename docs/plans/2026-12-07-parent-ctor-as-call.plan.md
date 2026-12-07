@@ -78,7 +78,20 @@ Found with them, separate root (the checker): PARENT-CTOR-DEFAULT-ARGS, `parent.
   `pcc_named_ancestor_in_a_diamond_initializes_each_class_once`, the last with a printing initializer), red before
   the fix (`no field a on D`), green on PHP 8.6 and 8.5; mutants B1 (no subtraction of the target's set: the diamond
   base initialized twice) and B2 (first parent only) each redden it.
+  Correction (step 8): step 7's set started from the forwarding class, so it took in that class's OTHER direct parents;
+  `class C extends A, B` forwarding to `A` then to `B` re-ran `A`'s initializers after `A`'s body (`c.a` printed the
+  initializer's `5` for the body's `1`, every leg). Its commit message's "a direct-parent forward still gives none" was
+  false for a multi-parent class.
+- Step 8 (6C of step 7): the set belongs to the constructor, not to one forward. `lower_ctor_body` scans the body once
+  for every forward's target, then `skipped_inits(lexical, targets)` gives every ancestor that no target's
+  construction initializes, base-first; each forward runs its target's chain, then that set. Exact for one forward, for
+  each parent of a multi-parent class forwarded in turn, and for a parent no forward names (it is now initialized:
+  `pcc_a_parent_no_forward_names_is_still_initialized`, which faulted before step 7). Two shapes stay wrong on every
+  leg and are recorded, not decided: FORWARD-MULTI-TARGET (PENDING DEC-613). `build_inline` and `Cx::call` moved to
+  `forward.rs` (Invariant 13: `mod.rs` was past the soft cap). Mutants B1 (no subtraction), B2 (first parent only)
+  and B3 (each forward subtracts only its own target) each redden the test; green on PHP 8.6 and 8.5.
 
 ## Decisions Log
 - [2026-12-07 06:42] ASSUMED (review): Lowering shape: parent.constructor(…) becomes argument temps, promotions, initializers, then one call per owner body of the target's constructor plan to a synthesized protected __phorj_ctorbody_<Owner> method — because the objective test is that the forwarded body means what it means under new A(…): its own parameters, locals, return and parent, and the target's whole plan; a call is the only shape that gives all four on every leg (the splice fails three of them). Trade: the generated PHP carries one protected method per forwarded owner and one call per forward; reflection hides it. Alternatives: keep the splice and rename every local and parameter per owner (fixes the PHP scope leak only, not return or parent), an immediately-invoked closure per body in PHP only (fixes PHP, not the native legs' return and parent).
 - [2026-12-07 07:45] ASSUMED (review): NAMED-ANCESTOR-SKIPPED-INITS: a named-ancestor forward initializes every ancestor of the forwarding class that the target's own construction does not (target and all its ancestors), base-first in extends order, each once — because DEC-575 rules that such a forward skips the passed classes' constructors, never their initializers, and INIT-CHAIN (DEC-585) that every class's initializers run; under multiple inheritance the only set that leaves no field unset and none initialized twice is this difference. Alternatives: the first-parent chain only (the defect), a checker rejection of named-ancestor forwards through a multi-parent class (removes a working shape).
+- [2026-12-07 08:02] ASSUMED (review): Step 8 supersedes the 07:45 entry, whose basis (the only set leaving none initialized twice) was refuted by its 6C: the classes a forward initializes besides its target's chain are computed per CONSTRUCTOR — every ancestor of the forwarding class that no forward of that constructor names — and emitted after each forward's chain, so DEC-585's base-first order holds. Basis: the objective test (each field initialized, none re-initialized after its class's body) on every single-forward shape and on each parent forwarded in turn; the two shapes no static set gets right are recorded PENDING DEC-613, not decided. Alternatives: per-forward sets (re-run a parent's initializers after its body), initializing at the top of the constructor (breaks base-first order).
