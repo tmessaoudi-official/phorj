@@ -11296,6 +11296,34 @@ fn a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg() {
             "a1\nb2\nok\n",
             "pcc_named_parents_from_a_multi_parent_class",
         ),
+        (
+            "open class A { int a = 2; constructor() { Output.printLine(\"a\"); } } \
+             open class B { constructor(int q) { Output.printLine(\"b{q}\"); } } \
+             open class C extends A, B { int c = 7; constructor() { Output.printLine(\"c\"); } } \
+             class D extends C { constructor() { parent(B).constructor(4); } } ",
+            "D d = new D(); Output.printLine(\"{d.a} {d.c}\");",
+            "b4\n2 7\n",
+            "pcc_named_ancestor_through_a_second_parent_initializes_the_rest",
+        ),
+        (
+            "open class A { constructor(int q) { Output.printLine(\"a{q}\"); } } \
+             open class M { int m = 8; } open class B extends M { int b = 3; } \
+             open class C extends A, B { constructor() { Output.printLine(\"c\"); } } \
+             class D extends C { constructor() { parent(A).constructor(1); } } ",
+            "D d = new D(); Output.printLine(\"{d.m} {d.b}\");",
+            "a1\n8 3\n",
+            "pcc_named_first_parent_still_initializes_the_second_branch",
+        ),
+        (
+            "function mark(string s): int { Output.printLine(\"init {s}\"); return 1; } \
+             open class Z { int z = mark(\"z\"); } open class A extends Z { int a = 2; } \
+             open class B extends Z { int b = 3; constructor(int q) { Output.printLine(\"b{q}\"); } } \
+             open class C extends A, B { int c = 4; constructor() { Output.printLine(\"c\"); } } \
+             class D extends C { constructor() { parent(B).constructor(5); } } ",
+            "D d = new D(); Output.printLine(\"{d.z} {d.a} {d.b} {d.c}\");",
+            "init z\nb5\n1 2 3 4\n",
+            "pcc_named_ancestor_in_a_diamond_initializes_each_class_once",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(

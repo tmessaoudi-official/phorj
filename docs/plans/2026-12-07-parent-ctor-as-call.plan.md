@@ -69,6 +69,16 @@ Found with them, separate root (the checker): PARENT-CTOR-DEFAULT-ARGS, `parent.
   multi-parent parent agree on the three legs, PHP 8.6 and 8.5; a fault in a forwarded body fails alike on every leg.
   Mutants M1, M2, M4, M5, M6, M7 (no initializer calls) and M8 (promotions inline in the child's scope) each redden
   the tests; M8 reddens only the PHP leg (`php exited non-zero` for the private promoted case).
+- Step 7 (NAMED-ANCESTOR-SKIPPED-INITS, P0, pre-existing since INIT-CHAIN, found reading `between` at the step-6
+  6C): `between` walked the first-parent chain only, so a named-ancestor forward through a multi-parent class left
+  the other branches' fields unset on every leg. It now returns every ancestor of the forwarding class that the
+  target's own construction does not initialize (the target and all its ancestors), base-first in `extends` order,
+  each once. Three shapes in the regression (`pcc_named_ancestor_through_a_second_parent_initializes_the_rest`,
+  `pcc_named_first_parent_still_initializes_the_second_branch`,
+  `pcc_named_ancestor_in_a_diamond_initializes_each_class_once`, the last with a printing initializer), red before
+  the fix (`no field a on D`), green on PHP 8.6 and 8.5; mutants B1 (no subtraction of the target's set: the diamond
+  base initialized twice) and B2 (first parent only) each redden it.
 
 ## Decisions Log
 - [2026-12-07 06:42] ASSUMED (review): Lowering shape: parent.constructor(…) becomes argument temps, promotions, initializers, then one call per owner body of the target's constructor plan to a synthesized protected __phorj_ctorbody_<Owner> method — because the objective test is that the forwarded body means what it means under new A(…): its own parameters, locals, return and parent, and the target's whole plan; a call is the only shape that gives all four on every leg (the splice fails three of them). Trade: the generated PHP carries one protected method per forwarded owner and one call per forward; reflection hides it. Alternatives: keep the splice and rename every local and parameter per owner (fixes the PHP scope leak only, not return or parent), an immediately-invoked closure per body in PHP only (fixes PHP, not the native legs' return and parent).
+- [2026-12-07 07:45] ASSUMED (review): NAMED-ANCESTOR-SKIPPED-INITS: a named-ancestor forward initializes every ancestor of the forwarding class that the target's own construction does not (target and all its ancestors), base-first in extends order, each once — because DEC-575 rules that such a forward skips the passed classes' constructors, never their initializers, and INIT-CHAIN (DEC-585) that every class's initializers run; under multiple inheritance the only set that leaves no field unset and none initialized twice is this difference. Alternatives: the first-parent chain only (the defect), a checker rejection of named-ancestor forwards through a multi-parent class (removes a working shape).

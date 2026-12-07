@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a named-ancestor forward initializes every class it skips (NAMED-ANCESTOR-SKIPPED-INITS)
+
+`open class C extends A, B { int c = 7; … }` and `class D extends C { constructor() { parent(B).constructor(4); } }`:
+`new D()` then `d.c` stopped with a missing-field fault (`no field c on D`) on every leg (PHP: `Typed property C::$c must not be accessed
+before initialization`); so did `parent(A).constructor(1)` when the second parent `B` (or its own parent) declares a
+field. A forward to a named ancestor skips the constructors of the classes it passes, never their initializers
+(DEC-575); only the classes on the first-parent chain were initialized. Now every ancestor that the target's own
+construction does not initialize is initialized, base-first in `extends` order, each once (a diamond's shared base
+too).
+
 ### Fixed — `parent.constructor(…)` runs the parent's constructor as its own call (PARENT-CTOR-AS-CALL)
 
 The forwarded constructor body used to be copied into the child's constructor. With `open class C extends A, B {}`,

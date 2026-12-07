@@ -71,20 +71,31 @@ pub(super) fn resolve_target(lexical: &str, ancestor: Option<&str>, snap: &Snap)
     }
 }
 
-/// The classes strictly between `lexical` and its ancestor `target` on the single-parent chain,
-/// base-first; empty for a direct parent (or when `target` is not on the chain).
+/// The ancestors of `lexical` whose initializers a forward to `target` must still run, base-first in
+/// `extends` order: every ancestor of `lexical`, through every parent, that the construction of
+/// `target` does not initialize itself (`target` and all of its ancestors). A named-ancestor forward
+/// skips those classes' constructors, never their initializers (DEC-575): the middle of the chain, and
+/// under multiple inheritance a parent's other branches too. Empty for a direct parent.
 pub(super) fn between(lexical: &str, target: &str, snap: &Snap) -> Vec<String> {
-    let mut path = Vec::new();
-    let mut cur = snap.get(lexical).and_then(|c| c.extends.first().cloned());
-    while let Some(c) = cur {
-        if c == target {
-            path.reverse();
-            return path;
+    fn post_order(class: &str, snap: &Snap, out: &mut Vec<String>) {
+        for p in snap
+            .get(class)
+            .map(|c| c.extends.as_slice())
+            .unwrap_or_default()
+        {
+            if !out.contains(p) {
+                post_order(p, snap, out);
+                out.extend([p.clone()]);
+            }
         }
-        cur = snap.get(&c).and_then(|s| s.extends.first().cloned());
-        path.push(c);
     }
-    Vec::new()
+    let mut covered = Vec::new();
+    post_order(target, snap, &mut covered);
+    covered.extend([target.to_string()]);
+    let mut all = Vec::new();
+    post_order(lexical, snap, &mut all);
+    all.retain(|c| !covered.contains(c));
+    all
 }
 
 /// The classes whose constructor bodies a construction of `target` runs, in order: the same walk as
