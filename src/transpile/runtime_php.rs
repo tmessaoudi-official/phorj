@@ -989,7 +989,7 @@ impl Transpiler {
         if self.gates.uses_list_sort {
             // Natural ascending over a COPY (Phorj lists are immutable). String by byte (`strcmp`,
             // ≡ Rust `String` Ord) — PHP's `<=>` would juggle numeric strings; ints/floats/bools via
-            // `<=>` (≡ Rust numeric). `usort` is stable on PHP 8.0+ (≡ Rust `sort_by`).
+            // `<=>` (`natural_cmp`). `usort` is stable on PHP 8.0+, as `stable_order` is.
             self.line("function __phorj_sort($xs) {");
             self.indent += 1;
             self.line("$ys = $xs;");

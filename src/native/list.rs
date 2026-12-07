@@ -1,4 +1,4 @@
-use super::list_order::natural_cmp;
+use super::list_order::fold_cmp;
 use super::*;
 use crate::value::{HKey, Value};
 use std::cmp::Ordering;
@@ -535,8 +535,8 @@ pub(super) fn list_sum_by(args: &[Value], call: &mut ClosureInvoker) -> Result<V
 
 /// `List.minBy(List<T>, (T) -> K) -> T?` / `List.maxBy(List<T>, (T) -> K) -> T?` — the ELEMENT whose
 /// selector value `fn(x)` is minimal / maximal (Kotlin `minByOrNull`/`maxByOrNull`), or `null` for an
-/// empty list. The selector RESULTS are compared with `natural_cmp` — the SAME byte-order comparator
-/// `min`/`max` use (strings via `strcmp`, not PHP's numeric-string juggling); the returned element `T`
+/// empty list. The selector RESULTS are compared with `fold_cmp` (PHP's `<=>`, strings via `strcmp`) — the
+/// SAME comparator `min`/`max` use (not PHP's numeric-string juggling); the returned element `T`
 /// need NOT itself be comparable. The selector runs once per element on the calling backend via the
 /// re-entrant invoker.
 ///
@@ -570,7 +570,7 @@ fn list_extreme_by(
                 let key = call(f, std::slice::from_ref(x))?;
                 let take = match &best {
                     None => true,
-                    Some((_, best_key)) => natural_cmp(&key, best_key) == better,
+                    Some((_, best_key)) => fold_cmp(&key, best_key) == better,
                 };
                 if take {
                     best = Some((x.clone(), key));

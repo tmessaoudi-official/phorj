@@ -11,7 +11,7 @@ every job, `gate-php85` included. **Later the same day:** probing R9-AE-8 found 
 with a NaN-holding `a <=> b` aborted both native legs), CLOSED in the next commit (`src/native/list_order.rs`, plan
 `docs/plans/2026-12-06-list-ordering.plan.md`), plus SORT-ALGORITHM-PARITY (PENDING DEC-603), LIST-DECIMAL-ORDER
 (PENDING DEC-604) and GENERIC-INTERFACE-RECEIVER. Its 6C made the sort adaptive (the first version was 5-10x slower than std on sorted or reversed input) and found
-CLASS-DECL-ORDER. **Next:** R9-AE-8 (zeros equal inside a sort; the folds take PHP's `<=>`), CLASS-DECL-ORDER, then
+CLASS-DECL-ORDER. Then R9-AE-8 CLOSED (zeros equal inside a sort; the folds on PHP's `<=>`). **Next:** CLASS-DECL-ORDER, then
 GENERIC-INFERRED-RECEIVER, GENERIC-INTERFACE-RECEIVER, R9-CJ-4.
 
 > **▶ 2026-12-05 — RESUME POINT (cloud branch `ccr-1df32f32-pntke2`, to be re-signed and landed on the PC).** UNTYPED-DECIMAL-OPERAND NARROWED (plan `docs/plans/2026-12-05-untyped-decimal-operand.plan.md`): a `var` now carries the checker's inferred `int`/`decimal` to the backends, which fixes its two `var` shapes and the `var x = h.v` / `var x = f()?` part of GENERIC-OPERAND-CHECKED-ARITH. Left on the row: a match whose arms all bind used directly as an operand. OWED on landing: the microbench leg (perf of the change unmeasured here, Invariant 11) and the docker image legs. **Next, in queue order:** UNTYPED-DECIMAL-OPERAND's direct-match remainder, GENERIC-OPERAND-CHECKED-ARITH, R9-AE-8, R9-CJ-4.
@@ -544,7 +544,7 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 > **Upkeep.** An entry leaves this list in the change that fixes it or the ruling that excludes it; a new defect is
 > added here, with its grade and reason, in the change that records it.
 
-**A. Wrong behaviour (55)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
+**A. Wrong behaviour (54)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
 
 | Entry (id in `KNOWN_ISSUES.md` or plan row) | Where | Grade | Note |
 |---|---|---|---|
@@ -579,7 +579,6 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | R9-AE-2 SPLITONCE-EMPTY-SEPARATOR | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-2 | P1 | native succeeds, PHP throws `ValueError`; row 9 flagged the fault kind as a decision (Conflicts, item 9). |
 | R9-CJ-2 MATH-ROUND-NONFINITE | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-2 (= AE-6) | P1 | NaN, infinities and huge values: natives saturate, PHP warns and wraps; row 9 flagged the contract as a decision (Conflicts, item 9). |
 | R9-AE-11 BASE64-DECODE-STRICTNESS | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-11 | P1 | padding and whitespace are accepted differently from `base64_decode($s, true)`; row 9 flagged the direction as a decision (Conflicts, item 9). |
-| R9-AE-8 SORT-FLOAT-ZERO-NAN | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-8 (+ CJ-5) | P1 | `List.sort` orders -0.0 and NaN differently from PHP's `<=>`. |
 | R9-CJ-4 CSV-TRAILING-CR | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-4 | P1 | a field ending in `\r` has a different length on the PHP leg. |
 | GENERIC-INFERRED-RECEIVER | found 2026-12-06 closing GENERIC-OPERAND-CHECKED-ARITH (a residual probe) | P1 (proposed) | `var h = new Holder(4611686018427387904); h.v * 4` faults natively and prints a float on PHP: a receiver whose type the program never writes reaches the transpiler as `Class(Holder)` with no type arguments, so its generic members stay untyped (the annotated `Holder<int> h` is typed since 2026-12-06). With a `decimal`, `(match (h.v) { x => x + 1 }) * 2` prints `4.5` on PHP. A fix carries the checker's inferred type arguments to the backends (the `record_inferred_var` route handles `int`/`decimal` only). |
 | MATCH-ARM-FAULT-LINE | found 2026-12-06 probing GENERIC-OPERAND-CHECKED-ARITH | P2 (proposed) | a runtime fault in a `match` arm body reports the ARM's line on the VM and the `match`'s line on the tree-walker (`runtime error at 17` vs `at 16`); stdout, the fault kind and the exit code agree, so the differential stays green (only `interpolation_fault_line_matches_between_backends` compares lines). Which line is right is the interpreter's by Invariant 2 unless a ruling prefers the arm's. |
@@ -783,7 +782,7 @@ found and closed 2026-12-06 probing R9-AE-8, so it never sat in table B; plan `d
 regression `sort_with_a_non_total_comparator_never_aborts`): `List.sortWith` with `a <=> b` over floats holding a NaN
 aborted both native legs (rc=101, std's sort panics on a comparator that is not a total order since Rust 1.81). Every
 `Core.List` sort now goes through `stable_order` (`src/native/list_order.rs`), which cannot panic. The same probes added
-SORT-ALGORITHM-PARITY (PENDING DEC-603), LIST-DECIMAL-ORDER (PENDING DEC-604) and GENERIC-INTERFACE-RECEIVER (table A, 54); its 6C added CLASS-DECL-ORDER (55).
+SORT-ALGORITHM-PARITY (PENDING DEC-603), LIST-DECIMAL-ORDER (PENDING DEC-604) and GENERIC-INTERFACE-RECEIVER (table A, 54); its 6C added CLASS-DECL-ORDER (55). R9-AE-8 SORT-FLOAT-ZERO-NAN (P1) FIXED 2026-12-06 (regression `float_order_and_folds_follow_php_spaceship`, same plan): inside a sort `-0.0` and `0.0` are equal, as with PHP's `<=>` (the native comparator put every `-0` first), and `min`/`max`/`minBy`/`maxBy` run the PHP helpers' loop on PHP's `<=>` itself, NaN Greater both ways (`[NaN, 2, 1].max()` was `NaN` natively, `2` on PHP); the NaN place inside a sort stays with SORT-ALGORITHM-PARITY (table A, 54).
 
 **Left the queue at ratification (2026-11-17):** STATIC-COMPOSITION-PARITY (its five items FIXED; its open remainder is
 DECOMPOSED-PARENT-TRAITS); DEV-PRERELEASE-FROM-BRANCH (accepted by the developer 2026-11-07); `Expr::New` inside an

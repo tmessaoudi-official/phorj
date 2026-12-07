@@ -14,18 +14,54 @@ use super::*;
 use crate::value::Value;
 use std::cmp::Ordering;
 
-/// Natural total order over the scalar element types, matching the PHP `__phorj_sort` comparator
-/// byte-for-byte: ints/floats/bools numerically (Rust `cmp`/`total_cmp` ≡ PHP `<=>`), strings
-/// lexicographically by byte (Rust `String` Ord ≡ PHP `strcmp` — NOT PHP's numeric-string-juggling
-/// `<=>`). A homogeneous typed list never mixes arms; a stray mix is treated as equal (total, no panic).
+/// The SORT comparator: a total order over the scalar element types, matching the PHP `__phorj_sort`
+/// comparator wherever PHP's is itself total: ints/bools numerically (≡ PHP `<=>`), strings by byte
+/// (Rust `String` Ord ≡ PHP `strcmp` — NOT PHP's numeric-string-juggling `<=>`), floats numerically with
+/// `-0.0 == 0.0` as on PHP (R9-AE-8: plain `total_cmp` put every `-0` first). A NaN keeps `total_cmp`'s
+/// place: PHP's `<=>` is not total there, so no sort can match it (SORT-ALGORITHM-PARITY, PENDING
+/// DEC-603), and this one stays total. A homogeneous typed list never mixes arms; a stray mix is equal.
 pub(super) fn natural_cmp(a: &Value, b: &Value) -> Ordering {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => x.cmp(y),
-        (Value::Float(x), Value::Float(y)) => x.total_cmp(y),
+        // `+ 0.0` turns `-0.0` into `0.0` (IEEE round-to-nearest) and leaves every other value alone, so
+        // the order stays `total_cmp`'s, branch-free; an `x == y` guard instead cost 30% on a float sort.
+        (Value::Float(x), Value::Float(y)) => (x + 0.0).total_cmp(&(y + 0.0)),
         (Value::Str(x), Value::Str(y)) => x.cmp(y),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
         _ => Ordering::Equal,
     }
+}
+
+/// The FOLD comparator (`min`/`max`/`minBy`/`maxBy`): PHP's `<=>` itself, used where the PHP helpers run
+/// a fixed loop, so the answer is exact on every input. As [`natural_cmp`], except that a NaN on either
+/// side compares Greater, both ways, as in PHP (R9-AE-8). Not a total order: never sort with it.
+pub(super) fn fold_cmp(a: &Value, b: &Value) -> Ordering {
+    match (a, b) {
+        (Value::Float(x), Value::Float(y)) => x.partial_cmp(y).unwrap_or(Ordering::Greater),
+        _ => natural_cmp(a, b),
+    }
+}
+
+/// `min`/`max` — the `__phorj_min`/`__phorj_max` loop: the first element, replaced only by one STRICTLY
+/// smaller (larger) under [`fold_cmp`], the candidate compared FIRST. `Null` for an empty list.
+fn list_fold_extreme(args: &[Value], better: Ordering, name: &str) -> Result<Value, String> {
+    match args {
+        [Value::List(xs)] => Ok(xs
+            .iter()
+            .fold(None::<&Value>, |m, x| match m {
+                Some(m) if fold_cmp(x, m) != better => Some(m),
+                _ => Some(x),
+            })
+            .cloned()
+            .unwrap_or(Value::Null)),
+        _ => Err(format!("List.{name} expects (List<T>)")),
+    }
+}
+pub(super) fn list_min(args: &[Value], _: &mut String) -> Result<Value, String> {
+    list_fold_extreme(args, Ordering::Less, "min")
+}
+pub(super) fn list_max(args: &[Value], _: &mut String) -> Result<Value, String> {
+    list_fold_extreme(args, Ordering::Greater, "max")
 }
 
 /// The shortest run: a natural run shorter than this is extended by insertion before merging.

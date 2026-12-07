@@ -5528,6 +5528,38 @@ fn sort_with_a_non_total_comparator_never_aborts() {
     assert_eq!(got, want, "the sorted list is a permutation of its input");
 }
 
+/// R9-AE-8: the natural float order and the folds follow PHP's `<=>`. Inside a sort `-0.0` and `0.0` are
+/// EQUAL (the stable sort keeps their input order; the native comparator used `total_cmp`, which puts
+/// every `-0` first). `min`/`max`/`minBy`/`maxBy` run the PHP helpers' loop (first element first, replaced
+/// only on a strict `<`/`>`), where a NaN compares Greater both ways: `[NaN, 2, 1].max()` is `2` on PHP,
+/// and was `NaN` natively. NaN inside a sort is SORT-ALGORITHM-PARITY's (PENDING DEC-603), not here.
+#[test]
+fn float_order_and_folds_follow_php_spaceship() {
+    agree_out_php(
+        r#"import Core.Output; import Core.List; import Core.Math;
+function show(string tag, List<float> xs): void { mutable string s = tag; for (float x in xs) { s = s + " " + "{x}"; } Output.printLine(s); }
+#[Entry(kind: EntryKind.Cli)] function main() -> void {
+    List<float> z = [0.0, -0.0, 1.0, -0.0, 0.0, -1.0];
+    show("sort", z.sort());
+    show("desc", z.sortDescending());
+    show("with", List.sortWith(z, function(float a, float b): int { return a <=> b; }));
+    List<float> a = [-0.0, 0.0];
+    List<float> b = [0.0, -0.0];
+    Output.printLine("min {a.min() ?? 9.0} {b.min() ?? 9.0} max {a.max() ?? 9.0} {b.max() ?? 9.0}");
+    float n = Math.nan();
+    List<List<float>> ns = [[n, 2.0, 1.0], [2.0, n, 1.0], [2.0, 1.0, n], [n]];
+    for (List<float> l in ns) { Output.printLine("nan min {l.min() ?? 9.0} max {l.max() ?? 9.0}"); }
+    List<int> ids = [0, 1, 2, 3, 4];
+    List<float> k1 = [0.0, -0.0, n, 3.0, -0.0];
+    List<float> k2 = [n, 1.0, 5.0, -2.0, n];
+    Output.printLine("by {List.minBy(ids, function(int i): float => k1[i]) ?? 9} {List.maxBy(ids, function(int i): float => k1[i]) ?? 9}");
+    Output.printLine("by2 {List.minBy(ids, function(int i): float => k2[i]) ?? 9} {List.maxBy(ids, function(int i): float => k2[i]) ?? 9}");
+}"#,
+        "sort -1 0 -0 -0 0 1\ndesc 1 0 -0 -0 0 -1\nwith -1 0 -0 -0 0 1\nmin -0 0 max -0 0\nnan min NaN max 2\nnan min 1 max 1\nnan min 1 max NaN\nnan min NaN max NaN\nby 0 3\nby2 0 4\n",
+        "float_order_and_folds_follow_php_spaceship",
+    );
+}
+
 /// UNTYPED-CHECKED-OPERAND: `var x = f()?` is not typed from the `Result`'s type arguments. `?` is
 /// duck-typed (DEC-329.3): a program's own `enum Result<E, T>` puts the `Success` payload second, so
 /// reading the first argument made `x + 1` a PHP string concatenation (`411`, not `42`).

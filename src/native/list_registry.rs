@@ -439,9 +439,9 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| format!("__phorj_list_intersection({}, {})", parg(a, 0), parg(a, 1)),
         },
-        // `min(List<T>) -> T?` / `max(List<T>) -> T?` — null for an empty list. Uses the `natural_cmp`
-        // byte-order (strings via `strcmp`, not PHP's numeric-string-juggling `min`/`max`), so the
-        // `__phorj_min`/`_max` helpers match the Rust backends exactly.
+        // `min(List<T>) -> T?` / `max(List<T>) -> T?` — null for an empty list. The `__phorj_min`/`_max`
+        // loop and comparator (`fold_cmp`, `list_order.rs`: strings via `strcmp`, not PHP's numeric-string
+        // juggling `min`/`max`; NaN Greater both ways), so the helpers match the Rust backends exactly.
         NativeFn {
             module: "Core.List",
             name: "min",
@@ -572,7 +572,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
         },
         // `minBy(List<T>, (T) -> K) -> T?` / `maxBy(List<T>, (T) -> K) -> T?` — the element whose
         // selector value is minimal / maximal (Kotlin `minByOrNull`/`maxByOrNull`), null for an empty
-        // list. Selector RESULTS compared with the `min`/`max` byte-order (`natural_cmp` ≡ the PHP
+        // list. Selector RESULTS compared like `min`/`max` (`fold_cmp` ≡ the PHP
         // `strcmp`/`<=>` dispatch); FIRST-wins on ties (the `__phorj_min_by`/`_max_by` helpers keep the
         // first via a strict `<`/`>` + first-seen flag — parity-affecting, since distinct elements can
         // share a key). The selector result var `K` appears only in the arg (see the `k` closure above).
@@ -649,28 +649,6 @@ fn list_intersection(args: &[Value], _: &mut String) -> Result<Value, String> {
             Ok(Value::List(std::rc::Rc::new(out)))
         }
         _ => Err("List.intersection expects (List<T>, List<T>)".into()),
-    }
-}
-
-/// `min`/`max` — the smallest/largest by `natural_cmp`, or `Null` for an empty list.
-fn list_min(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::List(xs)] => Ok(xs
-            .iter()
-            .min_by(|a, b| natural_cmp(a, b))
-            .cloned()
-            .unwrap_or(Value::Null)),
-        _ => Err("List.min expects (List<T>)".into()),
-    }
-}
-fn list_max(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::List(xs)] => Ok(xs
-            .iter()
-            .max_by(|a, b| natural_cmp(a, b))
-            .cloned()
-            .unwrap_or(Value::Null)),
-        _ => Err("List.max expects (List<T>)".into()),
     }
 }
 

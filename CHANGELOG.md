@@ -6,6 +6,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `-0.0` and NaN order like PHP in `List` sorts and folds (R9-AE-8)
+
+`[0.0, -0.0, 1.0, -0.0, 0.0, -1.0].sort()` put every `-0` first natively (`-1 -0 -0 0 0 1`) while PHP keeps zeros in
+input order (`-1 0 -0 -0 0 1`): PHP's `<=>` says `-0.0 == 0.0`, and the native comparator was `total_cmp`. It now
+treats the two zeros as equal and stays a total order (`sortDescending` follows, being sort-then-reverse). `List.min`,
+`max`, `minBy` and `maxBy` now run the PHP helpers' own loop on PHP's `<=>` itself, where a NaN compares Greater
+both ways: `[NaN, 2.0, 1.0].max()` was `NaN` natively and is `2` on PHP, `[2.0, NaN, 1.0].max()` is `1` on every
+leg, `[-0.0, 0.0].max()` is `-0` (the first wins a tie). Where a NaN lands INSIDE a sort is not PHP's to match by
+comparator (PHP's `<=>` is not a total order there): SORT-ALGORITHM-PARITY, PENDING DEC-603. Measured (interleaved,
+same results, a loaded 4-core box, so minimums): a float sort of 5 000 values 42.2 → 42.5 ms, float `min` + `max`
+3.3 → 2.2 ms; a first version that guarded the comparator with `x == y` cost 30% on the sort and was replaced.
+
 ### Fixed — `List.sortWith` with a comparator that is not a total order no longer aborts the program (SORTWITH-PANIC)
 
 `List.sortWith(xs, function(float a, float b): int { return a <=> b; })` over a list holding a NaN aborted `phg run` and
