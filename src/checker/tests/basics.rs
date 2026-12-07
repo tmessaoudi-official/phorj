@@ -132,6 +132,31 @@ fn expression_if_branch_type_mismatch_errors() {
     );
 }
 
+/// ARM-JOIN-NARROW: a `match`, a list literal or a map literal took its FIRST arm's or element's
+/// type, so a `Kid` arm followed by a `Par` arm typed as `Kid` and the value could be stored in a
+/// `Kid` (the VM then rebuilt it as a `Kid` under `with`). Like an `if`, the wider type wins.
+#[test]
+fn match_and_collection_literals_take_the_wider_type() {
+    let classes = "open class Par { constructor(public int x) {} } class Kid extends Par { constructor(public int x) {} }";
+    for body in [
+        "int k = 1; Kid a = match (k) { 0 => new Kid(0), default => new Par(3) };",
+        "var l = [new Kid(1), new Par(2)]; List<Kid> a = l;",
+        "var m = [\"a\" => new Kid(1), \"b\" => new Par(2)]; Map<string, Kid> a = m;",
+    ] {
+        let errs = errors_of(&format!("{classes} function main() -> void {{ {body} }}"));
+        assert!(!errs.is_empty(), "{body} must not type-check");
+    }
+    for body in [
+        "int k = 1; Par a = match (k) { 0 => new Kid(0), default => new Par(3) };",
+        "var l = [new Kid(1), new Par(2)]; List<Par> a = l;",
+        "var m = [\"a\" => new Kid(1), \"b\" => new Par(2)]; Map<string, Par> a = m;",
+        "int k = 1; var a = match (k) { 0 => new Par(0), default => new Kid(3) }; Par b = a;",
+    ] {
+        let errs = errors_of(&format!("{classes} function main() -> void {{ {body} }}"));
+        assert!(errs.is_empty(), "{body}: {errs:?}");
+    }
+}
+
 #[test]
 fn expression_if_condition_must_be_bool() {
     let errs = errors_of("function main() -> void { var x = if (3) { 1 } else { 2 }; }");

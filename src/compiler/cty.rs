@@ -96,12 +96,13 @@ impl Compiler<'_> {
             // `"a" + s` concat lowers to `Op::Concat`; `bool`/`bytes` literals are non-operands.
             Expr::Str(..) => Ok(CTy::Str),
             Expr::Bool(..) | Expr::Bytes(..) => Ok(CTy::Other),
-            // A list literal's element type comes from its first element (empty → `Other`), so an
-            // index into it (`[1, 2, 3][0] + 1`) resolves as an operand (M3 S1.1).
+            // A list literal's element type is its elements' shared type (empty → `Other`), so an
+            // index into it (`[1, 2, 3][0] + 1`) resolves as an operand (M3 S1.1). Every element votes,
+            // as `match` arms do: two classes give `Other` (ARM-JOIN-NARROW: the first element alone
+            // typed `[new Kid(1), new Par(2)][1]` as an exact `Kid`, and `with` rebuilt a `Par` as a
+            // `Kid` on the VM).
             Expr::List(elems, _) => Ok(CTy::List(Box::new(
-                elems
-                    .first()
-                    .and_then(|el| self.ctype(el).ok())
+                match_bindings::join_arm_ctys(elems.iter().map(|el| self.ctype(el)))
                     .unwrap_or(CTy::Other),
             ))),
             // `xs[i]` resolves to the list's element type (so `xs[0] + 1` specializes); a non-list
@@ -136,15 +137,18 @@ impl Compiler<'_> {
                     _ => Ok(CTy::Other),
                 }
             }
-            // A map literal's key/value types come from its first pair (≥1, parser-guaranteed), so a
-            // `var m = ["a" => 1]; m["a"] + 1` specializes the arithmetic (M-RT S3).
-            Expr::Map(pairs, _) => {
-                let (k0, v0) = &pairs[0];
-                Ok(CTy::Map(
-                    Box::new(self.ctype(k0).unwrap_or(CTy::Other)),
-                    Box::new(self.ctype(v0).unwrap_or(CTy::Other)),
-                ))
-            }
+            // A map literal's key/value types are its pairs' shared types (every pair votes, as list
+            // elements do), so a `var m = ["a" => 1]; m["a"] + 1` specializes the arithmetic (M-RT S3).
+            Expr::Map(pairs, _) => Ok(CTy::Map(
+                Box::new(
+                    match_bindings::join_arm_ctys(pairs.iter().map(|(k, _)| self.ctype(k)))
+                        .unwrap_or(CTy::Other),
+                ),
+                Box::new(
+                    match_bindings::join_arm_ctys(pairs.iter().map(|(_, v)| self.ctype(v)))
+                        .unwrap_or(CTy::Other),
+                ),
+            )),
             Expr::Ident(name, _) => {
                 if let Some(t) = self.binding_cty(name) {
                     Ok(t)

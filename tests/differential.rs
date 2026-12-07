@@ -5686,6 +5686,127 @@ fn a_child_in_an_earlier_package_than_its_parent_runs_on_the_php_leg() {
     );
 }
 
+/// GENERIC-INFERRED-RECEIVER: a generic instance held in a `var` (its type never written) reached the
+/// transpiler as the bare class, so its generic members were untyped on the PHP leg: `var h = new
+/// Holder(4611686018427387904); h.v * 4` printed a float on PHP where both native legs fault, and a
+/// `decimal` read printed `2.5` for `2.50`. The annotated form (`Holder<int> h`) was already typed.
+#[test]
+fn an_inferred_generic_receiver_takes_its_type_arguments_operator() {
+    agree_out_php(
+        r#"import Core.Output;
+class Holder<T> { constructor(public T v) {} function get() -> T { return this.v; } }
+class Pair<A, B> { constructor(public A a, public B b) {} }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var h = new Holder(1.25d);
+    var p = new Pair("x", 1.10d);
+    var f = new Holder(2.5);
+    var s = new Holder("7");
+    var b = new Holder(true);
+    var m = (match (h.v) { x => x + 1 }) * 2;
+    Output.printLine("{h.v * 2} {h.get() * 2} {p.b * 3} {m}");
+    Output.printLine("{f.v * 2.0} {s.v + "1"} {b.v} {h.v == 1.250d}");
+}"#,
+        "2.50 2.50 3.30 4.50\n5 71 true true\n",
+        "an_inferred_generic_receiver_takes_its_type_arguments_operator",
+    );
+    // A generic enum (one type argument left unbound by its constructor), a generic interface, a
+    // generic function's result and a non-generic class returned by a generic function.
+    agree_out_php(
+        r#"import Core.Output;
+enum Opt<T> { Nothing, Some(T value) }
+enum Result<T, E> { Success(T value), Failure(E error) }
+class Box<T> { constructor(public T v) {} }
+interface Src<T> { function get(): T; }
+class DecSrc implements Src<decimal> { constructor() {} function get(): decimal { return 1.25d; } }
+class Big { constructor() {} function n(): decimal { return 2.20d; } }
+function mk(): Src<decimal> { return new DecSrc(); }
+function same<T>(Src<T> s): Src<T> { return s; }
+function wrap<T>(T x): Box<T> { return new Box(x); }
+function first<T>(List<T> xs): T { return xs[0]; }
+class Pair<A, B> { constructor(public A a, public B b) {} }
+function half<T>(T x): string { var p = new Pair(x, 1.25d); return "{p.b * 2}"; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var o = new Opt.Some(1.25d);
+    var a = match (o) { Opt.Some(x) => x * 2, Opt.Nothing() => 0.00d };
+    var r = new Success(1.25d);
+    var c = match (r) { Success(v) => v * 2, Failure(e) => 0.00d };
+    var s = same(mk());
+    var w = wrap(1.25d);
+    var b = first([new Big()]);
+    Output.printLine("{a} {c} {s.get() * 2} {w.v * 2} {b.n() * 2} {half(true)}");
+}"#,
+        "2.50 2.50 2.50 2.50 4.40 2.50\n",
+        "an_inferred_generic_receiver_takes_its_type_arguments_operator (enum, interface, function result)",
+    );
+    // The product is PRINTED, never stored through a typed slot (a PHP TypeError would pass as parity).
+    for (label, src) in [
+        (
+            "field",
+            r#"import Core.Output; class Holder<T> { constructor(public T v) {} } #[Entry(kind: EntryKind.Cli)] function main() -> void { var h = new Holder(4611686018427387904); Output.printLine("before"); Output.printLine("{h.v * 4}"); }"#,
+        ),
+        (
+            "method",
+            r#"import Core.Output; class Holder<T> { constructor(public T v) {} function get() -> T { return this.v; } } #[Entry(kind: EntryKind.Cli)] function main() -> void { var h = new Holder(4611686018427387904); Output.printLine("before"); Output.printLine("{h.get() * 4}"); }"#,
+        ),
+    ] {
+        assert_eq!(
+            pre_fault_stdout(cmd_run_exit(&with_pkg(src))),
+            "before\n",
+            "{label}"
+        );
+        agree_err_php(src);
+    }
+}
+
+/// ARM-JOIN-NARROW: a `match` or list literal whose first arm is a subclass and a later one its parent
+/// was typed as the subclass, so `Kid om = match (…)` held a `Par` and the VM's `with` rebuilt it as
+/// a `Kid` (`match kid` natively on the VM, `match par` on the tree-walker and PHP). The wider type
+/// now wins, so the `var` forms below hold a `Par` on every leg.
+#[test]
+fn a_match_or_list_of_a_class_and_its_parent_is_the_parent() {
+    agree_out_php(
+        r#"import Core.Output;
+open class Par { constructor(public int x) {} public open function who(): string { return "par"; } }
+class Kid extends Par { constructor(public int x) {} public function who(): string { return "kid"; } }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    int k = 1;
+    var om = match (k) { 0 => new Kid(0), default => new Par(3) };
+    var w = om with { x = 4 };
+    var l = [new Kid(1), new Par(2)];
+    var c = l[1] with { x = 9 };
+    var m = ["a" => new Kid(1), "b" => new Par(2)];
+    var d = m["b"] with { x = 7 };
+    Output.printLine("match {w.who()} {w.x} list {c.who()} {c.x} map {d.who()} {d.x}");
+}"#,
+        "match par 4 list par 9 map par 7\n",
+        "a_match_or_list_of_a_class_and_its_parent_is_the_parent",
+    );
+}
+
+/// GENERIC-INFERRED-RECEIVER across packages, under an aliased import: the materialized type names the
+/// class's canonical package, and the PHP leg prints the decimal's scale.
+#[test]
+fn an_inferred_generic_receiver_from_another_package_takes_its_operator() {
+    let entry = write_plain_project(
+        "generic_inferred_xpkg",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Lib.Holder as Box;\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    var h = new Box(1.25d);\n    Output.printLine(\"{h.v * 2} {h.get() * 2}\");\n}\n",
+            ),
+            (
+                "Lib/Holder.phg",
+                "package Lib;\nclass Holder<T> {\n    public constructor(public T v) {}\n    public function get(): T { return this.v; }\n}\n",
+            ),
+        ],
+    );
+    project_agrees_php(
+        &entry,
+        "2.50 2.50\n",
+        "an_inferred_generic_receiver_from_another_package_takes_its_operator",
+    );
+}
+
 /// TRAIT-DECIMAL-EQ (found by the 6C of INTERFACE-RECEIVER): object `==` on the PHP leg picks the
 /// decimal-aware helper only when the class holds a `decimal`, and that test read a class's own fields
 /// and parents, never a used trait's: `1.10d` against `1.1d` in a trait's field or promoted

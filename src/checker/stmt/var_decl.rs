@@ -193,6 +193,8 @@ impl Checker {
         // UNTYPED-DECIMAL-OPERAND widens it to `int` and `decimal`: the transpiler's fallback is
         // `Other` for a match whose arms all bind and for `?`, so `r * 2` took the bare PHP operator
         // (`4.5`, or a float past `i64` where the native legs fault) — see `record_inferred_var`.
+        // GENERIC-INFERRED-RECEIVER adds a declared class, enum or interface instance, so a
+        // `var h = new Holder(1.25d)` reaches the backends as `Holder<decimal>`.
         if matches!(ty, crate::ast::Type::Infer(_)) {
             self.record_inferred_var(&declared, span);
         }

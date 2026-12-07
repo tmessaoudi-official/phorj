@@ -6,6 +6,23 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a `match`, list or map of a class and its parent has the parent's type (ARM-JOIN-NARROW)
+
+`match (k) { 0 => new Kid(0), default => new Par(3) }` was typed `Kid`, the first arm's type, so `Kid om = match …`
+type-checked while holding a `Par`, and `om with { x = 4 }` built a `Kid` on the VM where the tree-walker and PHP
+built a `Par`. List and map literals did the same (`[new Kid(1), new Par(2)]` was a `List<Kid>`). Like an `if`
+expression (DEC-535), they now take the wider type; a program that stored the parent in the child's type is now a
+type error.
+
+### Fixed — a generic instance held in an untyped `var` keeps its type argument's operator on the PHP leg (GENERIC-INFERRED-RECEIVER)
+
+`var h = new Holder(1.25d); h.v * 2` printed `2.5` on PHP where both native legs print `2.50`, and with an `int` past
+i64 PHP printed a float where they fault: the `var` reached the transpiler as the bare class `Holder`, so its generic
+members had no type there. The annotated `Holder<decimal> h` was already right. The checker now writes the inferred
+type onto the `var` when it is an instance of a class, enum or interface the program declares: a generic enum
+(`new Success(1.25d)`), a generic interface, a generic function's result and a class returned by a generic function
+(`var b = first([new Big()])`) are typed too. A type argument the checker could not bind is left untyped.
+
 ### Fixed — object `==` sees a `decimal` held by a trait on the PHP leg (TRAIT-DECIMAL-EQ)
 
 Two objects whose only `decimal` comes from a used trait (a field, or a promoted parameter of the trait's constructor)

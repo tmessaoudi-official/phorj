@@ -99,7 +99,9 @@ impl Checker {
     /// DEC-504 / UNTYPED-DECIMAL-OPERAND: record a `var`'s inferred type for
     /// `materialize_inferred_types`, keyed by the declaration's `span.start` (the `var` token, never a
     /// lambda parameter's name token, so the shared table cannot cross the two). Only a tuple, an
-    /// `int` or a `decimal` is materialized; any other type is recorded as unknown (`Ty::Error`), so a
+    /// `int`, a `decimal` or an instance of a class, enum or interface the program declares (its type
+    /// arguments as [`writable_type_arg`] allows, GENERIC-INFERRED-RECEIVER) is materialized; any
+    /// other type is recorded as unknown (`Ty::Error`), so a
     /// span checked twice — a body re-checked under another context — that once yields a scalar and
     /// once something else is left un-annotated rather than mis-annotated. Same rule as
     /// [`Self::record_propagate`]: a zero-length (synthesized) span is skipped, a disagreement is unknown.
@@ -109,6 +111,19 @@ impl Checker {
         }
         let ty = match ty {
             Ty::Tuple(..) | Ty::Int | Ty::Decimal => ty.clone(),
+            // GENERIC-INFERRED-RECEIVER: an instance of a class, enum or interface the program
+            // declares (`var h = new Holder(1.25d)` is `Holder<decimal>`; `var b = first([new
+            // Big()])` is `Big`), so its members take their operator as under the annotated
+            // `Holder<decimal> h`. An argument the checker could not bind (`E` in `new
+            // Success(1.25d)`) is written as an erased hole, which types nothing.
+            Ty::Named(n, args)
+                if (self.classes.contains_key(n)
+                    || self.enums.contains_key(n)
+                    || self.interfaces.contains_key(n))
+                    && args.iter().all(writable_type_arg) =>
+            {
+                ty.clone()
+            }
             _ => Ty::Error,
         };
         let map = &mut self.inferred_type_resolutions;
@@ -119,6 +134,32 @@ impl Checker {
             Some(old) if *old != ty => *old = Ty::Error,
             Some(_) => {}
         }
+    }
+}
+
+/// A type argument [`Checker::record_inferred_var`] may write onto a `var` (GENERIC-INFERRED-RECEIVER):
+/// scalars, collections, optionals, tuples and named types over those, with type parameters and
+/// unbound arguments (`Ty::Error`) as holes, which `ty_to_ast_type` writes as `Type::Erased` and the
+/// backends read as untyped. `null`, a function, a union, an intersection or a fixed-size list is
+/// never written.
+fn writable_type_arg(t: &Ty) -> bool {
+    match t {
+        Ty::Int | Ty::Float | Ty::Decimal | Ty::Bool | Ty::String | Ty::Bytes => true,
+        Ty::Param(_) | Ty::Error => true,
+        Ty::Named(_, args) => args.iter().all(writable_type_arg),
+        Ty::List(e) | Ty::Set(e) | Ty::Optional(e) => writable_type_arg(e),
+        Ty::Map(k, v) => writable_type_arg(k) && writable_type_arg(v),
+        Ty::Tuple(ts, _) => ts.iter().all(writable_type_arg),
+        Ty::Html
+        | Ty::Attr
+        | Ty::Void
+        | Ty::Empty
+        | Ty::Never
+        | Ty::FixedList(..)
+        | Ty::Null
+        | Ty::Union(_)
+        | Ty::Intersection(_)
+        | Ty::Function(..) => false,
     }
 }
 
@@ -263,7 +304,8 @@ mod pattern_bind_tests {
     }
 
     /// The same rule for [`Checker::record_inferred_var`] (UNTYPED-DECIMAL-OPERAND): only a tuple, an
-    /// `int` or a `decimal` is kept; anything else, or a disagreement, is unknown.
+    /// `int`, a `decimal` or a declared class, enum or interface instance is kept; anything else, or
+    /// a disagreement, is unknown.
     #[test]
     fn an_inferred_var_keeps_only_an_agreed_scalar_or_tuple() {
         let vars = |tys: &[(Ty, usize)]| {
@@ -294,5 +336,39 @@ mod pattern_bind_tests {
         assert_eq!(vars(&[(Ty::Int, 1), (Ty::Decimal, 1)]), Some(Ty::Error));
         assert_eq!(vars(&[(Ty::String, 1), (Ty::Int, 1)]), Some(Ty::Error));
         assert_eq!(vars(&[(Ty::Int, 0)]), None);
+        // GENERIC-INFERRED-RECEIVER: a named generic type is kept only when the program declares it.
+        let undeclared = Ty::Named("Holder".into(), vec![Ty::Decimal]);
+        assert_eq!(vars(&[(undeclared, 1)]), Some(Ty::Error));
+    }
+
+    /// GENERIC-INFERRED-RECEIVER: the type arguments written onto an inferred `var`.
+    #[test]
+    fn a_type_argument_is_written_only_when_built_from_writable_parts() {
+        let named = |args| Ty::Named("Box".into(), args);
+        for t in [
+            Ty::Int,
+            Ty::Decimal,
+            Ty::String,
+            Ty::List(Box::new(Ty::Decimal)),
+            Ty::Map(Box::new(Ty::String), Box::new(Ty::Int)),
+            Ty::Optional(Box::new(Ty::Float)),
+            Ty::Tuple(vec![Ty::Int, Ty::Bool], None),
+            named(vec![named(vec![Ty::Decimal])]),
+            Ty::Param("T".into()),
+            Ty::Error,
+            named(vec![Ty::Decimal, Ty::Error]),
+            Ty::List(Box::new(Ty::Param("T".into()))),
+        ] {
+            assert!(writable_type_arg(&t), "{t:?} is written");
+        }
+        for t in [
+            Ty::Null,
+            Ty::Map(Box::new(Ty::String), Box::new(Ty::Null)),
+            Ty::Tuple(vec![Ty::Int, Ty::Union(vec![Ty::Int, Ty::String])], None),
+            named(vec![Ty::Function(vec![], Box::new(Ty::Int), vec![])]),
+            Ty::FixedList(Box::new(Ty::Int), 2),
+        ] {
+            assert!(!writable_type_arg(&t), "{t:?} is not written");
+        }
     }
 }

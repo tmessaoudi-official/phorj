@@ -174,7 +174,11 @@ pub(in crate::compiler) fn join_arm_ctys(
             {
                 return Ok(CTy::Other);
             }
-            seen.push(ty.clone());
+            // A type equal to one already seen was checked against all the others through it, so
+            // it is kept once: a list literal's elements vote here too, and a long one stays linear.
+            if !seen.contains(ty) {
+                seen.push(ty.clone());
+            }
         }
         first.get_or_insert(t);
     }

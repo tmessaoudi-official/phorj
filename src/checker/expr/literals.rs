@@ -307,7 +307,7 @@ impl Checker {
             // inferred — it must be built with `new List<T>()` / `new Map<K,V>()`.
             return self.err_empty_literal(span);
         }
-        let first = self.check_expr(&elems[0]);
+        let mut first = self.check_expr(&elems[0]);
         for e in &elems[1..] {
             let t = self.check_expr(e);
             if !self.ty_assignable(&t, &first) && !self.ty_assignable(&first, &t) {
@@ -315,6 +315,8 @@ impl Checker {
                     span,
                     format!("list elements must share one type; found `{first}` and `{t}`"),
                 );
+            } else {
+                first = self.wider_of(first, t);
             }
         }
         Ty::List(Box::new(first))
@@ -330,8 +332,8 @@ impl Checker {
         span: Span,
     ) -> Ty {
         let (k0, v0) = &pairs[0];
-        let key_ty = self.check_expr(k0);
-        let val_ty = self.check_expr(v0);
+        let mut key_ty = self.check_expr(k0);
+        let mut val_ty = self.check_expr(v0);
         for (k, v) in &pairs[1..] {
             let kt = self.check_expr(k);
             if !self.ty_assignable(&kt, &key_ty) && !self.ty_assignable(&key_ty, &kt) {
@@ -339,6 +341,8 @@ impl Checker {
                     span,
                     format!("map keys must share one type; found `{key_ty}` and `{kt}`"),
                 );
+            } else {
+                key_ty = self.wider_of(key_ty, kt);
             }
             let vt = self.check_expr(v);
             if !self.ty_assignable(&vt, &val_ty) && !self.ty_assignable(&val_ty, &vt) {
@@ -346,6 +350,8 @@ impl Checker {
                     span,
                     format!("map values must share one type; found `{val_ty}` and `{vt}`"),
                 );
+            } else {
+                val_ty = self.wider_of(val_ty, vt);
             }
         }
         if !matches!(key_ty, Ty::Int | Ty::Bool | Ty::String | Ty::Error) {
@@ -469,16 +475,23 @@ impl Checker {
                 format!("`if` branches must share one type; found `{t}` and `{e}`"),
             );
         }
-        // `Error` poisons and `never` (a throw-expression arm, DEC-532) is the bottom: either way the
-        // OTHER branch decides the type, so `if (c) { throw e } else { 1 }` is an `int`. Otherwise the
-        // WIDER arm is the type: with narrowed arms (DEC-535) `if (x is int) { x } else { x }` has an
-        // `int` then-arm and an `int | string` else-arm, and is an `int | string`.
-        if matches!(t, Ty::Error | Ty::Never) {
-            e
-        } else if matches!(e, Ty::Error | Ty::Never) || self.ty_assignable(&e, &t) {
-            t
+        self.wider_of(t, e)
+    }
+
+    /// The type of two arms, branches or elements that share one type (an `if`, a `match`, a list or
+    /// map literal). `Error` poisons and `never` (a throw-expression arm, DEC-532) is the bottom:
+    /// either way the OTHER side decides, so `if (c) { throw e } else { 1 }` is an `int`. Otherwise the
+    /// WIDER side is the type: with narrowed arms (DEC-535) `if (x is int) { x } else { x }` has an
+    /// `int` then-arm and an `int | string` else-arm, and is an `int | string`; a `Kid` arm and a
+    /// `Par` arm (`Kid extends Par`) are a `Par` (ARM-JOIN-NARROW: a `match` or literal kept its first
+    /// type, so it held a `Par` typed `Kid`).
+    pub(in crate::checker) fn wider_of(&self, first: Ty, next: Ty) -> Ty {
+        if matches!(first, Ty::Error | Ty::Never) {
+            next
+        } else if matches!(next, Ty::Error | Ty::Never) || self.ty_assignable(&next, &first) {
+            first
         } else {
-            e
+            next
         }
     }
 }
