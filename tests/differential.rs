@@ -10721,6 +10721,14 @@ fn a_bare_name_matching_only_a_subclass_field_is_the_function_on_every_leg() {
             "10 10\n",
             "bare_name_grandchild_field",
         ),
+        // A CALLABLE subclass field: a field-first callee lookup would not fall through on it.
+        (
+            "open class C { function m(): int { return k() + apply(k); } } \
+             class D extends C { () => int k = function(): int { return 9; }; } ",
+            "C c = new D(); Output.printLine(\"{c.m()}\");",
+            "10\n",
+            "bare_name_callable_field",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(

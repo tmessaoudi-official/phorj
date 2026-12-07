@@ -87,7 +87,8 @@ is the property's stored value; on both native legs it calls the hook again, unt
 [Verified: `target/release/phg` run / `--tree-walker` / transpiled under `php8.6 -n`, 2026-12-07.] The checker accepts
 both programs. Whether a hook reads its own backing store, as in PHP, or the self-access is rejected at check time is a
 language question, PENDING as DEC-608 (Invariant 15). Grade P1 (proposed): the legs disagree on a checked program; the
-native legs fail cleanly, with no crash.
+native legs fail cleanly, with no crash. The same overflow's differing frame names between the two native legs are
+TRACE-FRAME-NAMES item (2); under DEC-608 (a) that item disappears with it.
 
 ## FIXED — HOOK-INHERITANCE — a subclass does not inherit its parent's property hook on the native legs; PHP does (found 2026-10-26, fixed 2026-11-17)
 
@@ -134,8 +135,8 @@ more: the tree-walker, the VM compiler (its operand typer included) and the tran
 so `k` is the function on every leg. The fix also covers a shape none of the three agreed on: a parent constructor body
 that a subclass inherits or forwards to (`open class C { constructor(public int n) { … apply(k) … } }` under `class D
 extends C { int k = 9; }`) printed `5` on PHP only when the subclass forwarded explicitly; the VM stopped with `cannot
-call int as a function` and the tree-walker faulted. `E-BARE-FIELD` stays for the current class's own fields and a
-trait's users' fields (DEC-573 (a): a lint, since phorj has no bare field access). The text below is the record as found.
+call int as a function` and the tree-walker faulted. `E-BARE-FIELD` stays for the current class's own fields (DEC-573
+(a): a lint, since phorj has no bare field access); for a trait's users' fields it is unchanged and PENDING DEC-609. The text below is the record as found.
 
 Found by row 4b's close panel (all three lenses). It predates the row and is the sibling TRAIT-BARE-NAME leaves out:
 
@@ -158,7 +159,8 @@ function or the field.
 Found by row 4b's close panel (rounds 2 and 3, correctness lens); all three predate the row and change no output, fault kind,
 message or exit code — only the frame names in the trace. (1) A fault inside a trait method names the frame `C::f`
 (the using class) on the tree-walker and `T::f` (the trait) on the VM. (2) A get hook that reads itself
-(`get => this.name`) overflows the stack on both legs, with different frame names in the trace. (3) A fault inside a get
+(`get => this.name`) overflows the stack on both legs, with different frame names in the trace; PHP reads the stored
+value there instead, which is HOOK-SELF-ACCESS (PENDING DEC-608). (3) A fault inside a get
 hook reports the hook's line and a `Sub::name$get` frame on the VM, the caller's line and no hook frame on the
 tree-walker (round 3, correctness lens; the exact-class path too). Owner: plan row 9 (the craftsmanship batch), with
 DISASSEMBLE-OVERLOAD-ORDER.

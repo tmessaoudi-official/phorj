@@ -13,7 +13,7 @@ C { int k = 9; }`, `new D().m()` printed `5` on the VM and PHP while the tree-wa
 same name inside a parent constructor body run for `D` split all three legs (the VM stopped with `cannot call int as a
 function`). Phorj has no bare field access (`this.k` reads a field), so as ruled (DEC-573, option (a)) no leg resolves a
 bare name to a field any more: `5` everywhere. `E-BARE-FIELD` still rejects a bare reference to the current class's own
-fields and a trait's users' fields.
+fields, and (unchanged, PENDING DEC-609) a trait body's bare reference to a using class's field.
 
 ### Fixed — a subclass's set hook runs at construction and in `with` (SET-HOOK-DURING-CONSTRUCTION, DEC-571)
 

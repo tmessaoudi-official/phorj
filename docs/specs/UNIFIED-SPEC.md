@@ -779,7 +779,7 @@ detail with no observable effect.
 parent-constructor promotion and `with`, as in PHP (plan row 4f, BUILT 2026-12-07); DEC-572 — a subclass inherits its
 parent's hooks, as in PHP (row 4e, BUILT 2026-11-17); DEC-573 — a bare name never reads a field, so a name matching only a subclass's field is the top-level
 function on every leg (row 4g, BUILT 2026-12-07; no leg keeps a bare-field path, and `E-BARE-FIELD` stays a lint for
-the class's own fields and a trait's users' fields).
+the class's own fields; for a trait's users' fields, PENDING DEC-609).
 
 ## Secret type
 
