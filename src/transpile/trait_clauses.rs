@@ -5,17 +5,20 @@
 use super::*;
 
 impl Transpiler {
-    /// The `insteadof`/`as` clauses for a multi-parent class's `use` block (M-RT S6b). A method name
-    /// supplied by ≥2 direct parents with **distinct origins** is a real PHP trait collision needing
-    /// `insteadof` (a diamond shared base — same origin through both arms — is skipped, PHP auto-merges
-    /// it). The winner is the parent named by a `use P.m` clause, else the single parent left after
-    /// `rename`/`exclude` remove the others; every other providing parent's trait is listed after
-    /// `insteadof`. A class that overrides the method itself needs no clause (the class method wins). A
-    /// `rename P.m as n` also emits `T<P>::m as n;`.
+    /// The `insteadof`/`as` clauses for the `use` block of a class whose parents are `use`d as traits:
+    /// a multi-parent class, or a decomposed class's `T<name>` (M-RT S6b). The sources are the direct
+    /// parents (`T<P>`) and the class's own `use`d traits together (DECOMPOSED-PARENT-TRAITS), as
+    /// `class_method_origins` composes them. A method name supplied by ≥2 sources with **distinct
+    /// origins** is a real PHP trait collision needing `insteadof` (a diamond shared base, or one trait
+    /// reached through a parent and directly — same origin — is skipped, PHP auto-merges it). The winner
+    /// is the source named by a `use X.m` clause, else the single source left after `rename`/`exclude`
+    /// remove the others; every other providing source is listed after `insteadof`. A class that
+    /// overrides the method itself needs no clause (the class method wins). A `rename X.m as n` also
+    /// emits `<X>::m as n;`.
     pub(super) fn build_trait_clauses(&self, c: &ClassDecl, program: &Program) -> Vec<String> {
-        use crate::ast::Resolution;
+        use crate::ast::{Item, Resolution};
         let (origins, _conflicts) = crate::ast::class_method_origins(program);
-        // method name -> [(direct parent, origin (declaring class, method))]
+        // method name -> [(direct parent or used trait, origin (declaring class or trait, method))]
         let mut provides: std::collections::BTreeMap<String, Vec<(String, Origin)>> =
             std::collections::BTreeMap::new();
         for ((cls, name), origin) in &origins {
@@ -26,6 +29,28 @@ impl Transpiler {
                     .push((cls.clone(), origin.clone()));
             }
         }
+        for u in &c.uses {
+            let declared = program.items.iter().find_map(|it| match it {
+                Item::Trait(t) if t.name == u.name => Some(&t.members),
+                _ => None,
+            });
+            for m in declared.into_iter().flatten() {
+                if let ClassMember::Method(f) = m {
+                    provides
+                        .entry(f.name.clone())
+                        .or_default()
+                        .push((u.name.clone(), (u.name.clone(), f.name.clone())));
+                }
+            }
+        }
+        // A parent is `use`d as its trait `T<P>`, a trait under its own name.
+        let src = |n: &str| -> String {
+            if c.extends.iter().any(|p| p == n) {
+                format!("T{n}")
+            } else {
+                self.type_pos_ref(n)
+            }
+        };
         let own: std::collections::BTreeSet<&str> = c
             .members
             .iter()
@@ -66,10 +91,10 @@ impl Transpiler {
                 let losers: Vec<String> = providing
                     .iter()
                     .filter(|p| **p != w)
-                    .map(|p| format!("T{p}"))
+                    .map(|p| src(p))
                     .collect();
                 if !losers.is_empty() {
-                    clauses.push(format!("T{w}::{m} insteadof {};", losers.join(", ")));
+                    clauses.push(format!("{}::{m} insteadof {};", src(&w), losers.join(", ")));
                 }
             }
         }
@@ -81,7 +106,7 @@ impl Transpiler {
                 ..
             } = r
             {
-                clauses.push(format!("T{parent}::{method} as {as_name};"));
+                clauses.push(format!("{}::{method} as {as_name};", src(parent)));
             }
         }
         clauses

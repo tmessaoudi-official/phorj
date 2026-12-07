@@ -6,6 +6,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a multi-parent class and its parents keep their traits in PHP (DECOMPOSED-PARENT-TRAITS)
+
+`trait T { function hi(): string { return "hi"; } }`, `open class A { use T; }`, `open class B {}` and `class M extends
+A, B {}`: `new M().hi()` printed `hi` on the VM and the tree-walker, and the transpiled PHP failed with `Call to
+undefined method M::hi()`. A class decomposed for multiple inheritance (its `trait T<A>`) and the multi-parent class
+itself dropped the traits they `use`, so PHP lost their methods, fields and statics. Both now compose their own traits
+after their parents' `T<P>` in one `use` statement, and the `insteadof`/`as` clauses are computed over parents and
+traits together. A multi-parent class that is itself a parent of another is now decomposed too (PHP reported `Trait
+"TA" not found`). Still open: a `protected` trait static reached through a multi-parent child (PENDING DEC-611), a
+hooked trait reached through two parents (MI-TRANSPILE-COMPOSITION, now a PHP composition error instead of a blank
+line), and `T.s` on a trait, found while probing (TRAIT-STATIC-BY-TRAIT-NAME, PENDING DEC-612).
+
 ### Fixed — a bare name that only a subclass stores as a field is the function on every leg (BARE-NAME-SUBCLASS, DEC-573)
 
 With `function k(): int { return 5; }`, `open class C { function m(): int { return apply(k); } }` and `class D extends

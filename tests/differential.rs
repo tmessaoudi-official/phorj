@@ -10758,6 +10758,156 @@ fn static_method_on_a_decomposed_parent_agrees() {
     );
 }
 
+/// KNOWN_ISSUES DECOMPOSED-PARENT-TRAITS (row 4c close round 3) and the trait rows of
+/// MI-TRANSPILE-COMPOSITION: a multi-parent class, and every class decomposed for one, keeps the
+/// traits it `use`s. The native legs agreed on every case; the transpiled `trait T<A>` and the
+/// multi-parent class dropped `c.uses`, so PHP lost the trait's methods, fields and statics (`Call
+/// to undefined method M::hi()`, a dynamic property). Collisions between a parent's member and a
+/// trait's are resolved in one `use` block (`insteadof`/`as` over parents and traits together), and
+/// a multi-parent class that is itself a parent is decomposed (it had no `I<A>`/`T<A>`).
+#[test]
+fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
+    let hi = "trait T { function hi(): string { return \"hi\"; } } ";
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "trait S { function hi(): string { return \"hi\"; } static int s = 3; } \
+             open class A { use S; } open class B {} class M extends A, B {} ",
+            "Output.printLine(\"{new M().hi()} {M.s} {new A().hi()}\");",
+            "hi 3 hi\n",
+            "dpt_parent_uses_trait",
+        ),
+        (
+            "open class A {} open class B {} class M extends A, B { use T; } ",
+            "Output.printLine(new M().hi());",
+            "hi\n",
+            "dpt_multi_parent_own_use",
+        ),
+        (
+            "open class A {} open class B { use T; } class M extends A, B {} ",
+            "Output.printLine(new M().hi());",
+            "hi\n",
+            "dpt_second_parent_uses_trait",
+        ),
+        (
+            "trait U { int n = 4; function get(): int { return this.n; } } \
+             open class A { use U; } open class B {} class M extends A, B {} ",
+            "Output.printLine(\"{new M().get()} {new A().get()} {new M().n}\");",
+            "4 4 4\n",
+            "dpt_trait_field_through_parent",
+        ),
+        (
+            "trait U { mutable int store = 3; } open class A { use U; } open class B { use U; } \
+             class C extends A, B {} ",
+            "C c = new C(); c.store = c.store + 1; Output.printLine(\"{c.store}\");",
+            "4\n",
+            "dpt_two_parents_same_trait_field",
+        ),
+        (
+            "trait U { int store = 3; } open class A { use U; } open class B { use U; } class C extends A, B {} ",
+            "Output.printLine(\"{new C().store}\");",
+            "3\n",
+            "dpt_two_parents_same_trait_immutable_field",
+        ),
+        (
+            "trait U { static mutable int s = 3; } open class A { use U; } open class B {} class M extends A, B {} ",
+            "A.s = 5; Output.printLine(\"{M.s} {A.s}\"); M.s = 9; Output.printLine(\"{M.s} {A.s}\");",
+            "5 5\n9 9\n",
+            "dpt_trait_static_one_slot",
+        ),
+        (
+            "trait U { function hi(): string { return \"u\"; } } \
+             open class A { use T; use U; use U.hi; } open class B {} class M extends A, B {} ",
+            "Output.printLine(\"{new M().hi()} {new A().hi()}\");",
+            "u u\n",
+            "dpt_decomposed_parent_resolves_two_traits",
+        ),
+        (
+            "open class R { use T; } open class A extends R {} open class B extends R {} class M extends A, B {} ",
+            "Output.printLine(new M().hi());",
+            "hi\n",
+            "dpt_diamond_base_uses_trait",
+        ),
+        (
+            "trait U { int n = 4; } open class A {} open class B {} class M extends A, B { use U; } ",
+            "Output.printLine(\"{new M().n}\");",
+            "4\n",
+            "dpt_multi_parent_own_trait_field",
+        ),
+        (
+            "open class A { use T; } open class B { function hi(): string { return \"b\"; } } \
+             class M extends A, B { use B.hi; } ",
+            "Output.printLine(new M().hi());",
+            "b\n",
+            "dpt_parent_method_beats_parent_trait",
+        ),
+        (
+            "open class A { function hi(): string { return \"a\"; } } open class B {} \
+             class M extends A, B { use T; use T.hi; } ",
+            "Output.printLine(new M().hi());",
+            "hi\n",
+            "dpt_own_trait_beats_parent_method",
+        ),
+        (
+            "open class A { function hi(): string { return \"a\"; } } open class B {} \
+             class M extends A, B { use T; use A.hi; } ",
+            "Output.printLine(new M().hi());",
+            "a\n",
+            "dpt_parent_method_beats_own_trait",
+        ),
+        (
+            "open class P { function hi(): string { return \"p\"; } } \
+             open class A extends P { use T; use T.hi; } open class B {} class M extends A, B {} ",
+            "Output.printLine(\"{new M().hi()} {new A().hi()}\");",
+            "hi hi\n",
+            "dpt_decomposed_trait_beats_its_parent",
+        ),
+        (
+            "open class A { function hi(): string { return \"a\"; } } open class B {} \
+             class M extends A, B { use T; rename T.hi as thi; } ",
+            "M m = new M(); Output.printLine(\"{m.hi()} {m.thi()}\");",
+            "a hi\n",
+            "dpt_rename_own_trait_method",
+        ),
+        (
+            "open class P { function hi(): string { return \"p\"; } } \
+             open class Q { function hi(): string { return \"q\"; } } \
+             open class A extends P, Q { use Q.hi; } open class B {} class M extends A, B {} ",
+            "Output.printLine(\"{new M().hi()} {new A().hi()}\");",
+            "q q\n",
+            "dpt_multi_parent_class_is_a_parent",
+        ),
+        (
+            "trait U { int label { get => 7; } } open class A { use U; } open class B {} class C extends A, B {} ",
+            "C c = new C(); Output.printLine(\"{c.label} {new A().label}\");",
+            "7 7\n",
+            "dpt_trait_hook_through_one_parent",
+        ),
+        (
+            "trait U { function hi(): string { return \"hi\"; } int n = 2; } \
+             open class A { use U; } open class B {} class M extends A, B { use U; } ",
+            "M m = new M(); Output.printLine(\"{m.hi()} {m.n}\");",
+            "hi 2\n",
+            "dpt_same_trait_through_parent_and_own",
+        ),
+        (
+            "trait U { function hi(): string { return \"t\"; } function call(): string { return this.hi(); } } \
+             open class A { use U; function hi(): string { return \"a\"; } } open class B {} class M extends A, B {} ",
+            "Output.printLine(\"{new M().call()} {new A().call()}\");",
+            "a a\n",
+            "dpt_parent_overrides_its_trait",
+        ),
+    ];
+    for (decls, body, expected, label) in cases {
+        agree_out_php(
+            &format!(
+                "import Core.Output; {hi}{decls}#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}"
+            ),
+            expected,
+            label,
+        );
+    }
+}
+
 /// Item 2: a static field read or written through a subclass is the declaring class's ONE slot, as in
 /// PHP (spec "Comprehensive statics", Area A: statics are inherited, resolved to the declaring class,
 /// the most-derived owner first). A redeclaring subclass keeps its own slot; a trait's static stays a

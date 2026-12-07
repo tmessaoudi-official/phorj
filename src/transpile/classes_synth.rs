@@ -111,27 +111,18 @@ impl Transpiler {
         self.indent -= 1;
         self.line("}");
 
-        // trait T<name> { [use T<parent> [{ aliases }], …;] members }
+        // trait T<name> { [use T<parent>, …, <own traits> [{ clauses }];] members }
         self.line(&format!("trait T{} {{", c.name));
         self.indent += 1;
         // B2: a decomposed ancestor's own `parent.m(…)` calls (to its direct parent) need the same
         // trait-alias lowering — `parent::` is wrong inside a trait body. The alias clauses ride this
-        // trait's `use T<parent>` block.
+        // trait's `use T<parent>` block, beside the collision clauses between its parents and its own
+        // traits (DECOMPOSED-PARENT-TRAITS: the class's traits are composed here, so a subclass or a
+        // multi-parent child that `use`s `T<name>` gets them; its own members still win, PHP's rule).
         let (parent_aliases, alias_clauses) = self.mi_parent_aliases(c, program);
-        if !c.extends.is_empty() {
-            let tparents: Vec<String> = c.extends.iter().map(|p| format!("T{p}")).collect();
-            if alias_clauses.is_empty() {
-                self.line(&format!("use {};", tparents.join(", ")));
-            } else {
-                self.line(&format!("use {} {{", tparents.join(", ")));
-                self.indent += 1;
-                for cl in &alias_clauses {
-                    self.line(cl);
-                }
-                self.indent -= 1;
-                self.line("}");
-            }
-        }
+        let mut clauses = self.build_trait_clauses(c, program);
+        clauses.extend(alias_clauses);
+        self.emit_composed_use(c, &clauses);
         let prev_aliases = self.parent_aliases.replace(parent_aliases);
         let (promoted_names, is_error) = self.class_field_context(c);
         // `as_trait = true`: promoted ctor params become plain fields, the constructor is NOT emitted
@@ -165,7 +156,6 @@ impl Transpiler {
         program: &Program,
     ) -> Result<(), String> {
         let iparents: Vec<String> = c.extends.iter().map(|p| format!("I{p}")).collect();
-        let tparents: Vec<String> = c.extends.iter().map(|p| format!("T{p}")).collect();
         let final_kw = if c.open { "" } else { "final " };
         self.line(&format!(
             "{final_kw}class {} implements {} {{",
@@ -178,17 +168,7 @@ impl Transpiler {
         let (parent_aliases, alias_clauses) = self.mi_parent_aliases(c, program);
         let mut clauses = self.build_trait_clauses(c, program);
         clauses.extend(alias_clauses);
-        if clauses.is_empty() {
-            self.line(&format!("use {};", tparents.join(", ")));
-        } else {
-            self.line(&format!("use {} {{", tparents.join(", ")));
-            self.indent += 1;
-            for cl in &clauses {
-                self.line(cl);
-            }
-            self.indent -= 1;
-            self.line("}");
-        }
+        self.emit_composed_use(c, &clauses);
         let prev_aliases = self.parent_aliases.replace(parent_aliases);
         let (promoted_names, is_error) = self.class_field_context(c);
         self.emit_class_members(c, &promoted_names, is_error, false)?;
@@ -206,6 +186,29 @@ impl Transpiler {
         self.indent -= 1;
         self.line("}");
         Ok(())
+    }
+
+    /// The one `use` statement of a decomposed `T<name>` or a multi-parent class: each parent's trait
+    /// `T<P>`, then the class's own `use`d traits (DECOMPOSED-PARENT-TRAITS), with `clauses` in one
+    /// block so an `insteadof` may name a parent's trait and an own trait together. Nothing when both
+    /// lists are empty (a decomposed root class with no traits).
+    fn emit_composed_use(&mut self, c: &ClassDecl, clauses: &[String]) {
+        let mut sources: Vec<String> = c.extends.iter().map(|p| format!("T{p}")).collect();
+        sources.extend(c.uses.iter().map(|u| self.type_pos_ref(&u.name)));
+        if sources.is_empty() {
+            return;
+        }
+        if clauses.is_empty() {
+            self.line(&format!("use {};", sources.join(", ")));
+        } else {
+            self.line(&format!("use {} {{", sources.join(", ")));
+            self.indent += 1;
+            for cl in clauses {
+                self.line(cl);
+            }
+            self.indent -= 1;
+            self.line("}");
+        }
     }
 
     /// B2 — the trait-alias lookup + `use`-block clauses for every **direct-parent** `parent.m(…)` /

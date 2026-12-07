@@ -121,11 +121,13 @@ impl Transpiler {
                 // M8.5: a foreign `declare class` produces no PHP definition (PHP already has it).
                 Item::Class(c) if c.foreign => {}
                 Item::Class(c) => {
-                    // M-RT S6b: multiple inheritance lowers to traits/interfaces (PHP has no MI).
-                    if c.extends.len() >= 2 {
-                        self.emit_multi_class(c, program)?;
-                    } else if self.decomposed.contains(&c.name) {
+                    // M-RT S6b: multiple inheritance lowers to traits/interfaces (PHP has no MI). A
+                    // multi-parent class that is itself a parent of one is decomposed: its children
+                    // `use` its `T<name>` and implement its `I<name>`.
+                    if self.decomposed.contains(&c.name) {
                         self.emit_decomposed_class(c, program)?;
+                    } else if c.extends.len() >= 2 {
+                        self.emit_multi_class(c, program)?;
                     } else {
                         self.emit_class(c, program)?;
                     }

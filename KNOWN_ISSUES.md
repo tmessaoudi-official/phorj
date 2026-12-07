@@ -256,7 +256,19 @@ that spliced run to `__phorj_init_A()` (row 4h), but the splice carries no marke
 new `Stmt` variant. Native legs pinned by `init_chain_private_field_through_forwarding_native_legs`.
 
 
-## DECOMPOSED-PARENT-TRAITS — a multi-parent parent's own `use T` is dropped in PHP (found 2026-10-27)
+## DECOMPOSED-PARENT-TRAITS — a multi-parent parent's own `use T` is dropped in PHP (found 2026-10-27; first half FIXED 2026-12-07, second half PENDING DEC-611)
+
+**First half FIXED 2026-12-07** (plan `docs/plans/2026-12-07-decomposed-parent-traits.plan.md`). A decomposed class's
+`trait T<A>` and a multi-parent class now compose the class's own traits in their one `use` statement, after the parents'
+`T<P>`, and one clause builder (`build_trait_clauses`, `src/transpile/trait_clauses.rs`) writes the `insteadof`/`as`
+lines over parents and traits together, as `class_method_origins` composes them (a trait method winning over a
+parent's, `use A.hi` against an own trait, a `rename` of a trait method). Found probing the fix and fixed with it: a
+multi-parent class that is itself a parent of one (`open class A extends P, Q`, `class M extends A, B`) was emitted as
+a plain multi-parent class, with no `I<A>`/`T<A>` (`Trait "TA" not found`); it is now decomposed. Nineteen shapes agree
+on all three legs and on the PHP 8.5 floor (`a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg`).
+**Still open (second half, PENDING DEC-611):** the protected trait static below.
+
+The original report:
 
 Found by row 4c's close panel round 2 on frozen `216af26c`; pre-existing in the transpiler (neither row-4c diff touches it),
 made reachable by item 5's checker fix [Inferred]. `trait T { function hi(): string { return "hi"; } static int s = 3; }
@@ -269,6 +281,17 @@ statics, so a `protected` trait static it owns, named `A::$s` from `M`, fails in
 property A::$s`) once the first half is fixed; PHP cannot widen a trait property's visibility at `use`, so this may need
 a ladder decision (Invariant 14/15). No example or differential case exercises a trait-using decomposed parent, which is
 why CI stayed green. Owner: plan row 4c (close round 3). Probes: the round-2 report's p1/p1b/p3.
+
+## TRAIT-STATIC-BY-TRAIT-NAME — `T.s`, a static named through its trait, splits all three legs (found 2026-12-07)
+
+Found probing DECOMPOSED-PARENT-TRAITS. `trait T { static mutable int s = 0; function bump(): int { T.s = T.s + 1;
+return T.s; } } class U { use T; }`, then `u.bump()` twice and `U.s`: VM `1 2 0` (a slot on the trait, apart from
+`U`'s copy), tree-walker `no static field s on T`, PHP `Undefined variable $T` and a blank line; `T.s` read from `main`
+gives VM `1`, the same tree-walker fault and PHP warning [Verified: release `phg` at 523c1eac plus this plan's change,
+PHP 8.6, probes p16/p25/p26]. `phg check` accepts both. PHP has deprecated a static accessed on a trait directly since
+8.1, and inside a trait `self::$s` names the using class's copy. Which meaning `T.s` takes (the using class's copy,
+a check error, or one trait-wide slot) is a language decision: PENDING DEC-612. A trait's static methods named the same
+way are not probed [Unverified].
 
 ## STATIC-REDECL-TYPE — a static or member redeclared with another type through a trait or an arm splits the legs (found 2026-10-27)
 
@@ -4544,6 +4567,15 @@ programs check clean, and neither involves an inherited hook in its first form:
 
 Queued as MI-TRANSPILE-COMPOSITION (P1 proposed) in the SLICE-STATE defect queue. Cause not read [Unverified]: the
 multi-parent composition in `src/transpile/classes_synth.rs` is where both would start.
+
+**2026-12-07, DECOMPOSED-PARENT-TRAITS's fix:** the second row is FIXED (each parent's `T<P>` now composes the trait, and
+PHP merges the field reached through both; mutable and immutable fields are pinned in
+`a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg`). The third row now fails at composition instead of
+printing a blank line: `TA and TB define the same hooked property ($label) in the composition of C. Conflict resolution
+between hooked properties is currently not supported` (PHP 8.6 and 8.5). It stays open: a hooked trait reached
+through two parents would have to be composed once, in the multi-parent class, not in each `T<P>` [Inferred]. The
+same trait's hook through ONE parent works (`dpt_trait_hook_through_one_parent`). The first row (the diamond's
+repeated constructor parameter) is unchanged.
 
 ## LIFT-PROPERTY-HOOKS — `phg lift` refuses any PHP property hook (found 2026-11-17)
 
