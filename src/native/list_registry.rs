@@ -105,10 +105,10 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             ret: Ty::Bool,
             pure: true,
             eval: NativeEval::Pure(list_contains),
-            // strict `in_array` (=== ) matches Phorj's value equality for scalars + nested
-            // lists/maps; arg order is (needle, haystack) — the reverse of `contains(list, value)`.
-            // (A list of class instances would differ: PHP `===` is identity, Phorj is structural —
-            // KNOWN_ISSUES; scalar/collection element lists are byte-identical.)
+            // strict `in_array` (`===`) is Phorj's value equality for strings and scalars; arg order
+            // is (needle, haystack), the reverse of `contains(list, value)`. Instances, decimals, maps
+            // and the rest take `__phorj_search` instead: the transpiler picks the comparison from the
+            // element kind (`src/transpile/runtime_php_search.rs`, LIST-CONTAINS-INSTANCES).
             lift_from: &[],
             php: |a| format!("in_array({}, {}, true)", parg(a, 1), parg(a, 0)),
         },
@@ -337,7 +337,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             lift_from: &["array_chunk"],
             php: |a| format!("array_chunk({}, {})", parg(a, 0), parg(a, 1)),
         },
-        // `indexOf(List<T>, T) -> int?` — gated `__phorj_index_of` (PHP `array_search` strict → null).
+        // `indexOf(List<T>, T) -> int?` — gated `__phorj_index_of` (`__phorj_search`; miss → null).
         NativeFn {
             module: "Core.List",
             name: "indexOf",
@@ -348,7 +348,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| format!("__phorj_index_of({}, {})", parg(a, 0), parg(a, 1)),
         },
-        // `lastIndexOf(List<T>, T) -> int?` — gated `__phorj_last_index_of` (PHP `array_keys` strict →
+        // `lastIndexOf(List<T>, T) -> int?` — gated `__phorj_last_index_of` (`__phorj_search` reversed →
         // last key, or null). The symmetric companion to `indexOf`.
         NativeFn {
             module: "Core.List",
@@ -405,7 +405,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             php: |a| format!("({0}[count({0}) - 1] ?? null)", parg(a, 0)),
         },
         // `unique(List<T>) -> List<T>` — dedupe, keeping first occurrence + order. Value-equality
-        // (Phorj structural ≡ the `__phorj_unique` helper's strict `in_array`); NOT PHP's
+        // (Phorj structural ≡ the `__phorj_unique` helper over `__phorj_search`); NOT PHP's
         // `array_unique` (which stringifies / juggles numeric strings — a parity break for `List<string>`).
         NativeFn {
             module: "Core.List",

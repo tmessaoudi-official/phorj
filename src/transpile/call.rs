@@ -418,7 +418,7 @@ impl Transpiler {
                                 _ => {}
                             }
                         }
-                        let php = (nat.php)(&argv);
+                        let php = self.native_php(nat, args, &argv);
                         // DEC-256 per-function ladder: a native-only String function (Unicode
                         // case/graphemes — PHP needs forbidden ini extensions) hard-errors when
                         // actually CALLED; the module import alone stays transpilable.

@@ -172,8 +172,8 @@ pub(super) fn list_chunk(args: &[Value], _: &mut String) -> Result<Value, String
     }
 }
 /// `indexOf(List<T>, T) -> int?` — the index of the first element equal to the needle (structural
-/// `eq_val`, like `contains`), else `null`. Erases to a gated `__phorj_index_of` (PHP `array_search`
-/// returns `false` on miss, mapped to `null`).
+/// `eq_val`, like `contains`), else `null`. Erases to a gated `__phorj_index_of` over `__phorj_search`
+/// (the comparison follows the element kind, LIST-CONTAINS-INSTANCES; `false` on miss maps to `null`).
 pub(super) fn list_index_of(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::List(xs), needle] => Ok(xs
@@ -185,8 +185,8 @@ pub(super) fn list_index_of(args: &[Value], _: &mut String) -> Result<Value, Str
 }
 /// `lastIndexOf(List<T>, T) -> int?` — the index of the LAST element equal to the needle (structural
 /// `eq_val`, like `indexOf`/`contains`), else `null`. The symmetric companion to `indexOf` (mirrors
-/// `Core.Text.lastIndexOf`). Erases to a gated `__phorj_last_index_of` (PHP `array_keys($xs, $needle,
-/// true)` → last key, or `null` when none match).
+/// `Core.Text.lastIndexOf`). Erases to a gated `__phorj_last_index_of` (`__phorj_search` over the
+/// reversed list, keys kept → the last index, or `null` when none match).
 pub(super) fn list_last_index_of(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::List(xs), needle] => Ok(xs

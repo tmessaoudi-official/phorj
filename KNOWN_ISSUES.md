@@ -490,7 +490,47 @@ and compares positionally: `false` in the transpiled PHP. The bare loose `==` em
 so this is not a regression, but the helper must not be described as mirroring `eq_val` for Sets. Fix needs a `Set`
 kind in `OpKind` (or a runtime tag on the carrier) — a design question about the PHP carrier, not ruled.
 
-## LIST-CONTAINS-INSTANCES — `List.contains` / `unique` / `difference` / `intersection` / `indexOf` use PHP identity on instances (found 2026-10-02 by the DEC-557 panel; PRE-EXISTING)
+## DECIMAL-EQ-PRECISION — `==` on two decimals that differ past ~15 significant digits is `true` on the PHP leg (found 2026-12-07 by the 3C of LIST-CONTAINS-INSTANCES; PRE-EXISTING)
+
+```phorj
+decimal a = 1.0000000000000000001d;
+decimal b = 1.0000000000000000002d;
+Output.printLine("{a == b}");   // false on the VM and the tree-walker, true on PHP 8.6
+```
+
+[Verified 2026-12-07 on the release binary and `/usr/bin/php8.6 -n`.] A kind that holds a `decimal` takes PHP's loose
+`==` (DEC-557: it makes `1.50d == 1.5d` true), and PHP compares two numeric strings as FLOATS, so digits past a double's
+precision are lost; the integer part above 2^53 likewise. The same loose comparison now serves the list searches
+(LIST-CONTAINS-INSTANCES), so `List.contains([a], b)` is `true` on PHP as well. The twin of DECIMAL-ORDER, whose entry
+had said equality was not affected. The fix is the same: compare decimals with `bccomp` in a helper, which is the
+Invariant 16 trade banked as Q-0908-3, so this waits on that ruling.
+
+## SET-ELEMENT-KIND — `Set<decimal>` and `Set<C>` check clean, then fault on the native legs while PHP runs (found 2026-12-07 by the 3C of LIST-CONTAINS-INSTANCES)
+
+```phorj
+Set<decimal> d = Set.of([1.5d, 1.50d]);
+Output.printLine("{Set.size(d)}");   // VM and tree-walker: runtime error "invalid set element: decimal"; PHP: 2
+```
+
+[Verified 2026-12-07.] The native set holds only the hashable subset (`HKey`: int, bool, string), and `build_set`'s doc
+says the checker constrains a `Set<T>` element to it, but no check does: `Set.of` over a `List<decimal>` or a list of
+instances checks clean. For instances both legs fault (PHP cannot stringify the object in `array_unique`), with
+different messages. Whether the checker rejects such a `Set<T>` (as `E-MAP-KEY` does for a map key) or the runtime
+accepts more element kinds is a language decision: PENDING DEC-606.
+
+## LIST-CONTAINS-INSTANCES — FIXED 2026-12-07: `List.contains` / `unique` / `difference` / `intersection` / `indexOf` used PHP identity on instances (found 2026-10-02 by the DEC-557 panel; PRE-EXISTING)
+
+**FIXED 2026-12-07** (regressions `list_searches_use_value_equality_on_every_leg`,
+`list_searches_use_value_equality_across_packages`, `list_search_comparison_follows_the_element_kind`). The defect
+was wider than instances: the strict search was also scale-sensitive on two decimals (`List.indexOf([1.50d], 1.5d)`),
+order-sensitive on two maps, found a closure `eq_val` says equals nothing, and covered `List.lastIndexOf` and
+`Map.containsValue` too. The transpiler now picks the comparison from the element kind, by the rule `==` uses
+(`src/transpile/runtime_php_search.rs`): a string or scalars on both sides keep PHP's strict `in_array`/`array_search`
+byte for byte; a kind holding a `decimal` compares with `==`; anything else with `__phorj_eq`. The residuals are
+`==`'s own: a value mixing `string` and `decimal` compares loosely, a `decimal` inside an erased generic body compares
+by scale (STRING-EQ-DECIMAL-ERASED, DEC-557: `has(ds, 2.00d)` in `function has<T>(List<T> xs, T v)` is `false` on
+PHP, `true` natively), and two decimals that differ past ~15 significant digits compare equal (DECIMAL-EQ-PRECISION).
+The original entry follows.
 
 These helpers lower to `in_array($v, $xs, true)` / `array_search(…, true)` (`src/transpile/runtime_php.rs` ~1082-1219), and
 `===` on two PHP objects is IDENTITY, while native equality is field-wise: `List.contains([new Pt(1)], new Pt(1))` is `true`
@@ -902,7 +942,8 @@ PHP:    same program, transpiled                    →  false
 natively, and `compare_ord` compares it exactly. Its PHP carrier is a numeric **string**, and PHP
 compares numeric strings **as floats** — so above 2⁵³ the comparison loses the low bits:
 `9007199254740993.00 <=> 9007199254740992.00` is `0` in PHP and `1` natively. Only `< > <= >=` on
-`decimal` are affected; `Decimal.*` arithmetic, equality and rounding are not.
+`decimal` are affected; `Decimal.*` arithmetic, equality and rounding are not. **Refuted for equality on 2026-12-07:**
+`==` on two decimals takes PHP's loose `==`, which reads them as floats too — see DECIMAL-EQ-PRECISION.
 
 **Scope.** Bare `d1 < d2` carries it. The surfaces added by DEC-512 do NOT: `<=>` and tuple ordering
 refuse `decimal` by name (`E-ORDER-DECIMAL`) rather than widening the hole — deliberately narrow, so

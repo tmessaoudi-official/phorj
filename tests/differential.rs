@@ -5802,6 +5802,99 @@ class Kid extends Par { constructor(public int x) {} public function who(): stri
     );
 }
 
+/// LIST-CONTAINS-INSTANCES: the list searches compared with PHP's strict `in_array`/`array_search`,
+/// which is IDENTITY on two instances, scale-sensitive on two decimals and order-sensitive on two
+/// maps, where native equality (`eq_val`) is field-wise, numeric and order-independent. Each line
+/// below printed the wrong answer on PHP. Strings stay exact (`"10"` is not `"10.0"`, inside an
+/// instance too) and a closure equals nothing, not even itself.
+#[test]
+fn list_searches_use_value_equality_on_every_leg() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.List;
+import Core.Map;
+class Pt { constructor(public int x) {} }
+class Name { constructor(public string s) {} }
+open class Base { constructor(public int k) {} }
+class KidB extends Base { constructor(public int k, public decimal d) {} }
+function has<T>(List<T> xs, T v): bool { return List.contains(xs, v); }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    List<Pt> ps = [new Pt(1), new Pt(2), new Pt(1)];
+    Output.printLine("pt {List.contains(ps, new Pt(2))} {List.indexOf(ps, new Pt(2)) ?? -1} {List.lastIndexOf(ps, new Pt(1)) ?? -1} {List.length(List.unique(ps))} {List.length(List.difference(ps, [new Pt(1)]))} {List.length(List.intersection(ps, [new Pt(1)]))}");
+    List<decimal> ds = [1.50d, 2.0d, 1.5d];
+    Output.printLine("dec {List.contains(ds, 1.5d)} {List.indexOf(ds, 2d) ?? -1} {List.lastIndexOf(ds, 1.500d) ?? -1} {List.length(List.unique(ds))} {List.length(List.difference(ds, [1.5d]))} {List.length(List.intersection(ds, [2d]))}");
+    List<Map<string, int>> ms = [["a" => 1, "b" => 2]];
+    Map<string, int> m2 = ["b" => 2, "a" => 1];
+    Map<string, Pt> mp = ["k" => new Pt(3)];
+    Output.printLine("map {List.contains(ms, m2)} {Map.containsValue(mp, new Pt(3))} {Map.containsValue(mp, new Pt(4))}");
+    List<Name> ns = [new Name("10")];
+    Output.printLine("str {List.contains(["10"], "10.0")} {List.contains(ns, new Name("10.0"))} {List.contains(ns, new Name("10"))} {List.indexOf(["1e1", "10"], "10") ?? -1}");
+    Output.printLine("sib {List.length(List.unique([new Base(1), new KidB(1, 1.50d), new KidB(1, 1.5d)]))}");
+    List<Pt?> os = [null, new Pt(1)];
+    Output.printLine("opt {List.contains(os, null)} {List.indexOf(os, new Pt(1)) ?? -1}");
+    Output.printLine("gen {has(ps, new Pt(1))} {has([1, 2], 2)} {has(["10"], "10.0")}");
+    Output.printLine("scalar {List.contains([1, 2], 2)} {List.contains([0.0], -0.0)} {List.indexOf([true, false], false) ?? -1}");
+    var f = function(int x) -> int { return x; };
+    List<(int) -> int> fs = [f];
+    Output.printLine("fn {List.contains(fs, f)}");
+}"#,
+        "pt true 1 2 2 1 2\ndec true 1 2 2 1 1\nmap true true false\nstr false false true 1\nsib 2\nopt true 1\ngen true true false\nscalar true true 1\nfn false\n",
+        "list_searches_use_value_equality_on_every_leg",
+    );
+}
+
+/// LIST-CONTAINS-INSTANCES: the comparison is chosen from the kinds. Scalars and strings keep PHP's
+/// strict search byte for byte (no helper, no loop); a decimal list compares with `==` (mode 1) and an
+/// instance list with `__phorj_eq` (mode 2).
+#[test]
+fn list_search_comparison_follows_the_element_kind() {
+    let php = transpile_ok(
+        r#"import Core.Output;
+import Core.List;
+class Pt { constructor(public int x) {} }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    List<int> xs = [1, 2];
+    List<string> ss = ["a"];
+    List<decimal> ds = [1.5d];
+    List<Pt> ps = [new Pt(1)];
+    Output.printLine("{List.contains(xs, 2)} {List.contains(ss, "b")} {List.contains(ds, 1.50d)} {List.contains(ps, new Pt(1))} {List.indexOf(xs, 2) ?? -1}");
+}"#,
+    );
+    for want in [
+        "in_array(2, $xs, true)",
+        r#"in_array("b", $ss, true)"#,
+        r#"__phorj_search("1.50", $ds, 1)"#,
+        "__phorj_search(new Pt(1), $ps, 2)",
+        "__phorj_index_of($xs, 2)",
+    ] {
+        assert!(php.contains(want), "missing `{want}` in:\n{php}");
+    }
+}
+
+/// LIST-CONTAINS-INSTANCES in a namespaced (multi-package) project: the helper call takes its `\`
+/// prefix and the structural search still finds a field-equal instance from another package.
+#[test]
+fn list_searches_use_value_equality_across_packages() {
+    let entry = write_plain_project(
+        "list_search_xpkg",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.List;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Lib.Pt;\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    List<Pt> ps = [new Pt(1), new Pt(1)];\n    List<decimal> ds = [1.50d];\n    Output.printLine(\"{List.contains(ps, new Pt(1))} {List.length(List.unique(ps))} {List.indexOf(ds, 1.5d) ?? -1}\");\n}\n",
+            ),
+            (
+                "Lib/Pt.phg",
+                "package Lib;\nclass Pt {\n    public constructor(public int x) {}\n}\n",
+            ),
+        ],
+    );
+    project_agrees_php(
+        &entry,
+        "true 1 0\n",
+        "list_searches_use_value_equality_across_packages",
+    );
+}
+
 /// GENERIC-INFERRED-RECEIVER across packages, under an aliased import: the materialized type names the
 /// class's canonical package, and the PHP leg prints the decimal's scale.
 #[test]

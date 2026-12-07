@@ -253,8 +253,9 @@ pub(crate) fn map_natives() -> Vec<NativeFn> {
             ret: Ty::Bool,
             pure: true,
             eval: NativeEval::Pure(map_contains_value),
-            // strict `in_array(needle, map, true)` scans VALUES (ignores keys) — matches `eq_val` for
-            // scalar/nested values; the class-instance identity-vs-structural caveat is `List.contains`'s.
+            // strict `in_array(needle, map, true)` scans VALUES (ignores keys): `eq_val` for string and
+            // scalar values; any other value kind takes `__phorj_search`, like `List.contains`
+            // (`src/transpile/runtime_php_search.rs`, LIST-CONTAINS-INSTANCES).
             lift_from: &[],
             php: |a| format!("in_array({}, {}, true)", parg(a, 1), parg(a, 0)),
         },

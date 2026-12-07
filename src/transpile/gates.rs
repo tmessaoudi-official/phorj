@@ -107,12 +107,15 @@ pub(in crate::transpile) struct HelperGates {
     /// PHP arrays are COW value types, so the helper's by-value `$m` is already a copy.
     pub(in crate::transpile) uses_map_set: bool,
     pub(in crate::transpile) uses_map_remove: bool,
-    /// Set when `Core.List.indexOf` is emitted — defines `__phorj_index_of`, which maps PHP
-    /// `array_search`'s `false`-on-miss to `null` (the `int?` return).
+    /// Set when `Core.List.indexOf` is emitted — defines `__phorj_index_of`, which maps
+    /// `__phorj_search`'s `false`-on-miss to `null` (the `int?` return).
     pub(in crate::transpile) uses_list_index_of: bool,
     /// Set when `Core.List.lastIndexOf` is emitted — defines `__phorj_last_index_of`, the LAST-match
-    /// companion to `__phorj_index_of` (PHP `array_keys($xs, $needle, true)` → last key, or `null`).
+    /// companion to `__phorj_index_of` (`__phorj_search` over the reversed list → last key, or `null`).
     pub(in crate::transpile) uses_list_last_index_of: bool,
+    /// Set when a `List.contains` / `Map.containsValue` needs a non-strict comparison: defines
+    /// `__phorj_search` (LIST-CONTAINS-INSTANCES, `runtime_php_search.rs`).
+    pub(in crate::transpile) uses_list_search: bool,
     /// Set when `Core.Text.indexOf` is emitted — defines `__phorj_text_index_of`, mapping PHP
     /// `strpos`'s `false`-on-miss to `null` (the `int?` return).
     pub(in crate::transpile) uses_text_index_of: bool,

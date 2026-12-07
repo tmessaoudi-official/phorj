@@ -36,7 +36,7 @@
 //! ## The count was wrong three times
 //!
 //! DEC-377 said **168**; DEC-412 corrected to **149 real**; the audited figure was **165**, and it is
-//! **197** as of FLOAT-POW-ZERO-NEGATIVE (`__phorj_float_pow`: float `**` and `Math.pow` of a zero base to a negative power return +-inf without PHP 8.4+'s deprecation notice); **196** as of R9-AE-1 (`__phorj_checked_pow`: `**` and `Math.integerPower` fault on a negative exponent and on overflow where PHP returns a float); **195** as of DEC-575 (row 4h added `__phorj_inits`, the per-class initializer-chain dispatcher: PHP has no field-initializer expressions and never chains constructors); **194** as of DEC-561 (DEC-560 added `__phorj_checked_rem` and `__phorj_substring`, DEC-561 `__phorj_verify_password`; DEC-557 reached 191; DEC-348 added six lock helpers, DEC-347 two streaming-lines helpers,
+//! **198** as of LIST-CONTAINS-INSTANCES (`__phorj_search`: the list value searches compare instances field by field, decimals numerically and maps by membership, where PHP's strict `in_array`/`array_search` compares by identity, by bytes and by order); **197** as of FLOAT-POW-ZERO-NEGATIVE (`__phorj_float_pow`: float `**` and `Math.pow` of a zero base to a negative power return +-inf without PHP 8.4+'s deprecation notice); **196** as of R9-AE-1 (`__phorj_checked_pow`: `**` and `Math.integerPower` fault on a negative exponent and on overflow where PHP returns a float); **195** as of DEC-575 (row 4h added `__phorj_inits`, the per-class initializer-chain dispatcher: PHP has no field-initializer expressions and never chains constructors); **194** as of DEC-561 (DEC-560 added `__phorj_checked_rem` and `__phorj_substring`, DEC-561 `__phorj_verify_password`; DEC-557 reached 191; DEC-348 added six lock helpers, DEC-347 two streaming-lines helpers,
 //! DEC-494/496/487/489/472 the charset, accent-fold, sleep, word-wrap and process rows, DEC-554 the
 //! three typed-match helpers, DEC-557 the structural `__phorj_eq`). The number moves whenever a
 //! helper is added, which is fine; what must never drift again is the number stated here versus the
@@ -45,7 +45,7 @@
 //! table, and is asserted by the test below. `__phorj_unwrap` appears in comments but was inlined at
 //! M3 S2.5 and is not a helper.
 //!
-//! ## Bucket 1 — semantic necessity (77)
+//! ## Bucket 1 — semantic necessity (78)
 //!
 //! `checked_*` PHP overflows int→float instead of faulting · `dec_*` bcmath fixed-point, PHP has no
 //! decimal · `float_*` `round_*` `trunc` `div` `rem` `add` PHP's rounding/division differ at the edges ·
@@ -55,6 +55,7 @@
 //! analog and its escape table is parity-affecting · `reflect_*` `kind_*` `capture_*` `parse_*` no
 //! native equivalent · `sleep` PHP's `sleep`/`usleep` take whole seconds or microseconds and cannot
 //! express a frozen clock, which is what makes a sleeping program deterministic (DEC-487/497) ·
+//! `search` PHP's strict `in_array`/`array_search` is identity on instances, byte-exact on decimals and order-sensitive on maps (LIST-CONTAINS-INSTANCES) ·
 //! `wordwrap` PHP's `wordwrap` breaks on BYTES and mid-grapheme, and differs on an over-long word
 //! (DEC-489) · `proc_run` PHP's `exec`/`shell_exec`/`system` all take a SHELL STRING, exactly the
 //! form DEC-472 refuses; only `proc_open`'s array form passes argv without a shell.
@@ -77,7 +78,7 @@
 //!   `__phorj_parse_int` `__phorj_proc_run` `__phorj_reflect_of` `__phorj_rem`
 //!   `__phorj_result_and_then` `__phorj_result_get_or_else` `__phorj_result_map` `__phorj_result_map_err`
 //!   `__phorj_result_or_else` `__phorj_result_to_option` `__phorj_round` `__phorj_round_div`
-//!   `__phorj_round_mode` `__phorj_sleep` `__phorj_str` `__phorj_str_chunk` `__phorj_substring`
+//!   `__phorj_round_mode` `__phorj_search` `__phorj_sleep` `__phorj_str` `__phorj_str_chunk` `__phorj_substring`
 //!   `__phorj_text_index_of` `__phorj_text_reverse` `__phorj_text_trim` `__phorj_text_trim_end`
 //!   `__phorj_text_trim_start` `__phorj_trunc` `__phorj_verify_password` `__phorj_wordwrap`
 //!
@@ -342,6 +343,9 @@ const HELPER_BUCKETS: &[(&str, u8)] = &[
     ("__phorj_round", 1),
     ("__phorj_round_div", 1),
     ("__phorj_round_mode", 1),
+    // LIST-CONTAINS-INSTANCES — the list value searches. Bucket 1 (semantic necessity): PHP's strict
+    // `in_array`/`array_search` compares two instances by IDENTITY, where phorj compares field by field.
+    ("__phorj_search", 1),
     // DEC-487 — `Time.sleep`. Bucket 1 (semantic necessity): the naive `usleep($ms*1000)` would be
     // WRONG under `Time.freeze`, where the native is a no-op, so a frozen example would sleep for
     // real on this leg only and stop being byte-identical.

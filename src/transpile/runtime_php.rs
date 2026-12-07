@@ -1042,38 +1042,9 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
         }
-        // `List.unique` — first-occurrence-order dedupe by strict equality (≡ Phorj value-equality;
-        // NOT `array_unique`, which stringifies).
-        if self.gates.uses_list_unique {
-            self.line("function __phorj_unique($xs) {");
-            self.indent += 1;
-            self.line("$out = [];");
-            self.line("foreach ($xs as $x) { if (!in_array($x, $out, true)) { $out[] = $x; } }");
-            self.line("return $out;");
-            self.indent -= 1;
-            self.line("}");
-        }
-        // `List.difference(a, b)` — a's elements NOT in b, preserving a's order + duplicates, by STRICT
-        // value equality (`in_array(…, true)` ≡ Phorj eq_val; NOT PHP `array_diff`, which string-compares).
-        if self.gates.uses_list_difference {
-            self.line("function __phorj_list_difference($a, $b) {");
-            self.indent += 1;
-            self.line("$out = [];");
-            self.line("foreach ($a as $x) { if (!in_array($x, $b, true)) { $out[] = $x; } }");
-            self.line("return $out;");
-            self.indent -= 1;
-            self.line("}");
-        }
-        // `List.intersection(a, b)` — a's elements ALSO in b, preserving a's order + duplicates, strict.
-        if self.gates.uses_list_intersection {
-            self.line("function __phorj_list_intersection($a, $b) {");
-            self.indent += 1;
-            self.line("$out = [];");
-            self.line("foreach ($a as $x) { if (in_array($x, $b, true)) { $out[] = $x; } }");
-            self.line("return $out;");
-            self.indent -= 1;
-            self.line("}");
-        }
+        // `List.unique` / `difference` / `intersection` / `indexOf` / `lastIndexOf` and their shared
+        // `__phorj_search` (LIST-CONTAINS-INSTANCES): `runtime_php_search.rs`.
+        self.emit_search_helpers();
         // `List.min` / `List.max` — byte-order compare (string via `strcmp`, NOT PHP `min`/`max`'s
         // numeric-string juggling), null for an empty list. Same `cmp` as `__phorj_sort`.
         if self.gates.uses_list_min {
@@ -1167,26 +1138,6 @@ impl Transpiler {
             self.indent += 1;
             self.line("unset($m[$k]);");
             self.line("return $m;");
-            self.indent -= 1;
-            self.line("}");
-        }
-        if self.gates.uses_list_index_of {
-            // PHP `array_search($needle, $xs, true)` returns the int key or `false`; map `false` to
-            // `null` for the `int?` return (strict `===` matches Phorj's `eq_val` for scalars).
-            self.line("function __phorj_index_of($xs, $needle) {");
-            self.indent += 1;
-            self.line("$i = array_search($needle, $xs, true);");
-            self.line("return $i === false ? null : $i;");
-            self.indent -= 1;
-            self.line("}");
-        }
-        if self.gates.uses_list_last_index_of {
-            // PHP `array_keys($xs, $needle, true)` returns every strict-matching key; the last one is
-            // the last index (or `null` when none match) — the LAST-match companion to `__phorj_index_of`.
-            self.line("function __phorj_last_index_of($xs, $needle) {");
-            self.indent += 1;
-            self.line("$ks = array_keys($xs, $needle, true);");
-            self.line("return empty($ks) ? null : end($ks);");
             self.indent -= 1;
             self.line("}");
         }

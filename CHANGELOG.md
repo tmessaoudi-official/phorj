@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `List.contains`, `indexOf`, `lastIndexOf`, `unique`, `difference`, `intersection` and `Map.containsValue` compare by value on the PHP leg (LIST-CONTAINS-INSTANCES)
+
+`List.contains([new Pt(1)], new Pt(1))` was `true` natively and `false` on PHP: the transpiled `in_array(…, true)`
+compares two objects by identity. Decimals of different scale (`1.50d`, `1.5d`) and maps with the same entries in
+another order were missed the same way. The transpiler now chooses the comparison from the element kind, as for `==`:
+strings and scalars keep the strict search, decimals compare with `==`, everything else field by field.
+
 ### Fixed — `Validation.isInt`/`isNumber`/`isAlpha`/`isAlnum`/`isHex` reject a trailing newline on the PHP leg (VALIDATION-regex-trailing-newline)
 
 `Validation.isAlpha("abc\n")` was `true` on PHP and `false` natively: the transpiled `preg_match('/^…$/')` lets `$`
