@@ -154,16 +154,17 @@ impl Transpiler {
                     .collect()
             })
             .collect();
-        let mut order: Vec<usize> = (0..ovls.len()).collect();
-        order.sort_by(|&a, &b| {
-            if crate::dispatch::dominates(&kinds[a], &kinds[b], &self.class_implements) {
-                std::cmp::Ordering::Less
-            } else if crate::dispatch::dominates(&kinds[b], &kinds[a], &self.class_implements) {
-                std::cmp::Ordering::Greater
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        });
+        // OVERLOAD-DISPATCH-ORDER: every overload is tested before the ones it is more specific than.
+        // A stable sort over this partial order (incomparable pairs `Equal`) compares neighbours only,
+        // so an unrelated `f(X)` between `f(B)` and `f(A)` left `f(B)` first for `A extends B`.
+        let n = ovls.len();
+        let edges: Vec<(usize, usize)> = (0..n)
+            .flat_map(|a| (0..n).map(move |b| (a, b)))
+            .filter(|&(a, b)| {
+                a != b && crate::dispatch::dominates(&kinds[a], &kinds[b], &self.class_implements)
+            })
+            .collect();
+        let order = super::decl_order::stable_topo_order(n, &edges, |i| i);
         // DEC-420: a free dispatcher is named like any free function (the bodies are `…__ovl_N`).
         let disp = if is_method {
             name.to_string()

@@ -20,7 +20,7 @@ pub fn emit_with_source(program: &Program, src: Option<&str>) -> Result<String, 
     collisions::check_variant_collisions(program)?;
     let mut t = Transpiler::new();
     t.src = src.map(str::to_string);
-    t.class_implements = crate::ast::class_implements(program);
+    t.class_implements = crate::ast::instanceof_table(program);
     t.class_tables = crate::native::ClassTables::from_program(program);
     t.consts = crate::ast::class_consts(program).into_keys().collect();
     t.composition.static_owners = crate::ast::static_field_owners(program);

@@ -6,6 +6,24 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — the PHP leg declares every type after its parents, and dispatches overloads most-specific-first (CLASS-DECL-ORDER, OVERLOAD-DISPATCH-ORDER)
+
+A class declared before its parent (`class C extends B`, then `open class B extends A`, then `open class A`) ran on the
+native legs and stopped PHP with `Class "B" not found`: PHP declares a type when execution reaches it and hoists only
+one with no parent and no interface. The transpiler now emits every class, interface and trait after what it extends,
+implements or uses, and otherwise keeps source order, so a program already in that order emits the same bytes. In a
+project, a package's `namespace` block can now follow the blocks it depends on (`Acme\Kid extends \Zed\Base` stopped
+PHP when `Base` implemented an interface); a namespace may then appear in more than one block.
+
+An overloaded function or method over a class hierarchy could dispatch to the wrong body on PHP: with `A extends B`
+and overloads `f(B)`, `f(X)`, `f(A)`, `f(new A())` ran `f(B)` on PHP and `f(A)` natively. The dispatcher's order read
+an oracle that knew interfaces but no parent class, and a stable sort cannot order the "more specific than" relation
+anyway (it compares neighbours, and `f(X)` is unrelated to both). It now uses the same class-and-interface table as
+the native legs and the same stable topological order as the declarations.
+
+Still open: an override whose return type narrows to a class declared later (`B::make(): C` with `C extends B`) stops
+PHP with `Could not check compatibility`, in any order (VARIANCE-FORWARD-CLASS, PENDING DEC-605).
+
 ### Fixed — `-0.0` and NaN order like PHP in `List` sorts and folds (R9-AE-8)
 
 `[0.0, -0.0, 1.0, -0.0, 0.0, -1.0].sort()` put every `-0` first natively (`-1 -0 -0 0 0 1`) while PHP keeps zeros in

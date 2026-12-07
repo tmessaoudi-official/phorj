@@ -79,7 +79,8 @@ fn stable_order_is_linear_on_sorted_and_reversed_input() {
             "{shape}: {calls} comparator calls for {n} elements"
         );
     }
-    // An ordered list asks about each adjacent pair exactly once (n - 1 calls), as `usort` does.
+    // An ordered list asks about each adjacent pair exactly once (n - 1 calls). PHP's `usort` does too
+    // up to 16 elements (measured); at 17 it made 30 calls, so this is not a parity claim (DEC-603).
     for n in [2, 3, 16, 17, 100] {
         let xs: Vec<Value> = (0..n as i64).map(Value::Int).collect();
         let mut calls = 0usize;

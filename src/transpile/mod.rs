@@ -14,6 +14,7 @@ mod classes_synth;
 mod collect;
 mod collisions;
 pub mod db_php;
+mod decl_order;
 mod driver;
 mod enums;
 mod escapes;
@@ -206,9 +207,11 @@ struct Transpiler {
     /// in DECLARATION order. Seeded by `collect` so attribute re-emission needs no `Program` threaded
     /// through the function emitter, and deterministic for free (a `Vec`, not a `HashMap` — Invariant 10).
     attr_classes: Vec<(String, String)>,
-    /// The flattened `class_implements` oracle (M-RT overloading): used to order an overload set's
-    /// PHP dispatch branches most-specific-first (subtypes before supertypes), so the emitted
+    /// The backends' `instanceof_table` oracle (every ancestor class AND interface; M-RT overloading):
+    /// used to order an overload set's PHP dispatch branches most-specific-first, so the emitted
     /// `if`-chain selects the same body the backends' `select_overload` does. Built once in `emit`.
+    /// It held interfaces only (`class_implements`) until OVERLOAD-DISPATCH-ORDER, so a parent CLASS
+    /// never ordered a branch.
     class_implements: std::collections::BTreeMap<String, Vec<String>>,
     /// Static class hierarchy for the reflection enumeration natives — emitted as the PHP
     /// `__phorj_reflect_of` static table when `uses_reflect_tables` is set, byte-identical to the

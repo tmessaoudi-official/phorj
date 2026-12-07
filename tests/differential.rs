@@ -5560,6 +5560,132 @@ function show(string tag, List<float> xs): void { mutable string s = tag; for (f
     );
 }
 
+/// CLASS-DECL-ORDER: PHP declares a type when execution reaches it and hoists only one with no parent
+/// and no interface, so a child emitted before such a parent fatals (`Class "B" not found`) while the
+/// Phorj backends, which read the whole program first, run it. The transpiler emits every type after
+/// what it extends, implements or uses: a chain declared child-first, a class implementing an interface
+/// that extends a later one (itself extending a later one, so it is not hoisted), and a class whose later
+/// parent implements a later interface.
+#[test]
+fn types_declared_before_their_parents_run_on_the_php_leg() {
+    agree_out_php(
+        r#"import Core.Output;
+class C extends B { public constructor() {} }
+open class B extends A { public constructor() {} }
+open class A { public constructor() {} public function a(): string { return "a"; } }
+class K implements Loud { public constructor() {} public function name(): string { return "k"; } public function shout(): string { return "K"; } public function tag(): string { return "t"; } }
+interface Loud extends Named { function shout(): string; }
+interface Named extends Tagged { function name(): string; }
+interface Tagged { function tag(): string; }
+class D extends E { public constructor() {} }
+open class E implements Named { public constructor() {} public function name(): string { return "e"; } public function tag(): string { return "u"; } }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    C c = new C();
+    Loud k = new K();
+    D d = new D();
+    Output.printLine(c.a() + k.name() + k.shout() + d.name() + k.tag() + d.tag());
+}"#,
+        "akKetu\n",
+        "types_declared_before_their_parents_run_on_the_php_leg",
+    );
+}
+
+/// CLASS-DECL-ORDER: a program already in dependency order keeps its source order (the emit moves a
+/// type only when an edge forces it), and a child declared first is emitted after its parent.
+#[test]
+fn declaration_order_moves_a_type_only_when_it_must() {
+    let pos = |php: &str, decl: &str| {
+        php.find(decl)
+            .unwrap_or_else(|| panic!("`{decl}` not emitted:\n{php}"))
+    };
+    let ordered = cli::cmd_transpile(&with_pkg(
+        "open class A { public constructor() {} }\nclass X { public constructor() {} }\nclass B extends A { public constructor() {} }\n#[Entry(kind: EntryKind.Cli)] function main(): void {}",
+    ))
+    .expect("transpile ok");
+    assert!(
+        pos(&ordered, "class A ") < pos(&ordered, "class X "),
+        "{ordered}"
+    );
+    assert!(
+        pos(&ordered, "class X ") < pos(&ordered, "class B "),
+        "{ordered}"
+    );
+    let reversed = cli::cmd_transpile(&with_pkg(
+        "class X { public constructor() {} }\nclass B extends A { public constructor() {} }\nopen class A { public constructor() {} }\n#[Entry(kind: EntryKind.Cli)] function main(): void {}",
+    ))
+    .expect("transpile ok");
+    assert!(
+        pos(&reversed, "class X ") < pos(&reversed, "class A "),
+        "{reversed}"
+    );
+    assert!(
+        pos(&reversed, "class A ") < pos(&reversed, "class B "),
+        "{reversed}"
+    );
+}
+
+/// OVERLOAD-DISPATCH-ORDER: the PHP dispatcher tests the overloads in a stable sort of the "more
+/// specific than" partial order, and a stable sort cannot place `f(A)` ahead of `f(B)` (for
+/// `A extends B`) when an unrelated `f(X)` sits between them: it compares only neighbours, which are
+/// incomparable. `f(new A())` took `f(B)` on PHP (`BBX`, not `ABX`). Free functions and methods.
+#[test]
+fn overload_dispatch_tests_the_most_specific_overload_first() {
+    agree_out_php(
+        r#"import Core.Output;
+open class B { public constructor() {} }
+class A extends B { public constructor() {} }
+class X { public constructor() {} }
+function f(B x): string { return "B"; }
+function f(X x): string { return "X"; }
+function f(A x): string { return "A"; }
+class Pick {
+    public constructor() {}
+    public function g(B x): string { return "b"; }
+    public function g(X x): string { return "x"; }
+    public function g(A x): string { return "a"; }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Pick p = new Pick();
+    Output.printLine(f(new A()) + f(new B()) + f(new X()) + p.g(new A()) + p.g(new B()) + p.g(new X()));
+}"#,
+        "ABXabx\n",
+        "overload_dispatch_tests_the_most_specific_overload_first",
+    );
+}
+
+/// CLASS-DECL-ORDER across packages: each package is a `namespace X {}` block, emitted alphabetically,
+/// so `Acme\Kid extends \Zed\Base` came before the `Zed` block, and `Base` (it implements an interface)
+/// is not hoisted: `Class "Zed\Base" not found` on PHP. A block now follows the blocks it depends on.
+#[test]
+fn a_child_in_an_earlier_package_than_its_parent_runs_on_the_php_leg() {
+    let entry = write_plain_project(
+        "decl_order_xns",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Acme.Kid;\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    Output.printLine(new Kid().name());\n}\n",
+            ),
+            (
+                "Acme/Kid.phg",
+                "package Acme;\nimport Zed.Base;\nclass Kid extends Base {\n    public constructor() {}\n}\n",
+            ),
+            (
+                "Zed/Base.phg",
+                "package Zed;\nopen class Base implements Named {\n    public constructor() {}\n    public function name(): string { return \"base\"; }\n}\n",
+            ),
+            (
+                "Zed/Named.phg",
+                "package Zed;\ninterface Named {\n    function name(): string;\n}\n",
+            ),
+        ],
+    );
+    project_agrees_php(
+        &entry,
+        "base\n",
+        "a_child_in_an_earlier_package_than_its_parent_runs_on_the_php_leg",
+    );
+}
+
 /// UNTYPED-CHECKED-OPERAND: `var x = f()?` is not typed from the `Result`'s type arguments. `?` is
 /// duck-typed (DEC-329.3): a program's own `enum Result<E, T>` puts the `Success` payload second, so
 /// reading the first argument made `x + 1` a PHP string concatenation (`411`, not `42`).

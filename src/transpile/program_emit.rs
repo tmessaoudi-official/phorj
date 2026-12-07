@@ -97,7 +97,10 @@ impl Transpiler {
         }
         self.out.push_str(PHP_PROLOGUE);
         let mut emitted_overloads: HashSet<String> = HashSet::new();
-        for item in &program.items {
+        // CLASS-DECL-ORDER: every type after what it extends, implements or uses (PHP hoists only a
+        // type with neither), otherwise source order.
+        for i in super::decl_order::flat_item_order(program) {
+            let item = &program.items[i];
             // DEC-320 split emission: a per-file/runtime pass emits only its routed items.
             if !self.keeps(item) {
                 continue;
@@ -274,12 +277,32 @@ impl Transpiler {
                 .unwrap_or_default()
         };
         let mut emitted_overloads: HashSet<String> = HashSet::new();
-        for (ns, items) in &buckets {
+        // CLASS-DECL-ORDER across packages: one stable topological order over every bucketed item,
+        // keyed by bucket order then source order; consecutive items of one namespace share a block
+        // (PHP accepts a namespace's blocks repeated). With no edge against that key it is exactly one
+        // block per namespace, in name order, as before.
+        let seq: Vec<(&String, &Item)> = buckets
+            .iter()
+            .flat_map(|(ns, items)| items.iter().map(move |it| (ns, *it)))
+            .collect();
+        let seq_items: Vec<&Item> = seq.iter().map(|&(_, it)| it).collect();
+        let edges = super::decl_order::type_decl_edges(&seq_items);
+        let mut runs: Vec<(String, Vec<&Item>)> = Vec::new();
+        for i in super::decl_order::stable_topo_order(seq.len(), &edges, |i| i) {
+            let (ns, item) = seq[i];
+            match runs.last_mut() {
+                Some((last, run)) if last == ns => run.push(item),
+                _ => runs.push((ns.clone(), vec![item])),
+            }
+        }
+        for (ns, items) in &runs {
+            // The aliases and the overload groups read the namespace's WHOLE bucket, not this block.
+            let bucket = &buckets[ns];
             self.line(&format!("namespace {ns} {{"));
             self.current_ns = Some(ns.clone());
             self.indent += 1;
             if ns != "Main" {
-                let declared: HashSet<String> = items
+                let declared: HashSet<String> = bucket
                     .iter()
                     .filter_map(|it| match it {
                         Item::Class(c) => Some(leaf_name(&c.name)),
@@ -311,7 +334,7 @@ impl Transpiler {
                 match item {
                     Item::Function(f) => {
                         // Group M-RT overloads within this package's bucket (same full name).
-                        let group: Vec<&FunctionDecl> = items
+                        let group: Vec<&FunctionDecl> = bucket
                             .iter()
                             .filter_map(|it| match &**it {
                                 Item::Function(g) if g.name == f.name => Some(g),
