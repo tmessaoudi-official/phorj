@@ -26,7 +26,7 @@ fn f(fields: &[&str]) -> String {
 }
 
 // Every expected value is pinned to `php -n` 8.5 `str_getcsv($s, ",", "\"", "")` output, except the
-// empty-input row (documented `[]` deviation from PHP's `[null]`).
+// rows that are empty or only a line ending (documented `[]` deviation from PHP's `[null]`).
 #[test]
 fn parse_matches_php_str_getcsv() {
     assert_eq!(p("a,b,c"), ["a", "b", "c"]);
@@ -50,6 +50,50 @@ fn parse_matches_php_str_getcsv() {
     assert_eq!(p("\"unterminated"), ["unterminated"]);
     assert_eq!(p("x,\"un,term"), ["x", "un,term"]);
     assert_eq!(p("\"\"\"\""), ["\""]); // four quotes → one literal quote
+}
+
+// R9-CJ-4: `str_getcsv` cuts ONE line ending (`\r\n`, `\n` or `\r`) off the row, then one more off
+// every unquoted field, and skips any C `isspace` byte before an opening quote. Pinned to `php -n`
+// 8.6 and 8.5 (identical), 2026-12-06.
+#[test]
+fn parse_cuts_line_endings_like_php() {
+    assert_eq!(p("a\r"), ["a"]);
+    assert_eq!(p("a,b\r\n"), ["a", "b"]);
+    assert_eq!(p("a\r\r"), ["a"]); // one off the row, one off the field
+    assert_eq!(p("a\r\r\r,b"), ["a\r\r", "b"]); // one off an inner unquoted field
+    assert_eq!(p("a\n,b"), ["a", "b"]);
+    assert_eq!(p("a\r ,b"), ["a\r ", "b"]); // not trailing: kept
+    assert_eq!(p("a\r\nb,c"), ["a\r\nb", "c"]);
+    assert_eq!(p("a,\r"), ["a", ""]);
+    assert_eq!(p("a,b\r\r\n"), ["a", "b"]);
+    assert_eq!(p("\r\r"), [""]);
+    assert_eq!(p("\n\r"), [""]);
+    assert_eq!(p("é\r"), ["é"]);
+    assert_eq!(p("a\0\r"), ["a\0"]);
+    // Quoted: only the row's line ending goes; the bytes after the closing quote stay.
+    assert_eq!(p("\"a\"\r"), ["a"]);
+    assert_eq!(p("\"a\"\r,b"), ["a\r", "b"]);
+    assert_eq!(p("\"a\"\n\r"), ["a\n"]);
+    assert_eq!(p("\"a\r\n\"\r\n"), ["a\r\n"]);
+    // An unterminated quote keeps the row's line ending.
+    assert_eq!(p("\"a\r"), ["a\r"]);
+    assert_eq!(p("\"a\r\n"), ["a\r\n"]);
+    assert_eq!(p("x,\"a\n"), ["x", "a\n"]);
+    // A row that is only a line ending: zero fields, like "" (PHP gives [null] for both).
+    assert!(p("\r").is_empty());
+    assert!(p("\n").is_empty());
+    assert!(p("\r\n").is_empty());
+}
+
+#[test]
+fn parse_skips_any_c_space_before_a_quote() {
+    assert_eq!(p("\r\"a\",b"), ["a", "b"]);
+    assert_eq!(p("\u{b}\"a\""), ["a"]);
+    assert_eq!(p("\u{c}\"a\",b"), ["a", "b"]);
+    assert_eq!(p("\n\"a\",b"), ["a", "b"]);
+    assert_eq!(p(" \r \"a\""), ["a"]);
+    assert_eq!(p("a , \u{b}\","), ["a ", ","]); // the quote opens an unterminated field
+    assert_eq!(p("\u{b}"), ["\u{b}"]); // no quote follows: the bytes stay
 }
 
 #[test]

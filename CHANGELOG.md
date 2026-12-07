@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Csv.parse` follows PHP on line endings and whitespace before a quote (R9-CJ-4)
+
+`Csv.parse("a\r")` gave `["a\r"]` natively and `["a"]` on PHP: `str_getcsv` cuts one line ending (`\r\n`, `\n` or
+`\r`) off the row, then one more off every unquoted field, and skips any C whitespace (`\n`, `\v`, `\f`, `\r` as
+well as space and tab) before an opening quote. The native parser now does the same. A row that is only a line ending
+gives zero fields, like an empty row (PHP gives `[null]` for both; the PHP leg maps it to `[]`). On random rows the
+legs disagreed on 2302 of 3001 before the fix and on none of 9003 after.
+
 ### Fixed — a method result read through an interface, or a method or field from a trait, keeps its operator on the PHP leg (INTERFACE-RECEIVER)
 
 A method called on an interface-typed value (`Cnt c = new Big(); c.n() * 4`), on a generic interface

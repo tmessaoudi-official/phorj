@@ -5686,6 +5686,41 @@ fn a_child_in_an_earlier_package_than_its_parent_runs_on_the_php_leg() {
     );
 }
 
+/// R9-CJ-4 CSV-TRAILING-CR: `Csv.parse` follows `str_getcsv` on line endings (one cut off the row, one
+/// more off every unquoted field) and on whitespace before an opening quote (any C `isspace`). A row
+/// that is only a line ending gives zero fields, like `""`: `str_getcsv` gives `[null]` for both, which
+/// the PHP emission maps to `[]`. Before the fix `a\r` parsed to `a\r` natively and to `a` on PHP.
+#[test]
+fn csv_parse_cuts_line_endings_like_php() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Csv;
+import Core.List;
+function show(string s): void {
+    var fs = Csv.parse(s);
+    mutable string out = "{List.length(fs)}";
+    for (string f in fs) { out = out + "[" + f + "]"; }
+    Output.printLine(out);
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    show("a\r");
+    show("a,b\r\n");
+    show("a\r\r\r,b");
+    show("\"a\"\r,b");
+    show("\"a\r");
+    show("\u{C}\"a\",b");
+    show("\r");
+    show("\n");
+    show("\r\n");
+    show("\r\r");
+    show("\n\r");
+    show("");
+}"#,
+        "1[a]\n2[a][b]\n2[a\r\r][b]\n2[a\r][b]\n1[a\r]\n2[a][b]\n0\n0\n0\n1[]\n1[]\n0\n",
+        "csv_parse_cuts_line_endings_like_php",
+    );
+}
+
 /// INTERFACE-RECEIVER (widens GENERIC-INTERFACE-RECEIVER): a method result read through an interface-typed
 /// receiver, or a method or field from a `use`d trait, reached the transpiler untyped, so it took PHP's bare operator: a
 /// `decimal` through an interface printed `3.3` where the native legs print `3.30`, and an `int` past i64
