@@ -14,7 +14,10 @@ a `return` inside the parent's constructor ended the child's constructor too; `p
 child's parent's method; and in PHP the parent's parameters and locals overwrote the child's same-named variables
 (`d5` printed for `d4`). Each body of the parent's constructor plan now runs as its own call, as `new Parent(…)`
 runs it, on every leg: the arguments are evaluated once, promotions and field initializers run first, then each
-body in `extends` order. Reflection does not list the method that carries the body.
+body in `extends` order. The promotions and initializers run in their own class's scope, so a `private` field of
+the parent, promoted or initialized, now works in PHP too (FORWARD-PRIVATE-INIT: PHP used to fatal on
+`Typed property A::$x must not be accessed before initialization`). Reflection does not list the methods that carry
+them.
 
 ### Fixed — each parent constructor of a multi-parent class runs in its own scope (CTOR-PLAN-SHARED-SCOPE)
 

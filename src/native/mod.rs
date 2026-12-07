@@ -221,10 +221,10 @@ impl ClassTables {
                 let fields = own_fields.entry(c.name.as_str()).or_default();
                 for m in &c.members {
                     match m {
-                        // A forwarded constructor's body method is the lowering's, not the
-                        // program's (PARENT-CTOR-AS-CALL): no leg lists it.
+                        // A forwarded constructor's promote / init / body method is the lowering's,
+                        // not the program's (PARENT-CTOR-AS-CALL): no leg lists it.
                         ClassMember::Method(f)
-                            if f.name.starts_with(crate::checker::CTOR_BODY_PREFIX) => {}
+                            if f.name.starts_with(crate::checker::CTOR_LOWERING_PREFIX) => {}
                         ClassMember::Method(f) => {
                             methods.insert(f.name.clone());
                         }

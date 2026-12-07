@@ -11125,6 +11125,18 @@ fn a_multi_parent_constructor_plan_faults_alike_and_runs_across_packages() {
     );
 }
 
+/// PARENT-CTOR-AS-CALL: a fault inside a forwarded body fails alike on every leg, after the output
+/// before it (the body now runs one call deeper, in a synthesized method).
+#[test]
+fn a_fault_in_a_forwarded_parent_constructor_fails_alike_on_every_leg() {
+    agree_err_php(
+        "import Core.Output; open class A { constructor(int x) { Output.printLine(\"a\"); int z = 10 / x; \
+         Output.printLine(\"a{z}\"); } } \
+         class D extends A { constructor() { Output.printLine(\"d\"); parent.constructor(0); } } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { D d = new D(); Output.printLine(\"ok\"); }",
+    );
+}
+
 /// PARENT-CTOR-AS-CALL: `parent.constructor(…)` runs the target's whole constructor plan, each body as
 /// its own call — its own parameters, locals and `return`, and `parent` meaning the body's own class's
 /// parent — as `new A(…)` runs it (PARENT-CTOR-INTO-MULTI-PARENT, PARENT-CTOR-RETURN-ESCAPES,
@@ -11251,6 +11263,38 @@ fn a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg() {
             "D d = new D(); Output.printLine(\"ok\");",
             "g2\nd4\nok\n",
             "pcc_named_ancestor_skips_the_middle_body",
+        ),
+        (
+            "open class A { constructor(private int p) { Output.printLine(\"a{this.p}\"); } \
+             function get(): int { return this.p; } } \
+             class D extends A { constructor() { parent.constructor(3); } } ",
+            "D d = new D(); Output.printLine(\"{d.get()}\");",
+            "a3\n3\n",
+            "pcc_private_promoted_param_in_the_owners_scope",
+        ),
+        (
+            "open class A { private int x = 4; constructor() { Output.printLine(\"a{this.x}\"); } \
+             function getX(): int { return this.x; } } \
+             class B extends A { int y = 2; constructor() { parent.constructor(); } } ",
+            "B b = new B(); Output.printLine(\"{b.getX()} {b.y}\");",
+            "a4\n4 2\n",
+            "pcc_private_initializer_in_the_owners_scope",
+        ),
+        (
+            "open class A { constructor(private int p) { Output.printLine(\"a{this.p}\"); } } \
+             open class B { constructor(int q) { Output.printLine(\"b{q}\"); } } open class C extends A, B {} \
+             class D extends C { constructor() { parent.constructor(3, 4); } } ",
+            "D d = new D(); Output.printLine(\"ok\");",
+            "a3\nb4\nok\n",
+            "pcc_private_promoted_param_through_a_multi_parent_parent",
+        ),
+        (
+            "open class A { constructor(int x) { Output.printLine(\"a{x}\"); } } \
+             open class B { constructor(int x) { Output.printLine(\"b{x}\"); } } \
+             class C extends A, B { constructor() { parent(A).constructor(1); parent(B).constructor(2); } } ",
+            "C c = new C(); Output.printLine(\"ok\");",
+            "a1\nb2\nok\n",
+            "pcc_named_parents_from_a_multi_parent_class",
         ),
     ];
     for (decls, body, expected, label) in cases {
@@ -11586,19 +11630,17 @@ fn init_chain_keeps_the_forwarding_and_diamond_shapes() {
     ]);
 }
 
-/// Queue entry FORWARD-PRIVATE-INIT (found planning row 4h, 2026-11-18; pre-existing): a `private`
-/// ancestor field initialized through `parent.constructor(…)` is right on both native legs (`4 2`), but
-/// the inliner splices `this.x = 4` into the subclass's constructor, which PHP runs in the subclass's
-/// scope ("Creation of dynamic property B::$x", then a fatal). The native legs are pinned here; the PHP
-/// leg is the open entry (the splice carries no marker the transpiler could route to
-/// `__phorj_init_A()` without a new `Stmt` variant).
+/// FORWARD-PRIVATE-INIT (found planning row 4h, 2026-11-18; FIXED 2026-12-07 by PARENT-CTOR-AS-CALL): a
+/// `private` ancestor field initialized through `parent.constructor(…)`. The forwarded initializers used
+/// to be spliced into the subclass's constructor, which PHP runs in the subclass's scope ("Creation of
+/// dynamic property B::$x", then a fatal); each class's set now runs in its own
+/// `__phorj_ctorinit_<Class>` method, so every leg prints `4 2`.
 #[test]
-fn init_chain_private_field_through_forwarding_native_legs() {
-    let src = with_pkg(&format!(
+fn init_chain_private_field_through_forwarding() {
+    let src = &(format!(
         "{INIT_K}open class A {{ private int x = 4; public function getX(): int {{ return this.x; }} constructor(int z) {{}} }} \
          class B extends A {{ int y = 2; constructor() {{ parent.constructor(1); }} }} \
          #[Entry(kind: EntryKind.Cli)] function main(): void {{ B b = new B(); Output.printLine(\"{{b.getX()}} {{b.y}}\"); }}"
     ));
-    assert_eq!(cmd_treewalk(&src).as_deref(), Ok("4 2\n"));
-    assert_eq!(cmd_run(&src).as_deref(), Ok("4 2\n"));
+    agree_out_php(src, "4 2\n", "init_chain_private_field_through_forwarding");
 }

@@ -29,16 +29,25 @@ use crate::ast::{
 use crate::token::Span;
 use snap::{between, plan_owners, resolve_target, snapshot, Snap};
 use std::collections::BTreeMap;
-use synth::{assign_this, ctor_body_method, is_promoted, plain_param};
+use synth::{assign_this, ctor_method, is_promoted, plain_param};
 
-/// The name prefix of a synthesized constructor-body method; `ClassTables` (reflection) skips it.
-pub const CTOR_BODY_PREFIX: &str = "__phorj_ctorbody_";
+/// The name prefix of every method this lowering synthesizes; `ClassTables` (reflection) skips it.
+pub const CTOR_LOWERING_PREFIX: &str = "__phorj_ctor";
 
-/// The rewrite's state: the read-only snapshot, and the owners whose body method a call needs.
+/// What a synthesized method runs, in its own class's scope: the class's promoted constructor
+/// parameters, its own initializer set, or its constructor body.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Promote,
+    Init,
+    Body,
+}
+
+/// The rewrite's state: the read-only snapshot, and the methods the calls need.
 struct Cx<'a> {
     snap: &'a Snap,
-    /// Each owner whose body method a call needs, with the first call site's span.
-    needed: BTreeMap<String, Span>,
+    /// Each method a call needs, with the first call site's span.
+    needed: BTreeMap<(Kind, String), Span>,
 }
 
 /// Inline every `parent.constructor(…)` forwarding statement (B1b). Returns the rewritten program.
@@ -68,34 +77,53 @@ pub fn inline_parent_ctors(mut program: Program) -> Program {
             }
         }
     }
-    // Synthesize each needed owner's body method once; lowering its body may need further owners
-    // (its own `parent.constructor(…)`), so drain until nothing new is asked for.
-    let mut built: BTreeMap<String, FunctionDecl> = BTreeMap::new();
-    while let Some((owner, span)) = cx
+    // Synthesize each needed method once; lowering a body may need further methods (its own
+    // `parent.constructor(…)`), so drain until nothing new is asked for.
+    let mut built: BTreeMap<(Kind, String), FunctionDecl> = BTreeMap::new();
+    while let Some((key, span)) = cx
         .needed
         .iter()
-        .find(|(o, _)| !built.contains_key(*o))
-        .map(|(o, s)| (o.clone(), *s))
+        .find(|(k, _)| !built.contains_key(*k))
+        .map(|(k, s)| (k.clone(), *s))
     {
-        let (params, mut body) = snap[&owner]
-            .own_ctor
-            .clone()
-            .expect("plan_owners picked an own ctor");
-        inline_stmts(&mut body, &owner, &mut cx);
-        let mut f = FunctionDecl::synthetic(
-            ctor_body_method(&owner),
-            params.iter().map(plain_param).collect(),
-            None,
-            body,
-            span,
-        );
-        f.modifiers.push(Modifier::Protected);
-        built.insert(owner, f);
+        let (kind, class) = (key.0, key.1.as_str());
+        let (params, body) = match kind {
+            Kind::Promote => {
+                let (ps, _) = snap[class]
+                    .own_ctor
+                    .as_ref()
+                    .expect("plan_owners: own ctor");
+                let ps: Vec<&CtorParam> = ps.iter().filter(|p| is_promoted(p)).collect();
+                let body = ps
+                    .iter()
+                    .map(|p| assign_this(&p.name, Expr::Ident(p.name.clone(), span), span))
+                    .collect();
+                (ps.into_iter().map(plain_param).collect(), body)
+            }
+            Kind::Init => {
+                let body = snap[class]
+                    .field_inits
+                    .iter()
+                    .map(|(f, e)| assign_this(f, e.clone(), span))
+                    .collect();
+                (Vec::new(), body)
+            }
+            Kind::Body => {
+                let (ps, mut body) = snap[class].own_ctor.clone().expect("plan_owners: own ctor");
+                inline_stmts(&mut body, class, &mut cx);
+                (ps.iter().map(plain_param).collect(), body)
+            }
+        };
+        let mut f = FunctionDecl::synthetic(ctor_method(kind, class), params, None, body, span);
+        f.modifiers.extend([Modifier::Protected]);
+        built.insert(key, f);
     }
     for item in &mut program.items {
         if let Item::Class(c) = item {
-            if let Some(f) = built.remove(&c.name) {
-                c.members.push(ClassMember::Method(f));
+            for kind in [Kind::Promote, Kind::Init, Kind::Body] {
+                if let Some(f) = built.remove(&(kind, c.name.clone())) {
+                    c.members.extend([ClassMember::Method(f)]);
+                }
             }
         }
     }
@@ -185,9 +213,10 @@ fn inline_stmt(s: &mut Stmt, lexical: &str, cx: &mut Cx) {
 }
 
 /// Build the block that replaces `parent.constructor(args)` written in `lexical`: resolve the target
-/// (direct parent, or the named `ancestor`), evaluate every argument once into a temp, promote, run the
-/// forwarded initializers, then call each owner body of the target's plan. Returns an empty block when
-/// the plan is empty (a no-op forward, checker-validated to take no arguments).
+/// (direct parent, or the named `ancestor`), evaluate every argument once into a temp, then, as calls
+/// so each runs in its own class's scope (PHP's `private`), promote, run the forwarded initializers,
+/// and run each owner body of the target's plan. Returns an empty block when there is nothing to run
+/// (a no-op forward, checker-validated to take no arguments).
 fn build_inline(
     lexical: &str,
     ancestor: Option<&str>,
@@ -210,59 +239,75 @@ fn build_inline(
     let params: Vec<&CtorParam> = entries.iter().flat_map(|e| e.1).collect();
     let temp = |i: usize| format!("__phorj_pc{}_{i}", span.start);
     let mut out: Vec<Stmt> = Vec::new();
-    // ① each argument, once and in order, into a temp typed by the parameter it feeds (a let-init
-    //    reads the forwarding scope, so `parent.constructor(x)` with a parent param `x` is correct).
+    // (1) each argument, once and in order, into a temp typed by the parameter it feeds (a let-init
+    //     reads the forwarding scope, so `parent.constructor(x)` with a parent param `x` is correct).
     for (i, (p, arg)) in params.iter().zip(args).enumerate() {
-        out.push(Stmt::VarDecl {
+        out.extend([Stmt::VarDecl {
             ty: p.ty.clone(),
             name: temp(i),
             init: arg.clone(),
             mutable: false,
             span,
-        });
+        }]);
     }
     let ident = |i: usize| Expr::Ident(temp(i), span);
-    // ② promote each visibility-modified parameter into its field.
-    for (i, p) in params.iter().enumerate() {
-        if is_promoted(p) {
-            out.push(assign_this(&p.name, ident(i), span));
-        }
-    }
-    // ③ initialize the forwarded ancestors (DEC-585): the target's chain, base-first, stopping at a
-    //    class whose own constructor forwards (its body initializes what lies above it); then any
-    //    class between the target and `lexical` (a named-ancestor forward skips their constructors,
-    //    never their initializers: DEC-575).
-    for (fname, init) in snap[&target].chain_inits.iter().chain(
-        between(lexical, &target, snap)
-            .iter()
-            .flat_map(|c| &snap[c].field_inits),
-    ) {
-        out.push(assign_this(fname, init.clone(), span));
-    }
-    // ④ each owner body with a statement, as its own call, in plan order.
+    let mut ranges = Vec::new();
     let mut first = 0;
-    for (owner, ps, has_body) in entries {
-        let own = first..first + ps.len();
-        first = own.end;
-        if !has_body {
-            continue;
+    for (_, ps, _) in &entries {
+        ranges.extend(std::iter::once(first..first + ps.len()));
+        first += ps.len();
+    }
+    // (2) each owner's promoted parameters, in plan order.
+    for ((owner, _, _), own) in entries.iter().zip(&ranges) {
+        let promoted: Vec<Expr> = own
+            .clone()
+            .filter(|&i| is_promoted(params[i]))
+            .map(ident)
+            .collect();
+        if !promoted.is_empty() {
+            out.extend([cx.call(Kind::Promote, owner, promoted, span)]);
         }
-        cx.needed.entry(owner.to_string()).or_insert(span);
-        out.push(Stmt::Expr(
+    }
+    // (3) initialize the forwarded ancestors (DEC-585): the target's chain, base-first, stopping at a
+    //     class whose own constructor forwards (its body initializes what lies above it); then any
+    //     class between the target and `lexical` (a named-ancestor forward skips their constructors,
+    //     never their initializers: DEC-575).
+    for k in snap[&target]
+        .init_chain
+        .iter()
+        .chain(&between(lexical, &target, snap))
+    {
+        if !snap[k].field_inits.is_empty() {
+            out.extend([cx.call(Kind::Init, k, Vec::new(), span)]);
+        }
+    }
+    // (4) each owner body with a statement, in plan order.
+    for ((owner, _, has_body), own) in entries.iter().zip(ranges) {
+        if *has_body {
+            out.extend([cx.call(Kind::Body, owner, own.map(ident).collect(), span)]);
+        }
+    }
+    Stmt::Block(out, span)
+}
+
+impl Cx<'_> {
+    /// `this.__phorj_ctor<kind>_<class>(args);`, recording that the method is needed.
+    fn call(&mut self, kind: Kind, class: &str, args: Vec<Expr>, span: Span) -> Stmt {
+        self.needed.entry((kind, class.to_string())).or_insert(span);
+        Stmt::Expr(
             Expr::Call {
                 callee: Box::new(Expr::Member {
                     object: Box::new(Expr::This(span)),
-                    name: ctor_body_method(owner),
+                    name: ctor_method(kind, class),
                     safe: false,
                     sep: crate::ast::MemberSep::Dot,
                     span,
                 }),
-                args: own.map(ident).collect(),
+                args,
                 type_args: Vec::new(),
                 span,
             },
             span,
-        ));
+        )
     }
-    Stmt::Block(out, span)
 }

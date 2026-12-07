@@ -221,7 +221,7 @@ constructor as its class's. The PHP leg emits `protected __phorj_init_<Class>()`
 constructor runs the subclass's chain in the native order and a `private` field is set in its own class's scope; the
 zero-arg `__construct` that overrode an inherited constructor is gone. Regressions:
 `init_chain_runs_every_class_initializers`, `init_chain_keeps_the_forwarding_and_diamond_shapes` (the kept shapes
-pinned), example `examples/guide/init-chain.phg`. Left open: FORWARD-PRIVATE-INIT and INIT-READ-BEFORE-SET below.
+pinned), example `examples/guide/init-chain.phg`. Left open: INIT-READ-BEFORE-SET below (FORWARD-PRIVATE-INIT, also below, FIXED 2026-12-07).
 "Base-first down the chain" does not mean every ancestor is initialized before every initializer: under a constructor
 that forwards, the classes from it down run their sets in the prelude and the forwarded ancestors only at the call
 (DEC-585), so an initializer below that point cannot read an ancestor's field (INIT-READ-BEFORE-SET, DEC-587).
@@ -245,7 +245,16 @@ developer, 2026-11-19). **DEC-587 RULED by the developer, 2026-11-19: reject
 at check time** with a new E-code; the inherited-plan shape (`class B extends A { int e = 1; }`, `new B(3)` prints
 `3 6 1`) and DEC-585 (c) keep running. Queue: P0, build queued.
 
-## FORWARD-PRIVATE-INIT — a `private` ancestor field initialized through `parent.constructor(…)` fails in PHP (found 2026-11-18)
+## FORWARD-PRIVATE-INIT — a `private` ancestor field initialized through `parent.constructor(…)` fails in PHP (found 2026-11-18; FIXED 2026-12-07)
+
+**FIXED 2026-12-07** by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): a forward now runs the
+promotions and the forwarded initializers as calls to synthesized methods on their own class
+(`__phorj_ctorpromote_<A>`, `__phorj_ctorinit_<A>`), so PHP runs `$this->x = 4` in `A`'s scope. The same fix covers a
+`private` promoted parameter of the forwarded constructor. All three legs print `4 2`, PHP 8.6 and the 8.5 floor
+(`init_chain_private_field_through_forwarding`, `pcc_private_initializer_in_the_owners_scope`,
+`pcc_private_promoted_param_in_the_owners_scope`, `pcc_private_promoted_param_through_a_multi_parent_parent`).
+
+The original report:
 
 `open class A { private int x = 4; public function getX(): int { return this.x; } constructor(int z) {} } class B
 extends A { int y = 2; constructor() { parent.constructor(1); } }`, then `new B()`: both native legs print `4 2`; PHP
@@ -253,7 +262,7 @@ warns "Creation of dynamic property B::$x is deprecated" and fatals (`Typed prop
 before initialization`) [Verified: row 4h debug build, PHP 8.5 oracle, 2026-11-18]. Pre-existing: the inliner splices the
 forwarded initializers into `B`'s constructor as `this.x = 4`, which PHP runs in `B`'s scope. The fix would route
 that spliced run to `__phorj_init_A()` (row 4h), but the splice carries no marker the transpiler can read without a
-new `Stmt` variant. Native legs pinned by `init_chain_private_field_through_forwarding_native_legs`.
+new `Stmt` variant. Native legs were pinned by `init_chain_private_field_through_forwarding_native_legs` (now `…_forwarding`, on all three legs).
 
 
 ## DECOMPOSED-PARENT-TRAITS — a multi-parent parent's own `use T` is dropped in PHP (found 2026-10-27; first half FIXED 2026-12-07, second half PENDING DEC-611)

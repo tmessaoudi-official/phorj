@@ -1,25 +1,26 @@
 //! The read-only class facts `parent.constructor(…)` inlining needs (split from `mod.rs`, Invariant 13):
 //! each class's constructor and initializer sets, snapshotted before any body is rewritten, and the
-//! single-parent chain walks over them.
+//! walks over them (the constructor plan's owners follow every parent).
 
 use crate::ast::{
-    field_initializers, own_field_initializers_with_traits, ClassMember, CtorParam, Expr, Item,
+    init_chain_classes, own_field_initializers_with_traits, ClassMember, CtorParam, Expr, Item,
     Program, Stmt,
 };
 use std::collections::HashMap;
 
 /// Read-only per-class facts the inline needs while ctor bodies are mutated in place.
 pub(super) struct ClassSnap {
-    /// Direct parents (`extends` order). Single inheritance this slice.
+    /// Direct parents (`extends` order).
     pub(super) extends: Vec<String>,
     /// This class's constructor (params, body): its own, else a composed trait's (`ast::ctor_plan`'s
     /// order, M-RT S8), so forwarding into a trait-constructed parent runs that constructor.
     pub(super) own_ctor: Option<(Vec<CtorParam>, Vec<Stmt>)>,
     /// This class's own expression field initializers: its traits', then its own (declaration order).
     pub(super) field_inits: Vec<(String, Expr)>,
-    /// What a forwarding call into this class runs first: `ast::field_initializers` (its chain,
-    /// base-first, stopping at a class whose own constructor forwards; DEC-575, DEC-585, DEC-586).
-    pub(super) chain_inits: Vec<(String, Expr)>,
+    /// Whose initializer sets a forwarding call into this class runs, in order: `ast::init_chain_classes`
+    /// (its chain, base-first, stopping at a class whose own constructor forwards; DEC-575, DEC-585,
+    /// DEC-586). Each set runs in its own class's scope (`__phorj_ctorinit_<Class>`).
+    pub(super) init_chain: Vec<String>,
 }
 
 pub(super) type Snap = HashMap<String, ClassSnap>;
@@ -53,7 +54,7 @@ pub(super) fn snapshot(program: &Program) -> Snap {
                     own_ctor,
                     // The owner's set includes its traits' initializers (plan row 4c item 4).
                     field_inits: own_field_initializers_with_traits(program, c),
-                    chain_inits: field_initializers(program, &c.name),
+                    init_chain: init_chain_classes(program, &c.name),
                 },
             );
         }

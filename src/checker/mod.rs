@@ -46,7 +46,7 @@ pub use desugar_router::desugar_auto_router;
 pub use desugar_variadics::desugar_variadic_params;
 pub use enforce_injected::enforce_injected_discipline;
 pub use erase_tuples::erase_tuples;
-pub use inline_parent_ctor::{inline_parent_ctors, CTOR_BODY_PREFIX};
+pub use inline_parent_ctor::{inline_parent_ctors, CTOR_LOWERING_PREFIX};
 pub use intrinsic_imports::resolve_intrinsic_imports;
 pub(in crate::checker) use member_vis::MemberVis;
 pub use overloads_rename::rename_overload_defs;

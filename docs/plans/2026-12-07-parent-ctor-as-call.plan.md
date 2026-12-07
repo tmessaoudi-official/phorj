@@ -44,8 +44,8 @@ Found with them, separate root (the checker): PARENT-CTOR-DEFAULT-ARGS, `parent.
   the native legs do not check it at run time, so no leg depends on the modifier today (mutant M3 is equivalent).
 - Hidden from every name listing: `ClassTables` (reflection on all three legs) skips the `__phorj_ctorbody_` prefix;
   a decomposed class's interface `I<C>` declares public methods only (an interface method must be public).
-- FORWARD-PRIVATE-INIT is NOT closed by this step: the initializers still run in the child's scope. Moving them into
-  an owner method too is its natural follow-up.
+- FORWARD-PRIVATE-INIT was NOT closed by the first commit: the initializers still ran in the child's scope. The 6C
+  follow-up (step 6) moves the promotions and the initializers into owner methods too.
 - The perf leg is OWED: no bench forwards a constructor; the call costs one method dispatch per owner body.
 
 ## Result
@@ -61,6 +61,14 @@ Found with them, separate root (the checker): PARENT-CTOR-DEFAULT-ARGS, `parent.
   lowered), M5 (no promotion), M6 (one temp for every argument) each reddened the test; M3 (a private method) is
   equivalent for the reason above.
 - The example `examples/guide/parent-constructor.phg` (and its playground copy) forwards into a two-parent parent.
+- Step 6 (6C follow-up, the advisor's finding: PHP's `private` is per declaring class): the promotions and the
+  forwarded initializers also run as calls, to `protected function __phorj_ctorpromote_<Owner>(<promoted params>)`
+  and `__phorj_ctorinit_<Class>()`, built like the body methods (`Kind` Promote / Init / Body, one shared prefix
+  `__phorj_ctor` that `ClassTables` skips; the checker's camelCase rule keeps any user method off it). A `private`
+  promoted parameter, a `private` initializer (FORWARD-PRIVATE-INIT, CLOSED) and a private promoted parameter through a
+  multi-parent parent agree on the three legs, PHP 8.6 and 8.5; a fault in a forwarded body fails alike on every leg.
+  Mutants M1, M2, M4, M5, M6, M7 (no initializer calls) and M8 (promotions inline in the child's scope) each redden
+  the tests; M8 reddens only the PHP leg (`php exited non-zero` for the private promoted case).
 
 ## Decisions Log
 - [2026-12-07 06:42] ASSUMED (review): Lowering shape: parent.constructor(…) becomes argument temps, promotions, initializers, then one call per owner body of the target's constructor plan to a synthesized protected __phorj_ctorbody_<Owner> method — because the objective test is that the forwarded body means what it means under new A(…): its own parameters, locals, return and parent, and the target's whole plan; a call is the only shape that gives all four on every leg (the splice fails three of them). Trade: the generated PHP carries one protected method per forwarded owner and one call per forward; reflection hides it. Alternatives: keep the splice and rename every local and parameter per owner (fixes the PHP scope leak only, not return or parent), an immediately-invoked closure per body in PHP only (fixes PHP, not the native legs' return and parent).

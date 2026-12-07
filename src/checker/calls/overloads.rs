@@ -138,10 +138,10 @@ impl Checker {
         }
     }
 
-    /// Check a `parent.constructor(args)` forwarding call (B1b, single inheritance). Valid only as a
+    /// Check a `parent.constructor(args)` forwarding call (B1b). Valid only as a
     /// bare statement inside a constructor body; forwards to the resolved parent's *effective*
     /// constructor (its params, promotions, field initializers, body), which the front-end
-    /// `inline_parent_ctors` pass later splices onto the existing instance. Returns `Ty::Empty` (a
+    /// `inline_parent_ctors` pass later lowers to calls on the existing instance. Returns `Ty::Empty` (a
     /// constructor produces no value). Errors mirror the resolution failures + the position guards.
     pub(in crate::checker) fn check_parent_ctor_call(
         &mut self,
@@ -183,7 +183,7 @@ impl Checker {
                 ),
             );
         }
-        // Resolve the target parent class (single inheritance this slice).
+        // Resolve the target parent class: the single direct parent, or the named ancestor.
         let parents = self
             .parent_parents
             .get(lexical)

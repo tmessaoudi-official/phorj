@@ -20,7 +20,7 @@
 //! span collision from synthesized nodes); a table miss leaves the node untouched — the backends
 //! keep their bare-name fallback path, so a miss degrades to today's behavior, never to a crash.
 //! Runs in [`crate::cli::check_and_expand_reified`] OUTERMOST (after `unwrap_new`/`rewrite_ufcs`/
-//! `inline_parent_ctors` splice their clones back — clones keep source spans, so the lookups hold).
+//! `inline_parent_ctors` write their clones back — clones keep source spans, so the lookups hold).
 
 use crate::ast::{
     CatchClause, ClassMember, Expr, Item, LambdaBody, MemberSep, Pattern, Program, Stmt,
