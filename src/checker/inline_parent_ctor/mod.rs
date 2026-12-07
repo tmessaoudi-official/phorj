@@ -16,8 +16,9 @@
 //! in `cli::check_and_expand`, so the cloned bodies are already de-sugared.
 //!
 //! `parent.constructor(…)` is statement-only inside a constructor body (checker
-//! `E-PARENT-CTOR-STMT`/`-OUTSIDE`), so every occurrence is reachable here and the backends never see
-//! a `ParentCall{method:"constructor"}`.
+//! `E-PARENT-CTOR-STMT`/`-OUTSIDE`), so every occurrence outside a lambda is reachable here and the
+//! backends see no other `ParentCall{method:"constructor"}`. One inside a lambda in a constructor still
+//! checks clean and reaches them (PARENT-IN-LAMBDA, `KNOWN_ISSUES.md`).
 
 mod forward;
 mod snap;

@@ -11709,6 +11709,40 @@ fn init_chain_keeps_the_forwarding_and_diamond_shapes() {
             "B.init\nA.init\nA.body\nA.init\nA.body\n2\n",
             "initchain_keep_double_forward",
         ),
+        (
+            "open class G { int g = k(\"G.init\", 1); } \
+             open class P extends G { int p = k(\"P.init\", 2); constructor() { parent.constructor(); Output.printLine(\"P.body\"); } } \
+             class T extends P { int t = k(\"T.init\", 3); constructor() { Output.printLine(\"T.body\"); } } \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { T t = new T(); Output.printLine(\"{t.g} {t.p} {t.t}\"); }",
+            "G.init\nP.init\nT.init\nT.body\n1 2 3\n",
+            "initchain_forwarding_parent_whose_ctor_never_runs",
+        ),
+        (
+            "open class G { int g = k(\"G.init\", 1); } \
+             open class P extends G { int p = k(\"P.init\", 2); constructor() { parent.constructor(); Output.printLine(\"P.body\"); } } \
+             open class M extends P { int m = k(\"M.init\", 4); } \
+             class T extends M { constructor() { Output.printLine(\"T.body\"); } } \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { T t = new T(); Output.printLine(\"{t.g} {t.p} {t.m}\"); }",
+            "G.init\nP.init\nM.init\nT.body\n1 2 4\n",
+            "initchain_forwarder_below_a_class_with_no_constructor_never_runs",
+        ),
+        (
+            "open class G { int g = k(\"G.init\", 1); } \
+             open class P extends G { int p = k(\"P.init\", 2); constructor() { parent.constructor(); Output.printLine(\"P.body\"); } } \
+             trait Tr { constructor() { Output.printLine(\"Tr.body\"); } } \
+             class T extends P { use Tr; } \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { T t = new T(); Output.printLine(\"{t.g} {t.p}\"); }",
+            "G.init\nP.init\nTr.body\n1 2\n",
+            "initchain_forwarder_replaced_by_a_trait_constructor_never_runs",
+        ),
+        (
+            "open class G { int g = k(\"G.init\", 1); } \
+             open class P extends G { constructor() { parent.constructor(); Output.printLine(\"P.body\"); } } \
+             open class Q {} class T extends P, Q {} \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { T t = new T(); Output.printLine(\"{t.g}\"); }",
+            "G.init\nP.body\n1\n",
+            "initchain_forwarding_parent_whose_ctor_runs_through_the_plan",
+        ),
     ]);
 }
 

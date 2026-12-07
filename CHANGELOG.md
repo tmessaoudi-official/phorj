@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a forwarding parent whose constructor never runs no longer hides its ancestors' initializers (FORWARDER-NEVER-RUNS)
+
+`open class G { int g = 1; }`, `open class P extends G { constructor() { parent.constructor(); } }` and
+`class T extends P { constructor() { … } }`: `new T()` then `t.g` stopped with `no field g on T` on every leg. The
+initializer chain stopped at `P` because `P`'s constructor forwards, and so initializes `G` itself, but `T`'s own
+constructor replaces `P`'s, which then never runs. The chain now stops at a forwarding class only when its constructor
+runs in that construction (the class itself, or a parent reached with no constructor of its own, or of a `use`d
+trait, below it); `G` is initialized before `P`, as for any chain. The same holds below a class with no constructor
+and under a trait's constructor. One source serves all three legs (`ast::init_chain_classes`).
+
 ### Fixed — a named-ancestor forward initializes every class it skips (NAMED-ANCESTOR-SKIPPED-INITS)
 
 `open class C extends A, B { int c = 7; … }` and `class D extends C { constructor() { parent(B).constructor(4); } }`:
@@ -15,9 +25,10 @@ field. A forward to a named ancestor skips the constructors of the classes it pa
 (DEC-575); only the classes on the first-parent chain were initialized. Now every ancestor that no forward of the
 constructor names is initialized, base-first in `extends` order, after the target's own (a diamond's shared base once),
 and a parent of a multi-parent class that no forward names is initialized too (it used to stay unset). With several
-forwards, a forward that is a direct statement of the constructor counts as certain to run, so both one forward per
-branch and any sequence of direct forwards initialize every class once. Still open, on every leg: two forwards nested
-in one branch can re-run an initializer after its class's body (FORWARD-MULTI-TARGET, a pending language question).
+forwards, a forward that is a direct statement of the constructor counts as certain to run, so one forward per branch
+and direct forwards whose targets share no class initialize every class once. Still open, on every leg: forwards
+whose targets overlap, two forwards nested in one branch, and a conditional forward before a direct one can re-run an
+initializer after its class's body (FORWARD-MULTI-TARGET, a pending language question).
 
 ### Fixed — `parent.constructor(…)` runs the parent's constructor as its own call (PARENT-CTOR-AS-CALL)
 

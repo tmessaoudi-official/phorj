@@ -154,25 +154,59 @@ is right is a language question, recorded PENDING as DEC-573 (Invariant 15); **R
 is never a field, so `k` is the function on every leg** — queued as plan row 4g. Workaround until then: rename the
 function or the field.
 
-## FORWARD-MULTI-TARGET — several forwards in one constructor, not all of them certain to run (found 2026-12-07)
+## PARENT-IN-LAMBDA — `parent` inside a lambda checks clean and the legs disagree (found 2026-12-07)
+
+Found by the 6C review of NAMED-ANCESTOR-SKIPPED-INITS step 9; it predates that series (the first inliner had no
+lambda handling either). The checker never resets `in_constructor` (or the method context) for a lambda body, so
+`parent` there passes `phg check`, and the backends disagree [Verified: release `phg` with step 9, PHP 8.6]:
+- in a constructor, `open class A { int a = mark("a"); constructor(int x) { … } }` and `class B extends A {
+  int b = mark("b"); constructor() { var f = function(): void { parent.constructor(1); }; f(); … } }`: the VM
+  stops at compile time (`` `parent` used outside a method ``, no output); the tree-walker prints `init a`, `init b`,
+  then faults `` `parent` has no receiver ``; PHP prints the same two lines, then `Call to undefined method
+  A::constructor()`. The forward lowering (`src/checker/inline_parent_ctor/`) does not descend into expressions, so
+  this `parent.constructor(…)` reaches the backends;
+- in a method, `class B extends A { public function run(): int { var f = function(): int { return parent.m(); };
+  return f(); } }` with `A.m()` returning `7`: the VM stops at compile time, the tree-walker faults `` `parent` has
+  no receiver ``, PHP prints `7` (a PHP closure binds `$this` and `parent::`).
+Open: whether a lambda may use `parent` at all (then all three legs must run it) or the checker rejects it with a
+new code; the method case looks like the former, the constructor case like the latter (`E-PARENT-CTOR-STMT` already
+makes a forward statement-only). Not yet decided or fixed.
+
+## FORWARD-MULTI-TARGET — several forwards in one constructor: overlapping targets, or not all of them certain to run (found 2026-12-07)
 
 Found at the 6C gates of NAMED-ANCESTOR-SKIPPED-INITS (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`, steps
 8 and 9). A forward runs its target's chain, then the ancestors it skips: every ancestor of the forwarding class except
 what its target initializes, what any OTHER forward that is a direct statement of the constructor body (so certain to
 run) initializes, and what an earlier direct forward already ran. The lowering is static, so a forward nested in `if`,
-a loop or `try` is never counted on. That is exact for any number of direct forwards and for one forward per branch.
-Left, on every leg alike [Verified: release `phg` with step 9, PHP 8.6, probes r1 and r3]:
+a loop or `try` is never counted on. That is exact for direct forwards whose targets share no class and for one
+forward per branch. Each forward still runs its target's whole chain, as DEC-585 pins for a second forward to the same
+target (`initchain_keep_double_forward`), so a later forward re-runs whatever an earlier one already initialized.
+Left, on every leg alike [Verified: release `phg` with step 9, PHP 8.6, probes r1 and r3, and p4, p5, p8, p10 of the
+step-9 review]:
+- two direct forwards whose targets overlap: `open class B extends A { int b = mark("b"); constructor() { … } }` and `class C extends B { constructor() { parent(A).constructor(1); parent.constructor(); } }` with `A { mutable int a = 5; constructor(int x) { this.a = x; } }`, then `new C()`: `a=5` where `A`'s body wrote `1` (`B`'s
+  chain is `A, B`, so the second forward re-runs `A`'s initializer after `A`'s body; silent wrong output). The same
+  through a skipped class (`D extends C extends B extends A`, `parent(A)…; parent(B)…;`), and in a diamond
+  (`E extends D, X`, both arms reaching `A`, `parent(B)…; parent(X)…;`): `A`'s constructor runs once and its
+  initializer twice, the second time after `A`'s body;
 - two forwards inside one branch: `class C extends A, B { constructor(bool f) { if (f) { parent(A).constructor(1); parent(B).constructor(2); } else { … } } }` with `A { mutable int a = 5; constructor(int x) { this.a = x; } }`, then `new C(true)` and `c.a`: `5` where the body wrote `1`. Neither
   forward is direct, so each counts the other's target as skipped and re-runs `A`'s initializer after `A`'s body
   (silent wrong output);
 - a conditional forward to a class an earlier forward already initialized: `class C extends A, B { constructor(bool f) { parent(A).constructor(1); if (f) { parent(B).constructor(2); } } }` with `B { int b = mark("b"); … }`, then `new C(true)`: `init b`
-  twice (before `B`'s body, so no write is lost; only an initializer's side effect repeats);
+  twice, before `B`'s body, so no write is lost in that order; in the reverse order, `class C extends A, B { constructor(bool f) { if (f) { parent(A).constructor(1); } parent(B).constructor(2); } }`, `new C(true)` prints
+  `a=5`: the direct forward re-runs `A`'s initializer after `A`'s body (silent wrong output);
 - a forward in a loop, or an early `return` between forwards (not probed).
 Steps 7 and 8 got other shapes wrong on the way, all fixed in step 9: two direct forwards through one skipped class
 initialized it twice (step 8), and forwards to different parents, or to two named ancestors of one chain, on exclusive
 branches left the other's fields unset (step 8; `6ed93191` got the single-chain shape right).
 
 What a constructor with several forwards means is a language question: PENDING DEC-613.
+
+A related question, no defect: a diamond base reached only through a named forward is initialized once, where normal
+construction initializes it once per arm (DEC-586). With `open class Z { int z = mark("z"); }`, `A extends Z`,
+`B extends Z`, `C extends A, B { constructor() { … } }` and `class D extends C { constructor() {
+parent(B).constructor(5); } }`, `new C()` prints `init z` twice and `new D()` once, on every leg [Verified: release
+`phg` with step 9, PHP 8.6, 2026-12-07]. `pcc_named_ancestor_in_a_diamond_initializes_each_class_once` pins once:
+PENDING DEC-614.
 
 ## TRACE-FRAME-NAMES — three stack-trace frame-name forms differ between the native legs (found 2026-10-26)
 
@@ -268,6 +302,16 @@ developer, 2026-11-19). **DEC-587 RULED by the developer, 2026-11-19: reject
 at check time** with a new E-code; the inherited-plan shape (`class B extends A { int e = 1; }`, `new B(3)` prints
 `3 6 1`) and DEC-585 (c) keep running. Queue: P0, build queued.
 
+
+A named-ancestor forward adds a placement DEC-587's check must model (found 2026-12-07, 6C of
+NAMED-ANCESTOR-SKIPPED-INITS step 9): the classes the forward skips are initialized right after its target's chain,
+before the target's body, so before any class the target's own forward initializes. `open class A { int a = 5; }`,
+`open class D extends A { constructor() { parent.constructor(); } }`, `open class X extends A { int x = this.a + 100; }`
+and `class F extends D, X { constructor() { parent(D).constructor(); } }`: `new F()` faults `no field a` on both
+native legs (PHP: typed property `F::$a` accessed before initialization), because `X`'s initializer runs before
+`D`'s body initializes `A` [Verified: release `phg` with step 9, PHP 8.6]. The legs agree on the fault; the VM's
+trace names line 7 and `X::__phorj_ctorinit_X`, the tree-walker's line 8 and `F::__phorj_ctorinit_X`
+(TRACE-FRAME-NAMES).
 ## FORWARD-PRIVATE-INIT — a `private` ancestor field initialized through `parent.constructor(…)` fails in PHP (found 2026-11-18; FIXED 2026-12-07)
 
 **FIXED 2026-12-07** by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): a forward now runs the
