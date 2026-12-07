@@ -50,10 +50,12 @@ struct Cx<'a> {
     snap: &'a Snap,
     /// Each method a call needs, with the first call site's span.
     needed: BTreeMap<(Kind, String), Span>,
-    /// While a constructor body is scanned (first pass): the forward targets found, nothing rewritten.
-    targets: Option<Vec<String>>,
-    /// The constructor body being lowered: what its forwards initialize besides each target's chain.
-    skipped: Vec<String>,
+    /// While a constructor body is scanned (first pass): each forward's target and statement start,
+    /// in source order; nothing is rewritten.
+    targets: Option<Vec<(String, usize)>>,
+    /// The constructor body being lowered: what each forward (by statement start) initializes besides
+    /// its target's chain.
+    skipped: BTreeMap<usize, Vec<String>>,
 }
 
 /// Inline every `parent.constructor(…)` forwarding statement (B1b). Returns the rewritten program.
@@ -73,7 +75,7 @@ pub fn inline_parent_ctors(mut program: Program) -> Program {
         snap: &snap,
         needed: BTreeMap::new(),
         targets: None,
-        skipped: Vec::new(),
+        skipped: BTreeMap::new(),
     };
     for item in &mut program.items {
         if let Item::Class(c) = item {
@@ -138,13 +140,31 @@ pub fn inline_parent_ctors(mut program: Program) -> Program {
     program
 }
 
-/// Lower one constructor body written in `lexical`: a first pass finds every forward's target (so the
-/// classes no target initializes are known, [`skipped_inits`]), the second rewrites each forward.
+/// Lower one constructor body written in `lexical`: a first pass finds every forward's target and
+/// whether it is a direct statement of the body (so what each must initialize besides its target is
+/// known, [`skipped_inits`]), the second rewrites each forward.
 fn lower_ctor_body(body: &mut [Stmt], lexical: &str, cx: &mut Cx) {
     cx.targets = Some(Vec::new());
     inline_stmts(&mut body.to_vec(), lexical, cx);
-    let targets = cx.targets.take().unwrap_or_default();
-    cx.skipped = skipped_inits(lexical, &targets, cx.snap);
+    let found = cx.targets.take().unwrap_or_default();
+    let direct: Vec<usize> = body
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Expr(Expr::ParentCall { method, .. }, sp)
+            | Stmt::Discard(Expr::ParentCall { method, .. }, sp)
+                if method == "constructor" =>
+            {
+                Some(sp.start)
+            }
+            _ => None,
+        })
+        .collect();
+    let forwards: Vec<(String, bool)> = found
+        .iter()
+        .map(|(t, at)| (t.clone(), direct.contains(at)))
+        .collect();
+    let sets = skipped_inits(lexical, &forwards, cx.snap);
+    cx.skipped = found.iter().map(|(_, at)| *at).zip(sets).collect();
     inline_stmts(body, lexical, cx);
 }
 

@@ -24,7 +24,7 @@ pub(super) fn build_inline(
         return Stmt::Block(Vec::new(), span);
     };
     if let Some(found) = &mut cx.targets {
-        found.extend([target]);
+        found.extend([(target, span.start)]);
         return Stmt::Block(Vec::new(), span);
     }
     let owners = plan_owners(&target, snap);
@@ -71,9 +71,9 @@ pub(super) fn build_inline(
     //     class whose own constructor forwards (its body initializes what lies above it); then the
     //     ancestors no forward of this constructor initializes (a named-ancestor forward skips their
     //     constructors, never their initializers: DEC-575).
-    let skipped = cx.skipped.clone();
+    let skipped = cx.skipped.get(&span.start).cloned().unwrap_or_default();
     for k in snap[&target].init_chain.iter().chain(&skipped) {
-        if !snap[k].field_inits.is_empty() {
+        if snap.get(k).is_some_and(|c| !c.field_inits.is_empty()) {
             out.extend([cx.call(Kind::Init, k, Vec::new(), span)]);
         }
     }

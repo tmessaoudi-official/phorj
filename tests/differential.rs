@@ -11349,6 +11349,35 @@ fn a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg() {
             "a1\n3\n",
             "pcc_a_parent_no_forward_names_is_still_initialized",
         ),
+        (
+            "function mark(string s): int { Output.printLine(\"init {s}\"); return 1; } \
+             open class A { int a = mark(\"a\"); constructor(int x) { Output.printLine(\"a{x}\"); } } \
+             open class B { int b = mark(\"b\"); constructor(int x) { Output.printLine(\"b{x}\"); } } \
+             open class C extends A, B { int c = mark(\"c\"); constructor() { Output.printLine(\"c\"); } } \
+             class D extends C { constructor() { parent(A).constructor(1); parent(B).constructor(2); } } ",
+            "D d = new D(); Output.printLine(\"ok\");",
+            "init a\ninit c\na1\ninit b\nb2\nok\n",
+            "pcc_two_direct_forwards_initialize_a_skipped_class_once",
+        ),
+        (
+            "open class A { int a = 2; constructor(int x) { Output.printLine(\"a{x}\"); } } \
+             open class B { int b = 3; constructor(int x) { Output.printLine(\"b{x}\"); } } \
+             class C extends A, B { constructor(bool f) { if (f) { parent(A).constructor(1); } \
+             else { parent(B).constructor(2); } } } ",
+            "C t = new C(true); C e = new C(false); Output.printLine(\"{t.a} {t.b} {e.a} {e.b}\");",
+            "a1\nb2\n2 3 2 3\n",
+            "pcc_forwards_on_exclusive_branches_each_initialize_the_other_parent",
+        ),
+        (
+            "open class A { int a = 1; constructor() { Output.printLine(\"a\"); } } \
+             open class B extends A { int b = 2; constructor() { Output.printLine(\"b\"); } } \
+             open class C extends B { int c = 3; } \
+             class D extends C { constructor(bool f) { if (f) { parent(A).constructor(); } \
+             else { parent(B).constructor(); } } } ",
+            "D t = new D(true); D e = new D(false); Output.printLine(\"{t.a} {t.b} {t.c} {e.a} {e.b} {e.c}\");",
+            "a\nb\n1 2 3 1 2 3\n",
+            "pcc_named_ancestors_on_exclusive_branches_of_one_chain",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(

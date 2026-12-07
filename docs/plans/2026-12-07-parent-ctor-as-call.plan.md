@@ -87,11 +87,29 @@ Found with them, separate root (the checker): PARENT-CTOR-DEFAULT-ARGS, `parent.
   construction initializes, base-first; each forward runs its target's chain, then that set. Exact for one forward, for
   each parent of a multi-parent class forwarded in turn, and for a parent no forward names (it is now initialized:
   `pcc_a_parent_no_forward_names_is_still_initialized`, which faulted before step 7). Two shapes stay wrong on every
-  leg and are recorded, not decided: FORWARD-MULTI-TARGET (PENDING DEC-613). `build_inline` and `Cx::call` moved to
+  leg and are recorded, not decided: FORWARD-MULTI-TARGET (PENDING DEC-613).
+  Correction (step 9): subtracting every forward's target assumed every forward runs. On exclusive branches it
+  broke even a single chain (`if (f) { parent(A).constructor(); } else { parent(B).constructor(); }` in
+  `D extends C extends B extends A`: `no field b on D`, every leg, where `6ed93191` printed `2`), and its record's
+  "every version before step 8 faulted here too" was false (step 7 initialized `B` in the two-parent branch shape). `build_inline` and `Cx::call` moved to
   `forward.rs` (Invariant 13: `mod.rs` was past the soft cap). Mutants B1 (no subtraction), B2 (first parent only)
   and B3 (each forward subtracts only its own target) each redden the test; green on PHP 8.6 and 8.5.
+- Step 9 (6C of step 8): a forward counts on another only when that one is a direct statement of the constructor
+  body, so certain to run. `skipped_inits(lexical, forwards)` gives one set per forward, in source order: every
+  ancestor of `lexical` minus what its own target initializes, minus what each OTHER direct forward's target
+  initializes, minus what an earlier direct forward already ran. Exact for any number of direct forwards (two
+  through one skipped class: once) and for one forward per branch (both parents' and both chain shapes). Left:
+  forwards nested together (two in one branch: silent `5` for `1`), a conditional forward to a class an earlier one
+  initialized (its initializer twice), loops, early `return`: FORWARD-MULTI-TARGET, narrowed, P1 proposed, PENDING
+  DEC-613 (recommended: a check error when a constructor has several forwards and one is not direct). Three more
+  shapes (`pcc_two_direct_forwards_initialize_a_skipped_class_once`,
+  `pcc_forwards_on_exclusive_branches_each_initialize_the_other_parent`,
+  `pcc_named_ancestors_on_exclusive_branches_of_one_chain`); mutants B2, B4 (every forward counted on), B5 (earlier
+  runs not subtracted) and B6 (other direct forwards not subtracted) each redden the test; green on 8.6 and 8.5.
+  A skipped class missing from the snapshot is now skipped by `snap.get`, not an index.
 
 ## Decisions Log
 - [2026-12-07 06:42] ASSUMED (review): Lowering shape: parent.constructor(…) becomes argument temps, promotions, initializers, then one call per owner body of the target's constructor plan to a synthesized protected __phorj_ctorbody_<Owner> method — because the objective test is that the forwarded body means what it means under new A(…): its own parameters, locals, return and parent, and the target's whole plan; a call is the only shape that gives all four on every leg (the splice fails three of them). Trade: the generated PHP carries one protected method per forwarded owner and one call per forward; reflection hides it. Alternatives: keep the splice and rename every local and parameter per owner (fixes the PHP scope leak only, not return or parent), an immediately-invoked closure per body in PHP only (fixes PHP, not the native legs' return and parent).
 - [2026-12-07 07:45] ASSUMED (review): NAMED-ANCESTOR-SKIPPED-INITS: a named-ancestor forward initializes every ancestor of the forwarding class that the target's own construction does not (target and all its ancestors), base-first in extends order, each once — because DEC-575 rules that such a forward skips the passed classes' constructors, never their initializers, and INIT-CHAIN (DEC-585) that every class's initializers run; under multiple inheritance the only set that leaves no field unset and none initialized twice is this difference. Alternatives: the first-parent chain only (the defect), a checker rejection of named-ancestor forwards through a multi-parent class (removes a working shape).
 - [2026-12-07 08:02] ASSUMED (review): Step 8 supersedes the 07:45 entry, whose basis (the only set leaving none initialized twice) was refuted by its 6C: the classes a forward initializes besides its target's chain are computed per CONSTRUCTOR — every ancestor of the forwarding class that no forward of that constructor names — and emitted after each forward's chain, so DEC-585's base-first order holds. Basis: the objective test (each field initialized, none re-initialized after its class's body) on every single-forward shape and on each parent forwarded in turn; the two shapes no static set gets right are recorded PENDING DEC-613, not decided. Alternatives: per-forward sets (re-run a parent's initializers after its body), initializing at the top of the constructor (breaks base-first order).
+- [2026-12-07 08:22] ASSUMED (review): Step 9 supersedes the 08:02 entry, whose rule (subtract every forward's target) assumed every forward runs and broke forwards on exclusive branches (probe p7, every leg): a forward counts on another forward only when that one is a direct statement of the constructor body, and subtracts what an earlier direct forward already ran. Basis: the objective test (every field initialized, none after its class's body) on every probed shape with direct forwards or one forward per branch; forwards nested together stay wrong and are PENDING DEC-613, not decided. Alternatives: subtract every target (step 8), subtract none (step 7).

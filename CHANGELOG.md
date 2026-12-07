@@ -14,9 +14,10 @@ before initialization`); so did `parent(A).constructor(1)` when the second paren
 field. A forward to a named ancestor skips the constructors of the classes it passes, never their initializers
 (DEC-575); only the classes on the first-parent chain were initialized. Now every ancestor that no forward of the
 constructor names is initialized, base-first in `extends` order, after the target's own (a diamond's shared base once),
-and a parent of a multi-parent class that no forward names is initialized too (it used to stay unset). Still open, both
-on every leg: two forwards through one skipped class run its initializers twice, and forwards to different parents on
-exclusive branches leave the other parent unset (FORWARD-MULTI-TARGET, a pending language question).
+and a parent of a multi-parent class that no forward names is initialized too (it used to stay unset). With several
+forwards, a forward that is a direct statement of the constructor counts as certain to run, so both one forward per
+branch and any sequence of direct forwards initialize every class once. Still open, on every leg: two forwards nested
+in one branch can re-run an initializer after its class's body (FORWARD-MULTI-TARGET, a pending language question).
 
 ### Fixed — `parent.constructor(…)` runs the parent's constructor as its own call (PARENT-CTOR-AS-CALL)
 

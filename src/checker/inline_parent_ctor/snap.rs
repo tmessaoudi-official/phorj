@@ -71,21 +71,37 @@ pub(super) fn resolve_target(lexical: &str, ancestor: Option<&str>, snap: &Snap)
     }
 }
 
-/// The ancestors whose initializers the forwards of one constructor (written in `lexical`, to
-/// `targets`) must run besides each target's own chain, base-first in `extends` order: every ancestor of
-/// `lexical` that no target's construction initializes (a target and all of its ancestors). A
+/// For each forward of one constructor written in `lexical` (its target, and whether it is a direct
+/// statement of the constructor body, so certain to run), in source order: the ancestors whose
+/// initializers it runs besides its target's own chain, base-first in `extends` order. A
 /// named-ancestor forward skips the constructors it passes, never their initializers (DEC-575); under
-/// multiple inheritance that takes in a skipped class's other branches, and a direct parent no forward
-/// names. Empty when the forwards cover every ancestor (one direct parent; each parent of a
-/// multi-parent class forwarded to in turn).
-pub(super) fn skipped_inits(lexical: &str, targets: &[String], snap: &Snap) -> Vec<String> {
-    let covered: Vec<String> = targets
-        .iter()
-        .flat_map(|t| ancestors(t, snap).into_iter().chain([t.clone()]))
-        .collect();
-    let mut out = ancestors(lexical, snap);
-    out.retain(|c| !covered.contains(c));
-    out
+/// multiple inheritance that takes in a skipped class's other branches and a direct parent no forward
+/// names. A forward leaves out what its own target's construction initializes (the target and its
+/// ancestors), what any OTHER direct forward's target initializes, and what an earlier direct forward
+/// already ran; a forward that may not run (inside `if`, a loop or `try`) is never counted on.
+pub(super) fn skipped_inits(
+    lexical: &str,
+    forwards: &[(String, bool)],
+    snap: &Snap,
+) -> Vec<Vec<String>> {
+    let covers = |t: &str| ancestors(t, snap).into_iter().chain([t.to_string()]);
+    let mut ran: Vec<String> = Vec::new();
+    let mut sets = Vec::new();
+    for (i, (target, direct)) in forwards.iter().enumerate() {
+        let mut minus: Vec<String> = covers(target).collect();
+        for (j, (other, other_direct)) in forwards.iter().enumerate() {
+            if j != i && *other_direct {
+                minus.extend(covers(other));
+            }
+        }
+        let mut set = ancestors(lexical, snap);
+        set.retain(|c| !minus.contains(c) && !ran.contains(c));
+        if *direct {
+            ran.extend(set.iter().cloned());
+        }
+        sets.extend([set]);
+    }
+    sets
 }
 
 /// Every ancestor of `class`, base-first in `extends` order (a post-order walk), each once.
