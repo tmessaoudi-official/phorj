@@ -89,47 +89,7 @@ fn subst(ty: &Ty, b: &HashMap<String, OpKind>) -> OpKind {
     }
 }
 
-/// True when the `match` pattern `p` binds no name. A bound name is untyped where the join is
-/// computed (outside the arm's scope), and `expr_kind` reads `k + 1` as `Int` even when `k` is a
-/// `decimal`, so an arm that binds anything is left out of the join.
-fn binds_nothing(p: &Pattern) -> bool {
-    match p {
-        Pattern::Wildcard(_)
-        | Pattern::Int(..)
-        | Pattern::Float(..)
-        | Pattern::Decimal { .. }
-        | Pattern::Str(..)
-        | Pattern::Bool(..)
-        | Pattern::Null(_) => true,
-        Pattern::Binding { .. } => false,
-        Pattern::Type { binding, .. } => binding.is_none(),
-        Pattern::Variant { fields, .. } => fields.iter().all(binds_nothing),
-        Pattern::Struct { fields, .. } => fields.iter().all(|f| binds_nothing(&f.pat)),
-    }
-}
-
 impl Transpiler {
-    /// UNTYPED-CHECKED-OPERAND: the kind of an `if`/`match` VALUE, the kind every branch agrees on.
-    /// A `throw` branch (typed `never`) is skipped; `Other` when the branches differ or none remain.
-    pub(super) fn branches_kind<'e>(&self, branches: impl IntoIterator<Item = &'e Expr>) -> OpKind {
-        let mut kinds = branches
-            .into_iter()
-            .filter(|e| !matches!(e, Expr::Throw { .. }))
-            .map(|e| self.expr_kind(e));
-        match kinds.next() {
-            Some(first) if kinds.all(|k| k == first) => first,
-            _ => OpKind::Other,
-        }
-    }
-    /// [`Self::branches_kind`] over the arms whose pattern binds nothing (see [`binds_nothing`]); the
-    /// checker makes every arm's type agree, so those arms decide it, and none left gives `Other`.
-    pub(super) fn branches_kind_of_arms(&self, arms: &[MatchArm]) -> OpKind {
-        self.branches_kind(
-            arms.iter()
-                .filter(|a| binds_nothing(&a.pattern))
-                .map(|a| &a.body),
-        )
-    }
     /// UNTYPED-CHECKED-OPERAND: one kind per binder of a destructuring, in binder order. A struct
     /// field takes its declared kind, a list binder the list's element kind, a tuple binder its type.
     pub(super) fn destructure_kinds(

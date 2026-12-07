@@ -27,6 +27,7 @@ impl Transpiler {
             indent: 0,
             locals: Vec::new(),
             local_kinds: Vec::new(),
+            arm_kinds: std::cell::RefCell::new(Vec::new()),
             cur_class: None,
             parent_aliases: None,
             class_field_kinds: HashMap::new(),

@@ -26,6 +26,7 @@ mod gates;
 mod helper_buckets;
 mod init_chain;
 mod kinds;
+mod kinds_arms;
 mod kinds_calls;
 mod lambda_stmt;
 mod log_php;
@@ -142,6 +143,10 @@ struct Transpiler {
     /// instead of the `__phorj_add`/`_div`/`_rem`/`_str` runtime helpers. A name absent here resolves
     /// to [`OpKind::Other`] → the helper is emitted as a safe fallback (never a byte-identity risk).
     local_kinds: Vec<HashMap<String, OpKind>>,
+    /// Arm-local binder kinds, consulted before `local_kinds` (innermost last). Pushed and popped by
+    /// `branches_kind_of_arms` while it reads an arm's body from OUTSIDE the arm (UNTYPED-DECIMAL-OPERAND):
+    /// `expr_kind` takes `&self`, so the scope lives behind a `RefCell`. Empty at every other time.
+    arm_kinds: std::cell::RefCell<Vec<HashMap<String, OpKind>>>,
     cur_class_fields: Option<HashSet<String>>,
     /// The class whose members are being emitted, for `this` operand-kind resolution (T6b). Set
     /// around `emit_class_members`, restored after.

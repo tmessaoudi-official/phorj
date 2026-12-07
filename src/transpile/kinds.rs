@@ -15,6 +15,16 @@ impl Transpiler {
     }
     /// Resolve a name's [`OpKind`] from the innermost scope outward; `Other` if unknown.
     pub(super) fn local_kind(&self, name: &str) -> OpKind {
+        // An arm-local binder (`branches_kind_of_arms`) shadows every enclosing scope.
+        if let Some(k) = self
+            .arm_kinds
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|s| s.get(name))
+        {
+            return k.clone();
+        }
         self.local_kinds
             .iter()
             .rev()
@@ -222,7 +232,9 @@ impl Transpiler {
                 else_expr,
                 ..
             } => self.branches_kind([&**then_expr, &**else_expr]),
-            Expr::Match { arms, .. } => self.branches_kind_of_arms(arms),
+            Expr::Match {
+                scrutinee, arms, ..
+            } => self.branches_kind_of_arms(scrutinee, arms),
             _ => OpKind::Other,
         }
     }

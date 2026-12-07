@@ -5290,10 +5290,12 @@ function main(): void {
     );
 }
 
-/// UNTYPED-CHECKED-OPERAND: a `match` value's kind comes only from arms that bind nothing. `A(k) =>
-/// k + 1` with a `decimal` `k` reads as `Int` outside the arm (the arithmetic kind trusts the one
-/// typed operand), which disagreed with the `decimal` default arm and left `r` untyped: PHP printed
-/// `r * 2` as the float `4.5` where the native legs print `4.50`.
+/// UNTYPED-CHECKED-OPERAND: a `match` value's kind never comes from an arm whose binder is read
+/// untyped. `A(k) => k + 1` with an untyped `decimal` `k` reads as `Int` outside the arm (the
+/// arithmetic kind trusts the one typed operand), which disagreed with the `decimal` default arm and
+/// left `r` untyped: PHP printed `r * 2` as the float `4.5` where the native legs print `4.50`. Since
+/// 2026-12-06 the arm is judged with `k` typed from the variant's payload (`decimal`), so it agrees
+/// (`match_value_with_binding_arms_keeps_its_operator`); the name keeps the original rule's wording.
 #[test]
 fn match_value_kind_ignores_arms_that_bind_names() {
     agree_out_php(
@@ -5351,6 +5353,63 @@ fn inferred_scalar_var_keeps_its_operator() {
         );
         agree_err_php(src);
     }
+}
+
+/// UNTYPED-DECIMAL-OPERAND (the direct-operand remainder): a `match` VALUE whose arms all bind, used
+/// directly as an operand, takes the kind its arms agree on once each arm's binders are typed the
+/// way the arm's own emission types them (a variant payload, a struct field, a type pattern, a
+/// catch-all binding the scrutinee). Before, every binding arm was ignored, the value was untyped and
+/// the PHP leg took the bare operator: a `decimal` printed `4.5`, an `int` past `i64` a float.
+#[test]
+fn match_value_with_binding_arms_keeps_its_operator() {
+    for (label, src) in [
+        (
+            "decimal variant payloads, parenthesized",
+            r#"import Core.Output; enum Dm { A(decimal n), B(decimal n) } #[Entry(kind: EntryKind.Cli)] function main() -> void { Dm m = new A(1.25d); var z = (match (m) { A(k) => k + 1, B(k) => k + 2 }) * 2; Output.printLine("{z}"); }"#,
+        ),
+        (
+            "decimal struct-pattern field",
+            r#"import Core.Output; import Core.ErrorModule.LogicError; class Pt { constructor(public decimal x) {} } #[Entry(kind: EntryKind.Cli)] function main() -> void { Pt p = new Pt(1.25d); try { var z = (match (p) { Pt { x } => x + 1, default => throw new LogicError("no") }) * 2; Output.printLine("{z}"); } catch (LogicError e) { Output.printLine("caught"); } }"#,
+        ),
+        (
+            "decimal catch-all binding the scrutinee",
+            r#"import Core.Output; #[Entry(kind: EntryKind.Cli)] function main() -> void { decimal d = 1.25d; var z = (match (d) { x => x + 1 }) * 2; Output.printLine("{z}"); }"#,
+        ),
+        (
+            "decimal nested variant payload (a `throw` arm is skipped)",
+            r#"import Core.Output; import Core.ErrorModule.LogicError; enum In { V(decimal n) } enum Out { W(In i), U(In i) } #[Entry(kind: EntryKind.Cli)] function main() -> void { Out o = new W(new V(1.25d)); try { var z = (match (o) { W(V(k)) => k + 1, U(V(k)) => k + 2, default => throw new LogicError("no") }) * 2; Output.printLine("{z}"); } catch (LogicError e) { Output.printLine("caught"); } }"#,
+        ),
+    ] {
+        agree_out_php(src, "4.50\n", label);
+    }
+    // The product is PRINTED, never stored through a typed slot (a PHP TypeError would pass as parity).
+    for (label, src) in [
+        (
+            "int variant payloads past i64",
+            r#"import Core.Output; enum Im { A(int n), B(int n) } #[Entry(kind: EntryKind.Cli)] function main() -> void { Im m = new A(4611686018427387903); Output.printLine("before"); var z = (match (m) { A(k) => k + 1, B(k) => k + 2 }) * 4; Output.printLine("{z}"); }"#,
+        ),
+        (
+            "int type-pattern binding past i64",
+            r#"import Core.Output; import Core.ErrorModule.LogicError; class Bx { constructor(public int v) {} } #[Entry(kind: EntryKind.Cli)] function main() -> void { Bx b = new Bx(4611686018427387903); Output.printLine("before"); try { var z = (match (b) { Bx c => c.v + 1, default => throw new LogicError("no") }) * 4; Output.printLine("{z}"); } catch (LogicError e) { Output.printLine("caught"); } }"#,
+        ),
+    ] {
+        assert_eq!(
+            pre_fault_stdout(cmd_run_exit(&with_pkg(src))),
+            "before\n",
+            "{label}"
+        );
+        agree_err_php(src);
+    }
+    // A binder the transpiler cannot type (an erased generic payload) must leave the value untyped,
+    // never borrow the one typed operand of `k + 1` and become `Int`: that would route a `decimal`
+    // through `__phorj_checked_mul` and throw (the wrong-kind trap; GENERIC-OPERAND-CHECKED-ARITH).
+    let php = transpile_ok(
+        r#"import Core.Output; enum Gx<T> { P(T v), Q(T v) } #[Entry(kind: EntryKind.Cli)] function main() -> void { Gx<decimal> g = new P(1.25d); var z = (match (g) { P(k) => k + 1, Q(k) => k + 2 }) * 2; Output.printLine("{z}"); }"#,
+    );
+    assert!(
+        !php.contains("__phorj_checked_mul"),
+        "an untyped generic binder must not make the match value Int:\n{php}"
+    );
 }
 
 /// UNTYPED-CHECKED-OPERAND: `var x = f()?` is not typed from the `Result`'s type arguments. `?` is

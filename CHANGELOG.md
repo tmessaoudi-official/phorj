@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a `match` used directly as an operand keeps its `int` or `decimal` operator on the PHP leg (UNTYPED-DECIMAL-OPERAND, closed)
+
+A `match` whose arms all bind a name had no type for the transpiler, so `(match (m) { A(k) => k + 1, B(k) => k + 2 }) * 2`
+printed `4.5` on PHP for a `decimal` where `phg run` prints `4.50`, and an `int` past `i64` printed a float and exited 0
+where the native legs fault with `integer overflow`. The transpiler now judges each arm with its binders typed the way the
+arm itself is emitted (a variant payload, a struct field, a type pattern, a catch-all binding the scrutinee), and still
+leaves out an arm with a binder it cannot type, such as a generic enum's payload, which stays queued
+(GENERIC-OPERAND-CHECKED-ARITH). The same rule reaches `1 + match …` over `int` payloads, which now goes through the
+checked `+` like every other `int` operand.
+
 ### Fixed — a `var` local keeps its `int` or `decimal` operator on the PHP leg (UNTYPED-DECIMAL-OPERAND, narrowed)
 
 The transpiler types an unannotated `var` from its initializer, and it could not type a `match` whose arms all bind a
@@ -13,8 +23,8 @@ name, a `?`, or a field read off a generic instance. So `var r = match (m) { A(k
 printed `4.5` on PHP for a `decimal` where `phg run` prints `4.50`, the same with an `int` past `i64` printed a float
 and exited 0 where the native legs fault, and `var x = f()?` with a `decimal` payload made `(x + 1) * 2` die with an
 `OverflowException`. The checker already knew every `var`'s type; it now hands an inferred `int` or `decimal` to the
-backends the way it hands a tuple, and a disagreement at one position is left untyped. Still open: the same `match`
-used directly as an operand, without a `var`.
+backends the way it hands a tuple, and a disagreement at one position is left untyped. The same `match` used
+directly as an operand, without a `var`, is closed by the entry above.
 
 ### Fixed — checked integer operators reach more operands on the PHP leg (UNTYPED-CHECKED-OPERAND)
 

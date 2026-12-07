@@ -40,7 +40,7 @@ impl Transpiler {
                 // UNTYPED-CHECKED-OPERAND: like the generic arm, keep the local's operand kind (an
                 // untyped `int mv = match …` made `mv * 4` skip `__phorj_checked_mul`).
                 let kind = match kind_of_type(ty) {
-                    OpKind::Other => self.branches_kind_of_arms(arms),
+                    OpKind::Other => self.branches_kind_of_arms(scrutinee, arms),
                     k => k,
                 };
                 self.declare_kind(name, kind);
