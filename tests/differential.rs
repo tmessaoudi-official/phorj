@@ -11378,6 +11378,27 @@ fn a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg() {
             "a\nb\n1 2 3 1 2 3\n",
             "pcc_named_ancestors_on_exclusive_branches_of_one_chain",
         ),
+        (
+            "function k(string s, int v): int { Output.printLine(s); return v; } \
+             open class G { int g = k(\"G.init\", 1); } \
+             open class P extends G { int p = k(\"P.init\", 2); constructor() { parent.constructor(); Output.printLine(\"P.body\"); } } \
+             open class X extends P { int x = k(\"X.init\", 3); constructor(int q) { Output.printLine(\"X.body\"); } } \
+             class D extends X { constructor() { parent.constructor(1); Output.printLine(\"D.body\"); } } ",
+            "D d = new D(); Output.printLine(\"{d.g} {d.p} {d.x}\");",
+            "G.init\nP.init\nX.init\nX.body\nD.body\n1 2 3\n",
+            "pcc_target_chain_through_a_forwarder_that_never_runs",
+        ),
+        (
+            "function k(string s, int v): int { Output.printLine(s); return v; } \
+             open class G { int g = k(\"G.init\", 1); } \
+             open class P extends G { int p = k(\"P.init\", 2); constructor() { parent.constructor(); Output.printLine(\"P.body\"); } } \
+             open class X extends P { int x = k(\"X.init\", 3); constructor(int q) { Output.printLine(\"X.body\"); } } \
+             open class Y extends X { int y = k(\"Y.init\", 4); constructor() { Output.printLine(\"Y.body\"); } } \
+             class D extends Y { constructor() { parent(X).constructor(1); Output.printLine(\"D.body\"); } } ",
+            "D d = new D(); Output.printLine(\"{d.g} {d.p} {d.x} {d.y}\");",
+            "G.init\nP.init\nX.init\nY.init\nX.body\nD.body\n1 2 3 4\n",
+            "pcc_named_target_chain_through_a_forwarder_that_never_runs",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(
@@ -11395,6 +11416,53 @@ fn a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg() {
 /// the most-derived owner first). A redeclaring subclass keeps its own slot; a trait's static stays a
 /// per-using-class copy (S8). Before the fix the VM rejected
 /// `M.sa` at compile time and the tree-walker faulted on the read and forked a second copy on a write.
+/// PARENT-IN-LAMBDA: `parent.m()` inside a lambda runs the method the lambda's own class inherits, on the
+/// receiver the lambda captured, wherever the lambda is called (as `this` does, and as a PHP closure binds
+/// `$this` and its scope). Before: the VM refused to compile it and the tree-walker resolved `parent` against
+/// whatever class was running when the lambda was called (none in `main`).
+#[test]
+fn parent_inside_a_lambda_runs_the_lexical_classs_parent_on_every_leg() {
+    let decls = "open class A { open function m(): int { return 7; } } \
+         class B extends A { function m(): int { return 1; } \
+         public function run(): int { var f = function(): int { return parent.m(); }; return f(); } \
+         public function get(): () -> int { return function(): int { return parent.m(); }; } \
+         public function nest(): int { var f = function(): int { var g = function(): int { return parent.m() + 1; }; \
+         return g(); }; return f(); } } \
+         open class Y { open function m(): int { return 9; } } \
+         class X extends Y { function m(): int { return 2; } public function call(() -> int f): int { return f(); } } ";
+    let cases: &[(&str, &str, &str)] = &[
+        (
+            "B b = new B(); Output.printLine(\"{b.run()}\");",
+            "7\n",
+            "pil_called_in_its_method",
+        ),
+        (
+            "B b = new B(); var g = b.get(); Output.printLine(\"{g()}\");",
+            "7\n",
+            "pil_called_from_main",
+        ),
+        (
+            "B b = new B(); Output.printLine(\"{new X().call(b.get())}\");",
+            "7\n",
+            "pil_called_from_another_classs_method",
+        ),
+        (
+            "B b = new B(); Output.printLine(\"{b.nest()}\");",
+            "8\n",
+            "pil_nested_lambda",
+        ),
+    ];
+    for (body, expected, label) in cases {
+        agree_out_php(
+            &format!(
+                "import Core.Output; {decls}#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}"
+            ),
+            expected,
+            label,
+        );
+    }
+}
+
 #[test]
 fn an_inherited_static_field_is_the_declaring_classs_one_slot() {
     for (src, expected, tag) in [

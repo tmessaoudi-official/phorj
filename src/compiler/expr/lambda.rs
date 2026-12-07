@@ -86,6 +86,8 @@ impl Compiler<'_> {
         );
         // Row 4b: class exactness, so the lambda body dispatches `with` and hooks as its encloser does.
         sub.class_parents_all = self.class_parents_all;
+        // PARENT-IN-LAMBDA: the parent graph, so `parent.m()` in the body resolves as in its encloser.
+        sub.parent_parents = self.parent_parents;
         // 5. Seed the sub-compiler's locals: [this?, captures.., params..] — matching the frame
         //    layout `Op::CallValue` builds (the receiver, if captured, is pushed first below).
         if uses_this {

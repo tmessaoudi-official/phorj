@@ -154,7 +154,7 @@ is right is a language question, recorded PENDING as DEC-573 (Invariant 15); **R
 is never a field, so `k` is the function on every leg** — queued as plan row 4g. Workaround until then: rename the
 function or the field.
 
-## PARENT-IN-LAMBDA — `parent` inside a lambda checks clean and the legs disagree (found 2026-12-07)
+## FIXED — PARENT-IN-LAMBDA — `parent` inside a lambda checks clean and the legs disagree (found 2026-12-07, fixed 2026-12-07)
 
 Found by the 6C review of NAMED-ANCESTOR-SKIPPED-INITS step 9; it predates that series (the first inliner had no
 lambda handling either). The checker never resets `in_constructor` (or the method context) for a lambda body, so
@@ -168,9 +168,15 @@ lambda handling either). The checker never resets `in_constructor` (or the metho
 - in a method, `class B extends A { public function run(): int { var f = function(): int { return parent.m(); };
   return f(); } }` with `A.m()` returning `7`: the VM stops at compile time, the tree-walker faults `` `parent` has
   no receiver ``, PHP prints `7` (a PHP closure binds `$this` and `parent::`).
-Open: whether a lambda may use `parent` at all (then all three legs must run it) or the checker rejects it with a
-new code; the method case looks like the former, the constructor case like the latter (`E-PARENT-CTOR-STMT` already
-makes a forward statement-only). Not yet decided or fixed.
+Fixed with no new rule. The method case is a program the checker already accepted, and a lambda already captures
+`this` on every leg, so it now runs on every leg: a `parent` call counts as using `this` (`ast::lambda_uses_this`),
+so both native legs capture the receiver, and a tree-walker closure also captures its lexical class and restores it
+while it runs, as the VM's sub-compiler bakes it in, so `parent` resolves against the lambda's own class wherever
+the lambda is called (before, the tree-walker used whichever class was running at the call). The constructor case
+is the existing rule: a lambda body is not the constructor's body, so the checker now resets `in_constructor`
+there and the forward is `E-PARENT-CTOR-OUTSIDE`. Test `parent_inside_a_lambda_runs_the_lexical_classs_parent_on_every_leg`
+(called in its method, from `main`, from another class's method, nested) and the checker test
+`parent_constructor_inside_a_lambda_in_a_constructor_errors`.
 
 ## FORWARD-MULTI-TARGET — several forwards in one constructor: overlapping targets, or not all of them certain to run (found 2026-12-07)
 

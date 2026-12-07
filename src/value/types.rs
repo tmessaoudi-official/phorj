@@ -208,6 +208,10 @@ pub enum ClosureData {
         /// mutation through it is visible to the closure ("live" capture). Set at closure creation;
         /// restored as `self.this` while the body runs.
         this_capture: Option<Value>,
+        /// The class whose body created the lambda, captured with `this_capture` and restored as
+        /// the interpreter's `cur_class` while the body runs, so `parent` inside it resolves against
+        /// the lambda's own class wherever it is called (PARENT-IN-LAMBDA).
+        class_capture: Option<String>,
     },
     Named(String),
     /// Bytecode closure — constructed by the VM (Task 4). The interpreter never constructs

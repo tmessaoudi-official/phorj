@@ -105,6 +105,22 @@ fn parent_constructor_outside_a_constructor_body_errors() {
 }
 
 #[test]
+fn parent_constructor_inside_a_lambda_in_a_constructor_errors() {
+    // PARENT-IN-LAMBDA: a lambda body is its own callable, not the constructor's body, so a forward there
+    // is outside a constructor body (it checked clean, and the three legs disagreed).
+    let errs = errors_of(
+        "open class A { constructor(public int x) {} } \
+         class C extends A { constructor() { parent.constructor(1); \
+             var f = function(): void { parent.constructor(2); }; f(); } } \
+         function main() -> void {}",
+    );
+    assert!(
+        errs.iter().any(|e| e.code == Some("E-PARENT-CTOR-OUTSIDE")),
+        "{errs:?}"
+    );
+}
+
+#[test]
 fn parent_constructor_used_as_a_value_errors() {
     // B1b: `parent.constructor(…)` produces no value — it is statement-only.
     let errs = errors_of(

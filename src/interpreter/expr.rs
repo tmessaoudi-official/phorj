@@ -342,10 +342,10 @@ impl<'c> Interp<'c> {
                 // Capture `this` (the live `Rc` instance handle) when the body references it,
                 // including through a nested lambda (Phase 1 closures slice). `None` otherwise, so a
                 // non-`this` lambda is unchanged.
-                let this_capture = if crate::ast::lambda_uses_this(body) {
-                    self.this.clone()
+                let (this_capture, class_capture) = if crate::ast::lambda_uses_this(body) {
+                    (self.this.clone(), self.cur_class.clone())
                 } else {
-                    None
+                    (None, None)
                 };
                 Ok(Value::Closure(Rc::new(ClosureData::Tree {
                     params: params.clone(),
@@ -353,6 +353,7 @@ impl<'c> Interp<'c> {
                     body: body.clone(),
                     env,
                     this_capture,
+                    class_capture,
                 })))
             }
             // `html"…"` literals are erased to `html.concat([…])` kernel calls by

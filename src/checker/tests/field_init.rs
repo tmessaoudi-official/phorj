@@ -157,6 +157,17 @@ fn init_type_mismatch_is_error() {
 }
 
 #[test]
+fn closure_default_calling_parent_is_still_rejected() {
+    // PARENT-IN-LAMBDA made a `parent` call count as using `this`, so a field-default closure that calls
+    // `parent.m()` now also meets E-LAMBDA-THIS; the `parent`-specific error must still be reported.
+    let src = "open class A { open function m() -> int { return 7; } } \
+               class C extends A { () -> int f = function(): int { return parent.m(); }; } \
+               function main() -> void {}";
+    assert!(has(src, "E-PARENT-OUTSIDE-METHOD"));
+    assert!(has(src, "E-LAMBDA-THIS"));
+}
+
+#[test]
 fn closure_default_capturing_this_is_lambda_this_error() {
     // A field-default closure that touches `this` is rejected by the existing E-LAMBDA-THIS guard
     // (this-capture defers to the closures slice).

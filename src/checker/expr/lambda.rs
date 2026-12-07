@@ -82,6 +82,9 @@ impl Checker {
         let saved_main = std::mem::replace(&mut self.cur_is_main, false);
         // DEC-524: a lambda written in a constructor gets no constructor-once permission.
         let saved_once = std::mem::take(&mut self.ctor_once_fields);
+        // A lambda body is not the constructor's body: `parent.constructor(…)` there is
+        // `E-PARENT-CTOR-OUTSIDE` (PARENT-IN-LAMBDA).
+        let saved_ctor = std::mem::replace(&mut self.in_constructor, false);
         // DEC-339: "a lambda starts a new function" — raising the floor here is what keeps accepted
         // cases 19-21 legal (a lambda param MAY shadow an enclosing local; PHP arrow-fn params shadow
         // correctly and the block-body capture list is `free_vars` minus params, so both legs agree).
@@ -138,6 +141,7 @@ impl Checker {
         self.try_catch_stack = saved_try;
         self.cur_is_main = saved_main;
         self.ctor_once_fields = saved_once;
+        self.in_constructor = saved_ctor;
         self.fn_scope_floor = saved_floor;
         Ty::Function(param_tys, Box::new(ret_ty), lambda_throws)
     }

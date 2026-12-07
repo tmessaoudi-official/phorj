@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `parent` inside a lambda (PARENT-IN-LAMBDA)
+
+`class B extends A { public function run(): int { var f = function(): int { return parent.m(); }; return f(); } }`
+checked clean, then the VM refused to compile it and the tree-walker faulted, while PHP returned `A.m()`. It now runs
+on every leg, calling the method the lambda's own class inherits on the receiver it captured, wherever the lambda is
+called (from `main`, or from another class's method), as `this` inside a lambda already did. `parent.constructor(…)`
+inside a lambda in a constructor is now `E-PARENT-CTOR-OUTSIDE`, since a lambda body is not the constructor's body
+(before, it checked clean and the three legs failed three different ways).
+
 ### Fixed — a forwarding parent whose constructor never runs no longer hides its ancestors' initializers (FORWARDER-NEVER-RUNS)
 
 `open class G { int g = 1; }`, `open class P extends G { constructor() { parent.constructor(); } }` and

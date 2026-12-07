@@ -287,6 +287,7 @@ impl<'c> Interp<'c> {
                 body,
                 env,
                 this_capture,
+                class_capture,
                 ..
             } => {
                 if args.len() != params.len() {
@@ -296,7 +297,8 @@ impl<'c> Interp<'c> {
                         args.len()
                     ));
                 }
-                self.call_tree_closure(params, body, env, this_capture.clone(), args)
+                let receiver = (this_capture.clone(), class_capture.clone());
+                self.call_tree_closure(params, body, env, receiver, args)
             }
             ClosureData::Named(name) => {
                 // A first-class named-function value never refers to an overloaded function
@@ -334,7 +336,7 @@ impl<'c> Interp<'c> {
         params: &[Param],
         body: &LambdaBody,
         env: &[(String, Value)],
-        this_capture: Option<Value>,
+        (this_capture, class_capture): (Option<Value>, Option<String>),
         args: Vec<Value>,
     ) -> R<Value> {
         if self.depth >= crate::limits::MAX_CALL_DEPTH {
@@ -344,6 +346,8 @@ impl<'c> Interp<'c> {
         let saved_frame = std::mem::replace(&mut self.frame, CallScopes::new());
         // Restore the captured receiver (if any) as `this` for the duration of the body.
         let saved_this = std::mem::replace(&mut self.this, this_capture);
+        // ... and its lexical class, which `parent` resolves against (`None` when the body uses neither).
+        let saved_class = std::mem::replace(&mut self.cur_class, class_capture);
         // Inject captured environment first so params can shadow captures of the same name.
         for (k, v) in env {
             self.frame.declare(k, v.clone());
@@ -367,6 +371,7 @@ impl<'c> Interp<'c> {
         };
         self.frame = saved_frame;
         self.this = saved_this;
+        self.cur_class = saved_class;
         self.depth -= 1;
         result
     }

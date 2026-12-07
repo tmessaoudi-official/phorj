@@ -328,7 +328,8 @@ pub fn lambda_uses_this(body: &LambdaBody) -> bool {
             Expr::Force { inner, .. } => in_expr(inner),
             Expr::Propagate { inner, .. } => in_expr(inner),
             Expr::OverloadSelect { call, .. } => in_expr(call),
-            Expr::ParentCall { args, .. } => args.iter().any(in_expr),
+            // `parent.m()` runs on the current receiver, so it uses `this` (PARENT-IN-LAMBDA).
+            Expr::ParentCall { .. } => true,
             Expr::CloneWith { object, fields, .. } => {
                 in_expr(object) || fields.iter().any(|(_, e)| in_expr(e))
             }
