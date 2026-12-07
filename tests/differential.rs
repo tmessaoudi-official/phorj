@@ -11125,6 +11125,145 @@ fn a_multi_parent_constructor_plan_faults_alike_and_runs_across_packages() {
     );
 }
 
+/// PARENT-CTOR-AS-CALL: `parent.constructor(…)` runs the target's whole constructor plan, each body as
+/// its own call — its own parameters, locals and `return`, and `parent` meaning the body's own class's
+/// parent — as `new A(…)` runs it (PARENT-CTOR-INTO-MULTI-PARENT, PARENT-CTOR-RETURN-ESCAPES,
+/// PARENT-CTOR-SCOPE-LEAK, PARENT-CTOR-PARENT-CALL). Before the fix the body was spliced into the child's
+/// constructor.
+#[test]
+fn a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg() {
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "open class A { constructor(int x) { Output.printLine(\"a{x + 1}\"); } } \
+             open class B { constructor(string x) { Output.printLine(\"b{x}\"); } } open class C extends A, B {} \
+             class D extends C { constructor() { parent.constructor(4, \"s\"); Output.printLine(\"d\"); } } ",
+            "D d = new D(); Output.printLine(\"ok\");",
+            "a5\nbs\nd\nok\n",
+            "pcc_into_multi_parent",
+        ),
+        (
+            "open class A { constructor(int x) { if (x > 0) { Output.printLine(\"a-early\"); return; } \
+             Output.printLine(\"a-late\"); } } \
+             class D extends A { constructor() { parent.constructor(1); Output.printLine(\"d-after\"); } } ",
+            "D d = new D(); Output.printLine(\"ok\");",
+            "a-early\nd-after\nok\n",
+            "pcc_return_ends_the_parent_body_only",
+        ),
+        (
+            "open class A { constructor(int x) { Output.printLine(\"a{x}\"); } } \
+             class D extends A { constructor(int x) { parent.constructor(x + 1); Output.printLine(\"d{x}\"); } } ",
+            "D d = new D(4); Output.printLine(\"ok\");",
+            "a5\nd4\nok\n",
+            "pcc_parent_param_does_not_overwrite_the_childs",
+        ),
+        (
+            "open class A { constructor(int x) { int y = x * 10; Output.printLine(\"a{y}\"); } } \
+             class D extends A { constructor() { int y = 3; parent.constructor(2); Output.printLine(\"d{y}\"); } } ",
+            "D d = new D(); Output.printLine(\"ok\");",
+            "a20\nd3\nok\n",
+            "pcc_parent_local_does_not_overwrite_the_childs",
+        ),
+        (
+            "open class P { open function m(): string { return \"p\"; } } \
+             open class A extends P { function m(): string { return \"a\"; } \
+             constructor(int x) { Output.printLine(\"in-a:{parent.m()}\"); } } \
+             class D extends A { constructor() { parent.constructor(1); } } ",
+            "A a = new A(1); D d = new D(); Output.printLine(\"ok\");",
+            "in-a:p\nin-a:p\nok\n",
+            "pcc_parent_in_the_forwarded_body_is_the_owners_parent",
+        ),
+        (
+            "open class A { int k; constructor(int x) { this.k = x * 2; } } \
+             class D extends A { constructor() { parent.constructor(3); } } ",
+            "D d = new D(); Output.printLine(\"{d.k}\");",
+            "6\n",
+            "pcc_immutable_field_set_in_the_forwarded_body",
+        ),
+        (
+            "open class R { constructor(int raw) { Output.printLine(\"r{raw}\"); } } \
+             open class A extends R {} open class B extends R {} open class C extends A, B {} \
+             class D extends C { constructor() { parent.constructor(1, 2); } } ",
+            "D d = new D(); Output.printLine(\"ok\");",
+            "r1\nr2\nok\n",
+            "pcc_diamond_runs_the_shared_body_twice",
+        ),
+        (
+            "open class A { constructor(int x) { Output.printLine(\"a{x}\"); } } \
+             class D extends A { constructor(bool b) { if (b) { parent.constructor(1); } else { parent.constructor(2); } } } ",
+            "D d = new D(true); D e = new D(false); Output.printLine(\"ok\");",
+            "a1\na2\nok\n",
+            "pcc_two_forwards_in_if_else",
+        ),
+        (
+            "class BoomError implements Error { constructor(public string message) {} } \
+             open class A { constructor(int x) throws BoomError { if (x == 0) { throw new BoomError(\"zero\"); } \
+             Output.printLine(\"a{x}\"); } } \
+             class D extends A { constructor(int x) { try { parent.constructor(x); } catch (BoomError e) { \
+             Output.printLine(\"caught {e.message}\"); } Output.printLine(\"d{x}\"); } } ",
+            "D d = new D(0); D e = new D(5); Output.printLine(\"ok\");",
+            "caught zero\nd0\na5\nd5\nok\n",
+            "pcc_forward_inside_try",
+        ),
+        (
+            "open class A { constructor(int x) { Output.printLine(\"a{x}\"); } } open class B {} \
+             class M extends A, B {} \
+             class D extends A { constructor() { parent.constructor(3); Output.printLine(\"d\"); } } ",
+            "D d = new D(); M m = new M(5); Output.printLine(\"ok\");",
+            "a3\nd\na5\nok\n",
+            "pcc_owner_is_a_decomposed_parent",
+        ),
+        (
+            "import Core.Reflection; import Core.String; \
+             open class A { constructor(int x) { Output.printLine(\"a{x}\"); } function m(): int { return 1; } } \
+             class D extends A { constructor() { parent.constructor(1); } } ",
+            "D d = new D(); A a = new A(2); \
+             Output.printLine(\"{String.join(Reflection.methods(d), \",\")} {String.join(Reflection.methods(a), \",\")}\");",
+            "a1\na2\nm m\n",
+            "pcc_reflection_hides_the_lowering",
+        ),
+        (
+            "open class G { constructor(int g) { Output.printLine(\"g{g}\"); } } \
+             open class A extends G { constructor(int x) { parent.constructor(x * 2); if (x > 0) { return; } \
+             Output.printLine(\"a-late\"); } } \
+             class D extends A { constructor() { parent.constructor(5); Output.printLine(\"d\"); } } ",
+            "D d = new D(); Output.printLine(\"ok\");",
+            "g10\nd\nok\n",
+            "pcc_nested_forward_and_return",
+        ),
+        (
+            "open class A { constructor(public int v) { Output.printLine(\"a{v}\"); } } \
+             class D extends A { int w; constructor(int v) { parent.constructor(v + 1); this.w = v; } } ",
+            "D d = new D(4); Output.printLine(\"{d.v} {d.w}\");",
+            "a5\n5 4\n",
+            "pcc_promoted_param_through_a_forward",
+        ),
+        (
+            "trait T { constructor(public int v) { Output.printLine(\"t{v}\"); } } open class A { use T; } \
+             class D extends A { constructor() { parent.constructor(7); } } ",
+            "D d = new D(); Output.printLine(\"{d.v}\");",
+            "t7\n7\n",
+            "pcc_trait_constructed_parent",
+        ),
+        (
+            "open class G { constructor(int g) { Output.printLine(\"g{g}\"); } } \
+             open class A extends G { int k = 4; constructor(int x) { parent.constructor(x); Output.printLine(\"a\"); } } \
+             class D extends A { constructor() { parent(G).constructor(2); Output.printLine(\"d{this.k}\"); } } ",
+            "D d = new D(); Output.printLine(\"ok\");",
+            "g2\nd4\nok\n",
+            "pcc_named_ancestor_skips_the_middle_body",
+        ),
+    ];
+    for (decls, body, expected, label) in cases {
+        agree_out_php(
+            &format!(
+                "import Core.Output; {decls}#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}"
+            ),
+            expected,
+            label,
+        );
+    }
+}
+
 /// Item 2: a static field read or written through a subclass is the declaring class's ONE slot, as in
 /// PHP (spec "Comprehensive statics", Area A: statics are inherited, resolved to the declaring class,
 /// the most-derived owner first). A redeclaring subclass keeps its own slot; a trait's static stays a

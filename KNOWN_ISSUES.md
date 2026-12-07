@@ -4605,22 +4605,25 @@ string and a decimal, a diamond body reading its parameter, a body local against
 over a parameter, three entries, an early `return`, a subclass inheriting the plan, and the promoted field after
 construction.
 
-## PARENT-CTOR-INTO-MULTI-PARENT — `parent.constructor(…)` into a multi-parent parent runs only its first entry (found 2026-12-07)
+## PARENT-CTOR-INTO-MULTI-PARENT — FIXED 2026-12-07: `parent.constructor(…)` into a multi-parent parent runs only its first entry (found 2026-12-07)
+
+FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_into_multi_parent`).
 
 Found probing CTOR-PLAN-SHARED-SCOPE. With `open class A { constructor(int x) { Output.printLine("a{x + 1}"); } }`,
 `open class B { constructor(string x) { Output.printLine("b{x}"); } }`, `open class C extends A, B {}` and
 `class D extends C { constructor() { parent.constructor(4, "s"); } }`, `new D()` prints `a5` on all three legs: the
 checker accepts both arguments (C's plan takes `int, string`), and `B`'s body never runs (`bs` is missing), where a
 plain `new C(4, "s")` prints `a5 bs`. The legs agree on output the plan says is wrong, a north-star rule-1 defect of
-the second kind. Cause not traced [Unverified]: the parent-constructor call is lowered as a call to ONE parent
-constructor (the first of `C`'s plan), on every leg. Queued as PARENT-CTOR-INTO-MULTI-PARENT (P1 proposed).
+the second kind. Queued as PARENT-CTOR-INTO-MULTI-PARENT (P1 proposed).
 
 Cause [Verified: read 2026-12-07]: `parent.constructor(…)` is lowered by the front-end pass `inline_parent_ctors`
 (`src/checker/inline_parent_ctor/`), which splices ONE constructor body: `find_owner` walks `extends.first()` from the
 target to the nearest class with its own constructor (`A` here), while the checker types the arguments against the
 target's whole effective constructor (`C`'s concatenated plan). The second argument is evaluated nowhere.
 
-## PARENT-CTOR-RETURN-ESCAPES — a `return` in a forwarded parent constructor ends the child's constructor (found 2026-12-07)
+## PARENT-CTOR-RETURN-ESCAPES — FIXED 2026-12-07: a `return` in a forwarded parent constructor ends the child's constructor (found 2026-12-07)
+
+FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_return_ends_the_parent_body_only`, `pcc_nested_forward_and_return`).
 
 Found probing CTOR-PLAN-SHARED-SCOPE. With `open class A { constructor(int x) { if (x > 0) {
 Output.printLine("a-early"); return; } Output.printLine("a-late"); } }` and `class D extends A { constructor() {
@@ -4630,6 +4633,38 @@ legs; PHP's `parent::__construct(1)` returns to the child, and Phorj's own rule 
 the parent's body, `return` included, into the child's constructor body, so the `return` is the child's. The legs
 agree on wrong output (north-star rule 1, second kind). Queued as PARENT-CTOR-RETURN-ESCAPES (P1 proposed). It shares
 its root with PARENT-CTOR-INTO-MULTI-PARENT (the forwarded constructor is spliced, not called).
+
+## PARENT-CTOR-SCOPE-LEAK — FIXED 2026-12-07: in PHP a forwarded parent constructor's parameters and locals overwrite the child's (found 2026-12-07)
+
+FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_parent_param_does_not_overwrite_the_childs`, `pcc_parent_local_does_not_overwrite_the_childs`).
+
+Found probing CTOR-PLAN-SHARED-SCOPE. `open class A { constructor(int x) { Output.printLine("a{x}"); } }` and `class D
+extends A { constructor(int x) { parent.constructor(x + 1); Output.printLine("d{x}"); } }`: `new D(4)` prints `a5 d4`
+on both native legs and `a5 d5` in PHP. With `constructor() { int y = 3; parent.constructor(2);
+Output.printLine("d{y}"); }` and a parent body `int y = x * 10;`, the native legs print `d3`, PHP `d20`. Cause
+[Verified: read 2026-12-07]: `inline_parent_ctors` splices the parent's parameter bindings and body as a block, and a
+PHP block has no scope of its own, so the parent's `$x` and `$y` are the child's. The legs disagree (north-star rule
+1, first kind). Queued as PARENT-CTOR-SCOPE-LEAK (P1 proposed: wrong output on the PHP leg, silent); same root as
+PARENT-CTOR-INTO-MULTI-PARENT.
+
+## PARENT-CTOR-PARENT-CALL — FIXED 2026-12-07: `parent.m()` in a forwarded parent constructor resolves against the child's parent (found 2026-12-07)
+
+FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_parent_in_the_forwarded_body_is_the_owners_parent`).
+
+Found probing CTOR-PLAN-SHARED-SCOPE. `open class P { open function m(): string { return "p"; } }`, `open class A
+extends P { function m(): string { return "a"; } constructor(int x) { Output.printLine("in-a:{parent.m()}"); } }` and
+`class D extends A { constructor() { parent.constructor(1); } }`: `new A(1)` prints `in-a:p`, `new D()` prints
+`in-a:a` on all three legs. Cause [Verified: read 2026-12-07]: the spliced body sits in `D`'s constructor, where
+`parent` is `A`. The legs agree on output PHP's own `parent::__construct` would not give (north-star rule 1, second
+kind). Queued as PARENT-CTOR-PARENT-CALL (P1 proposed); same root as PARENT-CTOR-INTO-MULTI-PARENT.
+
+## PARENT-CTOR-DEFAULT-ARGS — `parent.constructor(…)` refuses to omit a defaulted parameter (found 2026-12-07)
+
+Found probing the plan of PARENT-CTOR-AS-CALL. `open class A { constructor(int x, int y = 4) { … } }` and `class D
+extends A { constructor() { parent.constructor(1); } }` is refused on every leg (`` `A` expects 2 argument(s), found
+1``), where `new A(1)` runs and prints `a14`. The forwarding call is checked against the parameter count with no
+default and no fill (`check_parent_ctor_call`, `src/checker/calls/overloads.rs`). Queued as PARENT-CTOR-DEFAULT-ARGS
+(P2 proposed: a valid program is refused; no program's output differs).
 
 ## MI-CROSS-PACKAGE-TRANSPILE — in a multi-package program a multi-parent class transpiles as single inheritance (found 2026-12-07)
 

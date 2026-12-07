@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `parent.constructor(…)` runs the parent's constructor as its own call (PARENT-CTOR-AS-CALL)
+
+The forwarded constructor body used to be copied into the child's constructor. With `open class C extends A, B {}`,
+`class D extends C { constructor() { parent.constructor(4, "s"); } }` ran only `A`'s body (`B`'s output was missing);
+a `return` inside the parent's constructor ended the child's constructor too; `parent.m()` inside it called the
+child's parent's method; and in PHP the parent's parameters and locals overwrote the child's same-named variables
+(`d5` printed for `d4`). Each body of the parent's constructor plan now runs as its own call, as `new Parent(…)`
+runs it, on every leg: the arguments are evaluated once, promotions and field initializers run first, then each
+body in `extends` order. Reflection does not list the method that carries the body.
+
 ### Fixed — each parent constructor of a multi-parent class runs in its own scope (CTOR-PLAN-SHARED-SCOPE)
 
 `open class A { constructor(int x) { Output.printLine("a{x + 1}"); } }`, `open class B { constructor(string x) {

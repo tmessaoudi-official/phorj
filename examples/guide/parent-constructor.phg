@@ -4,7 +4,7 @@ import Core.Output;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
-// Parent-constructor forwarding (M-RT super/parent, B1b — single inheritance).
+// Parent-constructor forwarding (M-RT super/parent, B1b).
 //
 // When a subclass declares its OWN constructor, it does NOT auto-run the parent's (matching PHP, which
 // never auto-chains `parent::__construct`). To initialize the inherited state, forward explicitly with
@@ -12,8 +12,10 @@ import Core.Runtime.EntryKind;
 // named ancestor. It runs on the *existing* instance, so the parent's promoted parameters, its field
 // initializers, and its constructor body all apply to `this` before the subclass continues.
 //
-// `parent.constructor(…)` is a statement-only form, valid only inside a constructor body. It is lowered
-// (front-end) into the inlined parent-constructor effect, so both backends and real PHP stay byte-identical.
+// `parent.constructor(…)` is a statement-only form, valid only inside a constructor body. The parent's
+// constructor runs as its own call, as `new Parent(…)` would run it: its parameters and locals are its own,
+// a `return` in it ends only that body, and a parent with several parents runs each one's constructor in
+// `extends` order. It is lowered before any backend runs, so every engine and real PHP stay byte-identical.
 open class Animal {
     int legs = 4;
     mutable string note;
@@ -61,7 +63,35 @@ class Derived extends Base {
     }
 }
 
-// `string kind = kind;` must read the OUTER `kind`
+// Forwarding into a parent with two parents runs both constructors, each in its own scope: Stamp's early
+// `return` ends Stamp's body only, and Label's `x` is not Stamp's.
+open class Stamp {
+    constructor(int x) {
+        if (x > 0) {
+            Output.printLine("stamp {x}");
+            return;
+        }
+        Output.printLine("stamp none");
+    }
+}
+
+open class Label {
+    constructor(string x) {
+        Output.printLine("label {x}");
+    }
+}
+
+open class Tagged extends Stamp, Label {
+}
+
+class Parcel extends Tagged {
+    constructor(int weight) {
+        int x = weight * 2;
+        parent.constructor(weight, "fragile");
+        Output.printLine("parcel {x}");
+    }
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     Dog d = new Dog("husky");
@@ -70,4 +100,5 @@ function main(): void {
     Output.printLine(p.show());
     Derived x = new Derived("widget");
     Output.printLine(x.k());
+    Parcel q = new Parcel(3);
 }

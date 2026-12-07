@@ -1,0 +1,66 @@
+# PARENT-CTOR-AS-CALL — `parent.constructor(…)` runs the parent constructor as a call, not a splice
+
+Defects (all found 2026-12-07 probing CTOR-PLAN-SHARED-SCOPE; one root): the front-end pass `inline_parent_ctors`
+(`src/checker/inline_parent_ctor/`) splices ONE owner's constructor body into the child's constructor body.
+
+| id | symptom (probe) | legs |
+|---|---|---|
+| PARENT-CTOR-INTO-MULTI-PARENT | `parent.constructor(4, "s")` into `C extends A, B` runs only `A`'s body (e2) | all three agree, wrong |
+| PARENT-CTOR-RETURN-ESCAPES | a `return` in the parent body ends the child's constructor (g1: no `d-after`) | all three agree, wrong |
+| PARENT-CTOR-SCOPE-LEAK | PHP has no block scope: the parent's parameter and locals overwrite the child's (g3 `d5`, g4 `d20` for `d4`, `d3`) | PHP only |
+| PARENT-CTOR-PARENT-CALL | `parent.m()` in the forwarded body resolves against the CHILD's parent (g5: `in-a:a`, `new A` gives `in-a:p`) | all three agree, wrong |
+
+Found with them, separate root (the checker): PARENT-CTOR-DEFAULT-ARGS, `parent.constructor(1)` into
+`constructor(int x, int y = 4)` is refused (`expects 2 argument(s), found 1`) where `new A(1)` runs.
+
+<!-- progress-block v1 -->
+| # | Step | State | Evidence | Files |
+|---|------|-------|----------|-------|
+| 1 | Probes on the release binary (e2, g1, g3, g4, g5) | done | probe_dpt (scratchpad), 2026-12-07 | — |
+| 2 | Red differential test, every symptom, with expected output | done | red for the stated reason: `a5 d ok` for `a5 bs d ok` (pcc_into_multi_parent) | tests/differential.rs |
+| 3 | Lowering: one synthesized protected method per owner body, called in plan order | done | 15 shapes green on PHP 8.6 and 8.5 | src/checker/inline_parent_ctor/mod.rs src/checker/inline_parent_ctor/snap.rs src/checker/inline_parent_ctor/synth.rs |
+| 4 | Reflection and every name listing skip the synthesized method | done | pcc_reflection_hides_the_lowering; the LSP reads the checker, before the lowering | src/native/mod.rs src/checker/mod.rs |
+| 5 | Floor, goldens, mutants, records, gate, commit, push | done | mutants M1, M2, M4, M5, M6 each reddened the test; M3 equivalent | KNOWN_ISSUES.md docs/plans/SLICE-STATE.md CHANGELOG.md examples/guide/parent-constructor.phg examples/README.md playground/web/examples.js |
+<!-- /progress-block -->
+
+## Design (certified at 3C, advisor 2026-12-07)
+
+- The pass keeps its place in `check_and_expand` (after `rename_overload_defs`, before `materialize_inferred_types`),
+  so every backend sees the same AST: byte-identity by construction. Arguments are filled by `apply_default_fills`
+  before it runs.
+- A forwarding statement becomes a block: each argument evaluated once, in order, into a fresh temp
+  (`__pc<span>_<i>`, typed by the parameter it feeds); every promotion of the target's plan from those temps; the
+  initializers (`chain_inits`, DEC-585, unchanged); then one call per owner body of the target's plan, in plan order.
+- The owners are the target's constructor plan (`plan_owners`, the same walk as `ast::ctor_plan`: own constructor,
+  else a composed trait's, else every parent in `extends` order), not the first-parent chain (`find_owner`), which is
+  what dropped `B` (PARENT-CTOR-INTO-MULTI-PARENT).
+- Each owner body that has a statement becomes ONE synthesized method on its owner class,
+  `protected function __phorj_ctorbody_<Owner>(<its params, unpromoted>)`, built once whatever the number of call
+  sites, whose own `parent.constructor(…)` is lowered against the owner. A method call gives each body its own
+  parameters, locals and `return` (PARENT-CTOR-RETURN-ESCAPES, PARENT-CTOR-SCOPE-LEAK), and `parent` resolves against
+  the method's class, the owner (PARENT-CTOR-PARENT-CALL).
+- `protected`, not `private`: PHP resolves a private method by the calling scope (`D`), which would fatal. In practice
+  the transpiler emits every method without a visibility keyword (PHP's public; visibility is checker-enforced) and
+  the native legs do not check it at run time, so no leg depends on the modifier today (mutant M3 is equivalent).
+- Hidden from every name listing: `ClassTables` (reflection on all three legs) skips the `__phorj_ctorbody_` prefix;
+  a decomposed class's interface `I<C>` declares public methods only (an interface method must be public).
+- FORWARD-PRIVATE-INIT is NOT closed by this step: the initializers still run in the child's scope. Moving them into
+  an owner method too is its natural follow-up.
+- The perf leg is OWED: no bench forwards a constructor; the call costs one method dispatch per owner body.
+
+## Result
+
+- `plan_owners` (`snap.rs`) replaces `find_owner`: the owners of the target's plan, the same walk as `ast::ctor_plan`.
+- The forwarding block: temps `__phorj_pc<span start>_<i>` (unique within one constructor body, so two forwards in
+  `if`/`else` never share one in PHP), promotions from the temps, initializers, one call per owner body with a
+  statement. Owner methods are built after every constructor is rewritten, draining the owners their own bodies
+  forward to; each lands once at the end of its owner's members.
+- A decomposed owner (a parent of a multi-parent class) carries the method in `T<A>` and declares it in `I<A>` like
+  every method; probes and the regression (`pcc_owner_is_a_decomposed_parent`) agree on the three legs.
+- Mutants: M1 (owners from the first parent only), M2 (reflection lists the method), M4 (the method body not
+  lowered), M5 (no promotion), M6 (one temp for every argument) each reddened the test; M3 (a private method) is
+  equivalent for the reason above.
+- The example `examples/guide/parent-constructor.phg` (and its playground copy) forwards into a two-parent parent.
+
+## Decisions Log
+- [2026-12-07 06:42] ASSUMED (review): Lowering shape: parent.constructor(…) becomes argument temps, promotions, initializers, then one call per owner body of the target's constructor plan to a synthesized protected __phorj_ctorbody_<Owner> method — because the objective test is that the forwarded body means what it means under new A(…): its own parameters, locals, return and parent, and the target's whole plan; a call is the only shape that gives all four on every leg (the splice fails three of them). Trade: the generated PHP carries one protected method per forwarded owner and one call per forward; reflection hides it. Alternatives: keep the splice and rename every local and parameter per owner (fixes the PHP scope leak only, not return or parent), an immediately-invoked closure per body in PHP only (fixes PHP, not the native legs' return and parent).

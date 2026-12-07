@@ -86,15 +86,20 @@ pub(super) fn between(lexical: &str, target: &str, snap: &Snap) -> Vec<String> {
     Vec::new()
 }
 
-/// The nearest class at or above `start` (single-parent chain) that declares its own constructor — the
-/// one PHP's inherited `__construct` would invoke. `None` if no constructor exists in the chain.
-pub(super) fn find_owner(start: &str, snap: &Snap) -> Option<String> {
-    let mut cur = start.to_string();
-    loop {
-        let c = snap.get(&cur)?;
-        if c.own_ctor.is_some() {
-            return Some(cur);
-        }
-        cur = c.extends.first()?.clone();
+/// The classes whose constructor bodies a construction of `target` runs, in order: the same walk as
+/// `ast::ctor_plan` over the snapshot (its own constructor, else a composed trait's, else every parent
+/// in `extends` order, each recursively), keeping each entry's OWNER class. Empty when no constructor
+/// exists on the way. A single-parent chain gives the nearest class with a constructor, the one PHP's
+/// inherited `__construct` would invoke.
+pub(super) fn plan_owners(target: &str, snap: &Snap) -> Vec<String> {
+    let Some(c) = snap.get(target) else {
+        return Vec::new();
+    };
+    if c.own_ctor.is_some() {
+        return vec![target.to_string()];
     }
+    c.extends
+        .iter()
+        .flat_map(|p| plan_owners(p, snap))
+        .collect()
 }
