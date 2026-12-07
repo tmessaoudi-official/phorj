@@ -35,7 +35,7 @@ a session that pushes branches. Who can push a workflow change is the real bound
 has it is [Unverified]. **ACCEPTED as documented by the developer, 2026-11-07** (`AskUserQuestion`, 6C round 1): `dev` is a
 throwaway channel; the `v*` tags and (since round 2) `master` updates are ruleset-restricted to a repository admin.
 
-## SET-HOOK-DURING-CONSTRUCTION — PHP runs a subclass's set hook during construction and `with`; the native legs do not (found 2026-10-26)
+## FIXED — SET-HOOK-DURING-CONSTRUCTION — PHP runs a subclass's set hook during construction and `with`; the native legs did not (found 2026-10-26, fixed 2026-12-07)
 
 Found by row 4b's CI run (the PHP leg of `tests/differential.rs`). This predates the row: the transpiler output is
 unchanged by it, and the interpreter and the VM agree. Two shapes split the interpreter from PHP:
@@ -49,6 +49,30 @@ A get-only hook is not affected (no setter to run). Which behaviour phorj wants 
 PENDING as DEC-571 (Invariant 15); **RULED (a) by the developer, 2026-10-26: the setter runs, as in PHP** — queued as plan
 row 4f. `vm_hook_write_through_a_supertype_runs_the_setter` pins today's PHP output so
 that either side changing reopens it.
+
+**Fixed 2026-12-07** (plan `docs/plans/2026-12-07-set-hook-during-construction.plan.md`, regression
+`a_subclass_set_hook_runs_at_construction_and_with_on_every_leg`; the pin above now expects `set:d` / `set:w` on every
+leg): construction writes each promoted parameter through the runtime class's set hook after every promotion and before
+any constructor body, and each field initializer likewise; `with` evaluates every override first, then writes each in
+source order through the set hook (the tree-walker's `construct`/`run_field_inits`/`with`, the VM's constructor and
+`compile_clone_with`). The VM decides the constructor's calls from the exact class, so a class with no hook compiles to
+the same instructions as before. A hook body that reads its own property, which construction now reaches, is the
+separate defect HOOK-SELF-ACCESS below.
+
+## HOOK-SELF-ACCESS — a hook that reads or writes its own property recurses on the native legs; PHP uses the stored value (found 2026-12-07)
+
+Found building SET-HOOK-DURING-CONSTRUCTION; it predates that fix. Inside a property's own hook, PHP's `$this->name`
+is the property's stored value; on both native legs it calls the hook again, until the depth limit:
+
+| program | tree-walker = VM | PHP 8.6 |
+|---|---|---|
+| `class Dog { string name { get => "<" + this.name + ">"; set(string v) { this.name = v + "!"; } } }`, then `d.name = "x"` and print `d.name` | exit 1, `runtime error: stack overflow` | `<x!>` |
+| `open class Animal { constructor(public mutable string name) {} }` and `class Dog extends Animal` with that hook, then `new Dog("rex")` | exit 1, `stack overflow` (reached at construction since the fix above; before it, only by a later write) | constructs |
+
+[Verified: `target/release/phg` run / `--tree-walker` / transpiled under `php8.6 -n`, 2026-12-07.] The checker accepts
+both programs. Whether a hook reads its own backing store, as in PHP, or the self-access is rejected at check time is a
+language question, PENDING as DEC-608 (Invariant 15). Grade P1 (proposed): the legs disagree on a checked program; the
+native legs fail cleanly, with no crash.
 
 ## FIXED — HOOK-INHERITANCE — a subclass does not inherit its parent's property hook on the native legs; PHP does (found 2026-10-26, fixed 2026-11-17)
 
@@ -85,7 +109,7 @@ inherited, so both native legs keep their pre-fix behaviour: hook + hook faults 
 reads the field (`4 4 4`, whichever parent comes first; verified on both orders), while PHP fatals ("Conflict resolution
 between hooked properties is currently not supported"). One declaration reached twice (a diamond, or a trait both parents
 `use`) is not a clash and is inherited. Whether to reject the shape is PENDING as DEC-584,
-pinned natively in `hook_from_two_parents_is_pending_dec_584`. Construction-time and `with` setter runs are SET-HOOK-DURING-CONSTRUCTION (row 4f).
+pinned natively in `hook_from_two_parents_is_pending_dec_584`. Construction-time and `with` setter runs are SET-HOOK-DURING-CONSTRUCTION (row 4f, FIXED 2026-12-07).
 
 ## BARE-NAME-SUBCLASS — a bare name that matches a field only a SUBCLASS stores splits the legs (found 2026-10-26)
 

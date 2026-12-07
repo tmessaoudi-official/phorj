@@ -10214,11 +10214,10 @@ fn null_coalesce_class_rhs_null_path_runs_the_hook() {
     );
 }
 
-/// The VM fix is guarded on the two native legs. The PHP leg is PINNED to its known, different
-/// output: PHP runs a subclass's set hook when the parent constructor assigns a promoted field
-/// (`set:d` at construction); the native legs do not. DEC-571 is RULED (a), PHP's semantics (KNOWN_ISSUES
-/// SET-HOOK-DURING-CONSTRUCTION, plan row 4f); until row 4f lands this test asserts today's split
-/// exactly, so either side changing reopens it instead of drifting.
+/// A write through a supertype runs the runtime class's setter, and (DEC-571 RULED (a), plan row 4f,
+/// SET-HOOK-DURING-CONSTRUCTION) so does the parent constructor's promoted assignment: `set:d` at
+/// construction on every leg, as PHP prints it. Until row 4f this test pinned the native legs'
+/// missing `set:d` line.
 #[test]
 fn vm_hook_write_through_a_supertype_runs_the_setter() {
     let src = with_pkg(
@@ -10232,7 +10231,7 @@ fn vm_hook_write_through_a_supertype_runs_the_setter() {
     assert_eq!(tree, vm, "interp vs VM for vwsc_hook_write_supertype");
     assert_eq!(
         tree.as_deref(),
-        Ok("set:w\nhooked hooked\n"),
+        Ok("set:d\nset:w\nhooked hooked\n"),
         "oracle output"
     );
     if let Some(php) = php_or_gate("vwsc_hook_write_supertype") {
@@ -10240,9 +10239,101 @@ fn vm_hook_write_through_a_supertype_runs_the_setter() {
         assert_eq!(
             run_php(&php, &php_src, "vwsc_hook_write_supertype"),
             "set:d\nset:w\nhooked hooked\n",
-            "the PHP leg's known SET-HOOK-DURING-CONSTRUCTION split changed — see plan row 4f (DEC-571)"
+            "PHP leg"
         );
     }
+}
+
+/// DEC-571 RULED (a) (SET-HOOK-DURING-CONSTRUCTION, audit plan row 4f): a subclass's set hook runs for
+/// the parent constructor's promoted assignment and for `with`, on every leg, as PHP runs it — at
+/// construction after the promotion and before the parent's body, through a grandchild that inherits
+/// the hook, through a supertype-typed `with`, and with every `with` override evaluated before any
+/// setter runs (`clone($o, [...])`). Before the fix the native legs wrote the slot and printed no
+/// `set:` line. Every expected string is PHP 8.6's.
+#[test]
+fn a_subclass_set_hook_runs_at_construction_and_with_on_every_leg() {
+    let hooks = "open class Animal { constructor(public mutable string name, public mutable int n) { Output.printLine(\"body\"); } } \
+         open class Dog extends Animal { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+         class Puppy extends Dog {} \
+         function ev(string s): string { Output.printLine(\"eval:{s}\"); return s; } \
+         function evn(int i): int { Output.printLine(\"evaln:{i}\"); return i; } ";
+    let cases: &[(&str, &str, &str)] = &[
+        (
+            "Dog d = new Dog(\"d\", 1); Output.printLine(\"{d.name} {d.n}\");",
+            "set:d\nbody\nhooked 1\n",
+            "sethook_ctor",
+        ),
+        (
+            "Puppy p = new Puppy(\"p\", 1); Output.printLine(p.name);",
+            "set:p\nbody\nhooked\n",
+            "sethook_ctor_grandchild",
+        ),
+        (
+            "Dog d = new Dog(\"d\", 1); Dog e = d with { name = ev(\"x\"), n = evn(2) }; Output.printLine(\"{e.name} {e.n} {d.n}\");",
+            "set:d\nbody\neval:x\nevaln:2\nset:x\nhooked 2 1\n",
+            "sethook_with_order",
+        ),
+        (
+            "Animal a = new Puppy(\"p\", 1); Animal e = a with { n = evn(3), name = ev(\"y\") }; Output.printLine(\"{e.name} {e.n}\");",
+            "set:p\nbody\nevaln:3\neval:y\nset:y\nhooked 3\n",
+            "sethook_with_supertype",
+        ),
+        (
+            "Animal a = new Animal(\"a\", 1); Animal e = a with { name = ev(\"z\") }; Output.printLine(\"{e.name} {a.name}\");",
+            "body\neval:z\nz a\n",
+            "sethook_with_unhooked_runtime_class",
+        ),
+        (
+            "Dog d = new Dog(\"d\", 1); var f = function(Dog a, Dog b): string => a.name + b.name; \
+             Output.printLine(f(d with { name = ev(\"a\") }, d with { name = ev(\"b\") }));",
+            "set:d\nbody\neval:a\nset:a\neval:b\nset:b\nhookedhooked\n",
+            "sethook_two_with_in_one_expression",
+        ),
+    ];
+    for (body, expected, label) in cases {
+        agree_out_php(
+            &format!(
+                "import Core.Output; {hooks}#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}"
+            ),
+            expected,
+            label,
+        );
+    }
+    // The same construction-time writes: an explicit `parent.constructor(..)`, a parent field
+    // initializer and a hook from a `use`d trait each run the setter; a setter that faults at
+    // construction faults on every leg.
+    let more: &[(&str, &str, &str)] = &[
+        (
+            "open class Animal { constructor(public mutable string name) { Output.printLine(\"body\"); } } \
+             class Dog extends Animal { constructor(string n) { Output.printLine(\"pre\"); parent.constructor(n); Output.printLine(\"post\"); } \
+             string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { Dog d = new Dog(\"d\"); Output.printLine(d.name); }",
+            "pre\nset:d\nbody\npost\nhooked\n",
+            "sethook_explicit_parent_call",
+        ),
+        (
+            "open class Animal { mutable string name = \"init\"; } \
+             class Dog extends Animal { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { Dog d = new Dog(); Animal a = new Animal(); Output.printLine(\"{d.name} {a.name}\"); }",
+            "set:init\nhooked init\n",
+            "sethook_field_initializer",
+        ),
+        (
+            "trait T { string name { get => \"trait\"; set(string v) { Output.printLine(\"tset:{v}\"); } } } \
+             open class Animal { constructor(public mutable string name) {} } class Dog extends Animal { use T; } \
+             #[Entry(kind: EntryKind.Cli)] function main(): void { Dog d = new Dog(\"d\"); Dog e = d with { name = \"w\" }; Output.printLine(e.name); }",
+            "tset:d\ntset:w\ntrait\n",
+            "sethook_trait_hook",
+        ),
+    ];
+    for (src, expected, label) in more {
+        agree_out_php(&format!("import Core.Output; {src}"), expected, label);
+    }
+    agree_err_php(
+        "import Core.Output; open class Animal { constructor(public mutable int n) {} } \
+         class Dog extends Animal { int n { get => 1; set(int v) { int z = 10 / v; Output.printLine(\"{z}\"); } } } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { Dog d = new Dog(0); Output.printLine(\"{d.n}\"); }",
+    );
 }
 
 /// DEC-572 RULED (a) (defect HOOK-INHERITANCE, plan row 4e): a property hook is inherited like a

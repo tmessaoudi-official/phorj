@@ -47,6 +47,21 @@ class Cat extends Pet {
     }
 }
 
+// A subclass's setter also runs for the values an object is BUILT with: the parent constructor's
+// promoted parameter, and each `with` override once every override is evaluated, as in PHP (DEC-571).
+open class Account {
+    constructor(public mutable string owner) {}
+}
+
+class AuditedAccount extends Account {
+    string owner {
+        get => "audited";
+        set(string v) {
+            Output.printLine("owner set to {v}");
+        }
+    }
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     Animal a = new Dog("unused");
@@ -71,5 +86,11 @@ function main(): void {
     Pet q = new Pet();
     q.nick = "Rex";
     Output.printLine("{p.nick} {q.nick}");
+    // cat:Tom! pet:Rex
+    Account acct = new AuditedAccount("ann");
+    // owner set to ann
+    Account moved = acct with { owner = "bob" };
+    // owner set to bob
+    Output.printLine(moved.owner);
 }
-// cat:Tom! pet:Rex
+// audited

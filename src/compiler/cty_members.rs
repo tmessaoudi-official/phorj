@@ -192,7 +192,7 @@ impl Compiler<'_> {
     }
 
     /// Whether any class in the program declares the synthetic hook method `hook`.
-    fn any_class_has(&self, hook: &str) -> bool {
+    pub(in crate::compiler) fn any_class_has(&self, hook: &str) -> bool {
         self.method_rets.keys().any(|(_, m)| m == hook)
     }
 

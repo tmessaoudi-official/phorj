@@ -78,15 +78,43 @@ pub(super) fn compile_constructor<'a>(
     comp.emit(Op::MakeInstance(desc_idx), line);
     let inst_slot = comp.add_local("$this", CTy::Other);
     comp.this_slot = Some(inst_slot); // a ctor body may reference `this` / bare fields
-                                      // Feature B: expression field initializers run after promotion and before the ctor body, in
-                                      // declaration order (base-first across ancestors). Each lowers to `this.field = <init>`:
-                                      // load the instance, compile the initializer (with `this` live, so it reads an earlier sibling),
-                                      // then `SetField`. The shared `ast::field_initializers` list keeps all three backends in lockstep.
+
+    // DEC-571 (SET-HOOK-DURING-CONSTRUCTION): a promoted param whose name this class hooks (its own,
+    // a `use`d trait's or an inherited hook: `method_rets` aliases them, the table the exact-class
+    // write `o.name = v` reads) goes through that setter after every promotion, as PHP's promotion
+    // assignment does. The instance's class is exactly `c.name` here, so the call is decided now
+    // and an unhooked class gets no extra op. The interpreter's `construct` mirrors it.
+    let hooked = |comp: &Compiler, name: &str| {
+        let setter = format!("{name}$set");
+        comp.method_rets
+            .contains_key(&(c.name.clone(), setter.clone()))
+            .then_some(setter)
+    };
+    for (slot, p) in all_params.iter().enumerate() {
+        if let Some(setter) = hooked(&comp, &p.name).filter(|_| is_promoted(p)) {
+            comp.emit(Op::GetLocal(inst_slot), line); // [this]
+            comp.emit(Op::GetLocal(slot), line); // [this, value]
+            let idx = comp.field_name_index(&setter)?;
+            comp.emit(Op::CallMethod(idx, 1), line); // [unit]
+            comp.emit(Op::Pop, line);
+        }
+    }
+    // Feature B: expression field initializers run after promotion and before the ctor body, in
+    // declaration order (base-first across ancestors). Each lowers to `this.field = <init>`:
+    // load the instance, compile the initializer (with `this` live, so it reads an earlier sibling),
+    // then `SetField` — or this class's set hook, a construction-time write too (DEC-571). The shared
+    // `ast::field_initializers` list keeps all three backends in lockstep.
     for (fname, init) in crate::ast::field_initializers(program, &c.name) {
         comp.emit(Op::GetLocal(inst_slot), line); // [this]
         comp.expr(&init)?; // [this, value]
-        let idx = comp.field_name_index(&fname)?;
-        comp.emit(Op::SetField(idx), line); // mutate in place, pop both
+        if let Some(setter) = hooked(&comp, &fname) {
+            let idx = comp.field_name_index(&setter)?;
+            comp.emit(Op::CallMethod(idx, 1), line); // [unit]
+            comp.emit(Op::Pop, line);
+        } else {
+            let idx = comp.field_name_index(&fname)?;
+            comp.emit(Op::SetField(idx), line); // mutate in place, pop both
+        }
     }
     // Each plan entry's body runs in sequence on the one instance. An early `return` ends *that*
     // body only (matching the interpreter's separate per-parent call) — so each gets its own

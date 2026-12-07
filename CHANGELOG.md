@@ -6,6 +6,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a subclass's set hook runs at construction and in `with` (SET-HOOK-DURING-CONSTRUCTION, DEC-571)
+
+`open class Animal { constructor(public mutable string name) {} }` with `class Dog extends Animal { string name { get
+=> "hooked"; set(string v) { Output.printLine("set:{v}"); } } }`: `new Dog("d")` printed nothing on the VM and the
+tree-walker, and PHP printed `set:d`; `d with { name = "w" }` wrote the slot natively and ran the setter on PHP. As
+ruled (DEC-571, option (a)), both native legs now run the runtime class's set hook for each promoted constructor
+parameter (after every promotion, before any constructor body), for each field initializer, and for each `with`
+override (every override evaluated first, then written in source order, as PHP's `clone($o, [...])` does). A class
+with no hook compiles to the same instructions as before. Found alongside and recorded, not fixed: HOOK-SELF-ACCESS
+(a hook reading its own property recurses natively, PHP uses the stored value; PENDING DEC-608).
+
 ### Fixed — `x?.name` on a receiver typed `null` runs on the VM (NULL-SAFE-UNKNOWN-MEMBER)
 
 `int? a = null?.foo;` printed the coalesced value on the tree-walker and on PHP, while `phg run` stopped with

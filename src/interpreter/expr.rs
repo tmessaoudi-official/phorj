@@ -260,16 +260,23 @@ impl<'c> Interp<'c> {
                 };
                 // S1b: a `with` clone reuses the base's shared layout (same class ⇒ same slots), so
                 // copy the slot `Vec` and overwrite the named slots by name.
-                let new_inst = Instance {
+                let new_inst = Rc::new(Instance {
                     class: base.class.clone(),
                     layout: base.layout.clone(),
                     fields: RefCell::new(base.fields.borrow().clone()),
-                };
-                for (name, e) in fields {
-                    let v = self.eval(e)?;
-                    new_inst.set_field(name, v);
+                });
+                // DEC-571: every override is evaluated first, then applied in source order, a set hook
+                // on the runtime class running for its field, as PHP's `clone($o, [...])` does.
+                let mut vals = Vec::with_capacity(fields.len());
+                for (_, e) in fields {
+                    vals.push(self.eval(e)?);
                 }
-                Ok(Value::Instance(Rc::new(new_inst)))
+                for ((name, _), v) in fields.iter().zip(vals) {
+                    if !self.run_hook_set(&new_inst, name, v.clone())? {
+                        new_inst.set_field(name, v);
+                    }
+                }
+                Ok(Value::Instance(new_inst))
             }
             Expr::Match {
                 scrutinee, arms, ..

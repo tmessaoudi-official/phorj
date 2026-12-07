@@ -12,14 +12,16 @@ const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.
     import Core.Output;\n\
     open class Base { constructor(public mutable int n) {} }\n\
     class Sub extends Base { int n { get => 7; set(int v) {} } }\n\
+    class SubGet extends Base { int n { get => 7; } }\n\
     function viaBase(int k): int { Base b = new Base(3); mutable int s = 0; \
       for (mutable int i = 0; i < k; i++) { s = s + b.n; } return s; }\n\
-    function viaSub(int k): int { Base b = new Sub(3); mutable int s = 0; \
+    function viaSub(int k): int { Base b = new SubGet(3); mutable int s = 0; \
       for (mutable int i = 0; i < k; i++) { s = s + b.n; } return s; }\n\
     function writes(int k): int { Base b = new Base(3); b.n = 5; return b.n + k; }\n\
     function writesSub(int k): int { Base b = new Sub(3); b.n = 5; return b.n + k; }\n\
+    function makesSub(int k): int { Base b = new Sub(3); return b.n + k; }\n\
     #[Entry(kind: EntryKind.Cli)]\n\
-    function main(): void { Output.printLine(\"{viaBase(10)} {viaSub(10)} {writes(4)} {writesSub(4)}\"); }\n";
+    function main(): void { Output.printLine(\"{viaBase(10)} {viaSub(10)} {writes(4)} {writesSub(4)} {makesSub(1)}\"); }\n";
 
 fn emits_get_field_or_hook(program: &BytecodeProgram, f: usize) -> bool {
     program.functions[f]
@@ -95,12 +97,25 @@ fn a_supertype_write_of_a_hooked_instance_declines_on_the_void_setter() {
     assert!(format!("{err:?}").contains("Unit"), "{err:?}");
 }
 
+/// DEC-571: constructing a class whose set hook re-declares a promoted field runs that setter (PHP's
+/// promotion assignment), so a function that builds a `Sub` calls the void setter and declines for the
+/// same reason as `writesSub`. A class with a get-only hook (`SubGet`, `viaSub` above) adds no call.
+#[test]
+fn constructing_a_class_with_a_void_setter_declines_on_the_setter() {
+    let program = compile_source(SRC);
+    let f = func_index(&program, "makesSub");
+    let err = crate::jit::Compiled::compile_unboxed(&program, f)
+        .err()
+        .expect("the constructor's void setter is outside the unboxed subset — if it compiles, add a ub_int proof");
+    assert!(format!("{err:?}").contains("Unit"), "{err:?}");
+}
+
 #[test]
 fn the_runtime_class_ops_agree_with_the_oracle_end_to_end() {
     let jit_out = crate::cli::cmd_run(SRC).expect("jit-wired run ok");
     let oracle = crate::cli::cmd_treewalk(SRC).expect("interpreter oracle ok");
     assert_eq!(jit_out, oracle);
-    assert_eq!(oracle, "30 70 9 11\n");
+    assert_eq!(oracle, "30 70 9 11 8\n");
 }
 
 /// Step 5b: `with` on a class that has a subclass compiles to `CloneInstance` (the copy keeps the

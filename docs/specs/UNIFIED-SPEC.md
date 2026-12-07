@@ -99,7 +99,7 @@
   - [Comment syntax](#comment-syntax) *(2026-07-31 — DEC-419, SHIPPED)*
 - **Part III — Type system & semantics**
   - [Comprehensive statics](#comprehensive-statics) *(2026-06-28 — A+B SHIPPED, LSB deferred)*
-  - [Runtime-class dispatch — `with` and property hooks](#runtime-class-dispatch--with-and-property-hooks) *(2026-10-26 — row 4b, SHIPPED; row 4e built 2026-11-17, rows 4f–4g queued)*
+  - [Runtime-class dispatch — `with` and property hooks](#runtime-class-dispatch--with-and-property-hooks) *(2026-10-26 — row 4b, SHIPPED; row 4e built 2026-11-17, row 4f built 2026-12-07, row 4g queued)*
   - [Secret type](#secret-type) *(2026-06-28 — SHIPPED)*
   - [Nested-value index-assignment](#nested-value-index-assignment) *(2026-07-01 — SHIPPED)*
   - [`using` — the scope guard](#using--the-scope-guard) *(2026-07-30 — DEC-364, SHIPPED)*
@@ -750,7 +750,11 @@ A value typed as a class may hold a subclass, so the two members that depend on 
 static type:
 
 - **`obj with { f = e, … }`** copies the runtime instance (a `Dog` behind an `Animal` stays a `Dog`) and evaluates the
-  overrides in **source order**.
+  overrides in **source order**; then it writes each override, again in source order, through the runtime class's set
+  hook when that class has one, as PHP's `clone($o, [...])` does (DEC-571, built 2026-12-07).
+- **Construction writes through the set hook too** (DEC-571): each promoted constructor parameter, after every
+  promotion and before any constructor body, and each field initializer, as PHP's promotion assignment does, so a
+  subclass that re-declares a parent's promoted field with a hook sees the parent constructor's value in its setter.
 - **A property hook** (`T name { get => …; set(T v) { … } }`) is looked up on the runtime class's own members and the
   traits it `use`s, then inherited from its parents like a method, **per accessor** (DEC-572, built 2026-11-17: a child
   that redeclares only `get` keeps its parent's `set`); the stored field is used when no class on the chain has the
@@ -759,7 +763,9 @@ static type:
   legs while PHP runs the hook (PENDING DEC-582), and the checker still types a partial redeclaration as replacing
   the whole property (PENDING DEC-583). A read through a supertype, an untyped
   receiver (an erased generic binder, `null ?? …`) or a trait body's `this` all follow this rule. A hook-only property
-  read on a class without the hook faults `no field`.
+  read on a class without the hook faults `no field`. Open: a hook body that reads or writes its own property
+  (`this.name` inside `name`'s hook) calls the hook again on the native legs, which stop with `stack overflow`, while PHP
+  reads and writes the property's stored value (PENDING DEC-608, KNOWN_ISSUES HOOK-SELF-ACCESS).
 - **A backed enum's `.value`** reads its backing (DEC-302) whatever the receiver's static type, including one the
   compiler cannot type (a `Result` binder, `m ?? …`), and whatever members named `value` the program's classes declare.
 
@@ -768,9 +774,9 @@ The VM decides at compile time only when it is exact (a class no class extends) 
 has the hook, which is an implementation detail with no observable effect.
 
 **RULED 2026-10-26 (developer, option (a) each):** DEC-571 — a subclass's set hook runs during
-parent-constructor promotion and `with`, as in PHP (plan row 4f, not yet built); DEC-572 — a subclass inherits its
+parent-constructor promotion and `with`, as in PHP (plan row 4f, BUILT 2026-12-07); DEC-572 — a subclass inherits its
 parent's hooks, as in PHP (row 4e, BUILT 2026-11-17); DEC-573 — a bare name never reads a field, so a name matching only a subclass's field is the top-level
-function (row 4g). Until those rows land, the shapes remain disclosed splits in KNOWN_ISSUES.
+function (row 4g). Until row 4g lands, its shape remains a disclosed split in KNOWN_ISSUES.
 
 ## Secret type
 

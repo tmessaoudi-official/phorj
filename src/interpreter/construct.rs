@@ -116,6 +116,19 @@ impl<'c> Interp<'c> {
         // plan entry's body in order with its param slice + `this` in scope. Bodies cannot change the
         // result (a ctor body's return is discarded); their side effect is field initialization.
         let rc = Rc::new(inst);
+        // DEC-571 (SET-HOOK-DURING-CONSTRUCTION): a promoted param whose name has a set hook on the
+        // runtime class (a subclass re-declaring the field with a hook, or inheriting one) goes
+        // through that setter, as PHP's promotion assignment does, after every promotion and before
+        // the initializers and bodies. The VM's constructor emits the same calls in the same order.
+        let mut offset = 0;
+        for (params, _) in &plan {
+            for (i, p) in params.iter().enumerate() {
+                if promoted(p) {
+                    self.run_hook_set(&rc, &p.name, args[offset + i].clone())?;
+                }
+            }
+            offset += params.len();
+        }
         // Feature B: evaluate expression field initializers per-instance, in declaration order, after
         // promotion and BEFORE any constructor body — so an initializer reads `this` (promoted params
         // + an earlier-initialized sibling) and the ctor body may still override the result.
@@ -148,7 +161,10 @@ impl<'c> Interp<'c> {
         if let Some(inits) = self.field_inits.get(&*rc.class).cloned() {
             for (fname, init) in &inits {
                 let v = self.run_hook_get(Value::Instance(rc.clone()), init)?;
-                rc.set_field(fname, v);
+                // DEC-571: an initializer is a construction-time write, so a set hook runs for it.
+                if !self.run_hook_set(rc, fname, v.clone())? {
+                    rc.set_field(fname, v);
+                }
             }
         }
         Ok(())
@@ -214,6 +230,26 @@ impl<'c> Interp<'c> {
                 .iter()
                 .find_map(|u| self.own_hook_set(&u.name, name))
         })
+    }
+
+    /// Run `rc`'s runtime-class set hook for `name` with `v`, if it has one (DEC-571); `Ok(false)` when
+    /// it has none, the caller then writes the slot (or, at construction, already did).
+    pub(super) fn run_hook_set(&mut self, rc: &Rc<Instance>, name: &str, v: Value) -> R<bool> {
+        let Some((cls, p, body)) = self.hook_set(&rc.class, name) else {
+            return Ok(false);
+        };
+        // Mirror the VM's synthetic hook-setter name for trace parity.
+        let setter = format!("{}::{name}$set", rc.class);
+        self.run_call(
+            &setter,
+            &[p.name],
+            &body,
+            vec![v],
+            Some(Value::Instance(rc.clone())),
+            Some(cls.as_str()),
+            false, // a property hook setter is a method — never `#[UncheckedOverflow]`
+        )?;
+        Ok(true)
     }
 
     /// Evaluate a property hook's `get` expression with `this` bound to the receiver, in a fresh
