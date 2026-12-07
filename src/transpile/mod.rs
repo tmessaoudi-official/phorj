@@ -28,6 +28,7 @@ mod init_chain;
 mod kinds;
 mod kinds_arms;
 mod kinds_calls;
+mod kinds_generic;
 mod lambda_stmt;
 mod log_php;
 mod magic_php;
@@ -161,6 +162,10 @@ struct Transpiler {
     /// members (T6b). Field reads (`p.x`, `this.x`) resolve through here + the parent chain
     /// (`class_parents`), so `p.x + 1` / `"{p.x}"` emit native PHP instead of a runtime helper.
     class_field_kinds: HashMap<String, HashMap<String, OpKind>>,
+    /// `class → (own field/hook/promoted-ctor-param name → declared type)`, kept with its erased
+    /// parameter positions so a read off `Holder<int>` substitutes the type arguments
+    /// (GENERIC-OPERAND-CHECKED-ARITH, `kinds_generic.rs`).
+    class_field_types: HashMap<String, HashMap<String, Type>>,
     /// `class → direct parents` (`extends`), for inherited-field kind lookup (T6b).
     class_parents: HashMap<String, Vec<String>>,
     /// `type -> every class that extends or implements it`: the REVERSE of `class_parents` plus the
@@ -170,12 +175,16 @@ struct Transpiler {
     /// `(enum, variant) → payload OpKinds` (positional) — a variant-payload match binding
     /// resolves its kind for operand specialization (T6b; DEC-329.3 keying).
     variant_field_kinds: HashMap<(String, String), Vec<OpKind>>,
+    /// `(enum, variant) → payload declared types` (positional), for a generic enum's payload binder.
+    variant_field_types: HashMap<(String, String), Vec<Type>>,
     /// `free-function name → return OpKind` (T6c), so a call result (`bulk(x)`, `"{f(x)}"`) resolves
     /// to a native operand. Overloads with differing return kinds collapse to `Other` (the fallback).
     fn_ret_kinds: HashMap<String, OpKind>,
     /// `(class, method) → return OpKind` (T6c), with `extends`-chain lookup, so a method-call result
     /// (`p.price()`, `c.get() + 1`) resolves. Differing overloads collapse to `Other`.
     method_ret_kinds: HashMap<(String, String), OpKind>,
+    /// `(class, own method) → declared return type`; `None` when overloads disagree.
+    method_ret_types: HashMap<(String, String), Option<Type>>,
     /// fn / method → the parameter its generic return echoes (`id<T>(T x): T` ⇒ 0), for call-result kinds.
     fn_echo_param: HashMap<String, usize>,
     method_echo_param: HashMap<(String, String), usize>,

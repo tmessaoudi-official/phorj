@@ -115,7 +115,7 @@ pub(crate) fn ty(t: &Type) -> Result<String, String> {
         Type::FixedList { elem, len, .. } => Ok(format!("[{}; {len}]", ty(elem)?)),
         // `Type::Erased` is produced only by the post-check `erase_generics` pass, which `phg format`
         // (parse → print, no checking) never runs — so a parsed program cannot contain it.
-        Type::Erased(_) => Err("printer: Type::Erased cannot occur in a parsed program".into()),
+        Type::Erased(..) => Err("printer: Type::Erased cannot occur in a parsed program".into()),
     }
 }
 

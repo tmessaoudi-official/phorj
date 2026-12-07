@@ -126,7 +126,7 @@ impl Transpiler {
             Type::FixedList { .. } => "array".into(),
             // An erased generic type parameter (M-RT S7) → PHP `mixed` (the runtime is untyped; the
             // checker already proved the program well-typed before erasure).
-            Type::Erased(_) => "mixed".into(),
+            Type::Erased(..) => "mixed".into(),
             // Optional types are a deferred corner the checker already rejects; be defensive.
             _ => "mixed".into(),
         }

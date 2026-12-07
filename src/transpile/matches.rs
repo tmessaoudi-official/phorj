@@ -136,11 +136,12 @@ impl Transpiler {
             }
         }
         let subj = self.emit_expr(scrutinee)?;
+        let subj_kind = self.expr_kind(scrutinee);
         let mut out = String::from("match (true) {");
         let mut has_default = false;
         for arm in arms {
             self.push_scope();
-            let (tests, binds) = self.classify_pattern(&arm.pattern, &subj)?;
+            let (tests, binds) = self.classify_pattern(&arm.pattern, &subj, &subj_kind)?;
             for (name, _) in &binds {
                 self.declare(name);
             }
@@ -215,6 +216,7 @@ impl Transpiler {
             }
         }
         let subj = self.emit_expr(scrutinee)?;
+        let subj_kind = self.expr_kind(scrutinee);
         // Bind the scrutinee ONCE (audit 2026-07-22, P0): `subj` is spliced into every arm's tests
         // AND every binding access below, so a side-effecting scrutinee (e.g. the DEC-313 `$__fsr`
         // FS-native wrap) would run 2-3× on the PHP leg while the Rust legs evaluate exactly once —
@@ -249,7 +251,7 @@ impl Transpiler {
             // Classify the pattern (recursively) into a list of boolean `tests` (joined by `&&`; an
             // empty list = matches unconditionally, i.e. a catch-all) and the bindings it introduces,
             // as `(var, access-expr)` pairs.
-            let (tests, binds) = self.classify_pattern(&arm.pattern, &subj)?;
+            let (tests, binds) = self.classify_pattern(&arm.pattern, &subj, &subj_kind)?;
             // Declare the bindings so the guard and body can reference them.
             for (name, _) in &binds {
                 self.declare(name);
@@ -333,7 +335,12 @@ impl Transpiler {
     /// bindings. Nesting composes: a struct/variant field recurses with `subj->field` as its subject,
     /// so `Line { from: Point { x, y }, to }` yields an `instanceof` per struct level plus a bind per
     /// leaf — mirroring the interpreter's recursive `match_pattern` and the compiler's path walk.
-    fn classify_pattern(&mut self, pat: &Pattern, subj: &str) -> Result<Classified, String> {
+    fn classify_pattern(
+        &mut self,
+        pat: &Pattern,
+        subj: &str,
+        subj_kind: &OpKind,
+    ) -> Result<Classified, String> {
         Ok(match pat {
             Pattern::Wildcard(_) => (Vec::new(), Vec::new()),
             Pattern::Binding { name, .. } => (Vec::new(), vec![(name.clone(), subj.to_string())]),
@@ -407,11 +414,6 @@ impl Transpiler {
                     .unwrap_or_default();
                 let key = (en.clone(), vname.clone());
                 let props = self.variant_fields.get(&key).cloned().unwrap_or_default();
-                let kinds = self
-                    .variant_field_kinds
-                    .get(&key)
-                    .cloned()
-                    .unwrap_or_default();
                 let mut tests = vec![format!(
                     "{subj} instanceof {}",
                     self.variant_ref(&en, vname)
@@ -421,13 +423,13 @@ impl Transpiler {
                     let prop = props
                         .get(i)
                         .ok_or("transpile error: variant pattern arity mismatch")?;
-                    // T6b: a direct payload binding takes the variant field's declared kind.
+                    // T6b: a direct payload binding takes the variant field's declared kind, a
+                    // generic enum's with the scrutinee's type arguments substituted (`payload_kind`).
+                    let k = self.payload_kind(&en, vname, i, subj_kind);
                     if let Pattern::Binding { name, .. } = fp {
-                        if let Some(k) = kinds.get(i) {
-                            self.declare_kind(name, k.clone());
-                        }
+                        self.declare_kind(name, k.clone());
                     }
-                    let (t, b) = self.classify_pattern(fp, &format!("{subj}->{prop}"))?;
+                    let (t, b) = self.classify_pattern(fp, &format!("{subj}->{prop}"), &k)?;
                     tests.extend(t);
                     binds.extend(b);
                 }
@@ -442,13 +444,14 @@ impl Transpiler {
                 let mut tests = vec![format!("{subj} instanceof {tref}")];
                 let mut binds = Vec::new();
                 for fp in fields {
-                    // T6b: a direct field binding takes that class field's declared kind.
+                    // T6b: a direct field binding takes that class field's declared kind (a generic
+                    // class's with the scrutinee's type arguments substituted).
+                    let k = self.struct_field_kind(type_name, &fp.field, subj_kind);
                     if let Pattern::Binding { name, .. } = &fp.pat {
-                        let k = self.lookup_field_kind(type_name, &fp.field);
-                        self.declare_kind(name, k);
+                        self.declare_kind(name, k.clone());
                     }
                     let (t, b) =
-                        self.classify_pattern(&fp.pat, &format!("{subj}->{}", fp.field))?;
+                        self.classify_pattern(&fp.pat, &format!("{subj}->{}", fp.field), &k)?;
                     tests.extend(t);
                     binds.extend(b);
                 }

@@ -58,7 +58,8 @@ impl Transpiler {
     /// caller then leaves the arm out). Mirrors `classify_pattern`: a top-level catch-all takes the
     /// scrutinee's kind; a variant payload binder its declared field kind (a nested pattern recurses
     /// with that kind); a struct field binder the class field's kind; a type-pattern binder the
-    /// tested type. A generic payload's erased type gives `Other`, so its arm is left out.
+    /// tested type. A generic payload or field takes the scrutinee's type argument (`payload_kind`,
+    /// `struct_field_kind`, shared with `classify_pattern`); one that cannot is `Other`, its arm left out.
     fn binder_kinds(&self, pat: &Pattern, subj: &OpKind, out: &mut Vec<(String, OpKind)>) -> bool {
         match pat {
             Pattern::Wildcard(_)
@@ -99,16 +100,15 @@ impl Transpiler {
                     .clone()
                     .or_else(|| self.variant_owner.get(vname).cloned())
                     .unwrap_or_default();
-                let kinds = self.variant_field_kinds.get(&(en, vname.clone()));
                 fields.iter().enumerate().all(|(i, fp)| {
-                    let k = kinds.and_then(|ks| ks.get(i)).cloned();
-                    self.binder_kinds(fp, &k.unwrap_or(OpKind::Other), out)
+                    let k = self.payload_kind(&en, vname, i, subj);
+                    self.binder_kinds(fp, &k, out)
                 })
             }
             Pattern::Struct {
                 type_name, fields, ..
             } => fields.iter().all(|fp| {
-                let k = self.lookup_field_kind(type_name, &fp.field);
+                let k = self.struct_field_kind(type_name, &fp.field, subj);
                 self.binder_kinds(&fp.pat, &k, out)
             }),
         }

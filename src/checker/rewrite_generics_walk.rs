@@ -6,23 +6,24 @@
 //! un-erased by one `leaf => leaf.clone()`.
 
 use crate::ast::{Expr, LambdaBody, MatchArm, Param, Stmt, StrPart, Type};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
-pub(super) type Params<'a> = HashSet<&'a str>;
+/// The in-scope type parameters, each with its position in the DECLARING type's own parameter list
+/// (`Some(i)` for a class's, enum's or interface's `<T>`; `None` for a function's or method's own).
+pub(super) type Params<'a> = HashMap<&'a str, Option<usize>>;
 
 pub(super) fn rty(ty: &Type, params: &Params) -> Type {
     match ty {
         Type::Named { name, args, span } => {
             // A bare reference to a type parameter erases; a real generic container (`List<T>`)
             // keeps its head and recurses into its arguments.
-            if args.is_empty() && params.contains(name.as_str()) {
-                Type::Erased(*span)
-            } else {
-                Type::Named {
+            match params.get(name.as_str()) {
+                Some(index) if args.is_empty() => Type::Erased(*span, *index),
+                _ => Type::Named {
                     name: name.clone(),
                     args: args.iter().map(|a| rty(a, params)).collect(),
                     span: *span,
-                }
+                },
             }
         }
         Type::Optional { inner, span } => Type::Optional {
@@ -65,7 +66,7 @@ pub(super) fn rty(ty: &Type, params: &Params) -> Type {
             span: *span,
         },
         Type::Infer(s) => Type::Infer(*s),
-        Type::Erased(s) => Type::Erased(*s),
+        Type::Erased(s, i) => Type::Erased(*s, *i),
     }
 }
 pub(super) fn rparam(p: &Param, params: &Params) -> Param {

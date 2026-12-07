@@ -78,7 +78,7 @@ pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
                 span: *span,
             },
             Type::Infer(s) => Type::Infer(*s),
-            Type::Erased(s) => Type::Erased(*s),
+            Type::Erased(s, i) => Type::Erased(*s, *i),
         }
     }
     fn rparam(p: &Param) -> Param {

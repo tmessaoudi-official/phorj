@@ -367,7 +367,7 @@ fn type_key(t: &Type) -> String {
             }
         ),
         Type::Infer(_) => "_".to_string(),
-        Type::Erased(_) => "<erased>".to_string(),
+        Type::Erased(..) => "<erased>".to_string(),
     }
 }
 

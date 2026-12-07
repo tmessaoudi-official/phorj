@@ -159,7 +159,7 @@ impl Ctx {
                 }
             }
             Type::FixedList { elem, .. } => self.walk_type(elem, errs),
-            Type::Infer(_) | Type::Erased(_) => {}
+            Type::Infer(_) | Type::Erased(..) => {}
         }
     }
 

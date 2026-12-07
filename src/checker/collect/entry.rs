@@ -314,7 +314,7 @@ pub(in crate::checker) fn collect_alias_refs(
             }
         }
         Type::FixedList { elem, .. } => collect_alias_refs(elem, aliases, out),
-        Type::Infer(_) | Type::Erased(_) => {}
+        Type::Infer(_) | Type::Erased(..) => {}
     }
 }
 

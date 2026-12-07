@@ -60,7 +60,13 @@ pub enum Type {
     /// backends consume it as the erasure target — the compiler treats it as `CTy::Other`, the
     /// transpiler emits PHP `mixed`. This is the same "compile-time-only, expanded out before any
     /// backend" discipline as `type` aliases (which become their target) and `html"…"`.
-    Erased(Span),
+    ///
+    /// The `Option<usize>` is the position of the erased parameter in its DECLARING class's, enum's
+    /// or interface's own parameter list (`class Pair<A, B>`: a `B` member is `Some(1)`), so the
+    /// transpiler can type a read off `Pair<string, int>` from the matching type argument
+    /// (GENERIC-OPERAND-CHECKED-ARITH). `None` for a function's or a method's own parameter, whose
+    /// position means nothing at a use site, and for an erasure built outside `erase_generics`.
+    Erased(Span, Option<usize>),
 }
 
 /// Patterns in `match` arms.

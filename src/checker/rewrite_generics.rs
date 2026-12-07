@@ -17,9 +17,20 @@ use walk::*;
 
 pub fn erase_generics(program: Program) -> Program {
     use crate::ast::{ClassDecl, ClassMember, FunctionDecl, Item, Type};
-    use std::collections::HashSet;
 
-    type Params<'a> = HashSet<&'a str>;
+    /// A declaring type's own parameters, each erased with its position (`Type::Erased`'s index).
+    fn indexed<'a>(names: impl IntoIterator<Item = &'a str>) -> Params<'a> {
+        names
+            .into_iter()
+            .enumerate()
+            .map(|(i, n)| (n, Some(i)))
+            .collect()
+    }
+
+    /// A function's or method's own parameters: no position that means anything at a use site.
+    fn own(names: &[String]) -> impl Iterator<Item = (&str, Option<usize>)> {
+        names.iter().map(|n| (n.as_str(), None))
+    }
 
     fn member_is_generic(m: &ClassMember) -> bool {
         matches!(m, ClassMember::Method(f) if !f.type_params.is_empty())
@@ -54,11 +65,10 @@ pub fn erase_generics(program: Program) -> Program {
             .into_iter()
             .map(|m| match m {
                 ClassMember::Method(f) => {
-                    // erase the class's params *and* this method's own
-                    let mut set: Params = outer.iter().copied().collect();
-                    for tp in &f.type_params {
-                        set.insert(tp.as_str());
-                    }
+                    // erase the class's params *and* this method's own (which shadow nothing: the
+                    // checker rejects a method parameter named like a class parameter)
+                    let mut set: Params = indexed(outer.iter().copied());
+                    set.extend(own(&f.type_params));
                     ClassMember::Method(FunctionDecl {
                         modifiers: f.modifiers.clone(),
                         attrs: f.attrs.clone(),
@@ -88,7 +98,7 @@ pub fn erase_generics(program: Program) -> Program {
                     init,
                     span,
                 } => {
-                    let set: Params = outer.iter().copied().collect();
+                    let set: Params = indexed(outer.iter().copied());
                     ClassMember::Field {
                         modifiers,
                         ty: rty(&ty, &set),
@@ -104,7 +114,7 @@ pub fn erase_generics(program: Program) -> Program {
                     body,
                     span,
                 } => {
-                    let set: Params = outer.iter().copied().collect();
+                    let set: Params = indexed(outer.iter().copied());
                     ClassMember::Constructor {
                         modifiers,
                         params: params.iter().map(|p| rctorparam(p, &set)).collect(),
@@ -123,7 +133,7 @@ pub fn erase_generics(program: Program) -> Program {
                     set: setter,
                     span,
                 } => {
-                    let set: Params = outer.iter().copied().collect();
+                    let set: Params = indexed(outer.iter().copied());
                     ClassMember::Hook {
                         ty: rty(&ty, &set),
                         name,
@@ -147,7 +157,7 @@ pub fn erase_generics(program: Program) -> Program {
         .into_iter()
         .map(|item| match item {
             Item::Function(f) if !f.type_params.is_empty() => {
-                let params: Params = f.type_params.iter().map(String::as_str).collect();
+                let params: Params = own(&f.type_params).collect();
                 // Recover, before erasing the type parameters, which argument (if any) the result
                 // echoes — so the VM compiler can later specialize `id(7) + 1` (S2.1).
                 let generic_ret_from_param = generic_ret_echo_param(&f);
@@ -207,7 +217,7 @@ pub fn erase_generics(program: Program) -> Program {
             // clear the parameter list, so the backends see an ordinary, type-variable-free enum.
             // Same "expanded out before any backend" discipline as a generic class.
             Item::Enum(e) if !e.type_params.is_empty() => {
-                let params: Params = e.type_params.iter().map(String::as_str).collect();
+                let params: Params = indexed(e.type_params.iter().map(String::as_str));
                 Item::Enum(crate::ast::EnumDecl {
                     vis: e.vis,
                     name: e.name,
@@ -233,7 +243,7 @@ pub fn erase_generics(program: Program) -> Program {
             // the parameter list — same discipline as classes/enums; the transpiler emits an
             // ordinary PHP interface from the result.
             Item::Interface(i) if !i.type_params.is_empty() => {
-                let params: Params = i.type_params.iter().map(String::as_str).collect();
+                let params: Params = indexed(i.type_params.iter().map(String::as_str));
                 Item::Interface(crate::ast::InterfaceDecl {
                     vis: i.vis,
                     name: i.name,

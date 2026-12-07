@@ -49,7 +49,7 @@ pub(super) fn coalesce_kind(lhs: OpKind, rhs: OpKind, rhs_is_null: bool) -> OpKi
 /// generic instantiation (`generic_member_kind`); a `Set` or closure member must not.
 pub(super) fn member_kind(ty: &Type) -> OpKind {
     match ty {
-        Type::Erased(_) => OpKind::Wrapped(Vec::new()),
+        Type::Erased(..) => OpKind::Wrapped(Vec::new()),
         other => kind_of_type(other),
     }
 }
@@ -130,12 +130,16 @@ impl Transpiler {
     }
 
     /// The kind of a read (`field` / `method` result) off a generic instantiation `Wrapped([Class(c),
-    /// args…])`: the member's own kind, else — its type being an erased parameter — the type arguments,
-    /// but only when one carries a `decimal` (anything else stays `Other`, the string-exact helper).
+    /// args…])`. A member `c` itself declares with a type naming its parameters (`own`) takes the type
+    /// arguments substituted (GENERIC-OPERAND-CHECKED-ARITH, `kinds_generic.rs`). Otherwise the
+    /// member's own kind, else — an erased member inherited from a parent, whose parameter positions
+    /// are the parent's — the type arguments, but only when one carries a `decimal` (DEC-557's `==`;
+    /// anything else stays `Other`, the string-exact helper).
     pub(super) fn generic_member_kind(
         &self,
         recv: &OpKind,
         member: impl Fn(&str) -> OpKind,
+        own: impl Fn(&str) -> Option<Type>,
     ) -> OpKind {
         let OpKind::Wrapped(parts) = recv else {
             return OpKind::Other;
@@ -143,6 +147,9 @@ impl Transpiler {
         let Some((OpKind::Class(c), args)) = parts.split_first() else {
             return OpKind::Other;
         };
+        if let Some(k) = self.substituted(own(c).as_ref(), recv, c) {
+            return k;
+        }
         match member(c) {
             OpKind::Wrapped(v) if v.is_empty() => {
                 if args
@@ -218,7 +225,8 @@ impl Transpiler {
                 };
                 match &recv {
                     OpKind::Class(c) => known(method(c)),
-                    OpKind::Wrapped(_) => self.generic_member_kind(&recv, method),
+                    OpKind::Wrapped(_) => self
+                        .generic_member_kind(&recv, method, |c| self.own_method_ret_type(c, name)),
                     _ => OpKind::Other,
                 }
             }

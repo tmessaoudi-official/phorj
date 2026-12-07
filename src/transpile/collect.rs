@@ -63,11 +63,13 @@ impl Transpiler {
                     // its parents, so field reads (`p.x`, `this.x`) resolve to a native operand.
                     self.class_parents.insert(c.name.clone(), c.extends.clone());
                     let mut fields: HashMap<String, OpKind> = HashMap::new();
+                    let mut types: HashMap<String, Type> = HashMap::new();
                     for m in &c.members {
                         match m {
                             ClassMember::Field { ty, name, .. }
                             | ClassMember::Hook { ty, name, .. } => {
                                 fields.insert(name.clone(), member_kind(ty));
+                                types.insert(name.clone(), ty.clone());
                             }
                             ClassMember::Constructor { params, .. } => {
                                 // Promoted params (those with a visibility modifier) become fields;
@@ -75,6 +77,7 @@ impl Transpiler {
                                 // recording it is harmless.
                                 for p in params {
                                     fields.insert(p.name.clone(), member_kind(&p.ty));
+                                    types.insert(p.name.clone(), p.ty.clone());
                                 }
                             }
                             // T6c: method return kinds — differing overloads collapse to `Other`.
@@ -84,6 +87,16 @@ impl Transpiler {
                                 if let Some(i) = f.generic_ret_from_param {
                                     self.method_echo_param.insert(key.clone(), i);
                                 }
+                                // GENERIC-OPERAND-CHECKED-ARITH: the declared return type, kept for
+                                // substitution; overloads that disagree (spans included) give `None`.
+                                self.method_ret_types
+                                    .entry(key.clone())
+                                    .and_modify(|t| {
+                                        if *t != f.ret {
+                                            *t = None;
+                                        }
+                                    })
+                                    .or_insert_with(|| f.ret.clone());
                                 match self.method_ret_kinds.get(&key) {
                                     Some(existing) if *existing != rk => {
                                         self.method_ret_kinds.insert(key, OpKind::Other);
@@ -97,6 +110,7 @@ impl Transpiler {
                         }
                     }
                     self.class_field_kinds.insert(c.name.clone(), fields);
+                    self.class_field_types.insert(c.name.clone(), types);
                 }
                 // Interfaces are not callable/constructible, so they need no resolution index;
                 // they are emitted as PHP `interface` blocks in pass 2.
@@ -114,6 +128,10 @@ impl Transpiler {
                         self.variant_field_kinds.insert(
                             (e.name.clone(), v.name.clone()),
                             v.fields.iter().map(|p| kind_of_type(&p.ty)).collect(),
+                        );
+                        self.variant_field_types.insert(
+                            (e.name.clone(), v.name.clone()),
+                            v.fields.iter().map(|p| p.ty.clone()).collect(),
                         );
                     }
                 }

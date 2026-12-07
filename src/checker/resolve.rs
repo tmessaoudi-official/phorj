@@ -236,7 +236,7 @@ impl Checker {
             // Defensive: `Type::Erased` is produced by `erase_generics` *after* a successful check,
             // so a normal pipeline never resolves it. Treat it as poison so a stray re-check of an
             // already-erased program can't cascade (M-RT S7).
-            Type::Erased(_) => Ty::Error,
+            Type::Erased(..) => Ty::Error,
             Type::Named { name, args, span } => match name.as_str() {
                 // DEC-253: `null` is a union-member marker only (`A | B | null` — the parser mints
                 // it; `null` is a keyword so no user type collides). Standalone it is not a type.

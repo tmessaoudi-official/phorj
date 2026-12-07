@@ -135,6 +135,6 @@ pub(in crate::checker) fn ty_to_ast_type(t: &Ty, sp: Span) -> Type {
             crate::ast::to_ast_labels(ls.as_deref(), sp),
             sp,
         ),
-        Ty::Param(_) | Ty::Null | Ty::Error => Type::Erased(sp),
+        Ty::Param(_) | Ty::Null | Ty::Error => Type::Erased(sp, None),
     }
 }

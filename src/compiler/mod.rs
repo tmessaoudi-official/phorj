@@ -393,7 +393,7 @@ fn resolve_cty(ty: &Type) -> CTy {
         Type::Infer(_) => CTy::Other,
         // An erased generic type parameter (M-RT S7): the value is of an unknown concrete type, so
         // it is never a specialized numeric operand — exactly the `Other` case.
-        Type::Erased(_) => CTy::Other,
+        Type::Erased(..) => CTy::Other,
         // A function type — carry its structure for future lambda support; not a numeric operand.
         Type::Function { params, ret, .. } => CTy::Fn {
             params: params.iter().map(resolve_cty).collect(),

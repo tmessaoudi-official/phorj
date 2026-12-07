@@ -2520,7 +2520,7 @@ impl Connection<'_> {
                 let poison: Vec<Param> = params
                     .iter()
                     .map(|p| Param {
-                        ty: Type::Erased(p.span),
+                        ty: Type::Erased(p.span, None),
                         name: p.name.clone(),
                         default: None,
                         variadic: false,

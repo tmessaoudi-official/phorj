@@ -6,6 +6,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a read off a generic instance keeps its type argument's operator on the PHP leg (GENERIC-OPERAND-CHECKED-ARITH)
+
+Generic type parameters are erased before the PHP leg is emitted, so `Holder<int> h; h.v * 4` had no type there and took
+PHP's bare `*`: past `i64` it printed a float and exited 0 where `phg run` faults with `integer overflow`. The same held
+for a method returning the class parameter (`h.get()`), a member typed with it inside a container (`List<T>`), a second
+parameter (`Pair<string, int>`), and a generic enum's payload in a `match` arm (`Gx<int>`, `P(k) => k * 4`). A `decimal`
+payload was worse: `P(k) => k + 1` turned the decimal into a float, and a decimal operator around the `match` then
+stopped the PHP leg with `strpos(): Argument #1 ($haystack) must be of type string`. Erasure now keeps each class, enum
+or interface parameter's position, and the transpiler substitutes the instance's type argument there. The position is
+the declaring type's own: a program's `enum R<E, T>` types its `Good(T t)` payload from the second argument. Still
+untyped: a read off a receiver whose type the program never writes (`var h = new Holder(…)`).
+
 ### Fixed — a `match` used directly as an operand keeps its `int` or `decimal` operator on the PHP leg (UNTYPED-DECIMAL-OPERAND, closed)
 
 A `match` whose arms all bind a name had no type for the transpiler, so `(match (m) { A(k) => k + 1, B(k) => k + 2 }) * 2`

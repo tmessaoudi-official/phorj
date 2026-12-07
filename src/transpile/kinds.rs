@@ -218,10 +218,12 @@ impl Transpiler {
                 ..
             } => match self.expr_kind(object) {
                 OpKind::Class(c) => known(self.lookup_field_kind(&c, name)),
-                // A read off `Box<decimal>`: the field's own kind, else (erased `T`) the type arguments.
-                k @ OpKind::Wrapped(_) => {
-                    self.generic_member_kind(&k, |c| self.lookup_field_kind(c, name))
-                }
+                // A read off `Box<decimal>`: the field's own kind, its type arguments substituted.
+                k @ OpKind::Wrapped(_) => self.generic_member_kind(
+                    &k,
+                    |c| self.lookup_field_kind(c, name),
+                    |c| self.own_field_type(c, name),
+                ),
                 _ => OpKind::Other,
             },
             // A call result (T6c) — see `kinds_calls.rs`.
@@ -283,43 +285,5 @@ pub(super) fn opkind_of_ty(ty: &crate::types::Ty) -> OpKind {
 /// `void`, optionals, …) are `Other` — their values aren't the arithmetic/display operands T6
 /// specializes, and the helper fallback covers any that slip through.
 pub(super) fn kind_of_type(ty: &Type) -> OpKind {
-    match ty {
-        Type::Named { name, args, .. } => match name.as_str() {
-            "int" => OpKind::Int,
-            "float" => OpKind::Float,
-            "decimal" => OpKind::Decimal,
-            "string" => OpKind::Str,
-            "bool" => OpKind::Bool,
-            // Containers carry their element kinds so an index read resolves as an operand (T6d).
-            "List" => OpKind::List(Box::new(args.first().map_or(OpKind::Other, kind_of_type))),
-            "Map" => OpKind::Map(
-                Box::new(args.first().map_or(OpKind::Other, kind_of_type)),
-                Box::new(args.get(1).map_or(OpKind::Other, kind_of_type)),
-            ),
-            // Non-arithmetic primitives — no native operand specialization. `null` (a `T | null` member)
-            // is `Other`, which `coalesce_kind` reads as may-be-null — never a class named `null`.
-            "void" | "never" | "empty" | "bytes" | "Set" | "null" => OpKind::Other,
-            // A user-defined class/enum/interface name → `Class`, so field reads on a value of this
-            // type resolve through `class_field_kinds` (T6b).
-            other if args.is_empty() => OpKind::Class(other.to_string()),
-            // A generic INSTANTIATION (`Box<decimal>`, `Option<Money>`): keep the class AND its type
-            // arguments, so `==` can see a decimal behind them (DEC-557). The `Class` head is first.
-            other => {
-                let mut parts = vec![OpKind::Class(other.to_string())];
-                parts.extend(args.iter().map(kind_of_type));
-                OpKind::Wrapped(parts)
-            }
-        },
-        // `T?`, `A | B`, `A & B` wrap their components (DEC-557): no operator specialization, but a
-        // decimal inside one must stay visible to `==`.
-        Type::Optional { inner, .. } => OpKind::Wrapped(vec![kind_of_type(inner)]),
-        Type::Union(ms, _) | Type::Intersection(ms, _) => {
-            OpKind::Wrapped(ms.iter().map(kind_of_type).collect())
-        }
-        // DEC-504 / Invariant 7: a tuple annotation carries each position's own kind. This is the
-        // arm that makes an ANNOTATED (or materialized) tuple local resolve `t.bp + 1` as int
-        // arithmetic instead of falling through to the erased list literal's first element.
-        Type::Tuple(members, ..) => OpKind::Tuple(members.iter().map(kind_of_type).collect()),
-        _ => OpKind::Other,
-    }
+    super::kinds_generic::kind_of_type_in(ty, &[])
 }

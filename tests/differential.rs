@@ -5400,15 +5400,92 @@ fn match_value_with_binding_arms_keeps_its_operator() {
         );
         agree_err_php(src);
     }
-    // A binder the transpiler cannot type (an erased generic payload) must leave the value untyped,
-    // never borrow the one typed operand of `k + 1` and become `Int`: that would route a `decimal`
-    // through `__phorj_checked_mul` and throw (the wrong-kind trap; GENERIC-OPERAND-CHECKED-ARITH).
+    // A binder the transpiler cannot type (here: a catch-all over a read off an INFERRED generic
+    // receiver, whose type arguments the transpiler never sees) must leave the value untyped, never
+    // borrow the one typed operand of `x + 1` and become `Int`: that would route a `decimal` through
+    // `__phorj_checked_mul` and throw (the wrong-kind trap). A generic payload over an ANNOTATED
+    // receiver is typed since GENERIC-OPERAND-CHECKED-ARITH (`generic_member_read_takes_its_type_arguments_operator`).
     let php = transpile_ok(
-        r#"import Core.Output; enum Gx<T> { P(T v), Q(T v) } #[Entry(kind: EntryKind.Cli)] function main() -> void { Gx<decimal> g = new P(1.25d); var z = (match (g) { P(k) => k + 1, Q(k) => k + 2 }) * 2; Output.printLine("{z}"); }"#,
+        r#"import Core.Output; class Holder<T> { constructor(public T v) {} } #[Entry(kind: EntryKind.Cli)] function main() -> void { var h = new Holder(1.25d); var z = (match (h.v) { x => x + 1 }) * 2; Output.printLine("{z}"); }"#,
     );
     assert!(
         !php.contains("__phorj_checked_mul"),
         "an untyped generic binder must not make the match value Int:\n{php}"
+    );
+}
+
+/// GENERIC-OPERAND-CHECKED-ARITH: a read off a generic instantiation (`Holder<int> h; h.v * 4`), a
+/// method returning the class parameter, a member typed with the parameter inside a container
+/// (`List<T>`), a second parameter, and a generic enum's payload binder all take the TYPE ARGUMENT's
+/// operator on the PHP leg. They were untyped there, so `+ - *` took PHP's bare operator: an int past
+/// i64 printed a float where the native legs fault, and a `decimal` payload `k + 1` became a float that
+/// a decimal helper then rejected (`strpos(): Argument #1 must be of type string`). The index of the
+/// parameter is the DECLARING type's own (`enum R<E, T>` puts `T` second), never a guess.
+#[test]
+fn generic_member_read_takes_its_type_arguments_operator() {
+    for (label, src) in [
+        (
+            "decimal generic payload beside a typed arm",
+            r#"import Core.Output; enum Gx<T> { P(T v), N } #[Entry(kind: EntryKind.Cli)] function main() -> void { Gx<decimal> g = new P(1.25d); var z = (match (g) { P(k) => k + 1, N() => 0d }) * 2; Output.printLine("{z}"); }"#,
+        ),
+        (
+            "decimal generic payloads in every arm",
+            r#"import Core.Output; enum Gx<T> { P(T v), Q(T v) } #[Entry(kind: EntryKind.Cli)] function main() -> void { Gx<decimal> g = new P(1.25d); var z = (match (g) { P(k) => k + 1, Q(k) => k + 2 }) * 2; Output.printLine("{z}"); }"#,
+        ),
+    ] {
+        agree_out_php(src, "4.50\n", label);
+    }
+    // The product is PRINTED, never stored through a typed slot (a PHP TypeError would pass as parity).
+    for (label, src) in [
+        (
+            "int field read",
+            r#"import Core.Output; class Holder<T> { constructor(public T v) {} } #[Entry(kind: EntryKind.Cli)] function main() -> void { Holder<int> h = new Holder(4611686018427387904); Output.printLine("before"); Output.printLine("{h.v * 4}"); }"#,
+        ),
+        (
+            "method returning the class parameter",
+            r#"import Core.Output; class Holder<T> { constructor(public T v) {} function get() -> T { return this.v; } } #[Entry(kind: EntryKind.Cli)] function main() -> void { Holder<int> h = new Holder(4611686018427387904); Output.printLine("before"); Output.printLine("{h.get() * 4}"); }"#,
+        ),
+        (
+            "second type parameter",
+            r#"import Core.Output; class Pair<A, B> { constructor(public A a, public B b) {} } #[Entry(kind: EntryKind.Cli)] function main() -> void { Pair<string, int> p = new Pair("x", 4611686018427387904); Output.printLine(p.a); Output.printLine("before"); Output.printLine("{p.b * 4}"); }"#,
+        ),
+        (
+            "List<T> member",
+            r#"import Core.Output; class Bag<T> { constructor(public List<T> xs) {} } #[Entry(kind: EntryKind.Cli)] function main() -> void { Bag<int> b = new Bag([4611686018427387904]); Output.printLine("before"); Output.printLine("{b.xs[0] * 4}"); }"#,
+        ),
+        (
+            "generic enum payload binder",
+            r#"import Core.Output; enum Gx<T> { P(T v), Q(T v) } #[Entry(kind: EntryKind.Cli)] function main() -> void { Gx<int> g = new P(4611686018427387904); Output.printLine("before"); var z = match (g) { P(k) => k * 4, Q(k) => k * 4 }; Output.printLine("{z}"); }"#,
+        ),
+        (
+            "flipped user enum, payload in the second position",
+            r#"import Core.Output; enum R<E, T> { Bad(E e), Good(T t) } #[Entry(kind: EntryKind.Cli)] function main() -> void { R<string, int> r = new Good(4611686018427387904); Output.printLine("before"); var z = match (r) { Bad(e) => 0, Good(t) => t * 4 }; Output.printLine("{z}"); }"#,
+        ),
+    ] {
+        assert_eq!(
+            pre_fault_stdout(cmd_run_exit(&with_pkg(src))),
+            if label == "second type parameter" {
+                "x\nbefore\n"
+            } else {
+                "before\n"
+            },
+            "{label}"
+        );
+        agree_err_php(src);
+    }
+    // The flipped enum's FIRST argument must never type the `Good` payload: `string` would make `t * 4`
+    // a concatenation-free string op, and a wrong kind is worse than none.
+    agree_out_php(
+        r#"import Core.Output; enum R<E, T> { Bad(E e), Good(T t) } #[Entry(kind: EntryKind.Cli)] function main() -> void { R<string, int> r = new Good(41); var z = match (r) { Bad(e) => 0, Good(t) => t + 1 }; Output.printLine("{z}"); }"#,
+        "42\n",
+        "flipped user enum, small int",
+    );
+    // A method's OWN type parameter has no position in the class: `pick<U>` on a `Holder<decimal>`
+    // must not read `U` as the class's `decimal` (`3 * 2` is int arithmetic, never bcmath).
+    agree_out_php(
+        r#"import Core.Output; class Holder<T> { constructor(public T v) {} function pick<U>(U a) -> U { return a; } } #[Entry(kind: EntryKind.Cli)] function main() -> void { Holder<decimal> h = new Holder(1.25d); Output.printLine("{h.pick(3) * 2}"); }"#,
+        "6\n",
+        "method's own type parameter on a decimal instance",
     );
 }
 

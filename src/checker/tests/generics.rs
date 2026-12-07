@@ -279,7 +279,7 @@ fn erase_generics_strips_enum_type_params() {
         .find(|v| v.name == "Some")
         .expect("Some variant present");
     assert!(
-        matches!(some.fields[0].ty, Type::Erased(_)),
+        matches!(some.fields[0].ty, Type::Erased(..)),
         "Some payload not erased: {:?}",
         some.fields[0].ty
     );
@@ -332,12 +332,12 @@ fn erase_generics_strips_class_type_params() {
     for m in &c.members {
         match m {
             ClassMember::Constructor { params, .. } => assert!(
-                matches!(params[0].ty, Type::Erased(_)),
+                matches!(params[0].ty, Type::Erased(..)),
                 "ctor param not erased: {:?}",
                 params[0].ty
             ),
             ClassMember::Method(f) if f.name == "get" => assert!(
-                matches!(f.ret, Some(Type::Erased(_))),
+                matches!(f.ret, Some(Type::Erased(..))),
                 "method ret not erased: {:?}",
                 f.ret
             ),
@@ -364,12 +364,12 @@ fn erase_generics_strips_method_type_params() {
         .expect("method id present");
     assert!(m.type_params.is_empty(), "method type params not erased");
     assert!(
-        matches!(m.params[0].ty, Type::Erased(_)),
+        matches!(m.params[0].ty, Type::Erased(..)),
         "param type not erased: {:?}",
         m.params[0].ty
     );
     assert!(
-        matches!(m.ret, Some(Type::Erased(_))),
+        matches!(m.ret, Some(Type::Erased(..))),
         "return type not erased: {:?}",
         m.ret
     );
@@ -390,12 +390,12 @@ fn erase_generics_strips_type_params_and_rewrites_types() {
         .expect("id present");
     assert!(f.type_params.is_empty(), "type params not erased");
     assert!(
-        matches!(f.params[0].ty, Type::Erased(_)),
+        matches!(f.params[0].ty, Type::Erased(..)),
         "param type not erased: {:?}",
         f.params[0].ty
     );
     assert!(
-        matches!(f.ret, Some(Type::Erased(_))),
+        matches!(f.ret, Some(Type::Erased(..))),
         "return type not erased: {:?}",
         f.ret
     );

@@ -81,7 +81,7 @@ pub(super) fn resolve_type(ty: &Type, ctx: &ResolveCtx) -> Type {
             span: *span,
         },
         Type::Infer(s) => Type::Infer(*s),
-        Type::Erased(s) => Type::Erased(*s),
+        Type::Erased(s, i) => Type::Erased(*s, *i),
     }
 }
 
