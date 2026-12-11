@@ -37,9 +37,10 @@ The knobs are environment variables: `SERVERS` (default `phorj go frankenphp fpm
 second: a ladder, `1000 2000 5000 10000 20000 50000 100000`), `DURATION` and `WARMUP` (seconds), `ROUNDS` (3, interleaved: every server runs each case once per round).
 Results land in `var/http-bench/<UTC stamp>/` as one oha JSON per run and `summary.json`, and a table is printed.
 
-Smoke only (what the cloud and CI run): `bench/http/check.sh NAME=BASE_URL...` against servers that are up. The
-`phorj-transpiled` worker needs the transpiled app first: `scripts/dk target/release/phg transpile
-bench/http/phorj/bridge.phg >var/http-bench/bridge.php` (`scripts/http-bench.sh` does it).
+Smoke only (what CI's `http-smoke` job runs, and what a cloud session should run): `scripts/http-bench.sh --smoke`
+builds and starts the servers, byte-checks every route and stops, with no load and no timing. Against servers that
+are already up: `bench/http/check.sh NAME=BASE_URL...`; the `phorj-transpiled` worker then needs the transpiled app
+first, `scripts/dk target/release/phg transpile bench/http/phorj/bridge.phg >var/http-bench/bridge.php`.
 
 ## Reading a result
 

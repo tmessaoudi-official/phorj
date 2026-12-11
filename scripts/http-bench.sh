@@ -6,8 +6,16 @@
 # A verdict only counts from a PC run on quiet pinned cores; on a cloud host (phorj.runner=host) it prints OWED.
 #
 # Knobs (environment): SERVERS ROUTES WORKERS SERVER_CPUS LOAD_CPUS CONNS RATES OPEN_CONNS DURATION WARMUP ROUNDS OHA
+# --smoke: build and start the servers, run the byte check, stop: no load, no timing (what CI runs, plan step 5).
 # Exit: 0 = ran (verdicts are in the report, never an exit code), 1 = a server failed the check, 2 = setup error.
 set -euo pipefail
+
+smoke=0
+case "${1:-}" in
+  --smoke) smoke=1 ;;
+  "") ;;
+  *) echo "http-bench: unknown argument '$1' (usage: scripts/http-bench.sh [--smoke])" >&2; exit 2 ;;
+esac
 
 root="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 cd "$root"
@@ -81,6 +89,10 @@ for s in $SERVERS; do check_args+=("$s=http://127.0.0.1:$(port_of "$s")"); done
 if ! bash bench/http/check.sh "${check_args[@]}"; then
   echo "http-bench: a server failed the byte check; nothing measured" >&2
   exit 1
+fi
+if [[ $smoke -eq 1 ]]; then
+  echo "http-bench: smoke OK, every server answered every route byte for byte (no timing in smoke mode)"
+  exit 0
 fi
 
 # ── memory: the container's cgroup counter (v2 systemd or cgroupfs, or v1) ──

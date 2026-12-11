@@ -79,6 +79,20 @@ jobs:
       - name: Run perf gate
         run: scripts/dk bash scripts/perf-gate.sh
 
+  http-smoke:
+    # North-star axis 14 (plan docs/plans/2026-12-09-http-throughput-bench.plan.md, step 5): every HTTP bench server
+    # builds, starts and answers every route with the bytes of bench/http/routes.md (bench/http/check.sh). No timing:
+    # a shared runner cannot judge one, so the measured verdict stays a PC run (DEC-597).
+    name: http-smoke (bench servers answer byte for byte)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/phorj-image
+        with:
+          cache-key: release
+      - name: Build, start and byte-check every bench server
+        run: bash scripts/http-bench.sh --smoke
+
   unsafe-island:
     # Domain #7 (native codegen / JIT) will carry phorj's only first-party `unsafe`, confined to
     # src/jit/ via a crate-root `#![deny(unsafe_code)]` + a single `#![allow(unsafe_code)]` island.
