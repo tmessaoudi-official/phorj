@@ -2976,7 +2976,7 @@ Checked exceptions — `throws`/`throw`/`try`/`catch`/`finally` and `?`-throws �
 - **Throw-across-a-higher-order-native is implemented but not yet source-reachable.** The runtime unwinds
   a `throw` out of a closure passed to `Core.List.map`/`filter`/`reduce` correctly on both backends, but
   a lambda **cannot declare `throws`** yet, so an uncaught `throw` inside such a closure is
-  `E-THROW-UNDECLARED` at compile time. The mechanism is in place ahead of lambda-`throws`. **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** it is reachable: a checked exception escapes a clean-checking program through a lambda (CHECKED-THROW-ESCAPES-VIA-LAMBDA).
+  `E-THROW-UNDECLARED` at compile time. The mechanism is in place ahead of lambda-`throws`. **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** it is reachable: a checked exception escapes a clean-checking program through a lambda (CHECKED-THROW-ESCAPES-VIA-LAMBDA). **Corrected 2026-12-11:** the review's reproducer (a `throws` lambda passed to `List.map`) is refused since `acd21391`: the final-binding re-check does not let `(int) -> int throws BadError` fit `(T) -> U` (CLOSED, `docs/plans/DEFECTS-CLOSED.md`).
 - **`throws` on a *method* or *interface* is parsed and checked inside the body, but not discharged at
   the call site**, and **`?`-throws works on a free-function call only** (not a method call). Both are
   follow-ups; free-function `throws` is fully enforced.
@@ -3072,7 +3072,7 @@ Dynamic multiple dispatch over free functions and class methods ships and is byt
   — call it directly or wrap the intended overload in a lambda.
 - **Ambiguity is detected at runtime, not compile time.** A cross-cutting multi-argument overload set
   with no unique most-specific match for some call faults cleanly *when that call runs*
-  (`ambiguous overloaded call to …`, byte-identical on both backends). A compile-time ambiguity check
+  (`ambiguous overloaded call to …`, byte-identical on both backends). **Corrected 2026-12-11:** the transpiled PHP does not fault: it runs the first matching branch, so the legs disagree (OPTIONAL-OVERLOAD-ANY-DISPATCH, SLICE-STATE). A compile-time ambiguity check
   is a future refinement; identical signatures are already rejected at declaration
   (`E-OVERLOAD-DUPLICATE`).
 - **PHP-erasure overload collisions are REJECTED at declaration** (`E-OVERLOAD-ERASE`, 2026-06-27;

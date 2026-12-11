@@ -149,3 +149,22 @@ fn a_null_first_argument_binds_the_null_type() {
         "got {e:?}"
     );
 }
+
+#[test]
+fn a_throwing_lambda_does_not_fit_a_non_throwing_function_parameter() {
+    // CHECKED-THROW-ESCAPES-VIA-LAMBDA (review G1, DEC-068): `h` declares no `throws`, yet a lambda
+    // declaring `throws BadError` passed to `List.map`'s `(T) -> U` checked clean, and the error
+    // escaped `h` uncaught on every leg. The final-binding re-check refuses it.
+    let e = errors_of(
+        "import Core.List; \
+         class BadError implements Error { constructor() {} } \
+         function g(int x) -> int throws BadError { if (x > 1) { throw new BadError(); } return x; } \
+         function h() -> List<int> { \
+           return List.map([1, 2], function(int x): int throws BadError => g(x)?); } \
+         function main() -> void { var ys = h(); }",
+    );
+    assert!(
+        misfit(&e, "throws BadError"),
+        "a throwing lambda must not fit `(int) -> int`: {e:?}"
+    );
+}

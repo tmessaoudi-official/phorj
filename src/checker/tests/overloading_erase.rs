@@ -26,6 +26,8 @@ fn a_php_test_that_steals_through_another_position_is_refused() {
         ("decimal x, int? n", "string? x, string s"),
         ("decimal x, int | bool n", "string? x, int s"),
         ("List<int> x, Animal a", "Map<int, int>? x, Dog d"),
+        // The same set declared narrow-first: the rule reads both directions.
+        ("string? x, Dog d", "decimal x, Animal a"),
     ] {
         let src = format!(
             "function f({a}) -> int {{ return 1; }} function f({b}) -> int {{ return 2; }}"
