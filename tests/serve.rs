@@ -762,6 +762,127 @@ fn an_idle_keepalive_connection_yields_to_a_waiting_one_pool() {
     });
 }
 
+/// The idle-yield cases again on the path the CLI always takes: a shutdown flag is installed (never
+/// flipped here), so the accept loop runs as `phg serve` runs it.
+#[test]
+fn an_idle_keepalive_connection_yields_to_a_waiting_one_with_a_shutdown_flag() {
+    use phorj::serve::{serve_pool_with, TcpTransport};
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+    idle_cases(1, |timeout| {
+        let prog = program();
+        let mut t = TcpTransport::bind("127.0.0.1:0").expect("bind ephemeral port");
+        t.set_timeout(Some(timeout));
+        t.set_shutdown(Arc::new(AtomicBool::new(false)));
+        let addr = t.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            let _ = serve(&ifac(&prog), &mut t, false);
+        });
+        addr
+    });
+    idle_cases(2, |timeout| {
+        let prog = program();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("addr");
+        let flag = Arc::new(AtomicBool::new(false));
+        std::thread::spawn(move || {
+            let _ = serve_pool_with(
+                listener,
+                ifac(&prog),
+                Some(timeout),
+                false,
+                2,
+                Some(flag),
+                None,
+            );
+        });
+        addr
+    });
+}
+
+/// SERVE-ACCEPT-POLL-LATENCY: with the shutdown flag the CLI always installs, a new connection is
+/// accepted as soon as it arrives (it used to wait for the end of a 100 ms accept poll: ~2 s for the
+/// twenty below), and flipping the flag still stops the server promptly.
+fn accept_cases(
+    serve_on: impl Fn(
+        Arc<std::sync::atomic::AtomicBool>,
+    ) -> (std::net::SocketAddr, std::sync::mpsc::Receiver<()>),
+) {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+    let flag = Arc::new(AtomicBool::new(false));
+    let (addr, stopped) = serve_on(Arc::clone(&flag));
+    let started = Instant::now();
+    for _ in 0..20 {
+        let mut s = TcpStream::connect(addr).expect("connect");
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut resp = Vec::new();
+        s.read_to_end(&mut resp).expect("read");
+        assert_eq!(resp, closing(http("HTTP/1.1 200 OK", "home")));
+    }
+    let took = started.elapsed();
+    assert!(
+        took < Duration::from_millis(600),
+        "20 new connections took {took:?}"
+    );
+    // Let the server reach its blocking `accept` first: the flag must wake it, not race ahead of it.
+    std::thread::sleep(Duration::from_millis(50));
+    flag.store(true, Ordering::SeqCst);
+    assert!(
+        stopped.recv_timeout(Duration::from_secs(3)).is_ok(),
+        "the server did not stop within 3 s of the shutdown flag"
+    );
+}
+
+#[test]
+fn a_new_connection_is_accepted_at_once_with_a_shutdown_flag_single_worker() {
+    use phorj::serve::TcpTransport;
+    accept_cases(|flag| {
+        let prog = program();
+        let mut t = TcpTransport::bind("127.0.0.1:0").expect("bind ephemeral port");
+        t.set_timeout(Some(std::time::Duration::from_secs(5)));
+        t.set_shutdown(flag);
+        let addr = t.local_addr().expect("addr");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = serve(&ifac(&prog), &mut t, false);
+            assert!(r.is_ok(), "single-worker shutdown returns Ok, got {r:?}");
+            let _ = tx.send(());
+        });
+        (addr, rx)
+    });
+}
+
+#[test]
+fn a_new_connection_is_accepted_at_once_with_a_shutdown_flag_pool() {
+    use phorj::serve::serve_pool_with;
+    use std::net::TcpListener;
+    accept_cases(|flag| {
+        let prog = program();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("addr");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = serve_pool_with(
+                listener,
+                ifac(&prog),
+                Some(std::time::Duration::from_secs(5)),
+                false,
+                2,
+                Some(flag),
+                None,
+            );
+            assert!(r.is_ok(), "pool shutdown returns Ok, got {r:?}");
+            let _ = tx.send(());
+        });
+        (addr, rx)
+    });
+}
+
 /// M6 W3 — the worker pool serves many concurrent connections correctly. 24 clients hit a 4-worker
 /// pool at once; every one must get the exact `home` response (correctness under concurrency — no
 /// deadlock, no interleaved/corrupted responses, no lost connection). Real sockets on an ephemeral

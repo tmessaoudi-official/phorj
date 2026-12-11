@@ -553,7 +553,9 @@ import Core.Http.ServeConfig;
 
     /// A request the client sent in the same TLS record as the previous one is decrypted inside rustls,
     /// not on the socket: the idle wait serves it at once (DEC-641). Request 1 is exactly two 4096-byte
-    /// framing chunks, so framing stops at its end and request 2 is left in rustls's plaintext buffer.
+    /// framing chunks, so framing stops at its end and request 2 is left in rustls's plaintext buffer. The test depends
+    /// on that chunk size (`read_http_request`, `src/serve/framing.rs`): if it changes, request 2 lands in `carry` and
+    /// this test no longer reaches `tls_buffered`; re-size request 1 with it.
     #[test]
     fn a_request_already_decrypted_inside_tls_is_served_before_the_idle_wait() {
         use std::time::{Duration, Instant};

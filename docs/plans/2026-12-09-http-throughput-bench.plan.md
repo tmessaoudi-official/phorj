@@ -17,7 +17,9 @@ below.
   Measured since (cloud, 4 cores, release binary, 2026-12-09): after DEC-641, at 1000 req/s open loop over 32
   connections and 4 workers, p50 0.3 ms but p99 810 ms and max 2.81 s. A busy kept connection is never idle for the
   yield's slice and holds its worker until the 100-request cap (SERVE-BUSY-CONNECTION-HOLDS-WORKER: cap 25 gives
-  0.1 s steps; a 1 ms accept poll changes nothing) [Verified: two probe binaries, KNOWN_ISSUES]. This is DEC-638's
+  0.1 s steps; a 1 ms accept poll changes nothing there) [Verified: two probe binaries, KNOWN_ISSUES]. With as many
+  connections as workers the 100 ms accept poll alone gave p99 37.6-66.1 ms (1.2-1.6 ms with a 1 ms poll): fixed,
+  SERVE-ACCEPT-POLL-LATENCY. This is DEC-638's
   first measured input: a thread that owns a connection cannot be fair across more connections than threads.
 - The green-thread runtime (`src/green/`) is single-threaded and cooperative and has no IO reactor; no crate in
   `Cargo.toml` provides one [Verified: `src/green/mod.rs` module doc; no epoll/mio/polling outside `src/serve/`].
@@ -60,5 +62,6 @@ below.
 - [2026-12-09 07:43] AGREED: DEC-640 RULED (a): axis 14's headline is the highest fixed rate held with p99 under 10 ms, open loop; peak RPS reported as context (developer, AskUserQuestion).
 - [2026-12-09 08:06] AGREED: DEC-641 RULED (a): an idle kept-alive connection yields its serve worker when another connection waits (developer, AskUserQuestion); built the same day.
 - [2026-12-09 08:06] ASSUMED (review): The idle wait's slice is 10 ms (src/serve/idle.rs IDLE_SLICE) — because it bounds a waiting connection's extra wait to about 10 ms while an idle worker wakes 100 times a second (one peek each); the before/after A/B at connections <= workers is in the fix commit. Alternatives: 1 ms (10x the wakeups), 100 ms (the accept poll interval: 10x the newcomer wait). Correction (6C, same day): the bound holds once the newcomer is counted; on the pool path the accept loop's 100 ms poll comes first (SERVE-ACCEPT-POLL-LATENCY, measured median 100.3 ms per new connection). The c=16 A/A/B on the release binary measured parity: A1 vs A2 0.9 %, B vs A -0.8 % (inside the A/A spread), so the fix commit's OWED throughput check is met.
+- [2026-12-09 08:52] ASSUMED (review): SERVE-ACCEPT-POLL-LATENCY fixed inside the bench slice (blocking accept + an AcceptWaker thread that connects to the listener once the shutdown flag flips; src/serve/wake.rs) — because at as many connections as workers the 100 ms accept poll alone broke DEC-640's bar (c=4, 4 workers, 1000 req/s: p99 37.6-66.1 ms with the poll, 1.2-1.6 ms with a 1 ms poll, two runs each) and advisor() agreed to the pick in 6C round 2 conditional on that measurement; std-only, reversible, no user-visible change. Alternatives: leave it queued behind DEC-638 (keeps a sleep constant inside the headline), a shorter poll (wakes the accept thread up to 1000 times a second), a reactor (DEC-638/639's choice, not this one's).
 
 ## Status

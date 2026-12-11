@@ -5,6 +5,7 @@ use super::*;
 // same behaviour, moved so this file could take TLS without growing past its ratchet.
 use super::framing::{finish_response, read_http_request, request_wants_keepalive, Framed};
 use super::idle::{await_next_request, Demand, Next};
+use super::wake::AcceptWaker;
 
 /// Bind `addr` and serve until killed — the blocking accept-loop `phg serve` calls (W4/W3). `timeout`
 /// is the per-connection read/write timeout (GA blocker B4); `None` disables it. `workers` is the
@@ -120,8 +121,9 @@ pub fn serve_pool(
 /// [`serve_pool`] plus the S4.2 graceful-shutdown flag. When the flag flips, the accept loop stops,
 /// the work channel is dropped (so each worker finishes its in-flight connection then exits as
 /// `recv` errors), and every worker is **joined** before returning — a clean drain, no abrupt cut.
-/// With `shutdown = None` the loop runs forever (blocking accept, verbatim pre-S4.2). When a flag is
-/// present the listener is non-blocking and the loop polls it every [`ACCEPT_POLL_INTERVAL`].
+/// With `shutdown = None` the loop runs forever. The accept blocks either way; with a flag, an
+/// [`AcceptWaker`] connects to the listener once it flips, so the loop notices within
+/// [`ACCEPT_POLL_INTERVAL`] while no new connection waits on a poll (SERVE-ACCEPT-POLL-LATENCY).
 pub fn serve_pool_with(
     listener: TcpListener,
     factory: HandlerFactory,
@@ -139,6 +141,12 @@ pub fn serve_pool_with(
     // the worker, never in the accept loop, so a client that stalls mid-handshake cannot serialize
     // `accept()` and starve every other connection.
     let tls = tls.map(Arc::new);
+    // S4.2: the accept blocks; the waker connects to the listener once the flag flips, and the loop
+    // drops that connection when it sees the flag (SERVE-ACCEPT-POLL-LATENCY).
+    let waker = match &shutdown {
+        Some(flag) => Some(AcceptWaker::spawn(&listener, Arc::clone(flag))?),
+        None => None,
+    };
     let (tx, rx) = sync_channel::<TcpStream>(workers);
     let rx = Arc::new(Mutex::new(rx));
     let demand = Arc::new(Demand::default());
@@ -153,16 +161,20 @@ pub fn serve_pool_with(
         }));
     }
 
-    let polling = shutdown.is_some();
-    let _ = listener.set_nonblocking(polling);
+    let _ = listener.set_nonblocking(false);
+    let stopping = || {
+        shutdown
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
+    };
     let mut consecutive_errors = 0usize;
     let result = loop {
-        if let Some(flag) = &shutdown {
-            if flag.load(Ordering::SeqCst) {
-                break Ok(()); // graceful shutdown → drain + join below
-            }
+        if stopping() {
+            break Ok(()); // graceful shutdown → drain + join below
         }
         match listener.accept() {
+            // The waker's own connection, or one racing the shutdown: dropped, never served.
+            Ok(_) if stopping() => break Ok(()),
             Ok((stream, _peer)) => {
                 consecutive_errors = 0;
                 let _ = stream.set_nonblocking(false); // workers do blocking, timeout-bounded reads
@@ -172,9 +184,6 @@ pub fn serve_pool_with(
                 if tx.send(stream).is_err() {
                     break Ok(());
                 }
-            }
-            Err(e) if polling && e.kind() == io::ErrorKind::WouldBlock => {
-                std::thread::sleep(ACCEPT_POLL_INTERVAL);
             }
             Err(e) => {
                 consecutive_errors += 1;
@@ -190,6 +199,7 @@ pub fn serve_pool_with(
     };
     // Drain: dropping the sender closes the channel; each worker finishes the connection it is on, then
     // its next `recv` errors and it returns. Join them so in-flight requests complete before we exit.
+    drop(waker);
     drop(tx);
     for h in handles {
         let _ = h.join();

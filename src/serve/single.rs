@@ -4,6 +4,7 @@
 
 use super::framing::{finish_response, read_http_request, request_wants_keepalive, Framed};
 use super::idle::{await_next_request, Next};
+use super::wake::AcceptWaker;
 use super::*;
 
 /// Production transport: a single-threaded `TcpListener`, one request per accepted connection
@@ -33,6 +34,9 @@ pub struct TcpTransport {
     /// A connection accepted while a kept-alive one sat idle (DEC-641): the idle one yields and this
     /// one is served next, through the same setup as any accepted connection.
     parked: Option<TcpStream>,
+    /// Wakes the blocking accept once the shutdown flag flips (SERVE-ACCEPT-POLL-LATENCY); started by
+    /// the first `recv` that accepts, stopped when `recv` reports the shutdown.
+    waker: Option<AcceptWaker>,
 }
 
 impl TcpTransport {
@@ -48,6 +52,7 @@ impl TcpTransport {
             served_on_current: 0,
             shutdown: None,
             parked: None,
+            waker: None,
         })
     }
     /// Set the per-connection read/write timeout (GA blocker B4 — bounds a slow/idle client on the
@@ -65,6 +70,12 @@ impl TcpTransport {
 
     pub fn set_shutdown(&mut self, shutdown: Arc<AtomicBool>) {
         self.shutdown = Some(shutdown);
+    }
+    /// Whether the shutdown flag has flipped.
+    fn stopping(&self) -> bool {
+        self.shutdown
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
     }
     /// The actually-bound address (useful when binding to port 0).
     pub fn local_addr(&self) -> io::Result<std::net::SocketAddr> {
@@ -113,34 +124,32 @@ impl Transport for TcpTransport {
                 }
             }
         }
-        // S4.2: when a shutdown flag is present, poll-accept (non-blocking listener + sleep) so the loop
-        // can notice the flag and return `Ok(None)` for a clean shutdown — std has no accept-timeout. The
-        // listener stays non-blocking only while a flag is set; accepted streams are restored to blocking
-        // so their reads use the normal timeout path. With no flag, accept blocks exactly as pre-S4.2.
-        let polling = self.shutdown.is_some();
-        let _ = self.listener.set_nonblocking(polling);
+        // S4.2: the accept blocks; with a shutdown flag, an `AcceptWaker` connects to the listener once
+        // the flag flips, and the loop returns `Ok(None)` (a clean shutdown) when it sees the flag, so no
+        // new connection waits on a poll (SERVE-ACCEPT-POLL-LATENCY). `park_pending` leaves the listener
+        // non-blocking; it is made blocking again here.
+        if let (Some(flag), None) = (&self.shutdown, &self.waker) {
+            self.waker = Some(AcceptWaker::spawn(&self.listener, Arc::clone(flag))?);
+        }
+        let _ = self.listener.set_nonblocking(false);
         // Accept connections until one yields a request. An `accept()` error propagates to the serve
         // loop's circuit breaker (it decides if the listener is unrecoverable). A per-connection read
         // error — a read timeout from a slow/idle client (B4), or a reset mid-headers — is logged and
         // the *next* connection is accepted, so one bad client cannot wedge the single-threaded
         // server (B3 + B4 together).
         loop {
-            if let Some(flag) = &self.shutdown {
-                if flag.load(Ordering::SeqCst) {
-                    return Ok(None); // graceful shutdown — the serve loop exits cleanly
-                }
+            if self.stopping() {
+                self.waker = None;
+                return Ok(None); // graceful shutdown — the serve loop exits cleanly
             }
             let stream = match self.parked.take() {
                 Some(stream) => stream,
-                None => match self.listener.accept() {
-                    Ok((stream, _peer)) => stream,
-                    Err(e) if polling && e.kind() == io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(ACCEPT_POLL_INTERVAL);
-                        continue;
-                    }
-                    Err(e) => return Err(e),
-                },
+                None => self.listener.accept()?.0,
             };
+            if self.stopping() {
+                self.waker = None; // the waker's own connection, or one racing the shutdown: dropped
+                return Ok(None);
+            }
             let _ = stream.set_nonblocking(false); // blocking reads (timeout-bounded) for this conn
             if let Some(t) = self.timeout {
                 // Best-effort: a platform that rejects the timeout must not crash the server.

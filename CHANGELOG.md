@@ -6,6 +6,22 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `phg serve` accepts a new connection at once (SERVE-ACCEPT-POLL-LATENCY)
+
+The CLI always installs the graceful-shutdown flag, and std's listener has no accept timeout, so the accept loops ran
+the listener non-blocking and slept 100 ms after every empty poll: every new connection waited for the end of that
+sleep (median 100.3 ms measured). With as many connections as workers that alone broke axis 14's bar: at 1000 req/s,
+p99 37.6-66.1 ms, against 1.2-1.6 ms without the poll. The accept blocks again; a watcher thread
+(`src/serve/wake.rs`) connects to the listener once the flag flips, and the loop drops that connection and stops, so
+shutdown is still noticed within 100 ms. Tests: `a_new_connection_is_accepted_at_once_with_a_shutdown_flag_single_worker`
+and `..._pool` (twenty new connections in 0.13-0.23 s, 1.9 s before; then the flag stops the server), the idle-yield
+cases re-run with a shutdown flag (the path the CLI takes; until now only `shutdown = None` was tested), and the wake
+address unit test. Two mutations redden them: a waker that never connects (the server never stops), a single-worker
+listener left non-blocking after a park.
+
+Not fixed: under load a busy kept-alive connection holds its worker until the 100-request cap
+(SERVE-BUSY-CONNECTION-HOLDS-WORKER, p99 810 ms at 32 connections on 4 workers); that is DEC-638's serving model.
+
 ### Fixed — an idle keep-alive connection no longer holds a `phg serve` worker while another connection waits (SERVE-IDLE-KEEPALIVE-STARVATION, DEC-641)
 
 A `serve` worker owns a whole connection, and between two requests of a kept-alive connection it waited for the next

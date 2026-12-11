@@ -56,9 +56,9 @@ use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// How often a poll-accept loop wakes to check the shutdown flag (S4.2). std `TcpListener` has no
-/// accept-timeout, so the accept loops run non-blocking and sleep this long between empty polls —
-/// bounding shutdown latency without busy-spinning.
+/// How often the accept waker checks the shutdown flag (S4.2), and so the bound on shutdown latency.
+/// std `TcpListener` has no accept timeout; the accept loops used to poll a non-blocking listener at
+/// this period, which made every new connection wait for it (SERVE-ACCEPT-POLL-LATENCY, `wake.rs`).
 const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 mod framing;
@@ -71,6 +71,7 @@ mod single;
 mod static_files;
 pub mod tls;
 mod transport;
+mod wake;
 mod web_handlers;
 /// The registered `Http.ServeConfig` as the serve loop sees it. Re-exported here because `serve` is
 /// the module that CONSUMES it — `native::http` is where it is populated, not where it is read.

@@ -704,7 +704,7 @@ N clients reconnecting would still occupy N workers: only a serving model where 
 not a worker (DEC-638, DEC-639 `mio`), removes the exposure. The interim bound is PENDING DEC-642 (Invariant 15).
 Until then, run `phg serve` behind a reverse proxy that buffers requests (nginx, Caddy) on an untrusted network.
 
-## SERVE-ACCEPT-POLL-LATENCY — every new `phg serve` connection waits up to 100 ms to be accepted (found 2026-12-09 certifying SERVE-IDLE-KEEPALIVE-STARVATION)
+## SERVE-ACCEPT-POLL-LATENCY — FIXED 2026-12-09: every new `phg serve` connection waited up to 100 ms to be accepted (found 2026-12-09 certifying SERVE-IDLE-KEEPALIVE-STARVATION)
 
 ```bash
 phg serve app.phg --workers 2
@@ -723,6 +723,11 @@ path a newcomer is counted only once accepted, so its wait is the accept poll pl
 keeps a blocking accept and wakes it on shutdown with a connection to the listener's own address. Whether
 latency-only behaviour is a rule-1 defect is the north star's open item on perf rows.
 
+**Fixed the same day, inside the bench slice** (ASSUMED (review) in the bench plan's Decisions Log): with as many
+connections as workers the poll alone broke axis 14's bar (c=4, 4 workers, 1000 req/s open loop: p99 37.6-66.1 ms
+with the 100 ms poll, 1.2-1.6 ms with a 1 ms poll, two runs each). The accept blocks again and `src/serve/wake.rs`
+wakes it once the shutdown flag flips (CHANGELOG).
+
 ## SERVE-BUSY-CONNECTION-HOLDS-WORKER — a busy kept-alive connection holds its worker until the 100-request cap while others wait (found 2026-12-09 certifying SERVE-IDLE-KEEPALIVE-STARVATION)
 
 ```bash
@@ -737,10 +742,13 @@ load generator's next requests go to them (about 250 requests a second each here
 up only at `MAX_REQUESTS_PER_CONN` (100, `src/serve/framing.rs`), every ~0.4 s. A connection queued behind them waits
 one rotation per place in the queue. Two probe binaries settled the cause: with the cap at 25 the steps fall to
 ~0.1 s (0.12, 0.21, 0.31, 0.41 s) and the maximum to 0.71 s; with the accept poll at 1 ms instead of 100 ms the tail
-is unchanged (p99 758 ms, p99.9 2.80 s), so SERVE-ACCEPT-POLL-LATENCY is not what pins axis 14's headline. The output
+is unchanged (p99 758 ms, p99.9 2.80 s), so with more connections than workers SERVE-ACCEPT-POLL-LATENCY is not the
+first limiter (with as many connections as workers it was, and it is fixed). The output
 is unchanged, so the grade by rule 1's letter is P2 (proposed); it is the first measured fact for DEC-638 (the serving
 model): a thread that owns a connection cannot be fair across more connections than threads, and a smaller cap only
-trades the wait for reconnections. Go and FrankenPHP schedule per request, not per connection.
+trades the wait for reconnections. Go's `net/http` also runs one goroutine per connection, but a goroutine waiting on
+a socket holds no OS thread, and FrankenPHP's worker mode hands each request, not each connection, to a PHP worker
+[Unverified: from recall, no source read in this session].
 
 ## SERVE-STATUS-RANGE — a `Response` status outside 100..599 goes on the wire as written (found 2026-12-07 by the 3C of SERVE-REASON-PHRASE)
 
