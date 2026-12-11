@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — words after `--` reach the program untouched (PHG-STRIPS-OWN-FLAGS-FROM-PROGRAM-ARGV)
+
+`phg` scanned the whole command line for its own flags, so `phg run app.phg -- --help` printed phg's
+help, `phg check app.phg -- --json` printed JSON, and `--no-jit` or `--tree-walker` after the `--`
+were removed from `Process.arguments()`. phg now reads its own flags only before the `--` that ends
+the source spec; every word from there on is the program's, verbatim. This also applies to the bare
+script form: `phg app.phg --tree-walker` now passes `--tree-walker` to the script (use
+`phg run --tree-walker app.phg` to select the engine).
+
 ### Fixed — `Debug.dump` keeps every closing brace of nested maps (DEBUG-DUMP-DROPS-CLOSING-BRACE)
 
 On the VM and the tree-walker, `Debug.dump(["a" => ["b" => 1]])` printed `{ "a" => { "b" => 1 }`: a

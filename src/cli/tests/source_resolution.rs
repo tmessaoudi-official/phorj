@@ -68,3 +68,46 @@ fn resolve_source_rejects_bad_forms() {
     assert_eq!(resolve_source(&rest(&["-x"])), None); // unknown flag (use -- to pass it)
     assert_eq!(resolve_source(&rest(&["a", "b"])), None); // too many positionals
 }
+
+/// PHG-STRIPS-OWN-FLAGS-FROM-PROGRAM-ARGV: phg reads its own flags only before the `--` that ends the
+/// source spec; from there on every word is the program's.
+#[test]
+fn program_argv_starts_at_the_separator_that_ends_the_source_spec() {
+    assert_eq!(program_argv_start(&rest(&["app.phg", "--", "--json"])), 1);
+    assert_eq!(
+        program_argv_start(&rest(&["--tree-walker", "app.phg", "--", "a"])),
+        2
+    );
+    assert_eq!(program_argv_start(&rest(&["app.phg", "--no-jit"])), 2);
+    assert_eq!(program_argv_start(&rest(&["app.phg"])), 1);
+    // A `--` before any source word is the literal-path escape; the NEXT `--` starts the argv.
+    assert_eq!(
+        program_argv_start(&rest(&["--", "-weird.phg", "--", "--json"])),
+        2
+    );
+    assert_eq!(program_argv_start(&rest(&["--json", "--", "-w.phg"])), 3);
+    // `-e` takes the next word, even one shaped like `--`.
+    assert_eq!(program_argv_start(&rest(&["-e", "--", "--", "a"])), 2);
+    assert_eq!(program_argv_start(&rest(&["-", "--", "-h"])), 1);
+    // A dangling `--` or `-e` never points past the end (the caller slices with it).
+    for words in [
+        &[][..],
+        &["--"][..],
+        &["-e"][..],
+        &["--eval"][..],
+        &["--", "x"][..],
+    ] {
+        assert_eq!(program_argv_start(&rest(words)), words.len(), "{words:?}");
+    }
+}
+
+#[test]
+fn strip_phg_flags_keeps_the_program_argv_verbatim() {
+    assert_eq!(
+        strip_phg_flags(
+            &rest(&["--tree-walker", "app.phg"]),
+            &rest(&["--", "--json"])
+        ),
+        rest(&["app.phg", "--", "--json"])
+    );
+}

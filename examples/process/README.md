@@ -57,10 +57,12 @@ the both-backends half still holds (both Rust backends share one process) — on
 
 ## Notes
 
-- **`--` terminator.** `phg run file.phg -- a b c` passes `a b c` to `Process.args()`. Everything
-  before `--` is phg's own source spec; everything after is the program's argv.
+- **`--` terminator.** `phg run file.phg -- a b c` passes `a b c` to `Process.arguments()`. Everything
+  before `--` is phg's own source spec and flags; everything after is the program's argv, verbatim, even
+  a word spelled like a phg flag (`phg run file.phg -- --json` hands the program `--json`). A script run
+  by path (`phg file.phg --help`) gets every word after the path.
 - **Standalone binaries.** `phg build`-produced executables read the real process `argv`, so
-  `Process.args()` works exactly as in a normal program.
+  `Process.arguments()` works exactly as in a normal program.
 - **Read-only.** There is no `putenv` — environment mutation is out of scope (matching the read-only
   stance of reflection). `Environment.all()` is sorted by key for a stable result.
 - **Transpiled PHP.** `Process.arguments()` and `main`'s parameter → `array_slice($GLOBALS['argv'] ?? [], 1)` (a

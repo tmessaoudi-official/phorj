@@ -46,7 +46,7 @@ pub fn help_for(cmd: &str) -> String {
     let body = match cmd {
         "run" => {
             "run — run the program on the bytecode VM (the runtime).\n\n\
-                  usage:\n  phg run <file | - | -e code> [--tree-walker] [--no-jit] [--]\n\n\
+                  usage:\n  phg run <file | - | -e code> [--tree-walker] [--no-jit] [-- <args…>]\n\n\
                   flags:\n  \
                   --tree-walker   run on the tree-walking interpreter instead (the correctness\n                  \
                   oracle — slow by design, byte-identical to the VM; for validation, not everyday use)\n  \
@@ -334,4 +334,47 @@ pub fn resolve_source_and_args(rest: &[String]) -> Option<(SourceSpec, Vec<Strin
         _ => return None,
     };
     Some((spec, args))
+}
+
+/// Where the program's own argv starts in `rest` (the words after the subcommand): the index of the
+/// `--` that ends the source spec, or `rest.len()`. phg reads its own flags only before it, so a
+/// program argument spelled like a phg flag (`phg run app.phg -- --json`) reaches the program verbatim
+/// and switches nothing (PHG-STRIPS-OWN-FLAGS-FROM-PROGRAM-ARGV). Same grammar as
+/// [`resolve_source_and_args`]: a `--` before any source word is the literal-path escape and
+/// `-e`/`--eval` takes the next word. Never more than `rest.len()`.
+pub fn program_argv_start(rest: &[String]) -> usize {
+    let mut i = 0;
+    let mut source = false;
+    while i < rest.len() {
+        match rest[i].as_str() {
+            "--" if source => return i,
+            "--" | "-e" | "--eval" => {
+                source = true;
+                i += 2;
+                continue;
+            }
+            a if a == "-" || !a.starts_with('-') => source = true,
+            _ => {}
+        }
+        i += 1;
+    }
+    rest.len()
+}
+
+/// The words a run-family command resolves its source from: phg's own flags removed from `flags`
+/// (the words before [`program_argv_start`]), then the program's `argv` (from its `--`) verbatim.
+pub fn strip_phg_flags(flags: &[String], argv: &[String]) -> Vec<String> {
+    const OWN: [&str; 5] = [
+        "--vs-php",
+        "--json",
+        "--dump-on-fault",
+        "--tree-walker",
+        "--no-jit",
+    ];
+    flags
+        .iter()
+        .filter(|a| !OWN.contains(&a.as_str()))
+        .chain(argv)
+        .cloned()
+        .collect()
 }

@@ -123,7 +123,10 @@ fn main() {
         }
     };
     // Per-command help: `phg <cmd> -h|--help` prints command-specific help and exits 0.
-    if args[2..].iter().any(|a| a == "-h" || a == "--help") {
+    // phg's own flags precede the `--` that ends the source spec; every word from it on is the program's.
+    let argv_at = 2 + cli::program_argv_start(&args[2..]);
+    let flags = &args[2..argv_at];
+    if flags.iter().any(|a| a == "-h" || a == "--help") {
         cli::write_stdout(&cli::help_for(cmd));
         return;
     }
@@ -282,8 +285,8 @@ fn main() {
     if cmd == "debug" {
         // `--dap` runs the Debug Adapter Protocol server (editor integration); otherwise the terminal
         // REPL. The file is the first non-flag argument.
-        let dap = args[2..].iter().any(|a| a == "--dap");
-        let file = match args[2..].iter().find(|a| !a.starts_with('-')) {
+        let dap = flags.iter().any(|a| a == "--dap");
+        let file = match flags.iter().find(|a| !a.starts_with('-')) {
             Some(f) => f,
             None => {
                 eprintln!("usage: phg debug [--dap] <file>");
@@ -332,33 +335,23 @@ fn main() {
     }
     // `bench` accepts an optional `--vs-php` flag (transpile + median-time the PHP backend too).
     // Strip it before source resolution so it isn't mistaken for a file/flag.
-    let bench_vs_php = cmd == "benchmark" && args[2..].iter().any(|a| a == "--vs-php");
+    let bench_vs_php = cmd == "benchmark" && flags.iter().any(|a| a == "--vs-php");
     // `check --json` emits machine-readable diagnostics (LSP foothold) instead of the "OK" Text.
-    let check_json = cmd == "check" && args[2..].iter().any(|a| a == "--json");
+    let check_json = cmd == "check" && flags.iter().any(|a| a == "--json");
     // `benchmark --json` emits the measurements as a machine-readable object (M-DOGFOOD W9).
-    let bench_json = cmd == "benchmark" && args[2..].iter().any(|a| a == "--json");
+    let bench_json = cmd == "benchmark" && flags.iter().any(|a| a == "--json");
     // `run --dump-on-fault` (M-DX S3): on an uncaught fault, dump the faulting frame's locals
     // to stderr. Dev-only + opt-in; the interpreter produces the rich dump (see `crate::dump`).
-    let dump_on_fault = cmd == "run" && args[2..].iter().any(|a| a == "--dump-on-fault");
+    let dump_on_fault = cmd == "run" && flags.iter().any(|a| a == "--dump-on-fault");
     // `phg run` executes on the bytecode VM by default (the runtime); `--tree-walker` selects the
     // slow tree-walking interpreter — the correctness oracle, kept for validation, not everyday use.
-    let tree_walker = cmd == "run" && args[2..].iter().any(|a| a == "--tree-walker");
+    let tree_walker = cmd == "run" && flags.iter().any(|a| a == "--tree-walker");
     // `phg run --no-jit` runs on the pure VM (no native codegen) — an escape hatch without a rebuild.
     // A no-op on a `--no-default-features` (jit-off) build; harmless to set unconditionally.
-    if cmd == "run" && args[2..].iter().any(|a| a == "--no-jit") {
+    if cmd == "run" && flags.iter().any(|a| a == "--no-jit") {
         phorj::vm::set_jit_enabled(false);
     }
-    let rest: Vec<String> = args[2..]
-        .iter()
-        .filter(|a| {
-            a.as_str() != "--vs-php"
-                && a.as_str() != "--json"
-                && a.as_str() != "--dump-on-fault"
-                && a.as_str() != "--tree-walker"
-                && a.as_str() != "--no-jit"
-        })
-        .cloned()
-        .collect();
+    let rest = cli::strip_phg_flags(flags, &args[argv_at..]);
     // run/check/transpile are project-aware (M5 S2b): a <file> resolves through the manifest-less
     // project loader (DEC-282); `-e`/stdin load loose; parse/tokenize/disasm/bench stay single-file.
     let result = if matches!(cmd, "run" | "check" | "transpile") {
