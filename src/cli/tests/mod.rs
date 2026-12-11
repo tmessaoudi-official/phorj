@@ -13,6 +13,7 @@ mod prelude_spans;
 mod role_mismatch;
 mod source_resolution;
 mod transpile_lift;
+mod virtual_arity;
 
 /// Prepend the reserved `package Main; import Core.Runtime.Entry;` (M5 S1: every file is packaged, never inferred) unless
 /// already declared, so the CLI command tests need no per-case package boilerplate. The segment

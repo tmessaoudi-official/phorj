@@ -52,6 +52,27 @@ impl Vm<'_> {
         found
     }
 
+    /// VM-VIRTUAL-CALL-ARITY-UNGUARDED: a `CallMethod` site passes the argument count of the static
+    /// receiver's signature, and the runtime class's method may declare another (a checker miss).
+    /// Checked where the site resolves a class (its cache then holds only checked targets, so a hit
+    /// skips it), after overload selection, with the tree-walker's fault text.
+    pub(super) fn check_method_arity(
+        &self,
+        target: usize,
+        argc: usize,
+        name_idx: usize,
+    ) -> Result<(), String> {
+        let want = self.program.functions[target].arity - 1; // slot 0 is `this`
+        if want == argc {
+            return Ok(());
+        }
+        Err(faults::method_arity(
+            &self.program.names[name_idx],
+            want,
+            argc,
+        ))
+    }
+
     /// Enter `func` with the `argc + 1` values on top of the stack as its slots (receiver = `this`),
     /// exactly as `CallMethod` does once it has resolved its target.
     fn enter_hook(&mut self, func: usize, argc: usize) -> Result<(), String> {

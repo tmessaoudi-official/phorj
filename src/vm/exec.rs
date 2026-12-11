@@ -925,6 +925,9 @@ impl<'a> Vm<'a> {
                         f
                     }
                 };
+                if cached.0 != class_ptr {
+                    self.check_method_arity(target, argc, name_idx)?;
+                }
                 self.frames.push(Frame {
                     func: target,
                     ip: 0,

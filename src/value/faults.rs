@@ -97,6 +97,14 @@ pub fn no_field(field: &str, class: &str) -> String {
     format!("{FAULT_NO_FIELD_PREFIX}`{field}` on `{class}`")
 }
 
+/// A method entered with another argument count than it declares. The tree-walker checks it after
+/// dispatch; the VM checks it on a `CallMethod` site's first sight of a class
+/// (VM-VIRTUAL-CALL-ARITY-UNGUARDED), so a checker miss faults instead of reading the caller's stack.
+#[must_use]
+pub fn method_arity(name: &str, want: usize, got: usize) -> String {
+    format!("method `{name}` expects {want} args, got {got}")
+}
+
 /// The no-matching-enum-case body. `shown` is the already-rendered offending value.
 #[must_use]
 pub fn no_enum_case(enum_name: &str, shown: &str) -> String {

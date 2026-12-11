@@ -3134,9 +3134,11 @@ not a panic:
   by position, so some sound overrides are refused (conservative): a child generic type parameter with
   no counterpart in the parent in a return position, type parameters declared in another order, and a
   concrete parent position widened to a child type parameter (`m<U>(U a, U b)` over
-  `m<T>(int a, T b)`). The VM does not re-check a virtual call's argument count at run time
-  (VM-VIRTUAL-CALL-ARITY-UNGUARDED: the checker missed this class twice, through seven channels found
-  only by probing and review, so a run-time guard is queued next).
+  `m<T>(int a, T b)`). Since 2026-12-10 the VM also checks a virtual call's argument count against
+  the dispatched method, with the tree-walker's fault (VM-VIRTUAL-CALL-ARITY-UNGUARDED), so an arity
+  mismatch the checker misses faults on every native leg instead of reading the caller's stack. The
+  guard covers arity only: an override that narrows a parameter's type or shape is still caught by the
+  checker alone. No example ships for it: no program that checks clean reaches the guard.
 
 - **Traits — S8 shipped; deferrals (all clean compile-time, or transpile-oracle-gated):** `trait`/`use`
   composition (methods, `mutable`/`static` state, a trait constructor, abstract requirements, property

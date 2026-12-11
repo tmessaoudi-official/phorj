@@ -587,10 +587,10 @@ impl<'c> Interp<'c> {
             }
         };
         if args.len() != f.params.len() {
-            return rt(format!(
-                "method `{name}` expects {} args, got {}",
+            return rt(crate::value::faults::method_arity(
+                name,
                 f.params.len(),
-                args.len()
+                args.len(),
             ));
         }
         let names: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
