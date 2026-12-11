@@ -56,6 +56,7 @@ mod return_overload_override;
 mod secret;
 mod set_element;
 mod shadowing;
+mod static_forward;
 mod static_methods;
 mod string_format;
 mod struct_pattern_exhaustive;

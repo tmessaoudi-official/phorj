@@ -43,97 +43,113 @@ pub(in crate::checker) fn field_init_forbidden_ref(
     forbidden: &std::collections::HashSet<String>,
     this_types: &std::collections::HashSet<String>,
 ) -> Option<String> {
+    use crate::ast::Expr;
+    init_time_read(e, &mut |x| match x {
+        Expr::Member { object, name, .. }
+            if matches!(&**object, Expr::This(_)) && forbidden.contains(name) =>
+        {
+            Some(name.clone())
+        }
+        // `match (this) { R { x: a } => … }` reads `this.x` when the arm is tried.
+        Expr::Match {
+            scrutinee, arms, ..
+        } if matches!(&**scrutinee, Expr::This(_)) => this_pattern_reads(arms, this_types)
+            .into_iter()
+            .find(|(n, _)| forbidden.contains(*n))
+            .map(|(n, _)| n.to_string()),
+        _ => None,
+    })
+}
+
+/// The first answer `probe` gives for a sub-expression of an initializer that is evaluated while the
+/// initializer runs, `probe` being asked about each node before its children. Lambda bodies are
+/// skipped (they run only when called), and so are type arguments; everything else an initializer
+/// evaluates is visited. Shared by the instance-field forward-read check above and the static one
+/// (`static_forward.rs`), so the two agree on what an initializer reads.
+pub(in crate::checker) fn init_time_read<T>(
+    e: &crate::ast::Expr,
+    probe: &mut dyn FnMut(&crate::ast::Expr) -> Option<T>,
+) -> Option<T> {
     use crate::ast::{Expr, StrPart};
-    use std::collections::HashSet;
-    fn walk(e: &Expr, f: &HashSet<String>, t: &HashSet<String>, out: &mut Option<String>) {
+    type P<'p, T> = dyn FnMut(&Expr) -> Option<T> + 'p;
+    fn walk<T>(e: &Expr, f: &mut P<'_, T>, out: &mut Option<T>) {
         if out.is_some() {
             return;
         }
+        if let Some(hit) = f(e) {
+            *out = Some(hit);
+            return;
+        }
         match e {
-            Expr::Member { object, name, .. } => {
-                if matches!(&**object, Expr::This(_)) && f.contains(name) {
-                    *out = Some(name.clone());
-                } else {
-                    walk(object, f, t, out);
-                }
-            }
+            Expr::Member { object, .. } => walk(object, f, out),
             Expr::Str(parts, _) | Expr::Html(parts, _) | Expr::TaggedTemplate { parts, .. } => {
                 for p in parts {
                     if let StrPart::Expr(x) = p {
-                        walk(x, f, t, out);
+                        walk(x, f, out);
                     }
                 }
             }
-            Expr::List(xs, _) | Expr::Tuple(xs, ..) => xs.iter().for_each(|x| walk(x, f, t, out)),
+            Expr::List(xs, _) | Expr::Tuple(xs, ..) => xs.iter().for_each(|x| walk(x, f, out)),
             Expr::Map(ps, _) => ps.iter().for_each(|(k, v)| {
-                walk(k, f, t, out);
-                walk(v, f, t, out);
+                walk(k, f, out);
+                walk(v, f, out);
             }),
-            Expr::Unary { expr, .. } => walk(expr, f, t, out),
-            Expr::Force { inner, .. } | Expr::Propagate { inner, .. } => walk(inner, f, t, out),
+            Expr::Unary { expr, .. } => walk(expr, f, out),
+            Expr::Force { inner, .. } | Expr::Propagate { inner, .. } => walk(inner, f, out),
             Expr::Binary { lhs, rhs, .. } | Expr::Pipe { lhs, rhs, .. } => {
-                walk(lhs, f, t, out);
-                walk(rhs, f, t, out);
+                walk(lhs, f, out);
+                walk(rhs, f, out);
             }
-            Expr::InstanceOf { value, .. } | Expr::Cast { value, .. } => walk(value, f, t, out),
+            Expr::InstanceOf { value, .. } | Expr::Cast { value, .. } => walk(value, f, out),
             Expr::Call { callee, args, .. } => {
-                walk(callee, f, t, out);
-                args.iter().for_each(|a| walk(a, f, t, out));
+                walk(callee, f, out);
+                args.iter().for_each(|a| walk(a, f, out));
             }
             Expr::Index { object, index, .. } => {
-                walk(object, f, t, out);
-                walk(index, f, t, out);
+                walk(object, f, out);
+                walk(index, f, out);
             }
             Expr::Match {
                 scrutinee, arms, ..
             } => {
-                walk(scrutinee, f, t, out);
-                // `match (this) { R { x: a } => … }` reads `this.x` when the arm is tried.
-                if matches!(&**scrutinee, Expr::This(_)) {
-                    if let Some((name, _)) = this_pattern_reads(arms, t)
-                        .into_iter()
-                        .find(|(n, _)| f.contains(*n))
-                    {
-                        *out = Some(name.to_string());
-                        return;
-                    }
-                }
+                walk(scrutinee, f, out);
                 for a in arms {
                     if let Some(g) = &a.guard {
-                        walk(g, f, t, out);
+                        walk(g, f, out);
                     }
-                    walk(&a.body, f, t, out);
+                    walk(&a.body, f, out);
                 }
             }
             Expr::Range { start, end, .. } => {
-                walk(start, f, t, out);
-                walk(end, f, t, out);
+                walk(start, f, out);
+                walk(end, f, out);
             }
-            Expr::Throw { value, .. } => walk(value, f, t, out),
+            Expr::Throw { value, .. } => walk(value, f, out),
             Expr::If {
                 cond,
                 then_expr,
                 else_expr,
                 ..
             } => {
-                walk(cond, f, t, out);
-                walk(then_expr, f, t, out);
-                walk(else_expr, f, t, out);
+                walk(cond, f, out);
+                walk(then_expr, f, out);
+                walk(else_expr, f, out);
             }
             Expr::CloneWith { object, fields, .. } => {
-                walk(object, f, t, out);
-                fields.iter().for_each(|(_, v)| walk(v, f, t, out));
+                walk(object, f, out);
+                fields.iter().for_each(|(_, v)| walk(v, f, out));
             }
             // A construction, a named argument, a `parent` call and a spawned or overload-selected
             // call all evaluate their arguments while the initializer runs, so a later field read
             // through one is the same forward reference. These were skipped, and the read failed
             // only at runtime (audit A2, CD-32).
-            Expr::New(inner, _) => walk(inner, f, t, out),
-            Expr::NamedArg { value, .. } => walk(value, f, t, out),
-            Expr::Spawn { call, .. } | Expr::OverloadSelect { call, .. } => walk(call, f, t, out),
-            Expr::ParentCall { args, .. } => args.iter().for_each(|a| walk(a, f, t, out)),
-            // A lambda's `this`-use is `E-LAMBDA-THIS`, so a closure default cannot smuggle a
-            // forward read in (see the doc comment above).
+            Expr::New(inner, _) => walk(inner, f, out),
+            Expr::NamedArg { value, .. } => walk(value, f, out),
+            Expr::Spawn { call, .. } | Expr::OverloadSelect { call, .. } => walk(call, f, out),
+            Expr::ParentCall { args, .. } => args.iter().for_each(|a| walk(a, f, out)),
+            // A lambda body runs only when called. For an instance field its `this`-use is
+            // `E-LAMBDA-THIS`, so a closure default cannot smuggle a forward read in; a static read
+            // in a lambda called during static initialization is left to the runtime.
             Expr::Lambda { .. } => {}
             // Type arguments only (`new List<int>()`), and `inject` is expanded before the checker.
             Expr::NewColl { .. } | Expr::Inject { .. } => {}
@@ -141,7 +157,7 @@ pub(in crate::checker) fn field_init_forbidden_ref(
         }
     }
     let mut out = None;
-    walk(e, forbidden, this_types, &mut out);
+    walk(e, probe, &mut out);
     out
 }
 

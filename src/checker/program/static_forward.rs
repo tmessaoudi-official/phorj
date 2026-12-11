@@ -1,0 +1,73 @@
+//! Program pass — a static initializer may not read a static that is not set yet (STATIC-INIT-CROSS-
+//! CLASS-ORDER).
+//!
+//! Statics are set once before `main`: a literal one at load, every other one by its initializer, in
+//! the one order [`crate::ast::static_runtime_inits`] gives every backend (class by class in program
+//! order; a class's traits' statics, then its own in declaration order). An initializer that reads
+//! `C.f` directly, where `C.f`'s slot is set by that initializer or a later one, read the placeholder:
+//! both native legs printed `unit` and PHP faulted. Such a read is `E-FIELD-INIT-FORWARD-REF`, the
+//! static half of the instance-field rule. A read reached only through a function, a method or a
+//! called lambda is not seen here.
+
+use super::walk::init_time_read;
+use super::*;
+
+impl Checker {
+    pub(in crate::checker) fn check_static_forward_reads(&mut self, program: &crate::ast::Program) {
+        use crate::ast::Expr;
+        let inits = crate::ast::static_runtime_inits(program);
+        if inits.is_empty() {
+            return;
+        }
+        let owners = crate::ast::static_field_owners(program);
+        // The position at which each slot is set; a slot set at load is absent (always readable).
+        let at: std::collections::HashMap<(&str, &str), usize> = inits
+            .iter()
+            .enumerate()
+            .map(|(i, (c, f, _))| ((c.as_str(), f.as_str()), i))
+            .collect();
+        // A trait's initializer is listed once per using class: report its read once.
+        let mut seen = std::collections::HashSet::new();
+        for (i, (class, field, e)) in inits.iter().enumerate() {
+            let hit = init_time_read(e, &mut |x| {
+                let Expr::Member {
+                    object,
+                    name,
+                    safe: false,
+                    ..
+                } = x
+                else {
+                    return None;
+                };
+                let Expr::Ident(cls, _) = &**object else {
+                    return None;
+                };
+                let owner = owners.get(&(cls.clone(), name.clone()))?;
+                let j = *at.get(&(owner.as_str(), name.as_str()))?;
+                (j >= i).then(|| (Self::expr_span(x), cls.clone(), name.clone(), owner.clone()))
+            });
+            let Some((span, cls, name, owner)) = hit else {
+                continue;
+            };
+            if !seen.insert((span.line, span.col)) {
+                continue;
+            }
+            let hint = if owner == *class {
+                format!("declare `{name}` before `{field}`, or compute it in a function")
+            } else {
+                format!(
+                    "statics are set in program order, class by class: declare `{owner}` before \
+                     `{class}`, or compute the value in a function"
+                )
+            };
+            self.err_coded(
+                span,
+                format!(
+                    "static field `{class}.{field}` reads `{cls}.{name}` before its initializer runs"
+                ),
+                "E-FIELD-INIT-FORWARD-REF",
+                Some(hint),
+            );
+        }
+    }
+}

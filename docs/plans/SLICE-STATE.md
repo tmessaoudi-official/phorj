@@ -2,6 +2,8 @@
 
 ## ▶ CURRENT CURSOR (2026-09-07) — **scout is the forcing function. Plan: `docs/plans/2026-09-07-scout-forcing-function.plan.md`** — **⚠ ORDER SUPERSEDED 2026-11-13 by DEC-578: defects first (see the first cursor line and § DEFECT QUEUE below); the scout plan stays queued**
 
+> **▶ 2026-12-10 — STATIC-INIT-CROSS-CLASS-ORDER CLOSED for direct reads (cloud branch `claude/festive-fermi-9tkgav`).** A static initializer that reads `C.f` directly, where `C.f` is set by that initializer or a later one in the run order (`ast::static_runtime_inits`), is `E-FIELD-INIT-FORWARD-REF` (DEC-085: forward-ref = error); it checked clean and both native legs printed `unit` where PHP faulted (`src/checker/program/static_forward.rs`, regressions `src/checker/tests/static_forward.rs`). The read through a function, a method or a called lambda stays as STATIC-INIT-INDIRECT-READ (P0 proposed, table E). Its re-probe recorded PENDING DEC-693 (dependency order instead of the error, and the forward reads on a path never taken, which ran before). Next: STATIC-INIT-INDIRECT-READ (a run-time fault on the native legs), then the other proposed P0 rows of table E.
+
 > **▶ 2026-12-10 — SET-ELEMENT-KIND CLOSED for written and call-site sets (DEC-606 (a); cloud branch `claude/festive-fermi-9tkgav`).** The checker rejects a `Set<T>` whose element is not `int`, `bool` or `string`, written or inferred from a call (`E-SET-ELEMENT`, `src/checker/set_element.rs`; regressions `src/checker/tests/set_element.rs`, the written and the inferred path each sabotage-checked). Its 6C found SET-ELEMENT-GENERIC (a set built from a type parameter inside a generic body; P0 proposed, PENDING DEC-691, does not block) and that the check refuses some sets that ran before (PENDING DEC-692); table A 53. Next: the proposed P0 rows of table E, re-probed before any fix (STATIC-INIT-CROSS-CLASS-ORDER first); then the P1 pair PHP-EMITTER-REPEATS-ARGUMENT + PHP-ARG-ORDER, which R4's example needs (on the PHP leg `Bytes.toString` evaluates its argument twice); then R4.
 
 > **▶ 2026-12-10 — R6 BUILT (DEC-655, plan `docs/plans/2026-12-09-first-real-app-readiness.plan.md`; cloud branch `claude/festive-fermi-9tkgav`).** `ServeConfig(port: 0)` binds a free port, the banner names it, and every served `Request` carries it as `localPort` (`tests/serve_local_port.rs`, single-threaded and pool, kept-alive). Off-socket `0`; PENDING DEC-690 (off-socket value, a `withLocalPort` wither). Lift: no change, the lifter maps no superglobal. Next in DEC-689's order: R4 (the share-nothing docs), with defects between rows.
@@ -676,13 +678,13 @@ the review folder). **Note codes:** D = the default engine is wrong on an ordina
 tree-walker only; P = the PHP leg only; N = a non-default build; A = adversarial or extreme input; E = an edge input
 in an ordinary program; L = a tooling command (lsp, format, test, build, lift, serve); R = the fix needs a ruling;
 S = a security exposure. *re-probe owed* = verified by the review shard only, not re-run by the main session.
-Of the 38 P0 rows, 14 are shard-verified only (*re-probe owed*); the rest were re-run by the main session on the release binary.
+Of the 38 P0 rows, 13 are shard-verified only (*re-probe owed*); the rest were re-run by the main session on the release binary.
 
 P0 (13 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
-| STATIC-INIT-CROSS-CLASS-ORDER | `src/ast/static_owners.rs` | P0 (proposed) | D: checks clean, faults at startup on every leg; review S01-S08; re-probe owed (shard-verified only) |
+| STATIC-INIT-INDIRECT-READ | `src/interpreter/engine.rs` `src/compiler/statics.rs` `src/transpile/program_emit.rs` | P0 (proposed) | D: the remainder of STATIC-INIT-CROSS-CLASS-ORDER (closed 2026-12-10 for direct reads). A static initializer that reads a static not set yet through a function, a static method or a lambda it calls checks clean; both native legs read the placeholder and PHP faults (`function rd(): int { return A.x; } class B { static int y = rd(); } class A { static int x = seed(); }` prints `unit`, exit 0, on the VM and the tree-walker; PHP: `Typed static property A::$x must not be accessed before initialization`, exit 255; `rd() + 1` faults on every leg with three messages). Verified 2026-12-10 on the release binary |
 | CONDITIONAL-FORWARD-LEAVES-ANCESTOR-UNSET | `src/ast/field_inits.rs` | P0 (proposed) | D: checks clean, parent field initializers skipped; review S01-S08; re-probe owed (shard-verified only) |
 | CONVERSION-TOSTRING-UNCHECKED | `src/checker/calls/core.rs` | P0 (proposed) | D: checks clean for any argument, the VM faults; review S02; re-probe owed (shard-verified only) |
 | GENERIC-METHOD-BOUND-UNCHECKED | `src/checker/calls/overloads.rs` | P0 (proposed) | D: a bounded generic method or class bound is not enforced; run-time "no method"; review S02; re-probe owed (shard-verified only) |

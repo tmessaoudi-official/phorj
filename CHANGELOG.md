@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a static initializer that reads a static not set yet is a check error
+
+Statics are set once before `main`, class by class in program order. `class B { static int y = A.x; }` declared before
+`class A { static int x = seed(); }` checked clean, then printed `unit` on the VM and the tree-walker while PHP stopped
+(`+ 1` made every leg stop, each with its own message). A direct read of a static whose initializer has not run yet, in
+the same class or another, is now `E-FIELD-INIT-FORWARD-REF`, as a later instance field already was. A read through a
+function or a method is not checked yet (STATIC-INIT-INDIRECT-READ). A forward read on a branch that never runs
+(`if (false) { A.x } else { 1 }`) is refused too; whether it should be is an open question.
+
 ### Fixed — a `Set<T>` of a non-hashable element is a check error (DEC-606)
 
 `Set<decimal> d = Set.of([1.5d, 1.50d]);` checked clean, then stopped with `invalid set element: decimal` on the

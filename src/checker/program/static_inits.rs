@@ -55,5 +55,6 @@ impl Checker {
         self.in_static_init = false;
         self.cur_class = prev;
         self.cur_package = prev_pkg;
+        self.check_static_forward_reads(program);
     }
 }

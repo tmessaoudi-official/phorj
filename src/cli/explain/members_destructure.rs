@@ -242,7 +242,13 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              Expression field initializers run per-instance at construction, in declaration order, after\n\
              the promoted constructor params are bound. An initializer may read `this` and any\n\
              EARLIER-declared field (or a promoted param) — but not a later field, nor itself. Declare\n\
-             the field it depends on first, or set this one in the constructor.\n"
+             the field it depends on first, or set this one in the constructor.\n\n\
+             Statics follow the same rule. They are set once before `main`: a literal static at load,\n\
+             every other one by its initializer, class by class in program order (a class's traits'\n\
+             statics first, then its own in declaration order). An initializer that reads `C.f` directly\n\
+             where `C.f` is set by that initializer or a later one is rejected. Declare the static (or\n\
+             its class) first, or compute the value in a function. A read made through a function or\n\
+             method call is not tracked.\n"
         }
         "E-INIT-READ-BEFORE-SET" => {
             "E-INIT-READ-BEFORE-SET — an initializer reads a field that construction has not set yet.\n\n\

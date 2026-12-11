@@ -710,7 +710,9 @@ No runtime concept needed, no new `Op`/`Value`. Low cost, closes the most common
 names the ONE slot of the first class that declares `f` in `[C]` then its ancestors depth-first in
 `extends` order (`ast::class_lookup_order`, the order the checker types it in); a redeclaring subclass
 has its own slot, and a trait's static is a per-using-class copy. Computed static initializers run once
-before `main`, class by class in program order: the class's traits' statics, then its own (DEC-576). Instance
+before `main`, class by class in program order: the class's traits' statics, then its own (DEC-576). An initializer
+that directly reads a static set by itself or a later initializer is `E-FIELD-INIT-FORWARD-REF` (DEC-085; dependency
+order instead is PENDING DEC-693); a read through a function is not checked yet (STATIC-INIT-INDIRECT-READ). Instance
 field initializers run traits' first (forced: a trait initializer cannot name its user's fields), then the class's own, for
 EVERY class of the chain, base-first, in the constructor prelude (after promotion, before any body; DEC-575, built in
 plan row 4h, 2026-11-18). A constructor that forwards with `parent.constructor(…)` initializes its ancestors at the
