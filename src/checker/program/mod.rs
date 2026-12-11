@@ -14,4 +14,5 @@ mod static_forward;
 mod static_inits;
 mod totality;
 mod type_bodies;
+mod void_slots;
 mod walk;

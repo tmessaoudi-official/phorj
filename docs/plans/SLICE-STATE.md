@@ -2,6 +2,8 @@
 
 ## ▶ CURRENT CURSOR (2026-09-07) — **scout is the forcing function. Plan: `docs/plans/2026-09-07-scout-forcing-function.plan.md`** — **⚠ ORDER SUPERSEDED 2026-11-13 by DEC-578: defects first (see the first cursor line and § DEFECT QUEUE below); the scout plan stays queued**
 
+> **▶ 2026-12-10 — VOID-TYPED-DECLARATION CLOSED (cloud branch `claude/festive-fermi-9tkgav`).** A field, hook or parameter typed `void`, directly or through an alias, is `E-VOID-CAPTURE` (DEC-086); it checked clean and ran natively while PHP refused it (`src/checker/program/void_slots.rs`, regressions `src/checker/tests/void_declaration.rs`). A lambda parameter, a variadic and `void?` agree on every leg and stay accepted, PENDING DEC-694. Next: STATIC-INIT-INDIRECT-READ.
+
 > **▶ 2026-12-10 — STATIC-INIT-CROSS-CLASS-ORDER CLOSED for direct reads (cloud branch `claude/festive-fermi-9tkgav`).** A static initializer that reads `C.f` directly, where `C.f` is set by that initializer or a later one in the run order (`ast::static_runtime_inits`), is `E-FIELD-INIT-FORWARD-REF` (DEC-085: forward-ref = error); it checked clean and both native legs printed `unit` where PHP faulted (`src/checker/program/static_forward.rs`, regressions `src/checker/tests/static_forward.rs`). The read through a function, a method, a called lambda or a construction stays as STATIC-INIT-INDIRECT-READ (P0 proposed, table E). Its re-probe recorded PENDING DEC-693 (dependency order instead of the error, and the forward reads on a path never taken, which ran before). Next: STATIC-INIT-INDIRECT-READ (a run-time fault on the native legs), then the other proposed P0 rows of table E.
 
 > **▶ 2026-12-10 — SET-ELEMENT-KIND CLOSED for written and call-site sets (DEC-606 (a); cloud branch `claude/festive-fermi-9tkgav`).** The checker rejects a `Set<T>` whose element is not `int`, `bool` or `string`, written or inferred from a call (`E-SET-ELEMENT`, `src/checker/set_element.rs`; regressions `src/checker/tests/set_element.rs`, the written and the inferred path each sabotage-checked). Its 6C found SET-ELEMENT-GENERIC (a set built from a type parameter inside a generic body; P0 proposed, PENDING DEC-691, does not block) and that the check refuses some sets that ran before (PENDING DEC-692); table A 53. Next: the proposed P0 rows of table E, re-probed before any fix (STATIC-INIT-CROSS-CLASS-ORDER first); then the P1 pair PHP-EMITTER-REPEATS-ARGUMENT + PHP-ARG-ORDER, which R4's example needs (on the PHP leg `Bytes.toString` evaluates its argument twice); then R4.
@@ -678,7 +680,7 @@ the review folder). **Note codes:** D = the default engine is wrong on an ordina
 tree-walker only; P = the PHP leg only; N = a non-default build; A = adversarial or extreme input; E = an edge input
 in an ordinary program; L = a tooling command (lsp, format, test, build, lift, serve); R = the fix needs a ruling;
 S = a security exposure. *re-probe owed* = verified by the review shard only, not re-run by the main session.
-Of the 38 P0 rows, 13 are shard-verified only (*re-probe owed*); the rest were re-run by the main session on the release binary.
+Of the 39 P0 rows, 13 are shard-verified only (*re-probe owed*); the rest were re-run by the main session on the release binary.
 
 P0 (13 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 

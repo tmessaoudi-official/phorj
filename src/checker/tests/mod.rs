@@ -77,3 +77,4 @@ mod uniqueness;
 mod user_attributes;
 mod using;
 mod visibility;
+mod void_declaration;

@@ -283,6 +283,8 @@ impl Checker {
         // classes + functions are collected, with no `this` — so an initializer may call a function or
         // read another static.
         self.check_static_inits(program);
+        // VOID-TYPED-DECLARATION: no field, hook or parameter may be typed `void` (DEC-086).
+        self.check_void_declarations(program);
         // DEC-331 D1 / DEC-337: entries are declared by `#[Entry(kind: EntryKind.Cli|Web)]` — validate
         // every attributed candidate (target/kind/signature/duplicate). See `check_entry_points`.
         self.check_entry_points(program);

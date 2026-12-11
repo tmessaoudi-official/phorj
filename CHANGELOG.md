@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a field or parameter typed `void` is a check error
+
+`void` is the nothing that cannot be held, yet `class A { static void x = note(); }`, a `void` instance, trait or hook
+field, and a `void` parameter of a function, method, constructor or enum variant checked clean and ran on the VM and the
+tree-walker, while PHP refused the class or function. Each is now `E-VOID-CAPTURE`, also through a type alias. Use
+`empty` to hold the empty value. A `() => void` function type is unaffected. A lambda parameter, a variadic `void...`
+and the return type `void?` still check clean (they run on every leg); whether to refuse them is an open question.
+
 ### Fixed — a static initializer that reads a static not set yet is a check error
 
 Statics are set once before `main`, class by class in program order. `class B { static int y = A.x; }` declared before

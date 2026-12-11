@@ -210,7 +210,11 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `Output.printLine(…)`), so there is nothing to bind: `var x = note(\"hi\");` is rejected.\n\
              Call it as a statement instead (drop the binding). If you genuinely need to hold the\n\
              empty value — e.g. to satisfy a generic slot — annotate it `empty` (`empty x = note(…);`):\n\
-             `void` widens to the holdable `empty`.\n"
+             `void` widens to the holdable `empty`.\n\n\
+             The same holds for a declaration: a field, a property hook or a parameter typed `void`\n\
+             (`class A { static void x = note(\"hi\"); }`, `function f(void a)`) would hold a value that\n\
+             cannot be held, and PHP refuses it too. Type the slot `empty`, or drop it. `void` stays\n\
+             allowed as a return type, including inside a function type (`() => void`).\n"
         }
         "E-NEVER-RETURN" => {
             "E-NEVER-RETURN — a `-> never` function can return normally.\n\n\

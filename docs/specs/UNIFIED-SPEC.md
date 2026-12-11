@@ -308,7 +308,9 @@ canonical verbs are `format`, `benchmark`, `disassemble`, `tokenize`.
 
 **Types.** `Empty` → lowercase keyword **`empty`** (the holdable unit type; collision-proof because
 user classes are PascalCase; coexists with `void`). New rule: **`void` may NOT appear in a union**
-(uninhabited — `E-VOID-IN-UNION`); **`empty` MAY** (inhabited). Result variants **`Ok`/`Err` →
+(uninhabited — `E-VOID-IN-UNION`); **`empty` MAY** (inhabited). Nor may a field, a property hook or a
+parameter be typed `void`, directly or through an alias (`E-VOID-CAPTURE`, VOID-TYPED-DECLARATION); a
+lambda parameter, a variadic and `void?` are PENDING (DEC-694). Result variants **`Ok`/`Err` →
 `Success`/`Failure`** (no abbreviation, symmetric; `Error` is reserved as the exception root so it
 can't be reused). Kept: `int float bool string bytes decimal void never List Map Set Optional Error
 Channel Task`; `Some`/`None`.
