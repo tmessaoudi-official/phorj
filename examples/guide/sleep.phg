@@ -16,7 +16,9 @@ package Main;
 //    50ms instead of after the full duration. That half is native-only: the transpiled PHP cannot
 //    poll for signals without the `pcntl` ini extension, which the transpile rules forbid, so an
 //    unfrozen sleep on the PHP leg always runs to completion. It is stated here rather than left to
-//    be discovered.
+//    be discovered. The wake is sticky: after a signal every later `Time.sleep` returns at once, so
+//    a loop that sleeps must also check `Runtime.isShuttingDown()`, or it spins until a second
+//    signal ends it (DEC-663, PENDING).
 import Core.Output;
 import Core.Time;
 import Core.Time.Duration;

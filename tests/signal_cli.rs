@@ -4,13 +4,14 @@
 //! run. Before, only `phg serve` installed the handler, so Ctrl-C killed every `phg run` program cold.
 //!
 //! The handler is installed by the first checkpoint (`Time.sleep` that sleeps, `isShuttingDown`,
-//! serve); a program that never reaches one keeps the default disposition. Once installed, a first
-//! signal sets the flag and a second one exits 130 (DEC-663, PENDING: the built option).
+//! serve); a program that never reaches one keeps the default disposition, and a checkpoint leaves a
+//! signal the parent ignored ignored. Once installed, a first signal sets the flag; a second within a
+//! second is the same request, a later one exits 130 (DEC-663, PENDING: the built option).
 //!
 //! Each case runs the shipped binary on both engines and sends SIGINT with the shell's `kill`
 //! builtin, after the program has written a marker file: every program installs the handler BEFORE
 //! it writes the marker, so the signal can never land before the install.
-#![cfg(unix)]
+#![cfg(all(unix, feature = "signals"))]
 
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -32,15 +33,37 @@ fn dir(tag: &str) -> PathBuf {
 /// Start `phg run [leg] main.phg` on `imports` + `body` (the text of `main`, `{marker}` replaced by the marker
 /// path) and wait until the program has written the marker.
 fn start(tag: &str, leg: &[&str], imports: &str, body: &str) -> (Child, PathBuf) {
+    launch(tag, leg, imports, body, false)
+}
+
+/// `start`, optionally with SIGINT inherited as ignored (`trap '' INT; exec phg …`, the disposition a
+/// script's `&` and `nohup` hand down). `{go}` in `body` is the path of a file the test creates.
+fn launch(
+    tag: &str,
+    leg: &[&str],
+    imports: &str,
+    body: &str,
+    ignore_int: bool,
+) -> (Child, PathBuf) {
     let d = dir(tag);
     let marker = d.join("ready");
     let src = format!(
         "{HEAD}{imports}#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{}\n}}\n",
         body.replace("{marker}", &marker.display().to_string())
+            .replace("{go}", &d.join("go").display().to_string())
     );
     let file = d.join("main.phg");
     std::fs::write(&file, src).expect("write source");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_phg"))
+    let mut cmd = if ignore_int {
+        let mut c = Command::new("sh");
+        c.arg("-c")
+            .arg("trap '' INT; exec \"$0\" \"$@\"")
+            .arg(env!("CARGO_BIN_EXE_phg"));
+        c
+    } else {
+        Command::new(env!("CARGO_BIN_EXE_phg"))
+    };
+    let mut child = cmd
         .arg("run")
         .args(leg)
         .arg(&file)
@@ -63,9 +86,13 @@ fn start(tag: &str, leg: &[&str], imports: &str, body: &str) -> (Child, PathBuf)
 }
 
 fn sigint(child: &Child) {
+    shell(&format!("kill -INT {}", child.id()));
+}
+
+fn shell(script: &str) {
     let st = Command::new("sh")
         .arg("-c")
-        .arg(format!("kill -INT {}", child.id()))
+        .arg(script)
         .status()
         .expect("run sh kill");
     assert!(st.success(), "kill -INT failed");
@@ -157,6 +184,72 @@ fn a_signal_ends_a_busy_watch_loop_that_never_sleeps() {
     }
 }
 
+/// Two signals sent back to back are one request: the loop ends and the handlers run.
+#[test]
+fn two_signals_at_once_are_one_request() {
+    for leg in legs() {
+        let (child, d) = start(
+            "pair",
+            leg,
+            TIME,
+            "    Runtime.onShutdown(function(): void { while (!File.exists(\"{go}\")) { } Output.printLine(\"cleanup\"); });\n    mutable int n = 0;\n    while (!Runtime.isShuttingDown()) {\n        if (n == 0) { File.write(\"{marker}\", \"x\"); }\n        n = 1;\n        Time.sleep(Duration.milliseconds(20));\n    }\n    Output.printLine(\"stopped\");",
+        );
+        let pid = child.id();
+        shell(&format!("kill -INT {pid}; kill -INT {pid}"));
+        // The handler waits for this file, so the process is still running when the ctrl-c thread
+        // takes the second signal: without the window that signal would exit 130 here.
+        std::thread::sleep(Duration::from_millis(500));
+        std::fs::write(d.join("go"), "x").expect("go file");
+        let (out, err, st) = finish(child, 60, "pair");
+        assert_eq!(out, "stopped\ncleanup\n", "{leg:?} stdout\nstderr:\n{err}");
+        assert_eq!(st.code(), Some(0), "{leg:?} status\nstderr:\n{err}");
+        cleanup(&d);
+    }
+}
+
+/// A signal that lands while the program is working is held: the next `Time.sleep` returns at once
+/// (DEC-498: `isShuttingDown` and `Time.sleep` read one flag), so a long sleep does not delay the exit.
+#[test]
+fn a_signal_during_work_makes_the_next_sleep_return_at_once() {
+    for leg in legs() {
+        let (child, d) = start(
+            "held",
+            leg,
+            TIME,
+            "    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    while (!File.exists(\"{go}\")) { }\n    Time.sleep(Duration.seconds(120));\n    if (Runtime.isShuttingDown()) { Output.printLine(\"stopping\"); }",
+        );
+        sigint(&child);
+        std::fs::write(d.join("go"), "x").expect("go file");
+        let (out, err, st) = finish(child, 60, "held");
+        assert_eq!(out, "stopping\n", "{leg:?} stdout\nstderr:\n{err}");
+        assert_eq!(st.code(), Some(0), "{leg:?} status\nstderr:\n{err}");
+        cleanup(&d);
+    }
+}
+
+/// A checkpoint leaves a signal the parent ignored ignored: `phg run` never caught one before, and
+/// `nohup` or a script's `&` must keep shielding the program.
+#[test]
+fn a_checkpoint_keeps_an_inherited_ignore() {
+    for leg in legs() {
+        let (child, d) = launch(
+            "ignored",
+            leg,
+            TIME,
+            "    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    while (!File.exists(\"{go}\")) { }\n    if (Runtime.isShuttingDown()) { Output.printLine(\"caught\"); } else { Output.printLine(\"ignored\"); }",
+            true,
+        );
+        sigint(&child);
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::write(d.join("go"), "x").expect("go file");
+        let (out, err, st) = finish(child, 60, "ignored");
+        assert_eq!(out, "ignored\n", "{leg:?} stdout\nstderr:\n{err}");
+        assert_eq!(st.code(), Some(0), "{leg:?} status\nstderr:\n{err}");
+        assert!(!err.contains("could not install"), "{leg:?} stderr:\n{err}");
+        cleanup(&d);
+    }
+}
+
 /// A program that never reaches a checkpoint keeps the default disposition: one SIGINT kills it by
 /// the signal, and no handler runs (DEC-497's disclosed consequence).
 #[test]
@@ -181,7 +274,7 @@ fn a_program_with_no_checkpoint_dies_by_the_signal() {
 }
 
 /// Once installed, a first signal only sets the flag — a loop that no longer checks keeps running —
-/// and a second signal ends the process with 130, so the program is never unkillable.
+/// and a second signal a second or more later ends the process with 130, so it is never unkillable.
 #[test]
 fn a_second_signal_exits_130_when_the_program_stopped_checking() {
     for leg in legs() {
@@ -193,7 +286,7 @@ fn a_second_signal_exits_130_when_the_program_stopped_checking() {
         );
         let mut child = child;
         sigint(&child);
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(1500));
         assert!(
             child.try_wait().expect("try_wait").is_none(),
             "{leg:?}: the first signal ended a program that installed the handler"

@@ -10,41 +10,96 @@
 //! Without the `signals` feature (the WASM playground has no signals) the flag exists but is never
 //! set, so callers behave exactly as they did before signals were introduced.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 
 static FLAG: OnceLock<Arc<AtomicBool>> = OnceLock::new();
 
-/// The shared shutdown flag, installing the signal handler on first call. Idempotent: every caller
-/// gets the SAME flag, so `serve`'s accept loop and an in-flight `Time.sleep` observe one signal.
-#[must_use]
-pub fn flag() -> Arc<AtomicBool> {
-    Arc::clone(FLAG.get_or_init(|| {
-        let flag = Arc::new(AtomicBool::new(false));
-        #[cfg(feature = "signals")]
-        {
-            let f = Arc::clone(&flag);
-            // `ctrlc` runs this on EVERY signal and never restores the default disposition, so the
-            // second signal must end the process itself, or a program that stopped checking the
-            // flag could not be stopped (DEC-663, PENDING: 130 = 128 + SIGINT, for every signal
-            // `ctrlc` catches). An install error is non-fatal: report, and signals keep killing.
-            if let Err(e) = ctrlc::set_handler(move || {
-                if f.swap(true, Ordering::SeqCst) {
-                    std::process::exit(130);
-                }
-            }) {
-                eprintln!("phg: could not install shutdown handler ({e}); Ctrl-C will hard-kill");
-            }
-        }
-        flag
-    }))
+/// Where the install stands: nothing tried, a checkpoint found a disposition the parent chose
+/// (an inherited ignore: `nohup`, a script's `&`) and left it, or the handler is in.
+static STATE: AtomicU8 = AtomicU8::new(UNTRIED);
+const UNTRIED: u8 = 0;
+const KEPT_PARENTS: u8 = 1;
+const INSTALLED: u8 = 2;
+
+/// A second signal this soon after the first is the same request: two signals sent back to back
+/// arrive microseconds apart, and `serve` must still drain and the handlers still run (DEC-663,
+/// PENDING: the window is a judgment, not ruled).
+#[cfg(feature = "signals")]
+const SAME_REQUEST: std::time::Duration = std::time::Duration::from_secs(1);
+
+fn the_flag() -> &'static Arc<AtomicBool> {
+    FLAG.get_or_init(|| Arc::new(AtomicBool::new(false)))
 }
 
-/// Install the handler: the cooperative checkpoints call this (DEC-497) — a `Time.sleep` that
-/// really sleeps, `Runtime.isShuttingDown` (DEC-498) and `serve`. A program that never reaches one
-/// keeps the default disposition, so a signal kills it as it always did.
+/// The shared shutdown flag, for `serve`, which installs over whatever the parent set (as it always
+/// did). Idempotent: every caller gets the SAME flag, so `serve`'s accept loop and an in-flight
+/// `Time.sleep` observe one signal.
+#[must_use]
+pub fn flag() -> Arc<AtomicBool> {
+    install_with(true);
+    Arc::clone(the_flag())
+}
+
+/// Install the handler from a cooperative checkpoint (DEC-497): a `Time.sleep` that really sleeps
+/// or `Runtime.isShuttingDown` (DEC-498). A program that never reaches one keeps the default
+/// disposition, so a signal kills it as it always did; and a signal the parent chose to ignore stays
+/// ignored, because `phg run` never caught one before.
 pub fn install() {
-    let _ = flag();
+    install_with(false);
+}
+
+/// Serializes the install: two threads reaching their first checkpoint together must not both call
+/// `ctrlc` (the loser's `MultipleHandlers` would read as a parent's disposition).
+static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn install_with(overwrite: bool) {
+    if STATE.load(Ordering::SeqCst) == INSTALLED {
+        return;
+    }
+    let _guard = INSTALL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let state = STATE.load(Ordering::SeqCst);
+    if state == INSTALLED || (state == KEPT_PARENTS && !overwrite) {
+        return;
+    }
+    let flag = Arc::clone(the_flag());
+    #[cfg(feature = "signals")]
+    {
+        // `ctrlc` runs this on EVERY signal and never restores the default disposition, so a later
+        // signal must end the process itself, or a program that stopped checking the flag could not
+        // be stopped (DEC-663, PENDING: 130 = 128 + SIGINT, for every signal `ctrlc` catches).
+        let mut first: Option<std::time::Instant> = None;
+        let handler = move || match first {
+            None => {
+                first = Some(std::time::Instant::now());
+                flag.store(true, Ordering::SeqCst);
+            }
+            Some(at) if at.elapsed() < SAME_REQUEST => {}
+            Some(_) => std::process::exit(130),
+        };
+        let done = if overwrite {
+            ctrlc::set_handler(handler)
+        } else {
+            ctrlc::try_set_handler(handler)
+        };
+        let next = match done {
+            Ok(()) => INSTALLED,
+            // A disposition the parent set is the parent's choice; a checkpoint leaves it alone.
+            Err(ctrlc::Error::MultipleHandlers) if !overwrite => KEPT_PARENTS,
+            Err(e) => {
+                eprintln!("phg: could not install shutdown handler ({e}); a signal will hard-kill");
+                INSTALLED
+            }
+        };
+        STATE.store(next, Ordering::SeqCst);
+    }
+    #[cfg(not(feature = "signals"))]
+    {
+        let _ = flag;
+        STATE.store(INSTALLED, Ordering::SeqCst);
+    }
 }
 
 /// Has the process been signalled to stop? Cheap enough to poll inside a sleep loop.
