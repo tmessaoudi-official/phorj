@@ -3,6 +3,7 @@
 
 mod basics;
 mod calls;
+mod calls_ufcs;
 mod casing;
 mod casting;
 mod collection_consts;
