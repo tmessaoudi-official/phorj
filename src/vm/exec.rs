@@ -579,7 +579,8 @@ impl<'a> Vm<'a> {
                 ) {
                     Ok(pos) => set[pos].1,
                     Err(e) => {
-                        let name = &self.program.functions[set[0].1].name;
+                        let full = &self.program.functions[set[0].1].name; // STATIC-OVERLOAD-FAULT-NAME:
+                        let name = full.rsplit("::").next().unwrap_or(full); // `Class::m` names `m`
                         return Err(match e {
                             crate::dispatch::SelectErr::Ambiguous => {
                                 format!("ambiguous overloaded call to `{name}`")

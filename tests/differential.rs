@@ -13393,6 +13393,15 @@ function g(string? x): string { return "string?"; }
 function h(Animal a, Animal b): string { return "AA"; }
 function h(Dog d, Animal a): string { return "DA"; }
 function h(Animal a, Dog d): string { return "AD"; }
+function k(int a, int? b): string { return "k1"; }
+function k(int? a, int b): string { return "k2"; }
+class Clinic {
+  constructor() {}
+  function see(Animal a, Dog d): string { return "AD"; }
+  function see(Dog d, Animal a): string { return "DA"; }
+  static function file(Animal a, Dog d): string { return "sAD"; }
+  static function file(Dog d, Animal a): string { return "sDA"; }
+}
 "#;
     agree_out_php(
         &format!(
@@ -13400,12 +13409,26 @@ function h(Animal a, Dog d): string { return "AD"; }
 function main(): void {{
   Output.printLine(f(new Animal(), new Dog()) + f(new Dog(), new Cat()));
   Output.printLine(h(new Dog(), new Cat()) + h(new Cat(), new Dog()) + h(new Cat(), new Cat()));
+  Output.printLine(k(5, null) + k(null, 5));
+  Clinic c = new Clinic();
+  Output.printLine(c.see(new Animal(), new Dog()) + Clinic.file(new Dog(), new Animal()));
 }}"
         ),
-        "ADDA\nDAADAA\n",
+        "ADDA\nDAADAA\nk1k2\nADsDA\n",
         "resolvable overloaded calls",
     );
-    for call in ["f(new Dog(), new Dog())", "g(5)", "h(new Dog(), new Dog())"] {
+    // `g(5)` is not a true ambiguity: only `g(int?)` fits `5`'s static type. It faults because an
+    // optional parameter dispatches as "any value" (UNION-OVERLOAD-NULL-DISPATCH, SLICE-STATE); the
+    // fix of that row turns this call into `int?` on every leg, and this case moves to the
+    // resolvable program above. `k(5, 5)` is a true ambiguity: both overloads fit.
+    for call in [
+        "f(new Dog(), new Dog())",
+        "g(5)",
+        "h(new Dog(), new Dog())",
+        "k(5, 5)",
+        "new Clinic().see(new Dog(), new Dog())",
+        "Clinic.file(new Dog(), new Dog())",
+    ] {
         let src = format!(
             "{classes}#[Entry(kind: EntryKind.Cli)]
 function main(): void {{
