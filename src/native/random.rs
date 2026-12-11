@@ -47,9 +47,14 @@ fn step(state: &mut u64) -> u64 {
 
 /// Advance the global generator and return the raw value masked to a non-negative `i64` (`< 2^63`).
 fn advance() -> i64 {
+    advance_raw() & i64::MAX
+}
+
+/// Advance the global generator and return the whole 64-bit step as a signed `i64` (any value but 0:
+/// xorshift64 never reaches the zero state). PHP's `__phorj_rng_step()` returns the same int.
+fn advance_raw() -> i64 {
     let mut g = RANDOM_STATE.write().unwrap_or_else(|e| e.into_inner());
-    let raw = step(&mut g);
-    (raw & (i64::MAX as u64)) as i64
+    step(&mut g) as i64
 }
 
 fn random_seed(args: &[Value], _: &mut String) -> Result<Value, String> {
@@ -100,10 +105,25 @@ fn random_int_between(args: &[Value], _: &mut String) -> Result<Value, String> {
             if hi < lo {
                 return Err("Random.intBetween: hi must be >= lo".into());
             }
-            // `hi - lo + 1` fits in i128 to avoid overflow on an extreme span, then back to i64.
-            let span = (i128::from(*hi) - i128::from(*lo) + 1) as i64;
-            let r = advance() % span;
-            Ok(Value::Int(lo + r))
+            // Three spans, mirrored by `__phorj_rng_int_between` (RANDOM-FULL-RANGE-PANIC: the span used
+            // to be cast to an i64, zero for the whole int range and negative above 2^63, which panicked
+            // or never reached `hi`):
+            match hi.checked_sub(*lo) {
+                // At most 2^63 - 1 values: the masked 63-bit draw modulo the span, the sequence it has
+                // always produced.
+                Some(d) if d < i64::MAX => Ok(Value::Int(lo + advance() % (d + 1))),
+                // Exactly 2^63 values: the masked draw itself (what `% 2^63` gives), in range.
+                Some(_) => Ok(Value::Int(lo + advance())),
+                // More than 2^63 values, over half of all ints: draw whole 64-bit steps until one lands
+                // in `[lo, hi]`. Uniform, fewer than two draws on average, and no arithmetic to overflow
+                // (0 is never drawn, a 2^-64 bias).
+                None => loop {
+                    let x = advance_raw();
+                    if (*lo..=*hi).contains(&x) {
+                        return Ok(Value::Int(x));
+                    }
+                },
+            }
         }
         _ => Err("Random.intBetween expects (int, int)".into()),
     }

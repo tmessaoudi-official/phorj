@@ -929,10 +929,18 @@ impl Transpiler {
             self.line("return ((__phorj_rng_step() & PHP_INT_MAX) >> 10) / 9007199254740992.0;");
             self.indent -= 1;
             self.line("}");
+            // The three spans of the Rust kernel (`src/native/random.rs`). `$hi - $lo` overflows to a
+            // float above PHP_INT_MAX, so it is only tested with `is_int`, never used as a modulus.
             self.line("function __phorj_rng_int_between($lo, $hi) {");
             self.indent += 1;
-            self.line("$span = $hi - $lo + 1;");
-            self.line("return $lo + ((__phorj_rng_step() & PHP_INT_MAX) % $span);");
+            self.line(
+                "if ($hi < $lo) { throw new \\RuntimeException('Random.intBetween: hi must be >= lo'); }",
+            );
+            self.line("$d = $hi - $lo;");
+            self.line("if (is_int($d) && $d < PHP_INT_MAX) { return $lo + ((__phorj_rng_step() & PHP_INT_MAX) % ($d + 1)); }");
+            self.line("if (is_int($d)) { return $lo + (__phorj_rng_step() & PHP_INT_MAX); }");
+            self.line("do { $x = __phorj_rng_step(); } while ($x < $lo || $x > $hi);");
+            self.line("return $x;");
             self.indent -= 1;
             self.line("}");
         }

@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Random.intBetween` over more than half the int range (RANDOM-FULL-RANGE-PANIC)
+
+`Random.intBetween(MIN, MAX)` panicked the tree-walker and the VM (the span was cast to an `i64`, which
+is zero for the whole range), and a span above 2^63 such as `[-1, MAX]` could never return `hi`. The
+transpiled PHP overflowed the same span to a float, printed a cast warning and died on a modulo by
+zero, and it had no `hi < lo` check. Every leg now draws whole 64-bit steps until one lands in range
+for a span of more than 2^63 values, takes the masked draw itself for exactly 2^63 values, and keeps
+`lo + draw % span` below that, so every seeded sequence that worked before is unchanged; only the
+sequences of spans above 2^63 change. The PHP leg throws the native's `hi must be >= lo` message.
+
 ### Fixed — a struct pattern over a field a constructor has not set yet faults on every leg (INIT-READ-VIA-STRUCT-PATTERN)
 
 A method the constructor calls that matches `this` against `R { x: a } => a` printed the `default`
