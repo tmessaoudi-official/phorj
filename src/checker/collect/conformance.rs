@@ -195,6 +195,12 @@ impl Checker {
                                 );
                             }
                             Some(have) => {
+                                // DEC-676: an interface method is never return-overloaded.
+                                if super::override_sigs::is_return_overloaded(have) {
+                                    let (cn, span) = (&c.name, c.span);
+                                    self.err_return_overload_implements(cn, mname, iface, span);
+                                    continue;
+                                }
                                 if !self.sig_conforms(have, sig) {
                                     self.err_coded(
                                         c.span,

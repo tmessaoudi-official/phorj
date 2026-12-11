@@ -4,7 +4,7 @@
 //! parameter the `Ty::Error` wildcard, and `assignable_with` binds a wildcard argument to any
 //! concrete one. So `var b = new Bag(); Bag<int> c = b; Bag<float> d = b;` checked clean, the one
 //! instance was then used at two types, and the three legs did three different things. Two rules
-//! close it:
+//! close it, and a third keeps a merge from re-opening it:
 //!
 //! * A generic CLASS construction takes an un-inferred parameter from the declared type of the
 //!   position it is written in (`Bag<int> b = new Bag();`, a `return`, a concrete parameter, a field
@@ -16,7 +16,17 @@
 //!   immutable `var r = new Success(1);` stays allowed: the enum value never changes and holds no
 //!   value of the missing argument, so reading it at two instantiations is unobservable.
 //!
-//! Both are `E-GENERIC-UNINFERRED` (the code's name is PENDING with the developer, DEC-668).
+//! * Every merge of two types (match arms, an `if` expression, list and map literals, a generic
+//!   binding, `??`) takes the concrete argument where one side holds the wildcard
+//!   ([`fill_wildcards`]), so `[new None(), new Some("x")]` is a `List<Opt<string>>`, never a
+//!   `List<Opt<?>>` that a later `Opt<int>` slot would accept.
+//!
+//! The first two are `E-GENERIC-UNINFERRED` (the code's name RULED by DEC-668, which also admits an
+//! explicit `new Bag<int>()`, queued as GENERIC-NEW-EXPLICIT-ARGS). Until that lands, a
+//! construction nested in another generic construction's argument (`Cell<Bag<int>> c = new
+//! Cell(new Bag());`) is refused: the outer parameter is still being inferred, so it gives the
+//! inner one nothing to take; so is one passed to a generic function or native
+//! (`bags.append(new Bag())`), whose parameter is its own `T`, not a declared type.
 
 use super::*;
 

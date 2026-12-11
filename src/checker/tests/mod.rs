@@ -52,6 +52,7 @@ mod parent_dispatch;
 mod pipes;
 mod property_hooks;
 mod reflect;
+mod return_overload_override;
 mod secret;
 mod shadowing;
 mod static_methods;

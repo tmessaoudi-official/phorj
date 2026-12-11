@@ -18,6 +18,31 @@ impl Checker {
         child: &[FnSig],
         parent: &[FnSig],
     ) -> bool {
+        // DEC-676 (RETURN-OVERLOAD-OVERRIDE-BYPASSED): a return-overload set is dispatched by the
+        // return its call site selects, under one mangled name per member; a plain method by its
+        // name alone. So neither stands in for the other across an override: a call through `anc`
+        // reached `anc`'s own body on every leg instead of this one.
+        let (ro_child, ro_parent) = (is_return_overloaded(child), is_return_overloaded(parent));
+        if ro_child != ro_parent {
+            let (here, there) = if ro_child {
+                ("is", "is not")
+            } else {
+                ("is not", "is")
+            };
+            self.err_coded(
+                span,
+                format!(
+                    "method `{name}` {here} return-overloaded here but `{anc}`'s `{name}` {there}; a \
+                     call through `{anc}` would not reach this body"
+                ),
+                "E-OVERRIDE-SIG",
+                Some(format!(
+                    "declare `{name}` the same way on both sides, or give the return-overloaded set \
+                     another name"
+                )),
+            );
+            return false;
+        }
         if let ([cs], [ps]) = (child, parent) {
             if cs.type_params.is_empty() && ps.type_params.is_empty() {
                 return self.check_simple_override(name, span, anc, cs, ps);
@@ -69,6 +94,28 @@ impl Checker {
             );
         }
         clean
+    }
+
+    /// DEC-676: a class's return-overload set named `mname` against interface `iface`'s single
+    /// method of that name: a call through `iface` is dispatched by name and would not reach the set.
+    pub(super) fn err_return_overload_implements(
+        &mut self,
+        class: &str,
+        mname: &str,
+        iface: &str,
+        span: Span,
+    ) {
+        self.err_coded(
+            span,
+            format!(
+                "class `{class}` method `{mname}` is return-overloaded, but interface `{iface}` \
+                 declares it once; a call through `{iface}` would not reach it"
+            ),
+            "E-OVERRIDE-SIG",
+            Some(format!(
+                "declare one `{mname}` for `{iface}`, or give the return-overloaded set another name"
+            )),
+        );
     }
 
     /// Whether child overload `c` accepts every call parent overload `p` accepts: the same arity, and
@@ -200,4 +247,15 @@ impl Checker {
         }
         clean
     }
+}
+
+/// A return-overload set (M-RT S2.2): two or more signatures with the same parameters and pairwise
+/// distinct returns, the rule `finalize_method_overloads` mangles by.
+pub(super) fn is_return_overloaded(set: &[FnSig]) -> bool {
+    set.len() >= 2
+        && set.iter().all(|s| s.params == set[0].params)
+        && set
+            .iter()
+            .enumerate()
+            .all(|(i, s)| set[..i].iter().all(|t| t.ret != s.ret))
 }

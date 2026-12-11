@@ -1,7 +1,8 @@
 //! Checker tests: GENERIC-WILDCARD-ALIAS. A type argument nothing names used to be the wildcard,
 //! which binds to any argument, so one `new Bag()` could be used as a `Bag<int>` and a
 //! `Bag<float>` and the three legs did three different things. A class construction now takes it
-//! from the position's declared type or is refused; a `var` cannot take a type that holds one.
+//! from the position's declared type or is refused; a `var` cannot take a type that holds one; and a
+//! merge (match, `if`, literals, a generic binding, `??`) takes the concrete argument over it.
 
 use super::support::*;
 
@@ -122,6 +123,9 @@ fn a_merge_takes_the_concrete_argument_not_the_wildcard() {
         // the wildcard under an optional, merged with an optional and with a plain value
         "function main(): void { Opt<int>? q = [maybe(new None()), maybe(new Some(\"x\"))][0]; }",
         "function main(): void { Opt<int>? q = [maybe(new None()), new Some(\"x\")][0]; }",
+        // `??` merges its two sides too: a plain default, then an optional one
+        "function main(): void { Opt<int> q = maybe(new None()) ?? new Some(\"x\"); }",
+        "function main(): void { Opt<int>? q = maybe(new None()) ?? maybe(new Some(\"x\")); }",
     ] {
         let c = codes(body);
         assert!(
@@ -142,6 +146,8 @@ fn a_merge_takes_the_concrete_argument_not_the_wildcard() {
         "function main(): void { Opt<int> q = pick(new None(), new Some(2)); }",
         "function main(): void { var q = pick(new Some(2), new None()); }",
         "function main(): void { Cell<Opt<int>> c = new Cell(new None()); Opt<int> q = c.swap(new Some(2)); }",
+        "function main(): void { Opt<int> q = maybe(new None()) ?? new Some(2); }",
+        "function main(): void { Opt<int>? q = maybe(new Some(2)) ?? maybe(new None()); }",
     ] {
         let c = codes(body);
         assert!(c.is_empty(), "expected clean for {body:?}, got {c:?}");

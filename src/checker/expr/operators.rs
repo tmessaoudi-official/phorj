@@ -158,8 +158,12 @@ impl Checker {
                     Ty::Null => r.clone(), // `null ?? b` is always `b`
                     Ty::Optional(inner) => {
                         let inner = (**inner).clone();
+                        // Either side may hold the `Ty::Error` wildcard (`maybe(new None())` is an
+                        // `Opt<?>?`): the result takes the other side's argument there, as every
+                        // merge does (GENERIC-WILDCARD-ALIAS, `calls::fill_wildcards`).
                         if self.ty_assignable(&r, &inner) {
-                            inner // `a ?? b` yields the unwrapped `T` when the default is a `T`
+                            // `a ?? b` yields the unwrapped `T` when the default is a `T`
+                            super::calls::fill_wildcards(inner, &r)
                         } else {
                             if !self.ty_assignable(&r, &Ty::Optional(Box::new(inner.clone()))) {
                                 self.err(
@@ -167,7 +171,12 @@ impl Checker {
                                 format!("`??` default of type `{r}` is not compatible with `{inner}?`"),
                             );
                             }
-                            Ty::Optional(Box::new(inner)) // both sides optional → stays `T?`
+                            let r_inner = match &r {
+                                Ty::Optional(x) => (**x).clone(),
+                                other => other.clone(),
+                            };
+                            // both sides optional → stays `T?`
+                            Ty::Optional(Box::new(super::calls::fill_wildcards(inner, &r_inner)))
                         }
                     }
                     other => self.err(

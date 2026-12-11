@@ -3473,7 +3473,7 @@ Dynamic multiple dispatch over free functions and class methods ships and is byt
   context — a bare method overload call is `E-OVERLOAD-NO-CONTEXT` even at a typed binding/`return`
   (no C2 sink for methods yet); a **single declaring class** only — a return-overloaded method
   overridden across an `extends`/interface hierarchy (a base-typed receiver resolving the mangled name
-  through a subclass) is not yet handled and is a follow-up (**Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** it is not refused: it checks clean and runs the BASE body on every leg, RETURN-OVERLOAD-OVERRIDE-BYPASSED); and a return-overloaded method on a
+  through a subclass) is handled as follows since 2026-12-10 (DEC-676): a set overriding or implementing a single method, or a single method overriding a set, is `E-OVERRIDE-SIG` (it used to check clean and run the BASE body on every leg, RETURN-OVERLOAD-OVERRIDE-BYPASSED); a full set overriding a full set works; and a return-overloaded method on a
   *generic* class works for concrete-return members (the type param is substituted at the selector) but
   a member returning the bare class param is not selectable; (2) **C2 sink-widening is partial** — a *typed
   binding* and a *`return`* now resolve a selector-less call from their declared type, but the remaining
@@ -3574,7 +3574,10 @@ type argument (`instanceof Box<int>` ≡ `instanceof Box`). These refinements ar
   type of the place the value goes (`Bag<int> b = new Bag();`, a `return`, a parameter, a field, an
   assignment target), or is refused with `E-GENERIC-UNINFERRED` (since 2026-12-10,
   GENERIC-WILDCARD-ALIAS); a generic function's parameter is not a declared type, so
-  `wrap(new Bag())` is refused too. Whether `new Bag<int>()` should parse is PENDING as DEC-668.
+  `wrap(new Bag())` is refused too, and so is a construction nested in another generic construction's
+  argument (`Cell<Bag<int>> c = new Cell(new Bag());`: the outer parameter is still being inferred) and
+  one passed to a generic native (`bags.append(new Bag())`, whose parameter is the native's own `T`).
+  DEC-668 (2026-12-10) admits `new Bag<int>()`, which lifts both; queued as GENERIC-NEW-EXPLICIT-ARGS.
 - **Generic enums** (`enum Option<T>` / `enum Result<T, E>`) ship, with the same scope as generic
   classes: `package Main`-only, inference-only construction (no `Some<int>(7)` explicit-argument form —
   use an annotation, `Option<int> n = None();`), invariant, no bounds, no generic *enum methods* (enums
