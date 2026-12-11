@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Documented — share-nothing `phg serve` workers, with a measured example (plan row R4)
+
+`examples/web/README.md` § "Share-nothing workers" and the example project `examples/web/shared-state/`: a handler that blocks holds only its own worker while the others answer, and state every request must see lives in one file, read and written under `FileSystem.withLock` on every request. With two workers a request answered in 0.6 ms while another ran a 10 s child process, and both saw the same store; with one worker it waited 9.5 s. A static restarts on every request; an object the handler captured lives with its worker (PENDING as DEC-706). `tests/serve_share_nothing.rs` keeps the order on both engines.
+
 ### Fixed — a native call's PHP evaluates each argument once, in written order (DEC-643)
 
 In the default build, twenty-six native emitters besides the `Core.Native.Database` and `Session` stubs placed their arguments in another order than the call wrote them, named one twice, or named one

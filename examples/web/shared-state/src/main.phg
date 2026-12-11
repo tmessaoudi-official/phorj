@@ -1,0 +1,39 @@
+// The CLI entry of the shared-state example: the routes of `Demo.Tally` driven over canned requests,
+// with no socket, so the store logic stays byte-identity-gated on both backends AND through real PHP.
+// The served form is `../serve.phg` (a separate unit, because a file calling `Http.serve` does not
+// transpile: `E-TRANSPILE-SERVE`).
+//
+// The test corpus runs examples concurrently, so everything that mutates the store runs inside one
+// outer lock (`serial`) and the store is reset by content, not deleted: concurrent runs serialize and
+// print the same lines.
+package Main;
+
+import Core.Output;
+import Core.Bytes;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.Http.Request;
+import Demo.Tally;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function show(string path, string store): void {
+    string body = Bytes.toString(Tally.handle(Request.fake("GET", path), store).body) ?? "(binary)";
+    Output.printLine("GET {path} -> {body}");
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    try {
+        string tmp = FileSystem.tempDir();
+        string serial = "{tmp}/phorj-shared-state-example-serial.lock";
+        string store = "{tmp}/phorj-shared-state-example-cli.txt";
+        discard FileSystem.withLock(
+            serial,
+            function(): int throws FileSystemError { FileSystem.writeText(store, "")?; show("/hit", store); show("/hit", store); show("/count", store); return 0; }
+        );
+    } catch (FileSystemError e) {
+        Output.printLine("unexpected: {e.message}");
+    }
+}

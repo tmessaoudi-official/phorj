@@ -42,7 +42,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - **R4** Document the share-nothing answer to G4 in the serve docs, with a synthetic example: each worker keeps its
   own handler, so shared state lives in files, re-read under `withLock` per request. Acceptance (from the port):
   during a 10 s `Process.runWith`, a second request answers in under 100 ms with `workers` ≥ 2, and both see the
-  same store. Measure it before writing the claim.
+  same store. Measure it before writing the claim. BUILT 2026-12-11: `examples/web/README.md` § "Share-nothing workers", `examples/web/shared-state/`, `tests/serve_share_nothing.rs`; measured 0.6 ms for the second request during a 10 s `Process.runWith` at `workers: 2` (9.5 s at one worker), both seeing the same store. A captured object lives with its worker: DEC-706 PENDING.
 - **R5** Built-binary role (DEC-653): Web-only serves, Cli-only runs, both need `phg build --role web|cli`.
   Linux first, then Windows.
 - **R6** Port 0 + `req.localPort` (DEC-655, BUILT 2026-12-10: `ServeConfig(port: 0)` is legal, the banner names

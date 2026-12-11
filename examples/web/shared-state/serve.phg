@@ -1,0 +1,58 @@
+// The SERVED form of the shared-state example — `phg serve examples/web/shared-state/serve.phg`.
+//
+// A slow request must not hold up the others (G4). `phg serve` answers that with workers, not with
+// async code: each worker is an OS thread running its own copy of the program, so a handler that
+// blocks (here a child process, `/slow?s=10`) blocks only its own worker while the others keep
+// answering. With `workers: 1` there is one thread and the next request waits behind the slow one.
+//
+// Nothing is shared between workers but what lives outside the program: the store file, read and
+// written under its lock on every request (`Demo.Tally`). `/hit` on one worker during a `/slow` on
+// another is counted, and `/slow` reads the count after its wait, so its answer includes that hit.
+// `/slow` waits at most 20 s, under the 30 s connection timeout.
+package Main;
+
+import Core.Http;
+import Core.Http.Request;
+import Core.Http.Response;
+import Core.Http.ServeConfig;
+import Core.String;
+import Core.Process;
+import Core.Process.ProcessOptions;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Demo.Tally;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function slow(Request req, string store): Response {
+    string seconds = req.query.getOrDefault("s", "10");
+    if (var n = String.parseInt(seconds)) {
+        if (n < 0 || n > 20) {
+            return Response.text(400, "s must be 0..20");
+        }
+        discard Process.runWith("sleep", ["{n}"], new ProcessOptions(timeout: 25));
+        return Tally.handle(Request.fake("GET", "/count"), store);
+    }
+    return Response.text(400, "s must be a number");
+}
+
+function route(Request req, string store): Response {
+    if (req.path == "/slow") {
+        return slow(req, store);
+    }
+    return Tally.handle(req, store);
+}
+
+// When `tempDir` fails, nothing registers and `phg serve` refuses at startup.
+#[Entry(kind: EntryKind.Web)]
+function web(): void {
+    try {
+        string store = "{FileSystem.tempDir()}/phorj-shared-state-example.txt";
+        Http.serve(
+            new ServeConfig(port: 3000, workers: 2, timeout: 30),
+            function(Request req): Response { return route(req, store); }
+        );
+    } catch (FileSystemError e) {
+    }
+}

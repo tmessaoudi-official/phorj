@@ -28,6 +28,7 @@ picks a file named `main.phg`.
 | `json-api/` | **`Core.Json` + `Core.Http`** — POST a JSON array, get `{"count": N, "sum": S}` back; a non-array body is a 400 whose body is itself JSON. `src/` holds the endpoint, `serve.phg` serves it. |
 | `router.phg` | **W2** — a static exact-match router: a `List<Route>` table + linear `(method, path)` scan → a `Handler` enum tag → exhaustive `match` dispatch. Pure Phorj, no new language feature. |
 | `server/` | **W4** — the full served app: `Core.Http` parse/serialize + W2 routing, over three files. `src/Acme/Routing/` is the route table and dispatch (this example's actual contribution); `src/main.phg` drives the whole pipe over canned wire requests and keeps its PHP leg; `serve.phg` is what `phg serve` runs. `server.php` is the `php -S` front-controller that calls the SAME transpiled code. |
+| `shared-state/` | **Share-nothing workers** (plan row R4) — a slow route (`/slow?s=N` runs `sleep N` in a child process) beside a store every request sees: one file, read and written under its lock (`FileSystem.withLock`) on every request, in `src/Demo/Tally/`. `src/main.phg` drives the store over canned requests (PHP-gated); `serve.phg` serves it with two workers. See § "Share-nothing workers" below. |
 | `response-builders.phg` | **DEC-220 S2** — the `Response` builders (the browser-bound sink of the 3-sink output system): `Response.html/json/text` constructors + immutable chainable `.status(n)`/`.withHeader(k,v)`/`.withCookie(k,v)`, plus the raw `new Response(status, body, lines)` (its lines are checked for CR/LF/NUL in `serialize()` — not for leading whitespace or a duplicate `Content-Length`, see KNOWN_ISSUES § RICHREQ-2026-07-24, item 4, and DEC-568; an empty list ends the head with one blank line). Headers-before-body is structural (Response is a value), so PHP's "headers already sent" is impossible. Pure value construction ⇒ byte-identical on both backends and real PHP. |
 | `password-verify.phg` | **`Core.Cryptography`** — verify a password against a committed Argon2id PHC hash. Deterministic ⇒ byte-identity-gated; the non-deterministic `hashPassword` is documented below. |
 
@@ -154,9 +155,43 @@ $ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/missing
 ```
 
 **Concurrency (`--workers N`):** the server runs a bounded OS-thread pool by default (one request per
-worker, each with its own `Rc` value heap — values never cross threads, and the immutable program is
-shared via `Arc`); `--workers 1` keeps the single-threaded path. The same *unchanged*
-`(Request) => Response` contract holds on every worker.
+worker, each with its own `Rc` value heap — values never cross threads; the checked program is shared
+via `Arc` and each worker compiles its own bytecode from it, as **Backend** above says); `--workers 1`
+keeps the single-threaded path. The same *unchanged* `(Request) => Response` contract holds on every
+worker.
+
+**Share-nothing workers: slow requests and shared state (`shared-state/`).** A handler that blocks
+(a child process, a slow file, a remote call) blocks only the worker running it; the other workers keep
+answering. There is no async code to write: the pool is the answer. What workers do NOT give you is
+shared memory, and three things follow:
+
+- A static is set again on every request: `mutable static int hits` answers `1` on every request, on
+  every worker (the per-request re-seed the serve design pins; once per worker instead is PENDING as
+  DEC-695).
+- An object the handler captured lives as long as its worker, so it keeps counting, but each worker
+  has its own: with two workers, successive requests answered `1 2 2 3`, two separate counts (whether this should stay is PENDING
+  as DEC-706).
+- State every request must see lives outside the program. `shared-state/` keeps it in one file and
+  reads and writes it under that file's lock (`FileSystem.withLock`) on every request, so a
+  read-modify-write never interleaves and a worker sees another worker's write on its next request.
+
+```console
+$ phg serve examples/web/shared-state/serve.phg --address 127.0.0.1:8080
+$ curl -s 'http://127.0.0.1:8080/slow?s=10' &    # one worker runs `sleep 10`
+$ curl -s http://127.0.0.1:8080/hit               # answered by the other worker at once
+hits=1
+hits=1                                            # /slow, 10 s later: it re-reads the store
+```
+
+Measured 2026-12-11 on the release binary: with `workers: 2`, `/hit` answered in 0.6 ms while a
+10 s `/slow` ran, and `/slow` then answered `hits=1`; with `--workers 1` the same `/hit` waited 9.5 s
+and `/slow` answered `hits=0`. Sixty concurrent `/hit` on four workers answered exactly `1` to `60`,
+each once. A kept-alive idle connection does not hold a worker (a `/hit` beside one idle connection
+and one `/slow` answered in 10 ms). The bound: N workers all running a blocking handler make the next
+request wait (a client that sends its request slowly holds a worker the same way: SERVE-SLOW-REQUEST-HOLDS-WORKER,
+PENDING as DEC-642). `tests/serve_share_nothing.rs` keeps the order (not the timing) on both engines, and
+the one-worker control. `src/main.phg` drives the same store logic over canned requests, so it stays
+byte-identical on both backends and through real PHP.
 
 `server/src/main.phg` exercises the same pipe on canned `b"…"` requests, so the LOGIC stays
 byte-identical on both backends and through real PHP. The socket path — and `serve.phg` itself —

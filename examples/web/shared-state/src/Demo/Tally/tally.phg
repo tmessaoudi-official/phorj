@@ -1,0 +1,49 @@
+// The shared store and the routes over it, in their own package so BOTH entries can import it: the
+// CLI entry (`../../main.phg`) drives them over canned requests on every leg, PHP included, and the
+// served entry (`../../../serve.phg`) hands them to `Http.serve`.
+//
+// Share-nothing (G4 of the first-real-app readiness plan, row R4): every `phg serve` worker keeps its
+// own copy of the program and its own values, so a value one worker holds is invisible to another.
+// State that every request must see lives OUTSIDE the program, here in one file, and every read and
+// write of it happens under that file's lock (`FileSystem.withLock`), per request. A second worker
+// then sees the first one's write on its next request, and a read-modify-write cannot interleave.
+package Demo.Tally;
+
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.Http.Request;
+import Core.Http.Response;
+
+// One `x` is appended per hit, so the count is the file's size: the read-back sits inside the same
+// lock as the write, which is the whole point.
+function bump(string store): int throws FileSystemError {
+    return FileSystem.withLock(
+        store,
+        function(): int throws FileSystemError { FileSystem.appendText(store, "x")?; return FileSystem.size(store)?; }
+    )?;
+}
+
+function count(string store): int throws FileSystemError {
+    return FileSystem.withLock(
+        store,
+        function(): int throws FileSystemError { return FileSystem.size(store)?; }
+    )?;
+}
+
+function handle(Request req, string store): Response {
+    try {
+        if (req.path == "/hit") {
+            return Response.text(200, "hits={bump(store)}");
+        }
+        if (req.path == "/count") {
+            return Response.text(200, "hits={count(store)}");
+        }
+        return Response.text(
+            200,
+            "shared-state demo: /hit adds one, /count reads, /slow?s=N waits N seconds"
+        );
+    } catch (FileSystemError e) {
+        return Response.text(500, "store unavailable");
+    }
+}
