@@ -162,13 +162,22 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              silently overwrite the first. Rename one, or remove the redundant declaration.\n"
         }
         "E-OVERRIDE-SIG" => {
-            "E-OVERRIDE-SIG — an overriding method's return type is not compatible with the parent's.\n\n\
-             An override must be substitutable for the method it replaces: its return type has to be\n\
-             the overridden return type or a subtype of it (covariance). Returning a wider or unrelated\n\
-             type (`Sub.k(): string` overriding `Base.k(): int`) would let a call typed by the parent\n\
-             receive the wrong runtime value — and transpiled PHP would fatal on the incompatible\n\
-             signature. Make the override return the parent's type, or a subtype of it. (Parameter\n\
-             variance and overloaded/generic overrides are documented deferrals — see KNOWN_ISSUES.)\n"
+            "E-OVERRIDE-SIG — an overriding method does not accept every call the overridden one accepts.\n\n\
+             A call is checked against the receiver's declared type and runs the subclass's method, so\n\
+             an override must be substitutable for the method it replaces:\n\
+             - its return type is the overridden return type or a subtype of it (covariance);\n\
+             - it takes the same number of parameters (a call through the parent passes exactly that\n\
+               many; defaults are filled from the parent's signature, so an extra defaulted parameter\n\
+               is never passed either);\n\
+             - each parameter accepts the overridden parameter's type (contravariance: wider is fine,\n\
+               narrower is not);\n\
+             - when the parent overloads the name, the override answers every one of its overloads,\n\
+               because a class that declares the name replaces the whole inherited overload set;\n\
+             - a generic parameter stays generic, and a trait's `abstract function` is answered the\n\
+               same way by the class that uses the trait.\n\
+             `Sub.m(int a, int b)` overriding `Base.m(int a)` would run with a missing argument, and\n\
+             transpiled PHP refuses the class declaration. Keep the overridden signature, or give the\n\
+             new form another name.\n"
         }
         "E-UFCS-AMBIGUOUS" => {
             "E-UFCS-AMBIGUOUS — a UFCS method-style call matches more than one native.\n\n\

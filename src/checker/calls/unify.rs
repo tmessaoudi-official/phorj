@@ -110,32 +110,3 @@ impl Checker {
         ok
     }
 }
-
-/// Does `ty` hold the `Ty::Error` wildcard anywhere? Exhaustive over `Ty`, so a new container cannot
-/// fall through unnoticed (the catch-all in `ty_has_param` misses `FixedList`, review F14).
-fn ty_has_error(ty: &Ty) -> bool {
-    match ty {
-        Ty::Error => true,
-        Ty::List(e) | Ty::Set(e) | Ty::Optional(e) | Ty::FixedList(e, _) => ty_has_error(e),
-        Ty::Map(k, v) => ty_has_error(k) || ty_has_error(v),
-        Ty::Function(ps, r, es) => {
-            ps.iter().any(ty_has_error) || ty_has_error(r) || es.iter().any(ty_has_error)
-        }
-        Ty::Named(_, ts) | Ty::Tuple(ts, _) | Ty::Union(ts) | Ty::Intersection(ts) => {
-            ts.iter().any(ty_has_error)
-        }
-        Ty::Int
-        | Ty::Float
-        | Ty::Decimal
-        | Ty::Bool
-        | Ty::String
-        | Ty::Bytes
-        | Ty::Html
-        | Ty::Attr
-        | Ty::Void
-        | Ty::Empty
-        | Ty::Never
-        | Ty::Null
-        | Ty::Param(_) => false,
-    }
-}

@@ -1,0 +1,197 @@
+//! Collection pass — comparing an override's signature with the overridden one
+//! (OVERRIDE-ARITY-UNCHECKED, DEC-251(a)). Split from `overrides.rs` (Invariant 13): that file
+//! walks the classes and their ancestors, this one decides whether one pair of overload sets fits.
+
+use super::*;
+
+impl Checker {
+    /// Checks `child` (the overriding overload set) against `parent` (the overridden one, declared on
+    /// `anc`); returns whether the pair is clean. One non-generic signature on each side keeps the
+    /// specific DEC-251(a) diagnostics (return, arity, each parameter); an overloaded or generic pair
+    /// requires each parent overload to be answered by some child overload ([`Self::sig_answers`]),
+    /// and every answering overload to return what the parent promises ([`Self::ret_fits`]).
+    pub(super) fn check_override_sig(
+        &mut self,
+        name: &str,
+        span: Span,
+        anc: &str,
+        child: &[FnSig],
+        parent: &[FnSig],
+    ) -> bool {
+        if let ([cs], [ps]) = (child, parent) {
+            if cs.type_params.is_empty() && ps.type_params.is_empty() {
+                return self.check_simple_override(name, span, anc, cs, ps);
+            }
+        }
+        let mut clean = true;
+        for p in parent {
+            let answering: Vec<&FnSig> = child.iter().filter(|c| self.sig_answers(c, p)).collect();
+            // Every answering overload must return what the parent promises: the run-time pick
+            // among them follows the argument values, not the static signature.
+            if let Some(c) = answering.iter().find(|c| !self.ret_fits(c, p)) {
+                clean = false;
+                let (cr, pr) = (&c.ret, &p.ret);
+                self.err_coded(
+                    span,
+                    format!(
+                        "method `{name}` overrides `{anc}`'s `{name}` but returns `{cr}`, which is \
+                         not assignable to the overridden return type `{pr}`"
+                    ),
+                    "E-OVERRIDE-SIG",
+                    Some(format!(
+                        "make `{name}`'s return type `{pr}` or a subtype of it"
+                    )),
+                );
+                continue;
+            }
+            if !answering.is_empty() {
+                continue;
+            }
+            clean = false;
+            let shown: Vec<String> = p.params.iter().map(|t| t.to_string()).collect();
+            self.err_coded(
+                span,
+                format!(
+                    "method `{name}` overrides `{anc}`'s `{name}({})`, but no overload of `{name}` \
+                     here takes {} parameter(s) that accept those types; a call through `{anc}` \
+                     dispatches here",
+                    shown.join(", "),
+                    p.params.len()
+                ),
+                "E-OVERRIDE-SIG",
+                Some(format!(
+                    "add an overload `{name}({})` (or wider parameter types)",
+                    shown.join(", ")
+                )),
+            );
+        }
+        clean
+    }
+
+    /// Whether child overload `c` accepts every call parent overload `p` accepts: the same arity, and
+    /// at each position the parent's parameter type flows into the child's. A parent position that is
+    /// generic (it accepts any type) needs a generic child position; the child's own method type
+    /// parameters accept anything (`Ty::Error`, the assignability wildcard, stands in for them). A
+    /// type already reported as an error answers anything, so one mistake gives one diagnostic.
+    fn sig_answers(&self, c: &FnSig, p: &FnSig) -> bool {
+        if c.params.len() != p.params.len() {
+            return false;
+        }
+        let erase: HashMap<String, Ty> = c
+            .type_params
+            .iter()
+            .map(|t| (t.clone(), Ty::Error))
+            .collect();
+        c.params.iter().zip(&p.params).all(|(cp, pp)| {
+            if ty_has_error(pp) || ty_has_error(cp) {
+                return true;
+            }
+            if ty_has_param(pp) {
+                return ty_has_param(cp);
+            }
+            self.ty_assignable(pp, &apply_subst(cp, &erase))
+        })
+    }
+
+    /// Return covariance for an overloaded or generic pair. The child's method type parameters are
+    /// matched to the parent's by position (`m<U>(U) -> U` overrides `m<T>(T) -> T`); a child type
+    /// parameter with no counterpart stays a parameter, which no concrete parent return accepts (a
+    /// conservative refusal: such a child may return whatever it was given).
+    fn ret_fits(&self, c: &FnSig, p: &FnSig) -> bool {
+        if ty_has_error(&c.ret) || ty_has_error(&p.ret) {
+            return true;
+        }
+        let rename: HashMap<String, Ty> = if c.type_params.len() == p.type_params.len() {
+            c.type_params
+                .iter()
+                .cloned()
+                .zip(p.type_params.iter().map(|t| Ty::Param(t.clone())))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        self.ty_assignable(&apply_subst(&c.ret, &rename), &p.ret)
+    }
+
+    /// One non-generic signature on each side: DEC-251(a) return covariance, the same arity, and
+    /// parameter contravariance. Returns whether the pair is clean.
+    fn check_simple_override(
+        &mut self,
+        name: &str,
+        span: Span,
+        anc: &str,
+        child_sig: &FnSig,
+        parent_sig: &FnSig,
+    ) -> bool {
+        let mut clean = true;
+        // M-DX S1 (soundness hole B): an override's return type must be a subtype of the overridden
+        // one (covariance). A wider/unrelated return used to type-check clean, then store a
+        // wrong-typed value on the Rust backends — and *fatal* in transpiled PHP (`Sub::k(): string`
+        // vs `Base::k(): int`).
+        let (child_ret, parent_ret) = (&child_sig.ret, &parent_sig.ret);
+        if !self.ty_assignable(child_ret, parent_ret) {
+            clean = false;
+            self.err_coded(
+                span,
+                format!(
+                    "method `{name}` overrides `{anc}`'s `{name}` but returns `{child_ret}`, which is \
+                     not assignable to the overridden return type `{parent_ret}`"
+                ),
+                "E-OVERRIDE-SIG",
+                Some(format!(
+                    "make `{name}`'s return type `{parent_ret}` or a subtype of it"
+                )),
+            );
+        }
+        // OVERRIDE-ARITY-UNCHECKED: a call through the ancestor passes exactly its arity (defaults
+        // are filled from the static receiver's signature, so a defaulted extra parameter here is
+        // never passed either). PHP's own rule, which admits extra defaulted parameters, is PENDING
+        // as DEC-665.
+        let (have, want) = (child_sig.params.len(), parent_sig.params.len());
+        if have != want {
+            self.err_coded(
+                span,
+                format!(
+                    "method `{name}` overrides `{anc}`'s `{name}` but takes {have} parameter(s) where \
+                     the overridden method takes {want}; a call through `{anc}` passes {want} \
+                     argument(s)"
+                ),
+                "E-OVERRIDE-SIG",
+                Some(format!(
+                    "give `{name}` the overridden {want} parameter(s), or give the new form another name"
+                )),
+            );
+            return false;
+        }
+        // DEC-251(a): parameter types are CONTRAVARIANT — an override may WIDEN a parameter (accept a
+        // supertype) but NARROWING it is unsound and *transpile-fatal* (PHP "Declaration must be
+        // compatible"). The sound, PHP-compatible rule (META-7: Kotlin/C# invariant, PHP
+        // contravariant): the parent's param type must be assignable TO the child's at each position.
+        for (i, (cp, pp)) in child_sig
+            .params
+            .iter()
+            .zip(parent_sig.params.iter())
+            .enumerate()
+        {
+            if !self.ty_assignable(pp, cp) {
+                clean = false;
+                self.err_coded(
+                    span,
+                    format!(
+                        "method `{name}` overrides `{anc}`'s `{name}` but narrows parameter {} to \
+                         `{cp}`, which the overridden parameter type `{pp}` is not assignable to \
+                         (parameters are contravariant — a narrower parameter is unsound and fatal \
+                         in transpiled PHP)",
+                        i + 1
+                    ),
+                    "E-OVERRIDE-SIG",
+                    Some(format!(
+                        "make parameter {}'s type `{pp}` or a supertype of it",
+                        i + 1
+                    )),
+                );
+            }
+        }
+        clean
+    }
+}

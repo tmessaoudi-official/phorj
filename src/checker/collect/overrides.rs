@@ -1,4 +1,6 @@
-//! Collection pass — method-override checks (`open`-required + return-covariance / param-contravariance).
+//! Collection pass — method-override checks: `open`-required, return covariance, and that an
+//! override accepts every call its overridden method accepts (arity, parameter contravariance, every
+//! overload answered).
 
 use super::*;
 
@@ -7,6 +9,14 @@ impl Checker {
     /// `open` (final-by-default), else `E-OVERRIDE-FINAL`; plus DEC-251(a) return-covariance /
     /// parameter-contravariance (`E-OVERRIDE-SIG`). `method_open[(class, name)]` is true if the class
     /// declares that name with at least one `open` overload.
+    ///
+    /// OVERRIDE-ARITY-UNCHECKED: a call is checked against the STATIC receiver's signature and
+    /// dispatched at run time to the subclass's method, whose own overload set replaces the
+    /// ancestor's (`inherit.rs` copies a parent's methods only under a name the child does not
+    /// declare). So the override must accept every call the overridden method accepts: the same
+    /// arity, and an answering overload for each of the ancestor's overloads. Before this, another
+    /// arity skipped the check, and the VM ran the callee on a frame that read the caller's operand
+    /// stack while the tree-walker faulted and PHP refused the class.
     pub(in crate::checker) fn check_method_overrides(&mut self, program: &crate::ast::Program) {
         use crate::ast::Item;
         let mut method_open: std::collections::HashMap<(String, String), bool> =
@@ -32,6 +42,7 @@ impl Checker {
         }
         for item in &program.items {
             if let Item::Class(c) = item {
+                let ancestors = mro.get(&c.name).cloned().unwrap_or_default();
                 let mut checked: std::collections::BTreeSet<&str> =
                     std::collections::BTreeSet::new();
                 for m in &c.members {
@@ -42,7 +53,7 @@ impl Checker {
                         continue; // one diagnostic per overridden name
                     }
                     // Nearest ancestor (across every parent, nearest-first) that declares this name.
-                    for anc in mro.get(&c.name).into_iter().flatten() {
+                    for anc in &ancestors {
                         if let Some(&open) = method_open.get(&(anc.clone(), f.name.clone())) {
                             if !open {
                                 self.err_coded(
@@ -58,92 +69,77 @@ impl Checker {
                                     )),
                                 );
                             }
-                            // M-DX S1 (soundness hole B): an override's return type must be a subtype
-                            // of the overridden one (covariance). A wider/unrelated return used to
-                            // type-check clean, then store a wrong-typed value on the Rust backends —
-                            // and *fatal* in transpiled PHP (`Sub::k(): string` vs `Base::k(): int`).
-                            // Scoped to the simple case: single (non-overloaded), non-generic
-                            // signatures on both sides. Parameter contravariance and overloaded/
-                            // generic overrides remain documented deferrals (KNOWN_ISSUES).
-                            let sigs = {
-                                let child = self
-                                    .classes
-                                    .get(&c.name)
-                                    .and_then(|ci| ci.methods.get(&f.name));
-                                let parent =
-                                    self.classes.get(anc).and_then(|ci| ci.methods.get(&f.name));
-                                match (child, parent) {
-                                    (Some(cs), Some(ps))
-                                        if cs.len() == 1
-                                            && ps.len() == 1
-                                            && cs[0].type_params.is_empty()
-                                            && ps[0].type_params.is_empty() =>
-                                    {
-                                        Some((cs[0].clone(), ps[0].clone()))
-                                    }
-                                    _ => None,
-                                }
-                            };
-                            if let Some((child_sig, parent_sig)) = sigs {
-                                let (child_ret, parent_ret) = (&child_sig.ret, &parent_sig.ret);
-                                if !self.ty_assignable(child_ret, parent_ret) {
-                                    self.err_coded(
-                                        f.span,
-                                        format!(
-                                            "method `{}` overrides `{anc}`'s `{}` but returns \
-                                             `{child_ret}`, which is not assignable to the \
-                                             overridden return type `{parent_ret}`",
-                                            f.name, f.name
-                                        ),
-                                        "E-OVERRIDE-SIG",
-                                        Some(format!(
-                                            "make `{}`'s return type `{parent_ret}` or a subtype of it",
-                                            f.name
-                                        )),
-                                    );
-                                }
-                                // DEC-251(a): parameter types are CONTRAVARIANT — an override may WIDEN
-                                // a parameter (accept a supertype) but NARROWING it is unsound and
-                                // *transpile-fatal* (PHP "Declaration must be compatible"). The sound,
-                                // PHP-compatible rule (META-7: Kotlin/C# invariant, PHP contravariant):
-                                // the parent's param type must be assignable TO the child's at each
-                                // position. Same-arity simple case only (mirrors the return check's
-                                // scope; overloaded/generic/default-arity-diff overrides stay deferred).
-                                if child_sig.params.len() == parent_sig.params.len() {
-                                    for (i, (cp, pp)) in child_sig
-                                        .params
-                                        .iter()
-                                        .zip(parent_sig.params.iter())
-                                        .enumerate()
-                                    {
-                                        if !self.ty_assignable(pp, cp) {
-                                            self.err_coded(
-                                                f.span,
-                                                format!(
-                                                    "method `{}` overrides `{anc}`'s `{}` but narrows \
-                                                     parameter {} to `{cp}`, which the overridden \
-                                                     parameter type `{pp}` is not assignable to \
-                                                     (parameters are contravariant — a narrower \
-                                                     parameter is unsound and fatal in transpiled PHP)",
-                                                    f.name,
-                                                    f.name,
-                                                    i + 1
-                                                ),
-                                                "E-OVERRIDE-SIG",
-                                                Some(format!(
-                                                    "make parameter {}'s type `{pp}` or a supertype of it",
-                                                    i + 1
-                                                )),
-                                            );
-                                        }
-                                    }
-                                }
-                            }
                             break; // the nearest declaration decides
+                        }
+                    }
+                    // The signature is checked against EVERY ancestor whose method table carries the
+                    // name — declared, inherited or supplied by a trait — because a receiver typed as
+                    // any of them dispatches here (a second `extends` branch, a trait-composed parent).
+                    // A nearer ancestor that already overrides cleanly answers a farther one too, so
+                    // the first refusal is enough.
+                    let Some(child) = self.method_sigs(&c.name, &f.name) else {
+                        continue;
+                    };
+                    for anc in &ancestors {
+                        let Some(parent) = self.method_sigs(anc, &f.name) else {
+                            continue;
+                        };
+                        if !self.check_override_sig(&f.name, f.span, anc, &child, &parent) {
+                            break;
                         }
                     }
                 }
             }
         }
+        self.check_trait_requirement_sigs(program);
+    }
+
+    /// A trait's `abstract function` is called by the trait's own bodies (`this.m(1)`) against the
+    /// requirement's signature, so the using class's method must answer it like an override.
+    fn check_trait_requirement_sigs(&mut self, program: &crate::ast::Program) {
+        use crate::ast::{ClassMember, Item, Modifier};
+        let mut reqs: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
+        for item in &program.items {
+            if let Item::Trait(t) = item {
+                for m in &t.members {
+                    if let ClassMember::Method(f) = m {
+                        if f.modifiers.contains(&Modifier::Abstract) {
+                            reqs.entry(t.name.as_str())
+                                .or_default()
+                                .push(f.name.as_str());
+                        }
+                    }
+                }
+            }
+        }
+        for item in &program.items {
+            let Item::Class(c) = item else { continue };
+            for u in &c.uses {
+                for name in reqs.get(u.name.as_str()).into_iter().flatten() {
+                    let (Some(child), Some(parent)) = (
+                        self.method_sigs(&c.name, name),
+                        self.method_sigs(&u.name, name),
+                    ) else {
+                        continue; // an unmet requirement is `E-ABSTRACT-UNIMPL`'s
+                    };
+                    let span = c
+                        .members
+                        .iter()
+                        .find_map(|m| match m {
+                            ClassMember::Method(f) if f.name == *name => Some(f.span),
+                            _ => None,
+                        })
+                        .unwrap_or(c.span);
+                    self.check_override_sig(name, span, &u.name, &child, &parent);
+                }
+            }
+        }
+    }
+
+    fn method_sigs(&self, class: &str, name: &str) -> Option<Vec<FnSig>> {
+        self.classes
+            .get(class)
+            .and_then(|ci| ci.methods.get(name))
+            .cloned()
     }
 }
