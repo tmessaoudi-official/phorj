@@ -80,7 +80,7 @@ stay in `.claude/agents/`.
 - **Green means ALL of:** `cargo test --workspace` + `cargo clippy --all-targets`
   + `cargo fmt --check` + `cargo build --release`, clean. **`jit` is a DEFAULT feature** (developer-ruled
   2026-07-09) — so bare `cargo test`/`build`/`clippy` include the JIT (the `--features jit` still written
-  in the hooks/commands below is now a harmless redundant no-op). Also verify the jit-off path still
+  in CI's JIT job is a harmless redundant no-op; the hooks test under `--all-features`). Also verify the jit-off path still
   compiles: `cargo check --no-default-features`. Run without native codegen via `phg run --no-jit`
   (byte-identical VM fallback, no rebuild). Warnings fail the build (`[lints] warnings = "deny"`);
   `#![deny(unsafe_code)]` on both crate roots — the JIT's audited `unsafe` (confined to `src/jit/`) is the

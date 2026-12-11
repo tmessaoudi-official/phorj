@@ -157,6 +157,12 @@ echo "[pre-push] test-size-gate (the file-size ratchet's own behaviour tests)"
 bash "$_gate_root/scripts/test-size-gate.sh"
 echo "[pre-push] test-perf-gate (the VM-regression gate's own behaviour tests)"
 bash "$_gate_root/scripts/test-perf-gate.sh"
+echo "[pre-push] test-target-cap (the disk cap's own behaviour tests, a stub cargo and a throwaway target)"
+bash "$_gate_root/scripts/test-target-cap.sh"
+echo "[pre-push] test-queue-counts (doc-guards G5's own behaviour tests, synthetic queues)"
+bash "$_gate_root/scripts/test-queue-counts.sh"
+echo "[pre-push] test-parity-percent (the parity script reproduces the last recompute; its drift check fires)"
+bash "$_gate_root/scripts/test-parity-percent.sh"
 # Sixth: lint-on-write.sh is size-baseline.txt's second consumer (after size-gate), with its own copy of the
 # validator, and runs on every Edit/Write — a disabled check there re-opened the row-as-code hole with
 # every suite above still green (panel 2026-09-28 round 3). Its one ~/.claude-dependent assertion SKIPs
@@ -213,5 +219,12 @@ echo "[pre-push] microbench-gate (G-8 mandate ratchet — no WIN->LOSS flip, out
 # VM-perf regression is gated robustly by perf-gate.sh (same-process tree÷VM). Ratchet: after the JIT lands a WIN,
 # run `bash scripts/microbench-gate.sh --emit` on a quiet PC so the flip check protects it.
 bash "$_gate_root/scripts/microbench-leg.sh"
+
+# Disk cap (plan docs/plans/2026-12-10-disk-and-docs-cleanup.plan.md, row 4): the last leg, after every leg that
+# builds into target/. Cargo 1.100 keeps one directory per build unit, so target/ only grows; on 2026-12-10 the cloud
+# VM reached 34 GB in three hours. Past PHORJ_TARGET_CAP_GB it cleans this workspace's own artifacts and keeps every
+# dependency. Its behaviour suite is test-target-cap above.
+echo "[pre-push] target-cap (this workspace's own build artifacts past PHORJ_TARGET_CAP_GB)"
+bash "$_gate_root/scripts/target-cap.sh"
 
 echo "[pre-push] OK"

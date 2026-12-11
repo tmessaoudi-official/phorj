@@ -39,6 +39,13 @@ opt-level = 2
 # given up is variable inspection *inside third-party crates*.
 debug = false
 
+# Test builds keep file and line for every frame and drop variable and type info (disk plan 2026-12-10, row 2).
+# Debug info was 86 % of each test binary (`differential`: 170 MB, 25 MB stripped) and the hooks link about 60 of
+# them, so full debuginfo filled the container's disk (34 GB of target/ on 2026-12-10). Panics and backtraces keep
+# their `file:line`; `cargo build`/`cargo run` on the dev profile keep the full `debug = 2` above for a debugger.
+[profile.test]
+debug = "line-tables-only"
+
 [lib]
 name = "phorj"
 path = "src/lib.rs"

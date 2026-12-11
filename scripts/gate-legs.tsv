@@ -25,6 +25,9 @@ test-cloud-setup	everywhere	-
 test-surface-ratchet	everywhere	-
 test-size-gate	everywhere	its unreadable-baseline case skips as root (a cloud session); it runs on the PC (the image runs as the developer's uid)
 test-perf-gate	everywhere	-
+test-target-cap	everywhere	-
+test-queue-counts	everywhere	-
+test-parity-percent	everywhere	-
 test-lint-on-write	everywhere	its unreadable-baseline case skips as root (a cloud session); it runs on the PC
 test-claude-config-guard	everywhere	-
 test-php-forward-probe	everywhere	-
@@ -36,5 +39,6 @@ cargo test --doc --all-features	everywhere	-
 cargo test --all-features	everywhere	the fallback when cargo-nextest is absent
 cargo build --release	everywhere	-
 microbench-gate	owed	scripts/microbench-leg.sh
+target-cap	everywhere	the disk cap: past PHORJ_TARGET_CAP_GB it cleans this workspace's own artifacts, dependencies kept
 test-docker	pc-only	the scripts/dk host contract needs the host's docker (DEC-599)
 OK	info	the last line

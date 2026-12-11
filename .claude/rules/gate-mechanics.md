@@ -13,7 +13,7 @@ command and a one-line index entry. A new lesson about the hooks, their timings 
 not in `CLAUDE.md`.
 
 - **Tiered git hooks** (speed, 2026-07-08 — `scripts/git-hooks/{pre-commit,pre-push}`): **pre-commit**
-  runs the fast Rust-only tier (`fmt` + `nextest --features jit`, EXCLUDING the two heavy sweeps
+  runs the fast Rust-only tier (`fmt` + `nextest --all-features`, EXCLUDING the two heavy sweeps
   `every_repo_phg_formats_idempotently_and_safely` + `shipped_manual_example_runs_on_both_backends`) —
   ~12s vs ~126s (pre-commit also runs `phg format --check examples selftest` + doc-tests;
   pre-push also runs `fmt --check`, the size-gate, `validate-infra.sh` (DEC-388.4), doc-tests and
@@ -22,8 +22,18 @@ not in `CLAUDE.md`.
   AND `--all-features`) + the PHP-oracle spine check + `microbench-gate`. Test-speed rests on
   `Cargo.toml [profile.dev]` (deps opt-2, workspace opt-1, **deps `debug = false`** — that last one cut
   `target/debug` from 24 GB to 7.4 GB, which is what keeps `target/` warm instead of being cleared for
-  disk; phorj's own debuginfo is untouched); `cargo-nextest` is the parallel runner (fallback:
+  disk; phorj's own debuginfo is untouched on the dev profile); `cargo-nextest` is the parallel runner (fallback:
   `cargo test`) and IS installed — a warm full-suite cycle is ~43 s.
+
+- **Disk: one feature set, line tables, a cap** (2026-12-10, `docs/plans/2026-12-10-disk-and-docs-cleanup.plan.md`).
+  `target/` had reached 34 GB: the hooks built the ~60 test binaries (100-190 MB each, 86 % debug info) under
+  several feature sets. Three changes hold it down. `[profile.test] debug = "line-tables-only"` keeps `file:line` in
+  every panic and backtrace and drops variable info from test builds only (`cargo build`/`run` keep `debug = 2`).
+  pre-commit tests under `--all-features`, the set pre-push uses, and its format check runs
+  `cargo run --profile test --all-features`, so one build serves the whole cycle. And pre-push's last leg,
+  `scripts/target-cap.sh`, runs `cargo clean -p phorj -p phorj-playground` when `target/` passes
+  `PHORJ_TARGET_CAP_GB` (default 20; dependencies are kept, so the next build recompiles phorj only, ~2 min);
+  its behaviour suite is `scripts/test-target-cap.sh`.
 
 - **Claude-config guard and PHP forward probe** (ground-prep row 7, 2026-11-15). `scripts/claude-config-guard.py`
   runs in pre-commit (every commit, under 1 s) and in pre-push, and BLOCKS: C1 the rules files (a scoped file keeps
