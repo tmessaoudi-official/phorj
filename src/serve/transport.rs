@@ -3,9 +3,7 @@
 use super::*;
 // Wire framing lives in the sibling `framing` module (Invariant 13 carve-out, S3.5): same functions,
 // same behaviour, moved so this file could take TLS without growing past its ratchet.
-use super::framing::{
-    read_http_request, request_wants_keepalive, response_keeps_alive, Framed, MAX_REQUESTS_PER_CONN,
-};
+use super::framing::{finish_response, read_http_request, request_wants_keepalive, Framed};
 
 /// Production transport: a single-threaded `TcpListener`, one request per accepted connection
 /// (`Connection: close`). `recv` *frames* the request (reads up to `\r\n\r\n`, then `Content-Length`
@@ -24,7 +22,7 @@ pub struct TcpTransport {
     /// S4.1 keep-alive: whether the request just `recv`'d asked to keep the connection open (decided in
     /// `recv`, consumed in `send` together with the response's own `Connection` header).
     req_wants_keepalive: bool,
-    /// Requests already served on the currently-kept-alive socket (capped at [`MAX_REQUESTS_PER_CONN`]).
+    /// Requests already served on the currently-kept-alive socket (capped at [`super::framing::MAX_REQUESTS_PER_CONN`]).
     served_on_current: usize,
     /// S4.2 graceful shutdown: when set (by the signal handler), `recv` stops accepting and returns
     /// `Ok(None)`, which the `serve` loop treats as clean exhaustion. `None` ⇒ never shuts down (the
@@ -165,17 +163,17 @@ impl Transport for TcpTransport {
     }
     fn send(&mut self, response: &[u8]) -> io::Result<()> {
         if let Some(mut stream) = self.current.take() {
-            stream.write_all(response)?;
-            stream.flush()?;
-            // S4.1: keep the socket for the next request only when a timeout is configured (so an idle
-            // client is reaped, never wedging the single-threaded server), the request and response both
-            // permit it, and we are under the per-connection cap. Otherwise the stream drops here →
-            // `Connection: close` (verbatim pre-S4.1 behaviour when keep-alive does not apply).
+            // S4.1 keep-alive needs a timeout, so an idle client never wedges the single-threaded server;
+            // a closing response announces `Connection: close` (RFC 9112 §9.6), then the stream drops.
             self.served_on_current += 1;
-            let keep = self.timeout.is_some()
-                && self.served_on_current < MAX_REQUESTS_PER_CONN
-                && self.req_wants_keepalive
-                && response_keeps_alive(response);
+            let (bytes, keep) = finish_response(
+                response,
+                self.timeout.is_some(),
+                self.served_on_current,
+                self.req_wants_keepalive,
+            );
+            stream.write_all(&bytes)?;
+            stream.flush()?;
             if keep {
                 self.current = Some(stream);
             } else {
@@ -433,16 +431,14 @@ fn worker_loop(
                     }
                     Ok(Framed::Request(raw)) => {
                         let response = respond_once(&mut handler, &raw, dev);
-                        if let Err(e) = stream.write_all(&response).and_then(|()| stream.flush()) {
+                        served += 1;
+                        let wants = request_wants_keepalive(&raw);
+                        let (bytes, keep) = finish_response(&response, keepalive, served, wants);
+                        if let Err(e) = stream.write_all(&bytes).and_then(|()| stream.flush()) {
                             eprintln!("serve: send failed (connection dropped): {e}");
                             break;
                         }
-                        served += 1;
-                        if !(keepalive
-                            && served < MAX_REQUESTS_PER_CONN
-                            && request_wants_keepalive(&raw)
-                            && response_keeps_alive(&response))
-                        {
+                        if !keep {
                             break;
                         }
                     }

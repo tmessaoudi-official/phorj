@@ -422,7 +422,8 @@ fn tcp_smoke() {
         .expect("write request");
     let mut resp = Vec::new();
     s.read_to_end(&mut resp).expect("read response");
-    assert_eq!(resp, http("HTTP/1.1 200 OK", "home"));
+    // No timeout: keep-alive is off, so the one response announces the close (RFC 9112 §9.6).
+    assert_eq!(resp, closing(http("HTTP/1.1 200 OK", "home")));
 }
 
 /// S4.1 — HTTP/1.1 keep-alive: two requests on ONE socket get two responses (the connection is reused,
@@ -483,7 +484,140 @@ fn tcp_connection_close_closes_after_one_response() {
         .expect("write request");
     let mut resp = Vec::new();
     s.read_to_end(&mut resp).expect("read response then EOF");
-    assert_eq!(resp, http("HTTP/1.1 200 OK", "home"));
+    assert_eq!(resp, closing(http("HTTP/1.1 200 OK", "home")));
+}
+
+/// `resp` as the last response on its connection: `Connection: close` ends the head.
+fn closing(resp: Vec<u8>) -> Vec<u8> {
+    let text = String::from_utf8(resp).expect("utf-8");
+    text.replacen("\r\n\r\n", "\r\nConnection: close\r\n\r\n", 1)
+        .into_bytes()
+}
+
+/// RFC 9112 §9.6: a server that closes the connection after a response says so in that response
+/// (`Connection: close`), or a keep-alive client writes its next request into a dead socket ("connection
+/// closed before message completed" under load, the 2026-12-09 HTTP bench). Three closing cases, on both the
+/// single-worker transport and the pool: no timeout (keep-alive off), the per-connection cap, and the
+/// client's own `Connection: close`. A kept-alive response carries no `Connection` header (unchanged).
+fn head_of(resp: &[u8]) -> String {
+    let text = String::from_utf8_lossy(resp);
+    text.split("\r\n\r\n")
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+fn read_one_response(s: &mut std::net::TcpStream) -> Vec<u8> {
+    use std::io::Read;
+    // Read the head, then exactly Content-Length body bytes: one response, whatever follows it.
+    let mut buf = Vec::new();
+    let mut byte = [0u8; 1];
+    while !buf.ends_with(b"\r\n\r\n") {
+        let n = s.read(&mut byte).expect("read the response head");
+        assert!(
+            n == 1,
+            "EOF inside a response head: {:?}",
+            String::from_utf8_lossy(&buf)
+        );
+        buf.push(byte[0]);
+    }
+    let len: usize = head_of(&buf)
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("content-length:")
+                .map(|v| v.trim().parse().unwrap())
+        })
+        .expect("a Content-Length");
+    let mut body = vec![0u8; len];
+    s.read_exact(&mut body).expect("read the body");
+    buf.extend(body);
+    buf
+}
+
+fn closing_cases(serve_on: impl Fn(Option<std::time::Duration>) -> std::net::SocketAddr) {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::time::Duration;
+    let five = Some(Duration::from_secs(5));
+    let get = b"GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+
+    // 1. No timeout: one request per connection, announced.
+    let mut s = TcpStream::connect(serve_on(None)).expect("connect");
+    s.set_read_timeout(five).unwrap();
+    s.write_all(get).unwrap();
+    let mut resp = Vec::new();
+    s.read_to_end(&mut resp).expect("one response, then EOF");
+    assert!(
+        head_of(&resp).contains("connection: close"),
+        "no timeout: {:?}",
+        head_of(&resp)
+    );
+    assert!(resp.ends_with(b"home"), "the body is intact");
+
+    // 2. The cap: responses 1..cap-1 keep alive (no Connection header); the last one says close.
+    let mut s = TcpStream::connect(serve_on(five)).expect("connect");
+    s.set_read_timeout(five).unwrap();
+    for i in 1..=phorj::serve::MAX_REQUESTS_PER_CONN {
+        s.write_all(get).unwrap();
+        let head = head_of(&read_one_response(&mut s));
+        let last = i == phorj::serve::MAX_REQUESTS_PER_CONN;
+        assert_eq!(
+            head.contains("connection: close"),
+            last,
+            "response {i}: {head:?}"
+        );
+        assert!(
+            !head.contains("connection: keep-alive"),
+            "response {i}: {head:?}"
+        );
+    }
+    let mut rest = Vec::new();
+    s.read_to_end(&mut rest)
+        .expect("EOF after the capped response");
+    assert!(rest.is_empty(), "nothing after the last response");
+
+    // 3. The client's own `Connection: close` is answered with one.
+    let mut s = TcpStream::connect(serve_on(five)).expect("connect");
+    s.set_read_timeout(five).unwrap();
+    s.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut resp = Vec::new();
+    s.read_to_end(&mut resp).expect("one response, then EOF");
+    assert!(
+        head_of(&resp).contains("connection: close"),
+        "client close: {:?}",
+        head_of(&resp)
+    );
+}
+
+#[test]
+fn a_closing_response_says_connection_close_single_worker() {
+    use phorj::serve::TcpTransport;
+    closing_cases(|timeout| {
+        let prog = program();
+        let mut t = TcpTransport::bind("127.0.0.1:0").expect("bind ephemeral port");
+        t.set_timeout(timeout);
+        let addr = t.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            let _ = serve(&ifac(&prog), &mut t, false);
+        });
+        addr
+    });
+}
+
+#[test]
+fn a_closing_response_says_connection_close_pool() {
+    use phorj::serve::serve_pool;
+    use std::net::TcpListener;
+    closing_cases(|timeout| {
+        let prog = program();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            let _ = serve_pool(listener, ifac(&prog), timeout, false, 2);
+        });
+        addr
+    });
 }
 
 /// M6 W3 — the worker pool serves many concurrent connections correctly. 24 clients hit a 4-worker
@@ -504,7 +638,8 @@ fn pool_serves_concurrent_connections() {
         let _ = serve_pool(listener, ifac(&prog), None, false, 4);
     });
 
-    let expected = http("HTTP/1.1 200 OK", "home");
+    // No timeout: one request per connection, announced (RFC 9112 §9.6).
+    let expected = closing(http("HTTP/1.1 200 OK", "home"));
     let clients: Vec<_> = (0..24)
         .map(|_| {
             std::thread::spawn(move || {
@@ -545,7 +680,7 @@ fn pool_serves_concurrent_connections_on_the_vm() {
         let _ = serve_pool(listener, vfac(SERVE_PROGRAM), None, false, 4);
     });
 
-    let expected = http("HTTP/1.1 200 OK", "home");
+    let expected = closing(http("HTTP/1.1 200 OK", "home"));
     let clients: Vec<_> = (0..24)
         .map(|_| {
             std::thread::spawn(move || {
@@ -605,7 +740,7 @@ fn pool_graceful_shutdown_drains_and_returns() {
             .expect("write");
         let mut resp = Vec::new();
         s.read_to_end(&mut resp).expect("read");
-        assert_eq!(resp, http("HTTP/1.1 200 OK", "home"));
+        assert_eq!(resp, closing(http("HTTP/1.1 200 OK", "home")));
     }
 
     // Signal shutdown; the pool must drain, join workers, and return Ok.

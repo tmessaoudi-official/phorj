@@ -72,6 +72,7 @@ mod web_handlers;
 /// The registered `Http.ServeConfig` as the serve loop sees it. Re-exported here because `serve` is
 /// the module that CONSUMES it — `native::http` is where it is populated, not where it is read.
 pub use crate::native::http::serve_register::ServeCfg;
+pub use framing::MAX_REQUESTS_PER_CONN;
 pub use handlers::*;
 pub use settings::{
     resolve as resolve_settings, validate as validate_config, ServeFlags, ServeSettings,

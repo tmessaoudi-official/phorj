@@ -88,7 +88,7 @@ pub(super) fn read_http_request<R: Read>(
 
 /// Max requests served on one kept-alive connection before it is closed (EV-7 — bounds a client that
 /// pins a connection/worker forever). The client simply reconnects for more.
-pub(super) const MAX_REQUESTS_PER_CONN: usize = 100;
+pub const MAX_REQUESTS_PER_CONN: usize = 100;
 
 /// Whether the **request** asks to keep the connection open (HTTP/1.1 S4.1 keep-alive). HTTP/1.1
 /// defaults to keep-alive unless `Connection: close`; HTTP/1.0 defaults to close unless
@@ -120,6 +120,43 @@ pub(super) fn response_keeps_alive(resp: &[u8]) -> bool {
         Some(v) => !(v.eq_ignore_ascii_case("close") || token_list_has(&v, "close")),
         None => true,
     }
+}
+
+/// RFC 9112 §9.6: the response after which the server closes the connection says so, or a keep-alive
+/// client writes its next request into a dead socket. Inserts `Connection: close` as the last header line
+/// unless the response already carries one; a response with no head end is returned as it is.
+pub(super) fn announce_close(resp: &[u8]) -> Vec<u8> {
+    let end = resp.windows(4).position(|w| w == b"\r\n\r\n");
+    match end {
+        Some(end) if response_keeps_alive(resp) => {
+            let mut out = Vec::with_capacity(resp.len() + 19);
+            out.extend_from_slice(&resp[..end + 2]);
+            out.extend_from_slice(b"Connection: close\r\n");
+            out.extend_from_slice(&resp[end + 2..]);
+            out
+        }
+        _ => resp.to_vec(),
+    }
+}
+
+/// S4.1: whether the connection stays open after this response, and the bytes to write for it. It stays
+/// open only when keep-alive is on (a timeout is configured, so an idle client is reaped), the request
+/// and the response both permit it, and the per-connection cap is not reached; otherwise the response
+/// announces `Connection: close` ([`announce_close`]) and the caller closes after writing it.
+pub(super) fn finish_response(
+    resp: &[u8],
+    keepalive: bool,
+    served: usize,
+    request_wants: bool,
+) -> (std::borrow::Cow<'_, [u8]>, bool) {
+    let keep =
+        keepalive && served < MAX_REQUESTS_PER_CONN && request_wants && response_keeps_alive(resp);
+    let out = if keep {
+        std::borrow::Cow::Borrowed(resp)
+    } else {
+        std::borrow::Cow::Owned(announce_close(resp))
+    };
+    (out, keep)
 }
 
 /// The (trimmed) value of header `name` (case-insensitive) in an HTTP head, or `None`.

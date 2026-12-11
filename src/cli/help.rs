@@ -218,8 +218,10 @@ pub fn help_for(cmd: &str) -> String {
                     `#[Entry(kind: EntryKind.Web)] function web(): void` whose body calls\n\
                     `Http.serve(cfg, handler)` with a `(Request) => Response` closure. `serve`\n\
                     registers and returns; the runtime frames each incoming request, calls that\n\
-                    handler, and writes the bytes back (`Connection: close`, one request per\n\
-                    connection). A request fault degrades to a 500; a malformed request 400s. If\n\
+                    handler, and writes the bytes back. HTTP/1.1 keep-alive serves up to 100\n\
+                    requests per connection while a --timeout is set (with --timeout 0, one request\n\
+                    per connection); the last response says `Connection: close`. A request fault\n\
+                    degrades to a 500; a malformed request 400s. If\n\
                     nothing is registered, `phg serve` refuses at startup — see\n\
                     `phg explain E-SERVE-NO-HANDLER`, which also covers migrating an older\n\
                     `respond(bytes): bytes` or `handle(Request): Response` entry. A program whose only\n\

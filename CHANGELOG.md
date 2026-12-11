@@ -6,6 +6,19 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `phg serve` says `Connection: close` on the response before it closes (SERVE-CLOSE-UNANNOUNCED)
+
+`phg serve` closed the connection after a response in three cases without saying so in that response: with
+`--timeout 0` (keep-alive is off, one request per connection), after the 100th request on a kept-alive connection, and
+when the client sent `Connection: close`. RFC 9112 §9.6 asks the server to send `Connection: close` there; without it a
+keep-alive client writes its next request into a socket the server already closed, and the request fails ("connection
+closed before message completed": 549 of about 46000 requests in two seconds against two workers, the first run of
+the HTTP bench, 2026-12-09). The closing response now carries `Connection: close` on the pool and on the
+single-worker server (`serve::framing::finish_response`, one decision for both); a kept-alive response is unchanged.
+`phg serve --help` no longer says every connection serves one request. Tests: `tests/serve.rs`
+(`a_closing_response_says_connection_close_single_worker` and `_pool`, the three cases; five tests that pinned the
+closing bytes without the header now expect it).
+
 ### Fixed — an initializer reading a field construction has not set yet is a check error (INIT-READ-BEFORE-SET)
 
 `class C extends B { int c = this.a + 10; }`, where `B`'s constructor forwards to `A`'s with
