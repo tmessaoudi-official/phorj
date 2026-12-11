@@ -25,19 +25,26 @@ pub(super) struct Sim<'a> {
     snap: &'a Snap,
     /// Every instance field of the class's lineage (declared, a trait's, or a promoted parameter).
     fields: &'a HashSet<String>,
+    /// The `mutable` ones among them: what code `this` escapes to may set.
+    mutable: &'a HashSet<String>,
     /// The fields set so far.
     set: HashSet<String>,
-    /// `this` escaped: from here on anything may be set, so nothing more is judged.
+    /// The replay passed its depth bound: nothing more is judged.
     unknown: bool,
     hits: Vec<Hit>,
     depth: usize,
 }
 
 impl<'a> Sim<'a> {
-    pub(super) fn new(snap: &'a Snap, fields: &'a HashSet<String>) -> Self {
+    pub(super) fn new(
+        snap: &'a Snap,
+        fields: &'a HashSet<String>,
+        mutable: &'a HashSet<String>,
+    ) -> Self {
         Sim {
             snap,
             fields,
+            mutable,
             set: HashSet::new(),
             unknown: false,
             hits: Vec::new(),
@@ -78,17 +85,17 @@ impl<'a> Sim<'a> {
             let Some(c) = snap.get(k) else { continue };
             for (field, e) in &c.field_inits {
                 if !self.unknown {
+                    // An escape may run first (`this.m() + this.f`): count what it may set.
                     if escapes(&|pred: &dyn Fn(&Expr) -> bool| any_expr_in(e, pred)) {
-                        self.unknown = true;
-                    } else {
-                        let unset = self.fields.difference(&self.set).cloned().collect();
-                        if let Some(read) = field_init_forbidden_ref(e, &unset) {
-                            self.hits.push(Hit {
-                                owner: k.clone(),
-                                field: field.clone(),
-                                read,
-                            });
-                        }
+                        self.set.extend(self.mutable.iter().cloned());
+                    }
+                    let unset = self.fields.difference(&self.set).cloned().collect();
+                    if let Some(read) = field_init_forbidden_ref(e, &unset) {
+                        self.hits.push(Hit {
+                            owner: k.clone(),
+                            field: field.clone(),
+                            read,
+                        });
                     }
                 }
                 self.set.insert(field.clone());
@@ -97,8 +104,8 @@ impl<'a> Sim<'a> {
     }
 
     /// Run `owner`'s constructor body statement by statement. A forward that is a direct statement
-    /// runs in line; one nested in a branch, loop or `try` is replayed on a copy of the state (it may
-    /// not run), with the fields its statement names counted as set.
+    /// runs in line; one nested in a branch, loop or `try` runs with the fields its statement names
+    /// counted as set, and what it sets stays set (it may run, so no later read is rejected for it).
     fn body(&mut self, owner: &str) {
         if self.depth >= MAX_DEPTH {
             self.unknown = true;
@@ -120,18 +127,14 @@ impl<'a> Sim<'a> {
                 .collect();
             let named = this_fields(one);
             for f in forwards.iter().filter(|f| inside.contains(&f.at)) {
-                if f.direct {
-                    self.forward(f);
-                } else {
-                    let (set, unknown) = (self.set.clone(), self.unknown);
+                if !f.direct {
                     self.set.extend(named.iter().cloned());
-                    self.forward(f);
-                    (self.set, self.unknown) = (set, unknown);
                 }
+                self.forward(f);
             }
             self.set.extend(named);
             if escapes(&|pred: &dyn Fn(&Expr) -> bool| any_expr_in_stmts(one, pred)) {
-                self.unknown = true;
+                self.set.extend(self.mutable.iter().cloned());
             }
         }
         self.depth -= 1;

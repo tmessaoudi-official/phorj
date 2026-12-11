@@ -16,8 +16,9 @@ that replaces one with a promoted parameter an inherited initializer reads, and 
 forward. `phg check` and the editors now reject each as `E-INIT-READ-BEFORE-SET`, naming the class whose
 construction fails, with a `phg explain` entry (DEC-587; the name, DEC-610). The check replays each
 construction on the constructor lowering's own facts, so it agrees with what runs; a read through a
-method stays a run-time fault. Tests: `checker::tests::init_read_order` (6 rejected shapes red before the
-change, 8 kept shapes).
+method stays a run-time fault, and after `this` escapes (`this.helper()`) a `mutable` field counts as
+set. Tests: `checker::tests::init_read_order` (9 rejected shapes, each faulting before the change; 9 kept
+shapes) and `tests/init_read_order_project.rs` (a parent in another package).
 
 ### Changed — no user-facing text cites a decision-register id (DEC-617)
 

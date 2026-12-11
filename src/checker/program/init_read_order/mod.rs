@@ -8,9 +8,12 @@
 //! class's initializer chain, then each plan body in order, where a `parent.constructor(…)` promotes
 //! its target's parameters, runs the target's chain and the ancestors it skips, then the target's
 //! bodies. A field counts as set from the statement that names it as `this.f` (an over-approximation,
-//! so a read the run might allow is never rejected). Once `this` escapes (a method call on it,
-//! `parent.m()`, or `this` passed or stored), anything may have been set, and the replay stops
-//! judging: a read through a method stays a run-time fault, as DEC-587 scoped it (`this.f` only).
+//! so a read the run might allow is never rejected). A forward nested in a branch may not run: the
+//! replay keeps what it sets, so no read after it is rejected. Once `this` escapes (a method call on
+//! it, `parent.m()`, or `this` passed or stored), the called code may set any `mutable` field, so those
+//! count as set; an immutable one is assigned only in its own class's constructor (DEC-524), so a read
+//! of it is still judged. A read inside the called method stays a run-time fault, as DEC-587 scoped
+//! it (`this.f` only).
 //!
 //! It runs after the whole program checked clean, on a copy with aliases expanded and the optional
 //! fields' `= null` initializers injected, as the backends see it.
@@ -50,8 +53,8 @@ impl Checker {
             if c.is_abstract || c.foreign || lineage.iter().any(|k| ctor_count(&p, k) > 1) {
                 continue;
             }
-            let fields = lineage_fields(&p, &lineage);
-            let hits = Sim::new(&snap, &fields).run(&c.name);
+            let (fields, mutable) = lineage_fields(&p, &lineage);
+            let hits = Sim::new(&snap, &fields, &mutable).run(&c.name);
             for h in hits {
                 let own = (h.owner == c.name)
                     .then(|| field_span(c, &h.field))
@@ -143,8 +146,10 @@ fn ctor_count(program: &Program, class: &str) -> usize {
 
 /// Every instance field of the lineage: declared fields, traits' fields and promoted constructor
 /// parameters, less any name a property hook declares (reading one runs its `get`).
-fn lineage_fields(program: &Program, lineage: &[String]) -> HashSet<String> {
+/// The lineage's instance fields, and the `mutable` ones among them.
+fn lineage_fields(program: &Program, lineage: &[String]) -> (HashSet<String>, HashSet<String>) {
     let mut fields = HashSet::new();
+    let mut mutable = HashSet::new();
     let mut hooks = HashSet::new();
     for ms in lineage.iter().flat_map(|k| members_with_traits(program, k)) {
         for m in ms {
@@ -155,14 +160,17 @@ fn lineage_fields(program: &Program, lineage: &[String]) -> HashSet<String> {
                     && !modifiers.contains(&Modifier::Const) =>
                 {
                     fields.insert(name.clone());
+                    if modifiers.contains(&Modifier::Mutable) {
+                        mutable.insert(name.clone());
+                    }
                 }
                 ClassMember::Constructor { params, .. } => {
-                    fields.extend(
-                        params
-                            .iter()
-                            .filter(|p| is_promoted(p))
-                            .map(|p| p.name.clone()),
-                    );
+                    for p in params.iter().filter(|p| is_promoted(p)) {
+                        fields.insert(p.name.clone());
+                        if p.modifiers.contains(&Modifier::Mutable) {
+                            mutable.insert(p.name.clone());
+                        }
+                    }
                 }
                 ClassMember::Hook { name, .. } => {
                     hooks.insert(name.clone());
@@ -172,7 +180,8 @@ fn lineage_fields(program: &Program, lineage: &[String]) -> HashSet<String> {
         }
     }
     fields.retain(|f| !hooks.contains(f));
-    fields
+    mutable.retain(|f| fields.contains(f));
+    (fields, mutable)
 }
 
 fn field_span(c: &ClassDecl, field: &str) -> Option<crate::token::Span> {

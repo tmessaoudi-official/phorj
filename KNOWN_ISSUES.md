@@ -296,9 +296,12 @@ that forwards, the classes from it down run their sets in the prelude and the fo
 at the class otherwise). The check replays each concrete class's construction on the lowering's own facts (the
 initializer chains, the forwards and the ancestors a named forward initializes), so it covers an inherited forwarding
 constructor, a class's own forward, a replaced promoting constructor (inherited or not) and a named-ancestor forward.
-Regressions: `checker::tests::init_read_order` (six shapes rejected, eight kept, among them the inherited-plan shape and
-the diamond). Not covered, unchanged: a read through a method (DEC-587's scope), a class whose plan has an overloaded
-constructor, and a class after its constructor lets `this` escape (the check then stops judging).
+Regressions: `checker::tests::init_read_order` (nine shapes rejected, nine kept, among them the inherited-plan shape,
+the diamond and a forward nested in a branch) and `tests/init_read_order_project.rs` (a parent in another package).
+Not covered: a read through a method (DEC-587's scope); a class with two constructors (CTOR-OVERLOAD-ACCEPTED below,
+PENDING DEC-634); and, after `this` escapes, a `mutable` field the called code never sets: the check counts every
+mutable field as set from there (an immutable one is still judged, DEC-524), so `open class A { mutable int m = 1; constructor(int z) {} }`, `open class B extends A { int b = 2; constructor() { parent.constructor(5); } }`, `class C extends B { int c0 = this.helper(); int c = this.m + 10; function helper(): int { return 0; } }` checks clean and
+faults on every leg (INIT-READ-AFTER-ESCAPE, PENDING DEC-633).
 
 `open class A { int a = 1; constructor(int z) {} } open class B extends A { int b = 2; constructor() {
 parent.constructor(5); } } class C extends B { int c = this.a + 10; }`, then `new C()`: both native legs fault ``no
@@ -315,7 +318,7 @@ only its own set; the pre-fix binary is gone]. A read through a method (`int c =
 hierarchy) faults the same way and stays a runtime fault: DEC-587 covers `this.f` reads only (scope ruled by the
 developer, 2026-11-19). **DEC-587 RULED by the developer, 2026-11-19: reject
 at check time** with a new E-code; the inherited-plan shape (`class B extends A { int e = 1; }`, `new B(3)` prints
-`3 6 1`) and DEC-585 (c) keep running. Queue: P0, build queued.
+`3 6 1`) and DEC-585 (c) keep running. Built 2026-12-08 (above).
 
 
 A named-ancestor forward adds a placement DEC-587's check must model (found 2026-12-07, 6C of
@@ -3334,6 +3337,10 @@ Dynamic multiple dispatch over free functions and class methods ships and is byt
 
 - **Overloaded constructors** are not supported (PHP cannot overload a constructor either; Phorj has
   constructor promotion and — when it lands — default arguments). Overload a static factory method.
+  **CTOR-OVERLOAD-ACCEPTED** (found 2026-12-09, P0 proposed, PENDING DEC-634): nothing rejects a second
+  constructor. `class P { int q = 3; constructor() {} constructor(int y) {} }`, then `new P(4)` checks clean; the VM gives an int (`cannot read .q on int` at `p.q`), the
+  tree-walker faults `constructor of P expects 0 args, got 1`, PHP fatals `Cannot redeclare P::__construct()`
+  [Verified: release binary and PHP 8.6, 2026-12-09].
 - **Return-type overloading SHIPPED for free functions** (M-RT Slice C1, 2026-06-29): free functions
   may share a name AND parameter signature, differing only in return type, resolved at compile time by
   an explicit `<Type>f(args)` selector and mangled per return before any backend

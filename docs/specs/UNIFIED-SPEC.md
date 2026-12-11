@@ -722,8 +722,9 @@ runs the target's constructor plan body by body, each as its own call, as `new` 
 `__phorj_inits()` called from every constructor prelude. So "every class, base-first" holds only above a
 forwarding constructor: an initializer that reads a field not yet set at its point in the chain (below a forward, or
 under a constructor that never forwards over a promoted parent field) faults today on every leg and is ruled a check
-error (DEC-587, RULED 2026-11-19, build queued as INIT-READ-BEFORE-SET). The check covers `this.f` reads; a read
-through a method (`this.getA()`) stays a runtime fault.
+error, `E-INIT-READ-BEFORE-SET` (DEC-587, RULED 2026-11-19, built 2026-12-08). The check covers `this.f` reads; a
+read through a method (`this.getA()`) stays a runtime fault, and after `this` escapes every `mutable` field counts as
+set (whether to judge further is PENDING DEC-633).
 
 ### Area B — overloaded static methods — BUILT
 

@@ -68,9 +68,8 @@ fn reject_promoted_param_of_a_replaced_constructor() {
 
 #[test]
 fn reject_named_ancestor_forward_runs_the_skipped_branch_after() {
-    // r4: `F`'s named forward through `D` runs `X`'s initializers among the skipped classes,
-    // but `F`'s plan initializes `X` in the prelude only if `X` is on the chain; `X`'s `this.a`
-    // reads `A`'s field, set by the forward.
+    // r4: constructing `F` runs `X`'s initializer, which reads `A`'s `a`, before the named
+    // forward `parent(D).constructor()` sets it.
     let src = format!(
         "open class A {{ int a = 5; }} \
          open class D extends A {{ constructor() {{ parent.constructor(); }} }} \
@@ -175,16 +174,62 @@ fn keep_a_forwarding_class_constructed_directly_when_its_reads_are_set() {
 }
 
 #[test]
-fn reject_through_a_generic_parent() {
+fn reject_through_a_generic_child() {
+    // g1: a generic class's constructor replaces its parent's, which promoted `x`.
     let src = format!(
-        "open class A<V> {{ int d = this.x * 2; constructor(public int x, public V v) {{}} }} \
-         class B extends A<string> {{ constructor() {{}} }}{MAIN}"
+        "open class A {{ int d = this.x * 2; constructor(public int x) {{}} }} \
+         class B<V> extends A {{ constructor(public V v) {{}} }}{MAIN}"
     );
-    // `extends A<string>` may not parse in this position (r6 did not): only assert when it does.
-    let tokens = crate::tokenizer::lex(&format!("package Main; {src}")).expect("lex ok");
-    if crate::parser::Parser::new(tokens).parse_program().is_ok() {
-        rejects(&src, "x", "B");
-    }
+    rejects(&src, "x", "B");
+}
+
+#[test]
+fn reject_an_immutable_read_after_an_escape() {
+    // e1: `this.helper()` may set only `mutable` fields (an immutable one is assigned only in its
+    // own class's constructor, DEC-524), so `this.a` is still unset when `c` reads it.
+    let src = format!(
+        "open class A {{ int a = 1; constructor(int z) {{}} }} \
+         open class B extends A {{ int b = 2; constructor() {{ parent.constructor(5); }} }} \
+         class C extends B {{ int c0 = this.helper(); int c = this.a + 10; \
+         function helper(): int {{ return 0; }} }}{MAIN}"
+    );
+    rejects(&src, "a", "C");
+}
+
+#[test]
+fn keep_a_mutable_read_after_an_escape() {
+    // m1: the escaped method may set the `mutable` field (here it does: the run prints 13).
+    keeps(&format!(
+        "open class A {{ mutable int a = 1; constructor(int z) {{}} }} \
+         open class B extends A {{ int b = 2; constructor() {{ parent.constructor(5); }} }} \
+         class C extends B {{ int c0 = this.helper(); int c = this.a + 10; \
+         function helper(): int {{ this.a = 3; return 0; }} }}{MAIN}"
+    ));
+}
+
+#[test]
+fn keep_reads_after_a_forward_that_may_run() {
+    // n1: a forward in an `if` may run, so what it sets stays set for the rest of the body; `K`
+    // is abstract, so its own construction (which would read `a` early) is never judged. The run
+    // prints 2.
+    keeps(&format!(
+        "open class A {{ int a = 1; }} \
+         abstract class K extends A {{ int k = this.a + 1; constructor() {{ parent.constructor(); }} }} \
+         class L extends A, K {{ constructor(bool f) {{ \
+         if (f) {{ parent(A).constructor(); }} else {{ parent(A).constructor(); }} \
+         parent(K).constructor(); }} }}{MAIN}"
+    ));
+}
+
+#[test]
+fn reject_a_child_of_an_abstract_class_that_reads_early() {
+    // a1: the abstract `K` itself is not judged, but its child `L` inherits the early read.
+    let src = format!(
+        "open class A {{ int a = 1; }} \
+         abstract class K extends A {{ int k = this.a + 1; constructor() {{ parent.constructor(); }} }} \
+         class L extends K {{ int l = 2; }}{MAIN}"
+    );
+    rejects(&src, "a", "L");
 }
 
 #[test]
