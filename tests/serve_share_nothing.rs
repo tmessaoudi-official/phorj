@@ -8,6 +8,9 @@
 //! budget: with two workers `/hit` answers while `/slow` is still running and `/slow`'s count then
 //! includes that hit; with one worker `/hit` waits until `/slow` is done. The measured figures are in
 //! `examples/web/README.md` § "Share-nothing workers".
+//!
+//! Unix only: the slow route runs the `sleep` program (as `tests/cli_argv.rs` gates its own).
+#![cfg(unix)]
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
@@ -15,7 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The served program; `STORE` is replaced by a path private to each test run.
+/// The served program; `STORE` and `STARTED` are replaced by paths private to each test run. `/slow`
+/// writes `STARTED` once it is inside its handler, so the test knows the worker is taken.
 const PROGRAM: &str = r#"package Main;
 
 import Core.Http;
@@ -54,9 +58,14 @@ function readCount(string store): int throws FileSystemError {
     return FileSystem.withLock(store, function(): int throws FileSystemError { return FileSystem.size(store)?; })?;
 }
 
+function mark(string path): void throws FileSystemError {
+    FileSystem.writeText(path, "in")?;
+}
+
 function route(Request req, string store, Box box): Response {
     try {
         if (req.path == "/slow") {
+            mark("STARTED");
             discard Process.runWith("sleep", ["3"], new ProcessOptions(timeout: 20));
             return Response.text(200, "count={readCount(store)}");
         }
@@ -102,7 +111,10 @@ fn start(tag: &str, workers: usize, engine: &[&str]) -> Server {
     let store = dir.join("store.txt");
     std::fs::write(&store, "").expect("empty store");
     let file = dir.join("serve.phg");
-    let src = PROGRAM.replace("STORE", store.to_str().expect("utf-8 path"));
+    let started = dir.join("started.txt");
+    let src = PROGRAM
+        .replace("STORE", store.to_str().expect("utf-8 path"))
+        .replace("STARTED", started.to_str().expect("utf-8 path"));
     std::fs::write(&file, src).expect("write program");
     let mut child = Command::new(env!("CARGO_BIN_EXE_phg"))
         .arg("serve")
@@ -155,8 +167,17 @@ fn hit_during_slow(s: &Server) -> (String, bool, String) {
         flag.store(true, Ordering::SeqCst);
         body
     });
-    // `/slow` sleeps 3 s; half a second puts it well inside its handler.
-    std::thread::sleep(Duration::from_millis(500));
+    // Wait until `/slow` is inside its handler (it writes the marker just before its 3 s child),
+    // so its worker is taken before `/hit` is sent, whichever connection the server accepts first.
+    let started = s.dir.join("started.txt");
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !started.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "`/slow` never reached its handler"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let hit = get(port, "/hit");
     let slow_had_answered = slow_done.load(Ordering::SeqCst);
     let slow_body = slow.join().expect("slow client");
