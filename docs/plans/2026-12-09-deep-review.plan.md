@@ -67,13 +67,13 @@ unreproduced suspect. The scorecard states the coverage achieved (files and line
 
 | Leg | Status |
 |---|---|
-| C0 | running (pilot agent) |
-| G1 | queued |
-| G2 | queued |
+| C0 | done: 77 CHANGELOG items landed after the last code-level review (2026-11-16); 68 to about 80 uncovered under the strict rule, 13 under the lenient one; no `src/` subsystem was ever read in full; JIT codegen semantics, `src/ext` bodies, `src/lift` as a whole, the network verbs, crate advisories and the playground in a browser were never reviewed |
+| G1 | G1a index built (606 ids); G1b running in seven shards (001-149, 150-299, 300-399, 400-455, 456-519, 520-579, 580-642), two at a time |
+| G2 | running |
 | G3 | measured, indicative (cloud): 42/60 micro pairs win, median 1.95; 13 carried `_owed` losses reproduce; setintersection is a new loss vs the 8.6 oracle (comparator change); peak RSS ~0.83 of php's; cold start ~1.4x php; every verdict OWED to the PC. Raw report git-ignored (`var/claude/deep-review/raw/G3-findings.md`) |
-| G4 | queued |
+| G4 | running (threat model, bounded fuzzing with the release binary, serve probes, advisories) |
 | G5 | queued |
-| G6 | queued |
+| G6 | running |
 | Synthesis | queued |
 
 ## Decisions Log
