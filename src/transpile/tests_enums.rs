@@ -8,7 +8,7 @@ use crate::tokenizer::lex;
 fn php(src: &str) -> String {
     let tokens = lex(src).expect("lex");
     let prog = Parser::new(tokens).parse_program().expect("parse");
-    emit(&prog).expect("emit")
+    emit(&prog, &crate::checker::Reified::default()).expect("emit")
 }
 
 fn parse_only(src: &str) -> crate::ast::Program {
@@ -231,7 +231,8 @@ fn match_as_call_argument_emits_match_true() {
         "{SHAPE} function f(Shape s) -> float {{ \
                float a = id(match s {{ Circle(r) => r, Rect(w, h) => w, }}); return a; }}"
     ));
-    let out = emit(&prog).expect("expression-position match transpiles");
+    let out = emit(&prog, &crate::checker::Reified::default())
+        .expect("expression-position match transpiles");
     assert!(out.contains("id((match (true) {"), "{out}");
     assert!(
         out.contains("$s instanceof Shape_Circle && (($r = $s->radius) || true) => $r,"),

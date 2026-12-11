@@ -1,6 +1,7 @@
 //! `check_resolutions` — the checked-program + rewrite-decision entry for the backend
 //! pipeline (split from `mod.rs` per Invariant 13). Same contract; see `check`/`check_and_expand`.
 use super::*;
+use std::collections::HashSet;
 
 /// Like [`check`], but on success also returns the `html"…"` desugarings keyed by literal
 /// `Span.start` — fed to [`resolve_html`] so the backend-facing program is `Expr::Html`-free. Used
@@ -35,7 +36,12 @@ pub type ResolutionsOut = Result<
 #[derive(Debug, Default, Clone)]
 pub struct Reified {
     /// S2.1-broad: `Call`/`Member`/`Index` `span.start` → the concrete operand type the checker proved.
+    /// Last write wins, as the VM compiler has always read it.
     pub operands: HashMap<usize, Ty>,
+    /// The keys of `operands` written twice with DIFFERENT types. The transpiler reads `operands`
+    /// as a fact (GENERIC-NARROW-PHP-CHECKED-ARITH), where a wrong kind picks a wrong PHP operator,
+    /// so it skips these; the VM compiler's reading is unchanged.
+    pub operand_conflicts: HashSet<usize>,
     /// GENERIC-PAYLOAD-OPERAND: a `match` binding's `span.start` → (its name, the payload type
     /// `check_pattern` declared it with, `T` substituted). Separate from `operands` because a
     /// synthesized binding may reuse a `Call`'s span (the `?.` UFCS receiver). Spans are unique across
@@ -76,6 +82,21 @@ impl Checker {
 }
 
 impl Checker {
+    /// Record a `Call`/`Member`/`Index` operand's proved type ([`Reified::operands`], last write
+    /// wins, reifiable types only). A key visited again with another type, or visited once with a
+    /// type that is not reifiable (a type parameter, `Error`), is marked in `operand_conflicts`: as
+    /// with `pattern_binds`, two visits that disagree are not a fact, whichever comes first.
+    pub(super) fn record_operand(&mut self, start: usize, ty: &Ty) {
+        let r = &mut self.reified_operands;
+        let disagrees = !Self::is_reifiable_operand(ty)
+            || r.operands
+                .insert(start, ty.clone())
+                .is_some_and(|old| old != *ty);
+        if disagrees {
+            r.operand_conflicts.insert(start);
+        }
+    }
+
     /// Record a Result-mode `?` let-initializer's unwrapped type for the VM compiler ([`Reified`]).
     pub(super) fn record_propagate(&mut self, ty: &Ty, span: Span) {
         if span.len == 0 {
@@ -262,6 +283,34 @@ mod pattern_bind_tests {
     fn a_type_parameter_records_unknown() {
         let got = record(&[("v", Ty::Param("T".to_string()), 1)]);
         assert_eq!(got.get(&5), Some(&("v".to_string(), Ty::Error)));
+    }
+
+    #[test]
+    fn an_operand_rechecked_with_another_type_is_a_conflict() {
+        // The rule of [`Checker::record_operand`]: the transpiler skips a conflicting key
+        // (GENERIC-NARROW-PHP-CHECKED-ARITH); the VM compiler keeps reading the last write.
+        let mut c = Checker::new();
+        c.record_operand(5, &Ty::Int);
+        c.record_operand(5, &Ty::Int);
+        c.record_operand(9, &Ty::String);
+        assert!(c.reified_operands.operand_conflicts.is_empty());
+        c.record_operand(5, &Ty::Float);
+        assert_eq!(c.reified_operands.operand_conflicts, HashSet::from([5]));
+        assert_eq!(c.reified_operands.operands.get(&5), Some(&Ty::Float));
+        // A visit that proves no operand type marks the key too, before or after a reifiable one,
+        // and never writes the VM's table.
+        let param = Ty::Param("T".to_string());
+        c.record_operand(7, &Ty::Int);
+        c.record_operand(7, &param);
+        c.record_operand(8, &param);
+        c.record_operand(8, &Ty::Int);
+        c.record_operand(11, &Ty::Error);
+        assert_eq!(
+            c.reified_operands.operand_conflicts,
+            HashSet::from([5, 7, 8, 11])
+        );
+        assert_eq!(c.reified_operands.operands.get(&7), Some(&Ty::Int));
+        assert_eq!(c.reified_operands.operands.get(&11), None);
     }
 
     #[test]

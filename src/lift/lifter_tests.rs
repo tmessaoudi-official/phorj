@@ -385,8 +385,10 @@ fn phpdoc_round_trips_through_a_lift_and_back() {
     );
     // …and back down. `transpile` re-emits it as a PHP docblock, so the body returns unchanged.
     let prog = crate::cli::parse_program(&phg).expect("the lifted draft parses");
-    let checked = crate::cli::check_and_expand(&prog, &phg).expect("the lifted draft type-checks");
-    let php2 = crate::transpile::emit_with_source(&checked, Some(&phg)).expect("it transpiles");
+    let (checked, reified) =
+        crate::cli::check_and_expand_reified(&prog, &phg).expect("the lifted draft type-checks");
+    let php2 =
+        crate::transpile::emit_with_source(&checked, Some(&phg), &reified).expect("it transpiles");
     assert!(
         php2.contains(" * Greets someone by name.") && php2.contains(" * Second paragraph."),
         "the doc did not survive back into PHP:\n{php2}"

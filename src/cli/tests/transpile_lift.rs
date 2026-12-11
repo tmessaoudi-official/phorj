@@ -56,3 +56,24 @@ fn type_alias_is_erased_in_php() {
     assert!(!php.contains("Count"), "alias leaked into PHP:\n{php}");
     assert!(php.contains("function tally(int $n): int"), "{php}");
 }
+
+/// GENERIC-NARROW-PHP-CHECKED-ARITH: `b.v` is an `int` only by the narrowing, so the emitted
+/// product must be the checked helper, not PHP's bare `*`.
+const NARROWED_PRODUCT: &str = "class Box<T> { constructor(public T v) {} } class Other {} \
+     function f(Box<int> | Other x): int { return match (x) { Box b => b.v * b.v, Other o => 0, }; } \
+     function main(): void {}";
+
+#[test]
+fn cmd_transpile_types_a_narrowed_generic_member_from_the_checker() {
+    // The single-source chokepoint (the CLI on one file, and the playground).
+    let php = cmd_transpile(&wp(NARROWED_PRODUCT)).unwrap();
+    assert!(php.contains("__phorj_checked_mul($b->v, $b->v)"), "{php}");
+}
+
+#[test]
+fn transpile_program_types_a_narrowed_generic_member_from_the_checker() {
+    // The loader path (`phg transpile` on a project, and the differential's PHP leg).
+    let src = wp(NARROWED_PRODUCT);
+    let php = transpile_program(&parse_program(&src).unwrap(), &src).unwrap();
+    assert!(php.contains("__phorj_checked_mul($b->v, $b->v)"), "{php}");
+}

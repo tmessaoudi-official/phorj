@@ -25,16 +25,14 @@ impl Checker {
         // and only when the type carries operand information (not `Error`/`Void`/a type parameter), so
         // the map stays small. Non-operand types (e.g. a function-returning call) are dropped at the
         // compile boundary by `ty_to_cty`, so this never overrides `ctype`'s fn-value/class resolution.
+        // A visit with such a type still counts: it marks the key unknown for the transpiler.
         if matches!(
             expr,
             crate::ast::Expr::Call { .. }
                 | crate::ast::Expr::Member { .. }
                 | crate::ast::Expr::Index { .. }
-        ) && Self::is_reifiable_operand(&ty)
-        {
-            self.reified_operands
-                .operands
-                .insert(Self::expr_span(expr).start, ty.clone());
+        ) {
+            self.record_operand(Self::expr_span(expr).start, &ty);
         }
         self.depth -= 1;
         ty

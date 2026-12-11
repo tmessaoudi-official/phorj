@@ -73,7 +73,7 @@ impl Transpiler {
     /// `instanceof` (bool), and `inner!` (the inner's kind). Field reads, calls and `this` resolve
     /// through the collected class/function tables (`kinds_calls.rs` for calls); what stays `Other`
     /// goes to the runtime helper, which is correct for everything except a `decimal` (a PHP string).
-    pub(super) fn expr_kind(&self, e: &Expr) -> OpKind {
+    pub(super) fn expr_kind_annotated(&self, e: &Expr) -> OpKind {
         match e {
             Expr::Int(..) => OpKind::Int,
             Expr::Float(..) => OpKind::Float,

@@ -17,15 +17,15 @@ use crate::tokenizer::lex;
 /// desugars have run and the attributes under test are the ones a real user's output would carry.
 fn php_checked(src: &str) -> String {
     let prog = crate::cli::parse_program(src).expect("parse");
-    let checked = crate::cli::check_and_expand(&prog, src).expect("check");
-    crate::transpile::emit(&checked).expect("emit")
+    let (checked, reified) = crate::cli::check_and_expand_reified(&prog, src).expect("check");
+    crate::transpile::emit(&checked, &reified).expect("emit")
 }
 
 /// Transpile a RAW parsed program (no desugars) — used where the point is the emitter's own filtering.
 fn php_raw(src: &str) -> String {
     let tokens = lex(src).expect("lex");
     let prog = Parser::new(tokens).parse_program().expect("parse");
-    emit(&prog).expect("emit")
+    emit(&prog, &crate::checker::Reified::default()).expect("emit")
 }
 
 /// Does the output carry an actual `#[Name…]` ATTRIBUTE line? A plain `contains` cannot answer that:

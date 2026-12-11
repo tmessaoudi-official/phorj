@@ -54,8 +54,8 @@ fn run_php(php: &str, src: &str, label: &str) -> String {
 
 fn transpile(src: &str) -> String {
     let prog = phorj::cli::parse_program(src).expect("parse");
-    let checked = phorj::cli::check_and_expand(&prog, src).expect("check");
-    phorj::transpile::emit(&checked).expect("emit")
+    let (checked, reified) = phorj::cli::check_and_expand_reified(&prog, src).expect("check");
+    phorj::transpile::emit(&checked, &reified).expect("emit")
 }
 
 const PROGRAM: &str = r#"

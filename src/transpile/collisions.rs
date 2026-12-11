@@ -73,7 +73,7 @@ mod tests {
     fn transpiled(src: &str) -> Result<String, String> {
         let toks = crate::tokenizer::lex(src).unwrap();
         let prog = crate::parser::Parser::new(toks).parse_program().unwrap();
-        crate::transpile::emit(&prog)
+        crate::transpile::emit(&prog, &crate::checker::Reified::default())
     }
 
     #[test]

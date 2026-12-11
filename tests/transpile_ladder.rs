@@ -47,7 +47,8 @@ fn a_variant_that_would_collide_with_a_class_is_refused_by_the_emitter() {
     let prog = phorj::parser::Parser::new(toks)
         .parse_program()
         .expect("parse");
-    let err = phorj::transpile::emit(&prog).expect_err("the emitter must refuse the collision");
+    let err = phorj::transpile::emit(&prog, &phorj::checker::Reified::default())
+        .expect_err("the emitter must refuse the collision");
     assert!(err.contains("E-TRANSPILE-VARIANT-COLLISION"), "{err}");
 }
 

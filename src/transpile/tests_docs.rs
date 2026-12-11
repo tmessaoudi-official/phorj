@@ -9,7 +9,9 @@
 fn doc_comments_become_php_docblocks() {
     let src = "package Main;\n/**\n * Doubles a number.\n *\n * Second paragraph.\n */\nfunction twice(int n): int { return n * 2; }\n/* just a note */\nfunction plain(): int { return 1; }\n/** A documented class. */\nclass Box { constructor(public int v) {} }\n";
     let prog = crate::cli::parse_program(src).expect("fixture parses");
-    let php = crate::transpile::emit_with_source(&prog, Some(src)).expect("transpiles");
+    let php =
+        crate::transpile::emit_with_source(&prog, Some(src), &crate::checker::Reified::default())
+            .expect("transpiles");
     assert!(
         php.contains(" * Doubles a number.") && php.contains(" * Second paragraph."),
         "function docblock missing:\n{php}"
@@ -31,9 +33,12 @@ fn doc_comments_become_php_docblocks() {
 fn emit_without_source_carries_no_docblocks() {
     let src = "package Main;\n/** Documented. */\nfunction f(): int { return 1; }\n";
     let prog = crate::cli::parse_program(src).expect("fixture parses");
-    let bare = crate::transpile::emit(&prog).expect("transpiles");
+    let bare =
+        crate::transpile::emit(&prog, &crate::checker::Reified::default()).expect("transpiles");
     assert!(!bare.contains("Documented."), "{bare}");
-    let with = crate::transpile::emit_with_source(&prog, Some(src)).expect("transpiles");
+    let with =
+        crate::transpile::emit_with_source(&prog, Some(src), &crate::checker::Reified::default())
+            .expect("transpiles");
     assert!(with.contains(" * Documented."), "{with}");
     // Same PHP apart from the docblock: strip the comment lines and the two must be identical.
     let stripped: String = with
@@ -57,7 +62,8 @@ fn emit_without_source_carries_no_docblocks() {
 fn a_free_function_named_after_a_php_builtin_is_mangled_at_both_sites() {
     let src = "package Main;\nfunction count(int n): int { return n * 2; }\nfunction plain(int n): int { return count(n); }\n";
     let prog = crate::cli::parse_program(src).expect("fixture parses");
-    let php = crate::transpile::emit(&prog).expect("transpiles");
+    let php =
+        crate::transpile::emit(&prog, &crate::checker::Reified::default()).expect("transpiles");
     assert!(
         php.contains("function count_(int $n)"),
         "definition not mangled:\n{php}"
@@ -78,7 +84,8 @@ fn a_free_function_named_after_a_php_builtin_is_mangled_at_both_sites() {
 fn a_non_colliding_function_name_is_left_alone() {
     let src = "package Main;\nfunction tally(int n): int { return n; }\nfunction go(int n): int { return tally(n); }\n";
     let prog = crate::cli::parse_program(src).expect("fixture parses");
-    let php = crate::transpile::emit(&prog).expect("transpiles");
+    let php =
+        crate::transpile::emit(&prog, &crate::checker::Reified::default()).expect("transpiles");
     assert!(php.contains("function tally(int $n)"), "{php}");
     assert!(php.contains("tally($n)"), "{php}");
     assert!(
@@ -93,7 +100,8 @@ fn a_non_colliding_function_name_is_left_alone() {
 fn a_method_named_after_a_builtin_is_not_mangled() {
     let src = "package Main;\nclass Bag { constructor(public int n) {} function count(): int { return this.n; } }\n";
     let prog = crate::cli::parse_program(src).expect("fixture parses");
-    let php = crate::transpile::emit(&prog).expect("transpiles");
+    let php =
+        crate::transpile::emit(&prog, &crate::checker::Reified::default()).expect("transpiles");
     assert!(
         php.contains("function count()"),
         "a method was mangled:\n{php}"

@@ -7,7 +7,7 @@ use crate::tokenizer::lex;
 fn php(src: &str) -> String {
     let tokens = lex(src).expect("lex");
     let prog = Parser::new(tokens).parse_program().expect("parse");
-    emit(&prog).expect("emit")
+    emit(&prog, &crate::checker::Reified::default()).expect("emit")
 }
 
 /// DEC-560: where the native legs FAULT, the PHP leg must fault too (KNOWN_ISSUES "where Phorj faults

@@ -30,6 +30,7 @@ mod kinds;
 mod kinds_arms;
 mod kinds_calls;
 mod kinds_generic;
+mod kinds_reified;
 mod lambda_stmt;
 mod log_php;
 mod magic_php;
@@ -151,6 +152,9 @@ struct Transpiler {
     /// `branches_kind_of_arms` while it reads an arm's body from OUTSIDE the arm (UNTYPED-DECIMAL-OPERAND):
     /// `expr_kind` takes `&self`, so the scope lives behind a `RefCell`. Empty at every other time.
     arm_kinds: std::cell::RefCell<Vec<HashMap<String, OpKind>>>,
+    /// The checker's proved operand kinds by `span.start` (`kinds_reified`): the fallback of
+    /// `expr_kind` for a `Call`/`Member`/`Index` its annotations leave unknown.
+    reified_kinds: HashMap<usize, OpKind>,
     /// The class whose members are being emitted, for `this` operand-kind resolution (T6b). Set
     /// around `emit_class_members`, restored after.
     cur_class: Option<String>,

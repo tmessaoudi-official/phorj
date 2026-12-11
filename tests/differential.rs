@@ -4259,15 +4259,21 @@ fn m7_emitter_uses_correctness_helpers() {
     );
     assert!(fl.contains("fmod($a, $b)"), "{fl}");
     assert!(fl.contains("$a / $b"), "{fl}");
-    // Helper fallback: when an operand's kind genuinely can't be resolved — here an *erased generic*
-    // result, which is permanently `mixed` by design — the div helper is emitted and used, never a
-    // bare `/`. The helper branches on operand types at PHP-runtime, so it stays correct (intdiv for
-    // ints). This guards that the safe fallback survives all the T6 specialization layers.
-    let fb = transpile_ok(
+    // An erased generic call's result has no annotated kind, but the checker proves `head([7])` is
+    // an `int` (GENERIC-NARROW-PHP-CHECKED-ARITH), so it divides as a literal `int` does.
+    let gen = transpile_ok(
         "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output; function head<T>(List<T> xs) -> T { return xs[0]; } #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(\"{head([7]) / head([2])}\"); }",
     );
+    assert!(gen.contains("intdiv(head([7]), head([2]))"), "{gen}");
+    // Helper fallback: when an operand's kind is still unresolved (an `as` cast is neither annotated
+    // nor a recorded call, member or index), the div helper is emitted and used, never a bare `/`.
+    // The helper branches on operand types at PHP run time, so it stays correct. This guards that
+    // the safe fallback survives all the T6 specialization layers.
+    let fb = transpile_ok(
+        "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output; function q(int a, int b) -> float { return (a as float) / (b as float); } #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(\"{q(7, 2)}\"); }",
+    );
     assert!(
-        fb.contains("__phorj_div(head([7]), head([2]))")
+        fb.contains("__phorj_div(((float)($a)), ((float)($b)))")
             && fb.contains("function __phorj_div")
             && fb.contains("intdiv"),
         "{fb}"
@@ -4815,6 +4821,47 @@ fn a_generic_class_narrowed_from_its_static_type_is_a_vm_operand() {
              Output.printLine(\"{viaPattern(new Box(7))} {viaInstanceof(new Box(7))} {viaAs(new Box(7))} {viaPattern(new Other(5))}\"); }",
         "8 14 10 5\n",
         "generic_narrow_operands",
+    );
+}
+
+#[test]
+fn a_narrowed_generic_member_overflows_on_every_leg() {
+    // GENERIC-NARROW-PHP-CHECKED-ARITH: `b.v` read through a narrowing is an `int` operand for the
+    // checker and the VM, but the transpiler typed it from annotations alone, so PHP took its bare
+    // `*` and printed `16000000000000000000` where both native legs fault `integer overflow`. The
+    // product is PRINTED, never returned through a typed slot (a PHP `TypeError` there would pass
+    // for a fault).
+    let decls = "import Core.Output; \
+                 class Box<T> { constructor(public T v) {} } \
+                 class Other { constructor(public int n) {} } ";
+    for body in [
+        "function f(Box<int> | Other x) -> void { match (x) { Box b => Output.printLine(\"{b.v * b.v}\"), Other o => Output.printLine(\"o\"), }; }",
+        "function f(Box<int> | Other x) -> void { if (x instanceof Box) { Output.printLine(\"{x.v * x.v}\"); } }",
+        "function f(Box<int> | Other x) -> void { var b = x as Box; Output.printLine(\"{b!.v * b!.v}\"); }",
+    ] {
+        agree_err_php(&format!(
+            "{decls} {body} #[Entry(kind: EntryKind.Cli)] function main() -> void {{ Output.printLine(\"start\"); f(new Box(4000000000)); }}"
+        ));
+    }
+}
+
+#[test]
+fn narrowed_generic_members_of_every_shape_agree() {
+    // GENERIC-NARROW-ERASED-ARGS-UNCHECKED probes, pinned: each payload shape read through a type
+    // pattern or `instanceof` runs to the same output on every leg.
+    agree_out_php(
+        "import Core.Output; \
+           class Box<T> { constructor(public T v) {} } \
+           class Other { constructor(public int n) {} } \
+           function cat(Box<string> | Other x) -> string { return match (x) { Box b => b.v + \"!\", Other o => \"o\", }; } \
+           function flt(Box<float> | Other x) -> float { return match (x) { Box b => b.v * 2.0, Other o => 0.0, }; } \
+           function quo(Box<int> | Other x) -> int { return match (x) { Box b => b.v / 2 + b.v % 3, Other o => o.n, }; } \
+           function obj(Box<Other> | int x) -> int { return match (x) { Box b => b.v.n + 1, int i => i, }; } \
+           function lst(Box<List<int>> | Other x) -> int { mutable int t = 0; if (x instanceof Box) { t = x.v[0]; foreach (x.v as int e) { t = t + e; } } return t; } \
+           #[Entry(kind: EntryKind.Cli)] function main() -> void { \
+             Output.printLine(\"{cat(new Box(\"hi\"))} {flt(new Box(1.25))} {flt(new Box(2.0))} {quo(new Box(7))} {obj(new Box(new Other(4)))} {lst(new Box([5, 6]))}\"); }",
+        "hi! 2.5 4 4 5 16\n",
+        "generic_narrow_shapes",
     );
 }
 

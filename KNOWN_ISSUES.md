@@ -3520,8 +3520,6 @@ type argument (`instanceof Box<int>` ≡ `instanceof Box`). These refinements ar
   `Box<…>` members, a member some subclass of `Box` could also be), the members stay erased and every check
   accepts them: a wrong assumption about the payload is then a disagreement between the legs (the VM refuses
   the program, the tree-walker faults, PHP coerces). What those members should be is PENDING as DEC-667.
-  On the PHP leg an `int` overflow on a narrowed member is not yet the checked operation
-  (GENERIC-NARROW-PHP-CHECKED-ARITH, a queued defect).
 - **A subclass of a generic class cannot fix its type arguments.** `class IntBox extends Box<int>` is a
   parse error, and `class IntBox extends Box` keeps `T` unbound, so `parent.constructor(7)` is refused
   (`argument 1 expects `T``). Extend a non-generic class, or hold a `Box<int>` in a field. A refusal, so a

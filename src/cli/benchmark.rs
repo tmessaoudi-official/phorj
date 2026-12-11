@@ -66,6 +66,7 @@ fn php_version_line() -> Option<String> {
 /// the transpiled output matched), so a JSON caller can include the number without re-parsing the text.
 fn php_bench_section(
     prog: &Program,
+    reified: &crate::checker::Reified,
     iters: usize,
     expected: &str,
     tw: Duration,
@@ -77,7 +78,7 @@ fn php_bench_section(
             None,
         );
     };
-    let php_src = match crate::transpile::emit(prog) {
+    let php_src = match crate::transpile::emit(prog, reified) {
         Ok(s) => s,
         Err(e) => {
             return (
@@ -333,7 +334,7 @@ pub(super) fn bench_report_opts(
         // The PHP median (when `--vs-php`) — captured whether we emit text or JSON, so `--json`
         // includes it. Computed once here so the text and JSON paths agree.
         let (php_section, php_med) = if vs_php {
-            php_bench_section(&prog, iters, &tw_out, tw, vm)
+            php_bench_section(&prog, &reified, iters, &tw_out, tw, vm)
         } else {
             (String::new(), None)
         };

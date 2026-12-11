@@ -591,8 +591,8 @@ pub fn check_json_program(prog: &Program) -> (String, bool) {
 pub fn transpile_program(prog: &Program, diag_src: &str) -> Result<String, String> {
     on_deep_stack(|| {
         reject_native_only_transpile(prog)?;
-        let checked = check_and_expand(prog, diag_src)?;
-        crate::transpile::emit_with_source(&checked, Some(diag_src))
+        let (checked, reified) = check_and_expand_reified(prog, diag_src)?;
+        crate::transpile::emit_with_source(&checked, Some(diag_src), &reified)
     })
 }
 
@@ -663,8 +663,8 @@ pub fn cmd_lift(src: &str) -> Result<String, String> {
 pub fn transpile_source(src: &str) -> Result<String, String> {
     let raw = lex_parse(src)?;
     reject_native_only_transpile(&raw)?;
-    let prog = parse_checked(src)?;
-    crate::transpile::emit_with_source(&prog, Some(src))
+    let (prog, reified) = parse_checked_reified(src)?;
+    crate::transpile::emit_with_source(&prog, Some(src), &reified)
 }
 
 /// `transpile`: [`transpile_source`] on the deep stack (the CLI entry).
