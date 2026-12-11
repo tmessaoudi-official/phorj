@@ -14,6 +14,13 @@ value belongs to (`int`, `string`, the class of an object) on every leg. A `deci
 `bytes`. A union PHP cannot tell apart (`decimal | string`, both PHP strings) gives the coarse `string` on every leg
 until DEC-687 is ruled.
 
+### Fixed — a union with an `empty` member transpiles to PHP that compiles
+
+`function f(bool c): empty | int` transpiled to the PHP hint `mixed|int`, which PHP refuses at compile time, so the whole
+file failed on PHP. An `empty` value is PHP `null`, so the member is now written `null` (`null|int`). A union that also
+holds `null`, such as `(empty | string)?`, still fails on PHP: PHP cannot tell `empty` from `null` there, and what such a
+union means is PENDING as DEC-688.
+
 ### Fixed — a `match` used as a value runs its scrutinee once on PHP
 
 `Output.printLine(match (next()) { int i => "int", string s => "string" })` called `next()` once per arm tried in the

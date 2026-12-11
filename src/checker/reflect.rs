@@ -139,8 +139,9 @@ impl Checker {
     /// `int`/`float`/`bool`/`string` by their `is_*` type patterns (DEC-184), a class or interface by
     /// its type pattern (then its runtime `className`) — and a last catch-all arm for the rest.
     /// The rest are the members PHP erases to a string (`decimal`, `bytes`, `Html`, `Attr`) and
-    /// `empty`. When exactly one of them is present and `string` is not a member, nothing else can
-    /// reach the catch-all, so it names that member precisely. Otherwise PHP cannot tell them apart
+    /// `empty` (PHP `null`). When exactly one of them is present and `string` is not a member, nothing
+    /// else can reach the catch-all, so it gets that member's own rule: its name for the string-erased
+    /// ones, the coarse `kind` ("null") for `empty`, which has no precise name. Otherwise PHP cannot tell them apart
     /// from each other or from a `string` (its `is_string` matches a decimal), so the catch-all gives
     /// the coarse `kind`, the same on every leg ("string"); the precise answer there is DEC-687.
     fn union_type_name(&self, members: &[Ty], value: &Expr, qual: &str) -> Expr {

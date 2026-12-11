@@ -81,31 +81,14 @@ impl Transpiler {
             // guarantees ≥2 distinct members). `int|int` can't occur in a well-typed program.
             // DEC-253: a `null` member (the `A | B | null` spelling) emits as PHP's own `null`
             // member — placed LAST, PHP's conventional order.
-            Type::Union(members, _) => {
-                let mut parts: Vec<String> = Vec::new();
-                let mut has_null = false;
-                for m in members {
-                    if matches!(m, Type::Named { name, args, .. } if name == "null" && args.is_empty())
-                    {
-                        has_null = true;
-                        continue;
-                    }
-                    let p = self.emit_type(m);
-                    if !parts.contains(&p) {
-                        parts.push(p);
-                    }
-                }
-                if has_null {
-                    parts.push("null".into());
-                }
-                parts.join("|")
-            }
+            Type::Union(members, _) => self.emit_union(members, false),
             // DEC-253: a nullable union `(A | B)?` → native PHP `A|B|null` (free byte-identity —
             // the twin type PHP itself uses). Other optionals keep the historical `mixed` fallback
             // below (upgrading them to `?T` is a recorded transpile-modernization follow-up).
-            Type::Optional { inner, .. } if matches!(**inner, Type::Union(..)) => {
-                format!("{}|null", self.emit_type(inner))
-            }
+            Type::Optional { inner, .. } if matches!(**inner, Type::Union(..)) => match &**inner {
+                Type::Union(members, _) => self.emit_union(members, true),
+                _ => "mixed".into(),
+            },
             // An intersection → PHP 8.1 native `A&B` (M-RT S5). Members emit via `emit_type` (a
             // cross-package member carries its FQN); dedup defensively. The checker guarantees ≥2
             // distinct members, all interfaces plus at most one class — all valid PHP intersection
@@ -131,6 +114,33 @@ impl Transpiler {
             // Optional types are a deferred corner the checker already rejects; be defensive.
             _ => "mixed".into(),
         }
+    }
+
+    /// A PHP union hint for `members`, plus PHP's `null` when `nullable` (a `(A | B)?`). A `null`
+    /// member emits as PHP's own `null`, last. An `empty` member is PHP `null` too (a `-> empty`
+    /// function returns `null`), so in a union that is not nullable it emits as `null`: its
+    /// standalone hint `mixed` is a compile error inside a PHP union (UNION-WITH-EMPTY-PHP-FATAL).
+    /// In a nullable one PHP cannot tell `empty` from `null`, so it keeps `mixed`, a loud PHP error
+    /// rather than a silent merge, until DEC-688 is ruled.
+    fn emit_union(&self, members: &[Type], nullable: bool) -> String {
+        let is_named = |m: &Type, n: &str| matches!(m, Type::Named { name, args, .. } if name == n && args.is_empty());
+        let null_member = nullable || members.iter().any(|m| is_named(m, "null"));
+        let mut parts: Vec<String> = Vec::new();
+        let mut has_null = nullable;
+        for m in members {
+            if is_named(m, "null") || (!null_member && is_named(m, "empty")) {
+                has_null = true;
+                continue;
+            }
+            let p = self.emit_type(m);
+            if !parts.contains(&p) {
+                parts.push(p);
+            }
+        }
+        if has_null {
+            parts.push("null".into());
+        }
+        parts.join("|")
     }
 
     pub(super) fn ret_hint(&self, ret: &Option<Type>) -> String {

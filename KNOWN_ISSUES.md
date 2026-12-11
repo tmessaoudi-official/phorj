@@ -2355,6 +2355,8 @@ is a plaintext/secret leak. Each deserves its own fresh-context slice.
    Fix direction: render the trailing segment of `get_class` (strip the namespace) uniformly in the
    twin, and/or key the debug tables by FQN. Repro: `Debug.dump` a `Main`-package class or enum in any
    multi-package program.
+   The same root reaches `Reflection.className` and `typeName` (REFLECT-CLASSNAME-MAIN-NAMESPACE, 2026-12-10):
+   a `Main` class prints `Local` on the Rust legs and `Main\Local` on PHP in a multi-package project.
 
    Sub-note (same family, from the DEC-263 fix): the DEC-263 twin now matches the trailing `\Secret`
    segment, so a *user* class literally named `Secret` in a non-`Main` package (`Acme\Secret`) would be
