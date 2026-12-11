@@ -42,7 +42,7 @@ marked FIXED whose text is wrong today.
 | F12 | Native edge contracts | R9-AE-2 splitOnce, R9-CJ-2 round, R9-AE-11 base64, R9-CJ-3 pow deprecation, `String.format` of ±inf | the edge behaviour was never specified | fault where either side rejects, one Phorj fault text (DEC-632); re-probe each entry first | none (DEC-632 ruled 2026-12-08) |
 
 Build order after DEC-617, by grade: F8 first (a P0 already in the queue, unblocked by DEC-610), then
-SET-ELEMENT-KIND (DEC-606), then F1 (its P0 is proposed by a triage agent and is re-probed by the main session
+SET-ELEMENT-KIND (DEC-606; built 2026-12-10, remainder SET-ELEMENT-GENERIC, DEC-691), then F1 (its P0 is proposed by a triage agent and is re-probed by the main session
 before it gets a queue row and a grade), then F9, F2, F5, F6, F7, F3, F4, F10's decimal entries (DEC-631) and F12
 (DEC-632). F11 still waits on rulings (DEC-624). The triage raw files are also kept in the project memory folder
 (`known-issues-triage-2026-12-08/`), since `var/` is not tracked.

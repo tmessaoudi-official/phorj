@@ -11,7 +11,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 `Set<decimal> d = Set.of([1.5d, 1.50d]);` checked clean, then stopped with `invalid set element: decimal` on the
 VM and the tree-walker while PHP printed `2`. A set holds only `int`, `bool` or `string`, and the checker now says
 so: `E-SET-ELEMENT`, on a written `Set<T>` and on a set type inferred from a call (`Set.of`, a generic function
-returning `Set<T>`). No program that ran before stops running: each one faulted on the native legs.
+returning `Set<T>`). A few programs that ran stop: a set whose element type admits a non-key value that never
+occurs (`Set<int|string>`, `Set.of` over a never-null `List<int?>`, an empty `Set<decimal>`); whether to admit
+them is an open question. A set built from a type parameter inside a generic body is not checked yet
+(SET-ELEMENT-GENERIC in `KNOWN_ISSUES.md`).
 
 ### Added — `ServeConfig(port: 0)` and `req.localPort` (DEC-655)
 

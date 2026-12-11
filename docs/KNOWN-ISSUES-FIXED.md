@@ -663,4 +663,5 @@ instances checks clean. For instances both legs fault (PHP cannot stringify the 
 different messages. Whether the checker rejects such a `Set<T>` (as `E-MAP-KEY` does for a map key) or the runtime
 accepts more element kinds is a language decision: PENDING DEC-606.
 
-FIXED 2026-12-10 (DEC-606 RULED (a)): the checker rejects a `Set<T>` whose element type is not `int`, `bool` or `string`, whether written (`Set<decimal>`, a parameter of type `Set<Pt>`) or inferred from a call (`Set.of([1.5d])`, a generic function returning `Set<T>` at `float`), with `E-SET-ELEMENT` (`src/checker/set_element.rs`). The program above is now a type error on every leg. Regressions: `src/checker/tests/set_element.rs`.
+FIXED 2026-12-10 (DEC-606 RULED (a)): the checker rejects a `Set<T>` whose element type is not `int`, `bool` or `string`, whether written (`Set<decimal>`, a parameter of type `Set<Pt>`) or inferred from a call (`Set.of([1.5d])`, a generic function returning `Set<T>` at `float`), with `E-SET-ELEMENT` (`src/checker/set_element.rs`). The program above is now a type error on every leg. Regressions: `src/checker/tests/set_element.rs`. The open remainder, a set built from a type parameter inside a
+generic body, is SET-ELEMENT-GENERIC in `KNOWN_ISSUES.md` (PENDING DEC-691).

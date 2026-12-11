@@ -608,6 +608,20 @@ handler meant something else). Nothing checks the range: not `Response`'s constr
 turns it into a 500) or is clamped or left alone is an API decision: PENDING DEC-607 (Invariant 15). Graded with the
 membership-unconfirmed entries until then.
 
+## SET-ELEMENT-GENERIC — a `Set<T>` built inside a generic body checks clean, then faults natively or splits from PHP (found 2026-12-10 by the 6C of SET-ELEMENT-KIND)
+
+```phorj
+function n<T>(List<T> xs): int { return Set.size(Set.of(xs)); }
+// n([1.5d, 1.50d])                     VM and tree-walker: runtime error "invalid set element: decimal"; PHP: 2
+// List<int|string> ys = [1, "1"]; n(ys)  VM and tree-walker: 2; PHP: 1
+```
+
+[Verified 2026-12-10 on the debug binary of the fix commit.] SET-ELEMENT-KIND's fix (`E-SET-ELEMENT`) judges a set
+type that is written, or inferred at a call, member or pipe. Inside a generic body the element is a type parameter,
+which it lets pass, and a call or construction that instantiates the parameter says nothing about a set built in the
+body (a generic class whose constructor runs `this.s = Set.of(xs)`, built at `decimal`, faults the same way). How the
+checker should see through the type parameter is a language decision: PENDING DEC-691.
+
 ## LIFT-FOREACH-DESTRUCTURE — positional patterns lift (row 5v, 2026-09-26); these are refused by name
 
 ```php

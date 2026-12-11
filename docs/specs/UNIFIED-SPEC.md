@@ -185,7 +185,7 @@ choice per the philosophy, `checker/resolve.rs`);
 null safety `T?` + unwrap-before-use; ADT `enum` with payloads + compiler-verified exhaustive
 `match`; `==` value equality / ~~`is` identity~~ **superseded** (DEC-051/DEC-184 — `is` is a shipped TYPE TEST, full synonym of `instanceof`); strict `bool` only (no truthiness); `int` = 64-bit
 signed (+`decimal` for money; sized `i8..u64` deferred to v2); UTF-8 `string`. Collections split the
-PHP `array` wart: `List<T>` / `Map<K,V>` / `Set<T>` (+ tuples, since shipped — DEC-288). OOP: single
+PHP `array` wart: `List<T>` / `Map<K,V>` / `Set<T>` (+ tuples, since shipped — DEC-288); a map-literal key and a set element are `int`, `bool` or `string` (`E-MAP-KEY`, `E-SET-ELEMENT`; DEC-606, the generic-body gap DEC-691). OOP: single
 inheritance + traits (the safe multiple-inheritance answer, no diamond problem) **superseded on inheritance** (DEC-062 — real multiple `class C extends A, B` shipped; see conflict C-1), method overloading
 by arity+exact type, `constructor(...)` with promotion + visibility, asymmetric visibility,
 statically-typed property accessors, value types, `this` (no `$this`). Errors: exceptions-familiar

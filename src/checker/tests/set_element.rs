@@ -20,6 +20,10 @@ fn a_written_set_of_an_unhashable_kind_is_rejected() {
         "List<int>",
         "Map<string, int>",
         "Set<int>",
+        // A union of key kinds stays rejected: the ruling's predicate is the bare kind, as for a
+        // map key, and the legs split on one (`[1, "1"]`: 2 natively, 1 on PHP). PENDING DEC-692.
+        "int|string",
+        "bool|int",
     ] {
         let src = format!("import Core.Set; function f(Set<{t}> s): int {{ return 0; }}");
         assert!(has_set_element(&src), "Set<{t}> must be E-SET-ELEMENT");
@@ -39,6 +43,10 @@ fn an_inferred_set_of_an_unhashable_kind_is_rejected() {
                    function mk<T>(List<T> xs): Set<T> { return Set.of(xs); } \
                    function main(): void { int n = Set.size(mk([1.5, 2.5])); }";
     assert!(has_set_element(generic), "{:?}", errors_of(generic));
+    // A union element inferred from a typed list.
+    let union = "import Core.Set; \
+                 function main(): void { List<int|string> xs = [1, \"1\"]; int n = Set.size(Set.of(xs)); }";
+    assert!(has_set_element(union), "{:?}", errors_of(union));
 }
 
 #[test]
