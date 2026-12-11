@@ -13208,4 +13208,18 @@ function wave<T: Named>(T x): string { return \"wave \" + x.name(); }
         "hi tom tom wave tom\n",
         "bound_method_class_ufcs",
     );
+    // A trait bound (DEC-211) holds for a class that uses the trait, directly or through an ancestor
+    // (TRAIT-BOUND-REFUSES-USER): it was refused on every route.
+    agree_out_php(
+        "import Core.Output;
+trait Speaks { public function speak(): string { return \"hi\"; } }
+open class Pet { use Speaks; }
+class Kitten extends Pet { }
+function talk<T: Speaks>(T x): string { return x.speak(); }
+class Crate<T: Speaks> { constructor(public T v) {} public function say(): string { return this.v.speak(); } }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void { Output.printLine(talk(new Kitten()) + \" \" + new Crate(new Pet()).say()); }",
+        "hi hi\n",
+        "trait_bound_user",
+    );
 }

@@ -178,4 +178,31 @@ impl Checker {
         }
         Ty::assignable_with(from, to, &|a, b| self.is_subtype(a, b))
     }
+
+    /// Whether `concrete` satisfies the DEC-211 bound `bound`. An interface bound is nominal
+    /// assignability. A trait bound (DEC-211 admits one) cannot be: a trait is not a type, so it holds
+    /// when the class or one of its ancestors `use`s the trait, or when `concrete` is a type parameter
+    /// bounded by the same trait (TRAIT-BOUND-REFUSES-USER).
+    pub(in crate::checker) fn satisfies_bound(&self, concrete: &Ty, bound: &str) -> bool {
+        if !self.traits.contains(bound) {
+            return self.ty_assignable(concrete, &Ty::Named(bound.to_string(), Vec::new()));
+        }
+        match concrete {
+            Ty::Named(c, _) => self.trait_users.get(bound).is_some_and(|users| {
+                users.iter().any(|u| {
+                    u == c
+                        || self
+                            .class_supertypes
+                            .get(c)
+                            .is_some_and(|sup| sup.contains(u))
+                })
+            }),
+            Ty::Param(p) => self
+                .active_type_param_bounds
+                .iter()
+                .any(|(n, b)| n == p && b == bound),
+            Ty::Error => true,
+            _ => false,
+        }
+    }
 }

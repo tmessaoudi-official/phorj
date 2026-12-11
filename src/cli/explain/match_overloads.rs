@@ -66,8 +66,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              the bound, so the body may call the bound's methods on a `T` value. Wherever `T` is bound —\n\
              a call to a generic function or method (UFCS included), the construction of a bounded generic\n\
              class or enum, or a static call on one — the arguments fix `T` to a concrete type, which must\n\
-             implement the bound, or the bound's methods would not exist on it after erasure. Make the\n\
-             type argument implement the bound interface, or relax/remove the bound. (Erased before any backend — the bound is a\n\
+             implement the bound (or, for a trait bound, use the trait itself or through an ancestor), or the\n\
+             bound's methods would not exist on it after erasure. Make the type argument implement the bound\n\
+             interface (or use the bound trait), or relax/remove the bound. (Erased before any backend — the bound is a\n\
              compile-time contract, like the parameter itself.)\n"
         }
         "E-MATCH-BARE-VARIANT" => {

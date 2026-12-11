@@ -638,15 +638,19 @@ impl Checker {
     ) {
         for (p, iface) in bounds {
             if let Some(concrete) = theta.get(p) {
-                let want = Ty::Named(iface.clone(), Vec::new());
-                if !self.ty_assignable(concrete, &want) {
+                if !self.satisfies_bound(concrete, iface) {
+                    let verb = if self.traits.contains(iface) {
+                        "use the trait"
+                    } else {
+                        "implement"
+                    };
                     self.err_coded(
                         span,
                         format!(
                             "type argument `{concrete}` for `{p}` does not satisfy the bound `: {iface}`"
                         ),
                         "E-BOUND-NOT-SATISFIED",
-                        Some(format!("`{concrete}` must implement `{iface}`")),
+                        Some(format!("`{concrete}` must {verb} `{iface}`")),
                     );
                 }
             }

@@ -15,6 +15,10 @@ the body's calls through `T` (`does not satisfy the bound`, ``type `Named` has n
 other type name a declaration carries to its package-qualified form, but not the bound. It now resolves bounds as it
 resolves `implements`, for functions, classes, enums and methods (`examples/project/genericbox/`).
 
+A trait bound (`<T: Speaks>`, admitted by DEC-211) refused every class that uses the trait, because a trait is not a
+type and the check asked for assignability. The bound now holds when the class or one of its ancestors `use`s the trait,
+or when the type argument is a type parameter bounded by the same trait; the hint says `must use the trait`.
+
 ### Fixed — `Conversion.toString` takes what interpolation takes, by every route
 
 `Conversion.toString(x)` checked clean for any `x`: a list, map, set, tuple, `bytes`, optional, function or type

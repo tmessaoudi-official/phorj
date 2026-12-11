@@ -179,3 +179,41 @@ fn a_static_of_a_bounded_generic_class_checks_the_class_bound() {
         "a conforming static call must be clean, got {ok:?}"
     );
 }
+
+/// DEC-211 admits a trait as a bound (`<T: Speaks>`), and a trait is not a type, so the bound holds when
+/// the type argument's class (or an ancestor) `use`s the trait, or is a type parameter bounded by that
+/// trait. Before, every route refused a conforming class (TRAIT-BOUND-REFUSES-USER).
+#[test]
+fn a_trait_bound_accepts_a_class_using_the_trait_on_every_route() {
+    let src = "trait Speaks { public function speak(): string { return \"hi\"; } } \
+         class Cat { use Speaks; } \
+         open class Pet { use Speaks; } \
+         class Kitten extends Pet { } \
+         class Dog { public function bark(): string { return \"woof\"; } } \
+         function talk<T: Speaks>(T x): string { return x.speak(); } \
+         function relay<U: Speaks>(U u): string { return talk(u); } \
+         class Box<T: Speaks> { constructor(public T v) {} public function say(): string { return this.v.speak(); } } \
+         class G { public function hear<T: Speaks>(T x): string { return x.speak(); } }";
+    for arg in ["Cat", "Kitten"] {
+        let ok = errors_of(&format!(
+            "{src} function main(): void {{ string a = talk(new {arg}()); string b = new Box(new {arg}()).say(); \
+             string c = new G().hear(new {arg}()); string d = relay(new {arg}()); }}"
+        ));
+        assert!(
+            ok.is_empty(),
+            "`{arg}` uses `Speaks`, so every route is clean, got {ok:?}"
+        );
+    }
+    for body in [
+        "string a = talk(new Dog());",
+        "string b = new Box(new Dog()).say();",
+        "string c = new G().hear(new Dog());",
+    ] {
+        let errs = errors_of(&format!("{src} function main(): void {{ {body} }}"));
+        assert!(
+            errs.iter()
+                .any(|d| d.code == Some("E-BOUND-NOT-SATISFIED") && d.message.contains("`Dog`")),
+            "`{body}`: expected E-BOUND-NOT-SATISFIED naming `Dog`, got {errs:?}"
+        );
+    }
+}
