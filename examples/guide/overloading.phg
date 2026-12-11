@@ -22,6 +22,17 @@ function describe(bool b): string {
     return "bool {b}";
 }
 
+// A `decimal` is its own runtime type: `price(decimal)` runs for `9.99d`, `price(int)` for a whole
+// number. Beside a `string` overload it is refused (`E-OVERLOAD-ERASE`): transpiled PHP holds a
+// decimal as a string, so its dispatch could not tell the two apart.
+function price(int cents): string {
+    return "{cents} cents";
+}
+
+function price(decimal amount): string {
+    return "{amount} exactly";
+}
+
 // Overloads distinguished by ARITY.
 function combine(int a): int {
     return a;
@@ -76,6 +87,7 @@ function main(): void {
     Output.printLine(describe("hi"));
     Output.printLine(describe(true));
     Output.printLine("{combine(1)} {combine(1, 2)} {combine(1, 2, 3)}");
+    Output.printLine("{price(250)} / {price(9.99d)}");
     Circle c = new Circle(5);
     Square q = new Square(4);
     Output.printLine("circle area = {area(c)}");

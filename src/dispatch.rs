@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 pub enum ParamKind {
     Int,
     Float,
+    Decimal,
     Bool,
     Str,
     Bytes,
@@ -47,8 +48,11 @@ pub fn param_kind(ty: &Type) -> ParamKind {
         Type::Named { name, .. } => match name.as_str() {
             "int" => ParamKind::Int,
             "float" => ParamKind::Float,
+            "decimal" => ParamKind::Decimal,
             "bool" => ParamKind::Bool,
-            "string" => ParamKind::Str,
+            // `Html` and `Attr` are strings at run time (`E-OVERLOAD-ERASE` keeps them apart from
+            // `string` in one overload set, so the shared kind is never ambiguous).
+            "string" | "Html" | "Attr" => ParamKind::Str,
             "bytes" => ParamKind::Bytes,
             "List" => ParamKind::List,
             "Map" => ParamKind::Map,
@@ -72,6 +76,7 @@ fn kind_matches(k: &ParamKind, v: &Value, oracle: &BTreeMap<String, Vec<String>>
         (ParamKind::Any, _) => true,
         (ParamKind::Int, Value::Int(_)) => true,
         (ParamKind::Float, Value::Float(_)) => true,
+        (ParamKind::Decimal, Value::Decimal { .. }) => true,
         (ParamKind::Bool, Value::Bool(_)) => true,
         (ParamKind::Str, Value::Str(_)) => true,
         (ParamKind::Bytes, Value::Bytes(_)) => true,
@@ -81,6 +86,9 @@ fn kind_matches(k: &ParamKind, v: &Value, oracle: &BTreeMap<String, Vec<String>>
         (ParamKind::Fn, Value::Closure(_)) => true,
         (ParamKind::Named(n), Value::Instance(inst)) => is_subtype(&inst.class, n, oracle),
         (ParamKind::Named(n), Value::Enum(e)) => e.ty.as_ref() == n.as_str(),
+        // The two built-in handle types (`Task<T>`, `Channel<T>`): no user type may take their names.
+        (ParamKind::Named(n), Value::Task(_)) => n.as_str() == "Task",
+        (ParamKind::Named(n), Value::Channel(..)) => n.as_str() == "Channel",
         // A lazy Json node's type is always the `Json` enum (DEC-294) — match without materializing.
         #[cfg(feature = "json")]
         (ParamKind::Named(n), Value::JsonLazy(_)) => n.as_str() == "Json",

@@ -1880,6 +1880,68 @@ fn s1_index_oob_faults_identically() {
     );
 }
 
+/// An overload on `decimal`, `Html`, `Task` or `Channel` is selected for a value of that type
+/// (DECIMAL-OVERLOAD-NEVER-SELECTED). The runtime dispatch read those parameter types as class
+/// names, which only an instance matches, so every such call faulted with "no overload matches" on
+/// the native legs; the transpiled PHP tested `instanceof decimal` and faulted too, or, beside a
+/// `string` overload, silently took the `string` one. The four interpreter routes are covered: a
+/// free function, an instance method, `parent.m(…)` and a static.
+#[test]
+fn an_overload_on_decimal_or_html_is_selected_on_every_leg() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Html;
+function kind(int x): string { return "int"; }
+function kind(decimal x): string { return "decimal {x}"; }
+function kind(float x): string { return "float"; }
+function page(Html x): string { return "html"; }
+function page(int x): string { return "int"; }
+open class Base {
+  function m(int x): string { return "base-int"; }
+  function m(decimal x): string { return "base-decimal"; }
+}
+class Child extends Base {
+  function viaParent(decimal d): string { return parent.m(d); }
+}
+class Calc {
+  static function s(int x): string { return "s-int"; }
+  static function s(decimal x): string { return "s-decimal"; }
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  decimal d = 1.50d;
+  Output.printLine("{kind(1)} {kind(d)} {kind(2.5)} {kind(0.25d)}");
+  Output.printLine("{page(html"<i>x</i>")} {page(7)}");
+  Child c = new Child();
+  Output.printLine("{c.m(3)} {c.m(d)} {c.viaParent(d)}");
+  Output.printLine("{Calc.s(4)} {Calc.s(d)}");
+}"#,
+        "int decimal 1.50 float decimal 0.25\nhtml int\nbase-int base-decimal base-decimal\ns-int s-decimal\n",
+        "decimal and Html overloads",
+    );
+    // `Task` and `Channel` have no PHP leg (E-CONCURRENCY-NO-PHP): the two native legs agree.
+    let src = with_pkg(
+        r#"import Core.Output;
+function sq(int n): int { return n * n; }
+function what(Task<int> t): string { return "task {t.join()}"; }
+function what(Channel<int> c): string { return "channel"; }
+function what(int x): string { return "int"; }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  Task<int> t = spawn sq(3);
+  Channel<int> c = Channel.create();
+  Output.printLine("{what(t)} {what(c)} {what(1)}");
+}"#,
+    );
+    let want = "task 9 channel int\n";
+    assert_eq!(cmd_run(&src).expect("vm run"), want, "vm");
+    assert_eq!(
+        cmd_treewalk(&src).expect("tree-walker run"),
+        want,
+        "tree-walker"
+    );
+}
+
 /// `Math.clamp(v, lo, hi)` with `lo > hi` is a caller bug: it faults identically on both backends
 /// (UA-1.7), rather than silently picking `lo`. (The PHP leg's `__phorj_clamp` helper faults in
 /// kind — but a fault is never a byte-identity example, so it is captured in `selftest/faults.phg`.)

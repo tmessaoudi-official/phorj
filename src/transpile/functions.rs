@@ -202,8 +202,9 @@ impl Transpiler {
                 ParamKind::Int => format!("is_int({a})"),
                 ParamKind::Float => format!("is_float({a})"),
                 ParamKind::Bool => format!("is_bool({a})"),
-                // `bytes` erases to a PHP string, so it shares `string`'s test (indistinguishable).
-                ParamKind::Str | ParamKind::Bytes => format!("is_string({a})"),
+                // `bytes` and `decimal` erase to a PHP string, so they share `string`'s test
+                // (indistinguishable; `E-OVERLOAD-ERASE` keeps any two of them out of one set).
+                ParamKind::Str | ParamKind::Bytes | ParamKind::Decimal => format!("is_string({a})"),
                 // `List`/`Map`/`Set` all erase to a PHP array (indistinguishable).
                 ParamKind::List | ParamKind::Map | ParamKind::Set => format!("is_array({a})"),
                 ParamKind::Fn => format!("({a} instanceof \\Closure)"),

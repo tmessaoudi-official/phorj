@@ -77,6 +77,32 @@ fn overload_set_rejects_php_erasure_collisions() {
         !e3.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
         "int vs string must NOT collide: {e3:?}"
     );
+    // `decimal`, `Html` and `Attr` are PHP strings too (DECIMAL-OVERLOAD-NEVER-SELECTED): beside
+    // `string` or `bytes` the PHP dispatch would take whichever branch it tests first.
+    for (a, b) in [
+        ("decimal", "string"),
+        ("decimal", "bytes"),
+        ("Html", "string"),
+        ("Attr", "Html"),
+        ("decimal?", "string?"),
+    ] {
+        let errs = errors_of(&format!(
+            "import Core.Html; function k({a} x) -> int {{ return 1; }} function k({b} y) -> int {{ return 2; }}"
+        ));
+        assert!(
+            errs.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
+            "{a} vs {b} must be E-OVERLOAD-ERASE: {errs:?}"
+        );
+    }
+    // `decimal` vs `int` / `float` are told apart (is_string / is_int / is_float).
+    let e4 = errors_of(
+        "function n(decimal d) -> int { return 1; } function n(int i) -> int { return 2; } \
+         function n(float f) -> int { return 3; }",
+    );
+    assert!(
+        !e4.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
+        "decimal vs int vs float must NOT collide: {e4:?}"
+    );
 }
 
 // ── Return-type overloading (M-RT Slice C1) ──

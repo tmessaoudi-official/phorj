@@ -9,7 +9,7 @@ use super::*;
 /// pairs collide. Used by `validate_new_overload` to reject overloads the transpiler can't dispatch.
 pub(in crate::checker) fn php_erasure_key(t: &Ty) -> String {
     match t {
-        Ty::String | Ty::Bytes => "php:string".to_string(),
+        Ty::String | Ty::Bytes | Ty::Decimal | Ty::Html | Ty::Attr => "php:string".to_string(),
         Ty::List(_) | Ty::Map(..) | Ty::Set(_) => "php:array".to_string(),
         Ty::Optional(inner) => format!("php:?{}", php_erasure_key(inner)),
         other => format!("ty:{other}"),

@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — an overload on `decimal`, `Html`, `Task` or `Channel` is selected
+
+An overload taking a `decimal` (or an `Html`, `Attr`, `Task` or `Channel`) checked clean but was never chosen: the
+engines stopped with "no overload of `f` matches", and the transpiled PHP either did the same or, beside a `string`
+overload, silently ran the `string` one. Each now dispatches on its own type. Because transpiled PHP holds a
+`decimal`, `Html` or `Attr` value as a string, an overload set that puts one of them beside `string` or `bytes` at
+the same position is now refused with `E-OVERLOAD-ERASE`, as `string` beside `bytes` already was.
+
 ### Fixed — `Date.parse` and `Instant.parse` return null for a day the month does not have
 
 Both accepted any day from 1 to 31 and let the calendar roll the rest over, so `Date.parse("2026-02-31")` returned
