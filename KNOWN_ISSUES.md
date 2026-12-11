@@ -4791,6 +4791,19 @@ where every other class reference goes through `php_type_ref`. Every multi-packa
 field or a class constant of a packaged class is affected. Queued as XPKG-STATIC-NAME (P1 proposed: the PHP leg
 fails on a program both native legs run).
 
+## STATIC-INIT-PACKAGE-SCOPE — a static field initializer in a package cannot name a class (found 2026-12-08)
+
+Found certifying XPKG-STATIC-NAME. In `Lib/A.phg`, `open class A { public static mutable int seed = A.base() + 1;
+public static function base(): int { return 41; } }` is refused on every leg with ``unknown identifier `A` ``
+(E-UNKNOWN-IDENT), and `public static Box box = new Box(4);` (with `import Lib.Box;`, `Box` in `Lib/Box.phg`) with
+``unknown function `Box` ``, while the same `new Box(4)` inside a method of `A` runs (`8` on the VM and in PHP). The
+same two classes declared in package `Main` run on every leg (`4 8`). Cause [Inferred: probed 2026-12-08, not traced]:
+the static initializers are checked without the declaring file's package and imports, so a name resolves only when the
+class is in `Main`. Note for the fix: the PHP leg's static-initializer block (`src/transpile/program_emit.rs`, the
+`{cls}::${field} = …` lines) still writes the class name raw, as XPKG-STATIC-NAME did; it is unreachable for a
+packaged class today because the checker refuses first, and needs `php_type_ref` in the same change. Queued as
+STATIC-INIT-PACKAGE-SCOPE (P2 proposed, table D: a valid program is refused, no program's output differs).
+
 ## XPKG-TYPE-PATTERN — a match type pattern cannot name an imported class (found 2026-12-07)
 
 Found probing MI-CROSS-PACKAGE-TRANSPILE. `Lib/P.phg` (`open class P {}`), `Lib/K.phg` (`class K extends P {}`)
