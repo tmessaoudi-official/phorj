@@ -220,7 +220,7 @@ pub(super) fn emit_call_to(
     // 2026-12-09). T-13: sticky is checked at every back-edge, every Return AND every call. Every
     // user-function call (Call, CallValue, CallMethod, the HOF per-element calls) comes here. It
     // shares the depth guard's branch (both redo on the VM with code 5), so a call still pays one
-    // branch: a separate one cost ~3% on recursive fib(36).
+    // branch, as before the check (fib(38): no difference outside the noise, 2026-12-09).
     let dmax = b.ins().iconst(types::I64, MAX_CALL_DEPTH as i64);
     let too_deep = b.ins().icmp(IntCC::SignedGreaterThanOrEqual, depth, dmax);
     match ec.sticky {
