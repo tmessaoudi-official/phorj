@@ -113,7 +113,8 @@ how you say that, since there the flag being present is itself the signal.
 Four fields are resolved this way — `host`+`port`, `workers`, `timeout` — because those are the ones
 with two possible sources. `cert`/`key`/`tlsMinVersion` are read too (S3.5, see § HTTPS below) but
 NOT through this precedence rule: TLS has no CLI flag, so there is nothing to resolve against.
-`maxBodySize` belongs to the wire parser, and `serverName` has no consumer yet.
+`maxBodySize` has no flag either; it is the request-body cap (a larger body gets `413 Content Too
+Large`, default 8 MiB, lowered or raised by the program). `serverName` has no consumer yet.
 
 **Backend:** the registered handler runs on the **bytecode VM by default** — byte-identical to the interpreter
 (`Vm::run_entry` ≡ `call_named`, asserted in `tests/serve.rs`) and materially faster per request

@@ -17,9 +17,11 @@
 //! TLS through here would invent a conflict that cannot occur — while giving `ServeSettings` a field
 //! whose type (`rustls::ServerConfig`) has neither `PartialEq` nor `Eq`.
 //!
-//! Still consumed by nobody, and still deliberately unwired: `maxBodySize` belongs to the wire parser
-//! in `Core.Native.Http`, and `serverName` has no consumer at all. Wiring a field whose reader does
-//! not exist would be a config that still does nothing.
+//! `maxBodySize` has one source too, so it is resolved here only into `max_body` (default 8 MiB), which
+//! `phg serve` hands to `Core.Native.Http` before binding: the framing answers 413 above it and the
+//! body stash refuses above it (SERVE-MAX-BODY-SIZE-INERT; it used to reach neither). `serverName`
+//! has no consumer at all; wiring a field whose reader does not exist would be a config that still
+//! does nothing.
 //!
 //! ## Provenance is EXACT (DEC-475)
 //!
@@ -75,6 +77,8 @@ pub struct ServeSettings {
     pub addr: String,
     pub timeout: Option<Duration>,
     pub workers: usize,
+    /// The request-body cap in bytes: `maxBodySize`, else the 8 MiB default.
+    pub max_body: usize,
     /// One line per field a passed flag overrode. Empty when nothing conflicted.
     pub notices: Vec<String>,
 }
@@ -205,6 +209,12 @@ pub fn resolve(flags: &ServeFlags, cfg: Option<&ServeCfg>, cores: usize) -> Serv
         addr,
         timeout: (timeout_secs > 0).then(|| Duration::from_secs(timeout_secs)),
         workers: workers.max(1),
+        // `validate` refused anything below 1; a value past the address space is no smaller cap.
+        max_body: cfg
+            .and_then(|c| c.max_body_size)
+            .map_or(crate::native::http::DEFAULT_MAX_BODY_SIZE, |m| {
+                usize::try_from(m).unwrap_or(usize::MAX)
+            }),
         notices,
     }
 }

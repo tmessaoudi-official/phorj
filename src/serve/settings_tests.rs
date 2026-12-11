@@ -279,3 +279,20 @@ fn the_effective_defaults_match_what_the_prelude_documents() {
     }
     assert_eq!(DEFAULT_ADDR, format!("{DEFAULT_HOST}:{DEFAULT_PORT}"));
 }
+
+/// SERVE-MAX-BODY-SIZE-INERT: `maxBodySize` resolves to the cap the runtime enforces, else 8 MiB.
+#[test]
+fn the_body_cap_is_max_body_size_or_the_default() {
+    let unset_cap = resolve(&ServeFlags::default(), Some(&unset()), CORES).max_body;
+    assert_eq!(unset_cap, crate::native::http::DEFAULT_MAX_BODY_SIZE);
+    let none = resolve(&ServeFlags::default(), None, CORES).max_body;
+    assert_eq!(none, crate::native::http::DEFAULT_MAX_BODY_SIZE);
+    for want in [1, 64, 16 << 20] {
+        let got = resolve(
+            &ServeFlags::default(),
+            Some(&cfg(|c| c.max_body_size = Some(want))),
+            CORES,
+        );
+        assert_eq!(got.max_body, want as usize, "maxBodySize: {want}");
+    }
+}

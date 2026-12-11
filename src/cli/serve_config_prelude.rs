@@ -86,7 +86,7 @@ class ServeConfig {
     public string? key = null,
     public string? serverName = null,
     // Effective default 8 MiB, single-sourced with the wire-parsing limit in `Core.Native.Http`
-    // (Invariant 4). Must be >= 1 when set.
+    // (Invariant 4). Must be >= 1 when set. The request-body cap: a larger body gets 413.
     public int? maxBodySize = null,
     // Effective default "1.2".
     public string? tlsMinVersion = null,

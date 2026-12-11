@@ -10,7 +10,8 @@
 //! unchanged by the move; the tests moved with them.
 use std::io::{self, Read};
 
-/// Cap a single request at 8 MiB — keeps a hostile or runaway client from exhausting memory (EV-7).
+/// Cap a request HEAD at 8 MiB — keeps a hostile or runaway client from exhausting memory (EV-7). The
+/// body's cap is `ServeConfig.maxBodySize` ([`crate::native::http::body_cap`]).
 const MAX_REQUEST: usize = 8 * 1024 * 1024;
 
 /// What the framing decided about one request off the stream.
@@ -27,7 +28,7 @@ pub(super) enum Framed {
 /// colon, a declared body cut short by FIN — §6.3 ¶6 "MUST NOT process").
 pub(super) const REJECT_400: &[u8] =
     b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-/// `413` + close: a declared body over [`MAX_REQUEST`] — it used to be truncated to 8 MiB and SERVED.
+/// `413` + close: a declared body over the cap in force (`maxBodySize`, default 8 MiB).
 pub(super) const REJECT_413: &[u8] =
     b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 /// `501` + close: a `Transfer-Encoding` alone — chunked (or any) transfer coding is not implemented
@@ -71,7 +72,10 @@ pub(super) fn read_http_request<R: Read>(
         Ok(n) => n,
         Err(resp) => return Ok(Framed::Reject(resp)),
     };
-    let want = head_end + body_len;
+    // A cap near `usize::MAX` admits a length the head cannot be added to: past any memory, so 413.
+    let Some(want) = head_end.checked_add(body_len) else {
+        return Ok(Framed::Reject(REJECT_413));
+    };
     while buf.len() < want {
         let n = stream.read(&mut chunk)?;
         if n == 0 {
@@ -185,8 +189,13 @@ fn token_list_has(value: &str, token: &str) -> bool {
 /// * `Transfer-Encoding` alone — no transfer coding is implemented: §6.1, 501;
 /// * several `Content-Length` fields that differ — §6.3 ¶5 MUST 400 (identical copies are one value);
 /// * a `Content-Length` that is not `1*DIGIT` (`abc`, `-1`, `+5`, a 24-digit value) — §6.3, 400;
-/// * a declared body over [`MAX_REQUEST`] — 413 (it used to be truncated to 8 MiB and served).
+/// * a declared body over the cap in force — 413 (`maxBodySize`; it used to be a fixed 8 MiB).
 pub(super) fn framing_verdict(head: &[u8]) -> Result<usize, &'static [u8]> {
+    verdict_at(head, crate::native::http::body_cap())
+}
+
+/// [`framing_verdict`] against a given body cap.
+fn verdict_at(head: &[u8], cap: usize) -> Result<usize, &'static [u8]> {
     let text = String::from_utf8_lossy(head);
     let mut lengths: Vec<&str> = Vec::new();
     let mut transfer_encoding = false;
@@ -223,7 +232,7 @@ pub(super) fn framing_verdict(head: &[u8]) -> Result<usize, &'static [u8]> {
     // Not representable at all (a 24-digit value) is malformed — 400, like `abc`; only a value that
     // parses and exceeds the cap is 413.
     let n: usize = first.parse().map_err(|_| REJECT_400)?;
-    if n > MAX_REQUEST {
+    if n > cap {
         return Err(REJECT_413);
     }
     Ok(n)
@@ -252,6 +261,15 @@ mod tests {
     }
 
     // --- parse_content_length ---------------------------------------------
+
+    /// SERVE-MAX-BODY-SIZE-INERT: the cap is the one given, both ways, at its edge.
+    #[test]
+    fn the_body_cap_is_the_one_in_force() {
+        let h = |n: usize| format!("POST / HTTP/1.1\r\nContent-Length: {n}\r\n\r\n");
+        assert_eq!(verdict_at(h(64).as_bytes(), 64), Ok(64));
+        assert_eq!(verdict_at(h(65).as_bytes(), 64), Err(REJECT_413));
+        assert_eq!(verdict_at(h(9_000_000).as_bytes(), 16 << 20), Ok(9_000_000));
+    }
 
     #[test]
     fn content_length_absent_is_zero() {

@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `ServeConfig.maxBodySize` is the request-body cap under `phg serve` (SERVE-MAX-BODY-SIZE-INERT)
+
+The setting was range-checked and then dropped: `phg serve` capped every request body at its own fixed 8 MiB, so `new ServeConfig(maxBodySize: 64)` still answered a 100,000-byte body with 200, and a cap raised past 8 MiB was refused at 8 MiB. The configured value now reaches both places that enforce it: the request framing answers `413 Content Too Large` above it, and the body stash accepts up to it. Unset, the cap stays 8 MiB. `tests/serve_body_cap.rs` drives the shipped binary on a fresh and a kept-alive connection, with one worker and with a pool.
+
 ### Fixed — a timeout too large for the clock no longer crashes `Process.runWith` or `serve` (PROCESS-TIMEOUT-VALUE-OVERFLOW, SERVE-TIMEOUT-INSTANT-OVERFLOW)
 
 `new ProcessOptions(timeout: 9223372036854775807)` panicked the VM and the tree-walker ("overflow when adding duration to instant") where PHP ran the program, and `new ServeConfig(timeout: 9223372036854775807)` (or `phg serve --timeout` with such a value) answered the first request, then panicked and took the whole server down. A deadline the clock cannot hold is never reached, so both now treat it as no deadline: the program runs to its end, and the server keeps serving. A sweep of every other place a duration is added to the clock found no third case.

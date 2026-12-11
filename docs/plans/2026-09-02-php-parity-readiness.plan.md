@@ -405,5 +405,6 @@ A14 QR/images · Q4 Intl scope · source-protection payload · generic bounds ·
   promoted-ctor defaults) — recorded in no live register.
 - Stale comment: `tests/differential.rs:390-392` claims the test is `#[ignore]`d, failing and blocked
   on W5-13; all three are false and the test runs green.
-- `ServeConfig.maxBodySize` still inert behind a hardcoded 8 MiB.
+- `ServeConfig.maxBodySize` still inert behind a hardcoded 8 MiB. (Fixed 2026-12-10,
+  SERVE-MAX-BODY-SIZE-INERT.)
 - `docs/plans/claude-bundle-cross-repo-audit.plan.md` is finished and was missed by the archive sweep.

@@ -2054,7 +2054,7 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    PHP-leg exercise of the tempnam/file_put_contents/file_get_contents twin — deterministic because
    the temp PATH never surfaces to phorj, only the read-back length does) — plus the extended CRLF
    `agree_err_php`. No differential-coverage gap remains on the slice.
-1. **Spill temp files outlive the process** — on the native legs, spilled bodies (> 256 KiB) are
+1. **Spill temp files outlive the process** (each up to `maxBodySize`, 8 MiB unless raised) — on the native legs, spilled bodies (> 256 KiB) are
    written to one owner-only `phorj-spill-*` directory per process under the OS temp dir (since 2026-10-08; they
    were `<pid>`-named files in the shared temp dir before), addressed by deterministic in-process handles
    (never by path, Inv 10). Nothing deletes them, mid-run or at exit (corrected 2026-10-08: this
@@ -2068,8 +2068,11 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    depending on the worker, while the PHP twin starts at 0 per request. It is not reachable without the app's own
    code forging a handle. The fix (clear the list per request, or make the handle unforgeable) is queued with plan
    row 5.
-2. **`ServeConfig.maxBodySize` is INERT under serve (SERVE-MAX-BODY-SIZE-INERT, queue § C, P1
-   proposed; re-read 2026-12-09)** — the setting is range-checked (`src/serve/settings.rs`
+2. ~~**`ServeConfig.maxBodySize` is INERT under serve**~~ — **FIXED 2026-12-10**: the configured cap
+   reaches the framing (413 above it) and the body stash, both ways (lowered and raised). A raised
+   cap costs what it allows: the framing holds a body up to the cap in memory per worker, and a
+   spilled body up to the cap stays on disk (item 1). The entry as it stood (SERVE-MAX-BODY-SIZE-INERT,
+   queue § C, P1 proposed; re-read 2026-12-09): the setting is range-checked (`src/serve/settings.rs`
    `validate`) and then never passed on: the framing (`src/serve/framing.rs`) caps a request at its
    own hard-coded `MAX_REQUEST` (8 MiB, head+body) and answers **413** above it (the truncation
    described here before was fixed: a declared body over the cap is no longer served). So a program

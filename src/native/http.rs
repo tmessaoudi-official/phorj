@@ -9,6 +9,7 @@ use super::{parg, NativeEval, NativeFn};
 use crate::types::Ty;
 use crate::value::{HKey, Value};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod multipart;
 mod query;
@@ -19,12 +20,24 @@ pub(crate) use multipart::parse_multipart;
 pub(crate) use query::{decode_path, parse_query_pairs};
 use request::native_parse_request;
 
-/// The slice-2 request-body cap (D8c "size caps in v1"; D4's `maxBodySize` default). NOTE: equal to
-/// the serve transport's whole-frame cap `MAX_REQUEST` (head+body), so via `phg serve` a body can
-/// never reach this limit in slice 2 — it is live only through `Request.fake`/direct `Request.parse`
-/// (see KNOWN_ISSUES). Slice 3 (`Http.ServeConfig`) folds this constant into `maxBodySize` and must
-/// reconcile frame-cap vs body-cap semantics (a frame-truncated body reads as MALFORMED, not oversize).
+/// The request-body cap when `ServeConfig.maxBodySize` is unset (D4), and outside `phg serve`.
 pub const DEFAULT_MAX_BODY_SIZE: usize = 8_388_608;
+/// The request-body cap in force: `ServeConfig.maxBodySize`, set once by `phg serve` before it binds,
+/// else [`DEFAULT_MAX_BODY_SIZE`]. Process-wide like the registered config (one process serves one
+/// program). The framing (413) and the body stash both read it, so they cannot disagree; until
+/// SERVE-MAX-BODY-SIZE-INERT the framing used its own fixed 8 MiB and the setting reached nothing.
+static BODY_CAP: AtomicUsize = AtomicUsize::new(DEFAULT_MAX_BODY_SIZE);
+
+/// Set the request-body cap (`phg serve`, from the resolved `maxBodySize`, before any worker starts).
+pub fn set_body_cap(bytes: usize) {
+    BODY_CAP.store(bytes, Ordering::Relaxed);
+}
+
+/// The request-body cap in force (see [`set_body_cap`]).
+#[must_use]
+pub fn body_cap() -> usize {
+    BODY_CAP.load(Ordering::Relaxed)
+}
 /// D8c / §7 P1 (ruled 2026-07-23): request bodies above this spill to a temp file (in-memory below).
 pub const SPILL_THRESHOLD: usize = 262_144;
 /// Multipart part-count cap (PHP `max_input_vars`-shaped; recorded build decision — over-cap bodies
@@ -90,12 +103,12 @@ fn native_parse_multipart(args: &[Value], _: &mut String) -> Result<Value, Strin
 }
 
 /// The body-stash decision, single-sourced with the limits (the prelude cannot read Rust consts):
-/// `-2` = body exceeds [`DEFAULT_MAX_BODY_SIZE`] (eager → the prelude returns null → 400);
+/// `-2` = body exceeds the cap in force, [`body_cap`] (eager → the prelude returns null → 400);
 /// `-1` = at/below [`SPILL_THRESHOLD`], keep inline; `>= 0` = a spill handle. The PHP twin
 /// `__phorj_http_stash_body` implements the identical contract. Shared by the `stashBody` native
 /// AND the nativized `parseRequest` (DEC-338), so both see one copy of the contract (Invariant 4).
 pub(super) fn stash_decision(b: &[u8]) -> Result<i64, String> {
-    if b.len() > DEFAULT_MAX_BODY_SIZE {
+    if b.len() > body_cap() {
         Ok(-2)
     } else if b.len() <= SPILL_THRESHOLD {
         Ok(-1)

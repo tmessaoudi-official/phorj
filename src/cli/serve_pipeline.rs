@@ -33,6 +33,7 @@ pub fn serve_program(
         for note in &settings.notices {
             eprintln!("{note}");
         }
+        crate::native::http::set_body_cap(settings.max_body);
         crate::serve::serve_tcp(
             factory,
             &settings.addr,
