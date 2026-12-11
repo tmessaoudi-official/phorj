@@ -13136,3 +13136,30 @@ function main(): void { empty z = A.e; Output.printLine(\"ok\"); }",
         "computed_static_holding_empty",
     );
 }
+
+/// CONVERSION-TOSTRING-UNCHECKED: a `#[ToString]` class converted through a function import of
+/// `Conversion.toString` faulted on both native legs (`cannot convert instance`) while PHP printed
+/// the method's result; it now lowers through the method, as the qualified call and interpolation
+/// do. A union of primitives keeps converting alike on every leg.
+#[test]
+fn a_tostring_class_converts_through_every_route() {
+    agree_out_php(
+        "import Core.Output;
+import Core.Conversion;
+import Core.Conversion.toString;
+class Bar { #[ToString] function show(): string { return \"bar\"; } }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void { Bar b = new Bar(); Output.printLine(toString(b) + Conversion.toString(b) + \"{b}\"); }",
+        "barbarbar\n",
+        "tostring_class_every_route",
+    );
+    agree_out_php(
+        "import Core.Output;
+import Core.Conversion;
+function pick(bool b): int | string { if (b) { return 1; } return \"s\"; }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void { Output.printLine(Conversion.toString(pick(false)) + (pick(true) as string) + 42.toString()); }",
+        "s142\n",
+        "tostring_union_of_primitives",
+    );
+}

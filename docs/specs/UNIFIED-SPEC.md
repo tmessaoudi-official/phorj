@@ -1005,7 +1005,11 @@ class Adder {
   not add a second `#[ToString]` — the override IS the one.
 - Legal only on instance methods — not statics, not free functions, not constructors
   (`E-ATTRIBUTE-TARGET`).
-- **One stringification story:** `Conversion.toString(obj)` lowers to the same `#[ToString]` call, and
+- **One stringification story:** `Conversion.toString(x)` takes what interpolation takes, by every route (the
+  qualified call, a function import `toString(x)`, UFCS `x.toString()`): a primitive, a union of primitives, or a
+  class with `#[ToString]` (not through UFCS); anything else is `E-NO-TOSTRING`, and `u as string` on a union needs
+  every member to be a primitive (`E-CAST-TYPE`). Over-rejections PENDING DEC-698.
+  `Conversion.toString(obj)` lowers to the same `#[ToString]` call, and
   string context is lowered EVERYWHERE it occurs — method, constructor and hook bodies **and field
   initializers**, on classes and traits. (The field-initializer case was a real gap caught in review
   and fixed before ship.)

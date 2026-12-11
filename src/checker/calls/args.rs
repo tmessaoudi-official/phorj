@@ -134,6 +134,13 @@ impl Checker {
             );
             return n.ret.clone();
         }
+        // `Conversion.toString(x)` stringifies by the interpolation rule whatever route reached it
+        // (a function import, `toString(x)`, lands here; the qualified call is routed in
+        // `calls/core.rs`): a `#[ToString]` class is rewritten through its method, a value the
+        // native cannot render is `E-NO-TOSTRING` (CONVERSION-TOSTRING-UNCHECKED).
+        if n.module == "Core.Conversion" && n.name == "toString" && args.len() == 1 {
+            return self.check_conversion_to_string(args, &[], &label, span);
+        }
         // W-DEPRECATED (rock 3): a deprecated stdlib symbol keeps working but warns, naming its
         // replacement + removal version (a non-fatal lint on the warning channel). The flag lives in
         // the `deprecation_of` side table — empty in a release build — so this is a no-op for every

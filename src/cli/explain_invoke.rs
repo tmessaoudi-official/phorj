@@ -36,11 +36,13 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `#[ToString] function toString(): string { … }`.\n"
         }
         "E-NO-TOSTRING" => {
-            "E-NO-TOSTRING — an object reached string context without a `#[ToString]` method.\n\n\
+            "E-NO-TOSTRING — a value that cannot be stringified reached string context.\n\n\
              Interpolating an object (`\"{obj}\"`) or passing it to `Conversion.toString` stringifies it\n\
              through its `#[ToString]` method — stricter than PHP's runtime warning, the error is at\n\
              compile time. Give the class `#[ToString] function toString(): string { … }`, or\n\
-             interpolate a primitive/string instead. (Primitives auto-stringify with no attribute.)\n"
+             interpolate a primitive/string instead. (Primitives auto-stringify with no attribute.)\n\
+             A list, map, set, tuple, optional, function or type parameter is refused the same way:\n\
+             convert each element, or unwrap an optional (`??`, `if let`) before converting it.\n"
         }
         "E-INVOKE-DEFAULTS" => {
             "E-INVOKE-DEFAULTS — an `#[Invoke]` method has a default or variadic parameter.\n\n\

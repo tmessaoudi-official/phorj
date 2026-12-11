@@ -138,3 +138,110 @@ fn tostring_role_is_inherited() {
         "expected clean (inherited #[ToString]), got {errs:?}"
     );
 }
+
+/// CONVERSION-TOSTRING-UNCHECKED: `Conversion.toString` takes what interpolation takes, by every
+/// route (qualified call, function import, UFCS). Each of these checked clean and then faulted on
+/// the native legs, while PHP printed `Array`, `ab` or an empty line and exited 0.
+#[test]
+fn conversion_tostring_refuses_what_interpolation_refuses() {
+    let classes = "class C { constructor(public int n) {} } \
+                   class S { #[ToString] function show(): string { return \"s\"; } }";
+    let params = [
+        "List<int> x",
+        "Map<string, int> x",
+        "Set<int> x",
+        "int? x",
+        "C? x",
+        "S? x",
+        "C x",
+        "int | C x",
+        "bytes x",
+        "(int) => int x",
+    ];
+    for param in params {
+        for (imp, call) in [
+            ("import Core.Conversion;", "Conversion.toString(x)"),
+            ("import Core.Conversion.toString;", "toString(x)"),
+            ("import Core.Conversion;", "x.toString()"),
+        ] {
+            let src = format!(
+                "{imp} {classes} \
+                 function f({param}): string {{ return {call}; }}"
+            );
+            let errs = errors_of(&src);
+            // An optional receiver never reaches UFCS: `x.toString()` on `T?` is `E-OPT-USE`.
+            let opt_ufcs = param.contains("? ") && call == "x.toString()";
+            let code = if opt_ufcs {
+                "E-OPT-USE"
+            } else {
+                "E-NO-TOSTRING"
+            };
+            assert!(has(&errs, code), "{param} via {call}: {errs:?}");
+        }
+    }
+    let errs = errors_of(
+        "import Core.Conversion; function g<T>(T x): string { return Conversion.toString(x); }",
+    );
+    assert!(has(&errs, "E-NO-TOSTRING"), "type parameter: {errs:?}");
+    // A `#[ToString]` receiver through UFCS: the rewrite cannot reach it, so it is refused with a
+    // pointer to the qualified form (it faulted on both native legs).
+    let errs = errors_of(&format!(
+        "import Core.Conversion; {classes} function f(S x): string {{ return x.toString(); }}"
+    ));
+    assert!(
+        has(&errs, "E-NO-TOSTRING"),
+        "ToString receiver via UFCS: {errs:?}"
+    );
+}
+
+/// The shapes that run alike on every leg stay accepted, by every route that reaches them.
+#[test]
+fn conversion_tostring_accepts_primitives_unions_of_them_and_tostring_classes() {
+    let classes = "class S { #[ToString] function show(): string { return \"s\"; } }";
+    for param in [
+        "int x",
+        "float x",
+        "decimal x",
+        "bool x",
+        "string x",
+        "int | string x",
+    ] {
+        for (imp, call) in [
+            ("import Core.Conversion;", "Conversion.toString(x)"),
+            ("import Core.Conversion.toString;", "toString(x)"),
+            ("import Core.Conversion;", "x.toString()"),
+        ] {
+            let errs = errors_of(&format!(
+                "{imp} {classes} function f({param}): string {{ return {call}; }}"
+            ));
+            assert!(
+                errs.is_empty(),
+                "{param} via {call}: expected clean, got {errs:?}"
+            );
+        }
+    }
+    for (imp, call) in [
+        ("import Core.Conversion;", "Conversion.toString(x)"),
+        ("import Core.Conversion.toString;", "toString(x)"),
+    ] {
+        let errs = errors_of(&format!(
+            "{imp} {classes} function f(S x): string {{ return {call}; }}"
+        ));
+        assert!(
+            errs.is_empty(),
+            "S via {call}: expected clean, got {errs:?}"
+        );
+    }
+}
+
+/// `u as string` on a union lowers to the same native, so the same rule holds there.
+#[test]
+fn union_as_string_needs_every_member_primitive() {
+    let errs = errors_of(
+        "class C { constructor(public int n) {} } \
+         function f(int | C x): string { return x as string; }",
+    );
+    assert!(has(&errs, "E-CAST-TYPE"), "{errs:?}");
+    let errs = errors_of("function f(int | string x): string { return x as string; }");
+    assert!(errs.is_empty(), "expected clean, got {errs:?}");
+}

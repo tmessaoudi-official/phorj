@@ -105,8 +105,12 @@ impl Checker {
     /// DEC-331 D9b (spec §2 P2): `Conversion.toString(x)` on a class instance stringifies through the
     /// SAME `#[ToString]` call as interpolation — record the ARGUMENT for the `<x>.<method>()` wrap
     /// (`resolve_invoke_tostring` leaves the outer `Conversion.toString(x.m())`, whose string arg is
-    /// identity → byte-identical). A class WITHOUT `#[ToString]` is `E-NO-TOSTRING`; a primitive is
-    /// unchanged (returns `string`, stays a native call for the backends).
+    /// identity → byte-identical). A primitive is unchanged (returns `string`, stays a native call for
+    /// the backends), and so is a union whose every member is a primitive (the native renders each).
+    /// Anything else is `E-NO-TOSTRING`, as in interpolation: a class without `#[ToString]`, and a
+    /// list, map, set, tuple, optional, function, `unit` or type parameter, which the native cannot
+    /// render on the native legs while PHP's `(string)` prints `Array` or an empty string and goes on
+    /// (CONVERSION-TOSTRING-UNCHECKED).
     pub(in crate::checker) fn check_conversion_to_string(
         &mut self,
         args: &[crate::ast::Expr],
@@ -117,6 +121,9 @@ impl Checker {
         self.reject_turbofish(tf, name, span);
         let at = self.check_expr(&args[0]);
         let asp = Self::expr_span(&args[0]);
+        if matches!(at, Ty::Error) || Self::renders_as_primitive(&at) {
+            return Ty::String;
+        }
         if let Ty::Named(cls, _) = &at {
             if !self.record_to_string_target(&at, asp) {
                 self.err_coded(
@@ -126,8 +133,53 @@ impl Checker {
                     Some("add `#[ToString] function toString(): string { … }` to the class, or convert a primitive".into()),
                 );
             }
+            return Ty::String;
         }
+        self.err_coded(
+            asp,
+            format!("`Conversion.toString` cannot convert `{at}` — only primitives and classes with a `#[ToString]` method convert"),
+            "E-NO-TOSTRING",
+            Some("convert each element, or unwrap the optional first (`??`, `if let`)".into()),
+        );
         Ty::String
+    }
+
+    /// `u as string` on a union lowers to `Conversion.toString`, which renders primitives only: a
+    /// member that is a class, a collection or an optional faults on the native legs while PHP's
+    /// `(string)` may print `Array` and go on (CONVERSION-TOSTRING-UNCHECKED): records the
+    /// lowering and returns `string`, else reports `E-CAST-TYPE`.
+    pub(in crate::checker) fn union_as_string(
+        &mut self,
+        v: &Ty,
+        value: &crate::ast::Expr,
+        span: Span,
+    ) -> Ty {
+        if !Self::renders_as_primitive(v) {
+            self.err_coded(
+                span,
+                format!("`{v} as string` needs every member of the union to be a primitive"),
+                "E-CAST-TYPE",
+                Some(
+                    "narrow the value first (`match`, `instanceof`), then convert the member"
+                        .into(),
+                ),
+            );
+            return Ty::Error;
+        }
+        self.record_cast_call("Conversion", "toString", value, span);
+        Ty::String
+    }
+
+    /// A value of type `t` renders through the shared display kernel on every leg: an `int`, `float`,
+    /// `decimal`, `bool` or `string`, or a union all of whose members are one of those. The set
+    /// interpolation accepts without a `#[ToString]` call (`check_str`), widened to such unions, which
+    /// `Conversion.toString` and `as string` have always run alike.
+    pub(in crate::checker) fn renders_as_primitive(t: &Ty) -> bool {
+        let prim = |t: &Ty| matches!(t, Ty::Int | Ty::Float | Ty::Decimal | Ty::Bool | Ty::String);
+        match t {
+            Ty::Union(ms) => ms.iter().all(prim),
+            other => prim(other),
+        }
     }
 
     /// DEC-331 D9b: if `t` is a class type with a `#[ToString]` method, record the string-context

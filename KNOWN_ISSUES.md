@@ -3719,7 +3719,7 @@ Two maintenance notes for the next session:
 
 Some user-facing native faults lower to a **raw PHP builtin**, so the Phorj fault text and PHP's own
 `ValueError`/`TypeError`/`Fatal` differ (`List.chunk(xs,0)`→`array_chunk` `ValueError`; `Hash.hkdf(len>8160)`
-→`hash_hkdf` `ValueError`; `Conversion.toString(closure)`→`(string)$v` `Fatal`). **This is NOT a
+→`hash_hkdf` `ValueError`; `Conversion.toString(closure)`→`(string)$v` `Fatal`, now refused at check by `E-NO-TOSTRING`). **This is NOT a
 byte-identity divergence.** The fault-parity rule is: where Phorj faults, PHP must also **fault** (not
 silently succeed) — the *text need not match* (`agree_err` compares interp ≡ VM only; faults aren't
 byte-identity examples, Invariant 9 / G-1.1; the `__phorj_clamp` comment states this). All three DO fault

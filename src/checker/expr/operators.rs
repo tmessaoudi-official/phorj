@@ -394,8 +394,8 @@ impl Checker {
             return target_ty;
         }
         // Union source (S2): the value is one-of, so `as P` is a runtime ASSERTION → `P?` (the value
-        // when its runtime variant is `P`, else null) — except `as string`, which is the total
-        // `toString` conversion (every value renders). `decimal` is deferred (its PHP carrier is a
+        // when its runtime variant is `P`, else null) — except `as string`, the `toString` conversion
+        // of a union of primitives (else `E-CAST-TYPE`). `decimal` is deferred (its PHP carrier is a
         // string, indistinguishable from a `string` union member).
         if matches!(v, Ty::Union(_)) {
             let assert_cell: Option<&str> = match target {
@@ -409,8 +409,7 @@ impl Checker {
                 return Ty::Optional(Box::new(target_ty));
             }
             if target == "string" {
-                self.record_cast_call("Conversion", "toString", value, span);
-                return Ty::String;
+                return self.union_as_string(v, value, span);
             }
             // `as decimal` on a union — deferred (carrier conflation).
             self.err_coded(

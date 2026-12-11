@@ -134,6 +134,23 @@ impl Checker {
             // `List.rev` resolves on no backend. The label keeps the call-site spelling for
             // diagnostics.
             let label = format!("{leaf}.{name}");
+            if n.module == "Core.Conversion"
+                && n.name == "toString"
+                && args.is_empty()
+                && !matches!(recv_ty, Ty::Error)
+                && !Self::renders_as_primitive(recv_ty)
+            {
+                // CONVERSION-TOSTRING-UNCHECKED: the native renders primitives only. A
+                // `#[ToString]` class converts through the qualified call or interpolation, which
+                // lower it through its method; UFCS cannot (the rewrite is keyed by span start and
+                // this call starts where its receiver does).
+                self.err_coded(
+                    call_span,
+                    format!("`.toString()` cannot convert `{recv_ty}` — only primitives convert this way"),
+                    "E-NO-TOSTRING",
+                    Some("for a class with a `#[ToString]` method write `Conversion.toString(x)` or `\"{x}\"`; convert each element of a collection; unwrap an optional first".into()),
+                );
+            }
             let ret = self.check_ufcs_call(&label, &n.params, &n.ret, recv_ty, args, call_span);
             return Some(self.finish_ufcs(
                 UfcsSite {

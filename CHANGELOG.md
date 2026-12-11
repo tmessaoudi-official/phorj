@@ -6,6 +6,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Conversion.toString` takes what interpolation takes, by every route
+
+`Conversion.toString(x)` checked clean for any `x`: a list, map, set, tuple, `bytes`, optional, function or type
+parameter, by the qualified call, a function import (`toString(x)`) or UFCS (`x.toString()`). The native legs then
+faulted (`Conversion.toString cannot convert list`) while the transpiled PHP printed `Array`, the bytes, or an empty
+line for a `null` and exited 0; a `#[ToString]` class through a function import or UFCS faulted natively while PHP
+printed the method's result. The checker now applies interpolation's rule on every route (`E-NO-TOSTRING`): a
+primitive, a union whose every member is a primitive, or a class with `#[ToString]`, which the function-import route
+now lowers through its method as the qualified call does. Through UFCS a class is refused with a pointer to
+`Conversion.toString(x)`. `u as string` on a union needs every member to be a primitive (`E-CAST-TYPE`). Some shapes
+that ran alike before are now refused (a type parameter, a non-null optional): PENDING DEC-698.
+
 ### Fixed — reading a static before its initializer runs faults on every leg
 
 A static initializer that reached a computed static not set yet through a call (`function rd(): int { return A.x; }
