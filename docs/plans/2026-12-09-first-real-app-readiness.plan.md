@@ -2,8 +2,10 @@
 
 ## Status
 
-- State: QUEUED behind the P0/P1 defect queue (DEC-578, DEC-650). The two defects below are in the queue now.
-- Ruled: DEC-650 … DEC-657 (2026-12-09). Pending: DEC-658 (`Process.which`).
+- State: ZIPPER (DEC-669, 2026-12-10): rows R2, R3, R5, R6, R7, R8 alternate with the defect queue by time (one
+  row, then a run of defects), and an open P0 always goes next. The two defects below go first. DEC-644 (the launch
+  waits for every P0, P1 and JIT defect) is unchanged.
+- Ruled: DEC-650 … DEC-657 (2026-12-09); DEC-658 (`Process.which`) and DEC-669 (the zipper) 2026-12-10.
 - Source: a port of the developer's first real application, a private local trainer (a small HTTP app with JSON
   stores, a sandboxed process run and a one-writer lock). Its code, content and data never enter this repository:
   every example and test written for these rows is synthetic.
@@ -26,9 +28,9 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 | G7 | HTTP edge: body cap, 411/413/415, port 0, IPv6 loopback | defect SERVE-MAX-BODY-SIZE-INERT (queue § C); row R6: DEC-655 (port 0 + `req.localPort`); 411/415 need no row (below) | P1 proposed; R6 feature |
 | G8 | HTML to visible text | DEC-469 (`Html.parse`, html5ever) RULED and queued, unchanged | existing queue |
 | G9 | test seams, per-instance seeded random | row R7: DEC-656 (`new Rng(seed)`); seams: DI `#[Injectable]` + interfaces, no new row | feature |
-| G10 | JSON output escaping; CLI parser; PATH lookup | row R8: DEC-657 (`Json.stringifyWith`); PATH lookup PENDING DEC-658; a CLI parser: no ruling asked, `Process.args` + `match` stays the pattern | feature / pending |
+| G10 | JSON output escaping; CLI parser; PATH lookup | row R8: DEC-657 (`Json.stringifyWith`); PATH lookup `Process.which` (DEC-658, ruled 2026-12-10); a CLI parser: no ruling asked, `Process.args` + `match` stays the pattern | feature / pending |
 
-## Rows (each starts only once no P0/P1 is open, DEC-578)
+## Rows (zipped with the defect queue, DEC-669; an open P0 goes first)
 
 - **R2** Zones and ISO parse: DEC-466 (pinned IANA data, DEC-499's emitted table), DEC-290 (parse `YYYY-MM-DDTHH:MM:SS±HH:MM`,
   rejecting a value with no offset), DEC-651 (`Zone.system()`, impure, overridable for tests). Local calendar date
@@ -44,7 +46,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - **R6** Port 0 + `req.localPort` (DEC-655). IPv6: `ServeConfig(host: "::1")` resolves to the IPv6 family; the
   cloud container has no IPv6 (`os error 97`), so the bind is OWED to a PC probe [Inferred, not run].
 - **R7** `new Rng(seed)` (DEC-656).
-- **R8** `Json.stringifyWith(value, JsonOptions)` (DEC-657). Then re-measure the byte difference on a synthetic
+- **R8** `Json.stringifyWith(value, JsonOptions)` (DEC-657) and `Process.which(name): string?` (DEC-658). Then re-measure the byte difference on a synthetic
   JSON file (non-ASCII text, floats, nested objects).
 
 ## Not gaps (checked 2026-12-09)
@@ -58,3 +60,4 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - [2026-12-09 12:13] AGREED: DEC-650: defects first, reframed; the port becomes axis 15's real app (developer, AskUserQuestion)
 - [2026-12-09 12:13] AGREED: DEC-651..653: tz data + Zone.system(); writeAtomic/createNew/linkInfo/lockForProcess; build-time binary role (developer, AskUserQuestion)
 - [2026-12-09 12:13] AGREED: DEC-654..657: default 64 MiB output cap that faults; port 0 + req.localPort; new Rng(seed); Json.stringifyWith options (developer, AskUserQuestion)
+- [2026-12-10 10:07] AGREED: DEC-658 Process.which; DEC-669 zipper by time, P0 jumps (developer, AskUserQuestion)
