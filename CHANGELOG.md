@@ -13,7 +13,7 @@ Statics are set once before `main`, class by class in program order. `class B { 
 (`+ 1` made every leg stop, each with its own message). A direct read of a static whose initializer has not run yet, in
 the same class or another, is now `E-FIELD-INIT-FORWARD-REF`, as a later instance field already was. A literal static
 (`-1`, `null`, `"s"`) is set at load and stays readable from any initializer. A read through a
-function or a method is not checked yet (STATIC-INIT-INDIRECT-READ). A forward read on a branch that never runs
+function, a method or a construction is not checked yet (STATIC-INIT-INDIRECT-READ). A forward read on a branch that never runs
 (`if (false) { A.x } else { 1 }`) is refused too; whether it should be is an open question.
 
 ### Fixed — a `Set<T>` of a non-hashable element is a check error (DEC-606)

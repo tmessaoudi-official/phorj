@@ -98,8 +98,16 @@ fn the_front_end_reports_it_with_a_hint_that_can_be_followed() {
     assert!(sibling.contains("declare `b` before `a`"), "{sibling}");
     let own = hint_of("class A { static int a = A.a + seed(); }");
     assert!(own.contains("its own value"), "{own}");
+    // A trait's statics run first, so "declare it before" cannot be followed there.
+    let trait_reads_user =
+        hint_of("trait T { static int s = U.x; } class U { use T; static int x = seed(); }");
+    assert!(
+        trait_reads_user.contains("set before the class's own"),
+        "{trait_reads_user}"
+    );
+    assert!(!trait_reads_user.contains("declare"), "{trait_reads_user}");
     // No hint sends the read into a function: that read is not checked yet and prints `unit`.
-    for h in [&cross, &sibling, &own] {
+    for h in [&cross, &sibling, &own, &trait_reads_user] {
         assert!(!h.contains("function"), "{h}");
     }
 }

@@ -19,7 +19,7 @@ class Registry {
 }
 
 // A trait's computed static is set once per using class: each user owns its own copy (plan row 4c),
-// initialized after every class's own statics.
+// set before that class's own statics.
 trait Stamped {
     static int stamp = seed() + 1;
 }

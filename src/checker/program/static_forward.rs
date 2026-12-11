@@ -20,6 +20,25 @@ impl Checker {
             return;
         }
         let owners = crate::ast::static_field_owners(program);
+        // The statics each class declares itself (the rest of its slots come from its traits).
+        let own: std::collections::HashSet<(&str, &str)> = program
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                crate::ast::Item::Class(c) => Some(c),
+                _ => None,
+            })
+            .flat_map(|c| {
+                c.members.iter().filter_map(move |m| match m {
+                    crate::ast::ClassMember::Field {
+                        modifiers, name, ..
+                    } if modifiers.contains(&crate::ast::Modifier::Static) => {
+                        Some((c.name.as_str(), name.as_str()))
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
         // The position at which each slot is set; a slot set at load is absent (always readable).
         let at: std::collections::HashMap<(&str, &str), usize> = inits
             .iter()
@@ -55,10 +74,12 @@ impl Checker {
             }
             let hint = if owner == *class && name == *field {
                 "a static cannot read its own value while it is being initialized".to_string()
-            } else if owner == *class {
+            } else if owner == *class && !own.contains(&(class.as_str(), field.as_str())) {
                 format!(
-                    "declare `{name}` before `{field}` (a class's traits' statics are set before its own)"
+                    "a used trait's statics are set before the class's own, so `{field}` cannot read `{owner}.{name}`"
                 )
+            } else if owner == *class {
+                format!("declare `{name}` before `{field}`")
             } else {
                 format!("statics are set in program order, class by class: declare `{owner}` before `{class}`")
             };

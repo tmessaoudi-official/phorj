@@ -190,8 +190,8 @@ impl<'c> Interp<'c> {
 
     /// Feature B-static: evaluate every **non-literal** static-field initializer once, BEFORE `main`,
     /// overwriting the `Unit` placeholder `collect` seeded — in the shared order of
-    /// [`crate::ast::static_runtime_inits`] (classes' own statics, then each class's copy of its traits'
-    /// statics; plan row 4c item 1), the order the VM's prelude and the transpiler's
+    /// [`crate::ast::static_runtime_inits`] (class by class in program order: each class's copy of its
+    /// traits' statics, then its own; plan row 4c item 1), the order the VM's prelude and the transpiler's
     /// `__phorj_init_statics` use. Evaluated with no `this` (statics are class-level); a later static
     /// may read an earlier one (already stored). Runs after `collect`, so every function is available.
     pub(super) fn eval_static_inits(&mut self, program: &Program) -> R<()> {
