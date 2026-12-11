@@ -33,18 +33,13 @@ fn dir(tag: &str) -> PathBuf {
 /// Start `phg run [leg] main.phg` on `imports` + `body` (the text of `main`, `{marker}` replaced by the marker
 /// path) and wait until the program has written the marker.
 fn start(tag: &str, leg: &[&str], imports: &str, body: &str) -> (Child, PathBuf) {
-    launch(tag, leg, imports, body, false)
+    launch(tag, leg, imports, body, "")
 }
 
-/// `start`, optionally with SIGINT inherited as ignored (`trap '' INT; exec phg …`, the disposition a
-/// script's `&` and `nohup` hand down). `{go}` in `body` is the path of a file the test creates.
-fn launch(
-    tag: &str,
-    leg: &[&str],
-    imports: &str,
-    body: &str,
-    ignore_int: bool,
-) -> (Child, PathBuf) {
+/// `start`, with the signals named in `ignore` (`"INT"`, `"HUP"`, `""` for none) inherited as ignored
+/// (`trap '' <sig>; exec phg …`: a script's `&` hands down SIGINT, `nohup` SIGHUP). `{go}` in `body` is the
+/// path of a file the test creates.
+fn launch(tag: &str, leg: &[&str], imports: &str, body: &str, ignore: &str) -> (Child, PathBuf) {
     let d = dir(tag);
     let marker = d.join("ready");
     let src = format!(
@@ -54,14 +49,15 @@ fn launch(
     );
     let file = d.join("main.phg");
     std::fs::write(&file, src).expect("write source");
-    let mut cmd = if ignore_int {
+    let mut cmd = if ignore.is_empty() {
+        own_dispositions_are_default();
+        Command::new(env!("CARGO_BIN_EXE_phg"))
+    } else {
         let mut c = Command::new("sh");
         c.arg("-c")
-            .arg("trap '' INT; exec \"$0\" \"$@\"")
+            .arg(format!("trap '' {ignore}; exec \"$0\" \"$@\""))
             .arg(env!("CARGO_BIN_EXE_phg"));
         c
-    } else {
-        Command::new(env!("CARGO_BIN_EXE_phg"))
     };
     let mut child = cmd
         .arg("run")
@@ -85,6 +81,30 @@ fn launch(
     (child, d)
 }
 
+/// The tests that expect a graceful stop need the default dispositions: a checkpoint keeps an inherited
+/// ignore (DEC-663), so a suite started from a shell that ignores SIGINT (a script's `cargo test &`)
+/// would time out with no hint why. Linux only (`/proc`); elsewhere nothing is checked.
+fn own_dispositions_are_default() {
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return;
+    };
+    let Some(mask) = status
+        .lines()
+        .find_map(|l| l.strip_prefix("SigIgn:"))
+        .and_then(|m| u64::from_str_radix(m.trim(), 16).ok())
+    else {
+        return;
+    };
+    // SIGHUP = 1, SIGINT = 2, SIGTERM = 15: bit n - 1.
+    let caught = (1 << 0) | (1 << 1) | (1 << 14);
+    assert_eq!(
+        mask & caught,
+        0,
+        "this test process inherited SIGHUP, SIGINT or SIGTERM as ignored (SigIgn {mask:#x}); phg keeps \
+         that, so no graceful stop can be tested: run the suite from a shell that does not ignore them"
+    );
+}
+
 fn sigint(child: &Child) {
     shell(&format!("kill -INT {}", child.id()));
 }
@@ -95,7 +115,7 @@ fn shell(script: &str) {
         .arg(script)
         .status()
         .expect("run sh kill");
-    assert!(st.success(), "kill -INT failed");
+    assert!(st.success(), "{script} failed");
 }
 
 /// Wait for the child, at most `secs`; kill it and fail past that.
@@ -237,7 +257,7 @@ fn a_checkpoint_keeps_an_inherited_ignore() {
             leg,
             TIME,
             "    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    while (!File.exists(\"{go}\")) { }\n    if (Runtime.isShuttingDown()) { Output.printLine(\"caught\"); } else { Output.printLine(\"ignored\"); }",
-            true,
+            "INT",
         );
         sigint(&child);
         std::thread::sleep(Duration::from_millis(300));
@@ -246,6 +266,39 @@ fn a_checkpoint_keeps_an_inherited_ignore() {
         assert_eq!(out, "ignored\n", "{leg:?} stdout\nstderr:\n{err}");
         assert_eq!(st.code(), Some(0), "{leg:?} status\nstderr:\n{err}");
         assert!(!err.contains("could not install"), "{leg:?} stderr:\n{err}");
+        cleanup(&d);
+    }
+}
+
+/// PINNED, not endorsed (INHERITED-IGNORE-DROPS-GRACEFUL-STOP, DEC-663 options (e) and (f)): `ctrlc`
+/// installs SIGINT, SIGTERM and SIGHUP together, so under `nohup` (SIGHUP ignored) a checkpoint installs
+/// nothing; the hangup stays ignored, and a SIGTERM kills the program cold with no handler run. A ruling
+/// for a per-signal install flips the SIGTERM half of this test.
+#[test]
+fn a_nohup_program_keeps_hangup_ignored_and_dies_on_term() {
+    for leg in legs() {
+        let (child, d) = launch(
+            "nohup",
+            leg,
+            TIME,
+            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");",
+            "HUP",
+        );
+        shell(&format!("kill -HUP {}", child.id()));
+        std::thread::sleep(Duration::from_millis(300));
+        let mut child = child;
+        assert!(
+            child.try_wait().expect("try_wait").is_none(),
+            "{leg:?}: a hangup ended a program whose parent ignored SIGHUP"
+        );
+        shell(&format!("kill -TERM {}", child.id()));
+        let (out, err, st) = finish(child, 60, "nohup");
+        assert_eq!(
+            st.signal(),
+            Some(15),
+            "{leg:?} status {st:?}\nstderr:\n{err}"
+        );
+        assert_eq!(out, "", "{leg:?} stdout");
         cleanup(&d);
     }
 }
