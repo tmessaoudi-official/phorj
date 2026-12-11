@@ -167,7 +167,8 @@ impl Checker {
                         .filter(|f| !available.contains(*f))
                         .cloned()
                         .collect();
-                    if let Some(bad) = field_init_forbidden_ref(e, &forbidden) {
+                    let this_types = self.this_pattern_types(type_name, true);
+                    if let Some(bad) = field_init_forbidden_ref(e, &forbidden, &this_types) {
                         self.err_coded(
                             *span,
                             format!(

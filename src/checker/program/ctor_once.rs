@@ -33,6 +33,8 @@ struct Path {
 struct Walk<'a> {
     once: &'a Fields,
     reads: &'a Fields,
+    /// The classes a struct pattern over `this` can match here (`Checker::this_pattern_types`).
+    this_types: &'a std::collections::HashSet<String>,
     found: Vec<(Span, &'static str, String)>,
     /// Every field assigned anywhere in the walk so far, on ANY path — including paths that then
     /// diverge. A `catch` or the code after a loop can be reached from the middle of a body whose
@@ -248,7 +250,7 @@ impl Walk<'_> {
             } = x
             {
                 if matches!(&**scrutinee, Expr::This(_)) {
-                    for (name, span) in super::walk::this_pattern_reads(arms) {
+                    for (name, span) in super::walk::this_pattern_reads(arms, self.this_types) {
                         self.read_one(name, span, p);
                     }
                 }
@@ -346,9 +348,11 @@ impl Checker {
         if once.is_empty() && reads.is_empty() {
             return;
         }
+        let this_types = self.this_pattern_types(type_name, true);
         let mut w = Walk {
             once: &once,
             reads: &reads,
+            this_types: &this_types,
             found: Vec::new(),
             touched: Fields::new(),
         };

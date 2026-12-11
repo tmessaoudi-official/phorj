@@ -13,14 +13,20 @@ use super::*;
 /// pattern that names it (INIT-READ-VIA-STRUCT-PATTERN, 2026-12-09). A field step whose sub-pattern
 /// needs the value (a binding, a literal, a nested pattern) reads it on every leg; a `_` step reads
 /// nothing on any leg (whether it should is DEC-660, PENDING). Only top-level struct patterns read
-/// `this`: a nested one reads a field of a field's value.
-pub(in crate::checker) fn this_pattern_reads(
-    arms: &[crate::ast::MatchArm],
-) -> Vec<(&str, crate::token::Span)> {
+/// `this`, and only those whose class `this` can be (`this_types`, from
+/// [`Checker::this_pattern_types`]): an arm on an unrelated class never matches, so it reads nothing.
+pub(in crate::checker) fn this_pattern_reads<'a>(
+    arms: &'a [crate::ast::MatchArm],
+    this_types: &std::collections::HashSet<String>,
+) -> Vec<(&'a str, crate::token::Span)> {
     use crate::ast::Pattern;
     arms.iter()
         .filter_map(|a| match &a.pattern {
-            Pattern::Struct { fields, span, .. } => Some((fields, *span)),
+            Pattern::Struct {
+                type_name,
+                fields,
+                span,
+            } if this_types.contains(type_name) => Some((fields, *span)),
             _ => None,
         })
         .flat_map(|(fields, span)| {
@@ -35,9 +41,11 @@ pub(in crate::checker) fn this_pattern_reads(
 pub(in crate::checker) fn field_init_forbidden_ref(
     e: &crate::ast::Expr,
     forbidden: &std::collections::HashSet<String>,
+    this_types: &std::collections::HashSet<String>,
 ) -> Option<String> {
     use crate::ast::{Expr, StrPart};
-    fn walk(e: &Expr, f: &std::collections::HashSet<String>, out: &mut Option<String>) {
+    use std::collections::HashSet;
+    fn walk(e: &Expr, f: &HashSet<String>, t: &HashSet<String>, out: &mut Option<String>) {
         if out.is_some() {
             return;
         }
@@ -46,43 +54,43 @@ pub(in crate::checker) fn field_init_forbidden_ref(
                 if matches!(&**object, Expr::This(_)) && f.contains(name) {
                     *out = Some(name.clone());
                 } else {
-                    walk(object, f, out);
+                    walk(object, f, t, out);
                 }
             }
             Expr::Str(parts, _) | Expr::Html(parts, _) | Expr::TaggedTemplate { parts, .. } => {
                 for p in parts {
                     if let StrPart::Expr(x) = p {
-                        walk(x, f, out);
+                        walk(x, f, t, out);
                     }
                 }
             }
-            Expr::List(xs, _) | Expr::Tuple(xs, ..) => xs.iter().for_each(|x| walk(x, f, out)),
+            Expr::List(xs, _) | Expr::Tuple(xs, ..) => xs.iter().for_each(|x| walk(x, f, t, out)),
             Expr::Map(ps, _) => ps.iter().for_each(|(k, v)| {
-                walk(k, f, out);
-                walk(v, f, out);
+                walk(k, f, t, out);
+                walk(v, f, t, out);
             }),
-            Expr::Unary { expr, .. } => walk(expr, f, out),
-            Expr::Force { inner, .. } | Expr::Propagate { inner, .. } => walk(inner, f, out),
+            Expr::Unary { expr, .. } => walk(expr, f, t, out),
+            Expr::Force { inner, .. } | Expr::Propagate { inner, .. } => walk(inner, f, t, out),
             Expr::Binary { lhs, rhs, .. } | Expr::Pipe { lhs, rhs, .. } => {
-                walk(lhs, f, out);
-                walk(rhs, f, out);
+                walk(lhs, f, t, out);
+                walk(rhs, f, t, out);
             }
-            Expr::InstanceOf { value, .. } | Expr::Cast { value, .. } => walk(value, f, out),
+            Expr::InstanceOf { value, .. } | Expr::Cast { value, .. } => walk(value, f, t, out),
             Expr::Call { callee, args, .. } => {
-                walk(callee, f, out);
-                args.iter().for_each(|a| walk(a, f, out));
+                walk(callee, f, t, out);
+                args.iter().for_each(|a| walk(a, f, t, out));
             }
             Expr::Index { object, index, .. } => {
-                walk(object, f, out);
-                walk(index, f, out);
+                walk(object, f, t, out);
+                walk(index, f, t, out);
             }
             Expr::Match {
                 scrutinee, arms, ..
             } => {
-                walk(scrutinee, f, out);
+                walk(scrutinee, f, t, out);
                 // `match (this) { R { x: a } => … }` reads `this.x` when the arm is tried.
                 if matches!(&**scrutinee, Expr::This(_)) {
-                    if let Some((name, _)) = this_pattern_reads(arms)
+                    if let Some((name, _)) = this_pattern_reads(arms, t)
                         .into_iter()
                         .find(|(n, _)| f.contains(*n))
                     {
@@ -92,38 +100,38 @@ pub(in crate::checker) fn field_init_forbidden_ref(
                 }
                 for a in arms {
                     if let Some(g) = &a.guard {
-                        walk(g, f, out);
+                        walk(g, f, t, out);
                     }
-                    walk(&a.body, f, out);
+                    walk(&a.body, f, t, out);
                 }
             }
             Expr::Range { start, end, .. } => {
-                walk(start, f, out);
-                walk(end, f, out);
+                walk(start, f, t, out);
+                walk(end, f, t, out);
             }
-            Expr::Throw { value, .. } => walk(value, f, out),
+            Expr::Throw { value, .. } => walk(value, f, t, out),
             Expr::If {
                 cond,
                 then_expr,
                 else_expr,
                 ..
             } => {
-                walk(cond, f, out);
-                walk(then_expr, f, out);
-                walk(else_expr, f, out);
+                walk(cond, f, t, out);
+                walk(then_expr, f, t, out);
+                walk(else_expr, f, t, out);
             }
             Expr::CloneWith { object, fields, .. } => {
-                walk(object, f, out);
-                fields.iter().for_each(|(_, v)| walk(v, f, out));
+                walk(object, f, t, out);
+                fields.iter().for_each(|(_, v)| walk(v, f, t, out));
             }
             // A construction, a named argument, a `parent` call and a spawned or overload-selected
             // call all evaluate their arguments while the initializer runs, so a later field read
             // through one is the same forward reference. These were skipped, and the read failed
             // only at runtime (audit A2, CD-32).
-            Expr::New(inner, _) => walk(inner, f, out),
-            Expr::NamedArg { value, .. } => walk(value, f, out),
-            Expr::Spawn { call, .. } | Expr::OverloadSelect { call, .. } => walk(call, f, out),
-            Expr::ParentCall { args, .. } => args.iter().for_each(|a| walk(a, f, out)),
+            Expr::New(inner, _) => walk(inner, f, t, out),
+            Expr::NamedArg { value, .. } => walk(value, f, t, out),
+            Expr::Spawn { call, .. } | Expr::OverloadSelect { call, .. } => walk(call, f, t, out),
+            Expr::ParentCall { args, .. } => args.iter().for_each(|a| walk(a, f, t, out)),
             // A lambda's `this`-use is `E-LAMBDA-THIS`, so a closure default cannot smuggle a
             // forward read in (see the doc comment above).
             Expr::Lambda { .. } => {}
@@ -133,8 +141,25 @@ pub(in crate::checker) fn field_init_forbidden_ref(
         }
     }
     let mut out = None;
-    walk(e, forbidden, &mut out);
+    walk(e, forbidden, this_types, &mut out);
     out
+}
+
+impl Checker {
+    /// The classes a struct pattern over `this` can match in `class`'s code: the class and its
+    /// ancestors, and with `descendants` also its subclasses (a constructor or initializer of `class`
+    /// also runs while a subclass is built). Struct patterns name classes only (E-STRUCT-PAT-TYPE).
+    pub(in crate::checker) fn this_pattern_types(
+        &self,
+        class: &str,
+        descendants: bool,
+    ) -> std::collections::HashSet<String> {
+        self.classes
+            .keys()
+            .filter(|k| self.is_subtype(class, k) || (descendants && self.is_subtype(k, class)))
+            .cloned()
+            .collect()
+    }
 }
 
 impl Checker {

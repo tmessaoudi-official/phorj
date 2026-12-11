@@ -119,3 +119,35 @@ fn an_inherited_initializer_matching_this_on_an_unset_mutable_field_is_rejected(
         "E-INIT-READ-BEFORE-SET",
     );
 }
+
+#[test]
+fn a_ctor_match_on_this_with_an_unrelated_class_pattern_is_clean() {
+    // `this` is never an `Other`, so the arm never matches and `x` is never read.
+    clean(&format!(
+        "class Other {{ constructor(public int x) {{}} }} \
+         class R {{ int x; int y; constructor(int v) {{ \
+         this.y = match (this) {{ Other {{ x: a }} => a, default => -1 }}; this.x = v; }} }}{MAIN}"
+    ));
+}
+
+#[test]
+fn a_ctor_match_on_this_with_a_subclass_pattern_is_a_read() {
+    // In `R`'s constructor `this` may be an `S` (constructing `S` runs it), so the arm can match.
+    has(
+        &format!(
+            "open class R {{ int x; int y; constructor(int v) {{ \
+             this.y = match (this) {{ S {{ x: a }} => a, default => -1 }}; this.x = v; }} }} \
+             class S extends R {{ constructor() {{ parent.constructor(1); }} }}{MAIN}"
+        ),
+        "E-FIELD-READ-BEFORE-INIT",
+    );
+}
+
+#[test]
+fn an_initializer_matching_this_with_an_unrelated_class_pattern_is_clean() {
+    clean(&format!(
+        "class Other {{ constructor(public int x) {{}} }} \
+         class R {{ int y = match (this) {{ Other {{ x: a }} => a + 1, default => -1 }}; int x = 4; \
+         constructor(int v) {{}} }}{MAIN}"
+    ));
+}

@@ -28,6 +28,9 @@ pub(super) struct Lineage {
     pub(super) mutable: HashSet<String>,
     /// The hooked names: reading or writing one runs the hook's code with `this`.
     pub(super) hooks: HashSet<String>,
+    /// The classes the constructed instance is (`Checker::this_pattern_types`): what a struct
+    /// pattern over `this` in an initializer can match.
+    pub(super) this_types: HashSet<String>,
 }
 
 /// The replay of one class's construction.
@@ -105,7 +108,7 @@ impl<'a> Sim<'a> {
                         self.escape();
                     }
                     let unset = self.lin.fields.difference(&self.set).cloned().collect();
-                    if let Some(read) = field_init_forbidden_ref(e, &unset) {
+                    if let Some(read) = field_init_forbidden_ref(e, &unset, &self.lin.this_types) {
                         self.hits.push(Hit {
                             owner: k.clone(),
                             field: field.clone(),

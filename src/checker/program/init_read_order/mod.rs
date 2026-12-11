@@ -60,7 +60,9 @@ impl Checker {
             if c.is_abstract || c.foreign || lineage.iter().any(|k| ctor_count(&p, k) > 1) {
                 continue;
             }
-            let lin = lineage_fields(&p, &lineage);
+            let mut lin = lineage_fields(&p, &lineage);
+            // A concrete construction: `this` is exactly `c`, so no subclass pattern can match.
+            lin.this_types = self.this_pattern_types(&c.name, false);
             let hits = Sim::new(&snap, &lin).run(&c.name);
             for h in hits {
                 let own = (h.owner == c.name)
@@ -192,6 +194,7 @@ fn lineage_fields(program: &Program, lineage: &[String]) -> Lineage {
         fields,
         mutable,
         hooks,
+        this_types: HashSet::new(),
     }
 }
 
