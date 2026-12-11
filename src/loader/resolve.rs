@@ -32,6 +32,17 @@ pub(super) fn resolve_type_ref(name: &str, ctx: &ResolveCtx) -> Option<String> {
     None
 }
 
+/// Resolve the interface each DEC-211 bound (`<T: Named>`) names, as `implements` is resolved: a bound
+/// left as written named a type the mangling had renamed, so a conforming argument was refused
+/// (BOUND-NAME-NOT-MANGLED).
+fn resolve_bounds(bounds: &mut [(String, String)], ctx: &ResolveCtx) {
+    for (_, iface) in bounds {
+        if let Some(m) = resolve_type_ref(iface, ctx) {
+            *iface = m;
+        }
+    }
+}
+
 /// Rewrite every type *name* inside a type annotation to its mangled FQN (cross-package types).
 /// Mirrors the exhaustive `Type` walk of `checker::erase_generics`'s `rty`; recurses through generic
 /// arguments, optionals, and function types so a `List<Point>` or `(Point) -> Point` resolves too.
@@ -98,6 +109,7 @@ pub(super) fn resolve_item(item: Item, ctx: &ResolveCtx) -> Item {
         Item::Class(c) if c.foreign => Item::Class(c),
         Item::Function(mut f) => {
             f.name = mangle(&ctx.package, &f.name);
+            resolve_bounds(&mut f.type_param_bounds, ctx);
             for p in &mut f.params {
                 p.ty = resolve_type(&p.ty, ctx);
             }
@@ -111,6 +123,7 @@ pub(super) fn resolve_item(item: Item, ctx: &ResolveCtx) -> Item {
         }
         Item::Class(mut c) => {
             c.name = mangle(&ctx.package, &c.name);
+            resolve_bounds(&mut c.type_param_bounds, ctx);
             // A cross-package parent class (`class Dog extends Animal` where `Animal` is imported via
             // a type import — unified `import`) must be mangled to its FQN so the checker's inheritance tables, the
             // backends' ancestor resolution, and the transpiler's `extends \FQN` all line up.
@@ -144,6 +157,7 @@ pub(super) fn resolve_item(item: Item, ctx: &ResolveCtx) -> Item {
         }
         Item::Enum(mut e) => {
             e.name = mangle(&ctx.package, &e.name);
+            resolve_bounds(&mut e.type_param_bounds, ctx);
             for v in &mut e.variants {
                 for p in &mut v.fields {
                     p.ty = resolve_type(&p.ty, ctx);
@@ -192,6 +206,7 @@ pub(super) fn resolve_members(members: &mut [ClassMember], ctx: &ResolveCtx) {
     for m in members {
         match m {
             ClassMember::Method(f) => {
+                resolve_bounds(&mut f.type_param_bounds, ctx);
                 for p in &mut f.params {
                     p.ty = resolve_type(&p.ty, ctx);
                 }

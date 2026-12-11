@@ -3149,7 +3149,9 @@ type argument (`instanceof Box<int>` ≡ `instanceof Box`). These refinements ar
   `package Main` generic class — byte-identical `interp ≡ VM ≡ real PHP`
   (`examples/project/genericbox/`). Generic *enums* in a library package are the same erasure path but
   not yet covered by a shipped example; cross-package generic *methods* on a non-generic library class
-  likewise ride the existing method machinery.
+  likewise ride the existing method machinery. A `<T: Interface>` bound naming a library or imported
+  interface resolves like `implements` does (since 2026-12-11, BOUND-NAME-NOT-MANGLED; before, a
+  conforming type was refused): `examples/project/genericbox/` carries a bounded library class.
 - **Explicit type arguments at construction** (`Box<int>(7)`) are not parsed — the type argument is
   inferred from the constructor arguments. An explicit *annotation* (`Box<int> b = Box(7)`) does work.
   A type argument the arguments do not mention (`new Bag()` for `class Bag<T>`) comes from the declared
@@ -3162,7 +3164,8 @@ type argument (`instanceof Box<int>` ≡ `instanceof Box`). These refinements ar
   DEC-668 (2026-12-10) admits `new Bag<int>()`, which lifts both; queued as GENERIC-NEW-EXPLICIT-ARGS.
 - **Generic enums** (`enum Option<T>` / `enum Result<T, E>`) ship, with the same scope as generic
   classes: `package Main`-only, inference-only construction (no `Some<int>(7)` explicit-argument form —
-  use an annotation, `Option<int> n = None();`), invariant, no bounds, no generic *enum methods* (enums
+  use an annotation, `Option<int> n = None();`), invariant, a `<T: Interface>` bound checked at each
+  variant's construction (since 2026-12-11), no generic *enum methods* (enums
   have no methods). A match-bound payload is reified at the scrutinee's concrete type (`Some(n)` over an
   `Option<int>` binds `n: int`), but — like every erased generic — that payload is `mixed` to the
   backend, so it is **not a specialized VM arithmetic operand** (the operand limitation above); since

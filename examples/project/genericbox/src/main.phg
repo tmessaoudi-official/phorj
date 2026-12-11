@@ -6,8 +6,22 @@ package Main;
 import Core.Output;
 import Acme.Containers.Box;
 import Acme.Containers.Pair;
+import Acme.Containers.Tagged;
+import Acme.Containers.Labelled;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
+
+// A `Main` class satisfying the library's bound interface, and a `Main` function bounded by it: a bound
+// naming an imported interface resolves across the package boundary like `implements` does.
+class Book implements Labelled {
+    function label(): string {
+        return "book";
+    }
+}
+
+function labelOf<T: Labelled>(T x): string {
+    return x.label();
+}
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
@@ -28,4 +42,9 @@ function main(): void {
     Output.printLine("box int: {x} {y}");
     Output.printLine("box str: {s}");
     Output.printLine("pair: {a} {b}");
+    var t = new Tagged(new Book());
+    // Tagged<Book> — accepted because Book implements the bound `Labelled`
+    string d = t.describe();
+    string l = labelOf(new Book());
+    Output.printLine("tagged: {d} {l}");
 }

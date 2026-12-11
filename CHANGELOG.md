@@ -8,7 +8,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — a generic method's or class's type-parameter bound is checked
 
-A `<T: Interface>` bound was enforced only when a generic free function was called directly. A generic method (instance, static, through `this`, `?.`, a turbofish, an intersection receiver or a defaulted parameter), a bounded free function called by UFCS (`x.f()`), the construction of a bounded generic class or enum, and a static of a bounded generic class all type-checked with a type that does not implement the bound, then failed at run time on every leg (`no method`, `Call to undefined method`, or a VM compile error). Each now reports `E-BOUND-NOT-SATISFIED` where the type argument is bound, as a free function's call does. A non-conforming type that is only written, never constructed, still checks: PENDING DEC-699.
+A `<T: Interface>` bound was enforced only when a generic free function was called directly. A generic method (instance, static, through `this`, `?.`, a turbofish, an intersection receiver or a defaulted parameter), a bounded free function called by UFCS (`x.f()`), the construction of a bounded generic class or enum, and a static of a bounded generic class all type-checked with a type that does not implement the bound, then failed at run time on every leg wherever the bound's method was called (`no method`, `Call to undefined method`, or a VM compile error). Each now reports `E-BOUND-NOT-SATISFIED` where the type argument is bound, as a free function's call does. A non-conforming type that is only written, never constructed, still checks: PENDING DEC-699.
+
+A bound naming an interface of a library package, or one imported into `Main`, refused every conforming type and
+the body's calls through `T` (`does not satisfy the bound`, ``type `Named` has no method``): the loader resolved every
+other type name a declaration carries to its package-qualified form, but not the bound. It now resolves bounds as it
+resolves `implements`, for functions, classes, enums and methods (`examples/project/genericbox/`).
 
 ### Fixed — `Conversion.toString` takes what interpolation takes, by every route
 

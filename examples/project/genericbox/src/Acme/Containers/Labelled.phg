@@ -1,0 +1,8 @@
+// An interface a type parameter can be BOUNDED by (`<T: Labelled>`). A bound names it as written, and
+// the loader resolves that name to this package's type exactly as it resolves `implements`, so a bound
+// works across the package boundary like every other type a declaration names.
+package Acme.Containers;
+
+interface Labelled {
+    function label(): string;
+}

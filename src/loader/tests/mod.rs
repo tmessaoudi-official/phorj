@@ -30,6 +30,7 @@ impl Drop for TempDir {
 // Cohesion split (M-Decomp): the test suite is grouped by topic into sibling files; the shared
 // `TempDir` harness lives here and every topic module reaches it (and the loader surface) via
 // `use super::*;`.
+mod bound_types;
 mod decl_files;
 mod imports;
 mod loose;

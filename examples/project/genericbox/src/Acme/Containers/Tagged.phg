@@ -1,0 +1,12 @@
+// A generic class whose type parameter is bounded by a library interface: only a `T` that implements
+// `Labelled` may fill it (checked where the value is built, `E-BOUND-NOT-SATISFIED` otherwise), and the
+// body may call `label()` through `T` because the bound guarantees it.
+package Acme.Containers;
+
+class Tagged<T: Labelled> {
+    constructor(private T item) {}
+    function describe(): string {
+        string l = this.item.label();
+        return "[{l}]";
+    }
+}
