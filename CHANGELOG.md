@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — `ServeConfig(port: 0)` and `req.localPort` (DEC-655)
+
+A program can now ask `phg serve` for a free port: `new ServeConfig(port: 0)` used to fail with
+`E-SERVE-CONFIG-RANGE`. The startup banner names the port the OS picked, and every served `Request` carries the
+port it arrived on as `localPort`, so an app can check `Host` against the port it really got. This holds on the
+single-threaded server and on the worker pool, for a kept-alive request too, and after a wither (`withHeader`)
+rebuilds the request. A request built off any socket (`Request.fake`, `Request.parse` outside `serve`) says `0`;
+the PHP twin reads `$_SERVER['SERVER_PORT']`, which a CLI run does not set, so the three legs agree. Whether
+off-socket stays `0` and whether a wither may set it is PENDING (DEC-690). The range is now `0..=65535`.
+
 ### Fixed — `Reflection.typeName` of a union holding a primitive names its member
 
 `typeName` of an `int | string` value asked for its runtime class, which a primitive has not, so a call typed

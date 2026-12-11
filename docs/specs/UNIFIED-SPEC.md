@@ -2360,6 +2360,7 @@ Source: `2026-07-23-rich-request.md`.
 | `files` | `FileBag` | `get(k): UploadedFile?`, `getAll(k)` |
 | `body` | `RequestBody` | `.bytes()`, `.text()`, `.json(): Json?` (memoized) |
 | `attributes` | `AttrBag` | `string → string`; the ONE mutable bag — middleware scratch **and** route params (PSR-7 convention) |
+| `localPort` | `int` | the port the request arrived on (DEC-655): under `phg serve` the listener's port, which with `ServeConfig(port: 0)` is the one the OS picked; `0` for a request built off any socket (`Request.fake`, `Request.parse` outside `serve`). PHP: `(int) ($_SERVER['SERVER_PORT'] ?? 0)`. Whether off-socket stays `0` and whether a wither sets it: PENDING DEC-690 |
 
 Two names in that table were **forced by language rules, not preference**, and are recorded rather
 than silently absorbed: `Body` is built as **`RequestBody`** because a bare `Body` would capture user
@@ -2469,7 +2470,8 @@ fully-qualified `Core.Runtime.EntryKind.Cli` is self-gating. It is a compile-tim
   the override notice fell silent whenever the two happened to agree.
 
   **Range validation ships with it** (`E-SERVE-CONFIG-RANGE`, checked before the socket binds):
-  `port` 1..=65535, `workers` >= 0, `timeout` >= 0 seconds, `maxBodySize` >= 1 byte. A value outside
+  `port` 0..=65535 (0 = a free port the OS picks, named by the startup banner and `req.localPort`;
+  DEC-655, 2026-12-10 — it was 1..=65535), `workers` >= 0, `timeout` >= 0 seconds, `maxBodySize` >= 1 byte. A value outside
   its range is refused rather than reinterpreted — which only became possible once `null` carried
   "unset", since refusing a nonsense number previously meant refusing the class default too.
 - **D5 — one handler model (BREAKING).** The typed `(Request): Response` is THE web handler — as the

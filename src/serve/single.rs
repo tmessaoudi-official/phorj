@@ -37,13 +37,17 @@ pub struct TcpTransport {
     /// Wakes the blocking accept once the shutdown flag flips (SERVE-ACCEPT-POLL-LATENCY); started by
     /// the first `recv` that accepts, stopped when `recv` reports the shutdown.
     waker: Option<AcceptWaker>,
+    /// The listener's port, read once at bind (DEC-655: what `req.localPort` reports).
+    port: u16,
 }
 
 impl TcpTransport {
     /// Bind a listener (e.g. `"127.0.0.1:8080"`, or `":0"`-style `"127.0.0.1:0"` for an ephemeral port).
     pub fn bind(addr: &str) -> io::Result<Self> {
+        let listener = TcpListener::bind(addr)?;
+        let port = listener.local_addr()?.port();
         Ok(Self {
-            listener: TcpListener::bind(addr)?,
+            listener,
             tls: None,
             current: None,
             carry: Vec::new(),
@@ -53,6 +57,7 @@ impl TcpTransport {
             shutdown: None,
             parked: None,
             waker: None,
+            port,
         })
     }
     /// Set the per-connection read/write timeout (GA blocker B4 — bounds a slow/idle client on the
@@ -85,6 +90,8 @@ impl TcpTransport {
 
 impl Transport for TcpTransport {
     fn recv(&mut self) -> io::Result<Option<Vec<u8>>> {
+        // DEC-655: the handler runs on this thread right after `recv` returns.
+        crate::native::http::set_local_port(self.port);
         // S4.1: first try the kept-alive socket from the previous exchange (if `send` kept it). A
         // subsequent request reuses the connection; EOF/timeout on it just drops it and we accept a new
         // one. Keep-alive is only kept when a timeout is configured, and while the connection sits idle

@@ -98,7 +98,8 @@ pub const E_SERVE_CONFIG_RANGE: &str = "E-SERVE-CONFIG-RANGE";
 /// meant refusing the class default too.
 ///
 /// Ranges, and why each is where it is:
-/// * `port` 1..=65535 — 0 asks the OS to pick a port, which a server nobody can find is not.
+/// * `port` 0..=65535 — 0 asks the OS to pick a free port (DEC-655): the startup banner prints the
+///   one it got and every `Request` carries it as `localPort`.
 /// * `workers` >= 0 — `0` is D4's AUTO sentinel (one per core); negative is a typo.
 /// * `timeout` >= 0 — `0` means no timeout, which is now expressible; negative is a typo that used
 ///   to silently disable the idle-socket guard.
@@ -113,8 +114,8 @@ pub fn validate(cfg: &ServeCfg) -> Result<(), String> {
         ))
     };
     if let Some(p) = cfg.port {
-        if !(1..=65535).contains(&p) {
-            return bad("port", p, "1..=65535");
+        if !(0..=65535).contains(&p) {
+            return bad("port", p, "0..=65535 (0 = a free port the OS picks)");
         }
     }
     if let Some(w) = cfg.workers {

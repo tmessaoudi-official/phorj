@@ -95,4 +95,8 @@ function main(): void {
         bad = "null";
     }
     Output.printLine("malformed={bad}");
+    // `localPort` (DEC-655): the port a served request arrived on; under `phg serve` with
+    // `ServeConfig(port: 0)` it is the port the OS picked. A request built off any socket says 0 (the
+    // PHP leg reads `$_SERVER['SERVER_PORT']`, which a CLI run does not set).
+    Output.printLine("localPort off-socket={Request.fake(\"GET\", \"/\").localPort}");
 }

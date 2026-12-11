@@ -141,6 +141,8 @@ pub fn serve_pool_with(
     // the worker, never in the accept loop, so a client that stalls mid-handshake cannot serialize
     // `accept()` and starve every other connection.
     let tls = tls.map(Arc::new);
+    // DEC-655: every connection arrives on this listener, so its port is what `req.localPort` reports.
+    let port = listener.local_addr()?.port();
     // S4.2: the accept blocks; the waker connects to the listener once the flag flips, and the loop
     // drops that connection when it sees the flag (SERVE-ACCEPT-POLL-LATENCY).
     let waker = match &shutdown {
@@ -157,6 +159,7 @@ pub fn serve_pool_with(
         let tls = tls.clone();
         let demand = Arc::clone(&demand);
         handles.push(std::thread::spawn(move || {
+            crate::native::http::set_local_port(port);
             worker_loop(&factory, &rx, &demand, timeout, dev, tls.as_deref());
         }));
     }

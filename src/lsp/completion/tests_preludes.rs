@@ -86,7 +86,15 @@ fn prelude_instance_members_hide_private_fields_and_static_methods() {
                import Core.Http;\n\
                function main(): void {\n  Request req = Request.fake(\"GET\", \"/\");\n  req.\n}\n";
     let got = labels_after(src, "  req.");
-    for want in ["method", "path", "headers", "query", "body", "withHeader"] {
+    for want in [
+        "method",
+        "path",
+        "headers",
+        "query",
+        "body",
+        "localPort",
+        "withHeader",
+    ] {
         assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
     }
     for hidden in [

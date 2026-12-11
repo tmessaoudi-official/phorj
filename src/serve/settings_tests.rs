@@ -218,7 +218,7 @@ fn a_negative_number_is_refused_before_anything_binds() {
             "timeout",
         ),
         (Box::new(|c: &mut ServeCfg| c.workers = Some(-2)), "workers"),
-        (Box::new(|c: &mut ServeCfg| c.port = Some(0)), "port"),
+        (Box::new(|c: &mut ServeCfg| c.port = Some(-1)), "port"),
         (Box::new(|c: &mut ServeCfg| c.port = Some(70_000)), "port"),
         (
             Box::new(|c: &mut ServeCfg| c.max_body_size = Some(0)),
@@ -245,6 +245,8 @@ fn a_negative_number_is_refused_before_anything_binds() {
         c.max_body_size = Some(1);
     }))
     .expect("the legal edges are legal");
+    // DEC-655 (a): port 0 asks the OS for a free port; the banner and `req.localPort` say which.
+    validate(&cfg(|c| c.port = Some(0))).expect("port 0 is legal (DEC-655)");
 }
 
 #[test]

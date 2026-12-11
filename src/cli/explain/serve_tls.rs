@@ -12,7 +12,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
     Some(match code {
         "E-SERVE-CONFIG-RANGE" => {
             "E-SERVE-CONFIG-RANGE — a `ServeConfig` number is outside the range its field allows.\n\n\
-             \x20   port         1..=65535   (0 asks the OS to choose; a server nobody can find)\n\
+             \x20   port         0..=65535   (0 = a free port the OS picks; the banner and req.localPort name it)\n\
              \x20   workers      0 or more   (0 = one worker per core, D4's AUTO sentinel)\n\
              \x20   timeout      0 or more   (seconds; 0 = no timeout)\n\
              \x20   maxBodySize  1 or more   (bytes; 0 would reject every request with a body)\n\n\

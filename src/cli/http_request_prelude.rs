@@ -124,6 +124,7 @@ class Request {
     public FileBag files,
     public RequestBody body,
     public AttrBag attributes,
+    public int localPort,
     private string rawTarget,
     private List<string> rawHeaderLines,
     private bytes rawBody

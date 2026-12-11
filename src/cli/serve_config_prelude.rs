@@ -73,7 +73,8 @@ class ServeConfig {
   constructor(
     // Effective default "127.0.0.1".
     public string? host = null,
-    // Effective default 8080. Must be 1..=65535 when set.
+    // Effective default 8080. Must be 0..=65535 when set; 0 = a free port the OS picks (DEC-655),
+    // named by the startup banner and by every request's `localPort`.
     public int? port = null,
     // Effective default: one worker per core. 0 = AUTO (that same per-core count) written
     // explicitly; negative is refused.

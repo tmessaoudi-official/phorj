@@ -3,8 +3,8 @@
 ## Status
 
 - State: ZIPPER (DEC-669, 2026-12-10): rows R2, R3, R5, R6, R7, R8 alternate with the defect queue by time (one
-  row, then a run of defects), and an open P0 always goes next. R7 and R8 are BUILT; the rest run in DEC-689's order
-  (2026-12-10): R6, R4, R3, R2, then R5, because R6, R4, R3 and R2 block the application's first slice and R5 does
+  row, then a run of defects), and an open P0 always goes next. R6, R7 and R8 are BUILT; the rest run in DEC-689's order
+  (2026-12-10): R6 (built), R4, R3, R2, then R5, because R6, R4, R3 and R2 block the application's first slice and R5 does
   not. The two defects below go first. DEC-644 (the launch
   waits for every P0, P1 and JIT defect) is unchanged.
 - Ruled: DEC-650 … DEC-657 (2026-12-09); DEC-658 (`Process.which`) and DEC-669 (the zipper) 2026-12-10.
@@ -45,7 +45,9 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   same store. Measure it before writing the claim.
 - **R5** Built-binary role (DEC-653): Web-only serves, Cli-only runs, both need `phg build --role web|cli`.
   Linux first, then Windows.
-- **R6** Port 0 + `req.localPort` (DEC-655). IPv6: `ServeConfig(host: "::1")` resolves to the IPv6 family; the
+- **R6** Port 0 + `req.localPort` (DEC-655, BUILT 2026-12-10: `ServeConfig(port: 0)` is legal, the banner names
+  the port, every served `Request` carries it, on the single-threaded path and the pool; `tests/serve_local_port.rs`;
+  off-socket `0`, DEC-690 PENDING). IPv6: `ServeConfig(host: "::1")` resolves to the IPv6 family; the
   cloud container has no IPv6 (`os error 97`), so the bind is OWED to a PC probe [Inferred, not run].
 - **R7** `new Rng(seed)` (DEC-656, BUILT 2026-12-10: `import Core.Random.Rng;`, a Phorj class over the global's
   xorshift64; `tests/rng.rs` holds the four legs to the global stream of each seed and keeps the global stream

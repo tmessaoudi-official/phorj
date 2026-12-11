@@ -315,6 +315,7 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
                 "attributes",
                 inst("AttrBag", vec![("data", Value::Map(Rc::new(Vec::new())))]),
             ),
+            ("localPort", Value::Int(i64::from(super::local_port()))),
             ("rawTarget", Value::Str(target.into())),
             ("rawHeaderLines", Value::List(Rc::new(raw_header_lines))),
             ("rawBody", Value::Bytes(Rc::new(body_bytes.to_vec()))),
