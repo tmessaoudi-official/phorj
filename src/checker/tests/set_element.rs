@@ -50,6 +50,21 @@ fn an_inferred_set_of_an_unhashable_kind_is_rejected() {
 }
 
 #[test]
+fn a_set_reached_through_a_pipe_or_a_generic_field_is_rejected() {
+    // A pipe: `rewrite_pipe` lowers it to calls before the checker runs (the front end the CLI and
+    // the LSP share), so the middle stage is a `Call` typed `Set<decimal>`.
+    let pipe = "import Core.Set; \
+                function main(): void { int n = [1.5d, 1.50d] |> Set.of(%) |> Set.size(%); }";
+    let d = crate::cli::front_end_diagnostics(&prog(pipe));
+    assert!(d.iter().any(|d| d.code == Some("E-SET-ELEMENT")), "{d:?}");
+    // A field read: `new W(...)` is `W<decimal>`, whose `Set<T>` field reads as `Set<decimal>`.
+    let member = "import Core.Set; \
+                  class W<T> { public Set<T> s; constructor(List<T> xs) { this.s = Set.of(xs); } } \
+                  function main(): void { var w = new W([1.5d]); int n = Set.size(w.s); }";
+    assert!(has_set_element(member), "{:?}", errors_of(member));
+}
+
+#[test]
 fn a_set_of_int_bool_or_string_and_a_generic_set_check_clean() {
     for t in ["int", "bool", "string"] {
         let src = format!("import Core.Set; function f(Set<{t}> s): int {{ return Set.size(s); }}");

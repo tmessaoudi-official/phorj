@@ -37,6 +37,9 @@ impl Checker {
         let Some(e) = bad_set_element(ty) else {
             return;
         };
+        // One report per line: a written `Set<decimal>` and the call on the same line are one mistake.
+        // A `Span` names no file, so a second file's report on the same line number is dropped too;
+        // the program still fails on the first.
         if self
             .errors
             .iter()

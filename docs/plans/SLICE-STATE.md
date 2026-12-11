@@ -941,7 +941,7 @@ LIBRARY-REACHES-MAIN, row 4i (STATIC-REDECL-TYPE), the PLAYGROUND-PHP-WASM `STDE
 parents), all recorded 2026-11-17 while building HOOK-INHERITANCE.
 
 **Order (current, 2026-12-10):** defects first (DEC-578): P0 before P1, then P2/P3 by cost. The open P0 rows are the
-`P0` grades in the tables above (REGEX-DUP-GROUP-NAME, DEC-589, and CTOR-OVERLOAD-ACCEPTED, DEC-634, wait on a
+`P0` grades in the tables above (REGEX-DUP-GROUP-NAME, DEC-589, CTOR-OVERLOAD-ACCEPTED, DEC-634, and SET-ELEMENT-GENERIC, DEC-691, wait on a
 ruling and do not block). The expertise-lab readiness rows run zipped with the queue in DEC-689's order (R6, R4, R3,
 R2, then R5; plan `docs/plans/2026-12-09-first-real-app-readiness.plan.md`). The 2026-11-17 order paragraph, with
 its history of the P0s fixed since, is kept verbatim in `docs/plans/DEFECTS-CLOSED.md`.

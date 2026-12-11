@@ -34,12 +34,13 @@ impl Checker {
         ) {
             self.record_operand(Self::expr_span(expr).start, &ty);
         }
-        // SET-ELEMENT-KIND (DEC-606): a call can infer a `Set<decimal>` no one wrote.
+        // SET-ELEMENT-KIND (DEC-606): a call can infer a `Set<decimal>` no one wrote, and a field read
+        // of a generic instance can (`W<decimal>`'s `Set<T>` field). A pipe is already a `Call` here
+        // (`rewrite_pipe` runs first); every other form takes its type from one of these, or from a
+        // written type, which `resolve` judges.
         if matches!(
             expr,
-            crate::ast::Expr::Call { .. }
-                | crate::ast::Expr::Member { .. }
-                | crate::ast::Expr::Pipe { .. }
+            crate::ast::Expr::Call { .. } | crate::ast::Expr::Member { .. }
         ) {
             self.check_set_element(&ty, Self::expr_span(expr));
         }
