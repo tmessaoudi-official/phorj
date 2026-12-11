@@ -51,4 +51,3 @@
 666	src/value/mod.rs
 1053	src/vm/exec.rs
 624	src/vm/mod.rs
-524	src/vm/tests.rs

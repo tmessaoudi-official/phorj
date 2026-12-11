@@ -188,15 +188,22 @@ impl Checker {
             return self.ty_assignable(concrete, &Ty::Named(bound.to_string(), Vec::new()));
         }
         match concrete {
-            Ty::Named(c, _) => self.trait_users.get(bound).is_some_and(|users| {
-                users.iter().any(|u| {
-                    u == c
-                        || self
-                            .class_supertypes
-                            .get(c)
-                            .is_some_and(|sup| sup.contains(u))
-                })
-            }),
+            Ty::Named(c, _) => {
+                let uses = self.trait_users.get(bound).is_some_and(|users| {
+                    users.iter().any(|u| {
+                        u == c
+                            || self
+                                .class_supertypes
+                                .get(c)
+                                .is_some_and(|sup| sup.contains(u))
+                    })
+                });
+                // The bounded body calls the trait's public methods as public, so a class that
+                // narrows one (`private function speak()` beside `use Speaks;`) does not meet the
+                // bound, as an interface implemented privately is refused (DEC-251(c);
+                // TRAIT-BOUND-PRIVATE-OVERRIDE).
+                uses && self.keeps_trait_publics(c, bound)
+            }
             Ty::Param(p) => self
                 .active_type_param_bounds
                 .iter()
@@ -204,5 +211,20 @@ impl Checker {
             Ty::Error => true,
             _ => false,
         }
+    }
+
+    /// Whether every public method of trait `t` is still public on class `c`.
+    fn keeps_trait_publics(&self, c: &str, t: &str) -> bool {
+        let (Some(ti), Some(ci)) = (self.classes.get(t), self.classes.get(c)) else {
+            return true;
+        };
+        ti.method_vis
+            .iter()
+            .filter(|(_, (v, _))| *v == MemberVis::Public)
+            .all(|(m, _)| {
+                ci.method_vis
+                    .get(m)
+                    .is_none_or(|(v, _)| *v == MemberVis::Public)
+            })
     }
 }

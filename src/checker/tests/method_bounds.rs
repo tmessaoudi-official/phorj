@@ -180,6 +180,29 @@ fn a_static_of_a_bounded_generic_class_checks_the_class_bound() {
     );
 }
 
+/// A class that `use`s the trait but narrows one of its public methods (`private function speak()`)
+/// does not satisfy the trait bound: the bounded body calls `x.speak()` as the trait's public method,
+/// so admitting it would call a private method from outside its class (TRAIT-BOUND-PRIVATE-OVERRIDE),
+/// as an interface implemented privately is refused (DEC-251(c)).
+#[test]
+fn a_trait_bound_refuses_a_class_that_narrows_a_trait_method() {
+    let src = "trait Speaks { public function speak(): string { return \"hi\"; } } \
+         class Cat { use Speaks; private function speak(): string { return \"mine\"; } } \
+         open class Pet { use Speaks; private function speak(): string { return \"pet\"; } } \
+         class Kitten extends Pet { } \
+         function talk<T: Speaks>(T x): string { return x.speak(); }";
+    for arg in ["Cat", "Kitten"] {
+        let errs = errors_of(&format!(
+            "{src} function main(): void {{ string s = talk(new {arg}()); }}"
+        ));
+        assert!(
+            errs.iter()
+                .any(|d| d.code == Some("E-BOUND-NOT-SATISFIED") && d.message.contains(arg)),
+            "`{arg}` hides `speak`, so the bound is not met, got {errs:?}"
+        );
+    }
+}
+
 /// DEC-211 admits a trait as a bound (`<T: Speaks>`), and a trait is not a type, so the bound holds when
 /// the type argument's class (or an ancestor) `use`s the trait, or is a type parameter bounded by that
 /// trait. Before, every route refused a conforming class (TRAIT-BOUND-REFUSES-USER).

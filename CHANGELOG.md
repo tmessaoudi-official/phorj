@@ -17,7 +17,10 @@ resolves `implements`, for functions, classes, enums and methods (`examples/proj
 
 A trait bound (`<T: Speaks>`, admitted by DEC-211) refused every class that uses the trait, because a trait is not a
 type and the check asked for assignability. The bound now holds when the class or one of its ancestors `use`s the trait,
-or when the type argument is a type parameter bounded by the same trait; the hint says `must use the trait`.
+or when the type argument is a type parameter bounded by the same trait; the hint says `must use the trait`. A class that
+uses the trait but narrows one of its public methods (`private function speak()` beside `use Speaks;`) does not meet
+the bound: the bounded body calls that method as public, so accepting the class let a private method be called from
+outside it (found the same day, before the fix left the session branch).
 
 ### Fixed — `Conversion.toString` takes what interpolation takes, by every route
 

@@ -1,7 +1,7 @@
 // Generic type-parameter bounds `<T: Interface>` (DEC-211) — constrain a type parameter to types that
 // implement an interface, so the body may call the bound's methods on a `T` value. Enforced at BOTH
-// the definition site (a bounded `T`'s member access resolves against the bound) AND at each call site
-// (the concrete type argument must implement the bound, else `E-BOUND-NOT-SATISFIED`). Bare `<T>` stays
+// the definition site (a bounded `T`'s member access resolves against the bound) AND wherever `T` is
+// bound: a call, or the construction of a bounded class (else `E-BOUND-NOT-SATISFIED`). Bare `<T>` stays
 // unconstrained. Erased before any backend (like the type parameter itself) — bounds cost nothing at
 // runtime, transpiling to plain PHP; byte-identical across both backends and real PHP.
 package Main;
@@ -30,8 +30,39 @@ function largerOf<T: Comparable>(T a, T b): T {
     return b;
 }
 
+// A bound may also name a TRAIT: a trait is not a type, so `T: Greets` holds for a class that `use`s it,
+// directly or through an ancestor, and keeps its public methods public.
+trait Greets {
+    function greet(): string {
+        return "hello";
+    }
+}
+
+open class Person {
+    use Greets;
+}
+
+class Student extends Person {
+}
+
+// Bounded by a trait, and a generic class bounded too: the bound is checked where the value is built.
+function welcome<T: Greets>(T who): string {
+    return who.greet();
+}
+
+class Badge<T: Greets> {
+    constructor(private T holder) {}
+    function text(): string {
+        string g = this.holder.greet();
+        return "[{g}]";
+    }
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     Money big = largerOf(new Money(50), new Money(20));
     Output.printLine("larger = {big.cents}");
+    string w = welcome(new Student());
+    string b = new Badge(new Person()).text();
+    Output.printLine("{w} {b}");
 }
