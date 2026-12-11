@@ -14,13 +14,13 @@ launch-positioning notes; their findings that drive work are restated here or in
 
 | Idea | Verdict | Why, and the assumption most likely to break |
 |---|---|---|
-| Keep going and finish everything | sound with caveats | The queue holds 25 unblocked P0/P1 defects plus 15 that await a ruling, and this plan adds 16 questions: that is weeks of work, not one session [Verified: the § DEFECT QUEUE tables counted 2026-12-08]. Breaks if "everything" is read as "before the 2026-12-09 post". |
+| Keep going and finish everything | sound with caveats | The queue holds 25 unblocked P0/P1 defects plus 15 that await a ruling, and this plan adds 14 open questions: that is weeks of work, not one session [Verified: the § DEFECT QUEUE tables counted 2026-12-08]. Breaks if "everything" is read as "before the 2026-12-09 post". |
 | Review for bad engineering and over-engineering | sound | Done (reports above). The rules are sound, the machinery is heavy, one foundation is missing: the backends do not share the checker's types (DEC-562 stage 2, already ruled and queued) [Inferred: engineering review, re-read against `src/cli/pipeline.rs`]. |
 | Compare to PHP features and code structure | sound | The safety core beats PHP (checked overflow, null safety, exhaustive `match`, checked errors, immutability); the everyday path loses (five-line hello world, `substring` faults on `é`, methods hidden until an import, longer lambdas, no enum methods, no `yield`, invariant `List`) [Verified: probes re-run on the release binary 2026-12-08]. |
 | Look at "Laravel for Rust" and "Laravel for Go" | sound | Laravel itself shipped both on 2026-12-01/02 with no path to migrate existing code [Verified: laravel.com pages fetched 2026-12-08]. Phorj's distinct offer is the one Laravel does not make: your PHP code comes with you (`phg lift`) and goes back (`phg transpile`). Copy Laravel's compile-time ideas, not its API (DEC-629). |
 | Portability between PHP and Rust | sound | Both directions exist for PHP (lift, transpile). Rust: a native-package boundary (DEC-628). Callable from PHP as native code: an ext-php-rs extension backend spike (DEC-626). |
 | Execute PHP and Rust code together inside Phorj | flawed as stated | Running PHP inside a Phorj process contradicts VISION ("nothing is delegated to PHP at run time") and the HARD bridge-not-runtime rule; the better route is lifting Composer packages, with an explicit opt-in `extern php` boundary only if VISION is amended (DEC-627). Rust code inside Phorj is sound through DEC-628. |
-| All object-oriented concepts, modern and fast | sound with caveats | Most of PHP 8.4's OO set is covered or better; the gaps are enum methods (DEC-620), generators (DEC-621), reference identity (DEC-625), variance (DEC-619). Breaks if breadth is added before the composition rows of multiple inheritance close (DEC-624). |
+| All object-oriented concepts, modern and fast | sound with caveats | Most of PHP 8.4's OO set is covered or better; the gaps are enum methods (DEC-620), generators (`yield`, already ruled and queued at W4-2, DEC-479), reference identity (DEC-625), variance (DEC-619). Breaks if breadth is added before the composition rows of multiple inheritance close (DEC-624). |
 | Almost perfect for a public announcement | sound with caveats | The 2026-12-09 post is a LinkedIn preview with a vetted claims list (project memory `launch-claims-2026-12-09`); the docs contradictions a reader would screenshot are fixed (`8f836c57`). Breaks if the post claims stability for multiple inheritance or a speed multiple without its method. |
 
 ## The plan
@@ -35,8 +35,8 @@ launch-positioning notes; their findings that drive work are restated here or in
 
 ### T1 — the developer's rulings (register DEC-615 … DEC-630)
 Everyday path first: DEC-615 (script files), DEC-616 (`substring` never faults), DEC-617 (hygiene order), DEC-618
-(lambda inference), DEC-622 (captured assignment), DEC-623 (`var`). Then PHP parity: DEC-619 (variance), DEC-620 (enum
-methods, native PHP enums), DEC-621 (`yield`), DEC-625 (`===`), DEC-624 (multiple inheritance's stability tier). Then
+(lambda inference), DEC-623 (`var`); captured assignment is already ruled (DEC-357, now the CAPTURE-WRITE-UNREJECTED defect). Then PHP parity: DEC-619 (variance), DEC-620 (enum
+methods, native PHP enums), DEC-625 (`===`), DEC-624 (multiple inheritance's stability tier). Then
 the ecosystem: DEC-626 (PHP extension backend), DEC-627 (PHP inside Phorj: conflict with VISION), DEC-628 (Rust
 crates), DEC-629 (web layer direction), DEC-630 (where DEC-562 stage 2 sits in the order).
 
@@ -78,4 +78,4 @@ session lore out of user-facing text; `docs/ARCHITECTURE.md` brought up to the c
 
 ### Needs input
 - Ship the 2026-12-09 preview post with the hygiene above, or slip it until DEC-615/DEC-616/DEC-617 are built.
-- The sixteen register questions DEC-615 … DEC-630.
+- The fourteen open register questions among DEC-615 … DEC-630 (DEC-621 and DEC-622 withdrawn as duplicates of DEC-479 and DEC-357; DEC-615, 616, 619, 620 and 623 now cite the rulings they reopen).
