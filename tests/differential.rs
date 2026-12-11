@@ -761,21 +761,49 @@ function noisy(): int | string { Output.printLine("once"); return 3; }
 
 /// UNION-WITH-EMPTY-PHP-FATAL: a union with an `empty` member emitted the PHP hint `mixed|int`, and
 /// PHP refuses `mixed` inside a union at compile time, so the whole file failed on PHP while the Rust
-/// legs ran. An `empty` value is PHP `null`, so the member now emits as `null` (`null|int`) in a return,
-/// a parameter and a promoted field. A union that also holds `null` (`(empty | string)?`) is DEC-688.
+/// legs ran. An `empty` value is PHP `null`, so the member now emits as `null` (`int|null`) for a
+/// parameter and a promoted field; a return drops its hint, as a plain `empty` return does, so a bare
+/// `return;` stays valid PHP. A union that also holds `null` (`(empty | string)?`) is DEC-688.
 #[test]
 fn a_union_with_an_empty_member_transpiles_to_a_valid_php_hint() {
     agree_out_php(
         r#"import Core.Output;
 function nothing(): empty { }
 function f(bool c): empty | int { if (c) { return nothing(); } return 1; }
+function g(bool c): empty | int { if (c) { return; } return 1; }
 function h(empty | int x): string { if (x is int) { return "int"; } return "other"; }
 class Box { constructor(public empty | int v) {} }
 #[Entry(kind: EntryKind.Cli)] function main(): void {
     Output.printLine("{h(f(true))} {h(f(false))} {h(new Box(f(false)).v)} {h(new Box(f(true)).v)}");
+    Output.printLine("{h(g(true))} {h(g(false))}");
 }"#,
-        "other int int other\n",
+        "other int int other\nother int\n",
         "union_with_empty_member",
+    );
+}
+
+/// UNION-EMPTY-AND-NULL-PHP-FATAL holds until DEC-688 is ruled: a union that can hold both `empty` and
+/// `null` keeps the PHP hint `mixed`, a loud PHP compile error, because writing `null` for the `empty`
+/// member would silently merge two values the Rust legs keep apart (`nothing() is null` is false there).
+#[test]
+fn a_nullable_union_with_an_empty_member_keeps_its_loud_php_hint() {
+    let src = with_pkg(
+        r#"import Core.Output;
+function nothing(): empty { }
+function g(int n): (empty | string)? { if (n == 0) { return null; } if (n == 1) { return nothing(); } return "s"; }
+function k(bool c): empty | string | null { if (c) { return nothing(); } return null; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine("{g(2) is null} {k(false) is null}");
+}"#,
+    );
+    let php = cli::cmd_transpile(&src).expect("transpile ok");
+    assert!(
+        php.contains("function g(int $n): mixed|string|null {"),
+        "the optional union must keep `mixed`:\n{php}"
+    );
+    assert!(
+        php.contains("function k(bool $c): mixed|string|null {"),
+        "the union with a `null` member must keep `mixed`:\n{php}"
     );
 }
 

@@ -17,7 +17,8 @@ until DEC-687 is ruled.
 ### Fixed — a union with an `empty` member transpiles to PHP that compiles
 
 `function f(bool c): empty | int` transpiled to the PHP hint `mixed|int`, which PHP refuses at compile time, so the whole
-file failed on PHP. An `empty` value is PHP `null`, so the member is now written `null` (`null|int`). A union that also
+file failed on PHP. An `empty` value is PHP `null`, so a parameter or field is now hinted `int|null`, and a return drops
+its hint, as a plain `empty` return already did, so a bare `return;` in such a function stays valid PHP. A union that also
 holds `null`, such as `(empty | string)?`, still fails on PHP: PHP cannot tell `empty` from `null` there, and what such a
 union means is PENDING as DEC-688.
 

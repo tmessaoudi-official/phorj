@@ -150,6 +150,10 @@ impl Transpiler {
             // value. (`: mixed` would reject a fall-off — "none returned"; `: null` would reject a
             // bare `return;`.) `ret_suffix` drops the `:` entirely for this case.
             Some(Type::Named { name, .. }) if name == "empty" => String::new(),
+            // The same for a union holding `empty` and no `null` (`empty | int`): its body may end
+            // with a bare `return;`, which PHP refuses under any return hint but none. A union that
+            // can also hold `null` keeps its loud hint until DEC-688 is ruled (see `emit_union`).
+            Some(Type::Union(members, _)) if union_holds_empty_not_null(members) => String::new(),
             Some(t) => self.emit_type(t),
             None => "void".into(),
         }
@@ -166,4 +170,11 @@ impl Transpiler {
             format!(": {hint}")
         }
     }
+}
+
+/// Whether a union has an `empty` member and no `null` member: the one shape whose `empty` member
+/// emits as PHP `null` (`emit_union`) and whose return position drops its hint (`ret_hint`).
+fn union_holds_empty_not_null(members: &[Type]) -> bool {
+    let is_named = |m: &Type, n: &str| matches!(m, Type::Named { name, args, .. } if name == n && args.is_empty());
+    members.iter().any(|m| is_named(m, "empty")) && !members.iter().any(|m| is_named(m, "null"))
 }
