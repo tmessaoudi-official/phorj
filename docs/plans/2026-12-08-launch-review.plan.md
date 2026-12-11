@@ -21,12 +21,12 @@ launch-positioning notes; their findings that drive work are restated here or in
 | Portability between PHP and Rust | sound | Both directions exist for PHP (lift, transpile). Rust: a native-package boundary (DEC-628). Callable from PHP as native code: an ext-php-rs extension backend spike (DEC-626). |
 | Execute PHP and Rust code together inside Phorj | flawed as stated | Running PHP inside a Phorj process contradicts VISION ("nothing is delegated to PHP at run time") and the HARD bridge-not-runtime rule; the better route is lifting Composer packages, with an explicit opt-in `extern php` boundary only if VISION is amended (DEC-627). Rust code inside Phorj is sound through DEC-628. |
 | All object-oriented concepts, modern and fast | sound with caveats | Most of PHP 8.4's OO set is covered or better; the gaps are enum methods (DEC-620), generators (`yield`, already ruled and queued at W4-2, DEC-479), reference identity (DEC-625), variance (DEC-619). Breaks if breadth is added before the composition rows of multiple inheritance close (DEC-624). |
-| Almost perfect for a public announcement | sound with caveats | The 2026-12-09 post is a LinkedIn preview with a vetted claims list (project memory `launch-claims-2026-12-09`); the docs contradictions a reader would screenshot are fixed (`8f836c57`). Breaks if the post claims stability for multiple inheritance or a speed multiple without its method. |
+| Almost perfect for a public announcement | sound with caveats | The 2026-12-09 post is a LinkedIn preview with a vetted claims list (project memory `launch-claims-2026-12-09`); the docs contradictions a reader would screenshot are fixed (`3efada87`). Breaks if the post claims stability for multiple inheritance or a speed multiple without its method. |
 
 ## The plan
 
 ### T0 — launch hygiene (no ruling needed, or ruled by DEC-617)
-1. Docs truth: README/FEATURES/examples contradictions with the binary — DONE `8f836c57` (`docs: the README and FEATURES tour match the binary`).
+1. Docs truth: README/FEATURES/examples contradictions with the binary — DONE `3efada87` (`docs: the README and FEATURES tour match the binary`).
 2. A method missing only for want of a Core import says which import (DEC-617 (1)).
 3. No register id in a user-facing message (DEC-617 (2)); `phg explain` codes instead.
 4. Messaging for the post (private, project memory): lead with "your PHP code comes with you", acknowledge Laravel
@@ -42,7 +42,7 @@ crates), DEC-629 (web layer direction), DEC-630 (where DEC-562 stage 2 sits in t
 
 ### T2 — the defect queue (north-star rule 1, unchanged)
 The next unblocked table-A row by grade, one at a time, each with a red test first, a sabotage check and its records
-(`/phg-ship-slice`). Recorded this session: XPKG-STATIC-NAME closed (`f43dda7b`, `fix: a packaged class's static field and constant transpile to an absolute PHP name`), STATIC-INIT-PACKAGE-SCOPE found (P2
+(`/phg-ship-slice`). Recorded this session: XPKG-STATIC-NAME closed (`d711fb61`, `fix: a packaged class's static field and constant transpile to an absolute PHP name`), STATIC-INIT-PACKAGE-SCOPE found (P2
 proposed, table D).
 
 ### T3 — the foundation (DEC-562, ruled 2026-10-07; order per DEC-630)
@@ -73,9 +73,9 @@ session lore out of user-facing text; `docs/ARCHITECTURE.md` brought up to the c
 |---|------|------|-------|----------|-------|
 | 1 | Three independent reviews in parallel: external research, language surface, engineering structure | M | done | reports in the project memory `launch-review-2026-12-08/` (research 370 lines, language 630, engineering 306) | - |
 | 2 | Re-probe the load-bearing claims on the release binary (hello world, `substring`, Core-import methods, captured assignment, variance, enums, `yield`, `===`, `var`, lambdas) and fetch the Laravel pages | S | done | every claim cited in DEC-615 … DEC-630 reproduced 2026-12-08 | - |
-| 3 | XPKG-STATIC-NAME (P1): static field and constant of a packaged class absolute in PHP | S | done | `f43dda7b` `fix: a packaged class's static field and constant transpile to an absolute PHP name`, differential 351/351 on 8.6, cross-package 4/4 on 8.5, sabotage red | src/transpile/types.rs tests/differential.rs |
-| 4 | STATIC-INIT-PACKAGE-SCOPE recorded (P2 proposed, table D) | S | done | `c67e9b75` `docs: record STATIC-INIT-PACKAGE-SCOPE (P2 proposed)` | KNOWN_ISSUES.md docs/plans/SLICE-STATE.md |
-| 5 | Docs truth fixes (entry point, `mutable`, `new Box`, operator overloading) | S | done | `8f836c57` `docs: the README and FEATURES tour match the binary` | README.md FEATURES.md examples/README.md |
+| 3 | XPKG-STATIC-NAME (P1): static field and constant of a packaged class absolute in PHP | S | done | `d711fb61` `fix: a packaged class's static field and constant transpile to an absolute PHP name`, differential 351/351 on 8.6, cross-package 4/4 on 8.5, sabotage red | src/transpile/types.rs tests/differential.rs |
+| 4 | STATIC-INIT-PACKAGE-SCOPE recorded (P2 proposed, table D) | S | done | `ebbe0d52` `docs: record STATIC-INIT-PACKAGE-SCOPE (P2 proposed)` | KNOWN_ISSUES.md docs/plans/SLICE-STATE.md |
+| 5 | Docs truth fixes (entry point, `mutable`, `new Box`, operator overloading) | S | done | `3efada87` `docs: the README and FEATURES tour match the binary` | README.md FEATURES.md examples/README.md |
 | 6 | Register PENDING rows DEC-615 … DEC-630, this plan, SLICE-STATE cursor line | M | done | this commit | docs/research/full-audit/raw/C-decisions.md docs/plans/2026-12-08-launch-review.plan.md docs/plans/SLICE-STATE.md |
 | 7 | Continue T2: the next unblocked table-A row by grade | L | todo | - | - |
 <!-- /progress-block -->

@@ -49,7 +49,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   the port, every served `Request` carries it, on the single-threaded path and the pool; `tests/serve_local_port.rs`;
   off-socket `0`, DEC-690 PENDING). IPv6: `ServeConfig(host: "::1")` resolves to the IPv6 family; the
   cloud container has no IPv6 (`os error 97`), so the bind is OWED to a PC probe [Inferred, not run]. Perf of the
-  added field, measured on the cloud push of `34c9d057` (a shared VM, so OWED to the PC, DEC-597): `queryparse`
+  added field, measured on the cloud push of `454acd0d` (a shared VM, so OWED to the PC, DEC-597): `queryparse`
   0.237 (an OWED loss carried; 0.226 on the push before), `webish` 2.716 (WIN, 2.261 before); no change beyond
   the VM's spread.
 - **R7** `new Rng(seed)` (DEC-656, BUILT 2026-12-10: `import Core.Random.Rng;`, a Phorj class over the global's

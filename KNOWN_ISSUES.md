@@ -300,7 +300,7 @@ way are not probed [Unverified]. Since STATIC-INIT-INDIRECT-READ (2026-12-10) a 
 `T.s = …` sets it on the VM when its initializer is computed, so `T.x` read from `main` with `static int x = seed();`
 faults on the VM (``static `T.x` read before it is set``, where it printed `unit`); a literal one still reads its seed
 there. The tree-walker's fault for `T.s` now reads the same words (it read `no static field s on T`), which is
-misleading for a literal static [Verified: release `phg` at 286a0e4b, 2026-12-10].
+misleading for a literal static [Verified: release `phg` at 23e84a12, 2026-12-10].
 
 ## STATIC-REDECL-TYPE — a static or member redeclared with another type through a trait or an arm splits the legs (found 2026-10-27)
 
@@ -2976,7 +2976,7 @@ Checked exceptions — `throws`/`throw`/`try`/`catch`/`finally` and `?`-throws �
 - **Throw-across-a-higher-order-native is implemented but not yet source-reachable.** The runtime unwinds
   a `throw` out of a closure passed to `Core.List.map`/`filter`/`reduce` correctly on both backends, but
   a lambda **cannot declare `throws`** yet, so an uncaught `throw` inside such a closure is
-  `E-THROW-UNDECLARED` at compile time. The mechanism is in place ahead of lambda-`throws`. **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** it is reachable: a checked exception escapes a clean-checking program through a lambda (CHECKED-THROW-ESCAPES-VIA-LAMBDA). **Corrected 2026-12-11:** the review's reproducer (a `throws` lambda passed to `List.map`) is refused since `acd21391`: the final-binding re-check does not let `(int) -> int throws BadError` fit `(T) -> U` (CLOSED, `docs/plans/DEFECTS-CLOSED.md`).
+  `E-THROW-UNDECLARED` at compile time. The mechanism is in place ahead of lambda-`throws`. **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** it is reachable: a checked exception escapes a clean-checking program through a lambda (CHECKED-THROW-ESCAPES-VIA-LAMBDA). **Corrected 2026-12-11:** the review's reproducer (a `throws` lambda passed to `List.map`) is refused since `00bcfe00`: the final-binding re-check does not let `(int) -> int throws BadError` fit `(T) -> U` (CLOSED, `docs/plans/DEFECTS-CLOSED.md`).
 - **`throws` on a *method* or *interface* is parsed and checked inside the body, but not discharged at
   the call site**, and **`?`-throws works on a free-function call only** (not a method call). Both are
   follow-ups; free-function `throws` is fully enforced.

@@ -2,8 +2,8 @@
 
 ## Status
 
-- State: DONE except row 10's open half (cloud branch `claude/festive-fermi-9tkgav`; rows 6-10 in `a6d1094d`, rows
-  2-5 in `cc20b646`, both pushed with the full gate green).
+- State: DONE except row 10's open half (cloud branch `claude/festive-fermi-9tkgav`; rows 6-10 in `e78af449`, rows
+  2-5 in `8e7b7099`, both pushed with the full gate green).
 - Rows 1-10 BUILT 2026-12-10, two commits (docs, then disk); evidence per row:
   1. `cargo clean -p phorj`: 34 GB to 2.0 GB (31.8 GiB removed, dependencies kept).
   2-3. Measured with the same script before and after (`cargo clean -p phorj`, then pre-commit cold and after a
