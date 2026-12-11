@@ -79,8 +79,8 @@ fn overload_set_rejects_php_erasure_collisions() {
     );
     // `decimal`, `Html` and `Attr` are PHP strings too (DECIMAL-OVERLOAD-NEVER-SELECTED): beside
     // `string` or `bytes` the PHP dispatch would take whichever branch it tests first. An optional or
-    // union parameter dispatches as "any value", so one holding a different PHP string collides the
-    // same way (OPTIONAL-OVERLOAD-PHP-ORDER).
+    // union parameter is tested on its members, so one holding a different PHP string collides the
+    // same way (OPTIONAL-OVERLOAD-PHP-ORDER, UNION-OVERLOAD-NULL-DISPATCH).
     for (a, b) in [
         ("decimal", "string"),
         ("decimal", "bytes"),

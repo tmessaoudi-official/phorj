@@ -36,7 +36,7 @@ pub enum ParamKind {
     /// `null`, as a member of an optional or a union.
     Null,
     /// An optional or union parameter: a value matches when it matches one of the members (each
-    /// an atom, never `Any` or another `OneOf`; sorted and deduplicated).
+    /// an atom, never `Any` or another `OneOf`; deduplicated, in source order).
     OneOf(Vec<ParamKind>),
     /// Any value — the fallback for types not distinguished at runtime (intersection, erased
     /// generic, tuple, fixed-length list). Matches everything; least specific.
@@ -56,6 +56,9 @@ pub fn param_kind(ty: &Type) -> ParamKind {
             "float" => ParamKind::Float,
             "decimal" => ParamKind::Decimal,
             "bool" => ParamKind::Bool,
+            // DEC-253: `int | null` keeps `null` as a union member named `null` (the checker folds
+            // it into an optional only in its own types), so it is the null kind, not a class.
+            "null" => ParamKind::Null,
             // `Html` and `Attr` stay `Named`: at run time they are strings, so a string kind would
             // let a raw string reach an `Html` parameter beside a `string?` or union overload.
             // Such an overload is never selected (HTML-OVERLOAD-NEVER-SELECTED).

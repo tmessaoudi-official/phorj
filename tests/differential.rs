@@ -13471,8 +13471,17 @@ class Box {
   function put(int? n): string { return "m-int?"; }
   function put(string s): string { return "m-string"; }
 }
+function nu(int | null x): string { return "int|null"; }
+function nu(string s): string { return "string"; }
+function w(int? x): string { return "int?"; }
+function w(int | string | null x): string { return "wide"; }
+function k(Dog d): string { return "dog"; }
+function k(Animal? a): string { return "animal?"; }
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
+  Output.printLine(nu(null) + " " + nu(5) + " " + nu("s"));
+  Output.printLine(w(5) + " " + w("s") + " " + w(null));
+  Output.printLine(k(new Dog()) + " " + k(null) + " " + k(new Animal()));
   Output.printLine(f(null, new Dog()) + " " + f(1, new Dog()) + " " + f("s", null));
   Output.printLine(u(1) + " " + u(true) + " " + u("s") + " " + u(null));
   Html h = html"<b>x</b>";
@@ -13480,7 +13489,7 @@ function main(): void {
   Box b = new Box();
   Output.printLine(b.put(null) + " " + b.put(2) + " " + b.put("t"));
 }"#,
-        "opt union opt\nint|bool int|bool string? string?\nhtml? int\nm-int? m-int? m-string\n",
+        "int|null int|null string\nint? wide int?\ndog animal? animal?\nopt union opt\nint|bool int|bool string? string?\nhtml? int\nm-int? m-int? m-string\n",
         "optional and union overloads",
     );
 }
