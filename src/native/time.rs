@@ -97,6 +97,7 @@ fn time_sleep(args: &[Value], _: &mut String) -> Result<Value, String> {
     if ms <= 0 || FROZEN.read().unwrap_or_else(|e| e.into_inner()).is_some() {
         return Ok(Value::Unit);
     }
+    crate::shutdown::install();
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
     // 50 ms is the responsiveness/overhead trade: a Ctrl-C is noticed within one slice, and a
     // one-hour sleep costs 72 000 relaxed atomic loads, which is nothing.

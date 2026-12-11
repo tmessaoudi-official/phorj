@@ -24,14 +24,27 @@ pub fn flag() -> Arc<AtomicBool> {
         #[cfg(feature = "signals")]
         {
             let f = Arc::clone(&flag);
-            // A second Ctrl-C still hard-kills: the handler fires once and the default disposition
-            // is restored after. An error here is non-fatal — report and carry on uninterruptible.
-            if let Err(e) = ctrlc::set_handler(move || f.store(true, Ordering::SeqCst)) {
+            // `ctrlc` runs this on EVERY signal and never restores the default disposition, so the
+            // second signal must end the process itself, or a program that stopped checking the
+            // flag could not be stopped (DEC-663, PENDING: 130 = 128 + SIGINT, for every signal
+            // `ctrlc` catches). An install error is non-fatal: report, and signals keep killing.
+            if let Err(e) = ctrlc::set_handler(move || {
+                if f.swap(true, Ordering::SeqCst) {
+                    std::process::exit(130);
+                }
+            }) {
                 eprintln!("phg: could not install shutdown handler ({e}); Ctrl-C will hard-kill");
             }
         }
         flag
     }))
+}
+
+/// Install the handler: the cooperative checkpoints call this (DEC-497) — a `Time.sleep` that
+/// really sleeps, `Runtime.isShuttingDown` (DEC-498) and `serve`. A program that never reaches one
+/// keeps the default disposition, so a signal kills it as it always did.
+pub fn install() {
+    let _ = flag();
 }
 
 /// Has the process been signalled to stop? Cheap enough to poll inside a sleep loop.

@@ -96,6 +96,7 @@ fn runtime_on_shutdown(args: &[Value], _: &mut String) -> Result<Value, String> 
 /// `Runtime.isShuttingDown()` — has a signal asked the process to stop?
 fn runtime_is_shutting_down(args: &[Value], _: &mut String) -> Result<Value, String> {
     if args.is_empty() {
+        crate::shutdown::install();
         Ok(Value::Bool(crate::shutdown::signalled()))
     } else {
         Err("Runtime.isShuttingDown expects ()".into())

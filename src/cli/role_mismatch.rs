@@ -200,9 +200,10 @@ pub fn accepted_switch(err: &str, target: Option<&str>, verb: &str) -> bool {
 /// The run→serve half of the D6 switch: `None` when no switch was offered or it was declined,
 /// otherwise the result of the `phg serve <file>` the prompt displayed.
 ///
-/// Returning the outcome rather than exiting keeps `std::process::exit` out of the library — nothing
-/// under `src/` calls it today, and a library that can kill the process is a trap for every other
-/// caller (the LSP, the test runner, the playground).
+/// Returning the outcome rather than exiting keeps `std::process::exit` out of this library path: a
+/// library function that can kill the process is a trap for every other caller (the LSP, the test
+/// runner, the playground). The few that do exit are CLI-only (`cli::stdout`, `cli::argv`) or the
+/// second-signal exit in `crate::shutdown`.
 pub fn switch_run_to_serve(
     err: &str,
     target: Option<&str>,

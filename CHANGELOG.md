@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — Ctrl-C reaches a `phg run` program (SIGNAL-HANDLER-NEVER-INSTALLED-OUTSIDE-SERVE)
+
+Only `phg serve` installed the signal handler, so in `phg run` a Ctrl-C killed the program cold: `Time.sleep` was never woken, `Runtime.isShuttingDown()` never turned true, and no `Runtime.onShutdown` handler ran. The first checkpoint a program reaches (a `Time.sleep` that sleeps, `isShuttingDown()`) now installs it, so a signal wakes the sleep, flips the flag, and the handlers run on the way out. A program that never reaches a checkpoint still dies by the signal. Once the handler is installed, a second signal ends the process with exit code 130 — before, a second Ctrl-C did nothing in `phg serve`, contrary to the code's own comment (DEC-663, PENDING).
+
 ### Fixed — `Runtime.exit` inside a `Runtime.onShutdown` handler (SHUTDOWN-HANDLER-EXIT-LEAKS, TREEWALK-FAULT-LINE-AFTER-HANDLERS)
 
 A handler that called `Runtime.exit(n)` was reported as a faulting handler, the next handler still ran, and the program kept its own exit code, where the transpiled PHP exits with `n` at once. A handler's exit now ends the shutdown with that code and no later handler runs, as PHP's `exit()` in a shutdown function does, with or without `spawn`. After a fault, the fault is still reported and a handler's `Runtime.exit(n)` now sets the exit code to `n` instead of 1, as PHP does after a fatal error. Also, on `--tree-walker`, a fault followed by shutdown handlers was reported at the line of the last handler; it keeps its own line.
