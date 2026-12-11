@@ -1,0 +1,15 @@
+# RoadRunner's configuration for the HTTP bench (../README.md). PORT and WORKERS come from compose.
+version: "3"
+
+server:
+  command: "php /app/bench/http/php/worker-roadrunner.php"
+
+http:
+  address: "127.0.0.1:${PORT}"
+  pool:
+    num_workers: ${WORKERS}
+    max_jobs: 0
+
+logs:
+  mode: production
+  level: error

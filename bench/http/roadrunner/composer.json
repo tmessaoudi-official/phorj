@@ -1,0 +1,18 @@
+{
+    "name": "phorj/http-bench-roadrunner",
+    "description": "The RoadRunner bench worker's PHP side (../php/worker-roadrunner.php); installed into the image, never into the repository.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2",
+        "ext-protobuf": "*",
+        "ext-sockets": "*",
+        "google/protobuf": "5.36.2",
+        "spiral/roadrunner-http": "4.2.1",
+        "spiral/roadrunner-worker": "3.8.2"
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "classmap-authoritative": true
+    }
+}
