@@ -117,6 +117,9 @@ function main(): void {
     describe("defaults", new ServeConfig());
     // Named arguments select what you set; the rest keep their defaults. Order is free.
     describe("tuned", new ServeConfig(port: 3000, workers: 4, timeout: 30));
+    // Port 0 (DEC-655): the OS picks a free port at bind. The startup banner names it, and every
+    // request the server answers carries it as `req.localPort`.
+    describe("free port", new ServeConfig(port: 0));
     // HTTPS: both halves, so the scheme flips. `serverName` is the virtual host name.
     describe(
         "tls",

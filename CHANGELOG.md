@@ -13,7 +13,8 @@ A program can now ask `phg serve` for a free port: `new ServeConfig(port: 0)` us
 port it arrived on as `localPort`, so an app can check `Host` against the port it really got. This holds on the
 single-threaded server and on the worker pool, for a kept-alive request too, and after a wither (`withHeader`)
 rebuilds the request. A request built off any socket (`Request.fake`, `Request.parse` outside `serve`) says `0`;
-the PHP twin reads `$_SERVER['SERVER_PORT']`, which a CLI run does not set, so the three legs agree. Whether
+the PHP twin reads `$_SERVER['SERVER_PORT']` under a web SAPI and answers `0` under the CLI, whose `$_SERVER` copies
+the environment, so the legs agree even with an ambient `SERVER_PORT`. Whether
 off-socket stays `0` and whether a wither may set it is PENDING (DEC-690). The range is now `0..=65535`.
 
 ### Fixed — `Reflection.typeName` of a union holding a primitive names its member

@@ -42,9 +42,15 @@ impl Drop for Server {
     }
 }
 
-fn start(workers: usize) -> Server {
-    let dir =
-        std::env::temp_dir().join(format!("phorj-local-port-{}-{workers}", std::process::id()));
+/// `engine` is the extra `phg serve` flag: none for the VM (the default), `--tree-walker` for the
+/// oracle. Each engine builds its handler in its own place (`serve::web_handlers`), and the port reaches
+/// the request only when that handler runs on the thread the transport recorded it on.
+fn start(workers: usize, engine: &[&str]) -> Server {
+    let dir = std::env::temp_dir().join(format!(
+        "phorj-local-port-{}-{workers}-{}",
+        std::process::id(),
+        engine.len()
+    ));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let file = dir.join("serve.phg");
     std::fs::write(&file, PROGRAM).expect("write program");
@@ -52,6 +58,7 @@ fn start(workers: usize) -> Server {
         .arg("serve")
         .arg(&file)
         .args(["--workers", &workers.to_string()])
+        .args(engine)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -105,8 +112,8 @@ fn get(c: &mut TcpStream) -> String {
     String::from_utf8_lossy(&buf[head_end..head_end + len]).to_string()
 }
 
-fn served_requests_carry_the_bound_port(workers: usize) {
-    let s = start(workers);
+fn served_requests_carry_the_bound_port(workers: usize, engine: &[&str]) {
+    let s = start(workers, engine);
     let want = format!("{0} {0}", s.port);
     let connect = || {
         let c = TcpStream::connect(("127.0.0.1", s.port)).expect("connect");
@@ -125,10 +132,87 @@ fn served_requests_carry_the_bound_port(workers: usize) {
 
 #[test]
 fn port_zero_serves_and_every_request_knows_its_port_single_threaded() {
-    served_requests_carry_the_bound_port(1);
+    served_requests_carry_the_bound_port(1, &[]);
 }
 
 #[test]
 fn port_zero_serves_and_every_request_knows_its_port_on_the_pool() {
-    served_requests_carry_the_bound_port(3);
+    served_requests_carry_the_bound_port(3, &[]);
+}
+
+#[test]
+fn port_zero_serves_and_every_request_knows_its_port_on_the_tree_walker() {
+    served_requests_carry_the_bound_port(1, &["--tree-walker"]);
+    served_requests_carry_the_bound_port(3, &["--tree-walker"]);
+}
+
+/// The PHP oracle (`PHORJ_PHP`, else `php`), or `None` when absent (a failure under
+/// `PHORJ_REQUIRE_PHP=1`) or skipped (`PHORJ_SKIP_PHP=1`).
+fn php_bin() -> Option<String> {
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        return None;
+    }
+    let cand = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".to_string());
+    let ok = Command::new(&cand)
+        .args(["-n", "-r", "echo 1;"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok {
+        assert!(
+            std::env::var("PHORJ_REQUIRE_PHP").as_deref() != Ok("1"),
+            "php required but not found"
+        );
+        eprintln!("SKIP local-port php leg: php not found");
+        return None;
+    }
+    Some(cand)
+}
+
+#[test]
+fn an_off_socket_request_says_zero_on_every_leg_even_with_server_port_in_the_environment() {
+    // PHP's CLI copies the environment into `$_SERVER`, so a bare `$_SERVER['SERVER_PORT']` twin
+    // printed 8080 here while the three native legs printed 0. A CLI run serves no request.
+    const SRC: &str = "package Main;\n\
+import Core.Output;\n\
+import Core.Http.Request;\n\
+import Core.Runtime.Entry;\n\
+import Core.Runtime.EntryKind;\n\
+#[Entry(kind: EntryKind.Cli)]\n\
+function main(): void {\n\
+\x20   Output.printLine(\"{Request.fake(\\\"GET\\\", \\\"/\\\").localPort}\");\n\
+}\n";
+    let dir = std::env::temp_dir().join(format!("phorj-local-port-cli-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join("prog.phg");
+    std::fs::write(&file, SRC).expect("write program");
+    let f = file.to_str().expect("utf-8 path");
+    let bin = env!("CARGO_BIN_EXE_phg");
+    let mut legs: Vec<(String, Command)> = Vec::new();
+    for (name, flags) in [
+        ("vm", vec!["run"]),
+        ("no-jit", vec!["run", "--no-jit"]),
+        ("tree-walker", vec!["run", "--tree-walker"]),
+    ] {
+        let mut c = Command::new(bin);
+        c.args(flags).arg(f);
+        legs.push((name.to_string(), c));
+    }
+    if let Some(php) = php_bin() {
+        let code = phorj::cli::cmd_transpile(SRC).expect("transpiles");
+        let php_file = dir.join("prog.php");
+        std::fs::write(&php_file, code).expect("write php");
+        let mut c = Command::new(php);
+        c.arg("-n").arg(&php_file);
+        legs.push(("php".to_string(), c));
+    }
+    for (name, mut c) in legs {
+        let o = c.env("SERVER_PORT", "8080").output().expect("run leg");
+        assert!(
+            o.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&o.stdout), "0\n", "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

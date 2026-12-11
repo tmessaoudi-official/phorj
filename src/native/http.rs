@@ -11,11 +11,13 @@ use crate::value::{HKey, Value};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod local_port;
 mod multipart;
 mod query;
 mod request;
 pub(crate) mod serve_register;
 mod spill;
+pub use local_port::{local_port, set_local_port};
 pub(crate) use multipart::parse_multipart;
 pub(crate) use query::{decode_path, parse_query_pairs};
 use request::native_parse_request;
@@ -31,25 +33,6 @@ static BODY_CAP: AtomicUsize = AtomicUsize::new(DEFAULT_MAX_BODY_SIZE);
 /// Set the request-body cap (`phg serve`, from the resolved `maxBodySize`, before any worker starts).
 pub fn set_body_cap(bytes: usize) {
     BODY_CAP.store(bytes, Ordering::Relaxed);
-}
-
-thread_local! {
-    /// The local port of the connection this thread is serving (DEC-655): set by `phg serve` on the
-    /// thread that runs the handler, before each request; 0 on any thread that serves none, so a
-    /// `Request` built off a socket says 0 (the PHP twin reads `$_SERVER['SERVER_PORT']`, which a
-    /// CLI run does not set). Per thread, not process-wide: each pool worker serves on its own.
-    static LOCAL_PORT: std::cell::Cell<u16> = const { std::cell::Cell::new(0) };
-}
-
-/// Record the port the connection being served arrived on (`phg serve`, see [`LOCAL_PORT`]).
-pub fn set_local_port(port: u16) {
-    LOCAL_PORT.with(|p| p.set(port));
-}
-
-/// The port `Request.localPort` reports on this thread (0 off any socket).
-#[must_use]
-pub fn local_port() -> u16 {
-    LOCAL_PORT.with(std::cell::Cell::get)
 }
 
 /// The request-body cap in force (see [`set_body_cap`]).

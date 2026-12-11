@@ -2360,7 +2360,7 @@ Source: `2026-07-23-rich-request.md`.
 | `files` | `FileBag` | `get(k): UploadedFile?`, `getAll(k)` |
 | `body` | `RequestBody` | `.bytes()`, `.text()`, `.json(): Json?` (memoized) |
 | `attributes` | `AttrBag` | `string → string`; the ONE mutable bag — middleware scratch **and** route params (PSR-7 convention) |
-| `localPort` | `int` | the port the request arrived on (DEC-655): under `phg serve` the listener's port, which with `ServeConfig(port: 0)` is the one the OS picked; `0` for a request built off any socket (`Request.fake`, `Request.parse` outside `serve`). PHP: `(int) ($_SERVER['SERVER_PORT'] ?? 0)`. Whether off-socket stays `0` and whether a wither sets it: PENDING DEC-690 |
+| `localPort` | `int` | the port the request arrived on (DEC-655): under `phg serve` the listener's port, which with `ServeConfig(port: 0)` is the one the OS picked; `0` for a request built off any socket (`Request.fake`, `Request.parse` outside `serve`); inside a served handler `fake`, `parse` and the withers report the serving thread's port. PHP: `$_SERVER['SERVER_PORT']` under a web SAPI, `0` under the CLI (whose `$_SERVER` copies the environment). Whether off-socket stays `0` and whether a wither sets it: PENDING DEC-690 |
 
 Two names in that table were **forced by language rules, not preference**, and are recorded rather
 than silently absorbed: `Body` is built as **`RequestBody`** because a bare `Body` would capture user

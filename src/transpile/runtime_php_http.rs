@@ -267,7 +267,7 @@ impl Transpiler {
         self.line("}");
         self.indent -= 1;
         self.line("}");
-        self.line("return new Request($method, __phorj_http_decode_path($path), $query, $headers, $cookies, new ParamBag($formMap), new FileBag($fileItems, $fileFields), $body, new AttrBag([]), (int) ($_SERVER['SERVER_PORT'] ?? 0), $target, $headerLines, $bodyBytes);");
+        self.line("return new Request($method, __phorj_http_decode_path($path), $query, $headers, $cookies, new ParamBag($formMap), new FileBag($fileItems, $fileFields), $body, new AttrBag([]), (PHP_SAPI === 'cli' ? 0 : (int) ($_SERVER['SERVER_PORT'] ?? 0)), $target, $headerLines, $bodyBytes);");
         self.indent -= 1;
         self.line("}");
     }

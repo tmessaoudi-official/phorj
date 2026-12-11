@@ -4248,7 +4248,7 @@ is consumed (`DEFAULT_HOST` / `DEFAULT_PORT` / `DEFAULT_TIMEOUT_SECS` / `DEFAULT
 pinned against the prelude's documented defaults by
 `the_effective_defaults_match_what_the_prelude_documents` so the two cannot drift). `timeout: 0` now
 means no timeout; an explicitly-written default is observably set and its override IS announced.
-Range validation landed with it as `E-SERVE-CONFIG-RANGE` — `port` 1..=65535, `workers` >= 0,
+Range validation landed with it as `E-SERVE-CONFIG-RANGE` — `port` 1..=65535 (0..=65535 since DEC-655, 2026-12-10: 0 binds a free port), `workers` >= 0,
 `timeout` >= 0, `maxBodySize` >= 1 — checked before the socket binds, which the value-comparison
 rule could never have done.
 
