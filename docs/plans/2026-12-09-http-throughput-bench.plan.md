@@ -38,12 +38,15 @@ below.
 - An IO reactor dependency (`mio`/`polling`, a dependency-policy amendment) versus raw epoll, which needs `unsafe`
   outside the JIT island (`#![deny(unsafe_code)]` today).
 - The p99 latency budget the headline is judged at (axis 14's budget is not ruled).
-- Where this sits against the open P0/P1 defects (north-star rule 1; this is a checker, not a feature row).
+- Ruled 2026-12-09: the bar is the best PHP server, Go and Rust tracked (DEC-635); the bench runs before the
+  defect queue resumes (DEC-636).
 
 ## Decisions Log
 - [2026-12-09 00:42] AGREED: Comparison set: every server (php-fpm + nginx, FrankenPHP worker mode, Swoole, RoadRunner, Go net/http, Rust hyper) — the developer wants to win against the best, not only meet axis 14's php-fpm bar (developer, AskUserQuestion answer 'all options').
 - [2026-12-09 00:42] AGREED: Routes: plaintext, JSON, a CPU route and a SQLite route (developer, AskUserQuestion, all three options).
 - [2026-12-09 00:42] AGREED: Where: a PC script with pinned cores and interleaved runs; cloud and CI run a smoke only and print the verdict OWED (developer, AskUserQuestion, recommended option).
 - [2026-12-09 00:42] AGREED: Metrics: both — peak RPS (closed loop) and open-loop latency curves at fixed rates and several concurrency levels, plus RSS (developer, AskUserQuestion, option 3).
+- [2026-12-09 03:59] AGREED: DEC-636 RULED (a): the bench runs now, before the defect queue resumes (developer, AskUserQuestion).
+- [2026-12-09 03:59] AGREED: DEC-635 RULED (a): axis 14's bar is the best PHP server (php-fpm, FrankenPHP worker, Swoole, RoadRunner); Go and Rust measured and tracked, not gating (developer, AskUserQuestion).
 
 ## Status

@@ -59,7 +59,7 @@ with no park left (DEC-493), built defects-first (DEC-578), with staged stable r
 | 11 | Stability | every construct `STABILITY.md` lists as stable has a conformance fixture | armed as regression: `tests/conformance.rs`. Owed: the coverage map |
 | 12 | Deployment | release binary under a size ceiling; the four platform builds green; build reproducible from the lockfile | armed: CI job `cross-build`. Owed: size ceiling (not ruled), reproducibility check |
 | 13 | Supply chain and docs truth | crates within the dependency policy; no reachable advisory; no stale fact in an always-loaded file | armed: `tests/dependency_claims.rs`, `scripts/doc-guards.sh`, `scripts/claude-config-guard.py` (rules files, quoted anchors, the crate and skill counts stated in always-loaded files). Owed: advisory check, drift check for every other fact in an always-loaded file |
-| 14 | Web throughput | requests per second and tail latency of `phg serve` at or above php-fpm on the same routes | owed |
+| 14 | Web throughput | requests per second and tail latency of `phg serve` at or above the best PHP server (php-fpm, FrankenPHP worker mode, Swoole, RoadRunner) on the same routes; Go and Rust are measured and tracked, not gating (DEC-635) | owed: plan `docs/plans/2026-12-09-http-throughput-bench.plan.md` |
 | 15 | Real application | at least one real application runs on Phorj with its own CI (Invariant 18's `var/phorj-app`; MASTER-PLAN W6-1) | owed |
 
 ## Open - not ruled, do not decide alone
