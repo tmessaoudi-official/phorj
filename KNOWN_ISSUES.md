@@ -3513,6 +3513,20 @@ parameters are erased to PHP `mixed` before any backend; a generic class/enum va
 type argument (`instanceof Box<int>` ≡ `instanceof Box`). These refinements are deliberately deferred
 (each rejected cleanly or simply unavailable, never a crash):
 
+- **Narrowing to a generic class takes its type arguments from the static type, when that is sound**
+  (since 2026-12-10). A type pattern (`Box b =>`), `instanceof Box` and `x as Box` over `Box<int> | Other`
+  give `Box<int>`, so `b.v + 1` is an `int` sum on every leg and over `Box<string> | Other` it is refused at
+  check. When the static type does not name the arguments (`Shape s` narrowed to `Bag`, two different
+  `Box<…>` members, a member some subclass of `Box` could also be), the members stay erased and every check
+  accepts them: a wrong assumption about the payload is then a disagreement between the legs (the VM refuses
+  the program, the tree-walker faults, PHP coerces). What those members should be is PENDING as DEC-667.
+  On the PHP leg an `int` overflow on a narrowed member is not yet the checked operation
+  (GENERIC-NARROW-PHP-CHECKED-ARITH, a queued defect).
+- **A subclass of a generic class cannot fix its type arguments.** `class IntBox extends Box<int>` is a
+  parse error, and `class IntBox extends Box` keeps `T` unbound, so `parent.constructor(7)` is refused
+  (`argument 1 expects `T``). Extend a non-generic class, or hold a `Box<int>` in a field. A refusal, so a
+  missing feature rather than a defect; not scheduled.
+
 - **Turbofish (DEC-208 slice A) — call-site scope.** Explicit type arguments (`identity<int>(5)`,
   `obj.method<T, U>(…)`) are supported on **user generic free functions and user generic methods**
   (instance and static), byte-identical to the inferred form (see `examples/guide/turbofish.phg`).

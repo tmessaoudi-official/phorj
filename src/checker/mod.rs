@@ -73,6 +73,7 @@ mod collect;
 pub(crate) mod common;
 mod common_flow;
 mod expr;
+mod generic_narrow;
 mod matches;
 mod matches_cover;
 mod program;

@@ -342,16 +342,9 @@ impl Checker {
                 );
             }
         }
-        // Result is `TypeName?`. A generic class carries erased (poison) args — `instanceof`/`as` see
-        // no runtime type arguments (`x as Box` ≡ `x as Box<…erased…>`), mirroring the narrow logic.
-        let arity = self
-            .classes
-            .get(type_name)
-            .map_or(0, |c| c.type_params.len());
-        Ty::Optional(Box::new(Ty::Named(
-            type_name.to_string(),
-            vec![Ty::Error; arity],
-        )))
+        // Result is `TypeName?`. `as` sees no runtime type arguments, so a generic class takes them
+        // from the operand's type when that is sound, else erased ones (`generic_narrow`).
+        Ty::Optional(Box::new(self.narrowed_class_ty(type_name, &v)))
     }
 
     /// `value as <primitive>` (M4 as-matrix, S1 — concrete-primitive sources). Types the result per

@@ -419,16 +419,11 @@ impl Checker {
                             Some(hint.into()),
                         );
                     }
-                    // Bind the narrowed value as the named type. A generic class carries erased (poison)
-                    // arguments — `instanceof` keeps no type arguments at runtime, so its generic members
-                    // read as `mixed`, mirroring the if/instanceof smart-cast (M-RT generics-all).
+                    // Bind the narrowed value as the named type. A generic class takes its arguments
+                    // from the scrutinee's type when that is sound, else erased ones (`generic_narrow`).
                     if let Some(name) = binding {
-                        let arity = self
-                            .classes
-                            .get(type_name)
-                            .map_or(0, |c| c.type_params.len());
-                        let args = vec![Ty::Error; arity];
-                        self.declare(name, Ty::Named(type_name.clone(), args), *span);
+                        let ty = self.narrowed_class_ty(type_name, scrut);
+                        self.declare(name, ty, *span);
                     }
                 }
             }

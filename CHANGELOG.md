@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a generic class narrowed by a type test keeps the arguments its static type names (GENERIC-NARROW-ERASED-ARGS-UNCHECKED, sound part)
+
+`match (x) { Box b => b.v + 1, … }`, `x instanceof Box` and `x as Box` over `Box<int> | Other` typed `b.v` as erased: the program checked clean, the tree-walker and PHP printed the sum, and the VM refused it at compile time. Over `Box<string> | Other` the same program checked clean too, and the VM refused it, the tree-walker faulted and PHP printed `8`. A narrowing now takes the class's type arguments from the value's static type when every member that could hold an instance of the class is that class with one argument list, so the first program runs on every leg and the second is refused at check. One split remains: an `int` overflow on such a member is computed with PHP's bare operator on the PHP leg (GENERIC-NARROW-PHP-CHECKED-ARITH). Arguments no static type names stay erased; what they should be is PENDING as DEC-667 (KNOWN_ISSUES, "Generics (M-RT S7)").
+
 ### Fixed — a struct pattern with a refined field does not cover its class (STRUCT-PATTERN-REFUTABLE-FIELD-DISCHARGES)
 
 `match (sh) { Circle { r: 0 } => "dot", Square q => "square" }` over `Circle | Square` type-checked as exhaustive, and every leg faulted `non-exhaustive match` at run time on a `Circle` whose `r` is not 0. A struct pattern now covers its class only when every field is a binding or `_`, as a variant pattern already did, so that match is refused as missing `Circle` until a `Circle c`, `Circle { r }` or `default` arm follows.

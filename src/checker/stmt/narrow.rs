@@ -49,16 +49,11 @@ impl Checker {
                     if polarity {
                         // then-branch: narrow to the tested type. `instanceof` carries no type
                         // arguments at runtime (`instanceof Box<int>` ≡ `instanceof Box`), so a
-                        // generic class narrows with erased (poison) args — its generic members read
-                        // as `mixed` (M-RT generics-all).
-                        let arity = self
-                            .classes
-                            .get(type_name)
-                            .map_or(0, |c| c.type_params.len());
-                        out.push((
-                            name.clone(),
-                            Ty::Named(type_name.clone(), vec![Ty::Error; arity]),
-                        ));
+                        // generic class takes them from the binding's type when that is sound, else
+                        // erased ones (`generic_narrow`).
+                        let from = self.lookup_binding(name).map_or(Ty::Error, |(t, _)| t);
+                        let ty = self.narrowed_class_ty(type_name, &from);
+                        out.push((name.clone(), ty));
                     } else if let Some((Ty::Union(members), _)) = self.lookup_binding(name) {
                         // else-branch: drop the tested member (and any subtype of it) from the union.
                         let orig = members.len();

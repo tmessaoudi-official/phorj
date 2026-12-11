@@ -4799,6 +4799,26 @@ function main(): void {
 /// arm (`match … + 1`). A lambda capturing a match binding is pinned by
 /// `a_lambda_captures_a_match_arm_binding` (LAMBDA-CAPTURE-MATCH-BINDING).
 #[test]
+fn a_generic_class_narrowed_from_its_static_type_is_a_vm_operand() {
+    // GENERIC-NARROW-ERASED-ARGS-UNCHECKED: a type pattern, `instanceof` and `as` naming `Box` take
+    // `Box<int>` from `Box<int> | Other`, so `b.v + 1` is an `int` operand. The narrowed member
+    // used to read as erased: the checker accepted it and the VM refused it at compile time
+    // (`cannot infer type of field `v``) while the tree-walker and PHP printed the sum.
+    agree_out_php(
+        "import Core.Output; \
+           class Box<T> { constructor(public T v) {} } \
+           class Other { constructor(public int n) {} } \
+           function viaPattern(Box<int> | Other x) -> int { return match (x) { Box b => b.v + 1, Other o => o.n, }; } \
+           function viaInstanceof(Box<int> | Other x) -> int { if (x instanceof Box) { int r = x.v * 2; return r; } return 0; } \
+           function viaAs(Box<int> | Other x) -> int { var b = x as Box; int r = b!.v + 3; return r; } \
+           #[Entry(kind: EntryKind.Cli)] function main() -> void { \
+             Output.printLine(\"{viaPattern(new Box(7))} {viaInstanceof(new Box(7))} {viaAs(new Box(7))} {viaPattern(new Other(5))}\"); }",
+        "8 14 10 5\n",
+        "generic_narrow_operands",
+    );
+}
+
+#[test]
 fn generic_payload_binding_is_an_arithmetic_operand() {
     agree_out_php(
         r##"import Core.Output;
