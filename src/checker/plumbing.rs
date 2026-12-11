@@ -97,6 +97,19 @@ impl Checker {
         Ty::Error
     }
 
+    /// Like [`Self::err`] with an optional hint and no diagnostic code.
+    pub(super) fn err_hinted(
+        &mut self,
+        span: Span,
+        msg: impl Into<String>,
+        hint: Option<String>,
+    ) -> Ty {
+        let mut d = Diagnostic::new(Stage::Type, msg, span.line, span.col);
+        d.hint = hint;
+        self.errors.push(d);
+        Ty::Error
+    }
+
     /// Like [`Self::err`] but attaches a stable diagnostic `code` (for `phg explain`) and an
     /// optional hint.
     pub(super) fn err_coded(

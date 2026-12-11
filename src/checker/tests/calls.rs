@@ -316,11 +316,45 @@ fn ufcs_native_fallback_requires_import() {
         "import Core.List; function main() -> void { var xs = [1, 2, 3]; int n = xs.length(); }"
     )
     .is_empty());
-    // Without the import there is no candidate, so it stays the original "no method" error.
+    // Without the import there is no candidate, so it stays the original "no method" error, and
+    // (DEC-617 (1)) its hint names the import that would supply the method.
     let errs = errors_of("function main() -> void { var xs = [1, 2, 3]; int n = xs.length(); }");
-    assert!(
-        errs.iter()
-            .any(|e| e.message.contains("no method `length`")),
+    let e = errs
+        .iter()
+        .find(|e| e.message.contains("no method `length`"))
+        .unwrap_or_else(|| panic!("{errs:?}"));
+    assert_eq!(
+        e.hint.as_deref(),
+        Some("`length` comes from `Core.List`: add `import Core.List;`"),
+        "{errs:?}"
+    );
+    // A name no Core native provides for the receiver keeps the bare error: no invented import.
+    let errs = errors_of("function main() -> void { var xs = [1, 2, 3]; int n = xs.nosuch(); }");
+    let e = errs
+        .iter()
+        .find(|e| e.message.contains("no method `nosuch`"))
+        .unwrap_or_else(|| panic!("{errs:?}"));
+    assert_eq!(e.hint, None, "{errs:?}");
+    // `Reflection.typeName` is never UFCS-eligible (erased by static type), so the hint must not
+    // name an import that would still leave `x.typeName()` unresolved.
+    let errs = errors_of("function main() -> void { var x = 5; string t = x.typeName(); }");
+    let e = errs
+        .iter()
+        .find(|e| e.message.contains("no method `typeName`"))
+        .unwrap_or_else(|| panic!("{errs:?}"));
+    assert_eq!(e.hint, None, "{errs:?}");
+    // A class receiver missing the method takes the same hint (the named-dispatch site).
+    let errs = errors_of(
+        "class Box { constructor(public int v) {} } \
+         function main() -> void { var b = new Box(1); var c = b.className(); }",
+    );
+    let e = errs
+        .iter()
+        .find(|e| e.message.contains("no method `className`"))
+        .unwrap_or_else(|| panic!("{errs:?}"));
+    assert_eq!(
+        e.hint.as_deref(),
+        Some("`className` comes from `Core.Reflection`: add `import Core.Reflection;`"),
         "{errs:?}"
     );
 }

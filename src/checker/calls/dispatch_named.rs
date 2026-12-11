@@ -168,7 +168,12 @@ impl Checker {
                 for a in args {
                     self.check_expr(a);
                 }
-                self.err(span, format!("type `{cls}` has no method `{name}`"))
+                let hint = self.missing_import_hint(
+                    &Ty::Named(cls.clone(), cargs.clone()),
+                    name,
+                    args.len(),
+                );
+                self.err_hinted(span, format!("type `{cls}` has no method `{name}`"), hint)
             }
         };
         if safe {

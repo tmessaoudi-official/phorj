@@ -126,7 +126,8 @@ impl Checker {
                 for a in args {
                     self.check_expr(a);
                 }
-                self.err(span, format!("type `{other}` has no method `{name}`"))
+                let hint = self.missing_import_hint(&other, name, args.len());
+                self.err_hinted(span, format!("type `{other}` has no method `{name}`"), hint)
             }
         };
         if safe {

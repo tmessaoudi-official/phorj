@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — a method missing for want of a Core import names the import (DEC-617)
+
+`var xs = [3, 1, 2]; xs.length()` without `import Core.List;` reported ``type `List<int>` has no
+method `length` `` and nothing else, which reads as "lists have no length". The error now carries
+``hint: `length` comes from `Core.List`: add `import Core.List;` ``, derived from the native
+registry (a native of that name and arity whose first parameter accepts the receiver). A name no
+Core native provides keeps the bare error. Test: `checker::tests::calls::ufcs_native_fallback_requires_import`.
+
 ### Fixed — `phg run x | head` no longer panics (R9-B-5)
 
 A reader that closed stdout before the program's output was written (`phg run x | head`) made

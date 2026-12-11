@@ -93,11 +93,7 @@ impl Checker {
             if (n.name != name && !alias_hit) || n.params.len() != args.len() + 1 {
                 continue;
             }
-            // `Reflection.typeName` is resolved from its argument's static type and erased before any
-            // backend; a UFCS-produced raw `typeName(x)` call would instead reach the backend (where
-            // its PHP erasure is only coarse) and diverge. Exclude it — call it qualified. `kind` /
-            // `className` are plain natives (byte-identical), so they stay UFCS-eligible.
-            if n.module == "Core.Reflection" && n.name == "typeName" {
+            if !Self::ufcs_eligible_native(n) {
                 continue;
             }
             let leaf = n.module.rsplit('.').next().unwrap_or(n.module);
@@ -158,6 +154,16 @@ impl Checker {
     /// throwaway substitution so a generic first parameter (`List<T>`) matches a concrete receiver
     /// (`List<int>`); for a non-generic parameter this reduces to ordinary assignability (receiver →
     /// parameter), so subtyping is honored.
+    /// Whether a native may ever be reached in method position. `Reflection.typeName` is resolved
+    /// from its argument's static type and erased before any backend; a UFCS-produced raw
+    /// `typeName(x)` call would instead reach the backend (where its PHP erasure is only coarse)
+    /// and diverge. It is excluded: call it qualified. `kind` / `className` are plain natives
+    /// (byte-identical), so they stay UFCS-eligible. Shared with the DEC-617 import hint, so the
+    /// hint never names an import that UFCS would still refuse.
+    pub(super) fn ufcs_eligible_native(n: &crate::native::NativeFn) -> bool {
+        !(n.module == "Core.Reflection" && n.name == "typeName")
+    }
+
     pub(in crate::checker) fn ufcs_first_accepts(&self, param0: &Ty, recv_ty: &Ty) -> bool {
         let mut theta: HashMap<String, Ty> = HashMap::new();
         self.unify(param0, recv_ty, &mut theta)

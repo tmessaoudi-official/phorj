@@ -8,6 +8,7 @@ mod core;
 mod dispatch_intersection;
 mod dispatch_named;
 mod format;
+mod import_hint;
 mod invoke;
 mod lint;
 mod member;
