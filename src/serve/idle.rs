@@ -16,9 +16,11 @@ use std::io;
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-/// How long one slice of the wait lasts: the most a waiting connection waits for an idle one to
-/// yield, and the period at which an idle worker wakes to check (100 wakeups a second, one `peek`
-/// each). ASSUMED (review) in the bench plan's Decisions Log, measured there.
+/// How long one slice of the wait lasts: the most an idle connection takes to yield once a waiting
+/// connection is counted, and the period at which an idle worker wakes to check (100 wakeups a
+/// second, one `peek` each). On the pool path a newcomer is counted only once the accept loop has
+/// taken it, which can add up to `ACCEPT_POLL_INTERVAL` (SERVE-ACCEPT-POLL-LATENCY). ASSUMED (review)
+/// in the bench plan's Decisions Log, measured there.
 pub(super) const IDLE_SLICE: Duration = Duration::from_millis(10);
 
 /// What the wait decided for a kept-alive connection.

@@ -6,8 +6,9 @@
 //! **`Http.serve(cfg, handler)`** (DEC-331 D5); the runtime only shuttles raw bytes to that handler
 //! and writes the result back. The named `respond(bytes) -> bytes` entry it used to resolve was
 //! RETIRED in S3.3c — a web entry is now a closure FACTORY ([`web_interp_factory`]). HTTP/1.1 with **keep-alive** (S4.1) when a `--timeout` is configured —
-//! a connection is reused until `Connection: close`, the per-connection cap, or the idle timeout; with
-//! no timeout it is one request per connection (the idle-socket guard).
+//! a connection is reused until `Connection: close`, the per-connection cap, the idle timeout, or a
+//! connection waiting for its idle worker (DEC-641, `idle.rs`); with no timeout it is one request per
+//! connection (the idle-socket guard).
 //!
 //! Concurrency (M6 W3): a bounded OS-thread pool, **one request per worker thread, each with its own
 //! `Rc` `Value` heap** — values never cross threads, so the non-`Send` heap is no obstacle (the

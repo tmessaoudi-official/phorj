@@ -434,6 +434,110 @@ mod handshake {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    const HOME_PROGRAM: &str = r#"
+package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Http;
+import Core.Http.Request;
+import Core.Http.Response;
+import Core.Http.ServeConfig;
+#[Entry(kind: EntryKind.Web)] function web() -> void {
+  Http.serve(new ServeConfig(), function(Request req) -> Response { return Response.text(200, "home"); });
+}
+#[Entry(kind: EntryKind.Cli)] function main() -> void { }
+"#;
+
+    /// Read one `home` response over TLS: up to its body (the server closes without a TLS
+    /// `close_notify`, so `read_to_end` would report an unexpected EOF instead of the bytes).
+    fn read_home<S: Read>(s: &mut S) -> String {
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 512];
+        while !buf.ends_with(b"home") {
+            let n = s.read(&mut chunk).expect("read a response over TLS");
+            assert!(
+                n > 0,
+                "EOF before the body: {:?}",
+                String::from_utf8_lossy(&buf)
+            );
+            buf.extend_from_slice(&chunk[..n]);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    }
+
+    /// SERVE-IDLE-KEEPALIVE-STARVATION (DEC-641) over TLS: an idle kept-alive HTTPS connection keeps
+    /// its worker while no one waits, and yields it to a waiting connection (the wait looks at the raw
+    /// socket under the TLS layer, and at what rustls has already decrypted).
+    #[test]
+    fn an_idle_tls_keepalive_connection_yields_to_a_waiting_one() {
+        use std::time::{Duration, Instant};
+        let Some((dir, cert, key)) = self_signed() else {
+            return;
+        };
+        let mut c = cfg();
+        c.cert = Some(cert.to_string_lossy().into_owned());
+        c.key = Some(key.to_string_lossy().into_owned());
+        let req = tls::requested(&c).expect("valid").expect("TLS requested");
+        let server = tls::build(&req).expect("builds");
+        let prog = phorj::cli::parse_checked_program(HOME_PROGRAM).expect("checks");
+        let factory =
+            phorj::serve::web_interp_factory(std::sync::Arc::new(prog)).expect("registers");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port");
+        let addr = listener.local_addr().expect("local_addr");
+        let long = Duration::from_secs(8);
+        std::thread::spawn(move || {
+            let _ = phorj::serve::serve_pool_with(
+                listener,
+                factory,
+                Some(long),
+                false,
+                1,
+                None,
+                Some(server),
+            );
+        });
+        let connect = || {
+            let name =
+                rustls::pki_types::ServerName::try_from("localhost").expect("a valid DNS name");
+            let conn = rustls::ClientConnection::new(
+                std::sync::Arc::new(client_config(rustls::DEFAULT_VERSIONS)),
+                name,
+            )
+            .expect("client conn");
+            let sock = std::net::TcpStream::connect(addr).expect("connect");
+            sock.set_read_timeout(Some(long * 2))
+                .expect("client timeout");
+            rustls::StreamOwned::new(conn, sock)
+        };
+        let get = b"GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+
+        // No one waits: the idle HTTPS connection is kept across a gap far longer than the slice.
+        let mut a = connect();
+        a.write_all(get).expect("first request");
+        read_home(&mut a);
+        std::thread::sleep(Duration::from_millis(300));
+        a.write_all(get)
+            .expect("second request on the kept connection");
+        let again = read_home(&mut a);
+        assert!(
+            !again.to_ascii_lowercase().contains("connection: close"),
+            "kept: {again:?}"
+        );
+
+        // `a` idles on the only worker: a newcomer is answered at once, not after the timeout.
+        let started = Instant::now();
+        let mut b = connect();
+        b.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .expect("the newcomer's request");
+        read_home(&mut b);
+        let took = started.elapsed();
+        assert!(
+            took < Duration::from_secs(2),
+            "the HTTPS newcomer waited {took:?}"
+        );
+        drop(a);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_missing_cert_file_names_the_path_it_could_not_read() {
         let mut c = cfg();

@@ -704,6 +704,25 @@ N clients reconnecting would still occupy N workers: only a serving model where 
 not a worker (DEC-638, DEC-639 `mio`), removes the exposure. The interim bound is PENDING DEC-642 (Invariant 15).
 Until then, run `phg serve` behind a reverse proxy that buffers requests (nginx, Caddy) on an untrusted network.
 
+## SERVE-ACCEPT-POLL-LATENCY — every new `phg serve` connection waits up to 100 ms to be accepted (found 2026-12-09 certifying SERVE-IDLE-KEEPALIVE-STARVATION)
+
+```bash
+phg serve app.phg --workers 2
+# 200 sequential requests, each on a new connection with `Connection: close`:
+# min 57.0 ms, median 100.3 ms, max 100.8 ms per request (measured; 100.6 ms median with --workers 1)
+```
+
+[Verified 2026-12-09 on the release binary, a socket probe against `bench/http/phorj/serve.phg`.]
+The CLI always installs the graceful-shutdown flag (S4.2), and std's `TcpListener` has no accept timeout, so the
+accept loops (`serve_pool_with` in `src/serve/transport.rs`, `TcpTransport` in `src/serve/single.rs`) run the
+listener non-blocking and sleep `ACCEPT_POLL_INTERVAL` (100 ms, `src/serve/mod.rs`) after every empty poll: a
+connection that arrives during the sleep waits for its end. The output is unchanged, so the grade by rule 1's letter
+is P2 (proposed); the cost lands on axis 14 (a client that opens a connection per request pays up to 100 ms each, and
+the 100-request keep-alive cap rotates every connection under load) and on the idle-yield of DEC-641 (on the pool
+path a newcomer is counted only once accepted, so its wait is the accept poll plus one 10 ms slice). A std-only fix
+keeps a blocking accept and wakes it on shutdown with a connection to the listener's own address. Whether
+latency-only behaviour is a rule-1 defect is the north star's open item on perf rows.
+
 ## SERVE-STATUS-RANGE — a `Response` status outside 100..599 goes on the wire as written (found 2026-12-07 by the 3C of SERVE-REASON-PHRASE)
 
 ```phorj
