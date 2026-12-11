@@ -50,9 +50,10 @@ pub fn param_kind(ty: &Type) -> ParamKind {
             "float" => ParamKind::Float,
             "decimal" => ParamKind::Decimal,
             "bool" => ParamKind::Bool,
-            // `Html` and `Attr` are strings at run time (`E-OVERLOAD-ERASE` keeps them apart from
-            // `string` in one overload set, so the shared kind is never ambiguous).
-            "string" | "Html" | "Attr" => ParamKind::Str,
+            // `Html` and `Attr` stay `Named`: at run time they are strings, so a string kind would
+            // let a raw string reach an `Html` parameter beside a `string?` or union overload.
+            // Such an overload is never selected (HTML-OVERLOAD-NEVER-SELECTED).
+            "string" => ParamKind::Str,
             "bytes" => ParamKind::Bytes,
             "List" => ParamKind::List,
             "Map" => ParamKind::Map,

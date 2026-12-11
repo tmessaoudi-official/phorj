@@ -16,15 +16,58 @@ pub(in crate::checker) fn php_erasure_key(t: &Ty) -> String {
     }
 }
 
-/// Two overload parameter lists are *PHP-erasure-alike* when they have the same arity and every
-/// position shares a [`php_erasure_key`] — transpiled PHP cannot tell them apart — yet they are not
-/// literally identical (that case is `E-OVERLOAD-DUPLICATE`). Such a pair is `E-OVERLOAD-ERASE`.
+/// The concrete types a parameter of type `t` can hold: an optional's inner type and `null`, every
+/// member of a union, else `t` itself.
+fn held_types(t: &Ty, out: &mut Vec<Ty>) {
+    match t {
+        Ty::Optional(inner) => {
+            held_types(inner, out);
+            out.push(Ty::Null);
+        }
+        Ty::Union(members) => members.iter().for_each(|m| held_types(m, out)),
+        other => out.push(other.clone()),
+    }
+}
+
+/// Two overload parameter lists are *PHP-erasure-alike* when they have the same arity, are not
+/// literally identical (that case is `E-OVERLOAD-DUPLICATE`), every position can hold a value of one
+/// [`php_erasure_key`] on both sides, and at some position two DIFFERENT types share a key — so a
+/// value the Phorj backends dispatch to one overload can pass the other's PHP test (`is_string`,
+/// `is_array`) first. `f(string)` vs `f(bytes)`, `f(decimal)` vs `f(string?)` (an optional or union
+/// parameter dispatches as "any value"; OPTIONAL-OVERLOAD-PHP-ORDER), and a generic class's `m(T)`
+/// vs `m(decimal)` (a type parameter can hold any type). Such a pair is `E-OVERLOAD-ERASE`.
 pub(in crate::checker) fn overloads_erase_alike(a: &[Ty], b: &[Ty]) -> bool {
-    a.len() == b.len()
-        && a != b
-        && a.iter()
-            .zip(b)
-            .all(|(x, y)| php_erasure_key(x) == php_erasure_key(y))
+    if a.len() != b.len() || a == b {
+        return false;
+    }
+    let mut cross = false;
+    for (x, y) in a.iter().zip(b) {
+        let (mut xs, mut ys) = (Vec::new(), Vec::new());
+        held_types(x, &mut xs);
+        held_types(y, &mut ys);
+        let mut shared = false;
+        for p in &xs {
+            for q in &ys {
+                match (p, q) {
+                    // A type parameter can hold any type: beside a type whose PHP test is wider than
+                    // its own (`decimal` -> `is_string`), PHP takes that overload for the other values.
+                    (Ty::Param(_), o) | (o, Ty::Param(_)) => {
+                        shared = true;
+                        cross |= matches!(php_erasure_key(o).as_str(), "php:string" | "php:array");
+                    }
+                    _ if php_erasure_key(p) == php_erasure_key(q) => {
+                        shared = true;
+                        cross |= p != q;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if !shared {
+            return false;
+        }
+    }
+    cross
 }
 
 impl Checker {

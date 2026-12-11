@@ -6,13 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
-### Fixed — an overload on `decimal`, `Html`, `Task` or `Channel` is selected
+### Fixed — an overload on `decimal`, `Task` or `Channel` is selected
 
-An overload taking a `decimal` (or an `Html`, `Attr`, `Task` or `Channel`) checked clean but was never chosen: the
-engines stopped with "no overload of `f` matches", and the transpiled PHP either did the same or, beside a `string`
-overload, silently ran the `string` one. Each now dispatches on its own type. Because transpiled PHP holds a
-`decimal`, `Html` or `Attr` value as a string, an overload set that puts one of them beside `string` or `bytes` at
-the same position is now refused with `E-OVERLOAD-ERASE`, as `string` beside `bytes` already was.
+An overload taking a `decimal` (or a `Task` or `Channel`) checked clean but was never chosen: the engines stopped
+with "no overload of `f` matches", and the transpiled PHP either did the same or, beside a `string` overload,
+silently ran the `string` one. Each now dispatches on its own type. Because transpiled PHP holds a `decimal` as a
+string, an overload set that puts it beside `string` or `bytes` at the same position is now refused with
+`E-OVERLOAD-ERASE`, as `string` beside `bytes` already was. The rule also covers a position that can hold such a
+value: an optional or union parameter (`f(string?)`, `f(string | int)`) and a generic class's type parameter
+(`m(T)`). So `f(bytes)` beside `f(string?)`, which the transpiled PHP resolved to the other overload, is refused
+too. An overload taking `Html` or `Attr` is still never selected (HTML-OVERLOAD-NEVER-SELECTED, open).
 
 ### Fixed — `Date.parse` and `Instant.parse` return null for a day the month does not have
 

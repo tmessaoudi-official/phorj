@@ -78,13 +78,20 @@ fn overload_set_rejects_php_erasure_collisions() {
         "int vs string must NOT collide: {e3:?}"
     );
     // `decimal`, `Html` and `Attr` are PHP strings too (DECIMAL-OVERLOAD-NEVER-SELECTED): beside
-    // `string` or `bytes` the PHP dispatch would take whichever branch it tests first.
+    // `string` or `bytes` the PHP dispatch would take whichever branch it tests first. An optional or
+    // union parameter dispatches as "any value", so one holding a different PHP string collides the
+    // same way (OPTIONAL-OVERLOAD-PHP-ORDER).
     for (a, b) in [
         ("decimal", "string"),
         ("decimal", "bytes"),
         ("Html", "string"),
         ("Attr", "Html"),
         ("decimal?", "string?"),
+        ("decimal", "string?"),
+        ("bytes", "string?"),
+        ("decimal", "string | int"),
+        ("Html", "string?"),
+        ("List<int>", "Set<int>?"),
     ] {
         let errs = errors_of(&format!(
             "import Core.Html; function k({a} x) -> int {{ return 1; }} function k({b} y) -> int {{ return 2; }}"
@@ -92,6 +99,52 @@ fn overload_set_rejects_php_erasure_collisions() {
         assert!(
             errs.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
             "{a} vs {b} must be E-OVERLOAD-ERASE: {errs:?}"
+        );
+    }
+    // A method set collides the same way.
+    let em = errors_of(
+        "class C { function m(decimal d) -> int { return 1; } function m(string? s) -> int { return 2; } }",
+    );
+    assert!(
+        em.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
+        "method decimal vs string? must be E-OVERLOAD-ERASE: {em:?}"
+    );
+    // A generic class's type parameter can hold any type, so `m(T)` beside `m(decimal)` collides;
+    // beside `m(int)` it does not (`is_int` is exactly the int kind).
+    let eg = errors_of(
+        "class Box<T> { function m(T x) -> int { return 1; } function m(decimal d) -> int { return 2; } }",
+    );
+    assert!(
+        eg.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
+        "generic T vs decimal must be E-OVERLOAD-ERASE: {eg:?}"
+    );
+    let gs = errors_of(
+        "class Box<T> { function m(T x) -> int { return 1; } function m(string s) -> int { return 2; } }",
+    );
+    assert!(
+        gs.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
+        "generic T vs string must be E-OVERLOAD-ERASE (a decimal T passes is_string): {gs:?}"
+    );
+    let gi = errors_of(
+        "class Box<T> { function m(T x) -> int { return 1; } function m(int i) -> int { return 2; } }",
+    );
+    assert!(
+        !gi.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
+        "generic T vs int must NOT collide: {gi:?}"
+    );
+    // An optional of the SAME type, or one whose types PHP tells apart, does not collide.
+    for (a, b) in [
+        ("int", "int?"),
+        ("decimal", "int?"),
+        ("string", "string?"),
+        ("int?", "string?"),
+    ] {
+        let errs = errors_of(&format!(
+            "function q({a} x) -> int {{ return 1; }} function q({b} y) -> int {{ return 2; }}"
+        ));
+        assert!(
+            !errs.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
+            "{a} vs {b} must NOT collide: {errs:?}"
         );
     }
     // `decimal` vs `int` / `float` are told apart (is_string / is_int / is_float).

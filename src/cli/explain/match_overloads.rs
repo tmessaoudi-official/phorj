@@ -210,8 +210,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `List`/`Map`/`Set` all become PHP `array`. So two overloads that differ ONLY in such a\n\
              position (e.g. `f(string)` vs `f(decimal)`, or `g(List<int>)` vs `g(Set<int>)`) compile\n\
              to a dispatch the PHP backend can't resolve: the PHP leg would silently take the first\n\
-             matching branch. Differentiate the overloads by another parameter, or merge them into\n\
-             one.\n"
+             matching branch. An optional or union parameter (`f(string?)`) and a generic class's\n\
+             type parameter (`m(T)`) can hold any of those types, so `f(decimal)` vs `f(string?)` and\n\
+             `m(T)` vs `m(decimal)` are refused too. Differentiate the overloads by another\n\
+             parameter, or merge them into one.\n"
         }
         "E-OVERLOAD-GENERIC" => {
             "E-OVERLOAD-GENERIC — a generic function/method cannot be overloaded.\n\n\

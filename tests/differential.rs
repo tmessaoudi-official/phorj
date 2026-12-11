@@ -1880,22 +1880,19 @@ fn s1_index_oob_faults_identically() {
     );
 }
 
-/// An overload on `decimal`, `Html`, `Task` or `Channel` is selected for a value of that type
+/// An overload on `decimal`, `Task` or `Channel` is selected for a value of that type
 /// (DECIMAL-OVERLOAD-NEVER-SELECTED). The runtime dispatch read those parameter types as class
 /// names, which only an instance matches, so every such call faulted with "no overload matches" on
 /// the native legs; the transpiled PHP tested `instanceof decimal` and faulted too, or, beside a
 /// `string` overload, silently took the `string` one. The four interpreter routes are covered: a
 /// free function, an instance method, `parent.m(…)` and a static.
 #[test]
-fn an_overload_on_decimal_or_html_is_selected_on_every_leg() {
+fn an_overload_on_decimal_is_selected_on_every_leg() {
     agree_out_php(
         r#"import Core.Output;
-import Core.Html;
 function kind(int x): string { return "int"; }
 function kind(decimal x): string { return "decimal {x}"; }
 function kind(float x): string { return "float"; }
-function page(Html x): string { return "html"; }
-function page(int x): string { return "int"; }
 open class Base {
   function m(int x): string { return "base-int"; }
   function m(decimal x): string { return "base-decimal"; }
@@ -1911,13 +1908,12 @@ class Calc {
 function main(): void {
   decimal d = 1.50d;
   Output.printLine("{kind(1)} {kind(d)} {kind(2.5)} {kind(0.25d)}");
-  Output.printLine("{page(html"<i>x</i>")} {page(7)}");
   Child c = new Child();
   Output.printLine("{c.m(3)} {c.m(d)} {c.viaParent(d)}");
   Output.printLine("{Calc.s(4)} {Calc.s(d)}");
 }"#,
-        "int decimal 1.50 float decimal 0.25\nhtml int\nbase-int base-decimal base-decimal\ns-int s-decimal\n",
-        "decimal and Html overloads",
+        "int decimal 1.50 float decimal 0.25\nbase-int base-decimal base-decimal\ns-int s-decimal\n",
+        "decimal overloads",
     );
     // `Task` and `Channel` have no PHP leg (E-CONCURRENCY-NO-PHP): the two native legs agree.
     let src = with_pkg(

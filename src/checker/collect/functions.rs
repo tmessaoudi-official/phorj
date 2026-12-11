@@ -331,7 +331,7 @@ impl Checker {
                     span,
                     format!("overloaded {kind} `{name}` has two declarations indistinguishable in transpiled PHP"),
                     "E-OVERLOAD-ERASE",
-                    Some("`string`, `bytes`, `decimal`, `Html` and `Attr` all become PHP `string`, and `List`/`Map`/`Set` all become PHP `array`, so the dispatch can't tell these overloads apart — differentiate them by another parameter, or merge them".into()),
+                    Some("`string`, `bytes`, `decimal`, `Html` and `Attr` all become PHP `string`, and `List`/`Map`/`Set` all become PHP `array`; an optional, a union or a type parameter can hold any of them — so the dispatch can't tell these overloads apart: differentiate them by another parameter, or merge them".into()),
                 );
             }
         };
