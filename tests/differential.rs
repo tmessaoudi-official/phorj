@@ -13609,6 +13609,44 @@ xsxs intersection=4\nstv setRemove=1\nstst setInter=2\n",
     );
 }
 
+/// DEC-643's temps are plain PHP variables assigned inside an expression, so a bound call must still
+/// agree where that expression lands in another PHP scope: an arrow function (captures by value), a
+/// closure with a `use` list (the temps must not join it), a field initializer (emitted in the
+/// constructor) and a static initializer. Each lambda runs twice.
+#[test]
+fn a_bound_native_call_agrees_in_lambdas_and_initializers() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Map;
+function say(string t): void { Output.print(t); }
+function m(): Map<string, int> { say("m"); return ["a" => 1]; }
+function k(): string { say("k"); return "a"; }
+function d(): int { say("d"); return 9; }
+class Holder {
+  int got = Map.getOrDefault(m(), k(), d());
+  static int shared = Map.getOrDefault(m(), k(), d());
+  constructor() {}
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  string tag = "x";
+  var arrow = function(int i) => Map.getOrDefault(m(), k(), d()) + i;
+  var block = function(int i): int {
+    int r = Map.getOrDefault(m(), k(), d());
+    say(tag);
+    return r + i;
+  };
+  Output.printLine(" arrow={arrow(1)} {arrow(2)}");
+  Output.printLine(" block={block(1)} {block(2)}");
+  Holder h = new Holder();
+  Output.printLine(" field={h.got}");
+  Output.printLine(" static={Holder.shared}");
+}"#,
+        "mkdmkdmkd arrow=2 3\nmkdxmkdx block=2 3\nmkd field=1\n static=1\n",
+        "native_arg_order_scopes",
+    );
+}
+
 /// DEC-643 in a namespaced package: a project's `Shop.Orders` file emits `namespace Shop\Orders`, and
 /// the `\\` prefix of a global builtin (`\array_key_exists`, `\in_array`) must survive the binding.
 #[test]

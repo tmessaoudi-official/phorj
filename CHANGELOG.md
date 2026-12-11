@@ -8,7 +8,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — a native call's PHP evaluates each argument once, in written order (DEC-643)
 
-Thirty native emitters placed their arguments in another order than the call wrote them, named one twice, or named one
+Twenty-six native emitters that transpile placed their arguments in another order than the call wrote them, named one twice, or named one
 only on some paths, so the transpiled PHP ran the arguments' effects differently from `phg run`:
 `Map.getOrDefault(m(), k(), d())` printed `kmmk` on PHP and `mkd` natively, `List.last(xs())` called `xs()` twice, and
 `String.replace` evaluated its subject last. The transpiler now probes each emitter, and when it misplaces an argument
