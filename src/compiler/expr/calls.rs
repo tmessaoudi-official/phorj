@@ -340,10 +340,12 @@ impl Compiler<'_> {
     }
 
     /// `expr?` — Result-error propagation (M-faults 2a). Evaluate the operand; if it is `Failure(_)`,
-    /// `Op::Return` the whole `Failure` value (`do_return` truncates to the frame base, so this mid-expression
-    /// early-return is clean even nested); otherwise unwrap the `Success` payload. No new `Op` — reuses
-    /// `MatchTag`/`GetEnumField`/`Return`. The checker restricts `?` to a let-initializer, so the result
-    /// (the `Success` payload) is what the binding receives.
+    /// return the whole `Failure` value; otherwise unwrap the `Success` payload. Outside any `try`
+    /// the early return is a bare `Op::Return` (`do_return` truncates to the frame base). Inside one,
+    /// it leaves like a `return` statement: spill the value to a `$ret` slot, run every enclosing
+    /// `finally` and `using` release (`emit_finally_for_exit`), then return it — a bare `Op::Return`
+    /// there skipped them (VM-PROPAGATE-SKIPS-FINALLY-USING). No new `Op`. The checker restricts `?`
+    /// to a let-initializer, so the result (the `Success` payload) is what the binding receives.
     pub(in crate::compiler) fn compile_propagate(
         &mut self,
         inner: &Expr,

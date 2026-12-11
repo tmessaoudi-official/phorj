@@ -12,8 +12,9 @@ On `phg run` (the VM), `int v = g(n)?;` returning a `Failure` skipped every encl
 release, which the tree-walker and PHP run. A `return` inside a constructor skipped its `finally`, left its
 `catch` handler installed (a later throw landed in it), and, under multiple inheritance, left its locals on the
 stack, so the next parent's constructor body read the wrong values or panicked the VM. Both now leave every
-enclosing `try` the way a `return` statement and `break` already did. A single-parent constructor compiles to the
-same bytecode as before.
+enclosing `try` the way a `return` statement and `break` already did. A single-parent constructor whose `return`s
+sit outside any `try` compiles to the same bytecode as before; under multiple inheritance, every body but the last
+now pops its own locals on exit (a few `Pop`s, not measured).
 
 ### Added — a generated-program differential of the JIT against `--no-jit` (DEC-646)
 

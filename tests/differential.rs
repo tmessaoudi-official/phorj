@@ -11975,7 +11975,7 @@ fn a_rewritten_call_site_keeps_the_filled_and_packed_live_children() {
 /// tree-walker and PHP run. Now it leaves them like a `return` statement does.
 #[test]
 fn propagation_runs_every_enclosing_finally_and_using() {
-    let cases: [(&str, &str, &str); 3] = [
+    let cases: [(&str, &str, &str); 4] = [
         (
             "propagate_skips_finally",
             r#"package Main;
@@ -12063,6 +12063,55 @@ function f(): Result<int, string> {
 "#,
             "inner 0 0\ninner 1 10\ninner 2 20\nouter 11\nerr bad 2\n",
         ),
+        (
+            "propagate_from_catch_body_with_finally",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+import Core.Result;
+class OopsError implements Error { constructor(public string message) {} }
+function boom(): void throws OopsError { throw new OopsError("x"); }
+function g(int n): Result<int, string> {
+    if (n > 0) { return new Result.Failure("bad {n}"); }
+    return new Result.Success(n);
+}
+function inCatch(int n): Result<int, string> {
+    try {
+        boom();
+        return new Result.Success(0);
+    } catch (OopsError e) {
+        int v = g(n)?;
+        Output.printLine("catch ok {v}");
+        return new Result.Success(v);
+    } finally {
+        Output.printLine("fin {n}");
+    }
+}
+function catchNoFinally(int n): Result<int, string> {
+    try {
+        int v = g(n)?;
+        boom();
+        return new Result.Success(v);
+    } catch (OopsError e) {
+        Output.printLine("caught {n}");
+        return new Result.Success(-1);
+    }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var a = inCatch(0);
+    var b = inCatch(3);
+    var c = catchNoFinally(0);
+    var d = catchNoFinally(2);
+    try {
+        boom();
+    } catch (OopsError e) {
+        Output.printLine("main caught");
+    }
+    string s = match (d) { Result.Success(v) => "ok {v}", Result.Failure(e) => "err {e}" };
+    Output.printLine(s);
+}
+"#,
+            "catch ok 0\nfin 0\nfin 3\ncaught 0\nmain caught\nerr bad 2\n",
+        ),
     ];
     for (label, src, expected) in cases {
         agree_out_php(src, expected, label);
@@ -12076,7 +12125,7 @@ function f(): Result<int, string> {
 /// wrong pop count is visible only when another body follows.
 #[test]
 fn constructor_return_unwinds_like_break() {
-    let cases: [(&str, &str, &str); 6] = [
+    let cases: [(&str, &str, &str); 7] = [
         (
             "ctor_return_skips_finally",
             r#"package Main;
@@ -12262,6 +12311,63 @@ class D extends A, B {}
 }
 "#,
             "A inner 3\nA fin inner 2\nA fin outer\nA tail\nB 41 42\nA fin inner 10\nA fin outer\nB 42 43\nbuilt 5 2\n",
+        ),
+        (
+            "ctor_return_from_binding_range_using_let_else",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+import Core.ClosableModule;
+class Handle implements Closable {
+    constructor(public string tag) {}
+    function close(): void { Output.printLine("close {this.tag}"); }
+}
+function maybe(int k): int? {
+    if (k > 0) { return k; }
+    return null;
+}
+open class A {
+    constructor(public int a, public List<int> xs) {
+        int pre = a * 10;
+        if (var m = maybe(a)) {
+            int inIf = m + pre;
+            if (a == 1) { return; }
+            Output.printLine("A if {inIf}");
+        }
+        for (int i in 0..3) {
+            int r = i + pre;
+            if (a == 2 && i == 1) { return; }
+            Output.printLine("A range {r}");
+        }
+        using (Handle h = new Handle("h{a}")) {
+            int inUsing = pre + 7;
+            if (a == 3) { return; }
+            Output.printLine("A using {inUsing}");
+        }
+        var [p, q] = xs else { return; }
+        int sum = p + q + pre;
+        if (a == 4) { return; }
+        Output.printLine("A tail {sum}");
+    }
+}
+open class B {
+    constructor(public int b) {
+        int local = b * 2;
+        int other = local + 1;
+        Output.printLine("B {local} {other}");
+    }
+}
+class D extends A, B {}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var d1 = new D(1, [1, 2], 5);
+    var d2 = new D(2, [1, 2], 6);
+    var d3 = new D(3, [1, 2], 7);
+    var d4 = new D(4, [1, 2], 8);
+    var d5 = new D(5, [1], 9);
+    var d6 = new D(6, [3, 4], 10);
+    Output.printLine("built {d1.b} {d2.b} {d3.b} {d4.b} {d5.b} {d6.b}");
+}
+"#,
+            "B 10 11\nA if 22\nA range 20\nB 12 13\nA if 33\nA range 30\nA range 31\nA range 32\nclose h3\nB 14 15\nA if 44\nA range 40\nA range 41\nA range 42\nA using 47\nclose h4\nB 16 17\nA if 55\nA range 50\nA range 51\nA range 52\nA using 57\nclose h5\nB 18 19\nA if 66\nA range 60\nA range 61\nA range 62\nA using 67\nclose h6\nA tail 67\nB 20 21\nbuilt 5 6 7 8 9 10\n",
         ),
     ];
     for (label, src, expected) in cases {
