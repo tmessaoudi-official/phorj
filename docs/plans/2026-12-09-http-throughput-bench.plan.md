@@ -1,0 +1,49 @@
+# HTTP throughput bench — measure `phg serve` against PHP, Go and Rust, then win (2026-12-09)
+
+Developer directive, 2026-12-09: *"We need to add a benchmark to mesure how many requests per seconds phorj can serve
+and compared to php/rust/go how is it doing"*; on the comparison set: *"what can we do to not loose and start winning ?
+are we going the wrong direction ! … if we want to win against frakenphp and swoole and rust and go ! we need to
+really win against the best out there !"*. This arms north-star axis 14 (web throughput, OWED) and feeds axis 6
+(memory). It adds no language surface; where it sits against the defect queue (north-star rule 1) is an open question
+below.
+
+## What is known today
+
+- `phg serve` hands a whole accepted connection to one pool worker: `sync_channel::<TcpStream>(workers)` in
+  `src/serve/transport.rs`, keep-alive up to `MAX_REQUESTS_PER_CONN` = 100 requests (`src/serve/framing.rs`) or the read
+  timeout [Verified: the code, 2026-12-09]. Each worker compiles its own VM program (the bytecode is not `Send`).
+- So with more open connections than workers, the extra connections wait for a worker; how much that costs in
+  throughput and tail latency is not measured [Inferred: from the code above].
+- The green-thread runtime (`src/green/`) is single-threaded and cooperative and has no IO reactor; no crate in
+  `Cargo.toml` provides one [Verified: `src/green/mod.rs` module doc; no epoll/mio/polling outside `src/serve/`].
+- No load generator is installed in the cloud box or the toolchain image [Verified: `which` 2026-12-09].
+- No published, controlled head-to-head of FrankenPHP, Swoole and RoadRunner was found; the numbers in blog posts
+  disagree [Unverified: one standard web search, 2026-12-09]. Our own measurement is the only source this plan trusts.
+
+## Steps
+
+| # | Step | Size | Status |
+|---|------|------|--------|
+| 1 | The servers: `phg serve` (default and `--workers N`), php-fpm + nginx, FrankenPHP worker mode, Swoole, RoadRunner, Go `net/http`, Rust `hyper`; each gets the same core budget and worker count | M | queued |
+| 2 | The routes, the same logic in every server: TechEmpower-shaped plaintext and JSON, a CPU route, a SQLite route; the Phorj app also transpiled to PHP and run under FrankenPHP (measures the bridge) | M | queued |
+| 3 | `scripts/http-bench.sh`: server and load generator on separate pinned cores, interleaved runs, warm-up; peak RPS (closed loop) AND open-loop latency at fixed rates and several concurrency levels (16/64/256); RSS memory | M | queued |
+| 4 | The load tool in `docker/Dockerfile` (one place a tool version is written) | S | queued |
+| 5 | Cloud and CI: a smoke run only (every server answers every route, no errors); the verdict printed OWED, like the microbench leg (DEC-597) | S | queued |
+| 6 | First measured report in `docs/research/`, every number graded; then profile the gap before choosing any architecture change | M | queued |
+
+## Open questions (the developer's; not decided by a session)
+
+- The architecture to win (bench first, then decide): keep the per-connection pool, or a thread-per-core event loop
+  with a VM per core; whether blocking natives (SQLite, files) then yield through the green scheduler.
+- An IO reactor dependency (`mio`/`polling`, a dependency-policy amendment) versus raw epoll, which needs `unsafe`
+  outside the JIT island (`#![deny(unsafe_code)]` today).
+- The p99 latency budget the headline is judged at (axis 14's budget is not ruled).
+- Where this sits against the open P0/P1 defects (north-star rule 1; this is a checker, not a feature row).
+
+## Decisions Log
+- [2026-12-09 00:42] AGREED: Comparison set: every server (php-fpm + nginx, FrankenPHP worker mode, Swoole, RoadRunner, Go net/http, Rust hyper) — the developer wants to win against the best, not only meet axis 14's php-fpm bar (developer, AskUserQuestion answer 'all options').
+- [2026-12-09 00:42] AGREED: Routes: plaintext, JSON, a CPU route and a SQLite route (developer, AskUserQuestion, all three options).
+- [2026-12-09 00:42] AGREED: Where: a PC script with pinned cores and interleaved runs; cloud and CI run a smoke only and print the verdict OWED (developer, AskUserQuestion, recommended option).
+- [2026-12-09 00:42] AGREED: Metrics: both — peak RPS (closed loop) and open-loop latency curves at fixed rates and several concurrency levels, plus RSS (developer, AskUserQuestion, option 3).
+
+## Status
