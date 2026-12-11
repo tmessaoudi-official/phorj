@@ -8,7 +8,7 @@
 //! separately under a controlled environment in `tests/process.rs`, with a walkthrough (not a gated
 //! example) under `examples/process/`.
 //!
-//! - `Core.Process.args() -> List<string>` — program arguments (everything after `phg run f.phg --`).
+//! - `Core.Process.arguments() -> List<string>` — program arguments (everything after `phg run f.phg --`).
 //! - `Core.Environment.get(name) -> string?` — one environment variable, or `null` if unset.
 //! - `Core.Environment.all() -> Map<string, string>` — every environment variable, **sorted by key** (Q4) so
 //!   the result is stable (OS iteration order is not).
@@ -19,13 +19,13 @@ use crate::value::{HKey, Value};
 use std::rc::Rc;
 use std::sync::RwLock;
 
-/// Program arguments visible to `Core.Process.args()`. A process global because a `phg run` is one
+/// Program arguments visible to `Core.Process.arguments()`. A process global because a `phg run` is one
 /// program in one process (Q3-b): the CLI populates it from the `--`-terminated tail before running,
 /// a standalone built binary from the real `argv`, and `tests/process.rs` directly. `RwLock` (not
 /// `OnceLock`) so tests can set it per-case.
 static PROCESS_ARGS: RwLock<Vec<String>> = RwLock::new(Vec::new());
 
-/// Set the arguments returned by `Core.Process.args()`. Called before running a program.
+/// Set the arguments returned by `Core.Process.arguments()`. Called before running a program.
 pub fn set_process_args(args: Vec<String>) {
     if let Ok(mut g) = PROCESS_ARGS.write() {
         *g = args;
@@ -44,7 +44,7 @@ fn process_args(_args: &[Value], _: &mut String) -> Result<Value, String> {
     Ok(Value::List(Rc::new(items)))
 }
 
-/// The current process args as a `Value::List<string>` — the value `Core.Process.args()` returns and
+/// The current process args as a `Value::List<string>` — the value `Core.Process.arguments()` returns and
 /// the value bound to `main`'s optional `List<string>` parameter (Batch-1 B). Single-sourced through
 /// [`process_args`] so both surfaces stay identical.
 pub fn process_args_value() -> Value {

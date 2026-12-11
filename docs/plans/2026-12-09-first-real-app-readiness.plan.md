@@ -3,7 +3,9 @@
 ## Status
 
 - State: ZIPPER (DEC-669, 2026-12-10): rows R2, R3, R5, R6, R7, R8 alternate with the defect queue by time (one
-  row, then a run of defects), and an open P0 always goes next. The two defects below go first. DEC-644 (the launch
+  row, then a run of defects), and an open P0 always goes next. R7 and R8 are BUILT; the rest run in DEC-689's order
+  (2026-12-10): R6, R4, R3, R2, then R5, because R6, R4, R3 and R2 block the application's first slice and R5 does
+  not. The two defects below go first. DEC-644 (the launch
   waits for every P0, P1 and JIT defect) is unchanged.
 - Ruled: DEC-650 … DEC-657 (2026-12-09); DEC-658 (`Process.which`) and DEC-669 (the zipper) 2026-12-10.
 - Source: a port of the developer's first real application, a private local trainer (a small HTTP app with JSON

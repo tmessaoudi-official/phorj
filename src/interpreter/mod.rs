@@ -360,7 +360,7 @@ fn run_program_main(
     };
     let names: Vec<String> = main.params.iter().map(|p| p.name.clone()).collect();
     // Batch-1 B: a one-parameter `main` receives the program argv (the same `List<string>` value
-    // `Core.Process.args()` exposes); a zero-parameter `main` gets none. The checker's
+    // `Core.Process.arguments()` exposes); a zero-parameter `main` gets none. The checker's
     // `E-MAIN-SIGNATURE` guarantees the arity is 0 or 1, so this never under/over-supplies.
     let args = if names.is_empty() {
         vec![]

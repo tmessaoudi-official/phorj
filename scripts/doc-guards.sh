@@ -8,6 +8,8 @@
 #   G2  every `DEC-nnn` mentioned in markdown has a row in the register         [HARD, no baseline]
 #   G3  a commit SHA in docs/plans carries a ref or a subject, never bare       [baselined]
 #   G4  every diagnostic code named in the register exists in `src/`            [baselined]
+#   G5  SLICE-STATE's DEFECT QUEUE: each header count equals its rows, no CLOSED row left live
+#       (scripts/queue-counts.py, suite scripts/test-queue-counts.sh)          [HARD, no baseline]
 #
 # WHY G1/G3/G4 are baselined and G2 is not: the first three have real pre-existing volume that would
 # make the guard un-landable as a hard failure, so they follow the `size-baseline.txt` precedent —
@@ -97,18 +99,24 @@ while read -r code; do
   fi
 done < <(grep -ohE '\b[EW]-[A-Z][A-Z0-9-]{2,}' "$REGISTER" | sort -u)
 
+# ── G5 — the defect queue's counts are true and it holds open rows only (HARD) ─────────────────────
+# Added 2026-12-10 (disk-and-docs plan row 8): the headers had drifted by up to 28 rows and 41 closed rows sat in
+# the live queue, because nothing checked them. Hard from day one: the archive left it at zero findings.
+g5=0
+python3 -I scripts/queue-counts.py docs/plans/SLICE-STATE.md || g5=1
+
 if [[ "$WRITE_BASELINE" == "1" ]]; then
   sort -u "$new_baseline" >"$BASELINE"
   echo "[doc-guards] baseline REWRITTEN: $(wc -l <"$BASELINE") entry(ies) in $BASELINE"
   exit 0
 fi
 
-fails=$((g1 + g2 + g3 + g4))
+fails=$((g1 + g2 + g3 + g4 + g5))
 if ((fails)); then
-  echo "[doc-guards] FAILED — G1=$g1 G2=$g2 G3=$g3 G4=$g4 new violation(s)." >&2
+  echo "[doc-guards] FAILED — G1=$g1 G2=$g2 G3=$g3 G4=$g4 G5=$g5 new violation(s)." >&2
   echo "  A path/DEC/SHA/code that does not exist is doc rot: fix the reference, or implement the" >&2
   echo "  thing it names. Deliberately adding to the frozen set needs DOC_GUARDS_WRITE_BASELINE=1" >&2
   echo "  and a reason in the commit message." >&2
   exit 1
 fi
-echo "[doc-guards] OK (G1/G2/G3/G4; baseline: $(wc -l <"$BASELINE" 2>/dev/null || echo 0) frozen)"
+echo "[doc-guards] OK (G1/G2/G3/G4/G5; baseline: $(wc -l <"$BASELINE" 2>/dev/null || echo 0) frozen)"

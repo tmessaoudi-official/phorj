@@ -1531,3 +1531,35 @@ call and the programme bumps; either alone gives ≈72.** Parity's exact value m
 remains OWED (8 of ~20 groups mapped, §4.21).
 
 **The number:** **PHP-parity ≈ 71% · floor ≈ 59% · Vision ≈ 73%** (from §4.21's 71/59/72).
+
+### 4.23 The arithmetic is now a script, and it finds a drift (2026-12-10, no recompute)
+
+**What changed:** the headline is computed by `scripts/parity-percent.py` from the inputs recorded in
+`parity-inputs.tsv` (beside this file), never by hand again; its suite is `scripts/test-parity-percent.sh`
+(plan `docs/plans/2026-12-10-disk-and-docs-cleanup.plan.md`, row 10). Fed §4.22's inputs it gives §4.22's
+numbers exactly: **parity 71.4 · floor 58.9 · Vision 72.6** [Verified: script run, 2026-12-10]. This section
+credits nothing: the number stays §4.22's.
+
+**The drift it found [Verified, by re-adding each section's own arithmetic].** The usage tiers and the raw
+floor count the SAME 518 FN rows, so their scores must agree; they carry 272 (190 + 64 + 18) and 267.5. The
+chains were 0.5 apart from §4.6 on (the floor started at 154, the tiers at 131.5 + 19 + 0 = 150.5 plus
+unlisted rows) and split by 5 more in **§4.11**: its tiers took row 5's "+5 C tonight's stdlib
+(chunk/containsValue/product/none/sortDescending)", its floor line (`217 + 4 + 5 + 5`) did not. So the floor
+is 5 rows low from §4.11, and the remaining 0.5 predates §4.6, which neither chain can settle alone. Correcting
+only the §4.11 omission moves the floor to (110.5 + 272.5 + 13.5)/665 = 59.6 % (≈60, from ≈59); the parity and
+Vision lines do not use the floor and are unchanged. The script keeps exiting 1 until the per-row re-tally
+below gives one FN score for both.
+
+**Why the number is not accurate yet (stated, not fixed here):**
+1. **Stale by 76 days.** Nothing since 2026-09-25 (`dba149a6`) is credited: among others the cloud and PC waves
+   of October to December (Core.Process run/timeouts/which, the seeded `Rng`, `Json.stringifyWith`, serve body
+   caps, the http bench, property-hook and multiple-inheritance parity). A recompute walks
+   `git diff --stat dba149a6..HEAD -- src/native/ src/ext/` and the register rows since DEC-534 first.
+2. **Two FN chains**, as above: the fix is ONE per-group ledger (C/P/GP/GU/GD/NA per group, as §4.12's table)
+   from which both the tiers and the floor are summed by the script. §4.12 holds 17 groups' counts; the other
+   groups come from §1.2 plus the §4.13-§4.21 group deltas.
+3. **The §1.2 re-tally is still owed** (8 of ~20 groups mapped, §4.21): until then the FN score is a carried
+   sum, not a count.
+4. **The weights (35/40/25, tiers 3/2/1, 0.70/0.30) and the programme mean are judgment** (§4.4, §4.5). The
+   script reads them from the inputs, so a ruling that changes them is one line, and the sensitivity is one run.
+

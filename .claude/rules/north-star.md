@@ -54,7 +54,7 @@ with no park left (DEC-493), built defects-first (DEC-578), with staged stable r
 | 6 | Memory | peak memory at or below PHP on every benchmark, or flagged like a speed loss | owed |
 | 7 | Startup and latency | cold start of `phg run` and time of `phg check` on the example corpus within a budget | owed (budget not ruled) |
 | 8 | Migration | every file of the reference PHP corpora lifts and checks, or carries a named refusal with a decision row | armed for fixtures: `tests/lift_roundtrip.rs`. Owed: the corpus census as a check |
-| 9 | Parity completeness | every gap-matrix row covered or excluded by ruling, recomputed by script | owed (recomputed by hand today) |
+| 9 | Parity completeness | every gap-matrix row covered or excluded by ruling, recomputed by script | partly armed: `scripts/parity-percent.py` computes the headline from `parity-inputs.tsv` (gap matrix §4.23). Owed: the per-group ledger and §1.2 re-tally that make its inputs a count, not a carried sum |
 | 10 | Diagnostics | every checker and parser error has a code and a `phg explain` entry | armed for coded errors: `src/cli/tests/explain_ratchet.rs`. Owed: coding the uncoded ones (prerequisite of DEC-565) |
 | 11 | Stability | every construct `STABILITY.md` lists as stable has a conformance fixture | armed as regression: `tests/conformance.rs`. Owed: the coverage map |
 | 12 | Deployment | release binary under a size ceiling; the four platform builds green; build reproducible from the lockfile | armed: CI job `cross-build`. Owed: size ceiling (not ruled), reproducibility check |

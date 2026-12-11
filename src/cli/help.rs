@@ -304,7 +304,7 @@ pub fn resolve_source(rest: &[String]) -> Option<SourceSpec> {
     resolve_source_and_args(rest).map(|(spec, _)| spec)
 }
 
-/// Like [`resolve_source`], but also returns the program's arguments (`Core.Process.args()`), taken
+/// Like [`resolve_source`], but also returns the program's arguments (`Core.Process.arguments()`), taken
 /// from a `--` terminator (Q5 of the Process-I/O design). Grammar:
 /// `<file> [-- arg…]` | `- [-- arg…]` | `-e <code> [-- arg…]` | `-- <file> [-- arg…]`.
 /// The **leading** `--` is the existing literal-path escape (`-- <file>`, for a path beginning with

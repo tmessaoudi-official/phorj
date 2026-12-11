@@ -1,0 +1,21 @@
+# Inputs of the parity model (M-gap-matrix.md §4.1-§4.5), as the latest recompute states them.
+# scripts/parity-percent.py computes the three headline numbers from this file; edit the file, never the numbers.
+# Source of every value: M-gap-matrix.md §4.22 (2026-09-25), the last recompute.
+# key	value	note
+SYN_SCORE	110.5	(C + 0.5 P) over the 129 SYN rows left after N/A and GAP-by-design
+SYN_DEN	129
+RT_SCORE	13.5
+RT_DEN	18
+FN_T1_SCORE	190	usage tier x3: STR ARR MATH JSON DATE FS PCRE URL VAR FUNC HASH CRYPT
+FN_T1_DEN	303
+FN_T2_SCORE	64	usage tier x2: DB CURL SESS REFL RAND PROC MISC CTYPE FILTER MB SPL OB NET
+FN_T2_DEN	140
+FN_T3_SCORE	18	usage tier x1: ICONV STREAM SOCK XML FINFO ZLIB ZIP PHAR INTL GD
+FN_T3_DEN	75
+FN_RAW_SCORE	267.5	the raw floor's FN score, carried by its own chain since §4.6 (see the script's check)
+FN_RAW_DEN	518
+W_SYN	35	domain weights (judgment, §4.4)
+W_FN	40
+W_RT	25
+PROGRAMME_MEAN	75.4	mean completion of the beyond-PHP programme milestones (judgment-graded, §4.5 + deltas)
+VISION_PARITY_SHARE	0.70

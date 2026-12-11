@@ -31,7 +31,7 @@ pub fn args_or_exit() -> Vec<String> {
     }
 }
 
-/// The arguments after the program name (a built binary's `Core.Process.args()`).
+/// The arguments after the program name (a built binary's `Core.Process.arguments()`).
 pub fn program_args_or_exit() -> Vec<String> {
     args_or_exit().into_iter().skip(1).collect()
 }

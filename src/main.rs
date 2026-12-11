@@ -26,7 +26,7 @@ fn main() {
         // M-DX S0: a shipped artifact runs at the profile baked into its container (Release by
         // default) — no env var flips the PROFILE (PHG_NO_JIT flips only the engine).
         phorj::profile::set_active(profile);
-        // A standalone built binary runs as a normal executable, so `Core.Process.args()` reads the
+        // A standalone built binary runs as a normal executable, so `Core.Process.arguments()` reads the
         // real process arguments (everything after the program name).
         phorj::native::set_process_args(cli::program_args_or_exit());
         // DEC-273: artifacts JIT by default (measured ~110× on hot pure loops); `PHG_NO_JIT=1`
@@ -355,7 +355,7 @@ fn main() {
     // run/check/transpile are project-aware (M5 S2b): a <file> resolves through the manifest-less
     // project loader (DEC-282); `-e`/stdin load loose; parse/tokenize/disasm/bench stay single-file.
     let result = if matches!(cmd, "run" | "check" | "transpile") {
-        // Resolve the source AND the program argv (`-- a b c`); the argv feeds `Core.Process.args()`
+        // Resolve the source AND the program argv (`-- a b c`); the argv feeds `Core.Process.arguments()`
         // and is only meaningful for run (check/transpile ignore it).
         let (spec, prog_args) = match cli::resolve_source_and_args(&rest) {
             Some(pair) => pair,
