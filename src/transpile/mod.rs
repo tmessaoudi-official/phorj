@@ -38,6 +38,7 @@ mod matches;
 mod modifiers;
 mod names;
 mod native_gates;
+mod native_order;
 mod op_kind;
 mod parent_calls;
 mod process_php;

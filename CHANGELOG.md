@@ -6,6 +6,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a native call's PHP evaluates each argument once, in written order (DEC-643)
+
+Thirty native emitters placed their arguments in another order than the call wrote them, named one twice, or named one
+only on some paths, so the transpiled PHP ran the arguments' effects differently from `phg run`:
+`Map.getOrDefault(m(), k(), d())` printed `kmmk` on PHP and `mkd` natively, `List.last(xs())` called `xs()` twice, and
+`String.replace` evaluated its subject last. The transpiler now probes each emitter, and when it misplaces an argument
+that can have an effect, it binds the arguments to temps in written order before the emitted body
+(`[$__phorj_a1 = m(), $__phorj_a2 = k(), $__phorj_a3 = d(), …][3]`); a call whose emitter keeps the order is emitted
+as before. The http prelude's `Bytes.toString(this.bytes())` no longer calls `bytes()` twice. A bound call costs about
+30 ns more on the PHP leg (NATIVE-ARG-BINDING-CONSERVATIVE, P3).
+
 ### Fixed — an optional or union overload parameter is matched on its members
 
 An overload whose parameter was optional or a union accepted any value when the call was dispatched: `g(int? x)` beside

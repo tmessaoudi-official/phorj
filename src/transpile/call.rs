@@ -177,6 +177,20 @@ impl Transpiler {
                         // The gated `__phorj_*` helper flags this native needs (`native_gates.rs`).
                         let nat = &crate::native::registry()[idx];
                         self.mark_native_gates(nat);
+                        // DEC-643: each argument once, left to right — bound to temps first when
+                        // the emitter places one out of order, twice, never, or lazily.
+                        let ordered: Vec<bool> = args.iter().map(native_order::ordered).collect();
+                        let probe: Vec<String> =
+                            (0..argv.len()).map(native_order::probe_arg).collect();
+                        let shape = self.native_php(nat, args, &probe);
+                        let (binds, argv) = if native_order::needs_binding(
+                            &native_order::arg_uses(&shape),
+                            &ordered,
+                        ) {
+                            native_order::bind(&argv, &ordered, &mut self.tmp)
+                        } else {
+                            (Vec::new(), argv)
+                        };
                         let php = self.native_php(nat, args, &argv);
                         // DEC-256 per-function ladder: a native-only String function (Unicode
                         // case/graphemes — PHP needs forbidden ini extensions) hard-errors when
@@ -201,20 +215,17 @@ impl Transpiler {
                         // phorj faults (`Math.integerPower` erases to `__phorj_checked_pow`, R9-AE-1).
                         // Wrap the (already namespace-resolved) builtin in `__phorj_checked_int`, which
                         // throws on the promotion (`is_float`), so the PHP leg faults in lockstep.
-                        return Ok(
-                            if matches!(
-                                (nat.module, nat.name),
-                                ("Core.Math", "abs")
-                                    | ("Core.List", "sum")
-                                    | ("Core.List", "product") // DEC-560
-                            ) {
-                                self.gates.uses_checked_int = true;
-                                let bs = if self.namespaced { "\\" } else { "" };
-                                format!("{bs}__phorj_checked_int({php})")
-                            } else {
-                                php
-                            },
-                        );
+                        let php = if matches!(
+                            (nat.module, nat.name),
+                            ("Core.Math", "abs") | ("Core.List", "sum") | ("Core.List", "product") // DEC-560
+                        ) {
+                            self.gates.uses_checked_int = true;
+                            let bs = if self.namespaced { "\\" } else { "" };
+                            format!("{bs}__phorj_checked_int({php})")
+                        } else {
+                            php
+                        };
+                        return Ok(native_order::wrap(&binds, php));
                     }
                 }
             }

@@ -13493,3 +13493,68 @@ function main(): void {
         "optional and union overloads",
     );
 }
+
+/// DEC-643 (PHP-ARG-ORDER, PHP-EMITTER-REPEATS-ARGUMENT): a native's arguments are evaluated once
+/// each, left to right as written, on every leg. The PHP emitters place them where the builtin wants
+/// them (`array_map(f, xs)`, `Map.getOrDefault` naming the map and key twice and the default on one
+/// branch), so the transpiler binds them to temporaries first. Run in `Main` and in a namespaced
+/// package (the `\\` prefix of a global builtin must survive the binding), through the static and the
+/// UFCS form, and inside a short-circuit that must stay lazy.
+#[test]
+fn a_native_call_evaluates_each_argument_once_in_source_order() {
+    const BODY: &str = r#"import Core.Output;
+import Core.Map;
+import Core.List;
+import Core.Set;
+import Core.String;
+import Core.Bytes;
+import Core.Hash;
+
+function say(string t): void { Output.print(t); }
+function m(): Map<string, int> { say("m"); return ["a" => 1]; }
+function k(): string { say("k"); return "a"; }
+function d(): int { say("d"); return 9; }
+function xs(): List<int> { say("xs"); return [1, 2, 3]; }
+function v(): int { say("v"); return 2; }
+function n(): int { say("n"); return 2; }
+function f(): (int) => int { say("f"); return function(int x) => x * 10; }
+function s(): string { say("s"); return "a,b"; }
+function sep(): string { say("sep"); return ","; }
+function bs(): bytes { say("b"); return Bytes.fromString("hi"); }
+function st(): Set<int> { say("st"); return Set.of([1, 2]); }
+class Pt { constructor() {} }
+function pts(): List<Pt> { say("pts"); return [new Pt()]; }
+function pt(): Pt { say("p"); return new Pt(); }
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  Output.printLine(" getOrDefault={Map.getOrDefault(m(), k(), d())}");
+  Output.printLine(" has={Map.has(m(), k())}");
+  Output.printLine(" entries={List.length(Map.entries(m()))}");
+  Output.printLine(" last={List.last(xs()) ?? 0}");
+  Output.printLine(" fill={List.length(List.fill(v(), n()))}");
+  Output.printLine(" contains={List.contains(xs(), v())}");
+  Output.printLine(" map={List.length(List.map(xs(), f()))}");
+  Output.printLine(" reduce={List.reduce(xs(), v(), function(int a, int b) => a + b)}");
+  Output.printLine(" sumBy={List.sumBy(xs(), f())}");
+  Output.printLine(" split={List.length(String.split(s(), sep()))}");
+  Output.printLine(" join={String.join(String.split(s(), sep()), sep())}");
+  Output.printLine(" replace={String.replace(s(), sep(), k())}");
+  Output.printLine(" setContains={Set.contains(st(), v())}");
+  Output.printLine(" superset={Set.isSuperset(st(), st())}");
+  Output.printLine(" toString={Bytes.toString(bs()) ?? "-"}");
+  Output.printLine(" hmac={Bytes.length(Hash.hmac(bs(), bs()))}");
+  Output.printLine(" ufcs={m().getOrDefault(k(), d())}");
+  Output.printLine(" instances={List.contains(pts(), pt())}");
+  bool lazy = false && List.contains(xs(), v());
+  Output.printLine(" lazy={lazy}");
+}
+"#;
+    let expected = "mkd getOrDefault=1\nmk has=true\nm entries=1\nxs last=3\nvn fill=2\n\
+xsv contains=true\nxsf map=3\nxsv reduce=8\nxsf sumBy=60\nssep split=2\nssepsep join=a,b\n\
+ssepk replace=aab\nstv setContains=true\nstst superset=true\nb toString=hi\nbb hmac=32\n\
+mkd ufcs=1\nptsp instances=true\n lazy=false\n";
+    for pkg in ["Main", "Shop.Orders"] {
+        agree_out_php(&format!("package {pkg};\n{BODY}"), expected, pkg);
+    }
+}
