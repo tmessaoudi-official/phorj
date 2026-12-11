@@ -13561,6 +13561,54 @@ mkd ufcs=1\nptsp instances=true\n lazy=false\n";
     );
 }
 
+/// DEC-643, the rest of the natives whose emitter misplaces an argument, plus the transpiler's own
+/// `__phorj_search` rewrites (`indexOf`, `lastIndexOf`, `unique`, `difference`, `intersection`): the
+/// PHP leg printed `seps`, `gxs`, `dm`, `fm`, `bnbb` and `stvv` before the binding.
+#[test]
+fn more_native_calls_evaluate_each_argument_once_in_source_order() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Map;
+import Core.List;
+import Core.Set;
+import Core.String;
+import Core.Bytes;
+import Core.Hash;
+function say(string t): void { Output.print(t); }
+function m(): Map<string, int> { say("m"); return ["a" => 1]; }
+function d(): int { say("d"); return 9; }
+function xs(): List<int> { say("xs"); return [1, 2, 2, 3]; }
+function v(): int { say("v"); return 2; }
+function n(): int { say("n"); return 4; }
+function f(): (int) => int { say("f"); return function(int x) => x * 10; }
+function g(): (int) => List<int> { say("g"); return function(int x) => [x, x]; }
+function s(): string { say("s"); return "a,b,c"; }
+function sep(): string { say("sep"); return ","; }
+function bs(): bytes { say("b"); return Bytes.fromString("hi"); }
+function st(): Set<int> { say("st"); return Set.of([1, 2]); }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  Output.printLine(" splitOnce={List.length(String.splitOnce(s(), sep()))}");
+  Output.printLine(" strIndexOf={String.indexOf(s(), sep()) ?? -1}");
+  Output.printLine(" flatMap={List.length(List.flatMap(xs(), g()))}");
+  Output.printLine(" containsValue={Map.containsValue(m(), d())}");
+  Output.printLine(" mapMap={Map.size(Map.map(m(), f()))}");
+  Output.printLine(" hkdf={Bytes.length(Hash.hkdf(bs(), bs(), bs(), n()))}");
+  Output.printLine(" indexOf={List.indexOf(xs(), v()) ?? -1}");
+  Output.printLine(" lastIndexOf={List.lastIndexOf(xs(), v()) ?? -1}");
+  Output.printLine(" unique={List.length(List.unique(xs()))}");
+  Output.printLine(" difference={List.length(List.difference(xs(), xs()))}");
+  Output.printLine(" intersection={List.length(List.intersection(xs(), xs()))}");
+  Output.printLine(" setRemove={Set.size(Set.remove(st(), v()))}");
+  Output.printLine(" setInter={Set.size(Set.intersection(st(), st()))}");
+}"#,
+        "ssep splitOnce=2\nssep strIndexOf=1\nxsg flatMap=8\nmd containsValue=false\nmf mapMap=1\n\
+bbbn hkdf=4\nxsv indexOf=1\nxsv lastIndexOf=2\nxs unique=3\nxsxs difference=0\n\
+xsxs intersection=4\nstv setRemove=1\nstst setInter=2\n",
+        "native_arg_order_more",
+    );
+}
+
 /// DEC-643 in a namespaced package: a project's `Shop.Orders` file emits `namespace Shop\Orders`, and
 /// the `\\` prefix of a global builtin (`\array_key_exists`, `\in_array`) must survive the binding.
 #[test]
