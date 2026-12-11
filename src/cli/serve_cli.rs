@@ -144,7 +144,7 @@ pub fn serve_main(args: &[String], usage_exit: fn() -> !) -> ! {
             Some(Err(e)) => {
                 super::write_stdout(&e.stdout); // DEC-530: what the run printed before it faulted
                 eprintln!("{e}");
-                exit(1);
+                exit(e.status());
             }
             None => exit(1),
         }

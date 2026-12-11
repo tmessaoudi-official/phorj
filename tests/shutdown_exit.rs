@@ -5,8 +5,8 @@
 //! the exit as a handler fault (`phg: a Runtime.onShutdown handler faulted (__phorj_exit__:9)`), run
 //! the next handler, and exit with the program's own code.
 //!
-//! Each case runs the shipped binary on a file (both engines), the `-e` library entry points
-//! (`cmd_run_exit` / `cmd_treewalk_exit`, which a built binary and stdin use), and, without
+//! Each case runs the shipped binary on a file (both engines), the library entry points
+//! `cmd_run_exit` / `cmd_treewalk_exit` (a built binary runs the first), and, without
 //! concurrency, the transpiled PHP under the oracle (`PHORJ_PHP`, as `tests/differential.rs`).
 
 use std::path::PathBuf;
@@ -213,6 +213,17 @@ fn an_exit_in_a_handler_after_a_fault_sets_the_code() {
             "the fault is still reported:\n{err}"
         );
     }
+    // `phg run -e` loads the source loose and exits through the same path as a file.
+    let e = Command::new(env!("CARGO_BIN_EXE_phg"))
+        .args(["run", "-e", &src])
+        .output()
+        .expect("run phg -e");
+    let got = (String::from_utf8_lossy(&e.stdout), e.status.code());
+    assert_eq!(
+        (got.0.as_ref(), got.1),
+        ("main\nh1\n", Some(9)),
+        "phg run -e"
+    );
     for (leg, got) in [
         ("vm -e", phorj::cli::cmd_run_exit(&src)),
         ("tw -e", phorj::cli::cmd_treewalk_exit(&src)),
