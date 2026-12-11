@@ -184,9 +184,17 @@ pub(super) fn unboxed_proven_param_kinds(
                 }
                 stack.push(Prov::Other);
             }
+            // `Neg` is emitted for int AND float operands (`src/chunk/op.rs`: "int or float"), so the op
+            // alone proves nothing: marking a bare param `Int` read a float param's bits as an int
+            // (JIT-NEG-FLOAT-AS-INT, deep review 2026-12-09). The declared type decides instead: a slot
+            // the compiler stamped exactly `int` (`Function::int_params`) is marked, anything else is
+            // left unproven (a float-only `-x` root falls back, never mis-types).
             Op::Neg => {
-                let p = stack.pop().unwrap_or(Prov::Other);
-                mark(&mut proven, p, Kind::Int);
+                if let Some(Prov::Param(slot)) = stack.pop() {
+                    if func.int_params.get(slot).copied().unwrap_or(false) {
+                        mark(&mut proven, Prov::Param(slot), Kind::Int);
+                    }
+                }
                 stack.push(Prov::Other);
             }
             Op::Not => {
@@ -205,11 +213,14 @@ pub(super) fn unboxed_proven_param_kinds(
                 stack.clear();
                 stack.push(Prov::Other);
             }
-            // Enum payloads stay INT-gated; ctor FIELD values may now be handles (W-slices
-            // 3+4), so a bare param feeding `MakeInstance` is left UNPROVEN — the call-site
-            // override (`param_over`) supplies its true kind, and stamping `Int` here poisoned
-            // the fixpoint recordings (an Int-placeholder is indistinguishable from a genuine
-            // Int at the merge, which is exactly the union-param hazard).
+            // A bare param feeding `MakeInstance` or `MakeEnum` is left UNPROVEN by the op (a `MakeEnum`
+            // payload declared exactly `int` is the one exception, below): ctor field values
+            // may be handles (W-slices 3+4), and an enum payload may be declared `float`, `bool` or
+            // `string` (the descriptor carries the arity, not the payload type). The call-site
+            // override (`param_over`) supplies the param's true kind, and the enum emit gate still
+            // admits only an `Int` payload. Stamping `Int` here forged that kind: a `float` payload
+            // printed its bits as an int (JIT-ENUM-PAYLOAD-AS-INT, deep review 2026-12-09), and an
+            // Int-placeholder poisoned the fixpoint recordings (the union-param hazard).
             Op::MakeInstance(cidx) => {
                 for _ in 0..program.class_descs[*cidx].fields.len() {
                     stack.pop();
@@ -218,8 +229,13 @@ pub(super) fn unboxed_proven_param_kinds(
             }
             Op::MakeEnum(idx) => {
                 for _ in 0..program.enum_descs[*idx].arity {
-                    let p = stack.pop().unwrap_or(Prov::Other);
-                    mark(&mut proven, p, Kind::Int);
+                    // The value's own declaration still proves an `int` payload (the emit gate's
+                    // one admitted kind), so `new Some(x)` with `int x` keeps compiling.
+                    if let Some(Prov::Param(slot)) = stack.pop() {
+                        if func.int_params.get(slot).copied().unwrap_or(false) {
+                            mark(&mut proven, Prov::Param(slot), Kind::Int);
+                        }
+                    }
                 }
                 stack.push(Prov::Other);
             }
@@ -275,7 +291,10 @@ pub(super) fn unboxed_proven_param_kinds(
 /// the increment ⇒ `s+1 ≤ i64::MAX`, no overflow. The bound `V` is irrelevant to the proof (any i64
 /// works), so it is not analyzed. The one place a bug flips safe→unsound is the guard↔increment link
 /// (conditions 3+4); everywhere else a bug degrades to a missed mark (safe).
-pub(super) fn range_proven_ops(func: &crate::chunk::Function) -> Vec<bool> {
+pub(super) fn range_proven_ops(
+    func: &crate::chunk::Function,
+    depth_at: Option<&[Option<usize>]>,
+) -> Vec<bool> {
     let code = &func.chunk.code;
     let n = code.len();
     let reach = reachable(code);
@@ -355,9 +374,26 @@ pub(super) fn range_proven_ops(func: &crate::chunk::Function) -> Vec<bool> {
     //  - slot `s`'s entry-prefix initializer is a const int ≥ 0 (see `entry_prefix_const_inits`);
     //  - every reachable `SetLocal(s)` writer is a PROVEN induction increment (`proven[w-1]` — the
     //    AddI pass above), so `s` only ever grows and (per that proof) never overflows;
-    //    zero writers is also fine (a constant slot).
+    //    zero writers is also fine (a constant slot);
+    //  - the slot is never popped after the prefix: the operand stack stays deeper than `s` at every
+    //    reachable op past the prefix (`depth_at`, the analyze walk's per-op depth). A declaration
+    //    initializes its position by a bare PUSH, not a `SetLocal`, so once a block-scoped local dies
+    //    a later declaration can reuse its position with a value neither check above sees (`{ int a
+    //    = 0; … } int b = n - 10; b % 4` printed 1 for -3: JIT-MOD-BAND-SLOT-REUSE, 2026-12-09).
+    //    Without `depth_at` (a structural unit test) no `RemI` is proven.
     // Any miss degrades to the checked `srem` path (safe).
     let inits = entry_prefix_const_inits(func, &reach);
+    let prefix_end = {
+        let is_leader = leaders(code, &reach, &func.chunk.consts);
+        (1..n).find(|&ip| is_leader[ip]).unwrap_or(n)
+    };
+    let slot_never_popped = |s: usize| -> bool {
+        let Some(depths) = depth_at else {
+            return false;
+        };
+        (prefix_end..n)
+            .all(|ip| !reach[ip] || matches!(depths.get(ip).copied().flatten(), Some(d) if d > s))
+    };
     for k in 0..n {
         if !reach[k] || !matches!(code[k], Op::RemI) || k < 2 {
             continue;
@@ -379,7 +415,7 @@ pub(super) fn range_proven_ops(func: &crate::chunk::Function) -> Vec<bool> {
             !(reach[ip] && matches!(op, Op::SetLocal(t) if *t == s))
                 || (ip >= 1 && matches!(code[ip - 1], Op::AddI) && proven[ip - 1])
         });
-        if writers_ok {
+        if writers_ok && slot_never_popped(s) {
             proven[k] = true;
         }
     }
@@ -786,6 +822,7 @@ pub(super) fn unboxed_analyze(
     info: &UbGraphInfo,
     disc: &mut UbDiscovery,
 ) -> Result<UbAnalysis, JitError> {
+    info.placeholder_read.set(false);
     let code = &program.functions[func_idx].chunk.code;
     let consts = &program.functions[func_idx].chunk.consts;
     let n = code.len();
@@ -1477,10 +1514,16 @@ pub(super) fn unboxed_analyze(
                     kinds.pop();
                     kinds.push(Kind::Float);
                 }
-                Op::Neg => {
-                    kinds.pop();
-                    kinds.push(Kind::Int);
-                }
+                // Int or float negation, by the operand's kind; an operand of any other kind is not
+                // provably numeric here, so the function declines (JIT-NEG-FLOAT-AS-INT).
+                Op::Neg => match kinds.pop() {
+                    Some(k @ (Kind::Int | Kind::Float)) => kinds.push(k),
+                    other => {
+                        return Err(JitError::Unsupported(format!(
+                            "unboxed: `Neg` on a {other:?} operand"
+                        )))
+                    }
+                },
                 Op::Not => {
                     kinds.pop();
                     kinds.push(Kind::Bool);
@@ -1828,7 +1871,7 @@ pub(super) fn unboxed_analyze(
                     // whole objalloc/methodcall graphs — a 60-85x regression the ratchet
                     // caught).
                     sig.reverse(); // popped last-arg-first; record declaration order
-                    disc.call_sigs.push((*callee, sig));
+                    disc.call_sigs.push((*callee, info.provisional_sig(sig)));
                     kinds.push(info.ret_of(*callee));
                 }
                 // Object vertical: flat arena instances + static field offsets + statically-
@@ -2078,7 +2121,7 @@ pub(super) fn unboxed_analyze(
                     };
                     sig.push(Kind::Inst(c, recv_own)); // slot 0 = `this`
                     sig.reverse(); // popped last-arg-first; record declaration order
-                    disc.call_sigs.push((target, sig));
+                    disc.call_sigs.push((target, info.provisional_sig(sig)));
                     kinds.push(info.ret_of(target));
                 }
                 Op::Jump(t) => {

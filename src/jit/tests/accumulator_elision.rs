@@ -11,7 +11,7 @@ use super::*;
 fn acc_elision(program: &BytecodeProgram, name: &str) -> Option<super::AccElision> {
     let f = func_index(program, name);
     let func = &program.functions[f];
-    let base = super::range_proven_ops(func);
+    let base = super::range_proven_ops(func, None);
     super::accumulator_elision(func, &base)
 }
 

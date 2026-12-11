@@ -358,6 +358,12 @@ pub(crate) fn is_string_type(ty: &Type) -> bool {
     matches!(ty, Type::Named { name, args, .. } if args.is_empty() && name.as_str() == "string")
 }
 
+/// Is this param's DECLARED type exactly `int`? The recognizer behind `Function::int_params`, read by
+/// the unboxed JIT to type a bare-param `Neg` operand. Sibling of [`is_string_type`].
+pub(crate) fn is_int_type(ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, args, .. } if args.is_empty() && name.as_str() == "int")
+}
+
 fn resolve_cty(ty: &Type) -> CTy {
     match ty {
         Type::Named { name, args, .. } => match name.as_str() {

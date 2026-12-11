@@ -14,7 +14,6 @@ mod clone;
 mod concat;
 mod ec;
 mod enums;
-mod fault_exit;
 mod index_lists;
 mod list_contains;
 mod make_seq;
@@ -32,7 +31,6 @@ use clone::*;
 use concat::*;
 use ec::*;
 use enums::*;
-use fault_exit::*;
 use index_lists::*;
 use make_seq::*;
 use objects::*;
@@ -113,10 +111,7 @@ pub(super) fn build_body_unboxed(
     //     If NO, the sticky flag + its back-edge/Return checks are dead → omit them. What that saves is
     //     the PER-OP `sadd_overflow`+`uextend`+`bor` at each proven site (10.00 → 7.01 Ir/iter on
     //     `floatloop`); the loop-carried PHI costs ZERO — `opt_level=speed`, not `none` (DEC-429).
-    //   `needs_fault_exit` — is there ANY path to the shared fault-exit (a sticky redo, OR a `DivI`/
-    //     `RemI`/`Call` per-op fault branch)? If NO, don't create the block at all (an unreferenced,
-    //     never-jumped-to block would be a dangling exit — avoid it).
-    let mut proven_ops = range_proven_ops(func);
+    let mut proven_ops = range_proven_ops(func, Some(depth_at.as_slice()));
     // Task 9: the accumulator interval pass may prove MORE ops (bounded accumulator adds,
     // counter-affine SubI/MulI, expression-dividend RemI-by-pow2) and may require ENTRY
     // GUARDS (`param > G` ⇒ code-5 decline to the VM — the specialization precondition).
@@ -143,13 +138,6 @@ pub(super) fn build_body_unboxed(
             .iter()
             .enumerate()
             .any(|(ip, op)| reach[ip] && speculated(op) && !proven_ops[ip]);
-    // Every op that may branch to the shared fault-exit block: `fault_exit::counts_fault_exit`.
-    let needs_fault_exit = needs_sticky
-        || !entry_guards.is_empty()
-        || code
-            .iter()
-            .enumerate()
-            .any(|(ip, op)| reach[ip] && counts_fault_exit(op));
 
     let mut fbctx = FunctionBuilderContext::new();
     let mut b = FunctionBuilder::new(&mut cl_ctx.func, &mut fbctx);
@@ -282,21 +270,19 @@ pub(super) fn build_body_unboxed(
     }
     let start = blocks[0].expect("ip 0 is always a leader");
 
-    // Shared fault-exit: takes the fault code as a block param, returns (0, code). Created only when a
-    // fault path exists (a sticky redo, or a div/rem/call per-op branch); otherwise there is nothing to
-    // jump to it and creating it would leave a dangling block.
-    let fault_exit = if needs_fault_exit {
-        let fx = b.create_block();
-        b.append_block_param(fx, types::I64);
-        Some(fx)
-    } else {
-        None
-    };
+    // Shared fault-exit: takes the fault code as a block param, returns (0, code). Created for EVERY
+    // function. It used to be created only when a hand-kept op list (`counts_fault_exit`) said some
+    // op branches to it, and the list drifted from the emit arms: a map write on a moved param and a
+    // borrowed-string `Return` call `fault_if` with no block, and `phg run` panicked
+    // (JIT-FAULT-EXIT-OPLIST, deep review 2026-12-09). A block nothing jumps to is terminated below
+    // and removed by `opt_level=speed`, which the list's own over-counts already relied on.
+    let fault_exit = b.create_block();
+    b.append_block_param(fault_exit, types::I64);
 
     // Task 9 entry guards: `param > G` fails the elision precondition — decline the whole
     // call with code 5 (redo on the VM: correct, just unspecialized for out-of-range bounds).
     for &(slot, gmax) in &entry_guards {
-        let fx = fault_exit.expect("entry guards imply needs_fault_exit");
+        let fx = fault_exit;
         let v = b.use_var(vars[slot]);
         let over = b.ins().icmp_imm_s(IntCC::SignedGreaterThan, v, gmax);
         let cv = b.ins().iconst(types::I64, 5);
@@ -1450,7 +1436,7 @@ pub(super) fn build_body_unboxed(
             // to the shared fault-exit as code 5 — the VM redo reproduces the exact canonical
             // message (Invariant 2). A terminator: no fall-through.
             Op::Fault(_) => {
-                let fx = fault_exit.expect("Fault requires a fault-exit block (needs_fault_exit)");
+                let fx = fault_exit;
                 let five = b.ins().iconst(types::I64, 5);
                 b.ins().jump(fx, &[five.into()]);
                 current = None;
@@ -1599,14 +1585,11 @@ pub(super) fn build_body_unboxed(
         }
     }
 
-    // Fault-exit (shared): return (0, code). Only emitted when a fault path actually targets it (else it
-    // was never created — see `needs_fault_exit`).
-    if let Some(fx) = fault_exit {
-        b.switch_to_block(fx);
-        let code_param = b.block_params(fx)[0];
-        let zero = b.ins().iconst(types::I64, 0);
-        b.ins().return_(&[zero, code_param]);
-    }
+    // Fault-exit (shared): return (0, code).
+    b.switch_to_block(fault_exit);
+    let code_param = b.block_params(fault_exit)[0];
+    let zero = b.ins().iconst(types::I64, 0);
+    b.ins().return_(&[zero, code_param]);
 
     b.seal_all_blocks();
     let frontend_config = module.target_config();

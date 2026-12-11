@@ -227,6 +227,15 @@ pub(super) fn accumulator_elision(
     }
 
     // ---- Header guard bound of the OUTER loop: const or never-written param ---------------
+    // The envelope proof bounds the trip count by `G`, which only `counter < G` (init >= 0)
+    // gives: `>=`, `>` and `!=` guards are unbounded, so the outer guard must be exactly
+    // `GetLocal; bound; Lt; JumpIfFalse(past e)`, as the inner recognizer above and the base
+    // pass (`analyze`'s `RemI` proof) require (JIT-RANGEACC-GUARD-ANY-CMP, deep review 2026-12-09).
+    if !matches!(code.get(h + 2), Some(Op::Lt))
+        || !matches!(code.get(h + 3), Some(Op::JumpIfFalse(t)) if *t > e)
+    {
+        return None;
+    }
     let mut guard_slot: Option<usize> = None;
     let const_limit: Option<i64> = match code[h + 1] {
         Op::Const(ci) => match func.chunk.consts.get(ci) {

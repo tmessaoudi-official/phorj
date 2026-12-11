@@ -213,7 +213,10 @@ per-op (the "ovf-spec" slice). Correctness rests on a coupling invariant, the sa
 - **Every faulting op in the unboxed subset must either OR its fault condition into `sticky` (for
   non-trapping ops — arith overflow, `ineg` of `MIN`) or branch to the shared fault-exit with code 5
   (for hardware-trapping ops — `sdiv`/`srem` zero and `MIN/-1`, and the `Op::Call` depth cap).** At
-  every loop **back-edge** AND every `Return`, `sticky != 0` ⇒ exit code 5.
+  every loop **back-edge**, every `Return` AND **before every user-function call** (`emit_call_to`:
+  `Call`, `CallValue`, `CallMethod`, the HOF per-element calls), `sticky != 0` ⇒ exit code 5. The call
+  check was added 2026-12-09 (JIT-CALL-BEFORE-STICKY-CHECK): a wrapped argument reached a callee that
+  starts with its own clear sticky and looped ~4.6e18 times where the VM faults.
 - Code 5 = "redo on VM": `run_unboxed` maps it to `JitRun::Fault(REDO_ON_VM)`; the b3b `Op::Call` hook
   (`src/vm/exec.rs`) re-runs the callee on the VM, whose per-op CHECKED arithmetic is the single
   source of fault truth (renders the exact, correctly-ordered fault + line). The unboxed path never

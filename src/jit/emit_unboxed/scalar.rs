@@ -157,7 +157,20 @@ pub(super) fn arm_neg(
     kinds: &mut Vec<Kind>,
     unchecked: bool,
 ) -> Result<(), JitError> {
-    let (av, _) = ub_pop(b, vars, fvars, kinds)?;
+    let (av, k) = ub_pop(b, vars, fvars, kinds)?;
+    match k {
+        // Float negation is total (no overflow), so it takes no sticky (JIT-NEG-FLOAT-AS-INT).
+        Kind::Float => {
+            let res = b.ins().fneg(av);
+            return ub_push(b, vars, fvars, kinds, res, Kind::Float);
+        }
+        Kind::Int => {}
+        other => {
+            return Err(JitError::Codegen(format!(
+                "unboxed: `Neg` on a {other:?} operand (analyze admits only Int and Float)"
+            )))
+        }
+    }
     if !unchecked {
         let imin = b.ins().iconst(types::I64, i64::MIN);
         let is_min = b.ins().icmp(IntCC::Equal, av, imin);

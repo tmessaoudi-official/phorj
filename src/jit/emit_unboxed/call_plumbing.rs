@@ -141,6 +141,11 @@ pub(super) fn pop_call_args(
             // the kind, never off the word. Nothing is allocated, cloned or freed, so this crosses
             // no ownership boundary.
             Kind::Fn(_) => v,
+            // Every ABI param is one i64 word, so a float crosses as its bits (the callee's entry
+            // bitcasts it back, and a float RETURN takes the same path in `emit_call_to`). Passing the
+            // raw f64 failed the verifier for every float the caller computed (`h(g(y))`), so such a
+            // graph never compiled (JIT-FIXPOINT-PLACEHOLDER-INT, deep review 2026-12-09).
+            Kind::Float => b.ins().bitcast(types::I64, MemFlagsData::new(), v),
             k if k.is_handle() || k == Kind::EnumInt => {
                 return Err(JitError::Unsupported(
                     "unboxed: handle/enum argument to Call (deferred)".to_string(),
@@ -209,6 +214,15 @@ pub(super) fn emit_call_to(
         .copied()
         .flatten()
         .ok_or_else(|| JitError::Codegen(format!("unboxed: call to uncompiled fn {callee}")))?;
+    // Pending speculation is flushed BEFORE the call: an argument may be a wrapped (overflowed)
+    // value the VM never produced, and the callee starts with its own clear sticky, so it would
+    // run on it (an unbounded loop where the VM faults: JIT-CALL-BEFORE-STICKY-CHECK, deep review
+    // 2026-12-09). T-13: sticky is checked at every back-edge, every Return AND every call. Every
+    // user-function call (Call, CallValue, CallMethod, the HOF per-element calls) comes here.
+    if let Some(sv) = ec.sticky {
+        let s = b.use_var(sv);
+        ec.fault_if(b, s, 5);
+    }
     let dmax = b.ins().iconst(types::I64, MAX_CALL_DEPTH as i64);
     let too_deep = b.ins().icmp(IntCC::SignedGreaterThanOrEqual, depth, dmax);
     ec.fault_if(b, too_deep, 5); // ovf-spec: stack-overflow → redo on VM (code 5)
@@ -221,10 +235,7 @@ pub(super) fn emit_call_to(
     let results = b.inst_results(call);
     let (value, ccode) = (results[0], results[1]);
     let cont = b.create_block();
-    // A `Call`/`CallValue` is in the `needs_fault_exit` set, so `fault_exit` is `Some` here.
-    let fx = ec
-        .fault_exit
-        .expect("Call requires a fault-exit block (needs_fault_exit)");
+    let fx = ec.fault_exit;
     match throwing {
         // Non-throwing graph: code 0 or 5 only — the 2-way fast dispatch.
         None => {

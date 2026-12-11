@@ -182,6 +182,12 @@ pub struct Function {
     /// internal callees derive Str kinds from the call-site fixpoint, so seeding them here would
     /// clobber a proven-Owned arg ([R2-B6]). Interp/VM/transpiler ignore it. Empty ⇒ none.
     pub str_params: Vec<bool>,
+    /// `true` per frame slot whose DECLARED param type is exactly `int`. Slot-aligned exactly like
+    /// [`Self::dyn_params`] (method slot 0 `this` is `false`; lambdas record none). Compiler-stamped
+    /// checker fact, read ONLY by the unboxed JIT's provenance pre-pass: `Op::Neg` is emitted for int
+    /// AND float operands, so a bare-param `-x` proves the slot `Int` only when the declaration says
+    /// so (JIT-NEG-FLOAT-AS-INT, 2026-12-09). Interp/VM/transpiler ignore it. Empty => none.
+    pub int_params: Vec<bool>,
     pub chunk: Chunk,
 }
 

@@ -6,6 +6,34 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — eight JIT defects from the deep review (JIT-* rows of defect queue § E)
+
+The default engine runs hot functions through the unboxed JIT, and eight shapes gave it a different answer from
+`--no-jit` or crashed it. Each now agrees with the VM (`src/jit/tests/review_jit_defects.rs`, one test per shape,
+each red before its fix):
+
+- `-x` on a `float` (a param, a local or a loop-carried value) read the float's bits as an int or panicked:
+  `Op::Neg` serves both kinds, so the JIT keeps the operand kind and emits `fneg` for a float. A bare param is
+  proven `int` by `-x` only when it is declared `int` (new compiler stamp `Function::int_params`).
+- A `float`, `bool` or `string` enum payload printed as a number: a param feeding a variant constructor is no
+  longer assumed `int` unless it is declared `int`.
+- A float call result passed on to another function panicked: a call signature recorded while a callee's return
+  was still the fixpoint's placeholder is recorded as unknown, and the fixpoint refuses a union it invented. Behind
+  that, a float call result passed straight into another call (`g(g(y))`) went as a raw `f64` where the ABI word
+  is an `i64`; the verifier refused the function, so every such graph ran on the VM. It now crosses as its bits
+  and compiles.
+- `-7 % 4` gave 1 when the dividend's slot was a block-scoped local reused by another: the power-of-two
+  remainder proof now also requires the slot never freed after the entry prefix.
+- A map write on a param, or returning a borrowed string param, panicked: the hand-kept list of ops that need a
+  fault-exit block missed them. The list is gone; every function has the block.
+- An argument that overflowed must fault, but the JIT called the function first (a recursive one hung): the
+  overflow flag is now checked before every user-function call (`docs/INVARIANTS.md` T-13).
+- An accumulator loop guarded by `>=`, `>` or `!=` had its overflow checks removed and hung: only a `<` guard
+  bounds the trip count.
+- More than 4096 short string constants in one graph panicked: such a graph is declined and runs on the VM.
+
+Found by the 2026-12-09 deep review (seven P0, one P1).
+
 ### Fixed — a rewritten call site keeps its filled and packed arguments (UFCS-REPLACEMENT-IS-A-STALE-CLONE)
 
 The combined call-rewrite map (UFCS, converting casts, member-imported functions, overload selectors,

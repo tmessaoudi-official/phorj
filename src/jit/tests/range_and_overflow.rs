@@ -16,7 +16,7 @@ use super::*;
 /// How many `AddI` ops the range analysis proves as no-overflow induction increments in `name`.
 fn proven_count(program: &BytecodeProgram, name: &str) -> usize {
     let f = func_index(program, name);
-    super::range_proven_ops(&program.functions[f])
+    super::range_proven_ops(&program.functions[f], None)
         .iter()
         .filter(|&&p| p)
         .count()

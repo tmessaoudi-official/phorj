@@ -140,6 +140,7 @@ impl Compiler<'_> {
             // functions/methods; a lambda union param stays Unknown — fail-closed decline).
             dyn_params: Vec::new(),
             str_params: Vec::new(),
+            int_params: Vec::new(),
             chunk: sub.chunk,
         };
         self.extra_functions.push(lambda_fn);

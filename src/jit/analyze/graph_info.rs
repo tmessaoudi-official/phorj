@@ -45,6 +45,14 @@ pub(in crate::jit) struct UbGraphInfo {
     /// shape. [DEC-333 R2-safety-F5 / R4-corr-2]
     #[allow(dead_code)] // read by the 5b Json-ADT arms; kept dead until they land.
     pub(in crate::jit) canonical_json: Option<u32>,
+    /// Set by [`Self::ret_of`] when it answers the `Int` PLACEHOLDER (the callee's return kind is
+    /// not resolved yet). A walk resets it at its start; once it is set, a call sig the walk
+    /// records may carry the placeholder as if it were a real `Int` (`h(g(y))` with `g` a float
+    /// function not analyzed yet), so [`Self::provisional_sig`] lowers its `Int` cells to the
+    /// join's bottom and the next round, with `g` resolved, records the real kind. Without it the
+    /// placeholder joined the real `Float` into a union param the checker never typed, and
+    /// `phg run` panicked (JIT-FIXPOINT-PLACEHOLDER-INT, deep review 2026-12-09).
+    pub(in crate::jit) placeholder_read: std::cell::Cell<bool>,
 }
 
 impl UbGraphInfo {
@@ -62,6 +70,7 @@ impl UbGraphInfo {
             thrown_class: None,
             entry_idx,
             canonical_json,
+            placeholder_read: std::cell::Cell::new(false),
         }
     }
     /// The kind a `GetField` of ctor-push-position `j` on class `c` yields (`None` = the
@@ -76,7 +85,21 @@ impl UbGraphInfo {
             .get(callee)
             .copied()
             .flatten()
-            .unwrap_or(Kind::Int)
+            .unwrap_or_else(|| {
+                self.placeholder_read.set(true);
+                Kind::Int
+            })
+    }
+    /// A call sig as the walk may record it: unchanged unless the walk has read a placeholder
+    /// return, in which case every `Int` cell becomes `Unknown` (see [`Self::placeholder_read`]).
+    /// A genuine `Int` is only delayed one round: the join keeps `Int` over `Unknown`.
+    pub(in crate::jit) fn provisional_sig(&self, sig: Vec<Kind>) -> Vec<Kind> {
+        if !self.placeholder_read.get() {
+            return sig;
+        }
+        sig.into_iter()
+            .map(|k| if k == Kind::Int { Kind::Unknown } else { k })
+            .collect()
     }
     /// Effective param kinds for `func_idx`: the usage-proven seeds, with a method body's
     /// slot 0 overridden to its receiver class (`this` arrives as a BORROWED instance handle)

@@ -180,7 +180,7 @@ pub(super) fn collect_functions_unboxed(
                 // No handles, no float, no fault, no call.
                 Op::CallNative(id, 1) if unboxed_native_is_math_sign(*id) => {}
                 // `Math.abs(int): int` — pure scalar abs with an `i64::MIN` fault guard (code 5).
-                // No handles, no float. `CallNative(..)` already forces `needs_fault_exit`, so the
+                // No handles, no float. Every function has the shared fault-exit block, so the
                 // guard's `fault_if` has its block; sets no other eligibility flags.
                 Op::CallNative(id, 1) if unboxed_native_is_math_abs(*id) => {}
                 Op::AddI
@@ -385,6 +385,22 @@ pub(super) fn resolve_unboxed_graph(
                                 "unboxed: conflicting call argument kinds (deferred)".to_string(),
                             ));
                         };
+                        // A `Dyn` the join BUILT (neither side was `Dyn`) is sound only at a param
+                        // the checker declared a union (`dyn_params`). Anywhere else two scalar
+                        // families meeting is a fixpoint artifact (JIT-FIXPOINT-PLACEHOLDER-INT):
+                        // decline rather than compile a union the program never had.
+                        let dyn_params = &program.functions[callee].dyn_params;
+                        let invented = joined.iter().enumerate().any(|(i, k)| {
+                            *k == Kind::Dyn
+                                && prev.get(i) != Some(&Kind::Dyn)
+                                && sig.get(i) != Some(&Kind::Dyn)
+                                && !dyn_params.get(i).copied().unwrap_or(false)
+                        });
+                        if invented {
+                            return Err(JitError::Unsupported(format!(
+                                "unboxed: call argument kinds {prev:?} vs {sig:?} meet at a param not declared a union"
+                            )));
+                        }
                         if &joined != prev {
                             info.param_over[callee] = Some(joined);
                             changed = true;

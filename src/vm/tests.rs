@@ -11,6 +11,20 @@ pub(super) fn compile_source(src: &str) -> BytecodeProgram {
     crate::compiler::compile(&checked).unwrap()
 }
 
+/// A plain (non-closure, checked-arithmetic, no typed-param stamps) function around `chunk`.
+fn plain_fn(name: &str, arity: usize, chunk: crate::chunk::Chunk) -> Function {
+    Function {
+        name: name.into(),
+        arity,
+        n_captures: 0,
+        dyn_params: Vec::new(),
+        str_params: Vec::new(),
+        int_params: Vec::new(),
+        unchecked: false,
+        chunk,
+    }
+}
+
 #[test]
 fn vm_fault_carries_call_stack() {
     let program = compile_source(
@@ -115,16 +129,7 @@ fn term(c: &mut Chunk) {
 /// string so the existing `.contains(...)` assertions on fault bodies keep working.
 fn run_chunk(chunk: Chunk) -> Result<String, String> {
     let program = BytecodeProgram {
-        functions: vec![Function {
-            name: "main".into(),
-            arity: 0,
-            n_captures: 0,
-            dyn_params: Vec::new(),
-            str_params: Vec::new(),
-
-            unchecked: false,
-            chunk,
-        }],
+        functions: vec![plain_fn("main", 0, chunk)],
         main: 0,
         main_is_static: false,
         main_params: 0,
@@ -345,28 +350,7 @@ fn call_runs_a_second_function_and_returns() {
     f.emit(Op::Return, 1);
 
     let program = BytecodeProgram {
-        functions: vec![
-            Function {
-                name: "main".into(),
-                arity: 0,
-                n_captures: 0,
-                dyn_params: Vec::new(),
-                str_params: Vec::new(),
-
-                unchecked: false,
-                chunk: m,
-            },
-            Function {
-                name: "f".into(),
-                arity: 1,
-                n_captures: 0,
-                dyn_params: Vec::new(),
-                str_params: Vec::new(),
-
-                unchecked: false,
-                chunk: f,
-            },
-        ],
+        functions: vec![plain_fn("main", 0, m), plain_fn("f", 1, f)],
         main: 0,
         main_is_static: false,
         main_params: 0,
@@ -403,16 +387,7 @@ fn make_enum_then_match_tag_and_get_field() {
     c.emit(Op::CallNative(crate::native::CONSOLE_PRINTLN, 1), 1);
     term(&mut c);
     let program = BytecodeProgram {
-        functions: vec![Function {
-            name: "main".into(),
-            arity: 0,
-            n_captures: 0,
-            dyn_params: Vec::new(),
-            str_params: Vec::new(),
-
-            unchecked: false,
-            chunk: c,
-        }],
+        functions: vec![plain_fn("main", 0, c)],
         main: 0,
         main_is_static: false,
         main_params: 0,
@@ -446,16 +421,7 @@ fn match_tag_is_false_for_a_different_variant() {
     c.emit(Op::CallNative(crate::native::CONSOLE_PRINTLN, 1), 1);
     term(&mut c);
     let program = BytecodeProgram {
-        functions: vec![Function {
-            name: "main".into(),
-            arity: 0,
-            n_captures: 0,
-            dyn_params: Vec::new(),
-            str_params: Vec::new(),
-
-            unchecked: false,
-            chunk: c,
-        }],
+        functions: vec![plain_fn("main", 0, c)],
         main: 0,
         main_is_static: false,
         main_params: 0,
@@ -501,16 +467,7 @@ fn make_instance_then_get_field() {
     c.emit(Op::CallNative(crate::native::CONSOLE_PRINTLN, 1), 1);
     term(&mut c);
     let program = BytecodeProgram {
-        functions: vec![Function {
-            name: "main".into(),
-            arity: 0,
-            n_captures: 0,
-            dyn_params: Vec::new(),
-            str_params: Vec::new(),
-
-            unchecked: false,
-            chunk: c,
-        }],
+        functions: vec![plain_fn("main", 0, c)],
         main: 0,
         main_is_static: false,
         main_params: 0,
@@ -543,16 +500,7 @@ fn get_field_absent_faults_like_interpreter() {
     c.emit(Op::CallNative(crate::native::CONSOLE_PRINTLN, 1), 1);
     term(&mut c);
     let program = BytecodeProgram {
-        functions: vec![Function {
-            name: "main".into(),
-            arity: 0,
-            n_captures: 0,
-            dyn_params: Vec::new(),
-            str_params: Vec::new(),
-
-            unchecked: false,
-            chunk: c,
-        }],
+        functions: vec![plain_fn("main", 0, c)],
         main: 0,
         main_is_static: false,
         main_params: 0,

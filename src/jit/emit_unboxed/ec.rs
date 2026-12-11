@@ -16,20 +16,16 @@ pub(super) struct Ec {
     /// `notrap + can_move` flags for loads of RUN-INVARIANT `UbCtx` header fields (arena base @0,
     /// free-stack @8, capacity @32 — never stored; mutable `free_top` @16 / `bump` @24 keep defaults).
     pub(super) stable: MemFlagsData,
-    /// The shared fault-exit block (`Some` iff `needs_fault_exit`).
-    pub(super) fault_exit: Option<Block>,
+    /// The shared fault-exit block (created for every function).
+    pub(super) fault_exit: Block,
     /// The speculation sticky Variable (`Some` iff `needs_sticky`).
     pub(super) sticky: Option<Variable>,
 }
 
 impl Ec {
     /// Emit "if `flag` (i8, nonzero) then fault with `code` else continue in a fresh block".
-    /// Only ever called on a path that needs the fault-exit (div/rem/call/depth or a sticky
-    /// redo), so `fault_exit` is guaranteed `Some` here (`needs_fault_exit`).
     pub(super) fn fault_if(&self, b: &mut FunctionBuilder, flag: ClValue, code: i64) {
-        let fx = self
-            .fault_exit
-            .expect("fault_if requires a fault-exit block (needs_fault_exit)");
+        let fx = self.fault_exit;
         let cv = b.ins().iconst(types::I64, code);
         let cont = b.create_block();
         b.ins().brif(flag, fx, &[cv.into()], cont, &[]);

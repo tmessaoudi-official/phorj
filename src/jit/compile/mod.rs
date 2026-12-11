@@ -248,6 +248,20 @@ impl Compiled {
                 }
             }
         }
+        // Each short string const is pinned in its own arena slot for the whole run, so a graph
+        // with more of them than the arena holds indexed past its end (4097 consts: a panic,
+        // JIT-STRCONST-SLOT-PANIC, deep review 2026-12-09). Keep at least half the arena for
+        // run-time strings and run anything larger on the VM.
+        let short_consts = const_handles
+            .iter()
+            .filter(|v| matches!(v, Value::Str(s) if s.len() <= crate::phstr::INLINE_CAP))
+            .count();
+        if short_consts > crate::jit::handles::UB_SLOT_CAP / 2 {
+            return Err(JitError::Unsupported(format!(
+                "unboxed: {short_consts} short string constants exceed the arena budget ({})",
+                crate::jit::handles::UB_SLOT_CAP / 2
+            )));
+        }
         let compile_handles = UbCtx::const_compile_handles(&const_handles);
         let const_map: std::collections::HashMap<(usize, usize), i64> = const_positions
             .into_iter()
@@ -347,7 +361,7 @@ impl Compiled {
             cl_ctx.set_disasm(want_disasm);
             module
                 .define_function(func_ids[fi].expect("declared above"), &mut cl_ctx)
-                .map_err(|e| JitError::Codegen(format!("define unboxed fn {fi}: {e}")))?;
+                .map_err(|e| JitError::Codegen(format!("define unboxed fn {fi}: {e:?}")))?;
             if want_disasm {
                 if let Some(code) = cl_ctx.compiled_code() {
                     eprintln!(
