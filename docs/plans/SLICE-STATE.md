@@ -626,11 +626,12 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | R9-H-4 RUNWITH-TIMEOUT | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth H-4 | P1; re-probe owed | by rule 1's letter (a hang; row 9 graded it P2: Conflicts, item 1): the `Process.runWith` timeout is not enforced while a grandchild holds the pipes. |
 | R9-H-5 SERVE-SHUTDOWN | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth H-5 | P2; re-probe owed | one idle keep-alive client holds `phg serve` shutdown and a second Ctrl-C does not hard-kill; whether it ever ends on its own was not recorded. |
 
-**C. Security (5)**
+**C. Security (6)**
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
 | SERVE-SLOW-REQUEST-HOLDS-WORKER | KNOWN_ISSUES (found 2026-12-09 fixing SERVE-IDLE-KEEPALIVE-STARVATION); PENDING DEC-642 | P1 (proposed): a denial of service anyone can trigger; awaits a ruling — does not block | the framing has only a per-read timeout, so a client sending a byte inside each timeout holds its worker without a bound (measured: past 9 s at `--timeout 2`); an interim bound is DEC-642, removing the exposure is DEC-638's serving model. |
+| SERVER-PORT-TRUST | found 2026-12-10 building R6; PENDING DEC-690 | P1 (proposed): PHP-leg input trust, a PHP leg under adversarial input; awaits a ruling — does not block | class: PHP-leg input trust; file `src/transpile/runtime_php_http.rs` (DEC-645 form). |
 | `serve` raw header lines | KNOWN_ISSUES; PENDING DEC-568 | P1; awaits a ruling — does not block | DEC-568. |
 | DEP-ADVISORIES | KNOWN_ISSUES | P1 | by rule 1's letter (a security exposure). One advisory matters: `rsa` (a timing side channel), reached only through the non-default `mail` DKIM signer, with no patched release; `async-std` is never compiled. Conflicts, item 5. |
 | QA-N9 COOKIE-ATTRIBUTE-INJECTION | ground-prep row 8 (`/cross-check` Q4-16, reproduced 2026-11-16); not in KNOWN_ISSUES; DEC-581 RULED 2026-11-17 | P1 | DEC-581 RULED (reject, like `setrawcookie`): the constructor faults on `;` `,` space and tab in `value` and `cookiePath` on every leg; build queued, it blocks. `Http.Cookie` guards CR/LF/NUL only (DEC-363), so a `;` in `value` or `cookiePath` adds cookie attributes, identically on the VM, the tree-walker, `--no-jit` and the transpiled PHP; PHP's own API refuses (`setrawcookie`) or encodes (`setcookie`) it. The reproduction is kept out of this public file by the developer's ruling of 2026-11-16; browser handling not tested |
