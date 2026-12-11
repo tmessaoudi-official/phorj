@@ -18,8 +18,10 @@ same cores and with the same worker count.
 | `frankenphp` | 18083 | FrankenPHP worker mode, PHP 8.6, OPcache + JIT (`php/bench.ini`) | one PHP thread per worker, the script booted once (`php/worker-frankenphp.php`) | one PDO connection and statement per worker |
 | `fpm` | 18084 | nginx (`php/nginx.conf`) in front of php-fpm 8.6 (`php/fpm-pool.conf`), OPcache + JIT (`php/bench.ini`), the classic `php/index.php` | nginx keeps the client connections (one worker process per worker); a static pool of `WORKERS` php-fpm children, one request each at a time, reached over kept FastCGI connections | a persistent PDO connection per child; the statement is prepared per request (the script runs once per request) |
 
-Planned next (plan step 1): Swoole (its newest release, 6.3.1, caps PHP at 8.5, so it runs on
-8.5), RoadRunner, Rust `hyper`, and the Phorj route logic transpiled to PHP behind FrankenPHP (the bridge's cost).
+| `swoole` | 18085 | Swoole 6.3.1 on PHP 8.5 (its newest release caps PHP at 8.5.99), OPcache + JIT (`php/bench.ini`), `php/worker-swoole.php` | `WORKERS` processes in `SWOOLE_BASE` mode, each an event loop owning its connections | one PDO connection and statement per worker process |
+
+Planned next (plan step 1): RoadRunner, Rust `hyper`, and the Phorj route logic transpiled to PHP behind FrankenPHP
+(the bridge's cost).
 
 ## Run it
 
