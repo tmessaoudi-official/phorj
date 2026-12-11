@@ -644,9 +644,9 @@ arguments, so `Pair<string, decimal>` reads are loose too; (3) a decimal behind 
 ## STRING-EQ-INT-STRING-UNION — an `int | string` holding `10` and `"10"` compares equal on the PHP leg (found by the round-6 safety lens; DEC-557 trade-off)
 
 `__phorj_eq` compares an int and a string as `(string)$a === (string)$b`, because PHP turns an integer-like string map KEY into an int (`STRING-EQ-MAP-KEY`) and a key read back through an unresolved operand must still equal its string. The same branch also equates a genuine `int` with a genuine `string` reached through `int | string`: `same(int | string a, int | string b)` with `10` and `"10"` is `false` natively and `true` in the transpiled PHP. It is a trade between two rare cases, not a bug in either; PENDING a developer ruling (narrowing the branch re-opens the map-key case). Before DEC-557 the loose `==` gave the same wrong answer. The structural fix is a distinguishable decimal carrier in PHP (a separate
-large slice). The LIFTER half is open: PHP loose `==` still lifts to strict `==` (scout row 4l-b9). PENDING (not ruled):
-whether this is a third Invariant-1 exception — the "exactly TWO" count in CLAUDE.md, README and the decimal-`<` entry
-below is deliberately left unchanged until the developer rules.
+large slice). The LIFTER half is open: PHP loose `==` still lifts to strict `==` (scout row 4l-b9). RULED 2026-12-10 (DEC-672): not
+an exception: the transpiler will mark map-key values and cast only those, and the helper's int-vs-string branch goes
+strict (queue entry STRING-EQ-INT-STRING-UNION).
 
 ## STRING-EQ-MAP-KEY — `==` on a string now survives PHP's integer-key coercion (DEC-557, 2026-10-02)
 
