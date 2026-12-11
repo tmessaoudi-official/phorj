@@ -74,9 +74,16 @@ impl Checker {
             }
             let hint = if owner == *class && name == *field {
                 "a static cannot read its own value while it is being initialized".to_string()
-            } else if owner == *class && !own.contains(&(class.as_str(), field.as_str())) {
+            } else if owner == *class
+                && !own.contains(&(class.as_str(), field.as_str()))
+                && own.contains(&(owner.as_str(), name.as_str()))
+            {
                 format!(
                     "a used trait's statics are set before the class's own, so `{field}` cannot read `{owner}.{name}`"
+                )
+            } else if owner == *class && !own.contains(&(class.as_str(), field.as_str())) {
+                format!(
+                    "a class's traits' statics are set in the order the class uses them, each trait's in declaration order: `{name}` is set after `{field}`"
                 )
             } else if owner == *class {
                 format!("declare `{name}` before `{field}`")

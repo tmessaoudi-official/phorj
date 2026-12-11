@@ -72,6 +72,17 @@ fn a_static_reading_an_available_static_is_accepted() {
 }
 
 #[test]
+fn a_stored_lambda_that_reads_a_later_static_checks_clean_and_is_called_after_the_inits() {
+    // The lambda body runs when `main` calls it, after every initializer: nothing to report.
+    let src = format!(
+        "{SEED}class B {{ static () => int y = function() => A.x; }} \
+         class A {{ static int x = seed(); }} \
+         function main(): int {{ var f = B.y; return f(); }}"
+    );
+    assert!(errors_of(&src).is_empty(), "{:?}", errors_of(&src));
+}
+
+#[test]
 fn a_trait_initializer_is_reported_once_for_all_its_users() {
     let src = format!(
         "{SEED}trait T {{ static int s = A.x; }} class U {{ use T; }} class V {{ use T; }} \
@@ -106,8 +117,27 @@ fn the_front_end_reports_it_with_a_hint_that_can_be_followed() {
         "{trait_reads_user}"
     );
     assert!(!trait_reads_user.contains("declare"), "{trait_reads_user}");
+    // Both statics come from used traits: the class's own are not involved, the `use` order is.
+    let trait_reads_trait = hint_of(
+        "trait T1 { static int s = U.t; } trait T2 { static int t = seed(); } \
+         class U { use T1; use T2; }",
+    );
+    assert!(
+        trait_reads_trait.contains("in the order the class uses them"),
+        "{trait_reads_trait}"
+    );
+    assert!(
+        !trait_reads_trait.contains("class's own"),
+        "{trait_reads_trait}"
+    );
     // No hint sends the read into a function: that read is not checked yet and prints `unit`.
-    for h in [&cross, &sibling, &own, &trait_reads_user] {
+    for h in [
+        &cross,
+        &sibling,
+        &own,
+        &trait_reads_user,
+        &trait_reads_trait,
+    ] {
         assert!(!h.contains("function"), "{h}");
     }
 }

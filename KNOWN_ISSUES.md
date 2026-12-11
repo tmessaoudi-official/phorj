@@ -425,8 +425,8 @@ INIT-CHAIN and STATIC-REDECL-TYPE.
    } class U { use T; }`, then `U.s + 1`: VM `expected int, found unit`, tree-walker `cannot apply Add to unit and int`,
    PHP `Typed static property U::$s must not be accessed before initialization`. The checker and the interpreter walked
    only classes' static initializers, and the VM evaluated the trait's once into an inert trait slot (a side effect
-   there printed on the VM only). `ast::static_runtime_inits` is now the one ordered list all three run — each class's
-   own non-literal statics, then each class's copy of its traits' — and the checker type-checks a trait's initializer
+   there printed on the VM only). `ast::static_runtime_inits` is now the one ordered list all three run — class by
+   class, its copy of its traits' non-literal statics, then its own — and the checker type-checks a trait's initializer
    (`a_trait_non_literal_static_initializer_runs_once_per_user`, `a_trait_static_initializer_is_type_checked`; example
    `guide/static-init.phg`). Close panel round 1: each class runs its traits' statics, then its own — the first cut ran
    every class's own first, so `class U { use T; static int own = U.s + 1; }` read the trait copy before it ran.
