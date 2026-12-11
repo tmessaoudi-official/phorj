@@ -303,6 +303,30 @@ fn a_nohup_program_keeps_hangup_ignored_and_dies_on_term() {
     }
 }
 
+/// PINNED, not endorsed (same entry): a script's `phg run … &` inherits SIGINT ignored, so a checkpoint
+/// installs nothing and a SIGTERM kills the program cold with no handler run.
+#[test]
+fn an_inherited_sigint_ignore_leaves_sigterm_killing() {
+    for leg in legs() {
+        let (child, d) = launch(
+            "intterm",
+            leg,
+            TIME,
+            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");",
+            "INT",
+        );
+        shell(&format!("kill -TERM {}", child.id()));
+        let (out, err, st) = finish(child, 60, "intterm");
+        assert_eq!(
+            st.signal(),
+            Some(15),
+            "{leg:?} status {st:?}\nstderr:\n{err}"
+        );
+        assert_eq!(out, "", "{leg:?} stdout");
+        cleanup(&d);
+    }
+}
+
 /// A program that never reaches a checkpoint keeps the default disposition: one SIGINT kills it by
 /// the signal, and no handler runs (DEC-497's disclosed consequence).
 #[test]

@@ -16,7 +16,9 @@ use std::sync::{Arc, OnceLock};
 static FLAG: OnceLock<Arc<AtomicBool>> = OnceLock::new();
 
 /// Where the install stands: nothing tried, a checkpoint found a disposition the parent chose
-/// (an inherited ignore: `nohup`, a script's `&`) and left it, or the handler is in.
+/// (an inherited ignore: `nohup`, a script's `&`) and left it, or the handler is in. `ctrlc` installs
+/// SIGINT, SIGTERM and SIGHUP together, so in `KEPT_PARENTS` none is caught and the other two still
+/// kill as before (INHERITED-IGNORE-DROPS-GRACEFUL-STOP, DEC-663 Q2, PENDING).
 static STATE: AtomicU8 = AtomicU8::new(UNTRIED);
 const UNTRIED: u8 = 0;
 const KEPT_PARENTS: u8 = 1;
@@ -54,8 +56,11 @@ pub fn install() {
 static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn install_with(overwrite: bool) {
-    if STATE.load(Ordering::SeqCst) == INSTALLED {
-        return;
+    // The fast path every later checkpoint takes, without the lock.
+    match STATE.load(Ordering::SeqCst) {
+        INSTALLED => return,
+        KEPT_PARENTS if !overwrite => return,
+        _ => {}
     }
     let _guard = INSTALL
         .lock()

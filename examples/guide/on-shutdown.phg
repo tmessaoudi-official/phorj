@@ -13,7 +13,9 @@ package Main;
 // `Runtime.isShuttingDown()`, so a loop can notice and return — and then the handlers run on the way
 // out. The first checkpoint (a `Time.sleep` that sleeps, or `isShuttingDown()`) installs the
 // signal handler. A program that never reaches one still hard-kills on Ctrl-C; one that did and then
-// stopped checking ignores the first Ctrl-C and exits 130 on the second (DEC-663, PENDING). The
+// stopped checking ignores the first Ctrl-C and exits 130 on the second (DEC-663, PENDING). If the
+// parent ignored one of SIGINT, SIGTERM, SIGHUP (`nohup`, a script's `&`), nothing is installed and
+// the others still hard-kill (INHERITED-IGNORE-DROPS-GRACEFUL-STOP, DEC-663). The
 // guarantee is cooperative, not pre-emptive, and that is stated rather than implied.
 //
 // **On the PHP leg**, handlers become `register_shutdown_function`, which covers exactly the
