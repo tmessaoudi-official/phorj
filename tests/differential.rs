@@ -694,6 +694,62 @@ function side(): int { Output.printLine("never"); return 1; }
     );
 }
 
+/// MATCH-EXPR-SCRUTINEE-REEVALUATED: a `match` in expression position whose arms need a test (type,
+/// variant, guard) lowers to PHP `match (true)`, which spliced the scrutinee into every arm's test and
+/// binding, so a side-effecting scrutinee ran once per arm tried on the PHP leg only. It is now bound
+/// once, in the `match` subject.
+#[test]
+fn an_expression_match_evaluates_its_scrutinee_once() {
+    agree_out_php(
+        r#"import Core.Output;
+function noisy(string tag): int | string { Output.printLine(tag); return "z"; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine(match (noisy("a")) { int i => "int {i}", string s => "string {s}" });
+    string t = "x" + match (noisy("b")) { int i => "{i}", string s => s };
+    Output.printLine(t);
+    int | string v = 4;
+    Output.printLine(match (v) { int i when i > 3 => "big", int i => "small", string s => s });
+}"#,
+        "a\nstring z\nb\nxz\nbig\n",
+        "expr_match_scrutinee_once",
+    );
+}
+
+/// TYPENAME-PRIMITIVE-UNION-NULL: `Reflection.typeName` of a union holding a primitive names the member the
+/// value belongs to on every leg. It used to ask for the runtime class, which a primitive has not: a
+/// `string`-typed call returned `null`, the native legs faulted on it and PHP printed an empty line.
+/// A union of one string-erased member (`decimal`) and no `string` names it precisely; `decimal | string`
+/// cannot tell a decimal from a string on PHP (both are PHP strings), so it gives the coarse `kind`
+/// ("string") on every leg until DEC-687 is ruled. The argument is evaluated once.
+#[test]
+fn type_name_of_a_union_names_the_member_the_value_belongs_to() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Reflection;
+class Box { }
+function a(bool b): int | string { if (b) { return 5; } return "s"; }
+function c(bool b): Box | int { if (b) { return new Box(); } return 7; }
+function d(bool b): decimal | int { if (b) { return 1.5d; } return 2; }
+function e(bool b): decimal | string { if (b) { return 1.5d; } return "x"; }
+function f(bool b): float | bool { if (b) { return 2.5; } return false; }
+function g(int n): (int | string)? { if (n == 0) { return null; } if (n == 1) { return 1; } return "t"; }
+function noisy(): int | string { Output.printLine("once"); return 3; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine("{Reflection.typeName(a(true))} {Reflection.typeName(a(false))}");
+    Output.printLine("{Reflection.typeName(c(true))} {Reflection.typeName(c(false))}");
+    Output.printLine("{Reflection.typeName(d(true))} {Reflection.typeName(d(false))}");
+    Output.printLine("{Reflection.typeName(e(true))} {Reflection.typeName(e(false))}");
+    Output.printLine("{Reflection.typeName(f(true))} {Reflection.typeName(f(false))}");
+    Output.printLine("{Reflection.typeName(g(0))} {Reflection.typeName(g(1))} {Reflection.typeName(g(2))}");
+    decimal p = 0.25d;
+    Output.printLine("{Reflection.typeName(p)}");
+    Output.printLine(Reflection.typeName(noisy()));
+}"#,
+        "int string\nBox int\ndecimal int\nstring string\nfloat bool\nnull int string\ndecimal\nonce\nint\n",
+        "type_name_union_member",
+    );
+}
+
 /// M-RT S6a — single inheritance: an inherited method, an overridden method (via a subclass ref),
 /// and dynamic dispatch (via a superclass-typed ref holding the subclass) all resolve identically on
 /// `run` and the VM. The interpreter walks the parent chain; the compiler pre-flattens the same

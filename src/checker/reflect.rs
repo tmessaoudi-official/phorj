@@ -84,8 +84,17 @@ impl Checker {
                     reflect_call(qual, "className", value.clone())
                 }
             }
-            // A union/intersection value is always a concrete instance → its runtime class.
-            Ty::Union(_) | Ty::Intersection(_) => reflect_call(qual, "className", value.clone()),
+            // An intersection value is always a concrete instance → its runtime class; so is a union
+            // of classes and interfaces only. A union holding a primitive is not (TYPENAME-PRIMITIVE-
+            // UNION-NULL: `className` of an `int` is `null`), so it names the member the value belongs to.
+            Ty::Intersection(_) => reflect_call(qual, "className", value.clone()),
+            Ty::Union(members) if members.iter().all(|m| matches!(m, Ty::Named(..))) => {
+                reflect_call(qual, "className", value.clone())
+            }
+            Ty::Union(members) => self.union_type_name(members, value, qual),
+            // A `decimal` keeps its name, like `bytes` (the static type is known; PHP's carrier is a
+            // string, so the coarse `kind` said "string").
+            Ty::Decimal => lit("decimal"),
             // Optional: evaluate `value` ONCE via `match`; null → "null", else the inner rule on the
             // bound (non-null) value. The scrutinee keeps `value`'s real span (re-resolved for nested
             // sugar); everything synthesized uses `synth_span()`. Single-eval — no double evaluation
@@ -118,6 +127,71 @@ impl Checker {
             }
             // Erased generic / unbound type parameter / anything not statically known → coarse `kind`.
             _ => reflect_call(qual, "kind", value.clone()),
+        }
+    }
+}
+
+impl Checker {
+    /// `typeName` of a union value that may hold a primitive: one single-eval `match` on `value`,
+    /// with an arm per member a runtime type test can tell apart on every leg, PHP included —
+    /// `int`/`float`/`bool`/`string` by their `is_*` type patterns (DEC-184), a class or interface by
+    /// its type pattern (then its runtime `className`) — and a last catch-all arm for the rest.
+    /// The rest are the members PHP erases to a string (`decimal`, `bytes`, `Html`, `Attr`) and
+    /// `empty`. When exactly one of them is present and `string` is not a member, nothing else can
+    /// reach the catch-all, so it names that member precisely. Otherwise PHP cannot tell them apart
+    /// from each other or from a `string` (its `is_string` matches a decimal), so the catch-all gives
+    /// the coarse `kind`, the same on every leg ("string"); the precise answer there is DEC-687.
+    fn union_type_name(&self, members: &[Ty], value: &Expr, qual: &str) -> Expr {
+        let binder = "__phorj_tu".to_string();
+        let bound = Expr::Ident(binder.clone(), synth_span());
+        let mut arms = Vec::new();
+        let mut rest: Vec<&Ty> = Vec::new();
+        for m in members {
+            let tested = match m {
+                Ty::Int => Some(("int".to_string(), lit("int"))),
+                Ty::Float => Some(("float".to_string(), lit("float"))),
+                Ty::Bool => Some(("bool".to_string(), lit("bool"))),
+                Ty::String => Some(("string".to_string(), lit("string"))),
+                Ty::Named(name, _) => {
+                    Some((name.clone(), reflect_call(qual, "className", bound.clone())))
+                }
+                _ => None,
+            };
+            match tested {
+                Some((type_name, body)) => arms.push(MatchArm {
+                    pattern: Pattern::Type {
+                        type_name,
+                        binding: Some(binder.clone()),
+                        span: synth_span(),
+                    },
+                    guard: None,
+                    body,
+                    span: synth_span(),
+                }),
+                None => rest.push(m),
+            }
+        }
+        let has_string = members.iter().any(|m| matches!(m, Ty::String));
+        let fallback = match rest.as_slice() {
+            [] => None,
+            [only] if !has_string => Some(self.type_name_replacement(only, &bound, qual)),
+            _ => Some(reflect_call(qual, "kind", bound.clone())),
+        };
+        if let Some(body) = fallback {
+            arms.push(MatchArm {
+                pattern: Pattern::Binding {
+                    name: binder.clone(),
+                    span: synth_span(),
+                },
+                guard: None,
+                body,
+                span: synth_span(),
+            });
+        }
+        Expr::Match {
+            scrutinee: Box::new(value.clone()),
+            arms,
+            span: synth_span(),
         }
     }
 }

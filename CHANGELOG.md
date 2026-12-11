@@ -6,6 +6,19 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Reflection.typeName` of a union holding a primitive names its member
+
+`typeName` of an `int | string` value asked for its runtime class, which a primitive has not, so a call typed
+`string` returned `null`: the VM and the tree-walker faulted, PHP printed an empty line. It now names the member the
+value belongs to (`int`, `string`, the class of an object) on every leg. A `decimal` is named `decimal`, like
+`bytes`. A union PHP cannot tell apart (`decimal | string`, both PHP strings) gives the coarse `string` on every leg
+until DEC-687 is ruled.
+
+### Fixed — a `match` used as a value runs its scrutinee once on PHP
+
+`Output.printLine(match (next()) { int i => "int", string s => "string" })` called `next()` once per arm tried in the
+transpiled PHP, while the VM and the tree-walker call it once. The scrutinee is now evaluated once there too.
+
 ### Fixed — a `do … while` that can `continue` or `break` before it returns needs a `return` after it
 
 `function f(int n): int { do { if (n > 0) { continue; } return 1; } while (false); }` type-checked, then returned

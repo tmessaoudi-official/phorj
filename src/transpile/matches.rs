@@ -137,7 +137,20 @@ impl Transpiler {
         }
         let subj = self.emit_expr(scrutinee)?;
         let subj_kind = self.expr_kind(scrutinee);
-        let mut out = String::from("match (true) {");
+        // Bind the scrutinee ONCE (MATCH-EXPR-SCRUTINEE-REEVALUATED): `subj` is spliced into every
+        // arm's tests and binding accesses, so a side-effecting scrutinee ran once per arm tried on
+        // the PHP leg while the Rust legs evaluate it once. Expression position allows no statement,
+        // so the temp is assigned in the `match` subject, which PHP evaluates first and exactly once:
+        // `(($__mN = …) || true)` is `true`. A plain variable is read as it is.
+        let (subj, subject) = if is_plain_php_var(&subj) {
+            (subj, "true".to_string())
+        } else {
+            self.tmp += 1;
+            let v = format!("$__m{}", self.tmp);
+            let subject = format!("(({v} = {subj}) || true)");
+            (v, subject)
+        };
+        let mut out = format!("match ({subject}) {{");
         let mut has_default = false;
         for arm in arms {
             self.push_scope();
@@ -459,4 +472,12 @@ impl Transpiler {
             }
         })
     }
+}
+
+/// Whether an emitted PHP expression is a bare variable (`$name`): reading it has no side effect, so a
+/// `match` may splice it into every arm without binding it first.
+fn is_plain_php_var(php: &str) -> bool {
+    php.strip_prefix('$').is_some_and(|rest| {
+        !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
 }
