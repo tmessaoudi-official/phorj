@@ -44,6 +44,7 @@ mod math_libm;
 mod option;
 mod process;
 mod random;
+pub(crate) mod random_prelude;
 mod reflect;
 mod registry_modules;
 pub(crate) use registry_modules::DEFAULT_MAX_OUTPUT;

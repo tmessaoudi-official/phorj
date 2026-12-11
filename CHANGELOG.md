@@ -6,6 +6,33 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — `new Rng(seed)`: a seeded random generator of your own (DEC-656)
+
+`Core.Random`'s seeded draws shared one global generator, so a library that drew numbers moved the stream of
+the program that called it, and two parts of a program could not each replay their own sequence.
+`import Core.Random.Rng;` names a class (`Random.Rng` also works; a bare `Rng` with no import is
+`E-INJECTED-TYPE-BARE`), and `new Rng(seed)` gives a generator with `nextInt()`, `nextFloat()` and
+`intBetween(lo, hi)`. An `Rng` draws exactly the stream `Random.seed(seed)` would give the global generator,
+on every leg and in the transpiled PHP, and never moves the global; its state and step are private.
+`intBetween` with `hi` below `lo` faults, as the global one does. Re-seeding an existing `Rng` is not offered
+(PENDING as DEC-685: build a new one). `Rng` is a Phorj class in the `Core.Random` prelude, not a native, so
+a fault inside it reports a line of the prelude with your call one frame down, as every prelude class does
+today. `tests/rng.rs` holds the VM, `--no-jit`, the tree-walker and PHP to the global stream of five seeds,
+edge seeds included; examples `examples/random/rng.phg` and `examples/project/rngmulti/`. The example
+corpus gate compares `examples/random/dice.phg` again: since the CSPRNG natives joined `Core.Random`, an
+`import Core.Random;` had quarantined the whole file; a mixed module's import is now impure only when the
+file names one of its impure members.
+
+Speed is OWED: the JIT has no bitwise operators yet, so every `Rng` method runs on the VM, and
+`bench/micro/rngdraw` measured about 1 µs a draw on the cloud VM, about 75 times PHP's
+`Random\Randomizer` (JIT-BITWISE-OPS, queued). PHP's `Randomizer` uses other algorithms, so `phg lift` maps
+none of it.
+
+### Fixed — a program's own enum, interface or trait named like an injected class no longer collides with it
+
+A user class with the name of an injected prelude class already replaced it; a user enum, interface or trait
+of that name gave `E-DUP-TYPE` instead. Every kind of declaration now replaces it.
+
 ### Fixed — `phg format` and `phg lift` write invisible characters in a string literal as `\u{…}`
 
 `phg format` turned every `\u{HEX}` escape in a string literal into the character itself, so

@@ -1,0 +1,35 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime;
+import Core.Random.Rng;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+// `Rng.intBetween` (DEC-656): die rolls from a generator the program owns, against PHP's
+// `Random\Randomizer::getInt` over a seeded engine. The two run different algorithms, so the checksum
+// counts the rolls that land in range (every one), which reads each draw without depending on it.
+function bench(int iters): int {
+    Rng rng = new Rng(7);
+    mutable int acc = 0;
+    mutable int i = 0;
+    while (i < iters) {
+        int v = rng.intBetween(1, 6);
+        if (v >= 1 && v <= 6) {
+            acc = acc + 1;
+        }
+        i = i + 1;
+    }
+    return acc;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    int iters = 1000000;
+    int warm = bench(iters);
+    int guard = warm - warm;
+    int t = Runtime.monotonicNanos();
+    int acc = bench(iters);
+    int d = Runtime.monotonicNanos() - t;
+    Output.printLine("rngdraw\t{d + guard}\t{acc}");
+}

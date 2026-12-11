@@ -27,7 +27,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 | G6 | config file format (TOML) | TOML stays RULED and queued after XML (2026-07-02, Tier B); the app may move its config to JSON or INI — its owner's call | none here |
 | G7 | HTTP edge: body cap, 411/413/415, port 0, IPv6 loopback | defect SERVE-MAX-BODY-SIZE-INERT (queue § C, CLOSED 2026-12-10); row R6: DEC-655 (port 0 + `req.localPort`); 411/415 need no row (below) | P1 proposed; R6 feature |
 | G8 | HTML to visible text | DEC-469 (`Html.parse`, html5ever) RULED and queued, unchanged | existing queue |
-| G9 | test seams, per-instance seeded random | row R7: DEC-656 (`new Rng(seed)`); seams: DI `#[Injectable]` + interfaces, no new row | feature |
+| G9 | test seams, per-instance seeded random | row R7: DEC-656 (`new Rng(seed)`, BUILT 2026-12-10, an instance `seed` PENDING as DEC-685); seams: DI `#[Injectable]` + interfaces, no new row | feature / pending |
 | G10 | JSON output escaping; CLI parser; PATH lookup | row R8: DEC-657 (`Json.stringifyWith`, BUILT 2026-12-10, U+2028/2029 PENDING as DEC-682); PATH lookup `Process.which` (DEC-658, BUILT 2026-12-10, two details PENDING as DEC-681); a CLI parser: no ruling asked, `Process.args` + `match` stays the pattern | feature / pending |
 
 ## Rows (zipped with the defect queue, DEC-669; an open P0 goes first)
@@ -45,7 +45,10 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   Linux first, then Windows.
 - **R6** Port 0 + `req.localPort` (DEC-655). IPv6: `ServeConfig(host: "::1")` resolves to the IPv6 family; the
   cloud container has no IPv6 (`os error 97`), so the bind is OWED to a PC probe [Inferred, not run].
-- **R7** `new Rng(seed)` (DEC-656).
+- **R7** `new Rng(seed)` (DEC-656, BUILT 2026-12-10: `import Core.Random.Rng;`, a Phorj class over the global's
+  xorshift64; `tests/rng.rs` holds the four legs to the global stream of each seed and keeps the global stream
+  unmoved; DEC-685 PENDING). Perf OWED: the JIT declines every function with a bitwise operator (JIT-BITWISE-OPS), so
+  `bench/micro/rngdraw` ran about 75 times slower than PHP's `Random\Randomizer` on the cloud VM (about 1 µs a draw).
 - **R8** `Json.stringifyWith(value, JsonOptions)` (DEC-657, BUILT 2026-12-10: `tests/json_options.rs` holds the four legs
   to one answer per option pair; DEC-682 PENDING) and `Process.which(name): string?` (DEC-658, BUILT
   2026-12-10: `tests/process_which.rs` holds the three legs to one answer; DEC-681 PENDING). Then re-measure the byte difference on a synthetic

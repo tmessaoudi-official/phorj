@@ -1,0 +1,24 @@
+// A library package that takes the caller's generator (DEC-656): `deal` draws only from the `Rng` it
+// is handed, so the entry decides the stream and the library never touches the global one. The
+// injected `Rng` class lives in `\Main\` in the transpiled PHP, and this file reaches it there.
+package Acme.Cards;
+
+import Core.List;
+import Core.Random.Rng;
+
+// `count` distinct card numbers from 1 to 52, in the order drawn.
+function deal(Rng rng, int count): List<int> {
+    mutable List<int> hand = new List<int>();
+    while (List.length(hand) < count) {
+        int card = rng.intBetween(1, 52);
+        if (!List.contains(hand, card)) {
+            hand = List.append(hand, card);
+        }
+    }
+    return hand;
+}
+
+// A generator the library builds itself, from a seed it is given.
+function seeded(int seed): Rng {
+    return new Rng(seed);
+}

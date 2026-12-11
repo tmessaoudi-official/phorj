@@ -5,9 +5,10 @@
 //! 2026-12-10).
 //!
 //! The program calls `stringifyWith` and nothing else from `Core.Json`'s encoder, so the PHP leg also
-//! proves the native gates the shared walker (`__phorj_json_encode`) by itself. The U+2028 case lives
-//! here rather than in an example, because the example corpus is formatted and `phg format` writes a
-//! `\u{..}` escape back as the raw character (FORMAT-UNESCAPES-STRING-ESCAPES).
+//! proves the native gates the shared walker (`__phorj_json_encode`) by itself. The U+2028 case was
+//! put here because `phg format` then wrote a `\u{..}` escape back as the raw character; it no longer
+//! does (FORMAT-UNESCAPES-STRING-ESCAPES, closed 2026-12-10), and the case stays here beside the
+//! option pairs it checks.
 
 use std::fs;
 use std::process::Command;

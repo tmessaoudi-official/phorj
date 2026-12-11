@@ -106,6 +106,25 @@ fn prelude_instance_members_hide_private_fields_and_static_methods() {
 }
 
 #[test]
+fn an_rng_offers_its_three_draws_and_hides_its_state_and_step() {
+    // `Core.Random.Rng` (DEC-656) keeps its generator state in a private field and advances it in a
+    // private method; neither is surface a caller can use.
+    let src = "package Main;\n\
+               import Core.Random.Rng;\n\
+               function main(): void {\n  Rng r = new Rng(1);\n  r.\n}\n";
+    let got = labels_after(src, "  r.");
+    for want in ["nextInt", "nextFloat", "intBetween"] {
+        assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
+    }
+    for hidden in ["state", "step"] {
+        assert!(
+            !got.iter().any(|l| l == hidden),
+            "private `{hidden}` must NOT be offered: {got:?}"
+        );
+    }
+}
+
+#[test]
 fn the_serve_receiver_offers_its_static_and_nothing_else() {
     // `Http.serve` is a prelude STATIC on a class whose name equals its own module qualifier
     // (DEC-331 D5). It was believed to complete "because `Http` is in `bare_types`" — an inference

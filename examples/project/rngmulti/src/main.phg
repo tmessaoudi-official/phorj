@@ -1,0 +1,28 @@
+// `Core.Random.Rng` in a multi-package project (DEC-656): the entry hands its generator to a library
+// package, and the library also builds one. Two hands dealt from generators with one seed are the
+// same, wherever the generator was built, and the global stream is left as it was.
+package Main;
+
+import Core.List;
+import Core.Output;
+import Core.Random;
+import Core.Random.Rng;
+import Acme.Cards;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.String;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Random.seed(3);
+    int before = Random.nextInt();
+    Rng mine = new Rng(52);
+    List<int> a = Cards.deal(mine, 5);
+    List<int> b = Cards.deal(Cards.seeded(52), 5);
+    List<string> names = List.map(a, function(int c) => "{c}");
+    string shown = String.join(names, " ");
+    Output.printLine("hand: {shown}");
+    Output.printLine("same hand from the library's generator: {a == b}");
+    Random.seed(3);
+    Output.printLine("global untouched: {Random.nextInt() == before}");
+}

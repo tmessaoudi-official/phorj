@@ -1,0 +1,58 @@
+// Core.Random.Rng — a seeded generator the program owns (DEC-656).
+//
+// `Random.seed` resets ONE process-wide stream, so two parts of a program that each want a
+// reproducible sequence disturb each other. An `Rng` is a value: each instance carries its own state,
+// seeded once by its constructor. `new Rng(s)` draws exactly the stream `Random.seed(s)` makes the
+// global draw (same xorshift64), and drawing from an instance never moves the global stream.
+//
+// `Rng` is reached through its import, like every injected type: `import Core.Random.Rng;` (or the
+// qualified `Random.Rng`); bare, with only `import Core.Random;`, it is E-INJECTED-TYPE-BARE.
+//
+// Run it:   phg run examples/random/rng.phg
+package Main;
+
+import Core.List;
+import Core.Output;
+import Core.Random;
+import Core.Random.Rng;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.String;
+
+// A Fisher-Yates shuffle driven by the generator it is given, so the caller decides the stream.
+function shuffled(List<string> items, Rng rng): List<string> {
+    mutable List<string> out = items;
+    mutable int i = List.length(out) - 1;
+    while (i > 0) {
+        int j = rng.intBetween(0, i);
+        string tmp = out[i];
+        out[i] = out[j];
+        out[j] = tmp;
+        i = i - 1;
+    }
+    return out;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    List<string> deck = ["ace", "king", "queen", "jack", "ten"];
+    // Two generators with one seed replay the same shuffle, whatever else draws in between.
+    Rng first = new Rng(7);
+    Rng second = new Rng(7);
+    Random.seed(99);
+    int globalBefore = Random.nextInt();
+    Output.printLine("first:  {String.join(shuffled(deck, first), \" \")}");
+    Output.printLine("second: {String.join(shuffled(deck, second), \" \")}");
+    // The instances never touched the global stream: re-seeding it replays the same first draw.
+    Random.seed(99);
+    Output.printLine("global untouched: {Random.nextInt() == globalBefore}");
+    // A generator seeded with s draws what Random.seed(s) makes the global draw.
+    Rng dice = new Rng(2026);
+    Random.seed(2026);
+    for (int i in 0..3) {
+        int mine = dice.intBetween(1, 6);
+        int theirs = Random.intBetween(1, 6);
+        Output.printLine("roll {i}: {mine} (global {theirs})");
+    }
+    Output.printLine("float: {dice.nextFloat()}");
+}

@@ -31,6 +31,40 @@ Three nextFloat draws:
 
 Because the seed is fixed (`2026`), those rolls are the same on every run and on both Rust backends.
 
+## A generator of your own: `new Rng(seed)` (DEC-656)
+
+The `Random.*` draws share one global generator, so a library that draws numbers moves the stream of the
+program that calls it. An `Rng` is a generator of its own:
+
+```phorj
+import Core.Random.Rng;      // or write `Random.Rng` after `import Core.Random;`
+
+new Rng(seed: int)
+rng.nextInt() -> int                      // a non-negative int
+rng.nextFloat() -> float                  // a dyadic value in [0.0, 1.0)
+rng.intBetween(lo: int, hi: int) -> int   // inclusive; hi < lo is a fault
+```
+
+`new Rng(s)` draws exactly the numbers `Random.seed(s)` gives the global generator, and never moves the
+global one. Run [`rng.phg`](rng.phg):
+
+```console
+$ phg run examples/random/rng.phg
+first:  jack ten ace queen king
+second: same
+global untouched: true
+roll 0: 1 (global 1)
+roll 1: 6 (global 6)
+roll 2: 4 (global 4)
+float: 0.7006757368906463
+```
+
+`Rng` is a Phorj class in the `Core.Random` prelude (the same xorshift64 written in Phorj), so the
+transpiled PHP carries it as a class and needs no helper. A fault inside it (`intBetween` with `hi` below
+`lo`) reports a line of the prelude, with your call one frame down in the trace. To start a stream again,
+build a new `Rng`; re-seeding one in place is an open question (DEC-685). Its methods do not run on the JIT
+yet (the JIT has no bitwise operators), so a draw costs about a microsecond.
+
 ## Byte-identical across all three backends
 
 Like every other example, `dice.phg` is **byte-identity-gated** (2026-06-27): the interpreter, the

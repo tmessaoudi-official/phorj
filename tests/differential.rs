@@ -2172,7 +2172,6 @@ const INTERP_VM_EXPECTED_SKIPS: &[&str] = &[
     // rest of `Core.Process`. The natives' own tests cover the security property; the three
     // legs, output cap (DEC-654) included, are gated by `tests/process_output_cap.rs`.
     "examples/process/run.phg",
-    "examples/random/dice.phg",
     "examples/session/counter.phg",
     "examples/web/password-verify.phg",
 ];
@@ -2202,7 +2201,6 @@ const PHP_ORACLE_EXPECTED_SKIPS: &[&str] = &[
     "examples/process/main-args.phg",
     // DEC-472 — see the note in `INTERP_VM_EXPECTED_SKIPS`.
     "examples/process/run.phg",
-    "examples/random/dice.phg",
     "examples/session/counter.phg",
     "examples/web/password-verify.phg",
     // Invariant-14 ladder quarantines — disclosed, register-recorded, still interp ≡ VM gated.
@@ -2278,9 +2276,41 @@ fn uses_impure_native(src: &str) -> bool {
             .trim()
             .trim_end_matches(';')
             .trim();
-        // Whole-module impure import (`import Core.Time;`).
+        // Whole-module import of a module with impure natives (`import Core.Time;`). A module whose
+        // natives are ALL impure is impure on import. A MIXED module is impure only when the program
+        // names one of its impure members through the import's qualifier: `Core.Random`'s seeded draws
+        // are pure (deterministic in the program text) and its two CSPRNG natives are not, and the
+        // whole-module rule had quarantined every seeded-random example since the CSPRNG landed.
         if impure_modules.contains(path) {
-            return true;
+            let mixed = phorj::native::registry()
+                .iter()
+                .any(|n| n.module == path && n.pure);
+            if !mixed {
+                return true;
+            }
+            let qualifier = match rest.split(" as ").nth(1) {
+                Some(alias) => alias.trim().trim_end_matches(';').trim(),
+                None => path.rsplit('.').next().unwrap_or(path),
+            };
+            let impure_names = impure_native_members
+                .iter()
+                .chain(IMPURE_PRELUDE_MEMBERS.iter())
+                .filter(|(m, _)| *m == path)
+                .map(|(_, name)| *name);
+            for name in impure_names {
+                let needle = format!("{qualifier}.{name}");
+                let named = src.match_indices(&needle).any(|(at, _)| {
+                    let before = src[..at].chars().next_back();
+                    let after = src[at + needle.len()..].chars().next();
+                    let ident =
+                        |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+                    !ident(before) && !ident(after)
+                });
+                if named {
+                    return true;
+                }
+            }
+            return false;
         }
         // Anything under an impure prelude-twin root (`import Core.Database[.X];`).
         if impure_twin_roots
@@ -2300,6 +2330,39 @@ fn uses_impure_native(src: &str) -> bool {
         }
         false
     })
+}
+
+/// A whole-module import of a MIXED module is impure only when the program names an impure member:
+/// `Core.Random`'s seeded draws run on every leg, its CSPRNG natives quarantine the file, through
+/// the module's own qualifier or an alias, and a longer name sharing the prefix does not count.
+#[test]
+fn a_mixed_module_import_is_impure_only_through_an_impure_member() {
+    let head = "package Main;\nimport Core.Random;\n";
+    assert!(!uses_impure_native(&format!(
+        "{head}int x = Random.intBetween(1, 6);\n"
+    )));
+    assert!(uses_impure_native(&format!(
+        "{head}int x = Random.secureInt(1, 6);\n"
+    )));
+    assert!(uses_impure_native(&format!(
+        "{head}var b = Core.Random.secureBytes(4);\n"
+    )));
+    assert!(!uses_impure_native(&format!(
+        "{head}int x = Random.secureIntish(1, 6);\n"
+    )));
+    assert!(uses_impure_native(
+        "package Main;\nimport Core.Random as R;\nint x = R.secureInt(1, 6);\n"
+    ));
+    assert!(!uses_impure_native(
+        "package Main;\nimport Core.Random as R;\nint x = R.intBetween(1, 6);\n"
+    ));
+    // A member import of an impure native stays impure, and a pure member import stays pure.
+    assert!(uses_impure_native(
+        "package Main;\nimport Core.Random.secureInt;\n"
+    ));
+    assert!(!uses_impure_native(
+        "package Main;\nimport Core.Random.Rng;\n"
+    ));
 }
 
 /// Recursively collect every single-file `*.phg` under `dir`, **skipping project roots**. A
