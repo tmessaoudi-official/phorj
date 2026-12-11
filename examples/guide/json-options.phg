@@ -1,0 +1,36 @@
+// `Json.stringifyWith(value, options)` — JSON output with fewer escapes (DEC-657).
+//
+// `Json.stringify` escapes `/` and every non-ASCII character, as PHP's `json_encode` does by default.
+// `JsonOptions` turns either off: `escapeUnicode: false` writes `é` and `😀` as themselves (what
+// Python's `ensure_ascii=False` gives), `escapeSlashes: false` writes `/` as is. Both default to
+// `true`, so `new JsonOptions()` encodes exactly as `stringify`. The line separators U+2028 and
+// U+2029 stay escaped either way (PHP's `JSON_UNESCAPED_UNICODE` keeps them escaped). The transpiled PHP passes the
+// matching `JSON_UNESCAPED_UNICODE` / `JSON_UNESCAPED_SLASHES` flags to `json_encode`.
+package Main;
+
+import Core.Output;
+import Core.Json;
+import Core.Json.JsonOptions;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Json doc = new Json.Object(
+        [
+            "path" => new Json.String("/srv/café"),
+            "tags" => new Json.Array([new Json.String("naïve"), new Json.String("😀")])
+        ]
+    );
+    Output.printLine(Json.stringify(doc));
+    Output.printLine(Json.stringifyWith(doc, new JsonOptions()));
+    Output.printLine(Json.stringifyWith(doc, new JsonOptions(escapeSlashes: false)));
+    Output.printLine(Json.stringifyWith(doc, new JsonOptions(escapeUnicode: false)));
+    JsonOptions plain = new JsonOptions(escapeUnicode: false, escapeSlashes: false);
+    Output.printLine(Json.stringifyWith(doc, plain));
+    // A parsed document takes the options all the way down.
+    Json? parsed = Json.parse("\{\"k/ü\": [\"\\u00e9\", \{\"q\": \"\\/\"\}]\}");
+    if (var j = parsed) {
+        Output.printLine(Json.stringifyWith(j, plain));
+    }
+}

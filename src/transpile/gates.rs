@@ -43,6 +43,9 @@ pub(in crate::transpile) struct HelperGates {
     /// `emit_member_call`); walks the injected `Json` enum's scoped PHP variant classes; floats
     /// route via `__phorj_float` (implies `uses_float`).
     pub(in crate::transpile) uses_json_encode: bool,
+    /// Set when `Core.Json.stringifyWith` is emitted (DEC-657): defines `__phorj_json_encode_with`,
+    /// which turns a `JsonOptions` into `json_encode` flags for `__phorj_json_encode`.
+    pub(in crate::transpile) uses_json_encode_with: bool,
     /// Per `Core.Native.Http` native emitted (DEC-331 s2) — gates the `__phorj_http_*` family.
     pub(in crate::transpile) uses_http: bool,
     pub(in crate::transpile) uses_json_pretty: bool,

@@ -13,7 +13,7 @@
 //! The encode tree walkers live in the sibling `encode` module; the parser (eager + lazy) in
 //! `parser`. This file owns the node constructors, the native wrappers, and the registry.
 
-use super::encode::{encode, encode_pretty};
+use super::encode::{encode, encode_pretty, encode_with, Esc};
 use super::parser::{materialize_lazy, parse_json, validate_json};
 use crate::native::*;
 use crate::types::Ty;
@@ -102,6 +102,29 @@ fn json_stringify(args: &[Value], _: &mut String) -> Result<Value, String> {
             Ok(Value::Str(s.into()))
         }
         _ => Err("Json.stringify expects (Json)".into()),
+    }
+}
+
+/// `Json.stringifyWith(value, options)` (DEC-657): `stringify` under a `JsonOptions` instance's two
+/// escape flags. `new JsonOptions()` gives `stringify`'s bytes.
+fn json_stringify_with(args: &[Value], _: &mut String) -> Result<Value, String> {
+    match args {
+        [j, Value::Instance(o)] => {
+            let flag = |name: &str| match o.get_field(name) {
+                Some(Value::Bool(b)) => Ok(b),
+                other => Err(format!(
+                    "Json.stringifyWith: JsonOptions.{name} is not a bool ({other:?})"
+                )),
+            };
+            let esc = Esc {
+                unicode: flag("escapeUnicode")?,
+                slashes: flag("escapeSlashes")?,
+            };
+            let mut s = String::with_capacity(64);
+            encode_with(j, esc, &mut s)?;
+            Ok(Value::Str(s.into()))
+        }
+        _ => Err("Json.stringifyWith expects (Json, JsonOptions)".into()),
     }
 }
 
@@ -243,6 +266,16 @@ pub fn json_natives() -> Vec<NativeFn> {
             eval: NativeEval::Pure(json_stringify),
             lift_from: &[],
             php: |a| format!("__phorj_json_encode({})", parg(a, 0)),
+        },
+        NativeFn {
+            module: "Core.Json",
+            name: "stringifyWith",
+            params: vec![json(), Ty::Named("JsonOptions".to_string(), vec![])],
+            ret: Ty::String,
+            pure: true,
+            eval: NativeEval::Pure(json_stringify_with),
+            lift_from: &[],
+            php: |a| format!("__phorj_json_encode_with({}, {})", parg(a, 0), parg(a, 1)),
         },
         NativeFn {
             module: "Core.Json",

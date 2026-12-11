@@ -6,6 +6,35 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — `Json.stringifyWith(value, JsonOptions)`: write non-ASCII text and `/` raw (DEC-657)
+
+`Json.stringify` escapes `/` as `\/` and every non-ASCII character as `\uXXXX`, PHP `json_encode`'s default,
+so a program writing JSON for a human or for a tool that compares bytes had no way to write `café` as is.
+`import Core.Json.JsonOptions;` names the options class (`Json.JsonOptions` also works; a bare `JsonOptions`
+with no import is `E-INJECTED-TYPE-BARE`), and `Json.stringifyWith(doc, new JsonOptions(escapeUnicode: false,
+escapeSlashes: false))` writes both raw, alone or together. Both options default to `true`, so
+`new JsonOptions()` gives `stringify`'s output; the options reach object keys, nested values and a document
+`Json.parse` returned. Control characters, `"` and `\` are always escaped, and so are U+2028 and U+2029, as in
+PHP (whether `escapeUnicode: false` should write them raw is PENDING as DEC-682). The transpiled PHP is
+`json_encode` with `JSON_UNESCAPED_UNICODE` / `JSON_UNESCAPED_SLASHES` (`__phorj_json_encode_with`, emitted only
+when the program calls it). `tests/json_options.rs` runs the VM, `--no-jit`, the tree-walker and PHP on the four
+option pairs; `src/ext/json/tests_options.rs` holds the Rust encoder to PHP's flags. Example:
+`examples/guide/json-options.phg`. A user class named `JsonOptions` in a program that imports `Core.Json`
+replaces the injected one, as any same-name declaration does; passing it to `stringifyWith` is accepted today and
+queued as the defect NATIVE-ARG-ACCEPTS-SHADOWING-CLASS (P1 proposed; `Process.runWith` has the same hole).
+
+On a synthetic 40-record document (non-ASCII text, URLs, floats, nested objects) `stringify` writes 9,412
+characters and Python's `json.dumps` 9,190; with both options off Phorj writes 6,831 and Python's
+`ensure_ascii=False` 6,833. The 2 left are PHP's float form, which Phorj keeps on every leg: `58.0` is written
+`58`, as `json_encode` does without `JSON_PRESERVE_ZERO_FRACTION`.
+
+Perf, flagged: the new pair `bench/micro/jsonopts` (both options off on a small non-ASCII document) runs
+~116 ms against PHP 8.6's ~78 ms for `json_encode` with the two flags (ratio ~0.67, three pinned runs, same checksum):
+a loss, carried like `jsonround`'s until the PC run records it (DEC-597). Against the binary before this change,
+`jsonround` measured +3.4% and +8.9% (pairwise medians of two pinned, interleaved runs whose spread is 570–840 ms),
+while a stringify-only loop (156 → 138 ms) and a parse-only loop (467 → 448 ms) did not slow down; the
+construction and `match` part of `jsonround` was not split out, so a cost there is not ruled out.
+
 ### Fixed — a Result-mode `?` inside `finally` is now `E-FINALLY-EXIT`
 
 `int v = g(n)?;` inside a `finally` type-checked, though a `return` there is refused (DEC-595): on a `Failure` it

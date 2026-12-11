@@ -20,10 +20,32 @@ fn key_str(k: &HKey) -> Result<&str, String> {
     }
 }
 
+/// What a string escapes beyond what JSON requires (DEC-657, `Json.stringifyWith`'s `JsonOptions`).
+/// [`Esc::PHP`] is PHP `json_encode`'s default, which `stringify` uses: `/` and every non-ASCII
+/// character escaped. Clearing a flag is `JSON_UNESCAPED_UNICODE` / `JSON_UNESCAPED_SLASHES`.
+#[derive(Clone, Copy)]
+pub(super) struct Esc {
+    pub(super) unicode: bool,
+    pub(super) slashes: bool,
+}
+
+impl Esc {
+    pub(super) const PHP: Esc = Esc {
+        unicode: true,
+        slashes: true,
+    };
+}
+
 /// Compact encoding — matches `__phorj_json_encode` byte-for-byte.
 pub(super) fn encode(v: &Value, out: &mut String) -> Result<(), String> {
+    encode_with(v, Esc::PHP, out)
+}
+
+/// Compact encoding under `esc` — matches `__phorj_json_encode($j, $flags)` byte-for-byte.
+pub(super) fn encode_with(v: &Value, esc: Esc, out: &mut String) -> Result<(), String> {
     if let Value::JsonLazy(l) = v {
-        return encode(&materialize_lazy(l), out); // DEC-294: materialize one level, then encode
+        // DEC-294: materialize one level, then encode
+        return encode_with(&materialize_lazy(l), esc, out);
     }
     let e = as_json(v)?;
     match (e.variant.as_ref(), e.payload.as_slice()) {
@@ -36,14 +58,14 @@ pub(super) fn encode(v: &Value, out: &mut String) -> Result<(), String> {
         ("Float", [Value::Float(f)]) => {
             let _ = write!(out, "{f}");
         }
-        ("String", [Value::Str(s)]) => encode_str(s, out),
+        ("String", [Value::Str(s)]) => encode_str(s, esc, out),
         ("Array", [Value::List(xs)]) => {
             out.push('[');
             for (i, x) in xs.iter().enumerate() {
                 if i > 0 {
                     out.push(',');
                 }
-                encode(x, out)?;
+                encode_with(x, esc, out)?;
             }
             out.push(']');
         }
@@ -53,9 +75,9 @@ pub(super) fn encode(v: &Value, out: &mut String) -> Result<(), String> {
                 if i > 0 {
                     out.push(',');
                 }
-                encode_str(key_str(k)?, out);
+                encode_str(key_str(k)?, esc, out);
                 out.push(':');
-                encode(val, out)?;
+                encode_with(val, esc, out)?;
             }
             out.push('}');
         }
@@ -94,7 +116,7 @@ pub(super) fn encode_pretty(v: &Value, indent: usize, out: &mut String) -> Resul
                     out.push_str(",\n");
                 }
                 out.push_str(&" ".repeat(inner));
-                encode_str(key_str(k)?, out);
+                encode_str(key_str(k)?, Esc::PHP, out);
                 out.push_str(": ");
                 encode_pretty(val, inner, out)?;
             }
@@ -110,21 +132,23 @@ pub(super) fn encode_pretty(v: &Value, indent: usize, out: &mut String) -> Resul
 
 /// JSON string escaping matching PHP `json_encode`'s default: escapes `"` `\` `/`, the named control
 /// escapes, other control chars (`<0x20`) as `\u00xx`, and every non-ASCII (`>0x7f`) code point as
-/// `\uxxxx` (a surrogate pair for `>0xFFFF`). Lowercase hex (PHP's convention).
-fn encode_str(s: &str, out: &mut String) {
+/// `\uxxxx` (a surrogate pair for `>0xFFFF`). Lowercase hex (PHP's convention). `esc` clears the `/`
+/// and non-ASCII escapes as PHP's flags do; U+2028 and U+2029 stay escaped either way, as under
+/// `JSON_UNESCAPED_UNICODE` without `JSON_UNESCAPED_LINE_TERMINATORS` (DEC-682 PENDING).
+fn encode_str(s: &str, esc: Esc, out: &mut String) {
     out.push('"');
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
-            '/' => out.push_str("\\/"),
+            '/' if esc.slashes => out.push_str("\\/"),
             '\u{08}' => out.push_str("\\b"),
             '\u{0c}' => out.push_str("\\f"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c if (c as u32) > 0x7f => {
+            c if (c as u32) > 0x7f && (esc.unicode || c == '\u{2028}' || c == '\u{2029}') => {
                 let cp = c as u32;
                 if cp > 0xFFFF {
                     let v = cp - 0x10000;

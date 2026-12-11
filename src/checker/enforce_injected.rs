@@ -91,8 +91,9 @@ pub fn enforce_injected_discipline(prog: &Program) -> Vec<Diagnostic> {
 /// now derived from the single `cli::CORE_MODULES` registry (a row's `bare_types` → its `qualifier`),
 /// so a new Core module contributes its gated types there, not in a hand-synced match here. Reused by
 /// the qualified-construction dispatch in `calls.rs`/`expr.rs`. Single-type value modules
-/// (`Json`/`Option`/`Result`/`Regex`/`Secret`) are leaf==type — no bare-vs-qualified ambiguity — so
-/// they carry no `bare_types` and correctly return `None`.
+/// (`Option`/`Result`/`Regex`/`Secret`) are leaf==type — no bare-vs-qualified ambiguity — so they carry
+/// no `bare_types` and correctly return `None`. `Json` is leaf==type too, but also carries
+/// `JsonOptions` (DEC-657), which is gated like any member type.
 pub(super) fn module_of(name: &str) -> Option<&'static str> {
     crate::cli::core_module_of(name)
 }

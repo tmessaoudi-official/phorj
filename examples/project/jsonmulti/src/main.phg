@@ -8,6 +8,7 @@ package Main;
 
 import Core.Output;
 import Core.Json;
+import Core.Json.JsonOptions;
 import Acme.Meta;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
@@ -22,6 +23,11 @@ function main(): void {
         ]
     );
     Output.printLine(Json.stringify(doc));
+    // `Json.stringifyWith` (DEC-657) from a namespaced program: the options class is a `\Main\` type too.
+    Output.printLine(
+        Json.stringifyWith(new Json.String("a/é"), new JsonOptions(escapeUnicode: false))
+    );
+    Output.printLine(Meta.plain(new Json.String("lib/é")));
     var parsed = Json.parse("[1, 2, 3]");
     Output.printLine(Json.stringify(parsed ?? new Json.Null()));
 }

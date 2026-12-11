@@ -1,0 +1,43 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime;
+import Core.String;
+import Core.Json;
+import Core.Json.JsonOptions;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+// `Json.stringifyWith` (DEC-657) with both escapes off: a small document of non-ASCII text and paths
+// encoded raw, against PHP's `json_encode` with `JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES`.
+function bench(int iters): int {
+    Json doc = new Json.Object(
+        [
+            "path" => new Json.String("/srv/café/données"),
+            "tags" => new Json.Array(
+                [new Json.String("naïve"), new Json.String("Straße"), new Json.String("日本語")]
+            ),
+            "url" => new Json.String("https://ex.am/ple?q=1"),
+            "n" => new Json.Int(42)
+        ]
+    );
+    JsonOptions plain = new JsonOptions(escapeUnicode: false, escapeSlashes: false);
+    mutable int acc = 0;
+    mutable int i = 0;
+    while (i < iters) {
+        acc = acc + String.length(Json.stringifyWith(doc, plain));
+        i = i + 1;
+    }
+    return acc;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    int iters = 200000;
+    int warm = bench(iters);
+    int guard = warm - warm;
+    int t = Runtime.monotonicNanos();
+    int acc = bench(iters);
+    int d = Runtime.monotonicNanos() - t;
+    Output.printLine("jsonopts\t{d + guard}\t{acc}");
+}

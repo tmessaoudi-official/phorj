@@ -25,7 +25,8 @@ impl Transpiler {
         // This prefix is kept only because it is already correct and removing it is pure churn.
         let jp = if self.namespaced { "\\Main\\" } else { "" };
         if self.gates.uses_json_encode {
-            self.line("function __phorj_json_encode($j) {");
+            // `$f`: `json_encode` flags for strings and keys (DEC-657's `stringifyWith`); 0 = its default.
+            self.line("function __phorj_json_encode($j, $f = 0) {");
             self.indent += 1;
             self.line(&format!(
                 "if ($j instanceof {jp}Json_Null) {{ return \"null\"; }}"
@@ -40,22 +41,28 @@ impl Transpiler {
                 "if ($j instanceof {jp}Json_Float) {{ return __phorj_float($j->value); }}"
             ));
             self.line(&format!(
-                "if ($j instanceof {jp}Json_String) {{ return json_encode($j->value); }}"
+                "if ($j instanceof {jp}Json_String) {{ return json_encode($j->value, $f); }}"
             ));
             self.line(&format!("if ($j instanceof {jp}Json_Array) {{"));
             self.indent += 1;
             self.line("$parts = [];");
-            self.line("foreach ($j->items as $x) { $parts[] = __phorj_json_encode($x); }");
+            self.line("foreach ($j->items as $x) { $parts[] = __phorj_json_encode($x, $f); }");
             self.line("return \"[\" . implode(\",\", $parts) . \"]\";");
             self.indent -= 1;
             self.line("}");
             self.line("$parts = [];");
             self.line(
-                "foreach ($j->entries as $k => $v) { $parts[] = json_encode((string)$k) . \":\" . __phorj_json_encode($v); }",
+                "foreach ($j->entries as $k => $v) { $parts[] = json_encode((string)$k, $f) . \":\" . __phorj_json_encode($v, $f); }",
             );
             self.line("return \"{\" . implode(\",\", $parts) . \"}\";");
             self.indent -= 1;
             self.line("}");
+        }
+        if self.gates.uses_json_encode_with {
+            // DEC-657: a cleared `JsonOptions` flag is PHP's `JSON_UNESCAPED_*` flag.
+            self.line(
+                "function __phorj_json_encode_with($j, $o) { return __phorj_json_encode($j, ($o->escapeUnicode ? 0 : JSON_UNESCAPED_UNICODE) | ($o->escapeSlashes ? 0 : JSON_UNESCAPED_SLASHES)); }",
+            );
         }
         if self.gates.uses_json_pretty {
             self.line(

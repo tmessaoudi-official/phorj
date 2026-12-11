@@ -39,6 +39,11 @@ impl Transpiler {
                 // `stringifyPretty` reuses `__phorj_json_encode` for scalars/empties,
                 // so it gates both the pretty and the compact helper.
                 "stringify" => self.gates.uses_json_encode = true,
+                // DEC-657: the options helper hands its flags to the compact helper.
+                "stringifyWith" => {
+                    self.gates.uses_json_encode = true;
+                    self.gates.uses_json_encode_with = true;
+                }
                 "stringifyPretty" => {
                     self.gates.uses_json_pretty = true;
                     self.gates.uses_json_encode = true;

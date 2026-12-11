@@ -69,6 +69,11 @@ impl Checker {
             let Some(info) = self.enums.get(enum_name) else {
                 continue;
             };
+            // `Core.Json` is both a module and its enum: `import Core.Json.JsonOptions;` names a member
+            // TYPE of the module (its row's `bare_types`, DEC-657), not a variant of `Json`.
+            if crate::cli::core_module_of(variant) == Some(enum_name.as_str()) {
+                continue;
+            }
             if !info.variants.contains_key(variant.as_str()) {
                 self.err_coded(
                     *span,

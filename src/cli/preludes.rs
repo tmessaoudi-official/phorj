@@ -12,8 +12,14 @@ use super::*;
 /// print message + position without a source line).
 /// The canonical `Core.Json` value model, injected (below) when a program imports `Core.Json`. A
 /// recursive enum over the JSON shapes; `Int`/`Float` are distinct (PHP-faithful, design-locked).
+///
+/// `JsonOptions` (DEC-657) is `Json.stringifyWith`'s knobs: a promoted constructor with defaults, the
+/// `Process.ProcessOptions` shape, whose defaults are PHP `json_encode`'s (`/` and every non-ASCII
+/// character escaped), so `new JsonOptions()` encodes exactly as `Json.stringify` does. Import-gated
+/// like its siblings: `import Core.Json.JsonOptions;` (the row's `bare_types`).
 pub(super) const JSON_PRELUDE: &str = "enum Json { Null(), Bool(bool value), Int(int value), \
-     Float(float value), String(string value), Array(List<Json> items), Object(Map<string, Json> entries) }";
+     Float(float value), String(string value), Array(List<Json> items), Object(Map<string, Json> entries) } \
+     class JsonOptions { constructor(public bool escapeUnicode = true, public bool escapeSlashes = true) {} }";
 
 /// The canonical `RoundingMode` enum, injected (below) when a program imports `Core.Decimal`
 /// (M-NUM S2). Zero-payload variants — constructed `new HalfUp()` and matched `HalfUp()`, the
@@ -710,8 +716,9 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
         module: &["Core", "Json"],
         qualifier: "Json",
         srcs: &[JSON_PRELUDE],
-        member_gated: false,
-        bare_types: &[],
+        // DEC-657: `import Core.Json.JsonOptions;` pulls the prelude in and binds the options class.
+        member_gated: true,
+        bare_types: &["JsonOptions"],
     },
     VirtualModule {
         module: &["Core", "Regex"],
