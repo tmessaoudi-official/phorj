@@ -126,6 +126,37 @@ pub fn dominates(a: &[ParamKind], b: &[ParamKind], oracle: &BTreeMap<String, Vec
             .any(|(x, y)| x != y && at_least_as_specific(x, y, oracle))
 }
 
+/// The PHP test family of a kind: kinds in one family share a PHP test (`is_string`, `is_array`),
+/// `None` for the kinds whose test can overlap another's (`Any` matches everything, and two class
+/// names can share an instance).
+fn php_family(k: &ParamKind) -> Option<u8> {
+    match k {
+        ParamKind::Int => Some(0),
+        ParamKind::Float => Some(1),
+        ParamKind::Bool => Some(2),
+        ParamKind::Str | ParamKind::Bytes | ParamKind::Decimal => Some(3),
+        ParamKind::List | ParamKind::Map | ParamKind::Set => Some(4),
+        ParamKind::Fn => Some(5),
+        ParamKind::Named(_) | ParamKind::Any => None,
+    }
+}
+
+/// Whether the transpiled PHP tests of two overloads can never both hold for one argument tuple:
+/// the arities differ, or at some position the tests belong to different families (a class test
+/// against a scalar, array or closure test included). Lets the PHP dispatcher skip a redundant
+/// exclusion; `false` only costs a test.
+pub fn php_tests_disjoint(a: &[ParamKind], b: &[ParamKind]) -> bool {
+    a.len() != b.len()
+        || a.iter()
+            .zip(b)
+            .any(|(x, y)| match (php_family(x), php_family(y)) {
+                (Some(f), Some(g)) => f != g,
+                (Some(_), None) => matches!(y, ParamKind::Named(_)),
+                (None, Some(_)) => matches!(x, ParamKind::Named(_)),
+                (None, None) => false,
+            })
+}
+
 /// Why an overloaded call could not resolve to a single body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelectErr {

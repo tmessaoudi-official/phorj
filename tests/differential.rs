@@ -3577,8 +3577,8 @@ fn ambiguous_overloaded_call_faults_on_both_backends() {
     // A multi-argument cross-cutting overload set with no unique most-specific match for the call is
     // a clean runtime fault — and the SAME fault on both backends (byte-identical message → same
     // classification). `Both` satisfies A and B, so `pick(Both, Both)` matches both overloads and
-    // neither dominates.
-    agree_err(
+    // neither dominates. The transpiled dispatcher faults too (AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST).
+    agree_err_php(
         "import Core.Output; \
                interface A {} interface B {} \
                class Both implements A, B { constructor(public int v) {} } \
@@ -13373,4 +13373,55 @@ function main(): void { Output.printLine(talk(new Kitten()) + \" \" + new Crate(
         "hi hi\n",
         "trait_bound_user",
     );
+}
+
+/// An overloaded call that more than one overload matches, with none strictly most specific, faults
+/// on every leg (AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST). The VM and the tree-walker faulted "ambiguous
+/// overloaded call" while the transpiled dispatcher ran the first matching branch: a class-only pair
+/// called with two `Dog`s printed `AD` in PHP, and two optional overloads called with `5` printed
+/// `int?`. A call with a unique most-specific match still selects it on every leg.
+#[test]
+fn an_ambiguous_overloaded_call_faults_on_every_leg() {
+    let classes = r#"import Core.Output;
+open class Animal { constructor() {} }
+class Dog extends Animal { constructor() {} }
+class Cat extends Animal { constructor() {} }
+function f(Animal a, Dog d): string { return "AD"; }
+function f(Dog d, Animal a): string { return "DA"; }
+function g(int? x): string { return "int?"; }
+function g(string? x): string { return "string?"; }
+function h(Animal a, Animal b): string { return "AA"; }
+function h(Dog d, Animal a): string { return "DA"; }
+function h(Animal a, Dog d): string { return "AD"; }
+"#;
+    agree_out_php(
+        &format!(
+            "{classes}#[Entry(kind: EntryKind.Cli)]
+function main(): void {{
+  Output.printLine(f(new Animal(), new Dog()) + f(new Dog(), new Cat()));
+  Output.printLine(h(new Dog(), new Cat()) + h(new Cat(), new Dog()) + h(new Cat(), new Cat()));
+}}"
+        ),
+        "ADDA\nDAADAA\n",
+        "resolvable overloaded calls",
+    );
+    for call in ["f(new Dog(), new Dog())", "g(5)", "h(new Dog(), new Dog())"] {
+        let src = format!(
+            "{classes}#[Entry(kind: EntryKind.Cli)]
+function main(): void {{
+  Output.printLine(\"before\");
+  Output.printLine({call});
+}}"
+        );
+        agree_err_php(&src);
+        // The PHP fault names the ambiguity, as the native one does (not the no-match fault).
+        if let Some(php) = php_bin_cached() {
+            let php_src = cli::cmd_transpile(&with_pkg(&src)).expect("transpiles");
+            let (_, _, stderr) = run_php_fault(php, &php_src);
+            assert!(
+                stderr.contains("ambiguous overloaded call to"),
+                "PHP fault for {call} is not the ambiguity:\n{stderr}"
+            );
+        }
+    }
 }

@@ -3072,8 +3072,9 @@ Dynamic multiple dispatch over free functions and class methods ships and is byt
   — call it directly or wrap the intended overload in a lambda.
 - **Ambiguity is detected at runtime, not compile time.** A cross-cutting multi-argument overload set
   with no unique most-specific match for some call faults cleanly *when that call runs*
-  (`ambiguous overloaded call to …`, byte-identical on both backends). **Corrected 2026-12-11:** the transpiled PHP does not fault: it runs the first matching branch, so the legs disagree on every ambiguous call, class-only sets included (AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST, SLICE-STATE). A compile-time ambiguity check
-  is a future refinement; identical signatures are already rejected at declaration
+  (`ambiguous overloaded call to …`) on every leg, the transpiled PHP included since 2026-12-11 (it ran the first matching branch
+  before). DEC-058 rules overloading compile-time unambiguous, so the run-time fault is itself a defect
+  (AMBIGUOUS-OVERLOAD-NOT-AT-CHECK, SLICE-STATE); identical signatures are already rejected at declaration
   (`E-OVERLOAD-DUPLICATE`).
 - **PHP-erasure overload collisions are REJECTED at declaration** (`E-OVERLOAD-ERASE`, 2026-06-27;
   widened 2026-12-11, OPTIONAL-OVERLOAD-PHP-ORDER): a set is refused when the transpiled dispatcher's

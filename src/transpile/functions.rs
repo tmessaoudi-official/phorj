@@ -120,9 +120,7 @@ impl Transpiler {
     /// under a mangled `<leaf>__ovl_<i>` name, then one dispatcher under the original name that
     /// selects on the runtime argument types (`is_int`/`is_string`/`instanceof`), branches ordered
     /// most-specific-first — so the emitted PHP picks the same body the backends' `select_overload`
-    /// does for every resolvable call. (An *ambiguous* call faults in the backends; the PHP chain
-    /// would take the first match — a transpile-only divergence on faulting input, never in a runnable
-    /// example. Overloads that erase to the same PHP test — `string`/`bytes`, or `List`/`Map`/`Set`,
+    /// does for every resolvable call, and an *ambiguous* call faults on every leg. Overloads that erase to the same PHP test — `string`/`bytes`, or `List`/`Map`/`Set`,
     /// all of which become PHP `string`/`array` — likewise cannot be told apart in PHP; KNOWN_ISSUES.)
     pub(super) fn emit_overload_set(
         &mut self,
@@ -173,8 +171,22 @@ impl Transpiler {
         let ret = self.ret_suffix(&ovls[0].ret);
         self.line(&format!("{static_prefix}function {disp}(...$args){ret} {{"));
         self.indent += 1;
+        // AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST: a branch fires only when its overload is the unique
+        // most-specific match, the rule `select_overload` applies on the native legs. Overload `i`
+        // wins iff it matches and every other matching overload `j` is strictly less specific, so
+        // each `j` that `i` does not strictly dominate is excluded with `!test_j` (skipped when the
+        // two tests can never both hold). A call that matched some overload but no branch then
+        // faults as ambiguous, as the native legs do.
+        let tests: Vec<String> = kinds.iter().map(|k| self.overload_branch_test(k)).collect();
         for &i in &order {
-            let test = self.overload_branch_test(&kinds[i]);
+            let mut test = tests[i].clone();
+            for j in 0..n {
+                let strict =
+                    crate::dispatch::dominates(&kinds[i], &kinds[j], &self.class_implements);
+                if j != i && !strict && !crate::dispatch::php_tests_disjoint(&kinds[i], &kinds[j]) {
+                    test = format!("{test} && !({})", tests[j]);
+                }
+            }
             let mangled = format!("{leaf}__ovl_{i}");
             let target = if is_static {
                 format!("self::{mangled}")
@@ -185,6 +197,14 @@ impl Transpiler {
             };
             self.line(&format!("if ({test}) {{ return {target}(...$args); }}"));
         }
+        let any = tests
+            .iter()
+            .map(|t| format!("({t})"))
+            .collect::<Vec<_>>()
+            .join(" || ");
+        self.line(&format!(
+            "if ({any}) {{ throw new \\LogicException(\"ambiguous overloaded call to {leaf}\"); }}"
+        ));
         self.line(&format!(
             "throw new \\LogicException(\"no matching overload for {leaf}\");"
         ));

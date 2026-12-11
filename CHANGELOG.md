@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — an ambiguous overloaded call faults in the transpiled PHP too
+
+A call that two overloads matched, with neither more specific, stopped with "ambiguous overloaded call" on the VM and the
+tree-walker but ran the first matching overload in the transpiled PHP (`f(Animal, Dog)` and `f(Dog, Animal)` called with two
+`Dog`s printed `AD`). The PHP dispatcher now takes a branch only for the one most specific match and otherwise throws the
+same fault. (AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST)
+
 ### Fixed — an overload on `decimal`, `Task` or `Channel` is selected
 
 An overload taking a `decimal` (or a `Task` or `Channel`) checked clean but was never chosen: the engines stopped
