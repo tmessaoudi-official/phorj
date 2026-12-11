@@ -118,7 +118,8 @@ fn reflect_class_name(args: &[Value], _: &mut String) -> Result<Value, String> {
 /// `x`'s static type** (a checker pass, `checker::reflect`), so all three backends emit the *same*
 /// answer and PHP's erasure is never consulted: a value type → a baked string literal
 /// (`"int"`/`"List"`/`"Map"`/`"bytes"`/enum name/…), an object → the runtime `className`, an optional
-/// → a null-branch, an erased generic → the coarse `kind`. By the time any backend runs, the call has
+/// → a null-branch, a union holding a primitive → a single-eval `match` naming the member the value
+/// belongs to, an erased generic → the coarse `kind`. By the time any backend runs, the call has
 /// been rewritten away — so this `eval`/`php` is **dead** (defensive only). `eval` mirrors the static
 /// rule from the runtime `Value` (keeps interp/VM correct under a hypothetical un-erased leak); `php`
 /// can only be coarse (it falls back to `kind`), so a leak would diverge and the differential gate

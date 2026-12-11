@@ -1,5 +1,6 @@
-//! Core.Reflection — the precise `typeName` static-type pass (Tier 3 of
-//! `docs/specs/2026-06-25-core-reflect-design.md`).
+//! Core.Reflection — the precise `typeName` static-type pass (Tier 3 of the core-reflect design; its
+//! spec was retired in the docs consolidation `b35c21da`, and the user-facing contract is now the
+//! `guide/reflect.phg` row of `examples/README.md`).
 //!
 //! `Reflection.typeName(x)` cannot be both precise (distinguish `List`/`Map`/`Set`/`bytes`/enum) AND a
 //! plain runtime native (PHP erases those distinctions — a `Map` is just a PHP `array`). The locked
