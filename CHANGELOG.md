@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — int-left arithmetic with a `decimal` operand faulted on the VM (VM-CTY-FOLLOWS-LHS)
+
+On `phg run` (the VM), `(2 * d) * 3` and `(1 + d) + 1` with `d` a `decimal` stopped with `expected int, found
+decimal`; the tree-walker and PHP print the decimal. The compiler typed an arithmetic expression by its left
+operand alone, so the inner `2 * d` counted as an `int` and the outer operator took the integer path. A `decimal`
+on either side now makes the expression a `decimal`, the same rule the compiler already used to pick the operator.
+
 ### Fixed — `phg disassemble` numbered overload sets differently on every run (DISASSEMBLE-OVERLOAD-ORDER)
 
 The same program disassembled to a different listing from one run to the next: the ids in

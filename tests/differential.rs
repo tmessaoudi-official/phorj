@@ -12608,3 +12608,37 @@ function declared(Decl x): int {
         agree_out_php(src, expected, label);
     }
 }
+
+/// VM-CTY-FOLLOWS-LHS (deep review 2026-12-09, P0). An arithmetic expression whose LEFT operand is
+/// an `int` and whose right one is a `decimal` is a `decimal` (the checker types it so), but the
+/// compiler typed every binary by its left operand, so `(2 * d) * 3` emitted `MulI` for the outer
+/// `*` and the VM faulted `expected int, found decimal` where the tree-walker and PHP print `7.50`.
+/// Invariant 7's `expr + 1` shape for each of `+ - * / %`, a unary minus over one, and two nested.
+#[test]
+fn int_left_arithmetic_with_a_decimal_operand_is_decimal() {
+    agree_out_php(
+        r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+function f1(decimal d): decimal { return (2 * d) * 3; }
+function f2(decimal d): decimal { return -(1 + d) + 1; }
+function f3(decimal d): decimal { return (7 / d) + 1; }
+function f4(decimal d): decimal { return (9 % d) - 1; }
+function f5(decimal d): decimal { return ((2 - d) * 4) + (1 + d) * 2; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    decimal d = 1.25d;
+    Output.printLine("{f1(d)}");
+    Output.printLine("{f2(d)}");
+    Output.printLine("{f3(d)}");
+    Output.printLine("{f4(d)}");
+    Output.printLine("{f5(d)}");
+    Output.printLine("{(1 + d) + 1}");
+    Output.printLine("{(1 + d) < 5} {(2 * d) == 2.50d} {(3 - d) > d}");
+    Output.printLine("{2 * d} {-(2 * d)}");
+    decimal e = (2 * d) * 3;
+    Output.printLine("{e + 1}");
+}
+"#,
+        "7.50\n-1.25\n6.6\n-0.75\n7.50\n3.25\ntrue true true\n2.50 -2.50\n8.50\n",
+        "int_left_decimal_operand",
+    );
+}

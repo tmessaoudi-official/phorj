@@ -248,6 +248,27 @@ impl Compiler<'_> {
                 },
                 lhs => lhs,
             },
+            // `+ - * / %` with a `decimal` on EITHER side is a `decimal` (`int ⊕ decimal` widens the
+            // int), the same join `expr/binary.rs` makes when it picks `AddD`/`MulD`/…; typing the
+            // result by its LHS alone made `(2 * d) * 3` an `int` operand and the outer `*` a `MulI`
+            // the VM faults on (VM-CTY-FOLLOWS-LHS; Invariant 7).
+            Expr::Binary {
+                op:
+                    crate::ast::BinaryOp::Add
+                    | crate::ast::BinaryOp::Sub
+                    | crate::ast::BinaryOp::Mul
+                    | crate::ast::BinaryOp::Div
+                    | crate::ast::BinaryOp::Rem,
+                lhs,
+                rhs,
+                ..
+            } => match self.ctype(lhs) {
+                Ok(CTy::Decimal) => Ok(CTy::Decimal),
+                lhs_ty => match self.ctype(rhs) {
+                    Ok(CTy::Decimal) => Ok(CTy::Decimal),
+                    _ => lhs_ty,
+                },
+            },
             Expr::Binary { lhs, .. } => self.ctype(lhs),
             // `value instanceof C` is a `bool` — never an arithmetic operand, but a `var b = …`
             // initializer reads `ctype`, so resolve it to `Other` rather than erroring.
