@@ -80,6 +80,7 @@ mod program;
 mod reflect;
 mod resolutions;
 mod resolve;
+mod set_element;
 mod stmt;
 mod throws;
 pub use resolutions::{check_resolutions, check_resolutions_mode, Reified};

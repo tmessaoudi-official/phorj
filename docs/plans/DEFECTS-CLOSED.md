@@ -12,6 +12,7 @@ From A. Wrong behaviour (51):
 | Entry (id in `KNOWN_ISSUES.md` or plan row) | Where | Grade | Note |
 |---|---|---|---|
 | DISASSEMBLE-OVERLOAD-ORDER | KNOWN_ISSUES (row 9b V10: no queue row until now) | CLOSED 2026-12-09 (was P2) | `phg disassemble` permuted overload-set indices from run to run (Invariant 10); program output was stable. The sets are now numbered in the order their first declaration appears (free functions, then methods); `disasm_numbers_overload_sets_the_same_on_every_compile` compiles the overloading example 17 times in one process and compares the listings; `overload_sets_follow_declaration_order_on_every_compile` pins the method-set ids, which no listing shows; both red first, and a no-op sort of either map reddens one. |
+| SET-ELEMENT-KIND | KNOWN_ISSUES (found 2026-12-07); DEC-606 RULED (a) 2026-12-08 | CLOSED 2026-12-10 (was P0, proposed; DEC-606 RULED (a)) | `Set<decimal>` checks clean, then faults natively (`invalid set element: decimal`) where PHP prints `2`; whether the checker rejects it or the runtime accepts more kinds is DEC-606. Fixed: the checker rejects such a `Set<T>` with `E-SET-ELEMENT` (`src/checker/set_element.rs`, regressions `src/checker/tests/set_element.rs`). |
 
 From C. Security (8):
 

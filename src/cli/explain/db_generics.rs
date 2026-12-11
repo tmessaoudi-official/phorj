@@ -5,6 +5,13 @@
 /// Explanation text for a code in this band, or `None` when `code` is not this catalog's.
 pub(super) fn text(code: &str) -> Option<&'static str> {
     Some(match code {
+        "E-SET-ELEMENT" => {
+            "E-SET-ELEMENT — a set's element type is not hashable.\n\n\
+             A `Set<T>` holds only `int`, `bool`, or `string` (the hashable subset, as for a map key,\n\
+             `E-MAP-KEY`), whether the type is written (`Set<decimal>`) or inferred from a call\n\
+             (`Set.of([1.5d])`, a generic function returning `Set<T>` at `float`). Key the set by an id\n\
+             (`Set<string>`), or keep the values in a `List<T>`.\n"
+        }
         "E-DB-INTO-NO-TYPE" => {
             "E-DB-INTO-NO-TYPE — `queryInto()` / `queryOneInto()` had no type to infer its row class from.\n\n\
              The typed-generic hydration draws its row class `T` from the binding's declared\n\

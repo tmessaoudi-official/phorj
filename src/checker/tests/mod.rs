@@ -54,6 +54,7 @@ mod property_hooks;
 mod reflect;
 mod return_overload_override;
 mod secret;
+mod set_element;
 mod shadowing;
 mod static_methods;
 mod string_format;

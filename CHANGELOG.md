@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a `Set<T>` of a non-hashable element is a check error (DEC-606)
+
+`Set<decimal> d = Set.of([1.5d, 1.50d]);` checked clean, then stopped with `invalid set element: decimal` on the
+VM and the tree-walker while PHP printed `2`. A set holds only `int`, `bool` or `string`, and the checker now says
+so: `E-SET-ELEMENT`, on a written `Set<T>` and on a set type inferred from a call (`Set.of`, a generic function
+returning `Set<T>`). No program that ran before stops running: each one faulted on the native legs.
+
 ### Added — `ServeConfig(port: 0)` and `req.localPort` (DEC-655)
 
 A program can now ask `phg serve` for a free port: `new ServeConfig(port: 0)` used to fail with

@@ -34,6 +34,15 @@ impl Checker {
         ) {
             self.record_operand(Self::expr_span(expr).start, &ty);
         }
+        // SET-ELEMENT-KIND (DEC-606): a call can infer a `Set<decimal>` no one wrote.
+        if matches!(
+            expr,
+            crate::ast::Expr::Call { .. }
+                | crate::ast::Expr::Member { .. }
+                | crate::ast::Expr::Pipe { .. }
+        ) {
+            self.check_set_element(&ty, Self::expr_span(expr));
+        }
         self.depth -= 1;
         ty
     }

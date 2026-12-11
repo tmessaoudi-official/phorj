@@ -608,19 +608,6 @@ handler meant something else). Nothing checks the range: not `Response`'s constr
 turns it into a 500) or is clamped or left alone is an API decision: PENDING DEC-607 (Invariant 15). Graded with the
 membership-unconfirmed entries until then.
 
-## SET-ELEMENT-KIND — `Set<decimal>` and `Set<C>` check clean, then fault on the native legs while PHP runs (found 2026-12-07 by the 3C of LIST-CONTAINS-INSTANCES)
-
-```phorj
-Set<decimal> d = Set.of([1.5d, 1.50d]);
-Output.printLine("{Set.size(d)}");   // VM and tree-walker: runtime error "invalid set element: decimal"; PHP: 2
-```
-
-[Verified 2026-12-07.] The native set holds only the hashable subset (`HKey`: int, bool, string), and `build_set`'s doc
-says the checker constrains a `Set<T>` element to it, but no check does: `Set.of` over a `List<decimal>` or a list of
-instances checks clean. For instances both legs fault (PHP cannot stringify the object in `array_unique`), with
-different messages. Whether the checker rejects such a `Set<T>` (as `E-MAP-KEY` does for a map key) or the runtime
-accepts more element kinds is a language decision: PENDING DEC-606.
-
 ## LIFT-FOREACH-DESTRUCTURE — positional patterns lift (row 5v, 2026-09-26); these are refused by name
 
 ```php

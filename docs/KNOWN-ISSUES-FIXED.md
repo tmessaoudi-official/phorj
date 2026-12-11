@@ -649,3 +649,18 @@ resolves it against the current namespace block (`Main\Lib\A`, and `Lib\Lib\A` i
 where every other class reference goes through `php_type_ref`. Every multi-package program that reads a static
 field or a class constant of a packaged class is affected. Queued as XPKG-STATIC-NAME (P1 proposed: the PHP leg
 fails on a program both native legs run).
+
+### FIXED — SET-ELEMENT-KIND — `Set<decimal>` and `Set<C>` check clean, then fault on the native legs while PHP runs (found 2026-12-07 by the 3C of LIST-CONTAINS-INSTANCES, fixed 2026-12-10)
+
+```phorj
+Set<decimal> d = Set.of([1.5d, 1.50d]);
+Output.printLine("{Set.size(d)}");   // VM and tree-walker: runtime error "invalid set element: decimal"; PHP: 2
+```
+
+[Verified 2026-12-07.] The native set holds only the hashable subset (`HKey`: int, bool, string), and `build_set`'s doc
+says the checker constrains a `Set<T>` element to it, but no check does: `Set.of` over a `List<decimal>` or a list of
+instances checks clean. For instances both legs fault (PHP cannot stringify the object in `array_unique`), with
+different messages. Whether the checker rejects such a `Set<T>` (as `E-MAP-KEY` does for a map key) or the runtime
+accepts more element kinds is a language decision: PENDING DEC-606.
+
+FIXED 2026-12-10 (DEC-606 RULED (a)): the checker rejects a `Set<T>` whose element type is not `int`, `bool` or `string`, whether written (`Set<decimal>`, a parameter of type `Set<Pt>`) or inferred from a call (`Set.of([1.5d])`, a generic function returning `Set<T>` at `float`), with `E-SET-ELEMENT` (`src/checker/set_element.rs`). The program above is now a type error on every leg. Regressions: `src/checker/tests/set_element.rs`.

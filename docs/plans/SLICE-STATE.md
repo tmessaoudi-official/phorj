@@ -2,6 +2,8 @@
 
 ## ▶ CURRENT CURSOR (2026-09-07) — **scout is the forcing function. Plan: `docs/plans/2026-09-07-scout-forcing-function.plan.md`** — **⚠ ORDER SUPERSEDED 2026-11-13 by DEC-578: defects first (see the first cursor line and § DEFECT QUEUE below); the scout plan stays queued**
 
+> **▶ 2026-12-10 — SET-ELEMENT-KIND CLOSED (DEC-606 (a); cloud branch `claude/festive-fermi-9tkgav`).** The checker rejects a `Set<T>` whose element is not `int`, `bool` or `string`, written or inferred from a call (`E-SET-ELEMENT`, `src/checker/set_element.rs`; regressions `src/checker/tests/set_element.rs`, the written and the inferred path each sabotage-checked). Table A 52. Next: the proposed P0 rows of table E, re-probed before any fix (STATIC-INIT-CROSS-CLASS-ORDER first); then the P1 pair PHP-EMITTER-REPEATS-ARGUMENT + PHP-ARG-ORDER, which R4's example needs (on the PHP leg `Bytes.toString` evaluates its argument twice); then R4.
+
 > **▶ 2026-12-10 — R6 BUILT (DEC-655, plan `docs/plans/2026-12-09-first-real-app-readiness.plan.md`; cloud branch `claude/festive-fermi-9tkgav`).** `ServeConfig(port: 0)` binds a free port, the banner names it, and every served `Request` carries it as `localPort` (`tests/serve_local_port.rs`, single-threaded and pool, kept-alive). Off-socket `0`; PENDING DEC-690 (off-socket value, a `withLocalPort` wither). Lift: no change, the lifter maps no superglobal. Next in DEC-689's order: R4 (the share-nothing docs), with defects between rows.
 
 > **▶ 2026-12-10 — QUEUE ARCHIVED (plan `docs/plans/2026-12-10-disk-and-docs-cleanup.plan.md`; cloud branch `claude/festive-fermi-9tkgav`).** The DEFECT QUEUE now holds open rows only: the 41 rows graded CLOSED and the "Left the queue, FIXED" list moved verbatim to `docs/plans/DEFECTS-CLOSED.md`, and every section count was recounted (they had drifted by up to 28). doc-guards G5 (`scripts/queue-counts.py`) now fails a push when a count is wrong or a CLOSED row stays live. Open by the first grade each row names: 15 P0, 124 P1, 96 P2, 70 P3 (305 rows; some grades are proposals or conditional, see each row). Order: defects first, zipped with the expertise-lab readiness rows in DEC-689's order (R6, R4, R3, R2, then R5). The deep-review line below keeps its 2026-12-09 counts as history.
@@ -558,7 +560,7 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 > to `docs/plans/DEFECTS-CLOSED.md` (so a citation of it still resolves); a new defect is added here, with its grade
 > and reason, in the change that records it. Each section's count is the number of rows under it.
 
-**A. Wrong behaviour (53)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
+**A. Wrong behaviour (52)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
 
 | Entry (id in `KNOWN_ISSUES.md` or plan row) | Where | Grade | Note |
 |---|---|---|---|
@@ -576,7 +578,6 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | STRING-EQ-INT-STRING-UNION | KNOWN_ISSUES | P1; DEC-672 RULED (a) 2026-12-10 — unblocked | mark map-key values in the transpiler and cast only those; the helper's int-vs-string branch goes strict; no third Invariant-1 exception. |
 | SET-EQ-ORDER | KNOWN_ISSUES | P1; awaits a ruling — does not block | native `true`, PHP `false`; the fix needs a `Set` kind or a runtime tag on the PHP carrier, which the entry calls a design question, not ruled. |
 | DECIMAL-EQ-PRECISION | KNOWN_ISSUES (found 2026-12-07) | P1 (proposed); unblocked 2026-12-08 (Q-0908-3 ruled as DEC-631: one `__phorj_dec_cmp` bccomp helper) | `1.0000000000000000001d == 1.0000000000000000002d` is `false` natively, `true` on PHP (loose `==` reads two numeric strings as floats); the list searches inherit it. Its fix is DECIMAL-ORDER's `bccomp` trade. |
-| SET-ELEMENT-KIND | KNOWN_ISSUES (found 2026-12-07); DEC-606 RULED (a) 2026-12-08 | P0 (proposed: the default engine faults on a program that checks clean); blocks since the ruling: the checker rejects a `Set<T>` whose `T` is not int, bool or string | `Set<decimal>` checks clean, then faults natively (`invalid set element: decimal`) where PHP prints `2`; whether the checker rejects it or the runtime accepts more kinds is DEC-606. |
 | DEEP-EQ-PHP-LIMIT | KNOWN_ISSUES | P1 | by rule 1's letter: the PHP leg dies past about 20000 levels where native prints `true`. A resource bound: see Conflicts, item 2. |
 | DECIMAL-ORDER | KNOWN_ISSUES | blocks (anchor of DEC-578); P1 | wrong output above 2^53 on the PHP leg. Its fix (a `bccomp` helper) is Invariant 16's trade, banked as Q-0908-3, RULED 2026-12-08 as DEC-631 (one `__phorj_dec_cmp` helper): buildable now. |
 | TRANSPILE-NS-REFLECT-TABLES | KNOWN_ISSUES | P1; re-probe owed | the entry's own 2026-09-05 measurement fixed `__phorj_debug_enums` and found `__phorj_reflect_of` safe; what is left is the latent `__phorj_class_name` two-package leaf collision that "no example reaches". Proposed: rename the entry to that residual. |

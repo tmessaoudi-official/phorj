@@ -1,0 +1,58 @@
+//! SET-ELEMENT-KIND (DEC-606 (a), ruled 2026-12-08): a `Set<T>` holds only `int`, `bool` or `string`.
+//!
+//! The native set is the hashable subset (`HKey`), as a map key is (`E-MAP-KEY`), and `build_set`
+//! relied on the checker to keep it so, but nothing did: `Set.of([1.5d, 1.50d])` checked clean, then
+//! the VM and the tree-walker stopped with `invalid set element: decimal` while PHP printed `2`.
+//! A `Set<T>` is rejected in the two places one can appear: a written type (`resolve.rs`) and a call
+//! whose inferred result carries one (`Set.of` over a `List<decimal>`, a generic function returning
+//! `Set<T>` at a decimal). A type parameter passes: a generic body is checked at its instantiation.
+
+use super::*;
+
+/// The first `Set<E>` inside `ty` whose element is not `int`, `bool`, `string`, a type parameter or
+/// an already-reported error.
+pub(super) fn bad_set_element(ty: &Ty) -> Option<&Ty> {
+    match ty {
+        Ty::Set(e)
+            if !matches!(
+                **e,
+                Ty::Int | Ty::Bool | Ty::String | Ty::Param(_) | Ty::Error
+            ) =>
+        {
+            Some(e)
+        }
+        Ty::Set(e) | Ty::List(e) | Ty::FixedList(e, _) | Ty::Optional(e) => bad_set_element(e),
+        Ty::Map(k, v) => bad_set_element(k).or_else(|| bad_set_element(v)),
+        Ty::Tuple(xs, _) | Ty::Named(_, xs) | Ty::Union(xs) | Ty::Intersection(xs) => {
+            xs.iter().find_map(bad_set_element)
+        }
+        _ => None,
+    }
+}
+
+impl Checker {
+    /// Report `E-SET-ELEMENT` at `span` when `ty` carries a set of an unhashable element; one report
+    /// per line, so a nested call (`Set.union(Set.of(a), Set.of(b))`) is not named three times.
+    pub(super) fn check_set_element(&mut self, ty: &Ty, span: Span) {
+        let Some(e) = bad_set_element(ty) else {
+            return;
+        };
+        if self
+            .errors
+            .iter()
+            .any(|d| d.code == Some("E-SET-ELEMENT") && d.line == span.line)
+        {
+            return;
+        }
+        let e = e.to_string();
+        self.err_coded(
+            span,
+            format!("set element type must be `int`, `bool`, or `string`, found `{e}`"),
+            "E-SET-ELEMENT",
+            Some(
+                "a `Set<T>` holds only the hashable kinds; key a `Set<string>` by an id, or use a `List<T>`"
+                    .into(),
+            ),
+        );
+    }
+}

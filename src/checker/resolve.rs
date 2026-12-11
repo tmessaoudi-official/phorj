@@ -267,7 +267,11 @@ impl Checker {
                 "Html" => self.no_args(name, args, *span, Ty::Html),
                 "Attr" => self.no_args(name, args, *span, Ty::Attr),
                 "List" => Ty::List(Box::new(self.one_arg(name, args, *span))),
-                "Set" => Ty::Set(Box::new(self.one_arg(name, args, *span))),
+                "Set" => {
+                    let set = Ty::Set(Box::new(self.one_arg(name, args, *span)));
+                    self.check_set_element(&set, *span);
+                    set
+                }
                 "Map" => {
                     if args.len() != 2 {
                         return self.err_coded(
