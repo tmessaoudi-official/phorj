@@ -61,6 +61,10 @@ fn a_static_reading_an_available_static_is_accepted() {
         "class B { static string y = A.x; } class A { static string x = \"s\"; }",
         // A trait's statics run before the using class's own (row 4c).
         "trait T { static int s = seed() + 1; } class U { use T; static int own = U.s + 1; }",
+        // The two hints for traits, followed: use the read trait first, or declare it first.
+        "trait T1 { static int s = U.t + 1; } trait T2 { static int t = seed(); } \
+         class U { use T2; use T1; }",
+        "trait T { static int b = seed(); static int a = U.b + 2; } class U { use T; }",
         // A lambda body does not run while the initializer runs unless it is called: a read
         // there is left to the runtime.
         "class B { static () => int y = function() => A.x; } \
@@ -130,6 +134,12 @@ fn the_front_end_reports_it_with_a_hint_that_can_be_followed() {
         !trait_reads_trait.contains("class's own"),
         "{trait_reads_trait}"
     );
+    let in_one_trait =
+        hint_of("trait T { static int a = U.b + 2; static int b = seed(); } class U { use T; }");
+    assert!(
+        in_one_trait.contains("`b` is set after `a`"),
+        "{in_one_trait}"
+    );
     // No hint sends the read into a function: that read is not checked yet and prints `unit`.
     for h in [
         &cross,
@@ -137,6 +147,7 @@ fn the_front_end_reports_it_with_a_hint_that_can_be_followed() {
         &own,
         &trait_reads_user,
         &trait_reads_trait,
+        &in_one_trait,
     ] {
         assert!(!h.contains("function"), "{h}");
     }
