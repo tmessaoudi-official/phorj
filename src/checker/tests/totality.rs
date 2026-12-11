@@ -261,3 +261,33 @@ fn destructure_else_with_a_do_while_that_continues_falls_through() {
         "{bad:?}"
     );
 }
+
+#[test]
+fn do_while_counts_only_the_statements_before_its_body_diverges() {
+    // The `break` after the `return` is dead, so it cannot leave the loop: the loop is total.
+    let errs = errors_of(
+        "function f(bool c) -> int { do { return 1; if (c) { break; } } while (c); } \
+         function main() -> void {}",
+    );
+    assert!(
+        !errs.iter().any(|e| e.code == Some("E-MISSING-RETURN")),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn guard_whose_do_while_can_continue_does_not_narrow() {
+    // The third consumer: a guard `if` narrows the rest of the block only when its then-block
+    // diverges. This one can leave through the `continue`, so `x` stays `int?` after it.
+    let bad = errors_of(
+        "function f(int? x, bool c) -> int { \
+         if (x is null) { do { if (c) { continue; } return 0; } while (false); } \
+         return x + 1; } \
+         function main() -> void {}",
+    );
+    assert!(
+        bad.iter()
+            .any(|e| e.message.contains("arithmetic requires matching")),
+        "{bad:?}"
+    );
+}
