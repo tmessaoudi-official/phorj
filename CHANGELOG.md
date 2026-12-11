@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a type alias inside a lambda is expanded for every engine
+
+A `type` alias used in a lambda's parameter or return types (`type Num = int; function(Num n): Num { return n * n; }`),
+or anywhere inside a field initializer or a hook's `get`, reached the bytecode VM unexpanded, and `phg run` refused the
+program (`` `n` is not numeric ``) while `phg run --tree-walker` and the transpiled PHP ran it. Alias expansion now walks
+every expression with the same walk generic erasure uses. An alias is still refused where a type name is expected
+(`as`, `instanceof`, a match type pattern, `inject<…>()`); that is recorded as ALIAS-NAME-TARGETS-REFUSED.
+
 ### Fixed — a match binder that reuses a connection's name hydrates with its own naming
 
 Inside a lambda, a `match` arm may bind the name of the enclosing function's connection to another connection. When the

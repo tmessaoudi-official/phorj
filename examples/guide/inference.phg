@@ -25,4 +25,7 @@ function main(): void {
     var hi = boiling();
     var range = hi - lo;
     Output.printLine("{label}: {lo} to {hi} ({range} degrees)");
+    // An alias names a type anywhere one is written, a lambda's parameters and return included.
+    (Celsius) => Celsius warmer = function(Celsius c): Celsius { return c + 10; };
+    Output.printLine("{label} warmed: {warmer(hi) - lo} degrees");
 }

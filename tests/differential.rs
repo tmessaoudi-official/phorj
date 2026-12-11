@@ -1763,6 +1763,44 @@ type Count = int;
     );
 }
 
+/// ALIAS-SURVIVES-IN-EXPRESSIONS — a `type` alias written inside an expression (a lambda's
+/// parameters, return and block body, in a binding, an assignment, a `return`, a call argument, a
+/// static field initializer and a hook's `get`) is expanded before the backends. The alias pass used
+/// to clone every expression, so the VM met `Num` in a lambda and refused `n * n` as "not numeric"
+/// while the tree-walker and PHP ran it. Each result is used as `x + 1` (Invariant 7).
+#[test]
+fn a_type_alias_inside_a_lambda_is_expanded_for_every_backend() {
+    agree_out_php(
+        r#"import Core.Output;
+type Num = int;
+class Box {
+    static (Num) -> Num twice = function(Num n): Num { return n * 2; };
+    constructor(public int raw) {}
+    (Num) -> Num bump {
+        get => function(Num n): Num { return n + 1; };
+    }
+}
+function maker(): (Num) -> Num {
+    return function(Num n): Num { Num m = n * 3; return m; };
+}
+function apply((Num) -> Num f, Num v): Num { return f(v) + 1; }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    (Num) -> Num sq = function(Num n): Num { return n * n; };
+    mutable (Num) -> Num g = sq;
+    g = function(Num n): Num { return n - 1; };
+    (Num) -> Num m = maker();
+    (Num) -> Num t = Box.twice;
+    (Num) -> Num b = new Box(7).bump;
+    Num a = apply(function(Num n): Num { return n + 10; }, 1);
+    Output.printLine("{sq(5) + 1} {g(5) + 1} {m(2) + 1} {a}");
+    Output.printLine("{t(4) + 1} {b(1) + 1}");
+}"#,
+        "26 5 7 12\n9 3\n",
+        "alias in lambdas",
+    );
+}
+
 /// M3 S1.1 — list indexing `xs[i]`. The checker already typed it; the backends were un-rejected
 /// this slice. Reads must be byte-identical, and an out-of-range read must *fault* identically
 /// (the VM's bounds check + the interpreter's must agree — `FaultKind::IndexOob`).

@@ -12,7 +12,7 @@ use super::*;
 /// pre-S7 AST). Runs after a successful [`check`], so the `T`-bearing types it erases were already
 /// validated.
 #[path = "rewrite_generics_walk.rs"]
-mod walk;
+pub(super) mod walk;
 use walk::*;
 
 pub fn erase_generics(program: Program) -> Program {

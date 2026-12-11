@@ -10,9 +10,22 @@ use std::collections::HashMap;
 
 /// The in-scope type parameters, each with its position in the DECLARING type's own parameter list
 /// (`Some(i)` for a class's, enum's or interface's `<T>`; `None` for a function's or method's own).
-pub(super) type Params<'a> = HashMap<&'a str, Option<usize>>;
+pub(in crate::checker) type Params<'a> = HashMap<&'a str, Option<usize>>;
 
-pub(super) fn rty(ty: &Type, params: &Params) -> Type {
+/// What the total walk does to each `Type` it meets. Two passes share the walk, so both reach every
+/// position that holds a type, lambdas inside expressions included: `erase_generics` erases type
+/// parameters ([`Params`]) and `expand_aliases` replaces `type` aliases with their targets.
+pub(in crate::checker) trait TyMap {
+    fn ty(&self, ty: &Type) -> Type;
+}
+
+impl TyMap for Params<'_> {
+    fn ty(&self, ty: &Type) -> Type {
+        rty(ty, self)
+    }
+}
+
+pub(in crate::checker) fn rty(ty: &Type, params: &Params) -> Type {
     match ty {
         Type::Named { name, args, span } => {
             // A bare reference to a type parameter erases; a real generic container (`List<T>`)
@@ -69,9 +82,9 @@ pub(super) fn rty(ty: &Type, params: &Params) -> Type {
         Type::Erased(s, i) => Type::Erased(*s, *i),
     }
 }
-pub(super) fn rparam(p: &Param, params: &Params) -> Param {
+pub(in crate::checker) fn rparam(p: &Param, params: &dyn TyMap) -> Param {
     Param {
-        ty: rty(&p.ty, params),
+        ty: params.ty(&p.ty),
         name: p.name.clone(),
         // A default is a literal (no type params inside) — carry it verbatim.
         default: p.default.clone(),
@@ -79,17 +92,20 @@ pub(super) fn rparam(p: &Param, params: &Params) -> Param {
         span: p.span,
     }
 }
-pub(super) fn rctorparam(p: &crate::ast::CtorParam, params: &Params) -> crate::ast::CtorParam {
+pub(in crate::checker) fn rctorparam(
+    p: &crate::ast::CtorParam,
+    params: &dyn TyMap,
+) -> crate::ast::CtorParam {
     crate::ast::CtorParam {
         modifiers: p.modifiers.clone(),
-        ty: rty(&p.ty, params),
+        ty: params.ty(&p.ty),
         name: p.name.clone(),
         // A default is a literal (no type params inside) — carry it verbatim.
         default: p.default.clone(),
         span: p.span,
     }
 }
-pub(super) fn rparts(parts: &[StrPart], params: &Params) -> Vec<StrPart> {
+pub(in crate::checker) fn rparts(parts: &[StrPart], params: &dyn TyMap) -> Vec<StrPart> {
     parts
         .iter()
         .map(|p| match p {
@@ -98,7 +114,7 @@ pub(super) fn rparts(parts: &[StrPart], params: &Params) -> Vec<StrPart> {
         })
         .collect()
 }
-pub(super) fn rexpr(e: &Expr, params: &Params) -> Expr {
+pub(in crate::checker) fn rexpr(e: &Expr, params: &dyn TyMap) -> Expr {
     match e {
         // The only expression that carries types: a lambda's parameters, return, and throws.
         Expr::Lambda {
@@ -109,9 +125,9 @@ pub(super) fn rexpr(e: &Expr, params: &Params) -> Expr {
             span,
         } => Expr::Lambda {
             params: lp.iter().map(|p| rparam(p, params)).collect(),
-            ret: ret.as_ref().map(|t| rty(t, params)),
+            ret: ret.as_ref().map(|t| params.ty(t)),
             // DEC-222: erase generics in a lambda's declared throws types too.
-            throws: throws.iter().map(|t| rty(t, params)).collect(),
+            throws: throws.iter().map(|t| params.ty(t)).collect(),
             body: match body {
                 LambdaBody::Expr(inner) => LambdaBody::Expr(Box::new(rexpr(inner, params))),
                 LambdaBody::Block(stmts) => {
@@ -316,7 +332,7 @@ pub(super) fn rexpr(e: &Expr, params: &Params) -> Expr {
         e @ (crate::expr_leaves!() | Expr::NewColl { .. } | Expr::Inject { .. }) => e.clone(),
     }
 }
-pub(super) fn rstmt(s: &Stmt, params: &Params) -> Stmt {
+pub(in crate::checker) fn rstmt(s: &Stmt, params: &dyn TyMap) -> Stmt {
     match s {
         Stmt::VarDecl {
             ty,
@@ -325,7 +341,7 @@ pub(super) fn rstmt(s: &Stmt, params: &Params) -> Stmt {
             mutable,
             span,
         } => Stmt::VarDecl {
-            ty: rty(ty, params),
+            ty: params.ty(ty),
             name: name.clone(),
             init: rexpr(init, params),
             mutable: *mutable,
@@ -369,9 +385,9 @@ pub(super) fn rstmt(s: &Stmt, params: &Params) -> Stmt {
             body,
             span,
         } => Stmt::For {
-            ty: rty(ty, params),
+            ty: params.ty(ty),
             name: name.clone(),
-            val: val.as_ref().map(|(t, n)| (rty(t, params), n.clone())),
+            val: val.as_ref().map(|(t, n)| (params.ty(t), n.clone())),
             iter: rexpr(iter, params),
             body: body.iter().map(|s| rstmt(s, params)).collect(),
             span: *span,
@@ -383,7 +399,7 @@ pub(super) fn rstmt(s: &Stmt, params: &Params) -> Stmt {
             body,
             span,
         } => Stmt::Using {
-            ty: rty(ty, params),
+            ty: params.ty(ty),
             name: name.clone(),
             init: rexpr(init, params),
             body: body.iter().map(|s| rstmt(s, params)).collect(),
@@ -434,7 +450,7 @@ pub(super) fn rstmt(s: &Stmt, params: &Params) -> Stmt {
             catches: catches
                 .iter()
                 .map(|c| crate::ast::CatchClause {
-                    ty: rty(&c.ty, params),
+                    ty: params.ty(&c.ty),
                     name: c.name.clone(),
                     body: c.body.iter().map(|s| rstmt(s, params)).collect(),
                     span: c.span,
