@@ -71,6 +71,8 @@ scripts/dk target/release/phg transpile bench/http/phorj/bridge.phg >var/http-be
 # ── servers ──
 export SERVER_CPUS WORKERS
 compose=(docker compose -f bench/http/compose.yml)
+# The cloud proxy's CA reaches the image builds only where it exists (bench/http/compose.ca.yml).
+if [[ -n "${CCS_EXTRA_CA_FILE:-}" ]]; then compose+=(-f bench/http/compose.ca.yml); fi
 down() { "${compose[@]}" down --remove-orphans >/dev/null 2>&1 || true; }
 trap down EXIT
 # shellcheck disable=SC2086 # SERVERS is a word list on purpose

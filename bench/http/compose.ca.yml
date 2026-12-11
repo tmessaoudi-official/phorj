@@ -1,0 +1,21 @@
+# Layered on bench/http/compose.yml by scripts/http-bench.sh ONLY when CCS_EXTRA_CA_FILE names the cloud proxy's CA
+# bundle (a claude.ai cloud session). Each Dockerfile mounts it as an optional build secret (`required=false`), so
+# without this file the PC and CI build with no secret at all. Keeping it out of the base file matters: a secret source
+# that defaults to /dev/null makes `docker buildx bake` ask for the fs.read entitlement and refuse (CI, 2026-12-09).
+services:
+  go:
+    build:
+      secrets: [ccs_ca]
+  swoole:
+    build:
+      secrets: [ccs_ca]
+  roadrunner:
+    build:
+      secrets: [ccs_ca]
+  rust:
+    build:
+      secrets: [ccs_ca]
+
+secrets:
+  ccs_ca:
+    file: ${CCS_EXTRA_CA_FILE:?compose.ca.yml needs CCS_EXTRA_CA_FILE}

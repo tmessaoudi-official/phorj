@@ -25,7 +25,6 @@ services:
     <<: *server
     build:
       context: ./go
-      secrets: [ccs_ca]
     volumes:
       - ./data:/data:ro
     environment:
@@ -82,7 +81,6 @@ services:
     <<: *server
     build:
       context: ./swoole
-      secrets: [ccs_ca]
     volumes:
       - ../..:/app:ro
       - ./php/bench.ini:/usr/local/etc/php/conf.d/zz-bench.ini:ro
@@ -96,7 +94,6 @@ services:
     <<: *server
     build:
       context: ./roadrunner
-      secrets: [ccs_ca]
     volumes:
       - ../..:/app:ro
       - ./php/bench.ini:/usr/local/etc/php/conf.d/zz-bench.ini:ro
@@ -110,14 +107,9 @@ services:
     <<: *server
     build:
       context: ./rust
-      secrets: [ccs_ca]
     volumes:
       - ./data:/data:ro
     environment:
       WORKERS: "${WORKERS:-4}"
     command: ["/http-bench-rust", "127.0.0.1:18086", "/data/world.db"]
 
-secrets:
-  # The cloud proxy's CA bundle (see go/Dockerfile); /dev/null on the PC, where CCS_EXTRA_CA_FILE is unset.
-  ccs_ca:
-    file: ${CCS_EXTRA_CA_FILE:-/dev/null}
