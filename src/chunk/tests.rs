@@ -1,6 +1,28 @@
 use super::*;
 use crate::value::Value;
 
+/// A program with no functions and every table empty, `main` at 0: the base the hand-built
+/// `BytecodeProgram` literals below override with `..bare_program()`.
+fn bare_program() -> BytecodeProgram {
+    BytecodeProgram {
+        functions: Vec::new(),
+        main: 0,
+        main_is_static: false,
+        main_params: 0,
+        enum_descs: Vec::new(),
+        class_descs: Vec::new(),
+        names: Vec::new(),
+        methods: HashMap::new(),
+        class_implements: std::collections::BTreeMap::new(),
+        class_tables: crate::native::ClassTables::default(),
+        static_inits: Vec::new(),
+        static_init: None,
+        overloads: Vec::new(),
+        method_overloads: HashMap::new(),
+        canonical_json: None,
+    }
+}
+
 #[test]
 fn add_const_returns_sequential_indices() {
     let mut c = Chunk::new();
@@ -60,20 +82,7 @@ fn validate_accepts_a_well_formed_program() {
             unchecked: false,
             chunk: c,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert_eq!(prog.validate(), Ok(()));
 }
@@ -95,20 +104,7 @@ fn validate_rejects_out_of_range_const() {
             unchecked: false,
             chunk: c,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     let err = prog.validate().unwrap_err();
     assert!(err.contains("invalid bytecode"), "{err}");
@@ -132,41 +128,39 @@ fn validate_rejects_out_of_range_call_and_bad_main() {
             unchecked: false,
             chunk: c,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert!(prog.validate().unwrap_err().contains("call target 7"));
 
     let bad_main = BytecodeProgram {
         functions: vec![],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert!(bad_main.validate().unwrap_err().contains("main index 0"));
+}
+
+/// SERVE-COMPUTED-STATICS-UNSET: the serve entry points run `static_init` as a root frame, so an
+/// index past the function table is refused like a bad `main`.
+#[test]
+fn validate_rejects_out_of_range_static_init() {
+    let mut c = Chunk::new();
+    c.emit(Op::Return, 1);
+    let prog = BytecodeProgram {
+        functions: vec![Function {
+            name: "main".into(),
+            arity: 0,
+            n_captures: 0,
+            dyn_params: Vec::new(),
+            str_params: Vec::new(),
+            param_scalars: Vec::new(),
+            unchecked: false,
+            chunk: c,
+        }],
+        static_init: Some(1),
+        ..bare_program()
+    };
+    let err = prog.validate().unwrap_err();
+    assert!(err.contains("static-init index 1"), "{err}");
 }
 
 #[test]
@@ -186,20 +180,7 @@ fn validate_rejects_out_of_range_enum_desc() {
             unchecked: false,
             chunk: c,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     let err = prog.validate().unwrap_err();
     assert!(err.contains("enum descriptor index 3"), "{err}");
@@ -222,20 +203,7 @@ fn validate_rejects_out_of_range_class_and_field() {
             unchecked: false,
             chunk: c,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert!(prog
         .validate()
@@ -257,20 +225,7 @@ fn validate_rejects_out_of_range_class_and_field() {
             unchecked: false,
             chunk: c2,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert!(prog2.validate().unwrap_err().contains("field-name index 5"));
 
@@ -290,20 +245,7 @@ fn validate_rejects_out_of_range_class_and_field() {
             unchecked: false,
             chunk: c3,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert!(prog3.validate().unwrap_err().contains("field-name index 7"));
 
@@ -323,20 +265,7 @@ fn validate_rejects_out_of_range_class_and_field() {
             unchecked: false,
             chunk: c4,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert!(prog4.validate().unwrap_err().contains("static index 2"));
 }
@@ -358,20 +287,7 @@ fn validate_rejects_out_of_range_native() {
             unchecked: false,
             chunk: c,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert!(prog.validate().unwrap_err().contains("native index 9999"));
 }
@@ -396,20 +312,7 @@ fn validate_rejects_out_of_range_closure() {
             unchecked: false,
             chunk: c,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     let err = prog.validate().unwrap_err();
     assert!(err.contains("closure target 4"), "{err}");
@@ -437,20 +340,7 @@ fn validate_accepts_unchecked_no_index_ops() {
             unchecked: false,
             chunk: c,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert!(prog.validate().is_ok());
 }
@@ -471,20 +361,7 @@ fn bytecode_program_holds_functions_and_main_index() {
             unchecked: false,
             chunk: c,
         }],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        static_init: None,
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert_eq!(prog.functions[prog.main].name, "main");
     assert_eq!(prog.functions[0].arity, 0);

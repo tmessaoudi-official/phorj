@@ -110,6 +110,37 @@ fn a_faulting_initializer_refuses_to_start_alike_on_both_legs() {
     assert!(tw.contains("index"), "an index fault, got: {tw}");
 }
 
+/// An initializer that prints does so before the web entry and before each request, and both legs
+/// hand the serve loop the same per-request output.
+#[test]
+fn an_initializer_prints_once_per_request_alike_on_both_legs() {
+    let src = source(
+        "import Core.Output;\n\
+         function seed(): int { Output.printLine(\"init\"); return 40; }\n\
+         class A { static int x = seed(); }\n\
+         #[Entry(kind: EntryKind.Web)]\n\
+         function web(): void {\n\
+         \x20   Http.serve(new ServeConfig(), function(Request req): Response {\n\
+         \x20       return Response.text(200, \"{A.x}\");\n\
+         \x20   });\n\
+         }\n",
+    );
+    let outputs = |factory: HandlerFactory| -> Vec<String> {
+        let mut handler = factory();
+        (0..2)
+            .map(|_| {
+                handler(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+                    .expect("answers")
+                    .1
+            })
+            .collect()
+    };
+    let tw = outputs(tree_walker(&src).expect("registers"));
+    let v = outputs(vm(&src).expect("registers"));
+    assert_eq!(tw, ["init\n", "init\n"], "tree-walker");
+    assert_eq!(v, tw, "the VM prints what the tree-walker prints");
+}
+
 #[test]
 fn a_program_with_only_literal_statics_is_unchanged() {
     let src = source(

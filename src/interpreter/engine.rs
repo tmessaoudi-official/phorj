@@ -194,6 +194,7 @@ impl<'c> Interp<'c> {
     /// traits' statics, then its own; plan row 4c item 1), the order the VM's prelude and the transpiler's
     /// `__phorj_init_statics` use. Evaluated with no `this` (statics are class-level); a later static
     /// may read an earlier one (already stored). Runs after `collect`, so every function is available.
+    /// Serve runs no `main`: its fresh interpreters run this too, per request (`entry.rs`).
     pub(super) fn eval_static_inits(&mut self, program: &Program) -> R<()> {
         for (class, field, e) in crate::ast::static_runtime_inits(program) {
             let saved_frame = std::mem::replace(&mut self.frame, CallScopes::new());

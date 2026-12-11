@@ -1,7 +1,8 @@
 //! The static-field tables the VM program carries (M-mut.7): one slot per `(class, static)` with its
 //! literal seed (`static_inits`, a `Unit` placeholder for a computed one), the `(class, field)` index
 //! — inherited statics aliasing their owner's slot — and the `main` prelude that evaluates the computed
-//! initializers. Split from `program.rs` (Invariant 13; plan row 4c items 1 and 2).
+//! initializers (emitted a second time as the `<static-init>` function the serve entry points run,
+//! `program.rs`). Split from `program.rs` (Invariant 13; plan row 4c items 1 and 2).
 
 use super::*;
 
