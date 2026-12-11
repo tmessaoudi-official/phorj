@@ -11909,3 +11909,63 @@ fn init_chain_private_field_through_forwarding() {
     ));
     agree_out_php(src, "4 2\n", "init_chain_private_field_through_forwarding");
 }
+
+/// UFCS-REPLACEMENT-IS-A-STALE-CLONE (deep review 2026-12-09, P0). The combined call-rewrite map
+/// (`rewrite_ufcs`: UFCS, cast conversions, member-imported functions, overload selectors, reflect)
+/// stored CHECK-TIME clones of each site's receiver and arguments and spliced them back after the
+/// earlier passes had already filled defaults and packed variadics in the live tree, so a defaulted or
+/// variadic call inside a UFCS receiver/argument, a converting cast, or an imported-function argument
+/// reached the backends unfilled: the VM panicked, the tree-walker and PHP faulted on arity.
+#[test]
+fn a_rewritten_call_site_keeps_the_filled_and_packed_live_children() {
+    let cases = [
+        (
+            "function mk(int a = 3): int { return a; }\nfunction twice(int x): int { return x * 2; }\n",
+            "Output.printLine(\"{mk().twice()}\");",
+            "6\n",
+            "stale_clone_ufcs_receiver_default",
+        ),
+        (
+            "function sum(int ...xs): int { mutable int t = 0; for (int x in xs) { t = t + x; } return t; }\nfunction twice(int x): int { return x * 2; }\n",
+            "Output.printLine(\"{sum(1, 2, 3).twice()}\");",
+            "12\n",
+            "stale_clone_ufcs_receiver_variadic",
+        ),
+        (
+            "function mk(int a = 3): int { return a; }\nfunction add(int x, int y): int { return x + y; }\n",
+            "Output.printLine(\"{(10).add(mk())}\");",
+            "13\n",
+            "stale_clone_ufcs_argument_default",
+        ),
+        (
+            "function mk(int a = 3): int { return a; }\nfunction add(int x, int y): int { return x + y; }\nfunction maybe(bool b): int? { if (b) { return 5; } return null; }\n",
+            "int? r = maybe(true)?.add(mk());\n  Output.printLine(\"{r ?? 0}\");",
+            "8\n",
+            "stale_clone_null_safe_ufcs_argument_default",
+        ),
+        (
+            "function mk(int a = 3): int { return a; }\n",
+            "float f = mk() as float;\n  Output.printLine(\"{f}\");",
+            "3\n",
+            "stale_clone_cast_value_default",
+        ),
+        (
+            "class Box { constructor(public int v) {} }\nfunction mk(int a = 3): int { return a; }\nfunction doubled(Box b): int { return b.v * 2; }\n",
+            "Output.printLine(\"{(new Box(mk())).doubled()}\");",
+            "6\n",
+            "stale_clone_ufcs_new_receiver_default",
+        ),
+    ];
+    for (fns, body, expected, label) in cases {
+        let src = format!(
+            "import Core.Output;\n{fns}#[Entry(kind: EntryKind.Cli)] function main(): void {{\n  {body}\n}}"
+        );
+        agree_out_php(&src, expected, label);
+    }
+    // A member-imported native function: its bare call is rewritten to the qualified native through the
+    // same map, so its argument was the stale clone too.
+    let src =
+        "import Core.Output.printLine;\nfunction mk(int a = 3): string { return \"v{a}\"; }\n\
+               #[Entry(kind: EntryKind.Cli)] function main(): void { printLine(mk()); }";
+    agree_out_php(src, "v3\n", "stale_clone_fn_import_argument_default");
+}

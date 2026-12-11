@@ -287,8 +287,8 @@ impl Checker {
             }
         }
         // Record the resolved rewrite: a method call on the mangled name, preserving the receiver and
-        // null-safety. Keyed by `rewrite_key` (the selector node's span). `apply_repl` re-walks the
-        // embedded receiver/args without re-matching the key.
+        // null-safety. Keyed by `rewrite_key` (the selector node's span). `apply_repl` rebuilds it with
+        // the site's LIVE receiver/args in place of these clones, without re-matching the key.
         self.overload_resolutions.insert(
             rewrite_key,
             Expr::Call {
@@ -531,7 +531,8 @@ impl Checker {
         }
         // Record the resolved rewrite: a plain call to the mangled name, keyed by `rewrite_key` (the
         // selector node for a selector, or the bare call's own span for a sink). The replacement's own
-        // span is the inner call's, re-walked by `apply_repl` without re-matching the key.
+        // span is the inner call's; `apply_repl` rebuilds it with the site's LIVE args in place of these
+        // clones, without re-matching the key.
         self.overload_resolutions.insert(
             rewrite_key,
             Expr::Call {

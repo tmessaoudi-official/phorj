@@ -10,6 +10,8 @@ use super::*;
 /// rewrite re-walks each substituted subtree — but never re-matches the replacement's own root span
 /// (which equals the key), which would loop. When no UFCS was recorded the program is returned
 /// untouched, so programs without UFCS are byte-for-byte identical to the pre-Slice-6 AST.
+#[path = "rewrite_ufcs_fill.rs"]
+mod fill;
 #[path = "rewrite_ufcs_walk.rs"]
 mod walk;
 use walk::*;

@@ -143,13 +143,15 @@ mod tests {
     /// wanted: a new variant is *considered* everywhere, and nowhere can quietly opt out again.
     #[test]
     fn no_fixed_rewriter_regrows_a_catch_all() {
-        // Files D made total. `rewrite_ufcs_walk.rs` is present because only its `apply_repl` is exempt
-        // (CD-27) — the exemption is asserted by name below, so a SECOND catch-all there still fails.
+        // Files D made total. `rewrite_ufcs_fill.rs` holds `apply_repl`'s rebuild (CD-27: its domain is
+        // checker-constructed replacements); since 2026-12-09 its fallback RE-WALKS (`rexpr`), so it
+        // needs no exemption and any inert catch-all there fails.
         const FIXED: &[&str] = &[
             "src/checker/rewrite_html.rs",
             "src/checker/rewrite_generics_walk.rs",
             "src/checker/resolve_variant_imports_walk.rs",
             "src/checker/rewrite_ufcs_walk.rs",
+            "src/checker/rewrite_ufcs_fill.rs",
             "src/checker/desugar_router_walk.rs",
             "src/checker/desugar_di/walk.rs",
             "src/ast/walk.rs",
@@ -229,13 +231,12 @@ mod tests {
                     .take_while(|l| l.trim().starts_with("//"))
                     .any(|l| l.contains("catch-all exempt (CD-"));
                 if inert && !recorded {
-                    // CD-27: `apply_repl`'s domain is checker-constructed replacements, not user AST.
-                    // CD-31: `desugar_db`'s `rexpr_clone` arm is the same shape — it dispatches on
-                    // borrowed sub-expressions during connection-fact analysis, not on user items —
-                    // so the FILE is watched (its item walk was converted) with that ONE arm exempt
-                    // by name. A second catch-all there still fails.
-                    let exempt = (*rel == "src/checker/rewrite_ufcs_walk.rs"
-                        || *rel == "src/checker/desugar_db.rs")
+                    // CD-31: `desugar_db`'s `rexpr_clone` arm dispatches on borrowed sub-expressions
+                    // during connection-fact analysis, not on user items — so the FILE is watched (its
+                    // item walk was converted) with that ONE arm exempt by name. A second catch-all
+                    // there still fails. (CD-27's `apply_repl` exemption ended 2026-12-09: its
+                    // fallback now re-walks.)
+                    let exempt = *rel == "src/checker/desugar_db.rs"
                         && t.starts_with("other => other.clone(),");
                     if !exempt {
                         offenders.push(format!("{rel}:{}: {t}", i + 1));

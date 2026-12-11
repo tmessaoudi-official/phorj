@@ -6,6 +6,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a rewritten call site keeps its filled and packed arguments (UFCS-REPLACEMENT-IS-A-STALE-CLONE)
+
+The combined call-rewrite map (UFCS, converting casts, member-imported functions, overload selectors,
+`Reflection.typeName`) stored check-time copies of each site's receiver and arguments and spliced them back after
+the earlier passes had filled defaults and packed variadics in the live tree. `mk().twice()` with
+`function mk(int a = 3)`, `sum(1, 2, 3).twice()` with a variadic `sum`, `mk() as float`, `(10).add(mk())`,
+`x?.add(mk())` and an imported `printLine(mk())` all checked clean, then panicked the VM, faulted the tree-walker on
+arity and threw `ArgumentCountError` in PHP. A recorded site is now rebuilt from its LIVE children
+(`src/checker/rewrite_ufcs_fill.rs`): each copied child is swapped for the live child of the same span. The `?.`
+desugar's arm-body arguments, which were copied unwalked, are rebuilt too. The CD-27 catch-all exemption ended: the
+rebuild's fallback re-walks. Found by the 2026-12-09 deep review (defect queue § E, P0).
+
 ### Fixed — `phg serve` accepts a new connection at once (SERVE-ACCEPT-POLL-LATENCY)
 
 The CLI always installs the graceful-shutdown flag, and std's listener has no accept timeout, so the accept loops ran

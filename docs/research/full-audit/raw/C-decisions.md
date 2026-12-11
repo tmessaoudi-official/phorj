@@ -4555,6 +4555,11 @@ panic, so adding one on a checker path would repeat the mistake. The ratchet exe
 name, so a SECOND catch-all in that file still fails. **To reverse:** drop the `exempt` clause in
 `no_fixed_rewriter_regrows_a_catch_all` and give `apply_repl` explicit arms.
 
+**Ended 2026-12-09** (UFCS-REPLACEMENT-IS-A-STALE-CLONE, defect queue § E): the rebuild moved to
+`src/checker/rewrite_ufcs_fill.rs`, swaps each embedded check-time clone for the site's LIVE child, and
+its fallback now RE-WALKS (`rexpr`) instead of cloning. An arm that recurses is not an inert catch-all,
+so the exemption clause was dropped and the new file joined the ratchet's watched list.
+
 ### DEC-356 FOLLOW-UP B — QUEUED, not dropped (as the ruling required)
 
 One shared total visitor across the 13 rewriters. It is only safe NOW that D is done: with every site

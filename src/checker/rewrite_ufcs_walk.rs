@@ -1,63 +1,14 @@
 //! `rewrite_ufcs`' total AST walk — split out of `rewrite_ufcs.rs` (Invariant 13, M-Decomp).
 //!
 //! Nested `fn`s lifted to module level: they close over nothing. DEC-356 added four `Expr` recursion
-//! arms (`Tuple`, `NamedArg`, `TaggedTemplate`, `Pipe`). `apply_repl` keeps a catch-all on purpose —
-//! CD-27: its domain is checker-CONSTRUCTED replacement shapes, not user AST, so exhaustiveness over 37
-//! variants would mean two dozen arms asserting nothing.
+//! arms (`Tuple`, `NamedArg`, `TaggedTemplate`, `Pipe`). A recorded site is rebuilt by `apply_repl`
+//! (`rewrite_ufcs_fill.rs`), from the site's LIVE children.
 
+use super::fill::{apply_repl, call_holes, holes_of};
 use crate::ast::{Expr, LambdaBody, MatchArm, Stmt, StrPart};
 use std::collections::HashMap;
 
 pub(super) type Map = HashMap<usize, Expr>;
-
-#[inline(never)]
-pub(super) fn apply_repl(repl: &Expr, u: &Map) -> Expr {
-    match repl {
-        // A resolved UFCS call, or a `Reflection.typeName` object-case `className` / erased-case
-        // `kind` call: re-walk the children. The call's own span is the original key or synthetic
-        // (never re-matched — the root is reconstructed directly), and its args carry their own
-        // distinct spans, so nested sugar in them resolves without looping.
-        Expr::Call {
-            callee,
-            args,
-            type_args,
-            span,
-        } => Expr::Call {
-            callee: Box::new(rexpr((**callee).clone(), u)),
-            args: args.iter().cloned().map(|a| rexpr(a, u)).collect(),
-            type_args: type_args.clone(),
-            span: *span,
-        },
-        // A `match` replacement: the `?.` UFCS null-safe desugar (`x?.f(a)`) AND `typeName`'s
-        // optional null-branch. Re-walk ONLY the scrutinee (the embedded original receiver /
-        // argument — its span differs from this call's key, so nested sugar in it resolves
-        // safely); CLONE the arms. The arms must not be walked: the `?.` desugar reuses this
-        // call's own span for its arm-body call, so walking it would re-match this very key and
-        // recurse forever. Reflect's optional arms hold only a literal or `className(<fresh
-        // binding>)` (no user sugar), so cloning them is complete; the `?.` arm body was never
-        // walked in the original either, so this is no regression.
-        Expr::Match {
-            scrutinee,
-            arms,
-            span,
-        } => Expr::Match {
-            scrutinee: Box::new(rexpr((**scrutinee).clone(), u)),
-            arms: arms.clone(),
-            span: *span,
-        },
-        // Any other replacement shape (e.g. `typeName`'s value-type baked string literal) carries
-        // no embedded original subtree — clone it without walking.
-        //
-        // DEC-356 EXEMPTION (CD-27), deliberate and recorded. This match's domain is NOT user AST: it
-        // dispatches on replacements the CHECKER constructed, so making it exhaustive over all 37
-        // `Expr` variants would mean 24 arms asserting nothing about reachable code. `unreachable!()`
-        // is worse still — DEC-356's own headline find was a valid program hitting exactly such a
-        // panic (`html literal not resolved before compilation`), so adding one here on a checker path
-        // would be repeating the mistake. The exemption is the arm below; every OTHER catch-all in
-        // this file is fixed.
-        other => other.clone(),
-    }
-}
 
 pub(super) fn rexpr(e: Expr, u: &Map) -> Expr {
     match e {
@@ -72,7 +23,7 @@ pub(super) fn rexpr(e: Expr, u: &Map) -> Expr {
             type_args,
             span,
         } => match u.get(&span.start) {
-            Some(repl) => apply_repl(repl, u),
+            Some(repl) => apply_repl(repl, &call_holes(*callee, args), u),
             None => Expr::Call {
                 callee: Box::new(rexpr(*callee, u)),
                 args: args.into_iter().map(|a| rexpr(a, u)).collect(),
@@ -130,7 +81,7 @@ pub(super) fn rexpr(e: Expr, u: &Map) -> Expr {
             type_name,
             span,
         } => match u.get(&span.start) {
-            Some(repl) => apply_repl(repl, u),
+            Some(repl) => apply_repl(repl, &holes_of([*value]), u),
             None => Expr::Cast {
                 value: Box::new(rexpr(*value, u)),
                 type_name,
@@ -168,7 +119,13 @@ pub(super) fn rexpr(e: Expr, u: &Map) -> Expr {
         // entry (an unresolved selector is a hard error → the program never reaches a backend);
         // `apply_repl` re-walks the embedded args without re-matching this key.
         Expr::OverloadSelect { ty, call, span } => match u.get(&span.start) {
-            Some(repl) => apply_repl(repl, u),
+            Some(repl) => {
+                let holes = match *call {
+                    Expr::Call { callee, args, .. } => call_holes(*callee, args),
+                    other => holes_of([other]),
+                };
+                apply_repl(repl, &holes, u)
+            }
             None => Expr::OverloadSelect {
                 ty,
                 call: Box::new(rexpr(*call, u)),
