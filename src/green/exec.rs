@@ -152,6 +152,41 @@ pub fn run_loop(
     }
 }
 
+/// Drive the program's END phase after [`run_loop`] returned, however it returned: run `handlers` (a
+/// task that runs the `Runtime.onShutdown` handlers, DEC-204/DEC-497) as the only live task, and
+/// return its output for the caller to append after the program's own.
+///
+/// The program is over, so every task still ready or blocked is ABANDONED first: after a
+/// `Runtime.exit` or a fault, a task the scheduler still holds must not run again (exit is immediate,
+/// the PHP `exit()` semantic), and the handlers drive this same scheduler. Clearing `ready` and both
+/// wait maps is what stops them: a task spawned in the ending resume has its id queued ready while
+/// its executor still waits in `coop.spawned`. That executor is dropped too; were it kept, `run_loop`
+/// would register it and never schedule it (its id is gone), whereas clearing `coop.spawned` alone
+/// would trip `run_loop`'s one-executor-per-ready-id `expect`. `done` and `results` stay (a handler
+/// may `join` a finished task).
+///
+/// A failure of the phase itself (a handler that deadlocks, or a fault in a task a handler spawned)
+/// is reported to stderr like a faulting handler and does not change the program's result: the
+/// handlers run after that result is decided, the same rule the synchronous paths follow.
+pub fn run_end_phase(coop: &std::cell::RefCell<Coop>, handlers: Box<dyn Task>) -> String {
+    let id = {
+        let mut c = coop.borrow_mut();
+        c.sched.abandon_all();
+        c.spawned.clear();
+        c.sched.spawn()
+    };
+    let mut tasks: std::collections::HashMap<TaskId, Box<dyn Task>> =
+        std::collections::HashMap::new();
+    tasks.insert(id, handlers);
+    match run_loop(coop, &mut tasks) {
+        Ok(out) => out,
+        Err((msg, out)) => {
+            eprintln!("phg: a Runtime.onShutdown handler faulted ({msg}); continuing shutdown");
+            out
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::sched::ChanId;
@@ -290,5 +325,53 @@ mod tests {
             )])),
         );
         assert_eq!(run_loop(&coop, &mut tasks).unwrap_err().0, "boom");
+    }
+
+    /// A task that, in ONE resume, spawns a child (queued ready, executor parked in `coop.spawned`)
+    /// and then ends the program, the shape of `spawn child(); Runtime.exit(5);`.
+    struct SpawnThenEnd;
+    impl Task for SpawnThenEnd {
+        fn resume(&mut self, coop: &std::cell::RefCell<Coop>) -> Step {
+            let mut c = coop.borrow_mut();
+            let child = c.sched.spawn();
+            c.spawned.push((
+                child,
+                Box::new(MockTask::new(vec![Step::Finished(
+                    Ok(Value::Unit),
+                    "CHILD".into(),
+                )])),
+            ));
+            Step::Finished(Err("exit".into()), "A".into())
+        }
+    }
+
+    /// After the program ends, only the handler task runs: a blocked task and a just-spawned child
+    /// are abandoned, and nothing panics on a ready id whose executor was dropped.
+    #[test]
+    fn the_end_phase_runs_only_the_handlers() {
+        let coop = std::cell::RefCell::new(Coop::new());
+        let t0 = seed(&coop);
+        let t1 = coop.borrow_mut().sched.spawn();
+        let mut tasks: std::collections::HashMap<TaskId, Box<dyn Task>> =
+            std::collections::HashMap::new();
+        // t0 blocks on a channel nobody sends on; t1 spawns a child and ends the program.
+        tasks.insert(
+            t0,
+            Box::new(MockTask::new(vec![Step::Trapped(
+                Trap::Recv(ChanId(0)),
+                "B".into(),
+            )])),
+        );
+        tasks.insert(t1, Box::new(SpawnThenEnd));
+        let (msg, out) = run_loop(&coop, &mut tasks).unwrap_err();
+        assert_eq!((msg.as_str(), out.as_str()), ("exit", "BA"));
+        let tail = run_end_phase(
+            &coop,
+            Box::new(MockTask::new(vec![Step::Finished(
+                Ok(Value::Unit),
+                "H".into(),
+            )])),
+        );
+        assert_eq!(tail, "H");
     }
 }

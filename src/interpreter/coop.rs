@@ -16,7 +16,7 @@
 
 use super::*;
 use crate::green::coro::{CoroutineTask, TaskCoroutine, TaskYielder, YielderSuspend};
-use crate::green::exec::{run_loop, Coop, Suspend, Task};
+use crate::green::exec::{run_end_phase, run_loop, Coop, Suspend, Task};
 use crate::green::sched::TaskId;
 use corosensei::Coroutine;
 use std::cell::RefCell;
@@ -201,12 +201,34 @@ pub fn run_cooperative_interp(
 
     let mut tasks: HashMap<TaskId, Box<dyn Task>> = HashMap::new();
     tasks.insert(t0, Box::new(CoroutineTask::new(coro)));
-    match run_loop(&coop, &mut tasks) {
+    let ended = run_loop(&coop, &mut tasks);
+    // The program is over: no task of it resumes again.
+    drop(tasks);
+    // DEC-204 / DEC-497: the shutdown handlers run however the program ended, after it, as on the
+    // synchronous path; their output follows the program's.
+    let tail = if crate::shutdown::has_handlers() {
+        let (prog1, coop1) = (prog.clone(), coop.clone());
+        let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
+            let ys = YielderSuspend::new(yielder);
+            let mut task = Interp::for_task(prog1.clone(), coop1, &ys);
+            super::run_shutdown_handlers(&mut task);
+            (Ok(Value::Unit), std::mem::take(&mut task.out))
+        });
+        run_end_phase(&coop, Box::new(CoroutineTask::new(coro)))
+    } else {
+        String::new()
+    };
+    match ended {
         Ok(out) => {
             let exit = coop.borrow().results.get(&t0).map_or(0, exit_code_of);
-            Ok((out, exit))
+            Ok((out + &tail, exit))
         }
-        Err((msg, out)) => Err(Box::new((Diagnostic::runtime(msg), out))),
+        // `Runtime.exit(code)` in ANY task (DEC-238): `run_loop` stops at the first task that ends
+        // in an error, so the exit is immediate, PHP's `exit()`, and it is a clean completion.
+        Err((msg, out)) => match crate::chunk::exit_sentinel_code(&msg) {
+            Some(code) => Ok((out + &tail, code)),
+            None => Err(Box::new((Diagnostic::runtime(msg), out + &tail))),
+        },
     }
 }
 

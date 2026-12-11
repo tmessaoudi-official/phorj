@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Runtime.exit` and `Runtime.onShutdown` in a program that uses `spawn` (COOP-EXIT-LEAKS-SENTINEL, COOP-ONSHUTDOWN-NEVER-RUNS)
+
+In a program that uses concurrency, `Runtime.exit(n)` printed `runtime error: __phorj_exit__:n` and
+exited 1, and the `Runtime.onShutdown` handlers never ran. `Runtime.exit` in any task now ends the
+program at once with that code, and the handlers run after the program however it ended, as they do
+without `spawn`. A handler that blocks forever is reported on stderr and the exit code stands.
+
 ### Fixed — words after `--` reach the program untouched (PHG-STRIPS-OWN-FLAGS-FROM-PROGRAM-ARGV)
 
 `phg` scanned the whole command line for its own flags, so `phg run app.phg -- --help` printed phg's

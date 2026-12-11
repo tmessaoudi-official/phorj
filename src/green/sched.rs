@@ -128,6 +128,16 @@ impl Scheduler {
         self.ready.is_empty() && self.has_blocked()
     }
 
+    /// Drop every task that is ready or blocked: the program has ended (a `Runtime.exit` or a fault),
+    /// so none of them may run again. Completed tasks stay in `done`, so a later `join` on one still
+    /// returns at once. The caller must drop those tasks' executors too (see
+    /// [`run_end_phase`](super::exec::run_end_phase)).
+    pub fn abandon_all(&mut self) {
+        self.ready.clear();
+        self.waiting_recv.clear();
+        self.waiting_join.clear();
+    }
+
     /// Whether any task is currently blocked (waiting on a `recv` or a `join`).
     #[must_use]
     pub fn has_blocked(&self) -> bool {

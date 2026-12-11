@@ -1,0 +1,156 @@
+//! How a program that uses concurrency ENDS, on the shipped binary, on both native legs (the PHP leg
+//! is excluded for concurrency, Invariant 14): `Runtime.exit` from any task is a clean exit with its
+//! code, and the `Runtime.onShutdown` handlers run however the program ended (DEC-204, DEC-497), as
+//! they do in a program without `spawn`.
+//!
+//! Each case pins literal stdout, exit code and stderr per leg: before the fix both legs agreed on
+//! the wrong behaviour (`runtime error: __phorj_exit__:3`, exit 1, no handler), so a test that only
+//! compared the legs would have passed.
+
+use std::process::Command;
+
+const BIN: &str = env!("CARGO_BIN_EXE_phg");
+
+const HEAD: &str = "package Main;
+import Core.Output;
+import Core.Runtime;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+";
+
+/// Run `src` on `leg` (`None` = the VM, `Some("--tree-walker")`): (stdout, exit code, stderr).
+fn run(tag: &str, src: &str, leg: Option<&str>) -> (String, i32, String) {
+    let dir = std::env::temp_dir().join(format!("phorj-coop-end-{}-{tag}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join("main.phg");
+    std::fs::write(&file, format!("{HEAD}{src}")).expect("write program");
+    let mut cmd = Command::new(BIN);
+    cmd.arg("run");
+    if let Some(flag) = leg {
+        cmd.arg(flag);
+    }
+    let out = cmd.arg(&file).output().expect("run phg");
+    let _ = std::fs::remove_dir_all(&dir);
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        out.status
+            .code()
+            .expect("phg exits with a code, not a signal"),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// Both legs print `stdout`, exit `code`, never leak the exit sentinel and never panic.
+fn both_legs(tag: &str, src: &str, stdout: &str, code: i32) -> [String; 2] {
+    [None, Some("--tree-walker")].map(|leg| {
+        let (out, rc, err) = run(tag, src, leg);
+        let name = leg.unwrap_or("vm");
+        assert_eq!(out, stdout, "{tag} stdout on {name}\nstderr: {err}");
+        assert_eq!(rc, code, "{tag} exit code on {name}\nstderr: {err}");
+        assert!(
+            !err.contains("__phorj_exit__"),
+            "{tag} leaked the sentinel on {name}: {err}"
+        );
+        assert!(!err.contains("panicked"), "{tag} panicked on {name}: {err}");
+        err
+    })
+}
+
+#[test]
+fn shutdown_handlers_run_after_a_concurrent_main() {
+    let src = r#"function work(int n): int { Output.printLine("work {n}"); return n; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Runtime.onShutdown(function() => Output.printLine("cleanup ran"));
+    Task<int> t = spawn work(1);
+    Output.printLine("joined {t.join()}");
+}
+"#;
+    both_legs("shut", src, "work 1\njoined 1\ncleanup ran\n", 0);
+}
+
+#[test]
+fn exit_in_a_spawned_task_ends_the_program_with_its_code() {
+    let src = r#"function work(int n): int {
+    Output.printLine("work {n}");
+    if (n > 0) { Runtime.exit(3); }
+    return n;
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Runtime.onShutdown(function() => Output.printLine("cleanup ran"));
+    Task<int> t = spawn work(1);
+    Output.printLine("joined {t.join()}");
+}
+"#;
+    for err in both_legs("exitspawn", src, "work 1\ncleanup ran\n", 3) {
+        assert_eq!(err, "", "a clean exit prints nothing on stderr");
+    }
+}
+
+#[test]
+fn exit_in_main_ends_the_program_before_a_pending_task_runs() {
+    let src = r#"function work(int n): int { Output.printLine("work {n}"); return n; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Task<int> t = spawn work(1);
+    Output.printLine("before");
+    Runtime.exit(4);
+}
+"#;
+    both_legs("exitmain", src, "before\n", 4);
+}
+
+/// A task spawns a child and exits in the same resume: the child is registered but has not run. It
+/// must not run after the exit, not even while the handlers run (they drive the scheduler again).
+#[test]
+fn a_task_spawned_just_before_an_exit_never_runs() {
+    let src = r#"function child(int n): int { Output.printLine("child ran"); return n; }
+function outer(int n): int {
+    Task<int> c = spawn child(n);
+    Output.printLine("outer");
+    if (n > 0) { Runtime.exit(5); }
+    return c.join();
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Runtime.onShutdown(function() => Output.printLine("cleanup ran"));
+    Task<int> t = spawn outer(1);
+    Output.printLine("joined {t.join()}");
+}
+"#;
+    both_legs("abandon", src, "outer\ncleanup ran\n", 5);
+}
+
+#[test]
+fn shutdown_handlers_run_after_a_task_faults() {
+    let src = r#"function work(int n): int { return 10 / n; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Runtime.onShutdown(function() => Output.printLine("cleanup ran"));
+    Task<int> t = spawn work(0);
+    Output.printLine("joined {t.join()}");
+}
+"#;
+    for err in both_legs("fault", src, "cleanup ran\n", 1) {
+        assert!(
+            err.contains("division by zero"),
+            "the fault is still reported: {err}"
+        );
+    }
+}
+
+/// A handler that blocks forever is reported like a faulting handler; the program's own result stands.
+#[test]
+fn a_handler_that_deadlocks_is_reported_and_the_exit_code_stands() {
+    let src = r#"function work(int n): int { return n; }
+#[Entry(kind: EntryKind.Cli)] function main(): int {
+    Channel<int> ch = Channel.create();
+    Runtime.onShutdown(function() => Output.printLine("got {ch.receive()}"));
+    Task<int> t = spawn work(2);
+    Output.printLine("joined {t.join()}");
+    return 6;
+}
+"#;
+    for err in both_legs("handlerdeadlock", src, "joined 2\n", 6) {
+        assert!(
+            err.contains("Runtime.onShutdown") && err.contains("deadlock"),
+            "the handler's deadlock is reported: {err}"
+        );
+    }
+}
