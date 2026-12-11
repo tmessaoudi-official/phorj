@@ -62,9 +62,11 @@ const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 mod framing;
 mod handlers;
+mod idle;
 #[cfg(feature = "http-server-tls")]
 mod pem;
 mod settings;
+mod single;
 mod static_files;
 pub mod tls;
 mod transport;
@@ -79,6 +81,7 @@ pub use settings::{
     DEFAULT_ADDR, DEFAULT_HOST, DEFAULT_PORT, DEFAULT_TIMEOUT_SECS, DEFAULT_TLS_MIN_VERSION,
     E_SERVE_CONFIG_RANGE,
 };
+pub use single::*;
 pub use static_files::resolve_site_dir;
 pub use transport::*;
 pub use web_handlers::{web_interp_factory, web_vm_factory};

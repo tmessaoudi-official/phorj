@@ -53,5 +53,7 @@ below.
 - [2026-12-09 07:43] AGREED: DEC-638 RULED (a): the serving model is chosen after the first PC report and a profile, not before (developer, AskUserQuestion).
 - [2026-12-09 07:43] AGREED: DEC-639 RULED (a): mio is admissible as serve's IO reactor if an event loop is chosen; added to Cargo.toml only then (developer, AskUserQuestion).
 - [2026-12-09 07:43] AGREED: DEC-640 RULED (a): axis 14's headline is the highest fixed rate held with p99 under 10 ms, open loop; peak RPS reported as context (developer, AskUserQuestion).
+- [2026-12-09 08:06] AGREED: DEC-641 RULED (a): an idle kept-alive connection yields its serve worker when another connection waits (developer, AskUserQuestion); built the same day.
+- [2026-12-09 08:06] ASSUMED (review): The idle wait's slice is 10 ms (src/serve/idle.rs IDLE_SLICE) — because it bounds a waiting connection's extra wait to about 10 ms while an idle worker wakes 100 times a second (one peek each); the before/after A/B at connections <= workers is in the fix commit. Alternatives: 1 ms (10x the wakeups), 100 ms (the accept poll interval: 10x the newcomer wait).
 
 ## Status

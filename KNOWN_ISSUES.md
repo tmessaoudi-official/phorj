@@ -680,26 +680,29 @@ searches as well as `==`. The twin of DECIMAL-ORDER, whose entry
 had said equality was not affected. The fix is the same: compare decimals with `bccomp` in a helper, which is the
 Invariant 16 trade banked as Q-0908-3, so this waits on that ruling.
 
-## SERVE-IDLE-KEEPALIVE-STARVATION — as many idle keep-alive connections as there are workers stall every other client for the whole timeout (found 2026-12-09 by the HTTP throughput bench)
+## SERVE-IDLE-KEEPALIVE-STARVATION — FIXED 2026-12-09 (DEC-641): an idle keep-alive connection held its worker while others waited
+
+Found by the HTTP throughput bench: a `serve` worker owns a whole connection and waited between two requests for the
+whole `--timeout`, so as many idle kept-alive clients as there are workers stalled every other client that long
+(7.93 s measured at `--timeout 8` with 2 workers). Fixed by DEC-641 (a): the idle wait runs in slices and the
+connection yields its worker when another one waits (`src/serve/idle.rs`; CHANGELOG). The stalled-request half is the
+next entry.
+
+## SERVE-SLOW-REQUEST-HOLDS-WORKER — a request that has started but stalls holds its worker without a bound (found 2026-12-09 fixing SERVE-IDLE-KEEPALIVE-STARVATION)
 
 ```bash
-phg serve app.phg --workers 2 --timeout 8     # defaults: one worker per core, --timeout 30
-# two clients send one request each and keep their connections open, idle
-# a third client's request now waits 7.93 s (measured), the whole idle timeout; with one idle client, 0.1 s
+phg serve app.phg --workers 1 --timeout 2
+# a client sends "GET /plaintext HTTP/1.1..." one byte every 1.5 s: each read succeeds within the timeout
+# a second client is still unanswered after 9 s (measured); the only bound is the 8 MiB request cap
 ```
 
-[Verified 2026-12-09 on the release binary, a socket probe against `bench/http/phorj/serve.phg`.] A `serve` worker
-owns a whole connection (`src/serve/transport.rs`, a `sync_channel` of accepted streams): while a keep-alive
-connection sits idle between requests, its worker blocks in `read` until the client speaks, the 100-request cap, or
-the `--timeout` expires. Every accepted connection beyond the worker count waits in the queue meanwhile. Browsers keep
-idle connections open as a matter of course, so a default `phg serve` (30 s, one worker per core) stalls once as many
-browser tabs as cores sit idle on it, and anyone can do it on purpose with that many sockets (a slowloris-class
-denial of service). The bench shows the same queueing under load: 2 workers and 16 connections at 500 requests/s,
-p50 0.4 ms but p99 1.57 s, where FrankenPHP and Go stay under 1.3 ms (cloud run, OWED as a timing, DEC-597).
-A request held mid-way (a partial request line) holds a worker for the read timeout the same way; that half is the
-classic thread-per-connection exposure and needs the serving model of DEC-638 (an event loop, DEC-639 `mio`).
-The idle half has a fix inside today's model. Which one is the developer's: it changes when `serve` closes an idle
-connection.
+[Verified 2026-12-09 on the release binary, a socket probe against `bench/http/phorj/serve.phg`.]
+`read_http_request` (`src/serve/framing.rs`) reads the head and body under the socket's per-read timeout only, with
+no deadline for the whole request, so a client that keeps sending a byte inside each timeout holds its worker as
+long as it likes (slowloris). A whole-request deadline or a minimum data rate would bound one connection's hold, but
+N clients reconnecting would still occupy N workers: only a serving model where a stalled connection costs a buffer,
+not a worker (DEC-638, DEC-639 `mio`), removes the exposure. The interim bound is PENDING DEC-642 (Invariant 15).
+Until then, run `phg serve` behind a reverse proxy that buffers requests (nginx, Caddy) on an untrusted network.
 
 ## SERVE-STATUS-RANGE — a `Response` status outside 100..599 goes on the wire as written (found 2026-12-07 by the 3C of SERVE-REASON-PHRASE)
 

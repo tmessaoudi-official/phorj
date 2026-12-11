@@ -620,6 +620,148 @@ fn a_closing_response_says_connection_close_pool() {
     });
 }
 
+/// SERVE-IDLE-KEEPALIVE-STARVATION (DEC-641): a worker waiting on an idle kept-alive connection gives it
+/// up as soon as another connection waits for a worker, and keeps it while no one waits.
+fn idle_cases(workers: usize, serve_on: impl Fn(std::time::Duration) -> std::net::SocketAddr) {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::time::{Duration, Instant};
+    let get = b"GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+    let long = Duration::from_secs(8);
+    let addr = serve_on(long);
+    let open = || {
+        let mut s = TcpStream::connect(addr).expect("connect");
+        s.set_read_timeout(Some(long)).unwrap();
+        s.write_all(get).unwrap();
+        assert!(read_one_response(&mut s).ends_with(b"home"));
+        s
+    };
+
+    eprintln!("idle case 1"); // names the case a failure stopped in
+                              // 1. No one waits: an idle gap far longer than the wait slice keeps the connection.
+    let mut s = open();
+    std::thread::sleep(Duration::from_millis(300));
+    s.write_all(get).unwrap();
+    let again = read_one_response(&mut s);
+    assert!(
+        again.ends_with(b"home") && !head_of(&again).contains("connection: close"),
+        "the idle connection was kept: {:?}",
+        head_of(&again)
+    );
+    drop(s);
+
+    eprintln!("idle case 2"); // names the case a failure stopped in
+                              // 2. Every worker holds an idle kept-alive connection: a newcomer is answered at once, not after
+                              // the whole timeout (it waited 7.93 s at --timeout 8 before the fix).
+    let idle: Vec<TcpStream> = (0..workers).map(|_| open()).collect();
+    let started = Instant::now();
+    let mut c = TcpStream::connect(addr).expect("connect the newcomer");
+    c.set_read_timeout(Some(long * 2)).unwrap(); // past the server's timeout, so a stall is measured
+    c.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut resp = Vec::new();
+    c.read_to_end(&mut resp).expect("the newcomer's response");
+    let took = started.elapsed();
+    assert!(resp.ends_with(b"home"), "the newcomer is served");
+    assert!(
+        took < Duration::from_secs(2),
+        "the newcomer waited {took:?} behind {workers} idle connection(s)"
+    );
+    drop(idle);
+    std::thread::sleep(Duration::from_millis(100)); // the workers see the drops and free up
+
+    eprintln!("idle case 3"); // names the case a failure stopped in
+                              // 3. A pipelined request already read past the last one is served before any yield, even with a
+                              // newcomer waiting: the socket is empty then, but the request is not.
+    let held: Vec<TcpStream> = (1..workers).map(|_| open()).collect();
+    let mut a = TcpStream::connect(addr).expect("connect the pipelining client");
+    a.set_read_timeout(Some(long)).unwrap();
+    std::thread::sleep(Duration::from_millis(100)); // `a` holds the last free worker
+    let mut b = TcpStream::connect(addr).expect("connect the waiting newcomer");
+    b.set_read_timeout(Some(long)).unwrap();
+    std::thread::sleep(Duration::from_millis(100)); // `b` is accepted and waits for a worker
+    a.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\nGET / HTTP/1.1\r\nHost: x\r\n\r\n")
+        .unwrap();
+    for i in 1..=2 {
+        assert!(
+            read_one_response(&mut a).ends_with(b"home"),
+            "pipelined response {i}"
+        );
+    }
+    b.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut resp = Vec::new();
+    b.read_to_end(&mut resp).expect("the newcomer's response");
+    assert!(resp.ends_with(b"home"), "the newcomer is served after `a`");
+    drop((held, a));
+    std::thread::sleep(Duration::from_millis(100));
+
+    eprintln!("idle case 4"); // names the case a failure stopped in
+                              // 4. A free worker serves newcomers without making an idle connection yield: it is not contended.
+    if workers > 1 {
+        let mut a = open();
+        for i in 0..5 {
+            let mut c = TcpStream::connect(addr).expect("connect");
+            c.set_read_timeout(Some(long)).unwrap();
+            c.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            let mut resp = Vec::new();
+            c.read_to_end(&mut resp).expect("a newcomer's response");
+            assert!(resp.ends_with(b"home"), "newcomer {i}");
+        }
+        a.write_all(get).unwrap();
+        let again = read_one_response(&mut a);
+        assert!(
+            !head_of(&again).contains("connection: close"),
+            "the idle connection survived: {:?}",
+            head_of(&again)
+        );
+        drop(a);
+    }
+
+    eprintln!("idle case 5"); // names the case a failure stopped in
+                              // 5. A slow body on a kept-alive connection is read with the full timeout, not the wait slice.
+    let mut a = open();
+    a.write_all(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n\r\n")
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    a.write_all(b"abcd").unwrap();
+    assert!(
+        read_one_response(&mut a).ends_with(b"home"),
+        "the slow body was read"
+    );
+}
+
+#[test]
+fn an_idle_keepalive_connection_yields_to_a_waiting_one_single_worker() {
+    use phorj::serve::TcpTransport;
+    idle_cases(1, |timeout| {
+        let prog = program();
+        let mut t = TcpTransport::bind("127.0.0.1:0").expect("bind ephemeral port");
+        t.set_timeout(Some(timeout));
+        let addr = t.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            let _ = serve(&ifac(&prog), &mut t, false);
+        });
+        addr
+    });
+}
+
+#[test]
+fn an_idle_keepalive_connection_yields_to_a_waiting_one_pool() {
+    use phorj::serve::serve_pool;
+    use std::net::TcpListener;
+    idle_cases(2, |timeout| {
+        let prog = program();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            let _ = serve_pool(listener, ifac(&prog), Some(timeout), false, 2);
+        });
+        addr
+    });
+}
+
 /// M6 W3 — the worker pool serves many concurrent connections correctly. 24 clients hit a 4-worker
 /// pool at once; every one must get the exact `home` response (correctness under concurrency — no
 /// deadlock, no interleaved/corrupted responses, no lost connection). Real sockets on an ephemeral

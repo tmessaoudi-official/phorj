@@ -220,7 +220,8 @@ pub fn help_for(cmd: &str) -> String {
                     registers and returns; the runtime frames each incoming request, calls that\n\
                     handler, and writes the bytes back. HTTP/1.1 keep-alive serves up to 100\n\
                     requests per connection while a --timeout is set (with --timeout 0, one request\n\
-                    per connection); the last response says `Connection: close`. A request fault\n\
+                    per connection); the last response says `Connection: close`. An idle kept-alive\n\
+                    connection gives its worker up to a connection waiting for one. A request fault\n\
                     degrades to a 500; a malformed request 400s. If\n\
                     nothing is registered, `phg serve` refuses at startup — see\n\
                     `phg explain E-SERVE-NO-HANDLER`, which also covers migrating an older\n\

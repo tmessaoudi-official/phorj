@@ -6,6 +6,22 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — an idle keep-alive connection no longer holds a `phg serve` worker while another connection waits (SERVE-IDLE-KEEPALIVE-STARVATION, DEC-641)
+
+A `serve` worker owns a whole connection, and between two requests of a kept-alive connection it waited for the next
+one for the whole `--timeout`. As many idle clients as there are workers (browsers keep idle connections open as a
+matter of course) therefore stalled every other client for that long: with 2 workers and `--timeout 8`, a third
+client waited 7.93 s (measured). The wait now runs in 10 ms slices and peeks the socket: the next request's first
+byte keeps the connection, a connection waiting for a worker makes the idle one close (RFC 9112 §9.6 allows a server
+to close an idle connection; clients reopen), and the timeout closes it as before. A request already read past the
+last one (pipelining), or decrypted inside TLS, is served first; the pool counts waiting connections against free
+workers, so a free worker taking a newcomer makes no one yield. The single-worker transport moved to
+`src/serve/single.rs` (Invariant 13). Tests: `an_idle_keepalive_connection_yields_to_a_waiting_one_single_worker`
+and `..._pool` (five cases each) and the `Demand` unit test; five mutations each redden their case.
+
+Not fixed: a request that has started but stalls still holds its worker, since the framing has only a per-read
+timeout (SERVE-SLOW-REQUEST-HOLDS-WORKER, PENDING DEC-642).
+
 ### Fixed — `phg serve` says `Connection: close` on the response before it closes (SERVE-CLOSE-UNANNOUNCED)
 
 `phg serve` closed the connection after a response in three cases without saying so in that response: with

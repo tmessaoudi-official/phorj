@@ -13,7 +13,7 @@ same cores and with the same worker count.
 
 | Server | Port | Runs | Worker model | `/db` connection and statement |
 |---|---|---|---|---|
-| `phorj` | 18080 | `target/release/phg serve phorj/serve.phg` | one OS thread per worker, each with its own VM; a worker holds a whole connection (keep-alive up to 100 requests) | one connection per worker, opened by `web()`; statement cached by the driver |
+| `phorj` | 18080 | `target/release/phg serve phorj/serve.phg` | one OS thread per worker, each with its own VM; a worker holds a whole connection (keep-alive up to 100 requests; an idle one yields to a waiting connection) | one connection per worker, opened by `web()`; statement cached by the driver |
 | `go` | 18082 | `go/main.go`, `net/http` | one goroutine per connection, `GOMAXPROCS` = workers | `database/sql` pool of `GOMAXPROCS` connections, one prepared statement |
 | `frankenphp` | 18083 | FrankenPHP worker mode, PHP 8.6, OPcache + JIT (`php/bench.ini`) | one PHP thread per worker, the script booted once (`php/worker-frankenphp.php`) | one PDO connection and statement per worker |
 

@@ -4,185 +4,7 @@ use super::*;
 // Wire framing lives in the sibling `framing` module (Invariant 13 carve-out, S3.5): same functions,
 // same behaviour, moved so this file could take TLS without growing past its ratchet.
 use super::framing::{finish_response, read_http_request, request_wants_keepalive, Framed};
-
-/// Production transport: a single-threaded `TcpListener`, one request per accepted connection
-/// (`Connection: close`). `recv` *frames* the request (reads up to `\r\n\r\n`, then `Content-Length`
-/// bytes) — framing only; the program's `parse_request` does the semantic parse.
-pub struct TcpTransport {
-    listener: TcpListener,
-    current: Option<super::tls::Conn>,
-    /// Bytes read past the previous request on the kept-alive socket (a pipelined next request —
-    /// round-4 safety F4); consumed by the next `recv`, cleared when the connection drops.
-    carry: Vec<u8>,
-    /// S3.5: the TLS server configuration, when the program's `ServeConfig` asked for HTTPS. `None`
-    /// = plain HTTP. Set once before the loop starts, exactly like the timeout and shutdown flag.
-    tls: Option<super::tls::TlsServer>,
-    /// Per-connection read/write timeout (slowloris guard, GA blocker B4). `None` = no timeout.
-    timeout: Option<Duration>,
-    /// S4.1 keep-alive: whether the request just `recv`'d asked to keep the connection open (decided in
-    /// `recv`, consumed in `send` together with the response's own `Connection` header).
-    req_wants_keepalive: bool,
-    /// Requests already served on the currently-kept-alive socket (capped at [`super::framing::MAX_REQUESTS_PER_CONN`]).
-    served_on_current: usize,
-    /// S4.2 graceful shutdown: when set (by the signal handler), `recv` stops accepting and returns
-    /// `Ok(None)`, which the `serve` loop treats as clean exhaustion. `None` ⇒ never shuts down (the
-    /// pre-S4.2 blocking-accept behaviour). A single-threaded server has ≤1 in-flight request (already
-    /// sent before the next `recv`), so "drain" is automatic.
-    shutdown: Option<Arc<AtomicBool>>,
-}
-
-impl TcpTransport {
-    /// Bind a listener (e.g. `"127.0.0.1:8080"`, or `":0"`-style `"127.0.0.1:0"` for an ephemeral port).
-    pub fn bind(addr: &str) -> io::Result<Self> {
-        Ok(Self {
-            listener: TcpListener::bind(addr)?,
-            tls: None,
-            current: None,
-            carry: Vec::new(),
-            timeout: None,
-            req_wants_keepalive: false,
-            served_on_current: 0,
-            shutdown: None,
-        })
-    }
-    /// Set the per-connection read/write timeout (GA blocker B4 — bounds a slow/idle client on the
-    /// single-threaded server). `None` disables it (a slow client may then hold a connection
-    /// indefinitely — only appropriate for trusted/loopback use).
-    pub fn set_timeout(&mut self, timeout: Option<Duration>) {
-        self.timeout = timeout;
-    }
-    /// Set the graceful-shutdown flag (S4.2). When it flips, `recv` stops accepting and returns
-    /// `Ok(None)` (clean exhaustion). When `None` (the default), the server accepts forever.
-    /// S3.5: terminate TLS on every accepted connection. Must be set before serving begins.
-    pub fn set_tls(&mut self, tls: Option<super::tls::TlsServer>) {
-        self.tls = tls;
-    }
-
-    pub fn set_shutdown(&mut self, shutdown: Arc<AtomicBool>) {
-        self.shutdown = Some(shutdown);
-    }
-    /// The actually-bound address (useful when binding to port 0).
-    pub fn local_addr(&self) -> io::Result<std::net::SocketAddr> {
-        self.listener.local_addr()
-    }
-}
-
-impl Transport for TcpTransport {
-    fn recv(&mut self) -> io::Result<Option<Vec<u8>>> {
-        // S4.1: first try the kept-alive socket from the previous exchange (if `send` kept it). A
-        // subsequent request reuses the connection; EOF/timeout on it just drops it and we accept a new
-        // one — so an idle keep-alive client can never wedge the single-threaded server (it is reaped by
-        // the read timeout, which is why keep-alive is only kept when a timeout is configured).
-        if let Some(mut stream) = self.current.take() {
-            match read_http_request(&mut stream, &mut self.carry) {
-                // RFC 9112 §6.3 / §5.1 (panel C10/F4, round-4 F5): a request whose framing cannot be
-                // honoured gets the fixed reject and the connection is CLOSED — its boundary is
-                // unknowable, so it cannot be reused.
-                Ok(Framed::Reject(resp)) => {
-                    if let Err(e) = stream.write_all(resp).and_then(|()| stream.flush()) {
-                        eprintln!(
-                            "serve: could not send the framing reject (connection dropped): {e}"
-                        );
-                    }
-                    self.carry.clear();
-                }
-                Ok(Framed::Request(raw)) if !raw.is_empty() => {
-                    self.req_wants_keepalive = request_wants_keepalive(&raw);
-                    self.current = Some(stream);
-                    return Ok(Some(raw));
-                }
-                // Empty (client closed) or a read error (idle timeout / reset) → this connection is
-                // done; fall through to accept a fresh one.
-                _ => self.carry.clear(),
-            }
-        }
-        // S4.2: when a shutdown flag is present, poll-accept (non-blocking listener + sleep) so the loop
-        // can notice the flag and return `Ok(None)` for a clean shutdown — std has no accept-timeout. The
-        // listener stays non-blocking only while a flag is set; accepted streams are restored to blocking
-        // so their reads use the normal timeout path. With no flag, accept blocks exactly as pre-S4.2.
-        let polling = self.shutdown.is_some();
-        let _ = self.listener.set_nonblocking(polling);
-        // Accept connections until one yields a request. An `accept()` error propagates to the serve
-        // loop's circuit breaker (it decides if the listener is unrecoverable). A per-connection read
-        // error — a read timeout from a slow/idle client (B4), or a reset mid-headers — is logged and
-        // the *next* connection is accepted, so one bad client cannot wedge the single-threaded
-        // server (B3 + B4 together).
-        loop {
-            if let Some(flag) = &self.shutdown {
-                if flag.load(Ordering::SeqCst) {
-                    return Ok(None); // graceful shutdown — the serve loop exits cleanly
-                }
-            }
-            let (stream, _peer) = match self.listener.accept() {
-                Ok(pair) => pair,
-                Err(e) if polling && e.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(ACCEPT_POLL_INTERVAL);
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let _ = stream.set_nonblocking(false); // blocking reads (timeout-bounded) for this conn
-            if let Some(t) = self.timeout {
-                // Best-effort: a platform that rejects the timeout must not crash the server.
-                let _ = stream.set_read_timeout(Some(t));
-                let _ = stream.set_write_timeout(Some(t));
-            }
-            // S3.5: wrap AFTER blocking mode and the timeouts are set on the raw socket — rustls
-            // fails outright on a non-blocking one, and running the handshake through these same
-            // timeouts is what bounds a client that connects and then stalls mid-handshake.
-            let mut stream = match super::tls::Conn::accept(stream, self.tls.as_ref()) {
-                Ok(c) => c,
-                Err(e) => {
-                    eprintln!("serve: dropping connection (tls setup): {e}");
-                    continue;
-                }
-            };
-            self.carry.clear();
-            match read_http_request(&mut stream, &mut self.carry) {
-                // RFC 9112 §6.3 / §5.1: the fixed reject + close, then accept the next connection.
-                Ok(Framed::Reject(resp)) => {
-                    if let Err(e) = stream.write_all(resp).and_then(|()| stream.flush()) {
-                        eprintln!(
-                            "serve: could not send the framing reject (connection dropped): {e}"
-                        );
-                    }
-                    self.carry.clear();
-                }
-                Ok(Framed::Request(raw)) => {
-                    self.req_wants_keepalive = request_wants_keepalive(&raw);
-                    self.served_on_current = 0;
-                    self.current = Some(stream);
-                    return Ok(Some(raw));
-                }
-                Err(e) => {
-                    eprintln!("serve: dropping connection (read error): {e}");
-                    // loop: accept the next connection
-                }
-            }
-        }
-    }
-    fn send(&mut self, response: &[u8]) -> io::Result<()> {
-        if let Some(mut stream) = self.current.take() {
-            // S4.1 keep-alive needs a timeout, so an idle client never wedges the single-threaded server;
-            // a closing response announces `Connection: close` (RFC 9112 §9.6), then the stream drops.
-            self.served_on_current += 1;
-            let (bytes, keep) = finish_response(
-                response,
-                self.timeout.is_some(),
-                self.served_on_current,
-                self.req_wants_keepalive,
-            );
-            stream.write_all(&bytes)?;
-            stream.flush()?;
-            if keep {
-                self.current = Some(stream);
-            } else {
-                self.carry.clear(); // the socket is gone; so is anything pipelined on it
-            }
-        }
-        Ok(())
-    }
-}
+use super::idle::{await_next_request, Demand, Next};
 
 /// Bind `addr` and serve until killed — the blocking accept-loop `phg serve` calls (W4/W3). `timeout`
 /// is the per-connection read/write timeout (GA blocker B4); `None` disables it. `workers` is the
@@ -319,13 +141,15 @@ pub fn serve_pool_with(
     let tls = tls.map(Arc::new);
     let (tx, rx) = sync_channel::<TcpStream>(workers);
     let rx = Arc::new(Mutex::new(rx));
+    let demand = Arc::new(Demand::default());
     let mut handles = Vec::with_capacity(workers);
     for _ in 0..workers {
         let factory = Arc::clone(&factory);
         let rx = Arc::clone(&rx);
         let tls = tls.clone();
+        let demand = Arc::clone(&demand);
         handles.push(std::thread::spawn(move || {
-            worker_loop(&factory, &rx, timeout, dev, tls.as_deref());
+            worker_loop(&factory, &rx, &demand, timeout, dev, tls.as_deref());
         }));
     }
 
@@ -344,6 +168,7 @@ pub fn serve_pool_with(
                 let _ = stream.set_nonblocking(false); // workers do blocking, timeout-bounded reads
                                                        // Blocks when the bounded queue is full → backpressure. Errors only if every worker
                                                        // has gone (all receivers dropped) — then the pool is dead and we stop.
+                demand.accepted();
                 if tx.send(stream).is_err() {
                     break Ok(());
                 }
@@ -379,6 +204,7 @@ pub fn serve_pool_with(
 fn worker_loop(
     factory: &HandlerFactory,
     rx: &Mutex<std::sync::mpsc::Receiver<TcpStream>>,
+    demand: &Demand,
     timeout: Option<Duration>,
     dev: bool,
     tls: Option<&super::tls::TlsServer>,
@@ -388,6 +214,7 @@ fn worker_loop(
     let mut handler = factory();
     loop {
         // Hold the lock only to dequeue; release it before handling so workers run concurrently.
+        demand.worker_free();
         let stream = {
             let guard = rx.lock().unwrap_or_else(|e| e.into_inner());
             guard.recv()
@@ -395,6 +222,7 @@ fn worker_loop(
         let Ok(stream) = stream else {
             return; // channel closed → the server is shutting down
         };
+        demand.taken();
         if let Some(t) = timeout {
             let _ = stream.set_read_timeout(Some(t));
             let _ = stream.set_write_timeout(Some(t));
@@ -409,8 +237,8 @@ fn worker_loop(
             }
         };
         // S4.1: serve multiple requests on this socket when keep-alive applies. Keep-alive is only
-        // entered when a timeout is configured, so an idle client is reaped by the read timeout and can
-        // never pin a worker (with no timeout this serves exactly one request, verbatim pre-S4.1).
+        // entered when a timeout is configured (with none this serves exactly one request, verbatim
+        // pre-S4.1); between requests the connection yields its worker to a waiting one (DEC-641).
         let keepalive = timeout.is_some();
         let handled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut served = 0usize;
@@ -418,6 +246,12 @@ fn worker_loop(
             // exactly ONE request, so the keep-alive and empty-buffer checks below stay per-request.
             let mut carry: Vec<u8> = Vec::new();
             loop {
+                if let (true, Some(t)) = (served > 0, timeout) {
+                    let mut contended = || demand.contended();
+                    if await_next_request(&mut stream, &carry, t, &mut contended) == Next::Close {
+                        break;
+                    }
+                }
                 match read_http_request(&mut stream, &mut carry) {
                     // Empty buffer = the client closed (EOF before any bytes) — only meaningful on a
                     // kept-alive socket; on a fresh one it flows to `parse_request` → 400 (served == 0).
