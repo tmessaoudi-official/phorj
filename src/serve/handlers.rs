@@ -110,8 +110,10 @@ pub(super) fn respond_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<
     match handler(raw) {
         Ok((Value::Bytes(b), out)) => {
             if !out.is_empty() {
-                print!("{out}");
-                let _ = io::stdout().flush();
+                // R9-B-5: `print!` panics on a closed stdout. The program's output is lost then,
+                // and the server keeps serving, as for a client's broken pipe below.
+                let mut so = io::stdout().lock();
+                let _ = so.write_all(out.as_bytes()).and_then(|()| so.flush());
             }
             b.as_ref().clone()
         }

@@ -50,6 +50,7 @@ pub mod role_mismatch;
 mod run_exit;
 mod serve_cli;
 mod serve_pipeline;
+mod stdout;
 pub(crate) use prelude_spans::INJECTED_SPAN_BASE;
 pub(crate) mod preludes;
 
@@ -62,6 +63,7 @@ pub use self::run_exit::{
 };
 pub use self::serve_cli::serve_main;
 pub use self::serve_pipeline::{serve_preamble, serve_program, serve_with_defaults};
+pub use self::stdout::{write_stdout, EXIT_STDOUT_CLOSED};
 // Public seam for the test harnesses: which feature-gated Core modules are absent in this build
 // (differential/example sweeps skip their examples loudly instead of failing E-EXTENSION-DISABLED).
 pub use self::preludes::unavailable_gated_modules;

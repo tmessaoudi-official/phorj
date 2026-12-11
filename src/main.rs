@@ -38,11 +38,11 @@ fn main() {
         // Batch-1 B: a built binary honors `main`'s `int` return as its process exit status.
         match cli::cmd_run_exit(&src) {
             Ok((text, code)) => {
-                print!("{text}");
+                cli::write_stdout(&text);
                 exit(i32::try_from(code).unwrap_or(1));
             }
             Err(err) => {
-                print!("{}", err.stdout); // DEC-530: the output written before the fault, first
+                cli::write_stdout(&err.stdout); // DEC-530: the output written before the fault, first
                 eprintln!("{err}");
                 exit(1);
             }
@@ -53,11 +53,11 @@ fn main() {
     // Global flags (before subcommand dispatch): -h/--help and -v/--version print and exit 0.
     match args.get(1).map(String::as_str) {
         Some("-h" | "--help") => {
-            print!("{}", cli::help_text());
+            cli::write_stdout(&cli::help_text());
             return;
         }
         Some("-v" | "--version") => {
-            println!("{}", cli::version_line());
+            cli::write_stdout(&format!("{}\n", cli::version_line()));
             return;
         }
         _ => {}
@@ -75,7 +75,7 @@ fn main() {
                 exit(2);
             }
         };
-        print!("{}", phorj::ext::registry::render_listing(!docs));
+        cli::write_stdout(&phorj::ext::registry::render_listing(!docs));
         return;
     }
     // Feature C migration tool (internal, not in USAGE): `phg rewrite-new <file>` rewrites every
@@ -90,7 +90,7 @@ fn main() {
         };
         match cli::cmd_rewrite_new(path) {
             Ok(text) => {
-                print!("{text}");
+                cli::write_stdout(&text);
                 return;
             }
             Err(err) => {
@@ -124,7 +124,7 @@ fn main() {
     };
     // Per-command help: `phg <cmd> -h|--help` prints command-specific help and exits 0.
     if args[2..].iter().any(|a| a == "-h" || a == "--help") {
-        print!("{}", cli::help_for(cmd));
+        cli::write_stdout(&cli::help_for(cmd));
         return;
     }
     // `explain <CODE>` takes a diagnostic code, not a program source — handle it before the
@@ -139,7 +139,7 @@ fn main() {
         };
         match cli::cmd_explain(code) {
             Ok(text) => {
-                print!("{text}");
+                cli::write_stdout(&text);
                 return;
             }
             Err(err) => {
@@ -153,7 +153,7 @@ fn main() {
     if cmd == "test" {
         let paths: Vec<String> = args[2..].to_vec();
         let (report, code) = cli::cmd_test(&paths);
-        print!("{report}");
+        cli::write_stdout(&report);
         exit(code as i32);
     }
     // `format [--check] [path… | -]` formats source (M-fmt). Like `test`, it takes paths/flags, not a
@@ -164,7 +164,7 @@ fn main() {
             let src = read_stdin();
             match cli::format_source(&src) {
                 Ok(out) => {
-                    print!("{out}");
+                    cli::write_stdout(&out);
                     return;
                 }
                 Err(err) => {
@@ -182,7 +182,7 @@ fn main() {
             }
         }
         let (report, code) = cli::cmd_format(&paths, check);
-        print!("{report}");
+        cli::write_stdout(&report);
         exit(code as i32);
     }
     // DEC-316: package-manager verbs — the ONLY network-capable commands (run/check/transpile stay
@@ -204,7 +204,7 @@ fn main() {
             .is_some_and(|p| std::path::Path::new(p).is_dir())
     {
         match phorj::lift::project::cli_lift_directory(&args[2..]) {
-            Ok(text) => print!("{text}"),
+            Ok(text) => cli::write_stdout(&text),
             Err(phorj::lift::project::CliError::Usage) => usage_exit(),
             Err(phorj::lift::project::CliError::Failed(e)) => {
                 eprintln!("{e}");
@@ -229,7 +229,7 @@ fn main() {
             }
             let entry = std::path::Path::new(file);
             match loader::load(entry).and_then(|unit| cli::cmd_build_php(entry, &unit)) {
-                Ok(text) => print!("{text}"),
+                Ok(text) => cli::write_stdout(&text),
                 Err(err) => {
                     eprintln!("{err}");
                     exit(1);
@@ -257,7 +257,7 @@ fn main() {
         };
         match res {
             Ok(text) => {
-                print!("{text}");
+                cli::write_stdout(&text);
                 return;
             }
             Err(err) => {
@@ -314,7 +314,7 @@ fn main() {
         }
         match cli::run_repl(&unit) {
             Ok(text) => {
-                print!("{text}");
+                cli::write_stdout(&text);
                 return;
             }
             Err(err) => {
@@ -402,11 +402,11 @@ fn main() {
             };
             match outcome {
                 Ok((text, code)) => {
-                    print!("{text}");
+                    cli::write_stdout(&text);
                     exit(i32::try_from(code).unwrap_or(1));
                 }
                 Err(err) => {
-                    print!("{}", err.stdout); // DEC-530: the output written before the fault, first
+                    cli::write_stdout(&err.stdout); // DEC-530: the output written before the fault, first
                     eprintln!("{err}");
                     // S3.4/D6, the run->serve half; silent unless a role mismatch on a nameable file
                     // was offered on an interactive terminal and accepted.
@@ -417,7 +417,7 @@ fn main() {
                         tree_walker,
                     ) {
                         Some(Ok(text)) => {
-                            print!("{text}");
+                            cli::write_stdout(&text);
                             return;
                         }
                         Some(Err(e)) => {
@@ -433,7 +433,7 @@ fn main() {
             "check" if check_json => {
                 // JSON diagnostics go to stdout regardless; exit 0 (clean) or 1 (errors present).
                 let (json, had_errors) = cli::check_json_program(&unit.program);
-                print!("{json}");
+                cli::write_stdout(&json);
                 exit(i32::from(had_errors));
             }
             "check" => cli::check_program(&unit.program, &unit.diag_src).map(|ok| {
@@ -467,7 +467,7 @@ fn main() {
         }
     };
     match result {
-        Ok(text) => print!("{text}"),
+        Ok(text) => cli::write_stdout(&text),
         Err(err) => {
             eprintln!("{err}");
             exit(1);

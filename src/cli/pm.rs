@@ -126,11 +126,12 @@ fn take(args: &[String], i: &mut usize, flag: &str) -> Result<String, String> {
 
 fn report(verb: &str, rep: &InstallReport) {
     if rep.installed.is_empty() {
-        println!("{verb}: no dependencies.");
+        super::write_stdout(&format!("{verb}: no dependencies.\n"));
         return;
     }
-    println!("{verb} {} package(s):", rep.installed.len());
+    let mut text = format!("{verb} {} package(s):\n", rep.installed.len());
     for p in &rep.installed {
-        println!("  {p}");
+        text.push_str(&format!("  {p}\n"));
     }
+    super::write_stdout(&text);
 }

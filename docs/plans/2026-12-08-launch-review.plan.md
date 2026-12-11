@@ -61,6 +61,7 @@ session lore out of user-facing text; `docs/ARCHITECTURE.md` brought up to the c
 - [2026-12-08 22:34] ASSUMED (review): the three review agents ran on the session model (no model override set; autonomous mode does not ask) — Alternatives: sonnet for the research agent
 - [2026-12-08 22:34] ASSUMED (review): certification tier advisor() only, per the developer's 2026-11-15 phorj ruling (memory: economize note) — Alternatives: the three-lens panel at the milestone
 - [2026-12-08 22:34] ASSUMED (review): the full review reports stay in the private project memory, not the public repo, because they carry launch-positioning notes (the launch plan is private) — Alternatives: commit them under docs/research/
+- [2026-12-08 22:40] ASSUMED (review): R9-B-5 BROKEN-PIPE: a closed stdout ends phg with status 141 (128 + SIGPIPE), silently, on every command that prints; any other stdout error exits 1 with one line; phg serve drops program output and keeps serving - because 141 is what the shell reports for the transpiled PHP leg (Invariant 1, identical failure behaviour) and the POSIX convention; advisor() was rate-limited, so this grey pick is logged for review. Alternatives: exit 0 quietly like ripgrep (pipefail-friendly), or the program's own status.
 
 ## Status
 <!-- progress-block v1 -->

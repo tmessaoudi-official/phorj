@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `phg run x | head` no longer panics (R9-B-5)
+
+A reader that closed stdout before the program's output was written (`phg run x | head`) made
+every engine panic in `print!` with exit status 101 and a backtrace: Rust ignores SIGPIPE, so the
+write fails with `EPIPE`. Every command that prints now goes through `cli::write_stdout`. When the
+reader has gone, the process ends quietly with status 141 (128 + SIGPIPE), as a shell reports for
+the transpiled PHP leg. Any other stdout error (a full disk behind `> file`) exits 1 with one line
+on stderr. `phg serve` drops a handler's output when stdout is closed and keeps serving. Test:
+`tests/stdout_closed.rs`.
+
 ### Fixed — static fields and class constants across packages on the PHP leg (XPKG-STATIC-NAME)
 
 In a program of several packages, `A.count` and `A.MAX` of a class `A` in package `Lib` transpiled to the relative

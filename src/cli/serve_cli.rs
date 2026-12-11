@@ -138,11 +138,11 @@ pub fn serve_main(args: &[String], usage_exit: fn() -> !) -> ! {
         // S3.4/D6, the serve->run half; `None` unless a switch was offered AND accepted.
         match crate::cli::role_mismatch::switch_serve_to_run(&err, &raw_arg, arg_was_dir, &unit) {
             Some(Ok((text, code))) => {
-                print!("{text}");
+                super::write_stdout(&text);
                 exit(i32::try_from(code).unwrap_or(1));
             }
             Some(Err(e)) => {
-                print!("{}", e.stdout); // DEC-530: what the run printed before it faulted
+                super::write_stdout(&e.stdout); // DEC-530: what the run printed before it faulted
                 eprintln!("{e}");
                 exit(1);
             }
@@ -159,7 +159,7 @@ pub fn serve_main(args: &[String], usage_exit: fn() -> !) -> ! {
         tree_walker,
     ) {
         Ok(text) => {
-            print!("{text}");
+            super::write_stdout(&text);
             exit(0);
         }
         Err(err) => {
