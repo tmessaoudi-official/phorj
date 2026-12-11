@@ -14,8 +14,6 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::time::Duration;
 
 /// The served program; `STORE` and `STARTED` are replaced by paths private to each test run. `/slow`
@@ -157,16 +155,14 @@ fn get(port: u16, path: &str) -> String {
 }
 
 /// Starts `/slow` on its own thread, waits until it is in flight, then sends `/hit`. Returns the
-/// `/hit` body, whether `/slow` had already answered when `/hit` did, and the `/slow` body.
-fn hit_during_slow(s: &Server) -> (String, bool, String) {
+/// `/hit` body and the `/slow` body. The ordering evidence is server-side: `/slow` reads the store
+/// AFTER its 3 s wait, so it sees `count=1` only if `/hit` ran during that wait. (A client-side
+/// "had `/slow` answered yet" flag raced under load: with one worker the server answers `/slow` and
+/// then `/hit` back to back, and the `/hit` client could read the flag before the `/slow` client
+/// thread was scheduled to set it — 79 of 100 runs red under CPU load, 2026-12-11.)
+fn hit_during_slow(s: &Server) -> (String, String) {
     let port = s.port;
-    let slow_done = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&slow_done);
-    let slow = std::thread::spawn(move || {
-        let body = get(port, "/slow");
-        flag.store(true, Ordering::SeqCst);
-        body
-    });
+    let slow = std::thread::spawn(move || get(port, "/slow"));
     // Wait until `/slow` is inside its handler (it writes the marker just before its 3 s child),
     // so its worker is taken before `/hit` is sent, whichever connection the server accepts first.
     let started = s.dir.join("started.txt");
@@ -179,22 +175,18 @@ fn hit_during_slow(s: &Server) -> (String, bool, String) {
         std::thread::sleep(Duration::from_millis(10));
     }
     let hit = get(port, "/hit");
-    let slow_had_answered = slow_done.load(Ordering::SeqCst);
     let slow_body = slow.join().expect("slow client");
-    (hit, slow_had_answered, slow_body)
+    (hit, slow_body)
 }
 
 fn a_blocked_worker_leaves_another_answering(tag: &str, engine: &[&str]) {
     let s = start(tag, 2, engine);
-    let (hit, slow_had_answered, slow_body) = hit_during_slow(&s);
+    let (hit, slow_body) = hit_during_slow(&s);
     assert_eq!(hit, "hits=1", "the hit is counted in the shared store");
-    assert!(
-        !slow_had_answered,
-        "with two workers `/hit` must answer while `/slow` still runs"
-    );
     assert_eq!(
         slow_body, "count=1",
-        "`/slow` re-reads the store after its wait and sees the other worker's write"
+        "with two workers `/hit` must run while `/slow` waits: `/slow` re-reads the store after \
+         its wait and sees the other worker's write"
     );
 }
 
@@ -213,12 +205,11 @@ fn a_blocked_worker_leaves_another_answering_on_the_tree_walker() {
 #[test]
 fn one_worker_makes_the_next_request_wait() {
     let s = start("one", 1, &[]);
-    let (hit, slow_had_answered, slow_body) = hit_during_slow(&s);
-    assert!(
-        slow_had_answered,
-        "with one worker `/hit` must wait until `/slow` is done"
+    let (hit, slow_body) = hit_during_slow(&s);
+    assert_eq!(
+        slow_body, "count=0",
+        "with one worker `/hit` must wait until `/slow` is done, so `/slow` sees no hit"
     );
-    assert_eq!(slow_body, "count=0", "`/slow` answered before the hit ran");
     assert_eq!(hit, "hits=1");
 }
 
