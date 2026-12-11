@@ -7717,6 +7717,28 @@ function tagB(B b): string { return match (b) { B.Dup(y) => "B:{y}" }; }
     );
 }
 
+/// DEBUG-DUMP-DROPS-CLOSING-BRACE: `Debug.dump` of a map whose last value is a map or an instance
+/// dropped a closing brace per level on the native legs (PHP was right), and a 61-byte form that must
+/// wrap was printed inline as 60 bytes.
+#[test]
+fn debug_dump_of_nested_brace_containers_keeps_every_brace() {
+    let src = r#"import Core.DebugModule;
+import Core.DebugModule.Debug;
+class P { constructor(public int x, public int y) {} }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  discard Debug.dump(["a" => ["b" => 1]]);
+  discard Debug.dump(["p" => new P(1, 2)]);
+  discard Debug.dump(["a" => ["b" => ["c" => 3]]]);
+  discard Debug.dump([["k" => 2]]);
+  discard Debug.dump(["k" => ["j" => "sssssssssssssssssssssssssssssssssssss"]]);
+}"#;
+    agree_out_php(
+        src,
+        "{ \"a\" => { \"b\" => 1 } }\n{ \"p\" => P { x: 1, y: 2 } }\n{ \"a\" => { \"b\" => { \"c\" => 3 } } }\n[{ \"k\" => 2 }]\n{\n    \"k\" => { \"j\" => \"sssssssssssssssssssssssssssssssssssss\" }\n}\n",
+        "debug_dump_nested_braces",
+    );
+}
+
 /// `?` is DUCK-TYPED (any Result-shaped enum) — with BOTH a user Result-shaped enum and the
 /// injected `Core.Result` in scope, the `Failure` test must stay a variant-NAME test
 /// (`Op::MatchTagName`), never the (ty, variant) `MatchTag` against whichever descriptor the bare

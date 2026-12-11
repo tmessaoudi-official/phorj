@@ -108,3 +108,26 @@ fn bytes_hex_and_truncation() {
     let out = r(&big);
     assert!(out.ends_with("\" (+8 more)"), "{out}");
 }
+
+/// DEBUG-DUMP-DROPS-CLOSING-BRACE: a brace container whose last part ends in `}` (a nested map or an
+/// instance) lost that `}`: the inline form trimmed EVERY trailing close, not one. The PHP twin builds
+/// it directly and was right.
+#[test]
+fn a_brace_container_ending_in_a_brace_keeps_every_closing_brace() {
+    use crate::value::HKey;
+    let map = |k: &str, v: Value| Value::Map(Rc::new(vec![(HKey::Str(k.into()), v)]));
+    assert_eq!(
+        r(&map("a", map("b", Value::Int(1)))),
+        "{ \"a\" => { \"b\" => 1 } }"
+    );
+    assert_eq!(
+        r(&map("a", map("b", map("c", Value::Int(3))))),
+        "{ \"a\" => { \"b\" => { \"c\" => 3 } } }"
+    );
+    // 61 bytes when right, 60 with the brace dropped: it must wrap, as on PHP.
+    let s37 = Value::Str("s".repeat(37).into());
+    assert_eq!(
+        r(&map("k", map("j", s37))),
+        format!("{{\n    \"k\" => {{ \"j\" => \"{}\" }}\n}}", "s".repeat(37))
+    );
+}

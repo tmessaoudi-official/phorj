@@ -163,16 +163,11 @@ fn wrap_container(open: &str, close: &str, parts: &[String], indent: usize) -> S
     if parts.is_empty() {
         return format!("{open}{close}");
     }
-    let inline = format!(
-        "{open}{}{}{close}",
-        if open.ends_with('{') { " " } else { "" },
-        parts.join(", ")
-    );
-    let inline = if open.ends_with('{') {
-        format!("{} {close}", inline.trim_end_matches(close).trim_end())
-    } else {
-        inline
-    };
+    // Built directly, as `__phorj_debug_wrap` does: a brace container pads both sides with a space.
+    // (DEBUG-DUMP-DROPS-CLOSING-BRACE: it used to append `close` and then `trim_end_matches(close)`,
+    // which also ate the `}` of a last part that is itself a map or an instance.)
+    let pad = if open.ends_with('{') { " " } else { "" };
+    let inline = format!("{open}{pad}{}{pad}{close}", parts.join(", "));
     if inline.len() <= INLINE_MAX && !inline.contains('\n') {
         return inline;
     }

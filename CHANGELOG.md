@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Debug.dump` keeps every closing brace of nested maps (DEBUG-DUMP-DROPS-CLOSING-BRACE)
+
+On the VM and the tree-walker, `Debug.dump(["a" => ["b" => 1]])` printed `{ "a" => { "b" => 1 }`: a
+map whose last value is a map or an instance lost one `}` per level, and a form one byte over the
+60-byte inline limit was printed inline. The transpiled PHP was right; the native legs now build the
+same string.
+
 ### Fixed — `Random.intBetween` over more than half the int range (RANDOM-FULL-RANGE-PANIC)
 
 `Random.intBetween(MIN, MAX)` panicked the tree-walker and the VM (the span was cast to an `i64`, which
