@@ -35,14 +35,17 @@ marked FIXED whose text is wrong today.
 | F5 | Depth | DEEP-INPUT-CRASHES, STACKDEPTH-deep-member-chain, QA-N5 LIFT-DEEP-CHAIN, DEEP-EQ-PHP-LIMIT | [Inferred] recursive walkers outside the `on_deep_stack`/`limits` guard; a recursive PHP equality helper | route every recursive entry through the guard; an iterative PHP equality helper | none |
 | F6 | Hooks across traits and parents, native side | OWN-TRAIT-HOOK-SPLIT (VM half), MI-TRANSPILE-COMPOSITION | [Inferred] hook lookup order differs between VM and oracle | VM follows the oracle (Invariant 2) | none for these two |
 | F7 | PHP-reserved class names | `class Null`/`Static`/`True`/`False` pass `E-RESERVED-NAME`, then PHP refuses the file | [Verified: triage-3 probe] the reserved list is incomplete | complete the list | none (DEC-202 ruled) |
-| F8 | Initializer reads | INIT-READ-BEFORE-SET (P0) | DEC-587 ruled the check error | build it | the E-code name, DEC-610 |
+| F8 | Initializer reads | INIT-READ-BEFORE-SET (P0) | DEC-587 ruled the check error | build it | none (DEC-610 ruled 2026-12-08) |
 | F9 | Captured writes | CAPTURE-WRITE-UNREJECTED | DEC-357/368 ruled | build it | none |
-| F10 | Equality and order on the PHP carrier | DECIMAL-ORDER, DECIMAL-EQ-PRECISION, LIST-DECIMAL-ORDER (PHP half), SET-EQ-ORDER, STRING-EQ-INT-STRING-UNION, SET-ELEMENT-KIND, R9-AE-7 / MAP-6 key coercion | [Inferred] PHP loose comparison and array keys carry Phorj values | one comparison kernel on the PHP leg dispatching on the static kind (`bccomp` for decimal, order-free for `Set`) | Q-0908-3, DEC-606, the Set carrier |
+| F10 | Equality and order on the PHP carrier | DECIMAL-ORDER, DECIMAL-EQ-PRECISION, LIST-DECIMAL-ORDER (PHP half), SET-EQ-ORDER, STRING-EQ-INT-STRING-UNION, SET-ELEMENT-KIND, R9-AE-7 / MAP-6 key coercion | [Inferred] PHP loose comparison and array keys carry Phorj values | one comparison kernel on the PHP leg dispatching on the static kind (`bccomp` for decimal, order-free for `Set`) | none for the decimal entries (DEC-631) and SET-ELEMENT-KIND (DEC-606); SET-EQ-ORDER and the key-coercion entries still need the Set carrier and map-key answers |
 | F11 | Hook semantics | DEC-582, 583, 584, 608, 611, 612, 613; STATIC-REDECL-TYPE | design | one umbrella answer (DEC-624) | rulings |
-| F12 | Native edge contracts | R9-AE-2 splitOnce, R9-CJ-2 round, R9-AE-11 base64, R9-CJ-3 pow deprecation, `String.format` of ±inf | the edge behaviour was never specified | one policy for edges (DEC-560 covers only "native faults ⇒ PHP faults") | a class ruling |
+| F12 | Native edge contracts | R9-AE-2 splitOnce, R9-CJ-2 round, R9-AE-11 base64, R9-CJ-3 pow deprecation, `String.format` of ±inf | the edge behaviour was never specified | fault where either side rejects, one Phorj fault text (DEC-632); re-probe each entry first | none (DEC-632 ruled 2026-12-08) |
 
-Families F1–F7 and F9 need no ruling: they are the build order after DEC-617, by grade (F1 first: it holds a
-proposed P0). F8, F10, F11 and F12 are blocked on rulings; one class-level ruling each unblocks several entries.
+Build order after DEC-617, by grade: F8 first (a P0 already in the queue, unblocked by DEC-610), then
+SET-ELEMENT-KIND (DEC-606), then F1 (its P0 is proposed by a triage agent and is re-probed by the main session
+before it gets a queue row and a grade), then F9, F2, F5, F6, F7, F3, F4, F10's decimal entries (DEC-631) and F12
+(DEC-632). F11 still waits on rulings (DEC-624). The triage raw files are also kept in the project memory folder
+(`known-issues-triage-2026-12-08/`), since `var/` is not tracked.
 
 ## Steps
 
@@ -55,8 +58,13 @@ proposed P0). F8, F10, F11 and F12 are blocked on rulings; one class-level rulin
 | 5 | Stale text fixed or entries closed (re-probed by the main session first) | M | todo | | KNOWN_ISSUES.md |
 | 6 | New defects into the queue (F1, F7, OVL-1, OVL-4, RX-4, RX-7, ITER-2, the stage-prefix split, MAP-6) | S | todo | | docs/plans/SLICE-STATE.md |
 | 7 | F1 … F9 by grade | L | todo | | src/ |
-| 8 | Class-level questions for F8, F10, F11, F12 | S | todo | | register |
+| 8 | Class-level questions for F8, F10, F11, F12 | S | done: F8 (DEC-610), F10 decimal (DEC-631), SET-ELEMENT-KIND (DEC-606), F12 (DEC-632) ruled 2026-12-08; F11 open (DEC-624) | developer AskUserQuestion | register |
 
 ## Decisions Log
+- [2026-12-08 23:23] AGREED: DEC-610 RULED (a): the INIT-READ-BEFORE-SET error code is named after the defect (developer, AskUserQuestion).
+- [2026-12-08 23:23] AGREED: DEC-606 RULED (a): the checker rejects a Set<T> whose T is not int, bool or string (developer, AskUserQuestion).
+- [2026-12-08 23:23] ASSUMED (review): DEC-606's code name is SET-ELEMENT, by analogy with E-MAP-KEY — because the question ruled the check but not its name, and an open name stalled DEC-587 for weeks. Alternatives: SET-ELEMENT-KIND (the defect id), reuse E-MAP-KEY.
+- [2026-12-08 23:23] AGREED: Q-0908-3 RULED as DEC-631 (a): one __phorj_dec_cmp bccomp helper for every decimal comparison and List<decimal> sort/min/max on the PHP leg; DEC-604 ruled (a) with it (developer, AskUserQuestion).
+- [2026-12-08 23:23] AGREED: Native edge policy RULED as DEC-632 (a): fault where either side rejects, one Phorj fault text; otherwise the PHP helper reproduces the native result (developer, AskUserQuestion).
 
 ## Status
