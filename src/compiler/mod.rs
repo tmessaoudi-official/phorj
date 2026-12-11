@@ -485,3 +485,5 @@ mod narrow;
 mod tests;
 #[cfg(test)]
 mod tests_hook_gate;
+#[cfg(test)]
+mod tests_overload_order;

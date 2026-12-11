@@ -228,13 +228,16 @@ on the VM and `D::__phorj_ctorbody_A` on the tree-walker, above `D::new` (before
 `A->__phorj_ctorbody_A(0)` [Verified: probe p5, 2026-12-07]. Owner: plan row 9 (the craftsmanship batch), with
 DISASSEMBLE-OVERLOAD-ORDER.
 
-## DISASSEMBLE-OVERLOAD-ORDER — `phg disassemble` numbers overload sets nondeterministically (found 2026-10-26)
+## FIXED — DISASSEMBLE-OVERLOAD-ORDER — `phg disassemble` numbers overload sets nondeterministically (found 2026-10-26, fixed 2026-12-09)
 
 Running `phg disassemble examples/guide/overloading.phg` six times on one binary gave four different listings: the
 overload-set indices in `CallOverload(set, argc)` are permuted from run to run. The program's output is stable, and
 every leg runs it the same way. But the listing is user-facing, and Invariant 10 requires any list derived from
 `HashMap` iteration to be sorted before it is rendered. This predates the 2026-10-26 work. Likely cause [Inferred]:
-overload sets are numbered by iterating a `HashMap` in the compiler. Not yet fixed.
+overload sets are numbered by iterating a `HashMap` in the compiler. Confirmed and fixed 2026-12-09: the compiler
+numbered both the free-function sets and the method sets in `HashMap` order; it now numbers them in the order their
+first declaration appears; two tests pin it (the listing of `examples/guide/overloading.phg` over 17 compiles in one
+process, and the method-set ids, which no listing shows).
 
 ## FIXED — NULL-SAFE-UNKNOWN-MEMBER — `null?.foo` on a receiver typed `null` fails to compile on the VM (found 2026-10-26, fixed 2026-12-07)
 

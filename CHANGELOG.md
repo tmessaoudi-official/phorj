@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `phg disassemble` numbered overload sets differently on every run (DISASSEMBLE-OVERLOAD-ORDER)
+
+The same program disassembled to a different listing from one run to the next: the ids in
+`CallOverload(set, argc)` followed hash-map order. Overload sets are now numbered in the order their first
+declaration appears, free functions first, then methods. Program output never depended on it.
+
 ### Fixed — a struct-pattern binding changed under the arm on the VM (VM-STRUCT-BIND-LAZY)
 
 On `phg run` (the VM), `match (c) { Counter { n: k } => c.bump() + k }` read `k` again from the

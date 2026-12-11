@@ -148,6 +148,10 @@ pub(super) fn compile_program_with(
     // M-RT overloading post-pass: for every name with more than one declaration, build a dispatch
     // table (each overload's runtime `ParamKind`s + its function index) and stamp the name's `FnMeta`
     // with the set id, so `compile_call` emits `Op::CallOverload` instead of a direct `Op::Call`.
+    // Sets are numbered in the order their first declaration appears, never in `HashMap` order
+    // (Invariant 10: the ids are visible in `phg disassemble`). An index belongs to one name only.
+    let mut overload_order: Vec<(String, Vec<usize>)> = overload_order.into_iter().collect();
+    overload_order.sort_by_key(|(_, indices)| indices[0]);
     let mut overloads: Vec<crate::dispatch::OverloadSet> = Vec::new();
     for (name, indices) in &overload_order {
         if indices.len() < 2 {
@@ -384,6 +388,9 @@ pub(super) fn compile_program_with(
     // and selects exactly like a free-function `CallOverload`. Single-method names stay on the direct
     // `methods` path — byte-identical to pre-overloading output.
     let mut method_overloads: HashMap<(String, String), usize> = HashMap::new();
+    // Declaration order again (see the free-function sets above): a set's first method index.
+    let mut method_order: Vec<_> = method_order.into_iter().collect();
+    method_order.sort_by_key(|(_, set)| set.first().map(|(_, fi)| *fi));
     for (key, set) in method_order {
         if set.len() > 1 {
             let set_id = overloads.len();
