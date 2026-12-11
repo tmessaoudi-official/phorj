@@ -3247,12 +3247,15 @@ not a panic:
 - **Struct destructuring ships** (S5.2: shorthand `Point { x, y }`, rename `Point { x: px }`, full
   nesting, plus nested type patterns in variant payloads `W(Circle c)`). Deferred corners:
   (1) a struct pattern reads instance fields by name, and a field is unset only while a constructor
-  runs. A step that needs the value (a binding the arm uses, a literal, a nested pattern) faults on an
-  unset field like a direct read, on every leg, and `phg check` rejects it when the pattern is a
+  runs. Every leg runs a pattern's tests first: a literal or nested sub-pattern over an unset field
+  faults like a direct read, in written order, and a binding the arm uses faults once the whole
+  pattern has matched (so a pattern whose later test fails takes the next arm). `phg check` rejects
+  such a read when the pattern is a
   `match (this)` or `var R { … } = this` in the constructor or an initializer (INIT-READ-VIA-STRUCT-PATTERN,
   fixed 2026-12-09: the tree-walker used to treat it as a silent no-match). A `_` step reads nothing on
-  any leg. One asymmetry is left: a binding the arm never uses faults on the tree-walker and in PHP but
-  not on the VM, which never loads it (STRUCT-PATTERN-UNUSED-BINDING-READ, waiting on DEC-660). (2) A
+  any leg. One asymmetry is left: a binding the arm never uses, or one before a false guard that ignores
+  it, faults on the tree-walker and in PHP but not on the VM, which loads it only when used
+  (STRUCT-PATTERN-UNUSED-BINDING-READ, waiting on DEC-660). (2) A
   refutable nested pattern never discharges its variant/struct's exhaustiveness, even when it is in
   fact total over a concrete payload type (`W(Circle c)` on a `Circle`-typed payload still needs a
   fallback) — the checker doesn't prove payload-subtype totality. **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** a struct pattern with a refutable FIELD (`Circle { r: 0 }`) does discharge its class, so a clean program faults `non-exhaustive match` at run time (STRUCT-PATTERN-REFUTABLE-FIELD-DISCHARGES). (3) Struct patterns on **generic

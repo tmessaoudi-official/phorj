@@ -114,7 +114,18 @@ impl<'c> Interp<'c> {
         let value = self.eval(scrutinee)?;
         for arm in arms {
             let mut bindings = Vec::new();
-            if match_pattern(&arm.pattern, &value, &self.class_implements, &mut bindings)? {
+            let mut unset = None;
+            if match_pattern(
+                &arm.pattern,
+                &value,
+                &self.class_implements,
+                &mut bindings,
+                &mut unset,
+            )? {
+                // A binding over a field not set yet is read now, before the guard (every leg).
+                if let Some(msg) = unset {
+                    return rt(msg);
+                }
                 self.frame.push_scope();
                 for (n, v) in bindings {
                     self.frame.declare(&n, v);

@@ -150,7 +150,10 @@ pub(super) fn three_way(l: Value, r: Value) -> R<Value> {
 }
 
 /// Try to match `pat` against `value`, pushing any bindings. Returns whether it matched, or the fault
-/// of a struct pattern reading a field that is not set (INIT-READ-VIA-STRUCT-PATTERN). `implements`
+/// of a struct-pattern TEST (a literal or nested sub-pattern) reading a field that is not set. A
+/// BINDING over an unset field is recorded in `unset` instead: every leg reads a binding only once the
+/// whole pattern has matched, so the caller raises it then, before the guard, and a pattern whose later
+/// test fails never reads it (INIT-READ-VIA-STRUCT-PATTERN). `implements`
 /// is the shared `class_implements` table (needed by a type pattern to test an interface RHS — the
 /// same data the `instanceof` evaluation uses, so the two can't diverge).
 #[allow(clippy::float_cmp)] // intentional: literal float patterns match exactly
@@ -159,6 +162,7 @@ pub(super) fn match_pattern(
     value: &Value,
     implements: &std::collections::BTreeMap<String, Vec<String>>,
     out: &mut Vec<(String, Value)>,
+    unset: &mut Option<String>,
 ) -> R<bool> {
     Ok(match pat {
         Pattern::Wildcard(_) => true,
@@ -189,7 +193,7 @@ pub(super) fn match_pattern(
             #[cfg(feature = "json")]
             if let Value::JsonLazy(l) = value {
                 let m = crate::ext::json::materialize_lazy(l);
-                return match_pattern(pat, &m, implements, out);
+                return match_pattern(pat, &m, implements, out, unset);
             }
             if let Value::Enum(ev) = value {
                 // DEC-329.3: a qualified pattern also tests the OWNING enum — `A.Dup(..)` must not
@@ -203,7 +207,7 @@ pub(super) fn match_pattern(
                 if ty_ok && ev.variant.as_ref() == name.as_str() && ev.payload.len() == fields.len()
                 {
                     for (fp, fv) in fields.iter().zip(ev.payload.iter()) {
-                        if !match_pattern(fp, fv, implements, out)? {
+                        if !match_pattern(fp, fv, implements, out, unset)? {
                             return Ok(false);
                         }
                     }
@@ -243,9 +247,10 @@ pub(super) fn match_pattern(
         // S5.2 struct pattern: matches iff `value` is an instance of `type_name` (same `instanceof`
         // test as a type pattern), then each named field's sub-pattern matches that field's value.
         // A field absent at runtime (one a constructor has not set yet) faults like a direct
-        // `obj.field` read, as on the VM and in PHP, when its sub-pattern needs the value; a `_` step
-        // reads nothing, as on the VM and in PHP (whether it should is DEC-660, PENDING). It was a
-        // silent no-match here until 2026-12-09 (INIT-READ-VIA-STRUCT-PATTERN).
+        // `obj.field` read, as on the VM and in PHP: at once when a test needs it (a literal, a nested
+        // or type pattern), and once the whole pattern has matched when a binding names it (see
+        // `unset` above); a `_` step reads nothing, as on the VM and in PHP. It was a silent no-match
+        // here until 2026-12-09 (INIT-READ-VIA-STRUCT-PATTERN); an unused binding is DEC-660, PENDING.
         Pattern::Struct {
             type_name, fields, ..
         } => {
@@ -262,11 +267,16 @@ pub(super) fn match_pattern(
                     let fv = inst.get_field(&fp.field);
                     match fv {
                         Some(v) => {
-                            if !match_pattern(&fp.pat, &v, implements, out)? {
+                            if !match_pattern(&fp.pat, &v, implements, out, unset)? {
                                 return Ok(false);
                             }
                         }
                         None if matches!(fp.pat, Pattern::Wildcard(_)) => {}
+                        None if matches!(fp.pat, Pattern::Binding { .. }) => {
+                            if unset.is_none() {
+                                *unset = Some(faults::no_field(&fp.field, &inst.class));
+                            }
+                        }
                         None => return rt(faults::no_field(&fp.field, &inst.class)),
                     }
                 }

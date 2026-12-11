@@ -12612,34 +12612,43 @@ function declared(Decl x): int {
 /// INIT-READ-VIA-STRUCT-PATTERN (2026-12-09, P1). A struct pattern that names a field a constructor has
 /// not set yet, reached through a method the constructor calls (no check rule sees it, DEC-587), was a
 /// silent no-match on the tree-walker (`-1`) while the VM faulted ``no field `x` on `R` `` and PHP
-/// fatals on the uninitialized typed property. A step that needs the value (a binding, a literal) now
-/// faults on every leg; a `_` step reads nothing on any leg (DEC-660 PENDING asks whether it should).
+/// fatals on the uninitialized typed property. Every leg runs a pattern's tests first (a literal or a
+/// nested pattern reads its field in written order, faulting if it is unset) and reads a binding only
+/// once the whole pattern has matched, before the guard; a `_` step reads nothing on any leg (DEC-660
+/// PENDING asks about a binding the arm never uses, which the VM never loads).
 #[test]
 fn a_struct_pattern_over_an_unset_field_faults_on_every_leg() {
-    let probe = |arm: &str| {
+    let probe_decl = |x_decl: &str, arm: &str| {
         format!(
             r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
 class R {{
-    int x;
+    {x_decl}
     int y;
+    int z;
     constructor(int v) {{
         Output.printLine("building");
-        this.y = this.probe();
+        this.y = 9;
+        this.z = this.probe();
         this.x = v;
     }}
     function probe(): int {{ return match (this) {{ {arm}, default => -1 }}; }}
 }}
-#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine("{{new R(5).y}}"); }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine("{{new R(5).z}}"); }}
 "#
         )
     };
-    for arm in [
-        "R { x: a } => a",
-        "R { x: 0 } => 7",
-        "R { x: a } when a > 0 => a",
+    let probe = |arm: &str| probe_decl("int x;", arm);
+    for src in [
+        probe("R { x: a } => a"),
+        probe("R { x: 0 } => 7"),
+        probe("R { x: a } when a > 0 => a"),
+        // The pattern matched (`y` is 9), so its binding is read before the arm runs.
+        probe("R { x: a, y: 9 } => a"),
+        // A `mutable` field's binding is loaded when the arm is taken on the VM (VM-STRUCT-BIND-LAZY).
+        probe_decl("mutable int x;", "R { x: a } => 7"),
     ] {
-        let src = probe(arm);
+        let arm = &src;
         agree_err_php(&src);
         let tree = format!("{:?}", cmd_treewalk(&with_pkg(&src)));
         assert!(tree.contains("no field `x` on `R`"), "{arm}: {tree}");
@@ -12651,6 +12660,17 @@ class R {{
         "building\n7\n",
         "wildcard_step_reads_nothing",
     );
+    // A later test fails (`y` is 9), so the binding over the unset field is never read: the next arm.
+    for (label, arm) in [
+        ("binding_then_failing_literal", "R { x: a, y: 5 } => a"),
+        ("failing_literal_then_binding", "R { y: 5, x: a } => a"),
+        (
+            "failing_literal_with_guard",
+            "R { x: a, y: 5 } when a > 0 => a",
+        ),
+    ] {
+        agree_out_php(&probe(arm), "building\n-1\n", label);
+    }
 }
 
 /// VM-CTY-FOLLOWS-LHS (deep review 2026-12-09, P0). An arithmetic expression whose LEFT operand is

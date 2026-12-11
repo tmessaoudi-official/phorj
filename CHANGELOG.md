@@ -10,12 +10,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 A method the constructor calls that matches `this` against `R { x: a } => a` printed the `default`
 arm on the tree-walker, while the VM faulted ``no field `x` on `R` `` and PHP fatals on the
-uninitialized property. The tree-walker now faults the same way. `phg check` also reports the
+uninitialized property. The tree-walker now faults the same way, in the same order as the other legs:
+a pattern's tests run first, so `R { x: a, y: 5 }` with `y` not 5 still takes the next arm, and a
+binding is read once the pattern has matched, before the guard. `phg check` also reports the
 forms it can see: a `match (this)` or `var R { … } = this` in a constructor body before the field is
 assigned (`E-FIELD-READ-BEFORE-INIT`), and in a field initializer before the field is set
 (`E-FIELD-INIT-FORWARD-REF`, or `E-INIT-READ-BEFORE-SET` across an inheritance chain). A `_` field
-step reads nothing on any leg. Whether a binding the arm never uses reads the field (today only the
-VM skips it) is PENDING as DEC-660.
+step reads nothing on any leg (the tree-walker used to print the `default` arm there too). Whether a
+binding the arm never uses reads the field (today only the VM skips it) is PENDING as DEC-660, and a
+constructor reading an inherited field before `parent.constructor(…)` (every leg faults, the check
+is clean) as DEC-661.
 
 ### Security — a guarded `else if` chain grew exponentially at compile time (IFLET-GUARD-EXPONENTIAL)
 
