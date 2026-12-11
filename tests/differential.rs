@@ -1799,6 +1799,29 @@ function main(): void {
         "26 5 7 12\n9 3\n",
         "alias in lambdas",
     );
+    // The alias also hid the operand kind from the transpiler: a lambda over `Num` was emitted with
+    // bare PHP operators, so `PHP_INT_MAX + 1` silently became a float there. Every leg now faults.
+    let src = with_pkg(
+        r#"import Core.Output;
+type Num = int;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    (Num) -> Num inc = function(Num n): Num { return n + 1; };
+    Output.printLine("{inc(9223372036854775807)}");
+}"#,
+    );
+    for (leg, got) in [("tree-walker", cmd_treewalk(&src)), ("vm", cmd_run(&src))] {
+        let err = got.expect_err("an overflowing lambda must fault");
+        assert!(err.contains("integer overflow"), "{leg}: {err}");
+    }
+    if let Some(php) = php_or_gate("alias lambda overflow") {
+        let php_src = cli::cmd_transpile(&src).expect("transpile ok");
+        let (stdout, ok, stderr) = run_php_fault(&php, &php_src);
+        assert!(
+            !ok && stderr.contains("OverflowException"),
+            "PHP must fault on the overflow, got stdout {stdout:?}\n{stderr}\n--- php ---\n{php_src}"
+        );
+    }
 }
 
 /// M3 S1.1 — list indexing `xs[i]`. The checker already typed it; the backends were un-rejected
