@@ -40,7 +40,7 @@ impl Checker {
                 format!("`{op}` is not available on `{bad}` — a list is not orderable"),
                 "E-ORDER-LIST",
                 Some(
-                    "DEC-512: ordering is a TUPLE capability. A tuple's arity is static, so \
+                    "ordering is a TUPLE capability. A tuple's arity is static, so \
                      lexicographic order and PHP's count-first array rule provably coincide; a \
                      list's arity is not, and the two disagree — `[2] <=> [1, 1]` is `-1` in PHP \
                      and `+1` lexicographically. Use a tuple, or compare element by element."

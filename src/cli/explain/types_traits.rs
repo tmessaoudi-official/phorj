@@ -7,7 +7,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
     Some(match code {
         "E-ORDER-LIST" => {
             "E-ORDER-LIST — a `List<T>` was used with `< > <= >=` or `<=>`. Lists are not orderable.\n\n\
-             Ordering is a **tuple** capability (DEC-512). A tuple's arity is fixed at compile time,\n\
+             Ordering is a **tuple** capability. A tuple's arity is fixed at compile time,\n\
              so element-wise lexicographic order and PHP's own count-first array rule provably give\n\
              the same answer for every input — which is what lets `(a, b) <=> (c, d)` transpile to\n\
              PHP's `<=>` with no divergence.\n\n\
@@ -96,7 +96,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-LEADING-ZERO" => {
             "E-LEADING-ZERO — an integer literal starts with a `0` (`0755`, `007`).\n\n\
              PHP reads `0755` as OCTAL (493); phorj used to read it as decimal 755, a silent difference\n\
-             for anyone with PHP muscle memory (DEC-558), so a leading-zero integer is refused.\n\
+             for anyone with PHP muscle memory, so a leading-zero integer is refused.\n\
              Write what you mean:\n\n\
              \t0o755   // octal 493 — explicit\n\
              \t755     // decimal 755\n\n\
@@ -105,7 +105,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-VARIADIC-UNSUPPORTED" => {
             "E-VARIADIC-UNSUPPORTED — a variadic parameter (`...`) on a method or lambda.\n\n\
-             Variadic parameters (`int ...nums`, DEC-298) are supported on FREE FUNCTIONS in v1; a\n\
+             Variadic parameters (`int ...nums`) are supported on FREE FUNCTIONS in v1; a\n\
              call gathers the trailing arguments into a `List<int>`. Methods and lambdas are a\n\
              follow-on slice — for them, declare an explicit `List<int>` parameter and pass a list.\n"
         }
@@ -120,32 +120,32 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              arguments are passed, so an explicit `= …` default is redundant and not allowed.\n"
         }
         "E-NAMED-ARG-UNKNOWN" => {
-            "E-NAMED-ARG-UNKNOWN — a named argument names no parameter (DEC-297).\n\n\
+            "E-NAMED-ARG-UNKNOWN — a named argument names no parameter.\n\n\
              `f(colour: …)` requires `f` to declare a parameter `colour`. Check the spelling against\n\
              the function/constructor's parameter names.\n"
         }
         "E-NAMED-ARG-DUPLICATE" => {
-            "E-NAMED-ARG-DUPLICATE — a parameter is supplied twice (DEC-297).\n\n\
+            "E-NAMED-ARG-DUPLICATE — a parameter is supplied twice.\n\n\
              Each parameter may be given once — either positionally or by name, not both, and not by\n\
              two `name:` arguments. Remove the duplicate.\n"
         }
         "E-NAMED-ARG-POSITIONAL-AFTER" => {
-            "E-NAMED-ARG-POSITIONAL-AFTER — a positional argument follows a named one (DEC-297).\n\n\
+            "E-NAMED-ARG-POSITIONAL-AFTER — a positional argument follows a named one.\n\n\
              Once you start naming arguments, the rest must be named too (a trailing positional has no\n\
              unambiguous slot). Put all positional arguments before every `name:` argument.\n"
         }
         "E-NAMED-ARG-MISSING" => {
-            "E-NAMED-ARG-MISSING — a required parameter got no value (DEC-297).\n\n\
+            "E-NAMED-ARG-MISSING — a required parameter got no value.\n\n\
              A named call must still supply every required (non-defaulted) parameter, positionally or\n\
              by name. Add the missing one.\n"
         }
         "E-NAMED-ARG-MISPLACED" => {
-            "E-NAMED-ARG-MISPLACED — `name: value` outside a call's argument list (DEC-297).\n\n\
+            "E-NAMED-ARG-MISPLACED — `name: value` outside a call's argument list.\n\n\
              Named arguments are only meaningful in a function/constructor/method call. Write just the\n\
              value in other positions.\n"
         }
         "E-NAMED-ARG-UNSUPPORTED" => {
-            "E-NAMED-ARG-UNSUPPORTED — named arguments in an unsupported position (DEC-297).\n\n\
+            "E-NAMED-ARG-UNSUPPORTED — named arguments in an unsupported position.\n\n\
              v1 supports named arguments on non-generic, non-overloaded free functions, constructors,\n\
              and methods. They are not yet supported on stdlib natives, generic/overloaded calls, or\n\
              together with a variadic parameter — call those positionally.\n"
@@ -160,8 +160,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-DEFAULT-PARAM-EXPR" => {
             "E-DEFAULT-PARAM-EXPR — a default value is not a literal constant.\n\n\
              A default parameter value must be a literal — a number (a negative one too), string,\n\
-             bool, bytes, `null` — or a ZERO-payload enum variant construction (`new Mode.Fast()`,\n\
-             DEC-258): both are compile-time-known. Arbitrary or side-effecting expressions (a\n\
+             bool, bytes, `null` — or a ZERO-payload enum variant construction (`new Mode.Fast()`):\n\
+             both are compile-time-known. Arbitrary or side-effecting expressions (a\n\
              function call, a field read, a payload-carrying variant) are not allowed: the default is\n\
              inlined at each call site, so a constant keeps it predictable and byte-identical across\n\
              the backends. Use a literal/variant, or compute the value inside the body.\n"
@@ -176,7 +176,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              Construction of a generic class infers its type arguments FROM the constructor call's\n\
              arguments, and the default fill runs before that inference — a defaulted (omittable)\n\
              argument could leave a type parameter unconstrained. Drop the default or use a static\n\
-             factory on the generic class. (A documented deferral — DEC-236 covers non-generic\n\
+             factory on the generic class. (A documented deferral — the fill covers non-generic\n\
              classes; the generic case needs fill-aware inference.)\n"
         }
         "E-DEFAULT-PARAM-CONTEXT" => {
@@ -208,7 +208,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              Interface methods are public, so an implementing method must be public too — declaring it\n\
              `private` or `protected` REDUCES the method's visibility, which PHP fatals on at class\n\
              declaration and which would otherwise let the method be reached (and its visibility\n\
-             bypassed) through an intersection-typed receiver (DEC-251). Make the implementing method\n\
+             bypassed) through an intersection-typed receiver. Make the implementing method\n\
              public.\n"
         }
         "E-IFACE-CYCLE" => {

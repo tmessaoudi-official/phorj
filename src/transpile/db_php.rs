@@ -84,7 +84,7 @@ function __phorj_db_rollback($pdo) {
     if ($remaining === 0) { $pdo->rollBack(); }
     else {
         // TWO separate `exec` calls, and `RELEASE SAVEPOINT` / `ROLLBACK TO SAVEPOINT` spelled in full
-        // (DEC-351's D5 fix, mirroring `savepoint.rs`). A `;`-joined pair through one `exec` and a bare
+        // (mirroring `savepoint.rs`). A `;`-joined pair through one `exec` and a bare
         // `RELEASE` both happen to work on PDO+SQLite, which is why this survived review — but a bare
         // `RELEASE` is a MySQL syntax error and multi-statement `exec` is not portable either, so the
         // transpiled PHP would have failed on the very backends the Rust legs support.
@@ -148,7 +148,7 @@ function __phorj_db_try($fn) {
     // return a value or throw a typed `DatabaseError`. Since the prelude is phorj source it already runs
     // here, so producing the right variant is the whole of the contract.
     //
-    // `DatabaseResult<T>` erases to the DEC-329.3 enum-scoped classes `DatabaseResult_Ok` (field `value`)
+    // `DatabaseResult<T>` erases to the enum-scoped classes `DatabaseResult_Ok` (field `value`)
     // and `DatabaseResult_Err` (field `message`) — generics are erased before any backend (Invariant 5).
     //
     // Only PDOException is caught. A TypeError or a bug in the emitted expression is NOT a database error

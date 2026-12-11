@@ -52,7 +52,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              a local is not flagged — the type-system non-printability is the real guarantee.)\n"
         }
         "W-SQL-INJECTION" => {
-            "W-SQL-INJECTION — a value is string-interpolated into `Core.Database` SQL (lint, DEC-208).\n\n\
+            "W-SQL-INJECTION — a value is string-interpolated into `Core.Database` SQL (lint).\n\n\
              `db.prepare(\"SELECT * FROM users WHERE id = {userId}\")` splices `userId` straight into the\n\
              SQL text: if it carries user input, an attacker can inject arbitrary SQL. This lint is\n\
              type-directed — it fires only on `Core.Database`'s `Connection.prepare(...)` when the SQL is an interpolated\n\
@@ -75,11 +75,11 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              build; `--strict` is what promotes it.\n\n\
              This warning is reported at the USE site, which is what makes your editor strike the\n\
              call through: the LSP attaches `DiagnosticTag.Deprecated` to it, and tags the declaration\n\
-             itself in completion and document symbols (DEC-417). A function that merely CALLS a\n\
+             itself in completion and document symbols. A function that merely CALLS a\n\
              deprecated function does not itself become deprecated — the mark does not spread.\n\n\
              It is a userland facility: the stdlib does not deprecate anything. Before the first\n\
              stable release phorj does not deprecate at all — a retired name is simply REMOVED and\n\
-             becomes an unknown name (DEC-416), so nothing in `Core.*` will ever raise this.\n"
+             becomes an unknown name, so nothing in `Core.*` will ever raise this.\n"
         }
         "E-DEPRECATED-MESSAGE" => {
             "E-DEPRECATED-MESSAGE — `#[Deprecated]` was given an argument it cannot read.\n\n\
@@ -111,14 +111,14 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-MODULE-NOT-FOUND" => {
             "E-MODULE-NOT-FOUND — an import does not resolve to any package on disk.\n\n\
-             DEC-282 unified loading: imports resolve against THREE ordered search roots — the\n\
+             Unified loading: imports resolve against THREE ordered search roots — the\n\
              entry file's own directory, then the app root's `src/`, then its `vendor/` (the app\n\
              root is the nearest ancestor directory containing `src/` or `vendor/`; with neither,\n\
              the entry's directory is the only root). Packages live in folders matching their name\n\
              (folder = package): `import Model;` needs `Model/*.phg` declaring `package Model;`\n\
              under one of those roots. The error lists exactly what was searched. Dependencies must\n\
              already be on disk under `vendor/` — `run`/`check`/`transpile` never download code\n\
-             (the DEC-316 package manager writes `vendor/`: `phg install`; the compiler only\n\
+             (the package manager writes `vendor/`: `phg install`; the compiler only\n\
              reads it).\n"
         }
         "E-IMPORT-MAIN" => {
@@ -126,11 +126,11 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `Main` is the ENTRY package: location-free, name-free, and unimportable — every file's\n\
              own package is already in scope, and no other file can depend on an entry. Shared code\n\
              belongs in a folder-named package (`src/Model/…` ⇒ `package Model;`) and is imported\n\
-             by that name. (DEC-282 — previously this import was silently accepted as a no-op.)\n"
+             by that name. (Previously this import was silently accepted as a no-op.)\n"
         }
         "E-UNUSED-IMPORT" => {
             "E-UNUSED-IMPORT — an import that nothing in the file references.\n\n\
-             Go-style import hygiene (DEC-282, developer-ruled HARD): an unused import is dead\n\
+             Go-style import hygiene (developer-ruled HARD): an unused import is dead\n\
              text — remove it, or use it. The bound names checked are the import's leaf (or its\n\
              `as` alias) plus, for a whole-module `import Core.X;`, every type that module\n\
              injects (`Core.IteratorModule` binds `Iterator`; `Core.Runtime` binds `Entry`; …).\n\
@@ -147,11 +147,11 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-DUP-IMPORT" => {
             "E-DUP-IMPORT — the same import is written twice in one file.\n\n\
              A repeated import is dead text with no legitimate reading (it binds nothing new), so\n\
-             it is a hard error rather than a warning (DEC-282, Go-style import hygiene). Remove\n\
+             it is a hard error rather than a warning (Go-style import hygiene). Remove\n\
              the repeated line.\n"
         }
         "E-VENDOR-MISSING" => {
-            "E-VENDOR-MISSING — RETIRED (folded into E-MODULE-NOT-FOUND by DEC-282/DEC-316).\n\n\
+            "E-VENDOR-MISSING — RETIRED (folded into E-MODULE-NOT-FOUND).\n\n\
              Nothing emits this code any more. A dependency that is not on disk is reported as\n\
              `E-MODULE-NOT-FOUND`, whose message already says where the compiler looked (the entry's\n\
              directory, `src/`, `vendor/`) and that `phg install` writes `vendor/` — `run`/`check`/\n\
@@ -221,7 +221,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `value is T` (equivalently `value instanceof T`) tests a value's runtime type. The right\n\
              operand must name a declared **class or interface**, OR a **discriminable primitive**\n\
              (`int`/`float`/`string`/`bool`/`null`) — `is`/`instanceof` are full synonyms and both\n\
-             accept either (DEC-184). `decimal`/`bytes`/`html`/`attr` can't be tested (they erase to a\n\
+             accept either. `decimal`/`bytes`/`html`/`attr` can't be tested (they erase to a\n\
              PHP string — `E-MATCH-TYPE-ERASED`). The result is `bool`, and inside `if (x is T)` the\n\
              operand `x` is smart-cast to `T` in the then-block (a primitive narrows in the then-branch;\n\
              a class narrows in then and else).\n"

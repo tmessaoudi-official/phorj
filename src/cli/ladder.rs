@@ -31,7 +31,7 @@ pub(super) fn reject_native_only_transpile(prog: &Program) -> Result<(), String>
         (
             &["Core", "SessionModule"],
             "E-TRANSPILE-SESSION",
-            "`Core.SessionModule` is native-only PERMANENTLY (DEC-313): entropy-random session ids (observable via Session.id()), a wall-clock idle TTL, and the persistent in-process store make it not byte-identically transpilable to PHP's per-request $_SESSION model (THE LADDER RULE: refusing beats silent divergence). Run session programs with `phg run` / `phg serve`.",
+            "`Core.SessionModule` is native-only PERMANENTLY: entropy-random session ids (observable via Session.id()), a wall-clock idle TTL, and the persistent in-process store make it not byte-identically transpilable to PHP's per-request $_SESSION model (THE LADDER RULE: refusing beats silent divergence). Run session programs with `phg run` / `phg serve`.",
         ),
         (
             &["Core", "HttpClientModule"],
@@ -41,7 +41,7 @@ pub(super) fn reject_native_only_transpile(prog: &Program) -> Result<(), String>
         (
             &["Core", "Mail"],
             "E-TRANSPILE-MAIL",
-            "`Core.Mail` is native-only (DEC-223): PHP's mail() has no SMTP auth, no TLS, and is header-injection-prone — any mapping would silently drop auth/TLS/attachments (THE LADDER RULE forbids the downgrade). Run this program with `phg run`.",
+            "`Core.Mail` is native-only: PHP's mail() has no SMTP auth, no TLS, and is header-injection-prone — any mapping would silently drop auth/TLS/attachments (THE LADDER RULE forbids the downgrade). Run this program with `phg run`.",
         ),
         // DEC-277: the RAW `Core.Native.*` twins of the native-only modules above. Importing the
         // raw natives directly must not bypass the ladder gate — several of their `php` emitters
@@ -56,7 +56,7 @@ pub(super) fn reject_native_only_transpile(prog: &Program) -> Result<(), String>
         (
             &["Core", "Native", "Session"],
             "E-TRANSPILE-SESSION",
-            "`Core.Native.Session` (the raw natives under `Core.SessionModule`) is native-only PERMANENTLY (DEC-313, same grounds as the module). Run session programs with `phg run` / `phg serve`.",
+            "`Core.Native.Session` (the raw natives under `Core.SessionModule`) is native-only PERMANENTLY (same grounds as the module). Run session programs with `phg run` / `phg serve`.",
         ),
         (
             &["Core", "Native", "HttpClient"],
@@ -66,7 +66,7 @@ pub(super) fn reject_native_only_transpile(prog: &Program) -> Result<(), String>
         (
             &["Core", "Native", "Mail"],
             "E-TRANSPILE-MAIL",
-            "`Core.Native.Mail` (the raw natives under `Core.Mail`) is native-only (DEC-223, THE LADDER RULE). Run this program with `phg run`.",
+            "`Core.Native.Mail` (the raw natives under `Core.Mail`) is native-only (THE LADDER RULE). Run this program with `phg run`.",
         ),
         // The raw twin of `Core.Http`, and the hole the call-keyed `E-TRANSPILE-SERVE` in
         // `transpile/call.rs` left open: that arm reads `Http.serve` and nothing else, so

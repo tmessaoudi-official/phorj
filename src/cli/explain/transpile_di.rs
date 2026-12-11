@@ -59,21 +59,21 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-TUPLE-DESTRUCTURE-LEN — a tuple destructuring binds a different number of elements than the tuple has.\n\n\
              A tuple's arity is statically known, so `var (a, b) = t;` requires `t` to be a 2-tuple.\n\
              Bind exactly one name per tuple position — add or remove binders so the count matches the\n\
-             tuple type `(A, B, …)` on the right (DEC-288).\n"
+             tuple type `(A, B, …)` on the right.\n"
         }
         "E-TUPLE-UNKNOWN-FIELD" => {
             "E-TUPLE-UNKNOWN-FIELD — a named tuple has no field by that name.\n\n\
              A named tuple's fields are fixed by its type: `(bp: int, source: string)` has exactly\n\
              `bp` and `source`. Unlike a map, there is no lookup that can fail at runtime — the field\n\
              set is part of the type, so a typo is caught here. Check the spelling against the tuple's\n\
-             declared type, which the diagnostic lists (DEC-504).\n"
+             declared type, which the diagnostic lists.\n"
         }
         "E-TUPLE-POSITIONAL-FIELD" => {
             "E-TUPLE-POSITIONAL-FIELD — field access on a POSITIONAL tuple.\n\n\
              `t.bp` needs a tuple whose fields are NAMED: `(bp: int, source: string)`. A positional\n\
              tuple `(int, string)` has positions, not names, and naming is part of the type rather\n\
              than a property of the value — so a positional tuple cannot grow field names later.\n\
-             Either name the fields in the type, or destructure it: `var (a, b) = t;` (DEC-504).\n"
+             Either name the fields in the type, or destructure it: `var (a, b) = t;`.\n"
         }
         "E-TUPLE-SAFE-FIELD" => {
             "E-TUPLE-SAFE-FIELD — safe navigation (`t?.bp`) on a tuple field.\n\n\
@@ -81,20 +81,20 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              carries no null short-circuit — so `?.` here would type as `int?`, promising that null\n\
              is possible, while the runtime faulted on a null receiver instead of yielding null. A\n\
              tuple position cannot be absent, so the safe form has nothing to guard at the FIELD.\n\
-             Narrow the receiver first — `if (var u = t) { u.bp }` — then read with `.` (DEC-504).\n"
+             Narrow the receiver first — `if (var u = t) { u.bp }` — then read with `.`.\n"
         }
         "E-TUPLE-DUP-FIELD" => {
             "E-TUPLE-DUP-FIELD — the same field name appears twice in one tuple.\n\n\
              `(a: 1, a: 2)` is refused rather than letting the first or last win. Tuple fields are\n\
              ORDER-SIGNIFICANT (the name is a label on a position, and erasure is positional), so a\n\
              duplicate makes `t.a` ambiguous and picking a winner would be a silent semantic choice.\n\
-             Rename one of the fields (DEC-504).\n"
+             Rename one of the fields.\n"
         }
         "E-DESTRUCTURE-NOT-TUPLE" => {
             "E-DESTRUCTURE-NOT-TUPLE — a tuple destructuring's value is not a tuple.\n\n\
              `var (a, b) = …` requires the right-hand side to be a tuple `(A, B)`. Destructure a list\n\
              with `var [a, b] = …` (mandatory `else` on a `List<T>`), or a class with\n\
-             `var Type { x, y } = …` (DEC-288).\n"
+             `var Type { x, y } = …`.\n"
         }
         "E-CONCURRENCY-NO-PHP" => {
             "E-CONCURRENCY-NO-PHP — green threads (`spawn` / channels) cannot be transpiled to PHP.\n\n\
@@ -112,12 +112,12 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              which THE LADDER RULE (Invariant 14) forbids. `phg transpile` refuses loudly instead.\n\n\
              Run the program with `phg serve <file>`. Note the refusal is keyed on the CALL, not on\n\
              `import Core.Http` and not on the `Web` entry kind: a web program that does not call\n\
-             `Http.serve` — a `handle(Request): Response` handler, the pre-DEC-331-D5 shape — still\n\
+             `Http.serve` — a `handle(Request): Response` handler, the retired shape — still\n\
              transpiles, and so do the `Request`/`Response`/`Router` types on their own.\n\n\
              The same code also fires on `import Core.Native.Http;` — the RAW twin under\n\
              `Core.Http`, whose `registerServe` is the same registration by another name. That\n\
              refusal is keyed on the IMPORT rather than the call, like the four sibling raw\n\
-             modules (`Core.Native.{Database,Session,HttpClient,Mail}`, DEC-277): reach these\n\
+             modules (`Core.Native.{Database,Session,HttpClient,Mail}`): reach these\n\
              natives through the friendly `Core.Http` surface, which transpiles.\n"
         }
         "E-TRANSPILE-UNCHECKED" => {
@@ -142,14 +142,14 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-TRANSPILE-MAIL" => {
             "E-TRANSPILE-MAIL — a program importing `Core.Mail` cannot be transpiled to PHP.\n\n\
-             `Core.Mail` is native-only (DEC-223): PHP's stdlib `mail()` has no SMTP authentication,\n\
+             `Core.Mail` is native-only: PHP's stdlib `mail()` has no SMTP authentication,\n\
              no TLS, and is header-injection-prone, so there is no faithful safe mapping — any\n\
              attempt (e.g. text-only mails through mail()) would silently drop auth/TLS/attachments,\n\
              a forbidden semantic downgrade (§14 LADDER). Run mail programs with `phg run`, or keep\n\
              the mail-sending part native and transpile only the rest of your program.\n"
         }
         "E-TRANSPILE-SESSION" => {
-            "E-TRANSPILE-SESSION — a program importing `Core.SessionModule` is native-only (PERMANENT, DEC-313).\n\n\
+            "E-TRANSPILE-SESSION — a program importing `Core.SessionModule` is native-only (PERMANENT).\n\n\
              Sessions cannot be byte-identically transpiled: ids are OS-entropy random (observable\n\
              via `Session.id()`), the idle TTL reads the wall clock (not the freezable `Core.Time`\n\
              one), and the persistent in-process store matches `phg serve`'s long-lived process —\n\
@@ -160,7 +160,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-TRANSPILE-UNICODE — a call to a native-only `Core.String` Unicode function cannot be transpiled to PHP.\n\n\
              `String.unicodeUpper`/`unicodeLower`/`graphemeLength`/`graphemes` need PHP's\n\
              mbstring/intl ini extensions, which the transpile rules forbid (no ini-dependent\n\
-             output) — refusing beats a silently-diverging mapping (THE LADDER RULE, DEC-256).\n\
+             output) — refusing beats a silently-diverging mapping (THE LADDER RULE).\n\
              The gate is per-FUNCTION: importing `Core.String` stays transpilable, and the\n\
              codepoint tier (`String.codepointLength`/`codepoints`, PCRE/byte-decode based)\n\
              transpiles. Run programs using the native-only tier with `phg run`.\n"
@@ -174,7 +174,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              lift. Run HTTP-client programs with `phg run`.\n"
         }
         "E-MODULE-UNAVAILABLE" => {
-            "E-MODULE-UNAVAILABLE — RETIRED (DEC-273; superseded by E-EXTENSION-DISABLED).\n\n\
+            "E-MODULE-UNAVAILABLE — RETIRED (superseded by E-EXTENSION-DISABLED).\n\n\
              Feature-gated modules are EXTENSIONS now: importing one on a build that compiled it\n\
              out reports `E-EXTENSION-DISABLED`, naming the extension and the cargo flag to add.\n\
              See `phg explain E-EXTENSION-DISABLED` and `phg extensions`.\n"
@@ -182,7 +182,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-EXTENSION-DISABLED" => {
             "E-EXTENSION-DISABLED — the imported module belongs to an extension this `phg` build\n\
              compiled out.\n\n\
-             DEC-273: the minimal CORE is what the language cannot function without; everything\n\
+             The minimal CORE is what the language cannot function without; everything\n\
              else — Db, Mail, HttpClient, Regex, Ini, … — is an EXTENSION: Rust + JIT exactly like\n\
              the core (never slower; the flag gates BUILD INCLUSION only). The default build is\n\
              batteries-included, so a stock `phg` has every Default-tier extension; this binary\n\

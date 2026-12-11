@@ -41,7 +41,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              model the lookup differently (e.g. key by a `string` id).\n"
         }
         "E-EMPTY-LITERAL" => {
-            "E-EMPTY-LITERAL — a bare empty `[]` literal has no element type (DEC-214).\n\n\
+            "E-EMPTY-LITERAL — a bare empty `[]` literal has no element type.\n\n\
              An empty collection is CONSTRUCTED with mandatory `new`, self-typed from its type\n\
              arguments — `new List<T>()` or `new Map<K,V>()` — never inferred from the surrounding\n\
              declaration, return, or argument type (\"nothing in the wind\": no type-from-later-use).\n\
@@ -75,7 +75,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              field/method name can keep the word).\n\n\
              `Is` and `Let` (any case) are refused as a class/enum/interface/trait name for a\n\
              different reason: PHP 8.6 deprecates them there, so the transpiled program would print a\n\
-             `Deprecated:` line (DEC-594). A FUNCTION named `let`, `is` or `readonly` is not refused:\n\
+             `Deprecated:` line. A FUNCTION named `let`, `is` or `readonly` is not refused:\n\
              it is renamed in the PHP output (`let_`), like a function named after a PHP builtin.\n"
         }
         "E-PKG-PATH" => {
@@ -170,7 +170,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              never changes, keep it immutable and introduce a new binding instead.\n\n\
              An immutable FIELD with no initializer (and not ctor-promoted) is the one exception: its\n\
              own class's constructor may assign it through `this`, exactly once on every path\n\
-             (DEC-524; see E-ASSIGN-IMMUTABLE-TWICE).\n"
+             (see E-ASSIGN-IMMUTABLE-TWICE).\n"
         }
         "E-ASSIGN-TYPE" => {
             "E-ASSIGN-TYPE — a reassigned value's type does not match the binding's type.\n\n\
@@ -179,7 +179,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              declared type.\n\n\
              Inside a block that NARROWED the variable (`if (seen instanceof null) { … }`), a direct\n\
              statement of that block is checked against the DECLARED type and the variable then has the\n\
-             assigned value's type (DEC-537). An assignment nested deeper is checked against the\n\
+             assigned value's type. An assignment nested deeper is checked against the\n\
              narrowed type: write the condition as one test (`if (seen instanceof null && ok)`), or\n\
              assign outside the narrowed block.\n"
         }
@@ -198,7 +198,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-ASSIGN-SET-VISIBILITY" => {
             "E-ASSIGN-SET-VISIBILITY — a field with asymmetric visibility was assigned outside its\n\
              set scope.\n\n\
-             `public private(set) mutable int x;` (DEC-241) reads everywhere but may be ASSIGNED\n\
+             `public private(set) mutable int x;` reads everywhere but may be ASSIGNED\n\
              only inside the owning class (`protected(set)`: the owner and its subclasses). Move\n\
              the write into the owning scope — usually behind a method — or widen the `(set)`\n\
              modifier. Transpiles 1:1 to PHP 8.4 asymmetric visibility.\n"
@@ -207,19 +207,19 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-SET-VIS-IMMUTABLE — `private(set)`/`protected(set)` on an immutable member.\n\n\
              Phorj fields are immutable by default; a set-visibility modifier gates assignments,\n\
              and an immutable member has none to gate. Add `mutable`, or drop the `(set)` modifier\n\
-             (DEC-241).\n"
+.\n"
         }
         "E-SET-VIS-WIDER" => {
             "E-SET-VIS-WIDER — a member's set visibility is wider than its read visibility.\n\n\
              Writes cannot be more visible than reads (`private protected(set)` would let a\n\
              subclass assign a field it cannot read) — PHP rejects the same shape. Narrow the\n\
-             `(set)` modifier or widen the read visibility (DEC-241).\n"
+             `(set)` modifier or widen the read visibility.\n"
         }
         "E-ENTRY-KIND-REQUIRED" => {
             "E-ENTRY-KIND-REQUIRED — `#[Entry]` without a usable `EntryKind` variant.\n\n\
-             The entry role is DECLARED, not inferred (DEC-331 D1): write `#[Entry(kind: EntryKind.Cli)]`\n\
+             The entry role is DECLARED, not inferred: write `#[Entry(kind: EntryKind.Cli)]`\n\
              for a `phg run` entry, or `#[Entry(kind: EntryKind.Web)]` for `phg serve`. This fires when the\n\
-             `kind:` is missing entirely (bare `#[Entry]` — the retired DEC-191 signature-inference form),\n\
+             `kind:` is missing entirely (bare `#[Entry]` — the retired signature-inference form),\n\
              when `kind:` is not an `EntryKind` variant at all (e.g. a literal), or when it names the\n\
              `EntryKind` enum with no variant (`kind: EntryKind` — add `.Cli`/`.Web`).\n"
         }
@@ -234,16 +234,16 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-ENTRY-KIND-RESERVED" => {
             "E-ENTRY-KIND-RESERVED — `#[Entry(kind: …)]` naming a reserved-but-unbuilt kind.\n\n\
              `Desktop`/`Mobile`/`Worker`/`Embedded` are recognized for forward-compatibility but not\n\
-             yet implemented (DEC-331 D1). The active kinds are `Cli` and `Web`.\n"
+             yet implemented. The active kinds are `Cli` and `Web`.\n"
         }
         "E-ENTRY-SIG" => {
             "E-ENTRY-SIG — an `#[Entry(kind: …)]` function whose signature does not match its kind.\n\n\
-             The role is declared by `kind:` (DEC-331 D1) and the signature must AGREE with it: a\n\
+             The role is declared by `kind:` and the signature must AGREE with it: a\n\
              `Cli` entry is `(): void`, `(): int`, `(List<string>): void` or `(List<string>): int`\n\
              (an `int` return is the process exit status); a `Web` entry is `(): void`, whose body\n\
              calls `Http.serve(cfg, handler)` — the handler is a closure ARGUMENT, not the entry\n\
-             itself (DEC-331 D5). The legacy `(Request): Response` web entry is RETIRED and no longer\n\
-             checks at all (DEC-455.12): S3.3c removed it from the serve runtime, and S3.3d\n\
+             itself. The legacy `(Request): Response` web entry is RETIRED and no longer\n\
+             checks at all: S3.3c removed it from the serve runtime, and S3.3d\n\
              narrowed this gate so you hit it here rather than at startup. `phg explain\n\
              E-SERVE-NO-HANDLER` carries the before/after migration.\n\n\
              `(): void` is legal for BOTH kinds, which is not a contradiction: the role comes from\n\
@@ -258,7 +258,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-NO-ENTRY-FOR-ROLE" => {
             "E-NO-ENTRY-FOR-ROLE \u{2014} the verb does not match the entry the program declares.\n\n\
              `phg run` runs the `#[Entry(kind: EntryKind.Cli)]` function; `phg serve` runs the\n\
-             `#[Entry(kind: EntryKind.Web)]` one (DEC-331 D1). This error means the program declares\n\
+             `#[Entry(kind: EntryKind.Web)]` one. This error means the program declares\n\
              one of them and you asked for the other \u{2014} so the fix is almost always a different\n\
              command, not a different program.\n\n\
              \x20   phg run app.phg      # app.phg declares only kind: EntryKind.Web\n\
@@ -285,7 +285,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              the runtime then calls that handler once per request. If the entry returns without\n\
              calling it, no request can ever be answered — so this is a startup error rather than a\n\
              server that accepts connections and 500s on every one of them.\n\n\
-             MIGRATING FROM `respond`/`handle` (DEC-331 S3.3c): the named `respond(bytes): bytes`\n\
+             MIGRATING FROM `respond`/`handle`: the named `respond(bytes): bytes`\n\
              entry, and the `handle(Request): Response` entry that `import Core.Http` used to wrap in\n\
              a synthesized `respond`, are BOTH retired. Move the old body into a closure:\n\n\
              \x20   // before\n\
@@ -296,7 +296,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              \x20   }\n\n\
              The handler is now an ordinary value, so it can capture state that persists across\n\
              requests — which a top-level entry could not.\n\n\
-             Since DEC-455.12 (S3.3d) `phg check` REJECTS the old shape outright with\n\
+             `phg check` now REJECTS the old shape outright with\n\
              `E-ENTRY-SIG`, so you normally meet the retirement at check time rather than here.\n\
              This code remains the startup guard for the other way a program can be unservable:\n\
              a well-formed `(): void` entry that simply never calls `Http.serve`.\n"
@@ -306,7 +306,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              Not an error, and not something to fix: it is the ruled precedence being explicit.\n\
              The registered `Http.ServeConfig` is the DEFAULT source for what the serve loop binds;\n\
              a flag you actually passed, whose value DIFFERS, wins — and says so rather than\n\
-             quietly discarding what the program asked for (DEC-455.14, S3.2 Part C).\n\n\
+             quietly discarding what the program asked for.\n\n\
              \x20   // serve.phg\n\
              \x20   Http.serve(new ServeConfig(port: 3000, workers: 4), handler);\n\n\
              \x20   $ phg serve serve.phg                          -> binds 127.0.0.1:3000, 4 workers\n\
@@ -330,19 +330,19 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-DUPLICATE-ENTRY-KIND — more than one `#[Entry]` of the same kind.\n\n\
              A program declares at most ONE entry per kind. A `Cli` and a `Web` entry may coexist\n\
              (`phg run` uses the `Cli` one, `phg serve` the `Web` one), but two of the same kind are\n\
-             ambiguous (DEC-331 §3.1). Remove the extra, or give it a different kind.\n"
+             ambiguous. Remove the extra, or give it a different kind.\n"
         }
         "E-ERROR-NAME" => {
             "E-ERROR-NAME — a throwable type whose name does not say it is one.\n\n\
              Any class that implements `Error` (directly, via a parent class, or via interface\n\
-             extends) must be named `*Error` or `*Exception` (DEC-275): a `catch (InvalidUrl e)`\n\
+             extends) must be named `*Error` or `*Exception`: a `catch (InvalidUrl e)`\n\
              reads like a value type at every site — import, catch, throws clause — while\n\
              `catch (InvalidUrlError e)` is unambiguous everywhere. Rename the type; both\n\
              suffixes are accepted (`Error` matches the stdlib, `Exception` the PHP habit).\n"
         }
         "E-NULL-TYPE" => {
             "E-NULL-TYPE — `null` was written by itself in type position.\n\n\
-             `null` is only a nullable-union member (DEC-253): `A | B | null` — which is the same\n\
+             `null` is only a nullable-union member: `A | B | null` — which is the same\n\
              type as the canonical `(A | B)?` (the formatter canonicalizes). For a single type,\n\
              write the optional `T?`. There is no standalone `null` type: a binding that could\n\
              only ever hold null holds no information.\n"
@@ -353,12 +353,12 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `%` stands for the piped value in whole-argument slots of the pipe's own call —\n\
              `x |> f(%, 2)` means `f(x, 2)`, and several slots are fine (`x |> f(%, %)` evaluates\n\
              `x` once). It cannot sit inside a larger expression (`f(% + 1)`) or a nested call\n\
-             (`f(g(%))`) — nesting is the lambda's job: `x |> (v => f(g(v), v + 1))` (DEC-239).\n"
+             (`f(g(%))`) — nesting is the lambda's job: `x |> (v => f(g(v), v + 1))`.\n"
         }
         "E-PIPE-LAMBDA-CONTEXT" => {
             "E-PIPE-LAMBDA-CONTEXT — a pipe lambda `(v => …)` was used as a plain value.\n\n\
              A contextually-typed pipe lambda omits its parameter type, which flows from the piped\n\
-             value — so it only means something as the direct right-hand side of `|>` (DEC-239).\n\
+             value — so it only means something as the direct right-hand side of `|>`.\n\
              Because `|>` binds looser than arithmetic, `x |> (v => …) + 1` applies the `+ 1` to\n\
              the lambda itself, stranding it without a pipe. Parenthesize the pipe —\n\
              `(x |> (v => …)) + 1` — or write a fully-typed lambda `function(T v) => …` if you\n\
@@ -368,7 +368,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-ASSIGN-TARGET — the left side of `=` is not an assignable place.\n\n\
              Assignable: a `mutable` local (`x = …`); a class field through any object (`o.f = …`,\n\
              `this.f = …`); and a VALUE place — a local, then any chain of `[i]` and named-tuple `.f`\n\
-             steps (`xs[i] = …`, `g[i][j] = …`, `kept[0].tags = …`, `t.inner.x = …` — DEC-536). A\n\
+             steps (`xs[i] = …`, `g[i][j] = …`, `kept[0].tags = …`, `t.inner.x = …`). A\n\
              value place cannot start at a class field or a call result (`this.xs[0] = …`,\n\
              `b.row.id = …`, `f().x = …`), and `?.` is never a target. Copy the value into a\n\
              `mutable` local, assign, and store it back.\n"

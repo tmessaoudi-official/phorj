@@ -19,7 +19,7 @@ impl PParser {
         };
         self.err_reason(&format!(
             "the parameter `${name}` is taken by reference (`&${name}`), which has no phorj form — \
-             references contradict the value/handle split and are RULED OUT (DEC-506, DEC-543), not \
+             references contradict the value/handle split and are RULED OUT, not \
              merely unimplemented. Return the value instead of writing through the parameter"
         ))
     }
@@ -41,7 +41,7 @@ impl PParser {
         {
             return self.err_reason(&format!(
                 "the union type `{text}` has a `false` member — PHP's sentinel return has no phorj \
-                 form (DEC-544): write `?T` when `false` is the only sentinel, or an enum with one \
+                 form: write `?T` when `false` is the only sentinel, or an enum with one \
                  variant per outcome when `false` and `null` mean different things"
             ));
         }

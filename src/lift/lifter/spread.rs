@@ -18,8 +18,8 @@ use super::*;
 
 /// The refusal for a spread `lift_expr` meets outside the shapes this file consumes.
 pub(super) const UNCONSUMED: &str = "lift: argument unpacking `...` has no phorj form here — \
-     DEC-538 lifts a spread only inside a list literal, as `array_merge(...$x)` and in the \
-     statement `array_unshift($v, ...$x)`; unpacking into other calls is DEC-299 (ruled, not built)";
+     a spread lifts only inside a list literal, as `array_merge(...$x)` and in the \
+     statement `array_unshift($v, ...$x)`; unpacking into other calls is ruled but not built";
 
 /// `Module.name(args)`, recording `Core.<Module>` for the import pass. Called only after every
 /// operand lifted, so a failed lift leaves no import behind.
@@ -50,7 +50,7 @@ fn lift_operand(e: &php::PhpExpr) -> Result<Expr, String> {
     if is_map_var || super::map_consts::is_known_map(e) {
         return Err(
             "lift: a spread of a map has map semantics (string keys become names or \
-             overwrite) — DEC-538 lifts a spread of a list only; spread `array_values(…)` for its \
+             overwrite) — only a spread of a list lifts; spread `array_values(…)` for its \
              values"
                 .into(),
         );
@@ -78,7 +78,7 @@ pub(super) fn lift_spread_array(elems: &[php::PhpArrayElem]) -> Option<Result<Ex
         if elems.iter().any(|e| e.key.is_some()) {
             return Err(
                 "lift: a spread inside a keyed array literal has map semantics (a later \
-                 string key overwrites) — DEC-538 lifts a spread in a list literal only"
+                 string key overwrites) — a spread lifts in a list literal only"
                     .into(),
             );
         }

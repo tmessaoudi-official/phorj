@@ -8,7 +8,7 @@ use super::*;
 
 pub(super) const POSITION_REFUSAL: &str =
     "lift: `throw` as an expression lifts only as the right operand of `??`, a ternary branch, \
-     a `match` arm or an arrow-fn body (DEC-532) — rewrite it as a `throw` statement here";
+     a `match` arm or an arrow-fn body — rewrite it as a `throw` statement here";
 
 /// Lift an operand in one of the four positions: a PHP throw-expression becomes `Expr::Throw`,
 /// anything else lifts as usual.

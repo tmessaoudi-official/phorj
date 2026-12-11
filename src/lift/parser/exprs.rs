@@ -310,9 +310,8 @@ impl PParser {
             PTok::LBracket => self.parse_array(),
             PTok::Backslash => self.parse_root_qualified(),
             PTok::Ident(word) => self.parse_ident_primary(&word),
-            PTok::Ellipsis => Err(self.err(
-                "a spread `...` lifts only as an array-literal element or a call argument (DEC-538)",
-            )),
+            PTok::Ellipsis => Err(self
+                .err("a spread `...` lifts only as an array-literal element or a call argument")),
             _ => Err(self.err("expected an expression")),
         }
     }

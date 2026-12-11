@@ -6,6 +6,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — no user-facing text cites a decision-register id (DEC-617)
+
+Diagnostics, hints, runtime faults, `phg explain` entries, `phg help` pages, lift refusals, the
+extension registry and comments in emitted PHP said things like `no entry point … (DEC-331)` or
+`(DEC-538)`, pointing a user at a register they cannot see. 165 string literals now state the rule
+in words (or drop the id where the sentence already said it); `docs/EXTENSIONS.md` is regenerated.
+`tests/no_register_ids_in_messages.rs` lexes every non-test source file and fails on any string
+literal holding a `DEC-<n>` id, except the message of an internal invariant (`unreachable!`,
+`panic!`, `assert*!`, `.expect(`) and comment lines of the embedded Phorj preludes, which are never
+printed. It failed with all 165 before the change.
+
 ### Changed — a method missing for want of a Core import names the import (DEC-617)
 
 `var xs = [3, 1, 2]; xs.length()` without `import Core.List;` reported ``type `List<int>` has no

@@ -418,7 +418,7 @@ fn vendor_stub_refuses_with_a_reason_rather_than_silently_reporting() {
     let err = lift_directory(&t.0, &t.path("out"), VendorMode::Stub)
         .expect_err("--vendor=stub must refuse");
     assert!(err.contains("not implemented yet"), "{err}");
-    assert!(err.contains("DEC-439"), "{err}");
+    assert!(err.contains("ruled but not implemented"), "{err}");
 }
 
 /// A directory lift writes a whole tree, so it must not overwrite an existing one.

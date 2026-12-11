@@ -68,7 +68,10 @@ fn a_throw_in_any_other_position_is_refused_by_name() {
     ] {
         let err = lift_source(src).unwrap_err();
         assert!(err.contains("throw"), "{src}\n{err}");
-        assert!(err.contains("DEC-532"), "{src}\n{err}");
+        assert!(
+            err.contains("rewrite it as a `throw` statement"),
+            "{src}\n{err}"
+        );
     }
 }
 

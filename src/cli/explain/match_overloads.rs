@@ -62,7 +62,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-BOUND-NOT-SATISFIED" => {
             "E-BOUND-NOT-SATISFIED — a generic type argument does not satisfy its type-parameter bound.\n\n\
-             A bounded type parameter `<T: Interface>` (DEC-211) constrains `T` to types that implement\n\
+             A bounded type parameter `<T: Interface>` constrains `T` to types that implement\n\
              the bound, so the function body may call the bound's methods on a `T` value. At a call site\n\
              the argument types fix `T` to a concrete type — which must implement the bound, or the\n\
              bound's methods would not exist on it after erasure. Make the type argument implement the\n\
@@ -73,7 +73,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-MATCH-BARE-VARIANT — a bare name (or a standalone `_`) is used as a match arm.\n\n\
              PascalCase is the type/variant namespace, so a bare `Circle => …` LOOKS like it matches the\n\
              variant `Circle` but is actually a catch-all binding named `Circle` that matches EVERY value —\n\
-             a silent footgun (DEC-209), so it is rejected. Write what you meant: `Circle() => …` to match\n\
+             a silent footgun, so it is rejected. Write what you meant: `Circle() => …` to match\n\
              the variant, `Circle x => …` / `Circle _ => …` to type-test (optionally binding), a lowercase\n\
              name (`x => …`) to bind every value, or `default => …` for the catch-all arm. A standalone\n\
              `_ => …` arm is likewise rejected: `_` is an ignore-placeholder only, valid inside a pattern\n\

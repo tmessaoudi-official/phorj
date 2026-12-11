@@ -174,14 +174,14 @@ fn declare(site: Site, declared: &mut std::collections::HashSet<String>) -> Resu
         return Err("lift: `preg_match` captures from a pattern with a `.` or a negated class and no \
                     `u` modifier — PCRE takes one BYTE there and phorj one character, so a captured \
                     text can differ (`/./` on `é`: the single byte `c3` in PHP); add `u` to the PHP \
-                    pattern if the subject is text (DEC-554)"
+                    pattern if the subject is text"
             .into());
     }
     let facts = super::nonempty::analyse(&t.pattern).map_err(|why| {
         format!(
             "lift: `preg_match` captures from a pattern this lift cannot analyse ({why}) — a \
              construct outside literals, classes, groups, alternation and the usual quantifiers \
-             may capture differently under PCRE (DEC-554)"
+             may capture differently under PCRE"
         )
     })?;
     if facts.repeated_nullable_group {
@@ -194,7 +194,7 @@ fn declare(site: Site, declared: &mut std::collections::HashSet<String>) -> Resu
             return Err(format!(
                 "lift: `${}` is filled again by a pattern with a `$` / `\\Z` — an earlier read of \
                  `$m[0]` may already be lifted, and the rewritten `$` would put the final newline in \
-                 it; use `\\z` / the `D` modifier, or a second variable (DEC-554)",
+                 it; use `\\z` / the `D` modifier, or a second variable",
                 site.var
             ));
         }
@@ -243,7 +243,7 @@ fn declare(site: Site, declared: &mut std::collections::HashSet<String>) -> Resu
 const POSITION: &str =
     "lift: `preg_match` with a captures array lifts only as the FIRST test of an \
                         `if` condition, a `return` or an assignment — anywhere else the hoisted \
-                        `Regex.first` would read the subject before PHP does (DEC-554)";
+                        `Regex.first` would read the subject before PHP does";
 
 /// Does this expression belong to the captures lift?
 pub(super) fn owns(e: &php::PhpExpr) -> bool {
@@ -349,7 +349,7 @@ pub(super) fn lift(e: &php::PhpExpr) -> Result<Expr, String> {
         }
         php::PhpExpr::Var(n) => Err(format!(
             "lift: `${n}` holds `preg_match` captures — only `${n}[<literal>]`, `${n}[<literal>] ?? …` \
-             and `isset(${n}[<literal>])` read it on `RegexMatch` (DEC-554)"
+             and `isset(${n}[<literal>])` read it on `RegexMatch`"
         )),
         _ => unreachable!("guarded by owns"),
     }
@@ -379,7 +379,7 @@ fn group(var: &str, index: &php::PhpExpr) -> Result<usize, String> {
                 format!("lift: `${var}['{name}']` — no group of that name in every pattern `${var}` holds")
             }),
         _ => Err(format!(
-            "lift: `${var}[…]` reads captures only with a literal group number or name (DEC-554)"
+            "lift: `${var}[…]` reads captures only with a literal group number or name"
         )),
     }
 }
@@ -405,7 +405,7 @@ fn read(var: &str, index: &php::PhpExpr) -> Result<Expr, String> {
                 "lift: `${var}[0]` — the pattern's `$` / `\\Z` lifts to the consuming `\\n?\\z`, so the \
                  whole match would carry the final newline PHP's zero-width `$` stops before; read a \
                  group instead, or use `\\z` / the `D` modifier where the subject has no final \
-                 newline (DEC-554)"
+                 newline"
             ));
         }
         return Ok(method(recv, "full", Vec::new()));

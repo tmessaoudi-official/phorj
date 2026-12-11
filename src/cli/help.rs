@@ -94,7 +94,7 @@ pub fn help_for(cmd: &str) -> String {
                    `yield`) is refused with a clear `lift …` error rather than guessed.\n\n\
                    usage:\n  phg lift <file.php | - | -e code>\n  \
                    phg lift <dir> -o <outdir> [--vendor=report|--vendor=stub]\n\n\
-                   a DIRECTORY lift (DEC-439) lifts the whole tree in ONE pass into a phorj\n       \
+                   a DIRECTORY lift lifts the whole tree in ONE pass into a phorj\n       \
                    project, so cross-file imports and framework attributes resolve; composer\n       \
                    vendor is REPORTED (`VENDOR-REPORT.md`), and every file that could not be\n       \
                    lifted is named with its reason (`LIFT-REPORT.md`).\n\n\
@@ -123,7 +123,7 @@ pub fn help_for(cmd: &str) -> String {
                     The artifact runs on the same VM+JIT as `phg run` (it inherits the building\n\
                     phg's extensions/features). `PHG_NO_JIT=1 ./app` is the byte-identical pure-VM\n\
                     escape hatch — an env var, since the artifact's argv belongs to your program.\n\n\
-                    `phg build <entry> --php` (DEC-320) instead transpiles the project INTO a host\n\
+                    `phg build <entry> --php` instead transpiles the project INTO a host\n\
                     PHP app: every class/enum/interface/trait lands in the `.php` SIBLING of its\n\
                     `.phg` (PSR-4 addressing unchanged — zero composer edits for classes) plus ONE\n\
                     shared `_phorj/runtime.php` (helpers + injected preludes + free functions;\n\
@@ -177,7 +177,7 @@ pub fn help_for(cmd: &str) -> String {
                       phg explain E-UNKNOWN-IDENT\n"
         }
         "add" => {
-            "add — add a dependency to phorj.json and install it (DEC-316).\n\n\
+            "add — add a dependency to phorj.json and install it.\n\n\
                   usage: phg add <Publisher/Name>[@version] [--git <url> --ref <tag>] [--path <dir>]\n\n\
                   SOURCE (pick one):\n\
                     (default)      registry — `phg add Acme/Json` or `phg add Acme/Json@^1.2`\n\
@@ -187,7 +187,7 @@ pub fn help_for(cmd: &str) -> String {
                   commands — run/check/transpile never touch the network (Invariant 10).\n"
         }
         "install" => {
-            "install — fetch + vendor every dependency in phorj.json, write phorj.lock (DEC-316).\n\n\
+            "install — fetch + vendor every dependency in phorj.json, write phorj.lock.\n\n\
                       usage: phg install\n\n\
                       Resolves the require map (registry/git/path) transitively into\n\
                       vendor/<Publisher>/<Name>/ and pins each with a tree SHA-256 in phorj.lock.\n\
@@ -197,31 +197,31 @@ pub fn help_for(cmd: &str) -> String {
                       whose spec changed in phorj.json re-resolves on its own.\n"
         }
         "update" => {
-            "update — re-resolve dependencies to the newest satisfying versions (DEC-316).\n\n\
+            "update — re-resolve dependencies to the newest satisfying versions.\n\n\
                      usage: phg update\n\n\
                      Re-runs resolution from phorj.json (ignoring the old lock) and rewrites\n\
                      phorj.lock + vendor/.\n"
         }
         "remove" => {
-            "remove — drop a dependency from phorj.json and vendor/, then re-resolve (DEC-316).\n\n\
+            "remove — drop a dependency from phorj.json and vendor/, then re-resolve.\n\n\
                      usage: phg remove <Publisher/Name>\n"
         }
         "serve" => {
             "serve — serve a program (or a site directory) over HTTP/1.1.\n\n\
-                    SITE MODE (DEC-282): `phg serve <dir>` — <dir> is the app root; the docroot is\n\
+                    SITE MODE: `phg serve <dir>` — <dir> is the app root; the docroot is\n\
                     <dir>/public (the ONLY web surface: static assets served with MIME + ETag/\n\
                     Last-Modified + traversal guards; `.phg` source is NEVER served) and the one\n\
                     web entry is <dir>/public/index.phg. Code lives OUTSIDE public/ (src/,\n\
                     vendor/) — structurally unreachable from the web.\n\n\
                     HANDLER MODE: `phg serve <file>` — no docroot, no statics (dev/demos).\n\n\
-                    The program must have a WEB ENTRY that registers a handler (DEC-331 D5):\n\
+                    The program must have a WEB ENTRY that registers a handler:\n\
                     `#[Entry(kind: EntryKind.Web)] function web(): void` whose body calls\n\
                     `Http.serve(cfg, handler)` with a `(Request) => Response` closure. `serve`\n\
                     registers and returns; the runtime frames each incoming request, calls that\n\
                     handler, and writes the bytes back (`Connection: close`, one request per\n\
                     connection). A request fault degrades to a 500; a malformed request 400s. If\n\
                     nothing is registered, `phg serve` refuses at startup — see\n\
-                    `phg explain E-SERVE-NO-HANDLER`, which also covers migrating a pre-DEC-331\n\
+                    `phg explain E-SERVE-NO-HANDLER`, which also covers migrating an older\n\
                     `respond(bytes): bytes` or `handle(Request): Response` entry. A program whose only\n\
                     entry is `#[Entry(kind: EntryKind.Cli)]` is a different case — the verb, not the\n\
                     program, is wrong: `phg serve` reports E-NO-ENTRY-FOR-ROLE and, on a terminal,\n\
@@ -233,14 +233,14 @@ pub fn help_for(cmd: &str) -> String {
                     --timeout so a slow/idle client cannot wedge a worker (slowloris). A per-connection\n\
                     read/write error never ends the server — it is logged and the next connection is\n\
                     served.\n\n\
-                    CONFIG vs FLAGS (DEC-455.14, S3.2 Part C): the `ServeConfig` the program passes to\n\
+                    CONFIG vs FLAGS: the `ServeConfig` the program passes to\n\
                     `Http.serve` is the DEFAULT source for the address, worker count and timeout — so\n\
                     `Http.serve(new ServeConfig(port: 3000), h)` binds 3000 with no flags at all. A flag\n\
                     you actually pass, whose value differs, WINS — and prints one\n\
                     `W-SERVE-CONFIG-OVERRIDDEN` line naming the field, so an override is never silent.\n\
                     A field left at its class default reads as unset (a constructed object carries no\n\
                     provenance); see `phg explain W-SERVE-CONFIG-OVERRIDDEN`.\n\n\
-                    HTTPS (DEC-331 D7): there is NO --tls flag. TLS turns on because the ServeConfig\n\
+                    HTTPS: there is NO --tls flag. TLS turns on because the ServeConfig\n\
                     sets BOTH `cert` and `key`, and for no other reason; `tlsMinVersion` (\"1.2\"\n\
                     default, or \"1.3\") is the floor. Requires a binary built with\n\
                     `--features http-server-tls` — TLS is not in the default build. Setting one of\n\

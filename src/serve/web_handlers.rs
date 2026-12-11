@@ -68,7 +68,7 @@ fn web_entry_name(program: &Program) -> Result<String, Diagnostic> {
         Some((None, f)) if f.params.is_empty() => Ok(f.name.clone()),
         Some((None, f)) => Err(Diagnostic::runtime(format!(
             "serve: the web entry `{}` takes {} parameter(s) — the `respond`/`handle` \
-             `(Request): Response` entry was RETIRED in DEC-331 S3.3c. A web entry is now a closure \
+             `(Request): Response` entry is RETIRED. A web entry is now a closure \
              FACTORY: make it `(): void` and call `Http.serve(cfg, handler)` in its body, passing the \
              old body as the handler.",
             f.name,
@@ -77,7 +77,7 @@ fn web_entry_name(program: &Program) -> Result<String, Diagnostic> {
         .with_code(E_SERVE_NO_HANDLER)),
         Some((Some(cls), f)) => Err(Diagnostic::runtime(format!(
             "serve: the web entry `{cls}.{}` is a class method — only a free function is supported \
-             (DEC-331 S3.3a)",
+",
             f.name
         ))),
         None => Err(Diagnostic::runtime(

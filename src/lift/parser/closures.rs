@@ -58,7 +58,7 @@ impl PParser {
                         _ => "?".to_string(),
                     };
                     return Err(self.err(&format!(
-                        "a closure capturing `${name}` by reference (`use (&${name})`) has no phorj                          form — references contradict the value/handle split and are RULED OUT                          (DEC-506), not merely unimplemented. Rewrite the closure to return its                          result instead of mutating a captured variable."
+                        "a closure capturing `${name}` by reference (`use (&${name})`) has no phorj                          form — references contradict the value/handle split and are RULED OUT, not merely unimplemented. Rewrite the closure to return its                          result instead of mutating a captured variable."
                     )));
                 }
                 match self.peek() {

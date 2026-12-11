@@ -136,18 +136,24 @@ fn a_spread_in_a_keyed_literal_is_refused_by_name() {
  */
 function f(array $a): array { return ['k' => 1, ...$a]; }",
     );
-    assert!(e.contains("DEC-538") && e.contains("keyed"), "{e}");
+    assert!(
+        e.contains("list literal only") && e.contains("keyed"),
+        "{e}"
+    );
 }
 
 #[test]
 fn a_provably_map_operand_is_refused_by_name() {
     let lit = refused("<?php function f(): array { return [...['k' => 1]]; }");
-    assert!(lit.contains("DEC-538") && lit.contains("map"), "{lit}");
+    assert!(
+        lit.contains("spread of a list") && lit.contains("map"),
+        "{lit}"
+    );
     let konst = refused(
         "<?php class C { const M = ['a' => 1]; public function f(): array { return [...self::M]; } }",
     );
     assert!(
-        konst.contains("DEC-538") && konst.contains("map"),
+        konst.contains("spread of a list") && konst.contains("map"),
         "{konst}"
     );
     let param = refused(
@@ -156,7 +162,7 @@ fn a_provably_map_operand_is_refused_by_name() {
 function f(array $m): array { return [...$m]; }",
     );
     assert!(
-        param.contains("DEC-538") && param.contains("map"),
+        param.contains("spread of a list") && param.contains("map"),
         "{param}"
     );
     let local = refused(
@@ -167,7 +173,7 @@ function f(array $m): array { return [...$m]; }",
         }",
     );
     assert!(
-        local.contains("DEC-538") && local.contains("map"),
+        local.contains("spread of a list") && local.contains("map"),
         "{local}"
     );
 }
@@ -202,7 +208,10 @@ fn call_site_unpacking_is_refused_by_name_everywhere() {
         "<?php /** @param list<int> $xs */ function f(array $xs): string { return sprintf('%d', ...$xs); }",
     ] {
         let e = refused(src);
-        assert!(e.contains("DEC-538") && e.contains("DEC-299"), "{src}\n{e}");
+        assert!(
+            e.contains("lifts only inside a list literal") && e.contains("ruled but not built"),
+            "{src}\n{e}"
+        );
     }
 }
 

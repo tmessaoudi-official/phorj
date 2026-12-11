@@ -186,7 +186,7 @@ impl Checker {
                             "intersection members declare method `{m}` with the same parameters but different return types — no class could implement both"
                         ),
                         "E-INTERSECT-SIG",
-                        Some("distinct PARAMETER lists coexist as an overload set (DEC-245); only a same-params/different-return clash is uninhabitable".into()),
+                        Some("distinct PARAMETER lists coexist as an overload set; only a same-params/different-return clash is uninhabitable".into()),
                     );
                 }
                 let norm = Ty::intersection_of(resolved);

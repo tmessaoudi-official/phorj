@@ -47,7 +47,7 @@ pub(super) fn lift_report(root: &Path, o: &Outcome<'_>) -> String {
     }
     out.push_str(&format!(
         "## {} file(s) not lifted\n\nEach is refused with a reason rather than half-lifted — the lifter \
-         never guesses (DEC-166). This list is also the ranked worklist for the lifter itself: the \
+         never guesses. This list is also the ranked worklist for the lifter itself: the \
          reasons that repeat are the constructs worth supporting next.\n\n\
          | File | Why not |\n|---|---|\n",
         failures.len()
@@ -215,7 +215,7 @@ pub(super) fn vendor_report(
          Nothing, by default — they are reported, never synthesized. Each one is a choice:\n\n\
          1. **port it** — lift or rewrite the dependency as a phorj package;\n\
          2. **stub it** — declare its shape as a foreign PHP symbol (`declare class` / `declare function`, \
-            M8.5). Generating these is the ruled `--vendor=stub` option, not yet implemented (DEC-439).\n\n\
+            M8.5). Generating these is the ruled `--vendor=stub` option, not yet implemented.\n\n\
          > **Stubs have a price, and it is not obvious.** A program carrying foreign declarations cannot \
          > run on either phorj engine — `phg run` reports `E-FOREIGN-RUNTIME` — so it becomes \
          > TRANSPILE-ONLY: no VM, no JIT, and no byte-identity spine, since there is then only one leg to \

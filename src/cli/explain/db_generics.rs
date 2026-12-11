@@ -7,7 +7,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
     Some(match code {
         "E-DB-INTO-NO-TYPE" => {
             "E-DB-INTO-NO-TYPE — `queryInto()` / `queryOneInto()` had no type to infer its row class from.\n\n\
-             The typed-generic hydration (DEC-208 S2) draws its row class `T` from the binding's declared\n\
+             The typed-generic hydration draws its row class `T` from the binding's declared\n\
              type — there is no turbofish. Bind the result to a typed declaration: `List<User> rows =\n\
              stmt.queryInto();` (one `User` per row) or `User? one = stmt.queryOneInto();` (0 → null,\n\
              1 → the object, >1 → `DatabaseError`). A `var` binding or a call argument gives it no target type.\n"
@@ -46,7 +46,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              self-referential relation (`class Employee { …, public Employee? manager; }`) would recurse\n\
              without bound and cannot be resolved at compile time. Break the cycle: drop the back-reference\n\
              from the row class, or load the related rows with a second query. (This is a deliberate limit\n\
-             of the primitive — recursive/graph loading is ORM territory, DEC-208.)\n"
+             of the primitive — recursive/graph loading is ORM territory.)\n"
         }
         "E-DB-HYDRATE-ENUM-PAYLOAD" => {
             "E-DB-HYDRATE-ENUM-PAYLOAD — an enum field's enum is not mappable from a single column.\n\n\

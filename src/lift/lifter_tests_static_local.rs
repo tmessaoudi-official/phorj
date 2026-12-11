@@ -22,9 +22,7 @@ fn a_static_local_is_refused_by_name() {
     ] {
         let e = refused(src);
         assert!(
-            e.contains("static local")
-                && e.contains("DEC-539")
-                && e.contains("private static field"),
+            e.contains("static local") && !e.contains("DEC-") && e.contains("private static field"),
             "{src}\n{e}"
         );
     }
@@ -48,5 +46,5 @@ fn a_late_static_call_statement_is_not_a_static_local() {
     // static local. It keeps its pre-existing generic refusal — this row does not change that.
     let src = "<?php class K { public static function f(): int { static::reset(); return 1; } }";
     let e = refused(src);
-    assert!(!e.contains("DEC-539"), "{src}\n{e}");
+    assert!(!e.contains("static local"), "{src}\n{e}");
 }

@@ -71,7 +71,9 @@ fn a_nested_assignment_keeps_the_narrowed_check_with_a_hint() {
     ));
     assert!(
         errs.iter().any(|e| e.code == Some("E-ASSIGN-TYPE")
-            && e.hint.as_deref().is_some_and(|h| h.contains("DEC-537"))),
+            && e.hint
+                .as_deref()
+                .is_some_and(|h| h.contains("block that narrowed it"))),
         "{errs:?}"
     );
 }

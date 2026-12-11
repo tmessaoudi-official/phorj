@@ -70,7 +70,7 @@ pub(super) fn holds(var: &str) -> bool {
 pub(super) fn shared(var: &str) -> String {
     format!(
         "lift: `${var}` receives both a `preg_match` captures array and `preg_match_all` matches — \
-         they lift to different types (`RegexMatch?` and `List<RegexMatch>`); use two variables (DEC-554)"
+         they lift to different types (`RegexMatch?` and `List<RegexMatch>`); use two variables"
     )
 }
 
@@ -90,7 +90,7 @@ struct Site {
 const POSITION: &str = "lift: `preg_match_all` lifts only as the FIRST test of an `if` condition, \
                         compared with an integer, as an assignment's value, or as a statement of its \
                         own — anywhere else the hoisted `Regex.all` would read the subject before PHP \
-                        does (DEC-554)";
+                        does";
 
 /// The flags argument: `PREG_PATTERN_ORDER` and `PREG_OFFSET_CAPTURE`, joined by `|`.
 fn flags(e: &php::PhpExpr, offset: &mut bool) -> Result<(), String> {
@@ -111,15 +111,11 @@ fn flags(e: &php::PhpExpr, offset: &mut bool) -> Result<(), String> {
             }
             n @ ("PREG_SET_ORDER" | "PREG_UNMATCHED_AS_NULL") => Err(format!(
                 "lift: `preg_match_all` with `{n}` — the lift reads PHP's default PATTERN_ORDER \
-                 columns (and `PREG_OFFSET_CAPTURE`) only; `{n}` has no lifted form (DEC-554)"
+                 columns (and `PREG_OFFSET_CAPTURE`) only; `{n}` has no lifted form"
             )),
-            n => Err(format!(
-                "lift: `preg_match_all` flag `{n}` is not lifted (DEC-554)"
-            )),
+            n => Err(format!("lift: `preg_match_all` flag `{n}` is not lifted")),
         },
-        _ => Err(
-            "lift: `preg_match_all` flags must be `PREG_` constants joined by `|` (DEC-554)".into(),
-        ),
+        _ => Err("lift: `preg_match_all` flags must be `PREG_` constants joined by `|`".into()),
     }
 }
 
@@ -142,7 +138,7 @@ fn call_of(e: &php::PhpExpr) -> Option<Result<Site, String>> {
             return Some(Err("lift: `preg_match_all` lifts only as \
                 `preg_match_all(PATTERN, SUBJECT, $matches)` with an optional flags argument — the \
                 offset argument, a 2-argument call and a non-variable matches target have no \
-                lifted form (DEC-554)"
+                lifted form"
                 .to_string()))
         }
     };
@@ -248,7 +244,7 @@ fn all_matches_faithful(t: &translate::Translated) -> Result<(), String> {
         return Err(
             "lift: `preg_match_all` has a `.` or a negated class without the `u` modifier — PCRE matches one BYTE \
                     per `.` or negated class and phorj one character, so the matches (and their \
-                    offsets) differ; add `u` to the PHP pattern if the subject is text (DEC-554)"
+                    offsets) differ; add `u` to the PHP pattern if the subject is text"
                 .into(),
         );
     }
@@ -257,7 +253,7 @@ fn all_matches_faithful(t: &translate::Translated) -> Result<(), String> {
             "lift: `preg_match_all` with a `$` or `\\Z` — PHP's `$` is zero-width before a final \
                     newline, and the lifted `\\n?\\z` consumes it, so a match's text and the next \
                     match differ; use `\\z` or the `D` modifier where the subject has no final \
-                    newline (DEC-554)"
+                    newline"
                 .into(),
         );
     }
@@ -278,7 +274,7 @@ fn not_proven(why: &str) -> String {
          match ({why}) — PCRE reports an empty match and retries at the same position, phorj's \
          engine skips it, so the COUNT differs (`/\\d*/` on `a1b22c`: 6 in PHP, 4 lifted); give \
          the pattern a part every match must consume, using only literals, classes, groups, \
-         alternation and the usual quantifiers (DEC-554)"
+         alternation and the usual quantifiers"
     )
 }
 
@@ -287,7 +283,7 @@ pub(super) const REPEATED_GROUP: &str =
     "lift: a group that can match the empty string is repeated \
     (`(a?)+`, `(x|)*`) — PCRE reports the group as the empty string its last iteration matched, \
     phorj's engines as its last NON-empty iteration, so the captured text differs; make the group \
-    consume (DEC-554)";
+    consume";
 
 fn declare(site: Site, declared: &mut std::collections::HashSet<String>) -> Result<Stmt, String> {
     let t = translate(&pattern_text(&site.pat)?)?;
@@ -363,7 +359,7 @@ pub(super) fn lift(e: &php::PhpExpr) -> Result<Expr, String> {
             }
             None => Err(format!(
                 "lift: `${n}` holds `preg_match_all` matches — only `${n}[<literal>]` (a column of \
-                 every match's group) reads it (DEC-554)"
+                 every match's group) reads it"
             )),
         },
         php::PhpExpr::Index { base, index } => {
@@ -404,7 +400,7 @@ fn column(var: &str, index: &php::PhpExpr) -> Result<Expr, String> {
             .ok_or_else(|| format!("lift: `${var}['{name}']` — no group of that name"))?,
         _ => {
             return Err(format!(
-                "lift: `${var}[…]` reads matches only with a literal group number or name (DEC-554)"
+                "lift: `${var}[…]` reads matches only with a literal group number or name"
             ))
         }
     };

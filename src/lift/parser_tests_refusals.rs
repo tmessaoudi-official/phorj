@@ -7,7 +7,7 @@ use super::parser_tests::perr;
 fn a_by_reference_parameter_is_refused_by_name() {
     let e = perr("<?php function matchOffset(string $p, ?array &$m): bool { return true; }");
     assert!(e.contains("`$m` is taken by reference"), "{e}");
-    assert!(e.contains("DEC-543") && e.contains("RULED OUT"), "{e}");
+    assert!(e.contains("RULED OUT") && !e.contains("DEC-"), "{e}");
     assert!(!e.contains("found"), "{e}");
     // A method and an untyped parameter say the same; so does a closure's parameter list.
     let e = perr("<?php final class C { public function f(&$acc): void {} }");
@@ -23,7 +23,10 @@ fn a_union_with_a_false_member_is_refused_in_dec_544_words() {
         e.contains("`string|false|null` has a `false` member"),
         "{e}"
     );
-    assert!(e.contains("DEC-544") && e.contains("enum"), "{e}");
+    assert!(
+        e.contains("sentinel return") && e.contains("enum") && !e.contains("DEC-"),
+        "{e}"
+    );
     assert!(!e.contains("found"), "{e}");
     // A parameter and a property type are read the same way, and a `\`-rooted member reads as its leaf.
     let e = perr("<?php function f(\\Foo|false $x): void {}");
@@ -36,5 +39,8 @@ fn a_union_with_a_false_member_is_refused_in_dec_544_words() {
 fn any_other_union_is_a_named_gap_not_a_ruling() {
     let e = perr("<?php function f(int|string $x): void {}");
     assert!(e.contains("`int|string` has no lift yet"), "{e}");
-    assert!(!e.contains("DEC-544") && !e.contains("found"), "{e}");
+    assert!(
+        !e.contains("sentinel return") && !e.contains("found"),
+        "{e}"
+    );
 }

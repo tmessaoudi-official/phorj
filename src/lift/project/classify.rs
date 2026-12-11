@@ -55,7 +55,7 @@ impl Role {
         match self {
             Role::Code => None,
             Role::Config => Some(
-                "this is DATA: re-express it as a `#[Config]` class (DEC-318 typed configuration) read at \
+                "this is DATA: re-express it as a `#[Config]` class (typed configuration) read at \
                  the entry — not as logic to translate statement by statement",
             ),
             Role::Bootstrap => Some(

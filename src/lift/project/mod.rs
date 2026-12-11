@@ -123,7 +123,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     if vendor == VendorMode::Stub {
         return Err(
             "lift: `--vendor=stub` (foreign `declare` stubs for composer dependencies) is \
-                    ruled but not implemented yet (DEC-439). Re-run without it to get \
+                    ruled but not implemented yet. Re-run without it to get \
                     `VENDOR-REPORT.md`, which lists every vendor symbol the app references."
                 .to_string(),
         );

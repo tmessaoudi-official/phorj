@@ -13,7 +13,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-CONST-NOT-LITERAL — a `const` initializer is not a compile-time constant.\n\n\
              A class constant is a literal — int/float/decimal/bool/string/bytes/null, a negative number\n\
              included — or a List/Map literal built only from such literals, to any depth, under an\n\
-             explicit type (DEC-533: `const Map<string, string> FOLD = [\"à\" => \"a\"];`). Not a call,\n\
+             explicit type (`const Map<string, string> FOLD = [\"à\" => \"a\"];`). Not a call,\n\
              an interpolated string, or a reference to another constant. For a computed class-level\n\
              value, use a `static` field.\n"
         }
@@ -96,7 +96,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-TEST-OUTSIDE-TESTS" => {
             "E-TEST-OUTSIDE-TESTS — a `test \"name\" { … }` block reached `run`, `transpile` or `build`.\n\n\
              A `test` block is a unit test (M-Test). It is executed by `phg test`; `phg check` and the\n\
-             editors accept it (the document is checked in test mode — DEC-486), but a build that\n\
+             editors accept it (the document is checked in test mode), but a build that\n\
              would ship or run the program rejects it, so production code cannot smuggle test blocks\n\
              into a release. Run the file with `phg test <file>`, or move the block into a `*.phg`\n\
              under `tests/`. `test` is a contextual keyword, so it stays usable as an ordinary\n\
@@ -260,12 +260,12 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              be accessed before initialization\"). Applies to `mutable` and immutable fields alike; an\n\
              optional field is exempt (it starts as `null`). Move the assignment before the read, or\n\
              give the field an initializer. Reads made through a method call or inside a lambda are\n\
-             not tracked (DEC-524).\n"
+             not tracked.\n"
         }
         "E-ASSIGN-IMMUTABLE-TWICE" => {
             "E-ASSIGN-IMMUTABLE-TWICE — an immutable field may be assigned a second time.\n\n\
              An immutable field with no initializer may be assigned in its own class's constructor —\n\
-             exactly once on every path (DEC-524: both arms of an `if` is fine). A second assignment\n\
+             exactly once on every path (both arms of an `if` is fine). A second assignment\n\
              on any path, or one inside a loop (which can run again), is refused: PHP `readonly` would\n\
              throw there, and Java `final` rejects it the same way. Assign it once, or declare the field\n\
              `mutable`.\n"

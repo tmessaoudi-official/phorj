@@ -37,7 +37,7 @@ function __phorj_fs_read_text($p) {
     if (!preg_match('//u', $t)) { return __phorj_fs_err('FileSystemIoError', 'readText', $p); }
     return [true, $t];
 }
-// DEC-347 — the streaming-lines twin. Ladder case 1: PHP has `fgets`, so the mapping is faithful and
+// The streaming-lines twin. Ladder case 1: PHP has `fgets`, so the mapping is faithful and
 // no `E-TRANSPILE-*` quarantine is needed. Mirrors `native::fs_lines` exactly, including the two
 // properties the prelude depends on: the chunk KEEPS its terminators (so the caller's byte-offset
 // advance is exact) and it never ends mid-line (so the caller never stitches).
@@ -67,7 +67,7 @@ function __phorj_fs_read_lines_chunk($p, $off) {
     if (!preg_match('//u', $buf)) { return __phorj_fs_err('FileSystemIoError', 'lines', $p); }
     return [true, $buf];
 }
-// DEC-422(a) — the native-driven line reader's twin. Ladder case 1: PHP's `fgets` on an already-open
+// The native-driven line reader's twin. Ladder case 1: PHP's `fgets` on an already-open
 // handle IS the faithful mapping, and it is the very loop phorj was measured 4x slower than — so the
 // PHP leg here is idiomatic rather than a workaround.
 //
@@ -96,7 +96,7 @@ function __phorj_fs_for_each_line($p, $fn) {
     fclose($h);
     return [true, null];
 }
-// DEC-347 — the chunk-splitter twin. Mirrors `native::fs_lines::split_lines_inner` rule for rule:
+// The chunk-splitter twin. Mirrors `native::fs_lines::split_lines_inner` rule for rule:
 // split on "\n", drop the trailing empty element the final terminator leaves, strip a preceding "\r".
 function __phorj_fs_split_lines($chunk) {
     $parts = explode("\n", $chunk);
@@ -202,7 +202,7 @@ function __phorj_fs_walk($p) {
     sort($out, SORT_STRING);
     return [true, $out];
 }
-// DEC-348 advisory locking — the twin of `src/native/fs_lock.rs`. PHP flock and the Rust side take the
+// Advisory locking — the twin of `src/native/fs_lock.rs`. PHP flock and the Rust side take the
 // same kind of advisory OS lock, and each blocks the other reproducibly, so a phorj program and the PHP
 // it transpiles to contend for one and the same lock. Ticket semantics are pinned to the Rust side:
 // tickets start at 1, and 0 means not-acquired for the try form. The handle must stay in a table for the

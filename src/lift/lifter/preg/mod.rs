@@ -235,7 +235,7 @@ fn fold(e: &php::PhpExpr) -> Result<Folded, String> {
 
 const DYNAMIC: &str = "lift: a `preg_*` call needs a pattern known at lift time — a literal, a constant \
                        of this class, or `.` / `+` / `-` / `*` over them; a pattern built at run time \
-                       is not translated (DEC-540)";
+                       is not translated";
 
 fn class_const(class: &str, name: &str) -> Result<Folded, String> {
     let own = super::current_class();

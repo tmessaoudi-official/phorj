@@ -53,7 +53,7 @@ before it gets a queue row and a grade), then F9, F2, F5, F6, F7, F3, F4, F10's 
 |---|---|---|---|---|---|
 | 1 | Triage every section (five agents, three legs re-run) | L | done | raw files r1–r5 | var/claude/known-issues-triage/raw/ |
 | 2 | DEC-617 (1) the import hint | S | done | red by sabotage (hint forced to None), green after | src/checker/calls/import_hint.rs |
-| 3 | DEC-617 (2) no register id in a user-facing message | M | todo | | src/ |
+| 3 | DEC-617 (2) no register id in a user-facing message | M | done | ratchet `tests/no_register_ids_in_messages.rs` red with 165 literals, green after; full suite green | src/ tests/no_register_ids_in_messages.rs |
 | 4 | History out: each FIXED entry checked against CHANGELOG, then reduced to one closed-index line | M | todo | | KNOWN_ISSUES.md |
 | 5 | Stale text fixed or entries closed (re-probed by the main session first) | M | todo | | KNOWN_ISSUES.md |
 | 6 | New defects into the queue (F1, F7, OVL-1, OVL-4, RX-4, RX-7, ITER-2, the stage-prefix split, MAP-6) | S | todo | | docs/plans/SLICE-STATE.md |

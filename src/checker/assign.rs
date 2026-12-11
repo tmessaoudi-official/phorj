@@ -53,7 +53,7 @@ impl Checker {
                         .filter(|d| self.ty_assignable(vty, d))
                         .map(|d| {
                             format!(
-                                "`{name}` is declared `{d}` but narrowed to `{bty}` here; an assignment that changes a narrowed type must be a direct statement of the block that narrowed it (DEC-537)"
+                                "`{name}` is declared `{d}` but narrowed to `{bty}` here; an assignment that changes a narrowed type must be a direct statement of the block that narrowed it"
                             )
                         });
                     self.err_coded(

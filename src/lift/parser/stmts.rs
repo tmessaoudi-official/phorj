@@ -10,7 +10,7 @@ impl PParser {
         // never reaches `parse_stmt`.
         if self.is_kw("static") && matches!(self.peek_at(1), PTok::Var(_)) {
             return Err(self.err(
-                "a static local `static $x` has no phorj form (DEC-539) — move it to a private static \
+                "a static local `static $x` has no phorj form — move it to a private static \
                  field, or drop the memo when the value it caches is pure",
             ));
         }

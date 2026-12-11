@@ -75,7 +75,7 @@ impl PParser {
             return Err(self.err(&format!(
                 "the array shape `{name}{{…}}` to index its fields in ascending order from zero — \
                  out-of-order or sparse numeric indices are not silently reordered into a positional \
-                 tuple, because reordering would be the lifter guessing at intent (DEC-166)"
+                 tuple, because reordering would be the lifter guessing at intent"
             )));
         }
         // KEYED (DEC-504). Every element must carry a key — a half-keyed shape would leave the rest
@@ -86,13 +86,13 @@ impl PParser {
                 return Err(self.err(&format!(
                     "every field of the KEYED array shape `{name}{{…}}` to have a key — a shape that \
                      names only some of its fields would leave the lifter to name the rest, which it \
-                     never does (DEC-166); key every field, or make the shape positional"
+                     never does; key every field, or make the shape positional"
                 )));
             };
             if !is_field_name(k) {
                 return Err(self.err(&format!(
                     "the array-shape key `{k}` to be a legal phorj field name (a letter or `_`, then \
-                     letters, digits or `_`) — it is not, and the lifter renames nothing (DEC-166)"
+                     letters, digits or `_`) — it is not, and the lifter renames nothing"
                 )));
             }
             names.push(k.clone());

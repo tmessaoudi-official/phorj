@@ -132,7 +132,7 @@ fn scope(
         return Err(format!(
             "lift: promoted parameter `${n}` of `{fname}` is a phorj reserved word, so it lifts as the \
              field `{n}` — but the constructor body reads `${n}`, a local phorj cannot name; read \
-             `$this->{n}` there instead (DEC-531)"
+             `$this->{n}` there instead"
         ));
     }
     let mut map = BTreeMap::new();
@@ -141,7 +141,7 @@ fn scope(
         if seen.contains(&to) {
             return Err(format!(
                 "lift: `${n}` in `{fname}` is a phorj reserved word and its renaming `${to}` is \
-                 already taken — rename one of them in the PHP source (DEC-531)"
+                 already taken — rename one of them in the PHP source"
             ));
         }
         map.insert(n.clone(), to);

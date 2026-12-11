@@ -18,7 +18,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              \x20   maxBodySize  1 or more   (bytes; 0 would reject every request with a body)\n\n\
              The check runs before the socket binds, so a misconfigured server fails to start rather\n\
              than starting and behaving unlike its configuration.\n\n\
-             WHY THIS IS NEW. Until DEC-475 every field carried a VALUE and \"unset\" meant \"equal to\n\
+             WHY THIS IS NEW. Previously every field carried a VALUE and \"unset\" meant \"equal to\n\
              the class default\", so a nonsense number could only be handled by quietly falling back\n\
              to that default — refusing it would have meant refusing the default too. `timeout: -3`\n\
              therefore turned into 30 seconds rather than an error, and `timeout: 0`, the one value\n\

@@ -242,7 +242,7 @@ fn a_half_keyed_array_shape_is_refused_rather_than_half_named() {
     )
     .expect_err("half-keyed shape");
     assert!(
-        err.contains("every field") && err.contains("DEC-166"),
+        err.contains("every field") && err.contains("never does"),
         "expected a refusal naming the half-keyed shape, got: {err}"
     );
 }

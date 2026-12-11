@@ -143,7 +143,7 @@ pub(super) fn lower_methods(
             return Err(format!(
                 "lift: enum method `{}` lowers to a free function whose name is already taken in \
                  this file — two enums declaring `{}` would emit two functions of one name \
-                 (DEC-509). Rename one in the PHP and re-run.",
+. Rename one in the PHP and re-run.",
                 m.name, m.name
             ));
         }
@@ -153,7 +153,7 @@ pub(super) fn lower_methods(
             if m.params.iter().any(|p| p.name == recv) {
                 return Err(format!(
                     "lift: enum `{}` method `{}` already has a parameter named `{}`, which is the \
-                     receiver name the lowering needs (DEC-509). Rename that parameter in the PHP.",
+                     receiver name the lowering needs. Rename that parameter in the PHP.",
                     e.name, m.name, recv
                 ));
             }

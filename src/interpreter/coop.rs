@@ -160,9 +160,14 @@ pub fn run_cooperative_interp(
     // Resolve `main` (top-level or class-static) exactly like the synchronous entry.
     let (entry_class, main) = match crate::ast::entry_for(program, crate::ast::EntryRole::Cli) {
         Some(e) => e,
-        None => return Err(Box::new((Diagnostic::runtime(
-            "no entry point: running needs an `#[Entry(kind: EntryKind.Cli)]` function (DEC-331)",
-        ), String::new()))),
+        None => {
+            return Err(Box::new((
+                Diagnostic::runtime(
+                    "no entry point: running needs an `#[Entry(kind: EntryKind.Cli)]` function",
+                ),
+                String::new(),
+            )))
+        }
     };
     let names: Vec<String> = main.params.iter().map(|p| p.name.clone()).collect();
     let args = if names.is_empty() {

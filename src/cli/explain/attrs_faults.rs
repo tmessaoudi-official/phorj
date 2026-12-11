@@ -7,7 +7,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
     Some(match code {
         "E-USING-NOT-CLOSABLE" => {
             "E-USING-NOT-CLOSABLE — a `using` header names a type that is not `Closable`.\n\n\
-             `using (T h = …) { … }` (DEC-364) releases `h` on EVERY exit path from the block —\n\
+             `using (T h = …) { … }` releases `h` on EVERY exit path from the block —\n\
              normal fall-through, `return`, `break`/`continue`, and a throw — by calling `h.close()`\n\
              in a synthesized `finally`. Nothing probes for that method at runtime, so the type must\n\
              prove it has one up front by implementing `Core.ClosableModule`'s `Closable`:\n\n\
@@ -35,7 +35,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              \x20 function f(): void throws IoError { using (Handle h = open()) { … } }  // declared\n\n\
              `Closable.close()` itself declares no `throws`, so this only arises when an implementor\n\
              adds them (interface conformance compares parameters and the return type, not `throws`).\n\
-             This is the same auto-propagation rule DEC-257 applies to a throwing iterator's `foreach`.\n"
+             This is the same auto-propagation rule that applies to a throwing iterator's `foreach`.\n"
         }
         "E-PARENT-OUTSIDE-METHOD" => {
             "E-PARENT-OUTSIDE-METHOD — `parent` used outside an instance method or constructor.\n\n\
@@ -122,17 +122,17 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-ATTRIBUTE-ARGS" => {
             "E-ATTRIBUTE-ARGS — the `#[Attribute]` marker was given arguments it does not accept yet.\n\n\
              `#[Attribute]` (import Core.Runtime.Attribute) declares the class it sits on as a user-defined\n\
-             attribute (DEC-194). The bare marker is accepted now — the class becomes an attribute valid on\n\
+             attribute. The bare marker is accepted now — the class becomes an attribute valid on\n\
              all targets, non-repeatable. The `targets: […]` and `repeatable` arguments arrive in a later\n\
              slice; until then, use the bare `#[Attribute]`.\n"
         }
         "E-ATTR-TARGET" => {
             "E-ATTR-TARGET — an attribute is attached to an unsupported target.\n\n\
-             A `#[…]` attribute may sit above a top-level `function` or `class` (DEC-194 slice 2a) — and\n\
+             A `#[…]` attribute may sit above a top-level `function` or `class` — and\n\
              a `#[Route]` above a static method. Attributes on an enum, interface, trait, or import are\n\
              rejected at parse stage (their target slices are not built yet). A class attribute now\n\
              PARSES, but no attribute *targets* a class yet, so it is rejected at check stage until\n\
-             user-declarable attributes land in a later DEC-194 slice.\n"
+             user-declarable attributes land.\n"
         }
         "E-FOREIGN-RUNTIME" => {
             "E-FOREIGN-RUNTIME — a program using foreign PHP `declare` symbols was run on a Rust backend.\n\n\
@@ -199,7 +199,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              (`try { throw new LostError(\"x\"); } finally { return 3; }` returns 3). A `break` or\n\
              `continue` that targets a loop around the `try` does the same, and PHP refuses it outright\n\
              (\"jump out of a finally block is disallowed\"). Phorj refuses all three, on every leg\n\
-             (DEC-595, DEC-596; PHP 8.6 deprecates the `return`, C# rejects all three as CS0157).\n\n\
+             (PHP 8.6 deprecates the `return`, C# rejects all three as CS0157).\n\n\
              Return or jump AFTER the `try` instead. A loop written wholly inside the `finally` may use\n\
              `break`/`continue`, and a lambda written there may `return`: neither leaves the block.\n"
         }
@@ -274,7 +274,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-THROW-POSITION" => {
             "E-THROW-POSITION — `throw` used as an expression where it is not allowed.\n\n\
-             `throw e` is an expression (of type `never`) in exactly four places (DEC-532): the right\n\
+             `throw e` is an expression (of type `never`) in exactly four places: the right\n\
              operand of `??` (`s ?? throw new MissingError(\"key\")`), an `if`-expression branch, a\n\
              `match` arm (`default => throw …`) and a lambda's `=>` body. Anywhere else — `1 + throw e`,\n\
              `f(throw e)`, `var x = throw e;`, `return throw e;` — write it as a statement: `throw e;`.\n"
