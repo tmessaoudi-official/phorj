@@ -1,0 +1,199 @@
+//! The replay of one class's construction for `E-INIT-READ-BEFORE-SET` (split from `mod.rs`,
+//! Invariant 13): what is set at each initializer, following the constructor lowering's own facts.
+
+use crate::ast::{any_expr_in, any_expr_in_stmts, Expr};
+use crate::checker::inline_parent_ctor::snap::{plan_owners, Snap};
+use crate::checker::inline_parent_ctor::synth::is_promoted;
+use crate::checker::inline_parent_ctor::{body_forwards_of, Forward};
+use crate::checker::program::walk::field_init_forbidden_ref;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+
+/// The deepest constructor nesting the replay follows (a well-typed program's plan is acyclic; this
+/// only bounds the walk if it were not).
+const MAX_DEPTH: usize = 64;
+
+/// One rejected read: `owner`'s initializer of `field` reads `read`.
+pub(super) struct Hit {
+    pub(super) owner: String,
+    pub(super) field: String,
+    pub(super) read: String,
+}
+
+/// The replay of one class's construction.
+pub(super) struct Sim<'a> {
+    snap: &'a Snap,
+    /// Every instance field of the class's lineage (declared, a trait's, or a promoted parameter).
+    fields: &'a HashSet<String>,
+    /// The fields set so far.
+    set: HashSet<String>,
+    /// `this` escaped: from here on anything may be set, so nothing more is judged.
+    unknown: bool,
+    hits: Vec<Hit>,
+    depth: usize,
+}
+
+impl<'a> Sim<'a> {
+    pub(super) fn new(snap: &'a Snap, fields: &'a HashSet<String>) -> Self {
+        Sim {
+            snap,
+            fields,
+            set: HashSet::new(),
+            unknown: false,
+            hits: Vec::new(),
+            depth: 0,
+        }
+    }
+
+    /// Replay `new class(…)` and return every rejected read.
+    pub(super) fn run(mut self, class: &str) -> Vec<Hit> {
+        self.construct(class);
+        self.hits
+    }
+
+    /// `new class(…)`: promote the plan's parameters, run the class's chain, then each plan body.
+    fn construct(&mut self, class: &str) {
+        let owners = plan_owners(class, self.snap);
+        self.promote(&owners);
+        let chain = self.snap[class].init_chain.clone();
+        self.init(&chain);
+        for o in &owners {
+            self.body(o);
+        }
+    }
+
+    fn promote(&mut self, owners: &[String]) {
+        for o in owners {
+            if let Some((params, _)) = &self.snap[o.as_str()].own_ctor {
+                let promoted = params.iter().filter(|p| is_promoted(p));
+                self.set.extend(promoted.map(|p| p.name.clone()));
+            }
+        }
+    }
+
+    /// Run each class's initializer set, in order, judging each read against what is set.
+    fn init(&mut self, classes: &[String]) {
+        let snap = self.snap;
+        for k in classes {
+            let Some(c) = snap.get(k) else { continue };
+            for (field, e) in &c.field_inits {
+                if !self.unknown {
+                    if escapes(&|pred: &dyn Fn(&Expr) -> bool| any_expr_in(e, pred)) {
+                        self.unknown = true;
+                    } else {
+                        let unset = self.fields.difference(&self.set).cloned().collect();
+                        if let Some(read) = field_init_forbidden_ref(e, &unset) {
+                            self.hits.push(Hit {
+                                owner: k.clone(),
+                                field: field.clone(),
+                                read,
+                            });
+                        }
+                    }
+                }
+                self.set.insert(field.clone());
+            }
+        }
+    }
+
+    /// Run `owner`'s constructor body statement by statement. A forward that is a direct statement
+    /// runs in line; one nested in a branch, loop or `try` is replayed on a copy of the state (it may
+    /// not run), with the fields its statement names counted as set.
+    fn body(&mut self, owner: &str) {
+        if self.depth >= MAX_DEPTH {
+            self.unknown = true;
+            return;
+        }
+        let Some((_, stmts)) = self.snap.get(owner).and_then(|c| c.own_ctor.clone()) else {
+            return;
+        };
+        self.depth += 1;
+        let forwards = body_forwards_of(&stmts, owner, self.snap);
+        for s in &stmts {
+            if self.unknown {
+                break;
+            }
+            let one = std::slice::from_ref(s);
+            let inside: Vec<usize> = body_forwards_of(one, owner, self.snap)
+                .iter()
+                .map(|f| f.at)
+                .collect();
+            let named = this_fields(one);
+            for f in forwards.iter().filter(|f| inside.contains(&f.at)) {
+                if f.direct {
+                    self.forward(f);
+                } else {
+                    let (set, unknown) = (self.set.clone(), self.unknown);
+                    self.set.extend(named.iter().cloned());
+                    self.forward(f);
+                    (self.set, self.unknown) = (set, unknown);
+                }
+            }
+            self.set.extend(named);
+            if escapes(&|pred: &dyn Fn(&Expr) -> bool| any_expr_in_stmts(one, pred)) {
+                self.unknown = true;
+            }
+        }
+        self.depth -= 1;
+    }
+
+    /// One `parent.constructor(…)`: promote the target's plan parameters, run the target's chain and
+    /// the ancestors this forward initializes besides it, then the target's plan bodies.
+    fn forward(&mut self, f: &Forward) {
+        if self.unknown {
+            return;
+        }
+        let owners = plan_owners(&f.target, self.snap);
+        self.promote(&owners);
+        let mut classes = self
+            .snap
+            .get(&f.target)
+            .map(|c| c.init_chain.clone())
+            .unwrap_or_default();
+        classes.extend(f.skipped.iter().cloned());
+        self.init(&classes);
+        for o in &owners {
+            self.body(o);
+        }
+    }
+}
+
+/// A walk over some code with a node predicate ([`any_expr_in`] or [`any_expr_in_stmts`]).
+type Walk<'w> = &'w dyn Fn(&dyn Fn(&Expr) -> bool) -> bool;
+
+/// Whether `this` escapes in the walked code: a method call on it, `parent.m(…)`, or `this` used
+/// other than as the receiver of a field read or write.
+fn escapes(walk: Walk) -> bool {
+    let (bare, receiver, call) = (Cell::new(0usize), Cell::new(0usize), Cell::new(false));
+    walk(&|e| {
+        match e {
+            Expr::This(_) => bare.set(bare.get() + 1),
+            Expr::Member { object, .. } if matches!(**object, Expr::This(_)) => {
+                receiver.set(receiver.get() + 1)
+            }
+            Expr::Call { callee, .. } if is_this_member(callee) => call.set(true),
+            Expr::ParentCall { method, .. } if method != "constructor" => call.set(true),
+            _ => {}
+        }
+        false
+    });
+    call.get() || bare.get() > receiver.get()
+}
+
+fn is_this_member(e: &Expr) -> bool {
+    matches!(e, Expr::Member { object, .. } if matches!(**object, Expr::This(_)))
+}
+
+/// Every field the statements name as `this.f` (read or written).
+fn this_fields(stmts: &[crate::ast::Stmt]) -> Vec<String> {
+    let out = RefCell::new(Vec::new());
+    any_expr_in_stmts(stmts, &|e| {
+        if let Expr::Member { object, name, .. } = e {
+            if matches!(**object, Expr::This(_)) {
+                out.borrow_mut().push(name.clone());
+            }
+        }
+        false
+    });
+    out.into_inner()
+}

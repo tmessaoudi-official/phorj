@@ -284,12 +284,21 @@ constructor as its class's. The PHP leg emits `protected __phorj_init_<Class>()`
 constructor runs the subclass's chain in the native order and a `private` field is set in its own class's scope; the
 zero-arg `__construct` that overrode an inherited constructor is gone. Regressions:
 `init_chain_runs_every_class_initializers`, `init_chain_keeps_the_forwarding_and_diamond_shapes` (the kept shapes
-pinned), example `examples/guide/init-chain.phg`. Left open: INIT-READ-BEFORE-SET below (FORWARD-PRIVATE-INIT, also below, FIXED 2026-12-07).
+pinned), example `examples/guide/init-chain.phg`. INIT-READ-BEFORE-SET below FIXED 2026-12-08 (FORWARD-PRIVATE-INIT, also below, FIXED 2026-12-07).
 "Base-first down the chain" does not mean every ancestor is initialized before every initializer: under a constructor
 that forwards, the classes from it down run their sets in the prelude and the forwarded ancestors only at the call
 (DEC-585), so an initializer below that point cannot read an ancestor's field (INIT-READ-BEFORE-SET, DEC-587).
 
-## INIT-READ-BEFORE-SET — an initializer reads a field not yet set, checks clean, and faults on every leg (found 2026-11-18)
+## FIXED — INIT-READ-BEFORE-SET — an initializer reads a field not yet set, checks clean, and faults on every leg (found 2026-11-18)
+
+**FIXED 2026-12-08** (DEC-587 built; the code's name, DEC-610): `phg check` and the editors reject such a read as
+`E-INIT-READ-BEFORE-SET`, naming the class whose construction fails (at the initializer when it is that class's own,
+at the class otherwise). The check replays each concrete class's construction on the lowering's own facts (the
+initializer chains, the forwards and the ancestors a named forward initializes), so it covers an inherited forwarding
+constructor, a class's own forward, a replaced promoting constructor (inherited or not) and a named-ancestor forward.
+Regressions: `checker::tests::init_read_order` (six shapes rejected, eight kept, among them the inherited-plan shape and
+the diamond). Not covered, unchanged: a read through a method (DEC-587's scope), a class whose plan has an overloaded
+constructor, and a class after its constructor lets `this` escape (the check then stops judging).
 
 `open class A { int a = 1; constructor(int z) {} } open class B extends A { int b = 2; constructor() {
 parent.constructor(5); } } class C extends B { int c = this.a + 10; }`, then `new C()`: both native legs fault ``no

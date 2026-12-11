@@ -21,8 +21,8 @@
 //! `ParentCall{method:"constructor"}`.
 
 mod forward;
-mod snap;
-mod synth;
+pub(in crate::checker) mod snap;
+pub(in crate::checker) mod synth;
 
 use crate::ast::{
     body_forwards, CatchClause, ClassMember, CtorParam, Expr, FunctionDecl, Item, Modifier,
@@ -63,14 +63,7 @@ struct Cx<'a> {
 pub fn inline_parent_ctors(mut program: Program) -> Program {
     // DEC-585: record which constructors forward BEFORE the calls are spliced away, so the backends'
     // prelude (`ast::field_initializers`) still knows which ancestors the call initializes.
-    for item in &mut program.items {
-        if let Item::Class(c) = item {
-            c.ctor_forwards = c
-                .members
-                .iter()
-                .any(|m| matches!(m, ClassMember::Constructor { body, .. } if body_forwards(body)));
-        }
-    }
+    mark_ctor_forwards(&mut program);
     let snap = snapshot(&program);
     let mut cx = Cx {
         snap: &snap,
@@ -141,12 +134,47 @@ pub fn inline_parent_ctors(mut program: Program) -> Program {
     program
 }
 
-/// Lower one constructor body written in `lexical`: a first pass finds every forward's target and
-/// whether it is a direct statement of the body (so what each must initialize besides its target is
-/// known, [`skipped_inits`]), the second rewrites each forward.
-fn lower_ctor_body(body: &mut [Stmt], lexical: &str, cx: &mut Cx) {
-    cx.targets = Some(Vec::new());
-    inline_stmts(&mut body.to_vec(), lexical, cx);
+/// Set [`crate::ast::ClassDecl::ctor_forwards`] on every class whose constructor forwards
+/// (`parent.constructor(…)` anywhere in its body). The lowering does it first; the
+/// `E-INIT-READ-BEFORE-SET` check does it on its own copy, so both read the same initializer chains.
+pub(in crate::checker) fn mark_ctor_forwards(program: &mut Program) {
+    for item in &mut program.items {
+        if let Item::Class(c) = item {
+            c.ctor_forwards = c
+                .members
+                .iter()
+                .any(|m| matches!(m, ClassMember::Constructor { body, .. } if body_forwards(body)));
+        }
+    }
+}
+
+/// One `parent.constructor(…)` of a constructor body, as the lowering runs it.
+pub(in crate::checker) struct Forward {
+    /// The forwarding statement's start offset (its identity within the body).
+    pub(in crate::checker) at: usize,
+    /// The class whose constructor plan it runs.
+    pub(in crate::checker) target: String,
+    /// Whether it is a direct statement of the body (so certain to run).
+    pub(in crate::checker) direct: bool,
+    /// The ancestors it initializes besides its target's chain ([`skipped_inits`]).
+    pub(in crate::checker) skipped: Vec<String>,
+}
+
+/// Every forward of a constructor body written in `lexical`, in source order: its target, whether it
+/// is a direct statement of the body, and what it initializes besides its target's chain. Shared by
+/// the lowering and the `E-INIT-READ-BEFORE-SET` check, so the check models exactly what runs.
+pub(in crate::checker) fn body_forwards_of(
+    body: &[Stmt],
+    lexical: &str,
+    snap: &Snap,
+) -> Vec<Forward> {
+    let mut cx = Cx {
+        snap,
+        needed: BTreeMap::new(),
+        targets: Some(Vec::new()),
+        skipped: BTreeMap::new(),
+    };
+    inline_stmts(&mut body.to_vec(), lexical, &mut cx);
     let found = cx.targets.take().unwrap_or_default();
     let direct: Vec<usize> = body
         .iter()
@@ -164,8 +192,27 @@ fn lower_ctor_body(body: &mut [Stmt], lexical: &str, cx: &mut Cx) {
         .iter()
         .map(|(t, at)| (t.clone(), direct.contains(at)))
         .collect();
-    let sets = skipped_inits(lexical, &forwards, cx.snap);
-    cx.skipped = found.iter().map(|(_, at)| *at).zip(sets).collect();
+    let sets = skipped_inits(lexical, &forwards, snap);
+    found
+        .into_iter()
+        .zip(forwards)
+        .zip(sets)
+        .map(|(((target, at), (_, direct)), skipped)| Forward {
+            at,
+            target,
+            direct,
+            skipped,
+        })
+        .collect()
+}
+
+/// Lower one constructor body written in `lexical`: [`body_forwards_of`] finds every forward and
+/// what each must initialize besides its target, then each forward is rewritten.
+fn lower_ctor_body(body: &mut [Stmt], lexical: &str, cx: &mut Cx) {
+    cx.skipped = body_forwards_of(body, lexical, cx.snap)
+        .into_iter()
+        .map(|f| (f.at, f.skipped))
+        .collect();
     inline_stmts(body, lexical, cx);
 }
 

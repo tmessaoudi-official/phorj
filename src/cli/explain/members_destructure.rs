@@ -244,6 +244,17 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              EARLIER-declared field (or a promoted param) — but not a later field, nor itself. Declare\n\
              the field it depends on first, or set this one in the constructor.\n"
         }
+        "E-INIT-READ-BEFORE-SET" => {
+            "E-INIT-READ-BEFORE-SET — an initializer reads a field that construction has not set yet.\n\n\
+             A class's initializers run before its constructor body. A field set by a forwarding\n\
+             `parent.constructor(…)` is set only when that call runs, after the initializers of the\n\
+             class being built (and of a class whose constructor it inherits); a promoted parameter of a\n\
+             constructor that a subclass's own constructor replaces is never set at all. An initializer\n\
+             reading such a field would stop the program (`no field`), so it is rejected when checking.\n\
+             The error names the class whose construction fails. Set the field in a constructor body\n\
+             after the forward instead, or forward to the constructor that promotes the parameter.\n\
+             A read made through a method call is not tracked and stays a run-time fault.\n"
+        }
         "E-FIELD-UNINITIALIZED" => {
             "E-FIELD-UNINITIALIZED — a non-optional instance field is never definitely assigned.\n\n\
              A non-optional field carries a `T` that the type system guarantees holds a value, so it must\n\

@@ -1,0 +1,183 @@
+//! Program pass — `E-INIT-READ-BEFORE-SET` (INIT-READ-BEFORE-SET, DEC-587; the code's name is
+//! DEC-610): an instance initializer that reads `this.f` at a point of some class's construction where
+//! `f` is not set yet. The run faults there on every leg (`no field`; PHP: "must not be accessed before
+//! initialization"), so the checker rejects it instead.
+//!
+//! The pass replays each concrete class's construction the way the lowering runs it, on the lowering's
+//! own facts (`inline_parent_ctor::snap`, [`body_forwards_of`]): the plan's promoted parameters, the
+//! class's initializer chain, then each plan body in order, where a `parent.constructor(…)` promotes
+//! its target's parameters, runs the target's chain and the ancestors it skips, then the target's
+//! bodies. A field counts as set from the statement that names it as `this.f` (an over-approximation,
+//! so a read the run might allow is never rejected). Once `this` escapes (a method call on it,
+//! `parent.m()`, or `this` passed or stored), anything may have been set, and the replay stops
+//! judging: a read through a method stays a run-time fault, as DEC-587 scoped it (`this.f` only).
+//!
+//! It runs after the whole program checked clean, on a copy with aliases expanded and the optional
+//! fields' `= null` initializers injected, as the backends see it.
+
+mod replay;
+
+use super::*;
+use crate::ast::{any_expr_in, ClassDecl, ClassMember, Expr, Item, Modifier};
+use crate::checker::inline_parent_ctor::mark_ctor_forwards;
+use crate::checker::inline_parent_ctor::snap::{ancestors, snapshot};
+use crate::checker::inline_parent_ctor::synth::is_promoted;
+use replay::Sim;
+use std::collections::{BTreeSet, HashSet};
+
+impl Checker {
+    /// Reject every initializer read of a field not yet set when a class is constructed.
+    pub(in crate::checker) fn check_init_read_order(&mut self, program: &Program) {
+        if !program.items.iter().any(|it| {
+            type_members(it)
+                .is_some_and(|ms| ms.iter().any(|m| initializer(m).is_some_and(reads_this)))
+        }) {
+            return;
+        }
+        let mut p =
+            crate::checker::inject_optional_field_defaults(crate::checker::expand_aliases(program));
+        mark_ctor_forwards(&mut p);
+        let snap = snapshot(&p);
+        let mut reported = BTreeSet::new();
+        for item in &p.items {
+            let Item::Class(c) = item else { continue };
+            let lineage: Vec<String> = ancestors(&c.name, &snap)
+                .into_iter()
+                .chain([c.name.clone()])
+                .collect();
+            // An abstract or foreign class is never constructed; a class whose plan has an overloaded
+            // constructor is left to the run (which overload a forward takes is not modelled here).
+            if c.is_abstract || c.foreign || lineage.iter().any(|k| ctor_count(&p, k) > 1) {
+                continue;
+            }
+            let fields = lineage_fields(&p, &lineage);
+            let hits = Sim::new(&snap, &fields).run(&c.name);
+            for h in hits {
+                let own = (h.owner == c.name)
+                    .then(|| field_span(c, &h.field))
+                    .flatten();
+                let span = own.unwrap_or(c.span);
+                if !reported.insert((span.start, h.owner.clone(), h.field.clone(), h.read.clone()))
+                {
+                    continue;
+                }
+                let class = leaf_ident(&c.name);
+                let (field, read) = (&h.field, &h.read);
+                let msg = if own.is_some() {
+                    format!("the initializer of `{field}` reads `{read}`, which is not set yet when `{class}` is constructed")
+                } else {
+                    format!(
+                        "constructing `{class}` runs the initializer of `{}`'s `{field}`, which reads `{read}` before it is set",
+                        leaf_ident(&h.owner)
+                    )
+                };
+                self.err_coded(
+                    span,
+                    msg,
+                    "E-INIT-READ-BEFORE-SET",
+                    Some(format!(
+                        "a class's initializers run before its constructor body, so `{read}` is set only later by a forwarding `parent.constructor(…)`, or never when a constructor replaces the one that promotes it: set `{field}` in a constructor body instead, after `{read}` is set"
+                    )),
+                );
+            }
+        }
+    }
+}
+
+/// Whether an initializer names `this` at all (the pass has nothing to do otherwise).
+fn reads_this(e: &Expr) -> bool {
+    any_expr_in(e, &|x| matches!(x, Expr::This(_)))
+}
+
+fn type_members(item: &Item) -> Option<&[ClassMember]> {
+    match item {
+        Item::Class(c) => Some(&c.members),
+        Item::Trait(t) => Some(&t.members),
+        _ => None,
+    }
+}
+
+/// An instance field's initializer (`static` and `const` ones run once, not per construction).
+fn initializer(m: &ClassMember) -> Option<&Expr> {
+    match m {
+        ClassMember::Field {
+            modifiers,
+            init: Some(e),
+            ..
+        } if !modifiers.contains(&Modifier::Static) && !modifiers.contains(&Modifier::Const) => {
+            Some(e)
+        }
+        _ => None,
+    }
+}
+
+/// `class`'s own members and those of each trait it uses.
+fn members_with_traits<'p>(program: &'p Program, class: &str) -> Vec<&'p [ClassMember]> {
+    let Some(c) = class_decl(program, class) else {
+        return Vec::new();
+    };
+    let mut out: Vec<&[ClassMember]> = vec![&c.members];
+    for u in &c.uses {
+        out.extend(program.items.iter().filter_map(|it| match it {
+            Item::Trait(t) if t.name == u.name => Some(t.members.as_slice()),
+            _ => None,
+        }));
+    }
+    out
+}
+
+fn class_decl<'p>(program: &'p Program, name: &str) -> Option<&'p ClassDecl> {
+    program.items.iter().find_map(|it| match it {
+        Item::Class(c) if c.name == name => Some(c),
+        _ => None,
+    })
+}
+
+fn ctor_count(program: &Program, class: &str) -> usize {
+    members_with_traits(program, class)
+        .iter()
+        .flat_map(|ms| ms.iter())
+        .filter(|m| matches!(m, ClassMember::Constructor { .. }))
+        .count()
+}
+
+/// Every instance field of the lineage: declared fields, traits' fields and promoted constructor
+/// parameters, less any name a property hook declares (reading one runs its `get`).
+fn lineage_fields(program: &Program, lineage: &[String]) -> HashSet<String> {
+    let mut fields = HashSet::new();
+    let mut hooks = HashSet::new();
+    for ms in lineage.iter().flat_map(|k| members_with_traits(program, k)) {
+        for m in ms {
+            match m {
+                ClassMember::Field {
+                    modifiers, name, ..
+                } if !modifiers.contains(&Modifier::Static)
+                    && !modifiers.contains(&Modifier::Const) =>
+                {
+                    fields.insert(name.clone());
+                }
+                ClassMember::Constructor { params, .. } => {
+                    fields.extend(
+                        params
+                            .iter()
+                            .filter(|p| is_promoted(p))
+                            .map(|p| p.name.clone()),
+                    );
+                }
+                ClassMember::Hook { name, .. } => {
+                    hooks.insert(name.clone());
+                }
+                ClassMember::Field { .. } | ClassMember::Method(_) => {}
+            }
+        }
+    }
+    fields.retain(|f| !hooks.contains(f));
+    fields
+}
+
+fn field_span(c: &ClassDecl, field: &str) -> Option<crate::token::Span> {
+    c.members.iter().find_map(|m| match m {
+        ClassMember::Field { name, span, .. } if name == field => Some(*span),
+        _ => None,
+    })
+}

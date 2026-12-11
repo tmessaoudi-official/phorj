@@ -6,6 +6,19 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — an initializer reading a field construction has not set yet is a check error (INIT-READ-BEFORE-SET)
+
+`class C extends B { int c = this.a + 10; }`, where `B`'s constructor forwards to `A`'s with
+`parent.constructor(5)` and `A` declares `int a = 1;`, checked clean and stopped every leg at `new C()`
+(``no field `a` on `C` ``; PHP: `must not be accessed before initialization`): `C`'s initializers run
+before `B`'s forward sets `a`. The same held for a class's own forwarding constructor, for a constructor
+that replaces one with a promoted parameter an inherited initializer reads, and for a named-ancestor
+forward. `phg check` and the editors now reject each as `E-INIT-READ-BEFORE-SET`, naming the class whose
+construction fails, with a `phg explain` entry (DEC-587; the name, DEC-610). The check replays each
+construction on the constructor lowering's own facts, so it agrees with what runs; a read through a
+method stays a run-time fault. Tests: `checker::tests::init_read_order` (6 rejected shapes red before the
+change, 8 kept shapes).
+
 ### Changed — no user-facing text cites a decision-register id (DEC-617)
 
 Diagnostics, hints, runtime faults, `phg explain` entries, `phg help` pages, lift refusals, the

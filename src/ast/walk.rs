@@ -438,139 +438,6 @@ pub fn lambda_uses_this(body: &LambdaBody) -> bool {
 ///
 /// It descends into `Item::Test` bodies as well as functions, classes and traits.
 pub fn any_expr(program: &Program, pred: &dyn Fn(&Expr) -> bool) -> bool {
-    fn in_expr(e: &Expr, pred: &dyn Fn(&Expr) -> bool) -> bool {
-        if pred(e) {
-            return true;
-        }
-        match e {
-            Expr::Spawn { call, .. } => in_expr(call, pred),
-            Expr::Int(..)
-            | Expr::Float(..)
-            | Expr::Decimal { .. }
-            | Expr::Bool(..)
-            | Expr::Null(..)
-            | Expr::Bytes(..)
-            | Expr::Ident(..)
-            | Expr::Inject { .. }
-            | Expr::NewColl { .. }
-            | Expr::PipePlaceholder(_)
-            | Expr::This(_) => false,
-            Expr::Pipe { lhs, rhs, .. } => in_expr(lhs, pred) || in_expr(rhs, pred),
-            Expr::Str(parts, _) | Expr::Html(parts, _) | Expr::TaggedTemplate { parts, .. } => {
-                parts.iter().any(|p| match p {
-                    StrPart::Expr(inner) => in_expr(inner, pred),
-                    StrPart::Literal(_) => false, // named, not `_` — DEC-356
-                })
-            }
-            Expr::List(items, _) | Expr::Tuple(items, _, _) => {
-                items.iter().any(|x| in_expr(x, pred))
-            }
-            Expr::NamedArg { value, .. } => in_expr(value, pred),
-            Expr::Map(pairs, _) => pairs
-                .iter()
-                .any(|(k, v)| in_expr(k, pred) || in_expr(v, pred)),
-            Expr::Unary { expr, .. } => in_expr(expr, pred),
-            Expr::Binary { lhs, rhs, .. } => in_expr(lhs, pred) || in_expr(rhs, pred),
-            Expr::InstanceOf { value, .. } => in_expr(value, pred),
-            Expr::Cast { value, .. } => in_expr(value, pred),
-            Expr::Call { callee, args, .. } => {
-                in_expr(callee, pred) || args.iter().any(|x| in_expr(x, pred))
-            }
-            Expr::Member { object, .. } => in_expr(object, pred),
-            Expr::Index { object, index, .. } => in_expr(object, pred) || in_expr(index, pred),
-            Expr::Force { inner, .. } => in_expr(inner, pred),
-            Expr::Propagate { inner, .. } => in_expr(inner, pred),
-            Expr::OverloadSelect { call, .. } => in_expr(call, pred),
-            Expr::ParentCall { args, .. } => args.iter().any(|x| in_expr(x, pred)),
-            Expr::CloneWith { object, fields, .. } => {
-                in_expr(object, pred) || fields.iter().any(|(_, e)| in_expr(e, pred))
-            }
-            Expr::Match {
-                scrutinee, arms, ..
-            } => {
-                in_expr(scrutinee, pred)
-                    || arms.iter().any(|a| {
-                        a.guard.as_ref().is_some_and(|x| in_expr(x, pred)) || in_expr(&a.body, pred)
-                    })
-            }
-            Expr::Range { start, end, .. } => in_expr(start, pred) || in_expr(end, pred),
-            Expr::Throw { value, .. } => in_expr(value, pred),
-            Expr::If {
-                cond,
-                then_expr,
-                else_expr,
-                ..
-            } => in_expr(cond, pred) || in_expr(then_expr, pred) || in_expr(else_expr, pred),
-            Expr::Lambda { body, .. } => match body {
-                LambdaBody::Expr(e) => in_expr(e, pred),
-                LambdaBody::Block(stmts) => in_stmts(stmts, pred),
-            },
-            Expr::New(inner, _) => in_expr(inner, pred),
-        }
-    }
-    fn in_stmts(stmts: &[Stmt], pred: &dyn Fn(&Expr) -> bool) -> bool {
-        stmts.iter().any(|s| match s {
-            Stmt::VarDecl { init, .. } => in_expr(init, pred),
-            Stmt::Return { value, .. } => value.as_ref().is_some_and(|x| in_expr(x, pred)),
-            Stmt::If {
-                cond,
-                then_block,
-                else_block,
-                ..
-            } => {
-                in_expr(cond, pred)
-                    || in_stmts(then_block, pred)
-                    || else_block.as_ref().is_some_and(|eb| in_stmts(eb, pred))
-            }
-            Stmt::For { iter, body, .. } => in_expr(iter, pred) || in_stmts(body, pred),
-            Stmt::Using { init, body, .. } => in_expr(init, pred) || in_stmts(body, pred),
-            Stmt::While { cond, body, .. } => in_expr(cond, pred) || in_stmts(body, pred),
-            Stmt::CFor {
-                init,
-                cond,
-                step,
-                body,
-                ..
-            } => {
-                init.as_deref()
-                    .is_some_and(|s| in_stmts(std::slice::from_ref(s), pred))
-                    || cond.as_ref().is_some_and(|x| in_expr(x, pred))
-                    || step
-                        .as_deref()
-                        .is_some_and(|s| in_stmts(std::slice::from_ref(s), pred))
-                    || in_stmts(body, pred)
-            }
-            Stmt::Break(_) | Stmt::Continue(_) => false,
-            Stmt::Assign { target, value, .. } => in_expr(target, pred) || in_expr(value, pred),
-            Stmt::Destructure {
-                init, else_block, ..
-            } => in_expr(init, pred) || else_block.as_ref().is_some_and(|eb| in_stmts(eb, pred)),
-            Stmt::Block(stmts, _) => in_stmts(stmts, pred),
-            Stmt::Expr(e, _) | Stmt::Discard(e, _) => in_expr(e, pred),
-            Stmt::Throw { value, .. } => in_expr(value, pred),
-            Stmt::Try {
-                body,
-                catches,
-                finally_block,
-                ..
-            } => {
-                in_stmts(body, pred)
-                    || catches.iter().any(|c| in_stmts(&c.body, pred))
-                    || finally_block.as_ref().is_some_and(|fb| in_stmts(fb, pred))
-            }
-        })
-    }
-    fn member_has(m: &ClassMember, pred: &dyn Fn(&Expr) -> bool) -> bool {
-        match m {
-            ClassMember::Field { init, .. } => init.as_ref().is_some_and(|x| in_expr(x, pred)),
-            ClassMember::Constructor { body, .. } => in_stmts(body, pred),
-            ClassMember::Method(f) => in_stmts(&f.body, pred),
-            ClassMember::Hook { get, set, .. } => {
-                get.as_ref().is_some_and(|x| in_expr(x, pred))
-                    || set.as_ref().is_some_and(|(_, stmts)| in_stmts(stmts, pred))
-            }
-        }
-    }
     program.items.iter().any(|item| match item {
         Item::Function(f) => in_stmts(&f.body, pred),
         Item::Class(c) => c.members.iter().any(|m| member_has(m, pred)),
@@ -579,6 +446,149 @@ pub fn any_expr(program: &Program, pred: &dyn Fn(&Expr) -> bool) -> bool {
         // Interface methods are bodyless; enums/aliases/imports carry no executable body.
         Item::Interface(_) | Item::Enum(_) | Item::TypeAlias { .. } | Item::Import { .. } => false,
     })
+}
+
+/// [`any_expr`] over one statement list (a constructor body, say): the same total walk.
+pub fn any_expr_in_stmts(stmts: &[Stmt], pred: &dyn Fn(&Expr) -> bool) -> bool {
+    in_stmts(stmts, pred)
+}
+
+/// [`any_expr`] over one expression and everything under it: the same total walk.
+pub fn any_expr_in(e: &Expr, pred: &dyn Fn(&Expr) -> bool) -> bool {
+    in_expr(e, pred)
+}
+
+// The walk itself, shared by [`any_expr`] and its two narrower entries.
+fn in_expr(e: &Expr, pred: &dyn Fn(&Expr) -> bool) -> bool {
+    if pred(e) {
+        return true;
+    }
+    match e {
+        Expr::Spawn { call, .. } => in_expr(call, pred),
+        Expr::Int(..)
+        | Expr::Float(..)
+        | Expr::Decimal { .. }
+        | Expr::Bool(..)
+        | Expr::Null(..)
+        | Expr::Bytes(..)
+        | Expr::Ident(..)
+        | Expr::Inject { .. }
+        | Expr::NewColl { .. }
+        | Expr::PipePlaceholder(_)
+        | Expr::This(_) => false,
+        Expr::Pipe { lhs, rhs, .. } => in_expr(lhs, pred) || in_expr(rhs, pred),
+        Expr::Str(parts, _) | Expr::Html(parts, _) | Expr::TaggedTemplate { parts, .. } => {
+            parts.iter().any(|p| match p {
+                StrPart::Expr(inner) => in_expr(inner, pred),
+                StrPart::Literal(_) => false, // named, not `_` — DEC-356
+            })
+        }
+        Expr::List(items, _) | Expr::Tuple(items, _, _) => items.iter().any(|x| in_expr(x, pred)),
+        Expr::NamedArg { value, .. } => in_expr(value, pred),
+        Expr::Map(pairs, _) => pairs
+            .iter()
+            .any(|(k, v)| in_expr(k, pred) || in_expr(v, pred)),
+        Expr::Unary { expr, .. } => in_expr(expr, pred),
+        Expr::Binary { lhs, rhs, .. } => in_expr(lhs, pred) || in_expr(rhs, pred),
+        Expr::InstanceOf { value, .. } => in_expr(value, pred),
+        Expr::Cast { value, .. } => in_expr(value, pred),
+        Expr::Call { callee, args, .. } => {
+            in_expr(callee, pred) || args.iter().any(|x| in_expr(x, pred))
+        }
+        Expr::Member { object, .. } => in_expr(object, pred),
+        Expr::Index { object, index, .. } => in_expr(object, pred) || in_expr(index, pred),
+        Expr::Force { inner, .. } => in_expr(inner, pred),
+        Expr::Propagate { inner, .. } => in_expr(inner, pred),
+        Expr::OverloadSelect { call, .. } => in_expr(call, pred),
+        Expr::ParentCall { args, .. } => args.iter().any(|x| in_expr(x, pred)),
+        Expr::CloneWith { object, fields, .. } => {
+            in_expr(object, pred) || fields.iter().any(|(_, e)| in_expr(e, pred))
+        }
+        Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            in_expr(scrutinee, pred)
+                || arms.iter().any(|a| {
+                    a.guard.as_ref().is_some_and(|x| in_expr(x, pred)) || in_expr(&a.body, pred)
+                })
+        }
+        Expr::Range { start, end, .. } => in_expr(start, pred) || in_expr(end, pred),
+        Expr::Throw { value, .. } => in_expr(value, pred),
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+            ..
+        } => in_expr(cond, pred) || in_expr(then_expr, pred) || in_expr(else_expr, pred),
+        Expr::Lambda { body, .. } => match body {
+            LambdaBody::Expr(e) => in_expr(e, pred),
+            LambdaBody::Block(stmts) => in_stmts(stmts, pred),
+        },
+        Expr::New(inner, _) => in_expr(inner, pred),
+    }
+}
+fn in_stmts(stmts: &[Stmt], pred: &dyn Fn(&Expr) -> bool) -> bool {
+    stmts.iter().any(|s| match s {
+        Stmt::VarDecl { init, .. } => in_expr(init, pred),
+        Stmt::Return { value, .. } => value.as_ref().is_some_and(|x| in_expr(x, pred)),
+        Stmt::If {
+            cond,
+            then_block,
+            else_block,
+            ..
+        } => {
+            in_expr(cond, pred)
+                || in_stmts(then_block, pred)
+                || else_block.as_ref().is_some_and(|eb| in_stmts(eb, pred))
+        }
+        Stmt::For { iter, body, .. } => in_expr(iter, pred) || in_stmts(body, pred),
+        Stmt::Using { init, body, .. } => in_expr(init, pred) || in_stmts(body, pred),
+        Stmt::While { cond, body, .. } => in_expr(cond, pred) || in_stmts(body, pred),
+        Stmt::CFor {
+            init,
+            cond,
+            step,
+            body,
+            ..
+        } => {
+            init.as_deref()
+                .is_some_and(|s| in_stmts(std::slice::from_ref(s), pred))
+                || cond.as_ref().is_some_and(|x| in_expr(x, pred))
+                || step
+                    .as_deref()
+                    .is_some_and(|s| in_stmts(std::slice::from_ref(s), pred))
+                || in_stmts(body, pred)
+        }
+        Stmt::Break(_) | Stmt::Continue(_) => false,
+        Stmt::Assign { target, value, .. } => in_expr(target, pred) || in_expr(value, pred),
+        Stmt::Destructure {
+            init, else_block, ..
+        } => in_expr(init, pred) || else_block.as_ref().is_some_and(|eb| in_stmts(eb, pred)),
+        Stmt::Block(stmts, _) => in_stmts(stmts, pred),
+        Stmt::Expr(e, _) | Stmt::Discard(e, _) => in_expr(e, pred),
+        Stmt::Throw { value, .. } => in_expr(value, pred),
+        Stmt::Try {
+            body,
+            catches,
+            finally_block,
+            ..
+        } => {
+            in_stmts(body, pred)
+                || catches.iter().any(|c| in_stmts(&c.body, pred))
+                || finally_block.as_ref().is_some_and(|fb| in_stmts(fb, pred))
+        }
+    })
+}
+fn member_has(m: &ClassMember, pred: &dyn Fn(&Expr) -> bool) -> bool {
+    match m {
+        ClassMember::Field { init, .. } => init.as_ref().is_some_and(|x| in_expr(x, pred)),
+        ClassMember::Constructor { body, .. } => in_stmts(body, pred),
+        ClassMember::Method(f) => in_stmts(&f.body, pred),
+        ClassMember::Hook { get, set, .. } => {
+            get.as_ref().is_some_and(|x| in_expr(x, pred))
+                || set.as_ref().is_some_and(|(_, stmts)| in_stmts(stmts, pred))
+        }
+    }
 }
 
 /// `spawn` anywhere in the program — the concurrency quarantine's predicate (Invariant 14 tier 2).

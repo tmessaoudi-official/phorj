@@ -32,7 +32,7 @@ pub(super) fn plain_param(p: &CtorParam) -> Param {
 }
 
 /// A ctor param is promoted to a field iff it carries a visibility modifier (mirrors `construct.rs`).
-pub(super) fn is_promoted(p: &CtorParam) -> bool {
+pub(in crate::checker) fn is_promoted(p: &CtorParam) -> bool {
     p.modifiers.iter().any(|m| m.is_member_visibility())
 }
 

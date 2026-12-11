@@ -9,25 +9,25 @@ use crate::ast::{
 use std::collections::HashMap;
 
 /// Read-only per-class facts the inline needs while ctor bodies are mutated in place.
-pub(super) struct ClassSnap {
+pub(in crate::checker) struct ClassSnap {
     /// Direct parents (`extends` order).
-    pub(super) extends: Vec<String>,
+    pub(in crate::checker) extends: Vec<String>,
     /// This class's constructor (params, body): its own, else a composed trait's (`ast::ctor_plan`'s
     /// order, M-RT S8), so forwarding into a trait-constructed parent runs that constructor.
-    pub(super) own_ctor: Option<(Vec<CtorParam>, Vec<Stmt>)>,
+    pub(in crate::checker) own_ctor: Option<(Vec<CtorParam>, Vec<Stmt>)>,
     /// This class's own expression field initializers: its traits', then its own (declaration order).
-    pub(super) field_inits: Vec<(String, Expr)>,
+    pub(in crate::checker) field_inits: Vec<(String, Expr)>,
     /// Whose initializer sets a forwarding call into this class runs, in order: `ast::init_chain_classes`
     /// (its chain, base-first, stopping at a class whose own constructor forwards; DEC-575, DEC-585,
     /// DEC-586). Each set runs in its own class's scope (`__phorj_ctorinit_<Class>`).
-    pub(super) init_chain: Vec<String>,
+    pub(in crate::checker) init_chain: Vec<String>,
 }
 
-pub(super) type Snap = HashMap<String, ClassSnap>;
+pub(in crate::checker) type Snap = HashMap<String, ClassSnap>;
 
 /// Snapshot the read-only class facts before any in-place mutation (avoids a program-wide borrow
 /// conflict while a single class's ctor body is rewritten).
-pub(super) fn snapshot(program: &Program) -> Snap {
+pub(in crate::checker) fn snapshot(program: &Program) -> Snap {
     let mut snap = Snap::new();
     for item in &program.items {
         if let Item::Class(c) = item {
@@ -64,7 +64,11 @@ pub(super) fn snapshot(program: &Program) -> Snap {
 
 /// The parent class `parent.constructor` (written in `lexical`) targets: the named `ancestor`, else the
 /// single direct parent. `None` only for a parentless class (checker `E-PARENT-NO-PARENT`).
-pub(super) fn resolve_target(lexical: &str, ancestor: Option<&str>, snap: &Snap) -> Option<String> {
+pub(in crate::checker) fn resolve_target(
+    lexical: &str,
+    ancestor: Option<&str>,
+    snap: &Snap,
+) -> Option<String> {
     match ancestor {
         Some(a) => Some(a.to_string()),
         None => snap.get(lexical).and_then(|c| c.extends.first().cloned()),
@@ -79,7 +83,7 @@ pub(super) fn resolve_target(lexical: &str, ancestor: Option<&str>, snap: &Snap)
 /// names. A forward leaves out what its own target's construction initializes (the target and its
 /// ancestors), what any OTHER direct forward's target initializes, and what an earlier direct forward
 /// already ran; a forward that may not run (inside `if`, a loop or `try`) is never counted on.
-pub(super) fn skipped_inits(
+pub(in crate::checker) fn skipped_inits(
     lexical: &str,
     forwards: &[(String, bool)],
     snap: &Snap,
@@ -105,7 +109,7 @@ pub(super) fn skipped_inits(
 }
 
 /// Every ancestor of `class`, base-first in `extends` order (a post-order walk), each once.
-fn ancestors(class: &str, snap: &Snap) -> Vec<String> {
+pub(in crate::checker) fn ancestors(class: &str, snap: &Snap) -> Vec<String> {
     fn walk(class: &str, snap: &Snap, out: &mut Vec<String>) {
         for p in snap
             .get(class)
@@ -128,7 +132,7 @@ fn ancestors(class: &str, snap: &Snap) -> Vec<String> {
 /// in `extends` order, each recursively), keeping each entry's OWNER class. Empty when no constructor
 /// exists on the way. A single-parent chain gives the nearest class with a constructor, the one PHP's
 /// inherited `__construct` would invoke.
-pub(super) fn plan_owners(target: &str, snap: &Snap) -> Vec<String> {
+pub(in crate::checker) fn plan_owners(target: &str, snap: &Snap) -> Vec<String> {
     let Some(c) = snap.get(target) else {
         return Vec::new();
     };

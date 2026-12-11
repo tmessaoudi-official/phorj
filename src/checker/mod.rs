@@ -718,6 +718,10 @@ pub(crate) fn run_checker_mode(program: &Program, test_mode: bool) -> Checker {
     // M-RT S2.2: classify return-overload *method* sets too (same timing/discipline as free fns).
     c.finalize_method_overloads();
     c.check_program(program);
+    // INIT-READ-BEFORE-SET (DEC-587): replays each construction, so it runs on a clean program only.
+    if c.errors.is_empty() {
+        c.check_init_read_order(program);
+    }
     c
 }
 

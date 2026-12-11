@@ -26,6 +26,7 @@ mod finally_exits;
 mod function_imports;
 mod generics;
 mod inheritance;
+mod init_read_order;
 mod injected_result_option;
 mod interfaces;
 mod intersections;
