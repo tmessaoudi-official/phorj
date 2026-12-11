@@ -30,6 +30,7 @@ pub(super) fn compile_constructor<'a>(
     methods: &'a HashMap<(String, String), usize>,
     method_overloads: &'a HashMap<(String, String), usize>,
     parent_parents: &'a std::collections::BTreeMap<String, Vec<String>>,
+    class_mutable_fields: &'a HashMap<String, std::collections::HashSet<String>>,
     base_fn_idx: usize,
 ) -> Result<(Function, Vec<Function>), String> {
     // M-RT S6c.2: a no-own-ctor class compiles its inherited constructor *plan* — for single
@@ -61,6 +62,7 @@ pub(super) fn compile_constructor<'a>(
     comp.cur_class = Some(c.name.clone()); // `this` resolves to this class (ctype)
     comp.parent_parents = Some(parent_parents); // M-RT super/parent resolution in a ctor body
     comp.class_parents_all = Some(parent_parents); // row 4b class exactness
+    comp.class_mutable_fields = Some(class_mutable_fields); // VM-STRUCT-BIND-LAZY
     for p in &all_params {
         comp.add_local(&p.name, resolve_cty(&p.ty));
     }
@@ -207,6 +209,7 @@ pub(super) fn compile_method<'a>(
     methods: &'a HashMap<(String, String), usize>,
     method_overloads: &'a HashMap<(String, String), usize>,
     parent_parents: &'a std::collections::BTreeMap<String, Vec<String>>,
+    class_mutable_fields: &'a HashMap<String, std::collections::HashSet<String>>,
     base_fn_idx: usize,
     // Batch-1 D: the non-literal static-init prelude, non-empty only for a class-static `main` entry
     // (emitted before the body, exactly as a top-level `main` does it). `&[]` for every other method.
@@ -234,6 +237,7 @@ pub(super) fn compile_method<'a>(
     comp.cur_class = Some(class_name.to_string()); // `this` resolves to this class (ctype)
     comp.parent_parents = Some(parent_parents); // M-RT super/parent resolution in a method body
     comp.class_parents_all = Some(parent_parents); // row 4b class exactness
+    comp.class_mutable_fields = Some(class_mutable_fields); // VM-STRUCT-BIND-LAZY
     comp.add_local("$this", CTy::Other); // slot 0 = receiver
     for p in &f.params {
         comp.add_local(&p.name, resolve_cty(&p.ty));

@@ -53,6 +53,7 @@ impl<'a> Compiler<'a> {
             cur_class: None,
             parent_parents: None,
             class_parents_all: None,
+            class_mutable_fields: None,
             match_bindings: Vec::new(),
             narrow_overlay: Default::default(),
             binding_overlay: Default::default(),

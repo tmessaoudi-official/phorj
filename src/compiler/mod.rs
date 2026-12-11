@@ -124,14 +124,18 @@ enum PathSeg {
 }
 
 /// A `match`-arm payload binding: the name, the slot of the hidden `$match` scrutinee local, and
-/// the `path` from the scrutinee to the bound value. Bindings are *re-extracted* at each use
-/// (`GetLocal $match` + a `GetEnumField`/`GetField` per path step) rather than stored as stack
-/// locals, which keeps arm bodies stack-neutral and sidesteps mid-expression slot bookkeeping (P4-7).
+/// the `path` from the scrutinee to the bound value. An enum-payload binding is *re-extracted* at
+/// each use (`GetLocal $match` + a `GetEnumField` per path step), which keeps arm bodies
+/// stack-neutral (P4-7). A binding whose path reads an instance field is loaded once into a slot of
+/// its own (`match_slot` = that slot, empty `path`): an instance is shared and the arm may mutate it
+/// (VM-STRUCT-BIND-LAZY, `materialize_field_bindings`).
 struct MatchBinding {
     name: String,
     match_slot: usize,
     path: Vec<PathSeg>,
     ty: CTy,
+    /// The path reads a `mutable` instance field, so the arm could change the value under it.
+    volatile: bool,
 }
 
 struct Compiler<'a> {
@@ -219,6 +223,11 @@ struct Compiler<'a> {
     /// `parent_parents`). Plan row 4b: a class nobody extends is exact, so `with` and property hooks
     /// on it keep their compile-time path; `None` reads as "not exact" (the runtime-class ops).
     class_parents_all: Option<&'a std::collections::BTreeMap<String, Vec<String>>>,
+    /// The `mutable` instance fields each class declares itself, set in every body (free functions,
+    /// methods, constructors, lambdas). A struct-pattern binding read through one, or through a field
+    /// the class does not declare itself (inherited), is loaded once (VM-STRUCT-BIND-LAZY); `None`
+    /// treats every field as mutable, which is correct, only a few ops slower.
+    class_mutable_fields: Option<&'a HashMap<String, std::collections::HashSet<String>>>,
     /// Active `match`-arm bindings (a stack; innermost shadows). Populated while compiling an arm
     /// body, truncated after.
     match_bindings: Vec<MatchBinding>,

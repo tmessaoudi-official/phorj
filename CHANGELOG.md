@@ -6,6 +6,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a struct-pattern binding changed under the arm on the VM (VM-STRUCT-BIND-LAZY)
+
+On `phg run` (the VM), `match (c) { Counter { n: k } => c.bump() + k }` read `k` again from the
+instance at every use, so a change the arm or its guard made to `c.n` showed through `k`; the
+tree-walker and PHP bind `k` once. A binding read through a `mutable` field is now loaded once when
+the arm matches, in every body (free functions, methods, constructors and lambdas). A field the
+pattern's class inherits, or does not declare itself, is treated as mutable. Bindings that reach
+only enum payloads and the class's own immutable fields can never change and compile as before (283
+of the 285 examples `phg disassemble` accepts give the same bytecode; the other two, both overloading programs, already
+differed from one compile to the next: DISASSEMBLE-OVERLOAD-ORDER).
+
 ### Fixed — `?` and a constructor `return` skipped `finally` and `using` on the VM (VM-PROPAGATE-SKIPS-FINALLY-USING, VM-CTOR-RETURN-BARE-JUMP)
 
 On `phg run` (the VM), `int v = g(n)?;` returning a `Failure` skipped every enclosing `finally` block and `using`

@@ -12374,3 +12374,237 @@ class D extends A, B {}
         agree_out_php(src, expected, label);
     }
 }
+
+/// VM-STRUCT-BIND-LAZY (deep review 2026-12-09, P0). A struct-pattern field binding (`Counter { n: k }`)
+/// was re-read from the shared instance at every use on the VM, so a mutation inside the arm (or its
+/// guard) changed `k`; the tree-walker and PHP bind it once. Covers a guard that mutates and fails into
+/// a later arm, two field bindings, an enum payload holding the instance, a type pattern through a
+/// reassigned field, two matches in one expression, a throw out of an arm, a lambda capturing `k`, a
+/// `mutable` field inherited from the parent, a declared (not promoted) one, a trait's `mutable`
+/// field, and matches on `this` in a method and in a constructor.
+#[test]
+fn struct_pattern_bindings_are_read_once() {
+    let cases: [(&str, &str, &str); 3] = [
+        (
+            "struct_binding_read_after_mutation",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+class Counter {
+    constructor(public mutable int n) {}
+    public function bump(): int { this.n = this.n + 10; return 0; }
+}
+function probe(Counter c): int {
+    return match (c) {
+        Counter { n: k } => c.bump() + k,
+        default => -1
+    };
+}
+function probe2(Counter c): string {
+    return match (c) {
+        Counter { n: k } => "{k} {c.bump()} {k}",
+        default => "none"
+    };
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine("{probe(new Counter(1))}");
+    Output.printLine(probe2(new Counter(1)));
+}
+"#,
+            "1\n1 0 1\n",
+        ),
+        (
+            "guard_two_bindings_nested_type_capture",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+class Counter {
+    constructor(public mutable int n) {}
+    public function bump(): int { this.n = this.n + 10; return 0; }
+}
+class Box {
+    constructor(public mutable Counter item) {}
+    public function swap(): int { this.item = new Counter(500); return 0; }
+}
+enum Wrap { Held(Counter c), Empty }
+function guarded(Counter c): string {
+    return match (c) {
+        Counter { n: k } when c.bump() == 0 && k > 100 => "big {k}",
+        Counter { n: k } => "small {k} {c.n}",
+        default => "none"
+    };
+}
+function nested(Wrap w): string {
+    return match (w) {
+        Wrap.Held(Counter { n: k }) => "{k} {bumpOf(w)} {k}",
+        Wrap.Empty => "empty",
+        default => "other"
+    };
+}
+function bumpOf(Wrap w): int {
+    return match (w) {
+        Wrap.Held(c) => c.bump(),
+        default => 0
+    };
+}
+function typed(Box b): string {
+    return match (b) {
+        Box { item: Counter c } => "{c.n} {b.swap()} {c.n} {b.item.n}",
+        default => "none"
+    };
+}
+function twice(Counter a, Counter b): int {
+    return 1 + match (a) {
+        Counter { n: x } => a.bump() + x,
+        default => 0
+    } + match (b) {
+        Counter { n: y } => b.bump() + y + match (a) { Counter { n: z } => a.bump() + z, default => 0 },
+        default => 0
+    };
+}
+class Pair {
+    constructor(public mutable int a, public mutable int b) {}
+    public function bump(): int { this.a = this.a + 100; this.b = this.b + 1000; return 0; }
+}
+class OopsError implements Error { constructor(public string message) {} }
+function two(Pair p): string {
+    return match (p) {
+        Pair { a: x, b: y } when p.bump() == 0 && x > 50 => "big {x} {y}",
+        Pair { a: x, b: y } => "{x} {y} {p.bump()} {x} {y} {p.a}",
+        default => "none"
+    };
+}
+function boom(Pair p): int throws OopsError {
+    discard p.bump();
+    throw new OopsError("boom");
+}
+function thrown(Pair p): string {
+    try {
+        return match (p) {
+            Pair { a: x, b: y } => "{x} {boom(p)} {y}",
+            default => "none"
+        };
+    } catch (OopsError e) {
+        return "caught {p.a} {e.message}";
+    }
+}
+function captured(Counter c): int {
+    return match (c) {
+        Counter { n: k } => c.bump() + (function(): int => k)(),
+        default => 0
+    };
+}
+function mid(Pair p): int {
+    return 1000000 + match (p) {
+        Pair { a: x, b: y } => x + p.bump() + y,
+        default => 0
+    } * 2;
+}
+function unused(Counter c): int {
+    return match (c) {
+        Counter { n: k } => c.bump() + 7,
+        default => 0
+    };
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine(guarded(new Counter(1)));
+    Output.printLine(guarded(new Counter(200)));
+    Output.printLine(nested(new Wrap.Held(new Counter(2))));
+    Output.printLine(typed(new Box(new Counter(3))));
+    Output.printLine("{twice(new Counter(4), new Counter(5))}");
+    Output.printLine("{unused(new Counter(6))}");
+    Output.printLine(two(new Pair(1, 2)));
+    Output.printLine(thrown(new Pair(3, 4)));
+    Output.printLine("{captured(new Counter(7))}");
+    Output.printLine("{mid(new Pair(5, 6))}");
+}
+"#,
+            "small 11 11\nbig 200\n2 0 2\n3 0 3 500\n24\n7\n101 1002 0 101 1002 201\ncaught 103 boom\n7\n1000022\n",
+        ),
+        (
+            "inherited_declared_and_in_method",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+open class Base {
+    constructor(public mutable int n) {}
+    public function bump(): int { this.n = this.n + 10; return 0; }
+}
+class Sub extends Base {
+    constructor(public int extra) { parent.constructor(extra * 2); }
+}
+class Decl {
+    public mutable int d = 1;
+    public function poke(): int { this.d = this.d + 100; return 0; }
+}
+class Point {
+    constructor(public int x, public int y) {}
+    public function score(): int {
+        return match (this) {
+            Point { x: a, y: b } => a * 3 + b,
+            default => 0
+        };
+    }
+}
+class Holder {
+    constructor(public mutable int v) {}
+    public function inMethod(): int {
+        return match (this) {
+            Holder { v: k } => this.bumpV() + k,
+            default => 0
+        };
+    }
+    public function bumpV(): int { this.v = this.v + 7; return 0; }
+}
+trait Bumps {
+    public mutable int t = 1;
+    public function bumpT(): int { this.t = this.t + 10; return 0; }
+}
+class UsesTrait {
+    use Bumps;
+    constructor() {}
+}
+class InCtor {
+    public int x;
+    public mutable int m = 2;
+    public int got;
+    constructor(int v) {
+        this.x = v;
+        this.got = match (this) {
+            InCtor { x: a, m: b } => this.poke() + a * 10 + b,
+            default => -1
+        };
+    }
+    public function poke(): int { this.m = this.m + 100; return 0; }
+}
+function viaTrait(UsesTrait u): int {
+    return match (u) {
+        UsesTrait { t: k } => u.bumpT() + k,
+        default => -1
+    };
+}
+function inherited(Sub s): int {
+    return match (s) {
+        Sub { n: k } => s.bump() + k,
+        default => -1
+    };
+}
+function declared(Decl x): int {
+    return match (x) {
+        Decl { d: k } => x.poke() + k,
+        default => -1
+    };
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine("{inherited(new Sub(3))}");
+    Output.printLine("{declared(new Decl())}");
+    Output.printLine("{new Point(2, 5).score()}");
+    Output.printLine("{new Holder(4).inMethod()}");
+    Output.printLine("{viaTrait(new UsesTrait())}");
+    Output.printLine("{new InCtor(3).got}");
+}
+"#,
+            "6\n1\n11\n4\n1\n32\n",
+        ),
+    ];
+    for (label, src, expected) in cases {
+        agree_out_php(src, expected, label);
+    }
+}

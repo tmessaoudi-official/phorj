@@ -6,8 +6,9 @@ use super::*;
 impl Compiler<'_> {
     /// `match scrutinee { pat => body, … }` as an expression (decision P4-7). The scrutinee is
     /// evaluated once and spilled to a hidden `$match` slot; each arm tests its pattern (skipping
-    /// to the next arm on mismatch), binds payloads by re-extraction, then leaves its body's single
-    /// value on the stack. A matched arm jumps past the rest to a collapse that overwrites the
+    /// to the next arm on mismatch), binds enum payloads by re-extraction and instance-field values
+    /// into slots of their own (collapsed after the body), then leaves its body's single value on the
+    /// stack. A matched arm jumps past the rest to a collapse that overwrites the
     /// scrutinee slot with the result — so the whole `match` leaves exactly one value.
     pub(super) fn compile_match(
         &mut self,
@@ -28,16 +29,40 @@ impl Compiler<'_> {
             self.emit_pattern_test(&arm.pattern, m_slot, &[], &mut skips, line)?;
             let n_before = self.match_bindings.len();
             self.register_bindings(&arm.pattern, m_slot, &[], scrut_cty.clone())?;
+            // VM-STRUCT-BIND-LAZY: a binding read through an instance field is loaded ONCE, here,
+            // into its own slot above the scrutinee -> [.., scrutinee, e1 … ek].
+            let n_eager = self.materialize_field_bindings(n_before, line);
             // An arm guard runs after binding (its bindings are live); a false guard skips to the
-            // next arm exactly like a pattern mismatch — its `JumpIfFalse` joins `skips`. `JumpIfFalse`
-            // pops the bool, so `emit`'s stack_effect leaves height at the arm-relative base.
+            // next arm like a pattern mismatch, after popping the eager slots. `JumpIfFalse` pops the
+            // bool, so `emit`'s stack_effect leaves height at the arm-relative base.
+            let mut guard_fail = None;
             if let Some(g) = &arm.guard {
-                self.expr(g)?; // -> [.., scrutinee, bool]
-                skips.push(self.emit_jump(Op::JumpIfFalse(0), line));
+                self.expr(g)?; // -> [.., scrutinee, e1 … ek, bool]
+                let j = self.emit_jump(Op::JumpIfFalse(0), line);
+                if n_eager == 0 {
+                    skips.push(j);
+                } else {
+                    guard_fail = Some(j);
+                }
             }
-            self.expr(&arm.body)?; // -> [.., scrutinee, result]
+            self.expr(&arm.body)?; // -> [.., scrutinee, e1 … ek, result]
             self.match_bindings.truncate(n_before);
+            if n_eager > 0 {
+                // Collapse to [.., scrutinee, result]: the result into e1's slot, then drop e2 … ek.
+                self.emit(Op::SetLocal(m_slot + 1), line);
+                for _ in 1..n_eager {
+                    self.emit(Op::Pop, line);
+                }
+            }
             end_jumps.push(self.emit_jump(Op::Jump(0), line));
+            if let Some(j) = guard_fail {
+                self.patch_jump(j);
+                self.height = m_slot + 1 + n_eager;
+                for _ in 0..n_eager {
+                    self.emit(Op::Pop, line);
+                }
+                skips.push(self.emit_jump(Op::Jump(0), line));
+            }
             for j in skips {
                 self.patch_jump(j); // a mismatch lands at the next arm
             }

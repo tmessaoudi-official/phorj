@@ -191,6 +191,8 @@ pub(super) fn compile_program_with(
     // Program-wide field-type table, keyed by class *name* so `ctype` can resolve a field read on
     // any instance (not just `this`) — `obj.field` looks up `class_field_ctys[class_of(obj)][field]`.
     let mut class_field_ctys: HashMap<String, HashMap<String, CTy>> = HashMap::new();
+    let mut class_mutable_fields: HashMap<String, std::collections::HashSet<String>> =
+        HashMap::new();
     let mut names: Vec<String> = Vec::new();
     let mut names_index: HashMap<String, usize> = HashMap::new();
     let mut intern = |name: &str, names: &mut Vec<String>| {
@@ -210,11 +212,15 @@ pub(super) fn compile_program_with(
         let params: &[CtorParam] = &params;
         let mut fields: Vec<String> = Vec::new();
         let mut tags: HashMap<String, CTy> = HashMap::new();
+        let mut muts = std::collections::HashSet::new();
         for p in params {
             if is_promoted(p) {
                 fields.push(p.name.clone());
                 intern(&p.name, &mut names);
                 tags.insert(p.name.clone(), resolve_cty(&p.ty));
+                if p.modifiers.contains(&Modifier::Mutable) {
+                    muts.insert(p.name.clone());
+                }
             }
         }
         for m in &c.members {
@@ -231,6 +237,9 @@ pub(super) fn compile_program_with(
                     if !modifiers.contains(&Modifier::Static) {
                         intern(name, &mut names); // readable, but unpopulated by construction
                         tags.insert(name.clone(), resolve_cty(ty));
+                        if modifiers.contains(&Modifier::Mutable) {
+                            muts.insert(name.clone());
+                        }
                     }
                 }
                 ClassMember::Method(f) => intern(&f.name, &mut names),
@@ -267,6 +276,7 @@ pub(super) fn compile_program_with(
             ),
         });
         class_field_ctys.insert(c.name.clone(), tags);
+        class_mutable_fields.insert(c.name.clone(), muts);
     }
     // `intern`'s unique borrow of `names_index` ends at its last call above (NLL), so the
     // immutable `&names_index` borrows below are free.
@@ -467,6 +477,7 @@ pub(super) fn compile_program_with(
             base,
         );
         c.class_parents_all = Some(&class_parents); // row 4b class exactness
+        c.class_mutable_fields = Some(&class_mutable_fields); // VM-STRUCT-BIND-LAZY
         for p in &f.params {
             c.add_local(&p.name, resolve_cty(&p.ty));
         }
@@ -529,6 +540,7 @@ pub(super) fn compile_program_with(
             &methods,
             &method_overloads,
             &class_parents,
+            &class_mutable_fields,
             base,
         )?;
         functions.push(f);
@@ -567,6 +579,7 @@ pub(super) fn compile_program_with(
             &methods,
             &method_overloads,
             &class_parents,
+            &class_mutable_fields,
             base,
             prelude,
         )?;
