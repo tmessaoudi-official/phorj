@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — static fields and class constants across packages on the PHP leg (XPKG-STATIC-NAME)
+
+In a program of several packages, `A.count` and `A.MAX` of a class `A` in package `Lib` transpiled to the relative
+PHP name `Lib\A::$count`, which PHP resolves inside the current namespace (`Class "Main\Lib\A" not found`), while
+both native legs ran. They now transpile to `\Lib\A::$count` and `\Lib\A::MAX`, wherever they are read or written.
+
 ### Fixed — multiple inheritance across packages on the PHP leg (MI-CROSS-PACKAGE-TRANSPILE)
 
 In a program of several packages, a class with several parents (`class C extends A, B`) transpiled to

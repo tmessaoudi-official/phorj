@@ -11185,6 +11185,27 @@ fn a_multi_parent_class_across_packages_runs_alike_on_every_leg() {
     project_agrees_php(&entry, "1 2 9 M>B T N M\n", "mi_xpkg_three_packages");
 }
 
+/// XPKG-STATIC-NAME: a static field and a class constant of a packaged class are read and written alike
+/// on every leg, from another package and from the class's own methods. The PHP leg names the class
+/// absolutely (`\Lib\A::$count`, `\Lib\A::MAX`): a relative `Lib\A` resolved inside the current
+/// namespace block (`Main\Lib\A`, or `Lib\Lib\A` inside `A` itself).
+#[test]
+fn a_packaged_class_static_field_and_constant_run_alike_across_packages() {
+    let entry = write_plain_project(
+        "xpkg_static_name",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Lib.A;\nimport Lib.B;\n\
+                 #[Entry(kind: EntryKind.Cli)]\nfunction main(): void { A a = new A(); A.count = 3; Output.printLine(\"{a.am()} {A.count} {A.MAX}\"); B b = new B(); Output.printLine(\"{b.bm()} {B.count} {B.MAX}\"); }\n",
+            ),
+            ("Lib/A.phg", "package Lib;\nopen class A {\n    public static mutable int count = 0;\n    public const int MAX = 5;\n    public function am(): int { A.count = A.count + 1; return A.count + A.MAX; }\n}\n"),
+            ("Lib/B.phg", "package Lib;\nclass B extends A {\n    public function bm(): int { B.count = B.count + 10; return B.count + B.MAX; }\n}\n"),
+        ],
+    );
+    project_agrees_php(&entry, "9 4 5\n19 14 5\n", "xpkg_static_name");
+}
+
 /// PARENT-CTOR-AS-CALL: a fault inside a forwarded body fails alike on every leg, after the output
 /// before it (the body now runs one call deeper, in a synthesized method).
 #[test]

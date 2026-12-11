@@ -14,7 +14,8 @@ impl Transpiler {
                     .static_owners
                     .get(&(cls.clone(), name.to_string()))
                     .unwrap_or(cls);
-                return Some(format!("{owner}::${name}"));
+                // Absolute in a namespaced program (XPKG-STATIC-NAME): a raw `Lib\A` is relative in PHP.
+                return Some(format!("{}::${name}", php_type_ref(owner)));
             }
         }
         None
@@ -26,7 +27,7 @@ impl Transpiler {
     pub(super) fn const_ref(&self, object: &Expr, name: &str) -> Option<String> {
         if let Expr::Ident(cls, _) = object {
             if !self.is_local(cls) && self.consts.contains(&(cls.clone(), name.to_string())) {
-                return Some(format!("{cls}::{name}"));
+                return Some(format!("{}::{name}", php_type_ref(cls)));
             }
         }
         None

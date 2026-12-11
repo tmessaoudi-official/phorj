@@ -4772,7 +4772,13 @@ with `parent(B)` and `instanceof`; a multi-parent parent of a multi-parent class
 across packages; parents from two packages, the class in a third using a trait from a fourth file), green on
 PHP 8.6 and 8.5.
 
-## XPKG-STATIC-NAME — a static field or class constant of a namespaced class transpiles to a relative PHP name (found 2026-12-07)
+## FIXED — XPKG-STATIC-NAME — a static field or class constant of a namespaced class transpiles to a relative PHP name (found 2026-12-07, fixed 2026-12-08)
+
+**Fixed 2026-12-08:** `static_ref` and `const_ref` now name the class through `php_type_ref`, so a packaged class's
+static field and class constant transpile to `\Lib\A::$count` and `\Lib\A::MAX`, from another package and from the
+class's own methods. Regression `a_packaged_class_static_field_and_constant_run_alike_across_packages` (an inherited
+static and constant read through a subclass included); a single-package program emits the same bytes as before. The
+original report follows.
 
 Found probing MI-CROSS-PACKAGE-TRANSPILE; it predates it (no multiple inheritance needed). `Lib/A.phg`
 (`open class A { public static mutable int count = 0; public const int MAX = 5; public function am(): int {
