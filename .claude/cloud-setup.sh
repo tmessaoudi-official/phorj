@@ -27,9 +27,10 @@
 # scripts/test-cloud-setup.sh.
 # Not installed: the tools no pre-push leg needs, which run in CI on every cloud branch (developer ruling D1, 2026-11-23:
 # zig + cargo-zigbuild for `phg build --target`, wasm-pack + node for the playground and the VS Code extension, and the
-# pdo_mysql/pdo_pgsql extensions). scripts/test-cloud-setup.sh pins that every docker/Dockerfile ARG is either read
+# pdo_mysql/pdo_pgsql extensions; oha, the load generator of the PC script scripts/http-bench.sh, whose cloud run
+# prints OWED, DEC-597). scripts/test-cloud-setup.sh pins that every docker/Dockerfile ARG is either read
 # below or named on this line:
-# CI-only in a cloud session (D1): ZIG_VERSION ZIGBUILD_VERSION WASM_PACK_VERSION NODE_MAJOR
+# CI-only in a cloud session (D1): ZIG_VERSION ZIGBUILD_VERSION WASM_PACK_VERSION NODE_MAJOR OHA_VERSION
 set -u
 [[ "${CLAUDE_CODE_REMOTE:-}" == true && "$(realpath -m -- "${HOME:-}")" == /root ]] || exit 0
 

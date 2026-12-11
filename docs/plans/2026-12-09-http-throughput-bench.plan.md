@@ -14,6 +14,11 @@ below.
   timeout [Verified: the code, 2026-12-09]. Each worker compiles its own VM program (the bytecode is not `Send`).
 - So with more open connections than workers, the extra connections wait for a worker; how much that costs in
   throughput and tail latency is not measured [Inferred: from the code above].
+  Measured since (cloud, 4 cores, release binary, 2026-12-09): after DEC-641, at 1000 req/s open loop over 32
+  connections and 4 workers, p50 0.3 ms but p99 810 ms and max 2.81 s. A busy kept connection is never idle for the
+  yield's slice and holds its worker until the 100-request cap (SERVE-BUSY-CONNECTION-HOLDS-WORKER: cap 25 gives
+  0.1 s steps; a 1 ms accept poll changes nothing) [Verified: two probe binaries, KNOWN_ISSUES]. This is DEC-638's
+  first measured input: a thread that owns a connection cannot be fair across more connections than threads.
 - The green-thread runtime (`src/green/`) is single-threaded and cooperative and has no IO reactor; no crate in
   `Cargo.toml` provides one [Verified: `src/green/mod.rs` module doc; no epoll/mio/polling outside `src/serve/`].
 - No load generator is installed in the cloud box or the toolchain image [Verified: `which` 2026-12-09].

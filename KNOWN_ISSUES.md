@@ -708,7 +708,7 @@ Until then, run `phg serve` behind a reverse proxy that buffers requests (nginx,
 
 ```bash
 phg serve app.phg --workers 2
-# 200 sequential requests, each on a new connection with `Connection: close`:
+# 20 sequential requests, each on a new connection with `Connection: close`:
 # min 57.0 ms, median 100.3 ms, max 100.8 ms per request (measured; 100.6 ms median with --workers 1)
 ```
 
@@ -722,6 +722,25 @@ the 100-request keep-alive cap rotates every connection under load) and on the i
 path a newcomer is counted only once accepted, so its wait is the accept poll plus one 10 ms slice). A std-only fix
 keeps a blocking accept and wakes it on shutdown with a connection to the listener's own address. Whether
 latency-only behaviour is a rule-1 defect is the north star's open item on perf rows.
+
+## SERVE-BUSY-CONNECTION-HOLDS-WORKER — a busy kept-alive connection holds its worker until the 100-request cap while others wait (found 2026-12-09 certifying SERVE-IDLE-KEEPALIVE-STARVATION)
+
+```bash
+phg serve bench/http/phorj/serve.phg --workers 4 --timeout 30
+oha -z 8s -c 32 -q 1000 --latency-correction http://127.0.0.1:18080/plaintext
+# p50 0.3 ms, p99 810 ms, max 2.81 s (measured); the slow requests finish in steps of ~0.4 s
+```
+
+[Verified 2026-12-09 on the release binary.] The yield of DEC-641 fires only when a kept-alive connection is idle
+for a 10 ms slice. Under load the connections a worker holds are never idle that long: they answer in 0.3 ms, so the
+load generator's next requests go to them (about 250 requests a second each here), and a worker gives its connection
+up only at `MAX_REQUESTS_PER_CONN` (100, `src/serve/framing.rs`), every ~0.4 s. A connection queued behind them waits
+one rotation per place in the queue. Two probe binaries settled the cause: with the cap at 25 the steps fall to
+~0.1 s (0.12, 0.21, 0.31, 0.41 s) and the maximum to 0.71 s; with the accept poll at 1 ms instead of 100 ms the tail
+is unchanged (p99 758 ms, p99.9 2.80 s), so SERVE-ACCEPT-POLL-LATENCY is not what pins axis 14's headline. The output
+is unchanged, so the grade by rule 1's letter is P2 (proposed); it is the first measured fact for DEC-638 (the serving
+model): a thread that owns a connection cannot be fair across more connections than threads, and a smaller cap only
+trades the wait for reconnections. Go and FrankenPHP schedule per request, not per connection.
 
 ## SERVE-STATUS-RANGE — a `Response` status outside 100..599 goes on the wire as written (found 2026-12-07 by the 3C of SERVE-REASON-PHRASE)
 

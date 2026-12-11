@@ -464,15 +464,12 @@ import Core.Http.ServeConfig;
         String::from_utf8_lossy(&buf).into_owned()
     }
 
-    /// SERVE-IDLE-KEEPALIVE-STARVATION (DEC-641) over TLS: an idle kept-alive HTTPS connection keeps
-    /// its worker while no one waits, and yields it to a waiting connection (the wait looks at the raw
-    /// socket under the TLS layer, and at what rustls has already decrypted).
-    #[test]
-    fn an_idle_tls_keepalive_connection_yields_to_a_waiting_one() {
-        use std::time::{Duration, Instant};
-        let Some((dir, cert, key)) = self_signed() else {
-            return;
-        };
+    /// A one-worker HTTPS `serve` pool answering `home` with a read timeout of `long`, and its
+    /// certificate directory; `None` when openssl is absent (the skip is loud in `self_signed`).
+    fn home_tls_server(
+        long: std::time::Duration,
+    ) -> Option<(std::path::PathBuf, std::net::SocketAddr)> {
+        let (dir, cert, key) = self_signed()?;
         let mut c = cfg();
         c.cert = Some(cert.to_string_lossy().into_owned());
         c.key = Some(key.to_string_lossy().into_owned());
@@ -483,7 +480,6 @@ import Core.Http.ServeConfig;
             phorj::serve::web_interp_factory(std::sync::Arc::new(prog)).expect("registers");
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port");
         let addr = listener.local_addr().expect("local_addr");
-        let long = Duration::from_secs(8);
         std::thread::spawn(move || {
             let _ = phorj::serve::serve_pool_with(
                 listener,
@@ -495,19 +491,36 @@ import Core.Http.ServeConfig;
                 Some(server),
             );
         });
-        let connect = || {
-            let name =
-                rustls::pki_types::ServerName::try_from("localhost").expect("a valid DNS name");
-            let conn = rustls::ClientConnection::new(
-                std::sync::Arc::new(client_config(rustls::DEFAULT_VERSIONS)),
-                name,
-            )
-            .expect("client conn");
-            let sock = std::net::TcpStream::connect(addr).expect("connect");
-            sock.set_read_timeout(Some(long * 2))
-                .expect("client timeout");
-            rustls::StreamOwned::new(conn, sock)
+        Some((dir, addr))
+    }
+
+    /// A rustls client of [`home_tls_server`], reading with a timeout of `wait`.
+    fn connect_tls(
+        addr: std::net::SocketAddr,
+        wait: std::time::Duration,
+    ) -> rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream> {
+        let name = rustls::pki_types::ServerName::try_from("localhost").expect("a valid DNS name");
+        let conn = rustls::ClientConnection::new(
+            std::sync::Arc::new(client_config(rustls::DEFAULT_VERSIONS)),
+            name,
+        )
+        .expect("client conn");
+        let sock = std::net::TcpStream::connect(addr).expect("connect");
+        sock.set_read_timeout(Some(wait)).expect("client timeout");
+        rustls::StreamOwned::new(conn, sock)
+    }
+
+    /// SERVE-IDLE-KEEPALIVE-STARVATION (DEC-641) over TLS: an idle kept-alive HTTPS connection keeps
+    /// its worker while no one waits, and yields it to a waiting connection (the wait looks at the raw
+    /// socket under the TLS layer, and at what rustls has already decrypted).
+    #[test]
+    fn an_idle_tls_keepalive_connection_yields_to_a_waiting_one() {
+        use std::time::{Duration, Instant};
+        let long = Duration::from_secs(8);
+        let Some((dir, addr)) = home_tls_server(long) else {
+            return;
         };
+        let connect = || connect_tls(addr, long * 2);
         let get = b"GET / HTTP/1.1\r\nHost: x\r\n\r\n";
 
         // No one waits: the idle HTTPS connection is kept across a gap far longer than the slice.
@@ -535,6 +548,41 @@ import Core.Http.ServeConfig;
             "the HTTPS newcomer waited {took:?}"
         );
         drop(a);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A request the client sent in the same TLS record as the previous one is decrypted inside rustls,
+    /// not on the socket: the idle wait serves it at once (DEC-641). Request 1 is exactly two 4096-byte
+    /// framing chunks, so framing stops at its end and request 2 is left in rustls's plaintext buffer.
+    #[test]
+    fn a_request_already_decrypted_inside_tls_is_served_before_the_idle_wait() {
+        use std::time::{Duration, Instant};
+        let long = Duration::from_secs(8);
+        let Some((dir, addr)) = home_tls_server(long) else {
+            return;
+        };
+        let mut a = connect_tls(addr, long * 2);
+        let head =
+            |n: usize| format!("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: {n:04}\r\n\r\n");
+        let body = 8192 - head(0).len();
+        let mut both = head(body).into_bytes();
+        both.resize(8192, b'a');
+        both.extend_from_slice(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        let started = Instant::now();
+        a.write_all(&both)
+            .expect("two requests in one write (one TLS record)");
+        let mut got = Vec::new();
+        let mut chunk = [0u8; 512];
+        while got.windows(8).filter(|w| w == b"\r\n\r\nhome").count() < 2 {
+            let n = a.read(&mut chunk).expect("read the two responses over TLS");
+            assert!(n > 0, "EOF after {:?}", String::from_utf8_lossy(&got));
+            got.extend_from_slice(&chunk[..n]);
+        }
+        let took = started.elapsed();
+        assert!(
+            took < Duration::from_secs(2),
+            "the decrypted second request waited {took:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

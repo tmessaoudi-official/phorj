@@ -17,8 +17,9 @@ to close an idle connection; clients reopen), and the timeout closes it as befor
 last one (pipelining), or decrypted inside TLS, is served first; the pool counts waiting connections against free
 workers, so a free worker taking a newcomer makes no one yield. The single-worker transport moved to
 `src/serve/single.rs` (Invariant 13). Tests: `an_idle_keepalive_connection_yields_to_a_waiting_one_single_worker`
-and `..._pool` (five cases each), `an_idle_tls_keepalive_connection_yields_to_a_waiting_one` (over HTTPS) and the
-`Demand` unit test; six mutations each redden their case. The c=16 throughput A/A/B measured parity (B -0.8 %, inside
+and `..._pool` (five cases each), `an_idle_tls_keepalive_connection_yields_to_a_waiting_one` and
+`a_request_already_decrypted_inside_tls_is_served_before_the_idle_wait` (over HTTPS) and the `Demand` unit test;
+seven mutations each redden their case. The c=16 throughput A/A/B measured parity (B -0.8 %, inside
 the 0.9 % A/A spread).
 
 Not fixed: a request that has started but stalls still holds its worker, since the framing has only a per-read
