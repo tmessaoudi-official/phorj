@@ -223,11 +223,15 @@ fn walk_stmt(s: &mut Stmt, en: &Enabled, errs: &mut Vec<Diagnostic>) {
         }
         Stmt::If {
             cond,
+            guard,
             then_block,
             else_block,
             ..
         } => {
             walk_expr(cond, en, errs);
+            if let Some(g) = guard {
+                walk_expr(g, en, errs);
+            }
             walk_block(then_block, en, errs);
             if let Some(b) = else_block {
                 walk_block(b, en, errs);

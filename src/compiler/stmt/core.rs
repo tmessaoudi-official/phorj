@@ -200,12 +200,14 @@ impl Compiler<'_> {
             Stmt::If {
                 cond,
                 bind,
+                guard,
                 then_block,
                 else_block,
                 span,
             } => self.compile_if(
                 cond,
                 bind.as_deref(),
+                guard.as_ref(),
                 then_block,
                 else_block.as_deref(),
                 span.line,
@@ -376,12 +378,13 @@ impl Compiler<'_> {
         &mut self,
         cond: &Expr,
         bind: Option<&str>,
+        guard: Option<&Expr>,
         then_block: &[Stmt],
         else_block: Option<&[Stmt]>,
         line: u32,
     ) -> Result<(), String> {
         if let Some(name) = bind {
-            return self.compile_if_let(name, cond, then_block, else_block, line);
+            return self.compile_if_let(name, cond, guard, then_block, else_block, line);
         }
         self.expr(cond)?;
         let else_jump = self.emit_jump(Op::JumpIfFalse(0), line); // pops cond
@@ -420,10 +423,13 @@ impl Compiler<'_> {
     /// non-consuming null-test (`GetLocal; Const null; Ne`) selects the branch. No new `Op` — the
     /// scrutinee slot persists across both arms and is popped by the enclosing `end_scope`. The
     /// checker forbids referencing `name` in the else block, so leaving it registered is harmless.
+    /// A `when` guard is evaluated after a successful bind, with `name` live; a false guard jumps to
+    /// the same else target as a null scrutinee (the stack holds `[opt]` on both paths).
     pub(in crate::compiler) fn compile_if_let(
         &mut self,
         name: &str,
         cond: &Expr,
+        guard: Option<&Expr>,
         then_block: &[Stmt],
         else_block: Option<&[Stmt]>,
         line: u32,
@@ -436,13 +442,27 @@ impl Compiler<'_> {
         self.emit_const(Value::Null, line); // [opt, opt, null]
         self.emit(Op::Ne, line); // [opt, opt != null]
         let else_jump = self.emit_jump(Op::JumpIfFalse(0), line); // pops bool → [opt]; jump if null
+                                                                  // The guard's primitive narrowings hold in the then-block (DEC-535), as for a plain `if`.
+        let (guard_jump, narrowed) = match guard {
+            Some(g) => {
+                self.expr(g)?; // [opt, bool]
+                let j = self.emit_jump(Op::JumpIfFalse(0), line); // pops bool → [opt]
+                (Some(j), self.prim_narrowings(g, true))
+            }
+            None => (None, Vec::new()),
+        };
+        let saved = self.narrow(&narrowed);
         self.begin_scope();
         for s in then_block {
-            self.stmt(s)?;
+            self.stmt_narrowed(s, &narrowed)?;
         }
         self.end_scope(line);
+        self.unnarrow(saved);
         let end_jump = self.emit_jump(Op::Jump(0), line);
         self.patch_jump(else_jump);
+        if let Some(j) = guard_jump {
+            self.patch_jump(j);
+        }
         if let Some(eb) = else_block {
             self.begin_scope();
             for s in eb {

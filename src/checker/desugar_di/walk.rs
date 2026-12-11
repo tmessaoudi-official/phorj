@@ -307,12 +307,14 @@ impl Di<'_> {
             Stmt::If {
                 cond,
                 bind,
+                guard,
                 then_block,
                 else_block,
                 span,
             } => Stmt::If {
                 cond: self.rexpr(cond),
                 bind,
+                guard: guard.map(|g| self.rexpr(g)),
                 then_block: self.rblock(then_block),
                 else_block: else_block.map(|b| self.rblock(b)),
                 span,

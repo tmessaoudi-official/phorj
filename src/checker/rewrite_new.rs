@@ -108,11 +108,15 @@ fn ue_stmt(s: &mut Stmt) {
         }
         Stmt::If {
             cond,
+            guard,
             then_block,
             else_block,
             ..
         } => {
             ue_expr(cond);
+            if let Some(g) = guard {
+                ue_expr(g);
+            }
             ue_block(then_block);
             if let Some(b) = else_block {
                 ue_block(b);

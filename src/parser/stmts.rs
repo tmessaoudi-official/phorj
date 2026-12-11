@@ -310,10 +310,11 @@ impl Parser {
         };
         let cond = self.parse_expr()?;
         // An if-let `when` guard (pattern cluster S5.3): `if (var x = e when <cond>)`. Contextual
-        // `when`, recognized only in the if-let form (after the binding). It is desugared below into a
-        // nested `if (<guard>)` inside the bind's then-block (where `x` is in scope), so the AST gains
-        // no `Stmt::If.guard` field and every backend is untouched. A `when` in a plain `if` is not
-        // recognized (it would fail the `)` expectation) — use `&&` for a plain compound condition.
+        // `when`, recognized only in the if-let form (after the binding), and kept as the node's
+        // `guard` field. A `when` in a plain `if` is not recognized (it would fail the `)`
+        // expectation) — use `&&` for a plain compound condition. (IFLET-GUARD-EXPONENTIAL: the guard
+        // was once desugared into a nested `if` that copied the else-block, so a guarded `else if`
+        // chain doubled in size at every link.)
         let guard = if bind.is_some()
             && matches!(self.peek(), TokenKind::Ident(k) if k.as_str() == "when")
         {
@@ -334,29 +335,10 @@ impl Parser {
         } else {
             None
         };
-        if let Some(g) = guard {
-            // if-let-guard desugar: `if (var x = e when g) THEN [else ELSE]` becomes
-            // `if (var x = e) { if (g) THEN [else ELSE] } [else ELSE]`. The guard `g` is checked in
-            // the then-scope (where `x` is the narrowed non-null binding); the else branch runs when
-            // the bind fails OR the guard is false (the else block is shared by both, hence cloned).
-            let inner = Stmt::If {
-                cond: g,
-                bind: None,
-                then_block,
-                else_block: else_block.clone(),
-                span: sp,
-            };
-            return Ok(Stmt::If {
-                cond,
-                bind,
-                then_block: vec![inner],
-                else_block,
-                span: sp,
-            });
-        }
         Ok(Stmt::If {
             cond,
             bind,
+            guard,
             then_block,
             else_block,
             span: sp,
@@ -709,10 +691,9 @@ impl Parser {
     /// `while (cond) BLOCK` or while-let `while (var name = opt [when guard]) BLOCK`. The while-let
     /// form is desugared here into `while (true) { if (var name = opt) { BODY } else { break; } }`,
     /// reusing the if-let lowering and `break` — so no backend learns a while-let-specific shape
-    /// (M-mut.3). A `when` guard (S2.4, mirroring the if-let guard) wraps BODY in
-    /// `if (guard) { BODY } else { break; }` — a false guard exits the loop (like Rust
-    /// `while let Some(x) = .. { if !g { break } .. }`); the guard is checked in the bound,
-    /// narrowed-non-null then-scope, so it is front-end-only (no `Stmt::While`/backend change).
+    /// (M-mut.3). A `when` guard (S2.4) becomes that if-let's own guard,
+    /// `if (var name = opt when guard) { BODY } else { break; }` — a false guard exits the loop
+    /// (like Rust `while let Some(x) = .. { if !g { break } .. }`); no `Stmt::While` change.
     pub(super) fn parse_while(&mut self) -> Result<Stmt, Diagnostic> {
         let sp = self.peek_span();
         self.expect(&TokenKind::While, "'while'")?;
@@ -733,21 +714,13 @@ impl Parser {
             };
             self.expect(&TokenKind::RParen, "')' after while condition")?;
             let body = self.parse_block()?;
-            // With a guard, a false guard exits the loop: wrap BODY in `if (guard) { BODY } else break`.
-            let then_block = match guard {
-                Some(g) => vec![Stmt::If {
-                    cond: g,
-                    bind: None,
-                    then_block: body,
-                    else_block: Some(vec![Stmt::Break(sp)]),
-                    span: sp,
-                }],
-                None => body,
-            };
+            // A failed bind or a false guard exits the loop: `if (var name = cond when guard) BODY
+            // else break`.
             let if_let = Stmt::If {
                 cond,
                 bind: Some(name),
-                then_block,
+                guard,
+                then_block: body,
                 else_block: Some(vec![Stmt::Break(sp)]),
                 span: sp,
             };

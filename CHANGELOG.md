@@ -6,6 +6,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Security — a guarded `else if` chain grew exponentially at compile time (IFLET-GUARD-EXPONENTIAL)
+
+The parser rewrote an if-let `when` guard, `if (var x = e when g) A else B`, into a nested `if` that copied the
+else-block `B`. Chained with `else if`, every link copied the rest of the chain, so the program doubled in size at each
+link: 16 links in a 52-line file took 1.6 s and 800 MB to check, and each further link doubled it. The guard is now a
+field of the if-let node (`Stmt::If.guard`), evaluated once after a successful bind with the binding in scope: a
+second conditional jump to the else branch on the VM, `&& (g)` after the assignment in the PHP output. 200 links
+check in 0.03 s. `phg format` no longer rewrites the guard into the nested form (it had already done so to
+`examples/guide/pattern-matching.phg`, restored here). The while-let guard (`while (var x = e when g)`) now uses
+the same field. `phg format` still rewrites a while-let into its `while (true)` desugar: WHILE-LET-FORMAT-EXPANDS,
+queued.
+
 ### Fixed — int-left arithmetic with a `decimal` operand faulted on the VM (VM-CTY-FOLLOWS-LHS)
 
 On `phg run` (the VM), `(2 * d) * 3` and `(1 + d) + 1` with `d` a `decimal` stopped with `expected int, found

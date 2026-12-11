@@ -243,11 +243,15 @@ impl Ctx {
             }
             Stmt::If {
                 cond,
+                guard,
                 then_block,
                 else_block,
                 ..
             } => {
                 self.walk_expr(cond, errs);
+                if let Some(g) = guard {
+                    self.walk_expr(g, errs);
+                }
                 self.walk_block(then_block, errs);
                 if let Some(b) = else_block {
                     self.walk_block(b, errs);

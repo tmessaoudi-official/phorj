@@ -82,6 +82,7 @@ pub(super) fn scan_naming_facts(params: &[Param], body: &[Stmt]) -> BTreeMap<Str
                 Stmt::If {
                     cond,
                     bind,
+                    guard,
                     then_block,
                     else_block,
                     ..
@@ -90,6 +91,9 @@ pub(super) fn scan_naming_facts(params: &[Param], body: &[Stmt]) -> BTreeMap<Str
                         merge(map, b, Fact::Poison);
                     }
                     scan_expr(cond, map);
+                    if let Some(g) = guard {
+                        scan_expr(g, map);
+                    }
                     scan_block(then_block, map);
                     if let Some(eb) = else_block {
                         scan_block(eb, map);

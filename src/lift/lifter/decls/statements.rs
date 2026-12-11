@@ -63,6 +63,7 @@ impl Lifter {
                     else_block = Some(vec![Stmt::If {
                         cond: lift_expr(c)?,
                         bind: None,
+                        guard: None,
                         then_block: self.lift_block(body, declared)?,
                         else_block,
                         span: SP,
@@ -71,6 +72,7 @@ impl Lifter {
                 vec![Stmt::If {
                     cond: lift_expr(cond)?,
                     bind: None,
+                    guard: None,
                     then_block: self.lift_block(then, declared)?,
                     else_block,
                     span: SP,

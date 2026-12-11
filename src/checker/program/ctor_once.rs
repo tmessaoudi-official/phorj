@@ -72,11 +72,15 @@ impl Walk<'_> {
             Stmt::Break(_) | Stmt::Continue(_) => None,
             Stmt::If {
                 cond,
+                guard,
                 then_block,
                 else_block,
                 ..
             } => {
                 self.reads(cond, &p);
+                if let Some(g) = guard {
+                    self.reads(g, &p);
+                }
                 let t = self.block(then_block, p.clone(), in_loop);
                 let e = match else_block {
                     Some(eb) => self.block(eb, p, in_loop),

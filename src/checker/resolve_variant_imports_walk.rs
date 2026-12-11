@@ -339,12 +339,14 @@ pub(super) fn rstmt(s: Stmt, m: &VarMap) -> Stmt {
         Stmt::If {
             cond,
             bind,
+            guard,
             then_block,
             else_block,
             span,
         } => Stmt::If {
             cond: rexpr(cond, m),
             bind,
+            guard: guard.map(|g| rexpr(g, m)),
             then_block: rblock(then_block, m),
             else_block: else_block.map(|b| rblock(b, m)),
             span,

@@ -102,6 +102,7 @@ impl Checker {
             Stmt::If {
                 cond,
                 bind,
+                guard,
                 then_block,
                 else_block,
                 span,
@@ -123,7 +124,23 @@ impl Checker {
                     };
                     self.push_scope();
                     self.declare(name, inner, *span);
-                    self.check_block(then_block);
+                    match guard {
+                        // `if (var name = cond when g)`: `g` reads the binding and must be `bool`;
+                        // the then-block sees what `g` implies when true. The else-block (below)
+                        // runs when the bind fails or `g` is false, outside the binding's scope.
+                        Some(g) => {
+                            let gt = self.check_expr(g);
+                            if !self.ty_assignable(&gt, &Ty::Bool) {
+                                self.err(
+                                    *span,
+                                    format!("`if` condition must be `bool`, found `{gt}`"),
+                                );
+                            }
+                            let then_narrow = self.narrow_from_condition(g, true);
+                            self.check_block_narrowed(then_block, &then_narrow, *span);
+                        }
+                        None => self.check_block(then_block),
+                    }
                     self.pop_scope();
                 } else {
                     if !self.ty_assignable(&c, &Ty::Bool) {

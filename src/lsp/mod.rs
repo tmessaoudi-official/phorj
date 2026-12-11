@@ -44,6 +44,8 @@ mod tests_deprecated;
 #[cfg(test)]
 mod tests_hover_tuples;
 #[cfg(test)]
+mod tests_if_let_guard;
+#[cfg(test)]
 mod tests_keyword_members;
 #[cfg(test)]
 mod tests_signature;

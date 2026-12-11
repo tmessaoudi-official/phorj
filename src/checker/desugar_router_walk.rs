@@ -262,12 +262,14 @@ pub(super) fn rstmt(s: Stmt, r: &[Route]) -> Stmt {
         Stmt::If {
             cond,
             bind,
+            guard,
             then_block,
             else_block,
             span,
         } => Stmt::If {
             cond: rexpr(cond, r),
             bind,
+            guard: guard.map(|g| rexpr(g, r)),
             then_block: rblock(then_block, r),
             else_block: else_block.map(|b| rblock(b, r)),
             span,

@@ -46,14 +46,12 @@ impl Printer<'_> {
             Stmt::If {
                 cond,
                 bind,
+                guard,
                 then_block,
                 else_block,
                 ..
             } => {
-                let c = match bind {
-                    Some(name) => format!("var {name} = {}", self.expr(cond)?),
-                    None => self.expr(cond)?,
-                };
+                let c = self.if_head(cond, bind.as_deref(), guard.as_ref())?;
                 let mut out = format!("if ({c}) {{ {} }}", self.inline_block(then_block)?);
                 if let Some(eb) = else_block {
                     out.push_str(&format!(" else {{ {} }}", self.inline_block(eb)?));

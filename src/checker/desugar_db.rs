@@ -1534,6 +1534,7 @@ impl Connection<'_> {
         Stmt::If {
             cond,
             bind: None,
+            guard: None,
             then_block: vec![throw],
             else_block: None,
             span: if_span,
@@ -1713,6 +1714,7 @@ impl Connection<'_> {
                         out.push(Stmt::If {
                             cond,
                             bind: None,
+                            guard: None,
                             then_block: ifb,
                             else_block: None,
                             span: if_span,
@@ -1760,6 +1762,7 @@ impl Connection<'_> {
                         out.push(Stmt::If {
                             cond,
                             bind: None,
+                            guard: None,
                             then_block: ifb,
                             else_block: None,
                             span: if_span,
@@ -1848,6 +1851,7 @@ impl Connection<'_> {
                     out.push(Stmt::If {
                         cond,
                         bind: None,
+                        guard: None,
                         then_block: ifb,
                         else_block: None,
                         span: if_span,
@@ -2251,6 +2255,7 @@ impl Connection<'_> {
         body.push(Stmt::If {
             cond: eq,
             bind: None,
+            guard: None,
             then_block: vec![null_ret],
             else_block: None,
             span: if0_span,
@@ -2278,6 +2283,7 @@ impl Connection<'_> {
         body.push(Stmt::If {
             cond: gt,
             bind: None,
+            guard: None,
             then_block: vec![throw],
             else_block: None,
             span: if1_span,
@@ -2895,12 +2901,14 @@ impl Connection<'_> {
             Stmt::If {
                 cond,
                 bind,
+                guard,
                 then_block,
                 else_block,
                 span,
             } => Stmt::If {
                 cond: self.rexpr(cond),
                 bind,
+                guard: guard.map(|g| self.rexpr(g)),
                 then_block: self.rblock(then_block),
                 else_block: else_block.map(|b| self.rblock(b)),
                 span,

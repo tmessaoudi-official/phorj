@@ -228,6 +228,25 @@ on the VM and `D::__phorj_ctorbody_A` on the tree-walker, above `D::new` (before
 `A->__phorj_ctorbody_A(0)` [Verified: probe p5, 2026-12-07]. Owner: plan row 9 (the craftsmanship batch), with
 DISASSEMBLE-OVERLOAD-ORDER.
 
+## WHILE-LET-FORMAT-EXPANDS — `phg format` rewrites a while-let into its desugar (found 2026-12-09)
+
+`phg format` turns `while (var x = next() when x > 0) { … }` into
+`while (true) { if (var x = next() when x > 0) { … } else { break; } }`. The program behaves the same, but the user's
+source changes shape and the sugar is gone: the parser desugars a while-let into that loop and `Stmt::While` keeps no
+binding, so the printer cannot tell the two apart. The corpus-wide format of 2026-07-03 ("purge -> from the .phg
+corpus") already rewrote the while-let examples in `examples/guide/loops.phg` this way. Its if-let twin had the same
+cause and is fixed (IFLET-GUARD-EXPONENTIAL, 2026-12-09: the guard became a field of the if node). Fix: keep the
+binding on the loop node the same way, then restore the examples. Queue row WHILE-LET-FORMAT-EXPANDS (P2, proposed).
+
+## FIXED — IFLET-GUARD-EXPONENTIAL — a guarded `else if` chain grew exponentially at compile time (found 2026-12-09, fixed 2026-12-09)
+
+Security (compile-time memory exhaustion from an ordinary program). The parser rewrote `if (var x = e when g) A else B`
+into `if (var x = e) { if (g) A else B } else B`, copying `B`. In an `else if` chain each link's `B` is the rest of the
+chain, so the tree doubled at every link: 16 links (a 52-line file) took 1.6 s and 800 MB to check on the pre-fix
+release binary, and each further link doubles it. `phg format` printed that expansion back, deleting the `when` and
+writing the else body twice. The guard is now the if-let node's own `guard` field, evaluated once after the bind with
+`x` in scope, and lowered once per leg; 200 links check in 0.03 s and 26 MB.
+
 ## FIXED — DISASSEMBLE-OVERLOAD-ORDER — `phg disassemble` numbers overload sets nondeterministically (found 2026-10-26, fixed 2026-12-09)
 
 Running `phg disassemble examples/guide/overloading.phg` six times on one binary gave four different listings: the
@@ -3218,11 +3237,13 @@ not a panic:
 
 ## Pattern cluster (M-RT S5.1 / S5.2) — deferred refinements
 - **Match-arm guards ship** (`pat when <cond> => …`, contextual `when`, byte-identical, no new `Op`).
-  **if-let `when` guards ship** (S5.3 — `if (var u = opt when u.active) { … } else { … }`, desugared to
-  a nested `if (guard)` in the bound then-scope, the else shared by bind-fail and guard-false) and
-  **while-let `when` guards ship** (S2.4 — `while (var x = opt when g) { … }`, desugared so a false
-  guard `break`s the loop). Both are pure parser desugars (no `Stmt::If.guard` field, no backend
-  change), byte-identical interp ≡ VM≡real PHP.
+  **if-let `when` guards ship** (S5.3 — `if (var u = opt when u.active) { … } else { … }`: the guard is
+  the if-let node's own `guard` field, evaluated once after the bind with `u` in scope; the else runs on
+  bind-fail and guard-false alike) and **while-let `when` guards ship** (S2.4 — `while (var x = opt
+  when g) { … }`, desugared to `while (true) { if (var x = opt when g) { … } else { break; } }`).
+  Byte-identical interp ≡ VM ≡ real PHP. (Until 2026-12-09 the if-let guard was a parser desugar that
+  copied the else-block, which made a guarded `else if` chain grow exponentially and made `phg format`
+  write the expansion back: IFLET-GUARD-EXPONENTIAL, fixed.)
 - **Struct destructuring ships** (S5.2: shorthand `Point { x, y }`, rename `Point { x: px }`, full
   nesting, plus nested type patterns in variant payloads `W(Circle c)`). Deferred corners:
   (1) a struct pattern reads instance fields by name, so it assumes **initialized fields** — fine for

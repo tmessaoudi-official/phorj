@@ -31,9 +31,14 @@ pub enum Stmt {
     ///
     /// `bind` is `Some(name)` for the `if (var name = cond)` form (M3 S2.4): `cond` is the optional
     /// scrutinee, and `name` is smart-cast to the non-optional inner `T` inside `then_block` only.
+    ///
+    /// `guard` is `Some(g)` for `if (var name = cond when g)` (S5.3), and only with a `bind`: `g` is
+    /// evaluated once, after a successful bind, with `name` in scope; the then-block runs when the
+    /// bind succeeds and `g` holds, the else-block otherwise (outside the binding's scope).
     If {
         cond: Expr,
         bind: Option<String>,
+        guard: Option<Expr>,
         then_block: Vec<Stmt>,
         else_block: Option<Vec<Stmt>>,
         span: Span,

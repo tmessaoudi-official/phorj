@@ -347,12 +347,14 @@ pub(super) fn rstmt(s: &Stmt, params: &Params) -> Stmt {
         Stmt::If {
             cond,
             bind,
+            guard,
             then_block,
             else_block,
             span,
         } => Stmt::If {
             cond: rexpr(cond, params),
             bind: bind.clone(),
+            guard: guard.as_ref().map(|g| rexpr(g, params)),
             then_block: then_block.iter().map(|s| rstmt(s, params)).collect(),
             else_block: else_block
                 .as_ref()

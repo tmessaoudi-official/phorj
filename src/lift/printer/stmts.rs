@@ -35,10 +35,17 @@ impl Printer {
             Stmt::If {
                 cond,
                 bind,
+                guard,
                 then_block,
                 else_block,
                 ..
-            } => self.if_stmt(cond, bind.as_deref(), then_block, else_block.as_deref()),
+            } => self.if_stmt(
+                cond,
+                bind.as_deref(),
+                guard.as_ref(),
+                then_block,
+                else_block.as_deref(),
+            ),
             Stmt::While {
                 cond,
                 body,
@@ -207,17 +214,31 @@ impl Printer {
         Ok(())
     }
 
+    /// The inside of an `if (…)` head: the condition, or `var name = cond [when guard]`.
+    fn if_head(
+        &self,
+        cond: &Expr,
+        bind: Option<&str>,
+        guard: Option<&Expr>,
+    ) -> Result<String, String> {
+        Ok(match (bind, guard) {
+            (Some(name), Some(g)) => {
+                format!("var {name} = {} when {}", self.expr(cond)?, self.expr(g)?)
+            }
+            (Some(name), None) => format!("var {name} = {}", self.expr(cond)?),
+            (None, _) => self.expr(cond)?,
+        })
+    }
+
     pub(super) fn if_stmt(
         &mut self,
         cond: &Expr,
         bind: Option<&str>,
+        guard: Option<&Expr>,
         then_block: &[Stmt],
         else_block: Option<&[Stmt]>,
     ) -> Result<(), String> {
-        let cond_s = match bind {
-            Some(name) => format!("var {name} = {}", self.expr(cond)?),
-            None => self.expr(cond)?,
-        };
+        let cond_s = self.if_head(cond, bind, guard)?;
         self.line(&format!("if ({cond_s}) {{"));
         self.indent += 1;
         for s in then_block {
@@ -231,15 +252,13 @@ impl Printer {
                 [Stmt::If {
                     cond,
                     bind,
+                    guard,
                     then_block,
                     else_block,
                     ..
                 }],
             ) => {
-                let cond_s = match bind {
-                    Some(name) => format!("var {name} = {}", self.expr(cond)?),
-                    None => self.expr(cond)?,
-                };
+                let cond_s = self.if_head(cond, bind.as_deref(), guard.as_ref())?;
                 self.line(&format!("}} else if ({cond_s}) {{"));
                 self.indent += 1;
                 for s in then_block {
@@ -270,15 +289,13 @@ impl Printer {
                 [Stmt::If {
                     cond,
                     bind,
+                    guard,
                     then_block,
                     else_block,
                     ..
                 }],
             ) => {
-                let cond_s = match bind {
-                    Some(name) => format!("var {name} = {}", self.expr(cond)?),
-                    None => self.expr(cond)?,
-                };
+                let cond_s = self.if_head(cond, bind.as_deref(), guard.as_ref())?;
                 self.line(&format!("}} else if ({cond_s}) {{"));
                 self.indent += 1;
                 for s in then_block {

@@ -179,6 +179,7 @@ pub(super) fn collect_free_stmt(
         Stmt::If {
             cond,
             bind,
+            guard,
             then_block,
             else_block,
             ..
@@ -187,6 +188,10 @@ pub(super) fn collect_free_stmt(
             let mut then_bound = bound.clone();
             if let Some(name) = bind {
                 then_bound.insert(name.clone());
+            }
+            // The guard reads the binding, like the then-block.
+            if let Some(g) = guard {
+                collect_free_expr(g, &mut then_bound, found);
             }
             collect_free_block(then_block, &mut then_bound, found);
             if let Some(eb) = else_block {
@@ -366,11 +371,13 @@ pub fn lambda_uses_this(body: &LambdaBody) -> bool {
             Stmt::Return { value, .. } => value.as_ref().is_some_and(in_expr),
             Stmt::If {
                 cond,
+                guard,
                 then_block,
                 else_block,
                 ..
             } => {
                 in_expr(cond)
+                    || guard.as_ref().is_some_and(in_expr)
                     || in_stmts(then_block)
                     || else_block.as_ref().is_some_and(|eb| in_stmts(eb))
             }
@@ -533,11 +540,13 @@ fn in_stmts(stmts: &[Stmt], pred: &dyn Fn(&Expr) -> bool) -> bool {
         Stmt::Return { value, .. } => value.as_ref().is_some_and(|x| in_expr(x, pred)),
         Stmt::If {
             cond,
+            guard,
             then_block,
             else_block,
             ..
         } => {
             in_expr(cond, pred)
+                || guard.as_ref().is_some_and(|g| in_expr(g, pred))
                 || in_stmts(then_block, pred)
                 || else_block.as_ref().is_some_and(|eb| in_stmts(eb, pred))
         }

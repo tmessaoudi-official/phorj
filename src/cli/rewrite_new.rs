@@ -112,11 +112,15 @@ impl Walker<'_> {
             }
             Stmt::If {
                 cond,
+                guard,
                 then_block,
                 else_block,
                 ..
             } => {
                 self.expr(cond);
+                if let Some(g) = guard {
+                    self.expr(g);
+                }
                 self.block(then_block);
                 if let Some(b) = else_block {
                     self.block(b);

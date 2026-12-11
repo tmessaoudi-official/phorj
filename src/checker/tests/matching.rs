@@ -295,7 +295,7 @@ fn if_let_when_guard() {
     );
     assert!(errors_of(&ok).is_empty(), "{:?}", errors_of(&ok));
 
-    // A non-boolean guard is rejected (it becomes the desugared nested `if`'s condition).
+    // A non-boolean guard is rejected with the `if`-condition message.
     let bad = format!(
         "{U} function f(User? o) -> int {{ if (var u = o when u.name) {{ return u.age; }} return 0; }}"
     );

@@ -140,11 +140,15 @@ fn qs(s: &mut Stmt, ctx: &Ctx) {
         }
         Stmt::If {
             cond,
+            guard,
             then_block,
             else_block,
             ..
         } => {
             qe(cond, ctx);
+            if let Some(g) = guard {
+                qe(g, ctx);
+            }
             qblock(then_block, ctx);
             if let Some(b) = else_block {
                 qblock(b, ctx);

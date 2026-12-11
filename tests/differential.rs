@@ -7186,7 +7186,7 @@ function originSum(Line l) -> int {
 
 /// Pattern cluster S5.3 — if-let `when` guard. `if (var u = e when g)` binds an optional and tests a
 /// condition on the binding in one header; the then-branch runs only when the bind succeeds AND the
-/// guard holds. Parser-desugared to a nested `if` (no new `Op`). interp ≡ VM ≡ real PHP.
+/// guard holds. The guard is the if-let's `guard` field (no new `Op`). interp ≡ VM ≡ real PHP.
 #[test]
 fn if_let_when_guard_byte_identical() {
     agree_out_php(
@@ -12640,5 +12640,60 @@ function f5(decimal d): decimal { return ((2 - d) * 4) + (1 + d) * 2; }
 "#,
         "7.50\n-1.25\n6.6\n-0.75\n7.50\n3.25\ntrue true true\n2.50 -2.50\n8.50\n",
         "int_left_decimal_operand",
+    );
+}
+
+/// IFLET-GUARD-EXPONENTIAL — an if-let `when` guard is the node's own `guard`, so every pass that
+/// rewrites or checks a condition must reach it: `new`, a pipe, an enum variant, `x + 1` typed from the
+/// binding (Invariant 7), two `??` scratch slots (Invariant 8), a guarded `else if`, and a guard that
+/// throws inside `try` (the binding's scope is left before the catch runs).
+#[test]
+fn if_let_guard_is_reached_by_every_pass() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+enum Level { Low, High }
+class FaultError implements Error { constructor(public string msg) {} }
+class Box { constructor(public int n) {} }
+function twice(int v): int { return v * 2; }
+function level(int v): Level { if (v > 10) { return new Level.High(); } return new Level.Low(); }
+function look(int k): int? { if (k > 0) { return k; } return null; }
+function opt(int k): int? { if (k > 100) { return k; } return null; }
+function classify(int k): string {
+    if (var x = look(k) when new Box(x).n + 1 > 3 && (x |> twice) < 40 && level(x) == new Level.High()) {
+        return "high {x + 1}";
+    } else if (var y = look(k) when (opt(y) ?? 0) + (opt(y + 1) ?? y) > 4) {
+        return "mid {y + 1}";
+    } else {
+        return "none";
+    }
+}
+function boom(int k): bool throws FaultError {
+    if (k == 7) { throw new FaultError("guard fault"); }
+    return true;
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine(classify(15));
+    Output.printLine(classify(5));
+    Output.printLine(classify(2));
+    Output.printLine(classify(0));
+    int outer = 41;
+    try {
+        if (var z = look(7) when boom(z)) {
+            Output.printLine("taken {z}");
+        } else {
+            Output.printLine("else");
+        }
+    } catch (FaultError e) {
+        Output.printLine("caught {e.msg}");
+    }
+    Output.printLine("outer {outer + 1}");
+}
+"#,
+        "high 16\nmid 6\nnone\nnone\ncaught guard fault\nouter 42\n",
+        "if_let_guard_every_pass",
     );
 }

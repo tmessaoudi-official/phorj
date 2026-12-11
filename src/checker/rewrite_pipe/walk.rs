@@ -87,11 +87,15 @@ fn vstmt(s: &mut Stmt, pre: bool, f: &mut impl FnMut(&mut Expr)) {
         }
         Stmt::If {
             cond,
+            guard,
             then_block,
             else_block,
             ..
         } => {
             vexpr(cond, pre, f);
+            if let Some(g) = guard {
+                vexpr(g, pre, f);
+            }
             vblock(then_block, pre, f);
             if let Some(b) = else_block {
                 vblock(b, pre, f);

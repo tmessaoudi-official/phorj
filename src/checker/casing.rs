@@ -155,11 +155,15 @@ impl Checker {
             }
             Stmt::If {
                 cond,
+                guard,
                 then_block,
                 else_block,
                 ..
             } => {
                 self.check_expr_casing(cond);
+                if let Some(g) = guard {
+                    self.check_expr_casing(g);
+                }
                 for st in then_block {
                     self.check_stmt_casing(st);
                 }

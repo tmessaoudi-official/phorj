@@ -115,11 +115,15 @@ fn push_stmt_exprs<'a>(stmts: &'a [Stmt], out: &mut Vec<&'a Expr>) {
             }
             Stmt::If {
                 cond,
+                guard,
                 then_block,
                 else_block,
                 ..
             } => {
                 out.push(cond);
+                if let Some(g) = guard {
+                    out.push(g);
+                }
                 push_stmt_exprs(then_block, out);
                 if let Some(b) = else_block {
                     push_stmt_exprs(b, out);

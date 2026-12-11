@@ -7,6 +7,7 @@ mod execution;
 mod explain_coverage;
 mod explain_ratchet;
 mod foreach;
+mod if_let_guard;
 mod imports_sugar;
 mod prelude_spans;
 mod role_mismatch;

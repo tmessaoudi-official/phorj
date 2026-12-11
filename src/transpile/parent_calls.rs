@@ -51,11 +51,15 @@ fn pc_stmt(s: &Stmt, out: &mut Vec<(Option<String>, String)>) {
         }
         Stmt::If {
             cond,
+            guard,
             then_block,
             else_block,
             ..
         } => {
             pc_expr(cond, out);
+            if let Some(g) = guard {
+                pc_expr(g, out);
+            }
             pc_block(then_block, out);
             if let Some(b) = else_block {
                 pc_block(b, out);

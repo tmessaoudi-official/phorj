@@ -131,24 +131,39 @@ impl<'c> Interp<'c> {
             Stmt::If {
                 cond,
                 bind,
+                guard,
                 then_block,
                 else_block,
                 ..
             } => {
                 if let Some(name) = bind {
-                    // `if (var name = cond)`: evaluate the optional; run the then-block with `name`
-                    // bound to the (non-null) value only when present, else the else-block.
+                    // `if (var name = cond [when g])`: evaluate the optional; run the then-block with
+                    // `name` bound to the (non-null) value only when present and `g` holds, else the
+                    // else-block, outside the binding's scope.
                     let v = self.eval(cond)?;
-                    if !matches!(v, Value::Null) {
+                    let taken = if matches!(v, Value::Null) {
+                        Ok(false)
+                    } else {
                         self.frame.push_scope();
                         self.frame.declare(name, v);
-                        let r = self.exec_stmts(then_block);
+                        let pass = match guard {
+                            Some(g) => self.eval(g).and_then(|b| as_bool(&b)),
+                            None => Ok(true),
+                        };
+                        let r = match pass {
+                            Ok(true) => self.exec_stmts(then_block).map(|()| true),
+                            other => other,
+                        };
+                        // Popped before the else-block runs or a fault propagates.
                         self.frame.pop_scope();
                         r
-                    } else if let Some(eb) = else_block {
-                        self.exec_scoped(eb)
-                    } else {
-                        Ok(())
+                    };
+                    match taken {
+                        Ok(false) => match else_block {
+                            Some(eb) => self.exec_scoped(eb),
+                            None => Ok(()),
+                        },
+                        other => other.map(|_| ()),
                     }
                 } else if as_bool(&self.eval(cond)?)? {
                     self.exec_scoped(then_block)

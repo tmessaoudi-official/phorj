@@ -131,12 +131,14 @@ pub fn expand_aliases(program: &Program) -> Program {
             Stmt::If {
                 cond,
                 bind,
+                guard,
                 then_block,
                 else_block,
                 span,
             } => Stmt::If {
                 cond: cond.clone(),
                 bind: bind.clone(),
+                guard: guard.clone(),
                 then_block: then_block.iter().map(|s| rstmt(s, a)).collect(),
                 else_block: else_block
                     .as_ref()

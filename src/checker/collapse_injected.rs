@@ -136,12 +136,14 @@ pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
             Stmt::If {
                 cond,
                 bind,
+                guard,
                 then_block,
                 else_block,
                 span,
             } => Stmt::If {
                 cond: cond.clone(),
                 bind: bind.clone(),
+                guard: guard.clone(),
                 then_block: then_block.iter().map(rstmt).collect(),
                 else_block: else_block.as_ref().map(|b| b.iter().map(rstmt).collect()),
                 span: *span,

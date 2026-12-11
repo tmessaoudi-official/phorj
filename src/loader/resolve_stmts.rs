@@ -44,12 +44,14 @@ pub(super) fn resolve_stmt(stmt: Stmt, ctx: &ResolveCtx) -> Stmt {
         Stmt::If {
             cond,
             bind,
+            guard,
             then_block,
             else_block,
             span,
         } => Stmt::If {
             cond: resolve_expr(cond, ctx),
             bind,
+            guard: guard.map(|g| resolve_expr(g, ctx)),
             then_block: resolve_block(then_block, ctx),
             else_block: else_block.map(|b| resolve_block(b, ctx)),
             span,

@@ -144,24 +144,31 @@ impl Transpiler {
             Stmt::If {
                 cond,
                 bind,
+                guard,
                 then_block,
                 else_block,
                 ..
             } => {
                 let c = self.emit_expr(cond)?;
-                // `if (var x = opt)` → PHP `if (($x = <scrutinee>) !== null)`: the assignment-in-
-                // condition binds `$x` and the `!== null` test mirrors the optional narrowing.
-                match bind {
-                    Some(name) => self.line(&format!("if ((${name} = {c}) !== null) {{")),
-                    None => self.line(&format!("if ({c}) {{")),
-                }
-                self.indent += 1;
                 self.push_scope();
                 if let Some(name) = bind {
                     self.declare(name);
                     // UNTYPED-CHECKED-OPERAND: `if (var x = opt)` binds the non-null payload.
                     self.declare_kind(name, self.operand_kind(cond));
                 }
+                // `if (var x = opt)` → PHP `if (($x = <scrutinee>) !== null)`: the assignment-in-
+                // condition binds `$x` and the `!== null` test mirrors the optional narrowing. A
+                // `when g` guard is a second conjunct, `&& (g)`, emitted after `$x` is declared so it
+                // reads the binding; `&&` evaluates it only once the bind succeeded.
+                match (bind, guard) {
+                    (Some(name), Some(g)) => {
+                        let g = self.emit_expr(g)?;
+                        self.line(&format!("if ((${name} = {c}) !== null && ({g})) {{"));
+                    }
+                    (Some(name), None) => self.line(&format!("if ((${name} = {c}) !== null) {{")),
+                    (None, _) => self.line(&format!("if ({c}) {{")),
+                }
+                self.indent += 1;
                 for st in then_block {
                     self.emit_stmt(st)?;
                 }
