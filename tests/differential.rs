@@ -13176,3 +13176,36 @@ function main(): void {{ List<int> xs = [1, 2]; string a = toString(1) + Convers
         assert!(err.contains("cannot convert `List<int>`"), "{pipe}: {err}");
     }
 }
+
+/// A `<T: Interface>` bound on a generic method, class or UFCS-called function is enforced at check:
+/// a non-conforming type argument used to check clean and then fail at run time on every leg.
+#[test]
+fn a_bound_on_a_generic_method_or_class_is_checked_where_it_binds() {
+    let decls = "import Core.Output;
+interface Named { function name(): string; }
+class Cat implements Named { public function name(): string { return \"tom\"; } }
+class Dog { public function bark(): string { return \"woof\"; } }
+class G { public function greet<T: Named>(T x): string { return \"hi \" + x.name(); } }
+class Box<T: Named> { constructor(public T v) {} public function show(): string { return this.v.name(); } }
+function wave<T: Named>(T x): string { return \"wave \" + x.name(); }
+#[Entry(kind: EntryKind.Cli)]
+";
+    for body in [
+        "Output.printLine(new G().greet(new Dog()));",
+        "Output.printLine(new Box(new Dog()).show());",
+        "Output.printLine(new Dog().wave());",
+    ] {
+        let err = cmd_run(&with_pkg(&format!(
+            "{decls}function main(): void {{ {body} }}"
+        )))
+        .expect_err("a non-conforming type argument must not check");
+        assert!(err.contains("does not satisfy the bound"), "{body}: {err}");
+    }
+    agree_out_php(
+        &format!(
+            "{decls}function main(): void {{ Output.printLine(new G().greet(new Cat()) + \" \" + new Box(new Cat()).show() + \" \" + new Cat().wave()); }}"
+        ),
+        "hi tom tom wave tom\n",
+        "bound_method_class_ufcs",
+    );
+}

@@ -170,13 +170,16 @@ impl Checker {
             });
         // DEC-208 slice A: ordered type-parameter names of a lone static method signature (for
         // turbofish seeding).
-        let method_tps: Vec<String> = self
+        let (method_tps, mut method_bounds): (Vec<String>, Vec<(String, String)>) = self
             .classes
             .get(cls)
             .and_then(|i| i.methods.get(name))
             .filter(|v| v.len() == 1)
-            .map(|v| v[0].type_params.clone())
+            .map(|v| (v[0].type_params.clone(), v[0].type_param_bounds.clone()))
             .unwrap_or_default();
+        // A static of a generic class binds the class's own `T` at the call (no instance carries it),
+        // so the class's DEC-211 bounds hold there too.
+        method_bounds.extend(self.type_decl_bounds.get(cls).cloned().unwrap_or_default());
         let Some(sigs) = sigs else {
             for a in args {
                 self.check_expr(a);
@@ -207,7 +210,16 @@ impl Checker {
             .get(cls)
             .and_then(|i| i.method_vis.get(name).cloned());
         self.enforce_member_vis(v, name, span, false);
-        self.check_method_sigs(name, &sigs, &method_tps, Some(callee), args, tf, span)
+        self.check_method_sigs(
+            name,
+            &sigs,
+            &method_tps,
+            &method_bounds,
+            Some(callee),
+            args,
+            tf,
+            span,
+        )
     }
 
     /// UFCS fallback (Slice 6, `docs/plans/2026-06-25-overnight-design-forks-review.plan.md` F-001):

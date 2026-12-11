@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a generic method's or class's type-parameter bound is checked
+
+A `<T: Interface>` bound was enforced only when a generic free function was called directly. A generic method (instance, static, through `this`, `?.`, a turbofish, an intersection receiver or a defaulted parameter), a bounded free function called by UFCS (`x.f()`), the construction of a bounded generic class or enum, and a static of a bounded generic class all type-checked with a type that does not implement the bound, then failed at run time on every leg (`no method`, `Call to undefined method`, or a VM compile error). Each now reports `E-BOUND-NOT-SATISFIED` where the type argument is bound, as a free function's call does. A non-conforming type that is only written, never constructed, still checks: PENDING DEC-699.
+
 ### Fixed — `Conversion.toString` takes what interpolation takes, by every route
 
 `Conversion.toString(x)` checked clean for any `x`: a list, map, set, tuple, `bytes`, optional, function or type

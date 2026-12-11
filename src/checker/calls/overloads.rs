@@ -300,6 +300,7 @@ impl Checker {
         name: &str,
         applied: &[MethodSig],
         type_params: &[String],
+        bounds: &[(String, String)],
         callee: Option<&crate::ast::Expr>,
         args: &[crate::ast::Expr],
         tf: &[Ty],
@@ -330,8 +331,8 @@ impl Checker {
                 return ret.clone();
             }
             return if params.iter().any(ty_has_param) || ty_has_param(ret) {
-                // Bounds on an OVERLOADED generic function are a documented deferral (the `applied`
-                // tuples don't carry them); the common non-overloaded path (core.rs) enforces them.
+                // A generic method is single-overload, so its DEC-211 bounds (`bounds`, read by the
+                // caller from the lone signature) are enforced exactly as a free function's are.
                 // DEC-208 slice A: a generic method accepts turbofish (`obj.queryInto<User>()`),
                 // consumed by `check_generic_call` to pre-seed the substitution.
                 // DEC-249: a generic method may still have NON-generic defaulted trailing params
@@ -354,7 +355,7 @@ impl Checker {
                         type_params,
                         params,
                         ret,
-                        &[],
+                        bounds,
                         tf,
                         &full,
                         span,
@@ -380,7 +381,7 @@ impl Checker {
                     }
                     return ret_ty;
                 }
-                self.check_generic_call(name, type_params, params, ret, &[], tf, args, span)
+                self.check_generic_call(name, type_params, params, ret, bounds, tf, args, span)
             } else {
                 self.reject_turbofish(tf, name, span);
                 // DEC-297: a named/positional-mixed METHOD call is front-normalized to positional
@@ -602,10 +603,39 @@ impl Checker {
         if !ok {
             return Ty::Error;
         }
-        // DEC-211: enforce each type-parameter bound against the concrete type the arguments bound it
-        // to (θ). This is the soundness guarantee behind the def-site's bounded-`T` member resolution:
-        // once `T` is fixed to a concrete `X`, `X` must implement the bound interface, so the bound's
-        // methods (resolved at the definition site) genuinely exist on `X` after erasure.
+        self.enforce_bounds(bounds, &theta, span);
+        apply_subst(ret, &theta)
+    }
+
+    /// A generic class or enum construction: check the type arguments it ends with (after inference
+    /// and any expected-type fill) against the type's declared DEC-211 bounds.
+    pub(in crate::checker) fn enforce_type_bounds(
+        &mut self,
+        ty: &str,
+        type_params: &[String],
+        inst_args: &[Ty],
+        span: Span,
+    ) {
+        if let Some(bounds) = self.type_decl_bounds.get(ty).cloned() {
+            let bound: HashMap<String, Ty> = type_params
+                .iter()
+                .cloned()
+                .zip(inst_args.iter().cloned())
+                .collect();
+            self.enforce_bounds(&bounds, &bound, span);
+        }
+    }
+
+    /// DEC-211: enforce each type-parameter bound against the concrete type its call or construction
+    /// bound it to (θ). This is the soundness guarantee behind the def-site's bounded-`T` member
+    /// resolution: once `T` is fixed to a concrete `X`, `X` must implement the bound interface, so the
+    /// bound's methods (resolved at the definition site) genuinely exist on `X` after erasure.
+    pub(in crate::checker) fn enforce_bounds(
+        &mut self,
+        bounds: &[(String, String)],
+        theta: &HashMap<String, Ty>,
+        span: Span,
+    ) {
         for (p, iface) in bounds {
             if let Some(concrete) = theta.get(p) {
                 let want = Ty::Named(iface.clone(), Vec::new());
@@ -621,6 +651,5 @@ impl Checker {
                 }
             }
         }
-        apply_subst(ret, &theta)
     }
 }

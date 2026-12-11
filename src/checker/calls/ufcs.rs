@@ -58,8 +58,15 @@ impl Checker {
                 if self.ufcs_private_violation(name, sig.private_window, call_span) {
                     return Some(Ty::Error);
                 }
-                let ret =
-                    self.check_ufcs_call(name, &sig.params, &sig.ret, recv_ty, args, call_span);
+                let ret = self.check_ufcs_call(
+                    name,
+                    &sig.params,
+                    &sig.ret,
+                    &sig.type_param_bounds,
+                    recv_ty,
+                    args,
+                    call_span,
+                );
                 return Some(self.finish_ufcs(
                     UfcsSite {
                         span: call_span,
@@ -151,7 +158,8 @@ impl Checker {
                     Some("for a class with a `#[ToString]` method write `Conversion.toString(x)` or `\"{x}\"`; convert each element of a collection; unwrap an optional first".into()),
                 );
             }
-            let ret = self.check_ufcs_call(&label, &n.params, &n.ret, recv_ty, args, call_span);
+            let ret =
+                self.check_ufcs_call(&label, &n.params, &n.ret, &[], recv_ty, args, call_span);
             return Some(self.finish_ufcs(
                 UfcsSite {
                     span: call_span,
@@ -192,11 +200,13 @@ impl Checker {
     /// receiver *and* the arguments and applies it to the return type — exactly [`Self::check_generic_call`]
     /// with a prepended receiver; a monomorphic candidate validates each argument by assignability.
     /// The caller guarantees `params.len() == args.len() + 1`.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::checker) fn check_ufcs_call(
         &mut self,
         label: &str,
         params: &[Ty],
         ret: &Ty,
+        bounds: &[(String, String)],
         recv_ty: &Ty,
         args: &[crate::ast::Expr],
         span: Span,
@@ -231,6 +241,7 @@ impl Checker {
                     format!("`{label}` argument expects `{want}`, found `{at}`")
                 });
             }
+            self.enforce_bounds(bounds, &theta, span);
             apply_subst(ret, &theta)
         } else {
             for (param, arg) in params[1..].iter().zip(args) {

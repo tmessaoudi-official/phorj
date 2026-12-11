@@ -129,12 +129,12 @@ impl Checker {
                 // DEC-208 slice A: the method's ordered type-parameter names for turbofish
                 // seeding — a generic method is single-overload (overloaded generics are
                 // rejected at collection), so only a lone signature contributes names.
-                let method_tps: Vec<String> = self
+                let (method_tps, method_bounds): (Vec<String>, Vec<(String, String)>) = self
                     .classes
                     .get(&cls)
                     .and_then(|i| i.methods.get(name))
                     .filter(|v| v.len() == 1)
-                    .map(|v| v[0].type_params.clone())
+                    .map(|v| (v[0].type_params.clone(), v[0].type_param_bounds.clone()))
                     .unwrap_or_default();
                 let applied: Vec<MethodSig> = sigs
                     .iter()
@@ -148,7 +148,16 @@ impl Checker {
                         )
                     })
                     .collect();
-                self.check_method_sigs(name, &applied, &method_tps, fill_callee, args, tf, span)
+                self.check_method_sigs(
+                    name,
+                    &applied,
+                    &method_tps,
+                    &method_bounds,
+                    fill_callee,
+                    args,
+                    tf,
+                    span,
+                )
             }
             None => {
                 // UFCS fallback (Slice 6): `inst.f(args)` with no method `f` may be the free

@@ -63,10 +63,11 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-BOUND-NOT-SATISFIED" => {
             "E-BOUND-NOT-SATISFIED — a generic type argument does not satisfy its type-parameter bound.\n\n\
              A bounded type parameter `<T: Interface>` constrains `T` to types that implement\n\
-             the bound, so the function body may call the bound's methods on a `T` value. At a call site\n\
-             the argument types fix `T` to a concrete type — which must implement the bound, or the\n\
-             bound's methods would not exist on it after erasure. Make the type argument implement the\n\
-             bound interface, or relax/remove the bound. (Erased before any backend — the bound is a\n\
+             the bound, so the body may call the bound's methods on a `T` value. Wherever `T` is bound —\n\
+             a call to a generic function or method (UFCS included), the construction of a bounded generic\n\
+             class or enum, or a static call on one — the arguments fix `T` to a concrete type, which must\n\
+             implement the bound, or the bound's methods would not exist on it after erasure. Make the\n\
+             type argument implement the bound interface, or relax/remove the bound. (Erased before any backend — the bound is a\n\
              compile-time contract, like the parameter itself.)\n"
         }
         "E-MATCH-BARE-VARIANT" => {

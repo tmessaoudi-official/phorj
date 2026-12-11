@@ -624,6 +624,9 @@ pub struct Checker {
     /// Bounds of the generic *class* whose body is currently being checked (DEC-211), unioned into
     /// `active_type_param_bounds` for each method. Empty for free functions and non-generic classes.
     cur_class_type_param_bounds: Vec<(String, String)>,
+    /// Every generic class's and enum's DEC-211 bounds by type name, filled by `prebind_types`; a
+    /// construction checks the type arguments it ends with against them (`enforce_type_bounds`).
+    type_decl_bounds: HashMap<String, Vec<(String, String)>>,
     /// Return-type-overload classification (M-RT Slice C1), built by [`Self::finalize_overloads`]
     /// between collection and body-checking. Maps a free-function name whose overload set is a *pure
     /// return-overload set* (all members share identical parameter signatures, ≥2 distinct return

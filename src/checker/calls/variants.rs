@@ -179,6 +179,7 @@ impl Checker {
             }
             let failed = self.errors.len() > errs;
             let inst_args = self.class_inst_args(name, &type_params, &theta, failed, span);
+            self.enforce_type_bounds(name, &type_params, &inst_args, span);
             return Some(Ty::Named(name.to_string(), inst_args));
         }
         None
@@ -235,10 +236,11 @@ impl Checker {
                 format!("variant `{variant}` expects `{want}`, found `{at}`")
             });
         }
-        let inst_args = type_params
+        let inst_args: Vec<Ty> = type_params
             .iter()
             .map(|p| theta.get(p).cloned().unwrap_or(Ty::Error))
             .collect();
+        self.enforce_type_bounds(enum_name, type_params, &inst_args, span);
         Ty::Named(enum_name.to_string(), inst_args)
     }
 

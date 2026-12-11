@@ -34,7 +34,8 @@ impl Checker {
         let mut found: Option<Vec<MethodSig>> = None;
         // DEC-208 slice A: ordered type-parameter names of the resolved member method (for
         // turbofish seeding). Only a lone class-method signature contributes any.
-        let mut found_tps: Vec<String> = Vec::new();
+        let (mut found_tps, mut found_bounds): (Vec<String>, Vec<(String, String)>) =
+            (Vec::new(), Vec::new());
         for m in &members {
             if let Ty::Named(mn, margs) = m {
                 let sig = self
@@ -71,12 +72,12 @@ impl Checker {
                     if found.is_none() {
                         // Turbofish seeding stays first-declarer (a generic member method
                         // is single-overload by collection, so the merge can't grow it).
-                        found_tps = self
+                        (found_tps, found_bounds) = self
                             .classes
                             .get(mn)
                             .and_then(|info| info.methods.get(name))
                             .filter(|v| v.len() == 1)
-                            .map(|v| v[0].type_params.clone())
+                            .map(|v| (v[0].type_params.clone(), v[0].type_param_bounds.clone()))
                             .unwrap_or_default();
                     }
                     let theta = self.class_subst(mn, margs);
@@ -130,7 +131,16 @@ impl Checker {
                         }
                     }
                 }
-                self.check_method_sigs(name, &applied, &found_tps, fill_callee, args, tf, span)
+                self.check_method_sigs(
+                    name,
+                    &applied,
+                    &found_tps,
+                    &found_bounds,
+                    fill_callee,
+                    args,
+                    tf,
+                    span,
+                )
             }
             None => {
                 self.reject_turbofish(tf, name, span);

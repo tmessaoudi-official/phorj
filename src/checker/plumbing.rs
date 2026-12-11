@@ -73,6 +73,7 @@ impl Checker {
             active_type_param_bounds: Vec::new(),
             cur_class_type_params: Vec::new(),
             cur_class_type_param_bounds: Vec::new(),
+            type_decl_bounds: HashMap::new(),
             return_overload_sets: HashMap::new(),
             free_fn_decls: Vec::new(),
             overload_def_renames: HashMap::new(),

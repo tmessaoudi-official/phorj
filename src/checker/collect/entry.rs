@@ -60,6 +60,15 @@ impl Checker {
                 );
                 continue;
             }
+            let bounds = match item {
+                Item::Class(c) => &c.type_param_bounds[..],
+                Item::Enum(e) => &e.type_param_bounds[..],
+                _ => &[],
+            };
+            if !bounds.is_empty() {
+                self.type_decl_bounds
+                    .insert(name.to_string(), bounds.to_vec());
+            }
             match item {
                 Item::Enum(_) => {
                     self.enums.insert(
