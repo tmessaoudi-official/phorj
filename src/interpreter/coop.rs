@@ -16,7 +16,7 @@
 
 use super::*;
 use crate::green::coro::{CoroutineTask, TaskCoroutine, TaskYielder, YielderSuspend};
-use crate::green::exec::{run_end_phase, run_loop, Coop, Suspend, Task};
+use crate::green::exec::{exit_or_unit, run_end_phase, run_loop, Coop, Suspend, Task};
 use crate::green::sched::TaskId;
 use corosensei::Coroutine;
 use std::cell::RefCell;
@@ -222,22 +222,24 @@ pub fn run_cooperative_interp(
                 let ys = YielderSuspend::new(yielder);
                 let mut task = Interp::for_task(prog1.clone(), coop1, &ys);
                 task.statics = statics1;
-                super::run_shutdown_handler(&mut task, h);
-                (Ok(Value::Unit), std::mem::take(&mut task.out))
+                // A handler's `Runtime.exit(n)` goes back as the sentinel, so `run_end_phase`
+                // sees it as it sees a task the handler spawned that exits.
+                let exited = super::run_shutdown_handler(&mut task, h);
+                (exit_or_unit(exited), std::mem::take(&mut task.out))
             });
             Box::new(CoroutineTask::new(coro)) as Box<dyn Task>
         })
         .collect();
-    let tail = run_end_phase(&coop, handlers);
+    let (tail, exited) = run_end_phase(&coop, handlers);
     match ended {
         Ok(out) => {
             let exit = coop.borrow().results.get(&t0).map_or(0, exit_code_of);
-            Ok((out + &tail, exit))
+            Ok((out + &tail, exited.unwrap_or(exit)))
         }
         // `Runtime.exit(code)` in ANY task (DEC-238): `run_loop` stops at the first task that ends
         // in an error, so the exit is immediate, PHP's `exit()`, and it is a clean completion.
         Err((msg, out)) => match crate::chunk::exit_sentinel_code(&msg) {
-            Some(code) => Ok((out + &tail, code)),
+            Some(code) => Ok((out + &tail, exited.unwrap_or(code))),
             None => Err(Box::new((Diagnostic::runtime(msg), out + &tail))),
         },
     }

@@ -369,7 +369,7 @@ impl<'a> Vm<'a> {
             // it is a shutdown, so the handlers run before the output is handed back (DEC-204).
             Err(e) if crate::chunk::exit_sentinel_code(&e.message).is_some() => {
                 let code = crate::chunk::exit_sentinel_code(&e.message).expect("guarded");
-                self.run_shutdown_handlers();
+                let code = self.run_shutdown_handlers().unwrap_or(code);
                 return Ok((self.out, code, self.concat_in_place));
             }
             Err(e) => {
@@ -388,7 +388,7 @@ impl<'a> Vm<'a> {
         // DEC-204 / DEC-497 — the shutdown handlers run HERE, the VM twin of the interpreter's drain
         // in `run_program_main`: after `main`, while this Vm still owns both the call machinery and
         // the output buffer, so a cleanup message lands on the same stdout `main` was writing.
-        self.run_shutdown_handlers();
+        let exit = self.run_shutdown_handlers().unwrap_or(exit);
         Ok((self.out, exit, self.concat_in_place))
     }
 

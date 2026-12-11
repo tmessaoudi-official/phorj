@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Runtime.exit` inside a `Runtime.onShutdown` handler (SHUTDOWN-HANDLER-EXIT-LEAKS, TREEWALK-FAULT-LINE-AFTER-HANDLERS)
+
+A handler that called `Runtime.exit(n)` was reported as a faulting handler, the next handler still ran, and the program kept its own exit code, where the transpiled PHP exits with `n` at once. A handler's exit now ends the shutdown with that code and no later handler runs, as PHP's `exit()` in a shutdown function does, with or without `spawn`. Also, on `--tree-walker`, a fault followed by shutdown handlers was reported at the line of the last handler; it keeps its own line.
+
 ### Fixed — every task of a concurrent program shares its statics (PER-TASK-STATICS)
 
 In a program that uses `spawn`, each task had its own copy of every `static` field: a value `main` set was not seen by a spawned task, a task's write was not seen by `main`, and a computed initializer (`static int n = seed();`) read as `unit` in a spawned task. All tasks of a run, and the `Runtime.onShutdown` handlers, now read and write one set of statics, as a program without `spawn` does.

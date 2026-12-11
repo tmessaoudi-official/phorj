@@ -269,27 +269,34 @@ pub(crate) type Statics = std::rc::Rc<std::cell::RefCell<HashMap<(String, String
 /// mean a cleanup routine could silently turn a successful run into a failing one — and, worse, turn
 /// a *failing* one into a differently-failing one, losing the original diagnosis. Every handler runs
 /// even if an earlier one faulted, for the same reason `finally` blocks are not skipped by each
-/// other. `take_handlers` drains, so a handler that registers another does not loop.
-fn run_shutdown_handlers(interp: &mut Interp) {
-    for h in crate::shutdown::take_handlers() {
-        run_shutdown_handler(interp, h);
-    }
+/// other. `take_handlers` drains, so a handler that registers another does not loop. The one
+/// exception is `Runtime.exit(n)` inside a handler (SHUTDOWN-HANDLER-EXIT-LEAKS): PHP's `exit()` in a
+/// `register_shutdown_function` callback (DEC-238, DEC-497), so no later handler runs and `n`, returned
+/// here, becomes the exit code.
+fn run_shutdown_handlers(interp: &mut Interp) -> Option<i64> {
+    crate::shutdown::take_handlers()
+        .into_iter()
+        .find_map(|h| run_shutdown_handler(interp, h))
 }
 
 /// Run ONE shutdown handler, reporting its fault to stderr (see [`run_shutdown_handlers`]). The
 /// cooperative driver runs each handler as its own task through this, so a handler that blocks
-/// cannot keep the next one from running.
-fn run_shutdown_handler(interp: &mut Interp, h: Value) {
+/// cannot keep the next one from running. `Some(n)` when the handler called `Runtime.exit(n)`.
+fn run_shutdown_handler(interp: &mut Interp, h: Value) -> Option<i64> {
     if let Value::Closure(cd) = h {
         if let Err(sig) = interp.call_closure(cd, vec![]) {
             let what = match sig {
-                Signal::Runtime(e) => e.message,
+                Signal::Runtime(e) => match crate::chunk::exit_sentinel_code(&e.message) {
+                    Some(code) => return Some(code),
+                    None => e.message,
+                },
                 Signal::Throw(v) => format!("uncaught exception `{}`", throw_what(&v)),
                 _ => "control escaped a shutdown handler".to_string(),
             };
             eprintln!("phg: a Runtime.onShutdown handler faulted ({what}); continuing shutdown");
         }
     }
+    None
 }
 
 fn run_program_main(
@@ -375,12 +382,6 @@ fn run_program_main(
         None,
         attrs_unchecked(&main.attrs),
     );
-    // DEC-204 / DEC-497 — the shutdown handlers run HERE, after `main` has finished and while this
-    // interpreter still owns both the call machinery and the output buffer. A signal handler cannot
-    // run phorj code and a `Value::Closure` is not `Send`, so this (and the VM's twin in
-    // `Vm::run_main`) is the only place they legally can run. Their `Output.*` therefore appends to
-    // the same stdout `main` was writing, which is what a cleanup message has to do to be seen.
-    run_shutdown_handlers(&mut interp);
     let result = match outcome {
         // `run_call` converts `main`'s `return n` into `Ok(Value::Int(n))` (and a fall-off-the-end
         // `void` `main` into `Ok(Value::Unit)`); `exit_code_of` maps both to the exit status.
@@ -406,6 +407,18 @@ fn run_program_main(
         Err(Signal::Break | Signal::Continue) => {
             Err(Diagnostic::runtime("internal error: loop control escaped"))
         }
+    };
+    // DEC-204 / DEC-497 — the shutdown handlers run HERE, after `main` has finished and while this
+    // interpreter still owns both the call machinery and the output buffer. A signal handler cannot
+    // run phorj code and a `Value::Closure` is not `Send`, so this (and the VM's twin in
+    // `Vm::run_main`) is the only place they legally can run. Their `Output.*` therefore appends to
+    // the same stdout `main` was writing, which is what a cleanup message has to do to be seen. They
+    // run AFTER `result` took its frame snapshot: a handler moves the live frames' lines, and a fault
+    // must keep the line it happened on (TREEWALK-FAULT-LINE-AFTER-HANDLERS). A handler's
+    // `Runtime.exit(n)` makes `n` the exit code (SHUTDOWN-HANDLER-EXIT-LEAKS).
+    let result = match (result, run_shutdown_handlers(&mut interp)) {
+        (Ok(_), Some(code)) => Ok(code),
+        (result, _) => result,
     };
     // DEC-530: on a fault the stdout written so far (the shutdown handlers' included) goes back
     // with the error, so the CLI can print it first, as PHP does.

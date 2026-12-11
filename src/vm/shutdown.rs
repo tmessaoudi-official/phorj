@@ -19,7 +19,10 @@ impl Vm<'_> {
     /// turn a successful run into a failing one, or replace a real diagnosis with a later one. Every
     /// handler runs even if an earlier faulted. Must stay byte-identical with the interpreter's
     /// `run_shutdown_handlers` — the parity spine covers this path like any other.
-    pub(super) fn run_shutdown_handlers(&mut self) {
+    /// `Some(n)` when a handler called `Runtime.exit(n)`: no later handler runs and `n` is the exit
+    /// code, PHP's `exit()` in a `register_shutdown_function` callback (DEC-238, DEC-497;
+    /// SHUTDOWN-HANDLER-EXIT-LEAKS).
+    pub(super) fn run_shutdown_handlers(&mut self) -> Option<i64> {
         // The program is over, however it ended. After a fault or a `Runtime.exit` inside a nested
         // call, the frames, operand stack and `try` handlers of the ended program are still here, so
         // a handler pushed as a "root" frame sat on top of `main`'s and its return RESUMED `main`
@@ -30,17 +33,21 @@ impl Vm<'_> {
         self.frames.clear();
         self.stack.clear();
         self.handlers.clear();
-        for h in crate::shutdown::take_handlers() {
-            self.report_shutdown_handler(&h);
-        }
+        crate::shutdown::take_handlers()
+            .iter()
+            .find_map(|h| self.report_shutdown_handler(h))
     }
 
     /// Run ONE handler and report its fault to stderr. The cooperative driver runs each handler as
     /// its own task through this, so a handler that blocks cannot keep the next one from running.
-    pub(super) fn report_shutdown_handler(&mut self, h: &Value) {
-        if let Err(msg) = self.run_shutdown_handler(h) {
+    /// `Some(n)` when the handler called `Runtime.exit(n)`, which is not a fault.
+    pub(super) fn report_shutdown_handler(&mut self, h: &Value) -> Option<i64> {
+        let msg = self.run_shutdown_handler(h).err()?;
+        let code = crate::chunk::exit_sentinel_code(&msg);
+        if code.is_none() {
             eprintln!("phg: a Runtime.onShutdown handler faulted ({msg}); continuing shutdown");
         }
+        code
     }
 
     /// Run ONE handler as a ROOT frame.
