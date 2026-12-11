@@ -240,6 +240,29 @@ fn an_escape_cannot_set_an_immutable_field() {
 }
 
 #[test]
+fn keep_reads_a_hook_may_have_set() {
+    // A hook runs code with `this` like a method does. hk1: the get hook `k` sets `m` before
+    // `this.m` is read (prints 3). hk2: construction writes `B`'s initializer `w = 7` through
+    // `C`'s set hook (DEC-571), which sets `m` (prints 8). hk3: the same for a promoted
+    // parameter (prints 7).
+    for src in [
+        "open class A { mutable int m = 0; constructor(int z) {} } \
+         open class B extends A { constructor() { parent.constructor(5); } } \
+         class C extends B { int c = this.k + this.m; int k { get => this.setm(); } \
+         function setm(): int { this.m = 3; return 0; } }",
+        "open class A { mutable int m = 0; constructor(int z) {} } \
+         open class B extends A { int w = 7; constructor() { parent.constructor(5); } } \
+         class C extends B { int w { get => this.m; set(int x) { this.m = x; } } int c = this.m + 1; }",
+        "open class G { mutable int m = 0; } \
+         abstract class A extends G { int a = this.m + 1; constructor(public int w) { parent.constructor(); } } \
+         class C extends A { int w { get => this.m; set(int x) { this.m = x; } } \
+         constructor() { parent.constructor(6); } }",
+    ] {
+        keeps(&format!("{src}{MAIN}"));
+    }
+}
+
+#[test]
 fn keep_an_escape_in_a_forward_argument() {
     // h1: a forward's arguments run before the forward, so `this.h()` may set the `mutable` `m`
     // before `A`'s initializer reads it. The run prints 6.

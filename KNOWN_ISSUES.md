@@ -296,7 +296,7 @@ that forwards, the classes from it down run their sets in the prelude and the fo
 at the class otherwise). The check replays each concrete class's construction on the lowering's own facts (the
 initializer chains, the forwards and the ancestors a named forward initializes), so it covers an inherited forwarding
 constructor, a class's own forward, a replaced promoting constructor (inherited or not) and a named-ancestor forward.
-Regressions: `checker::tests::init_read_order` (nine shapes rejected, ten kept, among them the inherited-plan shape,
+Regressions: `checker::tests::init_read_order` (nine shapes rejected, thirteen kept, among them the inherited-plan shape,
 the diamond and a forward nested in a branch) and `tests/init_read_order_project.rs` (a parent in another package).
 Not covered: a read through a method (DEC-587's scope); a class with two constructors (CTOR-OVERLOAD-ACCEPTED below,
 PENDING DEC-634); and, after `this` escapes, a `mutable` field the called code never sets: the check counts every

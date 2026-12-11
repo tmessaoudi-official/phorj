@@ -20,13 +20,20 @@ pub(super) struct Hit {
     pub(super) read: String,
 }
 
+/// The member names of one class's lineage the replay judges by.
+pub(super) struct Lineage {
+    /// Every stored instance field (declared, a trait's, or a promoted parameter).
+    pub(super) fields: HashSet<String>,
+    /// The `mutable` ones among them: what code `this` escapes to may set.
+    pub(super) mutable: HashSet<String>,
+    /// The hooked names: reading or writing one runs the hook's code with `this`.
+    pub(super) hooks: HashSet<String>,
+}
+
 /// The replay of one class's construction.
 pub(super) struct Sim<'a> {
     snap: &'a Snap,
-    /// Every instance field of the class's lineage (declared, a trait's, or a promoted parameter).
-    fields: &'a HashSet<String>,
-    /// The `mutable` ones among them: what code `this` escapes to may set.
-    mutable: &'a HashSet<String>,
+    lin: &'a Lineage,
     /// The fields set so far.
     set: HashSet<String>,
     /// The replay passed its depth bound: nothing more is judged.
@@ -36,15 +43,10 @@ pub(super) struct Sim<'a> {
 }
 
 impl<'a> Sim<'a> {
-    pub(super) fn new(
-        snap: &'a Snap,
-        fields: &'a HashSet<String>,
-        mutable: &'a HashSet<String>,
-    ) -> Self {
+    pub(super) fn new(snap: &'a Snap, lin: &'a Lineage) -> Self {
         Sim {
             snap,
-            fields,
-            mutable,
+            lin,
             set: HashSet::new(),
             unknown: false,
             hits: Vec::new(),
@@ -69,13 +71,25 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Promote the owners' parameters; one with a hooked name is written through the set hook
+    /// (DEC-571), which is an escape.
     fn promote(&mut self, owners: &[String]) {
+        let snap = self.snap;
         for o in owners {
-            if let Some((params, _)) = &self.snap[o.as_str()].own_ctor {
-                let promoted = params.iter().filter(|p| is_promoted(p));
-                self.set.extend(promoted.map(|p| p.name.clone()));
+            if let Some((params, _)) = &snap[o.as_str()].own_ctor {
+                for p in params.iter().filter(|p| is_promoted(p)) {
+                    if self.lin.hooks.contains(&p.name) {
+                        self.escape();
+                    }
+                    self.set.insert(p.name.clone());
+                }
             }
         }
+    }
+
+    /// `this` escaped: the code it reached may have set any `mutable` field.
+    fn escape(&mut self) {
+        self.set.extend(self.lin.mutable.iter().cloned());
     }
 
     /// Run each class's initializer set, in order, judging each read against what is set.
@@ -86,10 +100,11 @@ impl<'a> Sim<'a> {
             for (field, e) in &c.field_inits {
                 if !self.unknown {
                     // An escape may run first (`this.m() + this.f`): count what it may set.
-                    if escapes(&|pred: &dyn Fn(&Expr) -> bool| any_expr_in(e, pred)) {
-                        self.set.extend(self.mutable.iter().cloned());
+                    let hooks = &self.lin.hooks;
+                    if escapes(&|pred: &dyn Fn(&Expr) -> bool| any_expr_in(e, pred), hooks) {
+                        self.escape();
                     }
-                    let unset = self.fields.difference(&self.set).cloned().collect();
+                    let unset = self.lin.fields.difference(&self.set).cloned().collect();
                     if let Some(read) = field_init_forbidden_ref(e, &unset) {
                         self.hits.push(Hit {
                             owner: k.clone(),
@@ -97,6 +112,10 @@ impl<'a> Sim<'a> {
                             read,
                         });
                     }
+                }
+                // A hooked name is written through its set hook (DEC-571), after the value is read.
+                if self.lin.hooks.contains(field) {
+                    self.escape();
                 }
                 self.set.insert(field.clone());
             }
@@ -128,8 +147,12 @@ impl<'a> Sim<'a> {
             let named = this_fields(one);
             // Applied before the statement's forwards: an escape in a forward's arguments runs first
             // (`parent.constructor(this.h())`), and counting it early only rejects less.
-            if escapes(&|pred: &dyn Fn(&Expr) -> bool| any_expr_in_stmts(one, pred)) {
-                self.set.extend(self.mutable.iter().cloned());
+            let hooks = &self.lin.hooks;
+            if escapes(
+                &|pred: &dyn Fn(&Expr) -> bool| any_expr_in_stmts(one, pred),
+                hooks,
+            ) {
+                self.escape();
             }
             for f in forwards.iter().filter(|f| inside.contains(&f.at)) {
                 if !f.direct {
@@ -166,15 +189,18 @@ impl<'a> Sim<'a> {
 /// A walk over some code with a node predicate ([`any_expr_in`] or [`any_expr_in_stmts`]).
 type Walk<'w> = &'w dyn Fn(&dyn Fn(&Expr) -> bool) -> bool;
 
-/// Whether `this` escapes in the walked code: a method call on it, `parent.m(…)`, or `this` used
-/// other than as the receiver of a field read or write.
-fn escapes(walk: Walk) -> bool {
+/// Whether `this` escapes in the walked code: a method call on it, `parent.m(…)`, a read or write
+/// of a hooked name, or `this` used other than as the receiver of a field read or write.
+fn escapes(walk: Walk, hooks: &HashSet<String>) -> bool {
     let (bare, receiver, call) = (Cell::new(0usize), Cell::new(0usize), Cell::new(false));
     walk(&|e| {
         match e {
             Expr::This(_) => bare.set(bare.get() + 1),
-            Expr::Member { object, .. } if matches!(**object, Expr::This(_)) => {
-                receiver.set(receiver.get() + 1)
+            Expr::Member { object, name, .. } if matches!(**object, Expr::This(_)) => {
+                receiver.set(receiver.get() + 1);
+                if hooks.contains(name) {
+                    call.set(true);
+                }
             }
             Expr::Call { callee, .. } if is_this_member(callee) => call.set(true),
             Expr::ParentCall { method, .. } if method != "constructor" => call.set(true),

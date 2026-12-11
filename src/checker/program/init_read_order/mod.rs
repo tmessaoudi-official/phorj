@@ -10,7 +10,8 @@
 //! bodies. A field counts as set from the statement that names it as `this.f` (an over-approximation,
 //! so a read the run might allow is never rejected). A forward nested in a branch may not run: the
 //! replay keeps what it sets, so no read after it is rejected. Once `this` escapes (a method call on
-//! it, `parent.m()`, or `this` passed or stored), the called code may set any `mutable` field, so those
+//! it, `parent.m()`, or `this` passed or stored), or a hook runs (reading or writing a hooked name, or construction
+//! writing one through its set hook, DEC-571), the code reached may set any `mutable` field, so those
 //! count as set (from the statement that escapes, before the forwards inside it, whose arguments run
 //! first); an immutable one is assigned only in its own class's constructor (DEC-524, pinned by
 //! `an_escape_cannot_set_an_immutable_field`), so a read of it is still judged. A read inside the called method stays a run-time fault, as DEC-587 scoped
@@ -26,7 +27,7 @@ use crate::ast::{any_expr_in, ClassDecl, ClassMember, Expr, Item, Modifier};
 use crate::checker::inline_parent_ctor::mark_ctor_forwards;
 use crate::checker::inline_parent_ctor::snap::{ancestors, snapshot};
 use crate::checker::inline_parent_ctor::synth::is_promoted;
-use replay::Sim;
+use replay::{Lineage, Sim};
 use std::collections::{BTreeSet, HashSet};
 
 impl Checker {
@@ -54,8 +55,8 @@ impl Checker {
             if c.is_abstract || c.foreign || lineage.iter().any(|k| ctor_count(&p, k) > 1) {
                 continue;
             }
-            let (fields, mutable) = lineage_fields(&p, &lineage);
-            let hits = Sim::new(&snap, &fields, &mutable).run(&c.name);
+            let lin = lineage_fields(&p, &lineage);
+            let hits = Sim::new(&snap, &lin).run(&c.name);
             for h in hits {
                 let own = (h.owner == c.name)
                     .then(|| field_span(c, &h.field))
@@ -147,8 +148,8 @@ fn ctor_count(program: &Program, class: &str) -> usize {
 
 /// Every instance field of the lineage: declared fields, traits' fields and promoted constructor
 /// parameters, less any name a property hook declares (reading one runs its `get`).
-/// The lineage's instance fields, and the `mutable` ones among them.
-fn lineage_fields(program: &Program, lineage: &[String]) -> (HashSet<String>, HashSet<String>) {
+/// The lineage's stored instance fields, the `mutable` ones among them, and its hooked names.
+fn lineage_fields(program: &Program, lineage: &[String]) -> Lineage {
     let mut fields = HashSet::new();
     let mut mutable = HashSet::new();
     let mut hooks = HashSet::new();
@@ -182,7 +183,11 @@ fn lineage_fields(program: &Program, lineage: &[String]) -> (HashSet<String>, Ha
     }
     fields.retain(|f| !hooks.contains(f));
     mutable.retain(|f| fields.contains(f));
-    (fields, mutable)
+    Lineage {
+        fields,
+        mutable,
+        hooks,
+    }
 }
 
 fn field_span(c: &ClassDecl, field: &str) -> Option<crate::token::Span> {
