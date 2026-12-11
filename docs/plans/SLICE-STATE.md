@@ -849,6 +849,7 @@ P2 and P3 (119; an id with no name is the review shard and its finding number):
 | S07-F23 | `src/ext/debug/natives.rs` | P3 (proposed) | `Debug.dump` of a deep chain is roughly cubic in depth (PHP equally slow) |
 | S07-F24 | `src/ext/json/parser/lazy.rs` | P3 (proposed) | lazy JSON materialisation rescans subtrees (O(n x depth)) |
 | S07-F25 | `src/ext/mail/prelude.rs` | P3 (proposed) | stale docs and a FileTransport name collision |
+| JIT-PLACEHOLDER-DERIVED-RET-DECLINES | `src/jit/collect_unboxed.rs` | P3 (proposed) | perf only, output correct: a function whose return is itself a call (`g` returning `k(x)`) records the round-0 `Int` placeholder as its return, so `h(g(y))` over floats is declined by the invented-union backstop and runs on the VM (`a_return_derived_from_a_placeholder_is_declined_not_unioned`). Before 2026-12-09 the shape built a union and panicked. Fix: mark a return computed from a placeholder provisional without starving recursive int functions (fib) of their return kind |
 | S10-F4 | `src/jit/handles/json_ext.rs` | P3 (proposed) | (P3) The `json_ext` helper family is compiled, declared and imported into every handle function but never emitted |
 | S11-N1 | `src/lift/lifter/decls/statements.rs` | P2 (proposed) | sibling `if`/`else` declarations lift to an undeclared assignment in the THEN branch |
 | S11-N2 | `src/lift/lifter/decls/hoist.rs` | P2 (proposed) | a second `for ($i = 0; …)` in the same function lifts with an undeclared `i` |

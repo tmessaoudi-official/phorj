@@ -117,6 +117,18 @@ fn a_float_call_result_passed_on_is_not_a_union() {
     agree_jitted(&program(body, "f(1.25, 3)"), "f", Ok("4.6875"));
 }
 
+/// The backstop behind the provisional sig: `g` returns `k(x)`, so `g`'s round-0 return is recorded as
+/// the placeholder `Int` and its callers' later reads are not flagged. `h` then meets `Int` and `Float`
+/// at a param the checker never made a union; the fixpoint declines instead of building one.
+#[test]
+fn a_return_derived_from_a_placeholder_is_declined_not_unioned() {
+    let body = "function k(float x): float { return x * 2.5; }\n\
+                function g(float x): float { return k(x); }\n\
+                function h(float z): float { return z * 1.5; }\n\
+                function f(float y, int n): float { mutable int i = 0; while (i < n) { i = i + 1; } return h(g(y)); }";
+    agree(&program(body, "f(1.25, 3)"), Ok("4.6875"));
+}
+
 /// The same graph's last defect: a float call RESULT passed straight into another call went as a raw
 /// `f64` where the ABI word is `i64`; the verifier refused the function, so the whole graph declined.
 /// (A function mixing float arithmetic with calls is outside the v1 float subset and declines by
