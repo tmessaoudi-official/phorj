@@ -1,0 +1,60 @@
+# First real application — readiness rows (north-star axis 15, MASTER-PLAN W6-1)
+
+## Status
+
+- State: QUEUED behind the P0/P1 defect queue (DEC-578, DEC-650). The two defects below are in the queue now.
+- Ruled: DEC-650 … DEC-657 (2026-12-09). Pending: DEC-658 (`Process.which`).
+- Source: a port of the developer's first real application, a private local trainer (a small HTTP app with JSON
+  stores, a sandboxed process run and a one-writer lock). Its code, content and data never enter this repository:
+  every example and test written for these rows is synthetic.
+
+## Why
+
+North-star axis 15 is OWED: no real application runs on Phorj with its own CI. This application is that
+application (DEC-650). Its port listed ten gaps; this plan maps each to a defect, a ruling or a row.
+
+## Gap → where it went
+
+| Gap | What it is | Became | Grade / order |
+|---|---|---|---|
+| G1 | output cap on a process run | defect PROCESS-OUTPUT-UNBOUNDED (queue § C), fixed by DEC-654 | P1, in the queue now |
+| G2 | local time with an offset, ISO-8601 parse | row R2: DEC-466 + DEC-290 + DEC-651 (`Zone.system()`) | feature, after the P0/P1 queue |
+| G3 | durable files, create-only-if-new, lstat, lifetime lock | row R3: DEC-652 | feature, after the P0/P1 queue |
+| G4 | a slow request must not block the others | no row: documented pattern (R4) | docs |
+| G5 | a built binary that serves | row R5: DEC-653 | feature, after the P0/P1 queue |
+| G6 | config file format (TOML) | TOML stays RULED and queued after XML (2026-07-02, Tier B); the app may move its config to JSON or INI — its owner's call | none here |
+| G7 | HTTP edge: body cap, 411/413/415, port 0, IPv6 loopback | defect SERVE-MAX-BODY-SIZE-INERT (queue § C); row R6: DEC-655 (port 0 + `req.localPort`); 411/415 need no row (below) | P1 proposed; R6 feature |
+| G8 | HTML to visible text | DEC-469 (`Html.parse`, html5ever) RULED and queued, unchanged | existing queue |
+| G9 | test seams, per-instance seeded random | row R7: DEC-656 (`new Rng(seed)`); seams: DI `#[Injectable]` + interfaces, no new row | feature |
+| G10 | JSON output escaping; CLI parser; PATH lookup | row R8: DEC-657 (`Json.stringifyWith`); PATH lookup PENDING DEC-658; a CLI parser: no ruling asked, `Process.args` + `match` stays the pattern | feature / pending |
+
+## Rows (each starts only once no P0/P1 is open, DEC-578)
+
+- **R2** Zones and ISO parse: DEC-466 (pinned IANA data, DEC-499's emitted table), DEC-290 (parse `YYYY-MM-DDTHH:MM:SS±HH:MM`,
+  rejecting a value with no offset), DEC-651 (`Zone.system()`, impure, overridable for tests). Local calendar date
+  of an instant in a zone, plus day arithmetic.
+- **R3** `FileSystem.writeAtomic`, `createNew`, `linkInfo`, `lockForProcess` (DEC-652). Acceptance: a Phorj process
+  and a PHP process `flock`-ing the same file exclude each other on Linux.
+- **R4** Document the share-nothing answer to G4 in the serve docs, with a synthetic example: each worker keeps its
+  own handler, so shared state lives in files, re-read under `withLock` per request. Acceptance (from the port):
+  during a 10 s `Process.runWith`, a second request answers in under 100 ms with `workers` ≥ 2, and both see the
+  same store. Measure it before writing the claim.
+- **R5** Built-binary role (DEC-653): Web-only serves, Cli-only runs, both need `phg build --role web|cli`.
+  Linux first, then Windows.
+- **R6** Port 0 + `req.localPort` (DEC-655). IPv6: `ServeConfig(host: "::1")` resolves to the IPv6 family; the
+  cloud container has no IPv6 (`os error 97`), so the bind is OWED to a PC probe [Inferred, not run].
+- **R7** `new Rng(seed)` (DEC-656).
+- **R8** `Json.stringifyWith(value, JsonOptions)` (DEC-657). Then re-measure the byte difference on a synthetic
+  JSON file (non-ASCII text, floats, nested objects).
+
+## Not gaps (checked 2026-12-09)
+
+- 411/415: a handler sees `req.headers` before it reads the body, so it can answer 411 (no `Content-Length`) and
+  415 (wrong `Content-Type`) itself [Inferred: headers are parsed by the framing; not probed end to end]. 413 is
+  the framing's, once the configured cap reaches it (SERVE-MAX-BODY-SIZE-INERT).
+- JSON key order: objects keep insertion order (`src/ext/json/natives.rs`).
+
+## Decisions Log
+- [2026-12-09 12:13] AGREED: DEC-650: defects first, reframed; the port becomes axis 15's real app (developer, AskUserQuestion)
+- [2026-12-09 12:13] AGREED: DEC-651..653: tz data + Zone.system(); writeAtomic/createNew/linkInfo/lockForProcess; build-time binary role (developer, AskUserQuestion)
+- [2026-12-09 12:13] AGREED: DEC-654..657: default 64 MiB output cap that faults; port 0 + req.localPort; new Rng(seed); Json.stringifyWith options (developer, AskUserQuestion)

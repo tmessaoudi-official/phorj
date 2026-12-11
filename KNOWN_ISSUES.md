@@ -2046,12 +2046,14 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    depending on the worker, while the PHP twin starts at 0 per request. It is not reachable without the app's own
    code forging a handle. The fix (clear the list per request, or make the handle unforgeable) is queued with plan
    row 5.
-2. **The 8 MiB body cap is INERT under serve** — `DEFAULT_MAX_BODY_SIZE` equals the transport
-   frame cap `MAX_REQUEST` (head+body), so a served body can never reach it; the eager
-   oversize→null→400 branch is reachable only via `Request.fake`/direct `Request.parse`. Worse: a
-   wire-oversize request is frame-TRUNCATED and therefore reads as *malformed*, not *oversize*.
-   Slice 3 (`ServeConfig.maxBodySize`) must reconcile frame-cap vs body-cap semantics and the
-   oversize-vs-malformed fault boundary.
+2. **`ServeConfig.maxBodySize` is INERT under serve (SERVE-MAX-BODY-SIZE-INERT, queue § C, P1
+   proposed; re-read 2026-12-09)** — the setting is range-checked (`src/serve/settings.rs`
+   `validate`) and then never passed on: the framing (`src/serve/framing.rs`) caps a request at its
+   own hard-coded `MAX_REQUEST` (8 MiB, head+body) and answers **413** above it (the truncation
+   described here before was fixed: a declared body over the cap is no longer served). So a program
+   that LOWERS the cap, e.g. to 64 KiB, still accepts bodies up to 8 MiB. The eager
+   oversize→null→400 branch of `Request.parse` is still reachable only via `Request.fake`/direct
+   `Request.parse`. The fix passes the configured cap to the framing, so the 413 fires at it.
 3. **Superglobal lift mappings deferred** — the lifter recognizes no `$_GET`/`$_POST`/`$_FILES`/
    `getallheaders()` today (verified), so spec §4's "where already recognized" is vacuously
    satisfied. A faithful mapping needs an ambient→parameter transform (the enclosing function must
@@ -3903,10 +3905,15 @@ byte-identical by construction. The clock is the one non-deterministic surface, 
   shipped examples freeze. `Time.unfreeze()` restores real-clock behavior. The frozen clock is
   process-global, so under `phg serve --workers > 1` it is shared across worker threads (same caveat as
   `Core.Random`).
-- **UTC-only, no timezones.** Civil breakdown (S2/S3) is always UTC. A `ZonedDateTime` / timezone
-  database is out of scope — timezones are environment-dependent and would break the byte-identity spine.
+- **UTC-only today; zones are RULED and queued.** Civil breakdown (S2/S3) is always UTC. Zones are
+  not out of scope (this line said so until 2026-12-09, against the register): DEC-466 rules them as
+  pinned IANA data (`Instant.at(Zone.of("Europe/Paris"))`, a pure function of instant and tzdata,
+  byte-identical on all legs; DEC-499 emits the same table into PHP), and DEC-651 (2026-12-09) amends
+  it with an impure `Zone.system()`, quarantined like `Instant.now()`. Unbuilt: plan
+  `docs/plans/2026-12-09-first-real-app-readiness.plan.md` row R2.
 - **Millisecond precision; no sub-millisecond.** `Instant` is integer epoch-millis; nanos are not modeled.
-- **No locale-aware or arbitrary-format parsing** (S3 ships fixed ISO-8601 output only).
+- **No locale-aware or arbitrary-format parsing** (S3 ships fixed ISO-8601 output only). The ISO-8601
+  parse (DEC-290) is ruled and queued with the zones (plan row R2).
 
 ## Core.Regex (Fork A) — documented edges + deferrals
 

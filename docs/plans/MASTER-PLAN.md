@@ -2218,6 +2218,7 @@ FEATURES `trait` entry flips to delivered. No open language question remains her
 ## 9. WAVE 6 — SHOWCASE, SPEC & GA
 
 - **W6-1** Flagship promotion + ~300-line REST micro-service (post-Wave-3: + DB + sessions).
+  **2026-12-09 (DEC-650):** the developer's first real application (a private local trainer) is north-star axis 15's real app; its readiness rows R2..R8 (zones + ISO parse, durable files, built-binary role, port 0, `Rng`, JSON options) are in `docs/plans/2026-12-09-first-real-app-readiness.plan.md`, queued behind the P0/P1 defect queue (DEC-578).
 - **W6-3** Truthful README rewrite — front-page truth is now largely §2.3's Bucket-3 pass; the
   full marketing rewrite (status table, lift promoted, G-1.1 disclosure placement) stays here,
   best after Wave 3.
