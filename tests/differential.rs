@@ -86,6 +86,8 @@ enum FaultKind {
     /// params). Classified by body substring so the VM's line prefix doesn't split it from the
     /// interpreter's prefix-less rendering (M2 P4b).
     NoField,
+    /// A computed static read before its initializer ran (STATIC-INIT-INDIRECT-READ).
+    StaticUnset,
     /// A list index outside `0..len` — a checker-valid, runtime-reachable fault (the checker proves
     /// the index is an `int`, never that it is in range). Classified by body substring so the VM's
     /// `runtime error at N:` line prefix doesn't split it from the interpreter's prefix-less render
@@ -206,6 +208,7 @@ const FAULT_TABLE: &[(&str, fn() -> FaultKind)] = &[
         FaultKind::EnumFromMiss
     }),
     (faults::FAULT_NO_FIELD_PREFIX, || FaultKind::NoField),
+    (faults::FAULT_STATIC_UNSET, || FaultKind::StaticUnset),
 ];
 
 /// DEC-361's ratchet, in two halves.
@@ -238,6 +241,10 @@ fn every_canonical_fault_body_classifies() {
     assert_eq!(classify(&faults::assert_with("")), FaultKind::Panic);
     assert_eq!(classify(&faults::assert_with("why")), FaultKind::Panic);
     assert_eq!(classify(&faults::no_field("n", "C")), FaultKind::NoField);
+    assert_eq!(
+        classify(&faults::static_unset("A", "x")),
+        FaultKind::StaticUnset
+    );
     assert_eq!(
         classify(&faults::no_enum_case("Color", "9")),
         FaultKind::EnumFromMiss
@@ -13026,5 +13033,106 @@ function main(): void {
 "#,
         "high 16\nmid 6\nnone\nnone\ncaught guard fault\nouter 42\n",
         "if_let_guard_every_pass",
+    );
+}
+
+/// STATIC-INIT-INDIRECT-READ: a static initializer that reads a static not set yet THROUGH a call
+/// (a function, a static method, a called closure, a construction's field initializer) checks clean,
+/// because the checker sees only the direct reads (`static_forward.rs`). Both native legs used to read
+/// the computed static's `unit` placeholder and print it; PHP faults on its uninitialized typed static.
+/// Every leg now faults, the native legs with the same message naming the slot's owner (an inherited
+/// static names its declaring class, a trait copy the using class, as PHP does).
+#[test]
+fn a_static_read_through_a_call_before_it_is_set_faults_on_every_leg() {
+    let head = "import Core.Output;\nfunction seed(): int { return 40; }\n";
+    let main = "#[Entry(kind: EntryKind.Cli)]\nfunction main(): void { ";
+    for (label, body, owner) in [
+        (
+            "through_a_function",
+            "function rd(): int { return A.x; }\nclass B { static int y = rd(); }\nclass A { static int x = seed(); }\n",
+            "A.x",
+        ),
+        (
+            "through_a_static_method",
+            "class C { static function rd(): int { return A.x; } }\nclass B { static int y = C.rd(); }\nclass A { static int x = seed(); }\n",
+            "A.x",
+        ),
+        (
+            "through_a_called_closure",
+            "function viaLambda(): int { () -> int g = function(): int { return A.x; }; return g(); }\nclass B { static int y = viaLambda(); }\nclass A { static int x = seed(); }\n",
+            "A.x",
+        ),
+        (
+            "through_a_construction",
+            "class Box { int v = A.x; }\nclass B { static Box b = new Box(); }\nclass A { static int x = seed(); }\n",
+            "A.x",
+        ),
+        (
+            "as_an_operand",
+            "function rd(): int { return A.x; }\nclass B { static int y = rd() + 1; }\nclass A { static int x = seed(); }\n",
+            "A.x",
+        ),
+        (
+            "an_inherited_static_names_its_owner",
+            "function rd(): int { return K.x; }\nclass B { static int y = rd(); }\nopen class A { static int x = seed(); }\nclass K extends A {}\n",
+            "A.x",
+        ),
+        (
+            "a_trait_copy_names_the_using_class",
+            "trait T { static int x = seed(); }\nfunction rd(): int { return U.x; }\nclass B { static int y = rd(); }\nclass U { use T; }\n",
+            "U.x",
+        ),
+    ] {
+        for tail in [
+            "Output.printLine(\"{B.y}\"); }\n",
+            "Output.printLine(\"start\"); int k = B.y; Output.printLine(\"got {k}\"); }\n",
+        ] {
+            let tail = if label == "through_a_construction" {
+                tail.replace("B.y", "B.b.v")
+            } else {
+                tail.to_string()
+            };
+            let src = format!("{head}{body}{main}{tail}");
+            agree_err_php(&src);
+            let (class, field) = owner.split_once('.').expect("Class.field");
+            let want = faults::static_unset(class, field);
+            for (leg, got) in [
+                ("tree-walker", cmd_treewalk(&with_pkg(&src))),
+                ("vm", cmd_run(&with_pkg(&src))),
+            ] {
+                let err = got.expect_err("a faulting program");
+                assert!(
+                    err.contains(&want),
+                    "{label} on the {leg}: want `{want}` in:\n{err}"
+                );
+            }
+        }
+    }
+}
+
+/// STATIC-INIT-INDIRECT-READ's boundary: a static written before its initializer runs, then read,
+/// holds the written value (the initializer still runs after and overwrites it, as in PHP); and a
+/// computed static whose value is `empty` is set, not "not set yet".
+#[test]
+fn a_static_written_before_its_initializer_or_holding_empty_still_reads() {
+    agree_out_php(
+        "import Core.Output;
+function seed(): int { return 40; }
+function wr(): int { A.x = 5; return A.x; }
+class B { static int y = wr(); }
+class A { mutable static int x = seed(); }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void { Output.printLine(\"{B.y} {A.x}\"); }",
+        "5 40\n",
+        "static_written_before_its_initializer",
+    );
+    agree_out_php(
+        "import Core.Output;
+function nothing(): empty { return; }
+class A { static empty e = nothing(); }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void { empty z = A.e; Output.printLine(\"ok\"); }",
+        "ok\n",
+        "computed_static_holding_empty",
     );
 }

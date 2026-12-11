@@ -34,7 +34,7 @@ impl BytecodeProgram {
         let ndescs = self.enum_descs.len();
         let nclasses = self.class_descs.len();
         let nnames = self.names.len();
-        let nstatics = self.static_inits.len();
+        let nstatics = self.static_slots.len();
         let nnatives = crate::native::registry().len();
         for (fi, f) in self.functions.iter().enumerate() {
             let code_len = f.chunk.code.len();

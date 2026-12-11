@@ -147,9 +147,10 @@ pub struct Vm<'a> {
     stack: Vec<Value>,
     frames: Vec<Frame>,
     /// Program-lifetime `static` field storage (M-mut.7), indexed by `Op::GetStatic`/`SetStatic`.
-    /// Seeded once from `program.static_inits` (the once-at-load literal values). Shared so every
-    /// green task of one run uses the same statics (PER-TASK-STATICS; `vm::coop` hands it on).
-    statics: std::rc::Rc<std::cell::RefCell<Vec<Value>>>,
+    /// Seeded once from `program.static_seeds()` (the literal values; `None` = a computed static not
+    /// set yet, whose read faults). Shared so every green task of one run uses the same statics
+    /// (PER-TASK-STATICS; `vm::coop` hands it on).
+    statics: std::rc::Rc<std::cell::RefCell<Vec<Option<Value>>>>,
     out: String,
     /// Active exception handlers, innermost last (M-faults 2b). `Op::PushHandler`/`PopHandler`
     /// maintain it; a `Throw` unwinds to the topmost handler owned by the current run loop.
@@ -249,7 +250,7 @@ impl<'a> Vm<'a> {
             program,
             stack: Vec::new(),
             frames: Vec::new(),
-            statics: std::rc::Rc::new(std::cell::RefCell::new(program.static_inits.clone())),
+            statics: std::rc::Rc::new(std::cell::RefCell::new(program.static_seeds())),
             out: String::new(),
             handlers: Vec::new(),
             pending_throw: None,
@@ -400,7 +401,7 @@ impl<'a> Vm<'a> {
     /// `0..arity` at the frame base, exactly as `Op::Call` lays out a callee's window. **Non-cooperative
     /// by design** — it mirrors `call_named` (which enters `run_call` directly, not the green-thread
     /// driver), so `interp ≡ VM` holds on the serve path; a `respond` body never uses concurrency.
-    /// A fresh [`Vm`] per call re-seeds `statics` from `static_inits` and runs the computed
+    /// A fresh [`Vm`] per call re-seeds `statics` from `static_seeds()` and runs the computed
     /// initializers again, so each request starts from freshly initialized statics — identical to
     /// `call_named` building a fresh interpreter each call.
     pub fn run_entry(

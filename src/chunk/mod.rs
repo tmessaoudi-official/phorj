@@ -232,6 +232,16 @@ pub struct ClassDesc {
 /// shared across all functions — enum-variant descriptors, class descriptors, an interned
 /// member/field-name pool indexed by `Op::GetField`, and the `(class, method) → function index`
 /// dispatch table read by `Op::CallMethod` (decision P4-2/P4-6).
+/// One `static` field slot: the class that owns it (the declaring class; a trait's copy belongs to
+/// the using class) and the field, which a read-before-set fault names, and its literal seed, `None`
+/// for a computed static, which is unset until its initializer runs (STATIC-INIT-INDIRECT-READ).
+#[derive(Debug, Clone)]
+pub struct StaticSlot {
+    pub class: String,
+    pub field: String,
+    pub seed: Option<Value>,
+}
+
 #[derive(Debug, Clone)]
 pub struct BytecodeProgram {
     pub functions: Vec<Function>,
@@ -257,11 +267,10 @@ pub struct BytecodeProgram {
     /// built once via [`crate::native::ClassTables::from_program`] and shared verbatim with the
     /// interpreter + transpiler so reflection is byte-identical (M-Reflect Tier-2).
     pub class_tables: crate::native::ClassTables,
-    /// Initial values of the program's `static` class fields (M-mut.7), in compiler-assigned index
-    /// order. The VM seeds its runtime `statics` vector from a clone of this at startup, so
-    /// program-lifetime static state begins at the once-at-load literal values. Indexed by
-    /// `Op::GetStatic`/`Op::SetStatic`.
-    pub static_inits: Vec<Value>,
+    /// The program's `static` class field slots (M-mut.7), in compiler-assigned index order, indexed
+    /// by `Op::GetStatic`/`Op::SetStatic`. The VM seeds its runtime `statics` from them at startup
+    /// ([`Self::static_seeds`]), so static state begins at the once-at-load literal values.
+    pub static_slots: Vec<StaticSlot>,
     /// The function that sets the computed statics (the `main` prelude as a function of its own), or
     /// `None` when every static is a literal. `main` carries the prelude inline; the serve entry
     /// points, which never run `main`, run this first (SERVE-COMPUTED-STATICS-UNSET).
@@ -286,4 +295,20 @@ pub struct BytecodeProgram {
     /// distinguish a same-named same-arity user look-alike. `u32` base; the 7 variants are
     /// contiguous from it in prelude order.
     pub canonical_json: Option<u32>,
+}
+
+impl BytecodeProgram {
+    /// The runtime `statics` a run starts from: each slot's literal seed, `None` (not set yet) for
+    /// a computed static.
+    #[must_use]
+    pub fn static_seeds(&self) -> Vec<Option<Value>> {
+        self.static_slots.iter().map(|s| s.seed.clone()).collect()
+    }
+
+    /// The fault a read of slot `idx` raises while it is not set yet.
+    #[must_use]
+    pub fn static_unset(&self, idx: usize) -> String {
+        let slot = &self.static_slots[idx];
+        faults::static_unset(&slot.class, &slot.field)
+    }
 }

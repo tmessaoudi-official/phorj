@@ -716,7 +716,10 @@ before `main`, class by class in program order: the class's traits' statics, the
 `phg serve`, which runs no `main`, they run in the same order before the web entry and again before every request,
 each on its fresh machine, so a request starts from freshly set statics (once per worker instead is PENDING DEC-695). An initializer
 that directly reads a static set by itself or a later initializer is `E-FIELD-INIT-FORWARD-REF` (DEC-085; dependency
-order instead is PENDING DEC-693); a read through a function is not checked yet (STATIC-INIT-INDIRECT-READ). Instance
+order instead is PENDING DEC-693). A read the check cannot see, made through a function, a method, a called closure or a
+construction, of a computed static whose initializer has not run yet faults at run time on every leg: the native legs
+raise `static \`A.x\` read before it is set` (naming the slot's owner, as PHP does), PHP its own uninitialized typed
+static error; the fault is not catchable (STATIC-INIT-INDIRECT-READ, closed 2026-12-10). Instance
 field initializers run traits' first (forced: a trait initializer cannot name its user's fields), then the class's own, for
 EVERY class of the chain, base-first, in the constructor prelude (after promotion, before any body; DEC-575, built in
 plan row 4h, 2026-11-18). A constructor that forwards with `parent.constructor(…)` initializes its ancestors at the

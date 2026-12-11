@@ -73,6 +73,11 @@ pub const FAULT_NO_FIELD_PREFIX: &str = "no field ";
 /// `Enum.from(value)` with no matching case. Prefix only; the body is [`no_enum_case`].
 pub const FAULT_NO_ENUM_CASE_PREFIX: &str = "no case of enum ";
 
+/// Reading a computed static before its initializer has run: possible only through a call, since
+/// a direct forward read in an initializer is a check error. Suffix only; the body is
+/// [`static_unset`]. PHP faults on the same read (an uninitialized typed static property).
+pub const FAULT_STATIC_UNSET: &str = "read before it is set";
+
 /// `panic("msg")`'s full body.
 #[must_use]
 pub fn panic_with(msg: &str) -> String {
@@ -103,6 +108,13 @@ pub fn no_field(field: &str, class: &str) -> String {
 #[must_use]
 pub fn method_arity(name: &str, want: usize, got: usize) -> String {
     format!("method `{name}` expects {want} args, got {got}")
+}
+
+/// The static-read-before-set body. `class` is the slot's owner: the declaring class of an
+/// inherited static, the using class of a trait's copy (PHP names the same class).
+#[must_use]
+pub fn static_unset(class: &str, field: &str) -> String {
+    format!("static `{class}.{field}` {FAULT_STATIC_UNSET}")
 }
 
 /// The no-matching-enum-case body. `shown` is the already-rendered offending value.

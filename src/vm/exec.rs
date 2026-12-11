@@ -809,14 +809,16 @@ impl<'a> Vm<'a> {
             Op::GetFieldOrHook(f, h) => self.op_get_field_or_hook(f, h, (func, fr))?,
             Op::SetFieldOrHook(f, h) => self.op_set_field_or_hook(f, h, (func, fr))?,
             Op::GetStatic(idx) => {
-                // Program-lifetime static read `ClassName.field` (M-mut.7).
+                // Program-lifetime static read `ClassName.field` (M-mut.7); a computed static not
+                // set yet faults (STATIC-INIT-INDIRECT-READ).
                 let v = self.statics.borrow()[idx].clone();
-                self.stack.push(v);
+                self.stack
+                    .push(v.ok_or_else(|| self.program.static_unset(idx))?);
             }
             Op::SetStatic(idx) => {
                 // `ClassName.field = e` (M-mut.7): pop the value into the program-level static slot.
                 let v = self.pop();
-                self.statics.borrow_mut()[idx] = v;
+                self.statics.borrow_mut()[idx] = Some(v);
             }
             Op::IsInstance(ref name) => {
                 // `value instanceof name` (M-RT S1; interfaces S2; class ancestors S6c.3): true iff the

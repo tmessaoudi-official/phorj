@@ -148,7 +148,9 @@ impl<'c> Interp<'c> {
                             let found = self.statics.borrow().get(&key).cloned();
                             return match found {
                                 Some(v) => Ok(v),
-                                None => rt(format!("no static field `{name}` on `{cls}`")),
+                                // The checker resolved the static, so an absent entry is a computed
+                                // one whose initializer has not run (STATIC-INIT-INDIRECT-READ).
+                                None => rt(crate::value::faults::static_unset(&key.0, name)),
                             };
                         }
                     }

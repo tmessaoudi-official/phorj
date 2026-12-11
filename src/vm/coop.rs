@@ -101,7 +101,7 @@ pub fn run_cooperative_vm(
     let prog0 = prog.clone();
     let coop0 = coop.clone();
     // PER-TASK-STATICS: one statics store for the whole run, handed to every task built.
-    let statics = std::rc::Rc::new(std::cell::RefCell::new(prog.static_inits.clone()));
+    let statics = std::rc::Rc::new(std::cell::RefCell::new(prog.static_seeds()));
     let statics0 = statics.clone();
     let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
         let ys = YielderSuspend::new(yielder);

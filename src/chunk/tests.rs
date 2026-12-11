@@ -15,7 +15,7 @@ fn bare_program() -> BytecodeProgram {
         methods: HashMap::new(),
         class_implements: std::collections::BTreeMap::new(),
         class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
+        static_slots: Vec::new(),
         static_init: None,
         overloads: Vec::new(),
         method_overloads: HashMap::new(),

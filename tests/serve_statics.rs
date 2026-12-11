@@ -112,6 +112,33 @@ fn a_faulting_initializer_refuses_to_start_alike_on_both_legs() {
 
 /// An initializer that prints does so before the web entry and before each request, and both legs
 /// hand the serve loop the same per-request output.
+/// STATIC-INIT-INDIRECT-READ under serve: an initializer reading a static not set yet through a call
+/// faults at startup on both legs alike (it read `unit` before), so the server refuses to start.
+#[test]
+fn an_indirect_early_static_read_refuses_to_start_alike_on_both_legs() {
+    let src = source(
+        "function seed(): int { return 40; }\n\
+         function rd(): int { return A.x; }\n\
+         class B { static int y = rd(); }\n\
+         class A { static int x = seed(); }\n\
+         #[Entry(kind: EntryKind.Web)]\n\
+         function web(): void {\n\
+         \x20   Http.serve(new ServeConfig(), function(Request req): Response {\n\
+         \x20       return Response.text(200, \"{B.y}\");\n\
+         \x20   });\n\
+         }\n",
+    );
+    let tw = tree_walker(&src)
+        .err()
+        .expect("tree-walker refuses to start");
+    let v = vm(&src).err().expect("VM refuses to start");
+    assert_eq!(tw, v, "the same fault on both legs");
+    assert!(
+        tw.contains(&phorj::value::faults::static_unset("A", "x")),
+        "a static-read-before-set fault, got: {tw}"
+    );
+}
+
 #[test]
 fn an_initializer_prints_once_per_request_alike_on_both_legs() {
     let src = source(

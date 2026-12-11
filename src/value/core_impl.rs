@@ -200,7 +200,7 @@ pub fn enum_from_miss(enum_name: &str, value: &Value) -> String {
 
 /// Evaluate a compile-time **literal-constant** expression to a `Value` — used to seed `static`
 /// field storage once at program load (M-mut.7). Both backends call this (F3), so the interpreter's
-/// `statics` map and the VM's `static_inits` table hold identical values. Returns `None` for anything
+/// `statics` map and the VM's `static_slots` seeds hold identical values. Returns `None` for anything
 /// that is not a literal; the checker rejects a non-literal static initializer (`E-STATIC-INIT-CONST`),
 /// so a `None` is checker-unreachable at load. Scalars (a negative number included) + `null` + `bytes`;
 /// a class `const` also takes collection literals, via [`const_value`] (DEC-533).

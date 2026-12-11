@@ -6,8 +6,9 @@
 //! order; a class's traits' statics, then its own in declaration order). An initializer that reads
 //! `C.f` directly, where `C.f`'s slot is set by that initializer or a later one, read the placeholder:
 //! both native legs printed `unit` and PHP faulted. Such a read is `E-FIELD-INIT-FORWARD-REF`, the
-//! static half of the instance-field rule. A read reached only through a function, a method or a
-//! called lambda is not seen here.
+//! static half of the instance-field rule. A read reached only through a function, a method, a
+//! called lambda or a construction is not seen here: it faults at run time on every leg
+//! (STATIC-INIT-INDIRECT-READ, `faults::static_unset`).
 
 use super::walk::init_time_read;
 use super::*;

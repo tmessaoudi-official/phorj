@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — reading a static before its initializer runs faults on every leg
+
+A static initializer that reached a computed static not set yet through a call (`function rd(): int { return A.x; }
+class B { static int y = rd(); } class A { static int x = seed(); }`) checked clean and printed `unit` on the VM and
+the tree-walker, while the transpiled PHP faulted. Both native legs now fault too, with one message naming the class
+that owns the static, as PHP does: ``static `A.x` read before it is set``. A static written before its initializer
+runs, then read, still holds the written value, and a computed static whose value is `empty` is set. Under `phg serve`
+such a program now refuses to start on both engines. (A direct read in an initializer was already a check error.)
+
 ### Fixed — `phg serve` sets computed statics
 
 A web handler or web entry that read a static with a computed initializer (`class A { static int x = seed(); }`) saw

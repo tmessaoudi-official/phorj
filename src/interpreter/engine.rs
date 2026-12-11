@@ -40,7 +40,7 @@ impl<'c> Interp<'c> {
                 }
                 Item::Class(c) => {
                     // Seed `static` field storage once at load from the literal-const initializer
-                    // (M-mut.7) — the same `const_literal` kernel the VM's `static_inits` uses (F3).
+                    // (M-mut.7) — the same `const_literal` kernel the VM's `static_slots` use (F3).
                     for m in &c.members {
                         if let crate::ast::ClassMember::Field {
                             modifiers,
@@ -50,13 +50,14 @@ impl<'c> Interp<'c> {
                         } = m
                         {
                             if modifiers.contains(&crate::ast::Modifier::Static) {
-                                let v = init
-                                    .as_ref()
-                                    .and_then(crate::value::const_literal)
-                                    .unwrap_or(Value::Unit);
-                                self.statics
-                                    .borrow_mut()
-                                    .insert((c.name.clone(), name.clone()), v);
+                                // A computed static gets no entry: it is not set until its
+                                // initializer runs, and a read before that faults.
+                                if let Some(v) = init.as_ref().and_then(crate::value::const_literal)
+                                {
+                                    self.statics
+                                        .borrow_mut()
+                                        .insert((c.name.clone(), name.clone()), v);
+                                }
                             }
                         }
                     }
@@ -122,13 +123,14 @@ impl<'c> Interp<'c> {
                         } = m
                         {
                             if modifiers.contains(&crate::ast::Modifier::Static) {
-                                let v = init
-                                    .as_ref()
-                                    .and_then(crate::value::const_literal)
-                                    .unwrap_or(Value::Unit);
-                                self.statics
-                                    .borrow_mut()
-                                    .insert((c.name.clone(), name.clone()), v);
+                                // A computed static gets no entry: it is not set until its
+                                // initializer runs, and a read before that faults.
+                                if let Some(v) = init.as_ref().and_then(crate::value::const_literal)
+                                {
+                                    self.statics
+                                        .borrow_mut()
+                                        .insert((c.name.clone(), name.clone()), v);
+                                }
                             }
                         }
                     }
@@ -189,7 +191,7 @@ impl<'c> Interp<'c> {
     }
 
     /// Feature B-static: evaluate every **non-literal** static-field initializer once, BEFORE `main`,
-    /// overwriting the `Unit` placeholder `collect` seeded — in the shared order of
+    /// setting the static `collect` left unset — in the shared order of
     /// [`crate::ast::static_runtime_inits`] (class by class in program order: each class's copy of its
     /// traits' statics, then its own; plan row 4c item 1), the order the VM's prelude and the transpiler's
     /// `__phorj_init_statics` use. Evaluated with no `this` (statics are class-level); a later static

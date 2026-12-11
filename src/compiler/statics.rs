@@ -1,17 +1,19 @@
 //! The static-field tables the VM program carries (M-mut.7): one slot per `(class, static)` with its
-//! literal seed (`static_inits`, a `Unit` placeholder for a computed one), the `(class, field)` index
+//! owner and literal seed (`static_slots`, no seed for a computed one), the `(class, field)` index
 //! — inherited statics aliasing their owner's slot — and the `main` prelude that evaluates the computed
 //! initializers (emitted a second time as the `<static-init>` function the serve entry points run,
 //! `program.rs`). Split from `program.rs` (Invariant 13; plan row 4c items 1 and 2).
 
 use super::*;
+use crate::chunk::StaticSlot;
 
 /// Each `static` field gets a program-wide slot (declaration order across classes, then each using
-/// class's trait copies) and its literal initializer const-folded into `static_inits`, which the VM
-/// seeds its `statics` vector from at startup; the interpreter seeds its map from the same
-/// `const_literal` kernel (F3). A computed initializer seeds `Unit` and runs in the `main` prelude.
+/// class's trait copies) and its literal initializer const-folded into its `StaticSlot`, which the
+/// VM seeds its `statics` vector from at startup; the interpreter seeds its map from the same
+/// `const_literal` kernel (F3). A computed initializer has no seed (a read before it runs faults)
+/// and runs in the `main` prelude.
 ///
-/// `(statics_index, static_inits, static_runtime_inits)` for `program`. `class_decls` holds the classes
+/// `(statics_index, static_slots, static_runtime_inits)` for `program`. `class_decls` holds the classes
 /// and the trait synthetics, in that order.
 #[allow(clippy::type_complexity)]
 pub(super) fn build<'p>(
@@ -19,13 +21,13 @@ pub(super) fn build<'p>(
     class_decls: &[&ClassDecl],
 ) -> (
     HashMap<(String, String), (usize, CTy)>,
-    Vec<Value>,
+    Vec<StaticSlot>,
     Vec<(usize, &'p Expr)>,
 ) {
     let mut statics_index: HashMap<(String, String), (usize, CTy)> = HashMap::new();
-    let mut static_inits: Vec<Value> = Vec::new();
-    // Feature B-static: a static whose initializer is NOT a compile-time literal gets a `Unit`
-    // placeholder in `static_inits` and a `(slot, init expr)` entry here; a `SetStatic` prelude is
+    let mut static_slots: Vec<StaticSlot> = Vec::new();
+    // Feature B-static: a static whose initializer is NOT a compile-time literal gets no seed in
+    // `static_slots` and a `(slot, init expr)` entry here; a `SetStatic` prelude is
     // emitted at the start of `main` (declaration order) to evaluate it once before any user code —
     // matching the interpreter's `eval_static_inits` and the transpiler's `__phorj_init_statics`.
     for c in class_decls {
@@ -39,15 +41,15 @@ pub(super) fn build<'p>(
             } = m
             {
                 if modifiers.contains(&Modifier::Static) {
-                    let slot = static_inits.len();
+                    let slot = static_slots.len();
                     statics_index.insert((c.name.clone(), name.clone()), (slot, resolve_cty(ty)));
-                    // A non-literal gets a `Unit` placeholder, set by the main prelude; which
-                    // initializers run, and in what order, is `ast::static_runtime_inits` (below).
-                    static_inits.push(
-                        init.as_ref()
-                            .and_then(crate::value::const_literal)
-                            .unwrap_or(Value::Unit),
-                    );
+                    // A non-literal has no seed and is set by the main prelude; which initializers
+                    // run, and in what order, is `ast::static_runtime_inits` (below).
+                    static_slots.push(StaticSlot {
+                        class: c.name.clone(),
+                        field: name.clone(),
+                        seed: init.as_ref().and_then(crate::value::const_literal),
+                    });
                 }
             }
         }
@@ -75,13 +77,13 @@ pub(super) fn build<'p>(
                         if modifiers.contains(&Modifier::Static) {
                             statics_index.insert(
                                 (c.name.clone(), name.clone()),
-                                (static_inits.len(), resolve_cty(ty)),
+                                (static_slots.len(), resolve_cty(ty)),
                             );
-                            let v = init
-                                .as_ref()
-                                .and_then(crate::value::const_literal)
-                                .unwrap_or(Value::Unit);
-                            static_inits.push(v);
+                            static_slots.push(StaticSlot {
+                                class: c.name.clone(),
+                                field: name.clone(),
+                                seed: init.as_ref().and_then(crate::value::const_literal),
+                            });
                         }
                     }
                 }
@@ -107,5 +109,5 @@ pub(super) fn build<'p>(
                 .map(|&(slot, _)| (slot, e))
         })
         .collect();
-    (statics_index, static_inits, static_runtime_inits)
+    (statics_index, static_slots, static_runtime_inits)
 }

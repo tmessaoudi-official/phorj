@@ -292,7 +292,7 @@ pub(super) fn compile_program_with(
         .into_iter()
         .map(|(key, (v, ty))| (key, (v, resolve_cty(&ty))))
         .collect();
-    let (statics_index, static_inits, static_runtime_inits) = statics::build(program, &class_decls);
+    let (statics_index, static_slots, static_runtime_inits) = statics::build(program, &class_decls);
 
     // Methods follow the constructors in the index space; build the dispatch table — and the
     // `(class, method) → return type` table `ctype` reads for a method-call result — in lockstep.
@@ -675,7 +675,7 @@ pub(super) fn compile_program_with(
         // against a class ancestor (not just an interface) is byte-identical.
         class_implements: crate::ast::instanceof_table(program),
         class_tables: crate::native::ClassTables::from_program(program),
-        static_inits,
+        static_slots,
         static_init,
         overloads,
         method_overloads,

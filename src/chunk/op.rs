@@ -276,7 +276,8 @@ pub enum Op {
     /// class's `<name>$set` with that value, or else act as `SetField(field)`. Either way one value is
     /// left on the stack (the setter's `Unit`, or a pushed `Unit`), which the statement discards.
     SetFieldOrHook(usize, usize),
-    /// Push a clone of the program-level static field `static_inits[idx]`'s current value (M-mut.7):
+    /// Push a clone of the program-level static slot `idx`'s current value (M-mut.7), faulting when a
+    /// computed static is not set yet:
     /// `ClassName.field` static read. The slot lives in the VM's runtime `statics` vector.
     GetStatic(usize),
     /// Pop the top value and store it into the static slot `idx` (M-mut.7): `ClassName.field = e`.
