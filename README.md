@@ -407,8 +407,10 @@ vim.lsp.start({ name = 'phorj', cmd = { 'phg', 'lsp' }, root_dir = vim.fn.getcwd
   fully static, still immutable).
 - **Type aliases** — `type UserId = int;` names a type for readability; compile-time only, erased in
   the transpiled PHP.
-- **Immutable by default** — no reassignment; introduce a fresh binding (`int y = x + 1;`).
-- **Functions** — `function f(int n): int { ... }`; `main()` is the entry point.
+- **Immutable by default** — a binding is not reassignable unless it is declared `mutable`
+  (`mutable int x = 1; x = x + 1;`); otherwise introduce a fresh binding (`int y = x + 1;`).
+- **Functions** — `function f(int n): int { ... }`; the entry point is the function marked
+  `#[Entry(kind: EntryKind.Cli)]` (imported from `Core.Runtime`), not a magic name.
 - **Classes** — with **constructor promotion** (`constructor(private int total) {}` declares and
   assigns the field in one place), fields, and instance methods (`this`).
 - **Enums** — algebraic data types with payloads:
