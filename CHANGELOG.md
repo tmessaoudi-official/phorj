@@ -21,17 +21,14 @@ today. `tests/rng.rs` holds the VM, `--no-jit`, the tree-walker and PHP to the g
 edge seeds included; examples `examples/random/rng.phg` and `examples/project/rngmulti/`. The example
 corpus gate compares `examples/random/dice.phg` again: since the CSPRNG natives joined `Core.Random`, an
 `import Core.Random;` had quarantined the whole file; a mixed module's import is now impure only when the
-file names one of its impure members.
+file names one of its impure members. A program that declares its own enum, interface or trait named `Rng`
+and imports `Core.Random` must now rename it (`E-DUP-TYPE`), as with every injected type; a class named `Rng`
+replaces the injected one. Which of the two every such clash should do is PENDING as DEC-686.
 
 Speed is OWED: the JIT has no bitwise operators yet, so every `Rng` method runs on the VM, and
 `bench/micro/rngdraw` measured about 1 µs a draw on the cloud VM, about 75 times PHP's
 `Random\Randomizer` (JIT-BITWISE-OPS, queued). PHP's `Randomizer` uses other algorithms, so `phg lift` maps
 none of it.
-
-### Fixed — a program's own enum, interface or trait named like an injected class no longer collides with it
-
-A user class with the name of an injected prelude class already replaced it; a user enum, interface or trait
-of that name gave `E-DUP-TYPE` instead. Every kind of declaration now replaces it.
 
 ### Fixed — `phg format` and `phg lift` write invisible characters in a string literal as `\u{…}`
 

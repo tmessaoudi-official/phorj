@@ -307,39 +307,37 @@ function main(): void {
     }
 }
 
-/// A user type of ANOTHER kind named `Rng` (enum, interface, trait) beside `import Core.Random;` also
-/// wins: such a program compiled before the row injected a class `Rng`, and must still compile and
-/// keep its own type (`E-DUP-TYPE` here was a regression).
+/// A user type of ANOTHER kind named `Rng` (enum, interface, trait) beside `import Core.Random;`
+/// collides with the injected class (`E-DUP-TYPE`), as a user enum named `JsonOptions` beside
+/// `import Core.Json;` already did: only a same-kind declaration replaces an injected type. Whether
+/// every clash should replace or be refused is PENDING as DEC-686; replacing a type other prelude
+/// code names breaks that code, so the clash stays a clear refusal until the ruling.
 #[test]
-fn a_user_type_of_another_kind_named_rng_still_wins() {
-    let head =
-        "package Main;\nimport Core.Output;\nimport Core.Random;\nimport Core.Runtime.Entry;\n\
-                import Core.Runtime.EntryKind;\n";
+fn a_user_type_of_another_kind_named_rng_collides_with_it() {
     let cases = [
-        (
-            "enum",
-            "enum Rng { A(), B() }\n",
-            "    Rng v = new Rng.B();\n    int n = match (v) { Rng.A() => 1, default => 2 };\n",
-        ),
+        ("enum", "enum Rng { A(), B() }\n", "    Rng v = new Rng.B();\n"),
         (
             "interface",
             "interface Rng { function n(): int; }\nclass K implements Rng { function n(): int { return 2; } }\n",
-            "    Rng k = new K();\n    int n = k.n();\n",
+            "    Rng k = new K();\n",
         ),
         (
             "trait",
             "trait Rng { function n(): int { return 2; } }\nclass K { use Rng; }\n",
-            "    int n = new K().n();\n",
+            "    Output.printLine(\"{new K().n()}\");\n",
         ),
     ];
     for (tag, decl, body) in cases {
-        let src = format!(
-            "{head}{decl}#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {{\n    Random.seed(1);\n{body}\
-             \x20   Output.printLine(\"{{n}} {{Random.intBetween(9, 9)}}\");\n}}\n"
+        // The body uses both imports, so only the clash can refuse the program.
+        let body = format!("{body}    Output.printLine(\"{{Random.intBetween(9, 9)}}\");\n");
+        let (ok, text) = check(&format!("import Core.Random;\n{decl}"), &body, tag);
+        assert!(
+            !ok,
+            "{tag}: a clash with the injected `Rng` must be refused"
         );
-        for leg in legs(tag, &src) {
-            assert!(leg.ok, "{tag} {}: {}", leg.name, leg.err);
-            assert_eq!(leg.out, "2 9\n", "{tag} {}", leg.name);
-        }
+        assert!(
+            text.contains("E-DUP-TYPE") && text.contains("Rng"),
+            "{tag}: {text}"
+        );
     }
 }

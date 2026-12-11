@@ -568,20 +568,6 @@ pub(crate) fn core_module_bound_names(path: &[String]) -> Option<Vec<String>> {
     Some(names)
 }
 
-/// Whether the program declares a type named `name`, of any kind: the user declarations an injected
-/// class, enum or interface of that name gives way to.
-fn user_declares_type(items: &[crate::ast::Item], name: &str) -> bool {
-    use crate::ast::Item;
-    items.iter().any(|x| match x {
-        Item::Class(y) => y.name == name,
-        Item::Enum(y) => y.name == name,
-        Item::Interface(y) => y.name == name,
-        Item::Trait(y) => y.name == name,
-        Item::TypeAlias { name: n, .. } => n == name,
-        Item::Function(_) | Item::Import { .. } | Item::Test { .. } => false,
-    })
-}
-
 pub(crate) const CORE_MODULES: &[VirtualModule] = &[
     // NOTE (DEC-331 slice 2): the `Core.Json` row sits AFTER `Core.Http` — the Http prelude is its
     // sole transitive importer (`RequestBody.json(): Json?`). That placement was REQUIRED when the
@@ -1190,19 +1176,29 @@ pub(super) fn inject_core_modules(prog: &Program) -> std::borrow::Cow<'_, Progra
                         matches!(x, Item::Import { path: xp, alias: xa, .. }
                         if xp.join(".") == path.join(".") && xa == alias)
                     }),
-                    // A user TYPE of the injected type's name wins whatever its kind: a user `enum Rng`
-                    // beside `import Core.Random;` keeps compiling, as it did before the row injected
-                    // a class `Rng` (DEC-656). Matching the kind only made a user type of another kind
-                    // collide with the injection (`E-DUP-TYPE`) in a program that never named it.
-                    Item::Enum(e) => !user_declares_type(&p.items, &e.name),
-                    Item::Class(c) => !user_declares_type(&p.items, &c.name),
+                    // A user declaration of the SAME kind replaces the injected one; a user type of
+                    // another kind collides with it (`E-DUP-TYPE`), which a rename settles. Which of
+                    // the two every clash should do is PENDING as DEC-686: replacing an injected type
+                    // that other prelude code or a native names breaks that code (NATIVE-ARG-ACCEPTS-
+                    // SHADOWING-CLASS, INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES).
+                    Item::Enum(e) => !p
+                        .items
+                        .iter()
+                        .any(|x| matches!(x, Item::Enum(y) if y.name == e.name)),
+                    Item::Class(c) => !p
+                        .items
+                        .iter()
+                        .any(|x| matches!(x, Item::Class(y) if y.name == c.name)),
                     Item::Function(f) => !p
                         .items
                         .iter()
                         .any(|x| matches!(x, Item::Function(y) if y.name == f.name)),
-                    // DEC-257: `Core.IteratorModule` injects an INTERFACE — same shadowing discipline
-                    // as classes/enums (a user declaration wins over the injection).
-                    Item::Interface(i) => !user_declares_type(&p.items, &i.name),
+                    // DEC-257: `Core.IteratorModule` injects an INTERFACE — same same-name-shadowing
+                    // discipline as classes/enums (a user declaration wins over the injection).
+                    Item::Interface(i) => !p
+                        .items
+                        .iter()
+                        .any(|x| matches!(x, Item::Interface(y) if y.name == i.name)),
                     _ => false,
                 };
                 // Multi-fragment preludes may repeat an import across fragments — dedupe within the

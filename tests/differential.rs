@@ -2213,7 +2213,7 @@ const PHP_ORACLE_EXPECTED_SKIPS: &[&str] = &[
 /// expected-skip set does that). Lowering it is a deliberate act with a reason in the commit.
 const INTERP_VM_RUN_FLOOR: usize = 195;
 const PHP_ORACLE_RUN_FLOOR: usize = 190;
-/// The project corpus as `collect_projects` discovers it: 19 projects today, none skipped.
+/// The project corpus as `collect_projects` discovers it: 25 projects on 2026-12-10, none skipped.
 const PROJECTS_RUN_FLOOR: usize = 18;
 const FEATURE_GATED: &str = "feature-gated module absent";
 
