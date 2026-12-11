@@ -26,6 +26,11 @@ impl BytecodeProgram {
                 self.main
             ));
         }
+        if let Some(si) = self.static_init.filter(|&si| si >= nfns) {
+            return Err(format!(
+                "invalid bytecode: static-init index {si} out of range ({nfns} functions)"
+            ));
+        }
         let ndescs = self.enum_descs.len();
         let nclasses = self.class_descs.len();
         let nnames = self.names.len();

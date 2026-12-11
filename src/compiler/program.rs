@@ -610,6 +610,56 @@ pub(super) fn compile_program_with(
     // lambda follows at the index it was numbered with (`next_idx + its position within lambdas`).
     functions.extend(lambdas);
 
+    // SERVE-COMPUTED-STATICS-UNSET: the same prelude once more, as a function of its own that the
+    // serve entry points (`Vm::run_entry`, `Vm::run_closure_entry`) run first, since serve never runs
+    // `main`. Emitted only when a computed static exists, after the lambda block so no index above
+    // moves; its own lambdas follow it. The `<...>` name is no user identifier, so no entry
+    // resolved by name can match it.
+    let static_init = if static_runtime_inits.is_empty() {
+        None
+    } else {
+        let idx = functions.len();
+        let mut c = Compiler::new(
+            &fns,
+            &arities,
+            &variants,
+            &enum_descs,
+            &classes,
+            &imports,
+            &statics_index,
+            &consts_index,
+            &class_descs,
+            &names_index,
+            &class_field_ctys,
+            &method_rets,
+            &method_generic_ret_from_param,
+            reified,
+            &methods,
+            &method_overloads,
+            idx + 1,
+        );
+        c.class_parents_all = Some(&class_parents);
+        c.class_mutable_fields = Some(&class_mutable_fields);
+        for (slot, init) in &static_runtime_inits {
+            c.expr(init)?;
+            c.emit(Op::SetStatic(*slot), 0);
+        }
+        c.emit_const(Value::Unit, 0);
+        c.emit(Op::Return, 0);
+        functions.push(Function {
+            name: "<static-init>".to_string(),
+            arity: 0,
+            n_captures: 0,
+            unchecked: false,
+            dyn_params: Vec::new(),
+            str_params: Vec::new(),
+            param_scalars: Vec::new(),
+            chunk: c.chunk,
+        });
+        functions.extend(c.extra_functions);
+        Some(idx)
+    };
+
     Ok(BytecodeProgram {
         functions,
         main,
@@ -626,6 +676,7 @@ pub(super) fn compile_program_with(
         class_implements: crate::ast::instanceof_table(program),
         class_tables: crate::native::ClassTables::from_program(program),
         static_inits,
+        static_init,
         overloads,
         method_overloads,
     })

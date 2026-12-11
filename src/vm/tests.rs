@@ -125,11 +125,11 @@ fn term(c: &mut Chunk) {
     c.emit(Op::Return, 1);
 }
 
-/// Wrap a single hand-built chunk as `main` and run it. Renders the runtime `Diagnostic` to a
-/// string so the existing `.contains(...)` assertions on fault bodies keep working.
-fn run_chunk(chunk: Chunk) -> Result<String, String> {
-    let program = BytecodeProgram {
-        functions: vec![plain_fn("main", 0, chunk)],
+/// A program with no functions and every table empty, `main` at 0: the base the hand-built
+/// `BytecodeProgram` literals below override with `..bare_program()`.
+fn bare_program() -> BytecodeProgram {
+    BytecodeProgram {
+        functions: Vec::new(),
         main: 0,
         main_is_static: false,
         main_params: 0,
@@ -140,9 +140,19 @@ fn run_chunk(chunk: Chunk) -> Result<String, String> {
         class_implements: std::collections::BTreeMap::new(),
         class_tables: crate::native::ClassTables::default(),
         static_inits: Vec::new(),
+        static_init: None,
         overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
+        method_overloads: HashMap::new(),
         canonical_json: None,
+    }
+}
+
+/// Wrap a single hand-built chunk as `main` and run it. Renders the runtime `Diagnostic` to a
+/// string so the existing `.contains(...)` assertions on fault bodies keep working.
+fn run_chunk(chunk: Chunk) -> Result<String, String> {
+    let program = BytecodeProgram {
+        functions: vec![plain_fn("main", 0, chunk)],
+        ..bare_program()
     };
     Vm::new(&program).run().map_err(|d| d.to_string())
 }
@@ -351,19 +361,7 @@ fn call_runs_a_second_function_and_returns() {
 
     let program = BytecodeProgram {
         functions: vec![plain_fn("main", 0, m), plain_fn("f", 1, f)],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: std::collections::BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert_eq!(Vm::new(&program).run().unwrap(), "7\n");
 }
@@ -388,24 +386,13 @@ fn make_enum_then_match_tag_and_get_field() {
     term(&mut c);
     let program = BytecodeProgram {
         functions: vec![plain_fn("main", 0, c)],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
         enum_descs: vec![EnumDesc {
             ty: "Opt".into(),
             variant: "Some".into(),
             arity: 1,
             backing: None,
         }],
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: std::collections::BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert_eq!(Vm::new(&program).run().unwrap(), "true\n7\n");
 }
@@ -422,9 +409,6 @@ fn match_tag_is_false_for_a_different_variant() {
     term(&mut c);
     let program = BytecodeProgram {
         functions: vec![plain_fn("main", 0, c)],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
         enum_descs: vec![
             EnumDesc {
                 ty: "Opt".into(),
@@ -439,15 +423,7 @@ fn match_tag_is_false_for_a_different_variant() {
                 backing: None,
             },
         ],
-        class_descs: Vec::new(),
-        names: Vec::new(),
-        methods: HashMap::new(),
-        class_implements: std::collections::BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert_eq!(Vm::new(&program).run().unwrap(), "false\n");
 }
@@ -468,23 +444,13 @@ fn make_instance_then_get_field() {
     term(&mut c);
     let program = BytecodeProgram {
         functions: vec![plain_fn("main", 0, c)],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
         class_descs: vec![ClassDesc {
             class: "Point".into(),
             fields: vec!["x".into(), "y".into()],
             layout: crate::value::ClassLayout::new(vec!["x".into(), "y".into()]),
         }],
         names: vec!["x".into()],
-        methods: HashMap::new(),
-        class_implements: std::collections::BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     assert_eq!(Vm::new(&program).run().unwrap(), "3\n");
 }
@@ -501,23 +467,13 @@ fn get_field_absent_faults_like_interpreter() {
     term(&mut c);
     let program = BytecodeProgram {
         functions: vec![plain_fn("main", 0, c)],
-        main: 0,
-        main_is_static: false,
-        main_params: 0,
-        enum_descs: Vec::new(),
         class_descs: vec![ClassDesc {
             class: "Empty".into(),
             fields: Vec::new(),
             layout: crate::value::ClassLayout::new(vec![]),
         }],
         names: vec!["tag".into()],
-        methods: HashMap::new(),
-        class_implements: std::collections::BTreeMap::new(),
-        class_tables: crate::native::ClassTables::default(),
-        static_inits: Vec::new(),
-        overloads: Vec::new(),
-        method_overloads: std::collections::HashMap::new(),
-        canonical_json: None,
+        ..bare_program()
     };
     let err = Vm::new(&program).run().unwrap_err().to_string();
     assert!(err.contains("no field `tag` on `Empty`"), "{err}");

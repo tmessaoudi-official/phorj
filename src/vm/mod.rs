@@ -400,14 +400,16 @@ impl<'a> Vm<'a> {
     /// `0..arity` at the frame base, exactly as `Op::Call` lays out a callee's window. **Non-cooperative
     /// by design** — it mirrors `call_named` (which enters `run_call` directly, not the green-thread
     /// driver), so `interp ≡ VM` holds on the serve path; a `respond` body never uses concurrency.
-    /// A fresh [`Vm`] per call re-seeds `statics` from `static_inits`, so each request starts from the
-    /// once-at-load static state — identical to `call_named` building a fresh interpreter each call.
+    /// A fresh [`Vm`] per call re-seeds `statics` from `static_inits` and runs the computed
+    /// initializers again, so each request starts from freshly initialized statics — identical to
+    /// `call_named` building a fresh interpreter each call.
     pub fn run_entry(
         mut self,
         entry: usize,
         args: Vec<Value>,
     ) -> Result<(Value, String), Diagnostic> {
         self.program.validate().map_err(Diagnostic::runtime)?;
+        self.run_static_init()?;
         // The callee window: args occupy slots `0..arity` at `slot_base = 0` (the entry frame is the
         // bottom frame, so its base is the empty stack). The compiler laid out `entry`'s body to read
         // its parameters from exactly these slots.

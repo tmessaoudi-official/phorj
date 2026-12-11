@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `phg serve` sets computed statics
+
+A web handler or web entry that read a static with a computed initializer (`class A { static int x = seed(); }`) saw
+`unit` on both `phg serve` engines: the initializers ran only before `main`, and serve never runs `main`. They now run
+before the web entry and before every request, in the order `main` uses, so a handler reads `A.x` as `40` and a static
+object one request changes is fresh for the next. An initializer that faults now stops `phg serve` at startup on both
+engines, with the same message. A program whose statics are all literals is unchanged.
+
 ### Fixed — a field or parameter typed `void` is a check error
 
 `void` is the nothing that cannot be held, yet `class A { static void x = note(); }`, a `void` instance, trait or hook

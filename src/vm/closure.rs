@@ -3,6 +3,24 @@
 use super::*;
 
 impl<'a> Vm<'a> {
+    /// Set the computed statics by running the program's `<static-init>` function as a root frame,
+    /// when it has one (SERVE-COMPUTED-STATICS-UNSET). `main` sets them in its own prelude; the
+    /// serve entry points never run `main`, so [`run_entry`](Vm::run_entry) and
+    /// [`run_closure_entry`](Vm::run_closure_entry) call this first. A root frame's `Return` leaves
+    /// the stack and frame stack empty, so the entry frame that follows starts from the same state
+    /// as without it. A literal-only program has no such function and pays one `Option` check.
+    pub(super) fn run_static_init(&mut self) -> Result<(), Diagnostic> {
+        if let Some(func) = self.program.static_init {
+            self.frames.push(Frame {
+                func,
+                ip: 0,
+                slot_base: 0,
+            });
+            self.run_to_completion()?;
+        }
+        Ok(())
+    }
+
     /// Invoke a first-class closure VALUE re-entrantly and return its result. Unlike [`Op::CallValue`]
     /// (which pushes a frame and lets the main `run` loop drive it), this is called from *inside* a
     /// higher-order native (`Core.List.map`/`filter`/`reduce`) that needs the closure's result
@@ -80,6 +98,7 @@ impl<'a> Vm<'a> {
         args: &[Value],
     ) -> Result<(Value, String), Diagnostic> {
         self.program.validate().map_err(Diagnostic::runtime)?;
+        self.run_static_init()?;
         let cd = match closure {
             Value::Closure(cd) => cd.clone(),
             v => {

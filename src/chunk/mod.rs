@@ -262,6 +262,10 @@ pub struct BytecodeProgram {
     /// program-lifetime static state begins at the once-at-load literal values. Indexed by
     /// `Op::GetStatic`/`Op::SetStatic`.
     pub static_inits: Vec<Value>,
+    /// The function that sets the computed statics (the `main` prelude as a function of its own), or
+    /// `None` when every static is a literal. `main` carries the prelude inline; the serve entry
+    /// points, which never run `main`, run this first (SERVE-COMPUTED-STATICS-UNSET).
+    pub static_init: Option<usize>,
     /// Overload dispatch tables (M-RT method/function overloading), indexed by the set id an
     /// `Op::CallOverload` carries (free functions) or a `method_overloads` value (methods). Each entry
     /// pairs an overload's parameter kinds with the function index to call; `dispatch::select_overload`

@@ -12,13 +12,21 @@
 use super::{attrs_unchecked, throw_what, CallScopes, Diagnostic, Interp, Program, Signal, Value};
 use std::collections::HashMap;
 
-/// Build a fresh [`Interp`] over `program`, collected and ready to call into.
+/// Build a fresh [`Interp`] over `program`, collected, its computed statics set, and ready to call
+/// into.
 ///
 /// Extracted so [`call_named`] and [`call_closure_in`] cannot drift: both are per-request serve
 /// entry points, and a field that one initializes differently from the other is a backend divergence
 /// that only shows up under `phg serve` — where the byte-identity differential does not reach
 /// (Invariant 14 quarantines serve).
-fn fresh_interp(program: &Program) -> Interp<'_> {
+///
+/// The static initializers run here, as `interpret` runs them before `main`
+/// (SERVE-COMPUTED-STATICS-UNSET): `collect` seeds a computed static with a `Unit` placeholder, and
+/// serve never runs `main`, so without this a handler read `unit`. They run on every fresh
+/// interpreter, so once per request — the per-request semantics the serve design pins (statics
+/// re-seed per request); whether they should run once per worker instead is DEC-695. A fault in one
+/// maps exactly as `interpret` maps it.
+fn fresh_interp(program: &Program) -> Result<Interp<'_>, Diagnostic> {
     let mut interp = Interp {
         funcs: HashMap::new(),
         classes: HashMap::new(),
@@ -51,7 +59,17 @@ fn fresh_interp(program: &Program) -> Interp<'_> {
         debug: None,
     };
     interp.collect(program);
-    interp
+    if let Err(sig) = interp.eval_static_inits(program) {
+        return Err(match sig {
+            Signal::Runtime(e) => e.with_frames(interp.snapshot_frames()),
+            Signal::Throw(v) => {
+                Diagnostic::runtime(format!("uncaught exception `{}`", throw_what(&v)))
+                    .with_frames(interp.snapshot_frames())
+            }
+            _ => Diagnostic::runtime("internal error: control escaped a static initializer"),
+        });
+    }
+    Ok(interp)
 }
 
 /// Invoke a first-class closure VALUE over `program`, returning its result plus the captured stdout.
@@ -62,9 +80,9 @@ fn fresh_interp(program: &Program) -> Interp<'_> {
 /// **A FRESH interpreter per call, exactly like [`call_named`].** This is what makes the two halves
 /// of the ruled per-request semantics true at once: the closure's CAPTURES persist (they live in the
 /// `Rc<ClosureData>`, which outlives any one interpreter), while program STATICS re-seed per request
-/// (they live in the interpreter, which does not). Reusing one interpreter across requests would
-/// silently flip the second half — and only on this leg, which the differential cannot see because
-/// serve is Invariant-14 quarantined.
+/// (they live in the interpreter, which does not, and its initializers run again in it). Reusing
+/// one interpreter across requests would silently flip the second half — and only on this leg,
+/// which the differential cannot see because serve is Invariant-14 quarantined.
 pub fn call_closure_in(
     program: &Program,
     closure: &Value,
@@ -79,7 +97,7 @@ pub fn call_closure_in(
             )))
         }
     };
-    let mut interp = fresh_interp(program);
+    let mut interp = fresh_interp(program)?;
     match interp.call_closure(cd, args) {
         Ok(v) => Ok((v, interp.out)),
         Err(Signal::Return(v)) => Ok((v, interp.out)),
@@ -107,7 +125,7 @@ pub fn call_named(
     name: &str,
     args: Vec<Value>,
 ) -> Result<(Value, String), Diagnostic> {
-    let mut interp = fresh_interp(program);
+    let mut interp = fresh_interp(program)?;
     let set = match interp.funcs.get(name) {
         Some(v) => v.clone(),
         None => return Err(Diagnostic::runtime(format!("no `{name}` function"))),
