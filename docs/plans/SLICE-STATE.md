@@ -680,7 +680,7 @@ the review folder). **Note codes:** D = the default engine is wrong on an ordina
 tree-walker only; P = the PHP leg only; N = a non-default build; A = adversarial or extreme input; E = an edge input
 in an ordinary program; L = a tooling command (lsp, format, test, build, lift, serve); R = the fix needs a ruling;
 S = a security exposure. *re-probe owed* = verified by the review shard only, not re-run by the main session.
-Of the 39 P0 rows, 13 are shard-verified only (*re-probe owed*); the rest were re-run by the main session on the release binary.
+Of the 13 open P0 rows, 8 are shard-verified only (*re-probe owed*; recounted from the table 2026-12-10); the rest were re-run by the main session on the release binary.
 
 P0 (13 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 

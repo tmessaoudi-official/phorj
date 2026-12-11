@@ -12,14 +12,9 @@ use crate::token::Span;
 
 impl Checker {
     pub(in crate::checker) fn check_void_declarations(&mut self, program: &Program) {
-        let aliases: std::collections::HashMap<&str, &Type> = program
-            .items
-            .iter()
-            .filter_map(|it| match it {
-                Item::TypeAlias { name, ty, .. } => Some((name.as_str(), ty)),
-                _ => None,
-            })
-            .collect();
+        // The checker's own alias table (filled by the collect pass), so this follows the same
+        // aliases `resolve_type` does.
+        let aliases = self.aliases.clone();
         let mut hits: Vec<(Span, String)> = Vec::new();
         let mut slot = |ty: &Type, span: Span, what: String| {
             if names_void(ty, &aliases) {
@@ -95,7 +90,7 @@ impl Checker {
 
 /// Whether `ty` is `void` itself, directly or through aliases (a cycle answers no: it is reported
 /// as an alias cycle elsewhere).
-fn names_void(ty: &Type, aliases: &std::collections::HashMap<&str, &Type>) -> bool {
+fn names_void(ty: &Type, aliases: &std::collections::HashMap<String, Type>) -> bool {
     let mut cur = ty;
     for _ in 0..=aliases.len() {
         let Type::Named { name, args, .. } = cur else {
