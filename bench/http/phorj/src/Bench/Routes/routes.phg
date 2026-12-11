@@ -1,0 +1,73 @@
+// The four bench routes (`bench/http/routes.md` is their spec, byte for byte).
+//
+// Pure route logic over `Core.Http`'s value types, so it is the same code the served binary runs and
+// the code `phg transpile` turns into the PHP the transpiled-bridge server runs. The connection is a
+// parameter: `../../../serve.phg` opens one per worker and hands it in.
+package Bench.Routes;
+
+import Core.Http.Request;
+import Core.Http.Response;
+import Core.Json;
+import Core.String;
+import Core.Database.Connection;
+import Core.Database.Row;
+import Core.Database.DatabaseError;
+
+// `?name=K` as an int in `lo..hi`, else `fallback` (absent, not an int, or out of range).
+function intParam(Request req, string name, int fallback, int lo, int hi): int {
+    int n = String.parseInt(req.query.get(name) ?? "") ?? fallback;
+    return if (n < lo || n > hi) { fallback } else { n };
+}
+
+function plaintext(): Response {
+    return Response.text(200, "Hello, World!");
+}
+
+function json(): Response {
+    return Response.json(
+        Json.stringify(new Json.Object(["message" => new Json.String("Hello, World!")]))
+    );
+}
+
+// The CPU route: an HTML table built by concatenation and integer formatting, per request.
+function cpu(Request req): Response {
+    int raw = String.parseInt(req.query.get("n") ?? "") ?? 100;
+    int n = if (raw < 1) { 1 } else { if (raw > 1000) { 1000 } else { raw } };
+    mutable string body = "<table>";
+    for (int i in 1..n + 1) {
+        body = body + "<tr><td>{i}</td><td>{i * i % 997}</td></tr>";
+    }
+    return Response.html(body + "</table>");
+}
+
+function db(Request req, Connection conn): Response {
+    int id = intParam(req, "id", 1, 1, 10000);
+    try {
+        List<Row> rows = conn
+            .prepare("SELECT id, randomNumber FROM world WHERE id = ?")
+            .bind(id)
+            .query();
+        for (Row r in rows) {
+            Json doc = new Json.Object(
+                [
+                    "id" => new Json.Int(r.getInt("id")),
+                    "randomNumber" => new Json.Int(r.getInt("randomNumber"))
+                ]
+            );
+            return Response.json(Json.stringify(doc));
+        }
+        return Response.text(404, "no row");
+    } catch (DatabaseError e) {
+        return Response.text(500, e.message);
+    }
+}
+
+function handle(Request req, Connection conn): Response {
+    return match (req.path) {
+        "/plaintext" => plaintext(),
+        "/json" => json(),
+        "/cpu" => cpu(req),
+        "/db" => db(req, conn),
+        default => Response.text(404, "Not Found")
+    };
+}

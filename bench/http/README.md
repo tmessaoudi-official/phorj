@@ -1,0 +1,51 @@
+# HTTP throughput bench — `phg serve` against the best PHP servers, Go and Rust
+
+North-star axis 14 (web throughput): `phg serve` must reach the requests per second and tail latency of the best PHP
+server on the same routes; Go and Rust are measured and tracked, not gating (DEC-635). The plan, its steps and the
+open questions: `docs/plans/2026-12-09-http-throughput-bench.plan.md`. A number from this bench counts only when it
+comes from a PC run on pinned, quiet cores (`scripts/http-bench.sh`); a cloud or CI run checks that every server
+answers correctly and prints its timing verdict **OWED** (a shared VM cannot judge, DEC-597).
+
+## What is compared
+
+Every server answers the four routes of [`routes.md`](routes.md) with the same bytes (`check.sh` compares them), on the
+same cores and with the same worker count.
+
+| Server | Port | Runs | Worker model | `/db` connection and statement |
+|---|---|---|---|---|
+| `phorj` | 18080 | `target/release/phg serve phorj/serve.phg` | one OS thread per worker, each with its own VM; a worker holds a whole connection (keep-alive up to 100 requests) | one connection per worker, opened by `web()`; statement cached by the driver |
+| `go` | 18082 | `go/main.go`, `net/http` | one goroutine per connection, `GOMAXPROCS` = workers | `database/sql` pool of `GOMAXPROCS` connections, one prepared statement |
+| `frankenphp` | 18083 | FrankenPHP worker mode, PHP 8.6, OPcache + JIT (`php/bench.ini`) | one PHP thread per worker, the script booted once (`php/worker-frankenphp.php`) | one PDO connection and statement per worker |
+
+Planned next (plan step 1): php-fpm behind nginx, Swoole (its newest release, 6.3.1, caps PHP at 8.5, so it runs on
+8.5), RoadRunner, Rust `hyper`, and the Phorj route logic transpiled to PHP behind FrankenPHP (the bridge's cost).
+
+## Run it
+
+From the repository root, on the PC (docker is the only host tool):
+
+```bash
+scripts/http-bench.sh
+```
+
+The knobs are environment variables: `SERVERS` (default `phorj go frankenphp`), `ROUTES`, `WORKERS` (4),
+`SERVER_CPUS` (`0-3`) and `LOAD_CPUS` (`4-7`), `CONNS` (closed loop, `16 64 256`), `RATES` (open loop, requests per
+second: a ladder, `1000 2000 5000 10000 20000 50000 100000`), `DURATION` and `WARMUP` (seconds), `ROUNDS` (3, interleaved: every server runs each case once per round).
+Results land in `var/http-bench/<UTC stamp>/` as one oha JSON per run and `summary.json`, and a table is printed.
+
+Smoke only (what the cloud and CI run): `bench/http/check.sh NAME=BASE_URL...` against servers that are up.
+
+## Reading a result
+
+- **Closed loop** (`-c N`): N connections, each sends its next request as soon as the last one answers. Gives peak
+  requests per second at that concurrency.
+- **Open loop** (`-q RATE --latency-correction`): requests are sent at a fixed rate whether or not earlier ones
+  answered, and latency is measured from when each request was due (no coordinated omission). Gives the latency a
+  user sees at that load.
+- **The headline** (DEC-640, the axis-14 bar): per route, the highest rate of the `RATES` ladder a server holds:
+  every round valid, p99 under 10 ms, and at least 95 % of the requested rate delivered. Phorj wins a route when it
+  holds a rate at or above the best PHP server's (DEC-635); Go and Rust are printed as tracked. The resolution is the
+  ladder's: add rungs to separate two servers that hold the same one. Closed-loop peak requests per second is printed
+  as context.
+- **Memory**: the container's memory use when idle and at its highest during the run (cgroup counter, sampled).
+- A run with any non-2xx answer or any connection error is **invalid**: its requests per second are not reported.

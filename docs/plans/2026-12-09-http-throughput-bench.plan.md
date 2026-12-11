@@ -24,11 +24,11 @@ below.
 
 | # | Step | Size | Status |
 |---|------|------|--------|
-| 1 | The servers: `phg serve` (default and `--workers N`), php-fpm + nginx, FrankenPHP worker mode, Swoole, RoadRunner, Go `net/http`, Rust `hyper`; each gets the same core budget and worker count | M | queued |
-| 2 | The routes, the same logic in every server: TechEmpower-shaped plaintext and JSON, a CPU route, a SQLite route; the Phorj app also transpiled to PHP and run under FrankenPHP (measures the bridge) | M | queued |
-| 3 | `scripts/http-bench.sh`: server and load generator on separate pinned cores, interleaved runs, warm-up; peak RPS (closed loop) AND open-loop latency at fixed rates and several concurrency levels (16/64/256); RSS memory | M | queued |
-| 4 | The load tool in `docker/Dockerfile` (one place a tool version is written) | S | queued |
-| 5 | Cloud and CI: a smoke run only (every server answers every route, no errors); the verdict printed OWED, like the microbench leg (DEC-597) | S | queued |
+| 1 | The servers: `phg serve` (default and `--workers N`), php-fpm + nginx, FrankenPHP worker mode, Swoole, RoadRunner, Go `net/http`, Rust `hyper`; each gets the same core budget and worker count | M | in progress: phorj, Go, FrankenPHP worker built; php-fpm + nginx, Swoole, RoadRunner, Rust hyper next |
+| 2 | The routes, the same logic in every server: TechEmpower-shaped plaintext and JSON, a CPU route, a SQLite route; the Phorj app also transpiled to PHP and run under FrankenPHP (measures the bridge) | M | in progress: the four routes in phorj, Go, FrankenPHP (`bench/http/routes.md`, `check.sh` proves the bytes match); transpiled phorj next |
+| 3 | `scripts/http-bench.sh`: server and load generator on separate pinned cores, interleaved runs, warm-up; peak RPS (closed loop) AND open-loop latency at fixed rates and several concurrency levels (16/64/256); RSS memory | M | done: `scripts/http-bench.sh` + `bench/http/report.php` (headline DEC-640), first cloud run 2026-12-09 |
+| 4 | The load tool in `docker/Dockerfile` (one place a tool version is written) | S | done: `OHA_VERSION` (oha 1.17.0, from crates.io) |
+| 5 | Cloud and CI: a smoke run only (every server answers every route, no errors); the verdict printed OWED, like the microbench leg (DEC-597) | S | in progress: `bench/http/check.sh` smoke and the OWED verdict exist; the CI job is next |
 | 6 | First measured report in `docs/research/`, every number graded; then profile the gap before choosing any architecture change | M | queued |
 
 ## Open questions (the developer's; not decided by a session)

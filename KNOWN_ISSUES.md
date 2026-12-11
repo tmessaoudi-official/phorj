@@ -680,6 +680,27 @@ searches as well as `==`. The twin of DECIMAL-ORDER, whose entry
 had said equality was not affected. The fix is the same: compare decimals with `bccomp` in a helper, which is the
 Invariant 16 trade banked as Q-0908-3, so this waits on that ruling.
 
+## SERVE-IDLE-KEEPALIVE-STARVATION — as many idle keep-alive connections as there are workers stall every other client for the whole timeout (found 2026-12-09 by the HTTP throughput bench)
+
+```bash
+phg serve app.phg --workers 2 --timeout 8     # defaults: one worker per core, --timeout 30
+# two clients send one request each and keep their connections open, idle
+# a third client's request now waits 7.93 s (measured), the whole idle timeout; with one idle client, 0.1 s
+```
+
+[Verified 2026-12-09 on the release binary, a socket probe against `bench/http/phorj/serve.phg`.] A `serve` worker
+owns a whole connection (`src/serve/transport.rs`, a `sync_channel` of accepted streams): while a keep-alive
+connection sits idle between requests, its worker blocks in `read` until the client speaks, the 100-request cap, or
+the `--timeout` expires. Every accepted connection beyond the worker count waits in the queue meanwhile. Browsers keep
+idle connections open as a matter of course, so a default `phg serve` (30 s, one worker per core) stalls once as many
+browser tabs as cores sit idle on it, and anyone can do it on purpose with that many sockets (a slowloris-class
+denial of service). The bench shows the same queueing under load: 2 workers and 16 connections at 500 requests/s,
+p50 0.4 ms but p99 1.57 s, where FrankenPHP and Go stay under 1.3 ms (cloud run, OWED as a timing, DEC-597).
+A request held mid-way (a partial request line) holds a worker for the read timeout the same way; that half is the
+classic thread-per-connection exposure and needs the serving model of DEC-638 (an event loop, DEC-639 `mio`).
+The idle half has a fix inside today's model. Which one is the developer's: it changes when `serve` closes an idle
+connection.
+
 ## SERVE-STATUS-RANGE — a `Response` status outside 100..599 goes on the wire as written (found 2026-12-07 by the 3C of SERVE-REASON-PHRASE)
 
 ```phorj

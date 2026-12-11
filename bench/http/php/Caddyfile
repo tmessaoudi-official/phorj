@@ -1,0 +1,19 @@
+# FrankenPHP in worker mode: PORT and WORKERS come from the environment (compose.yml, check.sh).
+{
+	auto_https off
+	admin off
+	log {
+		level ERROR
+	}
+}
+
+http://:{$PORT:18083} {
+	root * /app/bench/http/php
+	php_server {
+		index worker-frankenphp.php
+		worker {
+			file /app/bench/http/php/worker-frankenphp.php
+			num {$WORKERS:4}
+		}
+	}
+}

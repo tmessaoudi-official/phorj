@@ -1,0 +1,50 @@
+# The HTTP bench servers (bench/http/README.md). Every service uses the host network on its own port, gets the same
+# cores (SERVER_CPUS) and the same worker count (WORKERS); the load generator runs on other cores (scripts/http-bench.sh).
+# Run from the repository root: docker compose -f bench/http/compose.yml up -d <service>
+name: phorj-http-bench
+
+x-server: &server
+  network_mode: host
+  cpuset: "${SERVER_CPUS:-0-3}"
+  restart: "no"
+
+services:
+  phorj:
+    <<: *server
+    image: debian:trixie-slim
+    # The release binary built by `scripts/dk cargo build --release`, run from the repository root.
+    volumes:
+      - ../..:/app:ro
+    working_dir: /app
+    environment:
+      PHORJ_BENCH_DB: /app/bench/http/data/world.db
+    command: ["/app/target/release/phg", "serve", "bench/http/phorj/serve.phg",
+              "--address", "127.0.0.1:18080", "--workers", "${WORKERS:-4}", "--timeout", "30"]
+
+  go:
+    <<: *server
+    build:
+      context: ./go
+      secrets: [ccs_ca]
+    volumes:
+      - ./data:/data:ro
+    environment:
+      GOMAXPROCS: "${WORKERS:-4}"
+    command: ["/http-bench-go", "-addr", "127.0.0.1:18082", "-db", "/data/world.db"]
+
+  frankenphp:
+    <<: *server
+    image: dunglas/frankenphp:1-php8.6-trixie
+    volumes:
+      - ../..:/app:ro
+      - ./php/Caddyfile:/etc/frankenphp/Caddyfile:ro
+      - ./php/bench.ini:/usr/local/etc/php/conf.d/zz-bench.ini:ro
+    environment:
+      PORT: "18083"
+      WORKERS: "${WORKERS:-4}"
+      PHORJ_BENCH_DB: /app/bench/http/data/world.db
+
+secrets:
+  # The cloud proxy's CA bundle (see go/Dockerfile); /dev/null on the PC, where CCS_EXTRA_CA_FILE is unset.
+  ccs_ca:
+    file: ${CCS_EXTRA_CA_FILE:-/dev/null}

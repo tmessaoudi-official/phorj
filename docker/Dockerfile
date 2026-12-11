@@ -26,6 +26,8 @@ FROM php:${FORWARD_PHP_MINOR}-cli-trixie AS forward-php
 FROM php:${PHP_MINOR}-cli-trixie AS dev
 ARG NEXTEST_VERSION=0.9.152
 ARG ZIGBUILD_VERSION=0.24.1
+# The HTTP bench load generator (scripts/http-bench.sh; open loop with --latency-correction).
+ARG OHA_VERSION=1.17.0
 ARG ZIG_VERSION=0.17.1
 ARG ZIG_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
 ARG WASM_PACK_VERSION=v0.15.1
@@ -83,6 +85,7 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-in
  && ln -s "$(find "$(rustc --print sysroot)" -name llvm-objcopy -type f | head -n1)" /usr/local/bin/llvm-objcopy \
  && cargo install --locked --version "$NEXTEST_VERSION" cargo-nextest \
  && cargo install --locked --version "$ZIGBUILD_VERSION" cargo-zigbuild \
+ && cargo install --locked --version "$OHA_VERSION" oha \
  && rm -rf /usr/local/cargo/registry /usr/local/cargo/git \
  && chmod -R a+rX /usr/local/rustup /usr/local/cargo
 

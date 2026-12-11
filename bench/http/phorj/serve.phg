@@ -1,0 +1,35 @@
+// The served form of the bench app: `phg serve bench/http/phorj/serve.phg --address HOST:PORT --workers N`.
+//
+// A separate compilation unit from the route logic (`src/Bench/Routes/`), because `phg transpile` refuses a
+// file that calls `Http.serve` (`E-TRANSPILE-SERVE`); the logic keeps its PHP leg. The SQLite file is
+// `PHORJ_BENCH_DB` (default `bench/http/data/world.db`, made by `bench/http/make-world.php`). The pool
+// builds each worker's handler by running this entry, so the connection opened here is one per worker.
+package Main;
+
+import Core.Http;
+import Core.Http.Request;
+import Core.Http.Response;
+import Core.Http.ServeConfig;
+import Core.Environment;
+import Core.Abort.panic;
+import Core.Database.Connection;
+import Core.Database.DatabaseError;
+import Bench.Routes;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Web)]
+function web(): void {
+    string path = Environment.get("PHORJ_BENCH_DB") ?? "bench/http/data/world.db";
+    try {
+        Connection conn = new Connection("sqlite:" + path);
+        Http.serve(
+            new ServeConfig(),
+            function(Request req): Response { return Routes.handle(req, conn); }
+        );
+    } catch (DatabaseError e) {
+        panic(
+            "bench: cannot open the SQLite file (PHORJ_BENCH_DB, default bench/http/data/world.db)"
+        );
+    }
+}
