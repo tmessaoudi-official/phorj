@@ -13497,9 +13497,9 @@ function main(): void {
 /// DEC-643 (PHP-ARG-ORDER, PHP-EMITTER-REPEATS-ARGUMENT): a native's arguments are evaluated once
 /// each, left to right as written, on every leg. The PHP emitters place them where the builtin wants
 /// them (`array_map(f, xs)`, `Map.getOrDefault` naming the map and key twice and the default on one
-/// branch), so the transpiler binds them to temporaries first. Run in `Main` and in a namespaced
-/// package (the `\\` prefix of a global builtin must survive the binding), through the static and the
-/// UFCS form, and inside a short-circuit that must stay lazy.
+/// branch), so the transpiler binds them to temporaries first. Run through the static and the UFCS
+/// form, and inside a short-circuit that must stay lazy. A single-file program emits no PHP
+/// `namespace`, so the namespaced case is the project test below.
 #[test]
 fn a_native_call_evaluates_each_argument_once_in_source_order() {
     const BODY: &str = r#"import Core.Output;
@@ -13554,7 +13554,75 @@ function main(): void {
 xsv contains=true\nxsf map=3\nxsv reduce=8\nxsf sumBy=60\nssep split=2\nssepsep join=a,b\n\
 ssepk replace=aab\nstv setContains=true\nstst superset=true\nb toString=hi\nbb hmac=32\n\
 mkd ufcs=1\nptsp instances=true\n lazy=false\n";
-    for pkg in ["Main", "Shop.Orders"] {
-        agree_out_php(&format!("package {pkg};\n{BODY}"), expected, pkg);
-    }
+    agree_out_php(
+        &format!("package Main;\n{BODY}"),
+        expected,
+        "native_arg_order",
+    );
+}
+
+/// DEC-643 in a namespaced package: a project's `Shop.Orders` file emits `namespace Shop\Orders`, and
+/// the `\\` prefix of a global builtin (`\array_key_exists`, `\in_array`) must survive the binding.
+#[test]
+fn a_native_call_in_a_namespaced_package_evaluates_each_argument_once_in_order() {
+    let main_src = r#"package Main;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Shop.Orders;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void { Orders.report(); }
+"#;
+    let lib_src = r#"package Shop.Orders;
+import Core.Output;
+import Core.Map;
+import Core.List;
+function say(string t): void { Output.print(t); }
+function m(): Map<string, int> { say("m"); return ["a" => 1]; }
+function k(): string { say("k"); return "a"; }
+function d(): int { say("d"); return 9; }
+function xs(): List<int> { say("xs"); return [1, 2, 3]; }
+function v(): int { say("v"); return 2; }
+function report(): void {
+  Output.printLine(" getOrDefault={Map.getOrDefault(m(), k(), d())}");
+  Output.printLine(" has={Map.has(m(), k())}");
+  Output.printLine(" contains={List.contains(xs(), v())}");
+  Output.printLine(" ufcs={m().getOrDefault(k(), d())}");
+}
+"#;
+    let entry = write_plain_project(
+        "native_arg_order_ns",
+        &[("main.phg", main_src), ("Shop/Orders/Orders.phg", lib_src)],
+    );
+    let unit = loader::load(&entry).expect("load");
+    let php = cli::transpile_program(&unit.program, &unit.diag_src).expect("transpile");
+    assert!(
+        php.contains("namespace Shop\\Orders") && php.contains("\\array_key_exists($__phorj_a"),
+        "the library must be namespaced and its calls bound:\n{php}"
+    );
+    project_agrees_php(
+        &entry,
+        "mkd getOrDefault=1\nmk has=true\nxsv contains=true\nmkd ufcs=1\n",
+        "native_arg_order_namespaced",
+    );
+}
+
+/// The DEC-643 binding leaves a local (and `this`) in place and moves an effectful argument before
+/// it. That is sound only because no expression assigns a caller's local: a lambda's write lands on
+/// its by-value capture (CAPTURE-WRITE-UNREJECTED tracks rejecting it at check time, DEC-357), so
+/// `xs` below still reads `[1]` after `f()` runs, on every leg. If a capture ever writes through,
+/// this program's legs split and `native_order::ordered` must count locals.
+#[test]
+fn a_local_left_in_place_by_the_binding_is_never_changed_by_a_later_argument() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.List;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  mutable List<int> xs = [1];
+  var f = function(): int { xs = [2]; return 2; };
+  Output.printLine("{List.contains(xs, f())} {List.length(List.fill(f(), List.length(xs)))}");
+}"#,
+        "false 1\n",
+        "native_arg_order_local",
+    );
 }
