@@ -903,6 +903,8 @@ impl<'a> Vm<'a> {
                             args,
                             &self.program.class_implements,
                         ) {
+                            // The selector keeps only candidates of `argc` args, so a set needs no
+                            // arity check (pinned: `an_overloaded_virtual_call_with_the_wrong_arity…`).
                             Ok(pos) => set[pos].1,
                             Err(crate::dispatch::SelectErr::Ambiguous) => {
                                 return Err(format!("ambiguous overloaded call to `{}`", key.1))
@@ -920,14 +922,13 @@ impl<'a> Vm<'a> {
                             .methods
                             .get(&key)
                             .ok_or_else(|| format!("no method `{}` on `{}`", key.1, key.0))?;
-                        // Cache the monomorphic (non-overloaded) resolution for this site + class.
+                        // Check before caching: a hit skips the check, so the cache holds only
+                        // checked targets. Then cache the monomorphic resolution (site + class).
+                        self.check_method_arity(f, argc, name_idx)?;
                         self.method_caches[func][site].set((class_ptr, f as u32));
                         f
                     }
                 };
-                if cached.0 != class_ptr {
-                    self.check_method_arity(target, argc, name_idx)?;
-                }
                 self.frames.push(Frame {
                     func: target,
                     ip: 0,

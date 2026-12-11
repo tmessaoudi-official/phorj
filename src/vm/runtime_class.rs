@@ -7,6 +7,10 @@
 use super::*;
 use crate::value::faults;
 
+#[cfg(test)]
+#[path = "tests_arity.rs"]
+mod tests_arity;
+
 impl Vm<'_> {
     /// `Op::CloneInstance`: pop an instance, push a shallow copy (same class, layout, field values).
     pub(super) fn op_clone_instance(&mut self) -> Result<(), String> {
@@ -54,8 +58,8 @@ impl Vm<'_> {
 
     /// VM-VIRTUAL-CALL-ARITY-UNGUARDED: a `CallMethod` site passes the argument count of the static
     /// receiver's signature, and the runtime class's method may declare another (a checker miss).
-    /// Checked where the site resolves a class (its cache then holds only checked targets, so a hit
-    /// skips it), after overload selection, with the tree-walker's fault text.
+    /// Checked on every cache miss, after overload selection and BEFORE the cache is filled, so a
+    /// hit (which skips it) only ever finds a checked target; the tree-walker's fault text.
     pub(super) fn check_method_arity(
         &self,
         target: usize,

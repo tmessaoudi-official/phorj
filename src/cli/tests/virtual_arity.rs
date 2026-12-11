@@ -90,3 +90,64 @@ fn a_virtual_call_with_the_wrong_arity_faults_like_the_tree_walker() {
         }
     }
 }
+
+#[test]
+fn an_overloaded_virtual_call_with_the_wrong_arity_matches_no_overload_on_every_leg() {
+    // An overloaded set is never cached and its selector keeps only candidates of the call's
+    // argument count, so a mismatch is "no overload matches" on both legs, never a callee entered
+    // on the caller's stack. `Sub.m(int)` gains a parameter in the checked AST.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
+import Core.Output;\n\
+open class Base { open function m(int a) -> int { return a; } }\n\
+class Sub extends Base { function m(int a) -> int { return 7; }\n\
+  function m(string s) -> int { return 8; } }\n\
+#[Entry(kind: EntryKind.Cli)] function main() -> void {\n\
+  Base b = new Sub(); Output.printLine(\"{b.m(1)}\"); }";
+    let unit = crate::loader::load_loose_src(src).unwrap();
+    let mut prog = crate::cli::check_and_expand(&unit.program, &unit.diag_src).unwrap();
+    assert_eq!(crate::interpreter::interpret(&prog).unwrap(), "7\n");
+    let mut hit = 0;
+    for item in &mut prog.items {
+        let Item::Class(c) = item else { continue };
+        if !c.name.ends_with("Sub") {
+            continue;
+        }
+        for m in &mut c.members {
+            if let ClassMember::Method(f) = m {
+                if f.name == "m" && f.params[0].name == "a" {
+                    hit += 1;
+                    let mut extra = f.params[0].clone();
+                    extra.name = "z".to_string();
+                    f.params.push(extra);
+                }
+            }
+        }
+    }
+    assert_eq!(hit, 1, "the mutation must find `Sub.m(int)`");
+    let tree = crate::interpreter::interpret(&prog).unwrap_err().render("");
+    assert!(
+        tree.contains("no overload of `m` matches"),
+        "tree-walker: {tree}"
+    );
+    let program = crate::compiler::compile(&prog).unwrap();
+    for jit in [true, false] {
+        crate::vm::set_jit_enabled(jit);
+        let vm = vm_for(&program).run();
+        crate::vm::set_jit_enabled(true);
+        assert_eq!(tree, vm.unwrap_err().render(""), "jit {jit}");
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn the_exact_receiver_loop_runs_on_the_jit_while_the_arities_agree() {
+    // Grounds the `hot2()` rows above: the sound program serves `hot2` natively (`hits > 0`), so
+    // the mutated rows test the JIT's decline of a mismatched site, not a VM-only path.
+    let unit = crate::loader::load_loose_src(&src("hot2()")).unwrap();
+    let prog = crate::cli::check_and_expand(&unit.program, &unit.diag_src).unwrap();
+    let program = crate::compiler::compile(&prog).unwrap();
+    let cache = std::rc::Rc::new(std::cell::RefCell::new(crate::vm::JitCache::new()));
+    let out = crate::vm::Vm::new(&program).with_jit(cache.clone()).run();
+    assert_eq!(out.unwrap(), "1400\n");
+    assert!(cache.borrow().hits > 0, "hot2 must run on the JIT");
+}
