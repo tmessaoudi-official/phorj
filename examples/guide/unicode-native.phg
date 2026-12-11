@@ -20,7 +20,7 @@ function main(): void {
     Output.printLine(String.unicodeLower("İSTANBUL"));
     // A family emoji is ONE grapheme (what a user calls "a character") built from SEVEN
     // codepoints (four people + three zero-width joiners) — 25 bytes of UTF-8.
-    string family = "👨‍👩‍👧‍👦";
+    string family = "👨\u{200D}👩\u{200D}👧\u{200D}👦";
     Output.printLine("bytes:      {String.length(family)}");
     Output.printLine("codepoints: {String.codepointLength(family)}");
     Output.printLine("graphemes:  {String.graphemeLength(family)}");

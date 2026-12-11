@@ -15,6 +15,8 @@ mod tests;
 #[cfg(test)]
 mod tests_if_let_guard;
 #[cfg(test)]
+mod tests_invisible;
+#[cfg(test)]
 mod tests_optional_types;
 #[cfg(test)]
 mod tests_propagate_receiver;

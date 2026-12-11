@@ -6,6 +6,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `phg format` and `phg lift` write invisible characters as `\u{…}`, never raw
+
+`phg format` turned every `\u{HEX}` escape in a string literal into the character itself, so
+`"z\u{200B}w\u{202E}x"` was rewritten with an invisible zero-width space and a raw right-to-left override:
+the file then displays differently from what it runs (the Trojan Source class, CVE-2021-42574). Program
+output never changed. Now a character in General_Category Cc, Cf, Zl or Zp, or Default_Ignorable_Code_Point,
+is written as `\u{HEX}` by `phg format`, the LSP's formatting and `phg lift`'s drafts, which share one
+escaper; a zero-width joiner inside an emoji is escaped too. Visible characters are still written as
+themselves, so a `\u{1F44A}` you wrote becomes the emoji; whether the formatter should keep your own
+spelling is DEC-683. An `html"…"` literal has no `\u{…}` escape, so an invisible character in one stays raw.
+
 ### Added — `Json.stringifyWith(value, JsonOptions)`: write non-ASCII text and `/` raw (DEC-657)
 
 `Json.stringify` escapes `/` as `\/` and every non-ASCII character as `\uXXXX`, PHP `json_encode`'s default,

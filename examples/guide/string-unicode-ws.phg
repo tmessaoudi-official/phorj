@@ -13,7 +13,7 @@ import Core.Runtime.EntryKind;
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
-    string s = " 　x y　 ";
+    string s = " 　\u{C}x y\u{C}　 ";
     Output.printLine("trim      = [{String.trim(s)}]");
     Output.printLine("trimStart = [{String.trimStart(s)}]");
     Output.printLine("trimEnd   = [{String.trimEnd(s)}]");

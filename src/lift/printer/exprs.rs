@@ -253,7 +253,9 @@ impl Printer {
         let mut s = String::from("\"");
         for part in parts {
             match part {
-                StrPart::Literal(lit) => s.push_str(&escape_str(lit)),
+                StrPart::Literal(lit) => {
+                    s.push_str(&crate::format::printer::escape::escape_str(lit))
+                }
                 // Row 4b: a hole's printed form is escaped exactly as `phg format` escapes it — an
                 // if-/match-expression lifted from a ternary carries block braces, and the lexer
                 // closes a hole at the first unescaped `}`.
@@ -308,7 +310,10 @@ impl Printer {
             Pattern::Decimal {
                 unscaled, scale, ..
             } => Ok(format!("{}d", crate::value::fmt_decimal(*unscaled, *scale))),
-            Pattern::Str(s, _) => Ok(format!("\"{}\"", escape_str(s))),
+            Pattern::Str(s, _) => Ok(format!(
+                "\"{}\"",
+                crate::format::printer::escape::escape_str(s)
+            )),
             Pattern::Bool(b, _) => Ok(b.to_string()),
             Pattern::Null(_) => Ok("null".to_string()),
             Pattern::Variant { name, fields, .. } => {
@@ -441,25 +446,4 @@ pub(super) fn unary_op(op: UnaryOp) -> &'static str {
         UnaryOp::Not => "!",
         UnaryOp::BitNot => "~",
     }
-}
-
-/// Escape a string literal's contents for a Phorj double-quoted string. `{`/`}` become `\{`/`\}`
-/// because a bare `{` opens an interpolation; any other control character (NUL, ESC, VT…) becomes a
-/// `\u{HEX}` escape, never a raw byte in the draft (row 5n).
-pub(super) fn escape_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            '{' => out.push_str("\\{"),
-            '}' => out.push_str("\\}"),
-            c if c.is_control() => out.push_str(&format!("\\u{{{:X}}}", c as u32)),
-            _ => out.push(c),
-        }
-    }
-    out
 }

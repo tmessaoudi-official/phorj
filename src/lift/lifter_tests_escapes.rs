@@ -119,6 +119,15 @@ fn a_control_character_prints_as_a_unicode_escape() {
 }
 
 #[test]
+fn an_invisible_format_character_prints_as_a_unicode_escape() {
+    // A bidi control or zero-width character must not reach the draft raw either: `phg lift` and
+    // `phg format` share one escaper (FORMAT-UNESCAPES-STRING-ESCAPES, 2026-12-10).
+    let out =
+        lift_source(r#"<?php function q(): string { return "a\u{202E}b\u{200B}c"; }"#).unwrap();
+    assert!(out.contains(r#""a\u{202E}b\u{200B}c""#), "{out}");
+}
+
+#[test]
 fn a_malformed_unicode_escape_is_reported_from_its_own_text() {
     // The lexer sees the whole file, so an unbounded scan for `}` would quote source past the end
     // of the string (`41b"; }`) in the refusal.

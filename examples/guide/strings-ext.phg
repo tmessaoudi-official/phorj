@@ -32,8 +32,12 @@ function main(): void {
     // `+` is just an operator: nest it, mix with interpolation.
     string tag = "[" + who + "]";
     Output.printLine(tag);
-    // Unicode escapes: an emoji (5 hex digits) and a named-codepoint-style sequence.
+    // Unicode escapes. `phg format` writes a visible character as itself, so the emoji and the star
+    // below, written `\u{1F44A}` and `\u{2B50}`, read as themselves once formatted; an invisible
+    // character keeps its escape, so the zero-width space stays `\u{200B}` in the source.
     Output.printLine("punch 👊 and star ⭐");
+    string zw = "zero\u{200B}width";
+    Output.printLine("{zw} is {String.length(zw)} bytes");
     // `\u{}` works mid-string and alongside the other escapes.
     string mixed = "tab\tthen→arrow";
     Output.printLine(mixed);

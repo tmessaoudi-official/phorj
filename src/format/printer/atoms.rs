@@ -334,22 +334,3 @@ pub(super) fn escape_bytes(bytes: &[u8]) -> String {
     }
     out
 }
-
-/// Escape a string literal's contents for a Phorj double-quoted string. `{`/`}` become `\{`/`\}`
-/// because a bare `{` opens an interpolation.
-pub(super) fn escape_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            '{' => out.push_str("\\{"),
-            '}' => out.push_str("\\}"),
-            _ => out.push(c),
-        }
-    }
-    out
-}

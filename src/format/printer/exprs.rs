@@ -372,7 +372,7 @@ impl Printer<'_> {
                 let mut s = String::from("html\"");
                 for part in parts {
                     match part {
-                        StrPart::Literal(lit) => s.push_str(&escape_str(lit)),
+                        StrPart::Literal(lit) => s.push_str(&escape_tagged(lit)),
                         StrPart::Expr(e) => {
                             s.push_str(&format!("{{{}}}", escape_interp(&self.expr(e)?)));
                         }
@@ -387,7 +387,7 @@ impl Printer<'_> {
                 let mut s = format!("{tag}\"");
                 for part in parts {
                     match part {
-                        StrPart::Literal(lit) => s.push_str(&escape_str(lit)),
+                        StrPart::Literal(lit) => s.push_str(&escape_tagged(lit)),
                         StrPart::Expr(e) => {
                             s.push_str(&format!("{{{}}}", escape_interp(&self.expr(e)?)));
                         }

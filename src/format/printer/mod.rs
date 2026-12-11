@@ -91,9 +91,11 @@ impl Printer<'_> {
 }
 
 pub(crate) mod atoms;
+pub(crate) mod escape;
 mod exprs;
 mod items;
 mod stmts;
 mod stmts_inline;
 
 use self::atoms::*;
+use self::escape::{escape_str, escape_tagged};
