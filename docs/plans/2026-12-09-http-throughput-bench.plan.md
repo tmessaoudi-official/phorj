@@ -33,13 +33,12 @@ below.
 
 ## Open questions (the developer's; not decided by a session)
 
-- The architecture to win (bench first, then decide): keep the per-connection pool, or a thread-per-core event loop
+- The architecture to win (deferred by DEC-638 to the first PC report and a profile): keep the per-connection pool, or a thread-per-core event loop
   with a VM per core; whether blocking natives (SQLite, files) then yield through the green scheduler.
-- An IO reactor dependency (`mio`/`polling`, a dependency-policy amendment) versus raw epoll, which needs `unsafe`
-  outside the JIT island (`#![deny(unsafe_code)]` today).
-- The p99 latency budget the headline is judged at (axis 14's budget is not ruled).
 - Ruled 2026-12-09: the bar is the best PHP server, Go and Rust tracked (DEC-635); the bench runs before the
-  defect queue resumes (DEC-636).
+  defect queue resumes (DEC-636); the architecture is chosen after the first PC report and a profile (DEC-638);
+  `mio` is admissible if an event loop is chosen (DEC-639); the headline is the rate held with p99 under 10 ms
+  (DEC-640).
 
 ## Decisions Log
 - [2026-12-09 00:42] AGREED: Comparison set: every server (php-fpm + nginx, FrankenPHP worker mode, Swoole, RoadRunner, Go net/http, Rust hyper) — the developer wants to win against the best, not only meet axis 14's php-fpm bar (developer, AskUserQuestion answer 'all options').
@@ -48,5 +47,11 @@ below.
 - [2026-12-09 00:42] AGREED: Metrics: both — peak RPS (closed loop) and open-loop latency curves at fixed rates and several concurrency levels, plus RSS (developer, AskUserQuestion, option 3).
 - [2026-12-09 03:59] AGREED: DEC-636 RULED (a): the bench runs now, before the defect queue resumes (developer, AskUserQuestion).
 - [2026-12-09 03:59] AGREED: DEC-635 RULED (a): axis 14's bar is the best PHP server (php-fpm, FrankenPHP worker, Swoole, RoadRunner); Go and Rust measured and tracked, not gating (developer, AskUserQuestion).
+- [2026-12-09 04:22] ASSUMED (review): Swoole runs on PHP 8.5, not 8.6 — because Swoole 6.3.1 declares php <= 8.5.99 on pecl; the other PHP servers use the 8.6 oracle. Alternatives: build Swoole master against 8.6 (unreleased), drop Swoole.
+- [2026-12-09 04:22] ASSUMED (review): SERVE-CLOSE-UNANNOUNCED, found by the bench's first run, was fixed inside the bench slice before measuring — because north-star rule 1 puts a P1 ahead of feature work, and a benchmark of a server that closes connections without saying so measures reconnects, not serving. Alternatives: queue it and benchmark with Connection: close forced.
+- [2026-12-09 04:22] ASSUMED (review): Connection and statement policy (bench/http/routes.md): every server opens its SQLite connection once per worker and keeps one prepared statement where its model allows (php-fpm: persistent PDO, prepare per request) — because that is each server's idiomatic best, and the bar is the best PHP server. Alternatives: a fresh connection per request everywhere (measures sqlite open, not serving).
+- [2026-12-09 07:43] AGREED: DEC-638 RULED (a): the serving model is chosen after the first PC report and a profile, not before (developer, AskUserQuestion).
+- [2026-12-09 07:43] AGREED: DEC-639 RULED (a): mio is admissible as serve's IO reactor if an event loop is chosen; added to Cargo.toml only then (developer, AskUserQuestion).
+- [2026-12-09 07:43] AGREED: DEC-640 RULED (a): axis 14's headline is the highest fixed rate held with p99 under 10 ms, open loop; peak RPS reported as context (developer, AskUserQuestion).
 
 ## Status

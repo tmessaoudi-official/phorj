@@ -59,7 +59,7 @@ with no park left (DEC-493), built defects-first (DEC-578), with staged stable r
 | 11 | Stability | every construct `STABILITY.md` lists as stable has a conformance fixture | armed as regression: `tests/conformance.rs`. Owed: the coverage map |
 | 12 | Deployment | release binary under a size ceiling; the four platform builds green; build reproducible from the lockfile | armed: CI job `cross-build`. Owed: size ceiling (not ruled), reproducibility check |
 | 13 | Supply chain and docs truth | crates within the dependency policy; no reachable advisory; no stale fact in an always-loaded file | armed: `tests/dependency_claims.rs`, `scripts/doc-guards.sh`, `scripts/claude-config-guard.py` (rules files, quoted anchors, the crate and skill counts stated in always-loaded files). Owed: advisory check, drift check for every other fact in an always-loaded file |
-| 14 | Web throughput | requests per second and tail latency of `phg serve` at or above the best PHP server (php-fpm, FrankenPHP worker mode, Swoole, RoadRunner) on the same routes; Go and Rust are measured and tracked, not gating (DEC-635) | owed: plan `docs/plans/2026-12-09-http-throughput-bench.plan.md` |
+| 14 | Web throughput | the highest request rate `phg serve` holds with p99 under 10 ms (open loop, DEC-640) at or above the best PHP server (php-fpm, FrankenPHP worker mode, Swoole, RoadRunner) on the same routes; Go and Rust are measured and tracked, not gating (DEC-635) | owed: plan `docs/plans/2026-12-09-http-throughput-bench.plan.md` |
 | 15 | Real application | at least one real application runs on Phorj with its own CI (Invariant 18's `var/phorj-app`; MASTER-PLAN W6-1) | owed |
 
 ## Open - not ruled, do not decide alone
@@ -69,4 +69,4 @@ with no park left (DEC-493), built defects-first (DEC-578), with staged stable r
 - The grades of the defect queue: an entry's grade is a proposal until the developer ratifies it.
 - Whether a perf row is a feature row under rule 1: the definition does not name perf work, yet the ruling paused
   one (readiness row 19). DEC-598 settles only the regressions an owed or gating leg confirms, not new perf work.
-- The budgets and ceilings of axes 7, 12 and 14.
+- The budgets and ceilings of axes 7 and 12 (axis 14's is DEC-640).
