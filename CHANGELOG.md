@@ -11,8 +11,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 A reader that closed stdout before the program's output was written (`phg run x | head`) made
 every engine panic in `print!` with exit status 101 and a backtrace: Rust ignores SIGPIPE, so the
 write fails with `EPIPE`. Every command that prints now goes through `cli::write_stdout`. When the
-reader has gone, the process ends quietly with status 141 (128 + SIGPIPE), as a shell reports for
-the transpiled PHP leg. Any other stdout error (a full disk behind `> file`) exits 1 with one line
+reader has gone, the process ends quietly with status 141 (128 + SIGPIPE, the status a shell reports
+for `seq 1e6 | head`); the transpiled PHP leg also fails silently there, with PHP's 255. Any other stdout error (a full disk behind `> file`) exits 1 with one line
 on stderr. `phg serve` drops a handler's output when stdout is closed and keeps serving. Test:
 `tests/stdout_closed.rs`.
 

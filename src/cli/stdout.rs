@@ -7,7 +7,8 @@
 use std::io::{self, Write};
 
 /// The status when the reader has closed stdout: 128 + SIGPIPE, what a shell reports for a process
-/// SIGPIPE ended, so `phg run x | head` ends as `php x.php | head` ends on the PHP leg.
+/// SIGPIPE ended (`seq 1e6 | head`). The PHP leg also fails silently there, with its own status 255
+/// (PHP bails out on an aborted output), as a native fault exits 1 where PHP exits 255.
 pub const EXIT_STDOUT_CLOSED: i32 = 141;
 
 /// Write `text` to stdout and flush it. When the write fails the process exits: quietly with

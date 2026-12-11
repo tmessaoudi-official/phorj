@@ -61,7 +61,11 @@ session lore out of user-facing text; `docs/ARCHITECTURE.md` brought up to the c
 - [2026-12-08 22:34] ASSUMED (review): the three review agents ran on the session model (no model override set; autonomous mode does not ask) — Alternatives: sonnet for the research agent
 - [2026-12-08 22:34] ASSUMED (review): certification tier advisor() only, per the developer's 2026-11-15 phorj ruling (memory: economize note) — Alternatives: the three-lens panel at the milestone
 - [2026-12-08 22:34] ASSUMED (review): the full review reports stay in the private project memory, not the public repo, because they carry launch-positioning notes (the launch plan is private) — Alternatives: commit them under docs/research/
-- [2026-12-08 22:40] ASSUMED (review): R9-B-5 BROKEN-PIPE: a closed stdout ends phg with status 141 (128 + SIGPIPE), silently, on every command that prints; any other stdout error exits 1 with one line; phg serve drops program output and keeps serving - because 141 is what the shell reports for the transpiled PHP leg (Invariant 1, identical failure behaviour) and the POSIX convention; advisor() was rate-limited, so this grey pick is logged for review. Alternatives: exit 0 quietly like ripgrep (pipefail-friendly), or the program's own status.
+- [2026-12-08 22:40] ASSUMED (review): R9-B-5 BROKEN-PIPE: a closed stdout ends phg with status 141 (128 + SIGPIPE), silently, on every command that prints; any other stdout error exits 1 with one line; phg serve drops program output and keeps serving - because 141 is the POSIX convention for a SIGPIPE'd process and keeps the PHP leg's failure KIND (silent, nonzero); CORRECTED 2026-12-08 after measuring: the PHP leg exits 255, not 141 (`php -n x.php | head`, 8.6 and 8.5), so no value matches both, as a native fault exits 1 where PHP exits 255; advisor() was rate-limited, so this grey pick is logged for review. Alternatives: exit 0 quietly like ripgrep (pipefail-friendly), or the program's own status.
+- [2026-12-08 22:57] AGREED: Launch post 2026-12-09: the developer answered 'Option 1 and 3 ! and keep working !' to ship-12-09-hygiene-only / slip-until-the-P0-P1-queue-is-empty: read as ship the post on 2026-12-09 as a preview with the vetted claims and hygiene fixes, and keep working until the P0/P1 queue is empty (the post does not wait for it).
+- [2026-12-08 22:57] AGREED: DEC-615 RULED (a): build DEC-353 + #[Core.Runtime.Script] files.
+- [2026-12-08 22:57] AGREED: DEC-616 RULED (a): codepoint substring, byte length.
+- [2026-12-08 22:57] AGREED: DEC-617 RULED (a): import hint and no register ids in messages run now, ahead of the P0/P1 queue.
 
 ## Status
 <!-- progress-block v1 -->
@@ -77,5 +81,4 @@ session lore out of user-facing text; `docs/ARCHITECTURE.md` brought up to the c
 <!-- /progress-block -->
 
 ### Needs input
-- Ship the 2026-12-09 preview post with the hygiene above, or slip it until DEC-615/DEC-616/DEC-617 are built.
-- The fourteen open register questions among DEC-615 … DEC-630 (DEC-621 and DEC-622 withdrawn as duplicates of DEC-479 and DEC-357; DEC-615, 616, 619, 620 and 623 now cite the rulings they reopen).
+- The eleven open register questions among DEC-615 (DEC-615, 616 and 617 RULED 2026-12-08) … DEC-630 (DEC-621 and DEC-622 withdrawn as duplicates of DEC-479 and DEC-357; DEC-615, 616, 619, 620 and 623 now cite the rulings they reopen).

@@ -51,7 +51,7 @@ fn a_reader_closing_stdout_ends_every_engine_quietly_with_the_sigpipe_status() {
         assert_eq!(
             code,
             Some(141),
-            "{args:?}: 128 + SIGPIPE, as the PHP leg ends; stderr: {stderr}"
+            "{args:?}: 128 + SIGPIPE, a silent nonzero end like the PHP leg's 255; stderr: {stderr}"
         );
         assert_eq!(stderr, "", "{args:?}: nothing on stderr");
     }
