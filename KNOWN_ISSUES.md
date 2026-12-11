@@ -2374,7 +2374,7 @@ is a plaintext/secret leak. Each deserves its own fresh-context slice.
   `decimal`/`bytes` as its string shape; an int-like STRING map key (`"1"`) as an int key (PHP
   array-key coercion). Any example hitting these fails the differential loudly — nothing ships
   silently. Queued niceties: TTY-colorized rendering; `dd`/`exit` PHP semantics note (exit maps to
-  PHP exit($code) — finally blocks skipped on both, matching).
+  PHP exit($code) — finally blocks skipped on both, matching). **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** not matching: the tree-walker runs `finally` on `Runtime.exit` and on a fault, the VM and PHP skip it (EXIT-RUNS-FINALLY).
 - **DEC-233 · Core.SessionModule SHIPPED** (TOP-20 #3; secure-by-default cookies; fixation defense;
   worker-shared store). QUEUED: (a) SessionStore contract + swappable backends (file/external —
   layered-openness v2); (b) cookie-attribute config (incl. `; Secure` auto-when-TLS); (c) the
@@ -2465,7 +2465,7 @@ is a plaintext/secret leak. Each deserves its own fresh-context slice.
 
 > Every fork below is now RULED and queued for its wave slot; the original analyses are kept
 > for context. **DEC-201** empty literals → SUPERSEDED by **DEC-214** (empty collections via `new List<T>()`/`new Map<K,V>()`, mandatory `new`; bare `[]` rejected `E-EMPTY-LITERAL`; `List.empty`/`Map.empty` and `[]` contextual typing dropped) — SHIPPED (part-1 the `new` capability, part-2 the `[]` rejection + repo codemod).
-> **DEC-202** reserved top-level names → reject `E-RESERVED-NAME` (full keyword set + PHP builtin classes).
+> **DEC-202** reserved top-level names → reject `E-RESERVED-NAME` (full keyword set + PHP builtin classes). **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** the set is not full: a type named after a PHP hard keyword, or after a PHP core class missing from the list, checks clean and transpiles to a PHP fatal (TRANSPILE-PHP-KEYWORD-CLASS-NAME, PHP-BUILTIN-CLASS-LIST-INCOMPLETE).
 > **DEC-203** scope guard → `using` block + `Closable` contract (PHP try/finally) — **SHIPPED as DEC-364** (2026-07-31; `using (T h = e) { … }`, `Core.ClosableModule`, `Connection` is `Closable`).
 > **DEC-204** shutdown → `Runtime.onShutdown(fn)` (lands with Ω-2 Core.Process).
 > **DEC-205** cycles → BOTH, PHASED: PHP-style threshold collector first, `Weak<T>` (→ PHP WeakReference) second.
@@ -2862,7 +2862,7 @@ not a panic:
   exact paths are byte-identity-gated through `decimals.phg`.) (2) **i128 overflow is
   a runtime fault, not a compile error** — an exact `+ - *` result (or a scale alignment) that leaves
   the `i128` range faults `"decimal overflow"` (byte-identical on interp/VM and in the emitted
-  BCMath, which bounds-checks the result against i128 range and `throw`s the same body). Because every
+  BCMath — **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** not for `%` and `Decimal.divide`, which fault natively where the result fits while PHP succeeds, DECIMAL-INTERMEDIATE-OVERFLOW, and `<`/`>` across very different scales is wrong natively, DECIMAL-CMP-ALIGN-OVERFLOW — which bounds-checks the result against i128 range and `throw`s the same body). Because every
   shipped example must produce identical *Ok* output, the fault is **not** a runnable example — it is
   exercised by the kernel unit tests (`value::decimal_overflow_is_a_clean_fault`); a program that
   overflows simply faults identically on all three backends. (3) **No `decimal`↔`float` coercion** — by
@@ -3091,7 +3091,7 @@ not a panic:
 - **Override signature checking — return covariance shipped (M-DX S1); parameters deferred.** An
   override's **return type** must now be the overridden type or a subtype of it (`E-OVERRIDE-SIG`) —
   a return-incompatible override previously type-checked clean then fatalled in transpiled PHP. Still
-  deferred (each currently unchecked, a documented gap, not a divergence the backends disagree on):
+  deferred (each currently unchecked, a documented gap, not a divergence the backends disagree on — **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** untrue for parameter COUNT: an override with another arity checks clean and the legs split, the VM reading the caller's stack, OVERRIDE-ARITY-UNCHECKED):
   (a) **parameter contravariance** — an override's parameter types are not yet checked against the
   parent's; (b) **overloaded overrides** — the covariance check is scoped to a single (non-overloaded)
   signature on both sides; (c) **generic-method overrides** — skipped (the `Ty::Param` comparison needs
@@ -3226,7 +3226,7 @@ not a panic:
   `GetField` faults — a narrow interp↔VM asymmetry only for the binding-bound-but-unused case). (2) A
   refutable nested pattern never discharges its variant/struct's exhaustiveness, even when it is in
   fact total over a concrete payload type (`W(Circle c)` on a `Circle`-typed payload still needs a
-  fallback) — the checker doesn't prove payload-subtype totality. (3) Struct patterns on **generic
+  fallback) — the checker doesn't prove payload-subtype totality. **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** a struct pattern with a refutable FIELD (`Circle { r: 0 }`) does discharge its class, so a clean program faults `non-exhaustive match` at run time (STRUCT-PATTERN-REFUTABLE-FIELD-DISCHARGES). (3) Struct patterns on **generic
   classes** bind fields at their declared (un-substituted) type. (4) Flow-narrowing (negative/else,
   early-return, post-match, equality) is the remaining **S5.3** sub-slice.
 - **Fixed-length lists `[T; N]` ship** (Phase 1 types slice: compile-time length, static literal-index
@@ -3345,7 +3345,7 @@ Checked exceptions — `throws`/`throw`/`try`/`catch`/`finally` and `?`-throws �
 - **Throw-across-a-higher-order-native is implemented but not yet source-reachable.** The runtime unwinds
   a `throw` out of a closure passed to `Core.List.map`/`filter`/`reduce` correctly on both backends, but
   a lambda **cannot declare `throws`** yet, so an uncaught `throw` inside such a closure is
-  `E-THROW-UNDECLARED` at compile time. The mechanism is in place ahead of lambda-`throws`.
+  `E-THROW-UNDECLARED` at compile time. The mechanism is in place ahead of lambda-`throws`. **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** it is reachable: a checked exception escapes a clean-checking program through a lambda (CHECKED-THROW-ESCAPES-VIA-LAMBDA).
 - **`throws` on a *method* or *interface* is parsed and checked inside the body, but not discharged at
   the call site**, and **`?`-throws works on a free-function call only** (not a method call). Both are
   follow-ups; free-function `throws` is fully enforced.
@@ -3422,7 +3422,7 @@ Dynamic multiple dispatch over free functions and class methods ships and is byt
   context — a bare method overload call is `E-OVERLOAD-NO-CONTEXT` even at a typed binding/`return`
   (no C2 sink for methods yet); a **single declaring class** only — a return-overloaded method
   overridden across an `extends`/interface hierarchy (a base-typed receiver resolving the mangled name
-  through a subclass) is not yet handled and is a follow-up; and a return-overloaded method on a
+  through a subclass) is not yet handled and is a follow-up (**Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** it is not refused: it checks clean and runs the BASE body on every leg, RETURN-OVERLOAD-OVERRIDE-BYPASSED); and a return-overloaded method on a
   *generic* class works for concrete-return members (the type param is substituted at the selector) but
   a member returning the bare class param is not selectable; (2) **C2 sink-widening is partial** — a *typed
   binding* and a *`return`* now resolve a selector-less call from their declared type, but the remaining

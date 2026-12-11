@@ -2,6 +2,8 @@
 
 ## ▶ CURRENT CURSOR (2026-09-07) — **scout is the forcing function. Plan: `docs/plans/2026-09-07-scout-forcing-function.plan.md`** — **⚠ ORDER SUPERSEDED 2026-11-13 by DEC-578: defects first (see the first cursor line and § DEFECT QUEUE below); the scout plan stays queued**
 
+> **▶ 2026-12-09 — DEEP REVIEW FILED (plan `docs/plans/2026-12-09-deep-review.plan.md`; cloud branch `claude/festive-fermi-9tkgav`).** Every production source file read (731/731), plus rulings, modern languages, speed, security and parity legs. Its defects are DEFECT QUEUE § E: 38 P0, 69 P1, 119 P2/P3, all grades proposed under the ratified rubric (the default engine is the VM with the JIT, so its wrong output is P0). Rulings of the day: DEC-643 (evaluate places and arguments once, in written order), DEC-644 (the launch post waits for every P0, P1 and JIT defect), DEC-645 (security rows public as id, class, grade and file; triggers with the fix), DEC-646 (the JIT stays the default; its defects come right after the UFCS P0). New PENDING: DEC-647 (`-x ** 2`), DEC-648 (case-only names), DEC-649 (fifteen challenged rulings). **Next:** UFCS-REPLACEMENT-IS-A-STALE-CLONE, then the JIT rows with a generated-program JIT vs `--no-jit` differential, then the rest of § E P0 by root cause (the review's scorecard groups them).
+
 > **▶ 2026-12-08 — LAUNCH REVIEW (plan `docs/plans/2026-12-08-launch-review.plan.md`).** Three independent reviews (external research, language surface, engineering structure) and the developer's questions about Laravel Rust/Go, PHP/Rust interop and the public launch produced sixteen register rows, DEC-615 … DEC-630, fourteen of them PENDING questions (DEC-621 `yield` and DEC-622 captured assignment were withdrawn the same day as duplicates of DEC-479 and DEC-357, found by the commit's completeness review) (entry ceremony, text safety, a launch-hygiene batch, lambdas, variance, enum methods, `yield`, captured assignment, `var`, the stability tier of multiple inheritance, `===`, a PHP-extension backend, PHP inside Phorj (a conflict with VISION), Rust crates, the web layer, and where DEC-562 stage 2 sits in rule 1's order). Nothing was reordered: rule 1 holds until they are ruled. XPKG-STATIC-NAME closed and STATIC-INIT-PACKAGE-SCOPE recorded the same day (the tail of the 2026-12-07 cursor line below); then R9-B-5 BROKEN-PIPE closed (table B) and CAPTURE-WRITE-UNREJECTED entered table A (DEC-357 ruled, unbuilt). The developer then RULED DEC-615 (build DEC-353 + `#[Core.Runtime.Script]` files), DEC-616 (codepoint `substring`, byte `length`) and DEC-617 (the import hint and no register ids in messages run now, ahead of the P0/P1 queue), and asked that every `KNOWN_ISSUES.md` entry be shrunk or treated (triage under `var/claude/known-issues-triage/`). DEC-617 (1), the import hint, closed (`feat: a method missing for want of a Core import names the import`). The developer then RULED DEC-610 (`INIT-READ-BEFORE-SET`), DEC-606 (the checker rejects a non-key `Set` element), Q-0908-3 as DEC-631 (one `__phorj_dec_cmp` helper; DEC-604 with it) and the native edge policy as DEC-632 (fault where either side rejects). DEC-617 (2) closed the same day (`fix: no user-facing text cites a decision-register id`, a source ratchet keeps it so). Then INIT-READ-BEFORE-SET CLOSED (`fix: an initializer reading a field construction has not set yet is a check error`: `E-INIT-READ-BEFORE-SET`, table A 49); its 6C round 1 kept what a forward nested in a branch sets, counted only the `mutable` fields as set after `this` escapes, and recorded CTOR-OVERLOAD-ACCEPTED (PENDING DEC-634) and INIT-READ-AFTER-ESCAPE (PENDING DEC-633) (table A, 51); rounds 2 and 3 counted an escape before the forwards of its statement and a property hook as an escape. The HTTP throughput bench (axis 14) is NEXT (`docs/plans/2026-12-09-http-throughput-bench.plan.md`; DEC-636 runs it before the defect queue resumes; DEC-635 sets axis 14's bar to the best PHP server, Go and Rust tracked). DEC-637 recorded (PENDING: the init-read check judges a read wherever it may run). The bench's first run found SERVE-CLOSE-UNANNOUNCED (P1 proposed: `phg serve` closed a connection without `Connection: close`, so keep-alive clients' requests failed), CLOSED the same day (`fix: phg serve says Connection: close before it closes`). The developer then RULED DEC-638 (the serving model is chosen after the first PC report and a profile), DEC-639 (`mio` admissible as the reactor) and DEC-640 (axis 14's headline: the highest rate held with p99 under 10 ms). The bench slice landed (phorj, Go, FrankenPHP; `scripts/http-bench.sh`); its first run found SERVE-IDLE-KEEPALIVE-STARVATION (P1 proposed, table C: idle keep-alive connections stall every other client for the whole timeout). The developer RULED DEC-641 (an idle kept-alive connection yields its worker to a waiting one), and SERVE-IDLE-KEEPALIVE-STARVATION CLOSED the same day (`fix: an idle keep-alive connection yields its serve worker to a waiting one`), recording SERVE-SLOW-REQUEST-HOLDS-WORKER (P1 proposed, table C; PENDING DEC-642). Its 6C found SERVE-ACCEPT-POLL-LATENCY (every new connection waited up to 100 ms for the accept poll; with as many connections as workers it broke axis 14's bar on its own), CLOSED the same day (`fix: phg serve accepts a new connection at once`), and recorded SERVE-BUSY-CONNECTION-HOLDS-WORKER (P2 proposed, table D: under load a busy connection holds its worker until the 100-request cap, p99 810 ms at 1000 req/s; the first measured input to DEC-638). **Order now:** the bench's cloud work is DONE (2026-12-09: php-fpm + nginx, Swoole, RoadRunner, Rust hyper and the transpiled Phorj app built, every server byte-checked by `check.sh` and by CI job `http-smoke`; the transpiled app refuses `/db`, E-TRANSPILE-DB); its first measured report and the DEC-638 profile are OWED to a PC run (plan step 6), so next is the gap-targeted deep review the developer ordered on 2026-12-09 (the six never-done gaps, plus a proof that what the July-November reviews covered still covers every feature added since; bench plan, Decisions Log), then SET-ELEMENT-KIND, then the families of `docs/plans/2026-12-08-known-issues-shrink.plan.md` by grade alongside the P0/P1 queue; DEC-615/DEC-616 builds are QUEUED as feature rows behind it (rule 1).
 
 > **▶ 2026-12-06 — RESUME POINT (cloud branch `claude/exciting-keller-qz3uq7`, LANDED on the PC 2026-12-07: 35/35 commits matched by patch-id, citations remapped in `docs: cite the master shas of the landed exciting-keller-qz3uq7 commits`, remote deleted).** UNTYPED-DECIMAL-OPERAND CLOSED: a `match` used directly as an operand keeps its `int`/`decimal` operator on the PHP leg (`src/transpile/kinds_arms.rs`, regression `match_value_with_binding_arms_keeps_its_operator`). OWED on landing: the microbench leg (Invariant 11; the transpiler change touches no native leg; the later R9-CJ-4 commit changes the native `Csv.parse`, measured neutral here with `phg benchmark`, see its plan) and the docker image legs. **On landing (2026-12-07):** the full pre-push gate of the citation commit's push, on the landed code tree, ran `cargo nextest` 3867/3867 on the PHP 8.6 oracle, clippy on both feature sets and the release build, and the docker image leg `test-docker` (the one `pc-only` leg) 40/40, so that leg is judged; the microbench leg stayed OWED (php SOURCE MISMATCH, the 8.6 re-baseline is owed) under the OPEN entry since 52bcedc9 in § OWED GATE LEGS; the 8.5 floor is CI's `gate-php85`. The developer announces a PREVIEW on LinkedIn on Wednesday 2026-12-09: before then, re-verify the launch showcase (`examples/showcase/`, README tour) on the fresh binary. **Done 2026-12-07 at the landed tip:** all 7 showcase programs and the README hero print the same bytes on the VM, the tree-walker, PHP 8.6 and PHP 8.5.13; the README's five quoted compile errors reproduce word for word on mutated copies; the live playground says "both backends agree" for all 7. Its one gap: `phg --help` does not list the package verbs (PKG-VERBS-HELP, queued). **Next, in queue order:** GENERIC-OPERAND-CHECKED-ARITH, R9-AE-8, R9-CJ-4. **Correction (2026-12-06, later):** the
@@ -611,7 +613,7 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
-| DEEP-INPUT-CRASHES | audit plan row 5 | P1 | five abort paths (DAP on an ordinary `down(3000)` recursion, `format`, `lsp`, `Drop` of a deep tree, a trusted `Content-Length`); row 9's sleuth H-1 is its `Content-Length` item, still open on row 9's frozen commit (row 9b V08). |
+| DEEP-INPUT-CRASHES | audit plan row 5 | P1 | five abort paths (DAP on an ordinary `down(3000)` recursion, `format`, `lsp`, `Drop` of a deep tree, a trusted `Content-Length`); row 9's sleuth H-1 is its `Content-Length` item, still open on row 9's frozen commit (row 9b V08). **2026-12-09 deep review:** more abort paths of the same class in the parser and in the lifter's parser; detail withheld until the fix (DEC-645). |
 | STACKDEPTH-deep-member-chain | KNOWN_ISSUES | P1 | by rule 1's letter (a crash); the entry grades itself P2, "pathological adversarial input only": Conflicts, item 1. |
 | QA-N5 LIFT-DEEP-CHAIN | ground-prep row 8 (QA sweep, N-5, reproduced 2026-11-16); not in KNOWN_ISSUES | P1 | by rule 1's letter, the class of DEEP-INPUT-CRASHES (Conflicts, item 1). record only; same class as DEEP-INPUT-CRASHES, whose entry lists `format`, `debug --dap`, `lsp` and `Drop` but not `lift`. `<?php function f(): int { return 1 + … + 1; }` with 2,000 terms: `phg lift` aborts with `thread 'main' has overflowed its stack`, exit 134; 1,500 terms lift clean (the formatter's limit is about five times higher) |
 | R9-H-4 RUNWITH-TIMEOUT | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth H-4 | P1; re-probe owed | by rule 1's letter (a hang; row 9 graded it P2: Conflicts, item 1): the `Process.runWith` timeout is not enforced while a grandchild holds the pipes. |
@@ -625,7 +627,7 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | `serve` raw header lines | KNOWN_ISSUES; PENDING DEC-568 | P1; awaits a ruling — does not block | DEC-568. |
 | DEP-ADVISORIES | KNOWN_ISSUES | P1 | by rule 1's letter (a security exposure). One advisory matters: `rsa` (a timing side channel), reached only through the non-default `mail` DKIM signer, with no patched release; `async-std` is never compiled. Conflicts, item 5. |
 | QA-N9 COOKIE-ATTRIBUTE-INJECTION | ground-prep row 8 (`/cross-check` Q4-16, reproduced 2026-11-16); not in KNOWN_ISSUES; DEC-581 RULED 2026-11-17 | P1 | DEC-581 RULED (reject, like `setrawcookie`): the constructor faults on `;` `,` space and tab in `value` and `cookiePath` on every leg; build queued, it blocks. `Http.Cookie` guards CR/LF/NUL only (DEC-363), so a `;` in `value` or `cookiePath` adds cookie attributes, identically on the VM, the tree-walker, `--no-jit` and the transpiled PHP; PHP's own API refuses (`setrawcookie`) or encodes (`setcookie`) it. The reproduction is kept out of this public file by the developer's ruling of 2026-11-16; browser handling not tested |
-| SERVE-SPILL | KNOWN_ISSUES (the `serve` body-spill item, "Spill temp files outlive the process"); audit plan row 5 | P2 | an earlier request's spilled body stays readable from a later one on the same worker, but only through a handle the app's own code forges (the entry: "not reachable without the app's own code forging a handle"); the spill files are never deleted. No remote exposure (Conflicts, item 10). |
+| SERVE-SPILL | KNOWN_ISSUES (the `serve` body-spill item, "Spill temp files outlive the process"); audit plan row 5 | P1 (proposed 2026-12-09; was P2) | an earlier request's spilled body stays readable from a later one on the same worker, but only through a handle the app's own code forges (the entry: "not reachable without the app's own code forging a handle"); the spill files are never deleted. No remote exposure (Conflicts, item 10). **2026-12-09 deep review (G4-5):** the spill files ARE a remote exposure: any client can grow the server's disk without authentication, so it is a security exposure, P1 by the rubric (proposed; supersedes "No remote exposure" above); detail withheld until the fix (DEC-645). |
 
 **D. Membership unconfirmed (21)** — the grade says whether it is a defect under rule 1, and at what grade.
 
@@ -635,7 +637,7 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | HOOKED-WITH-STR-JIT | KNOWN_ISSUES (found 2026-12-07 in the 6C of SET-HOOK-DURING-CONSTRUCTION) | P2 (proposed): a JIT fallback to the VM, no output or exit difference; unmeasured (OWED) | a string `with` override on an extended class leaves the unboxed tier when any class set-hooks the name | whether a perf row is a feature row under rule 1 (north-star open item) |
 | SERVE-STATUS-RANGE | KNOWN_ISSUES (found 2026-12-07 in the 3C of SERVE-REASON-PHRASE); PENDING DEC-607 | P2 (proposed): the wire carries the status the program wrote, every leg alike | `Response.text(1000, "x").serialize()` writes `HTTP/1.1 1000 `, a status line clients reject (RFC 9110: 100..599) | whether an out-of-range status is a programming error (fault, like DEC-363), clamped, or the program's own business |
 | PARENT-CTOR-DEFAULT-ARGS | KNOWN_ISSUES PARENT-CTOR-DEFAULT-ARGS (found 2026-12-07 planning PARENT-CTOR-AS-CALL) | P2 (proposed): a valid program is refused, no output differs | `parent.constructor(1)` into `constructor(int x, int y = 4)` is refused (`expects 2 argument(s), found 1`) where `new A(1)` runs | whether a refused valid program is a rule-1 defect or a missing feature |
-| XPKG-TYPE-PATTERN | KNOWN_ISSUES XPKG-TYPE-PATTERN (found 2026-12-07 probing MI-CROSS-PACKAGE-TRANSPILE) | P2 (proposed): a valid program is refused, no output differs | `match (x) { K k => … }` with `K` imported from another package is E-MATCH-TYPE on every leg, where `x instanceof K` runs | whether a refused valid program is a rule-1 defect or a missing feature |
+| XPKG-TYPE-PATTERN | KNOWN_ISSUES XPKG-TYPE-PATTERN (found 2026-12-07 probing MI-CROSS-PACKAGE-TRANSPILE) | P2 (proposed): a valid program is refused, no output differs | `match (x) { K k => … }` with `K` imported from another package is E-MATCH-TYPE on every leg, where `x instanceof K` runs | whether a refused valid program is a rule-1 defect or a missing feature **2026-12-09 deep review (S13):** the loader never rewrites a match-arm type pattern to its package either (LOADER-PATTERN-UNRESOLVED), same class. |
 | STATIC-INIT-PACKAGE-SCOPE | KNOWN_ISSUES STATIC-INIT-PACKAGE-SCOPE (found 2026-12-08 certifying XPKG-STATIC-NAME) | P2 (proposed): a valid program is refused, no output differs | in a class of a non-`Main` package, a static field initializer cannot name a class: `public static int seed = A.base() + 1;` inside `A` is E-UNKNOWN-IDENT `A`, `= new Box(4)` with `import Lib.Box;` is `unknown function Box`, on every leg; the same class in `Main` runs (`4 8`) | whether a refused valid program is a rule-1 defect or a missing feature |
 | UNKNOWN-NATIVE-BLAMES-MODULE | found 2026-12-06 (a probe misspelled `Math.negativeInfinity`) | P3 (proposed): a diagnostic's wording, no program's output or exit | `Math.negInfinity()` inside a list literal reports ``unknown identifier `Math` `` with the caret on `Math`, although `Math` is imported and used two lines above; the unknown name is the member | whether a misleading diagnostic is a defect under rule 1 at all |
 | DIAMOND-EXPONENTIAL | KNOWN_ISSUES | P2: a cost exponential in diamond depth (18 stacked, about 12 s), never a crash; a hang only at depths no example reaches (Conflicts, item 2) | a hang, or a cost with a bound |
@@ -651,6 +653,260 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | R9-D-1 FETCH-AND-CONNECT | ground-prep row 9 (hunters, 2026-11-16; gitignored report), inspect D-1, D-2 | UNCONFIRMED; P1 if reproduced, else leave | a possible hang in `git fetch` and in SQL connect, named by class; the detail stays in the gitignored row 9 report. |
 | LIFT-FINALLY-EXIT | found 2026-12-03 certifying step 1b (php86 plan, Fragile); not in KNOWN_ISSUES | proposed P3: no program output differs and nothing is silent, since the draft does not check | `phg lift` of a PHP `return` inside `finally` (legal in 8.5, deprecated in 8.6) emits the draft without a `lift …` refusal; `phg check` of that draft then fails `E-FINALLY-EXIT` with its hint (DEC-595). A PHP `break`/`continue` leaving a `finally` is already a PHP compile fatal. Needs a ruling: DEC-600 PENDING (Invariant 15): refuse at lift with a named reason the census can count, or keep emitting the draft (today). |
 | PROJECT-FN-OVERLOAD-DUP-DEF | found 2026-12-03 certifying PHP-BUILTIN-FN-COLLISION; not in KNOWN_ISSUES; `src/loader/assemble.rs` (`E-DUP-DEF`) | P1 (proposed 2026-12-03, ratification owed): a shipped construct is refused, so the program's exit behaviour differs by layout | FEATURES lists function overloading as shipped with no project caveat, and `examples/guide/overloading.phg` overloads free functions in a single file, but the same two `function count(int n)` / `function count(string s)` in any package of a project (`Main` included) fail at load: `duplicate definition of `count` in package `Main` (a name must be unique within its package) [E-DUP-DEF]` (test harness project, 2026-12-03). Either the loader keys an overload set as one symbol, or FEATURES and the spec disclose single-file-only overloading; which is a language question, so it needs a ruling before a fix. |
+
+**E. Deep review 2026-12-09 (DEC-644: the launch waits for every P0 and P1 here)** — found by the 2026-12-09 deep review
+(plan `docs/plans/2026-12-09-deep-review.plan.md`; raw reports and repros in the git-ignored `var/claude/deep-review/`).
+Grades are proposals under the ratified rubric above: P0 = the default engine (`phg run`, VM + JIT) gives wrong output,
+faults or rejects an ordinary program that checks clean. The shards proposed 1 P0; the rubric makes it 38.
+Security rows give id, class, grade and file only (DEC-645): the trigger is published in the commit that fixes it.
+Rows that extend an existing entry are folded into it (DEEP-INPUT-CRASHES, SERVE-SPILL, XPKG-TYPE-PATTERN), not
+repeated. Each report's headed findings are here; the short P3 notes a report lists in a batch are not (they stay in
+the review folder). **Note codes:** D = the default engine is wrong on an ordinary clean program (P0); T = the
+tree-walker only; P = the PHP leg only; N = a non-default build; A = adversarial or extreme input; E = an edge input
+in an ordinary program; L = a tooling command (lsp, format, test, build, lift, serve); R = the fix needs a ruling;
+S = a security exposure. *re-probe owed* = verified by the review shard only, not re-run by the main session.
+Of the 38 P0 rows, 14 are shard-verified only (*re-probe owed*); the rest were re-run by the main session on the release binary.
+
+P0 (38):
+
+| Entry | Where | Grade | Note |
+|---|---|---|---|
+| STATIC-INIT-CROSS-CLASS-ORDER | `src/ast/static_owners.rs` | P0 (proposed) | D: checks clean, faults at startup on every leg; review S01-S08; re-probe owed (shard-verified only) |
+| CONDITIONAL-FORWARD-LEAVES-ANCESTOR-UNSET | `src/ast/field_inits.rs` | P0 (proposed) | D: checks clean, parent field initializers skipped; review S01-S08; re-probe owed (shard-verified only) |
+| CONVERSION-TOSTRING-UNCHECKED | `src/checker/calls/core.rs` | P0 (proposed) | D: checks clean for any argument, the VM faults; review S02; re-probe owed (shard-verified only) |
+| GENERIC-METHOD-BOUND-UNCHECKED | `src/checker/calls/overloads.rs` | P0 (proposed) | D: a bounded generic method or class bound is not enforced; run-time "no method"; review S02; re-probe owed (shard-verified only) |
+| UNIFY-KEEPS-NARROW-BINDING | `src/checker/calls/unify.rs` | P0 (proposed) | D: a later supertype argument is accepted; null reaches an `int`; review S02 |
+| OVERRIDE-ARITY-UNCHECKED | `src/checker/collect/overrides.rs` | P0 (proposed) | D: an override with another arity checks clean; the VM reads the caller's stack; review S02 |
+| DB-NAMING-FACT-IGNORES-MATCH-BINDERS | `src/checker/desugar_db_facts.rs` | P0 (proposed) | D: a match binder inside a lambda takes the outer connection's naming; review S03; re-probe owed (shard-verified only) |
+| GENERIC-NARROW-ERASED-ARGS-UNCHECKED | `src/checker/matches.rs` | P0 (proposed) | D: members of a narrowed generic class are untyped; the VM rejects the clean program; review S03 |
+| STRUCT-PATTERN-REFUTABLE-FIELD-DISCHARGES | `src/checker/matches.rs` | P0 (proposed) | D: exhaustiveness accepts a refutable struct pattern; every leg faults at run time; review S03 |
+| OVERRIDE-WIDENS-THROWS | `src/` | P0 (proposed) | D: a checked exception escapes through a base-typed call, `using` or `foreach`; review S04; re-probe owed (shard-verified only) |
+| TOSTRING-THROWS-ESCAPES | `src/checker/program/attributes_invoke.rs` | P0 (proposed) | D: a `#[ToString]` that throws escapes through interpolation; review S04; re-probe owed (shard-verified only) |
+| DO-WHILE-CONTINUE-TOTALITY | `src/checker/program/totality.rs` | P0 (proposed) | D: an `int` function can return nothing; review S04; re-probe owed (shard-verified only) |
+| TYPENAME-PRIMITIVE-UNION-NULL | `src/checker/reflect.rs` | P0 (proposed) | D: a `string`-typed call yields null; review S04; re-probe owed (shard-verified only) |
+| ALIAS-SURVIVES-IN-EXPRESSIONS | `src/checker/rewrite_alias.rs` | P0 (proposed) | D: a type alias inside an expression is never expanded; the VM faults; review S04; re-probe owed (shard-verified only) |
+| UFCS-REPLACEMENT-IS-A-STALE-CLONE | `src/cli/pipeline.rs` | P0 (proposed) | D: a UFCS call relying on a default parameter or variadic packing panics the VM; review S04 |
+| DATE-PARSE-ACCEPTS-IMPOSSIBLE-DATES | `src/cli/preludes.rs` | P0 (proposed) | D: Feb 31 is rolled into March instead of null, on every leg; review S05 |
+| VM-PROPAGATE-SKIPS-FINALLY-USING | `src/compiler/expr/calls.rs` | P0 (proposed) | D: `expr?` returns past an enclosing `finally`/`using` on the VM; review S06-S19 |
+| VM-STRUCT-BIND-LAZY | `src/compiler/matches.rs` | P0 (proposed) | D: struct-pattern bindings are re-read on the VM after a mutation; review S06-S19 |
+| VM-CTOR-RETURN-BARE-JUMP | `src/compiler/stmt/core.rs` | P0 (proposed) | D: `return` in a constructor skips `finally` on the VM (one shape panics); review S06-S19 |
+| VM-CTY-FOLLOWS-LHS | `src/compiler/cty.rs` | P0 (proposed) | D: int-left arithmetic mixing a decimal faults on the VM (Invariant 7); review S06-S19 |
+| DEBUG-DUMP-DROPS-CLOSING-BRACE | `src/ext/debug/natives.rs` | P0 (proposed) | D: `Debug.dump` of nested containers prints wrong text on the native legs; review S07 |
+| COOP-ONSHUTDOWN-NEVER-RUNS | `src/interpreter/coop.rs` | P0 (proposed) | D: `Runtime.onShutdown` never runs in a program that uses concurrency; review S09 |
+| COOP-EXIT-LEAKS-SENTINEL | `src/interpreter/coop.rs` | P0 (proposed) | D: `Runtime.exit` in a concurrent program prints an internal sentinel and exits 1; review S09 |
+| JIT-MOD-BAND-SLOT-REUSE | `src/jit/analyze/mod.rs` | P0 (proposed) | D: the JIT computes `-7 % 4` as 1; review S09 |
+| JIT-NEG-FLOAT-AS-INT | `src/jit/analyze/mod.rs` | P0 (proposed) | D: float negation in a JIT graph panics; review S09 |
+| JIT-FIXPOINT-PLACEHOLDER-INT | `src/jit/analyze/graph_info.rs` | P0 (proposed) | D: a float return is treated as an int in a JIT graph (panic); review S09 |
+| JIT-FAULT-EXIT-OPLIST | `src/jit/emit_unboxed/fault_exit.rs` | P0 (proposed) | D: a hand-kept op list misses two shapes (panic), shard-verified; review S09; re-probe owed (shard-verified only) |
+| JIT-ENUM-PAYLOAD-AS-INT | `src/jit/analyze/mod.rs` | P0 (proposed) | D: enum payloads of type string/bool/float print as numbers; review S09 |
+| JIT-CALL-BEFORE-STICKY-CHECK | `src/jit/emit_unboxed/call_plumbing.rs` | P0 (proposed) | D: an overflow that must fault hangs instead (shard-verified); review S10; re-probe owed (shard-verified only) |
+| JIT-RANGEACC-GUARD-ANY-CMP | `src/jit/range_acc/mod.rs` | P0 (proposed) | D: an overflow that must fault hangs instead; review S10 |
+| PHG-STRIPS-OWN-FLAGS-FROM-PROGRAM-ARGV | `src/main.rs` | P0 (proposed) | D: `phg run x.phg -- --flag` hands the program the wrong arguments; review S14 |
+| RANDOM-FULL-RANGE-PANIC | `src/native/random.rs` | P0 (proposed) | D: `Random.intBetween` over the whole int range panics; review S14 |
+| IFLET-GUARD-EXPONENTIAL | `src/parser/stmts.rs` | P0 (proposed) | security: compile-time memory exhaustion reachable from an ordinary program; detail withheld until the fix (DEC-645); re-probe owed (shard-verified only) |
+| SIGNAL-HANDLER-NEVER-INSTALLED-OUTSIDE-SERVE | `src/shutdown.rs` | P0 (proposed) | D: Ctrl-C hard-kills `phg run`; DEC-487/497/498 never apply outside serve; review S16 |
+| DECIMAL-OVERLOAD-NEVER-SELECTED | `src/dispatch.rs` | P0 (proposed) | D: an overload on `decimal` checks clean and is never selected, on every leg; review S17; re-probe owed (shard-verified only) |
+| RETURN-OVERLOAD-OVERRIDE-BYPASSED | `src/checker/` | P0 (proposed) | D: a base-typed receiver runs the base body of a return-overloaded method the subclass overrides, on every leg; review S03 |
+| GENERIC-WILDCARD-ALIAS | `src/checker/` | P0 (proposed) | D: a clean program, three different behaviours |
+| CHECKED-THROW-ESCAPES-VIA-LAMBDA | `src/checker/` | P0 (proposed) | D: a checked exception escapes a clean program through a lambda |
+
+P1 (69):
+
+| Entry | Where | Grade | Note |
+|---|---|---|---|
+| URI-AUTHORITY-CONFUSION | `src/ext/uri/kernel_norm.rs` | P1 (proposed) | security: URL authority confusion (open redirect / SSRF class); detail withheld until the fix (DEC-645) |
+| URI-TWIN-GAPS | `src/ext/uri/registry.rs` | P1 (proposed) | P: six mismatches between the native and PHP Uri; review S01-S08 |
+| FORMAT-DROPS-CTOR-VISIBILITY | `src/format/printer/items.rs` | P1 (proposed) | L: `phg format` deletes a constructor modifier and moves comments (already damaged examples/guide/ctor-visibility.phg); review S01-S08 |
+| SPAWN-TREEWALKER-STACK-OVERFLOW | `src/interpreter/coop.rs` | P1 (proposed) | T: the tree-walker segfaults on recursion inside a spawned task; review S01-S08 |
+| NAMED-ARG-EVAL-ORDER | `src/checker/calls/args.rs` | P1 (proposed) | ruled DEC-643 (written order); every leg agrees on the ruled-wrong order (precedent CAPTURE-WRITE-UNREJECTED); review S02 |
+| FINAL-EXCEPTION-METHOD-VIA-TRAIT | `src/checker/collect/conformance.rs` | P1 (proposed) | P: PHP fatal; review S02 |
+| TRAIT-CTOR-VISIBILITY-DROPPED | `src/checker/collect/inherit.rs` | P1 (proposed) | every leg ignores a trait constructor's visibility (a rule not enforced); review S02 |
+| STATIC-AND-INSTANCE-FIELD-SAME-NAME | `src/checker/collect/types_decls.rs` | P1 (proposed) | P: PHP refuses the class; review S02 |
+| TEST-RUNNER-NOT-ON-DEEP-STACK | `src/cli/test_runner.rs` | P1 (proposed) | L: `phg test` aborts on recursion `phg run` handles; review S05 |
+| TEST-RUNTIME-EXIT-REPORTED-AS-PASS | `src/cli/test_runner.rs` | P1 (proposed) | L: `phg test` reports a test that exits as passed; review S05 |
+| FOREIGN-DECLARE-RUNS-SILENTLY-UNDER-SERVE-AND-TEST | `src/cli/serve_pipeline.rs` | P1 (proposed) | L: serve, test and benchmark skip the guard `phg run` has; review S05 |
+| BUILD-PHP-OVERWRITES-HAND-WRITTEN-SIBLING | `src/cli/build_php.rs` | P1 (proposed) | L: data loss, `phg build --php` overwrites a PHP file it did not write; review S05 |
+| DSN-REDACTION-GAPS | `src/ext/` | P1 (proposed) | security: credential exposure in logs (non-default database builds); detail withheld until the fix (DEC-645) |
+| KDF-LENGTH-ZERO-PARITY | `src/ext/hash/mac.rs` | P1 (proposed) | which leg is right is not settled: `pbkdf2`/`hkdf` length 0; review S07 |
+| PBKDF2-HUGE-LENGTH-ABORT | `src/ext/hash/mac.rs` | P1 (proposed) | security: resource exhaustion (process abort); detail withheld until the fix (DEC-645) |
+| HTTP-CLIENT-CHUNK-OVERFLOW | `src/ext/http_client/protocol.rs` | P1 (proposed) | security: malicious-server crash (non-default http-client); detail withheld until the fix (DEC-645) |
+| HTTP-CLIENT-REQUEST-LINE | `src/ext/http_client/protocol.rs` | P1 (proposed) | security: request smuggling class (non-default http-client); detail withheld until the fix (DEC-645) |
+| JSON-NUL-KEY-PHP-NULL | `src/transpile/runtime_tables.rs` | P1 (proposed) | P: `Json.parse` of a NUL-leading key returns null on PHP; review S07 |
+| REGEX-REPLACE-GROUP-OVERFLOW | `src/ext/regex/replace.rs` | P1 (proposed) | A: an overflowing group reference emits a literal on the native legs; review S07 |
+| TRANSPILE-DOLLAR-NONASCII | `src/transpile/escapes.rs` | P1 (proposed) | P: `$` before a non-ASCII letter is not escaped; review S07 |
+| SERVE-STATIC-INIT-SKIPPED | `src/interpreter/entry.rs` | P1 (proposed) | L: computed static initializers never run under `phg serve`; review S09 |
+| EXIT-RUNS-FINALLY | `src/interpreter/stmt.rs` | P1 (proposed) | T: the oracle runs `finally` on exit or fault; the VM and PHP skip it (ruling: skip); review S09 |
+| JIT-STRCONST-SLOT-PANIC | `src/jit/handles/mod.rs` | P1 (proposed) | A: more than 4096 distinct string constants in one graph panic; review S10 |
+| LIFT-FLOAT-STRING-PRECISION | `src/lift/lifter/decls/statements.rs` | P1 (proposed) | L: a lifted float-to-string prints different text; review S11 |
+| LIFT-COMPOUND-TARGET-TWICE | `src/lift/lifter/decls/statements.rs` | P1 (proposed) | L: a lifted `$a[f()] += v` calls `f` twice (fix per DEC-643); review S11 |
+| LSP-SIGHELP-UTF8-PANIC | `src/lsp/signature.rs` | P1 (proposed) | L: the LSP crashes on valid files with a non-ASCII comment; review S13 |
+| LOADER-SYMLINK-WALK | `src/loader/fs.rs` | P1 (proposed) | security: hang on a hostile workspace (denial of service); detail withheld until the fix (DEC-645) |
+| DECIMAL-NONCANONICAL-ON-PHP | `src/native/convert.rs` | P1 (proposed) | P: the PHP decimal parser keeps a non-canonical form (`-0`, `.5`, `007`) and prints it differently; review S14 |
+| FILE-MUTATION-FAULT-SILENT-ON-PHP | `src/native/file.rs` | P1 (proposed) | P: a failed file mutation continues silently on PHP; review S14 |
+| LINES-BARE-CR | `src/native/fs_lines.rs` | P1 (proposed) | E: `lines` and `forEachLine` disagree on a final bare CR; review S14 |
+| READLINE-INVALID-UTF8 | `src/native/input.rs` | P1 (proposed) | E: `Input.readLine` truncates input at an invalid UTF-8 line; review S14 |
+| PHP-ARG-ORDER | `src/native/list_registry.rs` | P1 (proposed) | P: PHP emitters reorder arguments (fix per DEC-643); review S14 |
+| LOG-DUPLICATE-CHANNEL | `src/native/log/state.rs` | P1 (proposed) | P: two channels of one name: native uses the first, PHP the last; review S14 |
+| PHP-EMITTER-REPEATS-ARGUMENT | `src/native/map.rs` | P1 (proposed) | P: an argument evaluated twice or not at all (fix per DEC-643); review S14 |
+| PROCESS-TIMEOUT-VALUE-OVERFLOW | `src/native/registry_modules/process_run.rs` | P1 (proposed) | A: a huge `timeout` panics; review S14 |
+| STRING-DECREMENT-LEADING-ZERO | `src/native/registry_modules/strspan.rs` | P1 (proposed) | P: `String.decrement` accepts a leading-zero string PHP rejects; review S14 |
+| SUBSTRING-FROM-ANY-NONASCII | `src/native/registry_modules/strspan.rs` | P1 (proposed) | which leg is right is not settled; review S14 |
+| ORPATTERN-NESTED-EXPONENTIAL | `src/parser/exprs/primary.rs` | P1 (proposed) | security: compile-time resource exhaustion from hostile source; detail withheld until the fix (DEC-645) |
+| NEG-POW-PRECEDENCE | `src/parser/exprs/climb.rs` | P1 (proposed) | R: `-x ** 2` = 4 on every leg (PHP -4); PENDING DEC-647; awaits a ruling — does not block; review S15 |
+| FORMAT-LEFT-JUSTIFY-ZERO | `src/native/text_format.rs` | P1 (proposed) | P: `%-07.2f` pads differently; review S15 |
+| FORMAT-PRECISION-ABOVE-53 | `src/native/text_format.rs` | P1 (proposed) | P: PHP prints a Notice on stdout; review S15 |
+| FORMAT-WIDTH-WRAP | `src/native/text_format.rs` | P1 (proposed) | A: huge widths wrap silently natively; review S15 |
+| SLEEP-USLEEP-OVERFLOW | `src/transpile/fold_php.rs` | P1 (proposed) | P: a very long `Time.sleep` dies with a TypeError in the PHP helper; review S15 |
+| FREEZE-LEAKS-ACROSS-SERVE-REQUESTS | `src/native/time.rs` | P1 (proposed) | L: `Time.freeze` leaks across `serve` requests; review S15 |
+| ISEMAIL-PCRE-JIT-STACK | `src/native/validate.rs` | P1 (proposed) | P, A: `Validation.isEmail` on a very long domain disagrees between the legs; review S15 |
+| PHP-BUILTIN-CLASS-LIST-INCOMPLETE | `src/php_names.rs` | P1 (proposed) | P: user classes collide with PHP core classes; review S16 |
+| TRANSPILE-BRACE-DOLLAR | `src/transpile/escapes.rs` | P1 (proposed) | P: `{$` next to an interpolation emits unparsable PHP; review S17 |
+| GROUPBY-FLOAT-KEY-PHP | `src/transpile/runtime_php.rs` | P1 (proposed) | P: `List.groupBy` with a float key faults natively, truncates silently on PHP; review S17 |
+| TRANSPILE-CLOSURE-RESULT-UNCHECKED | `src/transpile/kinds_calls.rs` | P1 (proposed) | P: overflow on a closure result becomes a float on PHP; review S17 |
+| TRANSPILE-PHP-KEYWORD-CLASS-NAME | `src/checker/common.rs` | P1 (proposed) | P: a type named after a PHP keyword; review S17 |
+| TRANSPILE-CLASS-CONSTANT-NAMED-CLASS | `src/transpile/classes.rs` | P1 (proposed) | P: a class constant named `CLASS` makes the PHP file fatal; review S17 |
+| CASE-ONLY-NAME-CLASH | `src/transpile/collisions.rs` | P1 (proposed) | R, P: names differing only in case; PENDING DEC-648; awaits a ruling — does not block; review S17 |
+| TRANSPILE-ERROR-SUBCLASS | `src/transpile/classes.rs` | P1 (proposed) | P: `implements Error` drops the parent; `file`/`line` fields; review S17 |
+| TRANSPILE-MI-IMPLEMENTS-DROPPED | `src/transpile/classes_synth.rs` | P1 (proposed) | P: multiple inheritance drops the class's own `implements` list on PHP; review S17 |
+| TRANSPILE-XPKG-STATIC-INIT-NEVER-RUN | `src/transpile/program_emit.rs` | P1 (proposed) | P: a multi-package project never runs its non-literal static initializers on PHP; review S17 |
+| MATCH-EXPR-SCRUTINEE-REEVALUATED | `src/transpile/matches.rs` | P1 (proposed) | P: found by S17 and S18 (fix per DEC-643); review S18 |
+| DECIMAL-CMP-ALIGN-OVERFLOW | `src/value/decimal.rs` | P1 (proposed) | E: decimals of very different scale compare wrong on the native legs; review S18 |
+| DECIMAL-INTERMEDIATE-OVERFLOW | `src/value/decimal.rs` | P1 (proposed) | E: `%` and `divide` fault natively where the result fits; review S18 |
+| NUMBERFORMAT-HUGE-DECIMALS-ABORT | `src/value/arith.rs` | P1 (proposed) | security: resource exhaustion (process abort); detail withheld until the fix (DEC-645) |
+| QUERY-PARSE-QUADRATIC | `src/native/http/` | P1 (proposed) | security: CPU exhaustion in request parsing; detail withheld until the fix (DEC-645) |
+| ALLOC-ABORT-KILLS-PROCESS | `src/native/` | P1 (proposed) | security: one request can abort the server process; detail withheld until the fix (DEC-645) |
+| PROCESS-TIMEOUT-BYPASS | `src/native/registry_modules/process_run.rs` | P1 (proposed) | security: resource control bypass in `Process.runWith`; detail withheld until the fix (DEC-645) |
+| COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE | `src/` | P1 (proposed) | ruled DEC-643; every leg agrees on the ruled-wrong count |
+| LEVENSHTEIN-NOT-GRAPHEME | `src/native/` | P1 (proposed) | R: DEC-243 challenged, PENDING DEC-649; awaits a ruling — does not block |
+| DIAMOND-INIT-LOSES-WRITE | `src/` | P1 (proposed) | R: DEC-586 challenged, PENDING DEC-649; awaits a ruling — does not block |
+| STDOUT-HELD-UNTIL-EXIT | `src/cli/` | P1 (proposed) | R: DEC-530 challenged, PENDING DEC-649: a killed program loses all its output; awaits a ruling — does not block |
+| RANDOM-WIDE-RANGE-PHP-WARNING | `src/native/random.rs` | P1 (proposed) | P: a wide range prints a PHP Warning |
+| POSTGRES-PLAINTEXT | `src/ext/` | P1 (proposed) | security: cleartext transport (non-default database-postgres); detail withheld until the fix (DEC-645) |
+| LIFT-PROJECT-READS-OUTSIDE-ROOT | `src/lift/project/discover.rs` | P1 (proposed) | security: reads files outside the project root; detail withheld until the fix (DEC-645) |
+
+P2 and P3 (119; an id with no name is the review shard and its finding number):
+
+| Entry | Where | Grade | Note |
+|---|---|---|---|
+| STARTUP-READS-WHOLE-BINARY | `src/bundle/mod.rs` | P2 (proposed) | every `phg` invocation reads the whole 22 MB executable |
+| FORMAT-LAMBDA-LOOP-DROPS-VALUE-BINDING | `src/format/printer/stmts_inline.rs` | P2 (proposed) | a two-binding loop inside a statement-body lambda loses its value binding |
+| FORMAT-BLOCK-COMMENT-REINDENT | `src/format/printer/mod.rs` | P2 (proposed) | the formatter is not idempotent on an indented multi-line block comment |
+| PARENT-CALL-SKIPS-VISIBILITY | `src/checker/calls/overloads.rs` | P2 (proposed) | `parent.m()` reaches a parent's `private` method |
+| COLLAPSE-INJECTED-SKIPS-EXPRESSIONS | `src/checker/collapse_injected.rs` | P2 (proposed) | a qualified injected type (`Time.Duration`) is accepted in a statement but rejected inside a lambda |
+| DEFAULT-VARIANT-FORWARD-REF | `src/checker/collect/functions.rs` | P2 (proposed) | an enum-variant default parameter is rejected when the enum is declared after the function |
+| INTERFACE-METHOD-DEFAULT-DROPPED | `src/checker/collect/interfaces.rs` | P2 (proposed) | a default on an interface method is accepted at the declaration and silently discarded |
+| HOOK-DUP-SPAN | `src/checker/collect/types_decls.rs` | P3 (proposed) | `E-HOOK-DUP` points at the class, not the hook |
+| FIXEDLIST-INVISIBLE-TO-GENERICS | `src/checker/common.rs` | P2 (proposed) | `Ty::FixedList` has no arm in `unify`, `apply_subst` or `ty_has_param` |
+| CONFIG-KEY-IS-SYNTACTIC | `src/checker/desugar_config/mod.rs` | P3 (proposed) | `#[Config]` keys are spellings, not types: an alias provider is "missing" |
+| S02-F16 | `src/checker/calls/visibility.rs` | P3 (proposed) | Minor notes (P3, Verified by reading unless marked) |
+| DB-STALE-COMMENT-NAMINGFIND-BAD | `src/checker/desugar_db.rs` | P3 (proposed) | DB-STALE-COMMENT-NAMINGFIND-BAD (P3) |
+| DB-SYNTH-NAME-IN-DIAGNOSTIC | `src/checker/desugar_db.rs` | P3 (proposed) | DB-SYNTH-NAME-IN-DIAGNOSTIC (P3) |
+| INJECTED-TYPE-BARE-WALK-HOLES | `src/checker/enforce_injected.rs` | P2 (proposed) | five positions where an injected Core type is usable bare with no member-import (nothing in the wind) |
+| ROUTER-WALK-SKIPS-HTML-PARTS | `src/checker/desugar_router_walk.rs` | P3 (proposed) | ROUTER-WALK-SKIPS-HTML-PARTS (P3) |
+| DI-SYNTH-DIAGNOSTICS-AT-1 | `src/checker/desugar_di/synth.rs` | P3 (proposed) | 1 (P3) |
+| DI-AND-ROUTER-REWRITE-MEMBER-SEP | `src/checker/desugar_di/walk.rs` | P3 (proposed) | DI-AND-ROUTER-REWRITE-MEMBER-SEP (P3, note) |
+| TAGGED-TEMPLATE-FUNCTION-MODE-EMPTY-LIST | `src/checker/expr/literals.rs` | P2 (proposed) | a valid tagged template with no holes (or no literal text) is rejected E-EMPTY-LITERAL; literal positions a |
+| LAMBDA-PARAM-TYPES-RESOLVED-TWICE | `src/checker/expr/lambda.rs` | P3 (proposed) | LAMBDA-PARAM-TYPES-RESOLVED-TWICE (P3) |
+| GENERIC-FN-VALUE-MESSAGE-NAMES-LAMBDA | `src/checker/expr/core.rs` | P3 (proposed) | GENERIC-FN-VALUE-MESSAGE-NAMES-LAMBDA (P3) |
+| INTRINSIC-IMPORT-WALK-HOLES | `src/checker/intrinsic_imports.rs` | P2 (proposed) | the fault-intrinsic import pass skips field initializers and html / tagged-template holes: a bare `todo()` there needs n |
+| CHECKER-STALE-DOCS | `src/checker/mod.rs` | P3 (proposed) | CHECKER-STALE-DOCS (P3, one entry for several) |
+| FN-IMPORT-PROGRAM-WIDE | `src/checker/program/imports.rs` | P2 (proposed) | a bare function import in one file is in scope in every file (wind), and the same import in two files is a false E-IMPORT-C |
+| USER-ATTRIBUTE-NO-IMPORT | `src/checker/program/attributes.rs` | P2 (proposed) | a user `#[Attribute]` class resolves bare with no import (wind); the doc comment says the opposite |
+| S04-F3 | `src/checker/program/attributes.rs` | P3 (proposed) | E-ROUTE-HANDLER hint shows a non-Phorj signature |
+| VARIANT-IMPORT-SKIPS-HTML | `src/checker/resolve_variant_imports_walk.rs` | P2 (proposed) | an imported variant inside an `html"…"` hole is never qualified; a valid program is rejected with a diagnostic pointing |
+| UFCS-REJECTS-DEFAULTED-CALLEE | `src/checker/calls/ufcs.rs` | P2 (proposed) | `x.f()` is refused when `f`'s trailing parameter has a default, while `f(x)` checks |
+| CLASS-SHADOWED-BY-SAME-NAMED-VARIANT | `src/` | P2 (proposed) | a class and a user enum variant of the same name coexist with no declaration error; `new Circle(4)` then bui |
+| PIPE-MULTI-PLACEHOLDER-THROWS | `src/checker/rewrite_pipe/mod.rs` | P2 (proposed) | `x /> f(%, %)` into a throwing `f` can never check — the synthesized IIFE lambda declares no `throws`, so the call |
+| S04-N1 | `src/` | P3 (proposed) | P3 notes (no separate block) |
+| TEST-RUNNER-PANIC-LOSES-WHOLE-REPORT | `src/cli/test_runner.rs` | P2 (proposed) | one panicking test kills the run; earlier results are never printed |
+| TEST-RUNNER-HELPER-NAMED-MAIN | `src/cli/test_runner.rs` | P2 (proposed) | a file with an ordinary `function main()` (no `#[Entry]`) cannot be tested; wrong diagnostic |
+| COOKIE-NAME-OUTSIDE-DEC-581 | `src/cli/http_header_prelude.rs` | P2 (proposed) | security: header injection class (cookie name); detail withheld until the fix (DEC-645) |
+| BUILD-PHP-CLASSMAP-BROKEN-OUTSIDE-ENTRY-DIR | `src/cli/build_php.rs` | P2 (proposed) | the generated autoloader `require`s a nonexistent path when a class lives outside the entry's directory |
+| HELP-EXAMPLES-DO-NOT-RUN | `src/cli/help.rs` | P2 (proposed) | the examples `phg run --help` and `phg disassemble --help` print fail with "no entry point" |
+| BENCHMARK-VS-PHP-USES-PATH-PHP | `src/cli/benchmark.rs` | P2 (proposed) | `phg benchmark --vs-php` times whatever `php` is first on PATH, with php.ini loaded, and headlines a "N× faster" winn |
+| EXPLAIN-CATALOG-TEACHES-REJECTED-CODE | `src/` | P3 (proposed) | several `phg explain` entries recommend code the compiler rejects |
+| S06-S19-F5 | `src/doc_comment.rs` | P3 (proposed) | (P3) `doc_markdown_before` takes the NEAREST `/*` before the `*/` as the comment's opener: a doc comment whose body contains `/*` (a glob su |
+| S06-S19-F6 | `src/dap.rs` | P3 (proposed) | security: response injection in the local debug adapter; detail withheld until the fix (DEC-645) |
+| S06-S19-F7 | `src/debug.rs` | P3 (proposed) | (P3) Debugger breakpoints are line numbers only (no file), and `setBreakpoints` sent while paused is acknowledged with a `null` body and ign |
+| S06-S19-F8 | `src/vm/mod.rs` | P3 (proposed) | (P3) Inline-cache keys are raw `Rc` addresses, and native-built instances get a FRESH `Rc<str>` class name and `Rc<ClassLayout>` per instanc |
+| S06-S19-F9 | `src/vm/exec.rs` | P3 (proposed) | (P3) `Op::CallValue` clones the closure's whole capture `Vec` on every call |
+| S06-S19-F10 | `src/diagnostic.rs` | P3 (proposed) | (P3) Two copies of the `Diagnostic` doc comment; the first sits on `Frame` |
+| S07-F3 | `src/ext/database/natives/sqlite.rs` | P2 (proposed) | SQLite named binds: a placeholder with no bound value silently binds NULL |
+| S07-F4 | `src/ext/database/prelude.rs` | P2 (proposed) | `Statement.query()` is quadratic in the row count (prelude `wrapRows`) |
+| S07-F5 | `src/ext/database/natives/postgres_sql.rs` | P2 (proposed) | decimal binds to a NUMERIC parameter always fail with WrongType |
+| S07-F6 | `src/` | P3 (proposed) | the `?` placeholder scanner rejects valid SQL (extends a known deferral) |
+| S07-F7 | `src/` | P3 (proposed) | duplicate column names are kept in the Row map; first one wins |
+| S07-F8 | `src/ext/database/natives/mysql.rs` | P3 (proposed) | `execute_many` undo inside a transaction leaves its savepoint open |
+| S07-F9 | `src/ext/database/prelude.rs` | P3 (proposed) | stale and contradictory comments in the database prelude |
+| S07-F10 | `src/` | P3 (proposed) | MySQL BINARY_FLAG on `_bin` collations may map text columns to bytes |
+| S07-F13 | `src/ext/hash/mac.rs` | P3 (proposed) | PBKDF2 recomputes the HMAC key pads on every iteration |
+| S07-F16 | `src/ext/http_client/protocol.rs` | P2 (proposed) | non-default http-client: a HEAD request, or a 204/304 carrying Content-Length, fails with a protocol error |
+| S07-F17 | `src/ext/http_client/protocol.rs` | P2 (proposed) | security: response framing (non-default http-client); detail withheld until the fix (DEC-645) |
+| S07-F18 | `src/` | P3 (proposed) | security: protocol handling (non-default http-client); detail withheld until the fix (DEC-645) |
+| S07-F22 | `src/ext/regex/engine.rs` | P2 (proposed) | security: unbounded cache (memory growth); detail withheld until the fix (DEC-645) |
+| S07-F23 | `src/ext/debug/natives.rs` | P3 (proposed) | `Debug.dump` of a deep chain is roughly cubic in depth (PHP equally slow) |
+| S07-F24 | `src/ext/json/parser/lazy.rs` | P3 (proposed) | lazy JSON materialisation rescans subtrees (O(n x depth)) |
+| S07-F25 | `src/ext/mail/prelude.rs` | P3 (proposed) | stale docs and a FileTransport name collision |
+| S10-F4 | `src/jit/handles/json_ext.rs` | P3 (proposed) | (P3) The `json_ext` helper family is compiled, declared and imported into every handle function but never emitted |
+| S11-N1 | `src/lift/lifter/decls/statements.rs` | P2 (proposed) | sibling `if`/`else` declarations lift to an undeclared assignment in the THEN branch |
+| S11-N2 | `src/lift/lifter/decls/hoist.rs` | P2 (proposed) | a second `for ($i = 0; …)` in the same function lifts with an undeclared `i` |
+| S11-N3 | `src/lift/lifter/exprs.rs` | P2 (proposed) | a backed/pure enum case reference lifts to an unqualified `new Case()` |
+| S11-N4 | `src/lift/lifter/enums.rs` | P2 (proposed) | enum method receiver parameter collides with a local or a `foreach` binder of the same name |
+| S11-N5 | `src/lift/lifter/mappings.rs` | P3 (proposed) | `.=` lifts through the arithmetic `+`, not the DEC-511 concatenation path |
+| S11-N6 | `src/lift/lexer.rs` | P3 (proposed) | hex/binary/octal/exponent number literals refused with a misleading message |
+| S11-N7 | `src/lift/lifter/decls/mod.rs` | P3 (proposed) | a PHP file with `function main()` AND a top-level `main();` call is refused as ambiguous |
+| S11-N8 | `src/json.rs` | P3 (proposed) | `json.rs` surrogate-pair decode does not check the low half |
+| S11-N9 | `src/` | P3 (proposed) | smaller draft-quality notes (all loud, no wrong output) |
+| S12-F3 | `src/lift/printer/items.rs` | P2 (proposed) | Printer drops a constructor's visibility: a `private __construct` lifts to a public constructor |
+| S12-F4 | `src/lift/parser/interp.rs` | P2 (proposed) | Simple-syntax interpolation index silently re-keyed: `"$a[01]"` / `"$a[-0]"` become int keys 1 / 0 |
+| S12-F5 | `src/lift/parser/names.rs` | P3 (proposed) | Explicit `use X as Alias` plus an inline fully-qualified `\X` leaves an unresolved bare name |
+| S12-F6 | `src/lift/parser/items.rs` | P3 (proposed) | PHP's case-insensitive words lift verbatim: `NULL`/`TRUE`/`FALSE`/`SELF::`, and PHP-4 `var $x;` |
+| S12-F7 | `src/lift/parser/interp.rs` | P3 (proposed) | `"{$a["k"]}"` (valid PHP) refused as "unterminated `{…}` interpolation" |
+| S12-F8 | `src/lift/parser/docblock.rs` | P3 (proposed) | Docblock type may replace a native `array` type with any type, not only a refinement |
+| S12-F9 | `src/lift/parser/closures.rs` | P3 (proposed) | Nits (P3, craftsmanship; each Verified by reading unless marked) |
+| LSP-URI-NOT-DECODED | `src/lsp/rpc.rs` | P2 (proposed) | `file://` URIs are not percent-decoded, so a project path with a space loses the loader |
+| LSP-AMBIENT-DECLS-SKIPPED | `src/lsp/mod.rs` | P2 (proposed) | the LSP ignores ambient `*.d.phg` files for a file with no user import |
+| DECL-FILE-OPENED | `src/loader/entry.rs` | P2 (proposed) | answer to lead CHECK-DECL-FILE-DOUBLE-LOAD: CLI and LSP disagree, both wrong |
+| S13-N1 | `src/loader/resolve.rs` | P2 (proposed) | explicit type arguments are not resolved through imports |
+| LSP-TRAIT-MEMBER-COMPLETION | `src/lsp/catalog.rs` | P2 (proposed) | instance completion omits members a class gets from `use Trait` |
+| LOADER-FIELD-INIT-UNRESOLVED | `src/loader/resolve.rs` | P2 (proposed) | instance field initializers are not resolved to their package by the loader either (same class as STATIC-INIT-PACKAGE-SCOPE) |
+| LSP-LOCALS-IN-TRAIT-METHODS | `src/lsp/scope.rs` | P3 (proposed) | locals inside trait method bodies are not resolved |
+| LSP-UTF16-COLUMNS | `src/lsp/symbols.rs` | P3 (proposed) | positions count Unicode scalars, LSP clients count UTF-16 units by default |
+| LSP-PER-KEYSTROKE-WORK | `src/lsp/mod.rs` | P3 (proposed) | the LSP re-reads and re-parses the workspace on every request |
+| S13-N2 | `src/lsp/keywords.rs` | P3 (proposed) | Minor notes (P3, no repro needed) |
+| S14-F5 | `src/native/http/request.rs` | P2 (proposed) | security: memory growth on large request bodies; detail withheld until the fix (DEC-645) |
+| S14-F6 | `src/native/http/request.rs` | P2 (proposed) | request parsing treats `Content-Type` and `boundary=` case-sensitively where HTTP does not |
+| S14-F7 | `src/native/http/serve_register.rs` | P3 (proposed) | a stale module doc comment in `serve_register.rs` |
+| S14-F11 | `src/native/log/state.rs` | P2 (proposed) | `RotatingFileHandler` with a huge `keep` loops `keep` times per rotation (a hang on both legs) |
+| S14-F15 | `src/native/registry_modules/process_run.rs` | P2 (proposed) | `Process.runWith`'s timeout does not bound the call when a descendant keeps stdout/stderr open; the PHP leg returns at once |
+| S14-F18 | `src/native/math.rs` | P2 (proposed) | Minor findings (P2/P3), grouped |
+| HTML-INTERP-LINE-RESET | `src/parser/exprs/primary.rs` | P2 (proposed) | errors inside an `html"…"` hole report line 1 (checker) and the VM faults at line 1 |
+| RESOLUTION-RESERVED-METHOD | `src/parser/items/types/traits.rs` | P2 (proposed) | a trait conflict on a method named like a reserved word cannot be resolved |
+| TEST-ATTRS-DROPPED | `src/parser/items/decls/items.rs` | P2 (proposed) | attributes on a `test` item are parsed and silently discarded |
+| GARBLED-PARSE-DIAGNOSTICS | `src/parser/mod.rs` | P3 (proposed) | sentence-shaped messages passed to `error()`, and a wrong line for E-IMPORT-GROUP-EMPTY |
+| NEGATIVE-LITERAL-PATTERN | `src/parser/patterns.rs` | P3 (proposed) | `-1 =>` is not a pattern (uncoded parse error); PHP `match` accepts it |
+| S15-N1 | `src/parser/patterns.rs` | P3 (proposed) | Smaller notes (P3, not separate findings) |
+| SERVE-HEAD-SENDS-BODY | `src/serve/handlers.rs` | P2 (proposed) | HEAD responses carry the body |
+| SERVE-TIMEOUT-INSTANT-OVERFLOW | `src/serve/idle.rs` | P2 (proposed) | a very large configured `--timeout` panics single-threaded serve |
+| STATIC-DIRECTORY-SHADOWS-PROGRAM | `src/serve/static_files.rs` | P2 (proposed) | a directory under `public/` returns 404 instead of reaching the program |
+| PM-NESTED-VENDOR-DIR-BREAKS-INSTALL | `src/pm/fetch.rs` | P2 (proposed) | a package that contains any `vendor/` directory can never install |
+| SERVE-SIGNALS-CANNOT-STOP-A-STUCK-HANDLER | `src/shutdown.rs` | P2 (proposed) | a doc claim that a second Ctrl-C hard-kills a stuck handler is false |
+| S16-N1 | `src/serve/static_files.rs` | P3 (proposed) | security: static file serving (minor items); detail withheld until the fix (DEC-645) |
+| S17-F12 | `src/tokenizer/mod.rs` | P3 (proposed) | Tokenizer: small robustness and diagnostic notes (P3, batched) |
+| FAULT-RATCHET-SINGLE-QUOTE-BLIND | `src/value/faults.rs` | P3 (proposed) | the DEC-361 "no backend re-inlines a fault body" ratchet cannot see the PHP runtime's copies |
+| INT-POW-HUGE-EXP-FAULTS | `src/value/decimal.rs` | P3 (proposed) | `1 ** 5000000000`, `0 ** …` and `(-1) ** …` fault "integer overflow" on every leg |
+| S18-F7 | `src/transpile/split.rs` | P3 (proposed) | split.rs `fqn` closure carries a redundant `"Main" =>` arm |
+| G4-6 | `src/serve/framing.rs` | P2 (proposed) | security: request framing; detail withheld until the fix (DEC-645) |
+| G4-7 | `src/native/fs_bodies.rs` | P2 (proposed) | security: filesystem walk hang; detail withheld until the fix (DEC-645) |
+| G4-8 | `src/value/` | P2 (proposed) | security: hash-flooding class (map/set build); detail withheld until the fix (DEC-645) |
+| G4-9 | `src/serve/` | P2 (proposed) | security: error handling (missing 500); detail withheld until the fix (DEC-645) |
+| G4-10 | `src/pm/` | P2 (proposed) | security: package integrity (symlinks); detail withheld until the fix (DEC-645) |
+| G4-11 | `Cargo.lock` | P3 (proposed) | security: dependency advisories (non-default features); detail withheld until the fix (DEC-645) |
+| G4-12 | `src/serve/framing.rs` | P3 (proposed) | security: request-line validation; detail withheld until the fix (DEC-645) |
+| G4-13 | `src/ext/http_client/` | P3 (proposed) | security: argument injection class; detail withheld until the fix (DEC-645) |
+| G4-14 | `src/ext/cryptography/natives.rs` | P3 (proposed) | security: resource exhaustion (hash cost parameters); detail withheld until the fix (DEC-645) |
+| G4-15 | `src/ext/http_client/engine.rs` | P3 (proposed) | security: SSRF guard scope (documented); detail withheld until the fix (DEC-645) |
+| TRANSPILE-ELSEIF-NESTED-OUTPUT | `src/transpile/` | P3 (proposed) | some conditional chains transpile to PHP far larger than their source |
 
 **Conflicts for the developer** (2026-11-17; the grades above stand as ratified; each conflict stays open until ruled):
 1. Rule 1's letter against an older or agent grade: STACKDEPTH-deep-member-chain (its own P2), R9-B-5 (FIXED 2026-12-08, moot), R9-H-4,
@@ -670,7 +926,8 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
    right unless the spec says otherwise.
 10. Near the line between P1 and P2: SERVE-REASON-PHRASE (FIXED 2026-12-07, so moot) was P1 by the letter, yet a client acts on the status code,
    not the phrase; SERVE-SPILL sits in Security at P2 because only the
-   app's own code can forge the handle.
+   app's own code can forge the handle. **Superseded 2026-12-09:** the deep review found the spill files a remote exposure (any client grows the
+   disk), so SERVE-SPILL is proposed P1 (see its entry).
 
 **Rulings this pass does not make** (raised at the closing check-in, never decided here; DEC-581 was ruled at it, reject): DEC-568, R9-K6, R9-AE-14, Q-0908-3, STRING-EQ-INT-STRING-UNION, the SET-EQ-ORDER carrier,
 LIBRARY-REACHES-MAIN, row 4i (STATIC-REDECL-TYPE), the PLAYGROUND-PHP-WASM `STDERR` emit, row 9b's V50, DEC-582
