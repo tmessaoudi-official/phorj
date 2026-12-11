@@ -136,22 +136,24 @@ impl Checker {
     }
 
     /// A trait's bodies call its own methods (`this.m(1)`) against the trait's signature, and the call
-    /// dispatches to the using class's method of that name: an `abstract` requirement it implements
-    /// (declared or inherited), or a concrete trait method it replaces by declaring the name. So that
-    /// method must answer the trait's like an override. A concrete trait method the class does not
-    /// declare is either the class's own copy or a clash `E-MI-CONFLICT` already reports.
+    /// dispatches to the using class's method of that name: an `abstract` requirement it implements,
+    /// a concrete trait method it replaces, or the winner a `use`/`exclude`/`rename` clause picks from
+    /// another trait or a parent. So that method must answer the trait's like an override. Where the
+    /// class's entry is the trait's own copy the signatures are the same; an unresolved clash is
+    /// `E-MI-CONFLICT`'s alone (one diagnostic per mistake).
     fn check_trait_requirement_sigs(&mut self, program: &crate::ast::Program) {
-        use crate::ast::{ClassMember, Item, Modifier};
-        let mut reqs: std::collections::HashMap<&str, Vec<(&str, bool)>> =
-            std::collections::HashMap::new();
+        use crate::ast::{ClassMember, Item};
+        let (_, conflicts) = crate::ast::class_method_origins(program);
+        let clashes: std::collections::HashSet<(String, String)> =
+            conflicts.into_iter().map(|(c, n, _)| (c, n)).collect();
+        let mut reqs: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
         for item in &program.items {
             if let Item::Trait(t) = item {
                 for m in &t.members {
                     if let ClassMember::Method(f) = m {
-                        let is_abstract = f.modifiers.contains(&Modifier::Abstract);
                         reqs.entry(t.name.as_str())
                             .or_default()
-                            .push((f.name.as_str(), is_abstract));
+                            .push(f.name.as_str());
                     }
                 }
             }
@@ -159,12 +161,12 @@ impl Checker {
         for item in &program.items {
             let Item::Class(c) = item else { continue };
             for u in &c.uses {
-                for &(name, is_abstract) in reqs.get(u.name.as_str()).into_iter().flatten() {
+                for &name in reqs.get(u.name.as_str()).into_iter().flatten() {
                     let declared = c.members.iter().find_map(|m| match m {
                         ClassMember::Method(f) if f.name == name => Some(f.span),
                         _ => None,
                     });
-                    if declared.is_none() && !is_abstract {
+                    if clashes.contains(&(c.name.clone(), name.to_string())) {
                         continue;
                     }
                     let (Some(child), Some(parent)) = (

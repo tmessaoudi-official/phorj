@@ -3120,8 +3120,9 @@ not a panic:
   check runs on every name of the class's resolved method table (declared, picked by a two-parent
   `use`/`exclude`/`rename` clause, or supplied by a trait) against every ancestor that carries the name
   (each `extends` branch, a trait-supplied parent method), and against every method a used trait declares
-  (an `abstract function` requirement, or a concrete method the class replaces, which the trait's own
-  bodies still call) (OVERRIDE-ARITY-UNCHECKED, 2026-12-10; until then another arity checked clean and the
+  (an `abstract function` requirement, a concrete method the class replaces, or the winner a
+  `use`/`exclude`/`rename` clause picks from another trait or a parent; the trait's own bodies still
+  call it with the trait's signature) (OVERRIDE-ARITY-UNCHECKED, 2026-12-10; until then another arity checked clean and the
   legs split, the VM reading the caller's operand stack). PENDING: **DEC-666** — a two-parent class that
   resolves a name with `use A.m;` and `exclude`s or `rename`s the other parent's `m` of another signature
   is refused, since a call through the other parent dispatches to `A`'s `m`.
@@ -3129,10 +3130,13 @@ not a panic:
   any arity change today, because defaults are filled from the static receiver's signature, so a
   `phg lift` draft with such an override fails `phg check` there. A default value an override drops,
   keeps or changes is filled from the static receiver on all three legs alike (PHP itself would use the
-  callee's). A child generic type parameter with no counterpart in the parent is refused in a return
-  position (conservative). The VM does not re-check a virtual call's argument count at run time
-  (VM-VIRTUAL-CALL-ARITY-UNGUARDED, a queued defence in depth: the first version of this fix missed three
-  channels, so the checker alone is not trusted to close it).
+  callee's). Generic overrides are compared with the child's type parameters matched to the parent's
+  by position, so some sound overrides are refused (conservative): a child generic type parameter with
+  no counterpart in the parent in a return position, type parameters declared in another order, and a
+  concrete parent position widened to a child type parameter (`m<U>(U a, U b)` over
+  `m<T>(int a, T b)`). The VM does not re-check a virtual call's argument count at run time
+  (VM-VIRTUAL-CALL-ARITY-UNGUARDED: the checker missed this class twice, through seven channels found
+  only by probing and review, so a run-time guard is queued next).
 
 - **Traits — S8 shipped; deferrals (all clean compile-time, or transpile-oracle-gated):** `trait`/`use`
   composition (methods, `mutable`/`static` state, a trait constructor, abstract requirements, property

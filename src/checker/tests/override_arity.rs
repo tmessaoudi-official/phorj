@@ -260,3 +260,23 @@ fn a_trait_method_clashing_with_a_parent_is_one_diagnostic() {
         "got {e:?}"
     );
 }
+
+#[test]
+fn a_resolution_clause_cannot_hide_a_trait_signature() {
+    // `T2.run` calls `this.m(1, 2)` with `T2`'s signature; a clause that makes `T1`'s (or the
+    // parent's) one-parameter `m` the class's `m` sends that call there.
+    let traits = "trait T1 { function m(int a) -> int { return 100 + a; } } \
+                  trait T2 { function m(int a, int b) -> int { return a + b; } \
+                             function run() -> int { return this.m(1, 2); } } ";
+    for clause in ["use T1.m;", "exclude T2.m;", "rename T2.m as m2;"] {
+        let e = errors_of(&format!("{traits} class C {{ use T1; use T2; {clause} }}"));
+        assert!(sig_err(&e, "`T2`'s"), "{clause}: got {e:?}");
+    }
+    let e = errors_of(
+        "open class Base { open function m(int a) -> int { return 100 + a; } } \
+         trait T { function m(int a, int b) -> int { return a + b; } \
+                   function run() -> int { return this.m(1, 2); } } \
+         class Sub extends Base { use T; use Base.m; }",
+    );
+    assert!(sig_err(&e, "`T`'s"), "got {e:?}");
+}
