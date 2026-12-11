@@ -99,3 +99,54 @@ fn a_lambda_written_inside_finally_may_loop_and_break() {
                n = g(); } return n; }";
     assert!(errors_of(src).is_empty(), "{:?}", errors_of(src));
 }
+
+/// A Result-mode `?` returns the `Failure` from the function, so inside a `finally` it is the shape
+/// DEC-595 refuses: it overrode the `try`'s own return on every leg, and the transpiled PHP is a
+/// `return` inside `finally` (deprecated on PHP 8.6, whose notice split the PHP leg's stdout). Found
+/// 2026-12-09 while fixing VM-PROPAGATE-SKIPS-FINALLY-USING.
+#[test]
+fn a_result_propagation_inside_finally_is_refused() {
+    let src = format!(
+        "{RESULT_DEF} function g(int n): Result<int, string> {{ return new Success(n); }} \
+         function f(int n): Result<int, string> {{ try {{ return new Success(1); }} \
+         finally {{ int v = g(n)?; }} }}"
+    );
+    assert!(finally_exit(&src), "{:?}", errors_of(&src));
+}
+
+/// A `?` inside a lambda written in a `finally` returns from the lambda, not the block: legal, like a
+/// `return` there.
+#[test]
+fn a_result_propagation_inside_a_lambda_written_in_finally_is_legal() {
+    let src = format!(
+        "{RESULT_DEF} function g(int n): Result<int, string> {{ return new Success(n); }} \
+         function f(int n): int {{ mutable int k = n; try {{ k = k + 1; }} finally {{ \
+         var h = function(): Result<int, string> {{ int y = g(n)?; return new Success(y); }}; \
+         var r = h(); }} return k; }}"
+    );
+    assert!(errors_of(&src).is_empty(), "{:?}", errors_of(&src));
+}
+
+/// A `?` is a `return`, not a jump: a loop written inside the `finally` does not make it local, so it
+/// is refused there too (a `break` in that loop is legal).
+#[test]
+fn a_result_propagation_inside_a_loop_inside_finally_is_refused() {
+    let src = format!(
+        "{RESULT_DEF} function g(int n): Result<int, string> {{ return new Success(n); }} \
+         function f(int n): Result<int, string> {{ try {{ return new Success(1); }} \
+         finally {{ while (true) {{ int v = g(n)?; break; }} }} }}"
+    );
+    assert!(finally_exit(&src), "{:?}", errors_of(&src));
+}
+
+/// A throws-mode `?` re-raises the exception; it does not return a value, so DEC-659 leaves it legal
+/// inside a `finally` (it is a `throw` there, which DEC-595 does not refuse).
+#[test]
+fn a_throws_propagation_inside_finally_is_legal() {
+    let src = format!(
+        "{ERR}function g(int n): int throws LostError {{ if (n < 0) {{ throw new LostError(\"neg\"); }} return n; }} \
+         function f(int n): int throws LostError {{ mutable int k = 0; try {{ k = 1; }} \
+         finally {{ int v = g(n)?; }} return k; }}"
+    );
+    assert!(errors_of(&src).is_empty(), "{:?}", errors_of(&src));
+}

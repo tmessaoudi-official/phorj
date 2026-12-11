@@ -4,7 +4,7 @@ use super::*;
 
 mod core;
 mod flow;
-mod jumps;
+pub(super) mod jumps;
 mod literals;
 mod narrow;
 mod using;

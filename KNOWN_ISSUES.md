@@ -715,7 +715,7 @@ next entry.
 ```bash
 phg serve app.phg --workers 1 --timeout 2
 # a client sends "GET /plaintext HTTP/1.1..." one byte every 1.5 s: each read succeeds within the timeout
-# a second client is still unanswered after 9 s (measured); the only bound is the 8 MiB request cap
+# a second client is still unanswered after 9 s (measured); the only bound is the request cap (maxBodySize, 8 MiB unset)
 ```
 
 [Verified 2026-12-09 on the release binary, a socket probe against `bench/http/phorj/serve.phg`.]
@@ -3403,8 +3403,10 @@ Checked exceptions — `throws`/`throw`/`try`/`catch`/`finally` and `?`-throws �
 - **`throws` on a *method* or *interface* is parsed and checked inside the body, but not discharged at
   the call site**, and **`?`-throws works on a free-function call only** (not a method call). Both are
   follow-ups; free-function `throws` is fully enforced.
-- **`finally` cannot return a value** (a `return` inside `finally` overriding the try's value is
-  unsupported) — a deliberate non-goal (PHP allows it but it is a well-known footgun).
+- **`finally` cannot return a value**: a `return`, a Result-mode `?` (a `return` of the `Failure`), a
+  `break` or a `continue` that would leave a `finally` is the check error `E-FINALLY-EXIT` on every leg
+  (DEC-595, DEC-596, DEC-659) — a deliberate non-goal (PHP allows the `return` but deprecates it on 8.6, and it
+  silently loses the error in flight).
 - **Cause-chains ship in Slice 2c** (`examples/guide/cause-chain.phg`): a conventional `cause` field of
   type `Error?` on an `Error` subtype is routed into PHP's native exception chain
   (`parent::__construct($message, 0, $cause)` → `getPrevious()`); the Phorj backends read it back as a

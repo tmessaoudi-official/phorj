@@ -313,6 +313,8 @@ impl Checker {
                 );
             }
         };
+        // A Result-mode `?` returns the `Failure`, so it may not leave a `finally` (DEC-595).
+        self.check_finally_exit(span, crate::checker::stmt::jumps::FinallyExit::Propagate);
         match self.cur_ret.clone() {
             Ty::Named(rn, rargs) if rn == name => {
                 let err_in = self.result_payload(&name, "Failure", &args);

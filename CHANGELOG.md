@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a Result-mode `?` inside `finally` is now `E-FINALLY-EXIT`
+
+`int v = g(n)?;` inside a `finally` type-checked, though a `return` there is refused (DEC-595): on a `Failure` it
+replaced the `try`'s own result or a pending error on every leg, and the transpiled PHP is a `return` inside
+`finally`, whose PHP 8.6 deprecation notice split the PHP leg's output. A `?` is a `return` of the `Failure`, so it
+now gets the same check error (DEC-659); a `?` inside a lambda written in the `finally` stays legal, like a
+`return` there.
+
 ### Added — `Process.which(name)`: find a program before running it (DEC-658)
 
 A program learned that `docker` was missing only when `Process.run` faulted. `Process.which(name): string?`

@@ -76,7 +76,7 @@ impl Checker {
                 }
             }
             Stmt::Return { value, span } => {
-                self.check_finally_exit(*span, None);
+                self.check_finally_exit(*span, super::jumps::FinallyExit::Return);
                 let want = self.cur_ret.clone();
                 let actual = match value {
                     // C2 sink: `return f()` resolves a bare return-overloaded call against the declared

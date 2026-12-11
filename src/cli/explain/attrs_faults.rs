@@ -193,15 +193,16 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              expression-body lambdas (`function(x) => e`) infer their return from the expression.\n"
         }
         "E-FINALLY-EXIT" => {
-            "E-FINALLY-EXIT — a `return`, `break` or `continue` would leave a `finally` block.\n\n\
+            "E-FINALLY-EXIT — a `return`, a `?`, `break` or `continue` would leave a `finally` block.\n\n\
              A `finally` block runs while an error may be on its way out of the `try`. A `return` there\n\
              replaces that error with a value, so the error is lost without a trace\n\
              (`try { throw new LostError(\"x\"); } finally { return 3; }` returns 3). A `break` or\n\
              `continue` that targets a loop around the `try` does the same, and PHP refuses it outright\n\
-             (\"jump out of a finally block is disallowed\"). Phorj refuses all three, on every leg\n\
-             (PHP 8.6 deprecates the `return`, C# rejects all three as CS0157).\n\n\
+             (\"jump out of a finally block is disallowed\"). A Result-mode `?` (`int v = f()?;`) is a\n\
+             `return` of the `Failure`. Phorj refuses all four, on every leg (PHP 8.6 deprecates the\n\
+             `return`, C# rejects a `return`, `break` or `continue` there as CS0157).\n\n\
              Return or jump AFTER the `try` instead. A loop written wholly inside the `finally` may use\n\
-             `break`/`continue`, and a lambda written there may `return`: neither leaves the block.\n"
+             `break`/`continue`, and a lambda written there may `return` or use `?`: neither leaves the block.\n"
         }
         "E-VOID-CAPTURE" => {
             "E-VOID-CAPTURE — a `void` value cannot be captured.\n\n\
