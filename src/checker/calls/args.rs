@@ -244,6 +244,7 @@ impl Checker {
             if let Some(t) = self.thread_literal_expected(arg, expected) {
                 return t;
             }
+            return self.check_expr_against(arg, expected);
         }
         self.check_expr(arg)
     }

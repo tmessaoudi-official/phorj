@@ -39,7 +39,7 @@ impl Checker {
                         && !modifiers.contains(&Modifier::Const)
                     {
                         let fty = self.resolve_type(ty);
-                        let ity = self.check_expr(e);
+                        let ity = self.check_expr_against(e, &fty);
                         if !self.ty_assignable(&ity, &fty) {
                             self.err_coded(
                                 Self::expr_span(e),

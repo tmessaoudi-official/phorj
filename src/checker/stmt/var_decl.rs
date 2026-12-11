@@ -118,7 +118,15 @@ impl Checker {
                 self.thread_literal_expected(init, &expected)
                     .unwrap_or_else(|| self.check_expr(init))
             }
-            _ => self.check_expr(init),
+            // A construction takes an un-inferred type argument from the annotation
+            // (GENERIC-WILDCARD-ALIAS, `calls/uninferred.rs`).
+            _ => match &declared_once {
+                Some(expected) if !matches!(ty, crate::ast::Type::Infer(_)) => {
+                    let expected = expected.clone();
+                    self.check_expr_against(init, &expected)
+                }
+                _ => self.check_expr(init),
+            },
         };
         let declared = match ty {
             crate::ast::Type::Infer(infer_span) => {
@@ -132,6 +140,8 @@ impl Checker {
                         "E-INFER-NULL",
                         Some("annotate the optional, e.g. `int? x = null;`".into()),
                     )
+                } else if self.refuse_uninferred_var(*infer_span, name, &actual, mutable) {
+                    Ty::Error
                 } else {
                     actual.clone()
                 }

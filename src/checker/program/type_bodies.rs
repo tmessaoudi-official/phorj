@@ -114,7 +114,7 @@ impl Checker {
                     let hook_ty = self.resolve_type(ty);
                     if let Some(e) = get {
                         self.push_scope();
-                        let ety = self.check_expr(e);
+                        let ety = self.check_expr_against(e, &hook_ty);
                         if !self.ty_assignable(&ety, &hook_ty) {
                             self.err_coded(
                                 Self::expr_span(e),
@@ -185,7 +185,7 @@ impl Checker {
                     let fty = self.resolve_type(ty);
                     // A field-default lambda may not capture `this` (partially-built instance).
                     self.in_field_init = true;
-                    let ity = self.check_expr(e);
+                    let ity = self.check_expr_against(e, &fty);
                     self.in_field_init = false;
                     if !self.ty_assignable(&ity, &fty) {
                         self.err_coded(

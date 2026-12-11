@@ -123,6 +123,17 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              not shadow a built-in type name (`int`, `List`, …), and must be distinct from the other\n\
              parameters of the same declaration. Rename the parameter (e.g. `T`, `K`, `V`, `Elem`).\n"
         }
+        "E-GENERIC-UNINFERRED" => {
+            "E-GENERIC-UNINFERRED — a type argument nothing names.\n\n\
+             A generic class's type arguments come from its constructor's arguments. One they do not\n\
+             mention (`new Bag()` for `class Bag<T>`) comes from the declared type of the place the new\n\
+             value goes: `Bag<int> b = new Bag();`, a `return` in a function returning `Bag<int>`, an\n\
+             argument for a `Bag<int>` parameter, a field or an assignment target of that type.\n\
+             Anywhere else it is refused: an instance that no type pins down could be used as a\n\
+             `Bag<int>` and a `Bag<float>` at once. Likewise a `var` cannot take such an argument where\n\
+             it could later hold another type: a `mutable var o = new None();`, or a list of them\n\
+             (`var xs = [new None()];`). Write the type: `mutable Option<int> o = new None();`.\n"
+        }
         "E-TYPE-ARG-COUNT" => {
             "E-TYPE-ARG-COUNT — a type or a turbofish call was given the wrong number of type arguments.\n\n\
              A generic type takes exactly its declared arity: `List<T>`/`Set<T>`/`Optional<T>` and a\n\

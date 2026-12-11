@@ -177,10 +177,7 @@ impl Checker {
                     format!("`{name}` constructor expects `{want}`, found `{at}`")
                 });
             }
-            let inst_args = type_params
-                .iter()
-                .map(|p| theta.get(p).cloned().unwrap_or(Ty::Error))
-                .collect();
+            let inst_args = self.class_inst_args(name, &type_params, &theta, &ats, span);
             return Some(Ty::Named(name.to_string(), inst_args));
         }
         None

@@ -19,6 +19,7 @@ mod subst;
 mod tuple_field;
 mod ufcs;
 mod unify;
+mod uninferred;
 mod variants;
 mod visibility;
 

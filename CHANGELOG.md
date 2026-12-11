@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a type argument nothing names is no longer a wildcard (GENERIC-WILDCARD-ALIAS)
+
+`var b = new Bag(); Bag<int> c = b; Bag<float> d = b;` type-checked clean: `Bag`'s `T`, mentioned by no constructor argument, was the checker's wildcard, which binds to any type. One instance was then used as a `Bag<int>` and a `Bag<float>`, and the VM refused the program at run time, the tree-walker faulted and PHP printed `3.5`. A generic class construction now takes such an argument from the declared type of the place it goes (`Bag<int> b = new Bag();`, a `return`, a parameter, a field, an assignment target) or is refused with `E-GENERIC-UNINFERRED`; a `var` cannot take one where it could later hold another type (`mutable var o = new None();`, `var xs = [new None()];`). Every shipped example checks as before. Whether `new Bag<int>()` should parse, and the code's name, are PENDING as DEC-668.
+
 ### Fixed — the PHP leg types an operand by the checker's proof when its annotations say nothing (GENERIC-NARROW-PHP-CHECKED-ARITH)
 
 A member of a generic class read through a narrowing (`Box b =>`, `x instanceof Box`, `x as Box` over `Box<int> | Other`) is an `int` only by the checker's flow typing, and the transpiler typed operands from annotations alone, so `b.v * b.v` was PHP's bare `*`: with `new Box(4000000000)` both native legs faulted `integer overflow` and PHP printed `16000000000000000000`. The transpiler now falls back on the operand types the checker proved (the table the VM compiler already reads) whenever its own kind is unknown, so the product is the checked operation on every leg. The same fallback gives the checked operation to three `int` operands in the examples that took the bare operator outside any narrowing (`Debug.dump(u.age).value() * 2`, `Priority.from(9).value + 1`, `s.side * s.side` after `is`), and plain interpolation to `int` and `string` operands that went through the generic string helper.

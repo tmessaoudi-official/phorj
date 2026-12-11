@@ -101,9 +101,12 @@ impl Checker {
         }
         let ret_ty = match body {
             LambdaBody::Expr(e) => {
-                let inferred = self.check_expr(e);
-                if let Some(rt) = ret {
-                    let declared = self.resolve_type(rt);
+                let declared = ret.as_ref().map(|rt| self.resolve_type(rt));
+                let inferred = match &declared {
+                    Some(d) => self.check_expr_against(e, d),
+                    None => self.check_expr(e),
+                };
+                if let Some(declared) = declared {
                     if !self.ty_assignable(&inferred, &declared) {
                         self.err_assign(span, &inferred, &declared);
                     }

@@ -459,6 +459,9 @@ pub struct Checker {
     /// `check_named_call` — before its arguments are checked — so a bare construction *argument* still
     /// requires its own `new`.
     under_new: bool,
+    /// GENERIC-WILDCARD-ALIAS: the declared type of the position a construction is written in,
+    /// keyed by its span (`calls/uninferred.rs`).
+    ctor_expected: Option<(usize, Ty)>,
     /// Set while type-checking a **field/static initializer** (Phase 1 closures slice). A lambda
     /// default there may not capture `this` (`E-LAMBDA-THIS`): the instance is only partially built
     /// when an initializer runs, so capturing the receiver is the F8 footgun. Outside this context a

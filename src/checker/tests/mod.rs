@@ -68,6 +68,7 @@ mod traits;
 mod tuple_field_assign;
 mod turbofish;
 mod types;
+mod uninferred;
 mod unions;
 mod uniqueness;
 mod user_attributes;

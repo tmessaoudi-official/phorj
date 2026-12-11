@@ -29,7 +29,7 @@ impl Checker {
         match (e, expected) {
             (crate::ast::Expr::List(elems, _), Ty::List(elem_ty)) => {
                 for el in elems {
-                    let et = self.check_expr(el);
+                    let et = self.check_expr_against(el, elem_ty);
                     if !self.ty_assignable(&et, elem_ty) {
                         self.err_assign(Self::expr_span(el), &et, elem_ty);
                     }
@@ -54,7 +54,7 @@ impl Checker {
                     if !self.ty_assignable(&kt, key_ty) {
                         self.err_assign(Self::expr_span(k), &kt, key_ty);
                     }
-                    let vt = self.check_expr(v);
+                    let vt = self.check_expr_against(v, val_ty);
                     if !self.ty_assignable(&vt, val_ty) {
                         self.err_assign(Self::expr_span(v), &vt, val_ty);
                     }

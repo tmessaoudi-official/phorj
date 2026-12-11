@@ -3570,6 +3570,11 @@ type argument (`instanceof Box<int>` ≡ `instanceof Box`). These refinements ar
   likewise ride the existing method machinery.
 - **Explicit type arguments at construction** (`Box<int>(7)`) are not parsed — the type argument is
   inferred from the constructor arguments. An explicit *annotation* (`Box<int> b = Box(7)`) does work.
+  A type argument the arguments do not mention (`new Bag()` for `class Bag<T>`) comes from the declared
+  type of the place the value goes (`Bag<int> b = new Bag();`, a `return`, a parameter, a field, an
+  assignment target), or is refused with `E-GENERIC-UNINFERRED` (since 2026-12-10,
+  GENERIC-WILDCARD-ALIAS); a generic function's parameter is not a declared type, so
+  `wrap(new Bag())` is refused too. Whether `new Bag<int>()` should parse is PENDING as DEC-668.
 - **Generic enums** (`enum Option<T>` / `enum Result<T, E>`) ship, with the same scope as generic
   classes: `package Main`-only, inference-only construction (no `Some<int>(7)` explicit-argument form —
   use an annotation, `Option<int> n = None();`), invariant, no bounds, no generic *enum methods* (enums
@@ -3581,8 +3586,11 @@ type argument (`instanceof Box<int>` ≡ `instanceof Box`). These refinements ar
   finding #2). `Box<string>` / `Option<string>` is correctly **rejected** where `Box<int>` /
   `Option<int>` is expected. The nominal assignability arm now splits same-head (invariant type-arg
   comparison) from a true subtype edge, so the reflexive-name short-circuit no longer smuggles a
-  mismatched type argument through. An un-inferred type arg (`new None()` ⇒ `Option<Error>`) still
-  binds via the per-arg `Ty::Error` wildcard. (A nested un-inferred placeholder under another generic
+  mismatched type argument through. An enum variant's un-inferred type arg (`new None()` ⇒
+  `Option<Error>`) still binds via the per-arg `Ty::Error` wildcard (harmless: the value never
+  changes and holds no value of the missing argument), but a `var` cannot take one where it could
+  later hold another type: `mutable var o = new None();` and `var xs = [new None()];` are
+  `E-GENERIC-UNINFERRED`; and a class construction never leaves one. (A nested un-inferred placeholder under another generic
   head — e.g. `Box<Option<Error>> -> Box<Option<int>>` — is conservatively rejected rather than bound;
   a rare, safe over-rejection.)
 - **A generic function used as a first-class *value*** (`var f = id;` then `f(x)`) is not supported —

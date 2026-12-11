@@ -254,11 +254,11 @@ impl Ty {
             // empty args on both sides, so the same-head branch reduces to the name check.
             (Ty::Named(a, aa), Ty::Named(b, ba)) => {
                 if a == b {
-                    // Invariant per argument, but a `Ty::Error` arg is the wildcard (an un-inferred
-                    // generic param defaults to `Ty::Error` — e.g. `new None()` ⇒ `Option<Error>`,
-                    // `new Ok(1)` ⇒ `Result<int, Error>` — and poison must never cascade), matching
-                    // the top-level `Ty::Error` short-circuit. So `Option<Error> -> Option<int>` binds
-                    // while `Box<string> -> Box<int>` (both concrete) is still rejected (finding #2).
+                    // Invariant per argument, but a `Ty::Error` arg is the wildcard: an enum variant's
+                    // un-inferred param (`new None()` ⇒ `Option<Error>`) or poison, which must never
+                    // cascade. A class construction never leaves one, and no `var` takes one
+                    // (GENERIC-WILDCARD-ALIAS, `checker/calls/uninferred.rs`). So `Option<Error> ->
+                    // Option<int>` binds while `Box<string> -> Box<int>` is rejected (finding #2).
                     aa.len() == ba.len()
                         && aa
                             .iter()

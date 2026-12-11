@@ -46,8 +46,12 @@ impl Checker {
                 span,
             } => {
                 use crate::ast::Expr;
-                // Always check the value (surfaces nested errors regardless of the target's fate).
-                let vty = self.check_expr(value);
+                // Always check the value (surfaces nested errors regardless of the target's fate),
+                // against the target's declared type when it is known (GENERIC-WILDCARD-ALIAS).
+                let vty = match self.assign_target_ty(target) {
+                    Some(want) => self.check_expr_against(value, &want),
+                    None => self.check_expr(value),
+                };
                 match target {
                     Expr::Ident(name, _) => self.check_local_reassign(name, &vty, target, value),
                     // Value-type element set `xs[i] = e` / `m[k] = e` (M-mut.5).
@@ -92,7 +96,7 @@ impl Checker {
                     // Non-literals / non-collection return types return `None` and fall to `check_expr`.
                     Some(e) => self
                         .thread_literal_expected(e, &want)
-                        .unwrap_or_else(|| self.check_expr(e)),
+                        .unwrap_or_else(|| self.check_expr_against(e, &want)),
                     None => Ty::Void,
                 };
                 if !self.ty_assignable(&actual, &want) {
