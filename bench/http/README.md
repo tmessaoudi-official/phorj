@@ -16,8 +16,9 @@ same cores and with the same worker count.
 | `phorj` | 18080 | `target/release/phg serve phorj/serve.phg` | one OS thread per worker, each with its own VM; a worker holds a whole connection (keep-alive up to 100 requests; an idle one yields to a waiting connection) | one connection per worker, opened by `web()`; statement cached by the driver |
 | `go` | 18082 | `go/main.go`, `net/http` | one goroutine per connection, `GOMAXPROCS` = workers | `database/sql` pool of `GOMAXPROCS` connections, one prepared statement |
 | `frankenphp` | 18083 | FrankenPHP worker mode, PHP 8.6, OPcache + JIT (`php/bench.ini`) | one PHP thread per worker, the script booted once (`php/worker-frankenphp.php`) | one PDO connection and statement per worker |
+| `fpm` | 18084 | nginx (`php/nginx.conf`) in front of php-fpm 8.6 (`php/fpm-pool.conf`), OPcache + JIT (`php/bench.ini`), the classic `php/index.php` | nginx keeps the client connections (one worker process per worker); a static pool of `WORKERS` php-fpm children, one request each at a time, reached over kept FastCGI connections | a persistent PDO connection per child; the statement is prepared per request (the script runs once per request) |
 
-Planned next (plan step 1): php-fpm behind nginx, Swoole (its newest release, 6.3.1, caps PHP at 8.5, so it runs on
+Planned next (plan step 1): Swoole (its newest release, 6.3.1, caps PHP at 8.5, so it runs on
 8.5), RoadRunner, Rust `hyper`, and the Phorj route logic transpiled to PHP behind FrankenPHP (the bridge's cost).
 
 ## Run it
@@ -28,7 +29,7 @@ From the repository root, on the PC (docker is the only host tool):
 scripts/http-bench.sh
 ```
 
-The knobs are environment variables: `SERVERS` (default `phorj go frankenphp`), `ROUTES`, `WORKERS` (4),
+The knobs are environment variables: `SERVERS` (default `phorj go frankenphp fpm`), `ROUTES`, `WORKERS` (4),
 `SERVER_CPUS` (`0-3`) and `LOAD_CPUS` (`4-7`), `CONNS` (closed loop, `16 64 256`), `RATES` (open loop, requests per
 second: a ladder, `1000 2000 5000 10000 20000 50000 100000`), `DURATION` and `WARMUP` (seconds), `ROUNDS` (3, interleaved: every server runs each case once per round).
 Results land in `var/http-bench/<UTC stamp>/` as one oha JSON per run and `summary.json`, and a table is printed.

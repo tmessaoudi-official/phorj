@@ -44,6 +44,40 @@ services:
       WORKERS: "${WORKERS:-4}"
       PHORJ_BENCH_DB: /app/bench/http/data/world.db
 
+  # php-fpm behind nginx: `fpm` is the nginx front (port 18084); it starts `fpm-php`, the FastCGI pool, with it.
+  fpm:
+    <<: *server
+    image: nginx:stable
+    volumes:
+      - ./php/nginx.conf:/etc/nginx/nginx.conf:ro
+    command: ["nginx", "-g", "daemon off; worker_processes ${WORKERS:-4};"]
+    depends_on: [fpm-php]
+
+  fpm-php:
+    <<: *server
+    image: php:8.6-fpm-trixie
+    volumes:
+      - ../..:/app:ro
+      - ./php/bench.ini:/usr/local/etc/php/conf.d/zz-bench.ini:ro
+      - ./php/fpm-pool.conf:/usr/local/etc/php-fpm.d/zzz-bench.conf:ro
+    environment:
+      WORKERS: "${WORKERS:-4}"
+      PHORJ_BENCH_DB: /app/bench/http/data/world.db
+
+  swoole:
+    <<: *server
+    build:
+      context: ./swoole
+      secrets: [ccs_ca]
+    volumes:
+      - ../..:/app:ro
+      - ./php/bench.ini:/usr/local/etc/php/conf.d/zz-bench.ini:ro
+    environment:
+      PORT: "18085"
+      WORKERS: "${WORKERS:-4}"
+      PHORJ_BENCH_DB: /app/bench/http/data/world.db
+    command: ["php", "/app/bench/http/php/worker-swoole.php"]
+
 secrets:
   # The cloud proxy's CA bundle (see go/Dockerfile); /dev/null on the PC, where CCS_EXTRA_CA_FILE is unset.
   ccs_ca:
