@@ -718,14 +718,17 @@ function noisy(string tag): int | string { Output.printLine(tag); return "z"; }
 /// TYPENAME-PRIMITIVE-UNION-NULL: `Reflection.typeName` of a union holding a primitive names the member the
 /// value belongs to on every leg. It used to ask for the runtime class, which a primitive has not: a
 /// `string`-typed call returned `null`, the native legs faulted on it and PHP printed an empty line.
-/// A union of one string-erased member (`decimal`) and no `string` names it precisely; `decimal | string`
-/// cannot tell a decimal from a string on PHP (both are PHP strings), so it gives the coarse `kind`
-/// ("string") on every leg until DEC-687 is ruled. The argument is evaluated once.
+/// A union of one string-erased member (`decimal`, `bytes`, `Html`) and no `string` names it precisely;
+/// `decimal | string` and `bytes | string` cannot tell that member from a string on PHP (both are PHP
+/// strings), so they give the coarse `kind` ("string") on every leg until DEC-687 is ruled. The argument
+/// is evaluated once.
 #[test]
 fn type_name_of_a_union_names_the_member_the_value_belongs_to() {
     agree_out_php(
         r#"import Core.Output;
 import Core.Reflection;
+import Core.Bytes;
+import Core.Html;
 class Box { }
 function a(bool b): int | string { if (b) { return 5; } return "s"; }
 function c(bool b): Box | int { if (b) { return new Box(); } return 7; }
@@ -733,6 +736,9 @@ function d(bool b): decimal | int { if (b) { return 1.5d; } return 2; }
 function e(bool b): decimal | string { if (b) { return 1.5d; } return "x"; }
 function f(bool b): float | bool { if (b) { return 2.5; } return false; }
 function g(int n): (int | string)? { if (n == 0) { return null; } if (n == 1) { return 1; } return "t"; }
+function h(bool b): bytes | int { if (b) { return Bytes.fromString("ab"); } return 1; }
+function i(bool b): Html | int { if (b) { return html"<b>x</b>"; } return 1; }
+function j(bool b): bytes | string { if (b) { return Bytes.fromString("ab"); } return "s"; }
 function noisy(): int | string { Output.printLine("once"); return 3; }
 #[Entry(kind: EntryKind.Cli)] function main(): void {
     Output.printLine("{Reflection.typeName(a(true))} {Reflection.typeName(a(false))}");
@@ -743,9 +749,12 @@ function noisy(): int | string { Output.printLine("once"); return 3; }
     Output.printLine("{Reflection.typeName(g(0))} {Reflection.typeName(g(1))} {Reflection.typeName(g(2))}");
     decimal p = 0.25d;
     Output.printLine("{Reflection.typeName(p)}");
+    Output.printLine("{Reflection.typeName(h(true))} {Reflection.typeName(h(false))}");
+    Output.printLine("{Reflection.typeName(i(true))} {Reflection.typeName(i(false))}");
+    Output.printLine("{Reflection.typeName(j(true))} {Reflection.typeName(j(false))}");
     Output.printLine(Reflection.typeName(noisy()));
 }"#,
-        "int string\nBox int\ndecimal int\nstring string\nfloat bool\nnull int string\ndecimal\nonce\nint\n",
+        "int string\nBox int\ndecimal int\nstring string\nfloat bool\nnull int string\ndecimal\nbytes int\nHtml int\nstring string\nonce\nint\n",
         "type_name_union_member",
     );
 }

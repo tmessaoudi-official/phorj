@@ -7,7 +7,8 @@
 //! that answer before any backend — so all three backends emit the *same* result and PHP's erased
 //! runtime is never consulted. A value type → a baked string literal; an object → the runtime
 //! `Reflection.className(x)` (`get_class`, byte-identical); an optional → a single-eval `match`
-//! null-branch; an erased generic → the coarse `Reflection.kind(x)`.
+//! null-branch; a union holding a primitive → a single-eval `match` with one type-pattern arm per
+//! member PHP can test (`union_type_name`); an erased generic → the coarse `Reflection.kind(x)`.
 //!
 //! This is the same "erase front-end sugar before any backend" discipline as `type` aliases /
 //! generics / `html"…"` / UFCS: the checker records a span-keyed substitution; [`rewrite_ufcs`]
@@ -152,8 +153,10 @@ impl Checker {
                 Ty::Float => Some(("float".to_string(), lit("float"))),
                 Ty::Bool => Some(("bool".to_string(), lit("bool"))),
                 Ty::String => Some(("string".to_string(), lit("string"))),
+                // The member's own rule on the bound value: `className` for a class or interface
+                // (an enum cannot be a union member, E-UNION-MEMBER; it would get its enum's name).
                 Ty::Named(name, _) => {
-                    Some((name.clone(), reflect_call(qual, "className", bound.clone())))
+                    Some((name.clone(), self.type_name_replacement(m, &bound, qual)))
                 }
                 _ => None,
             };
