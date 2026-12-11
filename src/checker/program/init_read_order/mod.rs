@@ -9,13 +9,18 @@
 //! its target's parameters, runs the target's chain and the ancestors it skips, then the target's
 //! bodies. A field counts as set from the statement that names it as `this.f` (an over-approximation,
 //! so a read the run might allow is never rejected). A forward nested in a branch may not run: the
-//! replay keeps what it sets, so no read after it is rejected. Once `this` escapes (a method call on
-//! it, `parent.m()`, or `this` passed or stored), or a hook runs (reading or writing a hooked name, or construction
-//! writing one through its set hook, DEC-571), the code reached may set any `mutable` field, so those
-//! count as set (from the statement that escapes, before the forwards inside it, whose arguments run
-//! first); an immutable one is assigned only in its own class's constructor (DEC-524, pinned by
-//! `an_escape_cannot_set_an_immutable_field`), so a read of it is still judged. A read inside the called method stays a run-time fault, as DEC-587 scoped
-//! it (`this.f` only).
+//! replay keeps what it sets, so no read after it is rejected.
+//!
+//! Code that runs with `this` may set any `mutable` field, so from the statement where it runs (before
+//! the forwards inside it, whose arguments run first) every mutable field counts as set. That code is
+//! reached through: a method call on `this` or `parent.m()`; `this` itself passed, stored or returned;
+//! a hooked name read or written, or written by construction through its set hook (DEC-571). Nothing
+//! else reaches it: a lambda in an initializer cannot capture `this` (a check error), a lambda in a
+//! constructor body is walked with its statement (its `this.f` names and calls count there, never later
+//! than a call to it), and `this.m` is never a method value. An immutable field is assigned only in its
+//! own class's constructor (DEC-524, pinned by `an_escape_cannot_set_an_immutable_field`), so a read
+//! of it is still judged. A read inside the called code stays a run-time fault, as DEC-587 scoped it
+//! (`this.f` only); a mutable field that code never sets is PENDING DEC-633.
 //!
 //! It runs after the whole program checked clean, on a copy with aliases expanded and the optional
 //! fields' `= null` initializers injected, as the backends see it.

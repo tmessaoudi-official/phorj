@@ -296,11 +296,11 @@ that forwards, the classes from it down run their sets in the prelude and the fo
 at the class otherwise). The check replays each concrete class's construction on the lowering's own facts (the
 initializer chains, the forwards and the ancestors a named forward initializes), so it covers an inherited forwarding
 constructor, a class's own forward, a replaced promoting constructor (inherited or not) and a named-ancestor forward.
-Regressions: `checker::tests::init_read_order` (nine shapes rejected, thirteen kept, among them the inherited-plan shape,
+Regressions: `checker::tests::init_read_order` (nine tests rejecting, eleven keeping fourteen shapes, among them the inherited-plan shape,
 the diamond and a forward nested in a branch) and `tests/init_read_order_project.rs` (a parent in another package).
 Not covered: a read through a method (DEC-587's scope); a class with two constructors (CTOR-OVERLOAD-ACCEPTED below,
-PENDING DEC-634); and, after `this` escapes, a `mutable` field the called code never sets: the check counts every
-mutable field as set from there (an immutable one is still judged, DEC-524), so `open class A { mutable int m = 1; constructor(int z) {} }`, `open class B extends A { int b = 2; constructor() { parent.constructor(5); } }`, `class C extends B { int c0 = this.helper(); int c = this.m + 10; function helper(): int { return 0; } }` checks clean and
+PENDING DEC-634); and, after `this` escapes (a method call on it, `this` passed on, or a property hook running), a
+`mutable` field the code reached never sets: the check counts every mutable field as set from there (an immutable one is still judged, DEC-524), so `open class A { mutable int m = 1; constructor(int z) {} }`, `open class B extends A { int b = 2; constructor() { parent.constructor(5); } }`, `class C extends B { int c0 = this.helper(); int c = this.m + 10; function helper(): int { return 0; } }` checks clean and
 faults on every leg (INIT-READ-AFTER-ESCAPE, PENDING DEC-633).
 
 `open class A { int a = 1; constructor(int z) {} } open class B extends A { int b = 2; constructor() {
