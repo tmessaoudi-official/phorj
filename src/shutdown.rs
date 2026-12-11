@@ -59,13 +59,6 @@ pub fn register(handler: crate::value::Value) {
     HANDLERS.with(|h| h.borrow_mut().push(handler));
 }
 
-/// Whether any handler is registered. The cooperative drivers read it to skip building a task for an
-/// empty end phase.
-#[must_use]
-pub fn has_handlers() -> bool {
-    HANDLERS.with(|h| !h.borrow().is_empty())
-}
-
 /// Drain the handlers, returning them in registration order. Draining (rather than borrowing) is what
 /// makes running them re-entrancy-safe: a handler that itself calls `Runtime.onShutdown` appends to a
 /// now-empty list instead of mutating the vector being iterated, and a second drain runs nothing —

@@ -111,21 +111,23 @@ pub fn run_cooperative_vm(
     let ended = run_loop(&coop, &mut tasks);
     // The program is over: no task of it resumes again.
     drop(tasks);
-    // DEC-204 / DEC-497: the shutdown handlers run however the program ended, after it — the twin of
-    // `interpreter::coop`, byte for byte.
-    let tail = if crate::shutdown::has_handlers() {
-        let (prog1, coop1) = (prog.clone(), coop.clone());
-        let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
-            let ys = YielderSuspend::new(yielder);
-            let mut vm = Vm::new_cooperative(&prog1, coop1, &ys);
-            vm.program_rc = Some(prog1.clone());
-            vm.run_shutdown_handlers();
-            (Ok(Value::Unit), std::mem::take(&mut vm.out))
-        });
-        run_end_phase(&coop, Box::new(CoroutineTask::new(coro)))
-    } else {
-        String::new()
-    };
+    // DEC-204 / DEC-497: the shutdown handlers run however the program ended, after it, each as its own
+    // task — the twin of `interpreter::coop`, byte for byte.
+    let handlers: Vec<Box<dyn Task>> = crate::shutdown::take_handlers()
+        .into_iter()
+        .map(|h| {
+            let (prog1, coop1) = (prog.clone(), coop.clone());
+            let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
+                let ys = YielderSuspend::new(yielder);
+                let mut vm = Vm::new_cooperative(&prog1, coop1, &ys);
+                vm.program_rc = Some(prog1.clone());
+                vm.report_shutdown_handler(&h);
+                (Ok(Value::Unit), std::mem::take(&mut vm.out))
+            });
+            Box::new(CoroutineTask::new(coro)) as Box<dyn Task>
+        })
+        .collect();
+    let tail = run_end_phase(&coop, handlers);
     match ended {
         Ok(out) => {
             let exit = coop.borrow().results.get(&t0).map_or(0, exit_code_of);

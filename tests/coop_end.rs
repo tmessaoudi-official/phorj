@@ -154,3 +154,24 @@ fn a_handler_that_deadlocks_is_reported_and_the_exit_code_stands() {
         );
     }
 }
+
+/// Every handler runs even when an earlier one blocks forever, as on the synchronous paths: each
+/// handler is its own task, so the first one's deadlock does not drop the second.
+#[test]
+fn a_blocked_handler_does_not_stop_the_next_one() {
+    let src = r#"function work(int n): int { return n; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Channel<int> ch = Channel.create();
+    Runtime.onShutdown(function() => Output.printLine("got {ch.receive()}"));
+    Runtime.onShutdown(function() => Output.printLine("second ran"));
+    Task<int> t = spawn work(2);
+    Output.printLine("joined {t.join()}");
+}
+"#;
+    for err in both_legs("twohandlers", src, "joined 2\nsecond ran\n", 0) {
+        assert!(
+            err.contains("deadlock"),
+            "the first handler's deadlock is reported: {err}"
+        );
+    }
+}

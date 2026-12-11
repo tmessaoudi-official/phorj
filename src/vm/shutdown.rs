@@ -31,9 +31,15 @@ impl Vm<'_> {
         self.stack.clear();
         self.handlers.clear();
         for h in crate::shutdown::take_handlers() {
-            if let Err(msg) = self.run_shutdown_handler(&h) {
-                eprintln!("phg: a Runtime.onShutdown handler faulted ({msg}); continuing shutdown");
-            }
+            self.report_shutdown_handler(&h);
+        }
+    }
+
+    /// Run ONE handler and report its fault to stderr. The cooperative driver runs each handler as
+    /// its own task through this, so a handler that blocks cannot keep the next one from running.
+    pub(super) fn report_shutdown_handler(&mut self, h: &Value) {
+        if let Err(msg) = self.run_shutdown_handler(h) {
+            eprintln!("phg: a Runtime.onShutdown handler faulted ({msg}); continuing shutdown");
         }
     }
 

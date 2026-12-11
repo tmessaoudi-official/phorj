@@ -267,17 +267,22 @@ pub fn interpret_debug(
 /// other. `take_handlers` drains, so a handler that registers another does not loop.
 fn run_shutdown_handlers(interp: &mut Interp) {
     for h in crate::shutdown::take_handlers() {
-        if let Value::Closure(cd) = h {
-            if let Err(sig) = interp.call_closure(cd, vec![]) {
-                let what = match sig {
-                    Signal::Runtime(e) => e.message,
-                    Signal::Throw(v) => format!("uncaught exception `{}`", throw_what(&v)),
-                    _ => "control escaped a shutdown handler".to_string(),
-                };
-                eprintln!(
-                    "phg: a Runtime.onShutdown handler faulted ({what}); continuing shutdown"
-                );
-            }
+        run_shutdown_handler(interp, h);
+    }
+}
+
+/// Run ONE shutdown handler, reporting its fault to stderr (see [`run_shutdown_handlers`]). The
+/// cooperative driver runs each handler as its own task through this, so a handler that blocks
+/// cannot keep the next one from running.
+fn run_shutdown_handler(interp: &mut Interp, h: Value) {
+    if let Value::Closure(cd) = h {
+        if let Err(sig) = interp.call_closure(cd, vec![]) {
+            let what = match sig {
+                Signal::Runtime(e) => e.message,
+                Signal::Throw(v) => format!("uncaught exception `{}`", throw_what(&v)),
+                _ => "control escaped a shutdown handler".to_string(),
+            };
+            eprintln!("phg: a Runtime.onShutdown handler faulted ({what}); continuing shutdown");
         }
     }
 }

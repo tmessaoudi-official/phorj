@@ -152,9 +152,9 @@ pub fn run_loop(
     }
 }
 
-/// Drive the program's END phase after [`run_loop`] returned, however it returned: run `handlers` (a
-/// task that runs the `Runtime.onShutdown` handlers, DEC-204/DEC-497) as the only live task, and
-/// return its output for the caller to append after the program's own.
+/// Drive the program's END phase after [`run_loop`] returned, however it returned: run `handlers` (one
+/// task per `Runtime.onShutdown` handler, in registration order, DEC-204/DEC-497) and return their
+/// output for the caller to append after the program's own.
 ///
 /// The program is over, so every task still ready or blocked is ABANDONED first: after a
 /// `Runtime.exit` or a fault, a task the scheduler still holds must not run again (exit is immediate,
@@ -165,26 +165,31 @@ pub fn run_loop(
 /// would trip `run_loop`'s one-executor-per-ready-id `expect`. `done` and `results` stay (a handler
 /// may `join` a finished task).
 ///
-/// A failure of the phase itself (a handler that deadlocks, or a fault in a task a handler spawned)
-/// is reported to stderr like a faulting handler and does not change the program's result: the
-/// handlers run after that result is decided, the same rule the synchronous paths follow.
-pub fn run_end_phase(coop: &std::cell::RefCell<Coop>, handlers: Box<dyn Task>) -> String {
-    let id = {
-        let mut c = coop.borrow_mut();
-        c.sched.abandon_all();
-        c.spawned.clear();
-        c.sched.spawn()
-    };
-    let mut tasks: std::collections::HashMap<TaskId, Box<dyn Task>> =
-        std::collections::HashMap::new();
-    tasks.insert(id, handlers);
-    match run_loop(coop, &mut tasks) {
-        Ok(out) => out,
-        Err((msg, out)) => {
-            eprintln!("phg: a Runtime.onShutdown handler faulted ({msg}); continuing shutdown");
-            out
+/// Each handler runs alone, and whatever it left ready or blocked is abandoned before the next: a
+/// handler that blocks forever, or a task it spawned that faults, is reported to stderr like a
+/// faulting handler, and the next handler still runs, as on the synchronous paths. None of it changes
+/// the program's result, which was decided before the handlers ran.
+pub fn run_end_phase(coop: &std::cell::RefCell<Coop>, handlers: Vec<Box<dyn Task>>) -> String {
+    let mut out = String::new();
+    for handler in handlers {
+        let id = {
+            let mut c = coop.borrow_mut();
+            c.sched.abandon_all();
+            c.spawned.clear();
+            c.sched.spawn()
+        };
+        let mut tasks: std::collections::HashMap<TaskId, Box<dyn Task>> =
+            std::collections::HashMap::new();
+        tasks.insert(id, handler);
+        match run_loop(coop, &mut tasks) {
+            Ok(frag) => out.push_str(&frag),
+            Err((msg, frag)) => {
+                out.push_str(&frag);
+                eprintln!("phg: a Runtime.onShutdown handler faulted ({msg}); continuing shutdown");
+            }
         }
     }
+    out
 }
 
 #[cfg(test)]
@@ -365,13 +370,20 @@ mod tests {
         tasks.insert(t1, Box::new(SpawnThenEnd));
         let (msg, out) = run_loop(&coop, &mut tasks).unwrap_err();
         assert_eq!((msg.as_str(), out.as_str()), ("exit", "BA"));
+        // The first handler blocks forever; the second still runs, alone.
         let tail = run_end_phase(
             &coop,
-            Box::new(MockTask::new(vec![Step::Finished(
-                Ok(Value::Unit),
-                "H".into(),
-            )])),
+            vec![
+                Box::new(MockTask::new(vec![Step::Trapped(
+                    Trap::Recv(ChanId(1)),
+                    "H1".into(),
+                )])),
+                Box::new(MockTask::new(vec![Step::Finished(
+                    Ok(Value::Unit),
+                    "H2".into(),
+                )])),
+            ],
         );
-        assert_eq!(tail, "H");
+        assert_eq!(tail, "H1H2");
     }
 }

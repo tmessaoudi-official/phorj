@@ -11,7 +11,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 In a program that uses concurrency, `Runtime.exit(n)` printed `runtime error: __phorj_exit__:n` and
 exited 1, and the `Runtime.onShutdown` handlers never ran. `Runtime.exit` in any task now ends the
 program at once with that code, and the handlers run after the program however it ended, as they do
-without `spawn`. A handler that blocks forever is reported on stderr and the exit code stands.
+without `spawn`. Each handler runs on its own: one that blocks forever is reported on stderr, the
+next handler still runs, and the exit code stands.
 
 ### Fixed — words after `--` reach the program untouched (PHG-STRIPS-OWN-FLAGS-FROM-PROGRAM-ARGV)
 
