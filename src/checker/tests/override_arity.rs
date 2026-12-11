@@ -188,3 +188,75 @@ fn the_sound_overrides_still_check_clean() {
          class Sub extends Base { function m<U>(U a) -> U { return a; } }",
     );
 }
+
+#[test]
+fn a_resolution_clause_cannot_hide_a_parent_signature() {
+    // `use`, `exclude` and `rename` pick which parent body runs under `m`, but a `B` receiver
+    // still calls `m` with `B`'s two arguments and dispatches to the winner.
+    let ab = "open class A { open function m(int a) -> int { return 100 + a; } } \
+              open class B { open function m(int a, int b) -> int { return a + b; } } ";
+    for clause in ["use A.m;", "exclude B.m;", "rename B.m as m2;"] {
+        let e = errors_of(&format!("{ab} class Sub extends A, B {{ {clause} }}"));
+        assert!(sig_err(&e, "`B`'s"), "{clause}: got {e:?}");
+    }
+}
+
+#[test]
+fn a_class_method_replacing_a_trait_method_keeps_its_signature() {
+    // The trait's own `run` calls `this.m(1)`; the class's `m` replaces the trait's.
+    let e = errors_of(
+        "trait T { function m(int a) -> int { return a; } function run() -> int { return this.m(1); } } \
+         class C { use T; function m(int a, int b) -> int { return a + b; } }",
+    );
+    assert!(sig_err(&e, "`T`'s"), "got {e:?}");
+}
+
+#[test]
+fn a_generic_parameter_keeps_its_shape() {
+    // `m<T>(T)` accepts `5` through `Base`; `m<U>(List<U>)` would receive an `int` as a list.
+    let e = errors_of(
+        "open class Base { open function m<T>(T a) -> int { return 1; } } \
+         class Sub extends Base { function m<U>(List<U> a) -> int { return 3; } }",
+    );
+    assert!(sig_err(&e, "no overload of `m`"), "got {e:?}");
+}
+
+#[test]
+fn an_inherited_bad_override_is_reported_once() {
+    // `C` inherits `B`'s refused `m`; the pair was reported at `B`, so `C` adds nothing. A
+    // return-overloaded set (same parameters, distinct returns) answers its own copy.
+    let e = errors_of(
+        "open class A { open function m(int a) -> int { return a; } } \
+         open class B extends A { open function m(int a, int b) -> int { return a + b; } } \
+         class C extends B { }",
+    );
+    let n = e
+        .iter()
+        .filter(|d| d.code == Some("E-OVERRIDE-SIG"))
+        .count();
+    assert_eq!(n, 1, "got {e:?}");
+    clean(
+        "open class Base { open function read(string k) -> int { return 42; } \
+                           open function read(string k) -> string { return \"s:{k}\"; } } \
+         class App extends Base { function read(string k) -> int { return 7; } \
+                                  function read(string k) -> string { return \"t:{k}\"; } }",
+    );
+}
+
+#[test]
+fn a_trait_method_clashing_with_a_parent_is_one_diagnostic() {
+    // The class declares no `m`: the clash is `E-MI-CONFLICT`'s, not a second override error.
+    let e = errors_of(
+        "trait T { function m(int a, int b) -> int { return a + b; } } \
+         open class Base { open function m(int a) -> int { return a; } } \
+         class Sub extends Base { use T; }",
+    );
+    assert!(
+        e.iter().any(|d| d.code == Some("E-MI-CONFLICT")),
+        "got {e:?}"
+    );
+    assert!(
+        !e.iter().any(|d| d.code == Some("E-OVERRIDE-SIG")),
+        "got {e:?}"
+    );
+}

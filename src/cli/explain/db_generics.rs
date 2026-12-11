@@ -173,8 +173,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
                narrower is not);\n\
              - when the parent overloads the name, the override answers every one of its overloads,\n\
                because a class that declares the name replaces the whole inherited overload set;\n\
-             - a generic parameter stays generic, and a trait's `abstract function` is answered the\n\
-               same way by the class that uses the trait.\n\
+             - a generic parameter keeps its shape (`m<U>(List<U>)` does not override `m<T>(T)`);\n\
+             - the same holds for a method a class takes from one parent with `use A.m;` while the\n\
+               other parent declares `m` too, and for a trait's methods (an `abstract function` or a\n\
+               concrete one the class replaces: the trait's own bodies call it).\n\
              `Sub.m(int a, int b)` overriding `Base.m(int a)` would run with a missing argument, and\n\
              transpiled PHP refuses the class declaration. Keep the overridden signature, or give the\n\
              new form another name.\n"

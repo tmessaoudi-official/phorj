@@ -72,42 +72,86 @@ impl Checker {
                             break; // the nearest declaration decides
                         }
                     }
-                    // The signature is checked against EVERY ancestor whose method table carries the
-                    // name — declared, inherited or supplied by a trait — because a receiver typed as
-                    // any of them dispatches here (a second `extends` branch, a trait-composed parent).
-                    // A nearer ancestor that already overrides cleanly answers a farther one too, so
-                    // the first refusal is enough.
-                    let Some(child) = self.method_sigs(&c.name, &f.name) else {
-                        continue;
-                    };
-                    for anc in &ancestors {
-                        let Some(parent) = self.method_sigs(anc, &f.name) else {
-                            continue;
-                        };
-                        if !self.check_override_sig(&f.name, f.span, anc, &child, &parent) {
-                            break;
-                        }
-                    }
                 }
+                self.check_resolved_override_sigs(c, &ancestors, &mro);
             }
         }
         self.check_trait_requirement_sigs(program);
     }
 
-    /// A trait's `abstract function` is called by the trait's own bodies (`this.m(1)`) against the
-    /// requirement's signature, so the using class's method must answer it like an override.
+    /// The signature of every name in the class's RESOLVED method table (declared, inherited, picked
+    /// by a multi-parent `use`/`exclude`/`rename` clause, or supplied by a trait) is checked against
+    /// EVERY ancestor whose table carries the name, because a receiver typed as any of them dispatches
+    /// here (a second `extends` branch, a trait-composed parent). A nearer ancestor that already
+    /// overrides cleanly answers a farther one too, so the first refusal is enough. An inherited entry
+    /// is skipped against the ancestor it came from and that ancestor's own ancestors: their pair was
+    /// checked where it was declared.
+    fn check_resolved_override_sigs(
+        &mut self,
+        c: &crate::ast::ClassDecl,
+        ancestors: &[String],
+        mro: &std::collections::BTreeMap<String, Vec<String>>,
+    ) {
+        let declared = |name: &str| {
+            c.members.iter().find_map(|m| match m {
+                crate::ast::ClassMember::Method(f) if f.name == name => Some(f.span),
+                _ => None,
+            })
+        };
+        let mut names: Vec<String> = self
+            .classes
+            .get(&c.name)
+            .map(|ci| ci.methods.keys().cloned().collect())
+            .unwrap_or_default();
+        names.sort();
+        for name in names {
+            let Some(child) = self.method_sigs(&c.name, &name) else {
+                continue;
+            };
+            let span = declared(&name);
+            let covered: Vec<&str> = match span {
+                Some(_) => Vec::new(),
+                None => match ancestors.iter().find(|a| {
+                    self.method_sigs(a, &name)
+                        .is_some_and(|p| same_sigs(&p, &child))
+                }) {
+                    Some(src) => std::iter::once(src.as_str())
+                        .chain(mro.get(src).into_iter().flatten().map(String::as_str))
+                        .collect(),
+                    None => Vec::new(),
+                },
+            };
+            for anc in ancestors {
+                if covered.contains(&anc.as_str()) {
+                    continue;
+                }
+                let Some(parent) = self.method_sigs(anc, &name) else {
+                    continue;
+                };
+                if !self.check_override_sig(&name, span.unwrap_or(c.span), anc, &child, &parent) {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// A trait's bodies call its own methods (`this.m(1)`) against the trait's signature, and the call
+    /// dispatches to the using class's method of that name: an `abstract` requirement it implements
+    /// (declared or inherited), or a concrete trait method it replaces by declaring the name. So that
+    /// method must answer the trait's like an override. A concrete trait method the class does not
+    /// declare is either the class's own copy or a clash `E-MI-CONFLICT` already reports.
     fn check_trait_requirement_sigs(&mut self, program: &crate::ast::Program) {
         use crate::ast::{ClassMember, Item, Modifier};
-        let mut reqs: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
+        let mut reqs: std::collections::HashMap<&str, Vec<(&str, bool)>> =
+            std::collections::HashMap::new();
         for item in &program.items {
             if let Item::Trait(t) = item {
                 for m in &t.members {
                     if let ClassMember::Method(f) = m {
-                        if f.modifiers.contains(&Modifier::Abstract) {
-                            reqs.entry(t.name.as_str())
-                                .or_default()
-                                .push(f.name.as_str());
-                        }
+                        let is_abstract = f.modifiers.contains(&Modifier::Abstract);
+                        reqs.entry(t.name.as_str())
+                            .or_default()
+                            .push((f.name.as_str(), is_abstract));
                     }
                 }
             }
@@ -115,21 +159,21 @@ impl Checker {
         for item in &program.items {
             let Item::Class(c) = item else { continue };
             for u in &c.uses {
-                for name in reqs.get(u.name.as_str()).into_iter().flatten() {
+                for &(name, is_abstract) in reqs.get(u.name.as_str()).into_iter().flatten() {
+                    let declared = c.members.iter().find_map(|m| match m {
+                        ClassMember::Method(f) if f.name == name => Some(f.span),
+                        _ => None,
+                    });
+                    if declared.is_none() && !is_abstract {
+                        continue;
+                    }
                     let (Some(child), Some(parent)) = (
                         self.method_sigs(&c.name, name),
                         self.method_sigs(&u.name, name),
                     ) else {
                         continue; // an unmet requirement is `E-ABSTRACT-UNIMPL`'s
                     };
-                    let span = c
-                        .members
-                        .iter()
-                        .find_map(|m| match m {
-                            ClassMember::Method(f) if f.name == *name => Some(f.span),
-                            _ => None,
-                        })
-                        .unwrap_or(c.span);
+                    let span = declared.unwrap_or(c.span);
                     self.check_override_sig(name, span, &u.name, &child, &parent);
                 }
             }
@@ -142,4 +186,13 @@ impl Checker {
             .and_then(|ci| ci.methods.get(name))
             .cloned()
     }
+}
+
+/// Whether two overload sets are the same signatures in the same order (an inherited table entry is a
+/// copy of the declaring ancestor's).
+fn same_sigs(a: &[FnSig], b: &[FnSig]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.params == y.params && x.ret == y.ret && x.type_params == y.type_params)
 }

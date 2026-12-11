@@ -3117,16 +3117,22 @@ not a panic:
   (M-DX S1), parameters that are the overridden ones or wider (DEC-251(a)), the SAME number of parameters,
   and, when the parent overloads the name or is generic, an answering overload for each parent overload
   (a class that declares the name replaces the whole inherited overload set) with a fitting return. The
-  check runs against every ancestor that carries the name (each `extends` branch, a trait-supplied parent
-  method) and against a trait's `abstract function` requirement (OVERRIDE-ARITY-UNCHECKED, 2026-12-10;
-  until then another arity checked clean and the legs split, the VM reading the caller's operand stack).
+  check runs on every name of the class's resolved method table (declared, picked by a two-parent
+  `use`/`exclude`/`rename` clause, or supplied by a trait) against every ancestor that carries the name
+  (each `extends` branch, a trait-supplied parent method), and against every method a used trait declares
+  (an `abstract function` requirement, or a concrete method the class replaces, which the trait's own
+  bodies still call) (OVERRIDE-ARITY-UNCHECKED, 2026-12-10; until then another arity checked clean and the
+  legs split, the VM reading the caller's operand stack). PENDING: **DEC-666** — a two-parent class that
+  resolves a name with `use A.m;` and `exclude`s or `rename`s the other parent's `m` of another signature
+  is refused, since a call through the other parent dispatches to `A`'s `m`.
   PENDING: **DEC-665** — PHP lets an override add trailing parameters that have defaults; Phorj refuses
   any arity change today, because defaults are filled from the static receiver's signature, so a
   `phg lift` draft with such an override fails `phg check` there. A default value an override drops,
   keeps or changes is filled from the static receiver on all three legs alike (PHP itself would use the
   callee's). A child generic type parameter with no counterpart in the parent is refused in a return
   position (conservative). The VM does not re-check a virtual call's argument count at run time
-  (VM-VIRTUAL-CALL-ARITY-UNGUARDED, a queued defence in depth).
+  (VM-VIRTUAL-CALL-ARITY-UNGUARDED, a queued defence in depth: the first version of this fix missed three
+  channels, so the checker alone is not trusted to close it).
 
 - **Traits — S8 shipped; deferrals (all clean compile-time, or transpile-oracle-gated):** `trait`/`use`
   composition (methods, `mutable`/`static` state, a trait constructor, abstract requirements, property

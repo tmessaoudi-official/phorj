@@ -8,8 +8,8 @@ impl Checker {
     /// Checks `child` (the overriding overload set) against `parent` (the overridden one, declared on
     /// `anc`); returns whether the pair is clean. One non-generic signature on each side keeps the
     /// specific DEC-251(a) diagnostics (return, arity, each parameter); an overloaded or generic pair
-    /// requires each parent overload to be answered by some child overload ([`Self::sig_answers`]),
-    /// and every answering overload to return what the parent promises ([`Self::ret_fits`]).
+    /// requires each parent overload to be answered by some child overload ([`Self::sig_answers`])
+    /// that returns what the parent promises ([`Self::ret_fits`]).
     pub(super) fn check_override_sig(
         &mut self,
         name: &str,
@@ -26,9 +26,12 @@ impl Checker {
         let mut clean = true;
         for p in parent {
             let answering: Vec<&FnSig> = child.iter().filter(|c| self.sig_answers(c, p)).collect();
-            // Every answering overload must return what the parent promises: the run-time pick
-            // among them follows the argument values, not the static signature.
-            if let Some(c) = answering.iter().find(|c| !self.ret_fits(c, p)) {
+            // An answering overload must return what the parent promises. Parameter overloads share
+            // one return type, so one answering overload stands for all; a return-overloaded set
+            // (same parameters, different returns) dispatches by the return the call site selects, so
+            // one answering overload with a fitting return is enough there.
+            if !answering.is_empty() && !answering.iter().any(|c| self.ret_fits(c, p)) {
+                let c = answering[0];
                 clean = false;
                 let (cr, pr) = (&c.ret, &p.ret);
                 self.err_coded(
@@ -69,27 +72,30 @@ impl Checker {
     }
 
     /// Whether child overload `c` accepts every call parent overload `p` accepts: the same arity, and
-    /// at each position the parent's parameter type flows into the child's. A parent position that is
-    /// generic (it accepts any type) needs a generic child position; the child's own method type
-    /// parameters accept anything (`Ty::Error`, the assignability wildcard, stands in for them). A
-    /// type already reported as an error answers anything, so one mistake gives one diagnostic.
+    /// at each position the parent's parameter type flows into the child's. With as many type
+    /// parameters on each side, the child's are matched to the parent's by position (as
+    /// [`Self::ret_fits`] does), so `m<U>(List<U>)` does not answer `m<T>(T)` while `m<U>(U)` does;
+    /// otherwise the child's own type parameters accept anything (`Ty::Error`, the assignability
+    /// wildcard, stands in for them). A type already reported as an error answers anything, so one
+    /// mistake gives one diagnostic.
     fn sig_answers(&self, c: &FnSig, p: &FnSig) -> bool {
         if c.params.len() != p.params.len() {
             return false;
         }
-        let erase: HashMap<String, Ty> = c
-            .type_params
-            .iter()
-            .map(|t| (t.clone(), Ty::Error))
-            .collect();
+        let map: HashMap<String, Ty> = if c.type_params.len() == p.type_params.len() {
+            c.type_params
+                .iter()
+                .cloned()
+                .zip(p.type_params.iter().map(|t| Ty::Param(t.clone())))
+                .collect()
+        } else {
+            c.type_params
+                .iter()
+                .map(|t| (t.clone(), Ty::Error))
+                .collect()
+        };
         c.params.iter().zip(&p.params).all(|(cp, pp)| {
-            if ty_has_error(pp) || ty_has_error(cp) {
-                return true;
-            }
-            if ty_has_param(pp) {
-                return ty_has_param(cp);
-            }
-            self.ty_assignable(pp, &apply_subst(cp, &erase))
+            ty_has_error(pp) || ty_has_error(cp) || self.ty_assignable(pp, &apply_subst(cp, &map))
         })
     }
 
