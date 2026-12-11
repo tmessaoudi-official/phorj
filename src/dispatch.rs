@@ -7,9 +7,10 @@
 //! same body on both backends: byte-identical by construction. The PHP transpiler emits the
 //! equivalent `is_*`/`instanceof` dispatcher, so real PHP agrees too.
 //!
-//! A parameter type that cannot be told apart from another at runtime (optional, union,
-//! intersection, erased generic) collapses to [`ParamKind::Any`] — a deliberate MVP limitation
-//! (overloads are expected to differ in concrete, runtime-distinguishable parameter types).
+//! An optional or union parameter dispatches on its members, `null` included ([`ParamKind::OneOf`],
+//! UNION-OVERLOAD-NULL-DISPATCH). A type that cannot be told apart at run time (an intersection,
+//! an erased generic, a tuple, a fixed-length list, or an optional or union with such a member or
+//! an `Html`/`Attr` one) collapses to [`ParamKind::Any`].
 
 use crate::ast::Type;
 use crate::value::Value;
@@ -32,8 +33,13 @@ pub enum ParamKind {
     /// A class, interface, or enum type by name. Matches an instance of that class (or a subtype via
     /// the `class_implements` oracle), or an enum value of that exact type.
     Named(String),
-    /// Any value — the fallback for types not distinguished at runtime (optional/union/intersection/
-    /// erased). Matches everything; least specific.
+    /// `null`, as a member of an optional or a union.
+    Null,
+    /// An optional or union parameter: a value matches when it matches one of the members (each
+    /// an atom, never `Any` or another `OneOf`; sorted and deduplicated).
+    OneOf(Vec<ParamKind>),
+    /// Any value — the fallback for types not distinguished at runtime (intersection, erased
+    /// generic, tuple, fixed-length list). Matches everything; least specific.
     Any,
 }
 
@@ -61,7 +67,42 @@ pub fn param_kind(ty: &Type) -> ParamKind {
             other => ParamKind::Named(other.to_string()),
         },
         Type::Function { .. } => ParamKind::Fn,
+        Type::Optional { inner, .. } => one_of(&[inner.as_ref()], true),
+        Type::Union(members, _) => one_of(&members.iter().collect::<Vec<_>>(), false),
         _ => ParamKind::Any,
+    }
+}
+
+/// The kind of an optional or union: its members' kinds (and `null` for an optional) flattened
+/// into one [`ParamKind::OneOf`], or `Any` when a member cannot be told apart at run time (`Any`
+/// itself, or `Html`/`Attr`, which are strings at run time and would match nothing).
+fn one_of(members: &[&Type], nullable: bool) -> ParamKind {
+    let mut alts = Vec::new();
+    if nullable {
+        alts.push(ParamKind::Null);
+    }
+    for m in members {
+        match param_kind(m) {
+            ParamKind::Any => return ParamKind::Any,
+            ParamKind::Named(n) if n == "Html" || n == "Attr" => return ParamKind::Any,
+            ParamKind::OneOf(inner) => alts.extend(inner),
+            k => alts.push(k),
+        }
+    }
+    let mut uniq: Vec<ParamKind> = Vec::with_capacity(alts.len());
+    for k in alts {
+        if !uniq.contains(&k) {
+            uniq.push(k); // source order, so the emitted PHP test reads as written
+        }
+    }
+    ParamKind::OneOf(uniq)
+}
+
+/// The alternatives of a kind: a `OneOf`'s members, else the kind itself.
+fn alts(k: &ParamKind) -> &[ParamKind] {
+    match k {
+        ParamKind::OneOf(v) => v,
+        other => std::slice::from_ref(other),
     }
 }
 
@@ -75,6 +116,8 @@ fn is_subtype(a: &str, b: &str, oracle: &BTreeMap<String, Vec<String>>) -> bool 
 fn kind_matches(k: &ParamKind, v: &Value, oracle: &BTreeMap<String, Vec<String>>) -> bool {
     match (k, v) {
         (ParamKind::Any, _) => true,
+        (ParamKind::OneOf(ks), _) => ks.iter().any(|k| kind_matches(k, v, oracle)),
+        (ParamKind::Null, Value::Null) => true,
         (ParamKind::Int, Value::Int(_)) => true,
         (ParamKind::Float, Value::Float(_)) => true,
         (ParamKind::Decimal, Value::Decimal { .. }) => true,
@@ -97,18 +140,23 @@ fn kind_matches(k: &ParamKind, v: &Value, oracle: &BTreeMap<String, Vec<String>>
     }
 }
 
-/// Whether `a` is at least as specific as `b` at one parameter position: equal, a class subtype (for
-/// `Named`), or `b` is the catch-all `Any`.
+/// Whether `a` is at least as specific as `b` at one parameter position: `b` is the catch-all
+/// `Any`, or every alternative of `a` is equal to, or (for `Named`) a class subtype of, some
+/// alternative of `b` (`int` is at least as specific as `int?`, `int?` as `int | string | null`).
 fn at_least_as_specific(
     a: &ParamKind,
     b: &ParamKind,
     oracle: &BTreeMap<String, Vec<String>>,
 ) -> bool {
     match (a, b) {
-        _ if a == b => true,
         (_, ParamKind::Any) => true,
-        (ParamKind::Named(x), ParamKind::Named(y)) => is_subtype(x, y, oracle),
-        _ => false,
+        (ParamKind::Any, _) => false,
+        _ => alts(a).iter().all(|x| {
+            alts(b).iter().any(|y| match (x, y) {
+                (ParamKind::Named(x), ParamKind::Named(y)) => is_subtype(x, y, oracle),
+                _ => x == y,
+            })
+        }),
     }
 }
 
@@ -123,7 +171,7 @@ pub fn dominates(a: &[ParamKind], b: &[ParamKind], oracle: &BTreeMap<String, Vec
             .all(|(x, y)| at_least_as_specific(x, y, oracle))
         && a.iter()
             .zip(b)
-            .any(|(x, y)| x != y && at_least_as_specific(x, y, oracle))
+            .any(|(x, y)| !at_least_as_specific(y, x, oracle))
 }
 
 /// The PHP test family of a kind: kinds in one family share a PHP test (`is_string`, `is_array`),
@@ -137,7 +185,8 @@ fn php_family(k: &ParamKind) -> Option<u8> {
         ParamKind::Str | ParamKind::Bytes | ParamKind::Decimal => Some(3),
         ParamKind::List | ParamKind::Map | ParamKind::Set => Some(4),
         ParamKind::Fn => Some(5),
-        ParamKind::Named(_) | ParamKind::Any => None,
+        ParamKind::Null => Some(6),
+        ParamKind::Named(_) | ParamKind::OneOf(_) | ParamKind::Any => None,
     }
 }
 

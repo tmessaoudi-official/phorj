@@ -47,6 +47,30 @@ fn php_object(t: &Ty) -> bool {
     matches!(t, Ty::Named(..) | Ty::Intersection(_))
 }
 
+/// The members an optional or union parameter dispatches on (its inner type's members and `null`
+/// for an optional), or `None` when it dispatches as any value: a member is a type parameter, an
+/// intersection, a tuple, a fixed-length list or `Html`/`Attr` (`dispatch::param_kind`'s rule).
+/// `Some` only for an optional or a union.
+fn dispatch_members(t: &Ty) -> Option<Vec<Ty>> {
+    if !matches!(t, Ty::Optional(_) | Ty::Union(_)) {
+        return None;
+    }
+    let mut held = Vec::new();
+    held_types(t, &mut held);
+    let opaque = |m: &Ty| {
+        matches!(
+            m,
+            Ty::Param(_)
+                | Ty::Intersection(_)
+                | Ty::Tuple(..)
+                | Ty::FixedList(..)
+                | Ty::Html
+                | Ty::Attr
+        )
+    };
+    (!held.iter().any(opaque)).then_some(held)
+}
+
 /// Whether the transpiled dispatcher's test for a parameter of type `a` (`is_int`, `is_string`,
 /// `is_array`, `instanceof`, or `true` for a parameter that dispatches as any value) can pass a
 /// value of the concrete type `h`. A type parameter `h` can hold any type. Two class-like types
@@ -56,7 +80,11 @@ fn php_test_accepts(a: &Ty, h: &Ty) -> bool {
     if matches!(h, Ty::Param(_)) {
         return true;
     }
+    if let Some(ms) = dispatch_members(a) {
+        return ms.iter().any(|m| php_test_accepts(m, h));
+    }
     match a {
+        Ty::Null => matches!(h, Ty::Null),
         Ty::Int | Ty::Float | Ty::Bool => a == h,
         t if php_string(t) => php_string(h),
         Ty::List(_) | Ty::Map(..) | Ty::Set(_) => php_array(h),
@@ -71,10 +99,22 @@ fn php_test_accepts(a: &Ty, h: &Ty) -> bool {
 /// `is_array` passes a `Map`, and a type parameter can hold the other string or array type.
 /// `Html` and `Attr` match no value at run time (HTML-OVERLOAD-NEVER-SELECTED).
 fn php_test_wider(a: &Ty, h: &Ty) -> bool {
+    let members = dispatch_members(a);
     if matches!(h, Ty::Param(_)) {
-        return php_string(a) || matches!(a, Ty::List(_) | Ty::Map(..) | Ty::Set(_));
+        let tested = |m: &Ty| php_string(m) || matches!(m, Ty::List(_) | Ty::Map(..) | Ty::Set(_));
+        return members.map_or(tested(a), |ms| ms.iter().any(tested));
     }
-    let native = match a {
+    if let Some(ms) = members {
+        return php_test_accepts(a, h) && !ms.iter().any(|m| native_accepts(m, h));
+    }
+    php_test_accepts(a, h) && !native_accepts(a, h)
+}
+
+/// Whether the engines' runtime kind for a parameter of the single (non-optional, non-union)
+/// type `a` matches a value of the concrete type `h`.
+fn native_accepts(a: &Ty, h: &Ty) -> bool {
+    match a {
+        Ty::Null => matches!(h, Ty::Null),
         Ty::Html | Ty::Attr => false,
         Ty::List(_) => matches!(h, Ty::List(_) | Ty::FixedList(..)),
         Ty::Map(..) => matches!(h, Ty::Map(..)),
@@ -83,8 +123,7 @@ fn php_test_wider(a: &Ty, h: &Ty) -> bool {
         Ty::Function(..) => matches!(h, Ty::Function(..)),
         Ty::Named(..) => php_object(h),
         _ => true,
-    };
-    php_test_accepts(a, h) && !native
+    }
 }
 
 /// Whether, in the transpiled dispatcher, overload `a`'s test can take a call the engines give to
@@ -108,10 +147,10 @@ fn php_test_steals(a: &[Ty], b: &[Ty]) -> bool {
 /// Two overload parameter lists are *PHP-erasure-alike* when they have the same arity, are not
 /// literally identical (that case is `E-OVERLOAD-DUPLICATE`), and the transpiled dispatcher's test
 /// for one can take a call the engines give to the other: `f(string)` vs `f(bytes)`, `f(decimal)`
-/// vs `f(string?)` (an optional or union parameter dispatches as "any value", and its PHP test is
-/// `true`; OPTIONAL-OVERLOAD-PHP-ORDER), `f(decimal, int?)` vs `f(string?, string)`, `f(decimal,
-/// Animal)` vs `f(string?, Dog)`, and a generic class's `m(T)` vs `m(decimal)` (a type parameter
-/// can hold any type). Such a pair is `E-OVERLOAD-ERASE`.
+/// vs `f(string?)` (OPTIONAL-OVERLOAD-PHP-ORDER), `f(decimal?)` vs `f(string | int)` (an optional
+/// or union dispatches on its members, and a member's PHP test can be wider than its kind),
+/// `f(decimal, Animal)` vs `f(string?, Dog)`, and a generic class's `m(T)` vs `m(decimal)` (a type
+/// parameter can hold any type). Such a pair is `E-OVERLOAD-ERASE`.
 pub(in crate::checker) fn overloads_erase_alike(a: &[Ty], b: &[Ty]) -> bool {
     if a.len() != b.len() || a == b {
         return false;

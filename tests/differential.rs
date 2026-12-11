@@ -13409,21 +13409,19 @@ class Clinic {
 function main(): void {{
   Output.printLine(f(new Animal(), new Dog()) + f(new Dog(), new Cat()));
   Output.printLine(h(new Dog(), new Cat()) + h(new Cat(), new Dog()) + h(new Cat(), new Cat()));
-  Output.printLine(k(5, null) + k(null, 5));
+  Output.printLine(k(5, null) + k(null, 5) + g(5) + g(\"s\"));
   Clinic c = new Clinic();
   Output.printLine(c.see(new Animal(), new Dog()) + Clinic.file(new Dog(), new Animal()));
 }}"
         ),
-        "ADDA\nDAADAA\nk1k2\nADsDA\n",
+        "ADDA\nDAADAA\nk1k2int?string?\nADsDA\n",
         "resolvable overloaded calls",
     );
-    // `g(5)` is not a true ambiguity: only `g(int?)` fits `5`'s static type. It faults because an
-    // optional parameter dispatches as "any value" (UNION-OVERLOAD-NULL-DISPATCH, SLICE-STATE); the
-    // fix of that row turns this call into `int?` on every leg, and this case moves to the
-    // resolvable program above. `k(5, 5)` is a true ambiguity: both overloads fit.
+    // `g(null)` and `k(5, 5)` are true ambiguities: both overloads fit. (`g(5)` faulted too until
+    // UNION-OVERLOAD-NULL-DISPATCH closed: an optional dispatched as any value.)
     for call in [
         "f(new Dog(), new Dog())",
-        "g(5)",
+        "g(null)",
         "h(new Dog(), new Dog())",
         "k(5, 5)",
         "new Clinic().see(new Dog(), new Dog())",
@@ -13447,4 +13445,42 @@ function main(): void {{
             );
         }
     }
+}
+
+/// An optional or union overload parameter dispatches on its members, `null` included
+/// (UNION-OVERLOAD-NULL-DISPATCH). It dispatched as "any value": `g(int?)` + `g(string?)` called
+/// with `5` faulted "ambiguous" on every leg, and `null` reached the non-null `string | int`
+/// parameter of the more specific overload on the native legs while PHP threw a `TypeError`. An
+/// `Html?` parameter still takes an `Html` value (it dispatches as any value: an `Html` is a string
+/// at run time).
+#[test]
+fn an_optional_or_union_overload_dispatches_on_its_members() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Html;
+open class Animal { constructor() {} }
+class Dog extends Animal { constructor() {} }
+function f(string? x, Animal? a): string { return "opt"; }
+function f(string | int x, Animal a): string { return "union"; }
+function u(int | bool x): string { return "int|bool"; }
+function u(string? x): string { return "string?"; }
+function page(Html? h): string { return "html?"; }
+function page(int n): string { return "int"; }
+class Box {
+  constructor() {}
+  function put(int? n): string { return "m-int?"; }
+  function put(string s): string { return "m-string"; }
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  Output.printLine(f(null, new Dog()) + " " + f(1, new Dog()) + " " + f("s", null));
+  Output.printLine(u(1) + " " + u(true) + " " + u("s") + " " + u(null));
+  Html h = html"<b>x</b>";
+  Output.printLine(page(h) + " " + page(3));
+  Box b = new Box();
+  Output.printLine(b.put(null) + " " + b.put(2) + " " + b.put("t"));
+}"#,
+        "opt union opt\nint|bool int|bool string? string?\nhtml? int\nm-int? m-int? m-string\n",
+        "optional and union overloads",
+    );
 }

@@ -3079,9 +3079,10 @@ Dynamic multiple dispatch over free functions and class methods ships and is byt
 - **PHP-erasure overload collisions are REJECTED at declaration** (`E-OVERLOAD-ERASE`, 2026-06-27;
   widened 2026-12-11, OPTIONAL-OVERLOAD-PHP-ORDER): a set is refused when the transpiled dispatcher's
   test for one overload (`is_string` for `string`/`bytes`/`decimal`/`Html`/`Attr`, `is_array` for
-  `List`/`Map`/`Set`, `instanceof`, or `true` for an optional, union, tuple or type-parameter
-  position) can take a call the engines give to another, e.g. `f(decimal, Animal)` beside
-  `f(string?, Dog)`. Any two class types count as overlapping (the hierarchy is not known when the
+  `List`/`Map`/`Set`, `instanceof`, `is_null` for the `null` of an optional, the members' tests
+  joined by `||` for an optional or union, or `true` for a tuple or type-parameter position, or a
+  union holding `Html` or `Attr`) can take a call the engines give to another, e.g.
+  `f(decimal, Animal)` beside `f(string?, Dog)`. Any two class types count as overlapping (the hierarchy is not known when the
   rule runs), so `f(decimal, Cat)` beside `f(string?, Dog)` is refused although the classes are
   unrelated. Differentiate by another parameter or merge them. (The general runtime-ambiguity case
   for distinguishable multi-arg sets is still a runtime fault — see above.)

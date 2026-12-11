@@ -217,30 +217,39 @@ impl Transpiler {
     pub(super) fn overload_branch_test(&self, kinds: &[ParamKind]) -> String {
         let mut conds = vec![format!("count($args) === {}", kinds.len())];
         for (k, kind) in kinds.iter().enumerate() {
-            let a = format!("$args[{k}]");
-            conds.push(match kind {
-                ParamKind::Int => format!("is_int({a})"),
-                ParamKind::Float => format!("is_float({a})"),
-                ParamKind::Bool => format!("is_bool({a})"),
-                // `bytes` and `decimal` erase to a PHP string, so they share `string`'s test
-                // (indistinguishable; `E-OVERLOAD-ERASE` keeps any two of them out of one set).
-                ParamKind::Str | ParamKind::Bytes | ParamKind::Decimal => format!("is_string({a})"),
-                // `List`/`Map`/`Set` all erase to a PHP array (indistinguishable).
-                ParamKind::List | ParamKind::Map | ParamKind::Set => format!("is_array({a})"),
-                ParamKind::Fn => format!("({a} instanceof \\Closure)"),
-                ParamKind::Named(n) => {
-                    // The built-in `Error` marker is a PHP `\Throwable`; a class/interface/enum uses
-                    // its (possibly cross-package FQN) name.
-                    let ty = if last_segment(n) == "Error" {
-                        "\\Throwable".to_string()
-                    } else {
-                        php_type_ref(n)
-                    };
-                    format!("({a} instanceof {ty})")
-                }
-                ParamKind::Any => "true".to_string(),
-            });
+            conds.push(self.kind_test(kind, &format!("$args[{k}]")));
         }
         conds.join(" && ")
+    }
+
+    /// The PHP test that one argument `a` matches one parameter kind.
+    fn kind_test(&self, kind: &ParamKind, a: &str) -> String {
+        match kind {
+            ParamKind::Int => format!("is_int({a})"),
+            ParamKind::Float => format!("is_float({a})"),
+            ParamKind::Bool => format!("is_bool({a})"),
+            // `bytes` and `decimal` erase to a PHP string, so they share `string`'s test
+            // (indistinguishable; `E-OVERLOAD-ERASE` keeps any two of them out of one set).
+            ParamKind::Str | ParamKind::Bytes | ParamKind::Decimal => format!("is_string({a})"),
+            // `List`/`Map`/`Set` all erase to a PHP array (indistinguishable).
+            ParamKind::List | ParamKind::Map | ParamKind::Set => format!("is_array({a})"),
+            ParamKind::Fn => format!("({a} instanceof \\Closure)"),
+            ParamKind::Named(n) => {
+                // The built-in `Error` marker is a PHP `\Throwable`; a class/interface/enum uses
+                // its (possibly cross-package FQN) name.
+                let ty = if last_segment(n) == "Error" {
+                    "\\Throwable".to_string()
+                } else {
+                    php_type_ref(n)
+                };
+                format!("({a} instanceof {ty})")
+            }
+            ParamKind::Null => format!("is_null({a})"),
+            ParamKind::OneOf(ks) => {
+                let ts: Vec<String> = ks.iter().map(|k| self.kind_test(k, a)).collect();
+                format!("({})", ts.join(" || "))
+            }
+            ParamKind::Any => "true".to_string(),
+        }
     }
 }

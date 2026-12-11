@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — an optional or union overload parameter is matched on its members
+
+An overload whose parameter was optional or a union accepted any value when the call was dispatched: `g(int? x)` beside
+`g(string? x)` called with `5` stopped as an ambiguous call, and `f(string? x, Animal? a)` beside
+`f(string | int x, Animal a)` called with `(null, new Dog())` ran the second overload with `null` in a parameter that excludes
+it on the VM and the tree-walker while the transpiled PHP threw a `TypeError`. Such a parameter now matches a value its
+members (or `null`, for an optional) accept, on every leg. `E-OVERLOAD-ERASE` reads the members too: it now refuses
+`f(decimal? d)` beside `f(string | int x)`, a set that faulted on every leg for a `decimal`, and accepts
+`f(decimal x, int? n)` beside `f(string? x, string s)`. (UNION-OVERLOAD-NULL-DISPATCH)
+
 ### Fixed — an ambiguous overloaded call faults in the transpiled PHP too
 
 A call that two overloads matched, with neither more specific, stopped with "ambiguous overloaded call" on the VM and the
