@@ -3277,7 +3277,7 @@ not a panic:
   (STRUCT-PATTERN-UNUSED-BINDING-READ, waiting on DEC-660). (2) A
   refutable nested pattern never discharges its variant/struct's exhaustiveness, even when it is in
   fact total over a concrete payload type (`W(Circle c)` on a `Circle`-typed payload still needs a
-  fallback) — the checker doesn't prove payload-subtype totality. **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** a struct pattern with a refutable FIELD (`Circle { r: 0 }`) does discharge its class, so a clean program faults `non-exhaustive match` at run time (STRUCT-PATTERN-REFUTABLE-FIELD-DISCHARGES). (3) Struct patterns on **generic
+  fallback) — the checker doesn't prove payload-subtype totality. A struct pattern counts likewise: `Circle { r: 0 }` discharges `Circle` only with every field a binding or `_`, so `Circle { r: 0 } => …, Square q => …` alone is refused as missing `Circle` (fixed 2026-12-10, STRUCT-PATTERN-REFUTABLE-FIELD-DISCHARGES: it used to check clean and fault `non-exhaustive match` at run time on every leg). (3) Struct patterns on **generic
   classes** bind fields at their declared (un-substituted) type. (4) Flow-narrowing (negative/else,
   early-return, post-match, equality) is the remaining **S5.3** sub-slice.
 - **Fixed-length lists `[T; N]` ship** (Phase 1 types slice: compile-time length, static literal-index

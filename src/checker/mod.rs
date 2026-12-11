@@ -74,6 +74,7 @@ pub(crate) mod common;
 mod common_flow;
 mod expr;
 mod matches;
+mod matches_cover;
 mod program;
 mod reflect;
 mod resolutions;

@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a struct pattern with a refined field does not cover its class (STRUCT-PATTERN-REFUTABLE-FIELD-DISCHARGES)
+
+`match (sh) { Circle { r: 0 } => "dot", Square q => "square" }` over `Circle | Square` type-checked as exhaustive, and every leg faulted `non-exhaustive match` at run time on a `Circle` whose `r` is not 0. A struct pattern now covers its class only when every field is a binding or `_`, as a variant pattern already did, so that match is refused as missing `Circle` until a `Circle c`, `Circle { r }` or `default` arm follows.
+
 ### Fixed — the VM checks a virtual call's argument count (VM-VIRTUAL-CALL-ARITY-UNGUARDED)
 
 A method call is compiled with the argument count of the receiver's declared type and runs the method of its runtime class. The tree-walker compared that count with the method it dispatched to and faulted; the VM entered the method anyway, so an override with another arity, which the checker missed through seven channels before OVERRIDE-ARITY-UNCHECKED closed them, read the caller's operand stack as parameters and printed a wrong value. The VM now makes the same comparison where a call site first meets a class, with the same fault text (``method `m` expects 2 args, got 1``), so the next such checker miss faults on every native leg. The check runs before the call site caches the method, once per call site and class rather than per call; an overloaded set is never cached, and its selector already refuses a call with another argument count on both legs. The measured cost is within noise.

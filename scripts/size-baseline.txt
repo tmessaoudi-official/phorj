@@ -4,7 +4,7 @@
 564	src/checker/collect/types_decls.rs
 3144	src/checker/desugar_db.rs
 514	src/checker/expr/operators.rs
-619	src/checker/matches.rs
+542	src/checker/matches.rs
 760	src/checker/mod.rs
 593	src/checker/overloads.rs
 627	src/checker/stmt/flow.rs

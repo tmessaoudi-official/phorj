@@ -79,13 +79,20 @@ impl Checker {
                 // plain "non-exhaustive: missing <variant>" fires unless a fallback also covers it.
             }
             // A type pattern (`Circle c`) and a struct pattern (`Circle { r }`) are both `instanceof`
-            // tests over a union member, so both discharge that member's coverage (S5.2).
-            if let Pattern::Type { type_name, .. } | Pattern::Struct { type_name, .. } =
-                &arm.pattern
-            {
-                if unguarded {
+            // tests over a union member, so both discharge that member's coverage (S5.2), a struct
+            // pattern only when every field sub-pattern is irrefutable, like a variant payload above:
+            // `Circle { r: 0 }` can fail on a `Circle` (STRUCT-PATTERN-REFUTABLE-FIELD-DISCHARGES).
+            let shape = match &arm.pattern {
+                Pattern::Type { type_name, .. } => Some((type_name, true)),
+                Pattern::Struct {
+                    type_name, fields, ..
+                } => Some((type_name, fields.iter().all(|f| is_irrefutable(&f.pat)))),
+                _ => None,
+            };
+            if let Some((type_name, total)) = shape {
+                if unguarded && total {
                     covered_types.push(type_name.clone());
-                } else {
+                } else if !unguarded {
                     guarded_shapes.push(type_name.clone());
                 }
             }
@@ -243,77 +250,6 @@ impl Checker {
         }
 
         result.unwrap_or(Ty::Error)
-    }
-
-    /// Emit the non-exhaustiveness diagnostic for a union-shaped scrutinee: which discriminable
-    /// members (a primitive type, or a class/interface reached by a covering supertype) are left
-    /// uncovered by the arms. A member reachable only through a `when`-guarded arm upgrades the
-    /// message to `E-MATCH-GUARD-EXHAUST`. Shared by the `Ty::Union` and `Ty::Optional` scrutinee
-    /// arms (Wave A) — the `Optional` caller appends a synthetic `null` member.
-    fn report_union_nonexhaustive(
-        &mut self,
-        members: &[Ty],
-        covered_types: &[String],
-        guarded_shapes: &[String],
-        span: Span,
-    ) {
-        let mut missing: Vec<String> = members
-            .iter()
-            .filter(|m| match m {
-                Ty::Named(n, _) => !covered_types
-                    .iter()
-                    .any(|t| t == n || self.is_subtype(n, t)),
-                _ => match prim_ty_name(m) {
-                    Some(name) => !covered_types.iter().any(|t| t == name),
-                    None => true,
-                },
-            })
-            .map(std::string::ToString::to_string)
-            .collect();
-        missing.sort();
-        if missing.is_empty() {
-            return;
-        }
-        if missing.iter().any(|m| guarded_shapes.contains(m)) {
-            self.err_coded(
-                span,
-                format!(
-                    "non-exhaustive match: missing {} (covered only by guarded arms)",
-                    missing.join(", ")
-                ),
-                "E-MATCH-GUARD-EXHAUST",
-                Some(
-                    "a `when`-guarded arm may fall through; add an unguarded arm for that shape"
-                        .into(),
-                ),
-            );
-        } else {
-            self.err(
-                span,
-                format!("non-exhaustive match: missing {}", missing.join(", ")),
-            );
-        }
-    }
-
-    /// The permitted concrete subtypes of a `sealed` base (W5-3), each as a `Ty::Named` "member" a
-    /// `match` must cover — every non-abstract class that is a subtype of `base`, plus `base` itself
-    /// when it is a concrete (instantiable) class (a value can then be exactly the base). Whole-program:
-    /// the compilation IS the closed set. Coverage reuses the union rule (a type-pattern naming a
-    /// subtype, or a covering supertype, discharges it), so an intermediate `open` subtype covers its
-    /// own descendants and Java-style `permits`/`non-sealed` transitivity is unnecessary.
-    fn sealed_permitted_subtypes(&self, base: &str) -> Vec<Ty> {
-        let mut out: Vec<Ty> = self
-            .classes
-            .iter()
-            .filter(|(name, info)| {
-                !info.is_abstract && name.as_str() != base && self.is_subtype(name, base)
-            })
-            .map(|(name, _)| Ty::Named(name.clone(), Vec::new()))
-            .collect();
-        if self.classes.get(base).is_some_and(|info| !info.is_abstract) {
-            out.push(Ty::Named(base.to_string(), Vec::new()));
-        }
-        out
     }
 
     /// Check a pattern against the scrutinee type, declaring its bindings into the
@@ -602,18 +538,5 @@ fn collect_binds(pat: &crate::ast::Pattern, acc: &mut Vec<String>) {
             }
         }
         _ => {}
-    }
-}
-
-/// The discriminable primitive's name, for exhaustiveness coverage of a union member (inverse of
-/// [`prim_pat_ty`]). A non-discriminable `Ty` returns `None` (still needs a `_`).
-fn prim_ty_name(ty: &Ty) -> Option<&'static str> {
-    match ty {
-        Ty::Int => Some("int"),
-        Ty::Float => Some("float"),
-        Ty::String => Some("string"),
-        Ty::Bool => Some("bool"),
-        Ty::Null => Some("null"),
-        _ => None,
     }
 }

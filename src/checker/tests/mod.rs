@@ -55,6 +55,7 @@ mod secret;
 mod shadowing;
 mod static_methods;
 mod string_format;
+mod struct_pattern_exhaustive;
 mod struct_pattern_init_read;
 mod support;
 mod throw_expr;
