@@ -88,13 +88,21 @@ fn negating_a_float_local_does_not_panic() {
     agree_jitted(&program(&body, "neg(2.5)"), "neg", Ok("-2.5"));
 }
 
-/// The fix keeps `-x` on a declared-`int` param proven `Int` (`Function::int_params`), so a root
+/// The fix keeps `-x` on a declared-`int` param proven `Int` (`Function::param_scalars`), so a root
 /// like `abs` still compiles.
 #[test]
 fn negating_a_declared_int_param_still_compiles() {
     let body =
         format!("function abs(int x): int {{ {SPIN} if (x < 0) {{ return -x; }} return x; }}");
     agree_jitted(&program(&body, "abs(-7)"), "abs", Ok("7"));
+}
+
+/// The same for a declared-`float` param: `-x` is the root's only use of `x`, so nothing else proves
+/// it `Float`; without the declaration the root was declined (found by the generated differential).
+#[test]
+fn negating_a_declared_float_param_still_compiles() {
+    let body = format!("function flip(float x): float {{ {SPIN} return -x; }}");
+    agree_jitted(&program(&body, "flip(2.5)"), "flip", Ok("-2.5"));
 }
 
 #[test]
@@ -178,7 +186,7 @@ fn enum_payload(decl: &str, ty: &str, ctor: &str, other: &str, call: &str, want:
     agree(&program(&body, call), Ok(want));
 }
 
-/// A declared-`int` param feeding an `int` payload is still proven `Int` (`Function::int_params`),
+/// A declared-`int` param feeding an `int` payload is still proven `Int` (`Function::param_scalars`),
 /// so the common shape keeps compiling.
 #[test]
 fn an_int_enum_payload_from_a_declared_int_param_still_compiles() {
@@ -266,4 +274,27 @@ fn many_short_string_constants_do_not_overrun_the_arena() {
     }
     body.push_str("return t; }");
     agree(&program(&body, "f(1)"), Ok("19890"));
+}
+
+/// JIT-FLOAT-ARITH-UNKNOWN-OPERAND (found by the generated differential, DEC-646): float arithmetic
+/// pushed `Float` whatever its operands were, and the emit ran `fmul` on the raw values. A float param
+/// left unproven (`Unknown`, an I64 value) made an I64 `fmul` that `ub_push` stored into an F64
+/// variable: Cranelift panicked and `phg run` exited 101. Here `p0`'s proof was lost at the native
+/// call (the pre-pass cleared its stack on any op it did not model); the fix models the call, so the
+/// root compiles.
+#[test]
+fn a_float_param_times_a_converted_int_compiles() {
+    let body = "function f(float p0): float { return p0 * (9 as float); }";
+    let src = format!("{HEAD}{body}\n#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"{{f(1.5)}} {{f(1.5)}} {{f(1.5)}}\"); }}");
+    agree_jitted(&src, "f", Ok("13.5 13.5 13.5"));
+}
+
+/// The same defect where the proof is lost at a `match`'s jumps (still unproven after the fix): the
+/// float arithmetic now declines an operand that is not `Float` instead of miscompiling it.
+#[test]
+fn float_arithmetic_on_an_unproven_operand_falls_back() {
+    let body = "enum EI { I(int v), IN }\n\
+                function f(float p0): float { return p0 * match (new I(1)) { I(x) => 2.0, IN() => 3.0 }; }";
+    let src = format!("{HEAD}{body}\n#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"{{f(1.5)}} {{f(1.5)}} {{f(1.5)}}\"); }}");
+    agree(&src, Ok("3 3 3"));
 }

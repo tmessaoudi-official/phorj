@@ -186,13 +186,19 @@ pub(super) fn unboxed_proven_param_kinds(
             }
             // `Neg` is emitted for int AND float operands (`src/chunk/op.rs`: "int or float"), so the op
             // alone proves nothing: marking a bare param `Int` read a float param's bits as an int
-            // (JIT-NEG-FLOAT-AS-INT, deep review 2026-12-09). The declared type decides instead: a slot
-            // the compiler stamped exactly `int` (`Function::int_params`) is marked, anything else is
-            // left unproven (a float-only `-x` root falls back, never mis-types).
+            // (JIT-NEG-FLOAT-AS-INT, deep review 2026-12-09). The declared type decides instead
+            // (`Function::param_scalars`): `int` marks Int, `float` marks Float, anything else is left
+            // unproven (the root falls back, never mis-types).
             Op::Neg => {
                 if let Some(Prov::Param(slot)) = stack.pop() {
-                    if func.int_params.get(slot).copied().unwrap_or(false) {
-                        mark(&mut proven, Prov::Param(slot), Kind::Int);
+                    match func.param_scalars.get(slot).copied().flatten() {
+                        Some(crate::chunk::DeclScalar::Int) => {
+                            mark(&mut proven, Prov::Param(slot), Kind::Int)
+                        }
+                        Some(crate::chunk::DeclScalar::Float) => {
+                            mark(&mut proven, Prov::Param(slot), Kind::Float)
+                        }
+                        None => {}
                     }
                 }
                 stack.push(Prov::Other);
@@ -232,7 +238,9 @@ pub(super) fn unboxed_proven_param_kinds(
                     // The value's own declaration still proves an `int` payload (the emit gate's
                     // one admitted kind), so `new Some(x)` with `int x` keeps compiling.
                     if let Some(Prov::Param(slot)) = stack.pop() {
-                        if func.int_params.get(slot).copied().unwrap_or(false) {
+                        if func.param_scalars.get(slot).copied().flatten()
+                            == Some(crate::chunk::DeclScalar::Int)
+                        {
                             mark(&mut proven, Prov::Param(slot), Kind::Int);
                         }
                     }
@@ -254,6 +262,14 @@ pub(super) fn unboxed_proven_param_kinds(
                     stack.pop();
                 }
                 stack.pop();
+                stack.push(Prov::Other);
+            }
+            // A native consumes its args and yields a result: modelled so a param read BEFORE it keeps
+            // its provenance (`x * (n as float)` proves `x` Float). It never marks its own args.
+            Op::CallNative(_, argc) => {
+                for _ in 0..*argc {
+                    stack.pop();
+                }
                 stack.push(Prov::Other);
             }
             Op::JumpIfFalse(_) => {
@@ -1509,9 +1525,16 @@ pub(super) fn unboxed_analyze(
                     }
                     kinds.push(Kind::Int);
                 }
+                // Both operands must be proven `Float`: an `Unknown` one is an I64 value, and the emit's
+                // `fmul` on it made an I64 result stored into an F64 variable (a Cranelift panic,
+                // JIT-FLOAT-ARITH-UNKNOWN-OPERAND, found by the generated differential 2026-12-09).
                 Op::AddF | Op::SubF | Op::MulF | Op::DivF => {
-                    kinds.pop();
-                    kinds.pop();
+                    let (b_k, a_k) = (kinds.pop(), kinds.pop());
+                    if a_k != Some(Kind::Float) || b_k != Some(Kind::Float) {
+                        return Err(JitError::Unsupported(format!(
+                            "unboxed: float arithmetic on ({a_k:?}, {b_k:?}) operands"
+                        )));
+                    }
                     kinds.push(Kind::Float);
                 }
                 // Int or float negation, by the operand's kind; an operand of any other kind is not

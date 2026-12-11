@@ -102,6 +102,18 @@ pub(super) fn arm_div_rem(
     ub_push(b, vars, fvars, kinds, res, Kind::Int)
 }
 
+/// The analysis admits float arithmetic only on two `Float` operands; this re-check keeps the emit
+/// fail-closed (a non-Float operand is an I64 value, which `fadd`/`fmul` would type as I64).
+fn float_operands(a: Kind, b: Kind) -> Result<(), JitError> {
+    if a == Kind::Float && b == Kind::Float {
+        Ok(())
+    } else {
+        Err(JitError::Codegen(format!(
+            "unboxed: float arithmetic on ({a:?}, {b:?})"
+        )))
+    }
+}
+
 /// `Op::AddF | Op::SubF | Op::MulF` — dual-space float arith: operands arrive from the F64
 /// space already as f64 (NO per-op bitcast), op, push the f64 result to the F64 space. NO
 /// fault, NO sticky — IEEE arith is total (overflow yields inf, not a fault), matching
@@ -115,8 +127,9 @@ pub(super) fn arm_float_arith(
     kinds: &mut Vec<Kind>,
     op: &Op,
 ) -> Result<(), JitError> {
-    let (bf, _) = ub_pop(b, vars, fvars, kinds)?;
-    let (af, _) = ub_pop(b, vars, fvars, kinds)?;
+    let (bf, bk) = ub_pop(b, vars, fvars, kinds)?;
+    let (af, ak) = ub_pop(b, vars, fvars, kinds)?;
+    float_operands(ak, bk)?;
     let rf = match op {
         Op::AddF => b.ins().fadd(af, bf),
         Op::SubF => b.ins().fsub(af, bf),
@@ -136,8 +149,9 @@ pub(super) fn arm_div_f(
     fvars: &[Variable],
     kinds: &mut Vec<Kind>,
 ) -> Result<(), JitError> {
-    let (bf, _) = ub_pop(b, vars, fvars, kinds)?;
-    let (af, _) = ub_pop(b, vars, fvars, kinds)?;
+    let (bf, bk) = ub_pop(b, vars, fvars, kinds)?;
+    let (af, ak) = ub_pop(b, vars, fvars, kinds)?;
+    float_operands(ak, bk)?;
     let zero = b.ins().f64const(0.0);
     let is_zero = b.ins().fcmp(FloatCC::Equal, bf, zero);
     ec.fault_if(b, is_zero, 5);

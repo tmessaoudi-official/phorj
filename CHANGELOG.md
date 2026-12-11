@@ -6,6 +6,32 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — a generated-program differential of the JIT against `--no-jit` (DEC-646)
+
+`src/jit/tests/generated/` writes seeded, well-typed programs (int, float and bool functions with bounded loops,
+scoped blocks, negation, `/`, `%`, accumulators, enum payloads, calls, a count-down loop fed an overflowing
+argument, and loops that end only by an overflow fault) and runs each one compiled once: whole, with and without
+the JIT and on the tree-walker, then every function's driver on its own, with and without the JIT. Any difference
+in output or fault text fails with the seed and the program. A declined graph agrees trivially, so the test also
+fails when fewer than half the programs run native code or a shape reaches compiled code too rarely; it prints
+the JIT's decline reasons. `PHORJ_JIT_GEN_N` and `PHORJ_JIT_GEN_SEED` widen a run (default 150 programs, about 15
+seconds). Random bodies alone missed two of the 2026-12-09 defects even over 1000 programs (the range-accumulator
+guard and the slot-reuse proof need a fixed skeleton), so most programs also end with one probe function: a
+defect's skeleton with random constants, guards and operators (`program/probes.rs`). Acceptance: nine
+mutants, each reverting one part of a 2026-12-09 JIT fix (float negation in the pre-pass and in the emit, an enum
+payload proven `int`, the provisional-signature backstop, the range-accumulator guard, the pre-call overflow check,
+the slot-reuse proof, the raw float argument, float arithmetic on an unproven operand), each make the 150-program
+run fail; seven by a divergence, panic or hang, two (the backstop and the raw float argument) only through the
+float-relay coverage floor, because with them the JIT declines instead of miscompiling. The generator writes no
+strings, so JIT-STRCONST-SLOT-PANIC stays covered by its own test only.
+
+### Fixed — `phg run` panicked on float arithmetic over an unproven operand (JIT-FLOAT-ARITH-UNKNOWN-OPERAND)
+
+`return p0 * (9 as float);` in a `float` function called twice made the JIT panic (exit 101): the native call
+erased the proof that `p0` is a float, and float arithmetic took the unproven operand as is. Float arithmetic
+now requires two proven floats (otherwise the function runs on the VM), the proof survives a native call, and a
+declared `float` param is proven by `-x` as a declared `int` already was. Found by the generated differential above.
+
 ### Fixed — eight JIT defects from the deep review (JIT-* rows of defect queue § E)
 
 The default engine runs hot functions through the unboxed JIT, and eight shapes gave it a different answer from
@@ -14,7 +40,8 @@ each red before its fix):
 
 - `-x` on a `float` (a param, a local or a loop-carried value) read the float's bits as an int or panicked:
   `Op::Neg` serves both kinds, so the JIT keeps the operand kind and emits `fneg` for a float. A bare param is
-  proven `int` by `-x` only when it is declared `int` (new compiler stamp `Function::int_params`).
+  proven `int` by `-x` only when it is declared `int`, and `float` only when declared `float` (new compiler stamp
+  `Function::param_scalars`).
 - A `float`, `bool` or `string` enum payload printed as a number: a param feeding a variant constructor is no
   longer assumed `int` unless it is declared `int`.
 - A float call result passed on to another function panicked: a call signature recorded while a callee's return

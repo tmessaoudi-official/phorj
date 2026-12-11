@@ -15,6 +15,7 @@ mod boxed;
 mod decline_reasons;
 mod extreme_by;
 mod fn_arg_identity;
+mod generated;
 mod hof_filter_map;
 mod json_adt;
 mod listcontains;

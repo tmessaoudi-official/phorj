@@ -19,7 +19,7 @@ fn plain_fn(name: &str, arity: usize, chunk: crate::chunk::Chunk) -> Function {
         n_captures: 0,
         dyn_params: Vec::new(),
         str_params: Vec::new(),
-        int_params: Vec::new(),
+        param_scalars: Vec::new(),
         unchecked: false,
         chunk,
     }
