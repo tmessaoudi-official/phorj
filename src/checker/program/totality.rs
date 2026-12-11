@@ -26,7 +26,10 @@ impl Checker {
             } => false,
             // A condition loop diverges only when it cannot exit: an always-true condition with no
             // `break` bound to it. A `do { … } while (…)` additionally diverges when its body diverges
-            // on the guaranteed first iteration. A plain `while`/`for` body may run zero times, so a
+            // on the guaranteed first iteration — and only when no `break`/`continue` bound to it can
+            // leave the body before that (a `continue` goes to the condition, which may be false):
+            // the statements up to the first diverging one must hold none (DO-WHILE-CONTINUE-TOTALITY;
+            // the statements after it are dead). A plain `while`/`for` body may run zero times, so a
             // diverging body alone does NOT make the loop diverge.
             Stmt::While {
                 cond,
@@ -34,7 +37,12 @@ impl Checker {
                 post_cond,
                 ..
             } => {
-                (*post_cond && self.block_terminates(body))
+                let first_pass_diverges = || {
+                    body.iter()
+                        .position(|s| self.stmt_terminates(s))
+                        .is_some_and(|k| !leaves_this_loop_body(&body[..=k]))
+                };
+                (*post_cond && first_pass_diverges())
                     || (is_true_lit(cond) && !breaks_this_loop(body))
             }
             Stmt::CFor { cond, body, .. } => {

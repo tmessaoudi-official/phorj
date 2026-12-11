@@ -197,3 +197,67 @@ fn void_statement_lambda_may_fall_off_end() {
     let src = "import Core.Output; function main() -> void { var f = function(int n) -> void { Output.printLine(\"{n}\"); }; }";
     assert!(errors_of(src).is_empty(), "{:?}", errors_of(src));
 }
+
+// DO-WHILE-CONTINUE-TOTALITY: a `do … while` diverges on its first iteration only when its body
+// diverges BEFORE any `continue`/`break` bound to it can leave the body. A `continue` jumps to the
+// condition (which may be false) and a `break` leaves the loop, so a `return` reached only after one
+// of them does not make the loop diverge.
+
+#[test]
+fn do_while_continue_before_return_still_needs_return() {
+    let bad = errors_of(
+        "function f(int n) -> int { mutable int i = n; \
+         do { i = i + 1; if (i > 0) { continue; } return 1; } while (false); } \
+         function main() -> void {}",
+    );
+    assert!(
+        bad.iter().any(|e| e.code == Some("E-MISSING-RETURN")),
+        "{bad:?}"
+    );
+}
+
+#[test]
+fn do_while_break_before_return_still_needs_return() {
+    let bad = errors_of(
+        "function g(int n) -> int { do { if (n > 0) { break; } return 1; } while (true); } \
+         function main() -> void {}",
+    );
+    assert!(
+        bad.iter().any(|e| e.code == Some("E-MISSING-RETURN")),
+        "{bad:?}"
+    );
+}
+
+#[test]
+fn do_while_whose_body_returns_first_is_total() {
+    // The first iteration always runs, so a body that returns on every path makes the loop total,
+    // even with a `break` an inner loop owns, and even when the condition could be false.
+    let src = "function f(bool c) -> int { do { while (c) { break; } return 1; } while (c); } \
+               function main() -> void {}";
+    assert!(errors_of(src).is_empty(), "{:?}", errors_of(src));
+}
+
+#[test]
+fn do_while_true_with_continue_is_total() {
+    // `continue` jumps to the always-true condition, so the loop never exits.
+    let src =
+        "function f(int n) -> int { do { if (n > 0) { continue; } return 1; } while (true); } \
+               function main() -> void {}";
+    assert!(errors_of(src).is_empty(), "{:?}", errors_of(src));
+}
+
+#[test]
+fn destructure_else_with_a_do_while_that_continues_falls_through() {
+    // The second consumer of the same predicate: the `else` must not fall through.
+    let bad = errors_of(
+        "function first(List<int> xs, int n) -> int { \
+         var [a, b] = xs else { do { if (n > 0) { continue; } return -1; } while (false); } \
+         return a + b; } \
+         function main() -> void {}",
+    );
+    assert!(
+        bad.iter()
+            .any(|e| e.code == Some("E-DESTRUCTURE-ELSE-FALLTHROUGH")),
+        "{bad:?}"
+    );
+}

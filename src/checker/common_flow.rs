@@ -32,36 +32,47 @@ pub(super) fn is_true_lit(e: &crate::ast::Expr) -> bool {
 /// The match is exhaustive on purpose (Invariant 3 / DEC-356): a new `Stmt` that can host a `break`
 /// must break this build rather than silently read as "no break here", which is what a catch-all did.
 pub(super) fn breaks_this_loop(stmts: &[crate::ast::Stmt]) -> bool {
+    loop_control_in(stmts, false)
+}
+
+/// Whether `stmts` can leave the current loop's body early: a `break` OR a `continue` bound to the
+/// current loop (same descent as [`breaks_this_loop`]). A `do … while` body that diverges only after
+/// such a statement does not make the loop diverge — a `continue` jumps to the condition, which may be
+/// false (DO-WHILE-CONTINUE-TOTALITY).
+pub(super) fn leaves_this_loop_body(stmts: &[crate::ast::Stmt]) -> bool {
+    loop_control_in(stmts, true)
+}
+
+/// The one exhaustive scan behind [`breaks_this_loop`] and [`leaves_this_loop_body`]; a `continue`
+/// counts only when `with_continue` is set.
+fn loop_control_in(stmts: &[crate::ast::Stmt], with_continue: bool) -> bool {
     use crate::ast::Stmt;
+    let scan = |b: &[Stmt]| loop_control_in(b, with_continue);
     stmts.iter().any(|s| match s {
         Stmt::Break(_) => true,
-        Stmt::Block(b, _) => breaks_this_loop(b),
+        Stmt::Continue(_) => with_continue,
+        Stmt::Block(b, _) => scan(b),
         // Not a loop — a `break` in the guarded body binds to the enclosing loop (DEC-364).
-        Stmt::Using { body, .. } => breaks_this_loop(body),
+        Stmt::Using { body, .. } => scan(body),
         Stmt::If {
             then_block,
             else_block,
             ..
-        } => {
-            breaks_this_loop(then_block)
-                || else_block.as_ref().is_some_and(|eb| breaks_this_loop(eb))
-        }
+        } => scan(then_block) || else_block.as_ref().is_some_and(|eb| scan(eb)),
         Stmt::Try {
             body,
             catches,
             finally_block,
             ..
         } => {
-            breaks_this_loop(body)
-                || catches.iter().any(|c| breaks_this_loop(&c.body))
-                || finally_block
-                    .as_ref()
-                    .is_some_and(|fb| breaks_this_loop(fb))
+            scan(body)
+                || catches.iter().any(|c| scan(&c.body))
+                || finally_block.as_ref().is_some_and(|fb| scan(fb))
         }
         Stmt::Destructure {
             else_block: Some(eb),
             ..
-        } => breaks_this_loop(eb),
+        } => scan(eb),
         // Nested loops own their `break`s; everything else cannot host one.
         Stmt::While { .. }
         | Stmt::CFor { .. }
@@ -74,8 +85,7 @@ pub(super) fn breaks_this_loop(stmts: &[crate::ast::Stmt]) -> bool {
         | Stmt::Return { .. }
         | Stmt::Expr(..)
         | Stmt::Discard(..)
-        | Stmt::Throw { .. }
-        | Stmt::Continue(_) => false,
+        | Stmt::Throw { .. } => false,
     })
 }
 

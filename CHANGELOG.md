@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a `do … while` that can `continue` or `break` before it returns needs a `return` after it
+
+`function f(int n): int { do { if (n > 0) { continue; } return 1; } while (false); }` type-checked, then returned
+nothing: the VM and the tree-walker gave `unit` to an `int` and faulted later, PHP failed with a `TypeError`. A
+`do … while` was read as never falling through when any statement of its body returned, although a `continue`
+(to the condition, which may be false) or a `break` before that statement leaves the loop. Only the statements up
+to the first one that returns or throws now count, and none of them may leave the loop; such a function now gets
+`E-MISSING-RETURN`, and a destructuring `else` holding such a loop `E-DESTRUCTURE-ELSE-FALLTHROUGH`.
+
 ### Added — `new Rng(seed)`: a seeded random generator of your own (DEC-656)
 
 `Core.Random`'s seeded draws shared one global generator, so a library that drew numbers moved the stream of
