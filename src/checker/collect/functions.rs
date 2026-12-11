@@ -1,6 +1,7 @@
 //! Collection pass — functions: signatures, param defaults, overload validation.
 
-use super::entry::{literal_ty, overloads_erase_alike};
+use super::entry::literal_ty;
+use super::erase::overloads_erase_alike;
 use super::*;
 
 impl Checker {

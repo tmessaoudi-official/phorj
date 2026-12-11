@@ -212,8 +212,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              to a dispatch the PHP backend can't resolve: the PHP leg would silently take the first\n\
              matching branch. An optional or union parameter (`f(string?)`) and a generic class's\n\
              type parameter (`m(T)`) can hold any of those types, so `f(decimal)` vs `f(string?)` and\n\
-             `m(T)` vs `m(decimal)` are refused too. Differentiate the overloads by another\n\
-             parameter, or merge them into one.\n"
+             `m(T)` vs `m(decimal)` are refused too. Every position is read: `f(decimal, Animal)` vs\n\
+             `f(string?, Dog)` is refused, since PHP's `instanceof Animal` also passes a `Dog`.\n\
+             Differentiate the overloads by another parameter, or merge them into one.\n"
         }
         "E-OVERLOAD-GENERIC" => {
             "E-OVERLOAD-GENERIC — a generic function/method cannot be overloaded.\n\n\

@@ -3075,11 +3075,15 @@ Dynamic multiple dispatch over free functions and class methods ships and is byt
   (`ambiguous overloaded call to …`, byte-identical on both backends). A compile-time ambiguity check
   is a future refinement; identical signatures are already rejected at declaration
   (`E-OVERLOAD-DUPLICATE`).
-- **PHP-erasure overload collisions are REJECTED at declaration** (`E-OVERLOAD-ERASE`, 2026-06-27):
-  overloads that differ *only* by `string`-vs-`bytes`, or *only* among `List`/`Map`/`Set` (both erase
-  to PHP `string` / `array`), are caught at compile time rather than producing a transpile-only
-  divergence on an ambiguous call. Differentiate by another parameter or merge them. (The general
-  runtime-ambiguity case for distinguishable multi-arg sets is still a runtime fault — see above.)
+- **PHP-erasure overload collisions are REJECTED at declaration** (`E-OVERLOAD-ERASE`, 2026-06-27;
+  widened 2026-12-11, OPTIONAL-OVERLOAD-PHP-ORDER): a set is refused when the transpiled dispatcher's
+  test for one overload (`is_string` for `string`/`bytes`/`decimal`/`Html`/`Attr`, `is_array` for
+  `List`/`Map`/`Set`, `instanceof`, or `true` for an optional, union, tuple or type-parameter
+  position) can take a call the engines give to another, e.g. `f(decimal, Animal)` beside
+  `f(string?, Dog)`. Any two class types count as overlapping (the hierarchy is not known when the
+  rule runs), so `f(decimal, Cat)` beside `f(string?, Dog)` is refused although the classes are
+  unrelated. Differentiate by another parameter or merge them. (The general runtime-ambiguity case
+  for distinguishable multi-arg sets is still a runtime fault — see above.)
 - **Overload × intersection types**: the S5 `E-INTERSECT-SIG` agreement check uses the first overload
   as the representative when an intersection member's method is itself overloaded — a full
   overload-aware intersection check is a follow-up.

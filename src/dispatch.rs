@@ -177,3 +177,30 @@ pub fn select_overload(
         Err(SelectErr::Ambiguous)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn html_and_attr_dispatch_as_their_own_names_not_as_strings() {
+        // An `Html` value is a string at run time: a string kind would let a raw string reach an
+        // `Html` overload (HTML-OVERLOAD-NEVER-SELECTED keeps them unselected until they get a tag).
+        for name in ["Html", "Attr"] {
+            let ty = Type::Named {
+                name: name.to_string(),
+                args: Vec::new(),
+                span: crate::token::Span {
+                    start: 0,
+                    len: 0,
+                    line: 1,
+                    col: 1,
+                },
+            };
+            assert!(
+                matches!(param_kind(&ty), ParamKind::Named(n) if n == name),
+                "{name}"
+            );
+        }
+    }
+}

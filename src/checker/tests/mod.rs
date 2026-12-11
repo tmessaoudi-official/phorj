@@ -48,6 +48,7 @@ mod narrow_reassign;
 mod optionals;
 mod output_capture;
 mod overloading;
+mod overloading_erase;
 mod override_arity;
 mod parent_dispatch;
 mod pipes;

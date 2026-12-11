@@ -14,8 +14,8 @@ silently ran the `string` one. Each now dispatches on its own type. Because tran
 string, an overload set that puts it beside `string` or `bytes` at the same position is now refused with
 `E-OVERLOAD-ERASE`, as `string` beside `bytes` already was. The rule also covers a position that can hold such a
 value: an optional or union parameter (`f(string?)`, `f(string | int)`) and a generic class's type parameter
-(`m(T)`). So `f(bytes)` beside `f(string?)`, which the transpiled PHP resolved to the other overload, is refused
-too. An overload taking `Html` or `Attr` is still never selected (HTML-OVERLOAD-NEVER-SELECTED, open).
+(`m(T)`), and it reads every position, so `f(decimal, Animal)` beside `f(string?, Dog)` is refused as well. So
+`f(bytes)` beside `f(string?)`, which the transpiled PHP resolved to the other overload, is refused too. An overload taking `Html` or `Attr` is still never selected (HTML-OVERLOAD-NEVER-SELECTED, open).
 
 ### Fixed — `Date.parse` and `Instant.parse` return null for a day the month does not have
 

@@ -9,6 +9,7 @@ mod conformance;
 mod consts;
 mod entry;
 mod enums;
+mod erase;
 mod functions;
 mod inherit;
 mod interfaces;
