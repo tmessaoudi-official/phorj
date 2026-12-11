@@ -218,14 +218,20 @@ pub(super) fn emit_call_to(
     // value the VM never produced, and the callee starts with its own clear sticky, so it would
     // run on it (an unbounded loop where the VM faults: JIT-CALL-BEFORE-STICKY-CHECK, deep review
     // 2026-12-09). T-13: sticky is checked at every back-edge, every Return AND every call. Every
-    // user-function call (Call, CallValue, CallMethod, the HOF per-element calls) comes here.
-    if let Some(sv) = ec.sticky {
-        let s = b.use_var(sv);
-        ec.fault_if(b, s, 5);
-    }
+    // user-function call (Call, CallValue, CallMethod, the HOF per-element calls) comes here. It
+    // shares the depth guard's branch (both redo on the VM with code 5), so a call still pays one
+    // branch: a separate one cost ~3% on recursive fib(36).
     let dmax = b.ins().iconst(types::I64, MAX_CALL_DEPTH as i64);
     let too_deep = b.ins().icmp(IntCC::SignedGreaterThanOrEqual, depth, dmax);
-    ec.fault_if(b, too_deep, 5); // ovf-spec: stack-overflow → redo on VM (code 5)
+    match ec.sticky {
+        Some(sv) => {
+            let s = b.use_var(sv);
+            let deep = b.ins().uextend(types::I64, too_deep);
+            let redo = b.ins().bor(s, deep);
+            ec.fault_if(b, redo, 5); // pending overflow or stack overflow → redo on VM (code 5)
+        }
+        None => ec.fault_if(b, too_deep, 5), // ovf-spec: stack-overflow → redo on VM (code 5)
+    }
     let d1 = b.ins().iadd_imm_s(depth, 1);
     let mut call_args: Vec<ClValue> = Vec::with_capacity(cargs.len() + 2);
     call_args.push(ctx);
