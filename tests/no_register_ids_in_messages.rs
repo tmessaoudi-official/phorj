@@ -117,10 +117,17 @@ fn is_internal(src: &str, off: usize) -> bool {
         from += 1;
     }
     let lead = &src[from..off];
-    ["unreachable!", "panic!", "assert", ".expect"]
-        .iter()
-        .filter_map(|m| lead.rfind(m).map(|k| &lead[k..]))
-        .any(|tail| !tail.contains([';', '{', '}']))
+    [
+        "unreachable!",
+        "panic!",
+        "assert!",
+        "assert_eq!",
+        "assert_ne!",
+        ".expect(",
+    ]
+    .iter()
+    .filter_map(|m| lead.rfind(m).map(|k| &lead[k..]))
+    .any(|tail| !tail.contains([';', '{', '}']))
 }
 
 #[test]

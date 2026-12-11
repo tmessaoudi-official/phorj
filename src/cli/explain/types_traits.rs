@@ -176,14 +176,14 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              Construction of a generic class infers its type arguments FROM the constructor call's\n\
              arguments, and the default fill runs before that inference — a defaulted (omittable)\n\
              argument could leave a type parameter unconstrained. Drop the default or use a static\n\
-             factory on the generic class. (A documented deferral — the fill covers non-generic\n\
-             classes; the generic case needs fill-aware inference.)\n"
+             factory on the generic class. The fill covers the constructors of non-generic classes\n\
+             only; a generic class needs inference that accounts for the fill, not built yet.\n"
         }
         "E-DEFAULT-PARAM-CONTEXT" => {
-            "E-DEFAULT-PARAM-CONTEXT — a default value on a method/constructor parameter.\n\n\
-             Default parameter values are supported on **free functions** in v1; methods and\n\
-             constructors are a documented follow-up (the call-fill pass resolves free/native calls,\n\
-             not method dispatch). Drop the default, or overload / call with all arguments explicitly.\n"
+            "E-DEFAULT-PARAM-CONTEXT — a null-safe call omits a defaulted argument.\n\n\
+             Functions, methods and constructors may declare trailing default values, and a call that\n\
+             omits them gets them filled in. A null-safe call `c?.m()` is the one call form the fill\n\
+             does not cover yet: pass every argument explicitly there (`c?.m(1)`).\n"
         }
         "E-IFACE-IMPL" => {
             "E-IFACE-IMPL — a name in `implements`/`extends` is not an interface.\n\n\
