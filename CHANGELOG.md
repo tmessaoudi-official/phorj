@@ -15,7 +15,7 @@ before `B`'s forward sets `a`. The same held for a class's own forwarding constr
 that replaces one with a promoted parameter an inherited initializer reads, and for a named-ancestor
 forward. `phg check` and the editors now reject each as `E-INIT-READ-BEFORE-SET`, naming the class whose
 construction fails, with a `phg explain` entry (DEC-587; the name, DEC-610). The check replays each
-construction on the constructor lowering's own facts, so it agrees with what runs; a read through a
+construction on the constructor lowering's own facts; it judges a read wherever it may run, so a read on a branch that never runs is rejected too (DEC-637, PENDING); a read through a
 method stays a run-time fault, and after `this` escapes (`this.helper()`, or a property hook running)
 a `mutable` field counts as set. Tests: `checker::tests::init_read_order` (9 rejecting tests, each shape faulting before the change; 11
 keeping tests, 14 shapes, among them an escape in a forward's argument and three hooks that set a field) and `tests/init_read_order_project.rs` (a parent in another package).
