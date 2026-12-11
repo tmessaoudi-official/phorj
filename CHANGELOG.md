@@ -6,7 +6,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
-### Fixed — `phg format` and `phg lift` write invisible characters as `\u{…}`, never raw
+### Fixed — `phg format` and `phg lift` write invisible characters in a string literal as `\u{…}`
 
 `phg format` turned every `\u{HEX}` escape in a string literal into the character itself, so
 `"z\u{200B}w\u{202E}x"` was rewritten with an invisible zero-width space and a raw right-to-left override:
