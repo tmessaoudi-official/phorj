@@ -1,0 +1,80 @@
+# Deep review — the six gaps no earlier review closed (2026-12-09)
+
+Ordered by the developer on 2026-12-09, after the HTTP bench's cloud work ("Option 4 and then option 1 ! and i need
+to be sure that we already covered the rest with what was added !"): first the HTTP bench, then a review of
+everything the earlier reviews never did, with severities, percentages and a recommendation for each finding; plus a
+proof that what the July–November reviews covered still covers every feature added since. The request in the
+developer's words: review all of Phorj's syntax, its parity with PHP and with newer features of other modern
+languages, "challenge everything that defies best practices or software engineering craftsmanship and all domain
+expertise and even my old decisions", in every domain (syntax, speed, security, and more), as percentages.
+
+This file tracks the work and holds no rulings. A finding that needs a language or design decision becomes a PENDING
+row in the decision register (Invariant 15) and a question at the check-in; a defect enters the defect queue of
+`docs/plans/SLICE-STATE.md` with its proposed grade (north-star rule 1). Raw reports stay out of this public
+repository, in `var/claude/deep-review/` (git-ignored) and the project memory, because the security leg may name an
+open exposure: only findings that drive work are restated in the repository.
+
+## What earlier reviews did, and what they never did
+
+Done before (their reports are the baseline, not repeated): the 2026-07-16 full reopen audit, the 2026-07-25 global
+review and completeness register, the 2026-07-28 consistency audit, the `docs/research/full-audit/raw/` set (A–Q:
+craftsmanship, modularity, decisions, PHP surface, Phorj surface, cross-language, gap matrix, ...), the 2026-11-17
+Phorj-vs-PHP verdict, the 2026-12-08 launch review (language surface, engineering structure, external research).
+
+Never done (the six gaps, as told to the developer on 2026-12-09):
+
+| # | Gap | Leg |
+|---|-----|-----|
+| G1 | The ruled decisions re-challenged as a body (each was ruled alone; none was re-judged against the others or against current best practice) | rulings |
+| G2 | A fresh comparison with modern languages (the cross-language file F dates from July; 2026 releases of PHP, Kotlin, Swift, TypeScript, Rust, Go, C# moved) | languages |
+| G3 | Measured performance, memory and startup on every axis, not the microbench alone (axes 6 and 7 have no checker) | measure |
+| G4 | Security: a threat model of every surface, and fuzzing (axis 3 owes it) | security |
+| G5 | A full read of `src/` (208k lines, 926 files on 2026-12-09); every earlier review sampled | source |
+| G6 | The parity percentage re-tallied from the gap matrix by script, not by hand (axis 9) | parity |
+
+Plus C0, the coverage proof: every feature landed since each earlier review, mapped to the review that covered it or
+marked uncovered (and then reviewed here).
+
+## Legs and waves
+
+At most five agents at a time. Every agent is read-only on the repository (no cargo, docker or git writes; it writes
+only `var/claude/deep-review/raw/<leg>.md`), reads `.claude/skills/phg-lenses/SKILL.md` and its one domain pack
+first, is handed the known lists (the SLICE-STATE defect queue, `KNOWN_ISSUES.md`, the PENDING register rows) so it
+does not re-find them, and returns a summary of about 2 KB.
+
+| Wave | Legs |
+|---|---|
+| 0 | C0 coverage proof, alone (a pilot: proves an agent can write its report; its uncovered-feature list goes into every later brief) |
+| 1 | G1a the register index (id, status, area, supersession) · G2 languages (2026 release facts fetched, not recalled) · G4 security threat model · G6 parity re-tally (its script under `var/`) |
+| 1b | G1b the ruled decisions challenged by area, in shards from the G1a index; a re-opened ruling cites its row and says what changed |
+| 2+ | G5 source read in shards of about 10k lines, built by script from the tracked `src/*.rs` files (tests counted apart); each agent returns a per-file ledger of the lines it read; the ledgers are diffed against the file list, and any file missing from them is reported unread |
+| any | G3 measurement, run in this session when no gate is running (startup, memory, the microbench); cloud numbers graded indicative, the verdict OWED to a PC run (DEC-597) |
+| last | Synthesis: one scorecard per domain, each percentage with its numerator and denominator (or labelled Speculative), severities P0-P3, the recommendation and whether it is already done or how to do it |
+
+**Verification.** An agent's finding is a lead. Each carries `file:line` and a repro; every proposed P0 or P1 is
+reproduced in this session on all three legs before it enters the defect queue, and is otherwise filed as an
+unreproduced suspect. The scorecard states the coverage achieved (files and lines read, rulings challenged), never
+"100 % confidence".
+
+## Output
+
+- `var/claude/deep-review/SCORECARD.md` (private) and a short public summary in this file when the review closes.
+- Findings filed: defects in the SLICE-STATE defect queue (proposed grade), questions as PENDING register rows, known
+  limitations in `KNOWN_ISSUES.md`.
+- The check-in asks the developer the questions, recommended option first.
+
+## Status
+
+| Leg | Status |
+|---|---|
+| C0 | queued |
+| G1 | queued |
+| G2 | queued |
+| G3 | queued |
+| G4 | queued |
+| G5 | queued |
+| G6 | queued |
+| Synthesis | queued |
+
+## Decisions Log
+- [2026-12-09 09:31] ASSUMED (review): Review agents run on the session's model (no override table here: bin/model-override.sh edits PC-only files), general-purpose type so each can write its raw report to disk, at most five at a time — because the developer asked for expert depth and 100 % confidence, and Explore agents cannot write (a large returned report would saturate this session). Alternatives: Explore agents returning text; a cheaper model for the source-read waves.
