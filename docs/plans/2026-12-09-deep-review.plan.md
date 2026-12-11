@@ -67,10 +67,10 @@ unreproduced suspect. The scorecard states the coverage achieved (files and line
 
 | Leg | Status |
 |---|---|
-| C0 | queued |
+| C0 | running (pilot agent) |
 | G1 | queued |
 | G2 | queued |
-| G3 | queued |
+| G3 | measured, indicative (cloud): 42/60 micro pairs win, median 1.95; 13 carried `_owed` losses reproduce; setintersection is a new loss vs the 8.6 oracle (comparator change); peak RSS ~0.83 of php's; cold start ~1.4x php; every verdict OWED to the PC. Raw report git-ignored (`var/claude/deep-review/raw/G3-findings.md`) |
 | G4 | queued |
 | G5 | queued |
 | G6 | queued |
