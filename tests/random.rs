@@ -149,14 +149,23 @@ fn int_between_over_more_than_half_the_int_range_is_uniform_on_every_leg() {
             "    Output.printLine(\"{{Random.intBetween({MIN}, {MAX})}}\");\n"
         ));
     }
-    body.push_str(&format!(
-        "    Output.printLine(\"{{Random.intBetween(-1, {MAX})}}\");\n"
-    ));
+    // Each of these rejects about half its raw steps, so the redraw loop runs (a leg that accepted
+    // the first step, or drew a different number of them, shows up here or in the d6).
+    for _ in 0..8 {
+        body.push_str(&format!(
+            "    Output.printLine(\"{{Random.intBetween(-1, {MAX})}}\");\n"
+        ));
+    }
+    for _ in 0..8 {
+        body.push_str(&format!(
+            "    Output.printLine(\"{{Random.intBetween({MIN}, 0)}}\");\n"
+        ));
+    }
     body.push_str("    Output.printLine(\"{Random.intBetween(1, 6)}\");\n");
     let src = seeded(&body);
     let out = cmd_treewalk(&src).expect("tree-walker runs");
     let vals: Vec<i64> = out.lines().map(|l| l.parse().expect("an int")).collect();
-    assert_eq!(vals.len(), 14);
+    assert_eq!(vals.len(), 29);
     let full = &vals[..12];
     assert!(
         full.iter().any(|v| *v < 0),
@@ -166,8 +175,13 @@ fn int_between_over_more_than_half_the_int_range_is_uniform_on_every_leg() {
         full.iter().any(|v| *v > 0),
         "a full-range draw is positive: {full:?}"
     );
-    assert!(vals[12] >= -1, "[-1, MAX] draw {} out of range", vals[12]);
-    assert!((1..=6).contains(&vals[13]), "d6 {} out of range", vals[13]);
+    for v in &vals[12..20] {
+        assert!(*v >= -1, "[-1, MAX] draw {v} out of range");
+    }
+    for v in &vals[20..28] {
+        assert!(*v <= 0, "[MIN, 0] draw {v} out of range");
+    }
+    assert!((1..=6).contains(&vals[28]), "d6 {} out of range", vals[28]);
     three_legs(&src, &out, "wide");
 }
 
@@ -209,4 +223,16 @@ fn int_between_with_hi_below_lo_faults_with_the_same_message_on_every_leg() {
         );
         assert!(all.contains(msg), "php fault message: {all}");
     }
+}
+
+/// `nextInt` and `nextFloat` print the same on every leg (no test had run their PHP twins).
+#[test]
+fn next_int_and_next_float_agree_on_every_leg() {
+    let _g = RNG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let src = seeded(
+        "    Output.printLine(\"{Random.nextInt()} {Random.nextInt()}\");\n    Output.printLine(\"{Random.nextFloat()} {Random.nextFloat()} {Random.nextFloat()}\");\n",
+    );
+    let out = cmd_treewalk(&src).expect("tree-walker runs");
+    assert_eq!(out.lines().count(), 2);
+    three_legs(&src, &out, "next");
 }
