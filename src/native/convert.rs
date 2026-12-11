@@ -10,8 +10,8 @@ use crate::value::Value;
 
 /// `Convert.toString(T) -> string` — generic, runtime-dispatched, reusing `Value::as_display` (the
 /// same rendering as string interpolation / the PHP `__phorj_str` helper): bool → `true`/`false`,
-/// float → shortest-round-trip, int/string verbatim. Byte-identity contract is the scalar types; a
-/// composite value (list/map/instance) is not displayable → a clean fault (documented edge).
+/// float → shortest-round-trip, int/string verbatim. The checker admits only primitives here (a
+/// `#[ToString]` class is rewritten to its method first), so the fault arm below is a backstop.
 fn convert_to_string(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [v] => v

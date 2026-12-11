@@ -13149,8 +13149,8 @@ import Core.Conversion;
 import Core.Conversion.toString;
 class Bar { #[ToString] function show(): string { return \"bar\"; } }
 #[Entry(kind: EntryKind.Cli)]
-function main(): void { Bar b = new Bar(); Output.printLine(toString(b) + Conversion.toString(b) + \"{b}\"); }",
-        "barbarbar\n",
+function main(): void { Bar b = new Bar(); Output.printLine(toString(b) + Conversion.toString(b) + \"{b}\" + (b |> toString) + (b |> Conversion.toString(%))); }",
+        "barbarbarbarbar\n",
         "tostring_class_every_route",
     );
     agree_out_php(
