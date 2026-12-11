@@ -484,14 +484,17 @@ impl Checker {
     /// WIDER side is the type: with narrowed arms (DEC-535) `if (x is int) { x } else { x }` has an
     /// `int` then-arm and an `int | string` else-arm, and is an `int | string`; a `Kid` arm and a
     /// `Par` arm (`Kid extends Par`) are a `Par` (ARM-JOIN-NARROW: a `match` or literal kept its first
-    /// type, so it held a `Par` typed `Kid`).
+    /// type, so it held a `Par` typed `Kid`). A wildcard argument takes the other side's
+    /// (`fill_wildcards`: `None()` and `Some("x")` are an `Opt<string>`, not an `Opt<?>`).
     pub(in crate::checker) fn wider_of(&self, first: Ty, next: Ty) -> Ty {
         if matches!(first, Ty::Error | Ty::Never) {
             next
-        } else if matches!(next, Ty::Error | Ty::Never) || self.ty_assignable(&next, &first) {
+        } else if matches!(next, Ty::Error | Ty::Never) {
             first
+        } else if self.ty_assignable(&next, &first) {
+            super::calls::fill_wildcards(first, &next)
         } else {
-            next
+            super::calls::fill_wildcards(next, &first)
         }
     }
 }

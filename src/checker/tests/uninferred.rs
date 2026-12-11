@@ -10,7 +10,11 @@ const DECLS: &str =
                      class Box<T> { constructor(public T v) {} } \
                      enum Opt<T> { Some(T v), None() } \
                      function wrap<T>(T x): T { return x; } \
-                     function takeInt(Bag<int> b): int { return b.n; }";
+                     function takeInt(Bag<int> b): int { return b.n; } \
+                     function pick<T>(T a, T b): T { return b; } \
+                     function maybe<T>(T x): T? { return x; } \
+                     class Cell<T> { constructor(public mutable T v) {} \
+                     function swap(T x): T { this.v = x; return x; } }";
 
 const CODE: &str = "E-GENERIC-UNINFERRED";
 
@@ -102,4 +106,44 @@ fn a_var_cannot_take_a_type_nothing_names() {
 fn an_earlier_error_is_not_reported_again() {
     let c = codes("function main(): void { var a = new Box(missing); var b = a; }");
     assert_eq!(c.len(), 1, "expected only the unknown name, got {c:?}");
+}
+
+#[test]
+fn a_merge_takes_the_concrete_argument_not_the_wildcard() {
+    // Each merged an `Opt<?>` with an `Opt<string>` and kept the wildcard, which then bound to
+    // `Opt<int>`: the `string` reached `v + 1` and the legs split.
+    for body in [
+        "function main(): void { int k = 2; Opt<int> q = match (k) { 1 => new None(), default => new Some(\"x\"), }; }",
+        "function main(): void { int k = 2; Opt<int> q = match (k) { 1 => new Some(\"x\"), default => new None(), }; }",
+        "function main(): void { bool c = true; Opt<int> q = if (c) { new None() } else { new Some(\"x\") }; }",
+        "function main(): void { Opt<int> q = [new None(), new Some(\"x\")][1]; }",
+        "function main(): void { Map<string, Opt<int>> m = [\"a\" => new None(), \"b\" => new Some(\"x\")]; }",
+        "function main(): void { Opt<int> q = pick(new None(), new Some(\"x\")); }",
+        // the wildcard under an optional, merged with an optional and with a plain value
+        "function main(): void { Opt<int>? q = [maybe(new None()), maybe(new Some(\"x\"))][0]; }",
+        "function main(): void { Opt<int>? q = [maybe(new None()), new Some(\"x\")][0]; }",
+    ] {
+        let c = codes(body);
+        assert!(
+            c.iter().any(|(_, m)| m.contains("Opt<string>")),
+            "expected the `Opt<string>` mismatch for {body:?}, got {c:?}"
+        );
+    }
+    // a class instantiated at a type holding a wildcard is as un-inferred as a missing argument
+    let body = "function main(): void { Opt<int> q = new Cell(new None()).swap(new Some(\"x\")); }";
+    assert!(
+        refused(body),
+        "expected {CODE} for {body:?}, got {:?}",
+        codes(body)
+    );
+    for body in [
+        "function main(): void { int k = 2; Opt<int> q = match (k) { 1 => new None(), default => new Some(2), }; }",
+        "function main(): void { Opt<int> q = [new None(), new Some(2)][1]; }",
+        "function main(): void { Opt<int> q = pick(new None(), new Some(2)); }",
+        "function main(): void { var q = pick(new Some(2), new None()); }",
+        "function main(): void { Cell<Opt<int>> c = new Cell(new None()); Opt<int> q = c.swap(new Some(2)); }",
+    ] {
+        let c = codes(body);
+        assert!(c.is_empty(), "expected clean for {body:?}, got {c:?}");
+    }
 }

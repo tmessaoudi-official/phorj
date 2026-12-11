@@ -130,7 +130,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              value goes: `Bag<int> b = new Bag();`, a `return` in a function returning `Bag<int>`, an\n\
              argument for a `Bag<int>` parameter, a field or an assignment target of that type.\n\
              Anywhere else it is refused: an instance that no type pins down could be used as a\n\
-             `Bag<int>` and a `Bag<float>` at once. Likewise a `var` cannot take such an argument where\n\
+             `Bag<int>` and a `Bag<float>` at once. An argument the constructor's arguments only partly\n\
+             name counts too: `new Cell(new None())` is a `Cell<Option<?>>` until the declared type\n\
+             fills the `?`. Likewise a `var` cannot take such an argument where\n\
              it could later hold another type: a `mutable var o = new None();`, or a list of them\n\
              (`var xs = [new None()];`). Write the type: `mutable Option<int> o = new None();`.\n"
         }

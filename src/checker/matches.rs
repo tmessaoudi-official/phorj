@@ -127,8 +127,10 @@ impl Checker {
             match &result {
                 None | Some(Ty::Never) => result = Some(body_ty), // `never` (DEC-532) is the bottom
                 // ARM-JOIN-NARROW: arms that share one type join to the wider (`wider_of`).
-                Some(first) if self.ty_assignable(&body_ty, first) => {}
-                Some(first) if self.ty_assignable(first, &body_ty) => {
+                Some(first)
+                    if self.ty_assignable(&body_ty, first)
+                        || self.ty_assignable(first, &body_ty) =>
+                {
                     result = Some(self.wider_of(first.clone(), body_ty))
                 }
                 Some(first) => {

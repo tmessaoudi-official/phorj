@@ -59,15 +59,16 @@ impl Checker {
     }
 
     /// The type arguments of a generic class construction: each one the constructor arguments
-    /// inferred (`theta`), else the one the expected type names, else refused. An argument that
-    /// failed to check (`ats` holds the poison type) binds nothing, so the refusal stays silent
-    /// then: that error is already reported.
+    /// inferred (`theta`), with any wildcard in it filled from the expected type, else the one the
+    /// expected type names, else refused. `new Cell(new None())` infers `Cell<Opt<?>>`: the `?` is
+    /// as un-inferred as a parameter nothing mentions. When checking the arguments reported an
+    /// error (`failed`), the refusal stays silent: that error already refuses the program.
     pub(in crate::checker) fn class_inst_args(
         &mut self,
         name: &str,
         type_params: &[String],
         theta: &HashMap<String, Ty>,
-        ats: &[Ty],
+        failed: bool,
         span: Span,
     ) -> Vec<Ty> {
         let expected = match &self.ctor_expected {
@@ -78,20 +79,24 @@ impl Checker {
         let args = type_params
             .iter()
             .enumerate()
-            .map(|(i, p)| match (theta.get(p), &expected) {
-                (Some(t), _) => t.clone(),
-                (None, Some(from)) => from[i].clone(),
-                (None, None) => {
+            .map(|(i, p)| {
+                let t = match (theta.get(p), &expected) {
+                    (Some(t), Some(from)) => fill_wildcards(t.clone(), &from[i]),
+                    (Some(t), None) => t.clone(),
+                    (None, Some(from)) => from[i].clone(),
+                    (None, None) => Ty::Error,
+                };
+                if matches!(t, Ty::Error) || holds_wildcard_arg(&t) {
                     missing.push(p.as_str());
-                    Ty::Error
                 }
+                t
             })
             .collect();
-        if !missing.is_empty() && !ats.contains(&Ty::Error) {
+        if !missing.is_empty() && !failed {
             self.err_coded(
                 span,
                 format!(
-                    "cannot infer `{}` of `{name}`: the constructor's arguments do not mention it",
+                    "cannot infer `{}` of `{name}`: the constructor's arguments do not name it",
                     missing.join("`, `")
                 ),
                 "E-GENERIC-UNINFERRED",
@@ -157,6 +162,34 @@ fn expected_args(t: &Ty, name: &str, n: usize) -> Option<Vec<Ty>> {
         Ty::Optional(inner) => expected_args(inner, name, n),
         Ty::Named(m, args) if m == name && args.len() == n => Some(args.clone()),
         _ => None,
+    }
+}
+
+/// `a` with each wildcard argument replaced by the argument `b` has in the same place, where the
+/// two share a shape (`Opt<?>` and `Opt<string>` give `Opt<string>`). Used wherever two types that
+/// accept each other merge, so a wildcard never absorbs the concrete side: `assignable_with` binds a
+/// wildcard to anything, so keeping it would let a later `Opt<int>` take the `Opt<string>`.
+pub(in crate::checker) fn fill_wildcards(a: Ty, b: &Ty) -> Ty {
+    let fill = |x: Ty, y: &Ty| match x {
+        Ty::Error => y.clone(),
+        x => fill_wildcards(x, y),
+    };
+    let fill_all =
+        |xs: Vec<Ty>, ys: &[Ty]| xs.into_iter().zip(ys).map(|(x, y)| fill(x, y)).collect();
+    match (a, b) {
+        (Ty::Named(n, xs), Ty::Named(m, ys)) if n == *m && xs.len() == ys.len() => {
+            Ty::Named(n, fill_all(xs, ys))
+        }
+        (Ty::Tuple(xs, l), Ty::Tuple(ys, _)) if xs.len() == ys.len() => {
+            Ty::Tuple(fill_all(xs, ys), l)
+        }
+        (Ty::List(x), Ty::List(y)) => Ty::List(Box::new(fill(*x, y))),
+        (Ty::Set(x), Ty::Set(y)) => Ty::Set(Box::new(fill(*x, y))),
+        (Ty::FixedList(x, n), Ty::FixedList(y, _)) => Ty::FixedList(Box::new(fill(*x, y)), n),
+        (Ty::Map(k, v), Ty::Map(k2, v2)) => Ty::Map(Box::new(fill(*k, k2)), Box::new(fill(*v, v2))),
+        (Ty::Optional(x), Ty::Optional(y)) => Ty::Optional(Box::new(fill(*x, y))),
+        (Ty::Optional(x), y) => Ty::Optional(Box::new(fill(*x, y))),
+        (a, _) => a,
     }
 }
 

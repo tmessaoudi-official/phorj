@@ -158,7 +158,7 @@ impl Checker {
                 ));
             }
             let mut theta: HashMap<String, Ty> = HashMap::new();
-            let mut ok = true;
+            let (mut ok, errs) = (true, self.errors.len());
             let mut ats = Vec::with_capacity(args.len());
             for (param, arg) in ctor.iter().zip(args) {
                 let at = self.check_arg(arg, param);
@@ -177,7 +177,8 @@ impl Checker {
                     format!("`{name}` constructor expects `{want}`, found `{at}`")
                 });
             }
-            let inst_args = self.class_inst_args(name, &type_params, &theta, &ats, span);
+            let failed = self.errors.len() > errs;
+            let inst_args = self.class_inst_args(name, &type_params, &theta, failed, span);
             return Some(Ty::Named(name.to_string(), inst_args));
         }
         None

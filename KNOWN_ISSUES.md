@@ -3588,7 +3588,9 @@ type argument (`instanceof Box<int>` ≡ `instanceof Box`). These refinements ar
   comparison) from a true subtype edge, so the reflexive-name short-circuit no longer smuggles a
   mismatched type argument through. An enum variant's un-inferred type arg (`new None()` ⇒
   `Option<Error>`) still binds via the per-arg `Ty::Error` wildcard (harmless: the value never
-  changes and holds no value of the missing argument), but a `var` cannot take one where it could
+  changes and holds no value of the missing argument); where two types merge (`match` arms, `if`
+  branches, literal elements, a generic binding) the wildcard takes the other side's argument, so
+  `None()` and `Some("x")` are an `Option<string>`; a `var` cannot take one where it could
   later hold another type: `mutable var o = new None();` and `var xs = [new None()];` are
   `E-GENERIC-UNINFERRED`; and a class construction never leaves one. (A nested un-inferred placeholder under another generic
   head — e.g. `Box<Option<Error>> -> Box<Option<int>>` — is conservatively rejected rather than bound;

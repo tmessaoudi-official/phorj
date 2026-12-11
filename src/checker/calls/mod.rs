@@ -25,3 +25,4 @@ mod visibility;
 
 pub(super) use self::overloads::MethodSig;
 use self::ufcs::UfcsNav;
+pub(in crate::checker) use self::uninferred::{fill_wildcards, holds_wildcard_arg};

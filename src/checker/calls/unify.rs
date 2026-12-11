@@ -28,7 +28,14 @@ impl Checker {
                     theta.insert(p.clone(), a.clone());
                     true
                 }
-                Some(bound) => self.ty_assignable(a, bound) || self.ty_assignable(bound, a),
+                Some(bound) => {
+                    let ok = self.ty_assignable(a, bound) || self.ty_assignable(bound, a);
+                    if ok && holds_wildcard_arg(bound) {
+                        let filled = fill_wildcards(bound.clone(), a);
+                        theta.insert(p.clone(), filled);
+                    }
+                    ok
+                }
             },
             (Ty::List(d), Ty::List(a)) | (Ty::Set(d), Ty::Set(a)) => self.unify(d, a, theta),
             (Ty::Optional(d), Ty::Optional(a)) => self.unify(d, a, theta),
