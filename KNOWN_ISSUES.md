@@ -1073,7 +1073,7 @@ is stderr-first). The `phg serve` → `run` role-mismatch switch prints the part
 interactive-terminal prompt, so no test reaches it. A fault inside `spawn` goes through `run_loop`'s error arm,
 which carries the output, but no test prints and then faults in a task.
 
-## LIBRARY-REACHES-MAIN — a library's bare call or template tag falls back to `Main`'s same-named function with no import (pending a ruling) {#library-reaches-main}
+## LIBRARY-REACHES-MAIN — a library's bare call or template tag falls back to `Main`'s same-named function with no import (ruled DEC-671: to be refused) {#library-reaches-main}
 
 Found at scout row 5h1's 6C (2026-09-14); it predates that row. Inside a library package, a bare
 call `mark(…)` or a tag `mark"…"` that names no function of the library's own package and no import
@@ -1091,8 +1091,8 @@ function badge(string name): string { return mark"badge {name}!"; }   // no impo
 `phg run` prints `badge (phorj)!` — `Main`'s tag — instead of failing [Verified 2026-09-14 on the
 release binary]. With `mark` removed from `Main` as well, the same file is `E-UNKNOWN-TAG`.
 `a_library_tag_declared_only_in_main_agrees_on_every_leg` (`tests/differential.rs`) pins leg agreement
-only, not that this is intended. Whether a library may reach `Main` at all is a design question for the
-developer; until ruled, no fix is attempted.
+only, not that this is intended. DEC-671 (2026-12-10) rules that a library may not reach `Main`: the bare form becomes `E-UNKNOWN-TAG` /
+`E-UNKNOWN-IDENT` at check; the fix is queued as LIBRARY-REACHES-MAIN (`docs/plans/SLICE-STATE.md`).
 
 ## UFCS-CROSS-PACKAGE — a method-style call reaches only the CURRENT package's free functions (deferred by DEC-527 to scout L7) {#ufcs-cross-package}
 
