@@ -2,7 +2,8 @@
 
 ## Status
 
-- State: IN PROGRESS (cloud branch `claude/festive-fermi-9tkgav`).
+- State: DONE except row 10's open half (cloud branch `claude/festive-fermi-9tkgav`; rows 6-10 in `a6d1094d`, rows
+  2-5 in `cc20b646`, both pushed with the full gate green).
 - Rows 1-10 BUILT 2026-12-10, two commits (docs, then disk); evidence per row:
   1. `cargo clean -p phorj`: 34 GB to 2.0 GB (31.8 GiB removed, dependencies kept).
   2-3. Measured with the same script before and after (`cargo clean -p phorj`, then pre-commit cold and after a
@@ -11,8 +12,8 @@
      `cargo run --profile test --all-features` and `nextest --all-features --no-run` compile nothing.
      `differential` 170 MB to 79 MB, `.debug_line` present.
   4. `scripts/target-cap.sh` + `scripts/test-target-cap.sh` (15 cases; four mutants red, restored byte-exact).
-     Default cap 20 GB: the steady state of a full cycle is recorded after the first pre-push under this
-     change.
+     Default cap 20 GB, kept: the first full gate under this change ended with `target/` at 10 GB (34 GB before
+     row 1), so the cap does not fire in a normal cycle.
   5. `.claude/rules/gate-mechanics.md` ("Disk: one feature set, line tables, a cap"), `CLAUDE.md`'s jit line.
   6. DEC-689; the readiness plan's State line.
   7. 41 CLOSED rows and the "Left the queue, FIXED" list moved verbatim to `docs/plans/DEFECTS-CLOSED.md`

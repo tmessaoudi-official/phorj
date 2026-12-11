@@ -178,7 +178,7 @@ impl Transpiler {
     /// A class with an empty constructor plan in an initializing hierarchy synthesizes a zero-arg
     /// `__construct` that runs its chain. Never for a trait body or a user trait, never over a declared
     /// or trait-composed constructor, and never when the plan takes arguments (an inherited constructor
-    /// already calls the dispatcher; a zero-arg one would override it: KNOWN_ISSUES INIT-CHAIN).
+    /// already calls the dispatcher; a zero-arg one would override it: INIT-CHAIN in `docs/KNOWN-ISSUES-FIXED.md`).
     pub(super) fn emit_init_only_construct(
         &mut self,
         c: &ClassDecl,
