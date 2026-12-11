@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a match binder that reuses a connection's name hydrates with its own naming
+
+Inside a lambda, a `match` arm may bind the name of the enclosing function's connection to another connection. When the
+outer one was built with a literal naming strategy (`new Connection(dsn, new Naming.SnakeToCamel())`), a `queryInto`
+through the arm's binder was compiled with that strategy instead of the binder's own, so it read the wrong columns
+(``no column `user_name` ``) on both native legs. A name bound by a match arm no longer carries a compile-time naming
+fact; the hydration dispatches on the connection the binder holds.
+
 ### Fixed — a generic method's or class's type-parameter bound is checked
 
 A `<T: Interface>` bound was enforced only when a generic free function was called directly. A generic method (instance, static, through `this`, `?.`, a turbofish, an intersection receiver or a defaulted parameter), a bounded free function called by UFCS (`x.f()`), the construction of a bounded generic class or enum, and a static of a bounded generic class all type-checked with a type that does not implement the bound, then failed at run time on every leg wherever the bound's method was called (`no method`, `Call to undefined method`, or a VM compile error). Each now reports `E-BOUND-NOT-SATISFIED` where the type argument is bound, as a free function's call does. A non-conforming type that is only written, never constructed, still checks: PENDING DEC-699.

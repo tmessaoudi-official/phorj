@@ -699,6 +699,45 @@ function loadExact(Connection db): List<U> throws DatabaseError {
 }
 
 #[test]
+fn db_naming_a_match_binder_is_not_the_outer_connection() {
+    // DB-NAMING-FACT-IGNORES-MATCH-BINDERS: inside a lambda, a match arm may bind the name of the
+    // function's literal-naming connection (`db`, SnakeToCamel) to ANOTHER connection (exact
+    // naming). The hydration through the binder must use the binder's naming: before the fix the
+    // desugar baked the outer SnakeToCamel and looked up `user_name`, a column this row lacks.
+    let src = r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.Database;
+import Core.Database.Connection;
+import Core.Database.Naming;
+import Core.Database.DatabaseError;
+class U { constructor(public string userName) {} }
+enum Holder { Has(Connection c) }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  try {
+    Connection db = new Connection("sqlite::memory:", new Naming.SnakeToCamel());
+    List<U> outer = db.prepare("SELECT 'snake' AS user_name").queryInto();
+    for (U u in outer) { Output.printLine(u.userName); }
+    Holder h = new Holder.Has(new Connection("sqlite::memory:"));
+    () -> () -> string pick = function(): () -> string {
+      return match (h) {
+        Has(db) => function(): string {
+          try {
+            List<U> us = db.prepare("SELECT 'exact' AS userName").queryInto();
+            return us[0].userName;
+          } catch (DatabaseError e) { return "x {e.message}"; }
+        }
+      };
+    };
+    () -> string load = pick();
+    Output.printLine(load());
+  } catch (DatabaseError e) { Output.printLine("x {e.message}"); }
+}
+"#;
+    both(src, "snake\nexact\n");
+}
+
+#[test]
 fn db_naming_unknown_variant_is_still_a_type_error() {
     // `new Naming.Bogus()` never becomes a silent runtime fallback — the construction itself is
     // rejected by the checker (no such variant on the injected enum).

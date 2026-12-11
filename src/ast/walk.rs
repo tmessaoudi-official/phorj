@@ -605,6 +605,13 @@ pub fn uses_concurrency(program: &Program) -> bool {
     any_expr(program, &|e| matches!(e, Expr::Spawn { .. }))
 }
 
+/// Every name a match-arm pattern binds, nested variant, type and struct patterns included.
+pub fn pattern_binders(pat: &Pattern) -> std::collections::HashSet<String> {
+    let mut names = std::collections::HashSet::new();
+    collect_pattern_bindings(pat, &mut names);
+    names
+}
+
 fn collect_pattern_bindings(pat: &Pattern, bound: &mut std::collections::HashSet<String>) {
     match pat {
         Pattern::Binding { name, .. } => {

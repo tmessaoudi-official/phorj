@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 /// and return the names PROVEN to hold a `Connection` with a compile-time-known naming strategy.
 /// The proof standard is deliberately brutal — a name qualifies only when EVERY binding of it in
 /// the whole function is the same immutable literal-strategy construction, and it is never
-/// reassigned, never a loop/catch/if-let/destructure binder, and never any function/lambda
+/// reassigned, never a loop/catch/if-let/destructure/match-arm binder, and never any function/lambda
 /// parameter. Anything else ⇒ absent ⇒ the (always-correct) runtime dispatch tier.
 pub(super) fn scan_naming_facts(params: &[Param], body: &[Stmt]) -> BTreeMap<String, Naming> {
     #[derive(Clone, Copy, PartialEq)]
@@ -44,6 +44,16 @@ pub(super) fn scan_naming_facts(params: &[Param], body: &[Stmt]) -> BTreeMap<Str
                 LambdaBody::Block(stmts) => scan_block(stmts, map),
             }
             return;
+        }
+        // A match arm binds names for its guard and body; one that reuses a connection's name
+        // (possible inside a lambda) holds another value, so the name loses its fact
+        // (DB-NAMING-FACT-IGNORES-MATCH-BINDERS).
+        if let Expr::Match { arms, .. } = e {
+            for arm in arms {
+                for b in crate::ast::pattern_binders(&arm.pattern) {
+                    merge(map, &b, Fact::Poison);
+                }
+            }
         }
         let mut work = Vec::new();
         crate::ast::push_subexprs(e, &mut work);
