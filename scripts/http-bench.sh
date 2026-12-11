@@ -15,7 +15,7 @@ cd "$root"
 ncpu="$(nproc)"
 half=$((ncpu / 2))
 if [[ $half -lt 1 ]]; then echo "http-bench: needs at least 2 CPUs (server and load apart)" >&2; exit 2; fi
-SERVERS="${SERVERS:-phorj go frankenphp fpm swoole}"
+SERVERS="${SERVERS:-phorj go frankenphp fpm swoole rust}"
 ROUTES="${ROUTES:-/plaintext /json /cpu?n=100 /db?id=4242}"
 WORKERS="${WORKERS:-$half}"
 SERVER_CPUS="${SERVER_CPUS:-0-$((half - 1))}"
@@ -35,7 +35,8 @@ port_of() {
     frankenphp) echo 18083 ;;
     fpm) echo 18084 ;;
     swoole) echo 18085 ;;
-    *) echo "http-bench: unknown server '$1' (known: phorj go frankenphp fpm swoole)" >&2; exit 2 ;;
+    rust) echo 18086 ;;
+    *) echo "http-bench: unknown server '$1' (known: phorj go frankenphp fpm swoole rust)" >&2; exit 2 ;;
   esac
 }
 for s in $SERVERS; do port_of "$s" >/dev/null; done

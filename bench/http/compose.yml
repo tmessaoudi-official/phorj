@@ -78,6 +78,18 @@ services:
       PHORJ_BENCH_DB: /app/bench/http/data/world.db
     command: ["php", "/app/bench/http/php/worker-swoole.php"]
 
+  # Tracked, not gating (DEC-635): hyper 1 on a tokio runtime of WORKERS threads.
+  rust:
+    <<: *server
+    build:
+      context: ./rust
+      secrets: [ccs_ca]
+    volumes:
+      - ./data:/data:ro
+    environment:
+      WORKERS: "${WORKERS:-4}"
+    command: ["/http-bench-rust", "127.0.0.1:18086", "/data/world.db"]
+
 secrets:
   # The cloud proxy's CA bundle (see go/Dockerfile); /dev/null on the PC, where CCS_EXTRA_CA_FILE is unset.
   ccs_ca:
