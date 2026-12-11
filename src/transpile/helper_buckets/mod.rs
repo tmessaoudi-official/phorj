@@ -36,7 +36,7 @@
 //! ## The count was wrong three times
 //!
 //! DEC-377 said **168**; DEC-412 corrected to **149 real**; the audited figure was **165**, and it is
-//! **198** as of LIST-CONTAINS-INSTANCES (`__phorj_search`: the list value searches compare instances field by field, decimals numerically and maps by membership, where PHP's strict `in_array`/`array_search` compares by identity, by bytes and by order); **197** as of FLOAT-POW-ZERO-NEGATIVE (`__phorj_float_pow`: float `**` and `Math.pow` of a zero base to a negative power return +-inf without PHP 8.4+'s deprecation notice); **196** as of R9-AE-1 (`__phorj_checked_pow`: `**` and `Math.integerPower` fault on a negative exponent and on overflow where PHP returns a float); **195** as of DEC-575 (row 4h added `__phorj_inits`, the per-class initializer-chain dispatcher: PHP has no field-initializer expressions and never chains constructors); **194** as of DEC-561 (DEC-560 added `__phorj_checked_rem` and `__phorj_substring`, DEC-561 `__phorj_verify_password`; DEC-557 reached 191; DEC-348 added six lock helpers, DEC-347 two streaming-lines helpers,
+//! **199** as of DEC-658 (`__phorj_proc_which`: PHP has no PATH lookup builtin); **198** as of LIST-CONTAINS-INSTANCES (`__phorj_search`: the list value searches compare instances field by field, decimals numerically and maps by membership, where PHP's strict `in_array`/`array_search` compares by identity, by bytes and by order); **197** as of FLOAT-POW-ZERO-NEGATIVE (`__phorj_float_pow`: float `**` and `Math.pow` of a zero base to a negative power return +-inf without PHP 8.4+'s deprecation notice); **196** as of R9-AE-1 (`__phorj_checked_pow`: `**` and `Math.integerPower` fault on a negative exponent and on overflow where PHP returns a float); **195** as of DEC-575 (row 4h added `__phorj_inits`, the per-class initializer-chain dispatcher: PHP has no field-initializer expressions and never chains constructors); **194** as of DEC-561 (DEC-560 added `__phorj_checked_rem` and `__phorj_substring`, DEC-561 `__phorj_verify_password`; DEC-557 reached 191; DEC-348 added six lock helpers, DEC-347 two streaming-lines helpers,
 //! DEC-494/496/487/489/472 the charset, accent-fold, sleep, word-wrap and process rows, DEC-554 the
 //! three typed-match helpers, DEC-557 the structural `__phorj_eq`). The number moves whenever a
 //! helper is added, which is fine; what must never drift again is the number stated here versus the
@@ -82,7 +82,7 @@
 //!   `__phorj_text_index_of` `__phorj_text_reverse` `__phorj_text_trim` `__phorj_text_trim_end`
 //!   `__phorj_text_trim_start` `__phorj_trunc` `__phorj_verify_password` `__phorj_wordwrap`
 //!
-//! ## Bucket 2 — no single-expression equivalent (120)
+//! ## Bucket 2 — no single-expression equivalent (121)
 //!
 //! Reason stated per family, as DEC-377 requires: `fs_*` `http_*` `db_*` `uri_*` need `try`/`catch` to
 //! turn an exception into a value, and `try` is not an expression in PHP · `regex_*` `log_*` need a
@@ -92,7 +92,8 @@
 //! evaluation-order semantics · `range` `number_format` `format` `clamp` `gcd` `lcm` `ini_*` `init_*`
 //! are multi-statement · `cs_*` `fold_accents` are TABLE-DRIVEN loops: `mb_convert_encoding` and
 //! `iconv` are ini extensions the transpile rules forbid, so DEC-494/496 hand-roll both legs from
-//! one table and the loop is not an expression.
+//! one table and the loop is not an expression · `proc_which` PHP has no PATH lookup builtin and the walk
+//! is a loop with an early return (DEC-658).
 //!
 //!   `__phorj_all` `__phorj_any` `__phorj_clamp` `__phorj_cs_decode`
 //!   `__phorj_cs_encode` `__phorj_cs_name` `__phorj_db_begin` `__phorj_db_classify`
@@ -115,7 +116,7 @@
 //!   `__phorj_log_rotate` `__phorj_log_write` `__phorj_map_remove` `__phorj_map_set`
 //!   `__phorj_max` `__phorj_max_by` `__phorj_min` `__phorj_min_by`
 //!   `__phorj_now_freeze` `__phorj_now_frozen` `__phorj_now_millis` `__phorj_now_unfreeze`
-//!   `__phorj_number_format` `__phorj_range` `__phorj_regex_check` `__phorj_regex_compile`
+//!   `__phorj_number_format` `__phorj_proc_which` `__phorj_range` `__phorj_regex_check` `__phorj_regex_compile`
 //!   `__phorj_regex_delim` `__phorj_regex_expand` `__phorj_regex_find` `__phorj_regex_find_all`
 //!   `__phorj_regex_find_all_groups` `__phorj_regex_find_groups` `__phorj_regex_linear_unsupported` `__phorj_regex_matches`
 //!   `__phorj_regex_pcre_divergent` `__phorj_regex_quote_meta` `__phorj_regex_replace` `__phorj_regex_replace_callback`
@@ -303,6 +304,9 @@ const HELPER_BUCKETS: &[(&str, u8)] = &[
     // all take a SHELL STRING, exactly the form the ruling refuses. Only `proc_open`'s ARRAY form
     // passes argv without a shell, and the timeout needs a poll loop that drains both pipes.
     ("__phorj_proc_run", 1),
+    // DEC-658 — `Process.which`. Bucket 2 (no single-expression equivalent): PHP has no PATH
+    // lookup builtin, and the walk is a loop over the entries with an early return.
+    ("__phorj_proc_which", 2),
     ("__phorj_range", 2),
     ("__phorj_reflect_of", 1),
     ("__phorj_regex_check", 2),

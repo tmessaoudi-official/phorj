@@ -19,6 +19,10 @@ package Main;
 // Output is bounded the same way (DEC-654): stdout and stderr are each held up to
 // `ProcessOptions.maxOutput` bytes, 64 MiB by default, and a child that writes more is killed and the
 // call faults. A cut-off result would read as a program that printed less. `maxOutput: 0` = no bound.
+//
+// `Process.which(name)` (DEC-658) asks whether a program is there BEFORE running it: the absolute
+// path a PATH lookup finds, or `null`. It starts no process. A name holding `/` is not a command
+// name and gives `null`; PATH entries that are not absolute (the empty entry, `.`) are skipped.
 import Core.Output;
 import Core.List;
 import Core.Process;
@@ -56,4 +60,10 @@ function main(): void {
     // in a single argument. Under a shell this line would redirect, chain and delete.
     ProcessResult literal = Process.run("echo", ["a > b ; rm -rf / && whoami | cat $HOME"]);
     Output.printLine("literal={literal.stdout}");
+    // Look a program up before relying on it. The path differs per machine, so print only whether
+    // it was found.
+    string sh = Process.which("sh") ?? "";
+    Output.printLine("sh found={sh != \"\"}");
+    string none = Process.which("phorj-no-such-tool") ?? "";
+    Output.printLine("no-such-tool found={none != \"\"}");
 }

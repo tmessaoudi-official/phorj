@@ -1,4 +1,5 @@
 //! `Process.run` / `Process.runWith` — shell-free process execution (DEC-472).
+//! `Process.which` — the PATH lookup that starts no process (DEC-658) — is in `which.rs`.
 //!
 //! **There is deliberately no string-to-shell form.** `Process.run("rm -rf " + dir)` cannot be
 //! written, because `program` and `args` are separate and the argv vector is passed to the OS
@@ -25,6 +26,7 @@ use crate::value::{HKey, Instance, Value};
 use std::rc::Rc;
 
 mod spawn;
+mod which;
 use spawn::spawn_and_wait;
 
 /// The default bound on each of a child's captured streams, in bytes (DEC-654): 64 MiB.
@@ -184,6 +186,18 @@ pub(super) fn process_run_natives() -> Vec<NativeFn> {
                     parg(a, 2)
                 )
             },
+        },
+        NativeFn {
+            module: "Core.Process",
+            name: "which",
+            params: vec![Ty::String],
+            ret: Ty::Optional(Box::new(Ty::String)),
+            // It reads PATH and the file system, so its answer depends on the machine.
+            pure: false,
+            eval: NativeEval::Pure(which::n_which),
+            // No lift: PHP has no PATH lookup builtin to lift from.
+            lift_from: &[],
+            php: |a| format!("__phorj_proc_which({})", parg(a, 0)),
         },
     ]
 }

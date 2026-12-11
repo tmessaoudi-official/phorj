@@ -28,7 +28,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 | G7 | HTTP edge: body cap, 411/413/415, port 0, IPv6 loopback | defect SERVE-MAX-BODY-SIZE-INERT (queue § C, CLOSED 2026-12-10); row R6: DEC-655 (port 0 + `req.localPort`); 411/415 need no row (below) | P1 proposed; R6 feature |
 | G8 | HTML to visible text | DEC-469 (`Html.parse`, html5ever) RULED and queued, unchanged | existing queue |
 | G9 | test seams, per-instance seeded random | row R7: DEC-656 (`new Rng(seed)`); seams: DI `#[Injectable]` + interfaces, no new row | feature |
-| G10 | JSON output escaping; CLI parser; PATH lookup | row R8: DEC-657 (`Json.stringifyWith`); PATH lookup `Process.which` (DEC-658, ruled 2026-12-10); a CLI parser: no ruling asked, `Process.args` + `match` stays the pattern | feature / pending |
+| G10 | JSON output escaping; CLI parser; PATH lookup | row R8: DEC-657 (`Json.stringifyWith`); PATH lookup `Process.which` (DEC-658, BUILT 2026-12-10, two details PENDING as DEC-681); a CLI parser: no ruling asked, `Process.args` + `match` stays the pattern | feature / pending |
 
 ## Rows (zipped with the defect queue, DEC-669; an open P0 goes first)
 
@@ -46,7 +46,8 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - **R6** Port 0 + `req.localPort` (DEC-655). IPv6: `ServeConfig(host: "::1")` resolves to the IPv6 family; the
   cloud container has no IPv6 (`os error 97`), so the bind is OWED to a PC probe [Inferred, not run].
 - **R7** `new Rng(seed)` (DEC-656).
-- **R8** `Json.stringifyWith(value, JsonOptions)` (DEC-657) and `Process.which(name): string?` (DEC-658). Then re-measure the byte difference on a synthetic
+- **R8** `Json.stringifyWith(value, JsonOptions)` (DEC-657) and `Process.which(name): string?` (DEC-658, BUILT
+  2026-12-10: `tests/process_which.rs` holds the three legs to one answer; DEC-681 PENDING). Then re-measure the byte difference on a synthetic
   JSON file (non-ASCII text, floats, nested objects).
 
 ## Not gaps (checked 2026-12-09)

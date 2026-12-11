@@ -3747,8 +3747,10 @@ fn all_example_projects_transpile_and_match_php() {
 /// core/PCRE/JSON/BCMath; a NEW shared extension beyond BCMath ALSO needs ci.yml `extensions:` +
 /// `php_n_args` (see the transpile hermetic-extension policy).
 const TIER1_PHP: &[&str] = &[
-    // filesystem + stream (ext/standard, always compiled — the DEC-313 `__phorj_fs_*` helpers and
-    // the DEC-317 `__phorj_log_*` handlers; hermetic under `php -n`)
+    // filesystem + stream (ext/standard, always compiled — DEC-313 `__phorj_fs_*`, DEC-317
+    // `__phorj_log_*`, DEC-658 `__phorj_proc_which`; hermetic under `php -n`)
+    "clearstatcache",
+    "fileperms",
     "fwrite",
     "is_dir",
     "is_file",

@@ -6,6 +6,35 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — `Process.which(name)`: find a program before running it (DEC-658)
+
+A program learned that `docker` was missing only when `Process.run` faulted. `Process.which(name): string?`
+gives the absolute path a PATH lookup finds, or `null`, and starts no process. PATH entries are tried in
+order and one that is not absolute (the empty entry, `.`) is skipped, so the answer is always absolute. A
+candidate counts when it is a regular file after following symlinks and has an execute bit for anyone (the
+mode bits, the same on every leg; a file only another user may run is returned and `Process.run` then fails
+on it). The entry's trailing `/` is trimmed and nothing else is normalised; a symlink is returned as found.
+A name holding `/` or NUL gives `null`, as do an empty name, an unset PATH and a PATH entry that is not
+UTF-8 (skipped, as on the PHP leg, where such a path cannot become a Phorj string). Off unix only the exact name is checked; the
+path-shaped name and `PATHEXT` are PENDING as DEC-681. The transpiled PHP walks `getenv('PATH')` with the
+same rules (`__phorj_proc_which`, `clearstatcache()` first so a `chmod` between two lookups is seen).
+`tests/process_which.rs` runs the VM, `--no-jit`, the tree-walker and PHP 8.6 as child processes under a
+PATH it builds (a non-executable file, a directory, a shadowed file, an execute bit for the group only, a
+live and a dangling symlink, `.` and empty entries with a runnable file in the working directory, a
+trailing `///`, a `sub/x` that exists, an entry that is not UTF-8 holding the only copy of a tool, a name
+holding NUL) and holds all four to one answer; nine unit tests cover `which_in`.
+Not run here: the off-unix branch (CI cross-builds Windows and runs nothing there), and a non-root user
+(this box runs as root, where the mode bits and the caller's access agree; the group-only case is what
+would show a leg asking the caller's access). Every rule above has a mutant that reddens a named test:
+13 of 13 on PHP 8.6, five in the Rust native and eight in the PHP helper (the NUL-guard mutant dies on 8.6
+only: 8.5's `is_file` already answers false there). The `clearstatcache()` case needed a mode change from
+outside, polled with nothing but a sleep between lookups (up to 20 s, so a slow machine changes the wait and
+not the output), because the helper's own `stream_get_contents` on a
+`Process.run` pipe replaces PHP's one-entry stat cache and hid the missing call. The LSP lists `which` in
+completion and signature help; hover on a native is the recorded gap QA-N3, as for every other native. The
+transpiler's per-native gate chain moved from `src/transpile/call.rs` to `src/transpile/native_gates.rs`
+unchanged, because this change took `call.rs` past the 500-line cap.
+
 ### Fixed — `ServeConfig.maxBodySize` is the request-body cap under `phg serve` (SERVE-MAX-BODY-SIZE-INERT)
 
 The setting was range-checked and then dropped: `phg serve` capped every request body at its own fixed 8 MiB, so `new ServeConfig(maxBodySize: 64)` still answered a 100,000-byte body with 200, and a cap raised past 8 MiB was refused at 8 MiB. The configured value now reaches both places that enforce it: the request framing answers `413 Content Too Large` above it, and the body stash accepts up to it. Unset, the cap stays 8 MiB. `tests/serve_body_cap.rs` drives the shipped binary on a fresh and a kept-alive connection, with one worker and with a pool.

@@ -8,6 +8,7 @@ import Core.Process;
 import Core.Environment;
 
 Process.arguments() -> List<string> // program arguments (everything after `--`)
+Process.which(name: string) -> string? // the absolute path a PATH lookup finds, or null
 Environment.get(name: string) -> string? // one environment variable, or null if unset
 Environment.all() -> Map<string, string> // every environment variable, sorted by key
 ```
@@ -72,6 +73,17 @@ the both-backends half still holds (both Rust backends share one process) — on
   The PHP leg reads each pipe with the same bound and throws the same message. These calls are
   quarantined from the differential like the rest of `Core.Process`, so their three legs are gated
   by [`tests/process_output_cap.rs`](../../tests/process_output_cap.rs) instead.
+- **`Process.which(name)` looks a program up without running it** (DEC-658), as `run.phg` shows.
+  PATH entries are tried in order; one that is not absolute (the empty entry and `.`, which a
+  shell reads as the working directory) is skipped, so the answer is always an absolute path or
+  `null`. A candidate counts when it is a regular file (a symlink is followed, and returned as found)
+  with an execute bit for anyone: the mode bits, not your own access, so a file only another user
+  may run is returned and `Process.run` then fails on it. The entry's trailing `/` is trimmed and
+  nothing else is normalised. A name holding `/` is not a command name and gives `null`, as does
+  an unset PATH. Off unix only the exact name is checked (`PATHEXT` is not tried) and any regular
+  file counts. Both of those are PENDING as DEC-681. The PHP leg walks `getenv('PATH')` with the
+  same rules (`__phorj_proc_which`), and [`tests/process_which.rs`](../../tests/process_which.rs)
+  holds the three legs to one answer under a PATH it builds.
 - **Transpiled PHP.** `Process.arguments()` and `main`'s parameter → `array_slice($GLOBALS['argv'] ?? [], 1)` (a
   PHP function does not see `$argv`); `Environment.get` → `getenv` coerced to
   `null`; `Environment.all` → `getenv()` + `ksort`.

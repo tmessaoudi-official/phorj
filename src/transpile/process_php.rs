@@ -1,4 +1,5 @@
-//! PHP transpiler — the `__phorj_proc_run` helper (DEC-472), gated by `uses_proc_run`.
+//! PHP transpiler — the `__phorj_proc_run` helper (DEC-472), gated by `uses_proc_run`, and
+//! `__phorj_proc_which` (DEC-658), gated by `uses_proc_which`.
 //!
 //! **`proc_open` is called with an ARRAY, never a string.** That is the whole point: the array form
 //! (PHP 7.4+) passes argv to the OS directly with no shell, so `Process.run("echo", ["a ; rm -rf /"])`
@@ -32,6 +33,21 @@ impl Transpiler {
         let cap = crate::native::DEFAULT_MAX_OUTPUT.to_string();
         for line in PROC_RUN_HELPER.lines() {
             self.line(&line.replace("__DEFAULT_MAX_OUTPUT__", &cap));
+        }
+    }
+
+    /// `Process.which` (DEC-658): the PATH walk, with the rules `native::registry_modules::
+    /// process_run::which` documents. `clearstatcache()` first, so a `chmod` run between two calls
+    /// is seen, as it is natively (Rust does not cache a stat). The candidate is built by string
+    /// concatenation with the entry's trailing `/` trimmed, never canonicalised, the same bytes as
+    /// the native leg. `is_executable` is NOT used: it asks the caller's access, the native leg can
+    /// only read the mode bits (std has no `access(2)`), so both read the bits.
+    pub(super) fn emit_proc_which_helper(&mut self) {
+        if !self.gates.uses_proc_which {
+            return;
+        }
+        for line in PROC_WHICH_HELPER.lines() {
+            self.line(line);
         }
     }
 }
@@ -78,4 +94,18 @@ throw new \RuntimeException($who . ": `" . $program . "` wrote more than " . $ma
 }
 }
 return [$out, $err, $code];
+}"#;
+
+const PROC_WHICH_HELPER: &str = r#"function __phorj_proc_which($name) {
+if ($name === '' || strpos($name, '/') !== false || strpos($name, "\0") !== false) { return null; }
+$path = getenv('PATH');
+if ($path === false) { return null; }
+clearstatcache();
+foreach (explode(PATH_SEPARATOR, $path) as $dir) {
+if (preg_match('//u', $dir) !== 1) { continue; }
+if (DIRECTORY_SEPARATOR === '/' ? ($dir === '' || $dir[0] !== '/') : preg_match('~^([A-Za-z]:[\\\\/]|[\\\\/]{2})~', $dir) !== 1) { continue; }
+$cand = rtrim($dir, '/') . '/' . $name;
+if (is_file($cand) && (DIRECTORY_SEPARATOR !== '/' || (fileperms($cand) & 0111) !== 0)) { return $cand; }
+}
+return null;
 }"#;
