@@ -3698,12 +3698,6 @@ synchronous lowering).
   a task fault as a bare message (the coroutine boundary doesn't yet thread the interpreter's
   `trace_stack` / the VM's frame attribution out). Fault *kind* + message are byte-identical `interp ≡ VM`;
   only the rendered backtrace is absent (follow-up). The synchronous path's traces are unchanged.
-- **Statics are per-task in cooperative mode (PER-TASK-STATICS, a P0 defect, queued).** Each green task
-  builds its own engine, so a `static` field written in one task is not observed in another, a spawned
-  task reads a field `main` set at its initial value, and a computed initializer (`static int n = f();`)
-  reads as `unit` in a spawned task. A `Runtime.onShutdown` handler of a program that uses concurrency
-  runs in its own task and sees the same per-task copy. The fix is one statics store shared by every
-  task of a run.
 - **`Channel`/`Task` are reserved built-in type names** (like `List`/`Map`/`Set`/`Error`) — a user
   program cannot declare a `class`/`enum`/`interface`/`type` named `Channel` or `Task`.
 - **`Channel.create()` requires a `Channel<T>` annotation** to fix its element type (the static

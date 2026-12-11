@@ -33,9 +33,11 @@ impl<'a> Vm<'a> {
             .clone()
             .expect("a cooperative task-VM holds its program");
         let coop = self.coop.clone();
+        let statics = self.statics.clone();
         let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
             let ys = YielderSuspend::new(yielder);
             let mut task = Vm::new_cooperative(&prog, coop, &ys);
+            task.statics = statics; // PER-TASK-STATICS: the run's one store, not a fresh copy
             task.program_rc = Some(prog.clone());
             let result = task.run_task_function(func_idx, args);
             (result, std::mem::take(&mut task.out))
@@ -98,9 +100,13 @@ pub fn run_cooperative_vm(
 
     let prog0 = prog.clone();
     let coop0 = coop.clone();
+    // PER-TASK-STATICS: one statics store for the whole run, handed to every task built.
+    let statics = std::rc::Rc::new(std::cell::RefCell::new(prog.static_inits.clone()));
+    let statics0 = statics.clone();
     let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
         let ys = YielderSuspend::new(yielder);
         let mut vm = Vm::new_cooperative(&prog0, coop0, &ys);
+        vm.statics = statics0;
         vm.program_rc = Some(prog0.clone());
         let result = vm.run_main_task();
         (result, std::mem::take(&mut vm.out))
@@ -116,10 +122,11 @@ pub fn run_cooperative_vm(
     let handlers: Vec<Box<dyn Task>> = crate::shutdown::take_handlers()
         .into_iter()
         .map(|h| {
-            let (prog1, coop1) = (prog.clone(), coop.clone());
+            let (prog1, coop1, statics1) = (prog.clone(), coop.clone(), statics.clone());
             let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
                 let ys = YielderSuspend::new(yielder);
                 let mut vm = Vm::new_cooperative(&prog1, coop1, &ys);
+                vm.statics = statics1;
                 vm.program_rc = Some(prog1.clone());
                 vm.report_shutdown_handler(&h);
                 (Ok(Value::Unit), std::mem::take(&mut vm.out))

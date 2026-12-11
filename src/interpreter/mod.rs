@@ -139,8 +139,10 @@ pub struct Interp<'c> {
     /// and `from`/`tryFrom`; single-sourced via `const_literal`, identical to `EnumDesc.backing`.
     enum_backing: HashMap<(String, String), Value>,
     /// Program-lifetime `static` field storage (M-mut.7), keyed by `(class, field)`. Seeded once at
-    /// load from each static's literal-const initializer; read/written via `ClassName.field`.
-    statics: HashMap<(String, String), Value>,
+    /// load from each static's literal-const initializer; read/written via `ClassName.field`. Shared
+    /// (`Rc`) so every green task of one run reads and writes the SAME statics (PER-TASK-STATICS):
+    /// the cooperative driver hands task 0's store to every task it builds.
+    statics: Statics,
     /// Class constants (Feature A), keyed by `(class, NAME)` → inlined literal `Value`. Seeded once at
     /// load from the shared [`crate::ast::class_consts`] table (inheritance + traits already
     /// flattened), and read — before `statics` — on a `ClassName.NAME` access.
@@ -257,6 +259,9 @@ pub fn interpret_debug(
     run_program_main(program, Some(session)).map_err(|f| f.0)
 }
 
+/// The statics store of one run (see `Interp::statics`).
+pub(crate) type Statics = std::rc::Rc<std::cell::RefCell<HashMap<(String, String), Value>>>;
+
 /// Run and clear this thread's `Runtime.onShutdown` handlers (DEC-204, shape DEC-497).
 ///
 /// A handler's own fault is REPORTED to stderr and does not become the program's exit status: the
@@ -301,7 +306,7 @@ fn run_program_main(
         variants: HashMap::new(),
         enum_variants: HashMap::new(),
         enum_backing: HashMap::new(),
-        statics: HashMap::new(),
+        statics: Statics::default(),
         consts: HashMap::new(),
         field_inits: HashMap::new(),
         static_owners: HashMap::new(),

@@ -29,7 +29,7 @@ fn fresh_interp(program: &Program) -> Interp<'_> {
         variants: HashMap::new(),
         enum_variants: HashMap::new(),
         enum_backing: HashMap::new(),
-        statics: HashMap::new(),
+        statics: super::Statics::default(),
         consts: HashMap::new(),
         field_inits: HashMap::new(),
         static_owners: HashMap::new(),

@@ -54,7 +54,9 @@ impl<'c> Interp<'c> {
                                     .as_ref()
                                     .and_then(crate::value::const_literal)
                                     .unwrap_or(Value::Unit);
-                                self.statics.insert((c.name.clone(), name.clone()), v);
+                                self.statics
+                                    .borrow_mut()
+                                    .insert((c.name.clone(), name.clone()), v);
                             }
                         }
                     }
@@ -124,7 +126,9 @@ impl<'c> Interp<'c> {
                                     .as_ref()
                                     .and_then(crate::value::const_literal)
                                     .unwrap_or(Value::Unit);
-                                self.statics.insert((c.name.clone(), name.clone()), v);
+                                self.statics
+                                    .borrow_mut()
+                                    .insert((c.name.clone(), name.clone()), v);
                             }
                         }
                     }
@@ -197,7 +201,7 @@ impl<'c> Interp<'c> {
             let v = self.eval(e);
             self.frame = saved_frame;
             self.this = saved_this;
-            self.statics.insert((class, field), v?);
+            self.statics.borrow_mut().insert((class, field), v?);
         }
         Ok(())
     }

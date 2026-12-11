@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — every task of a concurrent program shares its statics (PER-TASK-STATICS)
+
+In a program that uses `spawn`, each task had its own copy of every `static` field: a value `main` set was not seen by a spawned task, a task's write was not seen by `main`, and a computed initializer (`static int n = seed();`) read as `unit` in a spawned task. All tasks of a run, and the `Runtime.onShutdown` handlers, now read and write one set of statics, as a program without `spawn` does.
+
 ### Fixed — `Runtime.exit` and `Runtime.onShutdown` in a program that uses `spawn` (COOP-EXIT-LEAKS-SENTINEL, COOP-ONSHUTDOWN-NEVER-RUNS)
 
 In a program that uses concurrency, `Runtime.exit(n)` printed `runtime error: __phorj_exit__:n` and

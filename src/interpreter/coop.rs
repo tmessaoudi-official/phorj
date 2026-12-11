@@ -42,7 +42,7 @@ impl<'c> Interp<'c> {
             variants: HashMap::new(),
             enum_variants: HashMap::new(),
             enum_backing: HashMap::new(),
-            statics: HashMap::new(),
+            statics: Statics::default(),
             consts: HashMap::new(),
             field_inits: HashMap::new(),
             static_owners: HashMap::new(),
@@ -108,9 +108,11 @@ impl<'c> Interp<'c> {
             .clone()
             .expect("a cooperative task interpreter holds its program");
         let coop = self.coop.clone();
+        let statics = self.statics.clone();
         let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
             let ys = YielderSuspend::new(yielder);
             let mut task = Interp::for_task(program, coop, &ys);
+            task.statics = statics; // PER-TASK-STATICS: the run's one store, not a fresh copy
             let names: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
             let result = run_task_call(&mut task, &f.name, &names, &f.body, argv);
             (result, std::mem::take(&mut task.out))
@@ -183,9 +185,15 @@ pub fn run_cooperative_interp(
 
     let prog0 = prog.clone();
     let coop0 = coop.clone();
+    // PER-TASK-STATICS: one statics store for the whole run. Task 0 seeds it (its `collect` filled
+    // its own copy, its static initializers run next) and every task built later adopts it.
+    let statics = Statics::default();
+    let statics0 = statics.clone();
     let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
         let ys = YielderSuspend::new(yielder);
         let mut task = Interp::for_task(prog0.clone(), coop0, &ys);
+        *statics0.borrow_mut() = std::mem::take(&mut *task.statics.borrow_mut());
+        task.statics = statics0;
         // Non-literal static initializers run once, before main (mirrors `interpret_main`).
         if let Err(sig) = task.eval_static_inits(&prog0) {
             let msg = match sig {
@@ -209,10 +217,11 @@ pub fn run_cooperative_interp(
     let handlers: Vec<Box<dyn Task>> = crate::shutdown::take_handlers()
         .into_iter()
         .map(|h| {
-            let (prog1, coop1) = (prog.clone(), coop.clone());
+            let (prog1, coop1, statics1) = (prog.clone(), coop.clone(), statics.clone());
             let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
                 let ys = YielderSuspend::new(yielder);
                 let mut task = Interp::for_task(prog1.clone(), coop1, &ys);
+                task.statics = statics1;
                 super::run_shutdown_handler(&mut task, h);
                 (Ok(Value::Unit), std::mem::take(&mut task.out))
             });

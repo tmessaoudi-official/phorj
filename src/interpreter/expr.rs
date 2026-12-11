@@ -144,8 +144,10 @@ impl<'c> Interp<'c> {
                             if let Some(v) = self.consts.get(&(cls.clone(), name.clone())) {
                                 return Ok(v.clone());
                             }
-                            return match self.statics.get(&self.static_key(cls, name)) {
-                                Some(v) => Ok(v.clone()),
+                            let key = self.static_key(cls, name);
+                            let found = self.statics.borrow().get(&key).cloned();
+                            return match found {
+                                Some(v) => Ok(v),
                                 None => rt(format!("no static field `{name}` on `{cls}`")),
                             };
                         }

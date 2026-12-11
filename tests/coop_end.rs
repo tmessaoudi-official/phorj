@@ -175,3 +175,81 @@ fn a_blocked_handler_does_not_stop_the_next_one() {
         );
     }
 }
+
+/// PER-TASK-STATICS: every task of a run reads and writes ONE set of statics. Before the fix each task
+/// built its own engine with its own copy, so both legs printed `task sees 5` and `main sees 10`.
+#[test]
+fn every_task_shares_the_statics_of_the_run() {
+    let src = r#"class Counter { public static mutable int n = 0; }
+function inner(int k): int { Counter.n = Counter.n + k; Output.printLine("inner sees {Counter.n}"); return k; }
+function outer(int k): int {
+    Counter.n = Counter.n + k;
+    Output.printLine("outer sees {Counter.n}");
+    Task<int> t = spawn inner(100);
+    return t.join();
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Counter.n = 10;
+    Task<int> t = spawn outer(5);
+    int r = t.join();
+    Output.printLine("main sees {Counter.n}");
+}
+"#;
+    both_legs(
+        "sharedstatics",
+        src,
+        "outer sees 15\ninner sees 115\nmain sees 115\n",
+        0,
+    );
+}
+
+/// A computed initializer runs once, before `main`, and a spawned task reads its value (it read
+/// `unit`, a value that is not an `int`).
+#[test]
+fn a_computed_static_is_initialised_once_for_every_task() {
+    let src = r#"function seed(): int { Output.printLine("seed ran"); return 7; }
+class Cfg { public static int n = seed(); }
+function read(int k): int { Output.printLine("task sees {Cfg.n + k}"); return k; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine("main sees {Cfg.n}");
+    Task<int> t = spawn read(1);
+    int r = t.join();
+}
+"#;
+    both_legs(
+        "computedstatic",
+        src,
+        "seed ran\nmain sees 7\ntask sees 8\n",
+        0,
+    );
+}
+
+/// A shutdown handler of a concurrent program sees what the program wrote, as without `spawn`.
+#[test]
+fn a_shutdown_handler_reads_the_statics_the_program_wrote() {
+    let src = r#"class Counter { public static mutable int n = 0; }
+function work(int k): int { Counter.n = Counter.n + k; return k; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Runtime.onShutdown(function() => Output.printLine("handler sees {Counter.n}"));
+    Counter.n = 10;
+    Task<int> t = spawn work(1);
+    int r = t.join();
+}
+"#;
+    both_legs("handlerstatic", src, "handler sees 11\n", 0);
+}
+
+/// A literal initializer is in place for `main` and for every task without any write first (the
+/// statics `main`'s engine collected seed the run's store).
+#[test]
+fn a_literal_static_reads_its_initial_value_in_every_task() {
+    let src = r#"class Cfg { public static int base = 40; }
+function read(int k): int { Output.printLine("task sees {Cfg.base + k}"); return k; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine("main sees {Cfg.base}");
+    Task<int> t = spawn read(2);
+    int r = t.join();
+}
+"#;
+    both_legs("literalstatic", src, "main sees 40\ntask sees 42\n", 0);
+}

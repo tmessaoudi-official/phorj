@@ -88,7 +88,7 @@ impl<'c> Interp<'c> {
                         if self.frame.lookup(cls).is_none() && self.classes.contains_key(cls) {
                             let v = self.eval(value)?;
                             let key = self.static_key(cls, name);
-                            self.statics.insert(key, v);
+                            self.statics.borrow_mut().insert(key, v);
                             return Ok(());
                         }
                     }

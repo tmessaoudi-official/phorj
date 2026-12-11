@@ -147,8 +147,9 @@ pub struct Vm<'a> {
     stack: Vec<Value>,
     frames: Vec<Frame>,
     /// Program-lifetime `static` field storage (M-mut.7), indexed by `Op::GetStatic`/`SetStatic`.
-    /// Seeded once from `program.static_inits` (the once-at-load literal values).
-    statics: Vec<Value>,
+    /// Seeded once from `program.static_inits` (the once-at-load literal values). Shared so every
+    /// green task of one run uses the same statics (PER-TASK-STATICS; `vm::coop` hands it on).
+    statics: std::rc::Rc<std::cell::RefCell<Vec<Value>>>,
     out: String,
     /// Active exception handlers, innermost last (M-faults 2b). `Op::PushHandler`/`PopHandler`
     /// maintain it; a `Throw` unwinds to the topmost handler owned by the current run loop.
@@ -248,7 +249,7 @@ impl<'a> Vm<'a> {
             program,
             stack: Vec::new(),
             frames: Vec::new(),
-            statics: program.static_inits.clone(),
+            statics: std::rc::Rc::new(std::cell::RefCell::new(program.static_inits.clone())),
             out: String::new(),
             handlers: Vec::new(),
             pending_throw: None,
