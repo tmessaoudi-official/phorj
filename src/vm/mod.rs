@@ -11,7 +11,7 @@
 //! (the `agree_err` oracle classifies by body, tolerating the VM-only line prefix).
 
 use crate::chunk::{BytecodeProgram, Op, SeqOrd};
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, Fault};
 use crate::limits::MAX_CALL_DEPTH;
 use crate::value::{EnumVal, Instance, Value};
 use std::cell::RefCell;
@@ -338,7 +338,7 @@ impl<'a> Vm<'a> {
     /// [`run_main`](Vm::run_main) plus the count of in-place accumulator appends (DEC-431 B) —
     /// for the test that proves the fast path FIRES, not merely that the answer is right.
     pub(crate) fn run_main_counting(self) -> Result<(String, i64, u64), Diagnostic> {
-        self.run_main_inner().map_err(|f| f.0)
+        self.run_main_inner().map_err(|f| f.diag)
     }
 
     fn run_main_inner(mut self) -> Result<(String, i64, u64), crate::diagnostic::Faulted> {
@@ -346,7 +346,7 @@ impl<'a> Vm<'a> {
         // mid-execution — keeps the no-crash contract (EV-7). See `BytecodeProgram::validate`.
         // Bytecode-validation faults have no source line, so they surface position-less.
         if let Err(e) = self.program.validate() {
-            return Err(Box::new((Diagnostic::runtime(e), String::new())));
+            return Err(Fault::boxed(Diagnostic::runtime(e), String::new()));
         }
         // Batch-1 B/D: lay out the entry frame's slots. A class-static entry's compiled `Function`
         // reserves slot 0 for `$this` (a dummy receiver — a static method never reads it), so push a
@@ -375,9 +375,9 @@ impl<'a> Vm<'a> {
             Err(e) => {
                 // A faulting `main` is still a termination, so cleanup still runs — the same reason a
                 // `finally` block is not skipped by the exception that triggered it.
-                self.run_shutdown_handlers();
+                let exit = self.run_shutdown_handlers();
                 // DEC-530: the output written before the fault (and by the handlers) goes back too.
-                return Err(Box::new((e, self.out)));
+                return Err(Fault::new(e, self.out, exit));
             }
         }
         // `main`'s return value was stashed into `exit_value` by its `Op::Return` (or left `Unit` for a

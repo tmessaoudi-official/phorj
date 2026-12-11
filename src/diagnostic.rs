@@ -53,9 +53,32 @@ pub struct Frame {
     pub col: u32,
 }
 
-/// A run that faulted: the diagnostic plus the stdout written before the fault (DEC-530). Boxed —
-/// the fault path is cold, and an unboxed pair would make every `Result` carrying it large.
-pub type Faulted = Box<(Diagnostic, String)>;
+/// A run that faulted: the diagnostic, the stdout written before the fault (DEC-530), and the exit
+/// code a `Runtime.onShutdown` handler chose with `Runtime.exit(n)` after the fault, if one did (PHP's
+/// `exit()` in a shutdown function sets the status even after a fatal error; DEC-238, DEC-497;
+/// SHUTDOWN-HANDLER-EXIT-LEAKS). Boxed — the fault path is cold, and an unboxed one would make every
+/// `Result` carrying it large.
+pub type Faulted = Box<Fault>;
+
+/// See [`Faulted`].
+#[derive(Debug)]
+pub struct Fault {
+    pub diag: Diagnostic,
+    pub stdout: String,
+    pub exit: Option<i64>,
+}
+
+impl Fault {
+    /// A boxed fault with no handler-chosen exit code.
+    pub fn boxed(diag: Diagnostic, stdout: String) -> Faulted {
+        Self::new(diag, stdout, None)
+    }
+
+    /// A boxed fault; `exit` is the code a shutdown handler chose after it, if one did.
+    pub fn new(diag: Diagnostic, stdout: String, exit: Option<i64>) -> Faulted {
+        Box::new(Fault { diag, stdout, exit })
+    }
+}
 
 /// A single error, anywhere in the pipeline. `line == 0` means no position is known (the
 /// compiler and the tree-walking interpreter don't track one); `col == 0` with `line > 0`

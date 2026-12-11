@@ -451,7 +451,7 @@ pub fn cmd_treewalk(src: &str) -> Result<String, String> {
         if crate::ast::uses_concurrency(&prog) {
             return crate::interpreter::run_cooperative_interp(&prog)
                 .map(|(out, _exit)| out)
-                .map_err(|f| f.0.to_string());
+                .map_err(|f| f.diag.to_string());
         }
         interpret(&prog).map_err(|e| e.to_string())
     })
@@ -494,7 +494,7 @@ pub fn cmd_run(src: &str) -> Result<String, String> {
         if crate::ast::uses_concurrency(&prog) {
             return crate::vm::run_cooperative_vm(&program)
                 .map(|(out, _exit)| out)
-                .map_err(|f| f.0.to_string());
+                .map_err(|f| f.diag.to_string());
         }
         vm_for(&program).run().map_err(|e| e.to_string())
     })
@@ -527,7 +527,7 @@ pub fn treewalk_program(unit: &crate::loader::Unit) -> Result<String, String> {
             return crate::interpreter::run_cooperative_interp(&checked)
                 .map(|(out, _exit)| out)
                 .map_err(|f| {
-                    let mut e = f.0;
+                    let mut e = f.diag;
                     let src = unit.attribute_frames(&mut e);
                     e.render(&src)
                 });
@@ -551,7 +551,7 @@ pub fn run_program(unit: &crate::loader::Unit) -> Result<String, String> {
             return crate::vm::run_cooperative_vm(&program)
                 .map(|(out, _exit)| out)
                 .map_err(|f| {
-                    let mut e = f.0;
+                    let mut e = f.diag;
                     let src = unit.attribute_frames(&mut e);
                     e.render(&src)
                 });

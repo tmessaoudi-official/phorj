@@ -44,7 +44,7 @@ fn main() {
             Err(err) => {
                 cli::write_stdout(&err.stdout); // DEC-530: the output written before the fault, first
                 eprintln!("{err}");
-                exit(1);
+                exit(err.status());
             }
         }
     }
@@ -417,7 +417,7 @@ fn main() {
                             eprintln!("{e}");
                             exit(1);
                         }
-                        None => exit(1),
+                        None => exit(err.status()),
                     }
                 }
             }

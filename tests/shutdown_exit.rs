@@ -200,3 +200,74 @@ fn a_fault_keeps_its_own_line_when_shutdown_handlers_run_after_it() {
         );
     }
 }
+
+/// A fault in `main`, then a handler that exits 9: the fault is still reported, no later handler
+/// runs, and the process exits 9, as PHP's `exit(9)` in a shutdown function sets the status after a
+/// fatal error. The native legs exited 1 (the run-failure channel carried no code).
+#[test]
+fn an_exit_in_a_handler_after_a_fault_sets_the_code() {
+    let src = format!("{HEAD}function div(int a, int b): int {{ return a / b; }}\n#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{HANDLERS}    Output.printLine(\"main\");\n    int z = div(1, 0);\n}}\n");
+    for err in native("faultexit", &src, "main\nh1\n", 9) {
+        assert!(
+            err.contains("division by zero"),
+            "the fault is still reported:\n{err}"
+        );
+    }
+    for (leg, got) in [
+        ("vm -e", phorj::cli::cmd_run_exit(&src)),
+        ("tw -e", phorj::cli::cmd_treewalk_exit(&src)),
+    ] {
+        let f = got.expect_err(leg);
+        assert_eq!((f.stdout.as_str(), f.status()), ("main\nh1\n", 9), "{leg}");
+        assert!(
+            f.message.contains("division by zero"),
+            "{leg}: {}",
+            f.message
+        );
+    }
+    if let Some((out, code)) = php("faultexit", &src) {
+        assert_eq!(code, 9, "php\n{out}");
+        assert!(
+            out.starts_with("main\n") && out.ends_with("h1\n") && !out.contains("h2"),
+            "php\n{out}"
+        );
+    }
+}
+
+/// The same when a task of a concurrent program faults.
+#[test]
+fn an_exit_in_a_handler_after_a_task_faults_sets_the_code() {
+    let src = format!("{HEAD}function div(int a, int b): int {{ return a / b; }}\n#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{HANDLERS}    Task<int> t = spawn div(1, 0);\n    int r = t.join();\n}}\n");
+    for err in native("coopfaultexit", &src, "h1\n", 9) {
+        assert!(
+            err.contains("division by zero"),
+            "the fault is still reported:\n{err}"
+        );
+    }
+    for (leg, got) in [
+        ("vm -e", phorj::cli::cmd_run_exit(&src)),
+        ("tw -e", phorj::cli::cmd_treewalk_exit(&src)),
+    ] {
+        let f = got.expect_err(leg);
+        assert_eq!((f.stdout.as_str(), f.status()), ("h1\n", 9), "{leg}");
+    }
+}
+
+/// Without a handler exit, a fault still exits 1.
+#[test]
+fn a_fault_with_no_handler_exit_still_exits_one() {
+    let src = format!("{HEAD}function div(int a, int b): int {{ return a / b; }}\n#[Entry(kind: EntryKind.Cli)] function main(): void {{\n    Runtime.onShutdown(function(): void {{ Output.printLine(\"h1\"); }});\n    int z = div(1, 0);\n}}\n");
+    native("faultone", &src, "h1\n", 1);
+    assert_eq!(
+        phorj::cli::cmd_run_exit(&src).expect_err("vm -e").status(),
+        1,
+        "vm -e"
+    );
+    assert_eq!(
+        phorj::cli::cmd_treewalk_exit(&src)
+            .expect_err("tw -e")
+            .status(),
+        1,
+        "tw -e"
+    );
+}

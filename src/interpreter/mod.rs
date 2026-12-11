@@ -239,7 +239,7 @@ pub fn interpret(program: &Program) -> Result<String, Diagnostic> {
 /// process exit status; the stdout-only [`interpret`] wrapper preserves every existing caller and the
 /// differential harness (which gates stdout identity).
 pub fn interpret_main(program: &Program) -> Result<(String, i64), Diagnostic> {
-    run_program_main(program, None).map_err(|f| f.0)
+    run_program_main(program, None).map_err(|f| f.diag)
 }
 
 /// Like [`interpret_main`], but a fault also hands back the stdout written before it (DEC-530) — the
@@ -256,7 +256,7 @@ pub fn interpret_debug(
     program: &Program,
     session: crate::debug::DebugSession,
 ) -> Result<(String, i64), Diagnostic> {
-    run_program_main(program, Some(session)).map_err(|f| f.0)
+    run_program_main(program, Some(session)).map_err(|f| f.diag)
 }
 
 /// The statics store of one run (see `Interp::statics`).
@@ -347,16 +347,16 @@ fn run_program_main(
             _ => Diagnostic::runtime("internal error: control escaped a static initializer"),
         };
         // DEC-530: a static initializer may have printed before it faulted.
-        return Err(Box::new((diag, interp.out)));
+        return Err(crate::diagnostic::Fault::boxed(diag, interp.out));
     }
     // Batch-1 D: the entry is a top-level `function main` OR a class-static `main` method — the shared
     // `ast::entry_for` picks the one for this ROLE (`E-DUPLICATE-ENTRY-KIND`: ≤1 entry per kind).
     let (entry_class, main) = match crate::ast::entry_for(program, crate::ast::EntryRole::Cli) {
         Some(e) => e,
-        None => return Err(Box::new((Diagnostic::runtime(
+        None => return Err(crate::diagnostic::Fault::boxed(Diagnostic::runtime(
             "no entry point: running needs an `#[Entry(kind: EntryKind.Cli)]` function. A library or web file \
                  still type-checks and transpiles — use `phg check` / `phg transpile`",
-        ), String::new()))),
+        ), String::new())),
     };
     let names: Vec<String> = main.params.iter().map(|p| p.name.clone()).collect();
     // Batch-1 B: a one-parameter `main` receives the program argv (the same `List<string>` value
@@ -416,15 +416,12 @@ fn run_program_main(
     // run AFTER `result` took its frame snapshot: a handler moves the live frames' lines, and a fault
     // must keep the line it happened on (TREEWALK-FAULT-LINE-AFTER-HANDLERS). A handler's
     // `Runtime.exit(n)` makes `n` the exit code (SHUTDOWN-HANDLER-EXIT-LEAKS).
-    let result = match (result, run_shutdown_handlers(&mut interp)) {
-        (Ok(_), Some(code)) => Ok(code),
-        (result, _) => result,
-    };
     // DEC-530: on a fault the stdout written so far (the shutdown handlers' included) goes back
     // with the error, so the CLI can print it first, as PHP does.
-    match result {
-        Ok(code) => Ok((interp.out, code)),
-        Err(e) => Err(Box::new((e, interp.out))),
+    match (result, run_shutdown_handlers(&mut interp)) {
+        (Ok(_), Some(code)) => Ok((interp.out, code)),
+        (Ok(code), None) => Ok((interp.out, code)),
+        (Err(diag), exit) => Err(crate::diagnostic::Fault::new(diag, interp.out, exit)),
     }
 }
 

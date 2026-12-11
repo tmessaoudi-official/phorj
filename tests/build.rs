@@ -323,6 +323,45 @@ fn built_binary_passes_its_arguments_to_the_program() {
     assert_eq!(out.status.code(), Some(2));
 }
 
+/// SHUTDOWN-HANDLER-EXIT-LEAKS: a built binary whose `main` faults reports the fault and still exits
+/// with the code a `Runtime.onShutdown` handler chose with `Runtime.exit(n)`, as PHP's `exit()` in a
+/// shutdown function does after a fatal error; the next handler never runs.
+#[test]
+fn built_binary_exits_with_a_shutdown_handlers_code_after_a_fault() {
+    if !objcopy_available() {
+        return;
+    }
+    let src = std::env::temp_dir().join(format!("phorj_built_fh_{}.phg", std::process::id()));
+    std::fs::write(
+        &src,
+        "package Main;\nimport Core.Output;\nimport Core.Runtime;\nimport Core.Runtime.{Entry, EntryKind};\nfunction div(int a, int b): int { return a / b; }\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n    Runtime.onShutdown(function(): void { Output.printLine(\"h1\"); Runtime.exit(9); });\n    Runtime.onShutdown(function(): void { Output.printLine(\"h2\"); });\n    Output.printLine(\"main\");\n    int z = div(1, 0);\n}\n",
+    )
+    .expect("write source");
+    let out_bin = std::env::temp_dir().join(format!("phorj_built_fh_{}", std::process::id()));
+    let _ = std::fs::remove_file(&out_bin);
+    let build = Command::new(BIN)
+        .args([
+            "build",
+            src.to_str().unwrap(),
+            "-o",
+            out_bin.to_str().unwrap(),
+        ])
+        .output()
+        .expect("spawn build");
+    let _ = std::fs::remove_file(&src);
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let out = Command::new(&out_bin).output().expect("run built");
+    let _ = std::fs::remove_file(&out_bin);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "main\nh1\n", "{err}");
+    assert!(err.contains("division by zero"), "{err}");
+    assert_eq!(out.status.code(), Some(9), "{err}");
+}
+
 #[test]
 fn build_rejects_ill_typed_program() {
     let bad = std::env::temp_dir().join(format!("phorj_bad_{}.phg", std::process::id()));

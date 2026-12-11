@@ -93,7 +93,7 @@ pub fn run_cooperative_vm(
 ) -> Result<(String, i64), crate::diagnostic::Faulted> {
     program
         .validate()
-        .map_err(|e| Box::new((Diagnostic::runtime(e), String::new())))?;
+        .map_err(|e| crate::diagnostic::Fault::boxed(Diagnostic::runtime(e), String::new()))?;
     let prog = Rc::new(program.clone());
     let coop = Rc::new(RefCell::new(Coop::new()));
     let t0 = coop.borrow_mut().sched.spawn(); // TaskId(0) — the entry/main task
@@ -145,7 +145,11 @@ pub fn run_cooperative_vm(
         // in an error, so the exit is immediate, PHP's `exit()`, and it is a clean completion.
         Err((msg, out)) => match crate::chunk::exit_sentinel_code(&msg) {
             Some(code) => Ok((out + &tail, exited.unwrap_or(code))),
-            None => Err(Box::new((Diagnostic::runtime(msg), out + &tail))),
+            None => Err(crate::diagnostic::Fault::new(
+                Diagnostic::runtime(msg),
+                out + &tail,
+                exited,
+            )),
         },
     }
 }
@@ -161,7 +165,7 @@ mod tests {
         let program = crate::compiler::compile(&prog).map_err(|d| d.to_string())?;
         run_cooperative_vm(&program)
             .map(|(out, _exit)| out)
-            .map_err(|f| f.0.message)
+            .map_err(|f| f.diag.message)
     }
 
     /// THE LITMUS on the VM — must match `interpreter::coop`'s identical test byte-for-byte: a spawned

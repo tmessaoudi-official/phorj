@@ -17,6 +17,16 @@ use crate::compiler::compile_with;
 pub struct RunFailure {
     pub stdout: String,
     pub message: String,
+    /// The exit code a shutdown handler chose with `Runtime.exit(n)` after the fault (see
+    /// [`crate::diagnostic::Fault`]); `None` exits 1, as every failure does.
+    pub exit: Option<i64>,
+}
+
+impl RunFailure {
+    /// The process exit status for this failure: the handler's code, else 1.
+    pub fn status(&self) -> i32 {
+        self.exit.map_or(1, |code| i32::try_from(code).unwrap_or(1))
+    }
 }
 
 impl std::fmt::Display for RunFailure {
@@ -31,6 +41,7 @@ impl From<String> for RunFailure {
         RunFailure {
             stdout: String::new(),
             message,
+            exit: None,
         }
     }
 }
@@ -43,12 +54,10 @@ pub fn cmd_treewalk_exit(src: &str) -> Result<(String, i64), RunFailure> {
     on_deep_stack(|| {
         let prog = parse_checked_for_run(src)?;
         foreign_runtime_gate(&prog)?;
-        let plain = |f: Faulted| {
-            let (e, stdout) = *f;
-            RunFailure {
-                stdout,
-                message: e.to_string(),
-            }
+        let plain = |f: Faulted| RunFailure {
+            message: f.diag.to_string(),
+            stdout: f.stdout,
+            exit: f.exit,
         };
         #[cfg(all(feature = "green", not(target_arch = "wasm32")))]
         if crate::ast::uses_concurrency(&prog) {
@@ -66,12 +75,10 @@ pub fn cmd_run_exit(src: &str) -> Result<(String, i64), RunFailure> {
         let (prog, reified) = check_and_expand_reified(&parsed, src)?;
         foreign_runtime_gate(&prog)?;
         let program = compile_with(&prog, &reified).map_err(|e| e.to_string())?;
-        let plain = |f: Faulted| {
-            let (e, stdout) = *f;
-            RunFailure {
-                stdout,
-                message: e.to_string(),
-            }
+        let plain = |f: Faulted| RunFailure {
+            message: f.diag.to_string(),
+            stdout: f.stdout,
+            exit: f.exit,
         };
         #[cfg(all(feature = "green", not(target_arch = "wasm32")))]
         if crate::ast::uses_concurrency(&prog) {
@@ -89,11 +96,16 @@ pub fn treewalk_program_exit(unit: &crate::loader::Unit) -> Result<(String, i64)
         let checked = check_and_expand(&unit.program, &unit.diag_src)?;
         foreign_runtime_gate(&checked)?;
         let rendered = |f: Faulted| {
-            let (mut e, stdout) = *f;
-            let src = unit.attribute_frames(&mut e);
+            let crate::diagnostic::Fault {
+                mut diag,
+                stdout,
+                exit,
+            } = *f;
+            let src = unit.attribute_frames(&mut diag);
             RunFailure {
                 stdout,
-                message: e.render(&src),
+                message: diag.render(&src),
+                exit,
             }
         };
         #[cfg(all(feature = "green", not(target_arch = "wasm32")))]
@@ -112,11 +124,16 @@ pub fn run_program_exit(unit: &crate::loader::Unit) -> Result<(String, i64), Run
         foreign_runtime_gate(&checked)?;
         let program = compile_with(&checked, &reified).map_err(|e| e.to_string())?;
         let rendered = |f: Faulted| {
-            let (mut e, stdout) = *f;
-            let src = unit.attribute_frames(&mut e);
+            let crate::diagnostic::Fault {
+                mut diag,
+                stdout,
+                exit,
+            } = *f;
+            let src = unit.attribute_frames(&mut diag);
             RunFailure {
                 stdout,
-                message: e.render(&src),
+                message: diag.render(&src),
+                exit,
             }
         };
         #[cfg(all(feature = "green", not(target_arch = "wasm32")))]

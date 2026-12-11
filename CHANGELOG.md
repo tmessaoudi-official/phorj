@@ -8,7 +8,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — `Runtime.exit` inside a `Runtime.onShutdown` handler (SHUTDOWN-HANDLER-EXIT-LEAKS, TREEWALK-FAULT-LINE-AFTER-HANDLERS)
 
-A handler that called `Runtime.exit(n)` was reported as a faulting handler, the next handler still ran, and the program kept its own exit code, where the transpiled PHP exits with `n` at once. A handler's exit now ends the shutdown with that code and no later handler runs, as PHP's `exit()` in a shutdown function does, with or without `spawn`. Also, on `--tree-walker`, a fault followed by shutdown handlers was reported at the line of the last handler; it keeps its own line.
+A handler that called `Runtime.exit(n)` was reported as a faulting handler, the next handler still ran, and the program kept its own exit code, where the transpiled PHP exits with `n` at once. A handler's exit now ends the shutdown with that code and no later handler runs, as PHP's `exit()` in a shutdown function does, with or without `spawn`. After a fault, the fault is still reported and a handler's `Runtime.exit(n)` now sets the exit code to `n` instead of 1, as PHP does after a fatal error. Also, on `--tree-walker`, a fault followed by shutdown handlers was reported at the line of the last handler; it keeps its own line.
 
 ### Fixed — every task of a concurrent program shares its statics (PER-TASK-STATICS)
 

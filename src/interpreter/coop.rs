@@ -163,12 +163,12 @@ pub fn run_cooperative_interp(
     let (entry_class, main) = match crate::ast::entry_for(program, crate::ast::EntryRole::Cli) {
         Some(e) => e,
         None => {
-            return Err(Box::new((
+            return Err(crate::diagnostic::Fault::boxed(
                 Diagnostic::runtime(
                     "no entry point: running needs an `#[Entry(kind: EntryKind.Cli)]` function",
                 ),
                 String::new(),
-            )))
+            ))
         }
     };
     let names: Vec<String> = main.params.iter().map(|p| p.name.clone()).collect();
@@ -240,7 +240,11 @@ pub fn run_cooperative_interp(
         // in an error, so the exit is immediate, PHP's `exit()`, and it is a clean completion.
         Err((msg, out)) => match crate::chunk::exit_sentinel_code(&msg) {
             Some(code) => Ok((out + &tail, exited.unwrap_or(code))),
-            None => Err(Box::new((Diagnostic::runtime(msg), out + &tail))),
+            None => Err(crate::diagnostic::Fault::new(
+                Diagnostic::runtime(msg),
+                out + &tail,
+                exited,
+            )),
         },
     }
 }
@@ -255,7 +259,7 @@ mod tests {
         let program = crate::cli::parse_checked_program(src)?;
         run_cooperative_interp(&program)
             .map(|(out, _exit)| out)
-            .map_err(|f| f.0.message)
+            .map_err(|f| f.diag.message)
     }
 
     /// THE LITMUS (S4.3 acceptance): a `recv`-ing consumer is **spawned**, so under the eager model it
