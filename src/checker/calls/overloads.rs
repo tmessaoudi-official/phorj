@@ -581,6 +581,7 @@ impl Checker {
             }
         }
         let mut ok = true;
+        let mut ats = Vec::with_capacity(args.len());
         for (i, (param, arg)) in params.iter().zip(args).enumerate() {
             let at = self.check_arg(arg, param);
             if !self.unify(param, &at, &mut theta) {
@@ -591,6 +592,12 @@ impl Checker {
                     format!("`{name}` argument {} expects `{want}`, found `{at}`", i + 1),
                 );
             }
+            ats.push(at);
+        }
+        if ok {
+            ok = self.check_final_fit(params, &ats, &theta, span, |i, want, at| {
+                format!("`{name}` argument {} expects `{want}`, found `{at}`", i + 1)
+            });
         }
         if !ok {
             return Ty::Error;

@@ -24,6 +24,7 @@ mod field_init;
 mod final_parent;
 mod finally_exits;
 mod function_imports;
+mod generic_arg_fit;
 mod generics;
 mod inheritance;
 mod init_read_order;

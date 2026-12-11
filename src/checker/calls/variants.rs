@@ -158,15 +158,24 @@ impl Checker {
                 ));
             }
             let mut theta: HashMap<String, Ty> = HashMap::new();
+            let mut ok = true;
+            let mut ats = Vec::with_capacity(args.len());
             for (param, arg) in ctor.iter().zip(args) {
                 let at = self.check_arg(arg, param);
                 if !self.unify(param, &at, &mut theta) {
+                    ok = false;
                     let want = apply_subst(param, &theta);
                     self.err(
                         span,
                         format!("`{name}` constructor expects `{want}`, found `{at}`"),
                     );
                 }
+                ats.push(at);
+            }
+            if ok {
+                self.check_final_fit(&ctor, &ats, &theta, span, |_, want, at| {
+                    format!("`{name}` constructor expects `{want}`, found `{at}`")
+                });
             }
             let inst_args = type_params
                 .iter()
@@ -209,15 +218,24 @@ impl Checker {
             return Ty::Named(enum_name.to_string(), vec![Ty::Error; type_params.len()]);
         }
         let mut theta: HashMap<String, Ty> = HashMap::new();
+        let mut ok = true;
+        let mut ats = Vec::with_capacity(args.len());
         for (field, arg) in fields.iter().zip(args) {
             let at = self.check_arg(arg, field);
             if !self.unify(field, &at, &mut theta) {
+                ok = false;
                 let want = apply_subst(field, &theta);
                 self.err(
                     span,
                     format!("variant `{variant}` expects `{want}`, found `{at}`"),
                 );
             }
+            ats.push(at);
+        }
+        if ok {
+            self.check_final_fit(fields, &ats, &theta, span, |_, want, at| {
+                format!("variant `{variant}` expects `{want}`, found `{at}`")
+            });
         }
         let inst_args = type_params
             .iter()

@@ -188,15 +188,31 @@ impl Checker {
             let mut theta: HashMap<String, Ty> = HashMap::new();
             // Seed θ from the receiver (the first parameter), then each remaining argument.
             self.unify(&params[0], recv_ty, &mut theta);
+            let mut ok = true;
+            let mut ats = Vec::with_capacity(args.len());
             for (param, arg) in params[1..].iter().zip(args) {
                 let at = self.check_arg(arg, param);
                 if !self.unify(param, &at, &mut theta) {
+                    ok = false;
                     let want = apply_subst(param, &theta);
                     self.err(
                         span,
                         format!("`{label}` argument expects `{want}`, found `{at}`"),
                     );
                 }
+                ats.push(at);
+            }
+            if ok {
+                if !self.fits_final(&params[0], recv_ty, &theta) {
+                    let want = apply_subst(&params[0], &theta);
+                    self.err(
+                        span,
+                        format!("`{label}` receiver expects `{want}`, found `{recv_ty}`"),
+                    );
+                }
+                self.check_final_fit(&params[1..], &ats, &theta, span, |_, want, at| {
+                    format!("`{label}` argument expects `{want}`, found `{at}`")
+                });
             }
             apply_subst(ret, &theta)
         } else {
