@@ -11969,3 +11969,302 @@ fn a_rewritten_call_site_keeps_the_filled_and_packed_live_children() {
                #[Entry(kind: EntryKind.Cli)] function main(): void { printLine(mk()); }";
     agree_out_php(src, "v3\n", "stale_clone_fn_import_argument_default");
 }
+
+/// VM-PROPAGATE-SKIPS-FINALLY-USING (deep review 2026-12-09, P0). `expr?` on a `Failure` compiled to a
+/// bare `Op::Return`: the VM skipped every enclosing `finally` and `using` release, which the
+/// tree-walker and PHP run. Now it leaves them like a `return` statement does.
+#[test]
+fn propagation_runs_every_enclosing_finally_and_using() {
+    let cases: [(&str, &str, &str); 3] = [
+        (
+            "propagate_skips_finally",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+import Core.Result;
+function g(int n): Result<int, string> {
+    if (n > 0) { return new Result.Failure("bad"); }
+    return new Result.Success(n);
+}
+function f(int n): Result<int, string> {
+    try {
+        int v = g(n)?;
+        Output.printLine("got {v}");
+        return new Result.Success(v + 1);
+    } finally {
+        Output.printLine("finally ran");
+    }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var a = f(0);
+    var b = f(5);
+    Output.printLine("done");
+}
+"#,
+            "got 0\nfinally ran\nfinally ran\ndone\n",
+        ),
+        (
+            "propagate_skips_using",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+import Core.Result; import Core.ClosableModule;
+class Handle implements Closable {
+    constructor(public string tag) {}
+    function close(): void { Output.printLine("close {this.tag}"); }
+}
+function g(int n): Result<int, string> {
+    if (n > 0) { return new Result.Failure("bad"); }
+    return new Result.Success(n);
+}
+function f(int n): Result<int, string> {
+    using (Handle h = new Handle("h{n}")) {
+        int v = g(n)?;
+        return new Result.Success(v + 1);
+    }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var a = f(0);
+    var b = f(5);
+    Output.printLine("done");
+}
+"#,
+            "close h0\nclose h5\ndone\n",
+        ),
+        (
+            "propagate_through_nested_try_in_loop",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+import Core.Result;
+function g(int n): Result<int, string> {
+    if (n > 1) { return new Result.Failure("bad {n}"); }
+    return new Result.Success(n);
+}
+function f(): Result<int, string> {
+    mutable int t = 0;
+    try {
+        for (int n in [0, 1, 2, 3]) {
+            int keep = n * 10;
+            try {
+                int v = g(n)?;
+                t = t + v + keep;
+            } finally {
+                Output.printLine("inner {n} {keep}");
+            }
+        }
+        return new Result.Success(t);
+    } finally {
+        Output.printLine("outer {t}");
+    }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var r = f();
+    string s = match (r) { Result.Success(v) => "ok {v}", Result.Failure(e) => "err {e}" };
+    Output.printLine(s);
+}
+"#,
+            "inner 0 0\ninner 1 10\ninner 2 20\nouter 11\nerr bad 2\n",
+        ),
+    ];
+    for (label, src, expected) in cases {
+        agree_out_php(src, expected, label);
+    }
+}
+
+/// VM-CTOR-RETURN-BARE-JUMP (deep review 2026-12-09, P0). A `return` in a constructor body was a bare
+/// jump to the end of that body: the VM skipped its `finally`, left its `catch` handler installed, and
+/// left its locals on the stack, so the next parent's body (multiple inheritance) read the wrong slots
+/// and one shape panicked the VM. Every case but the first builds through two parents, because a
+/// wrong pop count is visible only when another body follows.
+#[test]
+fn constructor_return_unwinds_like_break() {
+    let cases: [(&str, &str, &str); 6] = [
+        (
+            "ctor_return_skips_finally",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+class Box {
+    constructor(public int v) {
+        try {
+            if (v > 0) { return; }
+            Output.printLine("body tail");
+        } finally {
+            Output.printLine("ctor finally {v}");
+        }
+    }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var a = new Box(0);
+    var b = new Box(5);
+    Output.printLine("done {a.v} {b.v}");
+}
+"#,
+            "body tail\nctor finally 0\nctor finally 5\ndone 0 5\n",
+        ),
+        (
+            "ctor_return_misaligns_next_parent",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+open class A {
+    constructor(public int a) {
+        if (a > 0) { return; }
+        int z = 99;
+        Output.printLine("A z {z}");
+    }
+}
+open class B {
+    constructor(public int b) {
+        int local = b * 2;
+        int other = local + 1;
+        Output.printLine("B local {local} other {other}");
+    }
+}
+class D extends A, B {}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var d0 = new D(0, 5);
+    var d1 = new D(1, 7);
+    Output.printLine("built {d1.a} {d1.b}");
+}
+"#,
+            "A z 99\nB local 10 other 11\nB local 14 other 15\nbuilt 1 7\n",
+        ),
+        (
+            "ctor_return_leaves_handler",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+class BadError implements Error { constructor(public string message) {} }
+open class A {
+    constructor(public int a) {
+        try {
+            if (a > 0) { return; }
+            Output.printLine("A tail");
+        } catch (BadError e) {
+            Output.printLine("A caught (stale handler)");
+        }
+    }
+}
+open class B {
+    constructor(public int b) throws BadError {
+        int local = b * 2;
+        Output.printLine("B body {local}");
+        if (b > 0) { throw new BadError("from B"); }
+    }
+}
+class D extends A, B {}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    try {
+        var d = new D(1, 2);
+        Output.printLine("built {d.a} {d.b}");
+    } catch (BadError e) {
+        Output.printLine("main caught {e.message}");
+    }
+}
+"#,
+            "B body 4\nmain caught from B\n",
+        ),
+        (
+            "ctor_return_from_for_in",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+open class A {
+    constructor(public int a) {
+        int before = a + 100;
+        for (int i in [1, 2, 3]) {
+            int sq = i * i;
+            if (sq > a) { return; }
+            Output.printLine("A {i} {sq} {before}");
+        }
+    }
+}
+open class B {
+    constructor(public int b) {
+        int local = b * 2;
+        int other = local + 1;
+        Output.printLine("B {local} {other}");
+    }
+}
+class D extends A, B {}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var d0 = new D(9, 5);
+    var d1 = new D(2, 7);
+    Output.printLine("built {d0.a} {d0.b} {d1.a} {d1.b}");
+}
+"#,
+            "A 1 1 109\nA 2 4 109\nA 3 9 109\nB 10 11\nA 1 1 102\nB 14 15\nbuilt 9 5 2 7\n",
+        ),
+        (
+            "ctor_return_from_catch_body",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+class OopsError implements Error { constructor(public string message) {} }
+function boom(): void throws OopsError { throw new OopsError("x"); }
+open class A {
+    constructor(public int a) {
+        int pre = a + 1;
+        try {
+            boom();
+        } catch (OopsError e) {
+            int inCatch = pre * 2;
+            if (a > 0) { return; }
+            Output.printLine("A caught {e.message} {inCatch}");
+        } finally {
+            Output.printLine("A fin {a}");
+        }
+        Output.printLine("A after {pre}");
+    }
+}
+open class B {
+    constructor(public int b) {
+        int local = b * 3;
+        Output.printLine("B {local}");
+    }
+}
+class D extends A, B {}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var d0 = new D(0, 1);
+    var d1 = new D(4, 2);
+    Output.printLine("built {d1.a} {d1.b}");
+}
+"#,
+            "A caught x 2\nA fin 0\nA after 1\nB 3\nA fin 4\nB 6\nbuilt 4 2\n",
+        ),
+        (
+            "ctor_return_from_nested_try",
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+open class A {
+    constructor(public int a) {
+        try {
+            int x = a * 2;
+            try {
+                int y = x + 1;
+                if (y > 3) { return; }
+                Output.printLine("A inner {y}");
+            } finally {
+                Output.printLine("A fin inner {x}");
+            }
+        } finally {
+            Output.printLine("A fin outer");
+        }
+        Output.printLine("A tail");
+    }
+}
+open class B {
+    constructor(public int b) {
+        int local = b + 40;
+        int other = local + 1;
+        Output.printLine("B {local} {other}");
+    }
+}
+class D extends A, B {}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    var d0 = new D(1, 1);
+    var d1 = new D(5, 2);
+    Output.printLine("built {d1.a} {d1.b}");
+}
+"#,
+            "A inner 3\nA fin inner 2\nA fin outer\nA tail\nB 41 42\nA fin inner 10\nA fin outer\nB 42 43\nbuilt 5 2\n",
+        ),
+    ];
+    for (label, src, expected) in cases {
+        agree_out_php(src, expected, label);
+    }
+}

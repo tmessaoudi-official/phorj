@@ -365,7 +365,27 @@ impl Compiler<'_> {
                                              // above. Byte-identical to the interpreter's name-only `Expr::Propagate` arm.
         self.emit(Op::MatchTagName(err_idx), line); // [.., r, isErr]
         let not_err = self.emit_jump(Op::JumpIfFalse(0), line); // pops isErr -> [.., r]
-        self.emit(Op::Return, line); // Err: return r (do_return truncates the frame stack)
+                                                                // Err: return r. Like a `return` statement it leaves every enclosing `try` and `using`,
+                                                                // so their handlers are popped and their `finally` blocks run first, with r spilled to a
+                                                                // `$ret` local so a `finally` runs on a clean operand stack (VM-PROPAGATE-SKIPS-FINALLY-
+                                                                // USING, 2026-12-09: the bare `Return` skipped them). The checker allows `?` only as a whole
+                                                                // let-initializer, so r sits right above the locals; any gap is registered as placeholder
+                                                                // locals all the same, so a `finally`'s own locals can never land on a live slot.
+        if self.finally_stack.is_empty() {
+            self.emit(Op::Return, line); // do_return truncates the frame stack
+        } else {
+            let base = self.locals.len();
+            while self.locals.len() < slot {
+                self.add_local("$pad", CTy::Other);
+            }
+            let tmp = self.add_local("$ret", CTy::Other);
+            self.height = self.locals.len();
+            let n = self.finally_stack.len();
+            self.emit_finally_for_exit(n, line)?;
+            self.emit(Op::GetLocal(tmp), line);
+            self.emit(Op::Return, line);
+            self.locals.truncate(base); // unregister `$ret` and any padding (the path returned)
+        }
         self.patch_jump(not_err); // Ok path: [.., r]
         self.height = slot + 1; // reassert post-branch height (the terminal Return desynced the tracker)
         self.emit(Op::GetEnumField(0), line); // [.., ok_payload]

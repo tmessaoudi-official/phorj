@@ -123,7 +123,7 @@ pub(super) fn compile_constructor<'a>(
     // can spell while the body compiles, so a same-named parameter or local never resolves to it.
     let names: Vec<String> = comp.locals.iter().map(|l| l.name.clone()).collect();
     let mut first = 0;
-    for (params, body) in &plan {
+    for (k, (params, body)) in plan.iter().enumerate() {
         let own = first..first + params.len();
         first = own.end;
         for (slot, l) in comp.locals.iter_mut().enumerate() {
@@ -133,13 +133,32 @@ pub(super) fn compile_constructor<'a>(
                 l.name.push('#');
             }
         }
-        comp.ctor_return_jumps = Some(Vec::new());
+        // A body that another entry's body follows is its own scope: its locals are popped at its
+        // end, so the next body finds the stack it was compiled for whether this one fell through
+        // or returned early. The last body needs no pops: the epilogue's `Return` truncates the
+        // frame (two `Pop`s per construction measured ~2-4% on a constructor loop, 2026-12-09).
+        let scoped = k + 1 < plan.len();
+        comp.ctor_return_jumps = Some(CtorBody {
+            base: scoped.then_some(comp.locals.len()),
+            finally_depth: comp.finally_stack.len(),
+            jumps: Vec::new(),
+        });
+        if scoped {
+            comp.begin_scope();
+        }
         for s in body {
             comp.stmt(s)?;
         }
-        let jumps = comp.ctor_return_jumps.take().unwrap_or_default();
+        if scoped {
+            comp.end_scope(line);
+        }
+        let jumps = comp
+            .ctor_return_jumps
+            .take()
+            .map(|c| c.jumps)
+            .unwrap_or_default();
         for j in jumps {
-            comp.patch_jump(j);
+            comp.patch_jump(j); // past the scope exit: a `return` already popped to `base`
         }
     }
     for (l, name) in comp.locals.iter_mut().zip(names) {

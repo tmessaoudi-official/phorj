@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `?` and a constructor `return` skipped `finally` and `using` on the VM (VM-PROPAGATE-SKIPS-FINALLY-USING, VM-CTOR-RETURN-BARE-JUMP)
+
+On `phg run` (the VM), `int v = g(n)?;` returning a `Failure` skipped every enclosing `finally` block and `using`
+release, which the tree-walker and PHP run. A `return` inside a constructor skipped its `finally`, left its
+`catch` handler installed (a later throw landed in it), and, under multiple inheritance, left its locals on the
+stack, so the next parent's constructor body read the wrong values or panicked the VM. Both now leave every
+enclosing `try` the way a `return` statement and `break` already did. A single-parent constructor compiles to the
+same bytecode as before.
+
 ### Added — a generated-program differential of the JIT against `--no-jit` (DEC-646)
 
 `src/jit/tests/generated/` writes seeded, well-typed programs (int, float and bool functions with bounded loops,

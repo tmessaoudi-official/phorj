@@ -232,7 +232,7 @@ struct Compiler<'a> {
     /// statements (redirected to the ctor epilogue instead of an `Op::Return`). `None` outside a
     /// ctor body. The interpreter discards a ctor body's return and always yields the promoted
     /// instance (`construct`); the epilogue mirrors that exactly (decision P4-4).
-    ctor_return_jumps: Option<Vec<usize>>,
+    ctor_return_jumps: Option<CtorBody>,
     /// Base-relative operand-stack height, tracked so `match` can spill its scrutinee to the
     /// correct slot even mid-expression. Reset to `locals.len()` at each statement boundary and
     /// fixed at `&&`/`||`/`match` control-flow merges; otherwise maintained by `emit`.
@@ -246,6 +246,17 @@ struct Compiler<'a> {
     /// when control transfers out of them via `return`/`break`/`continue` (M-faults 2b). Innermost
     /// last; pushed while compiling a try *body* or a `catch` body, popped after.
     finally_stack: Vec<TryCtx>,
+}
+
+/// One constructor plan-entry body being compiled: where a `return` in it lands and what it unwinds.
+/// A `return` runs the `finally` of every `try` opened in this body (`finally_depth` and above), pops
+/// the body's locals down to `base` when another body follows (`None` for the last body, whose
+/// epilogue `Return` truncates the frame), then jumps (`jumps`, patched past the body's own scope
+/// exit) to the next body or the epilogue (VM-CTOR-RETURN-BARE-JUMP, 2026-12-09).
+struct CtorBody {
+    base: Option<usize>,
+    finally_depth: usize,
+    jumps: Vec<usize>,
 }
 
 /// One enclosing `try`/`catch` context for finally-on-transfer codegen (M-faults 2b).

@@ -141,15 +141,30 @@ impl Compiler<'_> {
                 // (`construct`). So evaluate any operand for its side effects, drop it, and jump to
                 // the ctor epilogue (which loads + returns the instance). The checker pins a ctor
                 // body's return type to `Unit`, so `value` is `None` or a unit-typed expression.
-                if self.ctor_return_jumps.is_some() {
+                // Like `break`, it first leaves every `try` opened in this body (handler popped,
+                // `finally` run) and pops the body's locals, so the next plan entry's body finds
+                // the stack it was compiled for (VM-CTOR-RETURN-BARE-JUMP).
+                if let Some((base, depth)) = self
+                    .ctor_return_jumps
+                    .as_ref()
+                    .map(|c| (c.base, c.finally_depth))
+                {
                     if let Some(e) = value {
                         self.expr(e)?;
                         self.emit(Op::Pop, span.line);
+                    }
+                    let n_exit = self.finally_stack.len() - depth;
+                    self.emit_finally_for_exit(n_exit, span.line)?;
+                    if let Some(base) = base {
+                        for _ in 0..(self.locals.len() - base) {
+                            self.emit(Op::Pop, span.line);
+                        }
                     }
                     let j = self.emit_jump(Op::Jump(0), span.line);
                     self.ctor_return_jumps
                         .as_mut()
                         .expect("ctor_return_jumps is Some")
+                        .jumps
                         .push(j);
                     return Ok(());
                 }
