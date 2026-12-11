@@ -68,11 +68,11 @@ unreproduced suspect. The scorecard states the coverage achieved (files and line
 | Leg | Status |
 |---|---|
 | C0 | done: 77 CHANGELOG items landed after the last code-level review (2026-11-16); 68 to about 80 uncovered under the strict rule, 13 under the lenient one; no `src/` subsystem was ever read in full; JIT codegen semantics, `src/ext` bodies, `src/lift` as a whole, the network verbs, crate advisories and the playground in a browser were never reviewed |
-| G1 | G1a index built (606 ids); G1b running in seven shards (001-149, 150-299, 300-399, 400-455, 456-519, 520-579, 580-642), two at a time |
+| G1 | done: 606 ids in seven shards; 486 rulings in force judged, 436 kept as they are (90 %: 76/84, 127/129, 77/84, 41/50, 47/55, 46/55, 22/29 by range); about 50 to re-open or amend; a large ruled-but-never-built backlog in every range; findings that change output reproduced in this session |
 | G2 | done: 41-row matrix, Phorj 30.5/41 (74 %) vs PHP 8.6 12/41 (29 %); Kotlin 30, C# 29.5, Rust 32, Swift 33; ahead of PHP on seven verified guarantees, not ahead of the modern set on any row; the PHP bridge is unique |
 | G3 | measured, indicative (cloud): 42/60 micro pairs win, median 1.95; 13 carried `_owed` losses reproduce; setintersection is a new loss vs the 8.6 oracle (comparator change); peak RSS ~0.83 of php's; cold start ~1.4x php; every verdict OWED to the PC. Raw report git-ignored (`var/claude/deep-review/raw/G3-findings.md`) |
 | G4 | done: 23 surfaces modelled, 6 with a tested mitigation and no open gap; 11,151 fuzz runs (10 stack-overflow aborts, 0 panics, 0 hangs); 46 serve probes; 9 advisories (5 new, non-default features); 15 findings (5 P1 proposed, reproduced in this session) |
-| G5 | running: shard S10 (JIT) first, then the surfaces the coverage proof found never read |
+| G5 | running: S10 (JIT), S07 (ext), S11 (lift), S13 (LSP), S14 (serve, natives) first — the surfaces the coverage proof found never read |
 | G6 | done: every published line re-computes, but a once-per-row ledger gives parity 69.5 (published 71.4) and floor 55.9 (58.9); 8 rows now work that are marked missing (71.0 / 57.9 with them); 55/63 sampled verdicts hold; recommendation: a per-row TSV checked by script |
 | Synthesis | queued |
 
