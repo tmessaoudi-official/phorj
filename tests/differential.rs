@@ -1824,6 +1824,38 @@ function main(): void {
     }
 }
 
+/// DATE-PARSE-ACCEPTS-IMPOSSIBLE-DATES — `Date.parse` and `Instant.parse` return null for a day the
+/// month does not have. Both checked only `1..=31`, and `Date.of` rolls the excess into the next month,
+/// so `2026-02-31` parsed as March 3 on every leg; real dates (a leap day, month ends) still parse.
+#[test]
+fn date_and_instant_parse_refuse_a_day_the_month_does_not_have() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Time.Date;
+import Core.Time.Instant;
+function parsedDay(string s): string {
+    if (var d = Date.parse(s)) { return d.toString(); }
+    return "null";
+}
+function parsedAt(string s): string {
+    if (var i = Instant.parse(s)) { return i.toIso(); }
+    return "null";
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    for (string s in ["2026-02-31", "2026-04-31", "2023-02-29", "2024-02-29", "2026-12-31", "2026-01-31"]) {
+        Output.printLine("{s} {parsedDay(s)}");
+    }
+    for (string s in ["2026-02-30T10:00:00Z", "2026-06-31T00:00:00Z", "2024-02-29T23:59:59Z", "2026-03-31T01:02:03Z"]) {
+        Output.printLine("{s} {parsedAt(s)}");
+    }
+}"#,
+        "2026-02-31 null\n2026-04-31 null\n2023-02-29 null\n2024-02-29 2024-02-29\n2026-12-31 2026-12-31\n2026-01-31 2026-01-31\n\
+         2026-02-30T10:00:00Z null\n2026-06-31T00:00:00Z null\n2024-02-29T23:59:59Z 2024-02-29T23:59:59Z\n2026-03-31T01:02:03Z 2026-03-31T01:02:03Z\n",
+        "impossible dates",
+    );
+}
+
 /// M3 S1.1 — list indexing `xs[i]`. The checker already typed it; the backends were un-rejected
 /// this slice. Reads must be byte-identical, and an out-of-range read must *fault* identically
 /// (the VM's bounds check + the interpreter's must agree — `FaultKind::IndexOob`).

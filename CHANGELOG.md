@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Date.parse` and `Instant.parse` return null for a day the month does not have
+
+Both accepted any day from 1 to 31 and let the calendar roll the rest over, so `Date.parse("2026-02-31")` returned
+March 3 and `Date.parse("2023-02-29")` March 1, on every engine and in the transpiled PHP. They now return null, as
+documented; leap days and month ends parse as before. Whether a field may carry a sign or skip its zero padding
+(`2026-+2-05`, `2026-2-5`, both accepted today) is an open question, recorded as DEC-703.
+
 ### Fixed — a type alias inside a lambda is expanded for every engine
 
 A `type` alias used in a lambda's parameter or return types (`type Num = int; function(Num n): Num { return n * n; }`),

@@ -390,14 +390,19 @@ class Date {
   static function ofEpochDay(int d) -> Date { return new Date(d); }
   // Parse an ISO `YYYY-MM-DD` date (the inverse of `toString`; `Date.parse(d.toString())` round-trips).
   // Returns null on a malformed input — wrong shape (not three `-`-separated parts), a non-numeric
-  // part, or an out-of-range month/day. Pure Phorj over `String.split`/`parseInt` → byte-identical.
+  // part, an out-of-range month, or a day the month does not have (`2023-02-29`, `2026-04-31`). Pure Phorj over `String.split`/`parseInt` → byte-identical.
   static function parse(string s) -> Date? {
     List<string> parts = String.split(s, "-");
     if (List.length(parts) != 3) { return null; }
     if (var y = String.parseInt(parts[0])) {
       if (var m = String.parseInt(parts[1])) {
         if (var d = String.parseInt(parts[2])) {
-          if (m >= 1 && m <= 12 && d >= 1 && d <= 31) { return Date.of(y, m, d); }
+          if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+            // `of` rolls an impossible day into the next month (Feb 31 -> Mar 3): accept the date
+            // only when it reads back as written (DATE-PARSE-ACCEPTS-IMPOSSIBLE-DATES).
+            Date r = Date.of(y, m, d);
+            if (r.month() == m && r.day() == d) { return r; }
+          }
         }
       }
     }
@@ -450,7 +455,9 @@ class Instant {
             if (var mi = String.parseInt(tp[1])) {
               if (var sec = String.parseInt(tp[2])) {
                 if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h >= 0 && h <= 23 && mi >= 0 && mi <= 59 && sec >= 0 && sec <= 59) {
-                  return Instant.ofCivil(y, mo, d, h, mi, sec);
+                  // The day must exist in that month, as in `Date.parse`.
+                  Date c = Date.of(y, mo, d);
+                  if (c.month() == mo && c.day() == d) { return Instant.ofCivil(y, mo, d, h, mi, sec); }
                 }
               }
             }

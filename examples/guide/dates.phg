@@ -42,6 +42,12 @@ function main(): void {
     } else {
         Output.printLine("bad parse= rejected");
     }
+    // A day the month does not have is rejected too: 2023 is not a leap year, so no February 29.
+    if (var n = Date.parse("2023-02-29")) {
+        Output.printLine("feb 29   = UNEXPECTED {n.toString()}");
+    } else {
+        Output.printLine("feb 29   = rejected");
+    }
     // Far past — the algorithm is exact across centuries (Gregorian proleptic).
     Date past = Date.of(1900, 1, 1);
     Output.printLine("1900-01-01 dow = {past.dayOfWeek()} leap? = {past.isLeapYear()}");
