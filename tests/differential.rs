@@ -13162,4 +13162,17 @@ function main(): void { Output.printLine(Conversion.toString(pick(false)) + (pic
         "s142\n",
         "tostring_union_of_primitives",
     );
+    // The pipe is desugared before checking, so the refusal is pinned through the whole pipeline:
+    // the bare imported name and the placeholder form both reach the same check.
+    for pipe in ["xs |> toString", "xs |> Conversion.toString(%)"] {
+        let err = cmd_run(&with_pkg(&format!(
+            "import Core.Output;
+import Core.Conversion;
+import Core.Conversion.toString;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {{ List<int> xs = [1, 2]; string a = toString(1) + Conversion.toString(2); Output.printLine({pipe}); }}"
+        )))
+        .expect_err("a list through a pipe must not check");
+        assert!(err.contains("cannot convert `List<int>`"), "{pipe}: {err}");
+    }
 }
