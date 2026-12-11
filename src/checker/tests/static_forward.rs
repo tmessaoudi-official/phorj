@@ -34,6 +34,13 @@ fn a_static_reading_a_later_static_is_rejected() {
         // Inside a call argument and a construction argument.
         "function id(int v): int { return v; } \
          class B { static int y = id(A.x); } class A { static int x = seed(); }",
+        "class Box { public int v; constructor(int v) { this.v = v; } } \
+         class B { static Box y = new Box(A.x); } class A { static int x = seed(); }",
+        // A non-literal list is set by its initializer, not at load.
+        "class B { static List<int> y = A.x; } class A { static List<int> x = [1, 2]; }",
+        // On a path that never runs: it printed `1` on every leg before, and is refused now.
+        // Whether it should be is PENDING DEC-693 (c).
+        "class B { static int y = if (false) { A.x } else { 1 }; } class A { static int x = seed(); }",
     ] {
         let src = format!("{SEED}{body}");
         assert_eq!(forward_refs(&src), 1, "{body}");
@@ -49,6 +56,9 @@ fn a_static_reading_an_available_static_is_accepted() {
         "class A { static int x = seed(); } class B { static int y = A.x + 1; }",
         // A literal static is seeded at load, so it is set before any initializer runs.
         "class B { static int y = A.x + 1; } class A { static int x = 2; }",
+        "class B { static int y = A.x + 1; } class A { static int x = -1; }",
+        "class B { static int? y = A.x; } class A { static int? x = null; }",
+        "class B { static string y = A.x; } class A { static string x = \"s\"; }",
         // A trait's statics run before the using class's own (row 4c).
         "trait T { static int s = seed() + 1; } class U { use T; static int own = U.s + 1; }",
         // A lambda body does not run while the initializer runs unless it is called: a read
@@ -68,4 +78,28 @@ fn a_trait_initializer_is_reported_once_for_all_its_users() {
          class A {{ static int x = seed(); }}"
     );
     assert_eq!(forward_refs(&src), 1, "{:?}", errors_of(&src));
+}
+
+#[test]
+fn the_front_end_reports_it_with_a_hint_that_can_be_followed() {
+    let hint_of = |body: &str| {
+        let src = format!("{SEED}{body} function main(): void {{}}");
+        let d = crate::cli::front_end_diagnostics(&prog(&src));
+        let f: Vec<_> = d
+            .iter()
+            .filter(|d| d.code == Some("E-FIELD-INIT-FORWARD-REF"))
+            .collect();
+        assert_eq!(f.len(), 1, "{body}: {d:?}");
+        f[0].hint.clone().unwrap_or_default()
+    };
+    let cross = hint_of("class B { static int y = A.x; } class A { static int x = seed(); }");
+    assert!(cross.contains("declare `A` before `B`"), "{cross}");
+    let sibling = hint_of("class A { static int a = A.b; static int b = seed(); }");
+    assert!(sibling.contains("declare `b` before `a`"), "{sibling}");
+    let own = hint_of("class A { static int a = A.a + seed(); }");
+    assert!(own.contains("its own value"), "{own}");
+    // No hint sends the read into a function: that read is not checked yet and prints `unit`.
+    for h in [&cross, &sibling, &own] {
+        assert!(!h.contains("function"), "{h}");
+    }
 }

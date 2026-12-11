@@ -247,8 +247,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              every other one by its initializer, class by class in program order (a class's traits'\n\
              statics first, then its own in declaration order). An initializer that reads `C.f` directly\n\
              where `C.f` is set by that initializer or a later one is rejected. Declare the static (or\n\
-             its class) first, or compute the value in a function. A read made through a function or\n\
-             method call is not tracked.\n"
+             its class) first. A literal static is set at load, so it is always readable. A read made\n\
+             through a function or method call is not tracked yet.\n"
         }
         "E-INIT-READ-BEFORE-SET" => {
             "E-INIT-READ-BEFORE-SET — an initializer reads a field that construction has not set yet.\n\n\

@@ -4338,6 +4338,13 @@ class is in `Main`. Note for the fix: the PHP leg's static-initializer block (`s
 packaged class today because the checker refuses first, and needs `php_type_ref` in the same change. Queued as
 STATIC-INIT-PACKAGE-SCOPE (P2 proposed, table D: a valid program is refused, no program's output differs).
 
+Wider than first found (2026-12-10, probing STATIC-INIT-CROSS-CLASS-ORDER): an initializer in package `Main` cannot
+name an imported class either. With `import Lib.A;`, `class B { static int y = A.x; }` in `src/main.phg` is
+``unknown identifier `A` `` on every leg, while `int v = A.x;` in `main()` of the same file prints `42`. Note for the
+fix: the static forward-read check (`src/checker/program/static_forward.rs`) looks a read up by the name written
+(`A`) in `ast::static_field_owners`; once an imported name resolves here, the check must resolve it to its class too,
+or it skips that read.
+
 ## XPKG-TYPE-PATTERN — a match type pattern cannot name an imported class (found 2026-12-07)
 
 Found probing MI-CROSS-PACKAGE-TRANSPILE. `Lib/P.phg` (`open class P {}`), `Lib/K.phg` (`class K extends P {}`)

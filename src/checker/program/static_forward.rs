@@ -26,7 +26,8 @@ impl Checker {
             .enumerate()
             .map(|(i, (c, f, _))| ((c.as_str(), f.as_str()), i))
             .collect();
-        // A trait's initializer is listed once per using class: report its read once.
+        // A trait's initializer is listed once per using class (the same expression each time):
+        // report its read once. Keyed on the initializer itself, since a span names no file.
         let mut seen = std::collections::HashSet::new();
         for (i, (class, field, e)) in inits.iter().enumerate() {
             let hit = init_time_read(e, &mut |x| {
@@ -49,16 +50,17 @@ impl Checker {
             let Some((span, cls, name, owner)) = hit else {
                 continue;
             };
-            if !seen.insert((span.line, span.col)) {
+            if !seen.insert((std::ptr::from_ref::<Expr>(e) as usize, span.line, span.col)) {
                 continue;
             }
-            let hint = if owner == *class {
-                format!("declare `{name}` before `{field}`, or compute it in a function")
-            } else {
+            let hint = if owner == *class && name == *field {
+                "a static cannot read its own value while it is being initialized".to_string()
+            } else if owner == *class {
                 format!(
-                    "statics are set in program order, class by class: declare `{owner}` before \
-                     `{class}`, or compute the value in a function"
+                    "declare `{name}` before `{field}` (a class's traits' statics are set before its own)"
                 )
+            } else {
+                format!("statics are set in program order, class by class: declare `{owner}` before `{class}`")
             };
             self.err_coded(
                 span,
