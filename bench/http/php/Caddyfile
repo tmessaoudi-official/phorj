@@ -1,4 +1,5 @@
-# FrankenPHP in worker mode: PORT and WORKERS come from the environment (compose.yml, check.sh).
+# FrankenPHP in worker mode: PORT, WORKERS and WORKER (the worker script, in this folder) come from the environment
+# (compose.yml): worker-frankenphp.php for the PHP app, worker-bridge.php for the transpiled Phorj app.
 {
 	auto_https off
 	admin off
@@ -10,9 +11,9 @@
 http://:{$PORT:18083} {
 	root * /app/bench/http/php
 	php_server {
-		index worker-frankenphp.php
+		index {$WORKER:worker-frankenphp.php}
 		worker {
-			file /app/bench/http/php/worker-frankenphp.php
+			file /app/bench/http/php/{$WORKER:worker-frankenphp.php}
 			num {$WORKERS:4}
 		}
 	}

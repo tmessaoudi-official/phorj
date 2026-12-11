@@ -15,7 +15,7 @@ cd "$root"
 ncpu="$(nproc)"
 half=$((ncpu / 2))
 if [[ $half -lt 1 ]]; then echo "http-bench: needs at least 2 CPUs (server and load apart)" >&2; exit 2; fi
-SERVERS="${SERVERS:-phorj go frankenphp fpm swoole roadrunner rust}"
+SERVERS="${SERVERS:-phorj go frankenphp fpm swoole roadrunner rust phorj-transpiled}"
 ROUTES="${ROUTES:-/plaintext /json /cpu?n=100 /db?id=4242}"
 WORKERS="${WORKERS:-$half}"
 SERVER_CPUS="${SERVER_CPUS:-0-$((half - 1))}"
@@ -37,10 +37,14 @@ port_of() {
     swoole) echo 18085 ;;
     rust) echo 18086 ;;
     roadrunner) echo 18087 ;;
-    *) echo "http-bench: unknown server '$1' (known: phorj go frankenphp fpm swoole roadrunner rust)" >&2; exit 2 ;;
+    phorj-transpiled) echo 18088 ;;
+    *) echo "http-bench: unknown server '$1' (known: phorj go frankenphp fpm swoole roadrunner rust phorj-transpiled)" >&2; exit 2 ;;
   esac
 }
 for s in $SERVERS; do port_of "$s" >/dev/null; done
+# serves SERVER ROUTE: false for the one refused pair, the transpiled bridge's /db (Core.Database is native-only;
+# check.sh checks the refusal instead).
+serves() { [[ "$1" != phorj-transpiled || "$2" != /db* ]]; }
 
 where=pc
 [[ "$(git config --get phorj.runner 2>/dev/null || true)" == host ]] && where=cloud
@@ -53,6 +57,8 @@ echo "http-bench: $where run, servers [$SERVERS] on cpus $SERVER_CPUS ($WORKERS 
 # ── inputs: the SQLite file and a fresh release binary ──
 [[ -f bench/http/data/world.db ]] || scripts/dk php bench/http/make-world.php
 scripts/dk cargo build --release --quiet
+# The transpiled-bridge server's PHP, from the same release binary.
+scripts/dk target/release/phg transpile bench/http/phorj/bridge.phg >var/http-bench/bridge.php
 
 # ── servers ──
 export SERVER_CPUS WORKERS
@@ -115,7 +121,10 @@ load() { "$root/scripts/dk" taskset -c "$LOAD_CPUS" "$OHA" --no-tui -w "$@"; }
 
 # ── warm-up: every server x route once, discarded ──
 for s in $SERVERS; do
-  for r in $ROUTES; do load -z "${WARMUP}s" -c 16 --output-format quiet "http://127.0.0.1:$(port_of "$s")$r" || true; done
+  for r in $ROUTES; do
+    serves "$s" "$r" || continue
+    load -z "${WARMUP}s" -c 16 --output-format quiet "http://127.0.0.1:$(port_of "$s")$r" || true
+  done
 done
 
 # ── measured runs, interleaved: each round runs every case on every server ──
@@ -128,6 +137,7 @@ for round in $(seq 1 "$ROUNDS"); do
     for c in "${cases[@]}"; do
       read -r mode param <<<"$c"
       for s in $SERVERS; do
+        serves "$s" "$r" || continue
         n=$((n + 1))
         id="$(printf '%04d' "$n")"
         url="http://127.0.0.1:$(port_of "$s")$r"

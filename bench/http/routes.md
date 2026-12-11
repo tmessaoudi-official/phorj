@@ -1,7 +1,7 @@
 # HTTP bench routes — the one spec every server follows
 
 Every server in `bench/http/` answers these four routes with the SAME status, the same `Content-Type` and the SAME
-body bytes. `check.sh` compares each body byte for byte; a server that differs is not measured. Headers other than
+body bytes (one exception: `phorj-transpiled` refuses `/db`, see that route). `check.sh` compares each body byte for byte; a server that differs is not measured. Headers other than
 `Content-Type` and `Content-Length` (`Date`, `Server`, `Connection`) are whatever the server sends by default and are
 not compared.
 
@@ -36,6 +36,8 @@ Transport for every server: HTTP/1.1, keep-alive, no TLS, no compression, no acc
 - the database is `bench/http/data/world.db`, made once by `bench/http/make-world.php`: table
   `world(id INTEGER PRIMARY KEY, randomNumber INTEGER NOT NULL)`, ids 1..10000, `randomNumber = (id * 7919) % 10000 + 1`
   (deterministic, so every server returns the same body). `id=1` gives `{"id":1,"randomNumber":7920}`.
+- not served by `phorj-transpiled`: `Core.Database` is native-only (E-TRANSPILE-DB), so that server answers `501`
+  with `E-TRANSPILE-DB: Core.Database is native-only (THE LADDER RULE)` (`text/plain`), which `check.sh` checks
 - every server uses SQLite's C library (Phorj: rusqlite bundled; PHP: pdo_sqlite; Go: `mattn/go-sqlite3` through cgo;
   Rust: rusqlite bundled), so the route compares servers, not database engines
 - connection policy: one connection per worker (thread, process or coroutine scheduler), opened once and kept for the

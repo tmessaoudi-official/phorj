@@ -1,0 +1,17 @@
+// The transpiled-bridge form of the bench app: `phg transpile bench/http/phorj/bridge.phg` emits the PHP
+// that `bench/http/php/worker-bridge.php` runs under FrankenPHP worker mode, to measure what the
+// Phorj -> PHP bridge costs on the same routes. A library file (no entry point): the worker calls
+// `bridge` per request. `Http.serve` itself does not transpile (E-TRANSPILE-SERVE), so the worker is the
+// hand-written adapter, and `/db` is refused: `Core.Database` is native-only (E-TRANSPILE-DB).
+package Main;
+
+import Core.Http.Request;
+import Core.Http.Response;
+import Bench.Routes;
+
+function bridge(Request req): Response {
+    return Routes.handle(
+        req,
+        function(Request r): Response { return Response.text(501, "E-TRANSPILE-DB: Core.Database is native-only (THE LADDER RULE)"); }
+    );
+}

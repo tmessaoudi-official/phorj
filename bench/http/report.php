@@ -5,12 +5,14 @@
 // a case with any non-2xx answer or any client error in any round is INVALID (no requests/s reported).
 // HEADLINE (DEC-640, gating): per route x server, the highest open-loop rate (q=R) that is valid, keeps p99 under
 // P99_BUDGET_MS and delivers at least HELD_FRACTION of R; phorj against the best PHP server (DEC-635: the bar).
-// Peak verdicts per route x case (closed loop c=N, and each rate) are context, not the bar. Go and Rust tracked only.
+// Peak verdicts per route x case (closed loop c=N, and each rate) are context, not the bar. TRACKED servers only.
 // A cloud run prints every verdict OWED (a shared VM cannot judge, DEC-597).
 declare(strict_types=1);
 
-const PHP_SERVERS = ['frankenphp', 'fpm', 'swoole', 'roadrunner', 'phorj-transpiled'];
-const TRACKED = ['go', 'rust'];
+// The bar (DEC-635): the best of these. Tracked, never the bar: Go, Rust, and the Phorj app transpiled to PHP (the
+// bridge's cost; it has no /db, Core.Database being native-only).
+const PHP_SERVERS = ['frankenphp', 'fpm', 'swoole', 'roadrunner'];
+const TRACKED = ['go', 'rust', 'phorj-transpiled'];
 const P99_BUDGET_MS = 10.0;
 const HELD_FRACTION = 0.95;
 
@@ -152,10 +154,10 @@ file_put_contents("$dir/summary.json", json_encode(['meta' => $meta, 'headline' 
     JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
 
 $f = static fn (?float $v, int $d = 0): string => $v === null ? '-' : number_format($v, $d, '.', '');
-printf("%-14s %-8s %-11s %10s %9s %9s %9s %8s %8s  %s\n", 'route', 'case', 'server', 'req/s', 'p50 ms', 'p99 ms',
+printf("%-14s %-8s %-16s %10s %9s %9s %9s %8s %8s  %s\n", 'route', 'case', 'server', 'req/s', 'p50 ms', 'p99 ms',
     'p99.9 ms', 'idle MiB', 'max MiB', 'notes');
 foreach ($rows as $r) {
-    printf("%-14s %-8s %-11s %10s %9s %9s %9s %8s %8s  %s\n", $r['route'], $r['case'], $r['server'], $f($r['rps']),
+    printf("%-14s %-8s %-16s %10s %9s %9s %9s %8s %8s  %s\n", $r['route'], $r['case'], $r['server'], $f($r['rps']),
         $f($r['p50_ms'], 2), $f($r['p99_ms'], 2), $f($r['p999_ms'], 2), $f($r['mem_idle_mib'], 1),
         $f($r['mem_max_mib'], 1), $r['valid'] ? '' : 'INVALID: ' . implode('; ', array_slice($r['problems'], 0, 3)));
 }

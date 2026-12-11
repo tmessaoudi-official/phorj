@@ -1,0 +1,34 @@
+// The `/db` route (`bench/http/routes.md`): one SQLite query per request on the worker's connection.
+// Its own package because `Core.Database` is native-only (E-TRANSPILE-DB): `Bench.Routes` stays
+// transpilable, and only the served binary (`../../../serve.phg`) imports this one.
+package Bench.Db;
+
+import Core.Http.Request;
+import Core.Http.Response;
+import Core.Json;
+import Core.Database.Connection;
+import Core.Database.Row;
+import Core.Database.DatabaseError;
+import Bench.Routes;
+
+function route(Request req, Connection conn): Response {
+    int id = Routes.intParam(req, "id", 1, 1, 10000);
+    try {
+        List<Row> rows = conn
+            .prepare("SELECT id, randomNumber FROM world WHERE id = ?")
+            .bind(id)
+            .query();
+        for (Row r in rows) {
+            Json doc = new Json.Object(
+                [
+                    "id" => new Json.Int(r.getInt("id")),
+                    "randomNumber" => new Json.Int(r.getInt("randomNumber"))
+                ]
+            );
+            return Response.json(Json.stringify(doc));
+        }
+        return Response.text(404, "no row");
+    } catch (DatabaseError e) {
+        return Response.text(500, e.message);
+    }
+}

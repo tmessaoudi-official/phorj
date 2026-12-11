@@ -28,6 +28,9 @@ CASES=(
   '/db?id=0|200|application/json|{"id":1,"randomNumber":7920}'
   "/no-such-route|404|-|-"
 )
+# The transpiled-bridge server (phorj-transpiled) cannot serve /db: Core.Database is native-only, so the route is
+# refused, and the refusal is checked instead (bench/http/phorj/bridge.phg).
+REFUSED_DB='501|text/plain|E-TRANSPILE-DB: Core.Database is native-only (THE LADDER RULE)'
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -40,6 +43,9 @@ for arg in "$@"; do
   fi
   for c in "${CASES[@]}"; do
     IFS='|' read -r path want_status want_type want_body <<<"$c"
+    if [[ "$name" == phorj-transpiled && "$path" == /db* ]]; then
+      IFS='|' read -r want_status want_type want_body <<<"$REFUSED_DB"
+    fi
     if ! got_status=$(curl -s --max-time 10 -o "$tmp/body" -D "$tmp/head" -w '%{http_code}' "$base$path"); then
       echo "FAIL $name $path: no answer"; fails=$((fails + 1)); continue
     fi

@@ -44,6 +44,20 @@ services:
       WORKERS: "${WORKERS:-4}"
       PHORJ_BENCH_DB: /app/bench/http/data/world.db
 
+  # Tracked, not gating: the Phorj routes transpiled to PHP (var/http-bench/bridge.php, written by
+  # scripts/http-bench.sh from bench/http/phorj/bridge.phg) under the same FrankenPHP worker mode.
+  phorj-transpiled:
+    <<: *server
+    image: dunglas/frankenphp:1-php8.6-trixie
+    volumes:
+      - ../..:/app:ro
+      - ./php/Caddyfile:/etc/frankenphp/Caddyfile:ro
+      - ./php/bench.ini:/usr/local/etc/php/conf.d/zz-bench.ini:ro
+    environment:
+      PORT: "18088"
+      WORKERS: "${WORKERS:-4}"
+      WORKER: worker-bridge.php
+
   # php-fpm behind nginx: `fpm` is the nginx front (port 18084); it starts `fpm-php`, the FastCGI pool, with it.
   fpm:
     <<: *server
