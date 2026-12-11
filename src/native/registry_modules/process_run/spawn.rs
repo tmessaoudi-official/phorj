@@ -78,8 +78,11 @@ pub(super) fn spawn_and_wait(
     let (tx2, tx1) = (tx.clone(), tx);
     let t_out = std::thread::spawn(move || so.map(|p| drain(p, cap, 0, tx1)).unwrap_or_default());
     let t_err = std::thread::spawn(move || se.map(|p| drain(p, cap, 1, tx2)).unwrap_or_default());
-    let deadline =
-        (o.timeout_secs > 0).then(|| Instant::now() + Duration::from_secs(o.timeout_secs as u64));
+    // A deadline past what `Instant` can hold is never reached, so it is no deadline; adding it
+    // unchecked panicked the native legs (PROCESS-TIMEOUT-VALUE-OVERFLOW) where PHP waited.
+    let deadline = (o.timeout_secs > 0)
+        .then(|| Instant::now().checked_add(Duration::from_secs(o.timeout_secs as u64)))
+        .flatten();
     let timed_out = |child: &mut Child| {
         kill(child);
         format!(

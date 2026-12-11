@@ -213,3 +213,19 @@ fn an_overflow_leaves_no_child_running() {
         pid.trim()
     );
 }
+
+/// PROCESS-TIMEOUT-VALUE-OVERFLOW: a timeout too large for `Instant` panicked the native legs
+/// (`overflow when adding duration to instant`) where PHP ran the program. A deadline that far away
+/// is never reached, so it is no deadline.
+#[test]
+fn a_timeout_too_large_for_the_clock_is_no_deadline() {
+    for secs in [i64::MAX, i64::MAX / 2, 1 << 62] {
+        let o = Opts {
+            timeout_secs: secs,
+            ..Opts::default()
+        };
+        let v = spawn_and_wait("Process.runWith", "true", &[], &o)
+            .unwrap_or_else(|e| panic!("timeout {secs}: {e}"));
+        assert!(matches!(v, Value::Instance(_)), "timeout {secs}");
+    }
+}

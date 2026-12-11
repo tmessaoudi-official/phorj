@@ -761,7 +761,7 @@ P1 (74; FINALLY-PROPAGATE-EXIT, INIT-READ-VIA-STRUCT-PATTERN and STRUCT-PATTERN-
 | PHP-ARG-ORDER | `src/native/list_registry.rs` | P1 (proposed) | P: PHP emitters reorder arguments (fix per DEC-643); review S14 |
 | LOG-DUPLICATE-CHANNEL | `src/native/log/state.rs` | P1 (proposed) | P: two channels of one name: native uses the first, PHP the last; review S14 |
 | PHP-EMITTER-REPEATS-ARGUMENT | `src/native/map.rs` | P1 (proposed) | P: an argument evaluated twice or not at all (fix per DEC-643); review S14 |
-| PROCESS-TIMEOUT-VALUE-OVERFLOW | `src/native/registry_modules/process_run/` | P1 (proposed) | A: a huge `timeout` panics; review S14 |
+| PROCESS-TIMEOUT-VALUE-OVERFLOW | `src/native/registry_modules/process_run/` | P1 (proposed) | A: a huge `timeout` panics; review S14 — **CLOSED 2026-12-10**: a deadline `Instant` cannot hold is no deadline (`checked_add`, `spawn.rs`); red first (`a_timeout_too_large_for_the_clock_is_no_deadline` panicked at the add), green after; the mutant back to `+` reddens it with the same panic; `timeout: 9223372036854775807` now returns on the VM, the tree-walker and PHP 8.6 alike |
 | STRING-DECREMENT-LEADING-ZERO | `src/native/registry_modules/strspan.rs` | P1 (proposed) | P: `String.decrement` accepts a leading-zero string PHP rejects; review S14 |
 | SUBSTRING-FROM-ANY-NONASCII | `src/native/registry_modules/strspan.rs` | P1 (proposed) | which leg is right is not settled; review S14 |
 | ORPATTERN-NESTED-EXPONENTIAL | `src/parser/exprs/primary.rs` | P1 (proposed) | security: compile-time resource exhaustion from hostile source; detail withheld until the fix (DEC-645) |
@@ -788,7 +788,7 @@ P1 (74; FINALLY-PROPAGATE-EXIT, INIT-READ-VIA-STRUCT-PATTERN and STRUCT-PATTERN-
 | NUMBERFORMAT-HUGE-DECIMALS-ABORT | `src/value/arith.rs` | P1 (proposed) | security: resource exhaustion (process abort); detail withheld until the fix (DEC-645) |
 | QUERY-PARSE-QUADRATIC | `src/native/http/` | P1 (proposed) | security: CPU exhaustion in request parsing; detail withheld until the fix (DEC-645) |
 | ALLOC-ABORT-KILLS-PROCESS | `src/native/` | P1 (proposed) | security: one request can abort the server process; detail withheld until the fix (DEC-645) |
-| PROCESS-TIMEOUT-BYPASS | `src/native/registry_modules/process_run/` | P1 (proposed) | security: resource control bypass in `Process.runWith`; detail withheld until the fix (DEC-645) |
+| PROCESS-TIMEOUT-BYPASS | `src/native/registry_modules/process_run/` | P1 (proposed) | security: resource control bypass in `Process.runWith`; detail withheld until the fix (DEC-645) — fixed with DEC-680 (PENDING, 2026-12-10) |
 | COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE | `src/` | P1 (proposed) | ruled DEC-643; every leg agrees on the ruled-wrong count |
 | LEVENSHTEIN-NOT-GRAPHEME | `src/native/` | P1 (proposed) | R: DEC-675 RULED (a) 2026-12-10: DEC-243 kept, build grapheme-aware — unblocked |
 | DIAMOND-INIT-LOSES-WRITE | `src/` | P1 (proposed) | R: DEC-674 RULED (a) 2026-12-10: every class's initializers run at most once per construction (supersedes DEC-586) — unblocked |
@@ -900,7 +900,7 @@ P2 and P3 (120; an id with no name is the review shard and its finding number):
 | S14-F6 | `src/native/http/request.rs` | P2 (proposed) | request parsing treats `Content-Type` and `boundary=` case-sensitively where HTTP does not |
 | S14-F7 | `src/native/http/serve_register.rs` | P3 (proposed) | a stale module doc comment in `serve_register.rs` |
 | S14-F11 | `src/native/log/state.rs` | P2 (proposed) | `RotatingFileHandler` with a huge `keep` loops `keep` times per rotation (a hang on both legs) |
-| S14-F15 | `src/native/registry_modules/process_run/` | P2 (proposed) | `Process.runWith`'s timeout does not bound the call when a descendant keeps stdout/stderr open; the PHP leg returns at once |
+| S14-F15 | `src/native/registry_modules/process_run/` | P2 (proposed) | `Process.runWith`'s timeout does not bound the call when a descendant keeps stdout/stderr open; the PHP leg returns at once — waits on DEC-680 (PENDING, 2026-12-10) |
 | S14-F18 | `src/native/math.rs` | P2 (proposed) | Minor findings (P2/P3), grouped |
 | HTML-INTERP-LINE-RESET | `src/parser/exprs/primary.rs` | P2 (proposed) | errors inside an `html"…"` hole report line 1 (checker) and the VM faults at line 1 |
 | RESOLUTION-RESERVED-METHOD | `src/parser/items/types/traits.rs` | P2 (proposed) | a trait conflict on a method named like a reserved word cannot be resolved |
@@ -909,7 +909,7 @@ P2 and P3 (120; an id with no name is the review shard and its finding number):
 | NEGATIVE-LITERAL-PATTERN | `src/parser/patterns.rs` | P3 (proposed) | `-1 =>` is not a pattern (uncoded parse error); PHP `match` accepts it |
 | S15-N1 | `src/parser/patterns.rs` | P3 (proposed) | Smaller notes (P3, not separate findings) |
 | SERVE-HEAD-SENDS-BODY | `src/serve/handlers.rs` | P2 (proposed) | HEAD responses carry the body |
-| SERVE-TIMEOUT-INSTANT-OVERFLOW | `src/serve/idle.rs` | P2 (proposed) | a very large configured `--timeout` panics single-threaded serve |
+| SERVE-TIMEOUT-INSTANT-OVERFLOW | `src/serve/idle.rs` | P2 (proposed) | a very large configured `--timeout` panics single-threaded serve — **CLOSED 2026-12-10**: same class, found by the sweep for the row above: the panic took the whole server down after its first response, on the pool path too (`await_next_request` is shared); `idle.rs` uses `checked_add`, no deadline when it fails; red first (`a_timeout_too_large_for_the_clock_waits_without_a_deadline`), mutant reddens it, and `ServeConfig(timeout: 9223372036854775807)` serves two requests and stays up. The sweep's other sites hold: `Time.sleep` of `9223372036854775807` ms fits the clock (it sleeps, no panic, probed), `fs_lock` adds a constant, and the HTTP client passes its timeout only to std's socket calls, which clamp it (read, not probed) |
 | STATIC-DIRECTORY-SHADOWS-PROGRAM | `src/serve/static_files.rs` | P2 (proposed) | a directory under `public/` returns 404 instead of reaching the program |
 | PM-NESTED-VENDOR-DIR-BREAKS-INSTALL | `src/pm/fetch.rs` | P2 (proposed) | a package that contains any `vendor/` directory can never install |
 | SERVE-SIGNALS-CANNOT-STOP-A-STUCK-HANDLER | `src/shutdown.rs` | P2 (proposed) | a doc claim that a second Ctrl-C hard-kills a stuck handler is false |

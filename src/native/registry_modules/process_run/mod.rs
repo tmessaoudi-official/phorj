@@ -12,7 +12,7 @@
 //! **A timeout FAULTS rather than returning a result.** A killed process has no meaningful exit
 //! code, and returning one in a `ProcessResult` would make "we gave up" indistinguishable from "the
 //! program exited with that status" — precisely the conflation DEC-503 removed from `Json.parse`.
-//! The process is killed first, so nothing is left running. **So does too much output** (DEC-654):
+//! The process is killed first, then the call faults. **So does too much output** (DEC-654):
 //! each captured stream is bounded, 64 MiB by default (`ProcessOptions.maxOutput`, `0` = no bound),
 //! and a child that writes past it is killed and the call faults (`spawn.rs`).
 //!

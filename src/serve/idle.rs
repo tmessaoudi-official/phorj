@@ -49,9 +49,11 @@ pub(super) fn await_next_request(
         return Next::Request;
     }
     let tcp = raw(stream);
-    let deadline = Instant::now() + timeout;
+    // A deadline past what `Instant` can hold is never reached, so it is no deadline: adding it
+    // unchecked panicked the worker and the server (SERVE-TIMEOUT-INSTANT-OVERFLOW).
+    let deadline = Instant::now().checked_add(timeout);
     let next = loop {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = deadline.map_or(IDLE_SLICE, |d| d.saturating_duration_since(Instant::now()));
         if left.is_zero() || tcp.set_read_timeout(Some(left.min(IDLE_SLICE))).is_err() {
             break Next::Close;
         }
@@ -148,7 +150,26 @@ impl Demand {
 
 #[cfg(test)]
 mod tests {
-    use super::Demand;
+    use super::{await_next_request, Conn, Demand, Next};
+    use std::io::Write;
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
+
+    /// SERVE-TIMEOUT-INSTANT-OVERFLOW: `timeout: 9223372036854775807` answered the first request,
+    /// then the wait for the next one panicked adding the timeout to the clock and took the whole
+    /// server down. A deadline the clock cannot hold is never reached, so it is no deadline.
+    #[test]
+    fn a_timeout_too_large_for_the_clock_waits_without_a_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let mut client = TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
+        let (server, _) = listener.accept().expect("accept");
+        client.write_all(b"G").expect("write");
+        let mut conn = Conn::Plain(server);
+        for secs in [i64::MAX as u64, u64::MAX] {
+            let next = await_next_request(&mut conn, &[], Duration::from_secs(secs), &mut || false);
+            assert_eq!(next, Next::Request, "timeout {secs}s");
+        }
+    }
 
     #[test]
     fn a_connection_is_contended_for_only_when_more_wait_than_workers_are_free() {
