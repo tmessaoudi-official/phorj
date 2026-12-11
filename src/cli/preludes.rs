@@ -56,7 +56,10 @@ class ProcessOptions {
     public int timeout = 0,
     public string? cwd = null,
     // Added to the inherited environment; a null value is not expressible, so use an empty string.
-    public Map<string, string>? env = null
+    public Map<string, string>? env = null,
+    // Bytes per captured stream; 0 = no bound. A child that writes more is KILLED and the call
+    // faults, like the timeout (64 MiB, the native side's DEFAULT_MAX_OUTPUT).
+    public int maxOutput = 67108864
   ) {}
 }
 "#;

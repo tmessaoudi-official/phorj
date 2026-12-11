@@ -46,6 +46,7 @@ mod process;
 mod random;
 mod reflect;
 mod registry_modules;
+pub(crate) use registry_modules::DEFAULT_MAX_OUTPUT;
 mod result;
 mod runtime;
 mod set;

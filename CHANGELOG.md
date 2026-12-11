@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Process.run` output is bounded, and the PHP leg evaluates the options once (PROCESS-OUTPUT-UNBOUNDED, DEC-654)
+
+`Process.run`/`runWith` held a child's whole stdout and stderr in memory: a child printing 300,000,000 bytes was kept whole (phg peaked at 614,720 KB). Each captured stream is now bounded by `ProcessOptions.maxOutput`, 64 MiB by default; a child that writes more is killed and the call faults (`Process.run: \`sh\` wrote more than 1000 bytes to stdout and was killed (raise \`maxOutput\`, or set it to 0 for no limit)`), the shape the timeout already had, since a cut-off result would read as a program that printed less. `maxOutput: 0` means no bound, as `timeout: 0` does. Natively each pipe is drained by a reader thread that stops at the cap; the PHP helper reads each pipe at most `cap + 1` bytes per poll and throws the same message. Tests prove that both the timeout and the overflow leave no child running (the child's pid is gone).
+
+Found on the way: the transpiled `runWith` pasted its options expression once per field it read, so a side effect in it (`runWith(p, a, makeOptions())`) ran three times in PHP and once natively. The helper now takes the options object once. `Core.Process` is quarantined from the differential, so these legs had no gate: `tests/process_output_cap.rs` runs them on all three legs. `process_run.rs` is split into `process_run/{mod,spawn,tests}.rs`.
+
 ### Fixed — a return-overloaded method and a plain one no longer override each other (RETURN-OVERLOAD-OVERRIDE-BYPASSED, DEC-676)
 
 `open class Base { open function read(): int {…} }` with `class Kid extends Base` declaring `read(): int` and `read(): string` checked clean, and `Base b = new Kid(); b.read()` ran `Base`'s body on every leg: a return-overload set is dispatched under one mangled name per member, a plain method by its name, so the call never reached `Kid`. With an interface `R { read(): int }` in place of `Base`, the VM faulted and PHP was fatal. Both directions (a set over a plain method, a plain method over a set) and both relations (a parent class at any depth, an interface, a trait's requirement) are now `E-OVERRIDE-SIG`, as ruled by DEC-676; a full set overriding a full set is unchanged.

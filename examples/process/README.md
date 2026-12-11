@@ -65,6 +65,13 @@ the both-backends half still holds (both Rust backends share one process) — on
   `Process.arguments()` works exactly as in a normal program.
 - **Read-only.** There is no `putenv` — environment mutation is out of scope (matching the read-only
   stance of reflection). `Environment.all()` is sorted by key for a stable result.
+- **`Process.run` / `runWith` output is bounded** (DEC-654). Each captured stream is held up to
+  `ProcessOptions.maxOutput` bytes, 64 MiB by default (`0` = no bound); a child that writes more is
+  killed and the call faults, naming the stream and the cap ("… wrote more than N bytes to stdout
+  and was killed").
+  The PHP leg reads each pipe with the same bound and throws the same message. These calls are
+  quarantined from the differential like the rest of `Core.Process`, so their three legs are gated
+  by [`tests/process_output_cap.rs`](../../tests/process_output_cap.rs) instead.
 - **Transpiled PHP.** `Process.arguments()` and `main`'s parameter → `array_slice($GLOBALS['argv'] ?? [], 1)` (a
   PHP function does not see `$argv`); `Environment.get` → `getenv` coerced to
   `null`; `Environment.all` → `getenv()` + `ksort`.

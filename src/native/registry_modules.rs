@@ -3,6 +3,7 @@
 //! module = one line here.
 mod fold;
 mod process_run;
+pub(crate) use process_run::DEFAULT_MAX_OUTPUT;
 mod soundex;
 mod strspan;
 mod trim_ascii;

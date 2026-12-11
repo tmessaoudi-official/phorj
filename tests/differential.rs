@@ -2161,7 +2161,7 @@ const INTERP_VM_EXPECTED_SKIPS: &[&str] = &[
     "examples/guide/time.phg",
     // DEC-487 `Time.sleep`. Impure for the same reason every other `Core.Time` example is (the
     // clock natives are `pure: false`), so it is quarantined by the same rule — NOT because sleep is
-    // untested. `sleep_is_byte_identical_on_the_php_leg` below is the targeted oracle case that
+    // untested: `sleep_is_byte_identical_and_free_under_a_frozen_clock_on_every_leg` below
     // replaces the corpus coverage this skip removes.
     "examples/guide/sleep.phg",
     // Feature-gated under the default features; impure (network) once `http-client` is on.
@@ -2169,8 +2169,8 @@ const INTERP_VM_EXPECTED_SKIPS: &[&str] = &[
     "examples/process/args-env.phg",
     "examples/process/main-args.phg",
     // DEC-472 `Process.run` — impure by construction (it spawns a process), quarantined like the
-    // rest of `Core.Process`. The security property and the three legs are covered by the natives'
-    // own tests and by hand-run oracle comparison, not by the corpus.
+    // rest of `Core.Process`. The natives' own tests cover the security property; the three
+    // legs, output cap (DEC-654) included, are gated by `tests/process_output_cap.rs`.
     "examples/process/run.phg",
     "examples/random/dice.phg",
     "examples/session/counter.phg",

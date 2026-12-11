@@ -15,6 +15,10 @@ package Main;
 // knows whether that is a problem. A TIMEOUT is different — the child is killed and the call faults,
 // because a killed process has no meaningful exit code and returning one would make "we gave up"
 // indistinguishable from "the program exited with that status".
+//
+// Output is bounded the same way (DEC-654): stdout and stderr are each held up to
+// `ProcessOptions.maxOutput` bytes, 64 MiB by default, and a child that writes more is killed and the
+// call faults. A cut-off result would read as a program that printed less. `maxOutput: 0` = no bound.
 import Core.Output;
 import Core.List;
 import Core.Process;
@@ -41,6 +45,13 @@ function main(): void {
         new ProcessOptions(cwd: "/tmp")
     );
     Output.printLine("cwd={where.stdout}");
+    // A tighter bound for a child whose output you expect to be small; 12 bytes here fit in 16.
+    ProcessResult small = Process.runWith(
+        "echo",
+        ["hello world"],
+        new ProcessOptions(maxOutput: 16)
+    );
+    Output.printLine("small={small.stdout}");
     // The security property, shown rather than asserted: every metacharacter below is LITERAL text
     // in a single argument. Under a shell this line would redirect, chain and delete.
     ProcessResult literal = Process.run("echo", ["a > b ; rm -rf / && whoami | cat $HOME"]);

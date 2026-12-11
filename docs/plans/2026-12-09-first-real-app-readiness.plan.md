@@ -19,7 +19,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 
 | Gap | What it is | Became | Grade / order |
 |---|---|---|---|
-| G1 | output cap on a process run | defect PROCESS-OUTPUT-UNBOUNDED (queue § C), fixed by DEC-654 | P1, in the queue now |
+| G1 | output cap on a process run | defect PROCESS-OUTPUT-UNBOUNDED (queue § C), fixed by DEC-654 | P1, CLOSED 2026-12-10 |
 | G2 | local time with an offset, ISO-8601 parse | row R2: DEC-466 + DEC-290 + DEC-651 (`Zone.system()`) | feature, after the P0/P1 queue |
 | G3 | durable files, create-only-if-new, lstat, lifetime lock | row R3: DEC-652 | feature, after the P0/P1 queue |
 | G4 | a slow request must not block the others | no row: documented pattern (R4) | docs |
