@@ -222,6 +222,36 @@ fn keep_reads_after_a_forward_that_may_run() {
 }
 
 #[test]
+fn an_escape_cannot_set_an_immutable_field() {
+    // The premise of the escape rule (DEC-524): a method, or a subclass's constructor, cannot assign
+    // an immutable field, so after `this` escapes only the `mutable` fields may have been set.
+    for src in [
+        format!("class C {{ int a = 1; function h(): int {{ this.a = 5; return 0; }} }}{MAIN}"),
+        format!("open class A {{ int a = 1; }} class C extends A {{ constructor() {{ this.a = 2; }} }}{MAIN}"),
+    ] {
+        assert!(
+            errors_of(&src)
+                .iter()
+                .any(|e| e.code == Some("E-ASSIGN-IMMUTABLE")),
+            "expected E-ASSIGN-IMMUTABLE, got {:?}",
+            errors_of(&src)
+        );
+    }
+}
+
+#[test]
+fn keep_an_escape_in_a_forward_argument() {
+    // h1: a forward's arguments run before the forward, so `this.h()` may set the `mutable` `m`
+    // before `A`'s initializer reads it. The run prints 6.
+    keeps(&format!(
+        "open class G {{ mutable int m = 0; }} \
+         abstract class A extends G {{ int a = this.m + 1; constructor(int z) {{ parent.constructor(); }} }} \
+         class C extends A {{ constructor() {{ parent.constructor(this.h()); }} \
+         function h(): int {{ this.m = 5; return 0; }} }}{MAIN}"
+    ));
+}
+
+#[test]
 fn reject_a_child_of_an_abstract_class_that_reads_early() {
     // a1: the abstract `K` itself is not judged, but its child `L` inherits the early read.
     let src = format!(

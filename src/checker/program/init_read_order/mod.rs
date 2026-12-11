@@ -11,8 +11,9 @@
 //! so a read the run might allow is never rejected). A forward nested in a branch may not run: the
 //! replay keeps what it sets, so no read after it is rejected. Once `this` escapes (a method call on
 //! it, `parent.m()`, or `this` passed or stored), the called code may set any `mutable` field, so those
-//! count as set; an immutable one is assigned only in its own class's constructor (DEC-524), so a read
-//! of it is still judged. A read inside the called method stays a run-time fault, as DEC-587 scoped
+//! count as set (from the statement that escapes, before the forwards inside it, whose arguments run
+//! first); an immutable one is assigned only in its own class's constructor (DEC-524, pinned by
+//! `an_escape_cannot_set_an_immutable_field`), so a read of it is still judged. A read inside the called method stays a run-time fault, as DEC-587 scoped
 //! it (`this.f` only).
 //!
 //! It runs after the whole program checked clean, on a copy with aliases expanded and the optional

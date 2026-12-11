@@ -17,8 +17,8 @@ forward. `phg check` and the editors now reject each as `E-INIT-READ-BEFORE-SET`
 construction fails, with a `phg explain` entry (DEC-587; the name, DEC-610). The check replays each
 construction on the constructor lowering's own facts, so it agrees with what runs; a read through a
 method stays a run-time fault, and after `this` escapes (`this.helper()`) a `mutable` field counts as
-set. Tests: `checker::tests::init_read_order` (9 rejected shapes, each faulting before the change; 9 kept
-shapes) and `tests/init_read_order_project.rs` (a parent in another package).
+set. Tests: `checker::tests::init_read_order` (9 rejected shapes, each faulting before the change; 10 kept
+shapes, among them an escape in a forward's argument) and `tests/init_read_order_project.rs` (a parent in another package).
 
 ### Changed — no user-facing text cites a decision-register id (DEC-617)
 

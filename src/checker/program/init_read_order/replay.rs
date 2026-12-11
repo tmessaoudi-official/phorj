@@ -126,6 +126,11 @@ impl<'a> Sim<'a> {
                 .map(|f| f.at)
                 .collect();
             let named = this_fields(one);
+            // Applied before the statement's forwards: an escape in a forward's arguments runs first
+            // (`parent.constructor(this.h())`), and counting it early only rejects less.
+            if escapes(&|pred: &dyn Fn(&Expr) -> bool| any_expr_in_stmts(one, pred)) {
+                self.set.extend(self.mutable.iter().cloned());
+            }
             for f in forwards.iter().filter(|f| inside.contains(&f.at)) {
                 if !f.direct {
                     self.set.extend(named.iter().cloned());
@@ -133,9 +138,6 @@ impl<'a> Sim<'a> {
                 self.forward(f);
             }
             self.set.extend(named);
-            if escapes(&|pred: &dyn Fn(&Expr) -> bool| any_expr_in_stmts(one, pred)) {
-                self.set.extend(self.mutable.iter().cloned());
-            }
         }
         self.depth -= 1;
     }
