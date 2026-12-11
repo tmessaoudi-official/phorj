@@ -719,7 +719,8 @@ that directly reads a static set by itself or a later initializer is `E-FIELD-IN
 order instead is PENDING DEC-693). A read the check cannot see, made through a function, a method, a called closure or a
 construction, of a computed static whose initializer has not run yet faults at run time on every leg: the native legs
 raise `static \`A.x\` read before it is set` (naming the slot's owner, as PHP does), PHP its own uninitialized typed
-static error; the fault is not catchable (STATIC-INIT-INDIRECT-READ, closed 2026-12-10). Instance
+static error; on the native legs it is a fault, like an index out of range, not an exception
+(STATIC-INIT-INDIRECT-READ, closed 2026-12-10). Instance
 field initializers run traits' first (forced: a trait initializer cannot name its user's fields), then the class's own, for
 EVERY class of the chain, base-first, in the constructor prelude (after promotion, before any body; DEC-575, built in
 plan row 4h, 2026-11-18). A constructor that forwards with `parent.constructor(…)` initializes its ancestors at the

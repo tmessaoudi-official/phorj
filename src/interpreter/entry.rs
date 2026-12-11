@@ -21,8 +21,8 @@ use std::collections::HashMap;
 /// (Invariant 14 quarantines serve).
 ///
 /// The static initializers run here, as `interpret` runs them before `main`
-/// (SERVE-COMPUTED-STATICS-UNSET): `collect` seeds a computed static with a `Unit` placeholder, and
-/// serve never runs `main`, so without this a handler read `unit`. They run on every fresh
+/// (SERVE-COMPUTED-STATICS-UNSET): `collect` leaves a computed static unset, and serve never runs
+/// `main`, so without this a handler read `unit` (since STATIC-INIT-INDIRECT-READ: faulted). They run on every fresh
 /// interpreter, so once per request — the per-request semantics the serve design pins (statics
 /// re-seed per request); whether they should run once per worker instead is DEC-695. A fault in one
 /// maps exactly as `interpret` maps it.

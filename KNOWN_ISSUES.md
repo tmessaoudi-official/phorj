@@ -296,7 +296,11 @@ return T.s; } } class U { use T; }`, then `u.bump()` twice and `U.s`: VM `1 2 0`
 gives VM `1`, the same tree-walker fault and PHP warning [Verified: release `phg` at 51860809 plus this plan's change,
 PHP 8.6, probes p16/p25/p26]. `phg check` accepts both. PHP deprecates a static accessed on a trait directly (8.6: `Accessing static trait property T::$s is deprecated, it should only be accessed on a class using the trait`), and inside a trait `self::$s` names the using class's copy. Which meaning `T.s` takes (the using class's copy,
 a check error, or one trait-wide slot) is a language decision: PENDING DEC-612. A trait's static methods named the same
-way are not probed [Unverified].
+way are not probed [Unverified]. Since STATIC-INIT-INDIRECT-READ (2026-12-10) a trait's slot holds no value until a
+`T.s = …` sets it on the VM when its initializer is computed, so `T.x` read from `main` with `static int x = seed();`
+faults on the VM (``static `T.x` read before it is set``, where it printed `unit`); a literal one still reads its seed
+there. The tree-walker's fault for `T.s` now reads the same words (it read `no static field s on T`), which is
+misleading for a literal static [Verified: release `phg` at 286a0e4b, 2026-12-10].
 
 ## STATIC-REDECL-TYPE — a static or member redeclared with another type through a trait or an arm splits the legs (found 2026-10-27)
 

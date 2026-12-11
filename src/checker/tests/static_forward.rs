@@ -140,7 +140,7 @@ fn the_front_end_reports_it_with_a_hint_that_can_be_followed() {
         in_one_trait.contains("`b` is set after `a`"),
         "{in_one_trait}"
     );
-    // No hint sends the read into a function: that read is not checked yet and prints `unit`.
+    // No hint sends the read into a function: that read is not checked; it faults at run time.
     for h in [
         &cross,
         &sibling,
