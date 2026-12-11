@@ -12609,6 +12609,50 @@ function declared(Decl x): int {
     }
 }
 
+/// INIT-READ-VIA-STRUCT-PATTERN (2026-12-09, P1). A struct pattern that names a field a constructor has
+/// not set yet, reached through a method the constructor calls (no check rule sees it, DEC-587), was a
+/// silent no-match on the tree-walker (`-1`) while the VM faulted ``no field `x` on `R` `` and PHP
+/// fatals on the uninitialized typed property. A step that needs the value (a binding, a literal) now
+/// faults on every leg; a `_` step reads nothing on any leg (DEC-660 PENDING asks whether it should).
+#[test]
+fn a_struct_pattern_over_an_unset_field_faults_on_every_leg() {
+    let probe = |arm: &str| {
+        format!(
+            r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+class R {{
+    int x;
+    int y;
+    constructor(int v) {{
+        Output.printLine("building");
+        this.y = this.probe();
+        this.x = v;
+    }}
+    function probe(): int {{ return match (this) {{ {arm}, default => -1 }}; }}
+}}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine("{{new R(5).y}}"); }}
+"#
+        )
+    };
+    for arm in [
+        "R { x: a } => a",
+        "R { x: 0 } => 7",
+        "R { x: a } when a > 0 => a",
+    ] {
+        let src = probe(arm);
+        agree_err_php(&src);
+        let tree = format!("{:?}", cmd_treewalk(&with_pkg(&src)));
+        assert!(tree.contains("no field `x` on `R`"), "{arm}: {tree}");
+        let vm = format!("{:?}", cmd_run(&with_pkg(&src)));
+        assert!(vm.contains("no field `x` on `R`"), "{arm}: {vm}");
+    }
+    agree_out_php(
+        &probe("R { x: _ } => 7"),
+        "building\n7\n",
+        "wildcard_step_reads_nothing",
+    );
+}
+
 /// VM-CTY-FOLLOWS-LHS (deep review 2026-12-09, P0). An arithmetic expression whose LEFT operand is
 /// an `int` and whose right one is a `decimal` is a `decimal` (the checker types it so), but the
 /// compiler typed every binary by its left operand, so `(2 * d) * 3` emitted `MulI` for the outer

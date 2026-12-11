@@ -149,7 +149,8 @@ pub(super) fn three_way(l: Value, r: Value) -> R<Value> {
     }
 }
 
-/// Try to match `pat` against `value`, pushing any bindings. Returns whether it matched. `implements`
+/// Try to match `pat` against `value`, pushing any bindings. Returns whether it matched, or the fault
+/// of a struct pattern reading a field that is not set (INIT-READ-VIA-STRUCT-PATTERN). `implements`
 /// is the shared `class_implements` table (needed by a type pattern to test an interface RHS — the
 /// same data the `instanceof` evaluation uses, so the two can't diverge).
 #[allow(clippy::float_cmp)] // intentional: literal float patterns match exactly
@@ -158,8 +159,8 @@ pub(super) fn match_pattern(
     value: &Value,
     implements: &std::collections::BTreeMap<String, Vec<String>>,
     out: &mut Vec<(String, Value)>,
-) -> bool {
-    match pat {
+) -> R<bool> {
+    Ok(match pat {
         Pattern::Wildcard(_) => true,
         Pattern::Binding { name, .. } => {
             out.push((name.clone(), value.clone()));
@@ -201,10 +202,12 @@ pub(super) fn match_pattern(
                     .is_none_or(|q| ev.ty.as_ref() == q.as_str());
                 if ty_ok && ev.variant.as_ref() == name.as_str() && ev.payload.len() == fields.len()
                 {
-                    return fields
-                        .iter()
-                        .zip(ev.payload.iter())
-                        .all(|(fp, fv)| match_pattern(fp, fv, implements, out));
+                    for (fp, fv) in fields.iter().zip(ev.payload.iter()) {
+                        if !match_pattern(fp, fv, implements, out)? {
+                            return Ok(false);
+                        }
+                    }
+                    return Ok(true);
                 }
             }
             false
@@ -239,9 +242,10 @@ pub(super) fn match_pattern(
         }
         // S5.2 struct pattern: matches iff `value` is an instance of `type_name` (same `instanceof`
         // test as a type pattern), then each named field's sub-pattern matches that field's value.
-        // A field absent at runtime (a declared-but-uninitialized explicit field) is a no-match here;
-        // struct patterns are intended for classes whose fields are all initialized — promoted ctor
-        // params — exactly like a direct `obj.field` read (KNOWN_ISSUES).
+        // A field absent at runtime (one a constructor has not set yet) faults like a direct
+        // `obj.field` read, as on the VM and in PHP, when its sub-pattern needs the value; a `_` step
+        // reads nothing, as on the VM and in PHP (whether it should is DEC-660, PENDING). It was a
+        // silent no-match here until 2026-12-09 (INIT-READ-VIA-STRUCT-PATTERN).
         Pattern::Struct {
             type_name, fields, ..
         } => {
@@ -251,22 +255,23 @@ pub(super) fn match_pattern(
                         .get(&*inst.class)
                         .is_some_and(|ifaces| ifaces.iter().any(|i| i == type_name)));
             if !is {
-                return false;
+                return Ok(false);
             }
             if let Value::Instance(inst) = value {
                 for fp in fields {
                     let fv = inst.get_field(&fp.field);
                     match fv {
                         Some(v) => {
-                            if !match_pattern(&fp.pat, &v, implements, out) {
-                                return false;
+                            if !match_pattern(&fp.pat, &v, implements, out)? {
+                                return Ok(false);
                             }
                         }
-                        None => return false,
+                        None if matches!(fp.pat, Pattern::Wildcard(_)) => {}
+                        None => return rt(faults::no_field(&fp.field, &inst.class)),
                     }
                 }
             }
             true
         }
-    }
+    })
 }

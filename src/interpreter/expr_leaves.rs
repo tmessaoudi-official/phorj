@@ -114,7 +114,7 @@ impl<'c> Interp<'c> {
         let value = self.eval(scrutinee)?;
         for arm in arms {
             let mut bindings = Vec::new();
-            if match_pattern(&arm.pattern, &value, &self.class_implements, &mut bindings) {
+            if match_pattern(&arm.pattern, &value, &self.class_implements, &mut bindings)? {
                 self.frame.push_scope();
                 for (n, v) in bindings {
                     self.frame.declare(&n, v);

@@ -127,9 +127,20 @@ impl Walk<'_> {
             // The `else` of a refutable destructure must diverge (checked elsewhere); its reads still
             // see the state before the binding.
             Stmt::Destructure {
-                init, else_block, ..
+                pat,
+                init,
+                else_block,
+                ..
             } => {
                 self.reads(init, &p);
+                // `var R { x } = this;` reads `this.x` (INIT-READ-VIA-STRUCT-PATTERN).
+                if let (Expr::This(_), crate::ast::DestructurePat::Struct { fields, .. }) =
+                    (init, pat)
+                {
+                    for f in fields {
+                        self.read_one(&f.field, f.span, &p);
+                    }
+                }
                 if let Some(eb) = else_block {
                     self.block(eb, p.clone(), in_loop);
                 }
@@ -227,16 +238,35 @@ impl Walk<'_> {
                 continue;
             }
             if let Expr::Member { name, .. } = x {
-                if is_this_field(x, name) && self.reads.contains(name) && !p.assigned.contains(name)
-                {
-                    self.found.push((
-                        Self::span_of(x),
-                        "E-FIELD-READ-BEFORE-INIT",
-                        format!("field `{name}` is read before it is assigned on every path of the constructor"),
-                    ));
+                if is_this_field(x, name) {
+                    self.read_one(name, Self::span_of(x), p);
+                }
+            }
+            // `match (this) { R { x: a } => … }` reads `this.x` (INIT-READ-VIA-STRUCT-PATTERN).
+            if let Expr::Match {
+                scrutinee, arms, ..
+            } = x
+            {
+                if matches!(&**scrutinee, Expr::This(_)) {
+                    for (name, span) in super::walk::this_pattern_reads(arms) {
+                        self.read_one(name, span, p);
+                    }
                 }
             }
             crate::ast::push_subexprs(x, &mut work);
+        }
+    }
+
+    /// Report a read of `this.<name>` at `span` when the field is not definitely assigned yet.
+    fn read_one(&mut self, name: &str, span: Span, p: &Path) {
+        if self.reads.contains(name) && !p.assigned.contains(name) {
+            self.found.push((
+                span,
+                "E-FIELD-READ-BEFORE-INIT",
+                format!(
+                    "field `{name}` is read before it is assigned on every path of the constructor"
+                ),
+            ));
         }
     }
 

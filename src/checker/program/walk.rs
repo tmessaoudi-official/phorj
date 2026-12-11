@@ -9,6 +9,29 @@ use super::*;
 /// correct (panel 2026-10-08, rounds 1–4). Lambda bodies are skipped: a lambda that
 /// touches `this` is independently rejected (`E-LAMBDA-THIS`), so a closure default cannot smuggle in
 /// a forward reference. The set is the fields that are *not* available when this initializer runs.
+/// The fields a `match (this)` reads through its arms' struct patterns, each with the span of the
+/// pattern that names it (INIT-READ-VIA-STRUCT-PATTERN, 2026-12-09). A field step whose sub-pattern
+/// needs the value (a binding, a literal, a nested pattern) reads it on every leg; a `_` step reads
+/// nothing on any leg (whether it should is DEC-660, PENDING). Only top-level struct patterns read
+/// `this`: a nested one reads a field of a field's value.
+pub(in crate::checker) fn this_pattern_reads(
+    arms: &[crate::ast::MatchArm],
+) -> Vec<(&str, crate::token::Span)> {
+    use crate::ast::Pattern;
+    arms.iter()
+        .filter_map(|a| match &a.pattern {
+            Pattern::Struct { fields, span, .. } => Some((fields, *span)),
+            _ => None,
+        })
+        .flat_map(|(fields, span)| {
+            fields
+                .iter()
+                .filter(|f| !matches!(f.pat, Pattern::Wildcard(_)))
+                .map(move |f| (f.field.as_str(), span))
+        })
+        .collect()
+}
+
 pub(in crate::checker) fn field_init_forbidden_ref(
     e: &crate::ast::Expr,
     forbidden: &std::collections::HashSet<String>,
@@ -57,6 +80,16 @@ pub(in crate::checker) fn field_init_forbidden_ref(
                 scrutinee, arms, ..
             } => {
                 walk(scrutinee, f, out);
+                // `match (this) { R { x: a } => … }` reads `this.x` when the arm is tried.
+                if matches!(&**scrutinee, Expr::This(_)) {
+                    if let Some((name, _)) = this_pattern_reads(arms)
+                        .into_iter()
+                        .find(|(n, _)| f.contains(*n))
+                    {
+                        *out = Some(name.to_string());
+                        return;
+                    }
+                }
                 for a in arms {
                     if let Some(g) = &a.guard {
                         walk(g, f, out);

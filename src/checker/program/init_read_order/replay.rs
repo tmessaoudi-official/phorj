@@ -204,6 +204,25 @@ fn escapes(walk: Walk, hooks: &HashSet<String>) -> bool {
             }
             Expr::Call { callee, .. } if is_this_member(callee) => call.set(true),
             Expr::ParentCall { method, .. } if method != "constructor" => call.set(true),
+            // `match (this)` whose arms never bind `this` itself only reads fields through struct
+            // patterns (judged as reads, INIT-READ-VIA-STRUCT-PATTERN): count its scrutinee like a
+            // receiver, so it is not an escape. A `R r` or `Type t` arm hands `this` on: an escape.
+            Expr::Match {
+                scrutinee, arms, ..
+            } if matches!(**scrutinee, Expr::This(_))
+                && arms.iter().all(|a| {
+                    !matches!(
+                        a.pattern,
+                        crate::ast::Pattern::Binding { .. }
+                            | crate::ast::Pattern::Type {
+                                binding: Some(_),
+                                ..
+                            }
+                    )
+                }) =>
+            {
+                receiver.set(receiver.get() + 1)
+            }
             _ => {}
         }
         false
