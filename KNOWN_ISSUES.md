@@ -9,7 +9,8 @@
 
 Disclosed with R2a (DEC-721, DEC-723), not defects: the three legs agree on each.
 - Any `TZ` that is neither a zone file nor a valid POSIX rule throws `ZoneError`, where glibc and Python answer UTC;
-  the exact bare names `UTC`, `GMT` and `UCT` with no zone file are UTC, as there (DEC-727, 2026-12-12). A daylight
+  the exact names `UTC`, `GMT` and `UCT`, and `Etc/UTC`, `Etc/GMT`, `Etc/UCT`, with no zone file are UTC, as there
+  (DEC-727, DEC-732, 2026-12-12); other aliases (`Etc/Zulu`, `Universal`) still throw. A daylight
   name that has no rule (`EST5EDT` with no zone file) throws, where glibc applies a built-in US rule. An empty `TZ`
   is UTC, as in glibc.
 - The zone is cached per answer of the `TZ`/`TZDIR` lookup: a changed `TZ` is seen at the next `Zone.system()`, a
