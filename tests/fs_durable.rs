@@ -28,6 +28,7 @@ import Core.FileSystemModule.FileSystemNotSyncedError;
 
 /// `phg run` (unlike the in-process entry points) rejects an unused import, so the subprocess holder
 /// imports only what it names.
+#[cfg(unix)]
 const HOLD_HEAD: &str = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
 import Core.Output;
