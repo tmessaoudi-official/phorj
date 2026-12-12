@@ -196,3 +196,72 @@ fn regex_first_all_and_the_regex_match_accessors_surface() {
         );
     }
 }
+
+// Module STATICS of a prelude class (`FileSystem.`, `Zone.`), moved from `tests.rs` (size cap).
+#[test]
+fn prelude_statics_surface_in_member_completion_without_an_lsp_edit() {
+    let src =
+        "package Main;\nimport Core.FileSystemModule;\nfunction main(): void {\n  FileSystem.\n}\n";
+    let offset = src.find("FileSystem.").unwrap() + "FileSystem.".len();
+    let got = labels(&complete(
+        src,
+        offset,
+        None,
+        None,
+        &std::collections::HashMap::new(),
+    ));
+    // R3 (DEC-652, DEC-711..718) and R3b (DEC-720): the durable verbs surface with no LSP-side edit too.
+    let wanted = "withLock tryWithLock lines forEachLine writeAtomic createNew createNewBytes \
+                  appendDurable linkInfo lockForProcess copyAtomic copyNew";
+    for want in wanted.split_whitespace() {
+        assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
+    }
+    // `acquireLock` is `private` — an internal `using` subject, not user-facing surface. Offering it
+    // would advertise exactly the leak-prone shape the DEC-348 ruling rejected. Same for the raw
+    // `readLinesChunk` native behind `lines` (DEC-347): it is `Core.Native.FileSystem`, not user surface.
+    for hidden in ["acquireLock", "readLinesChunk"] {
+        assert!(
+            !got.iter().any(|l| l == hidden),
+            "internal `{hidden}` must NOT be offered: {got:?}"
+        );
+    }
+}
+
+#[test]
+fn zone_and_offset_date_time_statics_surface_and_their_internals_do_not() {
+    // R2a (DEC-721..726): the Core.Time zone surface reaches completion with no LSP-side edit; the
+    // zone-file reader's and the ISO writer's helpers stay private.
+    for (receiver, wanted, hidden) in [
+        (
+            "Zone",
+            "fixed rule system freezeSystem unfreezeSystem",
+            "resolve fromTzif isHeader dataSize block signed count",
+        ),
+        ("OffsetDateTime", "parse", "offsetText digits"),
+    ] {
+        let src = format!(
+            "package Main;\nimport Core.Time;\nimport Core.Time.{receiver};\nfunction main(): void {{\n  {receiver}.\n}}\n"
+        );
+        let dot = format!("{receiver}.");
+        let offset = src.rfind(&dot).unwrap() + dot.len();
+        let got = labels(&complete(
+            &src,
+            offset,
+            None,
+            None,
+            &std::collections::HashMap::new(),
+        ));
+        for want in wanted.split_whitespace() {
+            assert!(
+                got.iter().any(|l| l == want),
+                "want {receiver}.{want} in {got:?}"
+            );
+        }
+        for h in hidden.split_whitespace() {
+            assert!(
+                !got.iter().any(|l| l == h),
+                "internal {receiver}.{h} offered: {got:?}"
+            );
+        }
+    }
+}

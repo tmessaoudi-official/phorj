@@ -5,6 +5,22 @@
 > An entry that is FIXED with no open remainder moves verbatim to `docs/KNOWN-ISSUES-FIXED.md` (index at the end of
 > this file), so this file lists only what is still true.
 
+## ZONE-SYSTEM-EDGES — where `Zone.system()` (R2a) differs from glibc on purpose, and what it does not read
+
+Disclosed with R2a (DEC-721, DEC-723), not defects: the three legs agree on each.
+- `TZ=UTC` (or `GMT`) with no zone file of that name throws `ZoneError`; glibc and Python answer UTC. PENDING as
+  DEC-727, with a daylight name that has no rule (`EST5EDT` with no zone file: glibc applies a built-in US rule,
+  Phorj throws). An empty `TZ` is UTC, as in glibc.
+- The zone is read once per `TZ`/`TZDIR` value and cached for the process: a zone file replaced while the program
+  runs is not re-read.
+- Leap-second records in a zone file (`right/` zones) are skipped, not applied.
+- A zone file that breaks a MUST of RFC 8536 is refused (`ZoneError`) where Python's `zoneinfo` reads it anyway: an
+  offset of 24 hours or more, transitions out of order, an `isutcnt`/`isstdcnt` that is neither 0 nor the type count
+  (fixtures `badutoff`, `unsorted`, `badcounts` in `tests/fixtures/tz/`).
+- Windows has no zone file: `Zone.system()` throws there until R5's Windows half.
+- glibc reads a POSIX rule's dates for a year before 1970 from 1970's calendar; Phorj applies the rule to each year,
+  as Python's `zoneinfo` does.
+
 ## DURABLE-FS-PHP-LEG — what the transpiled durable verbs (R3) cannot promise
 
 Disclosed with the R3 verbs (DEC-711..718), not defects: the legs agree on every behaviour the tests reach.

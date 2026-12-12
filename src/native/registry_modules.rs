@@ -64,6 +64,8 @@ pub(super) fn extend_module_natives(registry: &mut Vec<NativeFn>) {
     #[cfg(feature = "test")]
     registry.extend(crate::ext::test::test_natives());
     registry.extend(super::time::time_natives());
+    // R2a (DEC-721) — the system-zone seam, `Core.Native.Time`.
+    registry.extend(super::time_zone::time_zone_natives());
     #[cfg(feature = "cryptography")]
     registry.extend(crate::ext::cryptography::cryptography_natives());
     #[cfg(feature = "regex")]

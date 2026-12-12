@@ -263,35 +263,6 @@ fn completion_items_carry_the_doc_comment_as_documentation() {
 }
 
 #[test]
-fn prelude_statics_surface_in_member_completion_without_an_lsp_edit() {
-    let src =
-        "package Main;\nimport Core.FileSystemModule;\nfunction main(): void {\n  FileSystem.\n}\n";
-    let offset = src.find("FileSystem.").unwrap() + "FileSystem.".len();
-    let got = labels(&complete(
-        src,
-        offset,
-        None,
-        None,
-        &std::collections::HashMap::new(),
-    ));
-    // R3 (DEC-652, DEC-711..718) and R3b (DEC-720): the durable verbs surface with no LSP-side edit too.
-    let wanted = "withLock tryWithLock lines forEachLine writeAtomic createNew createNewBytes \
-                  appendDurable linkInfo lockForProcess copyAtomic copyNew";
-    for want in wanted.split_whitespace() {
-        assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
-    }
-    // `acquireLock` is `private` — an internal `using` subject, not user-facing surface. Offering it
-    // would advertise exactly the leak-prone shape the DEC-348 ruling rejected. Same for the raw
-    // `readLinesChunk` native behind `lines` (DEC-347): it is `Core.Native.FileSystem`, not user surface.
-    for hidden in ["acquireLock", "readLinesChunk"] {
-        assert!(
-            !got.iter().any(|l| l == hidden),
-            "internal `{hidden}` must NOT be offered: {got:?}"
-        );
-    }
-}
-
-#[test]
 fn unresolved_lowercase_receiver_emits_neither_module_members_nor_keywords() {
     // A lowercase receiver is an instance, never a Core module → must NOT emit module members. And
     // an UNRESOLVED receiver (no declared type in scope) emits nothing — member context is

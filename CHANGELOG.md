@@ -6,6 +6,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — `OffsetDateTime` and `Zone`: local time with an offset, and the machine's zone (R2a, DEC-708, DEC-721..726)
+`instant.at(zone)` gives an `OffsetDateTime`: the local calendar fields, `plus`/`minus` (the offset kept),
+`compareTo` by instant, `toIso()` as Python's `isoformat(timespec="seconds")` writes it, and `OffsetDateTime.parse`
+for exactly that form and `Z` (anything else is `null`). `Zone.system()` reads `TZ`, else `/etc/localtime`, as glibc
+names them; the zone file (TZif v1–v4 and its footer rule) and POSIX TZ rules are read in pure Phorj, so the legs
+agree by construction and the PHP twin (`__phorj_tz_source`, `__phorj_tz_file`) only fetches the same bytes (PHP under
+`-n` is always UTC). A zone it cannot read throws `ZoneError`; `Zone.fixed`, `Zone.rule` and
+`Zone.freezeSystem`/`unfreezeSystem` give tests a zone. Tests `tests/time_zone.rs` (8, three legs, as child processes
+with `TZ`/`TZDIR` set; fixtures `tests/fixtures/tz/` with `make_fixtures.py`, whose oracle is Python's `zoneinfo`),
+`src/native/time_zone_tests.rs`; example `examples/guide/offset-date-time.phg`.
+
 ### Added — `FileSystem.copyAtomic` and `copyNew`: durable copies that keep the source's mode (R3b, DEC-720)
 `copyAtomic(from, to)` replaces the target whole or not at all; `copyNew(from, to)` never overwrites
 (`FileSystemAlreadyExistsError`, a dangling link included) and leaves at most an empty file after a crash. Both copy
