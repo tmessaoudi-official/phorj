@@ -81,8 +81,13 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   `__phorj_fs_copy_durable`; `tests/fs_copy_durable.rs` (bytes, refusals, source mode over a 0600 target, dangling
   link, a failing source read leaving nothing behind) on three legs, 8 sabotage mutants red, both legs strace-checked
   (private create, mode, bytes, rename); NotSynced unit-tested natively only. CI `fs-windows` runs it.
-- **R9** TOML parse and render (DEC-709): a hand-written config file read, changed and written back keeps its
-  comments and key order [acceptance to be confirmed when the row starts, with the crate-or-parser question].
+- **R9** TOML parse and render (DEC-709), ruled 2026-12-12: a hand-written parser (the dependency policy admits no
+  format-parsing crate; ASSUMED, below); `Toml.parse` reads all of TOML 1.0 as Python's `tomllib` does and throws a
+  typed `TomlError` with line and column (DEC-731); values are an own `Toml` enum with typed dates (DEC-730);
+  `Toml.render(value)` writes fresh text, `Toml.render(value, original: text)` keeps the original's comments, order
+  and spacing for every key that survives (DEC-729). Acceptance: every valid and invalid case of the toml-test suite
+  agrees with `tomllib` on all three legs; the application's `lab.toml` read, changed and written back with
+  `original:` keeps its comments.
 - **R4** Document the share-nothing answer to G4 in the serve docs, with a synthetic example: each worker keeps its
   own handler, so shared state lives in files, re-read under `withLock` per request. Acceptance (from the port):
   during a 10 s `Process.runWith`, a second request answers in under 100 ms with `workers` ≥ 2, and both see the
@@ -126,3 +131,6 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - [2026-12-12 17:05] AGREED: DEC-719 keep the PHP-leg is_link check and disclose; DEC-720 FileSystem.copyAtomic + copyNew, durable copies keeping the source's mode, built as R3b (developer, AskUserQuestion)
 - [2026-12-12 18:36] AGREED: DEC-721 R2a's system zone from our own zone-file reader (TZ, else /etc/localtime; PHP twin reads the same bytes); DEC-722 the type is OffsetDateTime (developer, AskUserQuestion)
 - [2026-12-12 18:39] AGREED: DEC-723 Zone.system() throws a typed ZoneError when it cannot name a zone; DEC-724 a zero offset is written +00:00; DEC-725 OffsetDateTime.parse reads what isoformat(timespec=seconds) writes, fractions rejected; DEC-726 Zone.freezeSystem/unfreezeSystem + Zone.fixed + Zone.rule (developer, AskUserQuestion)
+- [2026-12-12 19:48] ASSUMED (review): R9 TOML parser hand-written, no crate — because UNIFIED-SPEC § External dependency policy item 1 says format-parsing crates (JSON, TOML, YAML) do not qualify, done in std (objective test, confident pick). Alternatives: toml / toml_edit crate (needs a policy amendment).
+- [2026-12-12 19:58] AGREED: DEC-727 (b): a bare TZ=UTC, GMT or UCT with no zone file reads as UTC; every other unreadable value still throws ZoneError (developer, AskUserQuestion)
+- [2026-12-12 19:58] AGREED: DEC-729..731 for R9: Toml.parse + Toml.render, and Toml.render(value, original: text) that keeps the original's comments, order and spacing (DEC-729); an own Toml enum with typed dates (DEC-730); Toml.parse throws a typed TomlError with line and column (DEC-731) (developer, AskUserQuestion)
