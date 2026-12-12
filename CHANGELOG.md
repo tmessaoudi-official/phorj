@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — copies keep a private file's mode on PHP, and `Core.File` failures stop the program on PHP too
+
+`FileSystem.copy` and `File.copy` of a `0600` file gave `0600` on `phg run` and the tree-walker but `0644` in the transpiled
+PHP, whose `copy()` keeps no mode: the PHP leg now copies the mode as well. The five `Core.File` mutators (`write`,
+`append`, `delete`, `rename`, `copy`) stop the program when the operating system refuses, and their PHP versions only
+warned and went on: they now throw an `\Error`, which no Phorj `catch` catches, as on the native legs. Tests
+`tests/file_copy_parity.rs` (three legs). Still open: other runtime faults are catchable on PHP (FAULTS-CATCHABLE-ON-PHP).
+
 ### Added — durable files and a process lock in `Core.FileSystemModule` (plan row R3, DEC-652, DEC-711..718)
 
 For a program that keeps its data in files: `FileSystem.writeAtomic(path, text)` replaces a file whole or not at all
