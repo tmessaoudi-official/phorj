@@ -44,6 +44,8 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   of an instant in a zone, plus day arithmetic. Split by DEC-708: **R2a** (now) = the machine's current offset,
   write and parse the offset form, local calendar date of an instant at a given offset, day arithmetic, a clock
   tests can freeze; **R2b** (queued) = the pinned IANA table and named zones.
+  R2a rulings 2026-12-12: DEC-721 (the system zone from the OS zone file, our own TZif reader, the PHP twin
+  reading the same bytes), DEC-722 (the value is `OffsetDateTime`).
 - **R3** `FileSystem.writeAtomic`, `createNew`, `linkInfo`, `lockForProcess` (DEC-652). Acceptance: a Phorj process
   and a PHP process `flock`-ing the same file exclude each other on Linux. Windows half (DEC-710): the platform
   lock and atomic replace are built with R3 and tested in CI.
@@ -60,7 +62,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - **R3b** `FileSystem.copyAtomic(from, to)` (replaces) and `FileSystem.copyNew(from, to)` (never overwrites): durable
   copies with the SOURCE's mode set on the temp before the rename (DEC-720, from expertise-lab's `_place`). Acceptance:
   a `0600` source gives a `0600` copy on every leg with no moment where the copy is readable; a crash leaves no partial
-  copy; `copyNew` refuses an existing name or a link there. BUILT 2026-12-12: `src/native/fs_durable_copy.rs`, PHP twin
+  copy; `copyNew` refuses an existing name or a link there. BUILT 2026-12-12 (`21cd4dbc`): `src/native/fs_durable_copy.rs`, PHP twin
   `__phorj_fs_copy_durable`; `tests/fs_copy_durable.rs` (bytes, refusals, source mode over a 0600 target, dangling
   link, a failing source read leaving nothing behind) on three legs, 8 sabotage mutants red, both legs strace-checked
   (private create, mode, bytes, rename); NotSynced unit-tested natively only. CI `fs-windows` runs it.
@@ -107,3 +109,4 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - [2026-12-12 16:01] AGREED: DEC-711 backups by copy (createNew, no mode-0 placeholder); DEC-712 FileSystemNotSyncedError; DEC-713 lockForProcess repeat = true, withLock on it throws; DEC-714 appendDurable in R3 (developer, AskUserQuestion)
 - [2026-12-12 16:05] AGREED: DEC-711 corrected to the never-partial createNew the option promised; DEC-715 writeAtomic keeps the old mode; DEC-716 no folder creation (NotFound); DEC-717 createNewBytes; DEC-718 lockForProcess transpiles + php-fpm disclosure (developer, AskUserQuestion)
 - [2026-12-12 17:05] AGREED: DEC-719 keep the PHP-leg is_link check and disclose; DEC-720 FileSystem.copyAtomic + copyNew, durable copies keeping the source's mode, built as R3b (developer, AskUserQuestion)
+- [2026-12-12 18:36] AGREED: DEC-721 R2a's system zone from our own zone-file reader (TZ, else /etc/localtime; PHP twin reads the same bytes); DEC-722 the type is OffsetDateTime (developer, AskUserQuestion)
