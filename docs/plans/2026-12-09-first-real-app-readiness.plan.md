@@ -85,8 +85,10 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   format-parsing crate; ASSUMED, below); `Toml.parse` reads all of TOML 1.0 as Python's `tomllib` does and throws a
   typed `TomlError` with line and column (DEC-731); values are an own `Toml` enum with typed dates (DEC-730);
   `Toml.render(value)` writes fresh text, `Toml.render(value, original: text)` keeps the original's comments, order
-  and spacing for every key that survives (DEC-729). Acceptance: every valid and invalid case of the toml-test suite
-  agrees with `tomllib` on all three legs; the application's `lab.toml` read, changed and written back with
+  and spacing for every key that survives (DEC-729). Later the same day: DEC-733..736 (a date-time keeps its text; a removed
+  key takes its comment block; a new key lands after its table's last key; one Phorj implementation, the enum is
+  `TomlValue`). Design: `docs/specs/2026-12-12-toml.md`. Acceptance: every case of the toml-test suite's TOML 1.0.0 list
+  (208 valid, 501 invalid; `tomllib` agrees with all 709) on all three legs; the application's `lab.toml` read, changed and written back with
   `original:` keeps its comments.
 - **R4** Document the share-nothing answer to G4 in the serve docs, with a synthetic example: each worker keeps its
   own handler, so shared state lives in files, re-read under `withLock` per request. Acceptance (from the port):
@@ -135,3 +137,4 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - [2026-12-12 19:58] AGREED: DEC-727 (b): a bare TZ=UTC, GMT or UCT with no zone file reads as UTC; every other unreadable value still throws ZoneError (developer, AskUserQuestion)
 - [2026-12-12 19:58] AGREED: DEC-729..731 for R9: Toml.parse + Toml.render, and Toml.render(value, original: text) that keeps the original's comments, order and spacing (DEC-729); an own Toml enum with typed dates (DEC-730); Toml.parse throws a typed TomlError with line and column (DEC-731) (developer, AskUserQuestion)
 - [2026-12-12 20:21] AGREED: DEC-732 (a) Etc/UTC, Etc/GMT, Etc/UCT with no zone file read as UTC; DEC-733 (a) a TOML date-time keeps its original text; DEC-734 (a) a removed key takes the comment block directly above it; DEC-735 (a) a new key lands after its table's last key (developer, AskUserQuestion)
+- [2026-12-12 20:25] AGREED: DEC-736 (a): R9 is one Phorj prelude; class Toml holds parse/render, the value enum is TomlValue (developer, AskUserQuestion)
