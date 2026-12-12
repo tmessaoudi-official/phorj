@@ -47,6 +47,9 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - **R3** `FileSystem.writeAtomic`, `createNew`, `linkInfo`, `lockForProcess` (DEC-652). Acceptance: a Phorj process
   and a PHP process `flock`-ing the same file exclude each other on Linux. Windows half (DEC-710): the platform
   lock and atomic replace are built with R3 and tested in CI.
+  Edges ruled 2026-12-12 from the Python code (DEC-711..718): backups by copy through `createNew` (never partial)
+  and `createNewBytes`, no mode-0 placeholder; `writeAtomic` keeps the old mode and never creates a folder; `FileSystemNotSyncedError` when only the folder fsync failed; a repeat `lockForProcess` returns
+  true and `withLock` on its path throws; `appendDurable` (append + fsync, or cut back) joins the row; `lockForProcess` transpiles, the php-fpm process model disclosed.
 - **R9** TOML parse and render (DEC-709): a hand-written config file read, changed and written back keeps its
   comments and key order [acceptance to be confirmed when the row starts, with the crate-or-parser question].
 - **R4** Document the share-nothing answer to G4 in the serve docs, with a synthetic example: each worker keeps its
@@ -87,3 +90,5 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - [2026-12-10 10:07] AGREED: DEC-658 Process.which; DEC-669 zipper by time, P0 jumps (developer, AskUserQuestion)
 - [2026-12-12 15:48] AGREED: DEC-707 port first, defects the port meets jump the line; DEC-708 R2a offset-only first, R2b IANA queued; DEC-709 TOML moved ahead of XML; DEC-710 Windows after the Linux binary, R3's Windows half with R3 (developer, AskUserQuestion)
 - [2026-12-12 15:55] AGREED: the port waits until the application's Python version is finished (it is still gaining features); Phorj now delivers everything the port asked for; the application's issues and better practices are fixed during the port (developer, chat)
+- [2026-12-12 16:01] AGREED: DEC-711 backups by copy (createNew, no mode-0 placeholder); DEC-712 FileSystemNotSyncedError; DEC-713 lockForProcess repeat = true, withLock on it throws; DEC-714 appendDurable in R3 (developer, AskUserQuestion)
+- [2026-12-12 16:05] AGREED: DEC-711 corrected to the never-partial createNew the option promised; DEC-715 writeAtomic keeps the old mode; DEC-716 no folder creation (NotFound); DEC-717 createNewBytes; DEC-718 lockForProcess transpiles + php-fpm disclosure (developer, AskUserQuestion)
