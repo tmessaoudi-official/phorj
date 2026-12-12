@@ -32,20 +32,31 @@ function __phorj_fs_write_all($h, $data) {
     return true;
 }
 // A temp file beside the target, written whole and fsynced; null (and nothing left) on any failure.
-function __phorj_fs_temp_write($dir, $p, $data, $keep) {
+function __phorj_fs_temp_open($dir, $p, $mode) {
+    // A temp named after the target; with a `$mode`, created private and given that mode BEFORE any
+    // byte (WRITEATOMIC-TEMP-READABLE: a handle opened on a wider temp keeps reading after a chmod).
     static $n = 0;
-    $h = false;
-    for ($i = 0; $i < 100 && $h === false; $i++) {
+    for ($i = 0; $i < 100; $i++) {
         $t = $dir . '/.' . basename($p) . '.tmp-' . getmypid() . '-' . ($n++);
         // `fopen('x')` follows a dangling link (see createNew): skip a name a link holds.
         if (is_link($t)) { continue; }
+        if ($mode !== null) { $old = umask(0077); }
         $h = @fopen($t, 'x');
-        if ($h === false && !file_exists($t)) { return null; }
+        if ($mode !== null) { umask($old); }
+        if ($h !== false) {
+            if ($mode !== null && !@chmod($t, $mode)) { fclose($h); @unlink($t); return null; }
+            return [$t, $h];
+        }
+        if (!file_exists($t)) { return null; }
     }
-    if ($h === false) { return null; }
-    $ok = __phorj_fs_write_all($h, $data);
-    if ($ok && $keep !== null && file_exists($keep)) { $ok = @chmod($t, fileperms($keep) & 07777); }
-    $ok = $ok && @fflush($h) && @fsync($h);
+    return null;
+}
+function __phorj_fs_temp_write($dir, $p, $data, $keep) {
+    $mode = ($keep !== null && file_exists($keep)) ? (fileperms($keep) & 07777) : null;
+    $o = __phorj_fs_temp_open($dir, $p, $mode);
+    if ($o === null) { return null; }
+    [$t, $h] = $o;
+    $ok = __phorj_fs_write_all($h, $data) && @fflush($h) && @fsync($h);
     fclose($h);
     if (!$ok) { @unlink($t); return null; }
     return $t;

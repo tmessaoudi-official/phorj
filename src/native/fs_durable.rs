@@ -65,8 +65,9 @@ fn check_folder(op: &str, path: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Create a fresh temp file in `dir`, named after the target so a leftover is recognisable.
-fn open_temp(dir: &Path, op: &str, path: &str) -> Result<(PathBuf, File), String> {
+/// Create a fresh temp file in `dir`, named after the target so a leftover is recognisable. `private`
+/// creates it with no group or other access (unix), for a result whose mode is set before its bytes.
+fn open_temp(dir: &Path, op: &str, path: &str, private: bool) -> Result<(PathBuf, File), String> {
     let name = Path::new(path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -74,7 +75,16 @@ fn open_temp(dir: &Path, op: &str, path: &str) -> Result<(PathBuf, File), String
     for _ in 0..100 {
         let n = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let tmp = dir.join(format!(".{name}.tmp-{}-{n}", std::process::id()));
-        match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        match opts.open(&tmp) {
             Ok(f) => return Ok((tmp, f)),
             // A leftover of an earlier crash of a process that had the same pid: take the next number.
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -89,22 +99,23 @@ fn open_temp(dir: &Path, op: &str, path: &str) -> Result<(PathBuf, File), String
     ))
 }
 
-/// Write `data` to a temp file in `dir` and fsync it; the temp is removed on any failure.
-fn temp_with(
+/// Fill a temp file in `dir` with `fill` and fsync it; the temp is removed on any failure. `mode` is
+/// the mode the result must end with (`None`: the umask mode of a new file). A given mode is in place
+/// BEFORE the first byte, on a temp created private, so the bytes are never readable more widely than
+/// the result (WRITEATOMIC-TEMP-READABLE: a handle opened on a wider temp keeps reading after a chmod).
+pub(super) fn temp_with(
     dir: &Path,
     op: &str,
     path: &str,
-    data: &[u8],
-    keep_mode_of: Option<&Path>,
+    mode: Option<std::fs::Permissions>,
+    fill: &mut dyn FnMut(&mut File) -> Io<()>,
 ) -> Result<PathBuf, String> {
-    let (tmp, mut f) = open_temp(dir, op, path)?;
+    let (tmp, mut f) = open_temp(dir, op, path, mode.is_some())?;
     let written = (|| -> Io<()> {
-        f.write_all(data)?;
-        if let Some(old) = keep_mode_of {
-            if let Ok(meta) = std::fs::metadata(old) {
-                f.set_permissions(meta.permissions())?;
-            }
+        if let Some(m) = mode {
+            f.set_permissions(m)?;
         }
+        fill(&mut f)?;
         f.sync_all()
     })();
     // Closed before the rename: Windows refuses to rename a file that is still open.
@@ -144,8 +155,13 @@ pub(super) fn write_atomic_with(
     if Path::new(path).is_dir() {
         return Err(marker("IsADirectory", OP, path, "a folder is at this path"));
     }
-    let keep = cfg!(unix).then_some(Path::new(path));
-    let tmp = temp_with(&dir, OP, path, data, keep)?;
+    // DEC-715: the replaced file's mode is kept (a new file gets the umask mode).
+    let keep = if cfg!(unix) {
+        std::fs::metadata(path).ok().map(|m| m.permissions())
+    } else {
+        None
+    };
+    let tmp = temp_with(&dir, OP, path, keep, &mut |f| f.write_all(data))?;
     if let Err(e) = std::fs::rename(&tmp, path) {
         remove_quietly(&tmp);
         return Err(classify(OP, path, &e));
@@ -171,7 +187,7 @@ pub(super) fn create_new_with(
     // The reservation: O_EXCL refuses any existing entry, a dangling symlink included.
     let reserved = OpenOptions::new().write(true).create_new(true).open(path);
     drop(reserved.map_err(|e| classify(op, path, &e))?);
-    let tmp = match temp_with(&dir, op, path, data, None) {
+    let tmp = match temp_with(&dir, op, path, None, &mut |f| f.write_all(data)) {
         Ok(t) => t,
         Err(e) => {
             remove_quietly(Path::new(path));

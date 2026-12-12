@@ -85,3 +85,29 @@ fn create_new_leaves_only_the_target_and_never_overwrites() {
     assert_eq!(entries(&d), ["c.json"], "a refused create leaves nothing");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// WRITEATOMIC-TEMP-READABLE: the temp that will replace a private file must already be private when
+/// its first byte is written. A mode set after the write leaves the new text readable in between, and
+/// a handle another user opens then keeps reading it after the chmod (permissions are checked at
+/// open time; the temp's name is predictable).
+#[cfg(unix)]
+#[test]
+fn the_temp_has_its_final_mode_before_the_first_byte() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = dir("temp-mode");
+    let p = d.join("conf.toml");
+    let mut seen = Vec::new();
+    for want in [0o600, 0o644] {
+        let mode = Some(std::fs::Permissions::from_mode(want));
+        let tmp = temp_with(&d, "writeAtomic", p.to_str().unwrap(), mode, &mut |f| {
+            seen.push(f.metadata()?.permissions().mode() & 0o777);
+            f.write_all(b"token = secret\n")
+        })
+        .unwrap();
+        let end = std::fs::metadata(&tmp).unwrap().permissions().mode() & 0o777;
+        assert_eq!(end, want, "the temp ends with the mode it was given");
+        let _ = std::fs::remove_file(&tmp);
+    }
+    assert_eq!(seen, [0o600, 0o644], "the mode at the first byte");
+    let _ = std::fs::remove_dir_all(&d);
+}

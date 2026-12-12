@@ -52,3 +52,23 @@ echo file_exists("$d/elsewhere") ? "followed" : "not followed", "\n";"#;
     }
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn the_php_temp_has_its_final_mode_before_the_first_byte() {
+    // WRITEATOMIC-TEMP-READABLE on the PHP leg: the temp `__phorj_fs_temp_open` hands back, before any
+    // byte is written, already has the mode the result keeps (0600 must never be 0644 first).
+    let d = std::env::temp_dir().join(format!("phorj-php-temp-mode-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let body = r#"$d = $argv[1];
+foreach ([0600, 0644] as $m) {
+    [$t, $h] = __phorj_fs_temp_open($d, "$d/conf.toml", $m);
+    clearstatcache();
+    echo decoct(fileperms($t) & 0777), " ", filesize($t), "\n";
+    fclose($h); unlink($t);
+}"#;
+    if let Some(out) = run_php(&d, body) {
+        assert_eq!(out, "600 0\n644 0\n", "the mode of the empty temp");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
