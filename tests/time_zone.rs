@@ -11,6 +11,7 @@
 use phorj::cli::{cmd_run, cmd_transpile, cmd_treewalk};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const HEAD: &str = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
@@ -47,8 +48,12 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tz")
 }
 
+/// A fresh directory per call: `cargo test` runs these tests as threads of one process, so a name
+/// built from the pid alone was shared, and one test removed it while another ran PHP in it.
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("phorj-tz-{tag}-{}", std::process::id()));
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("phorj-tz-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
