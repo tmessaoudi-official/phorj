@@ -6,6 +6,20 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — durable files and a process lock in `Core.FileSystemModule` (plan row R3, DEC-652, DEC-711..718)
+
+For a program that keeps its data in files: `FileSystem.writeAtomic(path, text)` replaces a file whole or not at all
+and keeps the replaced file's permission bits; `createNew(path, text)` and `createNewBytes(path, bytes)` never
+overwrite and are never partial (a crash leaves at most an empty file); `appendDurable(path, text)` appends and fsyncs,
+or cuts the file back to its old size, and never creates the file; `linkInfo(path)` is `lstat`; `lockForProcess(path)`
+holds an OS lock until the process exits and answers `false` when another process holds it. A repeat
+`lockForProcess` in the same process answers `true`, and `withLock`/`tryWithLock` on that path throw instead of waiting
+forever. No verb creates a missing folder. `FileSystemNotSyncedError` means the change is in place but the folder
+fsync failed. All six transpile; `lockForProcess` keeps a per-process table in PHP, so under php-fpm a lock lives as
+long as the worker (disclosed). PHP's `fopen(…, 'x')` follows a dangling symlink and creates its target, so the PHP
+leg refuses a link first. Example `examples/fs/durable.phg`; tests `tests/fs_durable.rs` (all three legs, a PHP
+`flock` holder and a second `phg` process); new CI job `fs-windows` (DEC-710).
+
 ### Documented — share-nothing `phg serve` workers, with a measured example (plan row R4)
 
 `examples/web/README.md` § "Share-nothing workers" and the example project `examples/web/shared-state/`: a handler that blocks holds only its own worker while the others answer, and state every request must see lives in one file, read and written under `FileSystem.withLock` on every request. With two workers a request answered in 0.6 ms while another ran a 10 s child process, and both saw the same store; with one worker it waited 9.5 s. A static restarts on every request; an object the handler captured lives with its worker (PENDING as DEC-706). `tests/serve_share_nothing.rs` keeps the order on both engines.

@@ -22,6 +22,9 @@ impl Transpiler {
         for line in FS_HELPERS.lines() {
             self.line(line);
         }
+        for line in super::fs_durable_php::FS_DURABLE_HELPERS.lines() {
+            self.line(line);
+        }
     }
 }
 
@@ -229,12 +232,14 @@ function __phorj_fs_lock_store($h) {
     return $t;
 }
 function __phorj_fs_lock_acquire($p) {
+    if (__phorj_fs_held_for_process($p)) { return [false, 'Core.FileSystemModule.withLock: `' . $p . '`: this process holds it until exit (lockForProcess)']; }
     $o = __phorj_fs_lock_open($p, 'withLock');
     if (!$o[0]) { return [false, $o[1]]; }
     if (!flock($o[1], LOCK_EX)) { fclose($o[1]); return __phorj_fs_err('FileSystemIoError', 'withLock', $p); }
     return [true, __phorj_fs_lock_store($o[1])];
 }
 function __phorj_fs_lock_try_acquire($p) {
+    if (__phorj_fs_held_for_process($p)) { return [false, 'Core.FileSystemModule.tryWithLock: `' . $p . '`: this process holds it until exit (lockForProcess)']; }
     $o = __phorj_fs_lock_open($p, 'tryWithLock');
     if (!$o[0]) { return [false, $o[1]]; }
     $would_block = false;

@@ -1,0 +1,133 @@
+//! PHP transpiler — the twins of the durable file verbs (R3: DEC-652, DEC-711..718), emitted with the
+//! other `__phorj_fs_*` helpers (`fs_php.rs`, gated by `uses_fs`). Each mirrors `src/native/fs_durable.rs`
+//! (and `lockForProcess`, `src/native/fs_lock.rs`) step for step, with the SAME pre-checks so the
+//! `<<Kind>>` marker agrees: PHP exposes no error kind, so a kind is reconstructed from `is_dir`,
+//! `file_exists`, `is_link` and `is_writable` around the failing call. Ladder case 1 throughout: PHP
+//! has `fopen('x')` (O_EXCL), `fsync` (8.1+), `rename`, `lstat` and `flock`.
+//!
+//! `clearstatcache()` runs first in each helper: PHP caches `stat` results per request, and a verb that
+//! has just created or renamed a file must not answer from a stale cache.
+//!
+//! Windows (`DIRECTORY_SEPARATOR === '\\'`): no folder fsync and no mode copy, as on the Rust side.
+//! NOT reached by any test: the folder-fsync failure (`<<NotSynced>>`) and the mid-append cut-back;
+//! their Rust twins are unit-tested through seams (`src/native/fs_durable_tests.rs`).
+
+pub(super) const FS_DURABLE_HELPERS: &str = r#"function __phorj_fs_sync_dir($d) {
+    if (DIRECTORY_SEPARATOR === '\\') { return true; }
+    $h = @fopen($d, 'r');
+    if ($h === false) { return false; }
+    $ok = @fsync($h);
+    fclose($h);
+    return $ok;
+}
+// fwrite may write less than asked: keep going until all of it is written or a call fails.
+function __phorj_fs_write_all($h, $data) {
+    $off = 0;
+    $len = strlen($data);
+    while ($off < $len) {
+        $w = @fwrite($h, substr($data, $off));
+        if ($w === false || $w === 0) { return false; }
+        $off += $w;
+    }
+    return true;
+}
+// A temp file beside the target, written whole and fsynced; null (and nothing left) on any failure.
+function __phorj_fs_temp_write($dir, $p, $data, $keep) {
+    static $n = 0;
+    $h = false;
+    for ($i = 0; $i < 100 && $h === false; $i++) {
+        $t = $dir . '/.' . basename($p) . '.tmp-' . getmypid() . '-' . ($n++);
+        $h = @fopen($t, 'x');
+        if ($h === false && !file_exists($t)) { return null; }
+    }
+    if ($h === false) { return null; }
+    $ok = __phorj_fs_write_all($h, $data);
+    if ($ok && $keep !== null && file_exists($keep)) { $ok = @chmod($t, fileperms($keep) & 07777); }
+    $ok = $ok && @fflush($h) && @fsync($h);
+    fclose($h);
+    if (!$ok) { @unlink($t); return null; }
+    return $t;
+}
+function __phorj_fs_write_atomic($p, $data) {
+    clearstatcache();
+    $dir = dirname($p);
+    if (!is_dir($dir)) { return __phorj_fs_err('NotFound', 'writeAtomic', $p); }
+    if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'writeAtomic', $p); }
+    $t = __phorj_fs_temp_write($dir, $p, $data, DIRECTORY_SEPARATOR === '/' ? $p : null);
+    if ($t === null) { return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', 'writeAtomic', $p); }
+    if (!@rename($t, $p)) { @unlink($t); return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', 'writeAtomic', $p); }
+    if (!__phorj_fs_sync_dir($dir)) { return [false, '<<NotSynced>>Core.FileSystemModule.writeAtomic: `' . $p . '`']; }
+    return [true, null];
+}
+// Never overwrites, never partial: reserve the name with O_EXCL, rename the full temp onto it.
+function __phorj_fs_create_new_as($op, $p, $data) {
+    clearstatcache();
+    $dir = dirname($p);
+    if (!is_dir($dir)) { return __phorj_fs_err('NotFound', $op, $p); }
+    // PHP resolves the path before `open`, so `fopen($p, 'x')` on a DANGLING symlink creates the
+    // link's target instead of failing (measured on 8.6). Refuse a link first, as O_EXCL does on the
+    // native legs. A link made between this check and the open is not caught (PHP has no O_NOFOLLOW).
+    if (is_link($p)) { return __phorj_fs_err('AlreadyExists', $op, $p); }
+    $r = @fopen($p, 'x');
+    if ($r === false) {
+        if (file_exists($p) || is_link($p)) { return __phorj_fs_err('AlreadyExists', $op, $p); }
+        return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $p);
+    }
+    fclose($r);
+    $t = __phorj_fs_temp_write($dir, $p, $data, null);
+    if ($t === null) { @unlink($p); return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $p); }
+    if (!@rename($t, $p)) { @unlink($t); @unlink($p); return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $p); }
+    if (!__phorj_fs_sync_dir($dir)) { return [false, '<<NotSynced>>Core.FileSystemModule.' . $op . ': `' . $p . '`']; }
+    return [true, null];
+}
+// Appends and fsyncs, or cuts the file back to its old size; never creates the file.
+function __phorj_fs_append_durable($p, $data) {
+    clearstatcache();
+    if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'appendDurable', $p); }
+    if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'appendDurable', $p); }
+    $h = @fopen($p, 'a');
+    if ($h === false) { return __phorj_fs_err(is_writable($p) ? 'FileSystemIoError' : 'PermissionDenied', 'appendDurable', $p); }
+    $size = fstat($h)['size'];
+    $ok = __phorj_fs_write_all($h, $data);
+    $ok = $ok && @fflush($h) && @fsync($h);
+    if (!$ok) {
+        $e = __phorj_fs_err('FileSystemIoError', 'appendDurable', $p);
+        if (!(@ftruncate($h, $size) && @fsync($h))) { $e[1] .= ' (and cutting it back to ' . $size . ' bytes failed)'; }
+        fclose($h);
+        return $e;
+    }
+    fclose($h);
+    return [true, null];
+}
+function __phorj_fs_link_info($p) {
+    clearstatcache(true, $p);
+    $st = @lstat($p);
+    if ($st === false) { return __phorj_fs_err('NotFound', 'linkInfo', $p); }
+    $type = $st['mode'] & 0170000;
+    $mode = DIRECTORY_SEPARATOR === '\\' ? (is_writable($p) ? 0666 : 0444) : ($st['mode'] & 07777);
+    return [true, [$type === 0120000 ? 1 : 0, $type === 0100000 ? 1 : 0, $st['size'], $mode]];
+}
+// One lock per OS process, held until exit, keyed by `realpath`.
+function &__phorj_fs_process_locks() {
+    static $held = [];
+    return $held;
+}
+function __phorj_fs_held_for_process($p) {
+    $k = @realpath($p);
+    return $k !== false && isset(__phorj_fs_process_locks()[$k]);
+}
+function __phorj_fs_lock_for_process($p) {
+    $o = __phorj_fs_lock_open($p, 'lockForProcess');
+    if (!$o[0]) { return [false, $o[1]]; }
+    $held = &__phorj_fs_process_locks();
+    $k = realpath($p);
+    if (isset($held[$k])) { fclose($o[1]); return [true, true]; }
+    $would_block = false;
+    if (!flock($o[1], LOCK_EX | LOCK_NB, $would_block)) {
+        fclose($o[1]);
+        if ($would_block) { return [true, false]; }
+        return __phorj_fs_err('FileSystemIoError', 'lockForProcess', $p);
+    }
+    $held[$k] = $o[1];
+    return [true, true];
+}"#;

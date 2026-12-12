@@ -5,6 +5,19 @@
 > An entry that is FIXED with no open remainder moves verbatim to `docs/KNOWN-ISSUES-FIXED.md` (index at the end of
 > this file), so this file lists only what is still true.
 
+## DURABLE-FS-PHP-LEG — what the transpiled durable verbs (R3) cannot promise
+
+Disclosed with the R3 verbs (DEC-711..718), not defects: the legs agree on every behaviour the tests reach.
+- `lockForProcess` in PHP keeps the lock in a per-process table, so under php-fpm a lock lives as long as the WORKER,
+  not the request, and a second request on the same worker answers `true` (DEC-718).
+- PHP's `fopen(…, 'x')` follows a dangling symlink and creates its target (measured on 8.6), so `createNew`'s PHP twin
+  refuses a link before opening; a link made between that check and the open is not caught (PHP has no
+  `O_NOFOLLOW`). The native legs open with `O_EXCL`, which has no window.
+- The `FileSystemNotSyncedError` branch and `appendDurable`'s cut-back branch are unit-tested natively
+  (`src/native/fs_durable_tests.rs`) and never executed on the PHP leg: no test can make PHP's `fsync` fail.
+- Windows: the folder fsync is skipped, `linkInfo().mode` is only the read-only bit (0o444 or 0o666), and
+  `writeAtomic` keeps no mode. CI job `fs-windows` (DEC-710) runs single-process tests only.
+
 ## NONUTF8-PROCESS-INPUT — the native and PHP legs disagree on a non-UTF-8 argument or environment variable (found 2026-11-20)
 
 The native legs (`run`, `--no-jit`, `--tree-walker`, a built binary) refuse a non-UTF-8 command-line argument before the

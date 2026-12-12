@@ -1,0 +1,120 @@
+//! The registry rows of the durable file verbs (R3) and their PHP call sites; the bodies are in
+//! `fs_durable.rs`, the PHP helpers in `src/transpile/fs_durable_php.rs`. Split from `fs_durable.rs`
+//! to keep each file under the 300-line soft cap (Invariant 13).
+
+use super::fs_bodies::wrap;
+use super::fs_durable::{
+    append_durable_with, create_new_with, link_info_inner, sync_folder, text_args,
+    write_atomic_with,
+};
+use super::{NativeEval, NativeFn};
+use crate::types::Ty;
+use crate::value::Value;
+use std::io::Write;
+
+fn fs_write_atomic(args: &[Value], _out: &mut String) -> Result<Value, String> {
+    Ok(wrap(
+        text_args(args, "writeAtomic").and_then(|(p, d)| write_atomic_with(p, d, &sync_folder)),
+    ))
+}
+fn fs_create_new(args: &[Value], _out: &mut String) -> Result<Value, String> {
+    Ok(wrap(text_args(args, "createNew").and_then(|(p, d)| {
+        create_new_with("createNew", p, d, &sync_folder)
+    })))
+}
+fn fs_create_new_bytes(args: &[Value], _out: &mut String) -> Result<Value, String> {
+    Ok(wrap(text_args(args, "createNewBytes").and_then(
+        |(p, d)| create_new_with("createNewBytes", p, d, &sync_folder),
+    )))
+}
+fn fs_append_durable(args: &[Value], _out: &mut String) -> Result<Value, String> {
+    Ok(wrap(text_args(args, "appendDurable").and_then(|(p, d)| {
+        append_durable_with(p, d, &mut |f, b| f.write_all(b))
+    })))
+}
+fn fs_link_info(args: &[Value], _out: &mut String) -> Result<Value, String> {
+    Ok(wrap(link_info_inner(args)))
+}
+fn fs_lock_for_process(args: &[Value], _out: &mut String) -> Result<Value, String> {
+    Ok(wrap(super::fs_lock::lock_for_process_inner(args)))
+}
+
+/// The PHP call site: the helper returns `[ok, payload]`, wrapped into `FileSystemResult` HERE so the
+/// classes bind in the caller's namespace (the DEC-313 R1 rule `fs.rs`'s `wrapped!` follows).
+fn php_wrapped(helper: &str, a: &[String]) -> String {
+    format!(
+        "(($__fsr = {helper}({}))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))",
+        a.join(", ")
+    )
+}
+
+/// `createNew` and `createNewBytes` share one PHP helper, told apart by the op name it reports.
+fn op_first(op: &str, a: &[String]) -> Vec<String> {
+    std::iter::once(format!("'{op}'"))
+        .chain(a.iter().cloned())
+        .collect()
+}
+
+/// The registry rows, appended to `Core.Native.FileSystem` by `registry_modules.rs`.
+pub fn fs_durable_natives() -> Vec<NativeFn> {
+    let res = |t: Ty| Ty::Named("FileSystemResult".into(), vec![t]);
+    let unit = || res(Ty::Optional(Box::new(Ty::String)));
+    let row = |name: &'static str,
+               params: Vec<Ty>,
+               ret: Ty,
+               eval: fn(&[Value], &mut String) -> Result<Value, String>,
+               php: fn(&[String]) -> String| NativeFn {
+        module: "Core.Native.FileSystem",
+        name,
+        params,
+        ret,
+        pure: false,
+        eval: NativeEval::Pure(eval),
+        lift_from: &[],
+        php,
+    };
+    vec![
+        row(
+            "writeAtomic",
+            vec![Ty::String, Ty::String],
+            unit(),
+            fs_write_atomic,
+            |a| php_wrapped("__phorj_fs_write_atomic", a),
+        ),
+        row(
+            "createNew",
+            vec![Ty::String, Ty::String],
+            unit(),
+            fs_create_new,
+            |a| php_wrapped("__phorj_fs_create_new_as", &op_first("createNew", a)),
+        ),
+        row(
+            "createNewBytes",
+            vec![Ty::String, Ty::Bytes],
+            unit(),
+            fs_create_new_bytes,
+            |a| php_wrapped("__phorj_fs_create_new_as", &op_first("createNewBytes", a)),
+        ),
+        row(
+            "appendDurable",
+            vec![Ty::String, Ty::String],
+            unit(),
+            fs_append_durable,
+            |a| php_wrapped("__phorj_fs_append_durable", a),
+        ),
+        row(
+            "linkInfo",
+            vec![Ty::String],
+            res(Ty::List(Box::new(Ty::Int))),
+            fs_link_info,
+            |a| php_wrapped("__phorj_fs_link_info", a),
+        ),
+        row(
+            "lockForProcess",
+            vec![Ty::String],
+            res(Ty::Bool),
+            fs_lock_for_process,
+            |a| php_wrapped("__phorj_fs_lock_for_process", a),
+        ),
+    ]
+}

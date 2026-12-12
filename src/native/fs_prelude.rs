@@ -35,6 +35,7 @@ open class FileSystemError implements Error {
     if (String.startsWith(message, "<<IsADirectory>>")) { throw new FileSystemIsADirectoryError(String.removePrefix(message, "<<IsADirectory>>")); }
     if (String.startsWith(message, "<<DirNotEmpty>>")) { throw new FileSystemDirNotEmptyError(String.removePrefix(message, "<<DirNotEmpty>>")); }
     if (String.startsWith(message, "<<FileSystemIoError>>")) { throw new FileSystemIoError(String.removePrefix(message, "<<FileSystemIoError>>")); }
+    if (String.startsWith(message, "<<NotSynced>>")) { throw new FileSystemNotSyncedError(String.removePrefix(message, "<<NotSynced>>")); }
     throw new FileSystemError(message);
   }
 }
@@ -46,6 +47,15 @@ class FileSystemNotADirectoryError extends FileSystemError { constructor(string 
 class FileSystemIsADirectoryError extends FileSystemError { constructor(string message) { parent.constructor(message); } }
 class FileSystemDirNotEmptyError extends FileSystemError { constructor(string message) { parent.constructor(message); } }
 class FileSystemIoError extends FileSystemError { constructor(string message) { parent.constructor(message); } }
+// DEC-712: the file WAS replaced (or created), only its folder fsync failed, so it may not survive a
+// crash. Distinct from every other failure of a durable verb, which changes nothing.
+class FileSystemNotSyncedError extends FileSystemError { constructor(string message) { parent.constructor(message); } }
+
+// DEC-652 — what `lstat` says about a path itself (a link is not followed): `isFile` is false for a
+// link, `size` is the link's own length, `mode` the permission bits (Windows: 0o444 read-only, else 0o666).
+class LinkInfo {
+  constructor(public bool isLink, public bool isFile, public int size, public int mode) {}
+}
 
 // The typed filesystem surface (static module functions — filesystem state is ambient, so an
 // instance would carry nothing; the SORTED listings + typed errors are the value).
@@ -148,7 +158,7 @@ class FileSystem {
   // the lock protects.
   //
   // [Unverified on Windows] Windows is a shipped target, its lock semantics may be MANDATORY rather
-  // than advisory, and there is no Windows CI. Verified on Linux only: `/proc/locks` shows
+  // than advisory, and Windows CI (`fs-windows`, DEC-710) runs no second holder. Verified on Linux only: `/proc/locks` shows
   // `FLOCK ADVISORY`, and a Rust holder and a PHP `flock()` holder block each other both ways.
   static function withLock<T>(string path, () => T throws FileSystemError fn): T throws FileSystemError {
     using (FileLock guard = FileSystem.acquireLock(path)?) {
@@ -174,6 +184,36 @@ class FileSystem {
     using (FileLock guard = new FileLock(ticket)) {
       return new Option.Some(fn()?);
     }
+  }
+  // R3 (DEC-652, DEC-711..718) — DURABLE writes. Each one changes the file whole or not at all, and
+  // none creates a missing folder (DEC-716: `createDir` first). A `FileSystemNotSyncedError` means the
+  // change IS in place but its folder fsync failed (DEC-712). writeAtomic keeps the replaced file's
+  // mode (DEC-715); createNew never overwrites (any existing entry, a dangling link included, is
+  // AlreadyExists) and is never partial (DEC-711); appendDurable fsyncs or cuts the file back to its
+  // old size, and never creates the file (DEC-714).
+  static function writeAtomic(string path, string contents): void throws FileSystemError {
+    match (NativeFileSystem.writeAtomic(path, contents)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
+  }
+  static function createNew(string path, string contents): void throws FileSystemError {
+    match (NativeFileSystem.createNew(path, contents)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
+  }
+  static function createNewBytes(string path, bytes contents): void throws FileSystemError {
+    match (NativeFileSystem.createNewBytes(path, contents)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
+  }
+  static function appendDurable(string path, string contents): void throws FileSystemError {
+    match (NativeFileSystem.appendDurable(path, contents)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
+  }
+  static function linkInfo(string path): LinkInfo throws FileSystemError {
+    List<int> f = match (NativeFileSystem.linkInfo(path)) { FileSystemResult.Ok(v) => v, FileSystemResult.Err(e) => FileSystemError.fail(e)? };
+    return new LinkInfo(f[0] == 1, f[1] == 1, f[2], f[3]);
+  }
+  // A non-blocking exclusive lock held until the process exits (DEC-652): `true` when this process
+  // holds it (a repeat call too), `false` when another process does. `withLock`/`tryWithLock` on the
+  // same path then throw rather than wait on the process's own lock (DEC-713). One lock per OS
+  // process on every leg: `phg serve` workers are threads of one process (all `true`); php-fpm
+  // workers are separate processes, so a second fpm worker gets `false` (DEC-718).
+  static function lockForProcess(string path): bool throws FileSystemError {
+    return match (NativeFileSystem.lockForProcess(path)) { FileSystemResult.Ok(v) => v, FileSystemResult.Err(e) => FileSystemError.fail(e)? };
   }
   // Internal — the `using` subject. Not the user-facing surface: reaching for this instead of
   // `withLock` would reintroduce exactly the leak path the ruling rejected in option (B).

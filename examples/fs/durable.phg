@@ -1,0 +1,85 @@
+package Main;
+
+import Core.Output;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.FileSystemModule.FileSystemAlreadyExistsError;
+import Core.FileSystemModule.FileSystemNotFoundError;
+import Core.FileSystemModule.FileSystemNotSyncedError;
+import Core.FileSystemModule.LinkInfo;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+// Durable files (R3: DEC-652, edges DEC-711..718) — writes that survive a crash or a power cut.
+//
+// - `writeAtomic(path, text)` replaces a file WHOLE or not at all: a temp file in the same folder,
+//   fsynced, renamed over the target, then the folder fsynced. A reader never sees half a file. The
+//   replaced file keeps its permission bits, so a private (0600) file stays private.
+// - `createNew(path, text)` never overwrites: an existing name is `FileSystemAlreadyExistsError`. It is
+//   never partial either: a crash leaves at most an EMPTY file. `createNewBytes` keeps exact bytes.
+// - `appendDurable(path, text)` appends and fsyncs, or cuts the file back to its old size. It never
+//   creates the file: a store creates it whole with `writeAtomic` first.
+// - `linkInfo(path)` is `lstat`: facts about the entry itself, a symlink is not followed.
+// - `lockForProcess(path)` takes a lock held until the process exits: `true` here, `false` when
+//   another process holds it (a second server on the same data). It is the same OS lock as PHP's
+//   `flock`, so a phorj process and a PHP one exclude each other.
+//
+// None of these creates a missing folder: `FileSystem.createDir` first. When the change IS made but
+// only its folder fsync failed, the error is `FileSystemNotSyncedError`: the data is in place, maybe
+// not durable. Every other failure leaves the file as it was.
+//
+// This example rewrites fixed paths in the temp folder, and the test corpus runs examples in several
+// processes at once, so everything below runs under `withLock(serial)`, which serialises the runs (the
+// pattern of `fs/lock.phg`).
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    try {
+        string dir = FileSystem.tempDir() + "/phorj-example-durable";
+        FileSystem.createDir(dir);
+        int n = FileSystem.withLock(
+            dir + "/serial.lock",
+            function(): int throws FileSystemError { return demo(dir)?; }
+        );
+        Output.printLine("steps: {n}");
+    } catch (FileSystemError e) {
+        Output.printLine("unexpected: {e.message}");
+    }
+}
+
+function demo(string dir): int throws FileSystemError {
+    string store = dir + "/progress.jsonl";
+    string backup = dir + "/progress.bak.jsonl";
+    // A fresh start for this run: the store is created whole, the old backup removed.
+    FileSystem.writeAtomic(store, "\{\"v\":1\}\n")?;
+    if (FileSystem.exists(backup)?) {
+        FileSystem.delete(backup)?;
+    }
+    // Each answer is one line, appended durably.
+    FileSystem.appendDurable(store, "\{\"q\":1,\"ok\":true\}\n")?;
+    FileSystem.appendDurable(store, "\{\"q\":2,\"ok\":false\}\n")?;
+    Output.printLine(FileSystem.readText(store)?);
+    // A backup by copy: never overwrites an earlier one.
+    FileSystem.createNew(backup, FileSystem.readText(store)?)?;
+    try {
+        FileSystem.createNew(backup, "would destroy the first backup")?;
+    } catch (FileSystemAlreadyExistsError e) {
+        Output.printLine("backup kept: {FileSystem.size(backup)?} bytes");
+    }
+    // A reset replaces the store whole.
+    FileSystem.writeAtomic(store, "\{\"v\":1\}\n")?;
+    LinkInfo info = FileSystem.linkInfo(store)?;
+    Output.printLine("store: link={info.isLink} file={info.isFile} size={info.size}");
+    // appendDurable never creates a file: the store must exist first.
+    try {
+        FileSystem.appendDurable(dir + "/no-such-store.jsonl", "\{\}\n")?;
+    } catch (FileSystemNotFoundError e) {
+        Output.printLine("append to a missing store: refused");
+    }
+    // One server per data folder. Whether THIS process got the lock depends on what else is running,
+    // so the example prints only what holds either way: asking twice gives the same answer.
+    bool first = FileSystem.lockForProcess(dir + "/serve.lock")?;
+    bool again = FileSystem.lockForProcess(dir + "/serve.lock")?;
+    Output.printLine("same answer twice: {first == again}");
+    return 5;
+}
