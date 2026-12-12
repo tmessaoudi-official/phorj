@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — `FileSystem.copyAtomic` and `copyNew`: durable copies that keep the source's mode (R3b, DEC-720)
+`copyAtomic(from, to)` replaces the target whole or not at all; `copyNew(from, to)` never overwrites
+(`FileSystemAlreadyExistsError`, a dangling link included) and leaves at most an empty file after a crash. Both copy
+through a temp file in the target's folder that is created private and given the SOURCE's mode before its first byte,
+fsync it, rename it into place and fsync the folder, so a private configuration's copies are never readable by others.
+A failed copy removes its temp and `copyNew`'s reservation. Transpiles to `__phorj_fs_copy_durable`. Tests
+`tests/fs_copy_durable.rs` (three legs), `src/native/fs_durable_copy_tests.rs`; example `examples/fs/durable-copy.phg`;
+CI `fs-windows` runs the new tests. The `FileSystem` prelude's iterator and lock classes moved to
+`src/native/fs_prelude_iter_lock.rs` (size cap).
+
 ### Fixed — `writeAtomic` over a private file never puts its new text in a readable temp file
 `FileSystem.writeAtomic` keeps the replaced file's mode (DEC-715), but it set that mode on its temp file only after
 writing the new text, so a `0600` file's new contents sat for a moment in a `0644` temp (the umask mode) beside it;

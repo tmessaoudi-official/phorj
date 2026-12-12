@@ -140,7 +140,7 @@ jobs:
   fs-windows:
     # DEC-710: the durable file verbs (R3, DEC-711..718) on a real Windows file system — rename over an
     # existing file, the never-partial createNew, the append cut-back, the process lock (LockFileEx,
-    # mandatory there) and the scoped locks it guards. No toolchain image on Windows, so this job uses
+    # mandatory there) and the scoped locks it guards; and R3b's durable copies (DEC-720). No toolchain image on Windows, so this job uses
     # the runner's rustup with rust-toolchain.toml's pin, and no PHP (the PHP legs run in `gate`).
     # --cap-lints=warn as in release.yml: a platform-only lint elsewhere must not hide these results.
     # The last step fails when ZERO tests ran: most of tests/fs_durable.rs is cfg(unix), and a job
@@ -157,12 +157,13 @@ jobs:
         run: |
           set -euo pipefail
           cargo test --test fs_durable 2>&1 | tee fs-int.log
+          cargo test --test fs_copy_durable 2>&1 | tee fs-copy.log
           cargo test --lib -- native::fs_durable native::fs_lock 2>&1 | tee fs-lib.log
       - name: More than zero tests ran
         shell: bash
         run: |
           set -euo pipefail
-          for f in fs-int.log fs-lib.log; do
+          for f in fs-int.log fs-copy.log fs-lib.log; do
             n=$(sed -n 's/^test result: ok\. \([0-9]*\) passed.*/\1/p' "$f" | awk '{s+=$1} END {print s+0}')
             echo "$f: $n passed"
             if [ "$n" -eq 0 ]; then echo "fs-windows: FAIL — $f ran zero tests" >&2; exit 1; fi

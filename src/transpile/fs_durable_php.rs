@@ -93,6 +93,49 @@ function __phorj_fs_create_new_as($op, $p, $data) {
     if (!__phorj_fs_sync_dir($dir)) { return [false, '<<NotSynced>>Core.FileSystemModule.' . $op . ': `' . $p . '`']; }
     return [true, null];
 }
+// A durable copy keeping the SOURCE's mode, set on the temp before its first byte.
+// `copyAtomic` replaces the target; `copyNew` reserves the name first, as `createNew` does. The checks
+// run in the native order: the source, the target's folder, a folder at the target.
+function __phorj_fs_copy_durable($op, $f, $t) {
+    clearstatcache();
+    if (!file_exists($f)) { return __phorj_fs_err('NotFound', $op, $f); }
+    if (is_dir($f)) { return __phorj_fs_err('IsADirectory', $op, $f); }
+    $in = @fopen($f, 'rb');
+    if ($in === false) { return __phorj_fs_err(is_readable($f) ? 'FileSystemIoError' : 'PermissionDenied', $op, $f); }
+    if (!is_file($f)) { fclose($in); return __phorj_fs_err('FileSystemIoError', $op, $f); }
+    // The mode of the OPENED source, as natively (no second path lookup); none kept on Windows.
+    $mode = DIRECTORY_SEPARATOR === '/' ? (fstat($in)['mode'] & 07777) : null;
+    $dir = dirname($t);
+    if (!is_dir($dir)) { fclose($in); return __phorj_fs_err('NotFound', $op, $t); }
+    if (is_dir($t)) { fclose($in); return __phorj_fs_err('IsADirectory', $op, $t); }
+    $new = $op === 'copyNew';
+    $fail = function () use ($in, $dir, $op, $t, $new) {
+        if ($new) { @unlink($t); }
+        return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $t);
+    };
+    if ($new) {
+        // A dangling link: `fopen('x')` would create its target (as for createNew).
+        if (is_link($t)) { fclose($in); return __phorj_fs_err('AlreadyExists', $op, $t); }
+        $r = @fopen($t, 'x');
+        if ($r === false) {
+            fclose($in);
+            if (file_exists($t) || is_link($t)) { return __phorj_fs_err('AlreadyExists', $op, $t); }
+            return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $t);
+        }
+        fclose($r);
+    }
+    $o = __phorj_fs_temp_open($dir, $t, $mode);
+    if ($o === null) { fclose($in); return $fail(); }
+    [$tmp, $h] = $o;
+    $ok = @stream_copy_to_stream($in, $h) !== false && @fflush($h) && @fsync($h);
+    fclose($in);
+    fclose($h);
+    if (!$ok || !@rename($tmp, $t)) { @unlink($tmp); return $fail(); }
+    if (!__phorj_fs_sync_dir($dir)) {
+        return [false, '<<NotSynced>>Core.FileSystemModule.' . $op . ': `' . $t . '`'];
+    }
+    return [true, null];
+}
 // Appends and fsyncs, or cuts the file back to its old size; never creates the file.
 function __phorj_fs_append_durable($p, $data) {
     clearstatcache();

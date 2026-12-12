@@ -274,9 +274,9 @@ fn prelude_statics_surface_in_member_completion_without_an_lsp_edit() {
         None,
         &std::collections::HashMap::new(),
     ));
-    // R3 (DEC-652, DEC-711..718): the durable verbs surface with no LSP-side edit too.
+    // R3 (DEC-652, DEC-711..718) and R3b (DEC-720): the durable verbs surface with no LSP-side edit too.
     let wanted = "withLock tryWithLock lines forEachLine writeAtomic createNew createNewBytes \
-                  appendDurable linkInfo lockForProcess";
+                  appendDurable linkInfo lockForProcess copyAtomic copyNew";
     for want in wanted.split_whitespace() {
         assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
     }

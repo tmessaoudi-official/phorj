@@ -34,11 +34,11 @@ static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 type Io<T> = std::io::Result<T>;
 
-fn marker(kind: &str, op: &str, path: &str, detail: &str) -> String {
+pub(super) fn marker(kind: &str, op: &str, path: &str, detail: &str) -> String {
     format!("<<{kind}>>Core.FileSystemModule.{op}: `{path}`: {detail}")
 }
 
-fn folder_of(path: &Path) -> PathBuf {
+pub(super) fn folder_of(path: &Path) -> PathBuf {
     match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
         _ => PathBuf::from("."),
@@ -57,7 +57,7 @@ pub(super) fn sync_folder(dir: &Path) -> Io<()> {
 
 /// The pre-checks both legs share, so a missing folder and a folder at the path classify the same way
 /// on the Rust side and in PHP (which exposes no error kind).
-fn check_folder(op: &str, path: &str) -> Result<PathBuf, String> {
+pub(super) fn check_folder(op: &str, path: &str) -> Result<PathBuf, String> {
     let dir = folder_of(Path::new(path));
     if !dir.is_dir() {
         return Err(marker("NotFound", op, path, "its folder does not exist"));
@@ -131,7 +131,7 @@ pub(super) fn temp_with(
 
 /// Remove a file this verb created and is abandoning. Its own failure cannot be reported better than
 /// the failure that caused it, which is what the caller returns.
-fn remove_quietly(p: &Path) {
+pub(super) fn remove_quietly(p: &Path) {
     let _ = std::fs::remove_file(p);
 }
 
