@@ -276,6 +276,28 @@ fn a_tz_naming_no_file_is_a_rule_and_an_empty_tz_is_utc() {
     agree_with_env("empty", &src, &[("TZ", "")], &lines(UTC));
 }
 
+/// `TZ` unset and `TZ=:` read `/etc/localtime` (UTC when it is absent). Its zone differs per machine,
+/// so the legs are held to each other, with the VM's output as the expectation.
+#[test]
+fn an_unset_or_bare_colon_tz_reads_etc_localtime_alike_on_every_leg() {
+    let src = print_zone("Zone.system()");
+    let dir = scratch("localtime-vm");
+    let file = dir.join("prog.phg");
+    std::fs::write(&file, &src).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_phg"))
+        .arg("run")
+        .arg(&file)
+        .env_remove("TZ")
+        .env_remove("TZDIR")
+        .output()
+        .expect("phg runs");
+    let vm = String::from_utf8_lossy(&out.stdout).into_owned();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(vm.lines().count(), 14, "one line per instant: {vm}");
+    agree_with_env("unset", &src, &[], &vm);
+    agree_with_env("bare-colon", &src, &[("TZ", ":")], &vm);
+}
+
 #[test]
 fn a_zone_it_cannot_read_throws_zone_error() {
     let src = print_zone("Zone.system()");
