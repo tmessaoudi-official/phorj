@@ -52,9 +52,11 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   BUILT 2026-12-12: `src/native/time_zone.rs` (the `zoneSource`/`zoneFile` seam: glibc's TZ naming, regular files
   only, a 1 MiB cap), `src/native/time_zone_prelude.rs` (`Zone`, `ZoneError`, the TZif v1-v4 and POSIX-rule reader in
   pure Phorj), `src/native/time_offset_prelude.rs` (`OffsetDateTime`), PHP twin `src/transpile/time_zone_php.rs`;
-  `tests/time_zone.rs` (8, three legs as child processes with `TZ`/`TZDIR` set; fixtures and the zoneinfo oracle in
+  `tests/time_zone.rs` (9, three legs as child processes with `TZ`/`TZDIR` set; fixtures and the zoneinfo oracle in
   `tests/fixtures/tz/`), 26 sabotage mutants over two rounds (25 red, 1 equivalent: a bound two later checks also
-  hold; the second round ran on the tree as committed); every zone file under `/usr/share/zoneinfo` (447) x 125
+  hold), run before the last fixes of the commit (fmt, the LSP test moved to `tests_preludes.rs`, the purity and
+  differential-skip lists), so the count spans two source states; plus one on `c5fbda04` (the PHP twin's
+  `/etc/localtime` branch, red); every zone file under `/usr/share/zoneinfo` (447) x 125
   instants agrees with Python's `zoneinfo` on the VM and PHP legs; example `examples/guide/offset-date-time.phg`.
   Evidence `fb35b483`. New PENDING: DEC-727 (`TZ=UTC` with no tzdata throws), DEC-728 (how strict the reader is).
   OWED (Invariant 18): no bench for `Zone`/`OffsetDateTime` yet. Lift: N/A (`phg lift` maps PHP to Phorj; PHP's

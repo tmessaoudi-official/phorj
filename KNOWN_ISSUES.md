@@ -3609,7 +3609,7 @@ byte-identical by construction. The clock is the one non-deterministic surface, 
   data (`Zone.of("Europe/Paris")`, a pure function of instant and tzdata, byte-identical on all legs;
   DEC-499 emits the same table into PHP).
 - **Millisecond precision; no sub-millisecond.** `Instant` is integer epoch-millis; nanos are not modeled.
-- **No locale-aware or arbitrary-format parsing.** The one parse is `OffsetDateTime.parse` (DEC-290,
+- **No locale-aware or arbitrary-format parsing.** The one date-time parse is `OffsetDateTime.parse` (DEC-290,
   built with R2a, DEC-725): the ISO-8601 form with an offset (`±HH:MM`, `Z`, `±HH:MM:SS`); anything
   else is `null`.
 
