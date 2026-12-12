@@ -2,8 +2,9 @@
 
 ## Status
 
-- State (2026-12-12): PORT FIRST (DEC-707): R3, then R2a (DEC-708), then the port itself; any defect the port
-  meets is fixed at once; other defects wait until the port is done; DEC-644 unchanged. Then the TOML row R9
+- State (2026-12-12): READINESS FIRST (DEC-707, narrowed the same day): Phorj delivers everything the port asked
+  for, starting with R3, then R2a (DEC-708); the port itself waits until the application's Python version is
+  finished; any defect the port meets is fixed at once; other defects wait until the port is done; DEC-644 unchanged. Then the TOML row R9
   (DEC-709), R5 (Linux, then Windows in weeks 6-7, DEC-710), R2b and `Html.parse`. The port lives in the
   application's own private repository, never here.
 - State until 2026-12-12: ZIPPER (DEC-669, 2026-12-10): rows R2, R3, R5, R6, R7, R8 alternate with the defect queue by time (one
@@ -85,3 +86,4 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - [2026-12-09 12:13] AGREED: DEC-654..657: default 64 MiB output cap that faults; port 0 + req.localPort; new Rng(seed); Json.stringifyWith options (developer, AskUserQuestion)
 - [2026-12-10 10:07] AGREED: DEC-658 Process.which; DEC-669 zipper by time, P0 jumps (developer, AskUserQuestion)
 - [2026-12-12 15:48] AGREED: DEC-707 port first, defects the port meets jump the line; DEC-708 R2a offset-only first, R2b IANA queued; DEC-709 TOML moved ahead of XML; DEC-710 Windows after the Linux binary, R3's Windows half with R3 (developer, AskUserQuestion)
+- [2026-12-12 15:55] AGREED: the port waits until the application's Python version is finished (it is still gaining features); Phorj now delivers everything the port asked for; the application's issues and better practices are fixed during the port (developer, chat)
