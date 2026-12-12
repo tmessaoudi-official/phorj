@@ -16,7 +16,8 @@ Disclosed with the R3 verbs (DEC-711..718), not defects: the legs agree on every
   `O_EXCL`, which has no window. The developer ruled to keep the check and this disclosure (DEC-719, 2026-12-12).
 - The copy twins (`FileSystem.copy`, `File.copy`) set the source's mode by PATH after opening the target (PHP has no
   `fchmod`), where the native legs set it on the open handle; the target is opened under a `0077` umask, so no other
-  user can read it in between, but a path swapped in that instant gets the mode instead.
+  user can read it in between, but a path swapped in that instant gets the mode instead. `umask` is process-wide, so
+  under a threaded SAPI (FrankenPHP worker threads, ZTS) a file another thread creates in that instant is narrowed too.
 - The `FileSystemNotSyncedError` branch and `appendDurable`'s cut-back branch are unit-tested natively
   (`src/native/fs_durable_tests.rs`) and never executed on the PHP leg: no test can make PHP's `fsync` fail.
 - Windows: the folder fsync is skipped, `linkInfo().mode` is only the read-only bit (0o444 or 0o666), and

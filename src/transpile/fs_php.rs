@@ -133,7 +133,9 @@ function __phorj_fs_copy_bytes($f, $t) {
     if ($in === false) { return false; }
     $old = umask(0077); $out = @fopen($t, 'wb'); umask($old);
     if ($out === false) { fclose($in); return false; }
-    $ok = DIRECTORY_SEPARATOR === '\\' || @chmod($t, fileperms($f) & 07777);
+    // Only a regular target takes the mode, as natively (`std::fs::copy` leaves `/dev/null` alone).
+    clearstatcache(true, $t);
+    $ok = DIRECTORY_SEPARATOR === '\\' || !is_file($t) || @chmod($t, fileperms($f) & 07777);
     $n = $ok ? @stream_copy_to_stream($in, $out) : false;
     fclose($in);
     return (fclose($out) && $n !== false) ? $n : false;
