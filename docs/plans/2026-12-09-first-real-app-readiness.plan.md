@@ -58,7 +58,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   differential-skip lists), so the count spans two source states; plus one on `c5fbda04` (the PHP twin's
   `/etc/localtime` branch, red); every zone file under `/usr/share/zoneinfo` (447) x 125
   instants agrees with Python's `zoneinfo` on the VM and PHP legs; example `examples/guide/offset-date-time.phg`.
-  Evidence `fb35b483`. New PENDING: DEC-727 (`TZ=UTC` with no tzdata throws), DEC-728 (how strict the reader is).
+  Evidence `fb35b483`. DEC-727 RULED (b) and BUILT the same day (a bare `UTC`/`GMT`/`UCT` with no zone file is UTC). New PENDING: DEC-728 (how strict the reader is).
   OWED (Invariant 18): no bench for `Zone`/`OffsetDateTime` yet. Lift: N/A (`phg lift` maps PHP to Phorj; PHP's
   `DateTime` family has no lift mapping yet, and R2a adds no PHP construct to map).
 - **R3** `FileSystem.writeAtomic`, `createNew`, `linkInfo`, `lockForProcess` (DEC-652). Acceptance: a Phorj process

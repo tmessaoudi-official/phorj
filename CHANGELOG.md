@@ -12,8 +12,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 for exactly that form and `Z` (anything else is `null`). `Zone.system()` reads `TZ`, else `/etc/localtime`, as glibc
 names them; the zone file (TZif v1–v4 and its footer rule) and POSIX TZ rules are read in pure Phorj, so the legs
 agree by construction and the PHP twin (`__phorj_tz_source`, `__phorj_tz_file`) only fetches the same bytes (PHP under
-`-n` is always UTC). A zone it cannot read throws `ZoneError`; `Zone.fixed`, `Zone.rule` and
-`Zone.freezeSystem`/`unfreezeSystem` give tests a zone. Tests `tests/time_zone.rs` (8, three legs, as child processes
+`-n` is always UTC). A zone it cannot read throws `ZoneError`, except a bare `UTC`, `GMT` or `UCT` with no zone file,
+which is UTC as in glibc (DEC-727); `Zone.fixed`, `Zone.rule` and
+`Zone.freezeSystem`/`unfreezeSystem` give tests a zone. Tests `tests/time_zone.rs` (9, three legs, as child processes
 with `TZ`/`TZDIR` set; fixtures `tests/fixtures/tz/` with `make_fixtures.py`, whose oracle is Python's `zoneinfo`),
 `src/native/time_zone_tests.rs`; example `examples/guide/offset-date-time.phg`.
 
