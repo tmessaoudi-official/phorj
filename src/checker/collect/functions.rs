@@ -194,6 +194,16 @@ impl Checker {
                 }
                 Some(e) => {
                     seen_default = true;
+                    // The fill splices this construction into each call that omits the argument;
+                    // `unwrap_new` erases the splice to a bare `Variant()`, and only this record lets
+                    // `qualify_variants` put the enum back. Without it a backend resolved the bare name
+                    // itself, and a class of the same name took it (VARIANT-SHADOWS-CLASS).
+                    if let crate::ast::Expr::New(inner, _) = &**e {
+                        if let Some(Ty::Named(enum_name, _)) = self.variant_default_ty(e) {
+                            let start = Self::expr_span(inner).start;
+                            self.variant_resolutions.insert(start, enum_name);
+                        }
+                    }
                     match literal_ty(e).or_else(|| self.variant_default_ty(e)) {
                         None => {
                             self.err_coded(

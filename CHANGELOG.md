@@ -7,7 +7,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 ## [Unreleased]
 
 ### Fixed — a class that shares its name with an enum variant is constructed (VARIANT-SHADOWS-CLASS)
-`new Success(3)` built the injected `Result.Success` variant, so a user class `Success` could not be constructed once the file imported `Core.Result` (`E-INJECTED-VARIANT-BARE`); and a user variant named `OffsetDateTime` broke Core.Time's prelude, which constructs its own `OffsetDateTime`. A bare name now means the class when the variant is injected or the call is inside a prelude, on all three legs (`tests/variant_class_names.rs`). A user variant and a user class with the same name, both in user code, still take the variant (PENDING).
+`new Success(3)` built the injected `Result.Success` variant, so a user class `Success` could not be constructed once the file imported `Core.Result` (`E-INJECTED-VARIANT-BARE`); and a user variant named `OffsetDateTime` broke Core.Time's prelude, which constructs its own `OffsetDateTime`. A bare name now means the class when the variant is injected or the call is inside a prelude, on all three legs (`tests/variant_class_names.rs`); a variant used as a default parameter stays the variant beside such a class. A user variant and a user class with the same name, both in user code, still take the variant (PENDING).
 
 ### Added — `OffsetDateTime` and `Zone`: local time with an offset, and the machine's zone (R2a, DEC-708, DEC-721..726)
 `instant.at(zone)` gives an `OffsetDateTime`: the local calendar fields, `plus`/`minus` (the offset kept),

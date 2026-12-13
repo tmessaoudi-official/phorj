@@ -118,3 +118,126 @@ function main(): void {
 "#;
     agree(src, "1970-01-01T00:00:00+00:00\n-\n");
 }
+
+/// The class-first fallback is sound only if every variant the checker resolves reaches the backends
+/// qualified. A qualified variant in each position a program can write one, beside classes named
+/// `Success`, `None` and `Cli`, must still build the variant (an attribute argument included).
+#[test]
+fn a_qualified_variant_beside_a_same_named_class_stays_the_variant_everywhere() {
+    let src = r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.Result;
+import Core.Option;
+import Core.List;
+import Core.String;
+
+class Success { constructor(public int x) {} }
+class None { constructor(public int x) {} }
+class Cli { constructor(public int x) {} }
+
+function show(Result<int, string> r): string {
+  return match (r) {
+    Result.Success(v) => "variant {v}",
+    Result.Failure(e) => "failure {e}",
+  };
+}
+
+function opt(Option<int> o): string {
+  return match (o) {
+    Option.Some(v) => "some {v}",
+    Option.None() => "variant none",
+  };
+}
+
+class Holder {
+  Result<int, string> field = new Result.Success(11);
+  static Result<int, string> shared = new Result.Success(12);
+  function method(): string {
+    return show(new Result.Success(13));
+  }
+}
+
+class BoomError implements Error {
+  constructor(public string message) {}
+}
+
+function boom(): void throws BoomError {
+  throw new BoomError("x");
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  Output.printLine(opt(new Option.None()));
+  Holder h = new Holder();
+  Output.printLine(show(h.field));
+  Output.printLine(show(Holder.shared));
+  Output.printLine(h.method());
+  Output.printLine("{show(new Result.Success(14))}");
+  List<string> xs = [1, 2].map(function(int i): string => show(new Result.Success(14 + i)));
+  Output.printLine(String.join(xs, " "));
+  try {
+    boom();
+  } catch (BoomError e) {
+    Output.printLine(show(new Result.Success(17)));
+  }
+  Success s = new Success(18);
+  Output.printLine("class {s.x} {new None(19).x} {new Cli(20).x}");
+}
+"#;
+    agree(
+        src,
+        "variant none\nvariant 11\nvariant 12\nvariant 13\nvariant 14\nvariant 15 variant 16\nvariant 17\nclass 18 19 20\n",
+    );
+}
+
+/// A default parameter is spliced into each call that omits it; the splice must stay the variant.
+#[test]
+fn a_variant_default_beside_a_same_named_class_stays_the_variant() {
+    let src = r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+
+enum Shape { Point(), Line(int n) }
+class Point { constructor(public int x = 7) {} }
+
+function name(Shape s = new Shape.Point()): string {
+  return match (s) {
+    Shape.Point() => "variant point",
+    Shape.Line(n) => "line {n}",
+  };
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  Output.printLine(name());
+  Output.printLine(name(new Shape.Line(2)));
+  Shape s = new Shape.Point();
+  Output.printLine(name(s));
+}
+"#;
+    agree(src, "variant point\nline 2\nvariant point\n");
+}
+
+/// A user variant and a user class sharing a name, constructed bare from user code: the variant, as
+/// before (PENDING, DEC-737). Kept so a change to it is a deliberate one.
+#[test]
+fn a_user_variant_and_a_user_class_sharing_a_name_still_take_the_variant() {
+    let src = r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+
+enum Shape { Point(int n), Line(int n) }
+class Point { constructor(public int x) {} }
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  Shape s = new Point(3);
+  match (s) {
+    Shape.Point(n) => Output.printLine("variant {n}"),
+    Shape.Line(n) => Output.printLine("line {n}"),
+  };
+}
+"#;
+    agree(src, "variant 3\n");
+}
