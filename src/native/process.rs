@@ -98,8 +98,13 @@ fn working_directory(_args: &[Value], _: &mut String) -> Result<Value, String> {
 }
 
 /// The PHP twin of [`working_directory`]: `getcwd()` answers `false` when the directory cannot be read,
-/// and a name that is not UTF-8 is refused as the native leg refuses it.
-const PHP_WORKING_DIRECTORY: &str = "((($__phorj_cwd = getcwd()) !== false && preg_match('//u', $__phorj_cwd)) \
+/// and a name that is not UTF-8 is refused as the native leg refuses it. A thread-safe (ZTS) PHP, as the
+/// official `php:8.6-cli` image is, keeps its own copy of the directory and answers `"/"` instead of
+/// `false` when it could not read it at start: there, a `"/"` that `/proc/self/cwd` contradicts (it reads
+/// `… (deleted)`) is refused too. Off Linux there is no `/proc`, and `"/"` is taken as it is.
+const PHP_WORKING_DIRECTORY: &str = "((($__phorj_cwd = getcwd()) !== false \
+     && ($__phorj_cwd !== '/' || ($__phorj_cwdl = @readlink('/proc/self/cwd')) === false || $__phorj_cwdl === '/') \
+     && preg_match('//u', $__phorj_cwd)) \
      ? $__phorj_cwd : throw new \\Exception('Process.workingDirectory: the working directory cannot be read'))";
 
 pub(crate) fn process_natives() -> Vec<NativeFn> {
