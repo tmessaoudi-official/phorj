@@ -8,11 +8,12 @@
 ## ZONE-SYSTEM-EDGES — where `Zone.system()` (R2a) differs from glibc on purpose, and what it does not read
 
 Disclosed with R2a (DEC-721, DEC-723), not defects: the three legs agree on each.
-- `TZ=UTC` (or `GMT`) with no zone file of that name throws `ZoneError`; glibc and Python answer UTC. PENDING as
-  DEC-727, with a daylight name that has no rule (`EST5EDT` with no zone file: glibc applies a built-in US rule,
-  Phorj throws). An empty `TZ` is UTC, as in glibc.
-- The zone is read once per `TZ`/`TZDIR` value and cached for the process: a zone file replaced while the program
-  runs is not re-read.
+- Any `TZ` that is neither a zone file nor a valid POSIX rule throws `ZoneError`, where glibc and Python answer UTC;
+  the exact bare names `UTC`, `GMT` and `UCT` with no zone file are UTC, as there (DEC-727, 2026-12-12). A daylight
+  name that has no rule (`EST5EDT` with no zone file) throws, where glibc applies a built-in US rule. An empty `TZ`
+  is UTC, as in glibc.
+- The zone is cached per answer of the `TZ`/`TZDIR` lookup: a changed `TZ` is seen at the next `Zone.system()`, a
+  zone file replaced at the same path while the program runs is not re-read.
 - Leap-second records in a zone file (`right/` zones) are skipped, not applied.
 - A zone file that breaks a MUST of RFC 8536 is refused (`ZoneError`) where Python's `zoneinfo` reads it anyway: an
   offset of 24 hours or more, transitions out of order, an `isutcnt`/`isstdcnt` that is neither 0 nor the type count

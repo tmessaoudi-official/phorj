@@ -260,6 +260,8 @@ class Zone {
     if (String.startsWith(source, "error:")) { throw new ZoneError(String.removePrefix(source, "error:")); }
     if (String.startsWith(source, "rule:")) {
       string text = String.removePrefix(source, "rule:");
+      // A bare UTC name with no zone file (a slim image with no tzdata) is UTC, as glibc reads it.
+      if (text == "UTC" || text == "GMT" || text == "UCT") { return new Zone(new List<int>(), new List<int>(), 0, null); }
       if (var r = ZoneRule.parse(String.codepoints(text))) { return new Zone(new List<int>(), new List<int>(), r.std, r); }
       throw new ZoneError("TZ is neither a zone file nor a TZ rule: {text}");
     }

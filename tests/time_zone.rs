@@ -279,6 +279,16 @@ fn a_tz_naming_no_file_is_a_rule_and_an_empty_tz_is_utc() {
         &lines(PARIS_RULE),
     );
     agree_with_env("empty", &src, &[("TZ", "")], &lines(UTC));
+    // DEC-727: a bare `UTC`, `GMT` or `UCT` naming no zone file (a slim image with no tzdata) is UTC,
+    // as glibc and Python read it.
+    for name in ["UTC", "GMT", "UCT", ":UTC"] {
+        agree_with_env(
+            "bare-utc",
+            &src,
+            &[("TZDIR", empty), ("TZ", name)],
+            &lines(UTC),
+        );
+    }
 }
 
 /// `TZ` unset and `TZ=:` read `/etc/localtime` (UTC when it is absent). Its zone differs per machine,
@@ -309,8 +319,9 @@ fn a_zone_it_cannot_read_throws_zone_error() {
     let dir = fixtures();
     let empty = scratch("err-tzdir");
     let empty = empty.to_str().unwrap();
-    // DEC-723: neither a file nor a rule. `UTC` with no tzdata is one of them (glibc says UTC).
-    for name in ["Nowhere/Zone", "UTC", "EST5EDT"] {
+    // DEC-723: neither a file nor a rule. Only the exact bare names `UTC`, `GMT` and `UCT` read as
+    // UTC (DEC-727); `utc` is still an error, and `EST5EDT` with no rule too (glibc applies a US rule).
+    for name in ["Nowhere/Zone", "utc", "EST5EDT"] {
         agree_with_env(
             "noname",
             &src,
