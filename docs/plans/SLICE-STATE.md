@@ -577,7 +577,7 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 > to `docs/plans/DEFECTS-CLOSED.md` (so a citation of it still resolves); a new defect is added here, with its grade
 > and reason, in the change that records it. Each section's count is the number of rows under it.
 
-**A. Wrong behaviour (54)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
+**A. Wrong behaviour (55)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
 
 | Entry (id in `KNOWN_ISSUES.md` or plan row) | Where | Grade | Note |
 |---|---|---|---|
@@ -635,6 +635,7 @@ scout's `docs/PHORJ-REQUIREMENTS.md` § "The classifier's cross-implementation c
 | REGEX-DUP-GROUP-NAME | found probing the fancy-regex 0.20 bump (2026-11-19), `src/ext/regex/reject.rs` | P0 (proposed 2026-11-19, ratification owed); awaits a ruling (DEC-589 PENDING, recorded 2026-11-20) — does not block | `Regex.matches(Regex.compileBacktracking(r"(?<a>x)\|(?<a>y)"), "y")` prints `dup true` on `phg run` and `--tree-walker` and faults on PHP (`invalid regex`: PCRE refuses a duplicate group name without `(?J)`). Same on fancy-regex 0.19.2 and 0.20.2: neither has an error path for a duplicate name (0.19.2 `parse.rs` overwrote the map entry). The reject scan's precedent (PCRE-refused syntax refused on every leg) points at a fix; the accepted-program change is the developer's call. |
 | CTOR-OVERLOAD-ACCEPTED | found 2026-12-09 by 6C round 1 of INIT-READ-BEFORE-SET; KNOWN_ISSUES CTOR-OVERLOAD-ACCEPTED; PENDING DEC-634 | P0 (proposed): the default engine runs a program that checks clean to a wrong value, and the three legs disagree; awaits a ruling — does not block | `class P { int q = 3; constructor() {} constructor(int y) {} }`, then `new P(4)` checks clean: the VM gives an int, the tree-walker faults on the arity, PHP fatals on the redeclared `__construct`. |
 | INIT-READ-AFTER-ESCAPE | KNOWN_ISSUES INIT-READ-BEFORE-SET (FIXED entry, "Not covered"); PENDING DEC-633 | P1 (proposed): every leg faults on a `this.f` read DEC-587 says is rejected; awaits a ruling on its scope — does not block | after `this` escapes the check counts every `mutable` field as set, so a mutable field the called method never sets is read unset (`int c0 = this.helper(); int c = this.m + 10;`). |
+| MAP-KEY-INT-COERCION-RESIDUAL | found 2026-12-12 closing R9-AE-7 (6C round 1); `src/transpile/runtime_php_search.rs` `string_keys_php`, `src/transpile/runtime_php.rs` `__phorj_debug_render`; KNOWN_ISSUES (the Maps key-coercion notes) | P1 (proposed): the PHP leg's output differs; not met by the port (no generic map helper, no `Debug.dump`) | What the R9-AE-7 fix leaves: PHP stores an integer-like string key as an int, and two places cannot tell it was a string. (1) Inside a generic function the key type is erased: `function firstKey<K, V>(Map<K, V> m): K { return m.keys()[0]; }` called on a `Map<string, int>` with key `"7"` returns an int on PHP, so `show(firstKey(m))` with `show(string s)` is a `TypeError` there while native prints `[7]` (probed 2026-12-12). (2) `Debug.dump(m)` prints `{ 7 => 1, "x" => 2 }` on PHP and `{ "7" => 1, "x" => 2 }` natively (probed 2026-12-12): the runtime helper sees an int key. A fix needs the PHP carrier to keep a string key apart from an int key (the same carrier question as SET-EQ-ORDER, known-issues-shrink F10), or a key-kind argument threaded to every generic and dump call. Pinned: `src/transpile/tests_map_keys.rs` `an_erased_generic_key_keeps_the_bare_form`. |
 
 **B. Crash or hang (5)** — the no-crash contract of `docs/INVARIANTS.md`.
 
@@ -934,13 +935,13 @@ P2 and P3 (137 open; PRELUDE-HELPER-CLASS-REACHABLE found 2026-12-12 building R9
 
 **Conflicts for the developer** (2026-11-17; the grades above stand as ratified; each conflict stays open until ruled):
 1. Rule 1's letter against an older or agent grade: STACKDEPTH-deep-member-chain (its own P2), R9-B-5 (FIXED 2026-12-08, moot), R9-H-4,
-   R9-AE-10, R9-AE-7, R9-A-1 (each P2 there, graded P1; R9-A-1 FIXED 2026-11-20, so its grade is moot); R9-CJ-3 (P3 there, graded P1); QA-N5 (no earlier grade,
+   R9-AE-10, R9-AE-7, R9-A-1 (each P2 there, graded P1; R9-A-1 FIXED 2026-11-20 and R9-AE-7's statically typed shape FIXED 2026-12-12, so those grades are moot; its residual is MAP-KEY-INT-COERCION-RESIDUAL, proposed P1); R9-CJ-3 (P3 there, graded P1); QA-N5 (no earlier grade,
    graded P1 beside STACKDEPTH); PKG-VERBS-HELP (old P1, graded P2); R9-CJ-6 (row 9 P1, graded P2).
 2. Resource bounds against PHP: DEEP-EQ-PHP-LIMIT, R9-AE-14, DIAMOND-EXPONENTIAL. One ruling could cover the class: a
    defect, or a disclosed bound.
 3. DECIMAL-ORDER blocks by the ruling itself, yet its fix waits on Q-0908-3 (Invariant 16's helper trade).
 4. PHP-leg differences that are ruled or disclosed yet not counted among Invariant 1's TWO exceptions:
-   STRING-EQ-DECIMAL-ERASED's main shape (DEC-557) and R9-AE-7 (the Maps key-coercion caveat).
+   STRING-EQ-DECIMAL-ERASED's main shape (DEC-557) and R9-AE-7 (the Maps key-coercion caveat; its typed shape FIXED 2026-12-12, the residual is MAP-KEY-INT-COERCION-RESIDUAL).
 5. DEP-ADVISORIES is graded P1 by the letter, but no patched release exists and the path is the non-default `mail`
    DKIM signer, so it would block until upstream ships; the developer may rule it a disclosed exception instead.
 6. R9-B-1 loses user data with no program output: P2 by the letter.

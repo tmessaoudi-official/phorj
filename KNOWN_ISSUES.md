@@ -3483,12 +3483,13 @@ byte-identical on interp/VM and round-tripped through real PHP. These are delibe
   generic free function, and erase to `array_keys`/`array_values`/`array_key_exists`/`count`. **Map
   *iteration* and `Set` itself are still pending** (Set construction is the next S7b sub-slice). Key
   coercion (R9-AE-7, fixed 2026-12-12): PHP stores an integer-like string key (`"1"`, `"-5"`) as an
-  int, so the transpiled program turns it back into a string wherever a key reaches your code when the
-  key type is known to be `string`: `Map.keys`, `Map.entries` and the two-binding `for (string k, V v
-  in m)` (`examples/guide/map-number-keys.phg`). **Residual:** inside a generic function the key type is
-  erased (`function firstKey<K, V>(Map<K, V> m): K { return m.keys()[0]; }`), so such a key still
-  comes back as an int there, and passing it on as a `string` is a `TypeError` under PHP only. Bool
-  keys: see below. The interp/VM spine is always byte-identical.
+  int, so when the key type is known to be `string` the transpiled program turns it back into a
+  string at the three places a key is handed to your code: `Map.keys`, `Map.entries` and the
+  two-binding `for (string k, V v in m)` (`examples/guide/map-number-keys.phg`). **Residual (MAP-KEY-INT-COERCION-RESIDUAL, open):** inside a
+  generic function the key type is erased (`function firstKey<K, V>(Map<K, V> m): K { return
+  m.keys()[0]; }`), so such a key still comes back as an int there, and passing it on as a `string` is a
+  `TypeError` under PHP only; and `Debug.dump` prints such a key unquoted under PHP (`{ 7 => 1 }`
+  where the native legs print `{ "7" => 1 }`). Bool keys: see below. The interp/VM spine is always byte-identical.
 - **A string-literal index inside a `"{…}"` interpolation nests quotes.** `"{m["k"]}"` ends the
   string early (the shared interpolation rule — see Core.Html). Bind the lookup to a local first:
   `var v = m["k"]; "{v}"`. An `int`/identifier index inside `{…}` is fine.

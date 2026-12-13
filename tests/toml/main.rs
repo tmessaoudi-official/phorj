@@ -178,11 +178,8 @@ fn three_legs(body: &str) -> String {
 
 /// As [`three_legs`], with more `imports` and more top-level functions (`extra`).
 fn three_legs_with(imports: &str, extra: &str, body: &str) -> String {
-    let head = HEAD.replacen(
-        "import Core.Toml;",
-        &format!("{imports}import Core.Toml;"),
-        1,
-    );
+    let with_imports = format!("{imports}import Core.Toml;");
+    let head = HEAD.replacen("import Core.Toml;", &with_imports, 1);
     let src = format!(
         "{head}{extra}#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{body}\n}}\n"
     );

@@ -723,9 +723,10 @@ fn list_none(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String>
 // Map query natives, all generic over the key/value types (`keys(Map<K,V>) -> List<K>`). They read
 // the insertion-ordered `Value::Map` rep (a `Vec<(HKey, Value)>`, not a `HashMap` — risk R1), so
 // `keys`/`values` are byte-identical with PHP's order-preserving `array_keys`/`array_values`. KEY
-// COERCION CAVEAT (KNOWN_ISSUES): PHP arrays coerce integer-like string keys and bools to int keys,
-// so a `keys()` over such a map renders differently under PHP than on the Rust backends; examples use
-// plain (non-numeric) string keys, which PHP keeps verbatim. The interp↔VM spine is always identical.
+// COERCION (KNOWN_ISSUES, the Maps notes): PHP arrays coerce integer-like string keys and bools to
+// int keys; the transpiler turns a statically `string` key back into a string in `keys`, `entries`
+// and the two-binding `for` (`string_keys_php`, R9-AE-7), and the erased-generic and `Debug.dump`
+// shapes stay open (MAP-KEY-INT-COERCION-RESIDUAL). The interp↔VM spine is always identical.
 
 #[cfg(test)]
 #[path = "list_tests.rs"]

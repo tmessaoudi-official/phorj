@@ -1,6 +1,6 @@
 // A `Map<string, V>` whose keys look like numbers ("1", "-5") hands back `string` keys on every leg.
 // PHP turns such array keys into ints, so the transpiled program turns them back into strings
-// wherever a key reaches your code: `keys`, `entries` and the two-binding `for`.
+// at the three places a key is handed to your code: `keys`, `entries` and the two-binding `for`.
 package Main;
 
 import Core.Runtime.Entry;
