@@ -132,6 +132,8 @@ function __phorj_fs_copy($f, $t) {
     if (!file_exists($f)) { return __phorj_fs_err('NotFound', 'copy', $f); }
     if (is_dir($f)) { return __phorj_fs_err('IsADirectory', 'copy', $f); }
     if (@copy($f, $t) === false) { return __phorj_fs_err('FileSystemIoError', 'copy', $f); }
+    // PHP's `copy` keeps no mode; the native legs' `std::fs::copy` does: a private file stays private.
+    if (DIRECTORY_SEPARATOR !== '\\' && !@chmod($t, fileperms($f) & 07777)) { return __phorj_fs_err('FileSystemIoError', 'copy', $t); }
     return [true, null];
 }
 function __phorj_fs_move($f, $t) {

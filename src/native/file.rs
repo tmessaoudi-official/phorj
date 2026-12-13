@@ -131,7 +131,15 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(file_write),
             lift_from: &["file_put_contents"],
-            php: |a| format!("file_put_contents({}, {})", parg(a, 0), parg(a, 1)),
+            // Every mutator faults like the native legs: `\Error` is not an `\Exception`, so no
+            // Phorj `catch` (which transpiles to `\Exception` or a user class) can catch it.
+            php: |a| {
+                format!(
+                    "(function($p,$c){{if(@file_put_contents($p,$c)===false){{throw new \\Error('File.write failed');}}}})({}, {})",
+                    parg(a, 0),
+                    parg(a, 1)
+                )
+            },
         },
         NativeFn {
             module: "Core.File",
@@ -143,7 +151,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "file_put_contents({}, {}, FILE_APPEND)",
+                    "(function($p,$c){{if(@file_put_contents($p,$c,FILE_APPEND)===false){{throw new \\Error('File.append failed');}}}})({}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -157,7 +165,12 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             pure: false,
             eval: NativeEval::Pure(file_delete),
             lift_from: &[],
-            php: |a| format!("@unlink({})", parg(a, 0)),
+            php: |a| {
+                format!(
+                    "(function($p){{if(!@unlink($p)){{throw new \\Error('File.delete failed');}}}})({})",
+                    parg(a, 0)
+                )
+            },
         },
         NativeFn {
             module: "Core.File",
@@ -167,7 +180,13 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             pure: false,
             eval: NativeEval::Pure(file_rename),
             lift_from: &["rename"],
-            php: |a| format!("rename({}, {})", parg(a, 0), parg(a, 1)),
+            php: |a| {
+                format!(
+                    "(function($f,$t){{if(!@rename($f,$t)){{throw new \\Error('File.rename failed');}}}})({}, {})",
+                    parg(a, 0),
+                    parg(a, 1)
+                )
+            },
         },
         NativeFn {
             module: "Core.File",
@@ -176,13 +195,15 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             ret: Ty::Int,
             pure: false,
             eval: NativeEval::Pure(file_copy),
-            // PHP `copy` returns a bool; emit the byte count to match the Phorj `int` return.
+            // PHP `copy` returns a bool; emit the byte count to match the Phorj `int` return. PHP's
+            // `copy` keeps no mode, `std::fs::copy` does: the twin copies it (a private file stays
+            // private). Arguments are evaluated once, through the closure's parameters.
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(copy({from}, {to}) ? filesize({to}) : 0)",
-                    from = parg(a, 0),
-                    to = parg(a, 1)
+                    "(function($f,$t){{if(!@copy($f,$t)||(DIRECTORY_SEPARATOR!=='\\\\'&&!@chmod($t,fileperms($f)&07777))){{throw new \\Error('File.copy failed');}}clearstatcache();return filesize($t);}})({}, {})",
+                    parg(a, 0),
+                    parg(a, 1)
                 )
             },
         },
