@@ -36,7 +36,7 @@
 //! ## The count was wrong three times
 //!
 //! DEC-377 said **168**; DEC-412 corrected to **149 real**; the audited figure was **165**, and it is
-//! **213** as of R3b (DEC-720: `__phorj_fs_copy_durable`, `copyAtomic` and `copyNew`, a durable copy keeping the source's mode); **212** as of WRITEATOMIC-TEMP-READABLE (`__phorj_fs_temp_open`: the durable writes' temp, created private and given its mode before any byte); **211** as of FS-COPY-MODE (`__phorj_fs_copy_bytes`: a copy that sets the source's mode before it writes, as `std::fs::copy` does; PHP's `copy` keeps no mode); **210** as of DEC-711..718 (R3, the durable-write and process-lock helpers: `writeAtomic`, `createNew`, `appendDurable`, `linkInfo` and `lockForProcess`, ten in all, each needing a temp file, an fsync or a static lock table PHP has no single call for); **200** as of DEC-657 (`__phorj_json_encode_with`: the `JsonOptions` flags of `Json.stringifyWith`, folded into `json_encode`'s flag word for the shared walker); **199** as of DEC-658 (`__phorj_proc_which`: PHP has no PATH lookup builtin); **198** as of LIST-CONTAINS-INSTANCES (`__phorj_search`: the list value searches compare instances field by field, decimals numerically and maps by membership, where PHP's strict `in_array`/`array_search` compares by identity, by bytes and by order); **197** as of FLOAT-POW-ZERO-NEGATIVE (`__phorj_float_pow`: float `**` and `Math.pow` of a zero base to a negative power return +-inf without PHP 8.4+'s deprecation notice); **196** as of R9-AE-1 (`__phorj_checked_pow`: `**` and `Math.integerPower` fault on a negative exponent and on overflow where PHP returns a float); **195** as of DEC-575 (row 4h added `__phorj_inits`, the per-class initializer-chain dispatcher: PHP has no field-initializer expressions and never chains constructors); **194** as of DEC-561 (DEC-560 added `__phorj_checked_rem` and `__phorj_substring`, DEC-561 `__phorj_verify_password`; DEC-557 reached 191; DEC-348 added six lock helpers, DEC-347 two streaming-lines helpers,
+//! **216** as of R2a (DEC-721: `__phorj_tz_source`, `__phorj_tz_default` and `__phorj_tz_file`, the system zone resolved as glibc resolves `TZ` and a zone file read under a cap); **213** as of R3b (DEC-720: `__phorj_fs_copy_durable`, `copyAtomic` and `copyNew`, a durable copy keeping the source's mode); **212** as of WRITEATOMIC-TEMP-READABLE (`__phorj_fs_temp_open`: the durable writes' temp, created private and given its mode before any byte); **211** as of FS-COPY-MODE (`__phorj_fs_copy_bytes`: a copy that sets the source's mode before it writes, as `std::fs::copy` does; PHP's `copy` keeps no mode); **210** as of DEC-711..718 (R3, the durable-write and process-lock helpers: `writeAtomic`, `createNew`, `appendDurable`, `linkInfo` and `lockForProcess`, ten in all, each needing a temp file, an fsync or a static lock table PHP has no single call for); **200** as of DEC-657 (`__phorj_json_encode_with`: the `JsonOptions` flags of `Json.stringifyWith`, folded into `json_encode`'s flag word for the shared walker); **199** as of DEC-658 (`__phorj_proc_which`: PHP has no PATH lookup builtin); **198** as of LIST-CONTAINS-INSTANCES (`__phorj_search`: the list value searches compare instances field by field, decimals numerically and maps by membership, where PHP's strict `in_array`/`array_search` compares by identity, by bytes and by order); **197** as of FLOAT-POW-ZERO-NEGATIVE (`__phorj_float_pow`: float `**` and `Math.pow` of a zero base to a negative power return +-inf without PHP 8.4+'s deprecation notice); **196** as of R9-AE-1 (`__phorj_checked_pow`: `**` and `Math.integerPower` fault on a negative exponent and on overflow where PHP returns a float); **195** as of DEC-575 (row 4h added `__phorj_inits`, the per-class initializer-chain dispatcher: PHP has no field-initializer expressions and never chains constructors); **194** as of DEC-561 (DEC-560 added `__phorj_checked_rem` and `__phorj_substring`, DEC-561 `__phorj_verify_password`; DEC-557 reached 191; DEC-348 added six lock helpers, DEC-347 two streaming-lines helpers,
 //! DEC-494/496/487/489/472 the charset, accent-fold, sleep, word-wrap and process rows, DEC-554 the
 //! three typed-match helpers, DEC-557 the structural `__phorj_eq`). The number moves whenever a
 //! helper is added, which is fine; what must never drift again is the number stated here versus the
@@ -83,7 +83,7 @@
 //!   `__phorj_text_index_of` `__phorj_text_reverse` `__phorj_text_trim` `__phorj_text_trim_end`
 //!   `__phorj_text_trim_start` `__phorj_trunc` `__phorj_verify_password` `__phorj_wordwrap`
 //!
-//! ## Bucket 2 — no single-expression equivalent (134)
+//! ## Bucket 2 — no single-expression equivalent (137)
 //!
 //! Reason stated per family, as DEC-377 requires: `fs_*` `http_*` `db_*` `uri_*` need `try`/`catch` to
 //! turn an exception into a value, and `try` is not an expression in PHP · `regex_*` `log_*` need a
@@ -94,7 +94,8 @@
 //! are multi-statement · `cs_*` `fold_accents` are TABLE-DRIVEN loops: `mb_convert_encoding` and
 //! `iconv` are ini extensions the transpile rules forbid, so DEC-494/496 hand-roll both legs from
 //! one table and the loop is not an expression · `proc_which` PHP has no PATH lookup builtin and the walk
-//! is a loop with an early return (DEC-658).
+//! is a loop with an early return (DEC-658) · `tz_*` resolve `TZ` in several steps and read a file
+//! under a cap (R2a, DEC-721).
 //!
 //!   `__phorj_all` `__phorj_any` `__phorj_clamp` `__phorj_cs_decode`
 //!   `__phorj_cs_encode` `__phorj_cs_name` `__phorj_db_begin` `__phorj_db_classify`
@@ -127,7 +128,7 @@
 //!   `__phorj_regex_first` `__phorj_regex_all` `__phorj_regex_match_value`
 //!   `__phorj_regex_split` `__phorj_regex_validated` `__phorj_rng_int_between` `__phorj_rng_next`
 //!   `__phorj_rng_next_float` `__phorj_rng_seed` `__phorj_rng_state` `__phorj_rng_step`
-//!   `__phorj_sort` `__phorj_sort_with` `__phorj_take_while` `__phorj_unique`
+//!   `__phorj_sort` `__phorj_sort_with` `__phorj_take_while` `__phorj_tz_default` `__phorj_tz_file` `__phorj_tz_source` `__phorj_unique`
 //!   `__phorj_uri` `__phorj_uri_parse` `__phorj_uri_resolve` `__phorj_uri_with`
 
 /// Every `__phorj_*` helper, with its DEC-377 bucket. Sorted; asserted complete by the test below.
@@ -392,6 +393,9 @@ const HELPER_BUCKETS: &[(&str, u8)] = &[
     ("__phorj_text_trim_end", 1),
     ("__phorj_text_trim_start", 1),
     ("__phorj_trunc", 1),
+    ("__phorj_tz_default", 2),
+    ("__phorj_tz_file", 2),
+    ("__phorj_tz_source", 2),
     ("__phorj_verify_password", 1),
     // FN-STR — `String.wordWrap`. Bucket 1 (semantic necessity): PHP's own `wordwrap` is
     // byte-oriented and splits multi-byte characters into invalid UTF-8, so the naive native call

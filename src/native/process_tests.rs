@@ -61,6 +61,8 @@ fn every_other_native_is_pure() {
         "Core.Native.Session",
         // `Core.Native.Input` is whole-module impure (DEC-281): the process's stdin.
         "Core.Native.Input",
+        // `Core.Native.Time` is whole-module impure (R2a, DEC-721): `TZ`/`TZDIR` and the zone file.
+        "Core.Native.Time",
     ];
     let mixed_impure_file = ["append", "delete", "rename", "copy"];
     // `Core.Random` is MIXED (W3-4): the seeded PRNG stays pure (byte-identical xorshift), but the

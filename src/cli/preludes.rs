@@ -332,12 +332,14 @@ interface Closable {
 /// `Instant`, `Duration`, `Date`, and `DateTime` classes. Because the prelude is run through the same
 /// backends and transpiler as user code, all calendar and formatting math is byte-identical by
 /// construction; the only native is the clock seam (the `Core.Time` module in `src/native/time.rs`).
-/// The model is UTC-only because timezones are non-deterministic and would break the byte-identity
-/// spine. Calendar math uses Hinnant's truncating-division-safe civil/day conversions, which port
+/// `Instant`, `Duration` and `Date` are UTC; the zone and the offset date-time (R2a, DEC-721..726) are
+/// the second and third fragments (`native::time_zone_prelude`, `native::time_offset_prelude`), and
+/// the machine's zone, like the clock, is impure and freezable (`Zone.freezeSystem`). Calendar math uses Hinnant's truncating-division-safe civil/day conversions, which port
 /// verbatim since Phorj int division truncates toward zero (PHP `intdiv`).
 pub(super) const TIME_PRELUDE: &str = r#"
 import Core.String;
 import Core.List;
+import Core.Native.Time as NativeTime;
 class Duration {
   constructor(public int ms) {}
   static function milliseconds(int n) -> Duration { return new Duration(n); }
@@ -483,6 +485,8 @@ class Instant {
     int day = if (this.ms >= 0) { this.ms / 86400000 } else { (this.ms - 86399999) / 86400000 };
     return Date.ofEpochDay(day);
   }
+  // This instant read in `zone`: its local wall clock and offset (R2a, DEC-722).
+  function at(Zone zone) -> OffsetDateTime { return new OffsetDateTime(this, zone.offsetSecondsAt(this)); }
   // ── civil (wall-time) view, UTC ──────────────────────────────────────────────────────────────
   // An `Instant` is also the human date-time: it exposes year/month/day/hour/minute/second/milliseconds and
   // an ISO-8601 string. (No separate `DateTime` class — that name collides with PHP's built-in, and
@@ -746,9 +750,20 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
     VirtualModule {
         module: &["Core", "Time"],
         qualifier: "Time",
-        srcs: &[TIME_PRELUDE],
+        srcs: &[
+            TIME_PRELUDE,
+            crate::native::time_zone_prelude::PRELUDE,
+            crate::native::time_offset_prelude::PRELUDE,
+        ],
         member_gated: true,
-        bare_types: &["Duration", "Date", "Instant"],
+        bare_types: &[
+            "Duration",
+            "Date",
+            "Instant",
+            "Zone",
+            "ZoneError",
+            "OffsetDateTime",
+        ],
     },
     // `Core.UriModule` (DEC-240) — the RFC 3986 `Uri` class + `UriError` taxonomy over `Core.Native.Uri`.
     VirtualModule {
@@ -902,6 +917,14 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
         srcs: &[CLOSABLE_PRELUDE],
         member_gated: true,
         bare_types: &["Closable"],
+    },
+    // `Core.Native.Time` — the INTERNAL system-zone seam of `Core.Time` (R2a, DEC-721).
+    VirtualModule {
+        module: &["Core", "Native", "Time"],
+        qualifier: "Native.Time",
+        srcs: &[],
+        member_gated: false,
+        bare_types: &[],
     },
     // `Core.Native.FileSystem` — the INTERNAL filesystem natives.
     VirtualModule {

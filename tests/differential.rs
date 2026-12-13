@@ -2425,6 +2425,10 @@ const INTERP_VM_EXPECTED_SKIPS: &[&str] = &[
     "examples/guide/imports.phg",
     "examples/guide/logging-v2.phg",
     "examples/guide/logging.phg",
+    // R2a `OffsetDateTime`/`Zone` (DEC-721..726). Quarantined by the rule every `Core.Time` example
+    // meets (it imports `Instant`; `Zone.system()` reads `TZ` and the zone file). `tests/time_zone.rs`
+    // replaces the corpus coverage: eight three-leg cases, the PHP oracle included.
+    "examples/guide/offset-date-time.phg",
     // DEC-204/497/498 `Runtime.onShutdown` + `isShuttingDown`. Impure because `Core.Runtime`'s
     // natives are `pure: false`, so it is quarantined by the same rule as every Core.Time example —
     // NOT because it is untested. `shutdown_handlers_run_after_main_in_registration_order_on_every_leg`
@@ -2466,6 +2470,8 @@ const PHP_ORACLE_EXPECTED_SKIPS: &[&str] = &[
     "examples/guide/imports.phg",
     "examples/guide/logging-v2.phg",
     "examples/guide/logging.phg",
+    // R2a — see the note in `INTERP_VM_EXPECTED_SKIPS`.
+    "examples/guide/offset-date-time.phg",
     // DEC-204/497/498 — see the note in `INTERP_VM_EXPECTED_SKIPS`.
     "examples/guide/on-shutdown.phg",
     "examples/guide/time.phg",
@@ -2513,10 +2519,14 @@ fn uses_impure_native(src: &str) -> bool {
         .collect();
     // Impure PRELUDE members not represented as natives: transitively-impure CLASSES whose methods
     // call impure natives internally, so importing the class alone is impure. Corpus inventory:
-    // ONLY `Core.Time.Instant` / `Core.Time.Date` read the clock; `Core.Time.Duration` is PURE and
-    // must NOT flag. (Extend this list if a new impure prelude class is member-imported by an example.)
-    const IMPURE_PRELUDE_MEMBERS: &[(&str, &str)] =
-        &[("Core.Time", "Instant"), ("Core.Time", "Date")];
+    // ONLY `Core.Time.Instant` / `Core.Time.Date` read the clock, and `Core.Time.Zone` (R2a) reads
+    // `TZ` and the zone file; `Core.Time.Duration` is PURE and must NOT flag. (Extend this list if a
+    // new impure prelude class is member-imported by an example.)
+    const IMPURE_PRELUDE_MEMBERS: &[(&str, &str)] = &[
+        ("Core.Time", "Instant"),
+        ("Core.Time", "Date"),
+        ("Core.Time", "Zone"),
+    ];
     // The `Core.Native.*` convention (DEC-277): impure natives live under `Core.Native.<X>`, but user
     // programs import the PRELUDE twin (`Core.Database`, not `Core.Native.Database`). ANY import
     // under an impure twin root (whole or member) is impure. Twin names diverge from the native leaf

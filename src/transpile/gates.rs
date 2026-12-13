@@ -171,6 +171,9 @@ pub(in crate::transpile) struct HelperGates {
     /// this leg either), immediate return for a non-positive duration, else `usleep`. PHP cannot
     /// poll for SIGINT without `pcntl`, so the interruptibility half is native-only and disclosed.
     pub(in crate::transpile) uses_sleep: bool,
+    /// Set when a `Core.Native.Time` native is emitted (R2a, DEC-721) — defines `__phorj_tz_*`,
+    /// the system-zone resolution and the bounded zone-file read (`time_zone_php.rs`).
+    pub(in crate::transpile) uses_zone: bool,
     /// Set when `String.foldAccents` is emitted (DEC-468) — defines `__phorj_fold_accents`. The
     /// table is FORMATTED FROM `crate::fold_accents::FOLD` at emit time, so the native leg and the
     /// PHP leg read one source; `iconv(...,'ASCII//TRANSLIT',...)` is not an option (ini extension,

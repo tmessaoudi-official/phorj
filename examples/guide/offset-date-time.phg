@@ -1,0 +1,60 @@
+// Core.Time — local time with an offset (R2a: DEC-708, DEC-721..726).
+//
+// An `OffsetDateTime` is an `Instant` seen from one UTC offset: it reads the local calendar and
+// writes ISO-8601 with the offset (`2026-07-14T14:00:00+02:00`). `instant.at(zone)` makes one; the
+// zone decides which offset applies at that instant. `Zone.system()` reads the machine's zone (`TZ`,
+// else `/etc/localtime`); a program that must print the same thing everywhere freezes it
+// (`Zone.freezeSystem`), or uses `Zone.fixed` / `Zone.rule` as this example does. All of it is pure Phorj: byte-identical on both
+// backends and the transpiled PHP.
+package Main;
+
+import Core.Output;
+import Core.Time;
+import Core.Time.Duration;
+import Core.Time.Instant;
+import Core.Time.OffsetDateTime;
+import Core.Time.Zone;
+import Core.Time.ZoneError;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    try {
+        // A POSIX TZ rule: Central European time, summer time from the last Sunday of March.
+        Zone paris = Zone.rule("CET-1CEST,M3.5.0,M10.5.0/3");
+        Instant summer = Instant.ofCivil(2026, 7, 14, 12, 0, 0);
+        Instant winter = Instant.ofCivil(2026, 12, 25, 12, 0, 0);
+        OffsetDateTime s = summer.at(paris);
+        Output.printLine("summer = {s.toIso()}");
+        Output.printLine("winter = {winter.at(paris).toIso()}");
+        Output.printLine(
+            "local  = {s.day()}/{s.month()}/{s.year()} {s.hour()}h, offset {s.offset().toMinutes()} min"
+        );
+        // Moving by a duration keeps the offset; `at` again asks the zone.
+        OffsetDateTime later = s.plus(Duration.days(180));
+        Output.printLine("+180d  = {later.toIso()} (same offset)");
+        Output.printLine("re-at  = {later.toInstant().at(paris).toIso()}");
+        // A fixed offset, and the system zone frozen to it, as a test does.
+        Zone india = Zone.fixed(Duration.minutes(330));
+        Output.printLine("india  = {summer.at(india).toIso()}");
+        Zone.freezeSystem(india);
+        Output.printLine("system = {summer.at(Zone.system()).toIso()}");
+        Zone.unfreezeSystem();
+        // Parse what `toIso` writes; anything else is null.
+        if (var p = OffsetDateTime.parse("2026-07-14T14:00:00+02:00")) {
+            Output.printLine(
+                "parsed = {p.toInstant().toIso()}, same instant: {p.compareTo(s) == 0}"
+            );
+        }
+        if (var q = OffsetDateTime.parse("2026-07-14 14:00:00")) {
+            Output.printLine("bad    = read as {q.toIso()}");
+        } else {
+            Output.printLine("bad    = null (no T, no offset)");
+        }
+        // A rule it cannot read is a ZoneError, never a guess.
+        discard Zone.rule("CET-1CEST");
+    } catch (ZoneError e) {
+        Output.printLine("error  = {e.message}");
+    }
+}

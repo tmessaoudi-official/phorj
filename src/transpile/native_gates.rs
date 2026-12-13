@@ -207,6 +207,10 @@ impl Transpiler {
         if nat.module == "Core.Time" {
             self.gates.uses_clock = true;
         }
+        // `Core.Native.Time` (R2a) erases to the gated `__phorj_tz_*` helpers.
+        if nat.module == "Core.Native.Time" {
+            self.gates.uses_zone = true;
+        }
         // `Core.Log` / `Core.Native.Log` (DEC-317 Log-v2) route through the gated
         // `__phorj_log_*` helpers: a `$GLOBALS`-held channel config + an emit kernel
         // hand-rolled to the same deterministic line/json contract as the Rust one.

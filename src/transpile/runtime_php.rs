@@ -236,6 +236,7 @@ impl Transpiler {
         self.emit_charset_helpers();
         self.emit_fold_accents_helper();
         self.emit_sleep_helper();
+        self.emit_tz_helpers();
         self.emit_wordwrap_helper();
         self.emit_proc_run_helper();
         self.emit_proc_which_helper();

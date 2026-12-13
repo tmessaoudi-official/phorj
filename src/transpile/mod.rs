@@ -56,6 +56,7 @@ pub mod split;
 mod state;
 mod stmt;
 mod synth_ctor;
+mod time_zone_php;
 mod trait_clauses;
 mod types;
 mod wordwrap_php;
