@@ -40,7 +40,8 @@ the `cranelift-*` family plus `regalloc2`/`target-lexicon`/`memmap2`/`region`; `
 `libsqlite3-sys`, which **compiles the bundled SQLite C source into the binary** (no system
 libsqlite3 — SQLite itself is public domain); `rustls` pulls `ring`, whose C and assembly
 primitives are compiled into the binary too; `html5ever` pulls the Servo
-`markup5ever`/`web_atoms`/`tendril`/`string_cache` crates and `phf`/`phf_shared` (plus `phf_codegen`/
+`markup5ever`/`web_atoms`/`tendril`/`string_cache` crates, `phf`/`phf_shared`, `new_debug_unreachable` and
+`precomputed-hash` (plus `phf_codegen`/
 `phf_generator`/`string_cache_codegen` at build time only). Among the non-default features, `postgres` pulls
 **tokio** transitively (the crate's internal blocking wrapper — the phorj-facing API stays sync). The **WASM playground** (`phorj-playground`) builds with the features off
 (`corosensei` and the cranelift crates are additionally non-wasm-gated), so the in-browser build
