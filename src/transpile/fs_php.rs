@@ -128,12 +128,23 @@ function __phorj_fs_put($p, $c, $append, $op) {
     if ($r === false) { return __phorj_fs_err('FileSystemIoError', $op, $p); }
     return [true, null];
 }
+function __phorj_fs_copy_bytes($f, $t) {
+    $in = is_file($f) ? @fopen($f, 'rb') : false;
+    if ($in === false) { return false; }
+    $old = umask(0077); $out = @fopen($t, 'wb'); umask($old);
+    if ($out === false) { fclose($in); return false; }
+    $ok = DIRECTORY_SEPARATOR === '\\' || @chmod($t, fileperms($f) & 07777);
+    $n = $ok ? @stream_copy_to_stream($in, $out) : false;
+    fclose($in);
+    return (fclose($out) && $n !== false) ? $n : false;
+}
 function __phorj_fs_copy($f, $t) {
     if (!file_exists($f)) { return __phorj_fs_err('NotFound', 'copy', $f); }
     if (is_dir($f)) { return __phorj_fs_err('IsADirectory', 'copy', $f); }
-    if (@copy($f, $t) === false) { return __phorj_fs_err('FileSystemIoError', 'copy', $f); }
-    // PHP's `copy` keeps no mode; the native legs' `std::fs::copy` does: a private file stays private.
-    if (DIRECTORY_SEPARATOR !== '\\' && !@chmod($t, fileperms($f) & 07777)) { return __phorj_fs_err('FileSystemIoError', 'copy', $t); }
+    // The native legs' order (`std::fs::copy`): open the target with no group or other access, set the
+    // source's mode, THEN write, so a private file is never readable through its copy. PHP's `copy`
+    // keeps no mode, and a `chmod` after it leaves the bytes readable in between.
+    if (__phorj_fs_copy_bytes($f, $t) === false) { return __phorj_fs_err('FileSystemIoError', 'copy', $f); }
     return [true, null];
 }
 function __phorj_fs_move($f, $t) {

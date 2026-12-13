@@ -79,12 +79,24 @@ fn a_copy_keeps_a_private_files_mode_on_every_leg() {
         ),
     ];
     let php = php_bin();
-    for (name, imports, body) in cases {
+    // `existing`: the target is already there, readable by all; the copy replaces its bytes AND its mode.
+    // `src_mode`: 0600 must not widen; 0755 must not narrow (the PHP twins open the target under a
+    // `0077` umask, so only their `chmod` gives it the source's mode).
+    let runs = cases
+        .iter()
+        .flat_map(|c| [(c, false), (c, true)])
+        .flat_map(|(c, e)| [(c, e, 0o600), (c, e, 0o755)]);
+    for ((name, imports, body), existing, src_mode) in runs {
         for leg in ["tree", "vm", "php"] {
-            let root = scratch(&format!("mode-{name}-{leg}"));
+            let root = scratch(&format!("mode-{name}-{existing}-{src_mode:o}-{leg}"));
             let src_file = root.join("secret.toml");
             std::fs::write(&src_file, "token = 1\n").unwrap();
-            std::fs::set_permissions(&src_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            std::fs::set_permissions(&src_file, std::fs::Permissions::from_mode(src_mode)).unwrap();
+            if existing {
+                let old = root.join("secret.bak");
+                std::fs::write(&old, "an older, longer copy\n").unwrap();
+                std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+            }
             let r = root.to_str().unwrap();
             let src = program(imports, &body.replace("{r}", r));
             let out = match leg {
@@ -99,15 +111,23 @@ fn a_copy_keeps_a_private_files_mode_on_every_leg() {
                     None => continue,
                 },
             };
-            assert_eq!(out, "copied\n", "{name} on {leg}");
+            assert_eq!(
+                out, "copied\n",
+                "{name} on {leg}, existing target: {existing}, source {src_mode:o}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("secret.bak")).unwrap(),
+                "token = 1\n",
+                "{name} on {leg}, existing target: {existing}, source {src_mode:o}: the copy holds the source's bytes"
+            );
             let mode = std::fs::metadata(root.join("secret.bak"))
                 .unwrap()
                 .permissions()
                 .mode()
                 & 0o7777;
             assert_eq!(
-                mode, 0o600,
-                "{name} on {leg}: the copy keeps the source's mode"
+                mode, src_mode,
+                "{name} on {leg}, existing target: {existing}, source {src_mode:o}: the copy keeps the source's mode"
             );
             let _ = std::fs::remove_dir_all(&root);
         }
@@ -117,18 +137,36 @@ fn a_copy_keeps_a_private_files_mode_on_every_leg() {
 #[test]
 fn every_file_mutator_faults_on_every_leg_when_the_os_call_fails() {
     // Each call fails: the folder `missing` does not exist, nor does `nope`.
+    // (label, verb, call); a folder is no file to copy, natively (`std::fs::copy`) as on PHP.
     let calls = [
-        ("write", "File.write(\"{r}/missing/a.txt\", \"x\");"),
-        ("append", "File.append(\"{r}/missing/a.txt\", \"x\");"),
-        ("delete", "File.delete(\"{r}/nope\");"),
-        ("rename", "File.rename(\"{r}/nope\", \"{r}/b\");"),
-        ("copy", "int n = File.copy(\"{r}/nope\", \"{r}/b\");"),
+        (
+            "write",
+            "write",
+            "File.write(\"{r}/missing/a.txt\", \"x\");",
+        ),
+        (
+            "append",
+            "append",
+            "File.append(\"{r}/missing/a.txt\", \"x\");",
+        ),
+        ("delete", "delete", "File.delete(\"{r}/nope\");"),
+        ("rename", "rename", "File.rename(\"{r}/nope\", \"{r}/b\");"),
+        (
+            "copy",
+            "copy",
+            "int n = File.copy(\"{r}/nope\", \"{r}/b\");",
+        ),
+        (
+            "copy a folder",
+            "copy",
+            "int n = File.copy(\"{r}\", \"{r}/b\");",
+        ),
     ];
     let php = php_bin();
     // Every verb is checked before failing, so one red run names every twin that goes on.
     let mut wrong = Vec::new();
-    for (verb, call) in calls {
-        let root = scratch(&format!("fail-{verb}"));
+    for (label, verb, call) in calls {
+        let root = scratch(&format!("fail-{}", label.replace(' ', "-")));
         let r = root.to_str().unwrap().replace('\\', "/");
         let src = program(
             "import Core.File;",
@@ -137,17 +175,26 @@ fn every_file_mutator_faults_on_every_leg_when_the_os_call_fails() {
                 call.replace("{r}", &r)
             ),
         );
-        if cmd_treewalk(&src).is_ok() {
-            wrong.push(format!("{verb}: the tree-walker went on"));
-        }
-        if cmd_run(&src).is_ok() {
-            wrong.push(format!("{verb}: the VM went on"));
+        let fault = format!("File.{verb} failed");
+        for (leg, res) in [("tree-walker", cmd_treewalk(&src)), ("VM", cmd_run(&src))] {
+            match res {
+                Ok(_) => wrong.push(format!("{label}: the {leg} went on")),
+                Err(e) if !e.contains(&fault) => {
+                    wrong.push(format!("{label}: the {leg} failed for another reason: {e}"))
+                }
+                Err(_) => {}
+            }
         }
         if let Some(php) = &php {
-            let (ok, out) = run_php(php, &src, &format!("fail-{verb}"));
-            if ok || out.contains("went on") {
-                wrong.push(format!("{verb}: the PHP leg went on (exit ok={ok})"));
+            let (ok, out) = run_php(php, &src, &format!("fail-{}", label.replace(' ', "-")));
+            if ok || out.contains("went on") || !out.contains(&fault) {
+                wrong.push(format!(
+                    "{label}: the PHP leg went on or failed otherwise (exit ok={ok}): {out}"
+                ));
             }
+        }
+        if label == "copy a folder" && root.join("b").exists() {
+            wrong.push(format!("{label}: a target was left behind"));
         }
         let _ = std::fs::remove_dir_all(&root);
     }

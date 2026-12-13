@@ -195,13 +195,14 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             ret: Ty::Int,
             pure: false,
             eval: NativeEval::Pure(file_copy),
-            // PHP `copy` returns a bool; emit the byte count to match the Phorj `int` return. PHP's
-            // `copy` keeps no mode, `std::fs::copy` does: the twin copies it (a private file stays
-            // private). Arguments are evaluated once, through the closure's parameters.
+            // The byte count, as natively. In `std::fs::copy`'s order: open the target with no group or
+            // other access, set the source's mode, THEN write, so a private file is never readable through
+            // its copy (PHP's `copy` keeps no mode, and a `chmod` after it leaves a window). Only a regular
+            // file copies, as natively. Arguments are evaluated once, through the closure's parameters.
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(function($f,$t){{if(!@copy($f,$t)||(DIRECTORY_SEPARATOR!=='\\\\'&&!@chmod($t,fileperms($f)&07777))){{throw new \\Error('File.copy failed');}}clearstatcache();return filesize($t);}})({}, {})",
+                    "(function($f,$t){{$i=is_file($f)?@fopen($f,'rb'):false;$o=false;if($i!==false){{$m=umask(0077);$o=@fopen($t,'wb');umask($m);}}$n=false;if($o!==false&&(DIRECTORY_SEPARATOR==='\\\\'||@chmod($t,fileperms($f)&07777))){{$n=@stream_copy_to_stream($i,$o);}}if($i!==false){{fclose($i);}}if($o!==false&&!fclose($o)){{$n=false;}}if($n===false){{throw new \\Error('File.copy failed');}}return $n;}})({}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )

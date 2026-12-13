@@ -4282,6 +4282,9 @@ const TIER1_PHP: &[&str] = &[
     // R3 durable writes and the process lock — all ext/standard (checked under `php -n`).
     "chmod",
     "fflush",
+    // the copy twins, in `std::fs::copy`'s order (open private, set the mode, then write)
+    "stream_copy_to_stream",
+    "umask",
     "fstat",
     "fsync",
     "ftruncate",
