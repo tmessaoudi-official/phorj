@@ -120,8 +120,9 @@ function main(): void {
 }
 
 /// The class-first fallback is sound only if every variant the checker resolves reaches the backends
-/// qualified. A qualified variant in each position a program can write one, beside classes named
-/// `Success`, `None` and `Cli`, must still build the variant (an attribute argument included).
+/// qualified. A qualified variant in each position a program can construct one, beside classes named
+/// `Success` and `None`, must still build the variant; `EntryKind.Cli` beside a class `Cli` reads one in
+/// an attribute argument (a member access, not a construction).
 #[test]
 fn a_qualified_variant_beside_a_same_named_class_stays_the_variant_everywhere() {
     let src = r#"package Main;
@@ -208,15 +209,30 @@ function name(Shape s = new Shape.Point()): string {
   };
 }
 
+class Namer {
+  function name(Shape s = new Shape.Point()): string {
+    return "method " + name(s);
+  }
+}
+
+class Holder {
+  constructor(public Shape s = new Shape.Point()) {}
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
   Output.printLine(name());
   Output.printLine(name(new Shape.Line(2)));
   Shape s = new Shape.Point();
   Output.printLine(name(s));
+  Output.printLine(new Namer().name());
+  Output.printLine("held " + name(new Holder().s));
 }
 "#;
-    agree(src, "variant point\nline 2\nvariant point\n");
+    agree(
+        src,
+        "variant point\nline 2\nvariant point\nmethod variant point\nheld variant point\n",
+    );
 }
 
 /// A user variant and a user class sharing a name, constructed bare from user code: the variant, as
