@@ -10,18 +10,18 @@
 Disclosed with the R3 verbs (DEC-711..718), not defects: the legs agree on every behaviour the tests reach.
 - `lockForProcess` in PHP keeps the lock in a per-process table, so under php-fpm a lock lives as long as the WORKER,
   not the request, and a second request on the same worker answers `true` (DEC-718).
-- PHP's `fopen(…, 'x')` follows a dangling symlink and creates its target (measured on 8.6), so `createNew`'s PHP twin
-  refuses a link before opening, and the temp-file writer behind `writeAtomic` skips a temp name a link holds; a
+- PHP's `fopen(…, 'x')` follows a dangling symlink and creates its target (measured on 8.6), so the PHP twins of
+  `createNew` and `copyNew` (R3b) refuse a link before opening, and the temp-file writer behind `writeAtomic` skips a temp name a link holds; a
   link made between that check and the open is not caught (PHP has no `O_NOFOLLOW`). The native legs open with
   `O_EXCL`, which has no window. The developer ruled to keep the check and this disclosure (DEC-719, 2026-12-12).
-- The copy twins (`FileSystem.copy`, `File.copy`) set the source's mode by PATH after opening the target (PHP has no
-  `fchmod`), where the native legs set it on the open handle; the target is opened under a `0077` umask, so no other
+- The copy twins (`FileSystem.copy`, `File.copy`) and the temp file behind `writeAtomic`, `copyAtomic` and `copyNew`
+  set their mode by PATH after opening (PHP has no `fchmod`), where the native legs set it on the open handle; the target is opened under a `0077` umask, so no other
   user can read it in between, but a path swapped in that instant gets the mode instead. `umask` is process-wide, so
   under a threaded SAPI (FrankenPHP worker threads, ZTS) a file another thread creates in that instant is narrowed too.
 - The `FileSystemNotSyncedError` branch and `appendDurable`'s cut-back branch are unit-tested natively
-  (`src/native/fs_durable_tests.rs`) and never executed on the PHP leg: no test can make PHP's `fsync` fail.
+  (`src/native/fs_durable_tests.rs`, `fs_durable_copy_tests.rs`) and never executed on the PHP leg: no test can make PHP's `fsync` fail.
 - Windows: the folder fsync is skipped, `linkInfo().mode` is only the read-only bit (0o444 or 0o666), and
-  `writeAtomic` keeps no mode. CI job `fs-windows` (DEC-710) runs single-process tests only.
+  `writeAtomic`, `copyAtomic` and `copyNew` keep no mode. CI job `fs-windows` (DEC-710) runs single-process tests only.
 
 ## NONUTF8-PROCESS-INPUT — the native and PHP legs disagree on a non-UTF-8 argument or environment variable (found 2026-11-20)
 

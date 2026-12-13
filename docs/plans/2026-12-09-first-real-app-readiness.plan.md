@@ -60,7 +60,10 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - **R3b** `FileSystem.copyAtomic(from, to)` (replaces) and `FileSystem.copyNew(from, to)` (never overwrites): durable
   copies with the SOURCE's mode set on the temp before the rename (DEC-720, from expertise-lab's `_place`). Acceptance:
   a `0600` source gives a `0600` copy on every leg with no moment where the copy is readable; a crash leaves no partial
-  copy; `copyNew` refuses an existing name or a link there.
+  copy; `copyNew` refuses an existing name or a link there. BUILT 2026-12-12: `src/native/fs_durable_copy.rs`, PHP twin
+  `__phorj_fs_copy_durable`; `tests/fs_copy_durable.rs` (bytes, refusals, source mode over a 0600 target, dangling
+  link, a failing source read leaving nothing behind) on three legs, 8 sabotage mutants red, both legs strace-checked
+  (private create, mode, bytes, rename); NotSynced unit-tested natively only. CI `fs-windows` runs it.
 - **R9** TOML parse and render (DEC-709): a hand-written config file read, changed and written back keeps its
   comments and key order [acceptance to be confirmed when the row starts, with the crate-or-parser question].
 - **R4** Document the share-nothing answer to G4 in the serve docs, with a synthetic example: each worker keeps its

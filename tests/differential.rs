@@ -2413,6 +2413,7 @@ impl CorpusTally {
 const INTERP_VM_EXPECTED_SKIPS: &[&str] = &[
     "examples/benchmark/manual/stopwatch-and-memory.phg",
     "examples/cli/stdin-filter.phg",
+    "examples/fs/durable-copy.phg",
     "examples/fs/durable.phg",
     "examples/fs/foreach-line.phg",
     "examples/fs/lines.phg",
@@ -2453,6 +2454,7 @@ const INTERP_VM_EXPECTED_SKIPS: &[&str] = &[
 const PHP_ORACLE_EXPECTED_SKIPS: &[&str] = &[
     "examples/benchmark/manual/stopwatch-and-memory.phg",
     "examples/cli/stdin-filter.phg",
+    "examples/fs/durable-copy.phg",
     "examples/fs/durable.phg",
     "examples/fs/foreach-line.phg",
     "examples/fs/lines.phg",

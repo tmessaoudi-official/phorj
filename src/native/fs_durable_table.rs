@@ -7,6 +7,7 @@ use super::fs_durable::{
     append_durable_with, create_new_with, link_info_inner, sync_folder, text_args,
     write_atomic_with,
 };
+use super::fs_durable_copy::copy_durable_with;
 use super::{NativeEval, NativeFn};
 use crate::types::Ty;
 use crate::value::Value;
@@ -30,6 +31,24 @@ fn fs_create_new_bytes(args: &[Value], _out: &mut String) -> Result<Value, Strin
 fn fs_append_durable(args: &[Value], _out: &mut String) -> Result<Value, String> {
     Ok(wrap(text_args(args, "appendDurable").and_then(|(p, d)| {
         append_durable_with(p, d, &mut |f, b| f.write_all(b))
+    })))
+}
+fn two_strings<'a>(args: &'a [Value], op: &str) -> Result<(&'a str, &'a str), String> {
+    match args {
+        [Value::Str(a), Value::Str(b)] => Ok((a.as_str(), b.as_str())),
+        _ => Err(format!(
+            "Core.FileSystemModule.__{op} expects (string from, string to)"
+        )),
+    }
+}
+fn fs_copy_atomic(args: &[Value], _out: &mut String) -> Result<Value, String> {
+    Ok(wrap(two_strings(args, "copyAtomic").and_then(|(f, t)| {
+        copy_durable_with("copyAtomic", f, t, true, &sync_folder)
+    })))
+}
+fn fs_copy_new(args: &[Value], _out: &mut String) -> Result<Value, String> {
+    Ok(wrap(two_strings(args, "copyNew").and_then(|(f, t)| {
+        copy_durable_with("copyNew", f, t, false, &sync_folder)
     })))
 }
 fn fs_link_info(args: &[Value], _out: &mut String) -> Result<Value, String> {
@@ -101,6 +120,20 @@ pub fn fs_durable_natives() -> Vec<NativeFn> {
             unit(),
             fs_append_durable,
             |a| php_wrapped("__phorj_fs_append_durable", a),
+        ),
+        row(
+            "copyAtomic",
+            vec![Ty::String, Ty::String],
+            unit(),
+            fs_copy_atomic,
+            |a| php_wrapped("__phorj_fs_copy_durable", &op_first("copyAtomic", a)),
+        ),
+        row(
+            "copyNew",
+            vec![Ty::String, Ty::String],
+            unit(),
+            fs_copy_new,
+            |a| php_wrapped("__phorj_fs_copy_durable", &op_first("copyNew", a)),
         ),
         row(
             "linkInfo",

@@ -850,7 +850,10 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
     VirtualModule {
         module: &["Core", "FileSystemModule"],
         qualifier: "FileSystemModule",
-        srcs: &[crate::native::fs_prelude::FS_PRELUDE],
+        srcs: &[
+            crate::native::fs_prelude::FS_PRELUDE,
+            crate::native::fs_prelude_iter_lock::FS_PRELUDE_ITER_LOCK,
+        ],
         member_gated: true,
         bare_types: &[
             "FileSystem",

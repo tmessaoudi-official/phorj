@@ -1,0 +1,71 @@
+package Main;
+
+import Core.Output;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.FileSystemModule.FileSystemAlreadyExistsError;
+import Core.FileSystemModule.LinkInfo;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+// Durable copies (R3b, DEC-720) — copies that survive a crash and keep a private file private.
+//
+// - `copyAtomic(from, to)` replaces `to` WHOLE or not at all: the bytes go into a temp file in the
+//   target's folder, fsynced, renamed over `to`, then the folder fsynced.
+// - `copyNew(from, to)` never overwrites: an existing name (a dangling link included) is
+//   `FileSystemAlreadyExistsError`, and a crash leaves at most an EMPTY file.
+//
+// Both give the copy the SOURCE's permission bits, set on the temp file before its first byte, so a
+// private (0600) configuration is never readable by others, not even for a moment. (That is the
+// difference from `writeAtomic`, which keeps the bits of the file it replaces.) Neither creates a
+// missing folder; a folder or a missing file as the source is refused before anything is written.
+//
+// The pattern: installing a new configuration keeps the ORIGINAL once (`copyNew`, so a second install
+// never destroys it) and the PREVIOUS one each time (`copyAtomic`). Everything runs under
+// `withLock(serial)`, as in `fs/durable.phg`, because the test corpus runs examples in parallel.
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    try {
+        string dir = FileSystem.tempDir() + "/phorj-example-durable-copy";
+        FileSystem.createDir(dir);
+        int n = FileSystem.withLock(
+            dir + "/serial.lock",
+            function(): int throws FileSystemError { return demo(dir)?; }
+        );
+        Output.printLine("installs: {n}");
+    } catch (FileSystemError e) {
+        Output.printLine("unexpected: {e.message}");
+    }
+}
+
+function install(string dir, string text): void throws FileSystemError {
+    string config = dir + "/app.conf";
+    try {
+        FileSystem.copyNew(config, dir + "/app.conf.orig")?;
+        Output.printLine("original kept");
+    } catch (FileSystemAlreadyExistsError e) {
+        Output.printLine("original already kept, left alone");
+    }
+    FileSystem.copyAtomic(config, dir + "/app.conf.bak")?;
+    FileSystem.writeAtomic(config, text)?;
+}
+
+function demo(string dir): int throws FileSystemError {
+    // A fresh start for this run.
+    for (string name in ["app.conf.orig", "app.conf.bak"]) {
+        if (FileSystem.exists(dir + "/" + name)?) {
+            FileSystem.delete(dir + "/" + name)?;
+        }
+    }
+    FileSystem.writeAtomic(dir + "/app.conf", "port = 8080\n")?;
+    install(dir, "port = 9090\n")?;
+    install(dir, "port = 9191\n")?;
+    Output.print("original: " + FileSystem.readText(dir + "/app.conf.orig")?);
+    Output.print("previous: " + FileSystem.readText(dir + "/app.conf.bak")?);
+    Output.print("current:  " + FileSystem.readText(dir + "/app.conf")?);
+    LinkInfo previous = FileSystem.linkInfo(dir + "/app.conf.bak")?;
+    LinkInfo original = FileSystem.linkInfo(dir + "/app.conf.orig")?;
+    Output.printLine("the copies keep one mode: {previous.mode == original.mode}");
+    return 2;
+}
