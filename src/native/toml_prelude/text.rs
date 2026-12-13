@@ -74,11 +74,17 @@ class TomlText {
     mutable int j = 0;
     while (j < k) {
       int d = TomlText.hex(r.at(r.i + j));
-      if (d < 0) { throw r.fail("invalid unicode escape"); }
+      if (d < 0) {
+        r.i = r.i - 2;
+        throw r.fail("invalid unicode escape");
+      }
       v = v * 16 + d;
       j = j + 1;
     }
-    if (v > 1114111 || (v >= 55296 && v <= 57343)) { throw r.fail("an escape must name a Unicode scalar value"); }
+    if (v > 1114111 || (v >= 55296 && v <= 57343)) {
+      r.i = r.i - 2;
+      throw r.fail("an escape must name a Unicode scalar value");
+    }
     r.i = r.i + k;
     return TomlText.char(v);
   }

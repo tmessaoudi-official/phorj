@@ -18,6 +18,8 @@ attempt(String.repeat("a.", 512) + "a = 1");
 attempt(String.repeat("a.", 513) + "a = 1");
 attempt("[" + String.repeat("a.", 510) + "a]\nb.c = 1");
 attempt("[" + String.repeat("a.", 510) + "a]\nb.c = []");
+attempt("a = \{" + String.repeat("b.", 511) + "b = 1\}");
+attempt("a = \{" + String.repeat("b.", 512) + "b = 1\}");
 "#;
     let out = three_legs(body);
     let kinds: Vec<&str> = out
@@ -38,6 +40,8 @@ attempt("[" + String.repeat("a.", 510) + "a]\nb.c = []");
             "ERR line 1, column 1031: nesting deeper than 512",
             "OK",
             "ERR line 2, column 7: nesting deeper than 512",
+            "OK",
+            "ERR line 1, column 1034: nesting deeper than 512",
         ]
     );
 }
@@ -60,6 +64,7 @@ attempt("d = 2024-02-29");
 attempt("a = 1\r\nb = 2\r\n");
 attempt("a = 1\rb = 2");
 attempt("s = \"\\ud800\"");
+attempt("s = \"\\u12g4\"");
 attempt("s = \"\\U0001F600\"");
 attempt("t = 24:00:00");
 attempt("t = 23:59:60");
@@ -82,7 +87,8 @@ attempt("t = 23:59:60");
             r#"OK {"d":{"type":"date-local","value":"2024-02-29"}}"#,
             r#"OK {"a":{"type":"integer","value":"1"},"b":{"type":"integer","value":"2"}}"#,
             "ERR line 1, column 6: expected a newline or the end of the document after a statement",
-            "ERR line 1, column 8: an escape must name a Unicode scalar value",
+            "ERR line 1, column 6: an escape must name a Unicode scalar value",
+            "ERR line 1, column 6: invalid unicode escape",
             r#"OK {"s":{"type":"string","value":"\ud83d\ude00"}}"#,
             // `24` reads as an integer, then the `:` ends the statement badly, as in `tomllib`.
             "ERR line 1, column 7: expected a newline or the end of the document after a statement",
