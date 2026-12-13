@@ -3831,29 +3831,67 @@ fn php_or_gate(test: &str) -> Option<String> {
 /// the compiled-default extension_dir. This is the one deliberate exception to the "`-n` =
 /// extension-free" contract — decimal money math fundamentally needs arbitrary-precision integers, and
 /// BCMath is PHP's standard provider. (Fixes the CI oracle failure on `php -n` without bcmath.)
+/// `dom` is the second (DEC-469, the HTML parse surface transpiles to `Dom\HTMLDocument`): compiled in
+/// by the official images, shared on Debian/Ubuntu builds (`php8.x-xml`), so it is probed the same way.
 fn php_n_args(php: &str) -> &'static [&'static str] {
-    static BUILTIN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let has_builtin = *BUILTIN.get_or_init(|| {
+    static ARGS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    ARGS.get_or_init(|| hermetic_php_args(php)).as_slice()
+}
+
+/// The extensions the oracle needs beyond `php -n`'s compiled-in set: each one already present under
+/// bare `-n` needs nothing, each one absent is named with `-d extension=`. `display_errors=stderr` keeps
+/// stdout clean even if a `.so` can't be found on some build — a startup warning then goes to stderr
+/// (and an actually-missing extension still fatals loudly), never polluting the stdout the oracle compares.
+fn hermetic_php_args(php: &str) -> Vec<&'static str> {
+    let builtin = |ext: &str| {
         Command::new(php)
-            .args(["-n", "-r", "exit(extension_loaded('bcmath') ? 0 : 1);"])
+            .args([
+                "-n",
+                "-r",
+                &format!("exit(extension_loaded('{ext}') ? 0 : 1);"),
+            ])
             .status()
             .map(|s| s.success())
             .unwrap_or(false)
-    });
-    if has_builtin {
-        &["-n"]
-    } else {
-        // `display_errors=stderr` keeps stdout clean even if the `.so` can't be found on some build —
-        // a startup warning then goes to stderr (and an actually-missing bcmath still fatals loudly),
-        // never polluting the stdout the oracle compares.
-        &[
-            "-n",
-            "-d",
-            "display_errors=stderr",
-            "-d",
-            "extension=bcmath",
-        ]
+    };
+    let missing: Vec<&'static str> = [("bcmath", "extension=bcmath"), ("dom", "extension=dom")]
+        .into_iter()
+        .filter(|(ext, _)| !builtin(ext))
+        .map(|(_, d)| d)
+        .collect();
+    let mut args = vec!["-n"];
+    if !missing.is_empty() {
+        args.extend(["-d", "display_errors=stderr"]);
+        for d in missing {
+            args.extend(["-d", d]);
+        }
     }
+    args
+}
+
+/// The oracle's hermetic `php -n` must carry `dom` (DEC-469: the HTML parse surface transpiles to
+/// `Dom\HTMLDocument`), whether the build compiles it in (the official images) or ships it shared
+/// (Debian/Ubuntu `php8.x-xml`, CI's setup-php), exactly as it carries bcmath for `decimal`.
+#[test]
+fn the_hermetic_oracle_carries_bcmath_and_dom() {
+    let Some(php) = php_or_gate("the_hermetic_oracle_carries_bcmath_and_dom") else {
+        return;
+    };
+    let out = Command::new(&php)
+        .args(php_n_args(&php))
+        .args([
+            "-r",
+            "echo function_exists('bcadd') ? 'bc' : '-', class_exists('Dom\\HTMLDocument') ? 'dom' : '-';",
+        ])
+        .output()
+        .expect("spawn php");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "bcdom",
+        "php -n with {:?}; stderr: {}",
+        php_n_args(&php),
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// Write `php_src` to a per-label temp file (no collision under parallel `cargo test`), run it with

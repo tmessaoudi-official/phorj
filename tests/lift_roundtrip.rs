@@ -50,27 +50,36 @@ fn php_or_gate(test: &str) -> Option<String> {
 /// when bcmath isn't compiled in (it's an ini-loaded shared extension on CI's `setup-php`, which `-n`
 /// would otherwise disable). Mirrors `differential.rs::php_n_args`; see its doc for the rationale.
 fn php_n_args(php: &str) -> &'static [&'static str] {
-    static BUILTIN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let has_builtin = *BUILTIN.get_or_init(|| {
-        Command::new(php)
-            .args(["-n", "-r", "exit(extension_loaded('bcmath') ? 0 : 1);"])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    });
-    if has_builtin {
-        &["-n"]
-    } else {
-        // `display_errors=stderr` keeps stdout clean if the `.so` can't be found; see the twin in
-        // `differential.rs::php_n_args`.
-        &[
-            "-n",
-            "-d",
-            "display_errors=stderr",
-            "-d",
-            "extension=bcmath",
-        ]
-    }
+    static ARGS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    ARGS.get_or_init(|| {
+        let builtin = |ext: &str| {
+            Command::new(php)
+                .args([
+                    "-n",
+                    "-r",
+                    &format!("exit(extension_loaded('{ext}') ? 0 : 1);"),
+                ])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        };
+        // Each of bcmath and dom that is not compiled in is named; `display_errors=stderr` keeps
+        // stdout clean if a `.so` can't be found. See the twin in `differential.rs::php_n_args`.
+        let missing: Vec<&'static str> = [("bcmath", "extension=bcmath"), ("dom", "extension=dom")]
+            .into_iter()
+            .filter(|(ext, _)| !builtin(ext))
+            .map(|(_, d)| d)
+            .collect();
+        let mut args = vec!["-n"];
+        if !missing.is_empty() {
+            args.extend(["-d", "display_errors=stderr"]);
+            for d in missing {
+                args.extend(["-d", d]);
+            }
+        }
+        args
+    })
+    .as_slice()
 }
 
 /// Write `php_src` to a per-label temp file, run it with `php -n` (no php.ini → hermetic), return

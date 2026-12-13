@@ -48,26 +48,32 @@ fn php_or_gate(label: &str) -> Option<String> {
     None
 }
 
+/// `php -n` plus each extension the oracle needs (bcmath, dom) that is not compiled in; the twin of
+/// `differential.rs::php_n_args`, see its doc.
 fn php_n_args(php: &str) -> Vec<String> {
-    let has_builtin = Command::new(php)
-        .args(["-n", "-r", "exit(extension_loaded('bcmath') ? 0 : 1);"])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if has_builtin {
-        vec!["-n".to_string()]
-    } else {
-        [
-            "-n",
-            "-d",
-            "display_errors=stderr",
-            "-d",
-            "extension=bcmath",
-        ]
-        .iter()
-        .map(ToString::to_string)
-        .collect()
+    let builtin = |ext: &str| {
+        Command::new(php)
+            .args([
+                "-n",
+                "-r",
+                &format!("exit(extension_loaded('{ext}') ? 0 : 1);"),
+            ])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    };
+    let missing: Vec<&str> = ["bcmath", "dom"]
+        .into_iter()
+        .filter(|e| !builtin(e))
+        .collect();
+    let mut args = vec!["-n".to_string()];
+    if !missing.is_empty() {
+        args.extend(["-d".to_string(), "display_errors=stderr".to_string()]);
+        for ext in missing {
+            args.extend(["-d".to_string(), format!("extension={ext}")]);
+        }
     }
+    args
 }
 
 fn run_php(php: &str, php_src: &str, label: &str) -> String {

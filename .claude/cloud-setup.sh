@@ -7,7 +7,7 @@
 #                                          fail-closed, so a push needs step 3's oracle;
 #   2. gpg + PyYAML                      — only when absent, from the image's own archive: step 3's trust check needs gpg, and
 #                                          scripts/test-cloud-ready.sh (run by pre-push) imports yaml;
-#   3. PHP <PHP_MINOR> + bcmath          — the byte-identity oracle (8.6 since 2026-12-03, DEC-592), from packages.sury.org (D2; Ubuntu ships 8.3 and the
+#   3. PHP <PHP_MINOR> + bcmath + dom    — the byte-identity oracle (8.6 since 2026-12-03, DEC-592), from packages.sury.org (D2; Ubuntu ships 8.3 and the
 #                                          Launchpad PPA is being merged into sury). The key file is trusted only when gpg
 #                                          parses it cleanly and it holds exactly ONE key (public or secret) with the
 #                                          pinned fingerprint, and the keyring apt gets is `gpg --export` of that one
@@ -44,7 +44,7 @@ KEYRING=/usr/share/keyrings/debsuryorg-archive-keyring.gpg
 DOCKERFILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docker/Dockerfile"
 dockerfile_arg() { sed -n "s/^ARG $1=//p" "$DOCKERFILE" 2>/dev/null | head -n1; }
 PHP_MINOR="$(dockerfile_arg PHP_MINOR)"
-PHP_PKGS=("php$PHP_MINOR-cli" "php$PHP_MINOR-bcmath" "php$PHP_MINOR-mbstring" "php$PHP_MINOR-sqlite3")
+PHP_PKGS=("php$PHP_MINOR-cli" "php$PHP_MINOR-bcmath" "php$PHP_MINOR-mbstring" "php$PHP_MINOR-sqlite3" "php$PHP_MINOR-xml")
 FLOOR_PHP_MINOR="$(dockerfile_arg FLOOR_PHP_MINOR)"
 FORWARD_PHP_MINOR="$(dockerfile_arg FORWARD_PHP_MINOR)"
 NEXTEST_VER="$(dockerfile_arg NEXTEST_VERSION)"
@@ -54,8 +54,15 @@ NEXTEST_SHA=d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a
 
 say() { printf '%s | phorj-cloud-setup | %s | %s\n' "$(date -u +%FT%TZ)" "$1" "$2"; }
 timed() { local name=$1 t0=$SECONDS; shift; "$@"; say INFO "$name took $((SECONDS - t0))s"; }
-# stdout's module list is the verdict; a half-configured php prints startup warnings on stderr, noise for this check
-has_bcmath() { command -v "php$PHP_MINOR" >/dev/null && [[ "$("php$PHP_MINOR" -m 2>/dev/null | grep -cx bcmath)" != 0 ]]; }
+# stdout's module list is the verdict; a half-configured php prints startup warnings on stderr, noise for this check.
+# The oracle needs bcmath (decimal) and dom (the HTML parse surface, DEC-469; sury ships it in php<minor>-xml), so an
+# environment cached before dom joined the set installs again.
+php_has_exts() {
+  local m
+  m="$("$1" -m 2>/dev/null)" || return 1
+  [[ "$(grep -cx -e bcmath -e dom <<<"$m")" == 2 ]]
+}
+has_bcmath() { command -v "php$PHP_MINOR" >/dev/null && php_has_exts "php$PHP_MINOR"; }
 
 hooks_path() {
   if [[ ! -f scripts/git-hooks/pre-push ]]; then
@@ -87,7 +94,7 @@ prereqs() {
 
 php_oracle() {
   if [[ -z "$PHP_MINOR" ]]; then say ERROR "php: no ARG PHP_MINOR in $DOCKERFILE: PHP skipped, pre-push will refuse every push"; return 0; fi
-  if has_bcmath; then say INFO "php: php$PHP_MINOR with bcmath already present ($(command -v "php$PHP_MINOR"))"; return 0; fi
+  if has_bcmath; then say INFO "php: php$PHP_MINOR with bcmath and dom already present ($(command -v "php$PHP_MINOR"))"; return 0; fi
   if ! command -v gpg >/dev/null; then
     say ERROR "php: gpg is not installed (see prereqs), the sury key cannot be checked: PHP skipped, pre-push will refuse every push"
     return 0
@@ -125,8 +132,8 @@ php_oracle() {
            && printf 'deb [signed-by=%s] %s %s main\n' "$KEYRING" "$SURY_REPO" "$codename" >"$P/etc/apt/sources.list.d/php.list"; }; then
     say ERROR "php: cannot write the apt source (output above): PHP skipped"
   elif apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${PHP_PKGS[@]}"; then
-    if has_bcmath; then say INFO "php: $(command -v "php$PHP_MINOR") with bcmath installed from sury ($codename)"
-    else say ERROR "php: apt succeeded but php$PHP_MINOR -m lists no bcmath"; fi
+    if has_bcmath; then say INFO "php: $(command -v "php$PHP_MINOR") with bcmath and dom installed from sury ($codename)"
+    else say ERROR "php: apt succeeded but php$PHP_MINOR -m lacks bcmath or dom"; fi
   else
     say ERROR "php: apt-get failed for ${PHP_PKGS[*]} (output above): pre-push will refuse every push"
   fi
@@ -138,16 +145,16 @@ php_extra() {
   local label="$1" arg="$2" v="$3" p
   if [[ -z "$v" ]]; then say WARN "$label: no ARG $arg in $DOCKERFILE: skipped"; return 0; fi
   if [[ "$v" == "$PHP_MINOR" ]]; then say INFO "$label: $arg is the oracle's own minor ($v): nothing to install"; return 0; fi
-  if p="$(command -v "php$v")" && [[ "$("$p" -m 2>/dev/null | grep -cx bcmath)" != 0 ]]; then
-    say INFO "$label: php$v with bcmath already present ($p)"; return 0
+  if p="$(command -v "php$v")" && php_has_exts "$p"; then
+    say INFO "$label: php$v with bcmath and dom already present ($p)"; return 0
   fi
   if [[ ! -f "$P/etc/apt/sources.list.d/php.list" ]]; then
     say WARN "$label: no sury apt source (the php step wrote none): php$v not installed, scripts/dk --php $v refuses"
     return 0
   fi
   if apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${PHP_PKGS[@]//php$PHP_MINOR-/php$v-}" \
-     && p="$(command -v "php$v")" && [[ "$("$p" -m 2>/dev/null | grep -cx bcmath)" != 0 ]]; then
-    say INFO "$label: $p with bcmath installed from sury"
+     && p="$(command -v "php$v")" && php_has_exts "$p"; then
+    say INFO "$label: $p with bcmath and dom installed from sury"
   else
     say WARN "$label: ${PHP_PKGS[*]//php$PHP_MINOR-/php$v-} not installed (output above): scripts/dk --php $v refuses; the oracle is unaffected"
   fi

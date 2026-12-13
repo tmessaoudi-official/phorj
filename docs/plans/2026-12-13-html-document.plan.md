@@ -13,10 +13,11 @@ What would redirect me: a ruling that the PHP leg is excluded (Invariant 14 ladd
 ## Status
 | step | what | state |
 |---|---|---|
+| 0 | `dom` on the PHP leg: the three `php -n` harnesses (`tests/differential.rs`, `tests/conformance.rs`, `tests/lift_roundtrip.rs`) probe bcmath and dom and name each one not compiled in; the cloud setup installs `php<minor>-xml` and re-installs an environment cached without dom; CI's setup-php job names `dom`; test `the_hermetic_oracle_carries_bcmath_and_dom` | done (this commit) |
 | A | admit `html5ever` 0.40 + `selectors` 0.43 under a default feature `html`; amend UNIFIED-SPEC § External dependency policy (a new domain row, the transitive tree disclosed); update every stated crate count (`Cargo.toml` is the SSOT; `tests/dependency_claims.rs`, `scripts/claude-config-guard.py` check them) | to build |
 | B | the DOM: our own `TreeSink` over an arena (no `markup5ever_rcdom`, which is a test sink), element preorder index, the visible-text walk over the HTML Standard's block list, `selectors::Element` for our nodes, a parse cache keyed by the source | to build |
 | C | natives + prelude types `HtmlDocument`, `HtmlNode` (import-gated, nothing in the wind), both Rust legs; checker signatures | to build |
-| D | transpile: `Dom\HTMLDocument::createFromString` + an emitted visible-text helper over the same block list + `querySelectorAll`; `dom` named in the cloud setup's `php -n` wrapper (DEC-747 finding) | to build |
+| D | transpile: `Dom\HTMLDocument::createFromString` + an emitted visible-text helper over the same block list + `querySelectorAll`; the preflight guard and the policy text per DEC-752 (1); `TIER1_PHP`'s doc names dom beside BCMath | to build |
 | E | lift (PHP `Dom\HTMLDocument` calls to the Phorj surface, where one-to-one), LSP (hover, completion, signature help through the native catalog), both editors | to build |
 | F | example `examples/html/visible-text.phg` + README row, differential cases (block boundaries, skipped elements, entities, nested selection, missing attribute), bench vs PHP's `Dom\HTMLDocument` (WIN-OR-FLAG), docs (FEATURES, CHANGELOG, KNOWN_ISSUES) | to build |
 
@@ -73,6 +74,7 @@ What would redirect me: a ruling that the PHP leg is excluded (Invariant 14 ladd
   mitigation and the bench is the check.
 
 ## Picks to record PENDING (Invariant 15) when built
+Recorded 2026-12-13 as DEC-752, with the `dom` extension tier (UNIFIED-SPEC § The tiers) and the 17 crates new to `Cargo.lock`.
 1. The node type's name `HtmlNode`; elements only (no text-node values).
 2. An invalid selector faults (vs a typed error the caller must `try`).
 3. Feature `html` in the default build.
