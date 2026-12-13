@@ -2,6 +2,8 @@
 
 ## ▶ CURRENT CURSOR (2026-09-07) — **scout is the forcing function. Plan: `docs/plans/2026-09-07-scout-forcing-function.plan.md`** — **⚠ ORDER SUPERSEDED 2026-11-13 by DEC-578: defects first (see the first cursor line and § DEFECT QUEUE below); the scout plan stays queued**
 
+> **▶ 2026-12-13 — DEC-746 (1a) BUILT: `phg build` packs the whole project (cloud branch `claude/charming-knuth-y9fyvv`).** The loader reads the disk through one seam (`src/loader/vfs.rs`); the build records what `phg run` would read and packs it; the binary replays it under `app/`. Every example project builds and runs with its folder deleted (`tests/build_project.rs`). Picks PENDING as DEC-751; Windows OWED. Next: G8 waits on DEC-749; the closing check-in.
+
 > **▶ 2026-12-13 — DEC-746 (2a) BUILT: `phg build` refuses a program with no entry (`E-BUILD-NO-ENTRY`; cloud branch `claude/charming-knuth-y9fyvv`).** Next: DEC-746 (1a), the whole project in one binary.
 
 > **▶ 2026-12-13 — G12 (2a)+(3a) BUILT: two opt-in refusals on the HTTPS client (DEC-745; cloud branch `claude/charming-knuth-y9fyvv`).** `HttpClient.allowLoopback(false)` refuses this machine on every hop; `HttpClient.allowInsecureRedirects(false)` refuses a redirect that is not https (`InsecureRedirectError`). Evidence `b71878da`; the names and the http-to-http reading PENDING as DEC-750. G12 done. G8 waits on DEC-749 (PENDING: `Html.text` and `Html.attribute` already name the HTML builder's natives). Next: DEC-746 (2a) then (1a).

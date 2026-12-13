@@ -3100,7 +3100,6 @@ Open corners (each is a documented bridge limit, never a crash):
   by the transpiler. Keep foreign declaration names distinct from your package function names.
 - **Vendored declaration bundling is deferred** — a `*.d.phg` is collected only from the project's own
   source root, not from a dependency's `vendor/<name>/` tree.
-- **`phg build` stays single-file** — it does not merge a project's `.d.phg` (or any multi-file project).
 - **No `.d.phg` generation from PHP source**, no namespaced foreign symbols beyond a single leading `\`,
   no foreign *generic* PHP types, and **running** a foreign program on the Rust backends (needs a PHP
   FFI — out of scope; `E-FOREIGN-RUNTIME` refuses it, transpile instead).
@@ -3358,10 +3357,6 @@ or simply unavailable, never a crash):
 - **Transitive dependencies are not resolved.** `phg vendor` fetches the direct `[require]` set;
   a dependency's *own* `[require]` is not walked. Vendor flat-named leaf libraries for now (the
   shipped `examples/project/withdeps/` does exactly this).
-- **`phg build` is single-file and does not merge `vendor/`.** A program that imports a vendored
-  (or any cross-package) dependency runs via interp/VM/`transpile` (which go through the project
-  loader) but cannot yet be compiled to a standalone executable. `build` embeds one source file only
-  (M2.5 Phase 1 scope), unchanged by S3.
 - **Resolution is offline by design.** `run`/`check`/`transpile` never fetch — they read the
   committed `vendor/`. Only `phg vendor` touches the network; commit `vendor/` + `phorj.lock` so
   builds stay deterministic and reproducible (the same determinism rule that defers URL/network to M6).

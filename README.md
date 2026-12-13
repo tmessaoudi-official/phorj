@@ -312,8 +312,9 @@ No arguments → usage on stderr, exit 2. Unreadable file → exit 1.
 ## Standalone executables (`phg build`)
 
 `phg build foo.phg` produces a native executable that runs `foo.phg` on the VM with **no Phorj
-install** required. The program source is embedded in a named object-file section (a versioned,
-CRC-guarded container); at startup the binary detects and runs it.
+install** required. The build loads the program the way `phg run` does and packs every file it
+reaches (the project's `src/` and `vendor/` included) into a named object-file section (a versioned,
+CRC-guarded container); at startup the binary detects and runs it, with no project folder beside it.
 
 ```sh
 phg build foo.phg -o foo                     # host build

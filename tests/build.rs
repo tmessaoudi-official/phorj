@@ -193,9 +193,14 @@ fn cross_windows_section_round_trips() {
     assert!(st.success());
     let section = std::fs::read(&dumped).expect("read dumped section");
     let expected = std::fs::read_to_string(src).expect("read src");
+    // DEC-746 (1a): the section holds the project archive; the entry's text is in it unchanged.
+    let (kind, payload, _) =
+        phorj::bundle::container::decode_container_kind(&section).expect("a phorj container");
+    assert_eq!(kind, phorj::bundle::container::KIND_ARCHIVE);
+    let archive = phorj::bundle::archive::Archive::decode(&payload).expect("an archive");
     assert_eq!(
-        phorj::bundle::container::decode_container(&section).as_deref(),
-        Some(expected.as_bytes())
+        archive.files.get(&archive.entry).map(String::as_str),
+        Some(expected.as_str())
     );
     let _ = std::fs::remove_file(&out);
     let _ = std::fs::remove_file(&dumped);

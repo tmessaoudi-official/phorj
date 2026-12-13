@@ -4,7 +4,8 @@
 //! load core. Load/resolution semantics are unchanged: `discover_roots` still returns exactly the three
 //! ordered roots (entry-local + `src/` + `vendor/`); the `views/` scan lives ONLY in the LSP accessor
 //! (completion listing), so it can never pull template dirs into a build.
-use super::fs::{collect_phg, read_file};
+use super::fs::collect_phg;
+use super::vfs;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -31,14 +32,14 @@ pub(super) fn discover_roots(entry: &Path) -> SearchRoots {
     while let Some(dir) = cur {
         let src = dir.join("src");
         let vend = dir.join("vendor");
-        if src.is_dir() || vend.is_dir() {
-            let src_root = src.is_dir().then_some(src);
+        if vfs::is_dir(&src) || vfs::is_dir(&vend) {
+            let src_root = vfs::is_dir(&src).then_some(src);
             // The entry may itself live inside `src/` — the two roots collapse into one.
             let src_root = src_root.filter(|s| s != &entry_local);
             return SearchRoots {
                 entry_local,
                 src_root,
-                vendor_root: vend.is_dir().then_some(vend),
+                vendor_root: vfs::is_dir(&vend).then_some(vend),
             };
         }
         cur = dir.parent();
@@ -88,7 +89,9 @@ pub(super) fn index_packages(root: &Path, exclude: &[&Path]) -> BTreeMap<String,
         if exclude.iter().any(|e| f.starts_with(e)) {
             continue;
         }
-        let Ok(src) = read_file(&f) else { continue };
+        let Some(src) = vfs::read_for_peek(&f) else {
+            continue;
+        };
         if let Some(pkg) = peek_package(&src) {
             if pkg != "Main" {
                 idx.entry(pkg).or_default().push(f);
@@ -125,7 +128,7 @@ pub(crate) fn project_packages(entry: &Path) -> Vec<String> {
         .and_then(Path::parent)
         .unwrap_or(&roots.entry_local);
     let views = approot.join("views");
-    if views.is_dir() {
+    if vfs::is_dir(&views) {
         add(&views);
     }
     pkgs.into_iter().collect()
@@ -156,7 +159,7 @@ pub(crate) fn project_phg_files(entry: &Path) -> Vec<PathBuf> {
         .and_then(Path::parent)
         .unwrap_or(&roots.entry_local);
     let views = approot.join("views");
-    if views.is_dir() {
+    if vfs::is_dir(&views) {
         add(&views);
     }
     files.into_iter().collect()

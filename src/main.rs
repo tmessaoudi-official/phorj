@@ -217,10 +217,9 @@ fn main() {
             }
             return;
         }
-        let src = read_source_file(file);
-        // Flags, the DEC-653 role and the three build paths live in `cli::build_role`, so this
+        // Loading, the DEC-653 role and the three build paths live in `cli::build_role`, so this
         // grandfathered file does not grow (Invariant 13, split-as-you-go).
-        cli::build_main(file, &src, &args[3..], usage_exit);
+        cli::build_main(file, &args[3..], usage_exit);
     }
     // `lsp` runs the language server over stdio (Item D). No source file: it speaks JSON-RPC on
     // stdin/stdout for an editor client. Returns the process exit code (0 after a clean shutdown/exit).

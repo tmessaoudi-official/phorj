@@ -6,10 +6,12 @@
 //! artifact's argv, which belongs to the program.
 //!
 //! Also the `phg build` dispatch, moved out of `main.rs` (a grandfathered size-gate breach,
-//! Invariant 13) so the role is resolved ONCE for the host, `--target` and `--all` paths alike.
+//! Invariant 13) so the program is loaded, checked and given its role ONCE for the host, `--target`
+//! and `--all` paths alike. The build loads the entry as `phg run` does and packs every file the
+//! program is made of (DEC-746 (1a), `loader::vfs`), so the binary runs what `phg run` runs.
 
 use crate::ast::{entry_for, EntryRole, Program};
-use crate::bundle::container::Baked;
+use crate::bundle::container::{encode_container_kind, Baked, KIND_ARCHIVE};
 
 /// A program with both a Cli and a Web entry, built with no `--role`.
 pub const E_BUILD_ROLE_AMBIGUOUS: &str = "E-BUILD-ROLE-AMBIGUOUS";
@@ -81,9 +83,24 @@ fn absent(role: EntryRole, other_declared: bool) -> String {
     )
 }
 
-/// `phg build <file> [flags]` (not `--php`, which `main.rs` handles first): parse the flags, decide the
-/// role, build, print the report. Never returns.
-pub fn build_main(file: &str, src: &str, flags: &[String], usage_exit: fn() -> !) -> ! {
+/// Load `file` as `phg run` does while recording what the loader reads, decide the role, check the
+/// program as `phg check` does, and return the packed archive and the role. All of it on the deep
+/// stack: a nesting the build handles must not abort on the 8 MB main thread first.
+fn pack(file: &str, flag: Option<EntryRole>) -> Result<(Vec<u8>, EntryRole), String> {
+    let entry = std::path::Path::new(file)
+        .canonicalize()
+        .map_err(|e| format!("cannot read {file}: {e}"))?;
+    super::pipeline::on_deep_stack(|| {
+        let (unit, archive) = crate::loader::vfs::load_recorded(&entry)?;
+        let role = decide(&unit.program, flag)?;
+        super::pipeline::check_program(&unit.program, &unit.diag_src)?;
+        Ok((archive.encode(), role))
+    })
+}
+
+/// `phg build <file> [flags]` (not `--php`, which `main.rs` handles first): parse the flags, pack the
+/// program, build, print the report. Never returns.
+pub fn build_main(file: &str, flags: &[String], usage_exit: fn() -> !) -> ! {
     let f = match super::build_flags::parse(flags) {
         Ok(f) => f,
         Err(super::build_flags::FlagError::Usage) => usage_exit(),
@@ -92,23 +109,18 @@ pub fn build_main(file: &str, src: &str, flags: &[String], usage_exit: fn() -> !
             std::process::exit(2);
         }
     };
-    // On the deep stack like every other parse of a whole program: a nesting the 256 MB stack holds
-    // must not abort on the 8 MB main thread before the build's own parse runs.
-    let flag = f.role;
-    let res = super::pipeline::on_deep_stack(|| {
-        super::pipeline::parse_program(src).and_then(|prog| decide(&prog, flag))
-    })
-    .and_then(|role| {
+    let res = pack(file, f.role).and_then(|(archive, role)| {
         let baked = Baked {
             profile: f.profile,
             role,
         };
+        let container = encode_container_kind(KIND_ARCHIVE, &archive, baked);
         if f.all {
-            crate::bundle::cross::build_all(file, src, f.out.as_deref(), baked)
+            crate::bundle::cross::build_all(file, &container, f.out.as_deref())
         } else if let Some(t) = &f.target {
-            crate::bundle::cross::build_target(file, src, t, f.out.as_deref(), baked)
+            crate::bundle::cross::build_target(file, &container, t, f.out.as_deref())
         } else {
-            super::cmd_build(file, src, f.out.as_deref(), baked)
+            super::cmd_build(file, &container, f.out.as_deref())
         }
     });
     match res {

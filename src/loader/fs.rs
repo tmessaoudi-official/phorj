@@ -208,7 +208,7 @@ pub(super) fn validate_decl_file(prog: &Program, file: &Path) -> Result<(), Stri
 /// The path of `file` relative to `source_root`, resolving symlinks/`.`/`..` via canonicalization
 /// when possible. Returns `None` when `file` is not under `source_root`.
 pub(super) fn relative_under(file: &Path, source_root: &Path) -> Option<PathBuf> {
-    if let (Ok(f), Ok(root)) = (file.canonicalize(), source_root.canonicalize()) {
+    if let (Some(f), Some(root)) = (vfs::canonicalize(file), vfs::canonicalize(source_root)) {
         return f.strip_prefix(&root).ok().map(Path::to_path_buf);
     }
     file.strip_prefix(source_root).ok().map(Path::to_path_buf)
@@ -216,8 +216,8 @@ pub(super) fn relative_under(file: &Path, source_root: &Path) -> Option<PathBuf>
 
 /// Two paths refer to the same file (canonicalized; falls back to a raw compare).
 pub(super) fn same_file(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(x), Ok(y)) => x == y,
+    match (vfs::canonicalize(a), vfs::canonicalize(b)) {
+        (Some(x), Some(y)) => x == y,
         _ => a == b,
     }
 }
@@ -234,62 +234,14 @@ pub(super) fn is_decl_file(path: &Path) -> bool {
 /// All ordinary `*.phg` source files under `dir`, recursively, sorted. **Excludes** `*.d.phg`
 /// declaration files (collected separately via [`collect_decl_phg`]) — they are not package members.
 pub(super) fn collect_phg(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut out = Vec::new();
-    if dir.is_dir() {
-        walk(dir, &mut out)?;
-    }
-    out.sort();
-    Ok(out)
+    vfs::listing(Listing::Sources, dir)
 }
 
 /// All `*.d.phg` declaration files under `dir`, recursively, sorted (M8.5 S3b).
 pub(super) fn collect_decl_phg(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut out = Vec::new();
-    if dir.is_dir() {
-        walk_decls(dir, &mut out)?;
-    }
-    out.sort();
-    Ok(out)
-}
-
-pub(super) fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    let rd = std::fs::read_dir(dir)
-        .map_err(|e| format!("cannot read directory {}: {e}", dir.display()))?;
-    let mut entries: Vec<PathBuf> = Vec::new();
-    for e in rd {
-        let e = e.map_err(|e| format!("cannot read an entry in {}: {e}", dir.display()))?;
-        entries.push(e.path());
-    }
-    entries.sort();
-    for p in entries {
-        if p.is_dir() {
-            walk(&p, out)?;
-        } else if p.extension().and_then(|s| s.to_str()) == Some("phg") && !is_decl_file(&p) {
-            out.push(p);
-        }
-    }
-    Ok(())
-}
-
-fn walk_decls(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    let rd = std::fs::read_dir(dir)
-        .map_err(|e| format!("cannot read directory {}: {e}", dir.display()))?;
-    let mut entries: Vec<PathBuf> = Vec::new();
-    for e in rd {
-        let e = e.map_err(|e| format!("cannot read an entry in {}: {e}", dir.display()))?;
-        entries.push(e.path());
-    }
-    entries.sort();
-    for p in entries {
-        if p.is_dir() {
-            walk_decls(&p, out)?;
-        } else if is_decl_file(&p) {
-            out.push(p);
-        }
-    }
-    Ok(())
+    vfs::listing(Listing::Decls, dir)
 }
 
 pub(super) fn read_file(path: &Path) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+    vfs::read_file(path)
 }

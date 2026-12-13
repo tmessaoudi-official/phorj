@@ -75,13 +75,23 @@ impl Baked {
     }
 }
 
+/// `payload_kind` 0: one UTF-8 source, run as a loose file (every artifact built before DEC-746 (1a)).
+pub const KIND_SOURCE: u8 = 0;
+/// `payload_kind` 1: a project archive ([`crate::bundle::archive::Archive`], DEC-746 (1a)).
+pub const KIND_ARCHIVE: u8 = 1;
+
 /// Build the payload container for `source` with `baked` in its `flags` byte.
 pub fn encode_container_baked(source: &[u8], baked: Baked) -> Vec<u8> {
+    encode_container_kind(KIND_SOURCE, source, baked)
+}
+
+/// Build the payload container for a payload of `kind` ([`KIND_SOURCE`] or [`KIND_ARCHIVE`]).
+pub fn encode_container_kind(kind: u8, source: &[u8], baked: Baked) -> Vec<u8> {
     let mut out = Vec::with_capacity(HEADER_LEN as usize + source.len());
     out.extend_from_slice(&MAGIC); // 0..8
     out.extend_from_slice(&CONTAINER_VERSION.to_le_bytes()); // 8..10
     out.extend_from_slice(&HEADER_LEN.to_le_bytes()); // 10..12
-    out.push(0); // 12 payload_kind = source_utf8
+    out.push(kind); // 12 payload_kind
     out.push(0); // 13 compression = none
     out.push(0); // 14 encryption = none
     out.push(baked.to_flags()); // 15 flags — bit 0 = profile (Dev=1), bit 1 = role (Web=1)
@@ -100,8 +110,14 @@ pub fn decode_container(blob: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Like [`decode_container`] but also returns what the `flags` byte bakes in ([`Baked`]: the profile,
-/// M-DX S0, and the role, DEC-653). A shipped artifact's entry point uses this to choose what it does.
+/// M-DX S0, and the role, DEC-653). The payload is raw: its kind is [`decode_container_kind`]'s.
 pub fn decode_container_full(blob: &[u8]) -> Option<(Vec<u8>, Baked)> {
+    decode_container_kind(blob).map(|(_, payload, baked)| (payload, baked))
+}
+
+/// The container's `payload_kind`, raw payload and [`Baked`] flags. A shipped artifact's entry point
+/// uses this to choose what it loads and does.
+pub fn decode_container_kind(blob: &[u8]) -> Option<(u8, Vec<u8>, Baked)> {
     if blob.len() < HEADER_LEN as usize || blob[0..8] != MAGIC {
         return None;
     }
@@ -116,8 +132,9 @@ pub fn decode_container_full(blob: &[u8]) -> Option<(Vec<u8>, Baked)> {
     if crc32(&blob[0..28]) != header_crc {
         return None; // can't trust payload_len from a corrupt header
     }
-    if blob[12] != 0 {
-        return None; // only source_utf8 in Phase 1
+    let kind = blob[12];
+    if kind > KIND_ARCHIVE {
+        return None; // a payload kind of a newer phorj
     }
     // `usize::try_from`, not `as usize`: on a 32-bit target a >4 GiB `payload_len` would silently
     // truncate, and the truncated value could pass the `end > blob.len()` bounds check below while
@@ -132,7 +149,7 @@ pub fn decode_container_full(blob: &[u8]) -> Option<(Vec<u8>, Baked)> {
     if crc32(payload) != payload_crc {
         return None;
     }
-    Some((payload.to_vec(), Baked::from_flags(blob[15])))
+    Some((kind, payload.to_vec(), Baked::from_flags(blob[15])))
 }
 
 #[cfg(test)]
@@ -242,5 +259,19 @@ mod tests {
         blob[9] = 0;
         // header_crc now stale -> rejected (also future-version guard would catch it)
         assert_eq!(decode_container(&blob), None);
+    }
+
+    /// DEC-746 (1a): the kind byte round-trips; a kind newer than the archive is refused even when
+    /// its header CRC is right, so an old binary never misreads a newer payload.
+    #[test]
+    fn payload_kind_round_trips_and_a_newer_kind_is_refused() {
+        let baked = Baked::from_flags(0);
+        let blob = encode_container_kind(KIND_ARCHIVE, b"xy", baked);
+        assert_eq!(
+            decode_container_kind(&blob).map(|(k, p, _)| (k, p)),
+            Some((KIND_ARCHIVE, b"xy".to_vec()))
+        );
+        let newer = encode_container_kind(KIND_ARCHIVE + 1, b"xy", baked);
+        assert_eq!(decode_container_kind(&newer), None);
     }
 }

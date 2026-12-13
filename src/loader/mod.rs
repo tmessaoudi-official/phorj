@@ -57,7 +57,10 @@ mod resolve_patterns;
 mod resolve_stmts;
 mod span_windows;
 mod unit;
+pub mod vfs;
 mod visibility;
+
+use crate::bundle::archive::Listing;
 
 use assemble::*;
 use discovery::{discover_roots, index_packages, SearchRoots};

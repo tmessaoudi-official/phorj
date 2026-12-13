@@ -119,7 +119,10 @@ pub fn help_for(cmd: &str) -> String {
                     phg benchmark --vs-php examples/benchmark/workload.phg\n"
         }
         "build" => {
-            "build — compile to a standalone executable (embeds the program source).\n\n\
+            "build — compile to a standalone executable (embeds the whole application).\n\n\
+                    The entry is loaded like `phg run` loads it: every file it reaches in\n\
+                    `src/` and `vendor/` is checked and packed into the binary, which then needs\n\
+                    none of those files beside it. Paths in its messages start with `app/`.\n\n\
                     The artifact runs on the same VM+JIT as `phg run` (it inherits the building\n\
                     phg's extensions/features). `PHG_NO_JIT=1 ./app` is the byte-identical pure-VM\n\
                     escape hatch — an env var, since the artifact's argv belongs to your program.\n\n\

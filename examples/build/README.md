@@ -1,9 +1,10 @@
 # Standalone executables — `phg build`
 
 `phg build` compiles a program into a **single native executable** that runs on the bytecode VM
-with no Phorj install. The program *source* is embedded in a CRC-guarded, versioned section of the
-output binary (`.phorj` on ELF); at startup the binary detects that section and runs it on the VM —
-a third surface on the parity spine, so it must match `phg run` byte-for-byte.
+with no Phorj install. The build loads the program the way `phg run` does and packs every file it
+reaches into a CRC-guarded, versioned section of the output binary (`.phorj` on ELF); at startup the
+binary detects that section and runs it on the VM — a third surface on the parity spine, so it must
+match `phg run` byte-for-byte.
 
 ```bash
 phg build app.phg                 # -> ./app for the host (x86_64-linux-gnu)
@@ -34,6 +35,26 @@ fib(9) = 34
   (`phg run app.phg`, `phg run --tree-walker app.phg`) like every example here.
 - `tests/build.rs` gates that a built binary's output equals the VM's, so the embedded-source path
   can never silently drift from the VM.
+
+## A project of several files
+
+A project builds the same way, from its entry. The build checks the program exactly as `phg run`
+does (so a warning-as-error such as `E-UNUSED-IMPORT` stops it too), then packs the files the loader
+read: the entry, the `src/` files it reaches, the `vendor/` packages it imports. A file the program
+never reaches is left out. The binary needs none of those files at run time, and does not read a
+project that happens to sit beside it:
+
+```bash
+cd examples/project/withdeps
+phg build src/main.phg -o /tmp/withdeps   # packs src/main.phg and vendor/Acme/Strutil/text.phg
+cd / && /tmp/withdeps                     # == Phorj deps == / vendored offline!
+```
+
+Inside the binary the files live under `app/`, so a fault's trace names `app/src/main.phg`, not
+the folder the build ran in. A file the loader reaches through a symbolic link that leads outside
+the application folder (the parent of `src/` or `vendor/`, else the entry's own folder) is refused
+at build time: the binary would carry a file from somewhere else. `tests/build_project.rs` builds
+every example project, deletes its folder, and checks the binary prints what `phg run` printed.
 
 ## A binary that serves — `--role`
 

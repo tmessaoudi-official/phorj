@@ -21,7 +21,7 @@ pub fn discover_phg(dir: &Path) -> Result<Vec<PathBuf>, String> {
 pub fn load(entry: &Path) -> Result<Unit, String> {
     // Canonicalize so walk-up discovery works from a relative entry path; fall back to the raw path
     // when it does not exist yet (the read below then yields the canonical "cannot read" error).
-    let canon = entry.canonicalize().ok();
+    let canon = vfs::canonicalize(entry);
     let probe: &Path = canon.as_deref().unwrap_or(entry);
     load_unified(probe)
 }
@@ -40,7 +40,7 @@ fn load_unified(entry: &Path) -> Result<Unit, String> {
 /// packages still come from disk. This is what makes editor diagnostics ≡ `phg check` for
 /// multi-file programs.
 pub fn load_with_buffer(entry: &Path, entry_src: &str) -> Result<Unit, String> {
-    let canon = entry.canonicalize().ok();
+    let canon = vfs::canonicalize(entry);
     let probe: &Path = canon.as_deref().unwrap_or(entry);
     load_unified_src(probe, entry_src.to_string())
 }
@@ -193,15 +193,7 @@ fn own_package_root(entry: &Path, package: &[String], roots: &SearchRoots) -> Op
 /// of unrelated scripts must never inhale a nested project's foreign declares) plus everything
 /// under `src/` (the app's own ambient declarations), never under `vendor/`.
 fn collect_unified_decls(roots: &SearchRoots) -> Result<Vec<PathBuf>, String> {
-    let mut out: Vec<PathBuf> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&roots.entry_local) {
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_file() && p.to_string_lossy().ends_with(".d.phg") {
-                out.push(p);
-            }
-        }
-    }
+    let mut out: Vec<PathBuf> = vfs::listing(Listing::LocalDecls, &roots.entry_local)?;
     if let Some(sr) = &roots.src_root {
         out.extend(collect_decl_phg(sr)?);
     }

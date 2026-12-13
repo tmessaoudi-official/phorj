@@ -298,7 +298,8 @@ const FAULTING_WEB: (&str, &str) = (
     "#[Entry(kind: EntryKind.Web)]\n\
 function web(): void {\n\
 \x20   Http.serve(new ServeConfig(port: 0, timeout: 10), function(Request req): Response {\n\
-\x20       int zero = String.length(req.path) - 1;\n\
+\x20       // Process stays used (the header imports it): no arguments, so this adds 0.\n\
+\x20       int zero = String.length(req.path) - 1 + String.length(String.join(Process.arguments(), \"\"));\n\
 \x20       return Response.text(200, \"{10 / zero}\");\n\
 \x20   });\n\
 }\n",
@@ -347,7 +348,10 @@ fn deciding_the_role_does_not_abort_on_deep_nesting() {
     let file = s.0.join("app.phg");
     std::fs::write(
         &file,
-        format!("{HEADER}#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {{ {body} }}\n"),
+        format!(
+            "package Main;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\n\
+             #[Entry(kind: EntryKind.Cli)]\nfunction main(): void {{ {body} }}\n"
+        ),
     )
     .expect("write program");
     let o = build(&file, &s.out(), &[]);

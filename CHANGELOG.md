@@ -6,6 +6,19 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — `phg build` packs the whole project (DEC-746 (1a))
+
+- `phg build <entry>` loads the program the way `phg run` does and packs every file it reaches
+  (the project's `src/` files and the `vendor/` packages it imports) into the binary, which then
+  runs with no project folder beside it. Before, it embedded the one file named, so a project of
+  several files could not be built. Files the program never reaches stay out.
+- The build checks the program exactly as `phg run` does, a one-file program included, so what
+  `phg run` refuses (an unused import, for one) now stops the build too.
+- Inside the binary the files live under `app/`: diagnostics and traces name `app/src/main.phg`.
+  A file reached through a symbolic link that leads outside the application folder refuses the
+  build. Old binaries (a single embedded source) still run.
+- The picks are PENDING as DEC-751; a project binary on Windows is still owed.
+
 ### Changed — `phg build` refuses a program with no entry (DEC-746 (2a))
 
 - A program that declares no `#[Entry]` is refused with `E-BUILD-NO-ENTRY` (exit 1, nothing
