@@ -196,6 +196,12 @@ pub(crate) fn build_stub(target: &str) -> Result<std::path::PathBuf, String> {
     if cached.is_file() && stub_cache::verified_hit(&cached, pinned) {
         return Ok(cached);
     }
+    // One refill per target at a time; a run that waited finds the stub the holder published.
+    let target_dir = cached.parent().ok_or("cache path has no parent")?;
+    let _held = stub_cache::target_lock(target_dir)?;
+    if cached.is_file() && stub_cache::verified_hit(&cached, pinned) {
+        return Ok(cached);
+    }
     if checkout {
         build_stub_local(target, &cached)
     } else {

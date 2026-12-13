@@ -86,6 +86,19 @@ pub(crate) fn verified_hit(stub: &Path, pinned: Option<&str>) -> bool {
     }
 }
 
+/// Hold the per-target stub lock (`<dir>/.lock`) until the returned file is dropped. `build_stub` takes it
+/// around its cache check and refill, so two `phg build --target` runs for one target never run
+/// `cargo-zigbuild` (or a download) at once: the second waits, then finds the stub the first
+/// published. `File::lock` is an advisory `flock()`/`LockFileEx` lock, released when the file closes.
+pub(crate) fn target_lock(dir: &Path) -> Result<std::fs::File, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create cache dir: {e}"))?;
+    let file = std::fs::File::create(dir.join(".lock"))
+        .map_err(|e| format!("cannot open the stub lock: {e}"))?;
+    file.lock()
+        .map_err(|e| format!("cannot take the stub lock: {e}"))?;
+    Ok(file)
+}
+
 /// The `curl` invocation every stub and registry download uses.
 pub(crate) fn curl_https(curl: &str, dest: &Path, url: &str) -> std::process::Command {
     let mut cmd = std::process::Command::new(curl);

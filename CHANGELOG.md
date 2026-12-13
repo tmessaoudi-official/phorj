@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — two `phg build --target` runs for one target no longer race
+
+- Two builds for the same target that both missed the stub cache ran `cargo-zigbuild` at the same
+  time, and zigbuild's own wrapper files collided ("File exists (os error 17)"; CI `gate-php85` on
+  `bf8345b5`, where two Windows cross tests run at once). The stub refill now holds a per-target
+  lock in the cache; a second build waits, then uses the stub the first published
+  (`the_target_lock_admits_one_holder_at_a_time`; a mutant that does not lock is red).
+
 ### Changed — `phg build` packs the whole project (DEC-746 (1a))
 
 - `phg build <entry>` loads the program the way `phg run` does and packs every file it reaches

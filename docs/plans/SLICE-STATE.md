@@ -2,6 +2,8 @@
 
 ## ▶ CURRENT CURSOR (2026-09-07) — **scout is the forcing function. Plan: `docs/plans/2026-09-07-scout-forcing-function.plan.md`** — **⚠ ORDER SUPERSEDED 2026-11-13 by DEC-578: defects first (see the first cursor line and § DEFECT QUEUE below); the scout plan stays queued**
 
+> **▶ 2026-12-13 — G8 PLANNED: `HtmlDocument` (DEC-469, DEC-747 (a), DEC-749 (a)); plan `docs/plans/2026-12-13-html-document.plan.md` (cloud branch `claude/charming-knuth-y9fyvv`).** PHP's `Dom\HTMLDocument` probed on 8.6 and 8.5 under `-n` (scripting off, template contents not counted, `html_entity_decode` is not the tokenizer); the cloud runner needs `php8.x-xml`. Also fixed: two `phg build --target` runs for one target raced in `cargo-zigbuild` (CI `gate-php85` on `bf8345b5`); the stub refill now holds a per-target lock. Next: G8 step A (crates, policy).
+
 > **▶ 2026-12-13 — DEC-746 (1a) BUILT: `phg build` packs the whole project (cloud branch `claude/charming-knuth-y9fyvv`; evidence `7b15043f`).** The loader reads the disk through one seam (`src/loader/vfs.rs`); the build records what `phg run` would read and packs it; the binary replays it under `app/`. Every example project builds and runs with its folder deleted (`tests/build_project.rs`). Picks RULED as built (DEC-751); Windows OWED. Closing check-in 2026-12-13: DEC-748, DEC-749 (a), DEC-750, DEC-751 RULED. Next: G8, `HtmlDocument.parse(page).text()` (DEC-747, DEC-749 (a)).
 
 > **▶ 2026-12-13 — DEC-746 (2a) BUILT: `phg build` refuses a program with no entry (`E-BUILD-NO-ENTRY`; cloud branch `claude/charming-knuth-y9fyvv`).** Next: DEC-746 (1a), the whole project in one binary.

@@ -155,3 +155,39 @@ fn a_target_symlinked_into_another_checkout_is_not_a_checkout() {
     let _ = std::fs::remove_dir_all(&fake);
     let _ = std::fs::remove_dir_all(&real);
 }
+
+/// Two `phg build --target` runs for one target used to run `cargo-zigbuild` at the same time, and
+/// zigbuild's own wrapper files raced (CI, `bf8345b5`: "File exists (os error 17)"). The per-target
+/// lock lets one holder in at a time; the other waits, then finds the stub published.
+#[test]
+fn the_target_lock_admits_one_holder_at_a_time() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let dir = scratch("lock");
+    let inside = Arc::new(AtomicUsize::new(0));
+    let overlaps = Arc::new(AtomicUsize::new(0));
+    let workers: Vec<_> = (0..4)
+        .map(|_| {
+            let (dir, inside, overlaps) = (dir.clone(), inside.clone(), overlaps.clone());
+            std::thread::spawn(move || {
+                for _ in 0..5 {
+                    let _held = target_lock(&dir).expect("lock");
+                    if inside.fetch_add(1, Ordering::SeqCst) != 0 {
+                        overlaps.fetch_add(1, Ordering::SeqCst);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    inside.fetch_sub(1, Ordering::SeqCst);
+                }
+            })
+        })
+        .collect();
+    for w in workers {
+        w.join().unwrap();
+    }
+    assert_eq!(
+        overlaps.load(Ordering::SeqCst),
+        0,
+        "two holders were inside at once"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
