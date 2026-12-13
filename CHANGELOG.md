@@ -31,6 +31,17 @@ is unit-tested on Linux; the Windows read of `PATHEXT` and a real `cmd` lookup r
 its Windows branch runs on no CI. An unset `PATHEXT` still tries the exact name only, and a name
 holding `\` is still looked up off unix: both are open (DEC-741).
 
+### Fixed — `match` patterns name types across packages; `phg lift` keeps an enum case's enum
+A pattern's type names are now resolved like every other type reference of the file: a qualified variant
+`Tenure.Lease()`, a type pattern `Box b` and a struct pattern `Box { size }` work in a library package and through
+an import. Before, outside a single-file `Main` they were refused (`E-VARIANT-QUALIFIER`, "must name a class").
+Example: `examples/project/patterns-across-packages/`.
+`phg lift` writes a PHP enum case as a qualified construction, `Tenure::PLAI` as `new Tenure.PLAI()`, and keeps the
+enum in a `match` arm (`Tenure.PLAI() =>`). The arm used to print bare, so `B::X` matched `A`'s `X` when two enums
+share a case name (the draft printed `wrong` where PHP printed `right`), and a bare `new X()` was ambiguous. A PHP
+file with an enum case named like one of its classes is now refused by the lift, naming both, since Phorj refuses
+that pair in one package. Tests in `src/lift/lifter_tests_enums.rs`, `tests/lift_roundtrip.rs`.
+
 ### Fixed — a class and an enum variant of one package may not share a name (DEC-737)
 `class Point { … }` beside `enum Shape { Point(int n), Dot() }` is now `E-VARIANT-AMBIGUOUS`, one diagnostic at the
 variant. A bare `new Point(…)` used to build the variant in `Main`, a type error when the class was meant and a silent
