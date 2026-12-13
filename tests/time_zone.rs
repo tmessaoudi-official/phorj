@@ -279,9 +279,9 @@ fn a_tz_naming_no_file_is_a_rule_and_an_empty_tz_is_utc() {
         &lines(PARIS_RULE),
     );
     agree_with_env("empty", &src, &[("TZ", "")], &lines(UTC));
-    // DEC-727: a bare `UTC`, `GMT` or `UCT` naming no zone file (a slim image with no tzdata) is UTC,
-    // as glibc and Python read it.
-    for name in ["UTC", "GMT", "UCT", ":UTC"] {
+    // DEC-727: a bare `UTC`, `GMT` or `UCT`, or its `Etc/` name (DEC-732), naming no zone file (a slim
+    // image with no tzdata) is UTC, as glibc and Python read it.
+    for name in ["UTC", "GMT", "UCT", ":UTC", "Etc/UTC", "Etc/GMT", "Etc/UCT"] {
         agree_with_env(
             "bare-utc",
             &src,
@@ -321,7 +321,7 @@ fn a_zone_it_cannot_read_throws_zone_error() {
     let empty = empty.to_str().unwrap();
     // DEC-723: neither a file nor a rule. Only the exact bare names `UTC`, `GMT` and `UCT` read as
     // UTC (DEC-727); `utc` is still an error, and `EST5EDT` with no rule too (glibc applies a US rule).
-    for name in ["Nowhere/Zone", "utc", "EST5EDT"] {
+    for name in ["Nowhere/Zone", "utc", "EST5EDT", "Etc/Zulu"] {
         agree_with_env(
             "noname",
             &src,
