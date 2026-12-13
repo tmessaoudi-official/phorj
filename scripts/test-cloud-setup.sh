@@ -102,8 +102,9 @@ case "$url" in
   *) exit 22 ;;
 esac
 EOF
-# fake apt-get: records. `install` of php<X.Y>-cli puts a fake php<X.Y> with bcmath where the hook will find it (the
-# oracle's, CS_ORACLE, without bcmath when CS_NO_BCMATH=1); `install` of gnupg links the real gpg in when CS_GPG names
+# fake apt-get: records. `install` of php<X.Y>-cli puts a fake php<X.Y> with bcmath where the hook will find it, and
+# dom when the same call installs php<X.Y>-xml (the oracle's, CS_ORACLE, without bcmath when CS_NO_BCMATH=1, without
+# dom when CS_NO_DOM=1); `install` of gnupg links the real gpg in when CS_GPG names
 # it; CS_APT_FAIL=1 makes every install fail, CS_FLOOR_FAIL=1 only the floor's (CS_FLOOR) own apt call.
 cat >"$FAKE/apt-get" <<'EOF'
 #!/bin/bash
@@ -115,8 +116,10 @@ echo "apt-get $*" >>"$CS_CALLS"
 for a in "$@"; do
   [[ "$a" =~ ^php([0-9]+\.[0-9]+)-cli$ ]] || continue
   v="${BASH_REMATCH[1]}"
-  if [[ "$v" == "$CS_ORACLE" && "${CS_NO_BCMATH:-}" == 1 ]]; then printf '#!/bin/sh\n[ "$1" = -m ] && printf "Core\\n"\n' >"$CS_FAKE/php$v"
-  else printf '#!/bin/sh\n[ "$1" = -m ] && printf "Core\\nbcmath\\n"\n' >"$CS_FAKE/php$v"; fi
+  mods="Core\\n"
+  [[ "$v" == "$CS_ORACLE" && "${CS_NO_BCMATH:-}" == 1 ]] || mods="${mods}bcmath\\n"
+  [[ " $* " == *" php$v-xml "* && ! ( "$v" == "$CS_ORACLE" && "${CS_NO_DOM:-}" == 1 ) ]] && mods="${mods}dom\\n"
+  printf '#!/bin/sh\n[ "$1" = -m ] && printf "%s"\n' "$mods" >"$CS_FAKE/php$v"
   chmod +x "$CS_FAKE/php$v"
 done
 EOF
@@ -139,7 +142,7 @@ run() {   # $1 = HOME, $2 = CLAUDE_CODE_REMOTE ("" = unset)
   OUT="$(cd "$TMP/repo" && env -i PATH="$FAKE:${CS_TOOLS:-$TOOLS}" HOME="$1" ${2:+CLAUDE_CODE_REMOTE="$2"} TMPDIR="$TMP/tmp" \
          PHORJ_CLOUD_SETUP_PREFIX="$TMP/p" CS_CALLS="$TMP/calls" CS_FAKE="$FAKE" CS_KEY="${CS_KEY:-$KEY}" \
          CS_NEXTEST="$TMP/nextest.tgz" ${CS_FAIL:+CS_FAIL=1} ${CS_APT_FAIL:+CS_APT_FAIL=1} ${CS_FLOOR_FAIL:+CS_FLOOR_FAIL=1} CS_ORACLE="$OR" CS_FLOOR="$FL" \
-         ${CS_NO_BCMATH:+CS_NO_BCMATH=1} ${CS_NO_YAML:+CS_NO_YAML=1} ${CS_GPG:+CS_GPG="$CS_GPG"} bash "$HOOK" 2>&1)"; RC=$?
+         ${CS_NO_BCMATH:+CS_NO_BCMATH=1} ${CS_NO_DOM:+CS_NO_DOM=1} ${CS_NO_YAML:+CS_NO_YAML=1} ${CS_GPG:+CS_GPG="$CS_GPG"} bash "$HOOK" 2>&1)"; RC=$?
   [[ -d "$TMP/tmp" && -z "$(ls -A "$TMP/tmp")" ]] || LEAKED+=" [${CASE:-?}]"   # fresh() empties it, so check every run
 }
 LEAKED=""
@@ -175,9 +178,9 @@ check "the apt source names the real keyring path and the os-release codename" \
   '[[ "$(cat "$SRC" 2>/dev/null)" == "deb [signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg] https://packages.sury.org/php/ noble main" ]]'
 check "fixture: docker/Dockerfile names an oracle and a different compatibility floor (here $OR and $FL)" \
   '[[ "$OR" =~ ^[0-9]+\.[0-9]+$ && "$FL" =~ ^[0-9]+\.[0-9]+$ && "$OR" != "$FL" ]]'
-check "apt-get update runs, then the oracle's four packages (php$OR) are installed" \
-  'grep -q "^apt-get update" $TMP/calls && grep -qE "^apt-get .*install .*php$ORE-cli php$ORE-bcmath php$ORE-mbstring php$ORE-sqlite3" $TMP/calls'
-check "the oracle php$OR with bcmath is reported present after the install" 'grep -qE "INFO \| php: .*php$ORE.*bcmath" <<<"$OUT"'
+check "apt-get update runs, then the oracle's five packages (php$OR, dom in -xml) are installed" \
+  'grep -q "^apt-get update" $TMP/calls && grep -qE "^apt-get .*install .*php$ORE-cli php$ORE-bcmath php$ORE-mbstring php$ORE-sqlite3 php$ORE-xml" $TMP/calls'
+check "the oracle php$OR with bcmath and dom is reported present after the install" 'grep -qE "INFO \| php: .*php$ORE.*bcmath and dom" <<<"$OUT"'
 check "core.hooksPath = scripts/git-hooks" '[[ "$(hooks_path)" == scripts/git-hooks ]]'
 check "phorj.runner = host (scripts/dk runs on this machine: the host runner, D2)" \
   '[[ "$(git -C "$TMP/repo" config --local --get phorj.runner)" == host ]]'
@@ -240,13 +243,19 @@ fresh; mkdir -p "$TMP/p/usr/share"; : >"$TMP/p/usr/share/keyrings"; run /root tr
 check "the keyring cannot be written: ERROR, no apt source, no PHP install" \
   '[[ $RC -eq 0 && ! -e $SRC ]] && ! php_installed && grep -qE "ERROR \| php: .*keyring" <<<"$OUT"'
 fresh; CS_NO_BCMATH=1 run /root true
-check "the oracle installed without bcmath: ERROR" 'grep -qE "ERROR \| php: .*no bcmath" <<<"$OUT"'
+check "the oracle installed without bcmath: ERROR" 'grep -qE "ERROR \| php: .*lacks bcmath or dom" <<<"$OUT"'
+fresh; CS_NO_DOM=1 run /root true
+check "the oracle installed without dom: ERROR" 'grep -qE "ERROR \| php: .*lacks bcmath or dom" <<<"$OUT"'
+# An environment cached before dom joined the set (php<oracle> with bcmath only) installs again instead of "present".
+fresh; printf '#!/bin/sh\n[ "$1" = -m ] && printf "Core\\nbcmath\\n"\n' >"$FAKE/php$OR"; chmod +x "$FAKE/php$OR"; run /root true
+check "a cached oracle with bcmath but no dom is installed again (php$OR-xml asked), then reported present" \
+  'grep -qE "^apt-get .*install .*php$ORE-xml" $TMP/calls && ! grep -q "already present" <<<"$OUT" && grep -qE "INFO \| php: .*bcmath and dom installed" <<<"$OUT"'
 
 # ── 6c. The compatibility floor (DEC-592: FLOOR_PHP_MINOR, `scripts/dk --php <floor>`) and the forward PHP (B2) ──
 FLE="${FL//./\\.}"
 fresh; run /root true
-check "the floor gets the oracle's package set (cli, bcmath, mbstring, sqlite3), in an apt call of its own" \
-  'l="$(grep -E "^apt-get .*install .*php$FLE-cli" $TMP/calls)"; n=0; for x in bcmath mbstring sqlite3; do grep -q "php$FL-$x" <<<"$l" && n=$((n + 1)); done; [[ $n == 3 ]] && ! grep -q "php$ORE-cli" <<<"$l"'
+check "the floor gets the oracle's package set (cli, bcmath, mbstring, sqlite3, xml), in an apt call of its own" \
+  'l="$(grep -E "^apt-get .*install .*php$FLE-cli" $TMP/calls)"; n=0; for x in bcmath mbstring sqlite3 xml; do grep -q "php$FL-$x" <<<"$l" && n=$((n + 1)); done; [[ $n == 4 ]] && ! grep -q "php$ORE-cli" <<<"$l"'
 check "the floor PHP is reported present (INFO php-floor)" 'grep -qE "INFO \| php-floor: .*php$FLE.*bcmath" <<<"$OUT"'
 if [[ "$FWD" == "$OR" ]]; then
   check "the forward minor is the oracle's own ($FWD): INFO, and no apt call of its own" \

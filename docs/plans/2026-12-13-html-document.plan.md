@@ -74,7 +74,7 @@ What would redirect me: a ruling that the PHP leg is excluded (Invariant 14 ladd
   mitigation and the bench is the check.
 
 ## Picks to record PENDING (Invariant 15) when built
-Recorded 2026-12-13 as DEC-752, with the `dom` extension tier (UNIFIED-SPEC § The tiers) and the 17 crates new to `Cargo.lock`.
+Recorded 2026-12-13 as DEC-752, with the `dom` extension tier (UNIFIED-SPEC § The tiers), the four MPL-2.0 crates and the 21 new lock entries (12 for `html5ever`, 9 for `selectors`). Build order: `html5ever` first, `selectors` last.
 1. The node type's name `HtmlNode`; elements only (no text-node values).
 2. An invalid selector faults (vs a typed error the caller must `try`).
 3. Feature `html` in the default build.

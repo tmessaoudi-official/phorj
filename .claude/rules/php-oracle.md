@@ -31,6 +31,15 @@ images, measured 2026-11-19): the old split between PHP 8.5's bundled 10.44 loca
 CI (DEC-522: `{,n}`) is gone, and a `preg_*` pin now holds wherever the gate holds. The non-gating `oracle-nightly`
 (8.7-dev, no official image) is the one job still on `setup-php`.
 
+**`dom` is the oracle's second extension (2026-12-13, G8):** the HTML parse surface (DEC-469) transpiles to
+`Dom\HTMLDocument`. The official images compile dom in [Inferred: PHP's configure enables it by default and the
+images do not disable it; CI's run of the test below confirms it]; sury's packages ship it shared in `php<minor>-xml`,
+and setup-php loads it from an ini, so `php -n` drops it there. The three `php -n` harnesses (`tests/differential.rs`,
+`tests/conformance.rs`, `tests/lift_roundtrip.rs`) probe bcmath and dom and name each one not compiled in;
+`.claude/cloud-setup.sh` installs `php<minor>-xml` for the oracle and the floor. The guard is
+`the_hermetic_oracle_carries_bcmath_and_dom`. `scripts/toolchain.env` still checks bcmath only, so a host php without
+dom resolves and then fails that test loudly. Whether the emitted PHP guards `dom` is PENDING (DEC-752).
+
 `scripts/toolchain.env` stays as the HOST-runner resolver (claude.ai cloud sessions, `git config phorj.runner host`):
 it capability-checks an inherited `PHORJ_PHP` (bcmath, probed with a DRAINING pipe: `grep -q` closes the pipe early,
 php dies with SIGPIPE, and under `pipefail` a valid oracle is rejected ~13% of the time — measured, DEC-456), then

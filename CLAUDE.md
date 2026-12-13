@@ -73,7 +73,7 @@ stay in `.claude/agents/`.
   | command | runs | replaces |
   |---|---|---|
   | `scripts/dk cargo …` | the pinned Rust, cargo-nextest, llvm-objcopy, zig + cargo-zigbuild | host `/stack/tools/cargo` |
-  | `scripts/dk php -n …` | PHP 8.6 + bcmath, the oracle (`PHORJ_PHP` is set in the image) | phpbrew `php-8.5.*` via `scripts/toolchain.env` |
+  | `scripts/dk php -n …` | PHP 8.6 + bcmath + dom, the oracle (`PHORJ_PHP` is set in the image) | phpbrew `php-8.5.*` via `scripts/toolchain.env` |
   | `scripts/dk --php 8.5 …` | the same image on PHP 8.5, the compatibility floor (CI's `gate-php85`) | host php 8.5 |
   | `scripts/dk wasm-pack …` / `node …` / `npm …` | the playground and the VS Code extension | host node, wasm-pack |
   | `scripts/dk` | a shell in the toolchain | — |
@@ -171,7 +171,7 @@ is green. Limits:
   and its Stop hook's "Unverified … `--reset-author`" advice is wrong here. **Setup (DEC-577):** the
   developer's global kit `claude-code-setup` (a second repository of the environment, its
   `cloud/setup.sh` pasted as the setup script) installs `~/.claude` and runs this repo's
-  `.claude/cloud-setup.sh` as root: gpg and PyYAML when absent, the oracle PHP (8.6) and the floor (8.5) + bcmath from `packages.sury.org`
+  `.claude/cloud-setup.sh` as root: gpg and PyYAML when absent, the oracle PHP (8.6) and the floor (8.5) + bcmath and dom (`php<minor>-xml`) from `packages.sury.org`
   (key fingerprint checked), `cargo-nextest`, and `core.hooksPath scripts/git-hooks`, so pre-commit and the
   FULL pre-push gate run here as on the PC. pre-push stays fail-closed: when `/tmp/ccs-setup.log` shows the
   PHP step skipped or a prereq still missing, every push is refused; report that to the developer, never
