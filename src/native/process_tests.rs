@@ -53,7 +53,7 @@ fn every_other_native_is_pure() {
         // `Core.Native.Mail` is whole-module impure (DEC-223): network/filesystem mail delivery — any
         // importing program is quarantined. Only compiled under `--features mail`.
         "Core.Native.Mail",
-        // `Core.Native.HttpClient` is whole-module impure (W3-2): live network I/O. `--features http-client`.
+        // `Core.Native.HttpClient` is whole-module impure (W3-2): live network I/O. Default `http-client` feature.
         "Core.Native.HttpClient",
         // `Core.Native.FileSystem` is whole-module impure (W3): ambient filesystem state.
         "Core.Native.FileSystem",

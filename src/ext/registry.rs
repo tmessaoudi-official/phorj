@@ -143,6 +143,15 @@ pub const EXTENSIONS: &[Extension] = &[
         migrated: true,
     },
     Extension {
+        name: "http-client",
+        feature: "http-client",
+        enabled: cfg!(feature = "http-client"),
+        tier: Tier::Default,
+        modules: &["Core.HttpClientModule", "Core.Native.HttpClient"],
+        summary: "outbound HTTP(S) client (rustls; same-host redirect hygiene)",
+        migrated: true,
+    },
+    Extension {
         name: "ini",
         feature: "ini",
         enabled: cfg!(feature = "ini"),
@@ -253,15 +262,6 @@ pub const EXTENSIONS: &[Extension] = &[
         modules: &[],
         summary: "PostgreSQL driver for the database extension",
         migrated: false,
-    },
-    Extension {
-        name: "http-client",
-        feature: "http-client",
-        enabled: cfg!(feature = "http-client"),
-        tier: Tier::OptIn,
-        modules: &["Core.HttpClientModule", "Core.Native.HttpClient"],
-        summary: "outbound HTTP(S) client (rustls; same-host redirect hygiene)",
-        migrated: true,
     },
     Extension {
         name: "mail",

@@ -18,10 +18,10 @@
 // `src/ext/http_client/natives.rs`; can't be a deterministic runnable example (needs two live origins).
 //
 // ── RUNNING THIS EXAMPLE ─────────────────────────────────────────────────────────────────────────
-// Needs `--features http-client` and LIVE network, so it is a hand-runnable reference (quarantined
-// from every automatic gate — live I/O is never byte-identity-gated):
+// Needs LIVE network, so it is a hand-runnable reference (quarantined from every automatic gate —
+// live I/O is never byte-identity-gated). The client is in the default build (DEC-745):
 //
-//     cargo build --release --features http-client
+//     cargo build --release
 //     target/release/phg run examples/http-client/fetch.phg
 //
 // The deterministic coverage lives in `src/ext/http_client/natives.rs` (URL/chunked/redirect/timeout

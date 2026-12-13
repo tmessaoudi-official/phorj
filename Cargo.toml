@@ -67,6 +67,7 @@ default = [
   "cryptography", "regex", "signals", "green", "jit", "database", "unicode",
   "ini", "csv", "encoding",
   "json", "uri", "path", "hash", "decimal", "test", "debug", "session",
+  "http-client",
 ]
 # DEC-273 pilot extension (`src/ext/ini/`): Core.Ini config parsing. No deps — the flag gates
 # build inclusion only (Default tier, batteries-included).
@@ -138,13 +139,14 @@ mail = ["dep:lettre"]
 # TcpStream with `rustls` for https (the TLS domain admitted 2026-07-03 EXPLICITLY to gate this
 # client) + `webpki-roots` (Mozilla trust anchors, no OS cert dependency). Native-only
 # (`E-TRANSPILE-HTTPCLIENT` — live network I/O has no byte-identity mapping; a curl-mapping may
-# lift this later, recorded). Non-default, non-wasm, spine-quarantined.
+# lift this later, recorded). A DEFAULT feature since 2026-12-13 (DEC-745: the released `phg` fetches over
+# HTTPS out of the box); off for wasm (the playground builds with `default-features = false`), spine-quarantined.
 http-client = ["dep:rustls", "dep:webpki-roots"]
 # DEC-331 D7 (S3.5): INBOUND TLS for `phg serve` — terminating TLS only. Adds NO crate: `rustls`
 # 0.23 has no client/server feature split, so `ServerConfig`/`ServerConnection`/`StreamOwned` are
-# already reachable with the feature set `http-client` selects. Off by default because a server that
-# links TLS it never uses is a needless attack surface, and because `phg serve`'s default posture is
-# a loopback dev server. Native-only (it inherits `E-TRANSPILE-SERVE` — Invariant 14 tier 2; PHP's
+# already reachable with the feature set `http-client` selects. Off by default: rustls is linked by
+# the default build since DEC-745 (for the client), but a server that terminates TLS it was never
+# asked to is a needless attack surface, and `phg serve`'s default posture is a loopback dev server. Native-only (it inherits `E-TRANSPILE-SERVE` — Invariant 14 tier 2; PHP's
 # built-in server has no TLS at all and there is no faithful mapping to downgrade to).
 http-server-tls = ["dep:rustls"]
 # Convenience: every admitted SQL driver at once.

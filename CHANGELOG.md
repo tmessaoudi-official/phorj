@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — the HTTPS client is in the default build (G12, DEC-745)
+
+- `http-client` is now a default feature, so a released `phg` can `import Core.HttpClientModule` with
+  no rebuild; `--no-default-features` still leaves it out, and the playground stays without it. The
+  default build links 12 crates instead of 10 (`rustls` and `webpki-roots`, with `ring` beneath them),
+  and the release binary grows by about 2 MB (24.4 MB to 26.4 MB on Linux x86-64). Inbound TLS for
+  `phg serve` (`http-server-tls`) stays opt-in.
+
 ### Added — paths for a program that keeps its data in files (G11, DEC-742..744)
 
 - `FileSystem.realPath(path)` resolves every link and every `.`/`..` against the disk; the file must

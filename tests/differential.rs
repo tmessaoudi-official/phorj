@@ -2324,8 +2324,8 @@ fn uses_unavailable_gated_module(src: &str) -> bool {
 /// skip set cannot see), and the skipped set must equal an explicit expected list in BOTH directions
 /// (an unexpected skip = a gate quietly stopped covering a file; an expected file that now runs = a
 /// stale list). EVERY bucket is matched, the feature-gated one included — a file that is feature-gated
-/// under the default features and impure under `--all-features` (`http-client/fetch.phg`) is simply
-/// listed once, and in a build where no module is gated (`--all-features`, the pre-push tier) `finish`
+/// in one build and impure in another (`http-client/fetch.phg` before DEC-745 made the client a default
+/// feature) is simply listed once, and in a build where no module is gated (`--all-features`, the pre-push tier) `finish`
 /// additionally requires the feature-gated bucket to be EMPTY. (A first version exempted that bucket
 /// from the match; a 6C review showed that left a wrongly-gated running example four files of silent
 /// headroom under the floor.)
@@ -2387,8 +2387,8 @@ impl CorpusTally {
             );
         }
         // Every skipped file, whatever the bucket, must be expected — and every expected file must
-        // have been skipped for SOME reason (`http-client/fetch.phg` is feature-gated under the default
-        // features and impure — network — under `--all-features`; one entry covers both).
+        // have been skipped for SOME reason (`http-client/fetch.phg` is impure — network — wherever
+        // the client is built, and feature-gated in a build without it; one entry covers both).
         let all_skipped: BTreeSet<&str> = self
             .skipped
             .values()
@@ -2444,7 +2444,8 @@ const INTERP_VM_EXPECTED_SKIPS: &[&str] = &[
     // untested: `sleep_is_byte_identical_and_free_under_a_frozen_clock_on_every_leg` below
     // replaces the corpus coverage this skip removes.
     "examples/guide/sleep.phg",
-    // Feature-gated under the default features; impure (network) once `http-client` is on.
+    // Impure (network) wherever `http-client` is built (a default feature since DEC-745);
+    // feature-gated in a build without it.
     "examples/http-client/fetch.phg",
     "examples/process/args-env.phg",
     "examples/process/main-args.phg",
@@ -3997,8 +3998,8 @@ fn all_examples_transpile_and_match_php() {
             continue;
         }
         // Same feature-gate skip as the interp ≡ VM gate. Before K4 this gate had none, so under the
-        // default features `http-client/fetch.phg` failed `E-EXTENSION-DISABLED` here and vanished
-        // into a silent "non-runnable" `continue` — the one file that arm ever caught.
+        // default features of the time `http-client/fetch.phg` failed `E-EXTENSION-DISABLED` here and
+        // vanished into a silent "non-runnable" `continue` — the one file that arm ever caught.
         if uses_unavailable_gated_module(&src) {
             tally.skip(FEATURE_GATED, path);
             continue;
