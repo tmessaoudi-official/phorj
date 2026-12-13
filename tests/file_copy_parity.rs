@@ -200,3 +200,61 @@ fn every_file_mutator_faults_on_every_leg_when_the_os_call_fails() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// `std::fs::copy` gives the source's mode only to a REGULAR target (it leaves `/dev/null` alone,
+/// strace 2026-12-12); the PHP twins `chmod`ed any target. A FIFO stands in for a device node: its
+/// mode must not move, and the reader gets the bytes.
+#[cfg(unix)]
+#[test]
+fn a_copy_leaves_the_mode_of_a_target_that_is_not_a_regular_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let cases = [
+        (
+            "fs",
+            "import Core.FileSystemModule;\nimport Core.FileSystemModule.FileSystem;\nimport Core.FileSystemModule.FileSystemError;",
+            "try { FileSystem.copy(\"{r}/secret.toml\", \"{r}/pipe\"); Output.printLine(\"copied\"); } catch (FileSystemError e) { Output.printLine(\"failed\"); }",
+        ),
+        (
+            "file",
+            "import Core.File;",
+            "int n = File.copy(\"{r}/secret.toml\", \"{r}/pipe\"); Output.printLine(\"copied\");",
+        ),
+    ];
+    let php = php_bin();
+    for (name, imports, body) in cases {
+        for leg in ["tree", "vm", "php"] {
+            if leg == "php" && php.is_none() {
+                continue;
+            }
+            let root = scratch(&format!("fifo-{name}-{leg}"));
+            let src_file = root.join("secret.toml");
+            std::fs::write(&src_file, "token = 1\n").unwrap();
+            std::fs::set_permissions(&src_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let pipe = root.join("pipe");
+            let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+            assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+            std::fs::set_permissions(&pipe, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let reader_path = pipe.clone();
+            let reader = std::thread::spawn(move || std::fs::read_to_string(reader_path).unwrap());
+            let r = root.to_str().unwrap();
+            let src = program(imports, &body.replace("{r}", r));
+            let out = match leg {
+                "tree" => cmd_treewalk(&src).expect("runs on the tree-walker"),
+                "vm" => cmd_run(&src).expect("runs on the VM"),
+                _ => run_php(php.as_deref().unwrap(), &src, &format!("fifo-{name}")).1,
+            };
+            assert_eq!(out, "copied\n", "{name} on {leg}");
+            assert_eq!(
+                reader.join().unwrap(),
+                "token = 1\n",
+                "{name} on {leg}: the bytes"
+            );
+            let mode = std::fs::metadata(&pipe).unwrap().permissions().mode() & 0o7777;
+            assert_eq!(
+                mode, 0o644,
+                "{name} on {leg}: a FIFO target keeps its own mode"
+            );
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+}
