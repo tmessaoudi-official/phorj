@@ -98,9 +98,11 @@ fn a_removed_working_directory_faults_on_every_leg() {
     if let Some(php) = php_bin() {
         let file = src_dir.join("prog.php");
         std::fs::write(&file, cmd_transpile(PROGRAM).expect("transpiles")).unwrap();
-        // The shell enters the folder, removes it and only then starts php in it.
+        // The shell enters the folder, removes it and only then starts php in it. Errors go to
+        // stderr, as in the differential: CI's image PHP has no php.ini and would print the
+        // uncaught fault on stdout.
         let script = format!(
-            "mkdir -p '{d}' && cd '{d}' && rmdir '{d}' && exec '{php}' '{f}'",
+            "mkdir -p '{d}' && cd '{d}' && rmdir '{d}' && exec '{php}' -d display_errors=stderr '{f}'",
             d = gone.display(),
             f = file.display()
         );
