@@ -26,6 +26,8 @@ pub(crate) mod error_prelude;
 mod file;
 mod fs;
 mod fs_bodies;
+mod fs_durable;
+mod fs_durable_table;
 mod fs_for_each_line;
 mod fs_lines;
 mod fs_lock;

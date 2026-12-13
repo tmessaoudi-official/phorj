@@ -75,6 +75,7 @@ pub(super) fn extend_module_natives(registry: &mut Vec<NativeFn>) {
     #[cfg(feature = "http-client")]
     registry.extend(crate::ext::http_client::http_client_natives());
     registry.extend(super::fs::fs_natives());
+    registry.extend(super::fs_durable_table::fs_durable_natives());
     #[cfg(feature = "session")]
     registry.extend(crate::ext::session::session_natives());
     registry.extend(super::input::input_natives());

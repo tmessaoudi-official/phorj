@@ -6,11 +6,11 @@ name: CI
 # FAILS (never silently skips) if transpiled PHP diverges from the interpreter/VM. The
 # `cross-build` job exercises `phg build --target` parity across the four Phase-2 cross targets.
 #
-# Every job but two runs in the toolchain image docker/Dockerfile defines, the one every local gate and git hook runs
+# Every job but three runs in the toolchain image docker/Dockerfile defines, the one every local gate and git hook runs
 # in (docs/plans/2026-11-19-dockerize.plan.md): one PHP build, one PCRE2, one Rust, so a local green and a CI green
 # mean the same thing. `.github/actions/phorj-image` builds it from the Actions layer cache; each step is
-# `scripts/dk <command>`. The two exceptions: `unsafe-island` (a grep, no toolchain) and `oracle-nightly` (PHP 8.7-dev
-# has no official image; non-gating).
+# `scripts/dk <command>`. The three exceptions: `unsafe-island` (a grep, no toolchain), `oracle-nightly` (PHP 8.7-dev
+# has no official image; non-gating) and `fs-windows` (a Windows runner, DEC-710).
 
 # `ccr-*`, `claude/**` and `cloud/**` are cloud-session branches (DEC-569, DEC-577): cloud work never
 # lands on master, so CI runs the gate on them on GitHub's runners, independently of the cloud box (whose
@@ -136,6 +136,37 @@ jobs:
       # mapping key ("mapping values are not allowed here"). Runs ONLY the src/jit/ lib tests.
       - name: "cargo test — JIT lib tests"
         run: "scripts/dk cargo test -p phorj --features jit --lib jit::"
+
+  fs-windows:
+    # DEC-710: the durable file verbs (R3, DEC-711..718) on a real Windows file system — rename over an
+    # existing file, the never-partial createNew, the append cut-back, the process lock (LockFileEx,
+    # mandatory there) and the scoped locks it guards. No toolchain image on Windows, so this job uses
+    # the runner's rustup with rust-toolchain.toml's pin, and no PHP (the PHP legs run in `gate`).
+    # --cap-lints=warn as in release.yml: a platform-only lint elsewhere must not hide these results.
+    # The last step fails when ZERO tests ran: most of tests/fs_durable.rs is cfg(unix), and a job
+    # that passes by running nothing is the false green this project keeps guarding against.
+    name: fs-windows (durable file verbs on Windows)
+    runs-on: windows-latest
+    env:
+      PHORJ_SKIP_PHP: "1"
+      RUSTFLAGS: "--cap-lints=warn"
+    steps:
+      - uses: actions/checkout@v7
+      - name: cargo test — durable file verbs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --test fs_durable 2>&1 | tee fs-int.log
+          cargo test --lib -- native::fs_durable native::fs_lock 2>&1 | tee fs-lib.log
+      - name: More than zero tests ran
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in fs-int.log fs-lib.log; do
+            n=$(sed -n 's/^test result: ok\. \([0-9]*\) passed.*/\1/p' "$f" | awk '{s+=$1} END {print s+0}')
+            echo "$f: $n passed"
+            if [ "$n" -eq 0 ]; then echo "fs-windows: FAIL — $f ran zero tests" >&2; exit 1; fi
+          done
 
   gate-php85:
     # The same test run on PHP 8.5, GATING: 8.6 is the oracle (the `gate` job) since 2026-12-03, and the transpiled

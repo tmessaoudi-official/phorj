@@ -274,7 +274,10 @@ fn prelude_statics_surface_in_member_completion_without_an_lsp_edit() {
         None,
         &std::collections::HashMap::new(),
     ));
-    for want in ["withLock", "tryWithLock", "lines", "forEachLine"] {
+    // R3 (DEC-652, DEC-711..718): the durable verbs surface with no LSP-side edit too.
+    let wanted = "withLock tryWithLock lines forEachLine writeAtomic createNew createNewBytes \
+                  appendDurable linkInfo lockForProcess";
+    for want in wanted.split_whitespace() {
         assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
     }
     // `acquireLock` is `private` — an internal `using` subject, not user-facing surface. Offering it

@@ -50,6 +50,11 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   Edges ruled 2026-12-12 from the Python code (DEC-711..718): backups by copy through `createNew` (never partial)
   and `createNewBytes`, no mode-0 placeholder; `writeAtomic` keeps the old mode and never creates a folder; `FileSystemNotSyncedError` when only the folder fsync failed; a repeat `lockForProcess` returns
   true and `withLock` on its path throws; `appendDurable` (append + fsync, or cut back) joins the row; `lockForProcess` transpiles, the php-fpm process model disclosed.
+  BUILT 2026-12-12: `src/native/fs_durable.rs` (+ `fs_durable_table.rs`), `src/transpile/fs_durable_php.rs`, `examples/fs/durable.phg`,
+  `tests/fs_durable.rs` (9 tests, all three legs; a PHP `flock` holder and a second `phg` process exclude each other
+  both ways), CI job `fs-windows` (DEC-710; its first run is on the push). Not executed on the PHP leg: the NotSynced
+  and cut-back branches (unit-tested natively). Found on the way: PHP's `fopen(…, 'x')` follows a dangling symlink
+  (fixed on the PHP leg); `FileSystem.copy` keeps the source mode natively but not in PHP (defect FS-COPY-MODE).
 - **R9** TOML parse and render (DEC-709): a hand-written config file read, changed and written back keeps its
   comments and key order [acceptance to be confirmed when the row starts, with the crate-or-parser question].
 - **R4** Document the share-nothing answer to G4 in the serve docs, with a synthetic example: each worker keeps its

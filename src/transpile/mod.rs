@@ -21,6 +21,7 @@ mod escapes;
 mod expr;
 mod field_inits;
 mod fold_php;
+mod fs_durable_php;
 mod fs_php;
 mod functions;
 mod gates;

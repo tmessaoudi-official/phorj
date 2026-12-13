@@ -31,8 +31,8 @@ import Core.Runtime.EntryKind;
 //
 // [Unverified on Windows] Verified on Linux only, where `/proc/locks` shows `FLOCK ADVISORY` and a
 // Rust holder and a PHP `flock()` holder block each other in both directions. Windows is a shipped
-// target, its lock semantics may be MANDATORY rather than advisory, and there is no Windows CI — so
-// treat the cross-platform behaviour as unverified.
+// target, its lock semantics may be MANDATORY rather than advisory, and Windows CI (`fs-windows`, DEC-710)
+// runs no second holder — so treat the cross-process behaviour there as unverified.
 // CONCURRENCY-SAFETY OF THIS EXAMPLE ITSELF (worth reading — it is the feature eating its own cooking).
 // The repo's test corpus runs every example CONCURRENTLY (`tests/format.rs` fans the corpus across
 // cores while `tests/differential.rs` runs it too), and phorj has no per-process unique-path source, so

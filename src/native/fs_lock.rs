@@ -20,14 +20,65 @@
 //!
 //! **DISCLOSURE — cross-platform (mandated by the DEC-348 ruling).** Everything verified above was
 //! verified on **Linux**. Windows is a shipped target, its file-lock semantics may be **mandatory**
-//! rather than advisory, and there is **no Windows CI** — so the cross-platform guarantee is
-//! `[Unverified]` and says so in `FEATURES.md`, the prelude, and the example.
+//! rather than advisory, and the Windows CI job (`fs-windows`, DEC-710) runs only single-process lock
+//! tests, never a second holder — so the cross-process guarantee there is `[Unverified]` and says so in `FEATURES.md`, the prelude, and the example.
 
 use super::fs_bodies::{classify, one_path};
 use crate::value::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs::File;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// `lockForProcess` locks (R3, DEC-652/713): held until the process exits, keyed by canonical path.
+/// Process-wide, not thread-local: `phg serve` workers are threads of one process, and each worker's
+/// call must see the others' lock (`true`), never contend with it.
+static PROCESS_LOCKS: Mutex<Vec<(PathBuf, File)>> = Mutex::new(Vec::new());
+
+fn process_locks() -> std::sync::MutexGuard<'static, Vec<(PathBuf, File)>> {
+    // A poisoned table only means another thread panicked while holding it; the Vec is never left
+    // half-updated (one insertion per call), so its contents stay valid.
+    PROCESS_LOCKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `lockForProcess(path)`: a non-blocking exclusive lock kept until the process exits. `true` when
+/// this process holds it (a repeat call included), `false` when another process does.
+pub(super) fn lock_for_process_inner(args: &[Value]) -> Result<Value, String> {
+    const OP: &str = "lockForProcess";
+    let path = one_path(args, OP)?;
+    // Held across check, open, try_lock and insert: two workers racing must both get `true`.
+    let mut held = process_locks();
+    let f = open_for_lock(path).map_err(|e| classify(OP, path, &e))?;
+    let key = std::fs::canonicalize(path).map_err(|e| classify(OP, path, &e))?;
+    if held.iter().any(|(k, _)| *k == key) {
+        return Ok(Value::Bool(true));
+    }
+    match f.try_lock() {
+        Ok(()) => {
+            held.push((key, f));
+            Ok(Value::Bool(true))
+        }
+        Err(std::fs::TryLockError::WouldBlock) => Ok(Value::Bool(false)),
+        Err(std::fs::TryLockError::Error(e)) => Err(classify(OP, path, &e)),
+    }
+}
+
+/// DEC-713: a scoped lock on a path this process holds for its lifetime would contend with the
+/// process's own `flock` (per open file description): `withLock` would wait forever. Refuse it.
+fn refuse_if_held_for_process(op: &str, path: &str) -> Result<(), String> {
+    let Ok(key) = std::fs::canonicalize(path) else {
+        return Ok(()); // no such file yet, so nothing can hold it
+    };
+    if process_locks().iter().any(|(k, _)| *k == key) {
+        return Err(format!(
+            "Core.FileSystemModule.{op}: `{path}`: this process holds it until exit (lockForProcess)"
+        ));
+    }
+    Ok(())
+}
 
 thread_local! {
     /// Live lock tickets → the open `File` whose file description holds the lock. Dropping the
@@ -68,6 +119,7 @@ fn store(f: File) -> i64 {
 /// (the `wrap` convention shared with every other `Core.Native.FileSystem` body).
 pub(super) fn lock_acquire_inner(args: &[Value]) -> Result<Value, String> {
     let path = one_path(args, "withLock")?;
+    refuse_if_held_for_process("withLock", path)?;
     let f = open_for_lock(path).map_err(|e| classify("withLock", path, &e))?;
     f.lock().map_err(|e| classify("withLock", path, &e))?;
     Ok(Value::Int(store(f)))
@@ -81,6 +133,7 @@ pub(super) fn lock_acquire_inner(args: &[Value]) -> Result<Value, String> {
 /// a permissions problem as ordinary contention.
 pub(super) fn lock_try_acquire_inner(args: &[Value]) -> Result<Value, String> {
     let path = one_path(args, "tryWithLock")?;
+    refuse_if_held_for_process("tryWithLock", path)?;
     let f = open_for_lock(path).map_err(|e| classify("tryWithLock", path, &e))?;
     match f.try_lock() {
         Ok(()) => Ok(Value::Int(store(f))),
@@ -196,5 +249,36 @@ mod tests {
             "a contended try must answer 0 (not acquired), not raise an error"
         );
         let _ = std::fs::remove_file(&p);
+    }
+
+    /// DEC-713: without the guard, `withLock` on a path this process holds for its lifetime does not
+    /// fail, it WAITS FOREVER (a second file description contends with the process's own `flock`).
+    /// The scoped call runs on a thread with a deadline, so losing the guard turns red, not a hung gate.
+    #[test]
+    fn scoped_locks_refuse_a_path_held_for_the_process_instead_of_waiting() {
+        let p = tmp("held-for-process");
+        let arg = || vec![Value::Str(p.clone().into())];
+        assert!(matches!(
+            lock_for_process_inner(&arg()),
+            Ok(Value::Bool(true))
+        ));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = p.clone();
+        std::thread::spawn(move || {
+            let r = lock_acquire_inner(&[Value::Str(path.into())]).map(|_| ());
+            let _ = tx.send(r);
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("withLock must refuse at once, not wait on this process's own lock");
+        assert!(
+            got.unwrap_err().contains("lockForProcess"),
+            "withLock names the cause"
+        );
+        let tried = lock_try_acquire_inner(&arg()).map(|_| ());
+        assert!(
+            tried.unwrap_err().contains("lockForProcess"),
+            "tryWithLock names the cause"
+        );
     }
 }
