@@ -97,3 +97,37 @@ fn a_library_class_named_like_an_injected_type_is_its_own() {
     assert_eq!(tree, "\"a/b\"\n3\n");
     assert_eq!(tree, vm, "run and vm must be byte-identical");
 }
+
+#[test]
+fn a_library_type_is_not_the_injected_one_even_beside_the_import() {
+    // The library imports `Core.Json` AND declares its own `JsonOptions`: no clash (the library's
+    // type lives under its package's name), and the native that expects the injected `JsonOptions`
+    // refuses the library's at type-check time instead of taking it in its place.
+    let tmp = TempDir::new();
+    let entry = tmp.write(
+        "src/main.phg",
+        &format!(
+            "{HEAD}import Acme.Opt.Holder;\n\
+             #[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(Holder.enc()); }}\n"
+        ),
+    );
+    tmp.write(
+        "src/Acme/Opt/JsonOptions.phg",
+        "package Acme.Opt;\nclass JsonOptions { constructor(public int depth = 3) {} }\n",
+    );
+    tmp.write(
+        "src/Acme/Opt/Holder.phg",
+        "package Acme.Opt;\nimport Core.Json;\nimport Acme.Opt.JsonOptions;\n\
+         class Holder {\n  static function enc(): string {\n\
+             return Json.stringifyWith(new Json.String(\"a/b\"), new JsonOptions());\n  }\n}\n",
+    );
+    let err = run(&entry).expect_err("the native must refuse the library's own type");
+    assert!(
+        err.contains("`Json.stringifyWith` argument 2 expects `JsonOptions`"),
+        "want the argument type error, got:\n{err}"
+    );
+    assert!(
+        !err.contains("E-DUP-TYPE"),
+        "a library's type clashes with nothing, got:\n{err}"
+    );
+}
