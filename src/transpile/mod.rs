@@ -42,6 +42,7 @@ mod native_gates;
 mod native_order;
 mod op_kind;
 mod parent_calls;
+mod path_php;
 mod process_php;
 mod program_emit;
 mod runtime_php;

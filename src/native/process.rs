@@ -84,6 +84,24 @@ fn env_all(_args: &[Value], _: &mut String) -> Result<Value, String> {
 /// (PROCESS-ARGS-PHP-SCOPE).
 pub const PHP_PROGRAM_ARGS: &str = "array_slice($GLOBALS['argv'] ?? [], 1)";
 
+/// The process's current directory, as the OS names it (DEC-743). A directory that can no longer be
+/// read (removed while the process stands in it) or is not UTF-8 is a fault on every leg; whether it
+/// should be a typed error instead is PENDING (DEC-748).
+fn working_directory(_args: &[Value], _: &mut String) -> Result<Value, String> {
+    let dir = std::env::current_dir().map_err(|e| {
+        format!("Process.workingDirectory: the working directory cannot be read: {e}")
+    })?;
+    dir.into_os_string()
+        .into_string()
+        .map(|s| Value::Str(s.into()))
+        .map_err(|_| "Process.workingDirectory: the working directory is not UTF-8".to_string())
+}
+
+/// The PHP twin of [`working_directory`]: `getcwd()` answers `false` when the directory cannot be read,
+/// and a name that is not UTF-8 is refused as the native leg refuses it.
+const PHP_WORKING_DIRECTORY: &str = "((($__phorj_cwd = getcwd()) !== false && preg_match('//u', $__phorj_cwd)) \
+     ? $__phorj_cwd : throw new \\Exception('Process.workingDirectory: the working directory cannot be read'))";
+
 pub(crate) fn process_natives() -> Vec<NativeFn> {
     vec![
         NativeFn {
@@ -96,6 +114,17 @@ pub(crate) fn process_natives() -> Vec<NativeFn> {
             // PHP: the args after the script name (`$GLOBALS['argv']`, set under the CLI SAPI).
             lift_from: &[],
             php: |_| PHP_PROGRAM_ARGS.to_string(),
+        },
+        NativeFn {
+            module: "Core.Process",
+            name: "workingDirectory",
+            params: vec![],
+            ret: Ty::String,
+            // It reads the process's state, so its answer depends on where the program runs.
+            pure: false,
+            eval: NativeEval::Pure(working_directory),
+            lift_from: &["getcwd"],
+            php: |_| PHP_WORKING_DIRECTORY.to_string(),
         },
         NativeFn {
             module: "Core.Environment",

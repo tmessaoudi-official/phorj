@@ -235,6 +235,10 @@ impl Transpiler {
         if nat.module == "Core.Process" && nat.name == "which" {
             self.gates.uses_proc_which = true;
         }
+        // `Path.normalize` erases to the gated `__phorj_path_normalize` (DEC-743).
+        if nat.module == "Core.Path" && nat.name == "normalize" {
+            self.gates.uses_path_normalize = true;
+        }
         // `String.wordWrap` erases to the gated codepoint `__phorj_wordwrap`.
         if nat.module == "Core.String" && nat.name == "wordWrap" {
             self.gates.uses_wordwrap = true;

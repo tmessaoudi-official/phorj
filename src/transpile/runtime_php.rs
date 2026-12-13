@@ -240,6 +240,7 @@ impl Transpiler {
         self.emit_wordwrap_helper();
         self.emit_proc_run_helper();
         self.emit_proc_which_helper();
+        self.emit_path_normalize_helper();
         if self.gates.uses_dec_of {
             // `Decimal.of(s) -> decimal?`: validate the literal grammar (optional sign, digits with an
             // optional single fractional part — `12`, `12.34`, `.5`; NO exponent/underscore/whitespace)

@@ -79,6 +79,39 @@ fn path_join_str(a: &str, b: &str) -> String {
     format!("{}/{}", a.trim_end_matches('/'), b.trim_start_matches('/'))
 }
 
+/// POSIX `normpath` by the text alone (DEC-743), the rules of Python's `posixpath.normpath`: `.` and
+/// empty components dropped, `..` folded against the component before it (dropped at `/`, kept at the
+/// front of a relative path), `""` read as `.`. Exactly two leading slashes stay two (POSIX leaves
+/// `//` implementation-defined); one, or three and more, become one. Only `/` separates.
+/// Examples: `a/./b/../c`→`a/c`, `/../a`→`/a`, `../a/..`→`..`, `//a/`→`//a`, `///a`→`/a`.
+fn path_normalize_str(p: &str) -> String {
+    if p.is_empty() {
+        return ".".to_string();
+    }
+    let lead = if p.starts_with("//") && !p.starts_with("///") {
+        2
+    } else {
+        usize::from(p.starts_with('/'))
+    };
+    let mut out: Vec<&str> = Vec::new();
+    for c in p.split('/') {
+        if c.is_empty() || c == "." {
+            continue;
+        }
+        if c != ".." || (lead == 0 && out.is_empty()) || out.last() == Some(&"..") {
+            out.push(c);
+        } else {
+            out.pop();
+        }
+    }
+    let s = format!("{}{}", "/".repeat(lead), out.join("/"));
+    if s.is_empty() {
+        ".".to_string()
+    } else {
+        s
+    }
+}
+
 pub(super) fn path_basename(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(p)] => Ok(Value::Str(php_basename(p).into())),
@@ -101,6 +134,12 @@ pub(super) fn path_stem(args: &[Value], _: &mut String) -> Result<Value, String>
     match args {
         [Value::Str(p)] => Ok(Value::Str(php_stem(p).into())),
         _ => Err("Path.fileStem expects (string)".into()),
+    }
+}
+pub(super) fn path_normalize(args: &[Value], _: &mut String) -> Result<Value, String> {
+    match args {
+        [Value::Str(p)] => Ok(Value::Str(path_normalize_str(p).into())),
+        _ => Err("Path.normalize expects (string)".into()),
     }
 }
 pub(super) fn path_join(args: &[Value], _: &mut String) -> Result<Value, String> {
@@ -153,6 +192,17 @@ pub fn path_natives() -> Vec<NativeFn> {
             eval: NativeEval::Pure(path_stem),
             lift_from: &[],
             php: |a| format!("pathinfo({}, PATHINFO_FILENAME)", parg(a, 0)),
+        },
+        NativeFn {
+            module: "Core.Path",
+            name: "normalize",
+            params: vec![s()],
+            ret: Ty::String,
+            pure: true,
+            eval: NativeEval::Pure(path_normalize),
+            // No lift: PHP's `realpath` reads the disk and follows links; nothing folds by text.
+            lift_from: &[],
+            php: |a| format!("__phorj_path_normalize({})", parg(a, 0)),
         },
         NativeFn {
             module: "Core.Path",

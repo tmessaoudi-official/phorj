@@ -161,6 +161,9 @@ pub(in crate::transpile) struct HelperGates {
     /// Set when `Process.which` is emitted (DEC-658) — defines `__phorj_proc_which`, the PATH walk
     /// with the native leg's rules (absolute entries only, mode bits, trailing `/` trimmed).
     pub(in crate::transpile) uses_proc_which: bool,
+    /// Set when `Path.normalize` is emitted (DEC-743) — defines `__phorj_path_normalize`, the POSIX
+    /// `normpath` fold by text that PHP has no builtin for.
+    pub(in crate::transpile) uses_path_normalize: bool,
     /// Set when `String.wordWrap` is emitted — defines `__phorj_wordwrap`, the CODEPOINT algorithm.
     /// PHP's own `wordwrap` is byte-oriented and can emit invalid UTF-8, which a phorj `string`
     /// cannot hold, so the helper exists to keep all three legs identical rather than to work around
