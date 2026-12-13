@@ -31,7 +31,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 | G3 | durable files, create-only-if-new, lstat, lifetime lock | row R3: DEC-652; Windows half built with it (DEC-710) | feature, first (DEC-707) |
 | G4 | a slow request must not block the others | no row: documented pattern (R4) | docs |
 | G5 | a built binary that serves | row R5: DEC-653 | feature, after the P0/P1 queue |
-| G6 | config file format (TOML) | row R9: TOML parse and render, moved ahead of XML (DEC-709); hand-written in Phorj (DEC-736) | feature; `Toml.parse` BUILT 2026-12-12 (R9b, the toml-test 1.0.0 list on three legs), render next |
+| G6 | config file format (TOML) | row R9: TOML parse and render, moved ahead of XML (DEC-709); hand-written in Phorj (DEC-736) | feature; `Toml.parse` BUILT 2026-12-12 (R9b, the toml-test 1.0.0 list on three legs); fresh `Toml.render` BUILT 2026-12-12 (R9c, round-trips every valid case); render with `original:` next (R9d) |
 | G7 | HTTP edge: body cap, 411/413/415, port 0, IPv6 loopback | defect SERVE-MAX-BODY-SIZE-INERT (queue § C, CLOSED 2026-12-10); row R6: DEC-655 (port 0 + `req.localPort`, BUILT 2026-12-10); 411/415 need no row (below) | P1 proposed; R6 feature |
 | G8 | HTML to visible text | DEC-469 (`Html.parse`, html5ever) RULED and queued, unchanged | existing queue |
 | G9 | test seams, per-instance seeded random | row R7: DEC-656 (`new Rng(seed)`, BUILT 2026-12-10, an instance `seed` PENDING as DEC-685, a user type named `Rng` PENDING as DEC-686); seams: DI `#[Injectable]` + interfaces, no new row | feature / pending |

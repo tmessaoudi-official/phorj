@@ -29,6 +29,11 @@ class Toml {
     TomlReader r = TomlReader.of(text);
     return r.document()?;
   }
+
+  // Fresh text: plain keys first, then tables under headers; the root must be a `Table`.
+  static function render(TomlValue root): string throws TomlError {
+    return TomlRender.document(root)?;
+  }
 }
 
 // A node of the document being read: a table (kind 0), an array of tables (kind 1, `[[...]]`, whose

@@ -277,6 +277,8 @@ mod tests_enums;
 #[cfg(test)]
 mod tests_fault_parity;
 #[cfg(test)]
+mod tests_map_keys;
+#[cfg(test)]
 mod tests_receivers;
 #[cfg(test)]
 mod tests_static_composition;

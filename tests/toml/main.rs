@@ -8,6 +8,8 @@
 
 mod hand;
 mod json;
+mod render;
+mod render_kit;
 
 use phorj::cli::{cmd_run, cmd_transpile, cmd_treewalk};
 use std::collections::BTreeMap;
@@ -171,7 +173,19 @@ fn php_out(php: &str, src: &str) -> String {
 
 /// Runs `body` (statements of `main`) on the three legs; the output must be the same on each.
 fn three_legs(body: &str) -> String {
-    let src = format!("{HEAD}#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{body}\n}}\n");
+    three_legs_with("", "", body)
+}
+
+/// As [`three_legs`], with more `imports` and more top-level functions (`extra`).
+fn three_legs_with(imports: &str, extra: &str, body: &str) -> String {
+    let head = HEAD.replacen(
+        "import Core.Toml;",
+        &format!("{imports}import Core.Toml;"),
+        1,
+    );
+    let src = format!(
+        "{head}{extra}#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{body}\n}}\n"
+    );
     let tree = cmd_treewalk(&src).unwrap_or_else(|e| panic!("tree-walker: {e}"));
     let vm = cmd_run(&src).unwrap_or_else(|e| panic!("vm: {e}"));
     first_difference(&tree, &vm, "vm");

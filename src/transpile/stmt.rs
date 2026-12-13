@@ -200,6 +200,11 @@ impl Transpiler {
                     // B1 two-binding Map form → PHP `foreach ($map as $k => $v)`.
                     self.line(&format!("foreach ({it} as ${name} => ${vname}) {{"));
                     self.indent += 1;
+                    // R9-AE-7: PHP stores an integer-like string key as an int; give it back as
+                    // the `string` the binding is typed with.
+                    if matches!(kind_of_type(ty), OpKind::Str) {
+                        self.line(&format!("${name} = (string) ${name};"));
+                    }
                     self.declare(name);
                     self.declare_kind(name, kind_of_type(ty));
                     self.declare(vname);

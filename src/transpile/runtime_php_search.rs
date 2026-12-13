@@ -33,6 +33,9 @@ impl Transpiler {
     /// A native call's PHP text. The value searches take their comparison from the operands' kinds;
     /// with the strict comparison, and for every other native, it is the native's own `php` text.
     pub(super) fn native_php(&mut self, nat: &NativeFn, args: &[Expr], argv: &[String]) -> String {
+        if let Some(php) = self.string_keys_php(nat, args, argv) {
+            return php;
+        }
         let kinds = match (nat.module, nat.name) {
             ("Core.List", "contains" | "indexOf" | "lastIndexOf") => {
                 vec![
@@ -87,6 +90,28 @@ impl Transpiler {
         } else {
             2
         }
+    }
+
+    /// R9-AE-7: PHP turns an integer-like string array key (`"1"`, `"-5"`) into an int, so a
+    /// `Map<string, V>`'s keys come back as ints from `array_keys`. When the key kind is known to be
+    /// `string`, hand them back as strings, as the native legs do. An unresolved (erased generic) key
+    /// kind keeps the bare form: that residual is disclosed in KNOWN_ISSUES.
+    fn string_keys_php(&self, nat: &NativeFn, args: &[Expr], argv: &[String]) -> Option<String> {
+        if nat.module != "Core.Map" || !matches!(nat.name, "keys" | "entries") {
+            return None;
+        }
+        let OpKind::Map(k, _) = self.arg_kind(args.first()) else {
+            return None;
+        };
+        if *k != OpKind::Str {
+            return None;
+        }
+        let m = argv.first().map(String::as_str).unwrap_or("");
+        Some(if nat.name == "keys" {
+            format!("array_map('strval', array_keys({m}))")
+        } else {
+            format!("array_map(null, array_map('strval', array_keys({m})), array_values({m}))")
+        })
     }
 
     fn arg_kind(&self, e: Option<&Expr>) -> OpKind {

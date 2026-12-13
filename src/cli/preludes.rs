@@ -740,6 +740,7 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
             crate::native::toml_prelude::READER,
             crate::native::toml_prelude::TEXT,
             crate::native::toml_prelude::SCALAR,
+            crate::native::toml_prelude::RENDER,
         ],
         member_gated: true,
         bare_types: &["TomlValue", "TomlError"],

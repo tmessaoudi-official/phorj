@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a `Map<string, V>`'s number-like keys stay strings on the PHP leg (R9-AE-7)
+PHP stores an integer-like string key (`"1"`, `"-5"`) as an int, so `m.keys()`, `m.entries()` and
+`for (string k, V v in m)` handed an int to code typed for a `string`, a `TypeError` under PHP while the native legs
+ran. When the key type is known to be `string`, the transpiled program now turns the key back into a string at those
+three places (`array_map('strval', …)`, a `(string)` cast in the loop). An erased generic `K` keeps the old form and
+stays disclosed in KNOWN_ISSUES. Tests `src/transpile/tests_map_keys.rs`; example `examples/guide/map-number-keys.phg`.
+Met by the `Toml.render` round-trip property (a suite case with the key `"1"`).
+
 ### Fixed — a class that shares its name with an enum variant is constructed (VARIANT-SHADOWS-CLASS)
 `new Success(3)` built the injected `Result.Success` variant, so a user class `Success` could not be constructed once the file imported `Core.Result` (`E-INJECTED-VARIANT-BARE`); and a user variant named `OffsetDateTime` broke Core.Time's prelude, which constructs its own `OffsetDateTime`. A bare name now means the class when the variant is injected or the call is inside a prelude, on all three legs (`tests/variant_class_names.rs`); a variant used as a default parameter stays the variant beside such a class. A user variant and a user class with the same name, both in user code, still take the variant (PENDING).
 

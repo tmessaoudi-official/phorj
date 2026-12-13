@@ -1,0 +1,33 @@
+// A `Map<string, V>` whose keys look like numbers ("1", "-5") hands back `string` keys on every leg.
+// PHP turns such array keys into ints, so the transpiled program turns them back into strings
+// wherever a key reaches your code: `keys`, `entries` and the two-binding `for`.
+package Main;
+
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.Map;
+import Core.String;
+
+// A `string` parameter: an int here would be a type error on the PHP leg.
+function describe(string key, int n): string {
+    return "{key} ({String.length(key)} chars) = {n}";
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Map<string, int> stock = new Map<string, int>()
+        .set("1", 10)
+        .set("-5", 20)
+        .set("01", 30)
+        .set("x", 40);
+    for (string k in stock.keys()) {
+        Output.printLine(describe(k, stock.get(k) ?? 0));
+    }
+    for ((key, n) in stock.entries()) {
+        Output.printLine(describe(key, n));
+    }
+    for (string k, int n in stock) {
+        Output.printLine(describe(k, n));
+    }
+}
