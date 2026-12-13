@@ -2485,6 +2485,8 @@ const PHP_ORACLE_EXPECTED_SKIPS: &[&str] = &[
     "examples/session/counter.phg",
     "examples/web/password-verify.phg",
     // Invariant-14 ladder quarantines — disclosed, register-recorded, still interp ≡ VM gated.
+    // DEC-653 (a): a built binary that serves; its `Http.serve` is `E-TRANSPILE-SERVE` (spec D7).
+    "examples/build/service.phg",
     "examples/guide/concurrency.phg",
     "examples/guide/unchecked.phg",
     "examples/guide/unicode-native.phg",

@@ -35,6 +35,33 @@ fib(9) = 34
 - `tests/build.rs` gates that a built binary's output equals the VM's, so the embedded-source path
   can never silently drift from the VM.
 
+## A binary that serves — `--role`
+
+What a built binary does when it starts is chosen when it is built, from the entries the program
+declares:
+
+| the program declares | `phg build` gives a binary that |
+|---|---|
+| only `#[Entry(kind: EntryKind.Cli)]` | runs it (the case above) |
+| only `#[Entry(kind: EntryKind.Web)]` | serves it, as `phg serve` would |
+| both | needs `--role web` or `--role cli`; without it the build is refused with `E-BUILD-ROLE-AMBIGUOUS` |
+
+`service.phg` here declares both, so it says which:
+
+```bash
+phg build service.phg --role web -o service   # ./service serves on 127.0.0.1:8080
+phg build service.phg --role cli -o service   # ./service prints "hello from /"
+```
+
+A served binary takes its address, timeout and workers from the program's `ServeConfig` (or the
+`phg serve` defaults), and its build profile from the container (`--dev` gives the rich fault page,
+as `phg serve --dev` does). Its command line belongs to the program (`Process.arguments()`), so
+`./service --address …` is an argument for the program, not a serve flag. `--role` naming an entry
+the program does not declare is refused with `E-BUILD-ROLE-ABSENT`. `phg explain` covers both codes.
+
+`tests/build_role.rs` builds each case and compares a served binary's response with `phg serve` on
+the same file. The served binary has been run on Linux; on Windows it is still owed.
+
 ## Cross-compiling (other OSes)
 
 ```bash

@@ -123,6 +123,10 @@ pub fn help_for(cmd: &str) -> String {
                     The artifact runs on the same VM+JIT as `phg run` (it inherits the building\n\
                     phg's extensions/features). `PHG_NO_JIT=1 ./app` is the byte-identical pure-VM\n\
                     escape hatch — an env var, since the artifact's argv belongs to your program.\n\n\
+                    What the artifact does is chosen at build time: a program whose only\n\
+                    entry is `#[Entry(kind: EntryKind.Web)]` builds an artifact that SERVES (address,\n\
+                    timeout and workers from its `ServeConfig`); a Cli-only one, an artifact that runs.\n\
+                    A program with both needs `--role web|cli` (E-BUILD-ROLE-AMBIGUOUS otherwise).\n\n\
                     `phg build <entry> --php` instead transpiles the project INTO a host\n\
                     PHP app: every class/enum/interface/trait lands in the `.php` SIBLING of its\n\
                     `.phg` (PSR-4 addressing unchanged — zero composer edits for classes) plus ONE\n\
@@ -130,11 +134,12 @@ pub fn help_for(cmd: &str) -> String {
                     register it once under composer `\"files\"` — the diff is printed, phg never\n\
                     edits composer.json). Unchanged siblings are skipped, so rebuilds are no-ops.\n\
                     No `#[Entry]` bootstrap is emitted — the host app owns the request lifecycle.\n\n\
-                    usage:\n  phg build <file> [-o out] [--target triple | --all]\n  \
+                    usage:\n  phg build <file> [-o out] [--target triple | --all] [--role web|cli] [--dev]\n  \
                     phg build <entry> --php\n\n\
                     examples:\n  \
                     phg build app.phg\n  \
                     phg build app.phg -o dist/app\n  \
+                    phg build service.phg --role web\n  \
                     phg build app.phg --target x86_64-unknown-linux-musl\n  \
                     phg build src/main.phg --php\n"
         }

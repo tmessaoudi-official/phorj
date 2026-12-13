@@ -1,0 +1,33 @@
+package Main;
+
+import Core.Http;
+import Core.Http.Request;
+import Core.Http.Response;
+import Core.Http.ServeConfig;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+// A program with BOTH entries, built into a binary that serves (DEC-653 (a)):
+//
+//     phg build service.phg --role web -o service    # ./service serves on 127.0.0.1:8080
+//     phg build service.phg --role cli -o service    # ./service prints the greeting below
+//
+// A program with only a Web entry needs no `--role`: its binary serves. The served binary takes its
+// address, timeout and workers from the `ServeConfig` below, never from its own command line.
+function greeting(string path): string {
+    return "hello from {path}";
+}
+
+#[Entry(kind: EntryKind.Web)]
+function web(): void {
+    Http.serve(
+        new ServeConfig(port: 8080),
+        function(Request req): Response { return Response.text(200, greeting(req.path)); }
+    );
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine(greeting("/"));
+}

@@ -1,9 +1,8 @@
 //! Cross-build orchestration + stub cache. Wired in Wave C.
 
-use crate::bundle::container::encode_container_with;
+use crate::bundle::container::{encode_container_baked, Baked};
 use crate::bundle::section::ELF_PE_SECTION;
 use crate::bundle::stub_cache;
-use crate::profile::Profile;
 use std::path::PathBuf;
 
 /// Copy `stub` to `out` with the phorj payload added as the ELF/PE `.phorj` section, then mark it
@@ -17,12 +16,12 @@ pub(crate) fn embed_section(
     stub: &std::path::Path,
     out: &std::path::Path,
     src: &str,
-    profile: Profile,
+    baked: Baked,
 ) -> Result<(), String> {
     // A private directory, not a `<pid>` name in the shared temp dir (panel 2026-10-08).
     let scratch = crate::tempdir::private_temp_dir("phorj-build")?;
     let payload = scratch.join("payload.bin");
-    if let Err(e) = std::fs::write(&payload, encode_container_with(src.as_bytes(), profile)) {
+    if let Err(e) = std::fs::write(&payload, encode_container_baked(src.as_bytes(), baked)) {
         let _ = std::fs::remove_dir_all(&scratch);
         return Err(format!("cannot write payload: {e}"));
     }
@@ -56,9 +55,9 @@ pub(crate) fn embed_section(
 }
 
 /// Build for the host target: the stub is this running phg binary. Returns the human report line.
-pub fn build_host(src: &str, out: &std::path::Path, profile: Profile) -> Result<String, String> {
+pub fn build_host(src: &str, out: &std::path::Path, baked: Baked) -> Result<String, String> {
     let stub = std::env::current_exe().map_err(|e| format!("cannot locate phg binary: {e}"))?;
-    embed_section(&stub, out, src, profile)?;
+    embed_section(&stub, out, src, baked)?;
     Ok(format!("built {}\n", out.display()))
 }
 
@@ -128,7 +127,7 @@ pub fn build_target(
     src: &str,
     target: &str,
     out_path: Option<&str>,
-    profile: Profile,
+    baked: Baked,
 ) -> Result<String, String> {
     crate::cli::cmd_check(src)?;
     reject_if_macos(target)?;
@@ -142,7 +141,7 @@ pub fn build_target(
         None => std::path::PathBuf::from(output_name(stem, target)),
     };
     let stub = build_stub(target)?;
-    embed_section(&stub, &out, src, profile)?;
+    embed_section(&stub, &out, src, baked)?;
     Ok(format!("built {} ({target})\n", out.display()))
 }
 
@@ -151,7 +150,7 @@ pub fn build_all(
     input_path: &str,
     src: &str,
     _out_path: Option<&str>,
-    profile: Profile,
+    baked: Baked,
 ) -> Result<String, String> {
     crate::cli::cmd_check(src)?;
     let stem = std::path::Path::new(input_path)
@@ -166,14 +165,14 @@ pub fn build_all(
         "dist/{}",
         output_name(&format!("{stem}-{host_label}"), &host_label)
     ));
-    build_host(src, &host_out, profile)?;
+    build_host(src, &host_out, baked)?;
     report.push_str(&format!("built {} ({host_label})\n", host_out.display()));
     for t in PHASE2_TARGETS {
         ensure_target_installed(t)?;
         let out =
             std::path::PathBuf::from(format!("dist/{}", output_name(&format!("{stem}-{t}"), t)));
         let stub = build_stub(t)?;
-        embed_section(&stub, &out, src, profile)?;
+        embed_section(&stub, &out, src, baked)?;
         report.push_str(&format!("built {} ({t})\n", out.display()));
     }
     Ok(report)

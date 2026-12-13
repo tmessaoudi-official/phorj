@@ -20,33 +20,10 @@ fn usage_exit() -> ! {
 }
 
 fn main() {
-    // Self-executing artifact: if this binary carries an embedded program, run it on the VM and
-    // exit before any CLI parsing. No payload -> fall through to the normal dispatcher.
-    if let Some((src, profile)) = phorj::bundle::embedded_program() {
-        // M-DX S0: a shipped artifact runs at the profile baked into its container (Release by
-        // default) — no env var flips the PROFILE (PHG_NO_JIT flips only the engine).
-        phorj::profile::set_active(profile);
-        // A standalone built binary runs as a normal executable, so `Core.Process.arguments()` reads the
-        // real process arguments (everything after the program name).
-        phorj::native::set_process_args(cli::program_args_or_exit());
-        // DEC-273: artifacts JIT by default (measured ~110× on hot pure loops); `PHG_NO_JIT=1`
-        // is the byte-identical pure-VM escape hatch (env — the argv belongs to the program).
-        #[cfg(feature = "jit")]
-        if std::env::var("PHG_NO_JIT").is_ok_and(|v| !v.is_empty() && v != "0") {
-            phorj::vm::set_jit_enabled(false);
-        }
-        // Batch-1 B: a built binary honors `main`'s `int` return as its process exit status.
-        match cli::cmd_run_exit(&src) {
-            Ok((text, code)) => {
-                cli::write_stdout(&text);
-                exit(i32::try_from(code).unwrap_or(1));
-            }
-            Err(err) => {
-                cli::write_stdout(&err.stdout); // DEC-530: the output written before the fault, first
-                eprintln!("{err}");
-                exit(err.status());
-            }
-        }
+    // Self-executing artifact: if this binary carries an embedded program, run or serve it (as its
+    // container says, DEC-653) before any CLI parsing. No payload -> fall through to the dispatcher.
+    if let Some(embedded) = phorj::bundle::embedded_program() {
+        cli::run_embedded(embedded);
     }
 
     let mut args: Vec<String> = cli::args_or_exit();
@@ -241,33 +218,9 @@ fn main() {
             return;
         }
         let src = read_source_file(file);
-        // Flags after `<file>` are parsed in `cli::build_flags` — extracted so this grandfathered file
-        // does not grow (Invariant 13, split-as-you-go).
-        let (out, target, all, profile) = match cli::build_flags::parse(&args[3..]) {
-            Ok(f) => (f.out, f.target, f.all, f.profile),
-            Err(cli::build_flags::FlagError::Usage) => usage_exit(),
-            Err(cli::build_flags::FlagError::SigningIsPhase3) => {
-                eprintln!("signing is Phase 3");
-                exit(2);
-            }
-        };
-        let res = if all {
-            phorj::bundle::cross::build_all(file, &src, out.as_deref(), profile)
-        } else if let Some(t) = &target {
-            phorj::bundle::cross::build_target(file, &src, t, out.as_deref(), profile)
-        } else {
-            cli::cmd_build(file, &src, out.as_deref(), profile)
-        };
-        match res {
-            Ok(text) => {
-                cli::write_stdout(&text);
-                return;
-            }
-            Err(err) => {
-                eprintln!("{err}");
-                exit(1);
-            }
-        }
+        // Flags, the DEC-653 role and the three build paths live in `cli::build_role`, so this
+        // grandfathered file does not grow (Invariant 13, split-as-you-go).
+        cli::build_main(file, &src, &args[3..], usage_exit);
     }
     // `lsp` runs the language server over stdio (Item D). No source file: it speaks JSON-RPC on
     // stdin/stdout for an editor client. Returns the process exit code (0 after a clean shutdown/exit).

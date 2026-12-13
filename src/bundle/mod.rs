@@ -14,13 +14,23 @@ pub(crate) mod stub_cache;
 pub use container::encode_container;
 pub use section::{find_section, ELF_PE_SECTION as SECTION_NAME};
 
-/// If this executable carries an embedded phorj payload, return its source **and the build profile**
-/// baked into its container (M-DX S0). Any failure — no payload, unreadable `current_exe`, malformed
-/// image, bad CRC — returns `None`, so the caller falls through to normal CLI dispatch. Never panics.
-pub fn embedded_program() -> Option<(String, crate::profile::Profile)> {
+/// An embedded program and what it was built to do.
+pub struct Embedded {
+    pub source: String,
+    pub baked: container::Baked,
+}
+
+/// If this executable carries an embedded phorj payload, return its source **and what its container
+/// bakes in** — the build profile (M-DX S0) and the role (DEC-653). Any failure — no payload, unreadable
+/// `current_exe`, malformed image, bad CRC — returns `None`, so the caller falls through to normal CLI
+/// dispatch. Never panics.
+pub fn embedded_program() -> Option<Embedded> {
     let exe = std::env::current_exe().ok()?;
     let bytes = std::fs::read(exe).ok()?;
     let section = section::find_section(&bytes)?;
-    let (payload, profile) = container::decode_container_full(section)?;
-    Some((String::from_utf8(payload).ok()?, profile))
+    let (payload, baked) = container::decode_container_full(section)?;
+    Some(Embedded {
+        source: String::from_utf8(payload).ok()?,
+        baked,
+    })
 }

@@ -519,14 +519,16 @@ fn built_artifact_carries_profile_and_output_is_profile_invariant() {
     assert_eq!(
         phorj::bundle::container::decode_container_full(rel_sec)
             .unwrap()
-            .1,
+            .1
+            .profile,
         Profile::Release,
         "default build must be Release (secure by construction)"
     );
     assert_eq!(
         phorj::bundle::container::decode_container_full(dev_sec)
             .unwrap()
-            .1,
+            .1
+            .profile,
         Profile::Dev,
         "--dev build must be Dev"
     );

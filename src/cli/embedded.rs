@@ -1,0 +1,68 @@
+//! The start-up of a binary built by `phg build`: it carries its program, and runs or serves it
+//! according to what its container bakes in (DEC-653 (a)). Moved out of `main.rs` (a grandfathered
+//! size-gate breach, Invariant 13).
+
+use crate::ast::EntryRole;
+use crate::bundle::Embedded;
+use crate::profile::Profile;
+
+/// Run or serve the embedded program, then exit. Never returns.
+pub fn run_embedded(embedded: Embedded) -> ! {
+    let Embedded { source, baked } = embedded;
+    // M-DX S0: a shipped artifact runs at the profile baked into its container (Release by
+    // default) — no env var flips the PROFILE (PHG_NO_JIT flips only the engine).
+    crate::profile::set_active(baked.profile);
+    // A standalone built binary runs as a normal executable, so `Core.Process.arguments()` reads the
+    // real process arguments (everything after the program name). A served binary too: its argv is
+    // the program's, never `phg serve` flags (DEC-653 (a)).
+    crate::native::set_process_args(super::program_args_or_exit());
+    // DEC-273: artifacts JIT by default (measured ~110× on hot pure loops); `PHG_NO_JIT=1`
+    // is the byte-identical pure-VM escape hatch (env — the argv belongs to the program).
+    #[cfg(feature = "jit")]
+    if std::env::var("PHG_NO_JIT").is_ok_and(|v| !v.is_empty() && v != "0") {
+        crate::vm::set_jit_enabled(false);
+    }
+    match baked.role {
+        EntryRole::Cli => run(&source),
+        EntryRole::Web => serve(&source, baked.profile),
+    }
+}
+
+/// The Cli role. Batch-1 B: a built binary honors `main`'s `int` return as its process exit status.
+fn run(source: &str) -> ! {
+    match super::cmd_run_exit(source) {
+        Ok((text, code)) => {
+            super::write_stdout(&text);
+            std::process::exit(i32::try_from(code).unwrap_or(1));
+        }
+        Err(err) => {
+            super::write_stdout(&err.stdout); // DEC-530: the output written before the fault, first
+            eprintln!("{err}");
+            std::process::exit(err.status());
+        }
+    }
+}
+
+/// The Web role: what a bare `phg serve <file>` does — the address, timeout and workers come from the
+/// program's `ServeConfig` or the serve defaults, the profile from the container.
+fn serve(source: &str, profile: Profile) -> ! {
+    let profile = super::serve_preamble(profile == Profile::Dev);
+    let res = super::pipeline::on_deep_stack(|| super::pipeline::parse_program(source)).and_then(
+        |prog| {
+            super::serve_program(
+                &prog,
+                source,
+                &crate::serve::ServeFlags::default(),
+                profile,
+                false,
+            )
+        },
+    );
+    match res {
+        Ok(_) => std::process::exit(0),
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    }
+}

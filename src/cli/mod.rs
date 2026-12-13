@@ -17,7 +17,9 @@ mod argv;
 mod benchmark;
 pub mod build_flags;
 mod build_php;
+mod build_role;
 mod debug_repl;
+mod embedded;
 mod explain;
 mod explain_config;
 mod explain_invoke;
@@ -55,6 +57,10 @@ mod stdout;
 pub(crate) use prelude_spans::INJECTED_SPAN_BASE;
 pub(crate) mod preludes;
 
+pub use self::build_role::{
+    build_main, decide as build_role, E_BUILD_ROLE_ABSENT, E_BUILD_ROLE_AMBIGUOUS,
+};
+pub use self::embedded::run_embedded;
 pub use self::help::*;
 pub use self::pipeline::*;
 pub(crate) use self::preludes::*;

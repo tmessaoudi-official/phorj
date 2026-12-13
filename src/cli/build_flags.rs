@@ -15,12 +15,16 @@ pub struct BuildFlags {
     /// M-DX S0: Release by default (secure by construction — value-exposing machinery is gated off in the
     /// artifact); `--dev` opts a debug artifact in.
     pub profile: crate::profile::Profile,
+    /// `--role web|cli` (DEC-653 (a)): which entry the artifact runs. `None` = decided from the entries
+    /// the program declares (`cli::build_role::decide`).
+    pub role: Option<crate::ast::EntryRole>,
 }
 
 /// Why a flag list was rejected. Distinct variants because the two produce different messages, and
 /// collapsing them would lose the reason `--sign` is refused.
 pub enum FlagError {
-    /// Print usage, exit 2 — a dangling value, an unknown flag, or `--all` with `--target`.
+    /// Print usage, exit 2 — a dangling value, an unknown flag or `--role` value, or `--all` with
+    /// `--target`.
     Usage,
     /// `--sign` is reserved for Phase 3.
     SigningIsPhase3,
@@ -33,6 +37,7 @@ pub fn parse(args: &[String]) -> Result<BuildFlags, FlagError> {
         target: None,
         all: false,
         profile: crate::profile::Profile::Release,
+        role: None,
     };
     let mut i = 0;
     while i < args.len() {
@@ -52,6 +57,14 @@ pub fn parse(args: &[String]) -> Result<BuildFlags, FlagError> {
             "--dev" => {
                 f.profile = crate::profile::Profile::Dev;
                 i += 1;
+            }
+            "--role" => {
+                f.role = Some(match args.get(i + 1).map(String::as_str) {
+                    Some("web") => crate::ast::EntryRole::Web,
+                    Some("cli") => crate::ast::EntryRole::Cli,
+                    _ => return Err(FlagError::Usage),
+                });
+                i += 2;
             }
             "--sign" => return Err(FlagError::SigningIsPhase3),
             _ => return Err(FlagError::Usage),

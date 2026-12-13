@@ -4,7 +4,9 @@
 /// The `explain_text` fallback chain over the M-Decomp sub-catalogs (Invariant 13): first `Some`
 /// wins. Called from `explain.rs`'s `_` arm so each catalog owns its own codes.
 pub(super) fn sub_catalog(code: &str) -> Option<&'static str> {
-    text(code).or_else(|| super::explain_config::text(code))
+    text(code)
+        .or_else(|| super::explain_config::text(code))
+        .or_else(|| super::build_role::explain(code))
 }
 
 /// The explanation text for a DEC-331 D9 code, or `None` when `code` is not ours.

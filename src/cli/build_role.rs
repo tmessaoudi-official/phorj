@@ -1,0 +1,140 @@
+//! DEC-653 (a), plan row R5: what a binary built by `phg build` runs is chosen at BUILD time.
+//!
+//! A program whose only entry is `#[Entry(kind: EntryKind.Web)]` builds a binary that serves; a
+//! Cli-only one builds a binary that runs; a program with both says which with `--role web|cli`. The
+//! choice is baked into the artifact's container (`bundle::container::Baked`), never read from the
+//! artifact's argv, which belongs to the program.
+//!
+//! Also the `phg build` dispatch, moved out of `main.rs` (a grandfathered size-gate breach,
+//! Invariant 13) so the role is resolved ONCE for the host, `--target` and `--all` paths alike.
+
+use crate::ast::{entry_for, EntryRole, Program};
+use crate::bundle::container::Baked;
+
+/// A program with both a Cli and a Web entry, built with no `--role`.
+pub const E_BUILD_ROLE_AMBIGUOUS: &str = "E-BUILD-ROLE-AMBIGUOUS";
+/// `--role` names an entry kind the program does not declare.
+pub const E_BUILD_ROLE_ABSENT: &str = "E-BUILD-ROLE-ABSENT";
+
+/// The role the artifact is built for, or the rendered refusal.
+///
+/// A program with NEITHER entry builds as Cli, as it did before the role existed: its binary reports
+/// the missing entry when it starts. Whether such a build should be refused at build time is an open
+/// question (PENDING, plan row R5), not decided here.
+pub fn decide(program: &Program, flag: Option<EntryRole>) -> Result<EntryRole, String> {
+    let has = |r| entry_for(program, r).is_some();
+    match flag {
+        Some(role) if has(role) => Ok(role),
+        Some(role) => Err(absent(role, has(other(role)))),
+        None => match (has(EntryRole::Cli), has(EntryRole::Web)) {
+            (true, true) => Err(format!(
+                "{E_BUILD_ROLE_AMBIGUOUS}: this program declares both an `#[Entry(kind: \
+                 EntryKind.Cli)]` entry and an `#[Entry(kind: EntryKind.Web)]` one, so its binary \
+                 cannot tell whether to run or to serve. Build with `--role cli` (the binary runs the \
+                 command-line entry) or `--role web` (the binary serves). (`phg explain \
+                 {E_BUILD_ROLE_AMBIGUOUS}`)"
+            )),
+            (false, true) => Ok(EntryRole::Web),
+            _ => Ok(EntryRole::Cli),
+        },
+    }
+}
+
+const fn other(role: EntryRole) -> EntryRole {
+    match role {
+        EntryRole::Cli => EntryRole::Web,
+        EntryRole::Web => EntryRole::Cli,
+    }
+}
+
+/// `(the --role value, its kind, what its binary does)`.
+const fn facts(role: EntryRole) -> (&'static str, &'static str, &'static str) {
+    match role {
+        EntryRole::Cli => ("cli", "EntryKind.Cli", "runs"),
+        EntryRole::Web => ("web", "EntryKind.Web", "serves"),
+    }
+}
+
+fn absent(role: EntryRole, other_declared: bool) -> String {
+    let (flag, kind, does) = facts(role);
+    let (other_flag, other_kind, _) = facts(other(role));
+    let fix = if other_declared {
+        format!(
+            "It declares an `#[Entry(kind: {other_kind})]` one: build without `--role`, or with \
+             `--role {other_flag}`."
+        )
+    } else {
+        format!("Add an `#[Entry(kind: {kind})]` function, or drop `--role`.")
+    };
+    format!(
+        "{E_BUILD_ROLE_ABSENT}: `--role {flag}` builds a binary that {does} the program's \
+         `#[Entry(kind: {kind})]` entry, but this program declares none. {fix} (`phg explain \
+         {E_BUILD_ROLE_ABSENT}`)"
+    )
+}
+
+/// `phg build <file> [flags]` (not `--php`, which `main.rs` handles first): parse the flags, decide the
+/// role, build, print the report. Never returns.
+pub fn build_main(file: &str, src: &str, flags: &[String], usage_exit: fn() -> !) -> ! {
+    let f = match super::build_flags::parse(flags) {
+        Ok(f) => f,
+        Err(super::build_flags::FlagError::Usage) => usage_exit(),
+        Err(super::build_flags::FlagError::SigningIsPhase3) => {
+            eprintln!("signing is Phase 3");
+            std::process::exit(2);
+        }
+    };
+    let res = super::pipeline::parse_program(src)
+        .and_then(|prog| decide(&prog, f.role))
+        .and_then(|role| {
+            let baked = Baked {
+                profile: f.profile,
+                role,
+            };
+            if f.all {
+                crate::bundle::cross::build_all(file, src, f.out.as_deref(), baked)
+            } else if let Some(t) = &f.target {
+                crate::bundle::cross::build_target(file, src, t, f.out.as_deref(), baked)
+            } else {
+                super::cmd_build(file, src, f.out.as_deref(), baked)
+            }
+        });
+    match res {
+        Ok(text) => {
+            super::write_stdout(&text);
+            std::process::exit(0);
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// `phg explain` for the two codes above (the `text(code) -> Option<&'static str>` contract of the
+/// sub-catalogs).
+pub(super) fn explain(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "E-BUILD-ROLE-AMBIGUOUS" => {
+            "E-BUILD-ROLE-AMBIGUOUS \u{2014} `phg build` cannot tell what the binary should do.\n\n\
+             A built binary does ONE thing when it starts: it runs the program's\n\
+             `#[Entry(kind: EntryKind.Cli)]` entry, or it serves its `#[Entry(kind: EntryKind.Web)]`\n\
+             one. A program that declares only one of them builds a binary that does that one. A\n\
+             program that declares both says which at build time:\n\n\
+                 phg build app.phg --role web   # ./app serves, with the program's ServeConfig\n\
+                 phg build app.phg --role cli   # ./app runs the command-line entry\n\n\
+             The choice is baked into the binary. Its command line belongs to the program\n\
+             (`Process.arguments()`), so it cannot switch roles or take `phg serve` flags at run time.\n"
+        }
+        "E-BUILD-ROLE-ABSENT" => {
+            "E-BUILD-ROLE-ABSENT \u{2014} `--role` names an entry the program does not declare.\n\n\
+             `phg build --role web` builds a binary that serves the program's\n\
+             `#[Entry(kind: EntryKind.Web)]` entry, and `--role cli` one that runs its\n\
+             `#[Entry(kind: EntryKind.Cli)]` entry. A program without that entry has nothing for the\n\
+             binary to start, so the build is refused rather than producing a binary that fails\n\
+             when it starts. Add the entry, or build without `--role`: a program with one entry\n\
+             builds for that one.\n"
+        }
+        _ => return None,
+    })
+}

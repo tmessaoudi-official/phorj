@@ -6,6 +6,20 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — a built binary that serves: `phg build --role web|cli` (DEC-653 (a))
+
+What a binary built by `phg build` does is now chosen at build time. A program whose only entry is
+`#[Entry(kind: EntryKind.Web)]` builds a binary that serves, as a bare `phg serve <file>` does: the
+address, timeout and workers come from the program's `ServeConfig`, the profile from the build
+(`--dev`), and its command line stays the program's. Before, such a binary stopped at start-up with
+`E-NO-ENTRY-FOR-ROLE`. A Cli-only program builds as before. A program with both entries is built with
+`--role web` or `--role cli`; without it the build is refused with `E-BUILD-ROLE-AMBIGUOUS`, which is
+new for such programs (they built and ran their Cli entry before; no build in this repository did
+that). `--role` naming an entry the program lacks is `E-BUILD-ROLE-ABSENT`. The role is bit 1 of the
+container's flags byte, so every binary built before still runs its Cli entry. Example:
+`examples/build/service.phg`. Tested on Linux (`tests/build_role.rs`); a served binary on Windows is
+owed. Open: multi-file builds, entry-less programs and a site mode (DEC-746).
+
 ### Changed — `Process.which` tries `PATHEXT` off unix (DEC-681 (2a))
 
 Off unix, `Process.which("cmd")` now finds `cmd.exe`: in each PATH entry it tries the exact name,

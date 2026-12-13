@@ -320,6 +320,10 @@ phg build foo.phg --target x86_64-unknown-linux-musl -o foo-musl
 phg build foo.phg --all                      # host + all supported cross-targets → dist/
 ```
 
+A program whose only entry is `#[Entry(kind: EntryKind.Web)]` builds a binary that **serves**, with
+the address and settings from its own `ServeConfig`; a program with both a Cli and a Web entry is
+built with `--role web` or `--role cli` (see [`examples/build/`](examples/build/README.md)).
+
 Cross-compilation uses [`cargo-zigbuild`](https://github.com/rust-cross/cargo-zigbuild) (zig as the
 linker) plus `llvm-objcopy`. Supported targets today: `x86_64-unknown-linux-musl`,
 `aarch64-unknown-linux-{gnu,musl}`, `x86_64-pc-windows-gnu`. The Mach-O/macOS section reader ships and

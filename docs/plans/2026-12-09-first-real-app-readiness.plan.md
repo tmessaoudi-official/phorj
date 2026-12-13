@@ -30,7 +30,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 | G2 | local time with an offset, ISO-8601 parse | row R2: DEC-466 + DEC-290 + DEC-651 (`Zone.system()`), split by DEC-708 into R2a (offset only, now) and R2b (IANA table, queued) | feature, second (DEC-707) |
 | G3 | durable files, create-only-if-new, lstat, lifetime lock | row R3: DEC-652; Windows half built with it (DEC-710) | feature, first (DEC-707) |
 | G4 | a slow request must not block the others | no row: documented pattern (R4) | docs |
-| G5 | a built binary that serves | row R5: DEC-653 | feature, after the P0/P1 queue |
+| G5 | a built binary that serves | row R5: DEC-653 | BUILT (Linux) 2026-12-13; Windows OWED; DEC-746 open |
 | G6 | config file format (TOML) | row R9: TOML parse and render, moved ahead of XML (DEC-709); hand-written in Phorj (DEC-736) | feature; `Toml.parse` BUILT 2026-12-12 (R9b, the toml-test 1.0.0 list on three legs); fresh `Toml.render` BUILT 2026-12-12 (R9c, round-trips every valid case); `Toml.render(root, original:)` BUILT 2026-12-12 (R9d, keeps the text of every valid case and reads back after eight edits, LF and CRLF); example, completion test, FEATURES and CHANGELOG BUILT 2026-12-13 (R9e); bench OWED (Invariant 18). Done |
 | G7 | HTTP edge: body cap, 411/413/415, port 0, IPv6 loopback | defect SERVE-MAX-BODY-SIZE-INERT (queue § C, CLOSED 2026-12-10); row R6: DEC-655 (port 0 + `req.localPort`, BUILT 2026-12-10); 411/415 need no row (below) | P1 proposed; R6 feature |
 | G8 | HTML to visible text | DEC-469 (`Html.parse`, html5ever) RULED and queued, unchanged | existing queue |
@@ -102,7 +102,11 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   during a 10 s `Process.runWith`, a second request answers in under 100 ms with `workers` ≥ 2, and both see the
   same store. Measure it before writing the claim. BUILT 2026-12-11: `examples/web/README.md` § "Share-nothing workers", `examples/web/shared-state/`, `tests/serve_share_nothing.rs`; measured 0.6 ms for the second request during a 10 s `Process.runWith` at `workers: 2` (9.5 s at one worker), both seeing the same store. A captured object lives with its worker: DEC-706 PENDING.
 - **R5** Built-binary role (DEC-653): Web-only serves, Cli-only runs, both need `phg build --role web|cli`.
-  Linux first, then Windows.
+  Linux first, then Windows. BUILT (Linux) 2026-12-13: the role is bit 1 of the container's flags byte, decided by
+  `phg build` (`src/cli/build_role.rs`), a served binary starting as a bare `phg serve <file>`
+  (`src/cli/embedded.rs`); `E-BUILD-ROLE-AMBIGUOUS` / `E-BUILD-ROLE-ABSENT`; `tests/build_role.rs` (8 tests),
+  four mutants red; example `examples/build/service.phg`. OWED: a served binary on Windows. Open: DEC-746
+  (multi-file build, entry-less programs, a site mode).
 - **R6** Port 0 + `req.localPort` (DEC-655, BUILT 2026-12-10: `ServeConfig(port: 0)` is legal, the banner names
   the port, every served `Request` carries it, on the single-threaded path and the pool; `tests/serve_local_port.rs`;
   off-socket `0`, DEC-690 PENDING). IPv6: `ServeConfig(host: "::1")` resolves to the IPv6 family; the

@@ -610,12 +610,13 @@ pub fn transpile_program(prog: &Program, diag_src: &str) -> Result<String, Strin
 /// Build a standalone executable for the host from `src`. `input_path` names the source (used to
 /// derive the default output name); `out_path` overrides it. Validates the program first (never emits
 /// a broken binary), then delegates to `bundle::cross::build_host`, which reuses this phg binary as
-/// the stub and embeds `src` as a `.phorj` section. Returns a one-line success message.
+/// the stub and embeds `src` as a `.phorj` section with `baked` (profile and role) in its container.
+/// Returns a one-line success message.
 pub fn cmd_build(
     input_path: &str,
     src: &str,
     out_path: Option<&str>,
-    profile: crate::profile::Profile,
+    baked: crate::bundle::container::Baked,
 ) -> Result<String, String> {
     cmd_check(src)?; // validate; emit nothing on failure
     let out = match out_path {
@@ -628,7 +629,7 @@ pub fn cmd_build(
             std::path::PathBuf::from(stem)
         }
     };
-    crate::bundle::cross::build_host(src, &out, profile)
+    crate::bundle::cross::build_host(src, &out, baked)
 }
 
 /// `parse`: lex -> parse; dump the AST.
