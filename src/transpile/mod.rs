@@ -23,6 +23,7 @@ mod field_inits;
 mod fold_php;
 mod fs_durable_php;
 mod fs_php;
+mod fs_real_path_php;
 mod functions;
 mod gates;
 mod helper_buckets;

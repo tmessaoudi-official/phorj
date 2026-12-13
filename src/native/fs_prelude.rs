@@ -215,6 +215,12 @@ class FileSystem {
   static function copyNew(string from, string to): void throws FileSystemError {
     match (NativeFileSystem.copyNew(from, to)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
   }
+  // G11c (DEC-744): the absolute path with every link and `.`/`..` resolved against the disk; the file
+  // must exist (a missing one, or a dangling link, is FileSystemNotFoundError; a link loop a plain
+  // FileSystemIoError). `Path.normalize` folds by text alone and never reads the disk.
+  static function realPath(string path): string throws FileSystemError {
+    return match (NativeFileSystem.realPath(path)) { FileSystemResult.Ok(v) => v, FileSystemResult.Err(e) => FileSystemError.fail(e)? };
+  }
   static function linkInfo(string path): LinkInfo throws FileSystemError {
     List<int> f = match (NativeFileSystem.linkInfo(path)) { FileSystemResult.Ok(v) => v, FileSystemResult.Err(e) => FileSystemError.fail(e)? };
     return new LinkInfo(f[0] == 1, f[1] == 1, f[2], f[3]);

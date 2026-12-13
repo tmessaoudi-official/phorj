@@ -74,6 +74,17 @@ Disclosed with the R3 verbs (DEC-711..718), not defects: the legs agree on every
   `FileSystemNoSpaceError` on the native legs. The tests reach the write case only (`tests/fs_no_space.rs`, Linux, `/dev/full`);
   Windows' `ERROR_DISK_FULL` and PHP's Windows message are not executed by any test.
 
+## REAL-PATH-PHP-LEG — what `FileSystem.realPath` (G11c) certifies by execution, and what it does not
+
+Disclosed with the verb (DEC-744), not defects. PHP's `realpath` returns `false` with no reason, so on a failure the
+PHP twin walks the path itself to give the native leg's kind (`src/transpile/fs_real_path_php.rs`). Executed on all
+three legs (`tests/fs_real_path.rs`, unix): a file, links (absolute, relative, `link/..`), `.`/`..`, a relative path, a
+missing file, a dangling link, `f/` and `f/x`, a link loop, `""`, and a link retargeted by another process (PHP caches
+`realpath` answers; the twin clears that cache first). Not executed:
+- `FileSystemPermissionDeniedError` for a folder that cannot be searched: the suite runs as root in CI and the cloud.
+- Windows: the walk splits on `/` only, and links need a privilege CI does not have. The native leg's `\\?\` prefix
+  is stripped by a pure function unit-tested in `src/native/fs_real_path.rs`.
+
 ## NONUTF8-PROCESS-INPUT — the native and PHP legs disagree on a non-UTF-8 argument or environment variable (found 2026-11-20)
 
 The native legs (`run`, `--no-jit`, `--tree-walker`, a built binary) refuse a non-UTF-8 command-line argument before the

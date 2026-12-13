@@ -27,6 +27,9 @@ impl Transpiler {
         for line in super::fs_durable_php::FS_DURABLE_HELPERS.lines() {
             self.line(line);
         }
+        for line in super::fs_real_path_php::FS_REAL_PATH_HELPER.lines() {
+            self.line(line);
+        }
     }
 }
 

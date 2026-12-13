@@ -34,6 +34,7 @@ mod fs_lines;
 mod fs_lock;
 pub(crate) mod fs_prelude;
 pub(crate) mod fs_prelude_iter_lock;
+mod fs_real_path;
 mod html;
 pub(crate) mod http;
 mod input;

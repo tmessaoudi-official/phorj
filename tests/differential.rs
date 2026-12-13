@@ -4106,6 +4106,10 @@ const TIER1_PHP: &[&str] = &[
     "is_file",
     "is_link",
     "is_writable",
+    // G11 (DEC-743, DEC-744): `Process.workingDirectory` and the `__phorj_fs_real_path` walk
+    "getcwd",
+    "is_executable",
+    "readlink",
     "mkdir",
     "rmdir",
     "scandir",

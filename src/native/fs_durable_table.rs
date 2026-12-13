@@ -60,7 +60,7 @@ fn fs_lock_for_process(args: &[Value], _out: &mut String) -> Result<Value, Strin
 
 /// The PHP call site: the helper returns `[ok, payload]`, wrapped into `FileSystemResult` HERE so the
 /// classes bind in the caller's namespace (the DEC-313 R1 rule `fs.rs`'s `wrapped!` follows).
-fn php_wrapped(helper: &str, a: &[String]) -> String {
+pub(super) fn php_wrapped(helper: &str, a: &[String]) -> String {
     format!(
         "(($__fsr = (error_clear_last() ?? {helper}({})))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))",
         a.join(", ")
