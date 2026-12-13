@@ -5,16 +5,18 @@
 > An entry that is FIXED with no open remainder moves verbatim to `docs/KNOWN-ISSUES-FIXED.md` (index at the end of
 > this file), so this file lists only what is still true.
 
-## TOML-PARSE-EDGES — where `Toml.parse` (R9b) differs from Python's `tomllib` on purpose
+## TOML-PARSE-EDGES — the limits and choices of `Toml.parse` (R9b), and where Python's `tomllib` differs
 
-Disclosed with R9b, not defects: the three legs agree on each (`tests/toml/`).
+Disclosed with R9b, not defects: the three legs agree on each (`tests/toml/`). Each bullet says whether `tomllib`
+behaves the same.
 - An integer outside the signed 64-bit range throws `TomlError`, as TOML 1.0 requires; `tomllib` reads it with
   arbitrary precision.
 - A table or array more than 512 levels below the root throws `TomlError` (PENDING DEC-739); `tomllib` has no bound.
 - A leading U+FEFF throws `TomlError`, as in `tomllib` (PENDING DEC-739).
 - An offset date-time's value is cut to milliseconds (DEC-733); its text keeps every digit. Local date-times and
-  local times are checked, then kept as text.
-- Input is a `string`, so a non-UTF-8 file is refused before `parse` (`FileSystem.readText` throws).
+  local times are checked, then kept as text. `tomllib` keeps microseconds and returns `datetime` and `time` objects.
+- Input is a `string`, so a non-UTF-8 file is refused before `parse` (`FileSystem.readText` throws), as
+  `tomllib.load` fails on one.
 
 ## ZONE-SYSTEM-EDGES — where `Zone.system()` (R2a) differs from glibc on purpose, and what it does not read
 
