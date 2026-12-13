@@ -6,6 +6,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a type named like one an imported `Core` module brings in is refused, whatever its kind (DEC-686)
+A `Main` class, enum, interface, trait or alias with the name of an injected type (`class JsonOptions` beside
+`import Core.Json;`, `class Rng` beside `import Core.Random;`) is now `E-DUP-TYPE`, one diagnostic at the declaration,
+naming the module. A class of the same kind used to replace the injected one silently, for the prelude, for the
+natives that take it (`Process.runWith` accepted a user `ProcessOptions`) and for every package of the program (a
+library's `JsonOptions` turned into `Main`'s); another kind collided with errors at prelude lines. The module may be
+imported for you by another one (`Core.FileSystemModule` brings `Core.Option`). Without the import a type of that
+name is simply yours, and a library package's own type lives under its package's name and clashes with nothing.
+Tests `src/cli/tests/injected_clash.rs`, `tests/injected_clash_project.rs`, `tests/rng.rs`.
+
 ### Added — `Core.Toml`: parse and render TOML 1.0, and patch a file a person wrote (R9, DEC-729..739)
 `Toml.parse(text)` gives a `TomlValue` (`String`, `Int`, `Float`, `Bool`, the four date-time kinds, `Array`, `Table`;
 the root is a `Table` whose map keeps the file's key order) and throws `TomlError` (`line L, column C: …`) on a

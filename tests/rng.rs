@@ -281,40 +281,18 @@ fn rng_state_and_step_are_private() {
     }
 }
 
-/// A program that declares its own `Rng` class beside `import Core.Random;` keeps compiling and
-/// keeps its own class (a user declaration replaces the injected one of the same kind).
+/// A `Main` type named `Rng` beside `import Core.Random;` is refused (`E-DUP-TYPE`, DEC-686 (a),
+/// 2026-12-12), whatever its kind: a class used to replace the injected one, for the prelude and every
+/// package, while the other kinds collided at the checker. Each body uses both imports, so only the
+/// clash can refuse the program.
 #[test]
-fn a_user_class_named_rng_still_wins() {
-    let src = r#"package Main;
-import Core.Output;
-import Core.Random;
-import Core.Runtime.Entry;
-import Core.Runtime.EntryKind;
-class Rng {
-    constructor(public int n) {}
-    function nextInt(): int { return this.n; }
-}
-#[Entry(kind: EntryKind.Cli)]
-function main(): void {
-    Random.seed(1);
-    Rng r = new Rng(4);
-    Output.printLine("{r.nextInt()} {Random.intBetween(9, 9)}");
-}
-"#;
-    for leg in legs("user-class", src) {
-        assert!(leg.ok, "{}: {}", leg.name, leg.err);
-        assert_eq!(leg.out, "4 9\n", "{}", leg.name);
-    }
-}
-
-/// A user type of ANOTHER kind named `Rng` (enum, interface, trait) beside `import Core.Random;`
-/// collides with the injected class (`E-DUP-TYPE`), as a user enum named `JsonOptions` beside
-/// `import Core.Json;` already did: only a same-kind declaration replaces an injected type. Whether
-/// every clash should replace or be refused is PENDING as DEC-686; replacing a type other prelude
-/// code names breaks that code, so the clash stays a clear refusal until the ruling.
-#[test]
-fn a_user_type_of_another_kind_named_rng_collides_with_it() {
+fn a_user_type_named_rng_is_refused_whatever_its_kind() {
     let cases = [
+        (
+            "class",
+            "class Rng {\n    constructor(public int n) {}\n    function nextInt(): int { return this.n; }\n}\n",
+            "    Rng r = new Rng(4);\n    Output.printLine(\"{r.nextInt()}\");\n",
+        ),
         ("enum", "enum Rng { A(), B() }\n", "    Rng v = new Rng.B();\n"),
         (
             "interface",
@@ -328,7 +306,6 @@ fn a_user_type_of_another_kind_named_rng_collides_with_it() {
         ),
     ];
     for (tag, decl, body) in cases {
-        // The body uses both imports, so only the clash can refuse the program.
         let body = format!("{body}    Output.printLine(\"{{Random.intBetween(9, 9)}}\");\n");
         let (ok, text) = check(&format!("import Core.Random;\n{decl}"), &body, tag);
         assert!(

@@ -9,8 +9,8 @@
 //! (structural parity). They erase to gated `__phorj_option_*` PHP helpers (no PHP builtin analog).
 //!
 //! A runtime `Option` value is `Value::Enum` with `ty == "Option"` and variant `Some` (one payload) /
-//! `None` (empty). The `ty` guard is safe: a user who declares their own `Option` shadows the injected
-//! one (its prelude is skipped), so their values never reach these `Core.Option` natives.
+//! `None` (empty). The `ty` guard is safe: a user type named `Option` beside the injected one is
+//! refused (`E-DUP-TYPE`, DEC-686), so no other `Option` value reaches these `Core.Option` natives.
 use super::*;
 use crate::types::Ty;
 use crate::value::{EnumVal, Payload, Value};

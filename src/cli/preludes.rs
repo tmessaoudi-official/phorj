@@ -1171,8 +1171,8 @@ pub(crate) fn core_module_of(name: &str) -> Option<&'static str> {
 
 /// Inject every applicable `Core.*` prelude at the program head, in registry order. Replaces the
 /// eight chained `inject_*_prelude` fns with one uniform fold (UA-L2). For each module whose import
-/// is present, each prelude item is prepended only if absent (imports by path; classes/enums/fns by
-/// name) and injected enums are marked `injected` (qualified-variant discipline). A no-op (borrowed) for a
+/// is present, each prelude item is prepended only if absent (imports by path; functions by a user's
+/// name; types by an already-injected copy only, DEC-686) and injected enums are marked `injected` (qualified-variant discipline). A no-op (borrowed) for a
 /// program that imports no injected Core module — such programs stay byte-for-byte unchanged.
 pub(super) fn inject_core_modules(prog: &Program) -> std::borrow::Cow<'_, Program> {
     use crate::ast::Item;
@@ -1227,29 +1227,27 @@ pub(super) fn inject_core_modules(prog: &Program) -> std::borrow::Cow<'_, Progra
                         matches!(x, Item::Import { path: xp, alias: xa, .. }
                         if xp.join(".") == path.join(".") && xa == alias)
                     }),
-                    // A user declaration of the SAME kind replaces the injected one; a user type of
-                    // another kind collides with it (`E-DUP-TYPE`), which a rename settles. Which of
-                    // the two every clash should do is PENDING as DEC-686: replacing an injected type
-                    // that other prelude code or a native names breaks that code (NATIVE-ARG-ACCEPTS-
-                    // SHADOWING-CLASS, INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES).
-                    Item::Enum(e) => !p
-                        .items
-                        .iter()
-                        .any(|x| matches!(x, Item::Enum(y) if y.name == e.name)),
-                    Item::Class(c) => !p
-                        .items
-                        .iter()
-                        .any(|x| matches!(x, Item::Class(y) if y.name == c.name)),
+                    // DEC-686 (a): a TYPE is injected whatever the user declares, so a user type of
+                    // its name is reported (`injected_clash`, one `E-DUP-TYPE` at the user's line)
+                    // instead of replacing it for the prelude, the natives and every package. Only
+                    // an already-injected type of the same kind (another module's copy) is skipped.
+                    Item::Enum(e) => !p.items.iter().any(|x| {
+                        matches!(x, Item::Enum(y) if y.name == e.name
+                            && y.span.start >= super::prelude_spans::INJECTED_SPAN_BASE)
+                    }),
+                    Item::Class(c) => !p.items.iter().any(|x| {
+                        matches!(x, Item::Class(y) if y.name == c.name
+                            && y.span.start >= super::prelude_spans::INJECTED_SPAN_BASE)
+                    }),
                     Item::Function(f) => !p
                         .items
                         .iter()
                         .any(|x| matches!(x, Item::Function(y) if y.name == f.name)),
-                    // DEC-257: `Core.IteratorModule` injects an INTERFACE — same same-name-shadowing
-                    // discipline as classes/enums (a user declaration wins over the injection).
-                    Item::Interface(i) => !p
-                        .items
-                        .iter()
-                        .any(|x| matches!(x, Item::Interface(y) if y.name == i.name)),
+                    // DEC-257: `Core.IteratorModule` injects an INTERFACE — same rule as classes/enums.
+                    Item::Interface(i) => !p.items.iter().any(|x| {
+                        matches!(x, Item::Interface(y) if y.name == i.name
+                            && y.span.start >= super::prelude_spans::INJECTED_SPAN_BASE)
+                    }),
                     _ => false,
                 };
                 // Multi-fragment preludes may repeat an import across fragments — dedupe within the

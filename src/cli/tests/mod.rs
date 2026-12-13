@@ -9,6 +9,7 @@ mod explain_ratchet;
 mod foreach;
 mod if_let_guard;
 mod imports_sugar;
+mod injected_clash;
 mod prelude_spans;
 mod role_mismatch;
 mod source_resolution;

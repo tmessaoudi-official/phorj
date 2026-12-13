@@ -137,6 +137,12 @@ fn check_and_expand_reified_mode(
     // `inject_*_prelude` calls — a no-op for programs that import no injected Core module. Byte-identical
     // to the old chain (proven over the whole corpus at cutover); adding a Core module is now one row.
     let injected = inject_core_modules(prog);
+    // DEC-686 (a): a user type named like an injected type is ONE `E-DUP-TYPE` at its declaration,
+    // before the checker could cascade into the prelude's lines.
+    let clashes = super::injected_clash::injected_type_clashes(&injected);
+    if !clashes.is_empty() {
+        return Err(render_all(&clashes, diag_src));
+    }
     // M6 W2: lower `Http.autoRouter()` into explicit `Router` construction from the `#[Route]`-
     // annotated handlers — BEFORE the checker, so the generated registration type-checks like
     // hand-written code (a no-op unless `Core.Http` is imported). The `#[Route]` attrs survive for the
@@ -332,6 +338,11 @@ pub fn front_end_diagnostics_result(
         return Err(vec![d]);
     }
     let injected = inject_core_modules(&prog);
+    // DEC-686 (a): mirrored from `check_and_expand_reified` (DEC-252 drift rule).
+    let clashes = super::injected_clash::injected_type_clashes(&injected);
+    if !clashes.is_empty() {
+        return Err(clashes);
+    }
     let routed = crate::checker::desugar_auto_router(injected.into_owned());
     let routed = crate::checker::collapse_injected_type_qualifiers(routed);
     let routed = crate::checker::resolve_variant_imports(routed);

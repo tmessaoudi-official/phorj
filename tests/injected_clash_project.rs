@@ -1,0 +1,99 @@
+//! DEC-686 (a) in a multi-package project. `Main`'s types share the namespace of the injected `Core`
+//! types, so a `Main` class named like one is refused even when only a library imports the module
+//! (INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES: it used to replace the library's `JsonOptions`, silently).
+//! A library package's own type lives under its package's name and clashes with nothing.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use phorj::{cli, loader};
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new() -> TempDir {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let unique = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "phorj_injected_clash_{}_{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
+    fn write(&self, rel: &str, contents: &str) -> PathBuf {
+        let p = self.0.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, contents).unwrap();
+        p
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const HEAD: &str = "package Main;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Core.Output;\n";
+
+fn run(entry: &Path) -> Result<String, String> {
+    let unit = loader::load(entry).expect("project loads");
+    cli::treewalk_program(&unit)
+}
+
+#[test]
+fn a_main_class_named_like_a_type_a_library_imports_is_refused() {
+    let tmp = TempDir::new();
+    let entry = tmp.write(
+        "src/main.phg",
+        &format!(
+            "{HEAD}import Acme.Enc.Enc;\n\
+             class JsonOptions {{ constructor(public bool escapeSlashes = true) {{}} }}\n\
+             #[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(Enc.slash()); }}\n"
+        ),
+    );
+    tmp.write(
+        "src/Acme/Enc/Enc.phg",
+        "package Acme.Enc;\nimport Core.Json;\nimport Core.Json.JsonOptions;\n\
+         class Enc {\n  static function slash(): string {\n\
+             return Json.stringifyWith(new Json.String(\"a/b\"), new JsonOptions(escapeSlashes: false));\n  }\n}\n",
+    );
+    let err = run(&entry).expect_err("the clash must be refused");
+    assert!(err.contains("E-DUP-TYPE"), "want E-DUP-TYPE, got:\n{err}");
+    assert!(
+        err.contains("Core.Json"),
+        "want the module named, got:\n{err}"
+    );
+    assert_eq!(
+        err.matches("type error").count(),
+        1,
+        "want one diagnostic, got:\n{err}"
+    );
+}
+
+#[test]
+fn a_library_class_named_like_an_injected_type_is_its_own() {
+    let tmp = TempDir::new();
+    let entry = tmp.write(
+        "src/main.phg",
+        &format!(
+            "{HEAD}import Core.Json;\nimport Core.Json.JsonOptions;\nimport Acme.Opt.Holder;\n\
+             #[Entry(kind: EntryKind.Cli)] function main(): void {{\n\
+               Output.printLine(Json.stringifyWith(new Json.String(\"a/b\"), new JsonOptions(escapeSlashes: false)));\n\
+               Output.printLine(\"{{Holder.depth()}}\");\n}}\n"
+        ),
+    );
+    tmp.write(
+        "src/Acme/Opt/JsonOptions.phg",
+        "package Acme.Opt;\nclass JsonOptions { constructor(public int depth = 3) {} }\n",
+    );
+    tmp.write(
+        "src/Acme/Opt/Holder.phg",
+        "package Acme.Opt;\nimport Acme.Opt.JsonOptions;\n\
+         class Holder {\n  static function depth(): int { return new JsonOptions().depth; }\n}\n",
+    );
+    let unit = loader::load(&entry).expect("project loads");
+    let tree = cli::treewalk_program(&unit).expect("a library's own type clashes with nothing");
+    let vm = cli::run_program(&unit).expect("the vm runs");
+    assert_eq!(tree, "\"a/b\"\n3\n");
+    assert_eq!(tree, vm, "run and vm must be byte-identical");
+}

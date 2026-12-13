@@ -15,8 +15,9 @@ use std::collections::HashSet;
 /// - member-import it: `import Core.Http.Router;` → bare `Router`;
 /// - qualify it: `Http.Router` (dotted — always allowed here; S1 collapses it to bare later).
 ///
-/// A bare use with neither is `E-INJECTED-TYPE-BARE`. A user who declares their OWN type of the same
-/// name shadows the injected one (its prelude is not injected), so such names are exempt.
+/// A bare use with neither is `E-INJECTED-TYPE-BARE`. A name the program declares itself is exempt:
+/// without the module's import it is simply the user's type, and with it the declaration is refused
+/// later as `E-DUP-TYPE` (DEC-686, `cli::injected_clash`), which is the more useful message.
 pub fn enforce_injected_discipline(prog: &Program) -> Vec<Diagnostic> {
     let mut ctx = Ctx {
         imported: HashSet::new(),

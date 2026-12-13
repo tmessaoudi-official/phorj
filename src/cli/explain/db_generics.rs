@@ -163,7 +163,12 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-DUP-TYPE — a type name is declared more than once.\n\n\
              Class, enum, interface, trait, and `type`-alias names share one namespace within a package,\n\
              and each must be unique — two declarations of `Foo` (even of different kinds) collide.\n\
-             Rename one declaration.\n"
+             Rename one declaration.\n\n\
+             The types an imported `Core` module brings in (`import Core.Json;` brings `JsonOptions`)\n\
+             share the `Main` package's namespace too, so a `Main` type of that name, of any kind, is\n\
+             refused; the module may be imported for you by another `Core` module\n\
+             (`Core.FileSystemModule` brings `Core.Option`). Rename yours. A library package's types\n\
+             live under its own name and do not clash.\n"
         }
         "E-DUP-VARIANT" => {
             "E-DUP-VARIANT — an enum declares the same variant name twice.\n\n\

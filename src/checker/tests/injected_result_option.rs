@@ -68,17 +68,19 @@ fn bare_result_variant_is_injected_variant_bare() {
     );
 }
 
-/// A user who declares their OWN `enum Option<T>` shadows the injection (its prelude is a no-op), so
-/// their bare variants keep working — no `E-INJECTED-VARIANT-BARE` on their own type.
+/// A user who declares their OWN `enum Option<T>` beside `import Core.Option;` is refused (DEC-686):
+/// it used to replace the injected one. Without the import it is simply theirs (next test's gate).
 #[test]
-fn user_declared_option_shadows_injection() {
+fn user_declared_option_beside_the_import_is_refused() {
     let src = "package Main; import Core.Option; \
                enum Option<T> { None, Some(T value) } \
                function main() -> void { var s = new Some(7); }";
     let prog = prog_raw(src);
+    let err = crate::cli::check_and_expand(&prog, src)
+        .expect_err("a user Option beside the injected one must be refused");
     assert!(
-        crate::cli::check_and_expand(&prog, src).is_ok(),
-        "a user-declared Option must shadow the injected one and allow bare variants"
+        err.contains("E-DUP-TYPE"),
+        "expected E-DUP-TYPE, got:\n{err}"
     );
 }
 
