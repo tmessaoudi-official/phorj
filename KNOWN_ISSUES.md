@@ -30,7 +30,7 @@ Disclosed with R9d, not defects: the three legs agree on each (`tests/toml/patch
   final newline keeps none (PENDING DEC-739, built as the spec says meanwhile).
 - `[[array]]` entries are matched by position, as the spec rules: removing a middle entry rewrites the entries after
   it in place and removes the last one, so a later entry's value takes the line and comment of the one before it
-  (`n = 3  # two`, probed on the three legs).
+  (`n = 3  # two`, probed on the three legs; PENDING DEC-739 (7)).
 
 ## ZONE-SYSTEM-EDGES — where `Zone.system()` (R2a) differs from glibc on purpose, and what it does not read
 

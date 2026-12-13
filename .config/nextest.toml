@@ -11,3 +11,12 @@
 test-threads = 16
 # Flag any test still running after 20s so slow outliers stay visible (they dominate the tail).
 slow-timeout = "20s"
+
+# The JIT generated-program differential (DEC-646) bounds each program by WALL time (30 s, its hang
+# detector). Sharing the cores, that bound measures the other tests: seed 1592592081 needs 13.5 s alone
+# (9.7 s of it the tree-walker oracle, linear work: the generator has no work budget) and passed 30 s twice
+# in the full suite on a 4-core cloud box once the four R9d patch tests joined it (2026-12-12). So it runs
+# alone: nothing else starts while it runs, and its bound measures its own program again.
+[[profile.default.overrides]]
+filter = "test(=jit::tests::generated::the_jit_agrees_with_no_jit_on_generated_programs)"
+threads-required = "num-test-threads"

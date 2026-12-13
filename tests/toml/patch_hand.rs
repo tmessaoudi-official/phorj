@@ -154,3 +154,15 @@ pt(lab, put(parsed(lab), ["decks", "#+"], put(one("name", str1("b")), ["adapter"
     ];
     assert_eq!(run(body).lines().collect::<Vec<_>>(), expected);
 }
+
+/// Entries match by position (PENDING DEC-739 (7)): removing the middle of three entries shifts the
+/// last value up into the middle entry's line, keeping that line's comment, and the last entry goes.
+#[test]
+fn removing_a_middle_entry_shifts_the_later_values_up() {
+    let body = r##"
+string md = "[[d]]\nn = 1  # one\n[[d]]\nn = 2  # two\n[[d]]\nn = 3  # three\n";
+pt(md, put(put(parsed(md), ["d", "#1", "n"], int1(3)), ["d", "#-"], removed()));
+"##;
+    let expected = [r##""[[d]]\nn = 1  # one\n[[d]]\nn = 3  # two\n""##];
+    assert_eq!(run(body).lines().collect::<Vec<_>>(), expected);
+}
