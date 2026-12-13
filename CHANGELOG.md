@@ -6,6 +6,21 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — the `html` extension's parser (G8 steps A and B; DEC-469)
+
+- `html5ever` 0.40 is the sixteenth admitted crate (default feature `html`; UNIFIED-SPEC § External
+  dependency policy, "2026-12-13 admission"). Phorj builds the tree through its own sink
+  (`src/ext/html/`), numbers elements in document preorder as PHP's `Dom\HTMLDocument` does, and
+  computes a page's visible text (DEC-747 (a)). Not yet reachable from a program: `HtmlDocument`
+  comes with step C.
+- Parity with the PHP leg's parser is tested on 48 malformed-input cases
+  (`trees_and_visible_text_match_php_dom_on_every_case`, expected output recorded from PHP 8.6 and
+  8.5). It caught one sink gap: an HTML element inside `<annotation-xml encoding="text/html">` must
+  stay there (an HTML integration point).
+- Deeply nested block elements parse in quadratic time in both parsers (the WHATWG algorithm scans
+  the open-element stack for a `p` in button scope): 40 000 nested `div`s take 3.6 s in PHP 8.6 and
+  6.5 s here; nested inline elements stay linear.
+
 ### Fixed — two `phg build --target` runs for one target no longer race
 
 - Two builds for the same target that both missed the stub cache ran `cargo-zigbuild` at the same

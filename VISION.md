@@ -62,7 +62,7 @@ effort.**
    are added when a third use case demands them, not speculatively. The Rule of Three is a design
    tool, not a slogan.
 4. **Std-first core with a minimal, vetted dependency surface.** A small set of feature-gated
-   external crates (15 admitted, 12 in the default build — `Cargo.toml` is the SSOT), each admitted
+   external crates (16 admitted, 13 in the default build — `Cargo.toml` is the SSOT), each admitted
    only where rolling our own would be the anti-pattern (see
    `docs/specs/UNIFIED-SPEC.md#external-dependency-policy`). The whole
    language fits in one head, builds in seconds, and keeps the supply-chain surface deliberately tiny.

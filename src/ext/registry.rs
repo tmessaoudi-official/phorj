@@ -143,6 +143,15 @@ pub const EXTENSIONS: &[Extension] = &[
         migrated: true,
     },
     Extension {
+        name: "html",
+        feature: "html",
+        enabled: cfg!(feature = "html"),
+        tier: Tier::Default,
+        modules: &[],
+        summary: "WHATWG HTML parsing (html5ever) and a page's visible text, behind `HtmlDocument` (being built: G8)",
+        migrated: true,
+    },
+    Extension {
         name: "http-client",
         feature: "http-client",
         enabled: cfg!(feature = "http-client"),

@@ -19,6 +19,7 @@ keep the `Core.` import root.
 | decimal | default | `decimal` | Core.Decimal | exact fixed-point `decimal` MODULE natives (the `1.50d` primitive itself is kernel) |
 | encoding | default | `encoding` | Core.Encoding | base64/hex encode-decode |
 | hash | default | `hash` | Core.Hash | MAC/KDF natives — hmac/equals/hkdf/pbkdf2 (std-only, RFC-KAT-gated) |
+| html | default | `html` | — | WHATWG HTML parsing (html5ever) and a page's visible text, behind `HtmlDocument` (being built: G8) |
 | http-client | default | `http-client` | Core.HttpClientModule, Core.Native.HttpClient | outbound HTTP(S) client (rustls; same-host redirect hygiene) |
 | ini | default | `ini` | Core.Ini | INI config parsing (`Ini.parse`) — the pilot extension |
 | jit | default | `jit` | — | native codegen for hot int/float loops — CORE-classified (the kernel list); this row documents its BUILD FLAG for discoverability. `--no-jit` / artifact `PHG_NO_JIT=1` = the byte-identical escape hatches |

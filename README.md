@@ -180,7 +180,7 @@ discipline: every change must pass the differential tests across all engines aga
 lints run with warnings denied, and no new feature starts while a serious bug is open. The rules
 the AI works under are public in [`CLAUDE.md`](CLAUDE.md).
 
-It is written in Rust with a small, vetted dependency set (15 crates, 12 in the default build; see
+It is written in Rust with a small, vetted dependency set (16 crates, 13 in the default build; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
 
 ---
@@ -232,9 +232,9 @@ scripts/dk cargo clippy --all-targets   # lints (warnings are denied)
 byte-identity oracle with an 8.5 image for the compatibility floor, and the rest), so the host needs only docker (with its compose plugin), bash, git and coreutils; see CONTRIBUTING.md. The same
 `cargo` commands work outside it with the toolchain `rust-toolchain.toml` pins.
 
-Toolchain: Rust (edition 2021). The core is std-first with **15 vetted, feature-gated
-dependencies** (12 in the default build: `argon2`, `regex` + `fancy-regex`, `ctrlc`, `corosensei`, `cranelift`×3
-for the JIT, `rusqlite`, `unicode-segmentation`, `rustls` + `webpki-roots` for the HTTPS client; plus feature-gated
+Toolchain: Rust (edition 2021). The core is std-first with **16 vetted, feature-gated
+dependencies** (13 in the default build: `argon2`, `regex` + `fancy-regex`, `ctrlc`, `corosensei`, `cranelift`×3
+for the JIT, `rusqlite`, `unicode-segmentation`, `rustls` + `webpki-roots` for the HTTPS client, `html5ever` for HTML; plus feature-gated
 mail/Postgres/MySQL) —
 cargo fetches them automatically; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and

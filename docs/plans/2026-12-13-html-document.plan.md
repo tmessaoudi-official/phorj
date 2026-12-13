@@ -14,8 +14,8 @@ What would redirect me: a ruling that the PHP leg is excluded (Invariant 14 ladd
 | step | what | state |
 |---|---|---|
 | 0 | `dom` on the PHP leg: the three `php -n` harnesses (`tests/differential.rs`, `tests/conformance.rs`, `tests/lift_roundtrip.rs`) probe bcmath and dom and name each one not compiled in; the cloud setup installs `php<minor>-xml` and re-installs an environment cached without dom; CI's setup-php job names `dom`; test `the_hermetic_oracle_carries_bcmath_and_dom` | done (this commit) |
-| A | admit `html5ever` 0.40 + `selectors` 0.43 under a default feature `html`; amend UNIFIED-SPEC § External dependency policy (a new domain row, the transitive tree disclosed); update every stated crate count (`Cargo.toml` is the SSOT; `tests/dependency_claims.rs`, `scripts/claude-config-guard.py` check them) | to build |
-| B | the DOM: our own `TreeSink` over an arena (no `markup5ever_rcdom`, which is a test sink), element preorder index, the visible-text walk over the HTML Standard's block list, `selectors::Element` for our nodes, a parse cache keyed by the source | to build |
+| A | admit `html5ever` 0.40 + `selectors` 0.43 under a default feature `html`; amend UNIFIED-SPEC § External dependency policy (a new domain row, the transitive tree disclosed); update every stated crate count (`Cargo.toml` is the SSOT; `tests/dependency_claims.rs`, `scripts/claude-config-guard.py` check them) | `html5ever` done (16 admitted, 13 default; policy row and the 2026-12-13 admission section; 12 lock entries); `selectors` waits on DEC-752 (2) |
+| B | the DOM: our own `TreeSink` over an arena (no `markup5ever_rcdom`, which is a test sink), element preorder index, the visible-text walk over the HTML Standard's block list, `selectors::Element` for our nodes, a parse cache keyed by the source | partly done: sink (`src/ext/html/sink.rs`, every tree-changing default overridden, iterative drop), flattened arena with element preorder (`dom.rs`), visible text (`text.rs`); parity with PHP 8.6 and 8.5 `Dom\HTMLDocument` on 48 cases (`src/ext/html/tests.rs`); `selectors::Element` (waits on DEC-752) and the parse cache (step C) to build |
 | C | natives + prelude types `HtmlDocument`, `HtmlNode` (import-gated, nothing in the wind), both Rust legs; checker signatures | to build |
 | D | transpile: `Dom\HTMLDocument::createFromString` + an emitted visible-text helper over the same block list + `querySelectorAll`; the preflight guard and the policy text per DEC-752 (1); `TIER1_PHP`'s doc names dom beside BCMath | to build |
 | E | lift (PHP `Dom\HTMLDocument` calls to the Phorj surface, where one-to-one), LSP (hover, completion, signature help through the native catalog), both editors | to build |
@@ -70,6 +70,11 @@ What would redirect me: a ruling that the PHP leg is excluded (Invariant 14 ladd
   developer (PENDING below); nothing is modified.
 - **PHP floor.** `Dom\HTMLDocument` exists since PHP 8.4, so the 8.5 floor and the 8.6 oracle both have it, but only
   with `dom` loaded: the cloud runner's sury packages ship it shared (`php8.6-xml`), so `php -n` drops it.
+- **Deep nesting is quadratic in both parsers.** The WHATWG "p in button scope" scan walks the open-element stack
+  at every block start tag, so `<div>` nested N deep costs O(N²) in html5ever and in lexbor alike: 10k / 20k / 40k
+  levels take 0.19 / 1.15 / 6.5 s in Rust (release) and 0.07 / 0.31 / 3.6 s in PHP 8.6; nested inline `<b>` is linear
+  (40k: 0.016 s vs 0.011 s) [Verified: `var/r9/p18/htmlprobe` `deep` and `deep.php`, 2026-12-13]. Our walk and drop
+  are iterative and take milliseconds. A real page is far shallower; the bench (step F) measures real pages.
 - **Speed.** A parse per call without the cache would be quadratic over a page's selections; the cache is the
   mitigation and the bench is the check.
 
@@ -82,3 +87,7 @@ Recorded 2026-12-13 as DEC-752, with the `dom` extension tier (UNIFIED-SPEC § T
 
 ## Decisions Log
 - [2026-12-13 11:12] AGREED: DEC-749 (a): HtmlDocument.parse(page).text(), node.attribute(name), node.select(sel) — the developer, closing check-in 2026-12-13.
+- [2026-12-13 12:02] ASSUMED (review): the visible-text walk splits words at a WHITESPACE table equal to Unicode White_Space (no-break spaces included), checked by a test against char::is_whitespace — because DEC-747 (a) says whitespace collapsed, no-break spaces included, and expertise-lab's normalise uses Python's str.split, which is White_Space. Alternatives: ASCII whitespace only.
+- [2026-12-13 12:02] ASSUMED (review): br is a word boundary in the visible-text walk, beside the HTML Standard's block, list-item and table boxes — because a line break separates words when rendered and expertise-lab's _Text puts a space there. Alternatives: block list only (glues 'a<br>b' into 'ab').
+- [2026-12-13 12:02] ASSUMED (review): title text is kept in the visible text (head is not skipped) — because DEC-747 (a) skips only script, style, noscript and template, and expertise-lab's _Text keeps the title. Alternatives: skip head.
+- [2026-12-13 12:02] ASSUMED (review): the skip list and the boundary list apply to HTML-namespace elements only: an svg <style> or <title>, or a math element named like a block, is neither skipped nor a boundary; svg and math elements still count in the preorder index (as PHP's getElementsByTagName('*') does, 48-case parity test) and namespaced attribute names keep their prefix (xlink:href) — because the HTML Standard's rendering rules and DEC-747 (a)'s list name HTML elements. Alternatives: match by local name in every namespace.

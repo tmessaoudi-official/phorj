@@ -1642,8 +1642,8 @@ escaping — a later wave (`Html.url_attr`/typed URLs; gap-audit row K-html-cont
 
 **Status: ADOPTED 2026-06-27; AMENDED 2026-07-03 (SQL driver + TLS domains) and 2026-07-06 (native
 codegen / JIT — domain #7).** This policy is why "zero external dependencies" claims in older docs are
-**false and must not be repeated**: Phorj's *core stays `std`-only*, but ten vetted, feature-gated
-crates ship **by default** (of 15 admitted — re-derive from `Cargo.toml`, the SSOT). Source:
+**false and must not be repeated**: Phorj's *core stays `std`-only*, but thirteen vetted, feature-gated
+crates ship **by default** (of 16 admitted — re-derive from `Cargo.toml`, the SSOT). Source:
 `2026-06-27-dependency-policy.md`.
 
 ### The rule
@@ -1688,7 +1688,7 @@ Phorj's core (lexer, parser, checker, interpreter, VM, transpiler, loader, bundl
 If a candidate fails any clause, the feature is deferred — it does not justify a dependency.
 Anything outside the admitted domains requires revisiting this policy itself, not just adding a row.
 
-### Admitted dependencies (default features `cryptography`,`regex`,`signals`,`green`,`jit`,`database`,`unicode`)
+### Admitted dependencies (default features `cryptography`,`regex`,`signals`,`green`,`jit`,`database`,`unicode`,`http-client`,`html`)
 
 | Crate | Domain | Used by | Gate | Key justification |
 |---|---|---|---|---|
@@ -1705,6 +1705,7 @@ Anything outside the admitted domains requires revisiting this policy itself, no
 | `lettre` 0.11.x | Native mailer (11th domain, DEC-223) | `Core.Mail` | `mail` (non-default) | RFC-correct MIME/multipart, blocking SmtpTransport (no tokio at the API), rustls TLS, DKIM; native-only (`E-TRANSPILE-MAIL`) |
 | `rustls` 0.23.x | TLS (6th domain, admitted 2026-07-03) | `Core.HttpClient` https (outbound) **and `phg serve` inbound TLS — BUILT in S3.5, DEC-331 D7** | `http-client` (default since DEC-745, 2026-12-13) **and `http-server-tls`** (non-default) | Memory-safe TLS; admitted to gate the HTTP client, and the SAME crate at the SAME feature set now terminates inbound TLS. **S3.5 added NO crate and NO rustls feature**: 0.23 has no client/server split, so `ServerConfig`/`ServerConnection`/`StreamOwned` were already compiled in. PEM decoding is hand-rolled in `src/serve/pem.rs` rather than admitting a 15th crate for it. Native-only, spine-quarantined |
 | `webpki-roots` 1.x | Mozilla trust anchors | `Core.HttpClient` cert validation | `http-client` (default since DEC-745) | No OS cert-store dependency — deterministic trust anchors alongside rustls |
+| `html5ever` 0.40 | HTML5 parsing (DEC-469, ruled 2026-09-02; admitted with G8, 2026-12-13) | `HtmlDocument` (parse, visible text) | `html` | The WHATWG tree-construction algorithm (error recovery, foster parenting, the adoption agency, implied tags), the one browsers and PHP's `Dom\HTMLDocument` (lexbor) run; Servo project, MIT/Apache-2.0, its own tree too (12 lock entries: `markup5ever`, `web_atoms`, `tendril`, `string_cache`, `phf`/`phf_shared` 0.14, `new_debug_unreachable`, `precomputed-hash`, and the build-time `phf_codegen`/`phf_generator`/`string_cache_codegen`). Phorj supplies its own `TreeSink` (`src/ext/html/`), never the test-only `markup5ever_rcdom` |
 
 Transitive: argon2 → `password-hash`, `base64ct`, `rand_core`/`getrandom`; regex →
 `regex-automata`, `regex-syntax`, `aho-corasick` — same audit umbrellas. Full list:
@@ -1772,6 +1773,24 @@ third-party crate. Ruled mechanism:
   `phg run`/`serve` (hot-fn compile) → AOT for `phg build` → unboxing for statically-typed hot paths.
   Reject LLVM; reject C-transpile-as-the-shipped-answer (production-only). Plan: MASTER-PLAN
   §"THE FINISHING WAVE" + `KNOWN_ISSUES` §"Parked perf" (the retired `perf-wave.plan.md` folded there).
+
+### 2026-12-13 admission (DEC-469, developer-ruled)
+
+**`html5ever` — an untrusted-input parser where a safe one cannot be built in `std`.** Rule 1 excludes
+*format-parsing* crates because a format such as JSON or TOML is small, fully specified and safe to
+write by hand. HTML is the exception DEC-469 rules: what a page means is defined by the WHATWG
+tree-construction algorithm (a tokenizer and insertion-mode state machine with error recovery for every
+malformed input, foster parenting, the adoption agency), every page on the web leans on that recovery, and the PHP leg's own
+parser (`Dom\HTMLDocument`, lexbor) implements the same algorithm. A hand-written approximation would
+build a different tree from the PHP leg on malformed pages, which is a correctness defect (Invariant 1),
+not a style choice. Clause 2: the Servo project's parser; its README states it passes all html5lib-tests tokenizer tests and
+most tree-builder tests, with known differences tracked in its bug tracker.
+Clause 3: no `std` path. Clause 4: feature `html`, in the default build (the first real application
+reads fetched pages, as `http-client` since DEC-745); the WASM playground builds with
+`default-features = false`, so it carries none of it. The parity evidence: `src/ext/html/tests.rs`
+compares html5ever's tree and visible text with PHP's `Dom\HTMLDocument` on 48 malformed-input cases.
+`selectors` (CSS selection, also named by DEC-469) is not admitted yet: its MPL-2.0 licence is
+PENDING as DEC-752 (2).
 
 ### Process to admit the next one
 
@@ -2637,7 +2656,7 @@ None of these needs CR/LF, and widening the rejected set is a language/API decis
 > [dependency policy](#external-dependency-policy) and describe the artifact as "std-only /
 > zero-dependency". The accurate current framing: the **hand-rolled object-format readers, container,
 > CRC-32, SHA-256 stay std-only by policy** (no `object`/`goblin`/`sha2` in code that runs inside the
-> artifact), while the *crate as a whole* ships the vetted feature-gated deps (10 by default of 15 admitted — see §External dependency policy). The
+> artifact), while the *crate as a whole* ships the vetted feature-gated deps (13 by default of 16 admitted — see §External dependency policy). The
 > tooling-exemption principle (§ boundary below) is unchanged and remains the governing test.
 
 ## phg build master design

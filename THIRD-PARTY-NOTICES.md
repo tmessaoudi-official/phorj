@@ -3,12 +3,12 @@
 ## Runtime dependencies: a small, feature-gated, all-permissive set
 
 Phorj's **core is `std`-only**: built with `--no-default-features` it links **zero** external crates.
-The default build enables twelve narrowly-scoped, **feature-gated** dependencies (of 15 admitted), for
+The default build enables thirteen narrowly-scoped, **feature-gated** dependencies (of 16 admitted), for
 capabilities `std` cannot provide safely from phorj's own `#![deny(unsafe_code)]` code (the
 audited first-party `unsafe` island — the JIT's fn-ptr call plus its `extern "C"` trampolines,
 ~48 sites — is confined to `src/jit/`) — crypto, a ReDoS-safe
 regex engine, OS-signal handling, stackful coroutines, native JIT codegen, embedded SQL, Unicode
-segmentation, and TLS for the outbound HTTP client (the full policy and clause-by-clause justification live in
+segmentation, TLS for the outbound HTTP client, and HTML parsing (the full policy and clause-by-clause justification live in
 `docs/specs/UNIFIED-SPEC.md#external-dependency-policy`). All are permissively licensed, compatible
 with Phorj's own license; each can be switched off at build time.
 
@@ -24,6 +24,7 @@ with Phorj's own license; each can be switched off at build time.
 | [`unicode-segmentation`](https://github.com/unicode-rs/unicode-segmentation) (unicode-rs) | `unicode` | yes | UAX #29 grapheme clusters | MIT OR Apache-2.0 |
 | [`rustls`](https://github.com/rustls/rustls) | `http-client` | yes | TLS for `Core.HttpClient` | Apache-2.0 OR ISC OR MIT |
 | [`webpki-roots`](https://github.com/rustls/webpki-roots) | `http-client` | yes | Mozilla trust anchors | CDLA-Permissive-2.0 |
+| [`html5ever`](https://github.com/servo/html5ever) (Servo) | `html` | yes | WHATWG HTML parser behind `HtmlDocument` | MIT OR Apache-2.0 |
 | [`postgres`](https://github.com/sfackler/rust-postgres) | `database-postgres` | no | Postgres driver (sync API) | MIT OR Apache-2.0 |
 | [`mysql`](https://github.com/blackbeam/rust-mysql-simple) | `database-mysql` | no | MySQL/MariaDB driver (sync API) | MIT OR Apache-2.0 |
 | [`lettre`](https://github.com/lettre/lettre) | `mail` | no | SMTP/MIME mailer (`Core.Mail`) | MIT |
@@ -38,7 +39,9 @@ ones: argon2 pulls the RustCrypto core crates (`password-hash`/`blake2`/`base64c
 the `cranelift-*` family plus `regalloc2`/`target-lexicon`/`memmap2`/`region`; `rusqlite` pulls
 `libsqlite3-sys`, which **compiles the bundled SQLite C source into the binary** (no system
 libsqlite3 — SQLite itself is public domain); `rustls` pulls `ring`, whose C and assembly
-primitives are compiled into the binary too. Among the non-default features, `postgres` pulls
+primitives are compiled into the binary too; `html5ever` pulls the Servo
+`markup5ever`/`web_atoms`/`tendril`/`string_cache` crates and `phf`/`phf_shared` (plus `phf_codegen`/
+`phf_generator`/`string_cache_codegen` at build time only). Among the non-default features, `postgres` pulls
 **tokio** transitively (the crate's internal blocking wrapper — the phorj-facing API stays sync). The **WASM playground** (`phorj-playground`) builds with the features off
 (`corosensei` and the cranelift crates are additionally non-wasm-gated), so the in-browser build
 stays minimal.

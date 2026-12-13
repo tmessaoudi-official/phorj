@@ -55,7 +55,7 @@ name = "phg"
 path = "src/main.rs"
 
 # Phorj core is std-only. The exceptions are vetted, domain-scoped primitives where std has none and
-# rolling-your-own is the anti-pattern (15 crates across crypto/regex/signals/coroutines/JIT/SQL/mail/TLS/unicode). Each is behind
+# rolling-your-own is the anti-pattern (16 crates across crypto/regex/signals/coroutines/JIT/SQL/mail/TLS/unicode/HTML). Each is behind
 # a feature so the WASM playground builds without it (docs/specs/UNIFIED-SPEC.md#external-dependency-policy).
 [features]
 # `jit` is default (developer-ruled 2026-07-09): the shipped binary compiles hot functions to native
@@ -67,7 +67,7 @@ default = [
   "cryptography", "regex", "signals", "green", "jit", "database", "unicode",
   "ini", "csv", "encoding",
   "json", "uri", "path", "hash", "decimal", "test", "debug", "session",
-  "http-client",
+  "http-client", "html",
 ]
 # DEC-273 pilot extension (`src/ext/ini/`): Core.Ini config parsing. No deps — the flag gates
 # build inclusion only (Default tier, batteries-included).
@@ -92,6 +92,9 @@ unicode = ["dep:unicode-segmentation"]
 # behind `Regex.compileBacktracking` (PCRE-class syntax, step-budgeted). One feature: a build with
 # `Core.Regex` has both constructors or neither.
 regex = ["dep:regex", "dep:fancy-regex"]
+# G8 (DEC-469): `HtmlDocument` — the WHATWG HTML parser behind `HtmlDocument.parse` and its visible text.
+# Default tier, so the released binary carries it (the first real application reads fetched pages).
+html = ["dep:html5ever"]
 # `phg serve` graceful shutdown (M6 W4 / S4.2): SIGINT/SIGTERM → drain in-flight → exit 0. Off for the
 # WASM playground (no sockets, no signals). See docs/specs/UNIFIED-SPEC.md#external-dependency-policy (3rd domain).
 signals = ["dep:ctrlc"]
@@ -227,6 +230,14 @@ regex = { version = "1", optional = true }
 # backtracking VM with a STEP BUDGET (`backtrack_limit`) that raises a typed fault instead of hanging,
 # so ReDoS stays opt-in and bounded. `Regex.compile` is untouched (linear, ReDoS-immune by construction).
 fancy-regex = { version = "0.20.2", optional = true }
+# SIXTEENTH external dependency (DEC-469, admitted by the developer; G8 2026-12-13). Powers
+# `HtmlDocument.parse`: the WHATWG tree-construction algorithm (error recovery, foster parenting, the
+# adoption agency, implied tags) that turns a real-world page into the tree a browser and PHP's
+# `Dom\HTMLDocument` build. A conforming HTML parser is a security-relevant parser over untrusted
+# input; std has none; "never roll your own" applies. Servo project, MIT/Apache-2.0; its own tree
+# (`markup5ever`, `tendril`, `string_cache`, `phf*`, `web_atoms`) is MIT/Apache-2.0 too. Phorj uses
+# its own `TreeSink` (`src/ext/html/dom.rs`), never the test-only `markup5ever_rcdom`.
+html5ever = { version = "0.40", optional = true }
 
 # THIRD external dependency (developer-authorized, 2026-06-29). Powers `phg serve` graceful shutdown
 # (SIGINT/SIGTERM). std has NO signal API, and the only std-native alternative is a hand-rolled

@@ -41,6 +41,8 @@ pub mod decimal;
 pub mod encoding;
 #[cfg(feature = "hash")]
 pub mod hash;
+#[cfg(feature = "html")]
+pub mod html;
 #[cfg(feature = "http-client")]
 pub mod http_client;
 /// The http_client extension's prelude source — unconditional, colocated via `#[path]`.
