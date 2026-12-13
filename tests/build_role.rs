@@ -262,6 +262,36 @@ fn a_cli_only_program_still_builds_a_binary_that_runs() {
     assert_eq!(String::from_utf8_lossy(&run.stdout), "cli args=[]\n");
 }
 
+/// DEC-746 (2a): a program that declares no `#[Entry]` has nothing for its binary to start, so the
+/// build is refused instead of writing a binary that fails when it starts. A `main` with no attribute
+/// is not an entry (DEC-331/DEC-337: the name means nothing).
+#[test]
+fn a_program_with_no_entry_is_refused_and_writes_no_binary() {
+    let s = Scratch::new("no-entry");
+    let file = s.0.join("lib.phg");
+    std::fs::write(
+        &file,
+        "package Main;\nimport Core.Output;\nfunction main(): void {\n    Output.printLine(\"x\");\n}\n",
+    )
+    .expect("write program");
+    for extra in [&[][..], &["--role", "cli"][..]] {
+        let o = build(&file, &s.out(), extra);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(1), "{extra:?} stderr: {err}");
+        let code = if extra.is_empty() {
+            "E-BUILD-NO-ENTRY"
+        } else {
+            "E-BUILD-ROLE-ABSENT"
+        };
+        assert!(err.contains(code), "{extra:?} stderr: {err}");
+        assert!(
+            !s.out().exists(),
+            "{extra:?}: a refused build wrote {:?}",
+            s.out()
+        );
+    }
+}
+
 /// A Web entry whose handler faults on `GET /` (a division by zero only the request decides).
 const FAULTING_WEB: (&str, &str) = (
     WEB.0,

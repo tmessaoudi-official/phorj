@@ -2,6 +2,8 @@
 
 ## ▶ CURRENT CURSOR (2026-09-07) — **scout is the forcing function. Plan: `docs/plans/2026-09-07-scout-forcing-function.plan.md`** — **⚠ ORDER SUPERSEDED 2026-11-13 by DEC-578: defects first (see the first cursor line and § DEFECT QUEUE below); the scout plan stays queued**
 
+> **▶ 2026-12-13 — DEC-746 (2a) BUILT: `phg build` refuses a program with no entry (`E-BUILD-NO-ENTRY`; cloud branch `claude/charming-knuth-y9fyvv`).** Next: DEC-746 (1a), the whole project in one binary.
+
 > **▶ 2026-12-13 — G12 (2a)+(3a) BUILT: two opt-in refusals on the HTTPS client (DEC-745; cloud branch `claude/charming-knuth-y9fyvv`).** `HttpClient.allowLoopback(false)` refuses this machine on every hop; `HttpClient.allowInsecureRedirects(false)` refuses a redirect that is not https (`InsecureRedirectError`). Evidence `b71878da`; the names and the http-to-http reading PENDING as DEC-750. G12 done. G8 waits on DEC-749 (PENDING: `Html.text` and `Html.attribute` already name the HTML builder's natives). Next: DEC-746 (2a) then (1a).
 
 > **▶ 2026-12-13 — G12 (1a) BUILT: the HTTPS client is in the default build (DEC-745; cloud branch `claude/charming-knuth-y9fyvv`).** `http-client` is a default feature, so a released `phg` imports `Core.HttpClientModule` with no rebuild; the default build links 12 crates (`rustls`, `webpki-roots` added) and the Linux release binary grows from 24.4 MB to 26.4 MB. Next: (2a) the opt-in loopback refusal and (3a) the option refusing a redirect that leaves https. Then G8 (DEC-747), then DEC-746.

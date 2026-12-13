@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — `phg build` refuses a program with no entry (DEC-746 (2a))
+
+- A program that declares no `#[Entry]` is refused with `E-BUILD-NO-ENTRY` (exit 1, nothing
+  written), on the host, `--target` and `--all` builds alike. Before, it built a binary that failed
+  the moment it ran. A function named `main` with no attribute is not an entry. `phg explain
+  E-BUILD-NO-ENTRY` gives the fix.
+
 ### Added — two opt-in refusals on the HTTPS client (G12, DEC-745)
 
 - `HttpClient.allowLoopback(false)` refuses an address on this machine (the loopback range, `::1`, the

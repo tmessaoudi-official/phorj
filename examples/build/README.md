@@ -57,7 +57,10 @@ A served binary takes its address, timeout and workers from the program's `Serve
 `phg serve` defaults), and its build profile from the container (`--dev` gives the rich fault page,
 as `phg serve --dev` does). Its command line belongs to the program (`Process.arguments()`), so
 `./service --address …` is an argument for the program, not a serve flag. `--role` naming an entry
-the program does not declare is refused with `E-BUILD-ROLE-ABSENT`. `phg explain` covers both codes.
+the program does not declare is refused with `E-BUILD-ROLE-ABSENT`, and a program that declares no
+entry at all with `E-BUILD-NO-ENTRY` (a function named `main` with no `#[Entry]` is not an entry):
+the build stops instead of writing a binary that would fail the moment it runs. `phg explain` covers
+the three codes.
 
 `tests/build_role.rs` builds each case and compares a served binary's response with `phg serve` on
 the same file. The served binary has been run on Linux; on Windows it is still owed.

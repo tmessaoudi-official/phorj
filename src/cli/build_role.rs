@@ -15,12 +15,13 @@ use crate::bundle::container::Baked;
 pub const E_BUILD_ROLE_AMBIGUOUS: &str = "E-BUILD-ROLE-AMBIGUOUS";
 /// `--role` names an entry kind the program does not declare.
 pub const E_BUILD_ROLE_ABSENT: &str = "E-BUILD-ROLE-ABSENT";
+/// A program that declares no entry at all, built with no `--role` (DEC-746 (2a)).
+pub const E_BUILD_NO_ENTRY: &str = "E-BUILD-NO-ENTRY";
 
 /// The role the artifact is built for, or the rendered refusal.
 ///
-/// A program with NEITHER entry builds as Cli, as it did before the role existed: its binary reports
-/// the missing entry when it starts. Whether such a build should be refused at build time is an open
-/// question (PENDING, plan row R5), not decided here.
+/// A program with NEITHER entry is refused (DEC-746 (2a)): its binary would have nothing to start and
+/// would fail the moment it ran.
 pub fn decide(program: &Program, flag: Option<EntryRole>) -> Result<EntryRole, String> {
     let has = |r| entry_for(program, r).is_some();
     match flag {
@@ -35,7 +36,14 @@ pub fn decide(program: &Program, flag: Option<EntryRole>) -> Result<EntryRole, S
                  {E_BUILD_ROLE_AMBIGUOUS}`)"
             )),
             (false, true) => Ok(EntryRole::Web),
-            _ => Ok(EntryRole::Cli),
+            (true, false) => Ok(EntryRole::Cli),
+            (false, false) => Err(format!(
+                "{E_BUILD_NO_ENTRY}: this program declares no entry, so a binary built from it would \
+                 have nothing to run. Mark the function the binary should start with \
+                 `#[Entry(kind: EntryKind.Cli)]` (the binary runs it) or `#[Entry(kind: \
+                 EntryKind.Web)]` (the binary serves); a function named `main` is not an entry by its \
+                 name. (`phg explain {E_BUILD_NO_ENTRY}`)"
+            )),
         },
     }
 }
@@ -115,7 +123,7 @@ pub fn build_main(file: &str, src: &str, flags: &[String], usage_exit: fn() -> !
     }
 }
 
-/// `phg explain` for the two codes above (the `text(code) -> Option<&'static str>` contract of the
+/// `phg explain` for the three codes above (the `text(code) -> Option<&'static str>` contract of the
 /// sub-catalogs).
 pub(super) fn explain(code: &str) -> Option<&'static str> {
     Some(match code {
@@ -138,6 +146,18 @@ pub(super) fn explain(code: &str) -> Option<&'static str> {
              binary to start, so the build is refused rather than producing a binary that fails\n\
              when it starts. Add the entry, or build without `--role`: a program with one entry\n\
              builds for that one.\n"
+        }
+        "E-BUILD-NO-ENTRY" => {
+            "E-BUILD-NO-ENTRY \u{2014} `phg build` was given a program that declares no entry.\n\n\
+             A built binary starts the program's `#[Entry(kind: EntryKind.Cli)]` function (it runs)\n\
+             or its `#[Entry(kind: EntryKind.Web)]` one (it serves). A program with neither has\n\
+             nothing to start, so the build is refused rather than writing a binary that fails the\n\
+             moment it runs. The attribute is what makes an entry: a function named `main` is not\n\
+             one by its name.\n\n\
+                 #[Entry(kind: EntryKind.Cli)]\n\
+                 function main(): void { ... }\n\n\
+             A library file has no entry by design: check it with `phg check`, or build the program\n\
+             that imports it.\n"
         }
         _ => return None,
     })
