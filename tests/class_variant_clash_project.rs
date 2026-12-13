@@ -75,7 +75,7 @@ fn a_library_class_and_a_variant_of_its_package_may_not_share_a_name() {
 #[test]
 fn a_variant_of_another_packages_class_name_is_not_this_rule() {
     // Control: the library's class and `Main`'s variant are in different packages (the PENDING case);
-    // this rule leaves it as it was, the imported class winning on both engines.
+    // this rule leaves it as it was, the imported class winning on every leg, PHP included.
     let tmp = TempDir::new();
     let entry = tmp.write(
         "src/main.phg",
@@ -92,4 +92,41 @@ fn a_variant_of_another_packages_class_name_is_not_this_rule() {
     let vm = cli::run_program(&unit).expect("the vm runs");
     assert_eq!(tree, "3\n");
     assert_eq!(tree, vm, "run and vm must be byte-identical");
+    if let Some(php) = php_bin() {
+        let src = cli::transpile_program(&unit.program, &unit.diag_src).expect("transpiles");
+        let file = tmp.write("out.php", &src);
+        let out = std::process::Command::new(php)
+            .arg("-n")
+            .arg(&file)
+            .output()
+            .expect("php runs");
+        assert!(
+            out.status.success(),
+            "php failed:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            tree,
+            "the PHP leg agrees"
+        );
+    }
+}
+
+/// The oracle from `PHORJ_PHP` (else `php`); `None` under `PHORJ_SKIP_PHP=1` or when absent, which
+/// `PHORJ_REQUIRE_PHP=1` turns into a failure.
+fn php_bin() -> Option<String> {
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        return None;
+    }
+    let cand = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".to_string());
+    let ok = std::process::Command::new(&cand)
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    assert!(
+        ok || std::env::var("PHORJ_REQUIRE_PHP").as_deref() != Ok("1"),
+        "php required (PHORJ_REQUIRE_PHP=1) but `{cand}` does not run"
+    );
+    ok.then_some(cand)
 }

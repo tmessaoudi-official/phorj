@@ -54,6 +54,22 @@ fn a_variant_declared_before_a_class_of_its_name_is_refused() {
 }
 
 #[test]
+fn no_use_of_the_name_cascades() {
+    // An untyped binding, a field read, a discarded construction and a return: still the one error.
+    let err = cmd_check(&format!(
+        "{HEAD}class Point {{ constructor(public int x) {{}} }}\n\
+         enum Shape {{ Point(int n), Dot() }}\n\
+         function mk(): Point {{ return new Point(3); }}\n\
+         #[Entry(kind: EntryKind.Cli)] function main(): void {{\n\
+           var p = new Point(3);\n\
+           Output.printLine(\"{{p.x}} {{new Point(4).x}} {{mk().x}}\");\n\
+           discard new Point(5);\n}}\n"
+    ))
+    .expect_err("the shared name must be refused");
+    assert_one_clash(&err, 6);
+}
+
+#[test]
 fn the_declarations_alone_are_refused() {
     // No construction at all: the rule is about the declarations, not a use.
     let err = cmd_check(&format!(

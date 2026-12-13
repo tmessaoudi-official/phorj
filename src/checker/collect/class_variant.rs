@@ -59,8 +59,9 @@ impl Checker {
     }
 
     /// A bare construction of a name whose declarations were already refused has no reading: its
-    /// arguments are checked and it is typed `never`, the bottom, so the one declaration error does not
-    /// cascade into a second at the use. `None` for every other name.
+    /// arguments are checked and it is typed with the poison `Ty::Error`, so the one declaration error
+    /// does not cascade into a second at the use (an assignment, a field read, a return). `None` for
+    /// every other name.
     pub(in crate::checker) fn refused_class_variant_call(
         &mut self,
         name: &str,
@@ -73,6 +74,6 @@ impl Checker {
         for a in args {
             self.check_expr(a);
         }
-        Some(Ty::Never)
+        Some(Ty::Error)
     }
 }
