@@ -222,7 +222,14 @@ pub(super) fn append_durable_with(
         Ok(()) => Ok(Value::Null),
         Err(e) => {
             let mut msg = classify(OP, path, &e);
-            if let Err(cut) = f.set_len(size).and_then(|()| f.sync_all()) {
+            // Cut back through a WRITE handle: an append-only handle lacks the write-data right that
+            // truncation needs on Windows.
+            drop(f);
+            let cut_back = OpenOptions::new()
+                .write(true)
+                .open(p)
+                .and_then(|w| w.set_len(size).and_then(|()| w.sync_all()));
+            if let Err(cut) = cut_back {
                 msg.push_str(&format!(
                     " (and cutting it back to {size} bytes failed: {cut})"
                 ));

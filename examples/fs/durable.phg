@@ -77,9 +77,9 @@ function demo(string dir): int throws FileSystemError {
         Output.printLine("append to a missing store: refused");
     }
     // One server per data folder. Whether THIS process got the lock depends on what else is running,
-    // so the example prints only what holds either way: asking twice gives the same answer.
+    // so the example prints only what holds either way: once held, asking again still says held.
     bool first = FileSystem.lockForProcess(dir + "/serve.lock")?;
     bool again = FileSystem.lockForProcess(dir + "/serve.lock")?;
-    Output.printLine("same answer twice: {first == again}");
+    Output.printLine("a held lock stays held: {!first || again}");
     return 5;
 }

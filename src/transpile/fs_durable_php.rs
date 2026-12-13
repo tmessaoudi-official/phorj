@@ -37,6 +37,8 @@ function __phorj_fs_temp_write($dir, $p, $data, $keep) {
     $h = false;
     for ($i = 0; $i < 100 && $h === false; $i++) {
         $t = $dir . '/.' . basename($p) . '.tmp-' . getmypid() . '-' . ($n++);
+        // `fopen('x')` follows a dangling link (see createNew): skip a name a link holds.
+        if (is_link($t)) { continue; }
         $h = @fopen($t, 'x');
         if ($h === false && !file_exists($t)) { return null; }
     }
@@ -131,3 +133,7 @@ function __phorj_fs_lock_for_process($p) {
     $held[$k] = $o[1];
     return [true, true];
 }"#;
+
+#[cfg(all(test, unix))]
+#[path = "fs_durable_php_tests.rs"]
+mod tests;
