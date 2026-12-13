@@ -308,3 +308,27 @@ fn the_g11_natives_surface_in_member_completion() {
         );
     }
 }
+
+#[test]
+fn the_g12_client_options_surface_on_a_typed_receiver() {
+    // G12 (DEC-745): the two refusals are prelude methods of `HttpClient`; a receiver of that declared
+    // type completes them, as it does `allowPrivateHosts`.
+    let src =
+        "package Main;\nimport Core.HttpClientModule;\nimport Core.HttpClientModule.HttpClient;\n\
+               function main(): void {\n  HttpClient c = new HttpClient();\n  c.\n}\n";
+    let offset = src.rfind("c.").unwrap() + "c.".len();
+    let got = labels(&complete(
+        src,
+        offset,
+        None,
+        None,
+        &std::collections::HashMap::new(),
+    ));
+    for want in [
+        "allowPrivateHosts",
+        "allowLoopback",
+        "allowInsecureRedirects",
+    ] {
+        assert!(got.iter().any(|l| l == want), "want c.{want} in {got:?}");
+    }
+}

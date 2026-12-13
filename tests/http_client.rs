@@ -133,3 +133,39 @@ import Core.HttpClientModule;
         }
     }
 }
+
+/// DEC-745 (2a) + (3a) on both backends: `.allowLoopback(false)` refuses a loopback URL with a
+/// `BlockedAddressError`, and `.allowInsecureRedirects(false)` refuses an `http` redirect with an
+/// `InsecureRedirectError`; neither refused target is contacted (the redirect points at port 1).
+#[test]
+fn the_loopback_and_redirect_refusals_are_typed_on_both_backends() {
+    let redirect =
+        b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/next\r\nContent-Length: 0\r\n\r\n"
+            .to_vec();
+    let port = fixture(vec![redirect.clone(), redirect]);
+    let src = format!(
+        r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.HttpClientModule;
+import Core.HttpClientModule.HttpClient;
+import Core.HttpClientModule.HttpResponse;
+import Core.HttpClientModule.HttpClientError;
+import Core.HttpClientModule.BlockedAddressError;
+import Core.HttpClientModule.InsecureRedirectError;
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  try {{
+    HttpResponse r = new HttpClient().timeout(2000).allowLoopback(false).get("http://127.0.0.1:{port}/");
+    Output.printLine("unexpected status {{r.status()}}");
+  }} catch (BlockedAddressError e) {{ Output.printLine("loopback refused"); }}
+  catch (HttpClientError e) {{ Output.printLine("wrong error: {{e.message}}"); }}
+  try {{
+    HttpResponse r = new HttpClient().timeout(2000).allowInsecureRedirects(false).get("http://127.0.0.1:{port}/");
+    Output.printLine("unexpected status {{r.status()}}");
+  }} catch (InsecureRedirectError e) {{ Output.printLine("http redirect refused"); }}
+  catch (HttpClientError e) {{ Output.printLine("wrong error: {{e.message}}"); }}
+}}
+"#
+    );
+    both(&src, "loopback refused\nhttp redirect refused\n");
+}

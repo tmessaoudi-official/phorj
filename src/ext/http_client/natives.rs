@@ -14,6 +14,7 @@
 //! keep-alive pooling, proxies, cookies (userland or a later slice).
 
 use super::engine::run_request;
+use super::guard::Policy;
 use super::protocol::RawResponse;
 use crate::native::{NativeEval, NativeFn};
 use crate::types::Ty;
@@ -78,15 +79,21 @@ fn as_resp(v: &Value) -> Result<&HttpRespObj, String> {
 }
 
 /// `HttpClientSys.request(method, url, headerNames, headerValues, body, timeoutMs, maxRedirects,
-/// allowPrivateHosts)` → an opaque response handle the typed accessors below read.
+/// allowPrivateHosts, allowLoopback, allowInsecureRedirects)` → an opaque response handle the typed
+/// accessors below read.
 fn request_inner(args: &[Value]) -> Result<Value, String> {
-    let (method, url, hn, hv, body, timeout_ms, max_redirects, allow_private) = match args {
-        [Value::Str(m), Value::Str(u), Value::List(hn), Value::List(hv), body, Value::Int(t), Value::Int(r), Value::Bool(ap)] => {
-            (m.as_str(), u.as_str(), hn, hv, body, *t, *r, *ap)
+    let (method, url, hn, hv, body, timeout_ms, max_redirects, policy) = match args {
+        [Value::Str(m), Value::Str(u), Value::List(hn), Value::List(hv), body, Value::Int(t), Value::Int(r), Value::Bool(ap), Value::Bool(al), Value::Bool(ai)] => {
+            let policy = Policy {
+                allow_private: *ap,
+                allow_loopback: *al,
+                allow_insecure_redirects: *ai,
+            };
+            (m.as_str(), u.as_str(), hn, hv, body, *t, *r, policy)
         }
         _ => {
             return Err(
-                "Core.HttpClientModule.__request expects (string, string, List, List, bytes|string, int, int, bool)"
+                "Core.HttpClientModule.__request expects (string, string, List, List, bytes|string, int, int, bool, bool, bool)"
                     .into(),
             )
         }
@@ -145,7 +152,7 @@ fn request_inner(args: &[Value]) -> Result<Value, String> {
         &body_bytes,
         timeout_ms,
         max_redirects,
-        allow_private,
+        policy,
     )?;
     Ok(Value::Db(Rc::new(HttpRespObj { resp })))
 }
@@ -250,6 +257,8 @@ pub fn http_client_natives() -> Vec<NativeFn> {
                 Ty::Int,
                 Ty::Int,
                 Ty::Bool, // DEC-270: allowPrivateHosts — bypass the SSRF guard when true
+                Ty::Bool, // DEC-745 (2a): allowLoopback — false refuses this machine
+                Ty::Bool, // DEC-745 (3a): allowInsecureRedirects — false refuses a non-https redirect
             ],
             res(handle()),
             hc_request,

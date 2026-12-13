@@ -27,6 +27,7 @@ open class HttpClientError implements Error {
     if (String.startsWith(message, "<<TimeoutError>>")) { throw new HttpTimeoutError(String.removePrefix(message, "<<TimeoutError>>")); }
     if (String.startsWith(message, "<<TlsError>>")) { throw new HttpTlsError(String.removePrefix(message, "<<TlsError>>")); }
     if (String.startsWith(message, "<<ProtocolError>>")) { throw new ProtocolError(String.removePrefix(message, "<<ProtocolError>>")); }
+    if (String.startsWith(message, "<<InsecureRedirectError>>")) { throw new InsecureRedirectError(String.removePrefix(message, "<<InsecureRedirectError>>")); }
     if (String.startsWith(message, "<<TooManyRedirectsError>>")) { throw new TooManyRedirectsError(String.removePrefix(message, "<<TooManyRedirectsError>>")); }
     if (String.startsWith(message, "<<TooLargeError>>")) { throw new TooLargeError(String.removePrefix(message, "<<TooLargeError>>")); }
     if (String.startsWith(message, "<<BlockedAddressError>>")) { throw new BlockedAddressError(String.removePrefix(message, "<<BlockedAddressError>>")); }
@@ -40,9 +41,13 @@ class HttpTimeoutError extends HttpClientError { constructor(string message) { p
 class HttpTlsError extends HttpClientError { constructor(string message) { parent.constructor(message); } }
 class ProtocolError extends HttpClientError { constructor(string message) { parent.constructor(message); } }
 class TooManyRedirectsError extends HttpClientError { constructor(string message) { parent.constructor(message); } }
+// DEC-745 (3a): a redirect whose target is not `https`, refused by a client built with
+// `.allowInsecureRedirects(false)` before it connects to that target.
+class InsecureRedirectError extends HttpClientError { constructor(string message) { parent.constructor(message); } }
 class TooLargeError extends HttpClientError { constructor(string message) { parent.constructor(message); } }
 // DEC-270 SSRF guard: the URL resolved to a private/link-local/metadata address the client refuses by
-// default. Pass `.allowPrivateHosts(true)` to permit private ranges deliberately (loopback is allowed).
+// default. Pass `.allowPrivateHosts(true)` to permit private ranges deliberately (loopback is allowed
+// unless the client was built with `.allowLoopback(false)`, DEC-745).
 class BlockedAddressError extends HttpClientError { constructor(string message) { parent.constructor(message); } }
 
 // A completed response: status, headers (names lowercased), body as text or bytes. Inert data
@@ -79,14 +84,24 @@ class HttpClient {
   // loopback is always allowed). Opt in to reach private ranges deliberately (internal APIs, sidecars
   // beyond loopback) with `.allowPrivateHosts(true)`.
   public mutable bool allowPrivate;
+  // DEC-745 (2a): `.allowLoopback(false)` refuses an address on this machine (127.0.0.0/8, `::1`,
+  // `0.0.0.0`, `::`), on the first URL and on every redirect hop.
+  public mutable bool loopbackAllowed;
+  // DEC-745 (3a): `.allowInsecureRedirects(false)` refuses a redirect to a URL that is not `https`
+  // (an InsecureRedirectError, before the target is contacted).
+  public mutable bool insecureRedirectsAllowed;
   constructor() {
     this.timeoutMs = 30000;
     this.maxRedirects = 5;
     this.allowPrivate = false;
+    this.loopbackAllowed = true;
+    this.insecureRedirectsAllowed = true;
   }
   function timeout(int ms): HttpClient { this.timeoutMs = ms; return this; }
   function redirects(int n): HttpClient { this.maxRedirects = n; return this; }
   function allowPrivateHosts(bool v): HttpClient { this.allowPrivate = v; return this; }
+  function allowLoopback(bool v): HttpClient { this.loopbackAllowed = v; return this; }
+  function allowInsecureRedirects(bool v): HttpClient { this.insecureRedirectsAllowed = v; return this; }
   function get(string url): HttpResponse throws HttpClientError {
     return this.send("GET", url, new List<string>(), new List<string>(), Bytes.fromString(""))?;
   }
@@ -101,7 +116,7 @@ class HttpClient {
   }
   // The general form: any method, parallel header name/value lists, a bytes body.
   function send(string method, string url, List<string> headerNames, List<string> headerValues, bytes body): HttpResponse throws HttpClientError {
-    HttpClientHandle h = match (NativeHttpClient.request(method, url, headerNames, headerValues, body, this.timeoutMs, this.maxRedirects, this.allowPrivate)) { HcResult.Ok(v) => v, HcResult.Err(e) => HttpClientError.fail(e)? };
+    HttpClientHandle h = match (NativeHttpClient.request(method, url, headerNames, headerValues, body, this.timeoutMs, this.maxRedirects, this.allowPrivate, this.loopbackAllowed, this.insecureRedirectsAllowed)) { HcResult.Ok(v) => v, HcResult.Err(e) => HttpClientError.fail(e)? };
     return new HttpResponse(h);
   }
 }

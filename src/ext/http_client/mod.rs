@@ -2,9 +2,12 @@
 //! Registry row: `ext::registry::EXTENSIONS`; build inclusion = its Cargo feature.
 
 mod engine;
+mod guard;
 pub mod natives;
 mod protocol;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_guard;
 
 pub use natives::http_client_natives;

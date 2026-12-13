@@ -6,6 +6,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — two opt-in refusals on the HTTPS client (G12, DEC-745)
+
+- `HttpClient.allowLoopback(false)` refuses an address on this machine (the loopback range, `::1`, the
+  IPv4-mapped spellings, and the unspecified `0.0.0.0` / `::`) on the first request and on every
+  redirect hop, with `BlockedAddressError`. It holds whether or not `allowPrivateHosts(true)` is set.
+  The machine's own public interface address is not refused (`KNOWN_ISSUES.md`
+  HTTP-LOOPBACK-OWN-PUBLIC-IP).
+- `HttpClient.allowInsecureRedirects(false)` refuses a redirect whose target is not https before
+  connecting to it, with the new `InsecureRedirectError`. `redirects(0)` still reports
+  `TooManyRedirectsError` on the first redirect.
+- Both default to `true`, so an existing client behaves as before.
+
 ### Changed — the HTTPS client is in the default build (G12, DEC-745)
 
 - `http-client` is now a default feature, so a released `phg` can `import Core.HttpClientModule` with

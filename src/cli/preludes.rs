@@ -969,6 +969,7 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
             "HttpTlsError",
             "ProtocolError",
             "TooManyRedirectsError",
+            "InsecureRedirectError",
             "TooLargeError",
         ],
     },

@@ -89,6 +89,16 @@ another process (PHP caches `realpath` answers; the twin clears that cache first
 - A path holding a NUL byte kills the PHP leg (an uncaught `ValueError`), as it does for every `FileSystem` verb:
   FS-NUL-PATH-PHP-FATAL in the defect queue.
 
+## HTTP-LOOPBACK-OWN-PUBLIC-IP — what `HttpClient.allowLoopback(false)` (G12, DEC-745) does not refuse
+
+Disclosed with the option, not a defect. `allowLoopback(false)` refuses an address that is this machine by its kind:
+the loopback range (`127.0.0.0/8`, `::1`, and the IPv4-mapped spellings) and the unspecified address (`0.0.0.0`,
+`::`), on the first request and on every redirect hop (`src/ext/http_client/tests_guard.rs`). It does not list the
+machine's own interfaces, so a request to the machine's own address on a network interface still connects: a private
+one (`10.x`, `192.168.x`, ...) is refused by the SSRF guard unless `allowPrivateHosts(true)` is set; a PUBLIC one is not
+refused. A program that must never reach its own host by any address checks the URL's host itself before the request
+(for example, refuse every IP literal).
+
 ## NONUTF8-PROCESS-INPUT — the native and PHP legs disagree on a non-UTF-8 argument or environment variable (found 2026-11-20)
 
 The native legs (`run`, `--no-jit`, `--tree-walker`, a built binary) refuse a non-UTF-8 command-line argument before the
