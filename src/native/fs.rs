@@ -99,9 +99,9 @@ pub fn fs_natives() -> Vec<NativeFn> {
             |a: &[String]| {
                 format!(
                     concat!(
-                        "(($__fsr = ",
+                        "(($__fsr = (error_clear_last() ?? ",
                         $helper,
-                        "({}))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
+                        "({})))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
                     ),
                     a.first().map_or("''", |s| s)
                 )
@@ -111,9 +111,9 @@ pub fn fs_natives() -> Vec<NativeFn> {
             |a: &[String]| {
                 format!(
                     concat!(
-                        "(($__fsr = ",
+                        "(($__fsr = (error_clear_last() ?? ",
                         $helper,
-                        "({}, {}))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
+                        "({}, {})))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
                     ),
                     a.first().map_or("''", |s| s),
                     a.get(1).map_or("''", |s| s)
@@ -124,13 +124,13 @@ pub fn fs_natives() -> Vec<NativeFn> {
             |a: &[String]| {
                 format!(
                     concat!(
-                        "(($__fsr = ",
+                        "(($__fsr = (error_clear_last() ?? ",
                         $helper,
                         "({}, {}, ",
                         $append,
                         ", '",
                         $op,
-                        "'))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
+                        "')))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
                     ),
                     a.first().map_or("''", |s| s),
                     a.get(1).map_or("''", |s| s)

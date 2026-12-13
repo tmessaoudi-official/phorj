@@ -35,6 +35,7 @@ open class FileSystemError implements Error {
     if (String.startsWith(message, "<<IsADirectory>>")) { throw new FileSystemIsADirectoryError(String.removePrefix(message, "<<IsADirectory>>")); }
     if (String.startsWith(message, "<<DirNotEmpty>>")) { throw new FileSystemDirNotEmptyError(String.removePrefix(message, "<<DirNotEmpty>>")); }
     if (String.startsWith(message, "<<FileSystemIoError>>")) { throw new FileSystemIoError(String.removePrefix(message, "<<FileSystemIoError>>")); }
+    if (String.startsWith(message, "<<NoSpace>>")) { throw new FileSystemNoSpaceError(String.removePrefix(message, "<<NoSpace>>")); }
     if (String.startsWith(message, "<<NotSynced>>")) { throw new FileSystemNotSyncedError(String.removePrefix(message, "<<NotSynced>>")); }
     throw new FileSystemError(message);
   }
@@ -46,7 +47,9 @@ class FileSystemAlreadyExistsError extends FileSystemError { constructor(string 
 class FileSystemNotADirectoryError extends FileSystemError { constructor(string message) { parent.constructor(message); } }
 class FileSystemIsADirectoryError extends FileSystemError { constructor(string message) { parent.constructor(message); } }
 class FileSystemDirNotEmptyError extends FileSystemError { constructor(string message) { parent.constructor(message); } }
-class FileSystemIoError extends FileSystemError { constructor(string message) { parent.constructor(message); } }
+open class FileSystemIoError extends FileSystemError { constructor(string message) { parent.constructor(message); } }
+// DEC-742: the disk (or quota) is full. Still a FileSystemIoError, so code catching that keeps working.
+class FileSystemNoSpaceError extends FileSystemIoError { constructor(string message) { parent.constructor(message); } }
 // DEC-712: the file WAS replaced (or created), only its folder fsync failed, so it may not survive a
 // crash. Distinct from every other failure of a durable verb, which changes nothing.
 class FileSystemNotSyncedError extends FileSystemError { constructor(string message) { parent.constructor(message); } }

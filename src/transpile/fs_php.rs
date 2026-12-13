@@ -10,7 +10,9 @@
 //! message tail after the marker is OUT-OF-CONTRACT (Rust embeds raw OS errno text there). The
 //! three kind reconstructions pinned by `tests/fs.rs` (NotFound / DirNotEmpty / PermissionDenied)
 //! are exact; the rest classify best-effort with `FileSystemIoError` as the catch-all, exactly like
-//! the Rust `classify()` wildcard arm. Listings sort byte-wise (`SORT_STRING` ≡ Rust `sort()`).
+//! the Rust `classify()` wildcard arm. A full disk (DEC-742) is read from the warning the failed write
+//! left (`__phorj_fs_err`); every call site clears the last error first, so a stale one never counts.
+//! Listings sort byte-wise (`SORT_STRING` ≡ Rust `sort()`).
 
 use super::*;
 
@@ -30,6 +32,8 @@ impl Transpiler {
 
 /// The helper bodies as literal PHP (no interpolation — simpler to keep in sync with `fs.rs`).
 const FS_HELPERS: &str = r#"function __phorj_fs_err($kind, $op, $p) {
+    $e = error_get_last();
+    if ($kind === 'FileSystemIoError' && $e !== null && str_contains($e['message'], 'No space left on device')) { $kind = 'NoSpace'; }
     return [false, '<<' . $kind . '>>Core.FileSystemModule.' . $op . ': `' . $p . '`'];
 }
 function __phorj_fs_read_text($p) {

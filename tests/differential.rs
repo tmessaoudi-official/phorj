@@ -4362,6 +4362,9 @@ const TIER1_PHP: &[&str] = &[
     "time",
     // structured logging (Core.Log → error_log, Zend core) — DEC-220
     "error_log",
+    // a full disk read from the failed write's warning (FileSystemNoSpaceError, Zend core) — DEC-742
+    "error_clear_last",
+    "error_get_last",
     // output buffering (Core.Output.capture → __phorj_capture, Zend core) — DEC-220-S3
     "ob_get_clean",
     "ob_start",

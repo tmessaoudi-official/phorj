@@ -38,6 +38,8 @@ pub(super) fn classify(op: &str, path: &str, e: &std::io::Error) -> String {
         K::NotADirectory => "NotADirectory",
         K::IsADirectory => "IsADirectory",
         K::DirectoryNotEmpty => "DirNotEmpty",
+        // DEC-742: a full disk (ENOSPC, Windows ERROR_DISK_FULL) is its own subclass of FileSystemIoError.
+        K::StorageFull => "NoSpace",
         _ => "FileSystemIoError",
     };
     format!("<<{kind}>>Core.FileSystemModule.{op}: `{path}`: {e}")

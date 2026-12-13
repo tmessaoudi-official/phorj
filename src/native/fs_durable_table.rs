@@ -62,7 +62,7 @@ fn fs_lock_for_process(args: &[Value], _out: &mut String) -> Result<Value, Strin
 /// classes bind in the caller's namespace (the DEC-313 R1 rule `fs.rs`'s `wrapped!` follows).
 fn php_wrapped(helper: &str, a: &[String]) -> String {
     format!(
-        "(($__fsr = {helper}({}))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))",
+        "(($__fsr = (error_clear_last() ?? {helper}({})))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))",
         a.join(", ")
     )
 }
@@ -150,4 +150,18 @@ pub fn fs_durable_natives() -> Vec<NativeFn> {
             |a| php_wrapped("__phorj_fs_lock_for_process", a),
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    /// DEC-742: the call site clears PHP's last error before the helper runs, so a "No space left on
+    /// device" warning left by an earlier call never relabels a later failure as FileSystemNoSpaceError.
+    #[test]
+    fn the_php_call_site_clears_the_last_error_first() {
+        let got = super::php_wrapped("__h", &["$a".to_string(), "$b".to_string()]);
+        assert!(
+            got.starts_with("(($__fsr = (error_clear_last() ?? __h($a, $b)))[0] ?"),
+            "{got}"
+        );
+    }
 }
