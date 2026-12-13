@@ -18,6 +18,20 @@ behaves the same.
 - Input is a `string`, so a non-UTF-8 file is refused before `parse` (`FileSystem.readText` throws), as
   `tomllib.load` fails on one.
 
+## TOML-RENDER-PATCH-EDGES — what `Toml.render(root, original: text)` (R9d) does not keep
+
+Disclosed with R9d, not defects: the three legs agree on each (`tests/toml/patch.rs`, `tests/toml/patch_hand.rs`).
+- A change inside an inline table or an inline array rewrites that whole value, so comments inside a multi-line
+  array are lost (PENDING DEC-738).
+- A patched text that would not read back as `root` is never returned: the whole document is written fresh and
+  every comment goes (PENDING DEC-738). No case of the toml-test list, edited eight ways in LF and in CRLF, reaches it.
+- A new root key in a file that starts with a header lands before the first header and the comment lines above it;
+  a value whose type changes is removed and added again; new lines take the file's first line ending; a file with no
+  final newline keeps none (PENDING DEC-739, built as the spec says meanwhile).
+- `[[array]]` entries are matched by position, as the spec rules: removing a middle entry rewrites the entries after
+  it in place and removes the last one, so a later entry's value takes the line and comment of the one before it
+  (`n = 3  # two`, probed on the three legs).
+
 ## ZONE-SYSTEM-EDGES — where `Zone.system()` (R2a) differs from glibc on purpose, and what it does not read
 
 Disclosed with R2a (DEC-721, DEC-723), not defects: the three legs agree on each.

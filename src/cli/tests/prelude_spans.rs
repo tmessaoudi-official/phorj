@@ -40,3 +40,27 @@ fn an_injected_prelude_interpolation_keeps_its_spans_in_the_injected_range() {
         "prelude spans below INJECTED_SPAN_BASE collide with user offsets: {low:?}"
     );
 }
+
+/// `inject_core_modules` skips a fragment that fails to parse (its "unreachable" arm), so a broken
+/// fragment used to vanish without a word and show up only as unknown types in programs importing it
+/// (met building `Core.Toml`'s patch fragment, which used the keyword `open` as a name). Every fragment
+/// of every registry row must parse.
+#[test]
+fn every_registry_prelude_fragment_parses() {
+    let mut fragments = 0;
+    let mut broken = Vec::new();
+    for m in super::super::preludes::CORE_MODULES {
+        for (i, src) in m.srcs.iter().enumerate() {
+            fragments += 1;
+            if let Err(e) = lex_parse_injected(src, 0) {
+                broken.push(format!("{} fragment {i}: {e}", m.module.join(".")));
+            }
+        }
+    }
+    // Non-vacuity: the registry carries dozens of fragments (Core.Toml alone has eight).
+    assert!(fragments >= 20, "only {fragments} fragments found");
+    assert!(
+        broken.is_empty(),
+        "prelude fragments that do not parse: {broken:#?}"
+    );
+}

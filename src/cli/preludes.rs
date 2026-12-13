@@ -741,6 +741,9 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
             crate::native::toml_prelude::TEXT,
             crate::native::toml_prelude::SCALAR,
             crate::native::toml_prelude::RENDER,
+            crate::native::toml_prelude::SCAN,
+            crate::native::toml_prelude::PATCH,
+            crate::native::toml_prelude::PLACE,
         ],
         member_gated: true,
         bare_types: &["TomlValue", "TomlError"],
@@ -1210,7 +1213,7 @@ pub(super) fn inject_core_modules(prog: &Program) -> std::borrow::Cow<'_, Progra
                 let parsed = lex_parse_injected(src, frag_index);
                 frag_index += 1;
                 let Ok(parsed) = parsed else {
-                    continue; // unreachable: registry preludes are valid
+                    continue; // unreachable: `every_registry_prelude_fragment_parses` keeps every fragment valid
                 };
                 parsed_items.extend(parsed.items);
             }

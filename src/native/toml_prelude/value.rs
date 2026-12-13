@@ -30,8 +30,10 @@ class Toml {
     return r.document()?;
   }
 
-  // Fresh text: plain keys first, then tables under headers; the root must be a `Table`.
-  static function render(TomlValue root): string throws TomlError {
+  // Fresh text: plain keys first, then tables under headers; the root must be a `Table`. With
+  // `original`, that text again with only the differences applied (its comments, spelling and layout kept).
+  static function render(TomlValue root, string? original = null): string throws TomlError {
+    if (var text = original) { return TomlPatch.render(root, text)?; }
     return TomlRender.document(root)?;
   }
 }

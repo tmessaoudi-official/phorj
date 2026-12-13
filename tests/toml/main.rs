@@ -8,6 +8,9 @@
 
 mod hand;
 mod json;
+mod patch;
+mod patch_hand;
+mod patch_kit;
 mod render;
 mod render_kit;
 
