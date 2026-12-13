@@ -6,6 +6,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — `Core.Toml`: parse and render TOML 1.0, and patch a file a person wrote (R9, DEC-729..739)
+`Toml.parse(text)` gives a `TomlValue` (`String`, `Int`, `Float`, `Bool`, the four date-time kinds, `Array`, `Table`;
+the root is a `Table` whose map keeps the file's key order) and throws `TomlError` (`line L, column C: …`) on a
+malformed document. `Toml.render(root)` writes a fresh document; `Toml.render(root, original: text)` patches `text`:
+unchanged lines stay byte for byte (comments, spacing, CRLF), a changed value is rewritten in place, a new key or
+table goes after the last line of its table, and a document the patch cannot place is rendered fresh (DEC-738,
+DEC-739; edges in `KNOWN_ISSUES.md` TOML-RENDER-PATCH-EDGES). Written in Phorj as a prelude (`src/native/toml_prelude/`),
+so every leg runs the same code. Tests `tests/toml/` (the vendored `toml-test` suite on the three legs, render
+round-trip properties, the patch kit and hand cases); example `examples/guide/toml.phg`. Not benched against PHP yet
+(PHP has no TOML in its core; the comparison is OWED, Invariant 18).
+
 ### Fixed — a `Map<string, V>`'s number-like keys stay strings on the PHP leg (R9-AE-7)
 PHP stores an integer-like string key (`"1"`, `"-5"`) as an int, so `m.keys()`, `m.entries()` and
 `for (string k, V v in m)` handed an int to code typed for a `string`, a `TypeError` under PHP while the native legs

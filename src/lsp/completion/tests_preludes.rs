@@ -265,3 +265,21 @@ fn zone_and_offset_date_time_statics_surface_and_their_internals_do_not() {
         }
     }
 }
+
+#[test]
+fn toml_statics_surface_in_member_completion() {
+    // R9 (DEC-729..736): `Core.Toml`'s two verbs reach completion with no LSP-side edit, the patch
+    // render's `original:` included (it is a parameter of `render`, not a separate member).
+    let src = "package Main;\nimport Core.Toml;\nfunction main(): void {\n  Toml.\n}\n";
+    let offset = src.find("Toml.").unwrap() + "Toml.".len();
+    let got = labels(&complete(
+        src,
+        offset,
+        None,
+        None,
+        &std::collections::HashMap::new(),
+    ));
+    for want in ["parse", "render"] {
+        assert!(got.iter().any(|l| l == want), "want Toml.{want} in {got:?}");
+    }
+}

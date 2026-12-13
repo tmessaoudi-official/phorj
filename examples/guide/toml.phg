@@ -1,0 +1,82 @@
+// `Core.Toml` (R9, DEC-729..739): TOML 1.0 in, TOML out.
+//
+// `Toml.parse(text)` gives the document as a `TomlValue.Table` whose map keeps the file's key order.
+// `Toml.render(root)` writes a fresh document. `Toml.render(root, original: text)` PATCHES `text`
+// instead: every line whose value did not change stays byte for byte, comments and spacing included,
+// a changed value is rewritten in place, and a new key goes after its table's last line. That is the
+// "edit a config file a person wrote" case, where a fresh render would drop every comment.
+//
+// A malformed document throws `TomlError`, whose message names the line and column.
+//
+//   phg run examples/guide/toml.phg
+package Main;
+
+import Core.Output;
+import Core.Map;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.Toml;
+import Core.Toml.TomlValue;
+import Core.Toml.TomlError;
+
+function describe(TomlValue v): string {
+    return match (v) {
+        TomlValue.String(s) => "string " + s,
+        TomlValue.Int(n) => "int {n}",
+        TomlValue.Bool(true) => "bool true",
+        TomlValue.Bool(false) => "bool false",
+        TomlValue.Array(xs) => "array of {xs.length()}",
+        TomlValue.Table(m) => "table of {m.size()}",
+        default => "another kind"
+    };
+}
+
+// One line per top-level key, in the file's order.
+function listing(Map<string, TomlValue> top): string {
+    mutable string out = "";
+    for (string key in top.keys()) {
+        out = out + key + ": " + describe(top.get(key) ?? new TomlValue.Bool(false)) + "\n";
+    }
+    return out;
+}
+
+// Sets `key` in the table `section` of `root` (both must be tables here).
+function setIn(TomlValue root, string section, string key, TomlValue value): TomlValue {
+    return match (root) {
+        TomlValue.Table(top) => match (top.get(section) ?? new TomlValue.Bool(false)) {
+            TomlValue.Table(inner) => new TomlValue.Table(
+                top.set(section, new TomlValue.Table(inner.set(key, value)))
+            ),
+            default => root
+        },
+        default => root
+    };
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string text = "# lab settings\ntitle = \"lab\"\n\n[server]\nport = 8080   # the dev port\nhosts = [\"a\", \"b\"]\n";
+    try {
+        TomlValue root = Toml.parse(text);
+        Output.print(
+            match (root) { TomlValue.Table(top) => listing(top), default => "not a table\n" }
+        );
+        TomlValue edited = setIn(
+            setIn(root, "server", "port", new TomlValue.Int(9090)),
+            "server",
+            "debug",
+            new TomlValue.Bool(true)
+        );
+        Output.printLine("--- patched (comments kept)");
+        Output.print(Toml.render(edited, original: text));
+        Output.printLine("--- fresh");
+        Output.print(Toml.render(edited));
+    } catch (TomlError e) {
+        Output.printLine("unexpected: " + e.message);
+    }
+    try {
+        discard Toml.parse("port = = 1\n");
+    } catch (TomlError e) {
+        Output.printLine("bad document: " + e.message);
+    }
+}

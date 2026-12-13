@@ -31,7 +31,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 | G3 | durable files, create-only-if-new, lstat, lifetime lock | row R3: DEC-652; Windows half built with it (DEC-710) | feature, first (DEC-707) |
 | G4 | a slow request must not block the others | no row: documented pattern (R4) | docs |
 | G5 | a built binary that serves | row R5: DEC-653 | feature, after the P0/P1 queue |
-| G6 | config file format (TOML) | row R9: TOML parse and render, moved ahead of XML (DEC-709); hand-written in Phorj (DEC-736) | feature; `Toml.parse` BUILT 2026-12-12 (R9b, the toml-test 1.0.0 list on three legs); fresh `Toml.render` BUILT 2026-12-12 (R9c, round-trips every valid case); `Toml.render(root, original:)` BUILT 2026-12-12 (R9d, keeps the text of every valid case and reads back after eight edits, LF and CRLF); example, editors and docs next (R9e) |
+| G6 | config file format (TOML) | row R9: TOML parse and render, moved ahead of XML (DEC-709); hand-written in Phorj (DEC-736) | feature; `Toml.parse` BUILT 2026-12-12 (R9b, the toml-test 1.0.0 list on three legs); fresh `Toml.render` BUILT 2026-12-12 (R9c, round-trips every valid case); `Toml.render(root, original:)` BUILT 2026-12-12 (R9d, keeps the text of every valid case and reads back after eight edits, LF and CRLF); example, completion test, FEATURES and CHANGELOG BUILT 2026-12-13 (R9e); bench OWED (Invariant 18). Done |
 | G7 | HTTP edge: body cap, 411/413/415, port 0, IPv6 loopback | defect SERVE-MAX-BODY-SIZE-INERT (queue § C, CLOSED 2026-12-10); row R6: DEC-655 (port 0 + `req.localPort`, BUILT 2026-12-10); 411/415 need no row (below) | P1 proposed; R6 feature |
 | G8 | HTML to visible text | DEC-469 (`Html.parse`, html5ever) RULED and queued, unchanged | existing queue |
 | G9 | test seams, per-instance seeded random | row R7: DEC-656 (`new Rng(seed)`, BUILT 2026-12-10, constructor-only seeding ruled DEC-685 (a), a user type named like an injected one to be refused ruled DEC-686 (a), to build); seams: DI `#[Injectable]` + interfaces, no new row | feature / pending |
@@ -89,7 +89,11 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   key takes its comment block; a new key lands after its table's last key; one Phorj implementation, the enum is
   `TomlValue`). Design: `docs/specs/2026-12-12-toml.md`. Acceptance: every case of the toml-test suite's TOML 1.0.0 list
   (208 valid, 501 invalid; `tomllib` agrees with all 709) on all three legs; the application's `lab.toml` read, changed and written back with
-  `original:` keeps its comments.
+  `original:` keeps its comments. BUILT 2026-12-12/13 (R9a..R9e): the suite list on three legs (`tests/toml/`), the
+  lab-shaped file kept through edits (`tests/toml/patch_hand.rs`), example `examples/guide/toml.phg`, completion test
+  `toml_statics_surface_in_member_completion`; editors unchanged (the grammar names no stdlib module). OWED
+  (Invariant 18): no bench against PHP (PHP has no TOML in its core; the comparator would be a Composer library).
+  Lift: N/A (PHP has no TOML construct to map).
 - **R4** Document the share-nothing answer to G4 in the serve docs, with a synthetic example: each worker keeps its
   own handler, so shared state lives in files, re-read under `withLock` per request. Acceptance (from the port):
   during a 10 s `Process.runWith`, a second request answers in under 100 ms with `workers` ≥ 2, and both see the
