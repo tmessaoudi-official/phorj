@@ -64,6 +64,7 @@ mod time;
 pub(crate) mod time_offset_prelude;
 pub(crate) mod time_zone;
 pub(crate) mod time_zone_prelude;
+pub(crate) mod toml_prelude;
 pub(crate) mod validate;
 
 #[cfg(test)]

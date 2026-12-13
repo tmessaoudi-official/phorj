@@ -1,0 +1,2 @@
+# The toml-test cases are compared byte for byte: CRLF and control bytes must survive a checkout.
+tests/fixtures/toml-test/** -text

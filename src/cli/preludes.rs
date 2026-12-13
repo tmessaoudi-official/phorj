@@ -730,6 +730,20 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
         member_gated: false,
         bare_types: &[],
     },
+    // `Core.Toml` (R9, DEC-709, DEC-736) — TOML 1.0 in Phorj. BEFORE Json and Time: its `import Core.Json`
+    // and `import Core.Time.*` inject those preludes (the Http-before-Json ordering rule).
+    VirtualModule {
+        module: &["Core", "Toml"],
+        qualifier: "Toml",
+        srcs: &[
+            crate::native::toml_prelude::VALUE,
+            crate::native::toml_prelude::READER,
+            crate::native::toml_prelude::TEXT,
+            crate::native::toml_prelude::SCALAR,
+        ],
+        member_gated: true,
+        bare_types: &["TomlValue", "TomlError"],
+    },
     // `Core.Json` — AFTER Http since DEC-331 slice 2 (see the note at the array head): the Http
     // prelude's `import Core.Json` transitively injects the enum for `body.json(): Json?`.
     VirtualModule {
