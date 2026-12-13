@@ -17,7 +17,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - Inside the binary the files live under `app/`: diagnostics and traces name `app/src/main.phg`.
   A file reached through a symbolic link that leads outside the application folder refuses the
   build. Old binaries (a single embedded source) still run.
-- The picks are PENDING as DEC-751; a project binary on Windows is still owed.
+- The picks were ruled as built (DEC-751); a project binary on Windows is still owed.
 
 ### Changed — `phg build` refuses a program with no entry (DEC-746 (2a))
 
@@ -61,7 +61,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   `os.path.normpath` (checked against it on 147 paths): a leading `..` of a relative path is kept,
   `/..` is `/`, and `//` at the start stays.
 - `Process.workingDirectory()` is the folder a relative path starts from. It faults when that folder
-  cannot be named (removed, or not UTF-8); whether that should be a typed error is open (DEC-748).
+  cannot be named (removed, or not UTF-8); it stays a fault, not a typed error (DEC-748, ruled).
 - A full disk is `FileSystemNoSpaceError`, a `FileSystemIoError`, on every write and copy
   (`ENOSPC`). On the PHP leg it is read from PHP's warning; a full disk reported only by `fsync` stays
   a plain `FileSystemIoError` there.

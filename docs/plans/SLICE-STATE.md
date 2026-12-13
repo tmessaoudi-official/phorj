@@ -2,7 +2,7 @@
 
 ## ▶ CURRENT CURSOR (2026-09-07) — **scout is the forcing function. Plan: `docs/plans/2026-09-07-scout-forcing-function.plan.md`** — **⚠ ORDER SUPERSEDED 2026-11-13 by DEC-578: defects first (see the first cursor line and § DEFECT QUEUE below); the scout plan stays queued**
 
-> **▶ 2026-12-13 — DEC-746 (1a) BUILT: `phg build` packs the whole project (cloud branch `claude/charming-knuth-y9fyvv`; evidence `7b15043f`).** The loader reads the disk through one seam (`src/loader/vfs.rs`); the build records what `phg run` would read and packs it; the binary replays it under `app/`. Every example project builds and runs with its folder deleted (`tests/build_project.rs`). Picks PENDING as DEC-751; Windows OWED. Next: G8 waits on DEC-749; the closing check-in.
+> **▶ 2026-12-13 — DEC-746 (1a) BUILT: `phg build` packs the whole project (cloud branch `claude/charming-knuth-y9fyvv`; evidence `7b15043f`).** The loader reads the disk through one seam (`src/loader/vfs.rs`); the build records what `phg run` would read and packs it; the binary replays it under `app/`. Every example project builds and runs with its folder deleted (`tests/build_project.rs`). Picks RULED as built (DEC-751); Windows OWED. Closing check-in 2026-12-13: DEC-748, DEC-749 (a), DEC-750, DEC-751 RULED. Next: G8, `HtmlDocument.parse(page).text()` (DEC-747, DEC-749 (a)).
 
 > **▶ 2026-12-13 — DEC-746 (2a) BUILT: `phg build` refuses a program with no entry (`E-BUILD-NO-ENTRY`; cloud branch `claude/charming-knuth-y9fyvv`).** Next: DEC-746 (1a), the whole project in one binary.
 
