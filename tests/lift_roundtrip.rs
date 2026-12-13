@@ -193,6 +193,20 @@ fn lift_roundtrip_preserves_behavior() {
             "int_echo",
             r#"<?php function half(int $n): int { return intdiv($n, 2); } echo half(7) . "|" . half(8) . "|"; echo 42; echo true;"#,
         ),
+        // Two PHP enums may share a case name (`A::X`, `B::X`); a bare phorj `new X()` is then
+        // `E-VARIANT-AMBIGUOUS`. The lift writes every case qualified, `new A.X()`, as the pattern
+        // side already did, so such a file lifts and agrees with its original.
+        (
+            "two_enums_share_a_case_name",
+            r#"<?php
+enum A { case X; case Y; }
+enum B { case X; case Z; }
+$a = A::X;
+$b = B::X;
+echo $a === A::X ? "ax|" : "no|";
+echo $b === B::X ? "bx|" : "no|";
+echo $a === A::Y ? "ay" : "not-ay";"#,
+        ),
         (
             "concat",
             r#"<?php function greet(string $n): string { return "Hi, " . $n; } echo greet("Phorj");"#,

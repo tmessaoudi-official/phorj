@@ -168,6 +168,7 @@ pub fn lift_files(prog: &php::PhpProgram, split: bool) -> Result<LiftedFiles, St
     // single-file lift knows only this file's enums; `lift_directory` has already seeded every enum
     // in the tree, so the union is what a cross-file `Tenure::PLAI` needs.
     super::enums::begin_file(super::enums::enum_names_of(prog));
+    super::enums::refuse_case_named_like_a_class(prog)?;
     // DEC-534: this file's Map-typed class constants, for PHP `+` as a map union.
     super::map_consts::begin_file(prog);
     #[cfg(feature = "regex")]

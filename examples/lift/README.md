@@ -287,13 +287,16 @@ codebase's domain enum.
 telling them apart needs to know which names are enums. The lifter used to emit `Tenure::PLAI`
 verbatim — which is not phorj syntax at all, so the draft "lifted" and then failed `phg check` with
 `E-UNKNOWN-IDENT`. A payload-less variant is **constructed**, like everything else in phorj
-(mandatory `new`):
+(mandatory `new`), and qualified by its enum, so two enums sharing a case name (`A::X`, `B::X`)
+still lift to a draft that checks. A case named like a class of the same file (`class Point` beside
+`enum Shape { case Point; }`) has no phorj form, because a class and a variant of one package may not
+share a name: the lift refuses and names both, and you rename one in the PHP:
 
 ```php
 return $this->tenure === Tenure::PLAI;      // PHP
 ```
 ```phorj
-return this.tenure == new PLAI();           // lifted
+return this.tenure == new Tenure.PLAI();    // lifted
 ```
 
 In **pattern** position it becomes a variant pattern carrying its enum as the qualifier, so a case

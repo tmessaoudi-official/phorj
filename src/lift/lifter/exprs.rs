@@ -349,13 +349,24 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
         php::PhpExpr::ClassConst { class, name } | php::PhpExpr::StaticProp { class, name } => {
             // `Tenure::PLAI` is an enum CASE; `Limits::MAX` is a class constant. PHP spells them
             // identically, so the enum registry is what tells them apart (lane L1). A payload-less
-            // variant is CONSTRUCTED — `new PLAI()` — because construction is mandatory in phorj
-            // (Invariant 12); emitting `Tenure::PLAI` produced a draft that lifted and then failed
-            // `phg check` with `E-UNKNOWN-IDENT`.
+            // variant is CONSTRUCTED — `new Tenure.PLAI()` — because construction is mandatory in
+            // phorj (Invariant 12); emitting `Tenure::PLAI` produced a draft that lifted and then
+            // failed `phg check` with `E-UNKNOWN-IDENT`. It is QUALIFIED by its enum, as the pattern
+            // side already is: a bare `new PLAI()` is `E-VARIANT-AMBIGUOUS` once a class is also
+            // named `PLAI` (DEC-737), and the qualified form is valid either way.
             if super::enums::is_enum(class) {
                 Expr::New(
                     Box::new(Expr::Call {
-                        callee: Box::new(Expr::Ident(name.clone(), SP)),
+                        callee: Box::new(Expr::Member {
+                            object: Box::new(Expr::Ident(
+                                class.rsplit('\\').next().unwrap_or(class).to_string(),
+                                SP,
+                            )),
+                            name: name.clone(),
+                            safe: false,
+                            sep: crate::ast::MemberSep::Dot,
+                            span: SP,
+                        }),
                         args: Vec::new(),
                         type_args: Vec::new(),
                         span: SP,

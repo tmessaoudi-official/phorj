@@ -10,7 +10,7 @@ function isExcluded(Tenure tenure): bool {
 
 function fallback(): Tenure {
     Output.print("no tenure given, falling back\n");
-    return new PLAI();
+    return new Tenure.PLAI();
 }
 
 function describe(Label l): string {

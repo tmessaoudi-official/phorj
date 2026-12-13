@@ -64,7 +64,9 @@ fn an_enum_case_reference_becomes_a_variant_construction() {
     let out = lift(
         "<?php\nenum Tenure: string {\n    case LLI = 'LLI';\n    case PLAI = 'PLAI';\n}\nfinal class Uses {\n    public function pick(): Tenure { return Tenure::PLAI; }\n    public function isBad(Tenure $t): bool { return $t === Tenure::PLAI; }\n}",
     );
-    assert!(out.contains("new PLAI()"), "{out}");
+    // Qualified by its enum (DEC-737): a bare `new PLAI()` is ambiguous the moment a class is
+    // also named `PLAI`, and the qualified form is valid whether or not one is.
+    assert!(out.contains("new Tenure.PLAI()"), "{out}");
     assert!(
         !out.contains("Tenure::PLAI"),
         "an enum case still lifted as a class constant:\n{out}"
@@ -123,6 +125,27 @@ fn two_enum_methods_of_the_same_name_are_refused_not_mangled() {
     )
     .expect_err("colliding lowered enum methods");
     assert!(err.contains("label"), "{err}");
+}
+
+/// DEC-737 (i): a class and an enum variant of one package may not share a name, so a PHP file with
+/// `class Point` beside `enum Shape { case Point; }` has no phorj form. The lift refuses and names
+/// both rather than drafting a file that fails `phg check` at the enum, and it never renames one
+/// itself (DEC-166).
+#[test]
+fn an_enum_case_named_like_a_class_of_the_file_is_refused() {
+    let err = super::lifter::lift_source(
+        "<?php\nfinal class Point { public function __construct(public int $x) {} }\nenum Shape { case Point; case Dot; }\n$s = Shape::Point;\necho 'ok';",
+    )
+    .expect_err("an enum case named like a class");
+    assert!(
+        err.contains("`Point`") && err.contains("`Shape`") && err.contains("Rename"),
+        "{err}"
+    );
+    // A case that shares no class name still lifts, so the refusal is per name, not per enum.
+    let out = lift(
+        "<?php\nfinal class Point { public int $x = 0; }\nenum Shape { case Dot; }\necho 'ok';",
+    );
+    assert_reparses(&out);
 }
 
 /// A STATIC enum method lowers to a free function, so its CALL SITE must lower too:

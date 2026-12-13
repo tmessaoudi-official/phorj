@@ -7,7 +7,8 @@
 //!    so telling them apart needs to know which names are enums. It used to lift as `Tenure::PLAI`,
 //!    which is not phorj syntax at all: the draft "lifted" and then failed `phg check` with
 //!    `E-UNKNOWN-IDENT`. A payload-less variant is CONSTRUCTED, like everything else (Invariant 12,
-//!    mandatory `new`) — `new PLAI()`.
+//!    mandatory `new`) — `new Tenure.PLAI()`, qualified by its enum so a class of the same name
+//!    cannot make it ambiguous (DEC-737).
 //! 2. **`self::CASE` inside an enum method** refused with *"`self` outside a class body"*, because
 //!    `parse_enum` never set `current_class`. Fixed in the parser; the rule is R-7's, unchanged.
 //! 3. **A PHP enum METHOD has no phorj form** — phorj enums carry no methods, by design
@@ -53,6 +54,35 @@ pub(in crate::lift) fn begin_file(own: EnumSymbols) {
     let mut names = ENUM_BASELINE.with(|e| e.borrow().clone());
     names.extend(own);
     ENUM_NAMES.with(|e| *e.borrow_mut() = names);
+}
+
+/// DEC-737 (i): a class and an enum variant of one package may not share a name, and the lifter
+/// never renames one of them itself (DEC-166). A PHP case named like a class OF THE SAME FILE is
+/// refused here, naming both, instead of drafting a file that `phg check` rejects at the enum. A
+/// class declared in another file of a directory lift still reaches the checker's own error.
+pub(in crate::lift) fn refuse_case_named_like_a_class(
+    prog: &php::PhpProgram,
+) -> Result<(), String> {
+    let classes: HashSet<&str> = prog
+        .items
+        .iter()
+        .filter_map(|it| match it {
+            php::PhpItem::Class(c) => Some(c.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    for it in &prog.items {
+        let php::PhpItem::Enum(e) = it else { continue };
+        if let Some(c) = e.cases.iter().find(|c| classes.contains(c.name.as_str())) {
+            return Err(format!(
+                "lift: enum `{}` has a case `{}` and the file declares a class `{}`; phorj refuses a \
+                 class and an enum variant of one name in one package (`E-VARIANT-AMBIGUOUS`). \
+                 Rename the case or the class in the PHP and re-run.",
+                e.name, c.name, c.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Enum name → the method names it declares, for one parsed PHP file. Unqualified: the lifter
