@@ -79,11 +79,14 @@ Disclosed with the R3 verbs (DEC-711..718), not defects: the legs agree on every
 Disclosed with the verb (DEC-744), not defects. PHP's `realpath` returns `false` with no reason, so on a failure the
 PHP twin walks the path itself to give the native leg's kind (`src/transpile/fs_real_path_php.rs`). Executed on all
 three legs (`tests/fs_real_path.rs`, unix): a file, links (absolute, relative, `link/..`), `.`/`..`, a relative path, a
-missing file, a dangling link, `f/` and `f/x`, a link loop, `""`, and a link retargeted by another process (PHP caches
-`realpath` answers; the twin clears that cache first). Not executed:
+missing file, a dangling link, `f/` and `f/x`, a link loop, a target whose name is not UTF-8, `""`, and a link retargeted by
+another process (PHP caches `realpath` answers; the twin clears that cache first). Not executed:
 - `FileSystemPermissionDeniedError` for a folder that cannot be searched: the suite runs as root in CI and the cloud.
-- Windows: the walk splits on `/` only, and links need a privilege CI does not have. The native leg's `\\?\` prefix
-  is stripped by a pure function unit-tested in `src/native/fs_real_path.rs`.
+- Windows, PHP leg: the walk splits on `/` only, and no PHP runs on CI's `fs-windows` job. The native legs run there
+  (`tests/fs_real_path_any_os.rs`: the answer is the OS's canonical path with the `\\?\` prefix stripped, `.` is the
+  working directory, a missing file is NotFound); links are not made there (a privilege CI does not have).
+- A path holding a NUL byte kills the PHP leg (an uncaught `ValueError`), as it does for every `FileSystem` verb:
+  FS-NUL-PATH-PHP-FATAL in the defect queue.
 
 ## NONUTF8-PROCESS-INPUT — the native and PHP legs disagree on a non-UTF-8 argument or environment variable (found 2026-11-20)
 

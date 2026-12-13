@@ -148,6 +148,8 @@ jobs:
     # Also Process.which off unix (DEC-681 (2a)): the PATHEXT lookup is the only behaviour no Linux
     # run reaches, so its lib tests get their own log and count here (the PHP twin's Windows branch
     # stays unrun: no PHP on this job).
+    # And FileSystem.realPath (DEC-744): `canonicalize` answers the verbatim `\\?\` form only on Windows,
+    # so the strip back to the ordinary form is checked against a real Windows path here.
     name: fs-windows (durable file verbs and Process.which on Windows)
     runs-on: windows-latest
     env:
@@ -163,11 +165,13 @@ jobs:
           cargo test --test fs_copy_durable 2>&1 | tee fs-copy.log
           cargo test --lib -- native::fs_durable native::fs_lock 2>&1 | tee fs-lib.log
           cargo test --lib -- native::registry_modules::process_run::which 2>&1 | tee which-lib.log
+          cargo test --test fs_real_path_any_os 2>&1 | tee realpath-int.log
+          cargo test --lib -- native::fs_real_path 2>&1 | tee realpath-lib.log
       - name: More than zero tests ran
         shell: bash
         run: |
           set -euo pipefail
-          for f in fs-int.log fs-copy.log fs-lib.log which-lib.log; do
+          for f in fs-int.log fs-copy.log fs-lib.log which-lib.log realpath-int.log realpath-lib.log; do
             n=$(sed -n 's/^test result: ok\. \([0-9]*\) passed.*/\1/p' "$f" | awk '{s+=$1} END {print s+0}')
             echo "$f: $n passed"
             if [ "$n" -eq 0 ]; then echo "fs-windows: FAIL — $f ran zero tests" >&2; exit 1; fi

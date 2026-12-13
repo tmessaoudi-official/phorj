@@ -4,7 +4,7 @@
 //!
 //! The failures carry the same kind on every leg: a missing file or a dangling link is
 //! `FileSystemNotFoundError`, a file used as a folder (`f/`, `f/x`) `FileSystemNotADirectoryError`, a
-//! link loop a plain `FileSystemIoError`, and `""` names nothing (`FileSystemNotFoundError`; PHP's own
+//! link loop or a target whose name is not UTF-8 a plain `FileSystemIoError`, and `""` names nothing (`FileSystemNotFoundError`; PHP's own
 //! `realpath('')` answers the working directory). `..` after a link is taken from the link's TARGET, as
 //! the OS does, not by text.
 //!
@@ -14,6 +14,7 @@
 #![cfg(unix)]
 
 use phorj::cli::{cmd_run, cmd_transpile, cmd_treewalk};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
@@ -58,6 +59,8 @@ fn program(root: &str) -> String {
   show(r, r + "/f/x");
   show(r, r + "/loop1");
   show(r, "");
+  // The link leads to a file whose name is not UTF-8: a `string` cannot hold the answer.
+  show(r, r + "/link-to-bad");
   // Another process retargets the link: the second call must see the new target. PHP caches
   // `realpath` answers, and only a change made by this process clears that cache by itself.
   show(r, r + "/link-to-t");
@@ -82,6 +85,7 @@ ROOT/f/ -> not a directory
 ROOT/f/x -> not a directory
 ROOT/loop1 -> io error
  -> not found
+ROOT/link-to-bad -> io error
 ROOT/link-to-t -> ROOT/t
 ROOT/link-to-t -> ROOT/f
 ";
@@ -97,6 +101,9 @@ fn setup(root: &Path) {
     symlink(root.join("loop2"), root.join("loop1")).unwrap();
     symlink(root.join("loop1"), root.join("loop2")).unwrap();
     symlink(root.join("t"), root.join("link-to-t")).unwrap();
+    let bad = root.join(std::ffi::OsStr::from_bytes(b"\xff"));
+    std::fs::write(&bad, "x").unwrap();
+    symlink(&bad, root.join("link-to-bad")).unwrap();
 }
 
 fn php_bin() -> Option<String> {

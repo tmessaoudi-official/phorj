@@ -8,13 +8,14 @@
 //! plain `FileSystemIoError`), a missing component `NotFound` (`PermissionDenied` when its folder
 //! cannot be searched), a file with more after it `NotADirectory`. `clearstatcache(true)` first:
 //! PHP caches `realpath` answers, so a link moved since the last call would resolve to its old target.
-//! `''` is refused before `realpath`, which would answer the working directory.
+//! `''` is refused before `realpath`, which would answer the working directory, and an answer that is
+//! not UTF-8 is a `FileSystemIoError`, as on the native legs (a `string` cannot hold it).
 
 pub(super) const FS_REAL_PATH_HELPER: &str = r#"function __phorj_fs_real_path($p) {
 if ($p === '') { return __phorj_fs_err('NotFound', 'realPath', $p); }
 clearstatcache(true);
 $r = realpath($p);
-if ($r !== false) { return [true, $r]; }
+if ($r !== false) { return preg_match('//u', $r) ? [true, $r] : __phorj_fs_err('FileSystemIoError', 'realPath', $p); }
 $todo = explode('/', $p);
 $cur = str_starts_with($p, '/') ? '' : getcwd();
 $hops = 0;
