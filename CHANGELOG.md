@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `writeAtomic` over a private file never puts its new text in a readable temp file
+`FileSystem.writeAtomic` keeps the replaced file's mode (DEC-715), but it set that mode on its temp file only after
+writing the new text, so a `0600` file's new contents sat for a moment in a `0644` temp (the umask mode) beside it;
+a handle another user opened then could keep reading after the `chmod`. Both legs now create the temp with no group
+or other access and set the kept mode before the first byte (native and PHP, checked by strace). Tests
+`the_temp_has_its_final_mode_before_the_first_byte` (native) and `the_php_temp_has_its_final_mode_before_the_first_byte`.
+
 ### Fixed — copies keep a private file's mode on PHP, and `Core.File` failures stop the program on PHP too
 
 `FileSystem.copy` and `File.copy` of a `0600` file gave `0600` on `phg run` and the tree-walker but `0644` in the transpiled
