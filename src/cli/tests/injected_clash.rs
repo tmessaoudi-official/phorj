@@ -104,6 +104,17 @@ fn a_user_enum_named_like_an_injected_enum_is_refused() {
 }
 
 #[test]
+fn a_user_interface_named_like_an_injected_interface_is_refused() {
+    // The injection's absent check has an interface arm too: a user `LogSink` must not stand in for
+    // the one `Core.Log` declares.
+    let err = refused(
+        "import Core.Log;\ninterface LogSink { function sinkKind(): string; }\n\
+         #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n",
+    );
+    assert_one_clash(&err, "LogSink", "Core.Log", 6);
+}
+
+#[test]
 fn without_the_import_a_user_type_of_that_name_is_its_own() {
     // Nothing is injected, so nothing clashes (the `s2c_user_type_shadows_injected_name` shape).
     let src = format!(

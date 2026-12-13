@@ -478,14 +478,19 @@ teaching it is wrong); the four `E-TYPE-IMPORT-*` codes re-homed as `E-IMPORT-BU
 | `Core.Decimal` | `RoundingMode` enum | `Decimal` | member ⇒ `Decimal.RoundingMode` (or member-import) |
 | `Core.Http` | `Request`,`Response`,`Route`,`Router`,`ParamBag`,`HeaderBag`,`AttrBag`,`FileBag`,`RequestBody`,`UploadedFile`,`MultipartPart`,`Cookie`,`SameSite` (+ `#[Route]`) | `Http` | members ⇒ `Http.X` / `#[Http.Route]` (bags: DEC-331 s2) |
 | `Core.Time` | `Duration`,`Date`,`Instant`,`Zone`,`ZoneError`,`OffsetDateTime` (the last three: R2a, DEC-708, 2026-12-12) | `Time` | members ⇒ `Time.X` |
-| `Core.Toml` | `Toml` class, `TomlValue` enum, `TomlError` (R9, DEC-736; `Toml.parse` BUILT 2026-12-12, `render` QUEUED: `docs/specs/2026-12-12-toml.md`) | `Toml` | leaf==class ⇒ `Toml.parse` as-is; members ⇒ `Toml.TomlValue` / `Toml.TomlError` in a type or `catch` position (probed on the three legs 2026-12-12); a `match` arm on a variant needs the member import `import Core.Toml.TomlValue;` (`Toml.TomlValue.Table(m)` does not parse as a pattern) |
+| `Core.Toml` | `Toml` class, `TomlValue` enum, `TomlError` (R9, DEC-736; `Toml.parse` and `Toml.render` BUILT 2026-12-12/13: `docs/specs/2026-12-12-toml.md`) | `Toml` | leaf==class ⇒ `Toml.parse` as-is; members ⇒ `Toml.TomlValue` / `Toml.TomlError` in a type or `catch` position (probed on the three legs 2026-12-12); a `match` arm on a variant needs the member import `import Core.Toml.TomlValue;` (`Toml.TomlValue.Table(m)` does not parse as a pattern) |
 | `Core.ErrorModule` | `RuntimeError`,`LogicError`,`MathError`,`TypeMismatchError`,`InvalidValueError`,`IoError` (DEC-421) | `ErrorModule` | members ⇒ member-import (`import Core.ErrorModule.RuntimeError;`). Named `ErrorModule`, not `Error`: `Error` is already the built-in marker interface these six implement, so that leaf would bind one name to two things |
 
 Rules for the multi-type modules: **default = qualified by leaf** (`Http.Router`, `Time.Duration`,
 `Decimal.RoundingMode`, `#[Http.Route(...)]`); **bare only via member-import**
 (`import Core.Http.Router;` → bare `Router`); violations = **`E-INJECTED-TYPE-BARE`** (mirror of
 `E-INJECTED-VARIANT-BARE`) with a fix-it. The preludes' own internal references are exempt (they are
-the declaring block). The qualifier is **Phorj-surface only** — the transpiler erases it; PHP stays
+the declaring block). **A program may not declare a type (class, enum, interface, trait or alias) named
+like a type an imported module injects** — whether the program imports that module itself or another
+`Core` module brings it in — that is `E-DUP-TYPE`, naming the module (DEC-686 (a), BUILT 2026-12-13; it
+replaced the rule under which a program's own type silently took the injected one's place, so the
+prelude's code ran against it). A library package's own type of that name is its own (it lives under
+the package's name), and passing it where the native expects the injected type is a type error. The qualifier is **Phorj-surface only** — the transpiler erases it; PHP stays
 bare (`new Router()`). This required new **qualified type resolution** `Qualifier.Type` in type
 position (S1) — parser preserves the dotted `Type::Named{name:"Http.Router"}` (so `phg format`
 prints the qualified form and the migration is fmt-idempotent); a dedicated collapse pass
@@ -820,7 +825,7 @@ class Secret<T> {
 }
 ```
 
-Injected when a program imports `Core.Secret` (a user-declared `Secret` wins, like every prelude).
+Injected when a program imports `Core.Secret` (a program's own `Secret` beside that import is `E-DUP-TYPE`, like every injected type).
 `new Secret(apiKey)` infers `Secret<string>` via the generic-class unifier. The field is `private`
 ⇒ `.expose()` is the only read path. Non-printable by construction: `Output.printLine(s)` / `"{s}"`
 is a type error. Under the [unified import discipline](#unified-import-and-injected-type-discipline)
