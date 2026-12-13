@@ -6,6 +6,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — `Process.which` tries `PATHEXT` off unix (DEC-681 (2a))
+
+Off unix, `Process.which("cmd")` now finds `cmd.exe`: in each PATH entry it tries the exact name,
+then the name followed by each `PATHEXT` extension in its listed order (appended as written, empty
+entries dropped), before moving to the next entry. Unix is unchanged (no extension is tried). One
+lookup core serves every platform (`src/native/registry_modules/process_run/which.rs`), so its order
+is unit-tested on Linux; the Windows read of `PATHEXT` and a real `cmd` lookup run in CI's
+`fs-windows` job, which counts the `which` tests on their own. The transpiled PHP runs the same loop;
+its Windows branch runs on no CI. An unset `PATHEXT` still tries the exact name only, and a name
+holding `\` is still looked up off unix: both are open (DEC-741).
+
 ### Fixed — a class and an enum variant of one package may not share a name (DEC-737)
 `class Point { … }` beside `enum Shape { Point(int n), Dot() }` is now `E-VARIANT-AMBIGUOUS`, one diagnostic at the
 variant. A bare `new Point(…)` used to build the variant in `Main`, a type error when the class was meant and a silent

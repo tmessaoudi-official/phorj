@@ -80,8 +80,11 @@ the both-backends half still holds (both Rust backends share one process) — on
   with an execute bit for anyone: the mode bits, not your own access, so a file only another user
   may run is returned and `Process.run` then fails on it. The entry's trailing `/` is trimmed and
   nothing else is normalised. A name holding `/` is not a command name and gives `null`, as does
-  an unset PATH. Off unix only the exact name is checked (`PATHEXT` is not tried) and any regular
-  file counts. DEC-681 ruled both on 2026-12-12: a path-shaped name keeps giving `null`, and off unix the lookup is to try each `PATHEXT` extension (ruled, not built yet). The PHP leg walks `getenv('PATH')` with the
+  an unset PATH (DEC-681 (1a)). Off unix each entry tries the exact name, then the name followed by
+  each `PATHEXT` extension in its listed order, appended as written (so `cmd` can come back as
+  `…/cmd.EXE`), and any regular file counts (DEC-681 (2a), built 2026-12-13; checked on Windows by
+  CI's `fs-windows` job, never by the PHP leg there). An unset `PATHEXT` tries the exact name only,
+  and a name holding `\` is still looked up off unix: both are open (DEC-741). The PHP leg walks `getenv('PATH')` with the
   same rules (`__phorj_proc_which`), and [`tests/process_which.rs`](../../tests/process_which.rs)
   holds the three legs to one answer under a PATH it builds.
 - **Transpiled PHP.** `Process.arguments()` and `main`'s parameter → `array_slice($GLOBALS['argv'] ?? [], 1)` (a

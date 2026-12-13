@@ -100,12 +100,18 @@ const PROC_WHICH_HELPER: &str = r#"function __phorj_proc_which($name) {
 if ($name === '' || strpos($name, '/') !== false || strpos($name, "\0") !== false) { return null; }
 $path = getenv('PATH');
 if ($path === false) { return null; }
+$pe = DIRECTORY_SEPARATOR === '/' ? false : getenv('PATHEXT');
+$exts = [];
+if ($pe !== false && preg_match('//u', $pe) === 1) { foreach (explode(';', $pe) as $e) { if ($e !== '') { $exts[] = $e; } } }
 clearstatcache();
 foreach (explode(PATH_SEPARATOR, $path) as $dir) {
 if (preg_match('//u', $dir) !== 1) { continue; }
 if (DIRECTORY_SEPARATOR === '/' ? ($dir === '' || $dir[0] !== '/') : preg_match('~^([A-Za-z]:[\\\\/]|[\\\\/]{2})~', $dir) !== 1) { continue; }
-$cand = rtrim($dir, '/') . '/' . $name;
+$base = rtrim($dir, '/') . '/' . $name;
+foreach (array_merge([''], $exts) as $e) {
+$cand = $base . $e;
 if (is_file($cand) && (DIRECTORY_SEPARATOR !== '/' || (fileperms($cand) & 0111) !== 0)) { return $cand; }
+}
 }
 return null;
 }"#;
