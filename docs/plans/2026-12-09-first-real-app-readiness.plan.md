@@ -45,7 +45,10 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   write and parse the offset form, local calendar date of an instant at a given offset, day arithmetic, a clock
   tests can freeze; **R2b** (queued) = the pinned IANA table and named zones.
   R2a rulings 2026-12-12: DEC-721 (the system zone from the OS zone file, our own TZif reader, the PHP twin
-  reading the same bytes), DEC-722 (the value is `OffsetDateTime`).
+  reading the same bytes), DEC-722 (the value is `OffsetDateTime`), DEC-723 (`Zone.system()` throws a typed
+  `ZoneError` when it cannot name a zone), DEC-724 (a zero offset is written `+00:00`), DEC-725 (the parse reads
+  what `isoformat(timespec="seconds")` writes: `±HH:MM`, `Z`, `±HH:MM:SS`), DEC-726 (`Zone.freezeSystem`,
+  `unfreezeSystem`, `Zone.fixed`, `Zone.rule`).
 - **R3** `FileSystem.writeAtomic`, `createNew`, `linkInfo`, `lockForProcess` (DEC-652). Acceptance: a Phorj process
   and a PHP process `flock`-ing the same file exclude each other on Linux. Windows half (DEC-710): the platform
   lock and atomic replace are built with R3 and tested in CI.
@@ -110,3 +113,4 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - [2026-12-12 16:05] AGREED: DEC-711 corrected to the never-partial createNew the option promised; DEC-715 writeAtomic keeps the old mode; DEC-716 no folder creation (NotFound); DEC-717 createNewBytes; DEC-718 lockForProcess transpiles + php-fpm disclosure (developer, AskUserQuestion)
 - [2026-12-12 17:05] AGREED: DEC-719 keep the PHP-leg is_link check and disclose; DEC-720 FileSystem.copyAtomic + copyNew, durable copies keeping the source's mode, built as R3b (developer, AskUserQuestion)
 - [2026-12-12 18:36] AGREED: DEC-721 R2a's system zone from our own zone-file reader (TZ, else /etc/localtime; PHP twin reads the same bytes); DEC-722 the type is OffsetDateTime (developer, AskUserQuestion)
+- [2026-12-12 18:39] AGREED: DEC-723 Zone.system() throws a typed ZoneError when it cannot name a zone; DEC-724 a zero offset is written +00:00; DEC-725 OffsetDateTime.parse reads what isoformat(timespec=seconds) writes, fractions rejected; DEC-726 Zone.freezeSystem/unfreezeSystem + Zone.fixed + Zone.rule (developer, AskUserQuestion)
