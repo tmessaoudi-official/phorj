@@ -364,7 +364,7 @@ pub(super) fn resolve_expr(expr: Expr, ctx: &ResolveCtx) -> Expr {
             arms: arms
                 .into_iter()
                 .map(|a| MatchArm {
-                    pattern: a.pattern,
+                    pattern: super::resolve_patterns::resolve_pattern(a.pattern, ctx),
                     guard: a.guard.map(|g| resolve_expr(g, ctx)),
                     body: resolve_expr(a.body, ctx),
                     span: a.span,

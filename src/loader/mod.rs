@@ -53,6 +53,7 @@ mod fs;
 mod import_hygiene;
 mod imports;
 mod resolve;
+mod resolve_patterns;
 mod resolve_stmts;
 mod span_windows;
 mod unit;

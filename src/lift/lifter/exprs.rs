@@ -351,9 +351,9 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
             // identically, so the enum registry is what tells them apart (lane L1). A payload-less
             // variant is CONSTRUCTED — `new Tenure.PLAI()` — because construction is mandatory in
             // phorj (Invariant 12); emitting `Tenure::PLAI` produced a draft that lifted and then
-            // failed `phg check` with `E-UNKNOWN-IDENT`. It is QUALIFIED by its enum, as the pattern
-            // side already is: a bare `new PLAI()` is `E-VARIANT-AMBIGUOUS` once a class is also
-            // named `PLAI` (DEC-737), and the qualified form is valid either way.
+            // failed `phg check` with `E-UNKNOWN-IDENT`. It is QUALIFIED by its enum, as a pattern
+            // is: a bare `new X()` is `E-VARIANT-AMBIGUOUS` when two enums declare `X`, and the
+            // qualified form is valid either way.
             if super::enums::is_enum(class) {
                 Expr::New(
                     Box::new(Expr::Call {

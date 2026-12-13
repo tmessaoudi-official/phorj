@@ -1,0 +1,20 @@
+package Shop;
+
+// Patterns written INSIDE the library: a qualified variant, a type pattern and a struct pattern,
+// each naming a type of this package.
+class Describe {
+    public function tenure(Tenure t): string {
+        return match (t) {
+            Tenure.Social() => "social",
+            Tenure.Lease() => "lease",
+            default => "unknown"
+        };
+    }
+    public function item(Item i): string {
+        return match (i) {
+            Box b => "box of {b.size}",
+            Bag { colour: colour } => "{colour} bag",
+            default => "other"
+        };
+    }
+}

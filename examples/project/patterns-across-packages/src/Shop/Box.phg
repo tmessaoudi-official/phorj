@@ -1,0 +1,8 @@
+package Shop;
+
+class Box implements Item {
+    constructor(public int size) {}
+    public function label(): string {
+        return "box";
+    }
+}

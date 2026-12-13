@@ -1,0 +1,8 @@
+package Shop;
+
+class Bag implements Item {
+    constructor(public string colour) {}
+    public function label(): string {
+        return "bag";
+    }
+}

@@ -316,9 +316,21 @@ impl Printer {
             )),
             Pattern::Bool(b, _) => Ok(b.to_string()),
             Pattern::Null(_) => Ok("null".to_string()),
-            Pattern::Variant { name, fields, .. } => {
+            Pattern::Variant {
+                name,
+                fields,
+                enum_qualifier,
+                ..
+            } => {
                 let fs: Result<Vec<_>, _> = fields.iter().map(|f| self.pattern(f)).collect();
-                Ok(format!("{name}({})", fs?.join(", ")))
+                // The lifter qualifies an enum case with its enum, and the checker validates that
+                // enum against the scrutinee: printed bare, a case of the WRONG enum (`B::X` against
+                // an `A`) matched `A.X`, an arm PHP never takes. `phg format` keeps it the same way.
+                let head = match enum_qualifier {
+                    Some(q) => format!("{q}.{name}"),
+                    None => name.clone(),
+                };
+                Ok(format!("{head}({})", fs?.join(", ")))
             }
             Pattern::Type {
                 type_name, binding, ..

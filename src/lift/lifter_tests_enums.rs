@@ -17,7 +17,7 @@ fn self_inside_an_enum_body_is_the_enclosing_enum() {
     // `self::PLAI` in pattern position is the VARIANT pattern `PLAI()` — phorj's zero-payload
     // variant form. What matters is that `self` resolved and that the arm is a pattern, not the
     // Tier-2 refusal ("a `match` arm with a non-literal condition") it used to be.
-    assert!(out.contains("PLAI() => true"), "{out}");
+    assert!(out.contains("Tenure.PLAI() => true"), "{out}");
     assert!(
         !out.contains("self::"),
         "self survived into the draft:\n{out}"
@@ -146,6 +146,19 @@ fn an_enum_case_named_like_a_class_of_the_file_is_refused() {
         "<?php\nfinal class Point { public int $x = 0; }\nenum Shape { case Dot; }\necho 'ok';",
     );
     assert_reparses(&out);
+}
+
+/// A case of the WRONG enum in a `match` arm never matches in PHP (`A::X === B::X` is false). The
+/// lifted pattern keeps its enum, `B.X()`, so the draft is refused by the checker; printed bare,
+/// `X()` matched `A.X` and the draft printed the arm PHP never takes.
+#[test]
+fn a_match_arm_keeps_its_enum_so_a_wrong_enum_case_is_refused() {
+    let out = lift(
+        "<?php\nenum A { case X; case Y; }\nenum B { case X; case Z; }\nfunction f(A $a): string { return match ($a) { B::X => 'wrong', default => 'right' }; }\necho f(A::X);",
+    );
+    assert!(out.contains("B.X() =>"), "{out}");
+    let err = crate::cli::cmd_check(&out).expect_err("a B case matched against an A");
+    assert!(err.contains("`B`"), "{err}");
 }
 
 /// A STATIC enum method lowers to a free function, so its CALL SITE must lower too:

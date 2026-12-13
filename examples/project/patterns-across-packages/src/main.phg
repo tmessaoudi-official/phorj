@@ -1,0 +1,33 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Shop.Bag;
+import Shop.Box;
+import Shop.Describe;
+import Shop.Item;
+import Shop.Tenure;
+
+// The same three pattern forms in `Main`, naming types IMPORTED from `Shop`.
+function local(Item i): string {
+    return match (i) {
+        Box { size: size } => "main box {size}",
+        Bag b => "main bag {b.colour}",
+        default => "main other"
+    };
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    var d = new Describe();
+    Output.printLine(d.tenure(new Tenure.Social()));
+    Output.printLine(d.tenure(new Tenure.Unknown()));
+    Output.printLine(d.item(new Box(3)));
+    Output.printLine(d.item(new Bag("red")));
+    Output.printLine(local(new Box(4)));
+    Output.printLine(local(new Bag("blue")));
+    Output.printLine(
+        match (new Tenure.Lease()) { Tenure.Lease() => "main lease", default => "main other" }
+    );
+}

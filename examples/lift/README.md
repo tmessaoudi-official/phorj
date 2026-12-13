@@ -300,10 +300,11 @@ return this.tenure == new Tenure.PLAI();    // lifted
 ```
 
 In **pattern** position it becomes a variant pattern carrying its enum as the qualifier, so a case
-from the wrong enum is still an error rather than an arm that silently never matches:
+from the wrong enum is a checker error. Printed bare, `match ($a) { B::X => … }` against an `A` matched
+`A.X`, an arm PHP never takes:
 
 ```phorj
-return match (tenure) { PLAI() => true, default => false };
+return match (tenure) { Tenure.PLAI() => true, default => false };
 ```
 
 A class constant is untouched: `Limits::MAX` still lifts to `Limits::MAX`.

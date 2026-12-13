@@ -36,7 +36,7 @@ function main(): void {
 }
 
 function isExcluded(Tenure tenure): bool {
-    return match (tenure) { PLAI() => true, default => false };
+    return match (tenure) { Tenure.PLAI() => true, default => false };
 }
 
 function fallback(): Tenure {
