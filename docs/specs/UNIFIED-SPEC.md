@@ -490,7 +490,12 @@ like a type an imported module injects** — whether the program imports that mo
 `Core` module brings it in — that is `E-DUP-TYPE`, naming the module (DEC-686 (a), BUILT 2026-12-13; it
 replaced the rule under which a program's own type silently took the injected one's place, so the
 prelude's code ran against it). A library package's own type of that name is its own (it lives under
-the package's name), and passing it where the native expects the injected type is a type error. The qualifier is **Phorj-surface only** — the transpiler erases it; PHP stays
+the package's name), and passing it where the native expects the injected type is a type error.
+For the same reason a **class and an enum variant of one package may not share a name**: a bare
+`new Point(…)` beside `enum Shape { Point(…) }` could build either, and a class has no qualified form, so
+the declarations are refused at the variant with `E-VARIANT-AMBIGUOUS` (DEC-737 (a), reading (i), BUILT
+2026-12-13). An injected enum's variant is always written qualified and never clashes with a user class;
+a class imported from another package beside a local variant of its name is PENDING (DEC-740). The qualifier is **Phorj-surface only** — the transpiler erases it; PHP stays
 bare (`new Router()`). This required new **qualified type resolution** `Qualifier.Type` in type
 position (S1) — parser preserves the dotted `Type::Named{name:"Http.Router"}` (so `phg format`
 prints the qualified form and the migration is fmt-idempotent); a dedicated collapse pass

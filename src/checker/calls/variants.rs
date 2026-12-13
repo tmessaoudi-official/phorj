@@ -22,6 +22,9 @@ impl Checker {
         // prelude never sees the user's names; its own variants it writes qualified).
         let class_exists = self.classes.contains_key(name);
         let in_prelude = span.start >= crate::token::INJECTED_SPAN_BASE;
+        if let Some(t) = self.refused_class_variant_call(name, args, class_exists) {
+            return Some(t); // DEC-737: already refused at the declarations
+        }
         let mut owners: Vec<String> = self
             .enums
             .iter()

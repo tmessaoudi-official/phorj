@@ -3,6 +3,7 @@
 //! `use super::super::*;` and the fixtures it needs via `use super::{...};`.
 
 mod backends;
+mod class_variant_clash;
 mod execution;
 mod explain_coverage;
 mod explain_ratchet;

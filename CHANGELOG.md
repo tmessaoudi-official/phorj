@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a class and an enum variant of one package may not share a name (DEC-737)
+`class Point { … }` beside `enum Shape { Point(int n), Dot() }` is now `E-VARIANT-AMBIGUOUS`, one diagnostic at the
+variant. A bare `new Point(…)` used to build the variant in `Main`, a type error when the class was meant and a silent
+variant build when the payload fitted (`Shape s = new Point(3)` printed the variant on all three engines), while in a
+library package the class won. A class has no qualified form, so rename one of the two. A variant of an injected enum
+never clashes (it is always written qualified); a class imported from another package beside a local variant of its
+name is unchanged, its ruling is pending. Tests `src/cli/tests/class_variant_clash.rs`, `tests/class_variant_clash_project.rs`.
+
 ### Fixed — a type named like one an imported `Core` module brings in is refused, whatever its kind (DEC-686)
 A `Main` class, enum, interface, trait or alias with the name of an injected type (`class JsonOptions` beside
 `import Core.Json;`, `class Rng` beside `import Core.Random;`) is now `E-DUP-TYPE`, one diagnostic at the declaration,

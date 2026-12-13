@@ -27,6 +27,7 @@ impl Checker {
             traits: std::collections::HashSet::new(),
             trait_users: HashMap::new(),
             prebound: std::collections::HashSet::new(),
+            class_variant_clashes: std::collections::HashSet::new(),
             class_implements: std::collections::BTreeMap::new(),
             class_supertypes: std::collections::BTreeMap::new(),
             scopes: Vec::new(),

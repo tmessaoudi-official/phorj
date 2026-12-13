@@ -5,6 +5,7 @@ use super::*;
 
 mod abstract_traits;
 mod class_graph;
+mod class_variant;
 mod conformance;
 mod consts;
 mod entry;

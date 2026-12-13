@@ -6,7 +6,8 @@
 //!   * the call is inside a prelude (Core.Time's own `new OffsetDateTime(…)`) and the variant is the
 //!     user's: a prelude never sees the user's names.
 //!
-//! A user variant and a user class sharing a name, called from user code, is not decided here.
+//! A user variant and a user class of one package sharing a name are refused at the declarations
+//! (DEC-737, `src/cli/tests/class_variant_clash.rs`); the last test here holds every entry point to that.
 
 use phorj::cli::{cmd_run, cmd_transpile, cmd_treewalk};
 use std::process::Command;
@@ -192,38 +193,40 @@ function main(): void {
     );
 }
 
-/// A default parameter is spliced into each call that omits it; the splice must stay the variant.
+/// A default parameter is spliced into each call that omits it; the splice must stay the variant. The
+/// variant is named like an injected class (`Core.Time`'s `Duration`): a user class of the variant's
+/// name is refused since DEC-737, an injected one is not, and the backends try the class first.
 #[test]
 fn a_variant_default_beside_a_same_named_class_stays_the_variant() {
     let src = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
 import Core.Output;
+import Core.Time;
 
-enum Shape { Point(), Line(int n) }
-class Point { constructor(public int x = 7) {} }
+enum Shape { Duration(), Line(int n) }
 
-function name(Shape s = new Shape.Point()): string {
+function name(Shape s = new Shape.Duration()): string {
   return match (s) {
-    Shape.Point() => "variant point",
+    Shape.Duration() => "variant point",
     Shape.Line(n) => "line {n}",
   };
 }
 
 class Namer {
-  function name(Shape s = new Shape.Point()): string {
+  function name(Shape s = new Shape.Duration()): string {
     return "method " + name(s);
   }
 }
 
 class Holder {
-  constructor(public Shape s = new Shape.Point()) {}
+  constructor(public Shape s = new Shape.Duration()) {}
 }
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
   Output.printLine(name());
   Output.printLine(name(new Shape.Line(2)));
-  Shape s = new Shape.Point();
+  Shape s = new Shape.Duration();
   Output.printLine(name(s));
   Output.printLine(new Namer().name());
   Output.printLine("held " + name(new Holder().s));
@@ -235,10 +238,10 @@ function main(): void {
     );
 }
 
-/// A user variant and a user class sharing a name, constructed bare from user code: the variant, as
-/// before (PENDING, DEC-737). Kept so a change to it is a deliberate one.
+/// A user variant and a user class sharing a name, constructed bare from user code: refused by every
+/// entry point since DEC-737 (before, all three engines built the variant).
 #[test]
-fn a_user_variant_and_a_user_class_sharing_a_name_still_take_the_variant() {
+fn a_user_variant_and_a_user_class_sharing_a_name_are_refused() {
     let src = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
 import Core.Output;
@@ -255,5 +258,12 @@ function main(): void {
   };
 }
 "#;
-    agree(src, "variant 3\n");
+    for (leg, res) in [
+        ("run", cmd_run(src)),
+        ("tree-walker", cmd_treewalk(src)),
+        ("transpile", cmd_transpile(src)),
+    ] {
+        let err = res.expect_err(leg);
+        assert!(err.contains("E-VARIANT-AMBIGUOUS"), "{leg}: got:\n{err}");
+    }
 }

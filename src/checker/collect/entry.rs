@@ -86,6 +86,7 @@ impl Checker {
         // Pre-bind all type names so member/annotation resolution is order-independent (forward +
         // cross-file references). Must run before the per-item collect loop resolves any type.
         self.prebind_types(program);
+        self.check_class_variant_names(program);
         // M-RT super/parent: cache the inheritance tables once for `parent`-call resolution (the same
         // tables `ast::resolve_parent_method` threads to both backends).
         self.parent_parents = crate::ast::class_parents(program);

@@ -406,9 +406,10 @@ pub struct Checker {
     /// alphabetical sort) both resolve. Without this, `collect_class` only pre-bound its *own* name, so
     /// `class Order { … List<OrderLine> … }` failed when `OrderLine` was declared/merged later. The set
     /// also carries duplicate detection (a name seen twice in the pre-pass is the "already defined"
-    /// error), which lets the per-item collectors treat an existing-and-prebound name as "fill my
-    /// placeholder" rather than a duplicate.
+    /// error), so a per-item collector treats a prebound name as "fill my placeholder", not a duplicate.
     prebound: std::collections::HashSet<String>,
+    /// DEC-737: variant names refused at their declarations (`collect/class_variant.rs`).
+    class_variant_clashes: std::collections::HashSet<String>,
     /// Transitively-flattened interface set each class implements (the `instanceof`/subtyping table),
     /// computed once via [`crate::ast::class_implements`] and shared verbatim with the backends so
     /// the runtime test can never diverge from the static one (M-RT S2).

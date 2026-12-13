@@ -33,7 +33,14 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-VARIANT-AMBIGUOUS — a bare variant name is declared by more than one enum.\n\n\
              `new Dup(…)` cannot know which enum you mean (before 2026-07-22 the pick was silently\n\
              arbitrary — a soundness hole, now closed). Qualify the construction:\n\n\
-                 new TheEnum.Dup(…)\n"
+                 new TheEnum.Dup(…)\n\n\
+             The same code refuses a class and an enum variant of one package that share a name:\n\n\
+                 class Point { … }\n\
+                 enum Shape { Point(int n), Dot() }\n\n\
+             A bare `new Point(…)` could build either, and a class has no qualified form, so the\n\
+             declarations themselves are refused, at the variant. Rename the class or the variant.\n\
+             An injected enum's variant never clashes with your class: it is always written\n\
+             qualified.\n"
         }
         "E-TRANSPILE-VARIANT-COLLISION" => {
             "E-TRANSPILE-VARIANT-COLLISION — two top-level PHP class names collide.\n\n\
