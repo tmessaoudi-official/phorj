@@ -3480,9 +3480,9 @@ synchronous lowering).
   built with `--role web`, gives a binary that serves as a bare `phg serve <file>` does. A `--target`
   build carries the role (checked on the Windows section by CI's `cross-build` job; `--all` has no test
   of its own), but no served binary has been run on Windows yet (OWED).
-  It has no `phg serve <dir>` site mode (no `public/` docroot beside the binary), and a program with
-  no entry at all still builds and fails when it starts; both are open as DEC-746, with the
-  single-file limit below.
+  It has no `phg serve <dir>` site mode (no `public/` docroot beside the binary; DEC-746 (3b), ruled:
+  not for now). A binary built from a project (an archive of its files, DEC-746 (1a)) has not been run
+  on Windows yet either (OWED; CI checks only the Windows section's contents).
 - **Process exit codes follow the OS 8-bit convention (0–255).** `main`'s `int` return is passed
   verbatim to the OS exit (`std::process::exit` / PHP `exit($n)`), so a value outside 0–255 wraps the
   same way on every backend (all defer to the OS); a value outside `i32` range from the Rust backends

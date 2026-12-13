@@ -9,9 +9,9 @@ into one binary.
 | step | what | state |
 |---|---|---|
 | A | (2a) `E-BUILD-NO-ENTRY`: a program declaring no `#[Entry]` is refused by `phg build` (host, `--target`, `--all`) | done (`56a83b5a`) |
-| B | (1a) the build loads the entry through the loader (as `phg run` does) while a recorder notes every answer the disk gave it; the answers are embedded as an archive payload (container `payload_kind` 1) | done (this commit) |
-| C | (1a) a built binary replays the archive: the loader's disk questions go through one seam (`loader::vfs`) that answers from the archive | done (this commit) |
-| D | tests, example, docs, KNOWN_ISSUES entry removed, explain/help text | done (this commit; picks PENDING DEC-751; a kind-1 binary on Windows OWED) |
+| B | (1a) the build loads the entry through the loader (as `phg run` does) while a recorder notes every answer the disk gave it; the answers are embedded as an archive payload (container `payload_kind` 1) | done (`7b15043f`) |
+| C | (1a) a built binary replays the archive: the loader's disk questions go through one seam (`loader::vfs`) that answers from the archive | done (`7b15043f`) |
+| D | tests, example, docs, KNOWN_ISSUES entry removed, explain/help text | done (`7b15043f`; picks PENDING DEC-751; a kind-1 binary on Windows OWED) |
 
 ## Design
 - Today: `cmd_build` embeds the entry file's bytes (`payload_kind` 0 = one UTF-8 source) and the binary runs it as

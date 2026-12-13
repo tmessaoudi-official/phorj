@@ -33,13 +33,13 @@ fib(9) = 34
   the embedded program, so its size tracks the Phorj runtime, not the length of `app.phg`.
 - `app.phg` is also in the byte-identity sweep — it runs on both backends
   (`phg run app.phg`, `phg run --tree-walker app.phg`) like every example here.
-- `tests/build.rs` gates that a built binary's output equals the VM's, so the embedded-source path
+- `tests/build.rs` gates that a built binary's output equals the VM's, so the embedded path
   can never silently drift from the VM.
 
 ## A project of several files
 
 A project builds the same way, from its entry. The build checks the program exactly as `phg run`
-does (so a warning-as-error such as `E-UNUSED-IMPORT` stops it too), then packs the files the loader
+does (so an unused import, `E-UNUSED-IMPORT`, stops it too), then packs the files the loader
 read: the entry, the `src/` files it reaches, the `vendor/` packages it imports. A file the program
 never reaches is left out. The binary needs none of those files at run time, and does not read a
 project that happens to sit beside it:

@@ -223,3 +223,36 @@ fn a_file_reached_through_a_link_out_of_the_folder_is_refused() {
     );
     assert!(!binary.exists(), "a refused build writes no binary");
 }
+
+/// An artifact built before DEC-746 (1a) carries a single source (container payload kind 0). No build
+/// writes kind 0 any more, so this test embeds one the way `embed_section` does and checks the
+/// runtime still runs it as that one file.
+#[test]
+fn a_single_source_artifact_still_runs() {
+    let scratch = Scratch::new("kind0");
+    let source = b"package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\n\
+#[Entry(kind: EntryKind.Cli)]\nfunction main(): void { Output.printLine(\"kind zero\"); }\n";
+    let payload = scratch.0.join("payload.bin");
+    std::fs::write(&payload, phorj::bundle::container::encode_container(source)).unwrap();
+    let binary = scratch.0.join("old-artifact");
+    let objcopy = std::env::var("PHORJ_OBJCOPY").unwrap_or_else(|_| "llvm-objcopy".into());
+    let status = Command::new(&objcopy)
+        .arg("--add-section")
+        .arg(format!(".phorj={}", payload.display()))
+        .args(["--set-section-flags", ".phorj=noload,readonly"])
+        .arg(BIN)
+        .arg(&binary)
+        .status()
+        .expect("run llvm-objcopy");
+    assert!(status.success(), "{objcopy} failed");
+    let ran = run_in(&binary, &scratch.0);
+    assert_eq!(
+        (
+            ran.status.code(),
+            String::from_utf8_lossy(&ran.stdout).into_owned()
+        ),
+        (Some(0), "kind zero\n".to_string()),
+        "{}",
+        shown(&ran)
+    );
+}

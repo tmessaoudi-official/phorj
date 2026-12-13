@@ -67,7 +67,7 @@ smoke check). Layout:
 | `checker/` | struct + diagnostic/scope prims + entry fns | `resolve` `collect` `throws` `program` `casing` `stmt` `expr` `calls` `assign` `matches` `common` + `rewrite_{alias,generics,html}` |
 | `parser/` | `Parser` struct + token primitives | `exprs` `stmts` `items` `types` `patterns` |
 | `ast/` | type definitions | `walk` (free-var analysis) · `classes` (class-graph queries) |
-| `loader/` | API + orchestration + context structs | `resolve` (name-resolution walkers) · `fs` (filesystem/parse) |
+| `loader/` | API + orchestration + context structs | `resolve` (name-resolution walkers) · `fs` (filesystem/parse) · `vfs` (the one disk seam: disk, record for `phg build`, replay in a built binary) |
 | `compiler/` | struct + emission/scope core + `stack_effect` | `program` `stmt` `expr` `matches` |
 | `transpile/` | `Transpiler` + output/scope core + `emit` | `program` `types` `stmt` `expr` `call` `matches` |
 | `interpreter/` | `Interp` + `CallScopes` + driver + `match_pattern` | `stmt` `expr` `call` `construct` |
