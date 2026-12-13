@@ -11,8 +11,8 @@ Disclosed with R9b, not defects: the three legs agree on each (`tests/toml/`). E
 behaves the same.
 - An integer outside the signed 64-bit range throws `TomlError`, as TOML 1.0 requires; `tomllib` reads it with
   arbitrary precision.
-- A table or array more than 512 levels below the root throws `TomlError` (PENDING DEC-739); `tomllib` has no bound.
-- A leading U+FEFF throws `TomlError`, as in `tomllib` (PENDING DEC-739).
+- A table or array more than 512 levels below the root throws `TomlError` (DEC-739, ruled (a) 2026-12-12); `tomllib` has no bound.
+- A leading U+FEFF throws `TomlError`, as in `tomllib` (DEC-739, ruled (a) 2026-12-12).
 - An offset date-time's value is cut to milliseconds (DEC-733); its text keeps every digit. Local date-times and
   local times are checked, then kept as text. `tomllib` keeps microseconds and returns `datetime` and `time` objects.
 - Input is a `string`, so a non-UTF-8 file is refused before `parse` (`FileSystem.readText` throws), as
@@ -22,15 +22,15 @@ behaves the same.
 
 Disclosed with R9d, not defects: the three legs agree on each (`tests/toml/patch.rs`, `tests/toml/patch_hand.rs`).
 - A change inside an inline table or an inline array rewrites that whole value, so comments inside a multi-line
-  array are lost (PENDING DEC-738).
+  array are lost (DEC-738, ruled (a) 2026-12-12).
 - A patched text that would not read back as `root` is never returned: the whole document is written fresh and
-  every comment goes (PENDING DEC-738). No case of the toml-test list, edited eight ways in LF and in CRLF, reaches it.
+  every comment goes (DEC-738, ruled (a) 2026-12-12). No case of the toml-test list, edited eight ways in LF and in CRLF, reaches it.
 - A new root key in a file that starts with a header lands before the first header and the comment lines above it;
   a value whose type changes is removed and added again; new lines take the file's first line ending; a file with no
-  final newline keeps none (PENDING DEC-739, built as the spec says meanwhile).
+  final newline keeps none (DEC-739, ruled (a) 2026-12-12).
 - `[[array]]` entries are matched by position, as the spec rules: removing a middle entry rewrites the entries after
   it in place and removes the last one, so a later entry's value takes the line and comment of the one before it
-  (`n = 3  # two`, probed on the three legs; PENDING DEC-739 (7)).
+  (`n = 3  # two`, probed on the three legs; DEC-739 (7), ruled (a) 2026-12-12).
 
 ## ZONE-SYSTEM-EDGES — where `Zone.system()` (R2a) differs from glibc on purpose, and what it does not read
 

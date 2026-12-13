@@ -81,7 +81,7 @@ the both-backends half still holds (both Rust backends share one process) — on
   may run is returned and `Process.run` then fails on it. The entry's trailing `/` is trimmed and
   nothing else is normalised. A name holding `/` is not a command name and gives `null`, as does
   an unset PATH. Off unix only the exact name is checked (`PATHEXT` is not tried) and any regular
-  file counts. Both of those are PENDING as DEC-681. The PHP leg walks `getenv('PATH')` with the
+  file counts. DEC-681 ruled both on 2026-12-12: a path-shaped name keeps giving `null`, and off unix the lookup is to try each `PATHEXT` extension (ruled, not built yet). The PHP leg walks `getenv('PATH')` with the
   same rules (`__phorj_proc_which`), and [`tests/process_which.rs`](../../tests/process_which.rs)
   holds the three legs to one answer under a PATH it builds.
 - **Transpiled PHP.** `Process.arguments()` and `main`'s parameter → `array_slice($GLOBALS['argv'] ?? [], 1)` (a
