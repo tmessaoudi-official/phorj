@@ -3485,7 +3485,8 @@ byte-identical on interp/VM and round-tripped through real PHP. These are delibe
   coercion (R9-AE-7, fixed 2026-12-12): PHP stores an integer-like string key (`"1"`, `"-5"`) as an
   int, so when the key type is known to be `string` the transpiled program turns it back into a
   string at the three places a key is handed to your code: `Map.keys`, `Map.entries` and the
-  two-binding `for (string k, V v in m)` (`examples/guide/map-number-keys.phg`). **Residual (MAP-KEY-INT-COERCION-RESIDUAL, open):** inside a
+  two-binding `for (string k, V v in m)` (`examples/guide/map-number-keys.phg`). **Residual (MAP-KEY-INT-COERCION-RESIDUAL, open):** the key stays an int
+  wherever the transpiler cannot tell the map's key type is `string`. Known shapes: inside a
   generic function the key type is erased (`function firstKey<K, V>(Map<K, V> m): K { return
   m.keys()[0]; }`), so such a key still comes back as an int there, and passing it on as a `string` is a
   `TypeError` under PHP only; the same when a map comes straight from a generic native whose key

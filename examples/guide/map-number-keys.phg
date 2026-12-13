@@ -7,6 +7,7 @@ import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 import Core.Output;
 import Core.Map;
+import Core.List;
 import Core.String;
 
 // A `string` parameter: an int here would be a type error on the PHP leg.
@@ -29,5 +30,10 @@ function main(): void {
     }
     for (string k, int n in stock) {
         Output.printLine(describe(k, n));
+    }
+    // A map built by a generic native: the lambda's declared `: string` return gives the key type.
+    var groups = List.groupBy(["1", "-5", "1"], function(string s): string => s);
+    for (string k in groups.keys()) {
+        Output.printLine(describe(k, List.length(groups.get(k) ?? new List<string>())));
     }
 }

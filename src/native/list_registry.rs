@@ -725,8 +725,8 @@ fn list_none(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String>
 // `keys`/`values` are byte-identical with PHP's order-preserving `array_keys`/`array_values`. KEY
 // COERCION (KNOWN_ISSUES, the Maps notes): PHP arrays coerce integer-like string keys and bools to
 // int keys; the transpiler turns a statically `string` key back into a string in `keys`, `entries`
-// and the two-binding `for` (`string_keys_php`, R9-AE-7), and the erased-generic and `Debug.dump`
-// shapes stay open (MAP-KEY-INT-COERCION-RESIDUAL). The interp↔VM spine is always identical.
+// and the two-binding `for` (`string_keys_php`, R9-AE-7); where the key kind cannot be resolved the
+// key stays an int (MAP-KEY-INT-COERCION-RESIDUAL). The interp↔VM spine is always identical.
 
 #[cfg(test)]
 #[path = "list_tests.rs"]

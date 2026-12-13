@@ -10,8 +10,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 PHP stores an integer-like string key (`"1"`, `"-5"`) as an int, so `m.keys()`, `m.entries()` and
 `for (string k, V v in m)` handed an int to code typed for a `string`, a `TypeError` under PHP while the native legs
 ran. When the key type is known to be `string`, the transpiled program now turns the key back into a string at those
-three places (`array_map('strval', …)`, a `(string)` cast in the loop). An erased generic `K` keeps the old form, and
-`Debug.dump` still prints such a key unquoted on PHP: both stay open as MAP-KEY-INT-COERCION-RESIDUAL. Tests `src/transpile/tests_map_keys.rs`; example `examples/guide/map-number-keys.phg`.
+three places (`array_map('strval', …)`, a `(string)` cast in the loop). A map whose key type comes from a generic native takes it from the lambda's declared
+return (`List.groupBy(xs, function(string s): string => …)`). Where the key type still cannot be resolved (an
+erased generic `K`, an untyped lambda, `Debug.dump`), the key stays an int on PHP: open as
+MAP-KEY-INT-COERCION-RESIDUAL. Tests `src/transpile/tests_map_keys.rs`; example `examples/guide/map-number-keys.phg`.
 Met by the `Toml.render` round-trip property (a suite case with the key `"1"`).
 
 ### Fixed — a class that shares its name with an enum variant is constructed (VARIANT-SHADOWS-CLASS)
