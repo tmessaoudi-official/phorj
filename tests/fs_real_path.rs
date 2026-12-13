@@ -133,8 +133,12 @@ fn scratch(tag: &str) -> PathBuf {
     dir.canonicalize().unwrap()
 }
 
+/// Both tests move the PROCESS's working directory; plain `cargo test` runs them as threads of one process.
+static CWD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn real_path_resolves_links_and_classifies_failures_on_every_leg() {
+    let _cwd = CWD.lock().unwrap_or_else(|e| e.into_inner());
     let php = php_bin();
     for leg in ["tree", "vm", "php"] {
         let root = scratch(leg);
@@ -168,5 +172,52 @@ fn real_path_resolves_links_and_classifies_failures_on_every_leg() {
         std::env::set_current_dir(std::env::temp_dir()).unwrap();
         assert_eq!(got, EXPECTED, "{leg} leg output");
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// A relative path whose working directory was removed names nothing: `NotFound` on every leg, even
+/// when the same name exists under `/` (`tmp`). The PHP walk must not start from `/` when `getcwd()`
+/// answers `false`. Linux lets a process remove the directory it stands in.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_relative_path_under_a_removed_working_directory_is_not_found_on_every_leg() {
+    let _cwd = CWD.lock().unwrap_or_else(|e| e.into_inner());
+    let src = format!(
+        r#"{HEAD}#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  show("/no-such-root", "tmp");
+}}
+"#
+    );
+    let want = "tmp -> not found\n";
+    let gone = scratch("gone");
+    std::env::set_current_dir(&gone).unwrap();
+    std::fs::remove_dir(&gone).unwrap();
+    let tree = cmd_treewalk(&src).expect("runs on the tree-walker");
+    let vm = cmd_run(&src).expect("runs on the VM");
+    std::env::set_current_dir(std::env::temp_dir()).unwrap();
+    assert_eq!(tree, want, "tree leg");
+    assert_eq!(vm, want, "vm leg");
+    if let Some(php) = php_bin() {
+        let src_dir = scratch("gone-src");
+        let file = src_dir.join("prog.php");
+        std::fs::write(&file, cmd_transpile(&src).expect("transpiles")).unwrap();
+        // The shell enters the folder, removes it and only then starts php in it.
+        let script = format!(
+            "mkdir -p '{d}' && cd '{d}' && rmdir '{d}' && exec '{php}' '{f}'",
+            d = gone.display(),
+            f = file.display()
+        );
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&script)
+            .output()
+            .expect("sh runs");
+        let _ = std::fs::remove_dir_all(&src_dir);
+        assert!(
+            out.status.success(),
+            "php leg failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "php leg");
     }
 }

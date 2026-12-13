@@ -6,8 +6,9 @@
 use phorj::cli::{cmd_run, cmd_treewalk};
 
 fn program(dir: &str) -> String {
-    // A Phorj string literal: escape the backslashes of a Windows path and nothing else (a temp
-    // path holds no `"` or `{`).
+    // One plain Phorj literal, used by concatenation only: a literal nested in an interpolation hole is
+    // unescaped twice, so a Windows backslash there would need four. Escape the backslashes and nothing
+    // else (a temp path holds no `"` or `{`).
     let d = dir.replace('\\', "\\\\");
     format!(
         r#"package Main;
@@ -21,12 +22,15 @@ import Core.FileSystemModule.FileSystemNotFoundError;
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {{
   try {{
-    string a = FileSystem.realPath("{d}/sub/../f");
+    string d = "{d}";
+    string a = FileSystem.realPath(d + "/sub/../f");
     Output.printLine(a);
-    Output.printLine("same: {{a == FileSystem.realPath(\"{d}/f\")}}");
-    Output.printLine("cwd: {{FileSystem.realPath(\".\") == FileSystem.realPath(Process.workingDirectory())}}");
+    bool same = a == FileSystem.realPath(d + "/f");
+    Output.printLine("same: {{same}}");
+    bool cwd = FileSystem.realPath(".") == FileSystem.realPath(Process.workingDirectory());
+    Output.printLine("cwd: {{cwd}}");
     try {{
-      discard FileSystem.realPath("{d}/missing");
+      discard FileSystem.realPath(d + "/missing");
     }} catch (FileSystemNotFoundError e) {{
       Output.printLine("missing: not found");
     }}
@@ -50,11 +54,19 @@ fn ordinary(p: &std::path::Path) -> String {
     }
 }
 
+/// Off Windows the folder name holds a backslash, so the escaping `program` needs on Windows runs on Linux too.
+#[cfg(not(windows))]
+const MARK: &str = r"-back\slash-";
+#[cfg(windows)]
+const MARK: &str = "-";
+
 #[test]
 fn real_path_is_the_os_canonical_path_in_its_ordinary_form_on_every_os() {
     for leg in ["tree", "vm"] {
-        let dir =
-            std::env::temp_dir().join(format!("phorj-realpath-any-{leg}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "phorj-realpath-any-{leg}{MARK}{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("f"), "x").unwrap();

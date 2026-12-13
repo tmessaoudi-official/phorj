@@ -44,8 +44,13 @@ fn scratch(tag: &str) -> std::path::PathBuf {
     dir.canonicalize().unwrap()
 }
 
+/// Both tests set the PROCESS's working directory, and plain `cargo test` (CI's `gate-php85`) runs them as threads of
+/// one process: each holds this lock while it moves the directory.
+static CWD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn working_directory_is_the_current_directory_on_every_leg() {
+    let _cwd = CWD.lock().unwrap_or_else(|e| e.into_inner());
     let here = scratch("here");
     let src_dir = scratch("src");
     let want = format!("[{}]\n", here.to_str().unwrap());
@@ -80,6 +85,7 @@ fn working_directory_is_the_current_directory_on_every_leg() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_removed_working_directory_faults_on_every_leg() {
+    let _cwd = CWD.lock().unwrap_or_else(|e| e.into_inner());
     let gone = scratch("gone");
     let src_dir = scratch("gone-src");
     std::env::set_current_dir(&gone).unwrap();

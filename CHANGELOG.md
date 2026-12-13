@@ -13,8 +13,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   `FileSystemNotADirectoryError`, a link loop a plain `FileSystemIoError`, and `""` names nothing
   (PHP's own `realpath('')` answers the working directory). The transpiled PHP clears PHP's realpath
   cache first (a link another process retargets otherwise resolves to its old target) and, when
-  `realpath` fails, walks the path to give the same kind. Not executed: the permission-denied kind
-  (CI runs as root) and Windows (`KNOWN_ISSUES.md` REAL-PATH-PHP-LEG).
+  `realpath` fails, walks the path to give the same kind; an answer that is not UTF-8 is refused on
+  every leg. On Windows the native legs run in CI's `fs-windows` job (`tests/fs_real_path_any_os.rs`:
+  the OS's canonical path, given back without the `\\?\` prefix). Not executed: the permission-denied
+  kind (CI runs as root) and the PHP leg on Windows (`KNOWN_ISSUES.md` REAL-PATH-PHP-LEG).
 - `Path.normalize(path)` folds `.`, `..` and doubled `/` without asking the disk, as Python's
   `os.path.normpath` (checked against it on 147 paths): a leading `..` of a relative path is kept,
   `/..` is `/`, and `//` at the start stays.

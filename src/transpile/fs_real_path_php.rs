@@ -9,7 +9,8 @@
 //! cannot be searched), a file with more after it `NotADirectory`. `clearstatcache(true)` first:
 //! PHP caches `realpath` answers, so a link moved since the last call would resolve to its old target.
 //! `''` is refused before `realpath`, which would answer the working directory, and an answer that is
-//! not UTF-8 is a `FileSystemIoError`, as on the native legs (a `string` cannot hold it).
+//! not UTF-8 is a `FileSystemIoError`, as on the native legs (a `string` cannot hold it). A relative
+//! path whose working directory was removed is `NotFound` (the OS's `ENOENT`), never walked from `/`.
 
 pub(super) const FS_REAL_PATH_HELPER: &str = r#"function __phorj_fs_real_path($p) {
 if ($p === '') { return __phorj_fs_err('NotFound', 'realPath', $p); }
@@ -18,6 +19,7 @@ $r = realpath($p);
 if ($r !== false) { return preg_match('//u', $r) ? [true, $r] : __phorj_fs_err('FileSystemIoError', 'realPath', $p); }
 $todo = explode('/', $p);
 $cur = str_starts_with($p, '/') ? '' : getcwd();
+if ($cur === false) { return __phorj_fs_err('NotFound', 'realPath', $p); }
 $hops = 0;
 while (count($todo) > 0) {
 $c = array_shift($todo);
