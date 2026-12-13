@@ -275,7 +275,9 @@ fn pathext_splits_on_semicolons_and_drops_empty_entries() {
     }
 }
 
-/// The real Windows path: `which_in` reads the extension list it is given, the file system decides.
+/// The real Windows path: `which_in` reads the extension list it is given, the file system decides,
+/// and the answer spells the extension as `PATHEXT` does (`.EXE`), not as on disk (`tool.exe`):
+/// the Windows file system matches either case.
 #[cfg(not(unix))]
 #[test]
 fn off_unix_an_extension_finds_the_file() {
@@ -285,8 +287,8 @@ fn off_unix_an_extension_finds_the_file() {
     let p = joined(&[&d]);
     let base = d.to_str().unwrap().trim_end_matches('/');
     assert_eq!(
-        which_in("tool", Some(&p), Some(OsStr::new(".COM;.exe"))),
-        Some(format!("{base}/tool.exe"))
+        which_in("tool", Some(&p), Some(OsStr::new(".COM;.EXE"))),
+        Some(format!("{base}/tool.EXE"))
     );
     assert_eq!(which_in("tool", Some(&p), None), None);
 }
