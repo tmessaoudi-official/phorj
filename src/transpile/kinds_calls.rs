@@ -199,6 +199,14 @@ impl Transpiler {
                         let nf = &crate::native::registry()[idx];
                         let mut b = HashMap::new();
                         for (p, a) in nf.params.iter().zip(args) {
+                            // A function-typed parameter binds its return type from a lambda's
+                            // declared one (`groupBy(xs, function(T x): string => …)` makes a
+                            // `Map<string, …>`, whose keys then come back as strings, R9-AE-7).
+                            if let (Ty::Function(_, r, _), Expr::Lambda { ret: Some(rt), .. }) =
+                                (p, a)
+                            {
+                                bind(r, &kind_of_type(rt), &mut b);
+                            }
                             bind(p, &self.expr_kind(a), &mut b);
                         }
                         return subst(&nf.ret, &b);

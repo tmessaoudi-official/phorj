@@ -60,3 +60,18 @@ fn an_erased_generic_key_keeps_the_bare_form() {
         "an erased K is not converted:\n{out}"
     );
 }
+
+/// A generic native's map whose key type comes from a lambda: a declared `: string` return binds it,
+/// so `List.groupBy(xs, function(string s): string => s).keys()` converts its keys too.
+#[test]
+fn a_lambda_declared_string_return_binds_the_key_kind() {
+    let out = php(&format!(
+        "{HEAD}import Core.List; function main(): void {{ \
+         for (string k in Map.keys(List.groupBy([\"7\"], function(string s): string => s))) \
+         {{ Output.printLine(k); }} }}"
+    ));
+    assert!(
+        out.contains("array_map('strval', array_keys("),
+        "keys:\n{out}"
+    );
+}

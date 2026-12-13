@@ -3488,7 +3488,10 @@ byte-identical on interp/VM and round-tripped through real PHP. These are delibe
   two-binding `for (string k, V v in m)` (`examples/guide/map-number-keys.phg`). **Residual (MAP-KEY-INT-COERCION-RESIDUAL, open):** inside a
   generic function the key type is erased (`function firstKey<K, V>(Map<K, V> m): K { return
   m.keys()[0]; }`), so such a key still comes back as an int there, and passing it on as a `string` is a
-  `TypeError` under PHP only; and `Debug.dump` prints such a key unquoted under PHP (`{ 7 => 1 }`
+  `TypeError` under PHP only; the same when a map comes straight from a generic native whose key
+  type only an untyped lambda gives (`List.groupBy(xs, function(string s) => s).keys()`: declare the
+  lambda's `: string` return, or bind the result to a typed local); and `Debug.dump` prints such a key
+  unquoted under PHP (`{ 7 => 1 }`
   where the native legs print `{ "7" => 1 }`). Bool keys: see below. The interp/VM spine is always byte-identical.
 - **A string-literal index inside a `"{…}"` interpolation nests quotes.** `"{m["k"]}"` ends the
   string early (the shared interpolation rule — see Core.Html). Bind the lookup to a local first:
