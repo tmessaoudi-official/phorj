@@ -473,6 +473,23 @@ All fourteen are pinned by `src/checker/tests/shadowing.rs`, alongside the nine 
 `guide/shadowing.phg` demonstrates. Run `phg explain E-SHADOW-LOCAL` for the fix, or read the canonical
 matrix in `docs/specs/UNIFIED-SPEC.md#block-scope-shadowing--the-redeclaration-rule`.
 
+## Faults that cannot be runnable examples — a name taken twice (`E-DUP-TYPE`, `E-VARIANT-AMBIGUOUS`)
+
+Two more compile-time refusals, recorded here for the same reason (Invariant 9's carve-out):
+
+1. **A `Main` type named like a type an imported `Core` module declares** (DEC-686). `import Core.Json;`
+   brings `JsonOptions`, so a program's own `class JsonOptions`, or an enum, interface, trait or `type`
+   alias of that name, is `E-DUP-TYPE`; the module may come in through another `Core` import
+   (`Core.FileSystemModule` brings `Core.Option`). A library package's types live under its own name
+   and do not clash. Pinned by `src/cli/tests/injected_clash.rs` and `tests/injected_clash_project.rs`.
+2. **A class and an enum variant of one package with the same name** (DEC-737): `class Point { … }`
+   beside `enum Shape { Point(int n) }` is `E-VARIANT-AMBIGUOUS`, reported at the variant, because a bare
+   `new Point(…)` could build either and a class has no qualified form. A variant of an injected enum never
+   clashes: it is always written qualified. Pinned by `tests/variant_class_names.rs` and
+   `tests/class_variant_clash_project.rs`.
+
+Run `phg explain E-DUP-TYPE` or `phg explain E-VARIANT-AMBIGUOUS` for the fix (rename one of the two).
+
 ## A program that faults keeps what it printed first (DEC-530)
 
 A runtime fault cannot be a runnable example (the differential glob would red on it), so the contract is
