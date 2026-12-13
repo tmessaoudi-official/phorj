@@ -16,10 +16,17 @@ impl Checker {
         // NONDETERMINISTIC (a real soundness hole: the same program could type against either enum).
         // Now: 2+ owners = a strict `E-VARIANT-AMBIGUOUS` (qualify to disambiguate); the diagnostic
         // proceeds with the FIRST owner in sorted order so cascades stay deterministic.
+        // VARIANT-SHADOWS-CLASS: when a class of this name exists, two variant owners cannot be what
+        // the bare name means, so the class is constructed: an INJECTED enum's variant (never valid
+        // bare, `E-INJECTED-VARIANT-BARE` below), and, at a call site inside a prelude, any enum (a
+        // prelude never sees the user's names; its own variants it writes qualified).
+        let class_exists = self.classes.contains_key(name);
+        let in_prelude = span.start >= crate::token::INJECTED_SPAN_BASE;
         let mut owners: Vec<String> = self
             .enums
             .iter()
             .filter(|(_, info)| info.variants.contains_key(name))
+            .filter(|(_, info)| !(class_exists && (info.injected || in_prelude)))
             .map(|(enum_name, _)| enum_name.clone())
             .collect();
         owners.sort();

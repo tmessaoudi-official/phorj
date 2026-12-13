@@ -212,6 +212,11 @@ impl<'c> Interp<'c> {
                 let unchecked = super::attrs_unchecked(&f.attrs);
                 return self.run_call(&f.name, &names, &f.body, argv, None, None, unchecked);
             }
+            // A class before a variant (VARIANT-SHADOWS-CLASS): every variant the checker resolves arrives
+            // qualified (`qualify_variants`), so a bare name that is also a class is the class the checker chose.
+            if self.classes.contains_key(name) {
+                return self.construct(name, argv);
+            }
             if let Some((enum_name, arity)) = self.variants.get(name).cloned() {
                 if argv.len() != arity {
                     return rt(format!(
@@ -224,9 +229,6 @@ impl<'c> Interp<'c> {
                     variant: name.as_str().into(),
                     payload: crate::value::Payload::from_vec(argv),
                 })));
-            }
-            if self.classes.contains_key(name) {
-                return self.construct(name, argv);
             }
             // The name might be a local variable holding a closure value (e.g. `var f = fn…`).
             if let Some(Value::Closure(rc)) = self.frame.lookup(name).cloned() {

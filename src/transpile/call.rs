@@ -78,6 +78,11 @@ impl Transpiler {
             // Enum variant or class construction → `new`; mirrors the evaluator's dispatch. A
             // cross-package class name is mangled (FQN); a variant subclass lives in its enum's
             // namespace, so a cross-package variant is constructed fully-qualified too.
+            // A class before a variant (VARIANT-SHADOWS-CLASS): every variant the checker resolves
+            // arrives qualified (`qualify_variants`), so a bare name that is also a class is the class.
+            if self.classes.contains(name) && !self.foreign_classes.contains(name) {
+                return Ok(format!("new {}({argv})", php_type_ref(name)));
+            }
             if let Some(en) = self.variant_owner.get(name).cloned() {
                 return Ok(format!("new {}({argv})", self.variant_ref(&en, name)));
             }

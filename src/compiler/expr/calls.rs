@@ -60,6 +60,17 @@ impl Compiler<'_> {
                     return Ok(());
                 }
             }
+            // A class before a variant (VARIANT-SHADOWS-CLASS): every variant the checker resolves arrives
+            // qualified (`qualify_variants`), so a bare name that is also a class is the class the checker chose.
+            // A class constructor: `ClassName(args)` calls the synthetic `<Class>::new`, which
+            // promotes its params into fields and returns the instance (decision P4-4).
+            if let Some(&ctor_idx) = self.classes.get(name) {
+                for a in args {
+                    self.expr(a)?;
+                }
+                self.emit(Op::Call(ctor_idx), line);
+                return Ok(());
+            }
             // An enum variant constructor: `Variant(args)` (or a bare `Variant`, args empty).
             // The checker has already verified arity, so push the payload and tag it (P4-3).
             // Bare-owner fallback only — `qualify_variants` rewrites every construction to the
@@ -70,15 +81,6 @@ impl Compiler<'_> {
                     self.expr(a)?;
                 }
                 self.emit(Op::MakeEnum(idx), line);
-                return Ok(());
-            }
-            // A class constructor: `ClassName(args)` calls the synthetic `<Class>::new`, which
-            // promotes its params into fields and returns the instance (decision P4-4).
-            if let Some(&ctor_idx) = self.classes.get(name) {
-                for a in args {
-                    self.expr(a)?;
-                }
-                self.emit(Op::Call(ctor_idx), line);
                 return Ok(());
             }
             // Unreachable for checker-validated programs; mirrors `interpreter::eval_call`'s wording.
