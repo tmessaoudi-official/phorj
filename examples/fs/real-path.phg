@@ -1,0 +1,67 @@
+package Main;
+
+import Core.Output;
+import Core.Path;
+import Core.Process;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.FileSystemModule.FileSystemNotFoundError;
+import Core.FileSystemModule.FileSystemNotADirectoryError;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+// Where a path really leads (G11, DEC-743/744).
+//
+// - `FileSystem.realPath(p)` asks the disk: every link and every `.`/`..` resolved, the file must
+//   exist. A missing file (or a dangling link) is `FileSystemNotFoundError`, a file used as a folder
+//   `FileSystemNotADirectoryError`, a link loop a plain `FileSystemIoError`. A relative path is read
+//   from the working directory. `""` names nothing: PHP's own realpath('') answers the working
+//   directory, Phorj refuses it.
+// - `Path.normalize(p)` never asks the disk (see `guide/paths.phg`): use it to tidy a path that may
+//   not exist yet, and `realPath` to compare two paths that do.
+// - `Process.workingDirectory()` is the folder relative paths start from.
+//
+// The example prints only what holds wherever it runs (the temp folder, the working directory and
+// any link above them differ between machines), and serialises itself with `withLock`, as
+// `fs/durable.phg` does, because the test corpus runs examples in parallel.
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    try {
+        string dir = FileSystem.tempDir() + "/phorj-example-real-path";
+        FileSystem.createDir(dir + "/data");
+        bool ok = FileSystem.withLock(
+            dir + "/serial.lock",
+            function(): bool throws FileSystemError { return demo(dir)?; }
+        );
+        Output.printLine("done: {ok}");
+    } catch (FileSystemError e) {
+        Output.printLine("unexpected: {e.message}");
+    }
+}
+
+function demo(string dir): bool throws FileSystemError {
+    string conf = dir + "/data/app.conf";
+    FileSystem.writeText(conf, "port = 8080\n")?;
+    // Two spellings of one file: realPath gives both the same answer.
+    string a = FileSystem.realPath(conf)?;
+    string b = FileSystem.realPath(dir + "/data/../data/./app.conf")?;
+    Output.printLine("same file: {a == b}");
+    Output.printLine("its name: {Path.baseName(a)}");
+    // The working directory is where a relative path starts.
+    string here = FileSystem.realPath(".")?;
+    Output.printLine(
+        "'.' is the working directory: {here == FileSystem.realPath(Process.workingDirectory())?}"
+    );
+    try {
+        discard FileSystem.realPath(dir + "/data/missing.conf")?;
+    } catch (FileSystemNotFoundError e) {
+        Output.printLine("missing.conf: not found");
+    }
+    try {
+        discard FileSystem.realPath(conf + "/x")?;
+    } catch (FileSystemNotADirectoryError e) {
+        Output.printLine("app.conf/x: app.conf is not a folder");
+    }
+    return true;
+}

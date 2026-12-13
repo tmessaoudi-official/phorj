@@ -6,6 +6,27 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Added — paths for a program that keeps its data in files (G11, DEC-742..744)
+
+- `FileSystem.realPath(path)` resolves every link and every `.`/`..` against the disk; the file must
+  exist. A missing file or a dangling link is `FileSystemNotFoundError`, a file used as a folder
+  `FileSystemNotADirectoryError`, a link loop a plain `FileSystemIoError`, and `""` names nothing
+  (PHP's own `realpath('')` answers the working directory). The transpiled PHP clears PHP's realpath
+  cache first (a link another process retargets otherwise resolves to its old target) and, when
+  `realpath` fails, walks the path to give the same kind. Not executed: the permission-denied kind
+  (CI runs as root) and Windows (`KNOWN_ISSUES.md` REAL-PATH-PHP-LEG).
+- `Path.normalize(path)` folds `.`, `..` and doubled `/` without asking the disk, as Python's
+  `os.path.normpath` (checked against it on 147 paths): a leading `..` of a relative path is kept,
+  `/..` is `/`, and `//` at the start stays.
+- `Process.workingDirectory()` is the folder a relative path starts from. It faults when that folder
+  cannot be named (removed, or not UTF-8); whether that should be a typed error is open (DEC-748).
+- A full disk is `FileSystemNoSpaceError`, a `FileSystemIoError`, on every write and copy
+  (`ENOSPC`). On the PHP leg it is read from PHP's warning; a full disk reported only by `fsync` stays
+  a plain `FileSystemIoError` there.
+
+Examples: `examples/fs/real-path.phg`, `examples/guide/paths.phg`. Tests: `tests/fs_real_path.rs`,
+`tests/path_normalize.rs`, `tests/process_working_directory.rs`, `tests/fs_no_space.rs`.
+
 ### Added — a built binary that serves: `phg build --role web|cli` (DEC-653 (a))
 
 What a binary built by `phg build` does is now chosen at build time. A program whose only entry is

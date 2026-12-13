@@ -2418,6 +2418,9 @@ const INTERP_VM_EXPECTED_SKIPS: &[&str] = &[
     "examples/fs/foreach-line.phg",
     "examples/fs/lines.phg",
     "examples/fs/lock.phg",
+    // G11 `FileSystem.realPath` + `Process.workingDirectory`: impure (disk, working directory);
+    // `tests/fs_real_path.rs` and `tests/process_working_directory.rs` cover the three legs.
+    "examples/fs/real-path.phg",
     "examples/fs/walk.phg",
     "examples/guide/dates.phg",
     "examples/guide/datetimes.phg",
@@ -2463,6 +2466,7 @@ const PHP_ORACLE_EXPECTED_SKIPS: &[&str] = &[
     "examples/fs/foreach-line.phg",
     "examples/fs/lines.phg",
     "examples/fs/lock.phg",
+    "examples/fs/real-path.phg",
     "examples/fs/walk.phg",
     "examples/guide/dates.phg",
     "examples/guide/datetimes.phg",

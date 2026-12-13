@@ -210,9 +210,10 @@ fn prelude_statics_surface_in_member_completion_without_an_lsp_edit() {
         None,
         &std::collections::HashMap::new(),
     ));
-    // R3 (DEC-652, DEC-711..718) and R3b (DEC-720): the durable verbs surface with no LSP-side edit too.
+    // R3 (DEC-652, DEC-711..718), R3b (DEC-720) and G11 (DEC-744 `realPath`): the durable verbs
+    // surface with no LSP-side edit too.
     let wanted = "withLock tryWithLock lines forEachLine writeAtomic createNew createNewBytes \
-                  appendDurable linkInfo lockForProcess copyAtomic copyNew";
+                  appendDurable linkInfo lockForProcess copyAtomic copyNew realPath";
     for want in wanted.split_whitespace() {
         assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
     }
@@ -281,5 +282,29 @@ fn toml_statics_surface_in_member_completion() {
     ));
     for want in ["parse", "render"] {
         assert!(got.iter().any(|l| l == want), "want Toml.{want} in {got:?}");
+    }
+}
+
+#[test]
+fn the_g11_natives_surface_in_member_completion() {
+    // G11 (DEC-743): `Path.normalize` and `Process.workingDirectory` are native rows; completion
+    // reads the registry, so they surface with no LSP-side edit.
+    for (module, want) in [("Path", "normalize"), ("Process", "workingDirectory")] {
+        let src = format!(
+            "package Main;\nimport Core.{module};\nfunction main(): void {{\n  {module}.\n}}\n"
+        );
+        let dot = format!("{module}.");
+        let offset = src.rfind(&dot).unwrap() + dot.len();
+        let got = labels(&complete(
+            &src,
+            offset,
+            None,
+            None,
+            &std::collections::HashMap::new(),
+        ));
+        assert!(
+            got.iter().any(|l| l == want),
+            "want {module}.{want} in {got:?}"
+        );
     }
 }
