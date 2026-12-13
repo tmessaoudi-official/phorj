@@ -2,7 +2,11 @@
 
 ## Status
 
-- State: ZIPPER (DEC-669, 2026-12-10): rows R2, R3, R5, R6, R7, R8 alternate with the defect queue by time (one
+- State (2026-12-12): PORT FIRST (DEC-707): R3, then R2a (DEC-708), then the port itself; any defect the port
+  meets is fixed at once; other defects wait until the port is done; DEC-644 unchanged. Then the TOML row R9
+  (DEC-709), R5 (Linux, then Windows in weeks 6-7, DEC-710), R2b and `Html.parse`. The port lives in the
+  application's own private repository, never here.
+- State until 2026-12-12: ZIPPER (DEC-669, 2026-12-10): rows R2, R3, R5, R6, R7, R8 alternate with the defect queue by time (one
   row, then a run of defects), and an open P0 always goes next. R6, R7 and R8 are BUILT; the rest run in DEC-689's order
   (2026-12-10): R6 (built), R4, R3, R2, then R5, because R6, R4, R3 and R2 block the application's first slice and R5 does
   not. The two defects below go first. DEC-644 (the launch
@@ -22,11 +26,11 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 | Gap | What it is | Became | Grade / order |
 |---|---|---|---|
 | G1 | output cap on a process run | defect PROCESS-OUTPUT-UNBOUNDED (queue § C), fixed by DEC-654 | P1, CLOSED 2026-12-10 |
-| G2 | local time with an offset, ISO-8601 parse | row R2: DEC-466 + DEC-290 + DEC-651 (`Zone.system()`) | feature, after the P0/P1 queue |
-| G3 | durable files, create-only-if-new, lstat, lifetime lock | row R3: DEC-652 | feature, after the P0/P1 queue |
+| G2 | local time with an offset, ISO-8601 parse | row R2: DEC-466 + DEC-290 + DEC-651 (`Zone.system()`), split by DEC-708 into R2a (offset only, now) and R2b (IANA table, queued) | feature, second (DEC-707) |
+| G3 | durable files, create-only-if-new, lstat, lifetime lock | row R3: DEC-652; Windows half built with it (DEC-710) | feature, first (DEC-707) |
 | G4 | a slow request must not block the others | no row: documented pattern (R4) | docs |
 | G5 | a built binary that serves | row R5: DEC-653 | feature, after the P0/P1 queue |
-| G6 | config file format (TOML) | TOML stays RULED and queued after XML (2026-07-02, Tier B); the app may move its config to JSON or INI — its owner's call | none here |
+| G6 | config file format (TOML) | row R9: TOML parse and render, moved ahead of XML (DEC-709); crate or hand-written parser asked at row start | feature, after the first slice |
 | G7 | HTTP edge: body cap, 411/413/415, port 0, IPv6 loopback | defect SERVE-MAX-BODY-SIZE-INERT (queue § C, CLOSED 2026-12-10); row R6: DEC-655 (port 0 + `req.localPort`, BUILT 2026-12-10); 411/415 need no row (below) | P1 proposed; R6 feature |
 | G8 | HTML to visible text | DEC-469 (`Html.parse`, html5ever) RULED and queued, unchanged | existing queue |
 | G9 | test seams, per-instance seeded random | row R7: DEC-656 (`new Rng(seed)`, BUILT 2026-12-10, an instance `seed` PENDING as DEC-685, a user type named `Rng` PENDING as DEC-686); seams: DI `#[Injectable]` + interfaces, no new row | feature / pending |
@@ -36,9 +40,14 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 
 - **R2** Zones and ISO parse: DEC-466 (pinned IANA data, DEC-499's emitted table), DEC-290 (parse `YYYY-MM-DDTHH:MM:SS±HH:MM`,
   rejecting a value with no offset), DEC-651 (`Zone.system()`, impure, overridable for tests). Local calendar date
-  of an instant in a zone, plus day arithmetic.
+  of an instant in a zone, plus day arithmetic. Split by DEC-708: **R2a** (now) = the machine's current offset,
+  write and parse the offset form, local calendar date of an instant at a given offset, day arithmetic, a clock
+  tests can freeze; **R2b** (queued) = the pinned IANA table and named zones.
 - **R3** `FileSystem.writeAtomic`, `createNew`, `linkInfo`, `lockForProcess` (DEC-652). Acceptance: a Phorj process
-  and a PHP process `flock`-ing the same file exclude each other on Linux.
+  and a PHP process `flock`-ing the same file exclude each other on Linux. Windows half (DEC-710): the platform
+  lock and atomic replace are built with R3 and tested in CI.
+- **R9** TOML parse and render (DEC-709): a hand-written config file read, changed and written back keeps its
+  comments and key order [acceptance to be confirmed when the row starts, with the crate-or-parser question].
 - **R4** Document the share-nothing answer to G4 in the serve docs, with a synthetic example: each worker keeps its
   own handler, so shared state lives in files, re-read under `withLock` per request. Acceptance (from the port):
   during a 10 s `Process.runWith`, a second request answers in under 100 ms with `workers` ≥ 2, and both see the
@@ -75,3 +84,4 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - [2026-12-09 12:13] AGREED: DEC-651..653: tz data + Zone.system(); writeAtomic/createNew/linkInfo/lockForProcess; build-time binary role (developer, AskUserQuestion)
 - [2026-12-09 12:13] AGREED: DEC-654..657: default 64 MiB output cap that faults; port 0 + req.localPort; new Rng(seed); Json.stringifyWith options (developer, AskUserQuestion)
 - [2026-12-10 10:07] AGREED: DEC-658 Process.which; DEC-669 zipper by time, P0 jumps (developer, AskUserQuestion)
+- [2026-12-12 15:48] AGREED: DEC-707 port first, defects the port meets jump the line; DEC-708 R2a offset-only first, R2b IANA queued; DEC-709 TOML moved ahead of XML; DEC-710 Windows after the Linux binary, R3's Windows half with R3 (developer, AskUserQuestion)

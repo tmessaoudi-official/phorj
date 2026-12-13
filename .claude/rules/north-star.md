@@ -16,6 +16,9 @@ with no park left (DEC-493), built defects-first (DEC-578), with staged stable r
 ## Rules for every session
 1. **Defects first, severity-gated (DEC-578).** No new feature row starts while a P0 or P1 defect is open. A
    feature row adds language, stdlib, lifter, or LSP and editor surface.
+   - **Suspended while the first real application is ported (DEC-707, 2026-12-12):** its readiness rows and the
+     port go first; a defect the port meets is fixed at once; other defects wait until the port is done. Order:
+     `docs/plans/SLICE-STATE.md` (top cursor line).
    - A defect is behaviour that is wrong: the legs disagree outside the exceptions Invariants 1 and 14 name; or
      all legs agree on behaviour a ruling or the spec says is wrong; or the no-crash contract
      (`docs/INVARIANTS.md`) is breached; or it is a security defect.
