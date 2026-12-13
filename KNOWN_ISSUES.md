@@ -3451,8 +3451,9 @@ synchronous lowering).
   with `main`'s `int` return. (`--version`/`--help` remain features of the `phorj` CLI itself, not of
   built binaries — a built binary's argv belongs entirely to its embedded program.)
 - **A built binary that serves (DEC-653 (a)) is tested on Linux only.** A Web-only program, or one
-  built with `--role web`, gives a binary that serves as a bare `phg serve <file>` does. The role is
-  threaded through `--target` and `--all`, but no served binary has been run on Windows yet (OWED).
+  built with `--role web`, gives a binary that serves as a bare `phg serve <file>` does. A `--target`
+  build carries the role (checked on the Windows section by CI's `cross-build` job; `--all` has no test
+  of its own), but no served binary has been run on Windows yet (OWED).
   It has no `phg serve <dir>` site mode (no `public/` docroot beside the binary), and a program with
   no entry at all still builds and fails when it starts; both are open as DEC-746, with the
   single-file limit below.

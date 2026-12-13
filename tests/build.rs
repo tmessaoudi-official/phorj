@@ -201,6 +201,47 @@ fn cross_windows_section_round_trips() {
     let _ = std::fs::remove_file(&dumped);
 }
 
+/// DEC-653 (a): `--role` reaches a `--target` build — the cross section carries the Web role and the
+/// dev profile the flags asked for, not the defaults.
+#[test]
+fn cross_section_carries_the_role_and_profile() {
+    use phorj::ast::EntryRole;
+    use phorj::bundle::container::decode_container_full;
+    use phorj::profile::Profile;
+    let target = "x86_64-pc-windows-gnu";
+    if !cross_toolchain_ready(target) {
+        return;
+    }
+    let src = "examples/build/service.phg";
+    let out = std::env::temp_dir().join("phorj-win-role.exe");
+    let built = Command::new(BIN)
+        .args([
+            "build", src, "--role", "web", "--dev", "--target", target, "-o",
+        ])
+        .arg(&out)
+        .output()
+        .expect("build");
+    assert!(
+        built.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let dumped = std::env::temp_dir().join("phorj-win-role-section.bin");
+    let objcopy = std::env::var("PHORJ_OBJCOPY").unwrap_or_else(|_| "llvm-objcopy".into());
+    let st = Command::new(objcopy)
+        .args(["--dump-section"])
+        .arg(format!(".phorj={}", dumped.display()))
+        .arg(&out)
+        .status()
+        .expect("objcopy dump");
+    assert!(st.success());
+    let section = std::fs::read(&dumped).expect("read dumped section");
+    let (_, baked) = decode_container_full(&section).expect("a phorj container");
+    assert_eq!((baked.profile, baked.role), (Profile::Dev, EntryRole::Web));
+    let _ = std::fs::remove_file(&out);
+    let _ = std::fs::remove_file(&dumped);
+}
+
 #[test]
 fn built_binary_matches_vm() {
     if !objcopy_available() {

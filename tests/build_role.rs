@@ -262,6 +262,41 @@ fn a_cli_only_program_still_builds_a_binary_that_runs() {
     assert_eq!(String::from_utf8_lossy(&run.stdout), "cli args=[]\n");
 }
 
+/// A Web entry whose handler faults on `GET /` (a division by zero only the request decides).
+const FAULTING_WEB: (&str, &str) = (
+    WEB.0,
+    "#[Entry(kind: EntryKind.Web)]\n\
+function web(): void {\n\
+\x20   Http.serve(new ServeConfig(port: 0, timeout: 10), function(Request req): Response {\n\
+\x20       int zero = String.length(req.path) - 1;\n\
+\x20       return Response.text(200, \"{10 / zero}\");\n\
+\x20   });\n\
+}\n",
+);
+
+/// The profile baked into a served binary decides what a fault shows: a release build answers a bare
+/// 500 that leaks nothing, a `--dev` build the development page with the fault and its trace.
+#[test]
+fn a_served_binary_shows_fault_detail_only_when_built_with_dev() {
+    let s = Scratch::new("web-fault");
+    let file = s.program(&[FAULTING_WEB]);
+    assert_built(&build(&file, &s.out(), &[]));
+    let (status, body) = get(start(Command::new(s.out())).port);
+    assert!(status.starts_with("HTTP/1.1 500"), "{status}");
+    for leak in ["Runtime fault", "Stack trace", "division", "zero"] {
+        assert!(
+            !body.contains(leak),
+            "a release build leaks {leak:?}: {body}"
+        );
+    }
+    let dev = s.0.join("app-dev");
+    assert_built(&build(&file, &dev, &["--dev"]));
+    let (status, body) = get(start(Command::new(&dev)).port);
+    assert!(status.starts_with("HTTP/1.1 500"), "{status}");
+    assert!(body.contains("<h1>Runtime fault</h1>"), "{body}");
+    assert!(body.contains("Stack trace"), "{body}");
+}
+
 #[test]
 fn a_bad_role_value_is_a_usage_error() {
     let s = Scratch::new("bad-role");
