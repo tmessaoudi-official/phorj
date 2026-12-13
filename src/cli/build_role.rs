@@ -84,21 +84,25 @@ pub fn build_main(file: &str, src: &str, flags: &[String], usage_exit: fn() -> !
             std::process::exit(2);
         }
     };
-    let res = super::pipeline::parse_program(src)
-        .and_then(|prog| decide(&prog, f.role))
-        .and_then(|role| {
-            let baked = Baked {
-                profile: f.profile,
-                role,
-            };
-            if f.all {
-                crate::bundle::cross::build_all(file, src, f.out.as_deref(), baked)
-            } else if let Some(t) = &f.target {
-                crate::bundle::cross::build_target(file, src, t, f.out.as_deref(), baked)
-            } else {
-                super::cmd_build(file, src, f.out.as_deref(), baked)
-            }
-        });
+    // On the deep stack like every other parse of a whole program: a nesting the 256 MB stack holds
+    // must not abort on the 8 MB main thread before the build's own parse runs.
+    let flag = f.role;
+    let res = super::pipeline::on_deep_stack(|| {
+        super::pipeline::parse_program(src).and_then(|prog| decide(&prog, flag))
+    })
+    .and_then(|role| {
+        let baked = Baked {
+            profile: f.profile,
+            role,
+        };
+        if f.all {
+            crate::bundle::cross::build_all(file, src, f.out.as_deref(), baked)
+        } else if let Some(t) = &f.target {
+            crate::bundle::cross::build_target(file, src, t, f.out.as_deref(), baked)
+        } else {
+            super::cmd_build(file, src, f.out.as_deref(), baked)
+        }
+    });
     match res {
         Ok(text) => {
             super::write_stdout(&text);

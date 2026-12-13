@@ -306,3 +306,21 @@ fn a_bad_role_value_is_a_usage_error() {
         assert_eq!(o.status.code(), Some(2), "{extra:?}: {o:?}");
     }
 }
+
+/// Deciding the role parses the program; that parse runs on the deep stack like the build's own, so
+/// a nesting the build handles does not abort `phg build` first (2,000 nested `if` blocks did).
+#[test]
+fn deciding_the_role_does_not_abort_on_deep_nesting() {
+    let s = Scratch::new("deep");
+    let n = 2000;
+    let body = format!("{}{}", "if (true) {".repeat(n), "}".repeat(n));
+    let file = s.0.join("app.phg");
+    std::fs::write(
+        &file,
+        format!("{HEADER}#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {{ {body} }}\n"),
+    )
+    .expect("write program");
+    let o = build(&file, &s.out(), &[]);
+    assert!(o.status.code().is_some(), "killed by a signal: {o:?}");
+    assert_built(&o);
+}

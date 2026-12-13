@@ -104,8 +104,8 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - **R5** Built-binary role (DEC-653): Web-only serves, Cli-only runs, both need `phg build --role web|cli`.
   Linux first, then Windows. BUILT (Linux) 2026-12-13: the role is bit 1 of the container's flags byte, decided by
   `phg build` (`src/cli/build_role.rs`), a served binary starting as a bare `phg serve <file>`
-  (`src/cli/embedded.rs`); `E-BUILD-ROLE-AMBIGUOUS` / `E-BUILD-ROLE-ABSENT`; `tests/build_role.rs` (8 tests),
-  four mutants red; example `examples/build/service.phg`. OWED: a served binary on Windows. Open: DEC-746
+  (`src/cli/embedded.rs`); `E-BUILD-ROLE-AMBIGUOUS` / `E-BUILD-ROLE-ABSENT`; `tests/build_role.rs` (10 tests),
+  seven mutants red; example `examples/build/service.phg`. OWED: a served binary on Windows. Open: DEC-746
   (multi-file build, entry-less programs, a site mode).
 - **R6** Port 0 + `req.localPort` (DEC-655, BUILT 2026-12-10: `ServeConfig(port: 0)` is legal, the banner names
   the port, every served `Request` carries it, on the single-threaded path and the pool; `tests/serve_local_port.rs`;
