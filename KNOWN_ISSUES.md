@@ -3601,15 +3601,17 @@ byte-identical by construction. The clock is the one non-deterministic surface, 
   shipped examples freeze. `Time.unfreeze()` restores real-clock behavior. The frozen clock is
   process-global, so under `phg serve --workers > 1` it is shared across worker threads (same caveat as
   `Core.Random`).
-- **UTC-only today; zones are RULED and queued.** Civil breakdown (S2/S3) is always UTC. Zones are
-  not out of scope (this line said so until 2026-12-09, against the register): DEC-466 rules them as
-  pinned IANA data (`Instant.at(Zone.of("Europe/Paris"))`, a pure function of instant and tzdata,
-  byte-identical on all legs; DEC-499 emits the same table into PHP), and DEC-651 (2026-12-09) amends
-  it with an impure `Zone.system()`, quarantined like `Instant.now()`. Unbuilt: plan
-  `docs/plans/2026-12-09-first-real-app-readiness.plan.md` row R2.
+- **Offset zones built; named IANA zones queued.** `Instant`'s own civil breakdown (S2/S3) is UTC.
+  R2a (2026-12-12, DEC-708) built `Instant.at(zone)`, which gives an `OffsetDateTime`, and the zones
+  `Zone.system()` (DEC-651: impure, read from `TZ` or `/etc/localtime`, quarantined like
+  `Instant.now()`; its edges are under ZONE-SYSTEM-EDGES above), `Zone.fixed` and `Zone.rule`. Still
+  queued as R2b (plan `docs/plans/2026-12-09-first-real-app-readiness.plan.md`): DEC-466's pinned IANA
+  data (`Zone.of("Europe/Paris")`, a pure function of instant and tzdata, byte-identical on all legs;
+  DEC-499 emits the same table into PHP).
 - **Millisecond precision; no sub-millisecond.** `Instant` is integer epoch-millis; nanos are not modeled.
-- **No locale-aware or arbitrary-format parsing** (S3 ships fixed ISO-8601 output only). The ISO-8601
-  parse (DEC-290) is ruled and queued with the zones (plan row R2).
+- **No locale-aware or arbitrary-format parsing.** The one parse is `OffsetDateTime.parse` (DEC-290,
+  built with R2a, DEC-725): the ISO-8601 form with an offset (`±HH:MM`, `Z`, `±HH:MM:SS`); anything
+  else is `null`.
 
 ## Core.Regex (Fork A) — documented edges + deferrals
 

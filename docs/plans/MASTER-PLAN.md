@@ -205,7 +205,7 @@ Text.php's next wall after DEC-532, PHP 8.3 typed `const array` constants (54 sc
 | DEC-463 | Four perf rulings blocking | RULED |
 | DEC-464 | The round-2 panel report (24 findings) lived only in gitignored `var/claude/` and was | RULED — executed |
 | DEC-465 | Gap-programme Q23 — the parity doctrine's | RULED |
-| DEC-466 | Q16 — time zones vs Invariant 10 (`Core.Time` UTC-only, | RULED — build QUEUED |
+| DEC-466 | Q16 — time zones vs Invariant 10 (`Core.Time` UTC-only, | RULED — offset zones BUILT (R2a, DEC-708, `fb35b483`); named IANA zones QUEUED (R2b) |
 | DEC-467 | Q3 — mail receive side (DEC-413 had deferred | RULED — build QUEUED |
 | DEC-468 | Q18 — charset transcoding + accent | RULED — build QUEUED |
 | DEC-469 | Q2 — HTML5 | RULED — build QUEUED |

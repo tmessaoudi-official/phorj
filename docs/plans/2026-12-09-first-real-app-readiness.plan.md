@@ -53,9 +53,12 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   only, a 1 MiB cap), `src/native/time_zone_prelude.rs` (`Zone`, `ZoneError`, the TZif v1-v4 and POSIX-rule reader in
   pure Phorj), `src/native/time_offset_prelude.rs` (`OffsetDateTime`), PHP twin `src/transpile/time_zone_php.rs`;
   `tests/time_zone.rs` (8, three legs as child processes with `TZ`/`TZDIR` set; fixtures and the zoneinfo oracle in
-  `tests/fixtures/tz/`), 26 sabotage mutants (25 red, 1 equivalent: a bound two later checks also hold); 20 real zones x 405 instants agree with Python's
-  `zoneinfo` on the VM and PHP legs; example `examples/guide/offset-date-time.phg`. New PENDING: DEC-727 (`TZ=UTC`
-  with no tzdata throws). OWED (Invariant 18): no bench for `Zone`/`OffsetDateTime` yet.
+  `tests/fixtures/tz/`), 26 sabotage mutants over two rounds (25 red, 1 equivalent: a bound two later checks also
+  hold; the second round ran on the tree as committed); every zone file under `/usr/share/zoneinfo` (447) x 125
+  instants agrees with Python's `zoneinfo` on the VM and PHP legs; example `examples/guide/offset-date-time.phg`.
+  Evidence `fb35b483`. New PENDING: DEC-727 (`TZ=UTC` with no tzdata throws), DEC-728 (how strict the reader is).
+  OWED (Invariant 18): no bench for `Zone`/`OffsetDateTime` yet. Lift: N/A (`phg lift` maps PHP to Phorj; PHP's
+  `DateTime` family has no lift mapping yet, and R2a adds no PHP construct to map).
 - **R3** `FileSystem.writeAtomic`, `createNew`, `linkInfo`, `lockForProcess` (DEC-652). Acceptance: a Phorj process
   and a PHP process `flock`-ing the same file exclude each other on Linux. Windows half (DEC-710): the platform
   lock and atomic replace are built with R3 and tested in CI.
