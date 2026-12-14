@@ -1,5 +1,7 @@
 # PHORJ MASTER PLAN — the ONE unified roadmap (cursor + live percentage + all tracked work)
 
+> **▶ 2026-12-14 — ORDER OF WORK (DEC-753): the Status block of `docs/plans/2026-12-14-plan-unification.plan.md` goes before every order stated below** (the "Active programme" and "Next" rows, §0 THE QUEUE, §0.06, DEC-591). This file is rewritten short by that plan's Status row 3; until then its sections stay as a record, and its stdlib charter (§10) and rejected-items appendix (Appendix A) stay live.
+
 > **This is the living plan and the single forward SSOT.** Unified 2026-07-03 by the Stage-D
 > consolidation of the full unification audit: it replaces BOTH the 2026-07-02 MASTER-PLAN and
 > `wave0-remainder.plan.md` (superseded, archived after review; full prior text in git history at
