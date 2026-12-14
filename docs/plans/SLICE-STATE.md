@@ -10,7 +10,7 @@
   short MASTER-PLAN, this file cut to cursor and queue, 50 plan files archived. The build specs are unfinished:
   `docs/specs/build/` holds eleven (ten defects, one cleanup); the spec session was stopped on 2026-12-14 and
   resumes from the "Resume" section of `docs/plans/2026-12-14-plan-unification.plan.md`. The first sixteen ruling questions were answered on
-  2026-12-14 (DEC-758 to DEC-766 and seven P0 rows); four follow-ups are PENDING (DEC-767 to DEC-770); the
+  2026-12-14 (DEC-758 to DEC-766 and seven P0 rows); their four follow-ups were answered too (DEC-767 to DEC-770); the
   other packets are not written.
 - **In flight.** G8, `HtmlDocument` (DEC-469, DEC-747, DEC-749): plan `docs/plans/2026-12-13-html-document.plan.md`;
   step 0 done (the oracle's `php -n` carries `dom`); DEC-752's three questions were ruled on 2026-12-14 (DEC-764, DEC-765, DEC-766). The other readiness rows:
