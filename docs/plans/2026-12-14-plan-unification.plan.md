@@ -39,6 +39,7 @@ real application (DEC-650) can be ported and the concepts tested in a real app. 
 - [2026-12-14 17:56] ASSUMED (review): Spec agents run on the session's model (no override in the model table), about 21 general-purpose agents in waves of five, writing only under the gitignored var/claude/specs-2026-12-14/ — because the developer chose the widest spec scope at the gate. Alternatives: a cheaper model for the proof sweep.
 - [2026-12-14 18:42] ASSUMED (review): Landed build specs are one self-contained file per queue id under docs/specs/build/defects/ (program and the day's output inlined), written by land.py only after the main session's re-run matched the agent's saved output — because the working folder is gitignored and a spec must stand without it (advisor check 2026-12-14). Alternatives: one file per defect family; committing the repro programs as files.
 - [2026-12-14 18:42] AGREED: The developer stopped the spec session for the weekly usage limit: save everything, commit, push, and leave an exact resume point (the Resume section). The 6C advisor check of this session was not run for the same reason.
+- [2026-12-14 19:09] AGREED: Rulings session 1 (sixteen questions, four rounds, every answer the recommended option): DEC-758 typed process errors; DEC-759 child stdin as bytes; DEC-760 generated JSON decode and encode for any class; DEC-761 a run-once start function for serve; DEC-762 the VM runs finally and using on a fault; DEC-763 file modes at creation plus setMode; DEC-764 the dom extension as a named exception with a guard; DEC-765 the selectors crate admitted; DEC-766 a literal selector checked, a built one faults; DEC-702 ToString may not throw; DEC-589 a repeated regex group name refused everywhere; DEC-634 a second constructor refused; DEC-697 parent.constructor on every path; DEC-667 erased generic member refused now, Any later; DEC-701 an override may not widen throws; DEC-691 an explicit key bound.
 
 ## Formal Plan
 
@@ -289,12 +290,12 @@ Add list: the DEC-357 check, casts that return an optional, one overload resolve
 | 10 | Speed step 2: test binaries merged, defect queue as data, generated LSP conformance test | M | todo | - | - |
 | 11 | Build specs, defects: 14 of about 125 open P0 and P1 rows classified and specified (package checker: 10 landed in docs/specs/build/defects/); three packages half-written and unverified; seven not started. See Resume | L | doing | - | docs/specs/build/** |
 | 12 | Build specs, features and speed steps: row 4's spec written; DEC-503 drafted, unverified; nothing else started. See Resume | L | doing | - | docs/specs/build/** |
-| 13 | Ruling packets: 16 questions written and re-run (port blockers A1 to A6c, seven P0 rows); object-model packet half-written; foundations and hygiene not written; none asked yet. See Resume | L | doing | - | docs/research/full-audit/raw/C-decisions.md |
+| 13 | Ruling packets: 16 questions written and re-run (port blockers A1 to A6c, seven P0 rows); object-model packet half-written; foundations and hygiene not written; the 16 were answered on 2026-12-14 (DEC-758 to DEC-766, and DEC-589, 634, 667, 691, 697, 701, 702 ruled); four follow-ups PENDING (DEC-767 to DEC-770). See Resume | L | doing | - | docs/research/full-audit/raw/C-decisions.md |
 <!-- /progress-block -->
 ### Resume (written 2026-12-14 when the spec session was stopped for the usage limit)
 
 **State.** Rows 1 to 3 done and pushed. Row 5 half done. Rows 11 to 13 in progress: this is where the next session
-continues. Nothing was implemented. No ruling question was put to the developer.
+continues. Nothing was implemented. The first sixteen ruling questions were put and answered the same evening (every answer was the recommended option): port blockers DEC-758 to DEC-766, and the P0 rows DEC-589, DEC-634, DEC-667, DEC-691, DEC-697, DEC-701, DEC-702. Their build specs are owed: the options ruled are in the register rows, the programs in the `rulings-ab` package. Still naming these rows as pending and to sweep: `KNOWN_ISSUES.md` and the specs that cite them.
 
 **Where the working files are.** The gitignored folder `var/claude/specs-2026-12-14/` (a private copy of it is in
 the developer's Claude project store, folder `specs-2026-12-14`; if `var/` was wiped, copy it back first). In it:
@@ -309,7 +310,7 @@ into `ASK-ALL.json` and `ROUNDS.md`), `VERIFY-LOG.md` (what was re-run and sampl
 | Package | State on stop | Next step |
 |---|---|---|
 | `checker` | written, re-run (23 programs identical), 10 entries landed; its closing pass was interrupted | restart the closing pass (`prompts/_closing-pass.md`: open edges in four entries, the PHP 8.5 runs, `ASK.json` for its five questions); land `LIFT-COMPOUND-TARGET-TWICE` |
-| `rulings-ab` | finished: 16 questions in `ASK.json`, 27 programs re-run identical, both server scenarios reproduced | ask them (rounds 1 to 4 of `ROUNDS.md`) |
+| `rulings-ab` | finished: 16 questions in `ASK.json`, 27 programs re-run identical, both server scenarios reproduced | asked and answered 2026-12-14 (`ANSWERS.tsv`; `rule.py` wrote the register). Next: one build spec per ruling (a `SPEC.md` in the package, then `land.py`), and the four follow-ups DEC-767 to DEC-770 put to the developer |
 | `php-names` | half-written (`SPEC.md`, `RULINGS.md`, `STALE.md`; no summary), not re-run | re-run the agent on the same prompt: it must read its own files first and finish; then `verify.sh`, `land.py` |
 | `robustness` | half-written (`SPEC.md` with 14 entries, programs, no saved outputs), not re-run | same |
 | `errors` | half-written (DEC-503 spec, a rulings file; DEC-180 not written), not re-run | same |
@@ -324,7 +325,7 @@ var/claude/specs-2026-12-14/verify.sh <package>`, read one entry and grep its co
 `bash scripts/doc-guards.sh`. A landed file names no private path and no security trigger. Feature specs
 (`SPEC-<topic>.md`) are landed by hand as `docs/specs/build/<topic>.md` after the same re-run. When a package's
 questions are answered, its entries are rewritten to the ruled branch; an unanswered question becomes a PENDING
-register row (the last id used on 2026-12-14 is DEC-757).
+register row (the last id used on 2026-12-14 is DEC-770).
 
 **Then.** The rulings rounds (order: port blockers, P0 rows, foundations, questions found while writing specs,
 hygiene, process), the answers folded into the specs and the register, section 2 of MASTER-PLAN re-pointed at the
