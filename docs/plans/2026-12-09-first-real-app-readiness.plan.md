@@ -35,7 +35,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 | G7 | HTTP edge: body cap, 411/413/415, port 0, IPv6 loopback | defect SERVE-MAX-BODY-SIZE-INERT (queue § C, CLOSED 2026-12-10); row R6: DEC-655 (port 0 + `req.localPort`, BUILT 2026-12-10); 411/415 need no row (below) | P1 proposed; R6 feature |
 | G8 | HTML to visible text | DEC-469 (`Html.parse`, html5ever) RULED and queued; what `Html.text` returns RULED as DEC-747 (a) 2026-12-13 (the visible text, the HTML Standard's full block list), and the cloud runner needs `dom` for its PHP leg; DEC-749 RULED (a) 2026-12-13: the parsed tree is its own type, `HtmlDocument.parse(page).text()`, `node.attribute(name)`, `node.select(sel)`; building | feature, waits on DEC-749 |
 | G9 | test seams, per-instance seeded random | row R7: DEC-656 (`new Rng(seed)`, BUILT 2026-12-10, constructor-only seeding ruled DEC-685 (a), a user type named like an injected one refused, DEC-686 (a), BUILT 2026-12-13; port note: expertise-lab's `class Result` (`lab/sandbox.py`) is renamed in the port wherever `Core.Result` is imported, directly or through another `Core` module, the only clash among its 354 class names and the 149 injected type names, scanned 2026-12-13); seams: DI `#[Injectable]` + interfaces, no new row | feature / pending |
-| G10 | JSON output escaping; CLI parser; PATH lookup | row R8: DEC-657 (`Json.stringifyWith`, BUILT 2026-12-10, U+2028/2029 stay escaped, ruled DEC-682 (a)); PATH lookup `Process.which` (DEC-658, BUILT 2026-12-10, DEC-681 ruled (1a)+(2a), (2a) BUILT 2026-12-13: `PATHEXT` off unix, Windows leg green in CI's `fs-windows` on `8b2ab24e`; DEC-741 PENDING); a CLI parser: no ruling asked, `Process.args` + `match` stays the pattern | feature / pending |
+| G10 | JSON output escaping; CLI parser; PATH lookup | row R8: DEC-657 (`Json.stringifyWith`, BUILT 2026-12-10, U+2028/2029 stay escaped, ruled DEC-682 (a)); PATH lookup `Process.which` (DEC-658, BUILT 2026-12-10, DEC-681 ruled (1a)+(2a), (2a) BUILT 2026-12-13: `PATHEXT` off unix, Windows leg green in CI's `fs-windows` on `8b2ab24e`; DEC-741 RULED (1a)+(2a)+(3a)); a CLI parser: no ruling asked, `Process.args` + `match` stays the pattern | feature / pending |
 | G11 | disk-full kind; lexical path fold + working directory; realpath | re-scan 2026-12-13 (application head `0877f1e`, 375 commits since `5ac295f`): DEC-742 (a), DEC-743 (a), DEC-744 (a), all RULED 2026-12-13 (`FileSystemNoSpaceError`; `Path.normalize` + `Process.workingDirectory`; `FileSystem.realPath`) | BUILT 2026-12-13 (`75ba3348`, `6a0258b2`, `78b4f4b4`; three legs; DEC-748 RULED (a) 2026-12-13: `workingDirectory` faults when the folder cannot be named) |
 | G12 | outbound HTTPS fetch: released binary, loopback refusal, https-only redirects | re-scan 2026-12-13: DEC-745 RULED (1a)+(2a)+(3a) 2026-12-13 (http-client in the release build, an opt-in loopback refusal, an option refusing a redirect that leaves https; present before the re-scan, missed earlier); Phorj's SSRF guard already blocks private RESOLVED addresses, stricter than the application's literal-only check; (1a) BUILT 2026-12-13 (`http-client` a default feature, default build 10 to 12 crates, release binary +2 MB); (2a)+(3a) BUILT 2026-12-13 (`HttpClient.allowLoopback(false)`, `HttpClient.allowInsecureRedirects(false)` + `InsecureRedirectError`, evidence `8652d480`; names and the http-to-http reading RULED as built, DEC-750) | feature, built |
 | G13 | directory listing with entry types; lstat type; HTTP reason phrases 409/413/422/503/507 | re-scan 2026-12-13: covered: `FileSystem.listDir` (sorted names) + `linkInfo` (`isLink`, `isFile`, `size`) + `isDir`; the reason phrases are in `src/cli/http_prelude.rs` [Inferred: read, not probed end to end] | not a gap |
@@ -62,7 +62,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   differential-skip lists), so the count spans two source states; plus one on `8efa8b43` (the PHP twin's
   `/etc/localtime` branch, red); every zone file under `/usr/share/zoneinfo` (447) x 125
   instants agrees with Python's `zoneinfo` on the VM and PHP legs; example `examples/guide/offset-date-time.phg`.
-  Evidence `6207ac8a`. DEC-727 RULED (b) and BUILT the same day (a bare `UTC`/`GMT`/`UCT` with no zone file is UTC). New PENDING: DEC-728 (how strict the reader is).
+  Evidence `6207ac8a`. DEC-727 RULED (b) and BUILT the same day (a bare `UTC`/`GMT`/`UCT` with no zone file is UTC). DEC-728 (how strict the reader is): RULED (a) 2026-12-12, all three kept as built.
   OWED (Invariant 18): no bench for `Zone`/`OffsetDateTime` yet. Lift: N/A (`phg lift` maps PHP to Phorj; PHP's
   `DateTime` family has no lift mapping yet, and R2a adds no PHP construct to map).
 - **R3** `FileSystem.writeAtomic`, `createNew`, `linkInfo`, `lockForProcess` (DEC-652). Acceptance: a Phorj process
@@ -101,7 +101,7 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
 - **R4** Document the share-nothing answer to G4 in the serve docs, with a synthetic example: each worker keeps its
   own handler, so shared state lives in files, re-read under `withLock` per request. Acceptance (from the port):
   during a 10 s `Process.runWith`, a second request answers in under 100 ms with `workers` ≥ 2, and both see the
-  same store. Measure it before writing the claim. BUILT 2026-12-11: `examples/web/README.md` § "Share-nothing workers", `examples/web/shared-state/`, `tests/serve_share_nothing.rs`; measured 0.6 ms for the second request during a 10 s `Process.runWith` at `workers: 2` (9.5 s at one worker), both seeing the same store. A captured object lives with its worker: DEC-706 PENDING.
+  same store. Measure it before writing the claim. BUILT 2026-12-11: `examples/web/README.md` § "Share-nothing workers", `examples/web/shared-state/`, `tests/serve_share_nothing.rs`; measured 0.6 ms for the second request during a 10 s `Process.runWith` at `workers: 2` (9.5 s at one worker), both seeing the same store. A captured object lives with its worker: DEC-706 RULED (a) 2026-12-12.
 - **R5** Built-binary role (DEC-653): Web-only serves, Cli-only runs, both need `phg build --role web|cli`.
   Linux first, then Windows. BUILT (Linux) 2026-12-13: the role is bit 1 of the container's flags byte, decided by
   `phg build` (`src/cli/build_role.rs`), a served binary starting as a bare `phg serve <file>`
@@ -117,11 +117,11 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   the VM's spread.
 - **R7** `new Rng(seed)` (DEC-656, BUILT 2026-12-10: `import Core.Random.Rng;`, a Phorj class over the global's
   xorshift64; `tests/rng.rs` holds the four legs to the global stream of each seed and keeps the global stream
-  unmoved; DEC-685 PENDING). Perf OWED: the JIT declines every function with a bitwise operator (JIT-BITWISE-OPS), so
+  unmoved; DEC-685 RULED (a) 2026-12-12). Perf OWED: the JIT declines every function with a bitwise operator (JIT-BITWISE-OPS), so
   `bench/micro/rngdraw` ran about 75 times slower than PHP's `Random\Randomizer` on the cloud VM (about 1 µs a draw).
 - **R8** `Json.stringifyWith(value, JsonOptions)` (DEC-657, BUILT 2026-12-10: `tests/json_options.rs` holds the four legs
-  to one answer per option pair; DEC-682 PENDING) and `Process.which(name): string?` (DEC-658, BUILT
-  2026-12-10: `tests/process_which.rs` holds the three legs to one answer; DEC-681 PENDING). Then re-measure the byte difference on a synthetic
+  to one answer per option pair; DEC-682 RULED (a) 2026-12-12) and `Process.which(name): string?` (DEC-658, BUILT
+  2026-12-10: `tests/process_which.rs` holds the three legs to one answer; DEC-681 RULED (1a)+(2a) 2026-12-12). Then re-measure the byte difference on a synthetic
   JSON file (non-ASCII text, floats, nested objects). Re-measured 2026-12-10 on 40 synthetic records: 6,831 characters
   with both options off against Python's 6,833 (`ensure_ascii=False`); the 2 left are PHP's float form (`58.0` written
   `58`, no `JSON_PRESERVE_ZERO_FRACTION`), the same on every leg. No option for it was asked for.

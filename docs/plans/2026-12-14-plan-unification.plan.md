@@ -279,7 +279,7 @@ Add list: the DEC-357 check, casts that return an optional, one overload resolve
 | 2 | Plan proposal, advisor check, plan gate answered, plan and rulings DEC-753 to DEC-756 saved | M | done | - | docs/plans/2026-12-14-plan-unification.plan.md docs/research/full-audit/raw/C-decisions.md |
 | 3 | Cleanup, docs commit: MASTER-PLAN rewritten short (219 lines), SLICE-STATE cut to cursor and queue (264 KB to 118 KB), 50 plans moved with git mv after the copy-first column, 217 citations in 37 markdown files re-pointed, both guards green (section 7) | L | done | - | docs/plans/** docs/archive/plans/** |
 | 4 | Cleanup, comment commit under the full gate: 17 comment lines in 14 files re-pointed | S | todo | - | - |
-| 5 | Queue truth: enter the four untracked defects in the DEC-645 form, close stale rows | S | todo | - | docs/plans/SLICE-STATE.md |
+| 5 | Queue truth: five untracked defects entered (the Postgres one was already a row); six stale PENDING mentions fixed in the readiness plan; stale rows found by the spec sweep (row 11) still to close | S | doing | - | docs/plans/SLICE-STATE.md |
 | 6 | Speed step 1 built (DEC-755): fast-lane rule, no hashes in prose, microbench off the push path with a nightly job, the reading rule, CI catch-up | M | todo | - | - |
 | 7 | Rulings session 1 in rounds of at most four questions (section 8) | L | todo | - | - |
 | 8 | Code-side review: six read-only agents, src by subsystem and the built surface against the register (DEC-756) | L | deferred | - | - |
