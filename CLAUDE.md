@@ -59,7 +59,7 @@ stay in `.claude/agents/`.
 
 ## Toolchain & quality gate
 
-- **Run everything in Docker** (developer directive 2026-11-19, plan `docs/plans/2026-11-19-dockerize.plan.md`): the
+- **Run everything in Docker** (developer directive 2026-11-19, plan `docs/archive/plans/2026-11-19-dockerize.plan.md`): the
   host needs docker (with its compose plugin), bash, git and coreutils, nothing else (`scripts/test-docker.sh` pins the set). `scripts/dk <cmd>` runs any command in the toolchain image
   (`docker/Dockerfile`, the ONE place a tool version is written; Rust's stays in `rust-toolchain.toml`), as the host
   uid, with the repo at its host path, so `target/` and every path are shared. Never call a host `cargo`, `php`,
@@ -390,8 +390,10 @@ Two consequences worth stating, because both were live proposals in the 2026-08-
   new lesson goes to the matching rules file or `domain-*` pack, not into this file — this file takes only what must
   be known BEFORE any file is opened (a gate, a never-do, an invariant). A rules file is pruned or split again past
   ~300 lines when path-scoped, ~150 when unscoped (an unscoped rule loads every session, like this file).
-- **THE ROADMAP (single source of truth):** `docs/plans/MASTER-PLAN.md` — waves 0–6, stdlib
-  charter, percentage ledger, rejected-with-reasons appendix. Read it before starting any work.
+- **THE ROADMAP (single source of truth):** `docs/plans/MASTER-PLAN.md` — the goal and the standing against it,
+  the one order of work (its NOW section), the milestones, the stdlib charter, the rejected-with-reasons appendix
+  (rewritten short 2026-12-14, DEC-753; the earlier text is `docs/archive/plans/MASTER-PLAN-history-2026.md`). Rows
+  with no date yet: `docs/plans/BACKLOG.md`. Build specs: `docs/specs/build/`. Read it before starting any work.
 - **Correctness invariants (detail):** `docs/INVARIANTS.md` — read before touching backends,
   value kernels, or the `Op` set. Its entries are numbered **`T-1`…`T-14`** (DEC-518, 2026-09-09):
   a DIFFERENT scale from the delivery invariants above, which used to collide with it number-for-number.
@@ -402,7 +404,7 @@ Two consequences worth stating, because both were live proposals in the 2026-08-
 - **Decisions:** the decision register `docs/research/full-audit/raw/C-decisions.md` (canonical —
   all DEC rows + supersession chains, DEC-267/META-7 as of the 2026-07-16 audit) + `## Decisions
   Log` sections in living `docs/plans/*.plan.md`.
-- **Completion status:** `docs/MILESTONES.md`; per-change detail in `CHANGELOG.md`; the parity %
+- **Completion status:** `CHANGELOG.md` (per change); `docs/MILESTONES.md` is history up to 2026-09; the parity %
   model in `docs/research/full-audit/raw/M-gap-matrix.md` §4 (recompute at every milestone close).
 - **History (chronological narrative):** `docs/HISTORY.md`.
 - **Known limitations / deferred work:** `KNOWN_ISSUES.md`.

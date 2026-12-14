@@ -33,6 +33,10 @@ real application (DEC-650) can be ported and the concepts tested in a real app. 
 - [2026-12-14 16:12] AGREED: DEC-755: speed step 1 adopted in full - defect fast lane, no commit hashes in prose, microbench off the push path, short required reading - the developer, plan gate 2026-12-14. Ruled, not in force until Status row 6 has changed the hooks and the rules files.
 - [2026-12-14 16:12] AGREED: DEC-756: a code-side second pass (six read-only agents: src by subsystem, and the built surface against the register) is wanted, 'but not now' - the developer, plan gate 2026-12-14. It starts on the developer's word.
 - [2026-12-14 16:12] AGREED: Save everything, make the start point and the order clear, commit and push, then stop - the developer, plan gate 2026-12-14. No file is moved or rewritten in this session: the cleanup is Status row 3.
+- [2026-12-14 17:48] AGREED: Session 2026-12-14 (second): the developer wants every plan and spec prepared and proven, nothing implemented; implementation follows on another model. Scope gate answers: (1) Status rows 3 and 5 (plan and docs work) are done in this session; (2) build-ready specs are written for all work that is ruled or needs no ruling (rows 4, 6, 10; the ruled-unbuilt items; open P0/P1 defects by family); (3) items that wait on a ruling are prepared in Invariant-15 form and asked in rounds of four at the end of the session.
+- [2026-12-14 17:56] ASSUMED (review): Build specs live in docs/specs/build/ (an index plus one file per defect family, feature or speed step) and state no order; the order stays in MASTER-PLAN's NOW section — because a spec is not a plan and the regrowth rule forbids a plan file per fix; advisor() agreed 2026-12-14. Alternatives: one file per defect (about 110 files), or specs inside the plan file.
+- [2026-12-14 17:56] ASSUMED (review): Rows that archived plans leave unscheduled (bridge backlog, owed measurements, developer actions, research items) go to one file docs/plans/BACKLOG.md, which states no order, so MASTER-PLAN stays near 300 lines — because the fate table names destinations MASTER-PLAN cannot hold; advisor() agreed 2026-12-14. Alternatives: keep them in MASTER-PLAN (breaks the size target), or leave them in the archived files (they would stop being live).
+- [2026-12-14 17:56] ASSUMED (review): Spec agents run on the session's model (no override in the model table), about 21 general-purpose agents in waves of five, writing only under the gitignored var/claude/specs-2026-12-14/ — because the developer chose the widest spec scope at the gate. Alternatives: a cheaper model for the proof sweep.
 
 ## Formal Plan
 
@@ -273,7 +277,7 @@ Add list: the DEC-357 check, casts that return an optional, one overload resolve
 |---|------|------|-------|----------|-------|
 | 1 | Full review: 16 read-only reports, 717 of 717 decision ids covered by script | L | done | - | - |
 | 2 | Plan proposal, advisor check, plan gate answered, plan and rulings DEC-753 to DEC-756 saved | M | done | - | docs/plans/2026-12-14-plan-unification.plan.md docs/research/full-audit/raw/C-decisions.md |
-| 3 | Cleanup, docs commit: MASTER-PLAN rewritten short, SLICE-STATE cut to cursor and queue, 50 plans moved with git mv after the copy-first column, 14 markdown citers fixed, both guards green (section 7) | L | todo | - | docs/plans/** docs/archive/plans/** |
+| 3 | Cleanup, docs commit: MASTER-PLAN rewritten short (219 lines), SLICE-STATE cut to cursor and queue (264 KB to 118 KB), 50 plans moved with git mv after the copy-first column, 217 citations in 37 markdown files re-pointed, both guards green (section 7) | L | done | - | docs/plans/** docs/archive/plans/** |
 | 4 | Cleanup, comment commit under the full gate: 17 comment lines in 14 files re-pointed | S | todo | - | - |
 | 5 | Queue truth: enter the four untracked defects in the DEC-645 form, close stale rows | S | todo | - | docs/plans/SLICE-STATE.md |
 | 6 | Speed step 1 built (DEC-755): fast-lane rule, no hashes in prose, microbench off the push path with a nightly job, the reading rule, CI catch-up | M | todo | - | - |
@@ -281,6 +285,9 @@ Add list: the DEC-357 check, casts that return an optional, one overload resolve
 | 8 | Code-side review: six read-only agents, src by subsystem and the built surface against the register (DEC-756) | L | deferred | - | - |
 | 9 | Port slices S0 to S3 in the application's private repository (DEC-754) | L | deferred | - | - |
 | 10 | Speed step 2: test binaries merged, defect queue as data, generated LSP conformance test | M | todo | - | - |
+| 11 | Build specs, defects: every open P0 and P1 re-run on the release binary and classified; a spec for each that needs no ruling, by family | L | doing | - | docs/specs/build/** |
+| 12 | Build specs, features and speed steps: rows 4, 6, 10; DEC-357, DEC-503, DEC-180, DEC-192; the map kernel; the G8 rows; the ruled M3 and M4 items | L | doing | - | docs/specs/build/** |
+| 13 | Ruling packets written to disk for section 8, then asked in rounds of four (A, B, C first); unanswered ones recorded PENDING | L | todo | - | docs/research/full-audit/raw/C-decisions.md |
 <!-- /progress-block -->
 ### Blocked
 ### Needs input

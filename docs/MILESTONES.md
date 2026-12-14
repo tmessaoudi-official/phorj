@@ -1,5 +1,9 @@
 # Phorj Milestones
 
+> **History (2026-12-14, DEC-753).** This ledger records what was delivered up to 2026-09 and is no longer updated;
+> milestone labels below that say "in progress" are as they stood then. The live plan is
+> [`docs/plans/MASTER-PLAN.md`](plans/MASTER-PLAN.md); what shipped since is in `CHANGELOG.md`.
+
 Living status doc. Frozen origin design lives in `docs/specs/UNIFIED-SPEC.md#founding-language-design`
 (§5 = roadmap). `examples/README.md` is the living showcase of the runnable language surface (every
 example byte-identical on both backends + the Phorj→PHP transpile bridge).

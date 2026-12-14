@@ -1,6 +1,6 @@
 # Phorj versus PHP: the verdict, with its flaws (2026-11-17)
 
-> **What this is.** Ground-prep row 10 (`docs/plans/2026-11-14-ground-prep.plan.md`): an expert opinion on where
+> **What this is.** Ground-prep row 10 (`docs/archive/plans/2026-11-14-ground-prep.plan.md`): an expert opinion on where
 > Phorj stands against PHP today, on every axis of `.claude/rules/north-star.md` and in every domain, flaws first.
 > **A frozen snapshot of HEAD `59210fae`** (docs: ground-prep row 9b closed), release binary built 2026-10-29, no
 > `src/` change since. It is an assessment, not a ruling: it grades nothing in the defect queue, answers no open

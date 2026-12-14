@@ -13,14 +13,14 @@ paths:
 # PHP oracle resolution — the toolchain image, the host-runner fallback, the no-pin check
 
 Moved out of `CLAUDE.md` § "Toolchain & quality gate" on 2026-11-14 (`/rules-split`, plan
-`docs/plans/2026-11-14-ground-prep.plan.md`). The text below is unchanged except one figure: the test-side fallback
+`docs/archive/plans/2026-11-14-ground-prep.plan.md`). The text below is unchanged except one figure: the test-side fallback
 was "present in 9 test files" and is in 12 (`grep -l PHORJ_PHP tests/*.rs`, 2026-11-14); the resolution paragraphs
 were rewritten on 2026-11-19 when the toolchain moved into Docker. `CLAUDE.md` keeps the gate
 command, the transpile floor, the "never gate against the bare `php`" rule and a one-line index entry. A new lesson
 about the oracle belongs HERE, not in `CLAUDE.md`.
 
 **Since 2026-11-19 there is ONE resolution path, the toolchain image** (`docker/Dockerfile`, plan
-`docs/plans/2026-11-19-dockerize.plan.md`): the local hooks and gates (through `scripts/dk`) and the CI jobs all run
+`docs/archive/plans/2026-11-19-dockerize.plan.md`): the local hooks and gates (through `scripts/dk`) and the CI jobs all run
 in the image built `FROM php:8.6-cli-trixie` since 2026-12-03 (DEC-592; `docker/Dockerfile` `PHP_MINOR`), and on 8.5
 for `gate-php85` and `scripts/dk --php 8.5` (the same Dockerfile with `PHP_MINOR=8.5`, the `FLOOR_PHP_MINOR` the
 generated PHP must still run on until the first stable release), which

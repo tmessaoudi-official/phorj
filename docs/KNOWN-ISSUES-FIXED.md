@@ -5,7 +5,7 @@ verbatim, so every citation of them still resolves and `KNOWN_ISSUES.md` lists o
 An entry with an open remainder (a PENDING ruling it pins, an OWED measurement, a shape that still declines)
 stays in `KNOWN_ISSUES.md` until that remainder closes. The claims below are the entries' own, unchanged:
 most name the regression test that holds them. Started 2026-12-10
-(`docs/plans/2026-12-10-disk-and-docs-cleanup.plan.md`, row 9); newest moves are appended at the end.
+(`docs/archive/plans/2026-12-10-disk-and-docs-cleanup.plan.md`, row 9); newest moves are appended at the end.
 
 ## Moved 2026-12-10
 
@@ -24,7 +24,7 @@ PENDING as DEC-571 (Invariant 15); **RULED (a) by the developer, 2026-10-26: the
 row 4f. `vm_hook_write_through_a_supertype_runs_the_setter` pins today's PHP output so
 that either side changing reopens it.
 
-**Fixed 2026-12-07** (plan `docs/plans/2026-12-07-set-hook-during-construction.plan.md`, regression
+**Fixed 2026-12-07** (plan `docs/archive/plans/2026-12-07-set-hook-during-construction.plan.md`, regression
 `a_subclass_set_hook_runs_at_construction_and_with_on_every_leg`; the pin above now expects `set:d` / `set:w` on every
 leg): construction writes each promoted parameter through the runtime class's set hook after every promotion and before
 the body of the constructor that promotes it (at the call, through an explicit `parent.constructor(…)`), and each field
@@ -89,7 +89,7 @@ three legs, 2026-10-26]. The entry said only a literal `null` receiver reaches i
 any receiver the checker types `null` does (`(null)?.foo`, `null?.foo?.bar`, `(if (t) { null } else { null })?.foo`),
 and `(null?.a ?? 7) + 1` failed even for a declared `a` (``cannot infer type of field `a` ``).
 
-**Fixed 2026-12-07** (plan `docs/plans/2026-12-07-null-safe-unknown-member.plan.md`, regression
+**Fixed 2026-12-07** (plan `docs/archive/plans/2026-12-07-null-safe-unknown-member.plan.md`, regression
 `a_null_safe_access_to_an_undeclared_member_is_null_on_every_leg`): the access is dead, so the VM compiler emits the
 `unreachable` fault for a name the program never declares (the receiver's null check skips it), and types a safe
 field read or method call on an untyped receiver as untyped, so a `??` around it takes its right-hand side's type.
@@ -107,7 +107,7 @@ empty block (on every leg, not only PHP: re-probed 2026-11-18) (`checker/inline_
 the developer, 2026-10-27: every class's initializers run, base-first down the chain**, each class's traits then its
 own; PHP via a `protected function __phorj_init_<Class>()` per class. Queued as plan row 4h.
 
-**Fixed 2026-11-18** (plan `docs/plans/2026-11-18-init-chain.plan.md`; DEC-575 refined by DEC-585 and DEC-586, both
+**Fixed 2026-11-18** (plan `docs/archive/plans/2026-11-18-init-chain.plan.md`; DEC-575 refined by DEC-585 and DEC-586, both
 ruled that day). `ast::field_initializers` now walks the whole chain base-first, each class's traits then its own,
 stopping at a class whose own constructor forwards (`ClassDecl::ctor_forwards`, set by the inliner before it splices
 the call away); a `parent.constructor(…)` call runs the target's chain at the call, as before, plus any class between
@@ -535,7 +535,7 @@ the shipped binary across `run` ≡ `--tree-walker` ≡ `--no-jit` ≡ php-8.5.8
 
 ### CTOR-PLAN-SHARED-SCOPE — FIXED 2026-12-07: each parent constructor body of a multi-parent class has its own scope
 
-Found 2026-12-07 tracing MI-TRANSPILE-COMPOSITION's first row (plan `docs/plans/2026-12-07-ctor-plan-shared-scope.plan.md`).
+Found 2026-12-07 tracing MI-TRANSPILE-COMPOSITION's first row (plan `docs/archive/plans/2026-12-07-ctor-plan-shared-scope.plan.md`).
 A class with no own constructor and two or more parents runs a constructor plan, each parent's constructor in
 `extends` order (`ast::ctor_plan`). The tree-walker (the oracle) runs each entry as its own call. The VM compiled every
 entry into one frame and `resolve_local` searches from the end, so a body read a LATER entry's same-named parameter, or
@@ -557,7 +557,7 @@ construction.
 
 ### PARENT-CTOR-INTO-MULTI-PARENT — FIXED 2026-12-07: `parent.constructor(…)` into a multi-parent parent runs only its first entry (found 2026-12-07)
 
-FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_into_multi_parent`).
+FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/archive/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_into_multi_parent`).
 
 Found probing CTOR-PLAN-SHARED-SCOPE. With `open class A { constructor(int x) { Output.printLine("a{x + 1}"); } }`,
 `open class B { constructor(string x) { Output.printLine("b{x}"); } }`, `open class C extends A, B {}` and
@@ -573,7 +573,7 @@ target's whole effective constructor (`C`'s concatenated plan). The second argum
 
 ### PARENT-CTOR-RETURN-ESCAPES — FIXED 2026-12-07: a `return` in a forwarded parent constructor ends the child's constructor (found 2026-12-07)
 
-FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_return_ends_the_parent_body_only`, `pcc_nested_forward_and_return`).
+FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/archive/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_return_ends_the_parent_body_only`, `pcc_nested_forward_and_return`).
 
 Found probing CTOR-PLAN-SHARED-SCOPE. With `open class A { constructor(int x) { if (x > 0) {
 Output.printLine("a-early"); return; } Output.printLine("a-late"); } }` and `class D extends A { constructor() {
@@ -586,7 +586,7 @@ its root with PARENT-CTOR-INTO-MULTI-PARENT (the forwarded constructor is splice
 
 ### PARENT-CTOR-SCOPE-LEAK — FIXED 2026-12-07: in PHP a forwarded parent constructor's parameters and locals overwrite the child's (found 2026-12-07)
 
-FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_parent_param_does_not_overwrite_the_childs`, `pcc_parent_local_does_not_overwrite_the_childs`).
+FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/archive/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_parent_param_does_not_overwrite_the_childs`, `pcc_parent_local_does_not_overwrite_the_childs`).
 
 Found probing CTOR-PLAN-SHARED-SCOPE. `open class A { constructor(int x) { Output.printLine("a{x}"); } }` and `class D
 extends A { constructor(int x) { parent.constructor(x + 1); Output.printLine("d{x}"); } }`: `new D(4)` prints `a5 d4`
@@ -599,7 +599,7 @@ PARENT-CTOR-INTO-MULTI-PARENT.
 
 ### PARENT-CTOR-PARENT-CALL — FIXED 2026-12-07: `parent.m()` in a forwarded parent constructor resolves against the child's parent (found 2026-12-07)
 
-FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_parent_in_the_forwarded_body_is_the_owners_parent`).
+FIXED 2026-12-07 by PARENT-CTOR-AS-CALL (plan `docs/archive/plans/2026-12-07-parent-ctor-as-call.plan.md`): `parent.constructor(…)` now calls one synthesized `__phorj_ctorbody_<Owner>` method per owner body of the target's constructor plan, after the argument temps, the promotions and the initializers. Regression: `a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg` (`pcc_parent_in_the_forwarded_body_is_the_owners_parent`).
 
 Found probing CTOR-PLAN-SHARED-SCOPE. `open class P { open function m(): string { return "p"; } }`, `open class A
 extends P { function m(): string { return "a"; } constructor(int x) { Output.printLine("in-a:{parent.m()}"); } }` and

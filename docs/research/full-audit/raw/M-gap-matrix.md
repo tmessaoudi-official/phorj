@@ -1479,7 +1479,7 @@ checked and found correct is information, and without the record the next pass r
 ### 4.22 Recompute at scout row 5m (2026-09-25) — **one SYN row moves; parity and floor unchanged, Vision ≈73**
 
 **Span:** `13e913a0` (§4.20/§4.21, 2026-09-05) → `dba149a6` (2026-09-25) — the scout forcing-function
-lane (plan `docs/plans/2026-09-07-scout-forcing-function.plan.md`, rows 1–5m) plus the dependency
+lane (plan `docs/archive/plans/2026-09-07-scout-forcing-function.plan.md`, rows 1–5m) plus the dependency
 upgrade. Method as §4.16 learned it: the live registry first, then the §4.x credit history, then the row.
 
 **FN — ±0 [Verified: registry unchanged].** `git diff --stat 13e913a0..HEAD -- src/native/ src/ext/`
@@ -1536,7 +1536,7 @@ remains OWED (8 of ~20 groups mapped, §4.21).
 
 **What changed:** the headline is computed by `scripts/parity-percent.py` from the inputs recorded in
 `parity-inputs.tsv` (beside this file), never by hand again; its suite is `scripts/test-parity-percent.sh`
-(plan `docs/plans/2026-12-10-disk-and-docs-cleanup.plan.md`, row 10). Fed §4.22's inputs it gives §4.22's
+(plan `docs/archive/plans/2026-12-10-disk-and-docs-cleanup.plan.md`, row 10). Fed §4.22's inputs it gives §4.22's
 numbers exactly: **parity 71.4 · floor 58.9 · Vision 72.6** [Verified: script run, 2026-12-10]. This section
 credits nothing: the number stays §4.22's.
 

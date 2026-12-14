@@ -6,6 +6,20 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — one plan entry, fifty plans archived (DEC-753)
+
+- `docs/plans/MASTER-PLAN.md` is rewritten short (about 220 lines): the goal and the standing against it, the one
+  order of work, the milestones, what waits on a ruling. The earlier text is kept whole in
+  `docs/archive/plans/MASTER-PLAN-history-2026.md`.
+- `docs/plans/SLICE-STATE.md` holds the cursor, the owed gate legs and the defect queue only; its earlier cursors
+  moved to `docs/archive/plans/SLICE-STATE-ARCHIVE.md`.
+- Fifty plan files moved to `docs/archive/plans/`. Their open rows are in the new `docs/plans/BACKLOG.md`; five
+  design sections went to `docs/ARCHITECTURE.md`; the dockerize plan's exceptions and known issues went to
+  `.claude/rules/gate-mechanics.md`. `ROADMAP.md` is a pointer; `docs/GA-CHECKLIST.md` is archived;
+  `docs/MILESTONES.md` is marked as history.
+- `docs/specs/build/` is new: build specs for the code work that is ruled or needs no ruling.
+- The doc-guard baseline shrank from 143 to 100 entries (the hashes it froze moved to the archive with their text).
+
 ### Added — the `html` extension's parser (G8 steps A and B; DEC-469)
 
 - `html5ever` 0.40 is the sixteenth admitted crate (default feature `html`; UNIFIED-SPEC § External
@@ -1333,7 +1347,7 @@ output (`let_`), as `clamp` is, at every call site (direct, UFCS, function value
 message and `phg explain` saying PHP 8.6 deprecates it (DEC-594). The `trimascii` microbench
 input swaps its form feed for a vertical tab, so its PHP side (bare `trim()`) prints the same checksum on 8.5 and 8.6.
 Tests: `tests/php_86_compat.rs`, `trim_ascii_is_php_trim_on_every_leg`, the `trim_ascii` unit tests. Plan:
-`docs/plans/2026-11-23-php86-floor-and-bridge.plan.md`.
+`docs/archive/plans/2026-11-23-php86-floor-and-bridge.plan.md`.
 
 ### Fixed — a number with a trailing newline is not a number on the PHP leg either (defect R9-AE-4, P1, 2026-11-23)
 
@@ -1344,7 +1358,7 @@ helper regexes in `src/transpile/runtime_php.rs` now carry `D`. Regression
 `a_number_with_a_trailing_newline_is_not_a_number_on_any_leg` pins all three legs; sabotage: dropping `D` from either
 `parseFloat` grammar or from `Decimal.of` fails it, and from `parseInt` it stays green (its digit re-check already
 rejects the newline, an equivalent mutant). The `Validation` natives' same-shaped regexes are a separate entry,
-VALIDATION-regex-trailing-newline. Plan: `docs/plans/2026-11-20-parse-trailing-newline.plan.md`.
+VALIDATION-regex-trailing-newline. Plan: `docs/archive/plans/2026-11-20-parse-trailing-newline.plan.md`.
 
 ### Fixed — `Process.arguments()` reads the real arguments on the PHP leg inside a function (PROCESS-ARGS-PHP-SCOPE, P1 proposed, 2026-11-20)
 
@@ -1356,7 +1370,7 @@ natively. The twin and the entry bootstrap (`main(List<string>)`) now share one 
 stderr. `Process` programs are quarantined from the differential, which is why no gate saw it; regression
 `process_arguments_inside_a_function_match_on_the_php_leg` compares the native and `php -n` output of a helper
 function and a lambda (skip-loud under `PHORJ_REQUIRE_PHP=1`); sabotage: reverting to `$argv` fails it. Plan:
-`docs/plans/2026-11-20-process-args-php-scope.plan.md`.
+`docs/archive/plans/2026-11-20-process-args-php-scope.plan.md`.
 
 ### Fixed — `Environment.all()` leaves out a non-UTF-8 variable instead of panicking (defect R9-G-2, P1, 2026-11-20)
 
@@ -1368,7 +1382,7 @@ through (`getenv`, and `$argv` for an argument), so the native and PHP legs disa
 KNOWN_ISSUES (NONUTF8-PROCESS-INPUT). Regression
 `a_non_utf8_environment_variable_is_left_out_of_all_on_the_native_legs` (`run`, `--no-jit`, `--tree-walker`, a cleared environment, a bad value and a
 bad key); sabotage: the panicking reader, a lossy key or a lossy value fails it. Plan:
-`docs/plans/2026-11-20-nonutf8-env.plan.md`.
+`docs/archive/plans/2026-11-20-nonutf8-env.plan.md`.
 
 ### Fixed — a non-UTF-8 command-line argument is refused, never a panic (defect R9-G-1, P1, 2026-11-20)
 
@@ -1383,7 +1397,7 @@ call site, dropping the program name from a built binary's arguments, or reading
 A cross build (`phg build --target`) from a distributed `phg` embeds a prebuilt stub downloaded from the release
 registry; stubs published before this fix still panic until they are republished. Also fixed: the docs said
 `Process.args()`, the native is `Process.arguments()` (KNOWN_ISSUES doc-drift entry). Plan:
-`docs/plans/2026-11-20-nonutf8-argv.plan.md`.
+`docs/archive/plans/2026-11-20-nonutf8-argv.plan.md`.
 
 ### Security — `phg serve <DIR>` never serves `.phg` source or a dotfile through a symlink (defect R9-A-1, P1, 2026-11-20)
 
@@ -1395,7 +1409,7 @@ reached through a symlink are no longer served. A hard link cannot be told apart
 Regression `a_symlink_never_serves_source_or_a_dotfile` (with `the_request_path_guards_still_hold` as the control);
 sabotage: without either guard, or checking the absolute path instead of the root-relative one, it fails. Probed on
 the release binary with a real `phg serve`: `/leak.txt` and `/env.txt` went from `200` to `404`. Plan:
-`docs/plans/2026-11-20-serve-static-symlink.plan.md`.
+`docs/archive/plans/2026-11-20-serve-static-symlink.plan.md`.
 
 ### Fixed — a `var` bound to `f()?` is an arithmetic operand on the VM (defect TRY-UNWRAP-OPERAND, P0, 2026-11-20)
 
@@ -1408,7 +1422,7 @@ own answer is unknown. Regression `try_unwrapped_var_is_an_arithmetic_operand`: 
 throws mode; `try_unwrapped_var_keeps_its_runtime_behaviour` pins the programs that already ran (a subclass payload
 through `with` and hooks, interface, optional, bool, string, float and list payloads, a bare `T`); sabotage: without the record, or without the `ctype` key, it fails `` `h` is not numeric ``; the
 disagreement rule and the `is_empty` guard each redden their unit test. Example line in `examples/guide/result.phg`.
-Plan: `docs/plans/2026-11-20-try-unwrap-operand.plan.md`.
+Plan: `docs/archive/plans/2026-11-20-try-unwrap-operand.plan.md`.
 
 ### Changed — the whole toolchain runs in Docker (2026-11-20)
 
@@ -1421,7 +1435,7 @@ CI's gating jobs and the playground build use the same image, and `.claude/cloud
 which have no docker) installs the Dockerfile's versions and sets `git config phorj.runner host`. One PHP build
 locally and on CI also ends the PCRE2 10.44-vs-10.42 split (DEC-522). Parity: the full pre-push gate in the container
 ran 3772 tests, 3772 passed, 2 skipped, as on the host. Contract test: `bash scripts/test-docker.sh`. Plan:
-`docs/plans/2026-11-19-dockerize.plan.md`.
+`docs/archive/plans/2026-11-19-dockerize.plan.md`.
 
 ### Fixed — a lambda in a `match` arm can capture the arm's binding on the VM (defect LAMBDA-CAPTURE-MATCH-BINDING, P0, 2026-11-19)
 

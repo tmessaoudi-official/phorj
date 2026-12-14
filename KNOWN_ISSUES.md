@@ -180,7 +180,7 @@ clean is the strongest case for DEC-572's recommended option. Whether hooks are 
 recorded PENDING as DEC-572 (Invariant 15). **RULED (a) by the developer, 2026-10-26: hooks are inherited, as in PHP**
 — queued as plan row 4e.
 
-**Fixed 2026-11-17** (plan `docs/plans/2026-11-17-hook-inheritance.plan.md`). A hook is inherited like a method, per
+**Fixed 2026-11-17** (plan `docs/archive/plans/2026-11-17-hook-inheritance.plan.md`). A hook is inherited like a method, per
 accessor: `ast::class_hook_origins` (`src/ast/member_origins.rs`) resolves each `(class, <name>$get|$set)` with the
 method resolver's own machinery (override, multi-parent, diamond), the oracle's `hook_get` / `hook_set` fall back to it,
 and the compiler aliases the accessor to the declaring class's compiled hook exactly as it aliases an inherited method.
@@ -227,7 +227,7 @@ function or the field.
 
 ## FORWARD-MULTI-TARGET — several forwards in one constructor: overlapping targets, or not all of them certain to run (found 2026-12-07)
 
-Found at the 6C gates of NAMED-ANCESTOR-SKIPPED-INITS (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`, steps
+Found at the 6C gates of NAMED-ANCESTOR-SKIPPED-INITS (plan `docs/archive/plans/2026-12-07-parent-ctor-as-call.plan.md`, steps
 8 and 9). A forward runs its target's chain, then the ancestors it skips: every ancestor of the forwarding class except
 what its target initializes, what any OTHER forward that is a direct statement of the constructor body (so certain to
 run) initializes, and what an earlier direct forward already ran. The lowering is static, so a forward nested in `if`,
@@ -338,7 +338,7 @@ trace names line 7 and `X::__phorj_ctorinit_X`, the tree-walker's line 8 and `F:
 (TRACE-FRAME-NAMES).
 ## FORWARD-PRIVATE-INIT — a `private` ancestor field initialized through `parent.constructor(…)` fails in PHP (found 2026-11-18; FIXED 2026-12-07)
 
-**FIXED 2026-12-07** by PARENT-CTOR-AS-CALL (plan `docs/plans/2026-12-07-parent-ctor-as-call.plan.md`): a forward now runs the
+**FIXED 2026-12-07** by PARENT-CTOR-AS-CALL (plan `docs/archive/plans/2026-12-07-parent-ctor-as-call.plan.md`): a forward now runs the
 promotions and the forwarded initializers as calls to synthesized methods on their own class
 (`__phorj_ctorpromote_<A>`, `__phorj_ctorinit_<A>`), so PHP runs `$this->x = 4` in `A`'s scope. The same fix covers a
 `private` promoted parameter of the forwarded constructor. All three legs print `4 2`, PHP 8.6 and the 8.5 floor
@@ -358,7 +358,7 @@ new `Stmt` variant. Native legs were pinned by `init_chain_private_field_through
 
 ## DECOMPOSED-PARENT-TRAITS — a multi-parent parent's own `use T` is dropped in PHP (found 2026-10-27; first half FIXED 2026-12-07, second half PENDING DEC-611)
 
-**First half FIXED 2026-12-07** (plan `docs/plans/2026-12-07-decomposed-parent-traits.plan.md`). A decomposed class's
+**First half FIXED 2026-12-07** (plan `docs/archive/plans/2026-12-07-decomposed-parent-traits.plan.md`). A decomposed class's
 `trait T<A>` and a multi-parent class now compose the class's own traits in their one `use` statement, after the parents'
 `T<P>`, and one clause builder (`build_trait_clauses`, `src/transpile/trait_clauses.rs`) writes the `insteadof`/`as`
 lines over parents and traits together, as `class_method_origins` composes them (a trait method winning over a
@@ -434,7 +434,7 @@ receiver as a supertype, the supertype's behaviour wins. The five observed shape
 
 The first three are silent byte-identity breaks (Invariant 1); the last two are refusals of valid programs.
 `tests/differential.rs::null_coalesce_class_rhs_keeps_the_runtime_class` covers only the non-null path, and no example
-covers any of these shapes. Fix queued as plan row 4b (`docs/plans/2026-10-08-audit-remediation.plan.md`): resolve the
+covers any of these shapes. Fix queued as plan row 4b (`docs/archive/plans/2026-10-08-audit-remediation.plan.md`): resolve the
 hook and the `with` target at run time when the compiler's type is not exact. Its failing-first tests are the five rows
 above, plus the null path of that differential test.
 
@@ -1034,7 +1034,7 @@ Two more notes on the same row:
 312 crates) reports one vulnerability and two warnings [Verified: `RUSTSEC-2023-0071`, `RUSTSEC-2025-0052`,
 `RUSTSEC-2026-0441`; an OSV batch query over the 310 registry crates returns the same three].
 
-**Cleared 2026-11-19** (`docs/plans/2026-11-19-dependency-refresh.plan.md`): an OSV query over the pre-refresh lock
+**Cleared 2026-11-19** (`docs/archive/plans/2026-11-19-dependency-refresh.plan.md`): an OSV query over the pre-refresh lock
 listed 11 crates; the refresh cleared eight, none of which had been recorded here. `rustls` 0.23.45 (RUSTSEC-2026-0346
 to -0349, floor now 0.23.46), `rustls-webpki` (RUSTSEC-2026-0382), `webpki-roots` (RUSTSEC-2026-0381, floor 1.0.10),
 `lettre` 0.11.23 (RUSTSEC-2026-0560 to -0565, floor 0.11.24), `tokio` (RUSTSEC-2026-0386), `ctutils`
@@ -1098,7 +1098,7 @@ the divergence does not spread to two more operators while it is open.
 the string carriers, which `bcmath` is already a gate requirement for) closes it for `<` and would
 let `decimal` join the new surfaces. Emitting a helper to preserve byte-identity is **Invariant 16's
 trade**, which is explicitly the developer's to rule and never self-decided — so it is banked as
-question **Q-0908-3** in `docs/plans/2026-09-07-scout-forcing-function.plan.md` § *Needs input*.
+question **Q-0908-3** in `docs/archive/plans/2026-09-07-scout-forcing-function.plan.md` § *Needs input*.
 scout does not order decimals, so nothing is blocked on it.
 
 
@@ -3047,7 +3047,7 @@ The value tier (`Result<T, E>` + `?`) and the panic tier (`panic`/`todo`/`unreac
   fault at compile time. Interpolated/computed panic messages are deferred (would need a runtime-string
   fault path).
 - ~~**`?`-unwrapped payloads are not specialized arithmetic operands on the VM**~~ — FIXED 2026-11-20
-  (TRY-UNWRAP-OPERAND, plan `docs/plans/2026-11-20-try-unwrap-operand.plan.md`): `var h = f()?; h + 1` failed
+  (TRY-UNWRAP-OPERAND, plan `docs/archive/plans/2026-11-20-try-unwrap-operand.plan.md`): `var h = f()?; h + 1` failed
   `` `h` is not numeric `` on `phg run` alone; the checker now hands the unwrapped `Success` type to the compiler at
   the `?`'s span. Regression `try_unwrapped_var_is_an_arithmetic_operand`. A bare-`T` payload of a generic
   function stays unknown, as any `T` does.
@@ -4395,7 +4395,7 @@ touch any of it; a php-wasm build on PHP 8.5 with 64-bit ints would clear all bu
 
 ## LSP-INSTANCE-MEMBER-HOVER — hover and go-to-definition answer `null` on a user instance member (P2, found 2026-11-17)
 
-Found while checking Invariant 17 for HOOK-INHERITANCE (plan `docs/plans/2026-11-17-hook-inheritance.plan.md`), by a
+Found while checking Invariant 17 for HOOK-INHERITANCE (plan `docs/archive/plans/2026-11-17-hook-inheritance.plan.md`), by a
 live `phg lsp` session on the release binary. With `open class Dog { … int label { get => this.raw; } function m(): int
 { … } }`, `class Puppy extends Dog {}`, `Puppy p = new Puppy(1);` and `Dog d = new Dog(2);`, hover and definition
 return `null` on `p.m()`, `p.label`, `p.raw` and `d.label` alike: an inherited method, an inherited hook, an inherited
@@ -4408,7 +4408,7 @@ changes); queued here for the LSP work.
 
 ## MI-TRANSPILE-COMPOSITION — two multi-parent shapes transpile to PHP that fails while the native legs agree (found 2026-11-17)
 
-Found by the 6C probes of plan `docs/plans/2026-11-17-hook-inheritance.plan.md` (release binary, PHP 8.5 oracle). Both
+Found by the 6C probes of plan `docs/archive/plans/2026-11-17-hook-inheritance.plan.md` (release binary, PHP 8.5 oracle). Both
 programs check clean, and neither involves an inherited hook in its first form:
 
 | program | interpreter = VM | PHP |
@@ -4476,7 +4476,7 @@ proposed: a valid program is refused, no program's output differs).
 
 ## LIFT-PROPERTY-HOOKS — `phg lift` refuses any PHP property hook (found 2026-11-17)
 
-Found walking `/phg-ship-slice` for HOOK-INHERITANCE (plan `docs/plans/2026-11-17-hook-inheritance.plan.md`). A PHP 8.4
+Found walking `/phg-ship-slice` for HOOK-INHERITANCE (plan `docs/archive/plans/2026-11-17-hook-inheritance.plan.md`). A PHP 8.4
 class with a hooked property, `public int $balance { get => $this->raw; set(int $v) { … } }`, fails to lift with
 `lift parse error: expected ';', found LBrace` at the hook's opening brace; `php -n` runs the same file. The refusal is
 loud (exit 1, no draft), so no program is mis-lifted. Hooks are deliberately outside the lift subset: the PHP parser

@@ -768,7 +768,7 @@ each subclass (explicit > magic). Revisit as its own milestone only if a concret
 
 ## Runtime-class dispatch — `with` and property hooks
 
-*(2026-10-26, plan `docs/plans/2026-10-08-audit-remediation.plan.md` row 4b; KNOWN_ISSUES VM-WITH-STATIC-CLASS.)*
+*(2026-10-26, plan `docs/archive/plans/2026-10-08-audit-remediation.plan.md` row 4b; KNOWN_ISSUES VM-WITH-STATIC-CLASS.)*
 
 A value typed as a class may hold a subclass, so the two members that depend on the class are decided by the
 **runtime** class on the native legs (and in PHP, except for the ruled-but-unbuilt shapes below), never by the
@@ -1225,7 +1225,7 @@ gives full compiler enforcement — a new variant not in the list is a non-exhau
 
 > **Status: QUEUED, 2026-09-07 — DEC-505 (`<=>` + ordering) and DEC-504 (named-field tuples).**
 > Ruled by the developer while scoping the scout forcing-function campaign
-> (`docs/plans/2026-09-07-scout-forcing-function.plan.md`, DEC-508). Recorded here so the surface is
+> (`docs/archive/plans/2026-09-07-scout-forcing-function.plan.md`, DEC-508). Recorded here so the surface is
 > settled before the slices start; neither is built yet, and this section says so rather than
 > reading as shipped.
 

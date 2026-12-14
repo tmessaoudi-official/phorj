@@ -2,7 +2,7 @@
 
 North-star axis 14 (web throughput): `phg serve` must reach the requests per second and tail latency of the best PHP
 server on the same routes; Go and Rust are measured and tracked, not gating (DEC-635). The plan, its steps and the
-open questions: `docs/plans/2026-12-09-http-throughput-bench.plan.md`. A number from this bench counts only when it
+open questions: `docs/archive/plans/2026-12-09-http-throughput-bench.plan.md`. A number from this bench counts only when it
 comes from a PC run on pinned, quiet cores (`scripts/http-bench.sh`); a cloud or CI run checks that every server
 answers correctly and prints its timing verdict **OWED** (a shared VM cannot judge, DEC-597).
 
