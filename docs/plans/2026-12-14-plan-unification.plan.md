@@ -37,6 +37,8 @@ real application (DEC-650) can be ported and the concepts tested in a real app. 
 - [2026-12-14 17:56] ASSUMED (review): Build specs live in docs/specs/build/ (an index plus one file per defect family, feature or speed step) and state no order; the order stays in MASTER-PLAN's NOW section — because a spec is not a plan and the regrowth rule forbids a plan file per fix; advisor() agreed 2026-12-14. Alternatives: one file per defect (about 110 files), or specs inside the plan file.
 - [2026-12-14 17:56] ASSUMED (review): Rows that archived plans leave unscheduled (bridge backlog, owed measurements, developer actions, research items) go to one file docs/plans/BACKLOG.md, which states no order, so MASTER-PLAN stays near 300 lines — because the fate table names destinations MASTER-PLAN cannot hold; advisor() agreed 2026-12-14. Alternatives: keep them in MASTER-PLAN (breaks the size target), or leave them in the archived files (they would stop being live).
 - [2026-12-14 17:56] ASSUMED (review): Spec agents run on the session's model (no override in the model table), about 21 general-purpose agents in waves of five, writing only under the gitignored var/claude/specs-2026-12-14/ — because the developer chose the widest spec scope at the gate. Alternatives: a cheaper model for the proof sweep.
+- [2026-12-14 18:42] ASSUMED (review): Landed build specs are one self-contained file per queue id under docs/specs/build/defects/ (program and the day's output inlined), written by land.py only after the main session's re-run matched the agent's saved output — because the working folder is gitignored and a spec must stand without it (advisor check 2026-12-14). Alternatives: one file per defect family; committing the repro programs as files.
+- [2026-12-14 18:42] AGREED: The developer stopped the spec session for the weekly usage limit: save everything, commit, push, and leave an exact resume point (the Resume section). The 6C advisor check of this session was not run for the same reason.
 
 ## Formal Plan
 
@@ -278,17 +280,63 @@ Add list: the DEC-357 check, casts that return an optional, one overload resolve
 | 1 | Full review: 16 read-only reports, 717 of 717 decision ids covered by script | L | done | - | - |
 | 2 | Plan proposal, advisor check, plan gate answered, plan and rulings DEC-753 to DEC-756 saved | M | done | - | docs/plans/2026-12-14-plan-unification.plan.md docs/research/full-audit/raw/C-decisions.md |
 | 3 | Cleanup, docs commit: MASTER-PLAN rewritten short (219 lines), SLICE-STATE cut to cursor and queue (264 KB to 118 KB), 50 plans moved with git mv after the copy-first column, 217 citations in 37 markdown files re-pointed, both guards green (section 7) | L | done | - | docs/plans/** docs/archive/plans/** |
-| 4 | Cleanup, comment commit under the full gate: 17 comment lines in 14 files re-pointed | S | todo | - | - |
-| 5 | Queue truth: five untracked defects entered (the Postgres one was already a row); six stale PENDING mentions fixed in the readiness plan; stale rows found by the spec sweep (row 11) still to close | S | doing | - | docs/plans/SLICE-STATE.md |
+| 4 | Cleanup, comment commit under the full gate: 17 comment lines in 14 files re-pointed. Spec written: `docs/specs/build/cleanup-comments.md` | S | todo | - | - |
+| 5 | Queue truth: five untracked defects entered (the Postgres one was already a row); six stale PENDING mentions fixed in the readiness plan; rows a spec agent classifies STALE still to close | S | doing | - | docs/plans/SLICE-STATE.md |
 | 6 | Speed step 1 built (DEC-755): fast-lane rule, no hashes in prose, microbench off the push path with a nightly job, the reading rule, CI catch-up | M | todo | - | - |
 | 7 | Rulings session 1 in rounds of at most four questions (section 8) | L | todo | - | - |
 | 8 | Code-side review: six read-only agents, src by subsystem and the built surface against the register (DEC-756) | L | deferred | - | - |
 | 9 | Port slices S0 to S3 in the application's private repository (DEC-754) | L | deferred | - | - |
 | 10 | Speed step 2: test binaries merged, defect queue as data, generated LSP conformance test | M | todo | - | - |
-| 11 | Build specs, defects: every open P0 and P1 re-run on the release binary and classified; a spec for each that needs no ruling, by family | L | doing | - | docs/specs/build/** |
-| 12 | Build specs, features and speed steps: rows 4, 6, 10; DEC-357, DEC-503, DEC-180, DEC-192; the map kernel; the G8 rows; the ruled M3 and M4 items | L | doing | - | docs/specs/build/** |
-| 13 | Ruling packets written to disk for section 8, then asked in rounds of four (A, B, C first); unanswered ones recorded PENDING | L | todo | - | docs/research/full-audit/raw/C-decisions.md |
+| 11 | Build specs, defects: 14 of about 125 open P0 and P1 rows classified and specified (package checker: 10 landed in docs/specs/build/defects/); three packages half-written and unverified; seven not started. See Resume | L | doing | - | docs/specs/build/** |
+| 12 | Build specs, features and speed steps: row 4's spec written; DEC-503 drafted, unverified; nothing else started. See Resume | L | doing | - | docs/specs/build/** |
+| 13 | Ruling packets: 16 questions written and re-run (port blockers A1 to A6c, seven P0 rows); object-model packet half-written; foundations and hygiene not written; none asked yet. See Resume | L | doing | - | docs/research/full-audit/raw/C-decisions.md |
 <!-- /progress-block -->
+### Resume (written 2026-12-14 when the spec session was stopped for the usage limit)
+
+**State.** Rows 1 to 3 done and pushed. Row 5 half done. Rows 11 to 13 in progress: this is where the next session
+continues. Nothing was implemented. No ruling question was put to the developer.
+
+**Where the working files are.** The gitignored folder `var/claude/specs-2026-12-14/` (a private copy of it is in
+the developer's Claude project store, folder `specs-2026-12-14`; if `var/` was wiped, copy it back first). In it:
+`BRIEF.md` (the rules every spec agent works to), `prompts/` (one prompt file per package, `_closing-pass.md` =
+what "finished" means), `legs.sh` (one program on every leg), `verify.sh <package>` (the main session's re-run of a
+package's programs against the agent's saved outputs), `land.py <package>` (lands proven entries in
+`docs/specs/build/defects/`, refusing anything unproven or private), `asks.py` (merges the packages' `ASK*.json`
+into `ASK-ALL.json` and `ROUNDS.md`), `VERIFY-LOG.md` (what was re-run and sampled).
+
+**Per package** (a package = one agent, started with: "read `BRIEF.md` and `prompts/<package>.md` and do it"):
+
+| Package | State on stop | Next step |
+|---|---|---|
+| `checker` | written, re-run (23 programs identical), 10 entries landed; its closing pass was interrupted | restart the closing pass (`prompts/_closing-pass.md`: open edges in four entries, the PHP 8.5 runs, `ASK.json` for its five questions); land `LIFT-COMPOUND-TARGET-TWICE` |
+| `rulings-ab` | finished: 16 questions in `ASK.json`, 27 programs re-run identical, both server scenarios reproduced | ask them (rounds 1 to 4 of `ROUNDS.md`) |
+| `php-names` | half-written (`SPEC.md`, `RULINGS.md`, `STALE.md`; no summary), not re-run | re-run the agent on the same prompt: it must read its own files first and finish; then `verify.sh`, `land.py` |
+| `robustness` | half-written (`SPEC.md` with 14 entries, programs, no saved outputs), not re-run | same |
+| `errors` | half-written (DEC-503 spec, a rulings file; DEC-180 not written), not re-run | same |
+| `rulings-objects` | 33 programs run and saved, no question file yet | same |
+| `rulings-foundations` | not started (stopped within minutes) | start |
+| `transpile-classes`, `native-twins`, `equality-order`, `edge-contracts`, `cli-tooling`, `security-net`, `security-res` | not started; prompts ready | start (the two `security-*` packages write only to the private working folder: DEC-645) |
+| `override-capture`, `map-kernel`, `g8-readiness`, `speed-1`, `speed-2`, `m3-m4-ruled` | not started; prompts ready | start |
+| `rulings-hygiene` | not started; prompt ready | start last |
+
+**Rules the next session keeps.** At most five agents at once. After each package: `scripts/dk bash
+var/claude/specs-2026-12-14/verify.sh <package>`, read one entry and grep its code anchors, then `land.py`, then
+`bash scripts/doc-guards.sh`. A landed file names no private path and no security trigger. Feature specs
+(`SPEC-<topic>.md`) are landed by hand as `docs/specs/build/<topic>.md` after the same re-run. When a package's
+questions are answered, its entries are rewritten to the ruled branch; an unanswered question becomes a PENDING
+register row (the last id used on 2026-12-14 is DEC-757).
+
+**Then.** The rulings rounds (order: port blockers, P0 rows, foundations, questions found while writing specs,
+hygiene, process), the answers folded into the specs and the register, section 2 of MASTER-PLAN re-pointed at the
+spec files, and only then the build (rows 4, 6, 10 and the defect families) by the implementing session.
+
+**Findings worth knowing before the rounds** (from the finished packages): on the default engine a fault skips
+pending `finally` and `using` blocks, so a file lock held at that moment is never released and a server answers
+`busy` until restart (question A5; the tree-walker and PHP do run them); DEC-675 (grapheme Levenshtein) cannot be
+built as worded on the PHP leg; DEC-677 leaves four residues (`charAt`, pad widths, regex offsets, what PHP's
+`strlen` lifts to); `phg format` prints a compound assignment as its desugar, which the DEC-643 fix would turn into
+a behaviour change (the entry adds a surface node for it).
+
 ### Blocked
 ### Needs input
 - Rows 8 and 9 start on the developer's word ("not now", 2026-12-14).

@@ -7,8 +7,10 @@
 > `docs/archive/plans/SLICE-STATE-ARCHIVE.md`; rows that archived plans left open are in `docs/plans/BACKLOG.md`.
 
 - **State.** The full review of 2026-12-14 ended in an approved plan (DEC-753 to DEC-756). Its cleanup is done: one
-  short MASTER-PLAN, this file cut to cursor and queue, 50 plan files archived. Build specs for the code work that is
-  ruled or needs no ruling are in `docs/specs/build/`.
+  short MASTER-PLAN, this file cut to cursor and queue, 50 plan files archived. The build specs are unfinished:
+  `docs/specs/build/` holds eleven (ten defects, one cleanup); the spec session was stopped on 2026-12-14 and
+  resumes from the "Resume" section of `docs/plans/2026-12-14-plan-unification.plan.md`. No ruling question has
+  been put to the developer yet; sixteen are prepared.
 - **In flight.** G8, `HtmlDocument` (DEC-469, DEC-747, DEC-749): plan `docs/plans/2026-12-13-html-document.plan.md`;
   step 0 done (the oracle's `php -n` carries `dom`); DEC-752 PENDING. The other readiness rows:
   `docs/plans/2026-12-09-first-real-app-readiness.plan.md`.
