@@ -12,6 +12,8 @@
   resumes from the "Resume" section of `docs/plans/2026-12-14-plan-unification.plan.md`. The first sixteen ruling questions were answered on
   2026-12-14 (DEC-758 to DEC-766 and seven P0 rows); their four follow-ups were answered too (DEC-767 to DEC-770); the
   other packets are not written.
+- **Building (2026-12-19).** "Fix first, then panels" (developer, 2026-12-19): defects are fixed one at a time from the
+  landed build specs; NEG-POW-PRECEDENCE closed (DEC-647). New PENDING: DEC-771 (`~` against `**`).
 - **In flight.** G8, `HtmlDocument` (DEC-469, DEC-747, DEC-749): plan `docs/plans/2026-12-13-html-document.plan.md`;
   step 0 done (the oracle's `php -n` carries `dom`); DEC-752's three questions were ruled on 2026-12-14 (DEC-764, DEC-765, DEC-766). The other readiness rows:
   `docs/plans/2026-12-09-first-real-app-readiness.plan.md`.
@@ -196,7 +198,7 @@ P0 (4 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | OVERRIDE-WIDENS-THROWS | `src/` | P0 (proposed); ruled 2026-12-14 (DEC-701 (a): the widening is refused); the fix is owed | D: a checked exception escapes through a base-typed call, `using` or `foreach`; review S04; re-probed on the release binary 2026-12-11: all three routes check clean and end in an uncaught `BadError` on both native legs and under PHP 8.6 (programs in DEC-701) |
 | TOSTRING-THROWS-ESCAPES | `src/checker/program/attributes_invoke.rs` | P0 (proposed); ruled 2026-12-14 (DEC-702 (a): a `throws` on the method is refused); the fix is owed | D: a `#[ToString]` that throws escapes through interpolation; review S04; re-probed on the release binary 2026-12-11: checks clean, then an uncaught `BadError` on both native legs (program in DEC-702) |
 
-P1 (79 open; FS-NUL-PATH-PHP-FATAL found 2026-12-13 certifying G11; NATIVE-ARG-ACCEPTS-SHADOWING-CLASS and INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES closed 2026-12-13 by DEC-686's build; FAULTS-CATCHABLE-ON-PHP found 2026-12-12 closing FILE-COPY-FAILURE-SWALLOWED-PHP; AMBIGUOUS-OVERLOAD-NOT-AT-CHECK found 2026-12-11 closing AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST; HTML-OVERLOAD-NEVER-SELECTED found 2026-12-11 checking the DECIMAL-OVERLOAD-NEVER-SELECTED fix; PARSE-HUGE-YEAR-FAULTS found 2026-12-11 checking the DATE-PARSE-ACCEPTS-IMPOSSIBLE-DATES fix; VM-BOUND-CALL-NO-IMPLEMENTOR found 2026-12-11; STRUCT-PATTERN-UNUSED-BINDING-READ found 2026-12-09 after the review; NATIVE-ARG-ACCEPTS-SHADOWING-CLASS found 2026-12-10 building R8; INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES found 2026-12-10 building R7; REFLECT-CLASSNAME-MAIN-NAMESPACE, UNION-EMPTY-AND-NULL-PHP-FATAL and EMPTY-VALUE-OBSERVED-AS-NULL-ON-PHP found 2026-12-10 checking TYPENAME-PRIMITIVE-UNION-NULL):
+P1 (78 open; FS-NUL-PATH-PHP-FATAL found 2026-12-13 certifying G11; NATIVE-ARG-ACCEPTS-SHADOWING-CLASS and INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES closed 2026-12-13 by DEC-686's build; FAULTS-CATCHABLE-ON-PHP found 2026-12-12 closing FILE-COPY-FAILURE-SWALLOWED-PHP; AMBIGUOUS-OVERLOAD-NOT-AT-CHECK found 2026-12-11 closing AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST; HTML-OVERLOAD-NEVER-SELECTED found 2026-12-11 checking the DECIMAL-OVERLOAD-NEVER-SELECTED fix; PARSE-HUGE-YEAR-FAULTS found 2026-12-11 checking the DATE-PARSE-ACCEPTS-IMPOSSIBLE-DATES fix; VM-BOUND-CALL-NO-IMPLEMENTOR found 2026-12-11; STRUCT-PATTERN-UNUSED-BINDING-READ found 2026-12-09 after the review; NATIVE-ARG-ACCEPTS-SHADOWING-CLASS found 2026-12-10 building R8; INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES found 2026-12-10 building R7; REFLECT-CLASSNAME-MAIN-NAMESPACE, UNION-EMPTY-AND-NULL-PHP-FATAL and EMPTY-VALUE-OBSERVED-AS-NULL-ON-PHP found 2026-12-10 checking TYPENAME-PRIMITIVE-UNION-NULL):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -241,7 +243,6 @@ P1 (79 open; FS-NUL-PATH-PHP-FATAL found 2026-12-13 certifying G11; NATIVE-ARG-A
 | STRING-DECREMENT-LEADING-ZERO | `src/native/registry_modules/strspan.rs` | P1 (proposed) | P: `String.decrement` accepts a leading-zero string PHP rejects; review S14 |
 | SUBSTRING-FROM-ANY-NONASCII | `src/native/registry_modules/strspan.rs` | P1 (proposed) | which leg is right is not settled; review S14 |
 | ORPATTERN-NESTED-EXPONENTIAL | `src/parser/exprs/primary.rs` | P1 (proposed) | security: compile-time resource exhaustion from hostile source; detail withheld until the fix (DEC-645) |
-| NEG-POW-PRECEDENCE | `src/parser/exprs/climb.rs` | P1 (proposed) | R: `-x ** 2` = 4 on every leg (PHP -4); DEC-647 RULED (a) 2026-12-10: `**` binds tighter than unary minus, as PHP — unblocked; review S15 |
 | FORMAT-LEFT-JUSTIFY-ZERO | `src/native/text_format.rs` | P1 (proposed) | P: `%-07.2f` pads differently; review S15 |
 | FORMAT-PRECISION-ABOVE-53 | `src/native/text_format.rs` | P1 (proposed) | P: PHP prints a Notice on stdout; review S15 |
 | FORMAT-WIDTH-WRAP | `src/native/text_format.rs` | P1 (proposed) | A: huge widths wrap silently natively; review S15 |

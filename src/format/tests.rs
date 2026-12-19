@@ -340,3 +340,30 @@ fn named_tuple_labels_survive_formatting() {
     // longer type-checked at all, which this catches without needing to name a diagnostic.
     assert_meaning_preserved(src);
 }
+
+/// DEC-647 (NEG-POW-PRECEDENCE): `**` binds tighter than unary minus. The formatter must keep the
+/// parentheses of `(-x) ** 2` (dropping them changes the result from 4 to -4) and print
+/// `-(x ** 2)` in the ruled bare form `-x ** 2`; both forms are idempotent and meaning-preserving.
+#[test]
+fn neg_pow_parentheses_survive_formatting() {
+    let src = "package Main;\nimport Core.Output;\n\
+               import Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\n\
+               #[Entry(kind: EntryKind.Cli)]\n\
+               function main(): void {\n\
+               int x = 2;\n\
+               int a = (-x) ** 2;\n\
+               int b = -(x ** 2);\n\
+               Output.printLine(\"{a} {b}\");\n\
+               }\n";
+    let out = fmt(src);
+    assert!(
+        out.contains("(-x) ** 2"),
+        "lost the parentheses of (-x) ** 2:\n{out}"
+    );
+    assert!(
+        out.contains("int b = -x ** 2;"),
+        "-(x ** 2) not printed bare:\n{out}"
+    );
+    assert_idempotent(src);
+    assert_meaning_preserved(src);
+}

@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — `**` binds tighter than unary minus (DEC-647; behaviour change)
+
+- `-x ** 2` is now `-(x ** 2)` = -4 on every leg, as in PHP and Python; it was `(-x) ** 2` = 4. Write
+  `(-x) ** 2` for the old meaning. `phg format` and the lifter's printer keep those parentheses. `~` is unchanged
+  (PENDING, DEC-771). Defect NEG-POW-PRECEDENCE closed.
+
 ### Changed — one plan entry, fifty plans archived (DEC-753)
 
 - `docs/plans/MASTER-PLAN.md` is rewritten short (about 220 lines): the goal and the standing against it, the one

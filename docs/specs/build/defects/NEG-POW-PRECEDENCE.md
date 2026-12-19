@@ -1,6 +1,6 @@
 # NEG-POW-PRECEDENCE
 
-> (P1 proposed; DEC-647 RULED (a) 2026-12-10)
+> (CLOSED 2026-12-19, built as DEC-647 RULED (a); `~` restricted out, PENDING DEC-771; `docs/plans/DEFECTS-CLOSED.md`)
 >
 > Build spec, written and re-run on 2026-12-14 (package `checker`). The defect and its cause are proven by the
 > runs below; the fix is a design that has not been compiled. Order of work: `docs/plans/MASTER-PLAN.md`, section 2.

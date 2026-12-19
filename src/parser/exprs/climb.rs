@@ -5,6 +5,9 @@
 
 use super::*;
 
+/// Binding power of `**`; also the floor a unary minus folds its operand's power tail at (DEC-647).
+pub(in crate::parser) const POW_BP: u8 = 14;
+
 impl Parser {
     /// Entry point: parse a full expression (lowest precedence). Every fresh expression context —
     /// including a bracketed sub-expression (parens / call args / index / list & map literals all
@@ -76,9 +79,10 @@ impl Parser {
             T::Star => (13, BinaryOp::Mul),
             T::Slash => (13, BinaryOp::Div),
             T::Percent => (13, BinaryOp::Rem),
-            // `**` power binds tighter than `* / %` and is **right-associative** (PHP-identical):
+            // `**` power binds tighter than `* / %` and unary minus, and is **right-associative**
+            // (PHP-identical in both):
             // `2 ** 3 ** 2` is `2 ** (3 ** 2)`. Right-assoc is applied in `parse_binary`.
-            T::StarStar => (14, BinaryOp::Pow),
+            T::StarStar => (POW_BP, BinaryOp::Pow),
             _ => return None,
         })
     }
@@ -304,11 +308,19 @@ impl Parser {
         };
         let result = if let Some(op) = op {
             self.advance();
-            self.parse_unary().map(|expr| Expr::Unary {
-                op,
-                expr: Box::new(expr),
-                span: sp,
-            })
+            // DEC-647: `**` binds tighter than unary minus (as PHP and Python), so a power tail is
+            // folded onto the operand before it is negated: `-x ** 2` is `-(x ** 2)`. At `POW_BP`
+            // the climb can consume only `**`. `~` and `!` are not covered by the ruling.
+            self.parse_unary()
+                .and_then(|e| match op {
+                    UnaryOp::Neg => self.parse_binary_from(e, POW_BP),
+                    _ => Ok(e),
+                })
+                .map(|expr| Expr::Unary {
+                    op,
+                    expr: Box::new(expr),
+                    span: sp,
+                })
         } else {
             self.parse_postfix()
         };

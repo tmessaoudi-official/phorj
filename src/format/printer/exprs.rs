@@ -89,7 +89,17 @@ impl Printer<'_> {
             Expr::Unary { op, expr, .. } => {
                 // Unary binds tighter than every binary op; a binary/range operand needs parens, and
                 // so does a nested unary (to avoid `--`/`~~` re-lexing as a multi-char token).
-                let needs = prec_of(expr) < PREC_UNARY || matches!(**expr, Expr::Unary { .. });
+                // DEC-647: `-(x ** 2)` prints bare as `-x ** 2`, which re-parses to the same tree.
+                let neg_pow = matches!(op, UnaryOp::Neg)
+                    && matches!(
+                        **expr,
+                        Expr::Binary {
+                            op: BinaryOp::Pow,
+                            ..
+                        }
+                    );
+                let needs = (prec_of(expr) < PREC_UNARY && !neg_pow)
+                    || matches!(**expr, Expr::Unary { .. });
                 let inner = self.expr_doc(expr)?;
                 let inner = if needs { parens(inner) } else { inner };
                 Ok(doc::concat(vec![doc::text(unary_op(*op)), inner]))
@@ -579,7 +589,7 @@ impl Printer<'_> {
             cp < parent
         } else {
             cp <= parent
-        };
+        } || (right_assoc && !is_right && is_neg(e));
         let d = self.expr_doc(e)?;
         Ok(if needs { parens(d) } else { d })
     }
@@ -649,4 +659,16 @@ impl Printer<'_> {
             }
         }
     }
+}
+
+/// DEC-647: the LEFT operand of `**` that is a unary minus needs parentheses: `(-x) ** 2` printed
+/// bare would re-parse as `-(x ** 2)`. Callers ask only for the left side of a right-assoc op.
+pub(super) fn is_neg(e: &Expr) -> bool {
+    matches!(
+        e,
+        Expr::Unary {
+            op: UnaryOp::Neg,
+            ..
+        }
+    )
 }

@@ -4,6 +4,7 @@ mod exprs;
 mod if_let_guard;
 mod items;
 mod keyword_members;
+mod neg_pow;
 mod patterns;
 mod stmts;
 mod support;

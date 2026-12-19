@@ -163,3 +163,14 @@ fn roundtrip_expressions() {
         "package Main;\nfunction f(int a, int b): int { return ((a + b) * (a - b)); }\n",
     );
 }
+
+/// DEC-647: the lift printer keeps the parentheses of `(-x) ** 2` (bare, it re-parses as
+/// `-(x ** 2)`), and printing `-(x ** 2)` re-parses to the same tree.
+#[test]
+fn neg_pow_parentheses_round_trip() {
+    let src = "package Main;\nfunction f(int x): int { return (-x) ** 2 + -(x ** 2); }\n";
+    let out = pp(src);
+    assert!(out.contains("(-x) ** 2"), "{out}");
+    assert_eq!(pp(&out), out, "not idempotent:\n{out}");
+    assert!(out.contains("-(x ** 2)"), "{out}");
+}

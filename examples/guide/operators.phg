@@ -38,9 +38,12 @@ function main(): void {
     // Binds tighter than `*`: 2 * (10 ** 2) = 200.
     var prec = 2 * 10 ** 2;
     Output.printLine("2 * 10 ** 2    = {prec}");
-    // Unary minus is parsed before `**`, so this is (-7) ** 2 = 49 on every backend.
+    // `**` binds tighter than unary minus (DEC-647, as PHP): -a ** 2 is -(a ** 2) = -49.
     var negPow = -a ** 2;
     Output.printLine("-a ** 2        = {negPow}");
+    // Parenthesise the minus to raise the negative number: (-a) ** 2 = 49.
+    var parenPow = (-a) ** 2;
+    Output.printLine("(-a) ** 2      = {parenPow}");
     // Float power (exact-representable result to stay byte-identical with PHP's echo).
     var fp = 3.0 ** 2.0;
     // 9.0

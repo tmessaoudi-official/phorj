@@ -5615,6 +5615,40 @@ function main(): void {
     );
 }
 
+/// DEC-647 (NEG-POW-PRECEDENCE): `**` binds tighter than unary minus on every leg, as in PHP:
+/// `-x ** 2` is `-(x ** 2)`. Includes the Invariant-7 operand shape `expr + 1`. `~` is not ruled
+/// yet and keeps its old grouping (`~x ** 2` = 9).
+#[test]
+fn neg_pow_binds_like_php() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    int x = 2;
+    int a = -x ** 2;
+    int b = -2 ** 2;
+    int c = (-x) ** 2;
+    int d = -x ** 2 + 1;
+    int e = -x ** 3;
+    float f = -2.0 ** 2.0;
+    int g = -two() ** 2;
+    int h = (-two()) ** 2;
+    Output.printLine("{a} {b} {c} {d} {e} {f} {g} {h}");
+}
+
+function two(): int {
+    return 2;
+}
+"#,
+        "-4 -4 4 -3 -8 -4 -4 4\n",
+        "neg_pow_binds_like_php",
+    );
+}
+
 /// R9-AE-1 INT-POW: `int ** int` and `Math.integerPower` fault on a negative exponent and on
 /// overflow (an exponent past `u32::MAX` included) on the native legs, while bare PHP `**`/`pow`
 /// returned a float and exited 0. The first program pins the in-range values (PHP_INT_MIN, `0 ** 0`);

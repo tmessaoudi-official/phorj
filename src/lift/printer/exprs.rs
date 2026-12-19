@@ -281,11 +281,21 @@ impl Printer {
         right_assoc: bool,
     ) -> Result<String, String> {
         let cp = prec_of(e);
+        // DEC-647: `(-x) ** 2` keeps its parentheses (bare, it re-parses as `-(x ** 2)`).
+        let neg_left_of_pow = right_assoc
+            && !is_right
+            && matches!(
+                e,
+                Expr::Unary {
+                    op: UnaryOp::Neg,
+                    ..
+                }
+            );
         let needs = if is_right == right_assoc {
             cp < parent
         } else {
             cp <= parent
-        };
+        } || neg_left_of_pow;
         let s = self.expr(e)?;
         Ok(if needs { format!("({s})") } else { s })
     }
