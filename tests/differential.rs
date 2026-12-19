@@ -9301,11 +9301,92 @@ fn a_member_imported_tag_function_of_another_package_resolves() {
 
 /// The reverse direction: the library declares no `mark`, only `Main` does. The legs agreed before
 /// 5h1 and must still agree; a tag here behaves exactly like a bare `mark(…)` call from the library.
+/// Load `entry`, then require every leg to refuse the program at check with `code` (the
+/// interpreter, the VM and the transpiler run the same checker first).
+fn project_refused(entry: &std::path::Path, code: &str, label: &str) {
+    let unit = loader::load(entry).unwrap_or_else(|e| panic!("{label}: load: {e}"));
+    let tree = cli::treewalk_program(&unit);
+    let vm = cli::run_program(&unit);
+    let php = cli::transpile_program(&unit.program, &unit.diag_src);
+    for (leg, r) in [("interpreter", tree), ("VM", vm), ("transpiler", php)] {
+        let e = r.expect_err(&format!("{label}: the {leg} ran a program it must refuse"));
+        assert!(
+            e.contains(code),
+            "{label}: the {leg} refused without `{code}`: {e}"
+        );
+    }
+}
+
+/// LIBRARY-REACHES-MAIN (DEC-671 (a), "nothing in the wind"): a library's template tag that names no
+/// function of its package and no import does NOT reach `Main`'s same-named function. It once ran
+/// `Main`'s `mark` and printed `MAIN:<x>` on every leg.
 #[test]
-fn a_library_tag_declared_only_in_main_agrees_on_every_leg() {
+fn a_library_tag_declared_only_in_main_is_refused() {
     let main = tag_main(true, "");
     let entry = write_plain_project("tag_fn_reverse", &[("main.phg", &main), TAG_LIB_RENDER_FN]);
-    project_agrees_php(&entry, "MAIN:<x>\n", "tag_fn_declared_only_in_main");
+    project_refused(&entry, "E-UNKNOWN-TAG", "tag_fn_declared_only_in_main");
+}
+
+const LIB_MAIN_REACH_MAIN: &str = "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Acme.Text;\n\nfunction helper(string s): string {\n    return \"main-helper:\" + s;\n}\n\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    Output.printLine(helper(\"m\"));\n    Output.printLine(Text.plain(\"phorj\"));\n}\n";
+
+/// LIBRARY-REACHES-MAIN: the same for a bare call (`helper(name)` in a library reached `Main`'s
+/// `helper`, printing `main-helper:phorj`), and for a bare function value.
+#[test]
+fn a_library_bare_call_to_a_main_function_is_refused() {
+    for (tag, body, refusal) in [
+        (
+            "lib_main_call",
+            "return helper(name);",
+            "unknown function `helper`",
+        ),
+        (
+            "lib_main_value",
+            "var f = helper;\n    return f(name);",
+            "E-UNKNOWN-IDENT",
+        ),
+    ] {
+        let lib = format!(
+            "package Acme.Text;\n\npublic function plain(string name): string {{\n    {body}\n}}\n"
+        );
+        let entry = write_plain_project(
+            tag,
+            &[
+                ("main.phg", LIB_MAIN_REACH_MAIN),
+                ("Acme/Text/plain.phg", &lib),
+            ],
+        );
+        project_refused(&entry, refusal, tag);
+    }
+}
+
+/// LIBRARY-REACHES-MAIN: a library LOCAL named like a `Main` function stays refused as a shadow
+/// (`E-SHADOW-FN`): the run backends dispatch a bare call functions-first, so it would run `Main`'s
+/// function (measured: `main-helper:phorj`). Lifting it needs the backends' half (queued
+/// LIBRARY-LOCAL-MAIN-NAME). The library's own function of a non-`Main` name runs as its own.
+#[test]
+fn a_library_local_named_like_a_main_function_is_still_a_shadow() {
+    let lib = "package Acme.Text;\n\npublic function plain(string name): string {\n    var helper = function(string s) => \"lib-local:\" + s;\n    return helper(name) + \" \" + own(name);\n}\n\nfunction own(string s): string {\n    return \"own:\" + s;\n}\n";
+    let entry = write_plain_project(
+        "lib_local_like_main",
+        &[
+            ("main.phg", LIB_MAIN_REACH_MAIN),
+            ("Acme/Text/plain.phg", lib),
+        ],
+    );
+    project_refused(&entry, "E-SHADOW-FN", "lib_local_like_main");
+    let lib = lib.replace("helper", "local");
+    let entry = write_plain_project(
+        "lib_local_other_name",
+        &[
+            ("main.phg", LIB_MAIN_REACH_MAIN),
+            ("Acme/Text/plain.phg", &lib),
+        ],
+    );
+    project_agrees_php(
+        &entry,
+        "main-helper:m\nlib-local:phorj own:phorj\n",
+        "lib_local_other_name",
+    );
 }
 
 /// PROJECT-FN-OVERLOAD-DUP-DEF (DEC-670 (a)): a project overloads a free function as a single file

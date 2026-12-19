@@ -18,6 +18,15 @@ impl Checker {
             );
             return;
         }
+        // LIBRARY-REACHES-MAIN: a user `Main` function is bare-named, user-written (below the injected
+        // preludes' offsets) and not synthesized (`__phorj_*`) or foreign; libraries cannot see it.
+        if !f.name.contains('\\')
+            && !f.foreign
+            && !f.name.starts_with("__phorj")
+            && f.span.start < crate::token::INJECTED_SPAN_BASE
+        {
+            self.main_fns.insert(f.name.clone());
+        }
         self.validate_type_params(&f.type_params, f.span);
         self.reject_dup_param_names(f.params.iter().map(|p| (p.name.as_str(), p.span)));
         // DEC-298: a variadic last param (`int ...nums`) — free functions only in v1. Validate it's

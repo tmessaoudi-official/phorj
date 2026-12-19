@@ -142,7 +142,7 @@ impl Checker {
         let str_lit = |s: &str| Expr::Str(vec![StrPart::Literal(s.to_string())], span);
 
         // FUNCTION MODE: a non-overloaded free function named `tag`.
-        if self.funcs.get(tag).is_some_and(|sigs| sigs.len() == 1) {
+        if self.visible_fn(tag).is_some_and(|sigs| sigs.len() == 1) {
             let literals: Vec<Expr> = parts
                 .iter()
                 .filter_map(|p| match p {

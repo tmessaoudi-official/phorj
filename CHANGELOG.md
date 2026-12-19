@@ -37,6 +37,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   is just freeing up to take. Defect SERVE-IDLE-YIELD-EARLY closed.
 - A project overloads free functions as a single file does (DEC-670): a library package's overload set may span
   its files when every member shares one visibility. Defect PROJECT-FN-OVERLOAD-DUP-DEF closed.
+- A library package no longer reaches `Main`'s functions by a bare name (a call, a function value or a template tag)
+  it never imported; it is an unknown name at check (DEC-671). Defect LIBRARY-REACHES-MAIN closed.
 
 ### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
 

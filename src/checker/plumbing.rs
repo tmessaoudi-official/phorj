@@ -20,6 +20,7 @@ impl Checker {
         );
         Checker {
             funcs: HashMap::new(),
+            main_fns: Default::default(),
             enums: HashMap::new(),
             classes: HashMap::new(),
             interfaces,
@@ -391,4 +392,16 @@ impl Checker {
     // would silently suppress a real missing-return error, so it never over-claims.
 
     // ---- statements ----
+}
+
+impl Checker {
+    /// LIBRARY-REACHES-MAIN (DEC-671 (a), nothing in the wind): the free-function overload set a bare
+    /// `name` names from the code being checked. `Main`'s functions keep their bare names in the merged
+    /// unit, so library code (a non-empty `cur_package`) would otherwise reach one it never imported.
+    pub(in crate::checker) fn visible_fn(&self, name: &str) -> Option<&Vec<FnSig>> {
+        if !self.cur_package.is_empty() && self.main_fns.contains(name) {
+            return None;
+        }
+        self.funcs.get(name)
+    }
 }

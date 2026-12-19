@@ -360,7 +360,7 @@ impl Checker {
             self.reject_turbofish(tf, name, span);
             return t;
         }
-        let sigs = match self.funcs.get(name) {
+        let sigs = match self.visible_fn(name) {
             Some(s) => s.clone(),
             None => {
                 // DEC-197: a bare call to a member-imported module function (`import Core.Output.printLine;`

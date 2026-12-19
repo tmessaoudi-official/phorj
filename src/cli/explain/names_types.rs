@@ -10,7 +10,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              Phorj resolves identifiers lexically: block-scope locals (including `var` bindings\n\
              and `for` loop variables), parameters, top-level functions, and — inside a method —\n\
              the current class's fields. A typo or an out-of-scope reference triggers this; the\n\
-             diagnostic suggests the nearest in-scope name when one is close.\n"
+             diagnostic suggests the nearest in-scope name when one is close.\n\n\
+             A library package does not see `Main`'s functions: inside a library, a bare name of a `Main`\n\
+             function (as a value or a call) is unknown unless the library imports or declares it.\n"
         }
         "E-UNKNOWN-TYPE" => {
             "E-UNKNOWN-TYPE — a type name was used that is not defined.\n\n\

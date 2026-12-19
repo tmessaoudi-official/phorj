@@ -382,9 +382,9 @@ impl InterfaceInfo {
 }
 
 pub struct Checker {
-    /// Free-function overload sets (M-RT overloading): a name maps to one *or more* signatures
-    /// (dynamic multiple dispatch). Length 1 in the common case.
+    /// Free-function overload sets (M-RT overloading): a name maps to one *or more* signatures.
     funcs: HashMap<String, Vec<FnSig>>,
+    main_fns: std::collections::HashSet<String>, // user `Main` functions, hidden from libraries (`visible_fn`)
     enums: HashMap<String, EnumInfo>,
     classes: HashMap<String, ClassInfo>,
     interfaces: HashMap<String, InterfaceInfo>,

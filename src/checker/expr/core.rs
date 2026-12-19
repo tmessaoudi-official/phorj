@@ -95,7 +95,7 @@ impl Checker {
                     // A4: bare named-function reference in value position — `fn_name` where
                     // `fn_name` is a top-level function, not a local. Return its function type so
                     // it can be passed as a first-class argument or stored in a variable.
-                    if let Some(sigs) = self.funcs.get(name) {
+                    if let Some(sigs) = self.visible_fn(name) {
                         // An overloaded function has no single first-class value (which overload?).
                         if sigs.len() > 1 {
                             return self.err_coded(

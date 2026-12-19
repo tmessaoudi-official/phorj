@@ -185,7 +185,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              The tagged-template syntax (any identifier immediately followed by `\"`, e.g. `sql\"…\"`)\n\
              is generalized, but only `html\"…\"` currently has an implementation. Every other tag is a\n\
              scaffold placeholder: the general two-mode (protocol / function) desugar is not yet added.\n\
-             Use `html\"…\"`, or a plain string, until the tag you want is implemented.\n"
+             Use `html\"…\"`, or a plain string, until the tag you want is implemented.\n\n\
+             A function-mode tag in a library package resolves from that package and its imports only:\n\
+             a library does not see `Main`'s functions, so a `Main` function of the tag's name does not count.\n"
         }
         "E-HTML-IMPORT" => {
             "E-HTML-IMPORT — `html\"…\"` was used without importing Core.Html.\n\n\

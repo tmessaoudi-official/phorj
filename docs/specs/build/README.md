@@ -60,7 +60,7 @@ Each prints its output and exit code; an entry's "Output" section shows what the
 | [`COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE`](defects/COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE.md) | (P1 proposed; DEC-643 RULED (a) 2026-12-09) | - |
 | [`DIAMOND-INIT-LOSES-WRITE`](defects/DIAMOND-INIT-LOSES-WRITE.md) | (P1 proposed; DEC-674 RULED (a) 2026-12-10, supersedes DEC-586) | open edge inside: settle it as step 0, or ask |
 | [`HTML-OVERLOAD-NEVER-SELECTED`](defects/HTML-OVERLOAD-NEVER-SELECTED.md) | CLOSED 2026-12-19 (point fix; see its header) | done |
-| [`LIBRARY-REACHES-MAIN`](defects/LIBRARY-REACHES-MAIN.md) | (P1; DEC-671 RULED (a) 2026-12-10) | open edge inside: settle it as step 0, or ask |
+| [`LIBRARY-REACHES-MAIN`](defects/LIBRARY-REACHES-MAIN.md) | CLOSED 2026-12-19 | done |
 | [`NAMED-ARG-EVAL-ORDER`](defects/NAMED-ARG-EVAL-ORDER.md) | (P1 proposed; DEC-643 RULED (a) 2026-12-09) | - |
 | [`NEG-POW-PRECEDENCE`](defects/NEG-POW-PRECEDENCE.md) | (P1 proposed; DEC-647 RULED (a) 2026-12-10) | open edge inside: settle it as step 0, or ask |
 | [`PROJECT-FN-OVERLOAD-DUP-DEF`](defects/PROJECT-FN-OVERLOAD-DUP-DEF.md) | CLOSED 2026-12-19 | done |
