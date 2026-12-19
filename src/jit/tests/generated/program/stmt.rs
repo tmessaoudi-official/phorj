@@ -106,7 +106,9 @@ fn statement(cx: &mut Cx, out: &mut String, depth: usize) {
                 assignable: false,
             });
             let budget = 1 + cx.rng.below(3) as usize;
+            cx.loops += 1;
             block(cx, out, budget, depth + 1);
+            cx.loops -= 1;
             out.push_str(&format!("{ind}}}\n"));
         }
         62..=69 if can_nest && cx.shape != Shape::FloatRelay => {
@@ -121,7 +123,9 @@ fn statement(cx: &mut Cx, out: &mut String, depth: usize) {
                 assignable: false,
             });
             let budget = 1 + cx.rng.below(2) as usize;
+            cx.loops += 1;
             block(cx, out, budget, depth + 1);
+            cx.loops -= 1;
             out.push_str(&format!("{ind}}}\n"));
         }
         70..=79 if can_nest => {

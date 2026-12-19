@@ -16,6 +16,10 @@ pub(super) struct Cx<'a> {
     pub(super) features: u32,
     /// A scoped block has closed: the next declaration may reuse its slots.
     pub(super) after_block: bool,
+    /// How many loops enclose the statement being written. Inside one, a call may only target a
+    /// function that makes no calls (JIT-GEN-NO-WORK-BUDGET): otherwise each loop multiplies the cost
+    /// of a callee whose own loops call further loops, and one program ran 9.7 s on the oracle.
+    pub(super) loops: u32,
     ids: usize,
 }
 
@@ -52,6 +56,7 @@ impl<'a> Cx<'a> {
             locals: Vec::new(),
             features: 0,
             after_block: false,
+            loops: 0,
             ids: 0,
         }
     }
@@ -258,6 +263,9 @@ impl<'a> Cx<'a> {
         let cands: Vec<usize> = (0..self.sigs.len())
             .filter(|&i| self.sigs[i].ret == ret)
             .filter(|&i| !(no_float && self.sigs[i].params.contains(&Ty::Float)))
+            .filter(|&i| {
+                self.loops == 0 || !matches!(self.sigs[i].shape, Shape::Worker | Shape::FloatRelay)
+            })
             .collect();
         if cands.is_empty() || d == 0 {
             return self.expr(ret, 0);
