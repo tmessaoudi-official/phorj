@@ -16,10 +16,10 @@ import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
 class Counter {
-    constructor(private int n) {}
+    // The promoted `n` is private; the constructor itself is private too.
+    private constructor(private int n) {}
     static Counter zero = new Counter(0);
     function value(): int {
-        // The promoted `n` is private; the constructor itself is private too.
         // A static field initializer runs in the class's own scope, so it may call the private ctor.
         return this.n;
     }

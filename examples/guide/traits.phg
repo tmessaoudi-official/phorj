@@ -66,6 +66,20 @@ open class Employee {
 class Manager extends Employee {
 }
 
+// A trait's constructor keeps its visibility in the class that uses it: `Ticket`'s constructor is the
+// trait's private one, so only `Ticket`'s own code may call it. `new Ticket(5)` in `main` would be
+// refused (`E-CTOR-VISIBILITY`); the static factory runs in the class's scope.
+trait Numbered {
+    private constructor(public int b) {}
+}
+
+class Ticket {
+    use Numbered;
+    static function issue(int n): Ticket {
+        return new Ticket(n);
+    }
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     Employee e = new Employee(1000);
@@ -88,5 +102,8 @@ function main(): void {
     // Loud's initializer ran for both, beside Paid's constructor: 11 11
     Manager.created = Manager.created + 1;
     Output.printLine("{m.annual} {Employee.created}");
+    // Paid's constructor ran for the subclass, and Employee's one Counted slot: 24000 4
+    Ticket t = Ticket.issue(5);
+    Output.printLine("{t.b}");
 }
-// Paid's constructor ran for the subclass, and Employee's one Counted slot: 24000 4
+// Built through the factory: 5

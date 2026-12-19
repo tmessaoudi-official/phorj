@@ -105,3 +105,29 @@ fn const_constructor_is_error() {
                function main() -> void { }";
     assert!(has(src, "E-CTOR-MODIFIER"), "{:?}", errors_of(src));
 }
+
+/// TRAIT-CTOR-VISIBILITY-DROPPED: a trait's constructor becomes the using class's, visibility included.
+#[test]
+fn trait_private_ctor_blocks_external_new() {
+    let src = "trait T { private constructor(public int b) {} } class C { use T; } \
+               function main() -> void { C c = new C(4); }";
+    assert!(has(src, "E-CTOR-VISIBILITY"), "{:?}", errors_of(src));
+}
+
+#[test]
+fn trait_public_ctor_replaces_a_private_parent_ctor() {
+    let src = "open class Base { private constructor(public int a) {} } \
+               trait T { constructor(public int b) {} } class C extends Base { use T; } \
+               function main() -> void { C c = new C(4); }";
+    let errs = errors_of(src);
+    assert!(errs.is_empty(), "{errs:?}");
+}
+
+#[test]
+fn trait_private_ctor_allows_a_static_factory() {
+    let src = "trait T { private constructor(public int b) {} } \
+               class C { use T; static function make(): C { return new C(4); } } \
+               function main() -> void { C c = C.make(); }";
+    let errs = errors_of(src);
+    assert!(errs.is_empty(), "{errs:?}");
+}

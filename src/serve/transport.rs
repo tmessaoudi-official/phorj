@@ -225,9 +225,13 @@ fn worker_loop(
     // Build this worker's own handler once (its own compiled program for the VM backend), reused for
     // every connection + request this thread handles — the whole point of compiling per worker.
     let mut handler = factory();
+    // SERVE-ACCEPT-TIMING-FLAKE: the worker counts itself free BEFORE it closes a connection (below),
+    // never after. A client sees the close as EOF and may connect again at once; counted free only
+    // afterwards, the worker left a window in which that newcomer looked contended and an idle
+    // kept-alive connection on another worker was made to yield for nothing.
+    demand.worker_free();
     loop {
         // Hold the lock only to dequeue; release it before handling so workers run concurrently.
-        demand.worker_free();
         let stream = {
             let guard = rx.lock().unwrap_or_else(|e| e.into_inner());
             guard.recv()
@@ -246,6 +250,7 @@ fn worker_loop(
             Ok(c) => c,
             Err(e) => {
                 eprintln!("serve: dropping connection (tls setup): {e}");
+                demand.worker_free();
                 continue;
             }
         };
@@ -303,7 +308,8 @@ fn worker_loop(
         if handled.is_err() {
             eprintln!("serve: worker recovered from a panic on one request");
         }
-        // `stream` drops here → connection closes.
+        demand.worker_free();
+        drop(stream); // the connection closes only now, with this worker already counted free
     }
 }
 

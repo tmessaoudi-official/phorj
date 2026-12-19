@@ -62,7 +62,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              external `new C(...)` so construction is funneled through a factory — e.g. a static factory\n\
              method or a static field initializer (the singleton pattern), both of which run in the\n\
              class's own scope. Enforced in the type-checker so the interpreter, VM, and transpiled PHP\n\
-             all reject the same construction.\n"
+             all reject the same construction. A constructor taken from a trait keeps the visibility\n\
+             the trait gave it.\n"
         }
         "E-CTOR-MODIFIER" => {
             "E-CTOR-MODIFIER — a non-visibility modifier was placed on a constructor.\n\n\

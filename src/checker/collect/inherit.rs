@@ -154,6 +154,10 @@ impl Checker {
                     child.ctor_param_names = tinfo.ctor_param_names.clone();
                     // DEC-221: the trait ctor's declared throws come with its signature.
                     child.ctor_throws = tinfo.ctor_throws.clone();
+                    // TRAIT-CTOR-VISIBILITY-DROPPED: its visibility too, re-owned to the using class
+                    // (as the trait's methods are), replacing a parent's copied by the first pass.
+                    child.ctor_vis = tinfo.ctor_vis;
+                    child.ctor_owner = cls.clone();
                     child.has_ctor = true;
                 }
             }

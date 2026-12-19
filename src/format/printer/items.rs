@@ -301,10 +301,17 @@ impl Printer<'_> {
         self.indent += 1;
         for m in &c.members {
             match m {
-                ClassMember::Constructor { params, throws, .. } => {
+                ClassMember::Constructor {
+                    modifiers,
+                    params,
+                    throws,
+                    ..
+                } => {
+                    // FORMAT-DROPS-CTOR-VISIBILITY: the constructor's own visibility is printed.
+                    let mods = modifiers_str(modifiers);
                     let ps = self.ctor_params(params)?;
                     let th = Self::throws_clause(throws)?;
-                    self.line(&format!("constructor({ps}){th};"));
+                    self.line(&format!("{mods}constructor({ps}){th};"));
                 }
                 ClassMember::Method(f) => {
                     let sig = self.fn_signature(f)?;
@@ -329,6 +336,15 @@ impl Printer<'_> {
     }
 
     pub(super) fn member(&mut self, m: &ClassMember) -> Result<(), String> {
+        // FORMAT-DROPS-CTOR-VISIBILITY: an own-line comment above a member is printed above it, not at
+        // the next statement (inside the following method's body).
+        let start = match m {
+            ClassMember::Field { span, .. }
+            | ClassMember::Constructor { span, .. }
+            | ClassMember::Hook { span, .. } => span.start,
+            ClassMember::Method(f) => f.span.start,
+        };
+        self.flush_comments_before(start);
         match m {
             ClassMember::Field {
                 modifiers,
@@ -348,17 +364,19 @@ impl Printer<'_> {
                 Ok(())
             }
             ClassMember::Constructor {
+                modifiers,
                 params,
                 throws,
                 body,
                 ..
             } => {
+                let mods = modifiers_str(modifiers);
                 let ps = self.ctor_params(params)?;
                 let th = Self::throws_clause(throws)?;
                 if body.is_empty() {
-                    self.line(&format!("constructor({ps}){th} {{}}"));
+                    self.line(&format!("{mods}constructor({ps}){th} {{}}"));
                 } else {
-                    self.line(&format!("constructor({ps}){th} {{"));
+                    self.line(&format!("{mods}constructor({ps}){th} {{"));
                     self.indent += 1;
                     for s in body {
                         self.stmt(s)?;

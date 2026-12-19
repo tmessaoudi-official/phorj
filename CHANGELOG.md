@@ -29,6 +29,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   GENERIC-NARROW-ERASED-ARGS-UNCHECKED closed.
 - A call through an interface of a method no class declares no longer stops the VM's compile step. Defect
   VM-BOUND-CALL-NO-IMPLEMENTOR closed.
+- A constructor taken from a trait keeps its visibility: a trait's `private constructor` is no longer callable from
+  outside the class. Defect TRAIT-CTOR-VISIBILITY-DROPPED closed.
+- `phg format` keeps a constructor's own visibility (`private constructor` was printed as public) and keeps an
+  own-line comment above a class member where it was. Defect FORMAT-DROPS-CTOR-VISIBILITY closed.
+- `phg serve` with a worker pool no longer closes an idle kept-alive connection for a newcomer that another worker
+  is just freeing up to take. Defect SERVE-IDLE-YIELD-EARLY closed.
 
 ### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
 
