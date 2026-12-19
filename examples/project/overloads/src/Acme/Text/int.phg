@@ -1,0 +1,5 @@
+package Acme.Text;
+
+function describe(int n): string {
+    return "int {n}";
+}

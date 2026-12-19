@@ -1,0 +1,25 @@
+package Main;
+
+// Overloaded free functions in a project (DEC-670): same-named functions of one package and one
+// visibility form one overload set, as in a single file, even when the set is split over files.
+// `Acme.Text.describe` has one member in `int.phg` and one in `string.phg`; `Main`'s own set lives in
+// this file (a `Main` file never merges with its siblings). A `private` set stays in one file.
+import Core.Output;
+import Acme.Text;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function twice(int n): int {
+    return n * 2;
+}
+
+function twice(int n, int times): int {
+    return n * times;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    // The int member of `describe`, then its string member: `int 42`, then `string 21`.
+    Output.printLine(Text.describe(twice(21)));
+    Output.printLine(Text.describe("{twice(7, 3)}"));
+}

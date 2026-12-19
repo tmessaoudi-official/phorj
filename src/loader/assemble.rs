@@ -96,14 +96,26 @@ pub(super) fn assemble(
                 Item::Trait(t) => (&t.name, true, crate::ast::Visibility::Public),
                 _ => continue,
             };
+            let key = (pkg.clone(), name.clone());
+            // PROJECT-FN-OVERLOAD-DUP-DEF (DEC-670 (a)): a second free function of one name joins the
+            // first's overload set when both share a visibility (and a `private` set stays in one
+            // file). Every member mangles to the same name, so the first member's index entries
+            // stand for the set; the checker selects the overload as in a single file.
+            let overload = !is_type
+                && defined.contains_key(&key)
+                && prov_fns.get(&key).is_some_and(|d| {
+                    d.vis == vis && (vis != crate::ast::Visibility::Private || d.file == *file)
+                });
+            if overload {
+                defs += 1;
+                continue;
+            }
             let table = if is_type { &mut types } else { &mut defined };
-            if table
-                .insert((pkg.clone(), name.clone()), mangle(&prog.package, name))
-                .is_some()
-            {
+            if table.insert(key, mangle(&prog.package, name)).is_some() {
                 return Err(format!(
                     "{}: duplicate definition of `{}` in package `{}` \
-                     (a name must be unique within its package) [E-DUP-DEF]",
+                     (a name must be unique within its package; overloads of one function share one \
+                     visibility, and a `private` overload set stays in one file) [E-DUP-DEF]",
                     file.display(),
                     name,
                     if pkg.is_empty() { "main" } else { &pkg }

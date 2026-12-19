@@ -133,9 +133,48 @@ fn duplicate_function_in_package_is_rejected() {
         "src/Acme/Util/b.phg",
         "package Acme.Util;\nfunction f() -> void {}",
     );
+    // PROJECT-FN-OVERLOAD-DUP-DEF (DEC-670 (a)): same-named functions of one visibility form an
+    // overload set across files, so the load succeeds and the checker refuses two identical
+    // signatures, as it does in one file.
+    let unit = load(&entry).expect("an overload set loads");
+    let errs = crate::checker::check(&unit.program).unwrap_err();
+    assert!(
+        errs.iter().any(|d| d.code == Some("E-OVERLOAD-DUPLICATE")),
+        "got: {errs:?}"
+    );
+}
+
+/// A load that must still fail with `E-DUP-DEF` (PROJECT-FN-OVERLOAD-DUP-DEF): `a` and `b` are the
+/// two files of package `Acme.Util`.
+fn dup_def_load(a: &str, b: &str) -> String {
+    let tmp = TempDir::new();
+    let entry = tmp.write(
+        "src/main.phg",
+        "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Acme.Util;\n\
+         // Util referenced for the unused-import scan\n#[Entry(kind: EntryKind.Cli)] function main() -> void {}",
+    );
+    tmp.write("src/Acme/Util/a.phg", &format!("package Acme.Util;\n{a}"));
+    tmp.write("src/Acme/Util/b.phg", &format!("package Acme.Util;\n{b}"));
     let err = load(&entry).unwrap_err();
     assert!(err.contains("E-DUP-DEF"), "got: {err}");
-    assert!(err.contains("duplicate definition of `f`"), "got: {err}");
+    err
+}
+
+#[test]
+fn overloads_of_different_visibility_still_collide() {
+    let err = dup_def_load(
+        "private function f(int n): void {}",
+        "public function f(string s): void {}",
+    );
+    assert!(err.contains("share one visibility"), "got: {err}");
+}
+
+#[test]
+fn a_private_overload_set_over_two_files_still_collides() {
+    dup_def_load(
+        "private function f(int n): void {}",
+        "private function f(string s): void {}",
+    );
 }
 
 #[test]

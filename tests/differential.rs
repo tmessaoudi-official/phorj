@@ -9308,6 +9308,34 @@ fn a_library_tag_declared_only_in_main_agrees_on_every_leg() {
     project_agrees_php(&entry, "MAIN:<x>\n", "tag_fn_declared_only_in_main");
 }
 
+/// PROJECT-FN-OVERLOAD-DUP-DEF (DEC-670 (a)): a project overloads a free function as a single file
+/// does: in the entry file of a project, and split over two files of a library package. The loader
+/// once refused the second member with `E-DUP-DEF`. (`Main`'s sibling files never merge, DEC-525, so
+/// a `Main` set lives in one file.)
+#[test]
+fn a_project_overloads_free_functions_like_a_single_file() {
+    let main = "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Acme.Text;\n\nfunction count(int n): string {\n    return \"int {n}\";\n}\n\nfunction count(string s): string {\n    return \"string {s}\";\n}\n\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    Output.printLine(count(3));\n    Output.printLine(count(\"x\"));\n    Output.printLine(Text.size(3));\n    Output.printLine(Text.size(\"x\"));\n}\n";
+    let entry = write_plain_project(
+        "fn_overload_split",
+        &[
+            ("main.phg", main),
+            (
+                "Acme/Text/a.phg",
+                "package Acme.Text;\n\npublic function size(int n): string {\n    return \"size int {n}\";\n}\n",
+            ),
+            (
+                "Acme/Text/b.phg",
+                "package Acme.Text;\n\npublic function size(string s): string {\n    return \"size string {s}\";\n}\n",
+            ),
+        ],
+    );
+    project_agrees_php(
+        &entry,
+        "int 3\nstring x\nsize int 3\nsize string x\n",
+        "fn_overload_split",
+    );
+}
+
 /// KNOWN_ISSUES §default_fills (P0): the checker's span-keyed rewrite maps are keyed by
 /// `Span.start`, a byte offset into EACH file, so two files of one project can collide and one
 /// file's default-filled call gets spliced over the other's — on the interpreter, the VM AND the

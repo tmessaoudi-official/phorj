@@ -35,6 +35,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   own-line comment above a class member where it was. Defect FORMAT-DROPS-CTOR-VISIBILITY closed.
 - `phg serve` with a worker pool no longer closes an idle kept-alive connection for a newcomer that another worker
   is just freeing up to take. Defect SERVE-IDLE-YIELD-EARLY closed.
+- A project overloads free functions as a single file does (DEC-670): a library package's overload set may span
+  its files when every member shares one visibility. Defect PROJECT-FN-OVERLOAD-DUP-DEF closed.
 
 ### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
 

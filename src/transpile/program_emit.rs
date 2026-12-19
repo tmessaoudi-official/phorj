@@ -282,6 +282,10 @@ impl Transpiler {
                             _ => {}
                         }
                     }
+                    // An overload set is one PHP function (its dispatcher): one `use` per name
+                    // (PROJECT-FN-OVERLOAD-DUP-DEF; PHP refuses a repeated `use function`).
+                    let mut seen = HashSet::new();
+                    ns_names.retain(|n| seen.insert(n.clone()));
                     ns_names
                 })
                 .unwrap_or_default()

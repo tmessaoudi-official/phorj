@@ -757,6 +757,11 @@ overload") is exactly what compile-time resolution removes: the chosen overload 
 time, identical on all backends. (Shipped; mixing static and instance overloads of one name is
 rejected.)
 
+**Free-function overload sets in a project (DEC-670 (a), built 2026-12-19).** The loader keys a set as
+one symbol, so a project overloads as a single file does: same-named functions of one package join one
+set when they share a visibility, a `private` set stays in one file, and anything else is `E-DUP-DEF`.
+A `package Main` file never merges with its siblings (DEC-525), so `Main`'s sets live in the entry file.
+
 ### Area C — late static binding (`static::`, `new static()`) — DEFERRED, documented non-feature
 
 The real fork. LSB is a genuine PHP idiom (ORMs, active-record factories) — familiarity argues for

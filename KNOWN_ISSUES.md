@@ -3133,7 +3133,10 @@ that does return on every path. The corners below are deferred (each is sound, n
 ## Method & function overloading (M-RT) — deferred refinements
 
 Dynamic multiple dispatch over free functions and class methods ships and is byte-identical
-`interp ≡ VM ≡ real PHP` (`examples/guide/overloading.phg`). Deliberate deferrals:
+`interp ≡ VM ≡ real PHP` (`examples/guide/overloading.phg`). A project overloads as a single file does
+(DEC-670): a library package's set may span its files when every member shares one visibility
+(`examples/project/overloads/`); `Main`'s set stays in the entry file, since `Main` files never merge.
+Deliberate deferrals:
 
 - **Overloaded constructors** are not supported (PHP cannot overload a constructor either; Phorj has
   constructor promotion and — when it lands — default arguments). Overload a static factory method.

@@ -167,7 +167,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-DUP-DEF — two functions share a name within one package.\n\n\
              After the project + its vendored dependencies are merged, every function is keyed by\n\
              `(package, name)` and must be unique. Two files declaring the same `package` cannot both\n\
-             define a function of the same name — rename one, or move it to a different package.\n"
+             define a function of the same name — rename one, or move it to a different package.\n\n\
+             Same-named functions of one package are an overload set instead (as in one file) when they\n\
+             share a visibility; a `private` set must stay in one file. A `package Main` file never\n\
+             merges with its siblings, so `Main`'s overloads live in the entry file.\n"
         }
         "E-HTML-HOLE" => {
             "E-HTML-HOLE — a value of an un-renderable type was interpolated into `html\"…\"`.\n\n\
