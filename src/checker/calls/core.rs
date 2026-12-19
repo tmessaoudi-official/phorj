@@ -422,7 +422,7 @@ impl Checker {
                         self.normalize_named_args(name, &sig.param_names, &sig.defaults, args, span)
                     {
                         self.check_args(name, &sig.params, &pos, span);
-                        self.pending_named = Some(pos);
+                        self.set_pending_named(args, pos, &sig.param_names);
                     }
                 } else {
                     // DEC-298: a variadic free function (single sig) collects trailing args into a list.

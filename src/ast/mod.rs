@@ -14,6 +14,7 @@ mod field_inits;
 mod item_meta;
 mod member_names;
 mod member_origins;
+mod named_order;
 #[macro_use]
 mod leaves;
 mod lower_using;
@@ -31,6 +32,7 @@ pub use item_meta::*;
 pub use lower_using::*;
 pub(crate) use member_names::*;
 pub use member_origins::*;
+pub use named_order::*;
 pub use static_owners::*;
 pub use subexprs::*;
 pub use walk::*;

@@ -15,7 +15,7 @@
 //! the expression, not before the statement, keeps an enclosing `&&` or `?:` lazy. A call whose
 //! arguments are all literals, lambdas, or already in order is emitted exactly as before.
 
-use crate::ast::{Expr, StrPart};
+use crate::ast::Expr;
 
 /// The placeholder the probe passes for argument `i`. `$__phorj_` is not a writable Phorj name, so it
 /// never meets a user variable, and no emitter or helper spells `__phorj_q`.
@@ -89,29 +89,10 @@ pub(super) fn arg_uses(text: &str) -> Vec<(usize, bool)> {
     out
 }
 
-/// Whether argument `e` can have an effect, or read state another argument's effect can change, so it
-/// must keep its place: anything but a literal, a lambda (creating it does nothing, its captures are
-/// by value), a local or `this`. No Phorj expression assigns a caller's local (assignment is a
-/// statement, a lambda captures by value), so reading one gives the same value whenever it runs; a
-/// field read (`this.items`) stays in, since a call beside it may change the shared instance or run
-/// a hook.
+/// Whether argument `e` can have an effect and so must keep its place: the one predicate the checker's
+/// written-order call shape also uses (`ast::arg_has_effect`, DEC-643).
 pub(super) fn ordered(e: &Expr) -> bool {
-    match e {
-        Expr::Int(..)
-        | Expr::Float(..)
-        | Expr::Decimal { .. }
-        | Expr::Bool(..)
-        | Expr::Null(..)
-        | Expr::Bytes(..)
-        | Expr::Ident(..)
-        | Expr::This(..)
-        | Expr::Lambda { .. } => false,
-        Expr::Str(parts, _) => parts.iter().any(|p| matches!(p, StrPart::Expr(_))),
-        // A collection literal does nothing of its own: it is ordered when an element is.
-        Expr::List(items, _) | Expr::Tuple(items, ..) => items.iter().any(ordered),
-        Expr::Map(pairs, _) => pairs.iter().any(|(k, v)| ordered(k) || ordered(v)),
-        _ => true,
-    }
+    crate::ast::arg_has_effect(e)
 }
 
 /// Whether the emitter's placement (`uses`, from [`arg_uses`]) breaks the rule for the `ordered`

@@ -381,10 +381,7 @@ impl<'c> Interp<'c> {
                 args,
                 ..
             } => {
-                let mut argv = Vec::with_capacity(args.len());
-                for a in args {
-                    argv.push(self.eval(a)?);
-                }
+                let argv = self.eval_args(args)?;
                 self.eval_parent_call(ancestor.as_deref(), method, argv)
             }
             Expr::New(..) => {

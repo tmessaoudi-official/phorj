@@ -2,10 +2,11 @@
 // read clearly and optional (defaulted) parameters can be skipped in any order. Named and positional
 // may mix, but every positional must come BEFORE the first named one.
 //
-// It's compile-time sugar: the checker reorders named args into their declared slots and fills any
-// omitted defaults BEFORE any backend, so `phg run`, `phg run`, and the transpiled PHP (which gets
-// a plain positional call) all agree byte-for-byte. Works on free functions, CONSTRUCTORS, and
-// METHODS (instance + static); generic/overloaded/native calls and variadics take positional args only.
+// It's compile-time sugar: the checker places named args in their declared slots and fills any
+// omitted defaults BEFORE any backend, so `phg run`, `phg run --tree-walker`, and the transpiled PHP
+// all agree byte-for-byte. Arguments run in the order WRITTEN, each once, as in PHP (DEC-643). Works
+// on free functions, CONSTRUCTORS, and METHODS (instance + static); generic/overloaded/native calls
+// and variadics take positional args only.
 package Main;
 
 import Core.Http;
@@ -16,6 +17,15 @@ import Core.Runtime.EntryKind;
 function greet(string name, string greeting = "Hello", bool loud = false): string {
     string base = "{greeting}, {name}";
     return match (loud) { true => "{base}!", default => base };
+}
+
+function trace(string label, int v): int {
+    Output.printLine("  evaluating {label}");
+    return v;
+}
+
+function span(int from, int to): int {
+    return to - from;
 }
 
 class Box {
@@ -33,6 +43,8 @@ function main(): void {
     Output.printLine(greet("Bob", loud: true));
     // All named, in any order — reordered to the declared slots.
     Output.printLine(greet(greeting: "Hey", name: "Cy", loud: true));
+    // ORDER — arguments run left to right as WRITTEN (`to` first here), then land in their slots.
+    Output.printLine("span = {span(to: trace(\"to\", 10), from: trace(\"from\", 3))}");
     // CONSTRUCTOR — skip a middle default, name the ones you set (in any order).
     var b = new Box(label: "crate", height: 4);
     // METHOD — a named arg on an instance method.

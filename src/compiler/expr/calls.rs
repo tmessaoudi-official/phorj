@@ -17,15 +17,14 @@ impl Compiler<'_> {
             if let Some(meta) = self.fns.get(name) {
                 let dispatch = meta.overload;
                 let index = meta.index;
-                for a in args {
-                    self.expr(a)?;
-                }
+                let tail = self.call_args(args, 0, line)?;
                 // An overloaded name dispatches on the runtime argument types (M-RT); a single
                 // overload is a direct call as before.
                 match dispatch {
                     Some(set_id) => self.emit(Op::CallOverload(set_id, args.len()), line),
                     None => self.emit(Op::Call(index), line),
                 }
+                self.end_call_args(tail, line);
                 return Ok(());
             }
             // A local variable with a function type (lambda or named-fn ref): push the closure
@@ -33,10 +32,9 @@ impl Compiler<'_> {
             if let Some(slot) = self.resolve_local(name) {
                 if matches!(self.locals[slot].ty, CTy::Fn { .. }) {
                     self.emit(Op::GetLocal(slot), line); // push the closure value
-                    for a in args {
-                        self.expr(a)?;
-                    }
+                    let tail = self.call_args(args, 1, line)?;
                     self.emit(Op::CallValue(args.len()), line);
+                    self.end_call_args(tail, line);
                     return Ok(());
                 }
             }
@@ -53,10 +51,9 @@ impl Compiler<'_> {
                     // Re-extract the closure from its binding path.
                     self.emit(Op::GetLocal(slot), line);
                     self.emit_path(&path, line);
-                    for a in args {
-                        self.expr(a)?;
-                    }
+                    let tail = self.call_args(args, 1, line)?;
                     self.emit(Op::CallValue(args.len()), line);
+                    self.end_call_args(tail, line);
                     return Ok(());
                 }
             }
@@ -65,10 +62,9 @@ impl Compiler<'_> {
             // A class constructor: `ClassName(args)` calls the synthetic `<Class>::new`, which
             // promotes its params into fields and returns the instance (decision P4-4).
             if let Some(&ctor_idx) = self.classes.get(name) {
-                for a in args {
-                    self.expr(a)?;
-                }
+                let tail = self.call_args(args, 0, line)?;
                 self.emit(Op::Call(ctor_idx), line);
+                self.end_call_args(tail, line);
                 return Ok(());
             }
             // An enum variant constructor: `Variant(args)` (or a bare `Variant`, args empty).
@@ -77,10 +73,9 @@ impl Compiler<'_> {
             // qualified `Member` form handled below (DEC-329.3).
             if let Some(meta) = self.variants.get(None, name) {
                 let idx = meta.index;
-                for a in args {
-                    self.expr(a)?;
-                }
+                let tail = self.call_args(args, 0, line)?;
                 self.emit(Op::MakeEnum(idx), line);
+                self.end_call_args(tail, line);
                 return Ok(());
             }
             // Unreachable for checker-validated programs; mirrors `interpreter::eval_call`'s wording.
@@ -191,10 +186,9 @@ impl Compiler<'_> {
                     if self.resolve_local(en).is_none() && self.resolve_binding(en).is_none() {
                         if let Some(meta) = self.variants.get(Some(en), name) {
                             let idx = meta.index;
-                            for a in args {
-                                self.expr(a)?;
-                            }
+                            let tail = self.call_args(args, 0, line)?;
                             self.emit(Op::MakeEnum(idx), line);
+                            self.end_call_args(tail, line);
                             return Ok(());
                         }
                     }
@@ -217,18 +211,16 @@ impl Compiler<'_> {
                         let key = (cls.clone(), name.clone());
                         if let Some(&set_id) = self.method_overloads.get(&key) {
                             self.emit_const(Value::Unit, line); // dummy receiver in slot 0
-                            for a in args {
-                                self.expr(a)?;
-                            }
+                            let tail = self.call_args(args, 1, line)?;
                             self.emit(Op::CallStaticOverload(set_id, args.len()), line);
+                            self.end_call_args(tail, line);
                             return Ok(());
                         }
                         if let Some(&fn_idx) = self.methods.get(&key) {
                             self.emit_const(Value::Unit, line); // dummy receiver in slot 0
-                            for a in args {
-                                self.expr(a)?;
-                            }
+                            let tail = self.call_args(args, 1, line)?;
                             self.emit(Op::Call(fn_idx), line);
+                            self.end_call_args(tail, line);
                             return Ok(());
                         }
                     }
@@ -252,11 +244,10 @@ impl Compiler<'_> {
                 });
             }
             self.expr(object)?;
-            for a in args {
-                self.expr(a)?;
-            }
+            let tail = self.call_args(args, 1, line)?;
             let idx = self.field_name_index(name)?;
             self.emit(Op::CallMethod(idx, args.len()), line);
+            self.end_call_args(tail, line);
             return Ok(());
         }
         // Inline lambda call: `(function(int x) => x+1)(3)` or (after pipe lowering) `3 |> function(int v) =>
@@ -270,10 +261,9 @@ impl Compiler<'_> {
         } = callee
         {
             self.compile_lambda(params, body, ret.as_ref(), span.line)?;
-            for a in args {
-                self.expr(a)?;
-            }
+            let tail = self.call_args(args, 1, line)?;
             self.emit(Op::CallValue(args.len()), line);
+            self.end_call_args(tail, line);
             return Ok(());
         }
         // A general expression that evaluates to a function value — `adder()(x)` (call a returned
@@ -281,10 +271,9 @@ impl Compiler<'_> {
         // function-typed, so compile it (pushes the closure), then the args, then dispatch via
         // `CallValue` — the same path a lambda local takes. Mirrors `interpreter::eval_call`.
         self.expr(callee)?;
-        for a in args {
-            self.expr(a)?;
-        }
+        let tail = self.call_args(args, 1, line)?;
         self.emit(Op::CallValue(args.len()), line);
+        self.end_call_args(tail, line);
         Ok(())
     }
 

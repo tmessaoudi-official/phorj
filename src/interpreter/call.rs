@@ -381,9 +381,9 @@ impl<'c> Interp<'c> {
     pub(super) fn eval_args(&mut self, args: &[Expr]) -> R<Vec<Value>> {
         let mut out = Vec::with_capacity(args.len());
         for a in args {
-            out.push(self.eval(a)?);
+            out.push(self.eval(crate::ast::arg_value(a))?);
         }
-        Ok(out)
+        Ok(crate::ast::into_slot_order(args, out)) // DEC-643: run as written, pass by slot
     }
 
     /// `parent.m(args)` / `parent(A).m(args)` — super/parent dispatch (M-RT super/parent). Resolves the

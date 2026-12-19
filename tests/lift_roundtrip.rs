@@ -707,6 +707,15 @@ echo '|'; echo sorted([3, 1, 2])[0];"#,
 function clean(string $s): string { return '[' . trim($s) . ']'; }
 echo clean(" \t\n\r\0\x0Bx y \n"); echo '|'; echo strlen(trim("\0x\x0B")); echo '|'; echo clean('');"#,
         ),
+        // DEC-643 (NAMED-ARG-EVAL-ORDER): PHP evaluates named arguments in the order written and passes
+        // them by name. The lift keeps `f(b: …, a: …)` verbatim, and every Phorj leg now agrees with it.
+        (
+            "named_args_written_order",
+            r#"<?php
+function t(string $s, int $v): int { echo $s; return $v; }
+function f(int $a, int $b): int { return $a * 10 + $b; }
+echo f(b: t('b', 2), a: t('a', 1));"#,
+        ),
         (
             "concat_conditional_holes",
             r#"<?php

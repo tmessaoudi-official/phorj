@@ -28,6 +28,7 @@ pub fn entry_attr(kind: &str, span: Span) -> Attribute {
                 sep: crate::ast::MemberSep::Dot,
                 span,
             }),
+            slot: None,
             span,
         }],
         span,

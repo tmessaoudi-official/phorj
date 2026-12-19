@@ -322,7 +322,12 @@ impl Parser {
                 let name = self.expect_member_name("a named-argument name")?;
                 self.expect(&TokenKind::Colon, "':' after the named-argument name")?;
                 let value = Box::new(self.parse_expr()?);
-                args.push(Expr::NamedArg { name, value, span });
+                args.push(Expr::NamedArg {
+                    name,
+                    value,
+                    slot: None,
+                    span,
+                });
             } else {
                 args.push(self.parse_expr()?);
             }

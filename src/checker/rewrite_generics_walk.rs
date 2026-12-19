@@ -305,9 +305,15 @@ pub(in crate::checker) fn rexpr(e: &Expr, params: &dyn TyMap) -> Expr {
             labels.clone(),
             *span,
         ),
-        Expr::NamedArg { name, value, span } => Expr::NamedArg {
+        Expr::NamedArg {
+            name,
+            value,
+            slot,
+            span,
+        } => Expr::NamedArg {
             name: name.clone(),
             value: Box::new(rexpr(value, params)),
+            slot: *slot,
             span: *span,
         },
         Expr::New(inner, span) => Expr::New(Box::new(rexpr(inner, params)), *span),

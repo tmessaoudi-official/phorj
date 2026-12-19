@@ -13,6 +13,7 @@ mod invoke;
 mod lint;
 mod member;
 mod methods;
+mod named_order;
 mod overloads;
 mod regex;
 mod subst;

@@ -1255,6 +1255,43 @@ function greet(string name, string greeting = "Hello", bool loud = false) -> str
     );
 }
 
+/// DEC-643 (NAMED-ARG-EVAL-ORDER): named arguments are evaluated in the order WRITTEN, each once, and passed in
+/// declaration order, on every leg: free function, constructor, a method on a non-fixed receiver (the receiver
+/// first), a default in the middle, and a named call as an arithmetic operand (Invariant 7).
+#[test]
+fn named_args_evaluate_in_written_order() {
+    agree_out_php(
+        r#"import Core.Output;
+function t(string s, int v) -> int { Output.printLine(s); return v; }
+function f(int a, int b) -> int { return a * 10 + b; }
+function g(int a, int m = 5, int c = 0) -> int { return a * 100 + m * 10 + c; }
+class P { constructor(public int x, public int y) {} }
+class Q { function m(int a, int b) -> int { return a * 10 + b; }
+          static function s(int a, int b) -> int { return a * 10 + b; } }
+function mk() -> Q { Output.printLine("mk"); return new Q(); }
+#[Entry(kind: EntryKind.Cli)] function main() -> void {
+    int r = f(b: t("b", 2), a: t("a", 1));
+    Output.printLine("r={r}");
+    P p = new P(y: t("y", 4), x: t("x", 3));
+    Output.printLine("p={p.x}{p.y}");
+    int m = mk().m(b: t("mb", 6), a: t("ma", 5));
+    Output.printLine("m={m}");
+    int s = Q.s(b: t("sb", 8), a: t("sa", 7));
+    Output.printLine("s={s}");
+    int d = g(c: t("c", 9), a: t("ga", 1));
+    Output.printLine("d={d}");
+    int o = f(b: t("ob", 2), a: t("oa", 3)) + 1;
+    Output.printLine("o={o}");
+    int w = f(b: t("w1b", 4), a: t("w1a", 5)) + f(b: t("w2b", 6), a: t("w2a", 7));
+    Output.printLine("w={w}");
+    int n = f(b: f(b: t("ib", 1), a: t("ia", 2)), a: t("na", 3));
+    Output.printLine("n={n}");
+}"#,
+        "b\na\nr=12\ny\nx\np=34\nmk\nmb\nma\nm=56\nsb\nsa\ns=78\nc\nga\nd=159\nob\noa\no=33\nw1b\nw1a\nw2b\nw2a\nw=130\nib\nia\nna\nn=51\n",
+        "named_args_written_order",
+    );
+}
+
 /// Wave-B: `String.capitalizeWords` (ucwords) + `String.translate` (strtr) — ASCII byte-identical
 /// interp ≡ VM≡php (like the existing `capitalize`/`upperCase`; multibyte is the documented ASCII caveat).
 #[test]

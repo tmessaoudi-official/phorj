@@ -282,9 +282,15 @@ pub(super) fn rexpr(e: Expr, m: &VarMap) -> Expr {
             labels,
             span,
         ),
-        Expr::NamedArg { name, value, span } => Expr::NamedArg {
+        Expr::NamedArg {
+            name,
+            value,
+            slot,
+            span,
+        } => Expr::NamedArg {
             name,
             value: Box::new(rexpr(*value, m)),
+            slot,
             span,
         },
         Expr::TaggedTemplate { tag, parts, span } => Expr::TaggedTemplate {

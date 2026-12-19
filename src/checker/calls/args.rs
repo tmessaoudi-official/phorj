@@ -33,6 +33,7 @@ impl Checker {
                     name,
                     value,
                     span: asp,
+                    ..
                 } => {
                     seen_named = true;
                     match param_names.iter().position(|p| p == name) {

@@ -3,6 +3,7 @@
 use super::*;
 
 mod binary;
+mod call_args;
 mod calls;
 mod clone_with;
 mod core;

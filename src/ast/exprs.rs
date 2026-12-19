@@ -69,13 +69,17 @@ pub enum Expr {
     /// ever sees `Expr::Tuple` (the "expand out before backends" discipline).
     Tuple(Vec<Expr>, crate::ast::TupleLabels, Span),
     /// `name: value` — a NAMED CALL ARGUMENT (DEC-297). Appears ONLY inside a call/`new`/method-call
-    /// argument list; the checker's front-normalization reorders named args into their positional slots
-    /// (filling omitted defaults) BEFORE any backend, so no backend ever sees `Expr::NamedArg` (the
-    /// "expand out before backends" discipline, exactly like `Expr::Tuple`). Backend match arms are
-    /// `unreachable!`; a `NamedArg` reaching `check_expr` outside a call is `E-NAMED-ARG-MISPLACED`.
+    /// argument list. `slot` is `None` as parsed. The checker either reorders the list into a plain
+    /// positional one (named args in their declared slots, omitted defaults filled), or, when two
+    /// arguments that can have an effect were written out of declaration order, keeps the WRITTEN order
+    /// and sets `slot` to each named argument's declared index (DEC-643: evaluated as written, passed by
+    /// slot; `ast::named_order`). A backend reads a slotted one only through its call's argument list;
+    /// any other arm reaching one is `unreachable!`, and a `NamedArg` reaching `check_expr` outside a
+    /// call is `E-NAMED-ARG-MISPLACED`.
     NamedArg {
         name: String,
         value: Box<Expr>,
+        slot: Option<usize>,
         span: Span,
     },
     /// `[k => v, k2 => v2]` — a map literal (M-RT S3). Distinguished from `List` by the `=>` after the

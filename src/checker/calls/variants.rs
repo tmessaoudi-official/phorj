@@ -124,7 +124,7 @@ impl Checker {
                         span,
                     ) {
                         self.check_args(name, &ctor, &pos, span);
-                        self.pending_named = Some(pos);
+                        self.set_pending_named(args, pos, &ctor_param_names);
                     }
                 } else if ctor_defaults.iter().any(Option::is_some) {
                     // DEC-236: a ctor with defaulted trailing params accepts the shorter arities; the

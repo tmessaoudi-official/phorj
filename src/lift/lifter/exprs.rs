@@ -115,6 +115,7 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
         php::PhpExpr::NamedArg { name, value } => Expr::NamedArg {
             name: name.clone(),
             value: Box::new(lift_expr(value)?),
+            slot: None,
             span: SP,
         },
         php::PhpExpr::Unary { op, expr } => Expr::Unary {

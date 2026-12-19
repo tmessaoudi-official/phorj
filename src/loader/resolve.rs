@@ -473,9 +473,15 @@ pub(super) fn resolve_expr(expr: Expr, ctx: &ResolveCtx) -> Expr {
             labels,
             span,
         ),
-        Expr::NamedArg { name, value, span } => Expr::NamedArg {
+        Expr::NamedArg {
+            name,
+            value,
+            slot,
+            span,
+        } => Expr::NamedArg {
             name,
             value: Box::new(resolve_expr(*value, ctx)),
+            slot,
             span,
         },
         Expr::NewColl { kind, args, span } => Expr::NewColl {

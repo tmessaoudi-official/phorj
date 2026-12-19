@@ -251,9 +251,15 @@ pub(super) fn rexpr(e: Expr, u: &Map) -> Expr {
             labels,
             span,
         ),
-        Expr::NamedArg { name, value, span } => Expr::NamedArg {
+        Expr::NamedArg {
+            name,
+            value,
+            slot,
+            span,
+        } => Expr::NamedArg {
             name,
             value: Box::new(rexpr(*value, u)),
+            slot,
             span,
         },
         Expr::Pipe { lhs, rhs, span } => Expr::Pipe {

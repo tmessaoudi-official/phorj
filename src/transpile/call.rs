@@ -74,42 +74,57 @@ impl Transpiler {
                 }
                 _ => {}
             }
-            let argv = self.emit_args(args)?;
+            let (binds, argv) = self.emit_call_args(args)?;
             // Enum variant or class construction → `new`; mirrors the evaluator's dispatch. A
             // cross-package class name is mangled (FQN); a variant subclass lives in its enum's
             // namespace, so a cross-package variant is constructed fully-qualified too.
             // A class before a variant (VARIANT-SHADOWS-CLASS): every variant the checker resolves
             // arrives qualified (`qualify_variants`), so a bare name that is also a class is the class.
             if self.classes.contains(name) && !self.foreign_classes.contains(name) {
-                return Ok(format!("new {}({argv})", php_type_ref(name)));
+                return Ok(native_order::wrap(
+                    &binds,
+                    format!("new {}({argv})", php_type_ref(name)),
+                ));
             }
             if let Some(en) = self.variant_owner.get(name).cloned() {
-                return Ok(format!("new {}({argv})", self.variant_ref(&en, name)));
+                return Ok(native_order::wrap(
+                    &binds,
+                    format!("new {}({argv})", self.variant_ref(&en, name)),
+                ));
             }
             // M8.5: construct a foreign PHP class as `new \Name(…)` (global).
             if self.foreign_classes.contains(name) {
-                return Ok(format!("new \\{name}({argv})"));
+                return Ok(native_order::wrap(&binds, format!("new \\{name}({argv})")));
             }
             if self.classes.contains(name) {
-                return Ok(format!("new {}({argv})", php_type_ref(name)));
+                return Ok(native_order::wrap(
+                    &binds,
+                    format!("new {}({argv})", php_type_ref(name)),
+                ));
             }
             // A closure stored in a local variable (e.g. a `\Closure` parameter or a `var`-bound
             // lambda) must be called as `$f(…)` — PHP requires the `$` sigil on variable-call sites.
             if self.is_local(name) {
-                return Ok(format!("${name}({argv})"));
+                return Ok(native_order::wrap(&binds, format!("${name}({argv})")));
             }
             // M8.5: a foreign `declare function` call → the global PHP form `\name(…)`, so it resolves
             // to the PHP builtin/library function even inside a namespace block.
             if self.foreign_fns.contains(name) {
-                return Ok(format!("\\{name}({argv})"));
+                return Ok(native_order::wrap(&binds, format!("\\{name}({argv})")));
             }
             // A resolved cross-package call carries a mangled (`\`-bearing) name → emit it
             // fully-qualified (leading `\`). A bare name (same-`Main`-namespace call) stays bare.
             // DEC-420: mangled iff the leaf collides with a PHP builtin — same helper as the definition.
             if self.namespaced && name.contains('\\') {
-                return Ok(format!("\\{}({argv})", php_free_fn_name(name)));
+                return Ok(native_order::wrap(
+                    &binds,
+                    format!("\\{}({argv})", php_free_fn_name(name)),
+                ));
             }
-            return Ok(format!("{}({argv})", php_free_fn_name(name))); // free function
+            return Ok(native_order::wrap(
+                &binds,
+                format!("{}({argv})", php_free_fn_name(name)),
+            )); // free function
         }
         if let Expr::Member { .. } = callee {
             return self.emit_member_call(callee, args);
@@ -119,13 +134,31 @@ impl Transpiler {
         // `(<expr>)(args)`. The checker has verified the callee is function-typed; mirrors the VM's
         // `CallValue` path and the interpreter, so all three backends agree.
         let f = self.emit_expr(callee)?;
-        let argv = self.emit_args(args)?;
-        Ok(format!("({f})({argv})"))
+        let (binds, argv) = self.emit_call_args(args)?;
+        let call = format!("({f})({argv})");
+        Ok(native_order::wrap(&binds, call))
     }
 
     pub(super) fn emit_args(&mut self, args: &[Expr]) -> Result<String, String> {
         let parts: Result<Vec<_>, _> = args.iter().map(|a| self.emit_expr(a)).collect();
         Ok(parts?.join(", "))
+    }
+
+    /// A call's arguments, and the bindings its call text must be wrapped in (`native_order::wrap`).
+    /// A list in WRITTEN order (DEC-643, `ast::arg_slots`) binds each argument that can have an effect
+    /// to a temporary in that order, then passes the values by slot; a positional list binds nothing.
+    pub(super) fn emit_call_args(
+        &mut self,
+        args: &[Expr],
+    ) -> Result<(Vec<String>, String), String> {
+        if crate::ast::arg_slots(args).is_none() {
+            return Ok((Vec::new(), self.emit_args(args)?));
+        }
+        let vals: Vec<&Expr> = args.iter().map(crate::ast::arg_value).collect();
+        let argv: Result<Vec<_>, _> = vals.iter().map(|a| self.emit_expr(a)).collect();
+        let ordered: Vec<bool> = vals.iter().map(|a| native_order::ordered(a)).collect();
+        let (binds, argv) = native_order::bind(&argv?, &ordered, &mut self.tmp);
+        Ok((binds, crate::ast::into_slot_order(args, argv).join(", ")))
     }
 
     pub(super) fn emit_member_call(
@@ -146,8 +179,9 @@ impl Transpiler {
                 if let Expr::Ident(en, _) = &**object {
                     if !self.is_local(en) && self.enums.contains(en) && self.variants.contains(name)
                     {
-                        let argv = self.emit_args(args)?;
-                        return Ok(format!("new {}({argv})", self.variant_ref(en, name)));
+                        let (binds, argv) = self.emit_call_args(args)?;
+                        let call = format!("new {}({argv})", self.variant_ref(en, name));
+                        return Ok(native_order::wrap(&binds, call));
                     }
                 }
             }
@@ -260,15 +294,25 @@ impl Transpiler {
                         return Ok(format!("\\{cls}::{name}({a})"));
                     }
                     if !self.is_local(cls) && self.classes.contains(cls) {
-                        let a = self.emit_args(args)?;
-                        return Ok(format!("{}::{name}({a})", php_type_ref(cls)));
+                        let (binds, a) = self.emit_call_args(args)?;
+                        let call = format!("{}::{name}({a})", php_type_ref(cls));
+                        return Ok(native_order::wrap(&binds, call));
                     }
                 }
             }
             let o = self.emit_receiver(object)?;
-            let a = self.emit_args(args)?;
+            let (mut binds, a) = self.emit_call_args(args)?;
+            // DEC-643: a receiver that can have an effect still runs before the bound arguments.
+            let o = if !binds.is_empty() && native_order::ordered(object) {
+                self.tmp += 1;
+                let t = format!("$__phorj_a{}", self.tmp);
+                binds.insert(0, format!("{t} = ({o})"));
+                t
+            } else {
+                o
+            };
             let arrow = if *safe { "?->" } else { "->" };
-            return Ok(format!("{o}{arrow}{name}({a})"));
+            return Ok(native_order::wrap(&binds, format!("{o}{arrow}{name}({a})")));
         }
         Err("transpile error: bad member call".into())
     }

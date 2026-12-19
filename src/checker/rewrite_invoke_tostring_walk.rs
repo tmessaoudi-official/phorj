@@ -91,9 +91,15 @@ pub(super) fn rexpr(e: Expr, inv: &Names, ts: &Names) -> Expr {
                 .collect(),
             span,
         ),
-        Expr::NamedArg { name, value, span } => Expr::NamedArg {
+        Expr::NamedArg {
+            name,
+            value,
+            slot,
+            span,
+        } => Expr::NamedArg {
             name,
             value: Box::new(rexpr(*value, inv, ts)),
+            slot,
             span,
         },
         Expr::Unary { op, expr, span } => Expr::Unary {

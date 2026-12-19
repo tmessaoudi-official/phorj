@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — named arguments run in the order written (DEC-643)
+
+- `f(b: t("b"), a: t("a"))` now runs `t("b")` first, as in PHP; every leg ran the arguments in declaration order.
+  Each argument still runs once and lands in its declared parameter. Calls already in declaration order compile as
+  before. Defect NAMED-ARG-EVAL-ORDER closed.
+
 ### Changed — `**` binds tighter than unary minus (DEC-647; behaviour change)
 
 - `-x ** 2` is now `-(x ** 2)` = -4 on every leg, as in PHP and Python; it was `(-x) ** 2` = 4. Write

@@ -279,9 +279,15 @@ fn rexpr(e: Expr, h: &Map) -> Expr {
             labels,
             span,
         ),
-        Expr::NamedArg { name, value, span } => Expr::NamedArg {
+        Expr::NamedArg {
+            name,
+            value,
+            slot,
+            span,
+        } => Expr::NamedArg {
             name,
             value: Box::new(rexpr(*value, h)),
+            slot,
             span,
         },
         Expr::InstanceOf {
