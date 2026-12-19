@@ -52,6 +52,20 @@ fn tostring_wrong_signature_is_rejected() {
     assert!(has(&ret, "E-TOSTRING-SIGNATURE"), "ret: {ret:?}");
 }
 
+/// TOSTRING-THROWS-ESCAPES (ruled: a `throws` clause is refused): an interpolation is not checked as a
+/// call, so a throwing stringify method let a checked exception escape a function that neither
+/// catches nor declares it.
+#[test]
+fn tostring_with_a_throws_clause_is_rejected() {
+    let errs = errors_of(
+        "class BadError implements Error { function message(): string { return \"no\"; } } \
+         class C { #[ToString] function t(): string throws BadError { throw new BadError(); } }",
+    );
+    assert!(has(&errs, "E-TOSTRING-SIGNATURE"), "{errs:?}");
+    let clean = errors_of("class C { #[ToString] function t(): string { return \"\"; } }");
+    assert!(clean.is_empty(), "{clean:?}");
+}
+
 #[test]
 fn two_tostring_methods_is_duplicate() {
     let errs = errors_of(

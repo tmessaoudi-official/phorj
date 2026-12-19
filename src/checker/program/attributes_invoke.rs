@@ -45,10 +45,12 @@ impl Checker {
                 f.ret.as_ref().map(|t| self.resolve_type(t)),
                 Some(Ty::String)
             );
-            if !f.params.is_empty() || !ret_is_string {
+            // TOSTRING-THROWS-ESCAPES: no `throws` either. An interpolation is not checked as a
+            // call, so a throwing stringify method would leak a checked exception past every check.
+            if !f.params.is_empty() || !ret_is_string || !f.throws.is_empty() {
                 self.err_coded(
                     attr.span,
-                    "a `#[ToString]` method must take no parameters and return `string`"
+                    "a `#[ToString]` method must take no parameters, return `string` and throw nothing"
                         .to_string(),
                     "E-TOSTRING-SIGNATURE",
                     Some("declare it `#[ToString] function toString(): string { … }`".into()),

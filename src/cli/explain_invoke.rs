@@ -33,8 +33,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-TOSTRING-SIGNATURE" => {
             "E-TOSTRING-SIGNATURE — a `#[ToString]` method has the wrong signature.\n\n\
-             The stringify method must take NO parameters and return `string` — it is called with no\n\
-             arguments whenever the object appears in string context. Declare it\n\
+             The stringify method must take NO parameters, return `string` and declare no `throws` —\n\
+             it is called with no arguments whenever the object appears in string context, where no\n\
+             exception is checked, so turning an object into text never fails. Catch inside the\n\
+             method when the text needs a lookup that can fail. Declare it\n\
              `#[ToString] function toString(): string { … }`.\n"
         }
         "E-NO-TOSTRING" => {

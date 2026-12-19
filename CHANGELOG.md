@@ -15,6 +15,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A `parent.m(…)` call into an overload set ran one fixed member on the VM and recursed without end in the
   transpiled PHP; it now selects among the parent's members by the arguments on every leg. Defect
   PARENT-OVERLOAD-CALL closed.
+- Changed: a `#[ToString]` method may not declare `throws` (`E-TOSTRING-SIGNATURE`). Its exception escaped every
+  check through string interpolation. Defect TOSTRING-THROWS-ESCAPES closed.
 
 ### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
 

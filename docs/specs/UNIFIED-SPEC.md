@@ -1008,7 +1008,7 @@ class Adder {
 - **`#[Invoke]`** — `x(args)` on a class instance is statically rewritten by the CHECKER to the
   matching method call. Multiple `#[Invoke]` methods with DIFFERENT signatures are all call targets
   (their method names are arbitrary); two with the SAME signature is `E-INVOKE-DUPLICATE`.
-- **`#[ToString]`** — STRICT signature: zero params, returns `string` (`E-TOSTRING-SIGNATURE`),
+- **`#[ToString]`** — STRICT signature: zero params, returns `string`, no `throws` (`E-TOSTRING-SIGNATURE`; the `throws` refusal is DEC-702 (a)),
   exactly one per class (`E-TOSTRING-DUPLICATE`), auto-called in string context. An object WITHOUT
   one in string context is a **compile error** (`E-NO-TOSTRING`) — deliberately stricter than PHP's
   runtime warning.
