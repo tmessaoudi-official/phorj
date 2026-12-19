@@ -1239,7 +1239,8 @@ fn validation_email_url_byte_identical_across_backends() {
 /// DEC-297: named arguments on a free function. The checker front-normalizes a mixed positional/named
 /// call into positional order (filling omitted defaults) before any backend, so interp ≡ VM≡php: the
 /// reordered `greet(greeting: "Hey", name: "Cy")` and the default-filled `greet(name: "Ada")` both
-/// erase to plain positional calls (`greet("Cy", "Hey", false)` / `greet("Ada", "Hello", false)`).
+/// erase to plain positional calls (`greet("Cy", "Hey", false)` / `greet("Ada", "Hello", false)`): literal
+/// arguments, so the written order is not kept (DEC-643 keeps it only for arguments with an effect).
 #[test]
 fn named_args_free_fn_reorder_and_defaults() {
     agree_out_php(
@@ -1577,6 +1578,30 @@ import Core.Math;
 }"#,
         "NaN\n-inf\n-inf\n",
         "math_tail_nan_inf",
+    );
+}
+
+/// DEC-643: `spawn` with named arguments written out of declaration order runs them as written on both native
+/// legs (concurrency has no PHP leg, E-CONCURRENCY-NO-PHP). The VM's spawn path once bypassed the written-order
+/// argument helper and panicked on this program.
+#[test]
+fn named_args_written_order_under_spawn() {
+    let src = with_pkg(
+        r#"import Core.Output;
+function t(string s, int v): int { Output.printLine(s); return v; }
+function f(int a, int b): int { return a * 10 + b; }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  Task<int> k = spawn f(b: t("b", 2), a: t("a", 1));
+  Output.printLine("{k.join()}");
+}"#,
+    );
+    let want = "b\na\n12\n";
+    assert_eq!(cmd_run(&src).expect("vm run"), want, "vm");
+    assert_eq!(
+        cmd_treewalk(&src).expect("tree-walker run"),
+        want,
+        "tree-walker"
     );
 }
 

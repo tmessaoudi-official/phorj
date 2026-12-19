@@ -246,7 +246,8 @@ pub(super) fn vexpr(e: &mut Expr, pre: bool, f: &mut impl FnMut(&mut Expr)) {
         }
         // The three the compiler found once `_` was removed. Two of them DO carry sub-expressions,
         // so they are walked rather than declared inert: a `Tuple` holds its elements and a
-        // `NamedArg` holds its value. Both are expanded out before any backend, which is why no
+        // `NamedArg` holds its value. A tuple is expanded out before any backend and a named argument
+        // reaches one only inside a call's argument list (DEC-643), which is why no
         // currently-constructible program was found that mis-lowers because of the old catch-all —
         // this closes a latent hazard, it does not fix an observed bug.
         Expr::Tuple(items, _, _) => {

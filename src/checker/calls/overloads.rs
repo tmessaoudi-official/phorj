@@ -407,7 +407,7 @@ impl Checker {
                         self.check_args(name, params, &pos, span);
                         match callee {
                             // Record the REPLACE fill against the method-call callee, so `rewrite_ufcs`
-                            // splices the positional form (no `NamedArg` reaches a backend).
+                            // splices the resolved form (DEC-643: positional, or slotted written order).
                             Some(c) => {
                                 self.set_pending_named(args, pos, param_names);
                                 self.record_pending_fill(c, args, span);

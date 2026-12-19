@@ -116,7 +116,10 @@ impl Compiler<'_> {
             // A tuple literal is desugared to a `List` before any backend (DEC-288b, Invariant 5) —
             // the compiler never sees one.
             Expr::NamedArg { .. } => {
-                unreachable!("Expr::NamedArg is normalized to positional before backends (DEC-297)")
+                return Err(format!(
+                    "internal error: {}",
+                    "a named argument outside its call's argument list"
+                ));
             }
             Expr::Tuple(..) => {
                 unreachable!("Expr::Tuple is erased to a List before backends (DEC-288b)")
@@ -222,10 +225,9 @@ impl Compiler<'_> {
                 };
                 match deferred {
                     Some((index, args)) => {
-                        for a in args {
-                            self.expr(a)?;
-                        }
+                        let tail = self.call_args(args, 0, span.line)?;
                         self.emit(Op::SpawnCall(index, args.len()), span.line);
+                        self.end_call_args(tail, span.line);
                     }
                     None => {
                         self.expr(call)?;
