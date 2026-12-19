@@ -12185,17 +12185,7 @@ fn a_forwarded_parent_constructor_runs_as_its_own_call_on_every_leg() {
             "a1\na2\nok\n",
             "pcc_two_forwards_in_if_else",
         ),
-        (
-            "class BoomError implements Error { constructor(public string message) {} } \
-             open class A { constructor(int x) throws BoomError { if (x == 0) { throw new BoomError(\"zero\"); } \
-             Output.printLine(\"a{x}\"); } } \
-             class D extends A { constructor(int x) { try { parent.constructor(x); } catch (BoomError e) { \
-             Output.printLine(\"caught {e.message}\"); } Output.printLine(\"d{x}\"); } } ",
-            "D d = new D(0); D e = new D(5); Output.printLine(\"ok\");",
-            "caught zero\nd0\na5\nd5\nok\n",
-            "pcc_forward_inside_try",
-        ),
-        (
+            (
             "open class A { constructor(int x) { Output.printLine(\"a{x}\"); } } open class B {} \
              class M extends A, B {} \
              class D extends A { constructor() { parent.constructor(3); Output.printLine(\"d\"); } } ",
@@ -12760,16 +12750,8 @@ fn a_diamond_base_initializes_once_when_both_arms_forward() {
         "b\nB.body\na=1\n",
         "dec613_shape1",
     ),
-    // DEC-613's shapes 2 to 4, ruled by DEC-674 (a): `b` initialized once and `A`'s body write kept.
-    // Each forwards on only some paths, which DEC-697 (a) (ruled 2026-12-14, not yet built) makes a check
-    // error: when it lands these three move to its refusal tests.
-    (
-        "open class A { mutable int a = 5; constructor(int x) { this.a = x; } } open class B { mutable int bb = k(\"b\", 0); constructor(int y) { this.bb = y; } } \
-         class C extends A, B { constructor(bool f) { if (f) { parent(A).constructor(1); parent(B).constructor(2); } } } \
-         #[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(true); Output.printLine(\"a={c.a}\"); }",
-        "b\na=1\n",
-        "dec613_shape2",
-    ),
+    // DEC-613's shape 2 forwards on one path only: refused since DEC-697 (a) (`E-PARENT-CTOR-PATH`,
+    // `src/checker/tests/ctor_forward_path.rs`).
     // DEC-613's shapes, ruled by DEC-674 (a): `b` initialized once and `A`'s body write kept.
     (
         "open class A { mutable int a = 5; constructor(int x) { this.a = x; } } open class B { mutable int bb = k(\"b\", 0); constructor(int y) { this.bb = y; } } \
@@ -12806,7 +12788,7 @@ import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 open class A { mutable int x = 1; constructor() {} }
 class B extends A {
-    constructor(bool forward) { if (forward) { parent.constructor(); } else { this.x = 1; } }
+    constructor(bool forward) { if (forward) { parent.constructor(); } else { parent.constructor(); this.x = 1; } }
 }
 #[Entry(kind: EntryKind.Cli)] function main(): void {
     B a = new B(true);
@@ -12847,15 +12829,7 @@ fn init_chain_keeps_the_forwarding_and_diamond_shapes() {
             "base\n1\n",
             "initchain_keep_diamond_once",
         ),
-        (
-            "open class A { int x = k(\"A.init\", 1); constructor() { Output.printLine(\"A.body\"); } } \
-             class B extends A { int y = k(\"B.init\", 2); constructor(bool c) { if (c) { parent.constructor(); } \
-             Output.printLine(\"B.post\"); } } \
-             #[Entry(kind: EntryKind.Cli)] function main(): void { B b = new B(false); Output.printLine(\"{b.y}\"); }",
-            "B.init\nB.post\n2\n",
-            "initchain_keep_conditional_forward",
-        ),
-        (
+            (
             "open class A { int x = k(\"A.init\", 1); constructor() { Output.printLine(\"A.body\"); } } \
              class B extends A { int y = k(\"B.init\", 2); constructor() { parent.constructor(); parent.constructor(); } } \
              #[Entry(kind: EntryKind.Cli)] function main(): void { B b = new B(); Output.printLine(\"{b.y}\"); }",

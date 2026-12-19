@@ -20,6 +20,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - Changed: a class method or trait requirement that overrides another may not declare a `throws` type the
   overridden method does not (`E-OVERRIDE-SIG`); its exception escaped calls through the base type. The
   interface half of OVERRIDE-WIDENS-THROWS is still open.
+- Changed: a constructor that forwards with `parent.constructor(…)` must reach it on every path that returns
+  (`E-PARENT-CTOR-PATH`); a skipped forward left the parent's fields unset. Defect
+  CONDITIONAL-FORWARD-LEAVES-ANCESTOR-UNSET closed.
 
 ### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
 

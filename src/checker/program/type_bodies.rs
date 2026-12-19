@@ -204,6 +204,7 @@ impl Checker {
         }
         self.check_definite_assignment(type_name, members);
         self.check_ctor_once(type_name, members);
+        self.check_ctor_forward_path(type_name, members);
         self.cur_class_type_params = prev_tp;
         self.cur_class_type_param_bounds = prev_tpb;
         self.cur_class = prev;

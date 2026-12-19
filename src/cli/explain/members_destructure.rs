@@ -250,6 +250,14 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              its class) first. A literal static is set at load, so it is always readable. A read made\n\
              through a function or method call is not checked: it faults when the program runs.\n"
         }
+        "E-PARENT-CTOR-PATH" => {
+            "E-PARENT-CTOR-PATH — a forwarding constructor can return without forwarding.\n\n\
+             `parent.constructor(…)` runs the initializers of the ancestors it targets, so a path that\n\
+             never reaches it leaves their fields unset and the first read stops the program. Reach\n\
+             the forward on every path: in both arms of an `if`, never only inside a loop (it may run\n\
+             zero times), and before any `return`. A path that throws constructs nothing and needs no\n\
+             forward.\n"
+        }
         "E-INIT-READ-BEFORE-SET" => {
             "E-INIT-READ-BEFORE-SET — an initializer reads a field that construction has not set yet.\n\n\
              A class's initializers run before its constructor body. A field set by a forwarding\n\
