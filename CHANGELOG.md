@@ -17,6 +17,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   PARENT-OVERLOAD-CALL closed.
 - Changed: a `#[ToString]` method may not declare `throws` (`E-TOSTRING-SIGNATURE`). Its exception escaped every
   check through string interpolation. Defect TOSTRING-THROWS-ESCAPES closed.
+- Changed: a class method or trait requirement that overrides another may not declare a `throws` type the
+  overridden method does not (`E-OVERRIDE-SIG`); its exception escaped calls through the base type. The
+  interface half of OVERRIDE-WIDENS-THROWS is still open.
 
 ### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
 

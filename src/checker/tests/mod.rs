@@ -50,6 +50,7 @@ mod output_capture;
 mod overloading;
 mod overloading_erase;
 mod override_arity;
+mod override_throws;
 mod parent_dispatch;
 mod pipes;
 mod property_hooks;

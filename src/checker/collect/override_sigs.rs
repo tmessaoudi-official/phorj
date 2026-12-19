@@ -43,6 +43,9 @@ impl Checker {
             );
             return false;
         }
+        if !self.check_override_throws(name, span, anc, child, parent) {
+            return false;
+        }
         if let ([cs], [ps]) = (child, parent) {
             if cs.type_params.is_empty() && ps.type_params.is_empty() {
                 return self.check_simple_override(name, span, anc, cs, ps);
@@ -125,7 +128,7 @@ impl Checker {
     /// otherwise the child's own type parameters accept anything (`Ty::Error`, the assignability
     /// wildcard, stands in for them). A type already reported as an error answers anything, so one
     /// mistake gives one diagnostic.
-    fn sig_answers(&self, c: &FnSig, p: &FnSig) -> bool {
+    pub(super) fn sig_answers(&self, c: &FnSig, p: &FnSig) -> bool {
         if c.params.len() != p.params.len() {
             return false;
         }

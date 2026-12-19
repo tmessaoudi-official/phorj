@@ -15,6 +15,7 @@ mod functions;
 mod inherit;
 mod interfaces;
 mod override_sigs;
+mod override_throws;
 mod overrides;
 mod subtyping;
 mod types_decls;
