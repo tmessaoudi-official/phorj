@@ -9,8 +9,8 @@
 //!
 //! An optional or union parameter dispatches on its members, `null` included ([`ParamKind::OneOf`],
 //! UNION-OVERLOAD-NULL-DISPATCH). A type that cannot be told apart at run time (an intersection,
-//! an erased generic, a tuple, a fixed-length list, or an optional or union with such a member or
-//! an `Html`/`Attr` one) collapses to [`ParamKind::Any`].
+//! an erased generic, a tuple, a fixed-length list, or an optional or union with such a member)
+//! collapses to [`ParamKind::Any`]. `Html` and `Attr` dispatch as strings (see [`param_kind`]).
 
 use crate::ast::Type;
 use crate::value::Value;
@@ -59,10 +59,12 @@ pub fn param_kind(ty: &Type) -> ParamKind {
             // DEC-253: `int | null` keeps `null` as a union member named `null` (the checker folds
             // it into an optional only in its own types), so it is the null kind, not a class.
             "null" => ParamKind::Null,
-            // `Html` and `Attr` stay `Named`: at run time they are strings, so a string kind would
-            // let a raw string reach an `Html` parameter beside a `string?` or union overload.
-            // Such an overload is never selected (HTML-OVERLOAD-NEVER-SELECTED).
-            "string" => ParamKind::Str,
+            // `Html` and `Attr` are strings at run time, and dispatch as strings
+            // (HTML-OVERLOAD-NEVER-SELECTED). A raw string cannot reach one: `E-OVERLOAD-ERASE`
+            // refuses every set where a sibling at that position could hold a raw string (`string`,
+            // `string?`, a union with `string`, `decimal`, `bytes`, the other of the pair, a type
+            // parameter), so the only string a dispatcher meets there is the `Html`/`Attr` itself.
+            "string" | "Html" | "Attr" => ParamKind::Str,
             "bytes" => ParamKind::Bytes,
             "List" => ParamKind::List,
             "Map" => ParamKind::Map,
@@ -78,7 +80,7 @@ pub fn param_kind(ty: &Type) -> ParamKind {
 
 /// The kind of an optional or union: its members' kinds (and `null` for an optional) flattened
 /// into one [`ParamKind::OneOf`], or `Any` when a member cannot be told apart at run time (`Any`
-/// itself, or `Html`/`Attr`, which are strings at run time and would match nothing).
+/// itself).
 fn one_of(members: &[&Type], nullable: bool) -> ParamKind {
     let mut alts = Vec::new();
     if nullable {
@@ -87,7 +89,6 @@ fn one_of(members: &[&Type], nullable: bool) -> ParamKind {
     for m in members {
         match param_kind(m) {
             ParamKind::Any => return ParamKind::Any,
-            ParamKind::Named(n) if n == "Html" || n == "Attr" => return ParamKind::Any,
             ParamKind::OneOf(inner) => alts.extend(inner),
             k => alts.push(k),
         }
@@ -266,9 +267,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn html_and_attr_dispatch_as_their_own_names_not_as_strings() {
-        // An `Html` value is a string at run time: a string kind would let a raw string reach an
-        // `Html` overload (HTML-OVERLOAD-NEVER-SELECTED keeps them unselected until they get a tag).
+    fn html_and_attr_dispatch_as_strings() {
+        // HTML-OVERLOAD-NEVER-SELECTED: an `Html` value is a string at run time, and
+        // `E-OVERLOAD-ERASE` keeps raw strings away from it (see `param_kind`).
         for name in ["Html", "Attr"] {
             let ty = Type::Named {
                 name: name.to_string(),
@@ -280,10 +281,7 @@ mod tests {
                     col: 1,
                 },
             };
-            assert!(
-                matches!(param_kind(&ty), ParamKind::Named(n) if n == name),
-                "{name}"
-            );
+            assert_eq!(param_kind(&ty), ParamKind::Str, "{name}");
         }
     }
 }

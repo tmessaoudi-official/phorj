@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — overloads taking `Html` or `Attr` are selected; reordered overload sets transpile
+
+- An overload taking `Html` or `Attr` checked clean and was never chosen at run time; it is now selected on every
+  leg by every call form, a subclass's override included. Defect HTML-OVERLOAD-NEVER-SELECTED closed.
+- A subclass that redeclared its parent's overload set in another order transpiled to PHP that PHP refused at the
+  class declaration. Overload members are now named by their parameter types. Defect OVERLOAD-MEMBER-ORDER closed.
+
 ### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
 
 - With multiple inheritance, a base reached through two parents ran its field initializers once per parent, and

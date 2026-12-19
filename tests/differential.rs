@@ -3369,6 +3369,93 @@ fn mutation_reassign_agrees() {
 /// DEC-643 (COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE): `place op= value`, `place++` and `place--` evaluate every
 /// sub-expression of the place once, as written, on every leg: an index call, a call as the place's root, `??=`,
 /// and a C-style `for` step. Each call below bumps a counter.
+/// HTML-OVERLOAD-NEVER-SELECTED: an overload taking `Html` or `Attr` is selected on every leg, by a
+/// free call, a pipe, an instance call, a virtual call reaching a subclass's override and a static
+/// call. (Constructors are not overloadable, named arguments on an overload set are
+/// `E-NAMED-ARG-UNSUPPORTED`, UFCS does not reach an `Html` receiver; a `parent.m(…)` call into a set
+/// is PARENT-OVERLOAD-CALL, queued.) At run time an `Html` is a string, and `E-OVERLOAD-ERASE`
+/// refuses every set where a sibling could hold a raw string, so the dispatchers test it as a string.
+#[test]
+fn an_html_overload_is_selected_by_every_call_form() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Html;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+function page(Html h): string { return "html:" + Html.render(h); }
+function page(int n): string { return "int:{n}"; }
+function f((int, string) t): string { return "tuple"; }
+function f(Html? h): string { return "html-or-null"; }
+function a(Attr x): string { return "attr:" + Html.render(Html.voidElement("img", [x])); }
+function a(bool b): string { return "bool"; }
+open class V {
+    open function show(Html h): string { return "v-html"; }
+    open function show(int n): string { return "v-int"; }
+    static function st(Html h): string { return "s-html"; }
+    static function st(int n): string { return "s-int"; }
+}
+class W extends V {
+    function show(int n): string { return "w-int"; }
+    function show(Html h): string { return "w-html"; }
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Html x = html"<b>x</b>";
+    V v = new W();
+    Output.printLine(page(7));
+    Output.printLine(page(x));
+    Output.printLine(x |> page(%));
+    Output.printLine(f((1, "t")));
+    Output.printLine(f(null));
+    Output.printLine(f(x));
+    Output.printLine(v.show(x));
+    Output.printLine(v.show(1));
+    Output.printLine(new V().show(x));
+    Output.printLine(V.st(x));
+    Output.printLine(V.st(2));
+    Output.printLine(a(Html.attribute("id", "k")));
+    Output.printLine(a(true));
+}"#,
+        "int:7\nhtml:<b>x</b>\nhtml:<b>x</b>\ntuple\nhtml-or-null\nhtml-or-null\nw-html\nw-int\nv-html\ns-html\ns-int\nattr:<img id=\"k\"/>\nbool\n",
+        "html_overload_every_form",
+    );
+}
+
+/// OVERLOAD-MEMBER-ORDER: a subclass may redeclare its parent's overload set in another order, and a
+/// union parameter with its members in another order. PHP named each member `__ovl_<i>` by position
+/// and refused `W` (`W::show__ovl_0(int)` against `V::show__ovl_0(string)`); members are now named
+/// by their parameter types.
+#[test]
+fn a_subclass_redeclares_an_overload_set_in_any_order() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+open class V {
+    open function show(string s): string { return "v-str"; }
+    open function show(int n): string { return "v-int"; }
+    open function u(int | string x): string { return "v-u"; }
+    open function u(bool b): string { return "v-b"; }
+}
+class W extends V {
+    function u(bool b): string { return "w-b"; }
+    function show(int n): string { return "w-int"; }
+    function u(string | int x): string { return "w-u"; }
+    function show(string s): string { return "w-str"; }
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    V v = new W();
+    Output.printLine(v.show("a"));
+    Output.printLine(v.show(1));
+    Output.printLine(v.u(3));
+    Output.printLine(v.u(true));
+}"#,
+        "w-str\nw-int\nw-u\nw-b\n",
+        "overload_member_order",
+    );
+}
+
 #[test]
 fn a_compound_assignment_evaluates_its_place_once() {
     agree_out_php(
@@ -7233,7 +7320,7 @@ fn dec356_a_return_overloaded_trait_method_has_its_definition_mangled_like_a_cla
     // spans DO reach `overload_def_renames`, and `rewrite_ufcs` rewrites the call site to the mangled
     // name. Without the arm the declaration keeps its original name and the run dies with
     // `unknown field `read__ret_int``, while the transpiler silently falls back to the PARAMETER
-    // -overload shim (`read__ovl_0` + a variadic `read`) — a different dispatch model on the PHP leg.
+    // -overload shim (`read__ovl_<signature>` + a variadic `read`) — a different dispatch model on the PHP leg.
     //
     // Reachable today only through a `this` receiver INSIDE the trait: the overload set is keyed
     // `(trait name, method)` while an outside call resolves the using class, so `<int>app.read(…)`

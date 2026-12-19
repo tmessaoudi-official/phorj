@@ -12,7 +12,7 @@ impl Transpiler {
     }
 
     /// Emit a function/method, optionally under an overridden name (M-RT overloading emits each
-    /// overload's body under a mangled `<name>__ovl_<i>` name; the dispatcher takes the original).
+    /// overload's body under a mangled `<name>__ovl_<signature>` name; the dispatcher takes the original).
     pub(super) fn emit_function_named(
         &mut self,
         f: &FunctionDecl,
@@ -117,7 +117,7 @@ impl Transpiler {
     }
 
     /// Emit an overloaded free-function / method set (M-RT dynamic dispatch): each overload's body
-    /// under a mangled `<leaf>__ovl_<i>` name, then one dispatcher under the original name that
+    /// under a mangled `<leaf>__ovl_<signature>` name (`overload_names`), then one dispatcher under the original name that
     /// selects on the runtime argument types (`is_int`/`is_string`/`instanceof`), branches ordered
     /// most-specific-first — so the emitted PHP picks the same body the backends' `select_overload`
     /// does for every resolvable call, and an *ambiguous* call faults on every leg. Overloads that erase to the same PHP test — `string`/`bytes`, or `List`/`Map`/`Set`,
@@ -129,9 +129,9 @@ impl Transpiler {
         is_method: bool,
     ) -> Result<(), String> {
         let leaf = last_segment(name).to_string();
-        for (i, f) in ovls.iter().enumerate() {
-            let mangled = format!("{leaf}__ovl_{i}");
-            self.emit_function_named(f, is_method, Some(&mangled))?;
+        let names = super::overload_names::member_names(&leaf, ovls);
+        for (f, mangled) in ovls.iter().zip(&names) {
+            self.emit_function_named(f, is_method, Some(mangled))?;
         }
         let kinds: Vec<Vec<ParamKind>> = ovls
             .iter()
@@ -153,7 +153,7 @@ impl Transpiler {
             })
             .collect();
         let order = super::decl_order::stable_topo_order(n, &edges, |i| i);
-        // DEC-420: a free dispatcher is named like any free function (the bodies are `…__ovl_N`).
+        // DEC-420: a free dispatcher is named like any free function (the bodies are `…__ovl_<sig>`).
         let disp = if is_method {
             name.to_string()
         } else if self.namespaced {
@@ -187,13 +187,13 @@ impl Transpiler {
                     test = format!("{test} && !({})", tests[j]);
                 }
             }
-            let mangled = format!("{leaf}__ovl_{i}");
+            let mangled = &names[i];
             let target = if is_static {
                 format!("self::{mangled}")
             } else if is_method {
                 format!("$this->{mangled}")
             } else {
-                mangled
+                mangled.clone()
             };
             self.line(&format!("if ({test}) {{ return {target}(...$args); }}"));
         }

@@ -49,7 +49,8 @@ fn php_object(t: &Ty) -> bool {
 
 /// The members an optional or union parameter dispatches on (its inner type's members and `null`
 /// for an optional), or `None` when it dispatches as any value: a member is a type parameter, an
-/// intersection, a tuple, a fixed-length list or `Html`/`Attr` (`dispatch::param_kind`'s rule).
+/// intersection, a tuple, a fixed-length list, or `Html`/`Attr` (treated as opaque here on purpose:
+/// see [`native_accepts`]).
 /// `Some` only for an optional or a union.
 fn dispatch_members(t: &Ty) -> Option<Vec<Ty>> {
     if !matches!(t, Ty::Optional(_) | Ty::Union(_)) {
@@ -97,7 +98,7 @@ fn php_test_accepts(a: &Ty, h: &Ty) -> bool {
 /// Whether the transpiled test for `a` can pass a value of `h` that the engines' runtime kind for
 /// `a` refuses: a `decimal` parameter's `is_string` passes a `string`, a `List` parameter's
 /// `is_array` passes a `Map`, and a type parameter can hold the other string or array type.
-/// `Html` and `Attr` match no value at run time (HTML-OVERLOAD-NEVER-SELECTED).
+/// `Html` and `Attr` count as matching no value (see [`native_accepts`]).
 fn php_test_wider(a: &Ty, h: &Ty) -> bool {
     let members = dispatch_members(a);
     if matches!(h, Ty::Param(_)) {
@@ -115,6 +116,11 @@ fn php_test_wider(a: &Ty, h: &Ty) -> bool {
 fn native_accepts(a: &Ty, h: &Ty) -> bool {
     match a {
         Ty::Null => matches!(h, Ty::Null),
+        // Deliberately `false`, though the engines dispatch `Html`/`Attr` as strings since
+        // HTML-OVERLOAD-NEVER-SELECTED: counting them as refusing every string keeps each set where
+        // a sibling could hold a raw string (`string?`, `string | int`, `decimal`, a type parameter)
+        // `E-OVERLOAD-ERASE`, and that refusal is what keeps a raw string from ever reaching an
+        // `Html` overload. Pinned by `a_raw_string_never_reaches_an_html_or_attr_overload`.
         Ty::Html | Ty::Attr => false,
         Ty::List(_) => matches!(h, Ty::List(_) | Ty::FixedList(..)),
         Ty::Map(..) => matches!(h, Ty::Map(..)),

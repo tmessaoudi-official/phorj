@@ -310,3 +310,59 @@ fn identical_param_and_return_is_still_a_duplicate() {
         "{errs:?}"
     );
 }
+
+/// HTML-OVERLOAD-NEVER-SELECTED: `Html` and `Attr` dispatch as strings on every leg, which is sound
+/// only because a raw string can never reach one. These are the guards: every sibling that could hold
+/// a raw string at the same position is `E-OVERLOAD-ERASE`, and a raw `string` (or a `string | int`)
+/// argument selects no `Html` overload at check.
+#[test]
+fn a_raw_string_never_reaches_an_html_or_attr_overload() {
+    for (a, b) in [
+        ("Html", "string"),
+        ("Html", "string?"),
+        ("Html", "string | int"),
+        ("Html", "int | string | null"),
+        ("Html", "Html?"),
+        ("Html", "Attr"),
+        ("Html", "decimal"),
+        ("Html", "bytes"),
+        ("Attr", "string?"),
+        ("Attr", "string | bool"),
+        ("Html?", "string"),
+        ("Html?", "decimal"),
+        ("Html?", "bytes"),
+        ("Html | int", "decimal"),
+        ("Html | int", "string?"),
+        ("Html", "(int, string) | string"),
+    ] {
+        let errs = errors_of(&format!(
+            "import Core.Html; function k({a} x) -> int {{ return 1; }} function k({b} y) -> int {{ return 2; }}"
+        ));
+        assert!(
+            errs.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
+            "{a} beside {b} must be E-OVERLOAD-ERASE (a raw string would reach the `{a}` overload): {errs:?}"
+        );
+    }
+    for src in [
+        "import Core.Html; class G<T> { function m(Html h) -> int { return 1; } function m(T t) -> int { return 2; } }",
+        "import Core.Html; function g(Html h) -> int { return 1; } function g<T>(T t) -> int { return 2; }",
+    ] {
+        // A generic free function cannot be overloaded at all (`E-OVERLOAD-GENERIC`): refused too.
+        let errs = errors_of(src);
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e.code, Some("E-OVERLOAD-ERASE" | "E-OVERLOAD-GENERIC"))),
+            "a type parameter beside Html must be refused: {src}: {errs:?}"
+        );
+    }
+    for arg in ["\"<b>x</b>\"", "s", "u"] {
+        let errs = errors_of(&format!(
+            "import Core.Html; function page(Html h) -> int {{ return 1; }} function page(int n) -> int {{ return 2; }} \
+             function main() {{ string s = \"x\"; string | int u = 3; int r = page({arg}); }}"
+        ));
+        assert!(
+            errs.iter().any(|e| e.code == Some("E-OVERLOAD-NO-MATCH")),
+            "page({arg}) must select no overload: {errs:?}"
+        );
+    }
+}

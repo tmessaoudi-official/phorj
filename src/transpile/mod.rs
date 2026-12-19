@@ -42,6 +42,7 @@ mod names;
 mod native_gates;
 mod native_order;
 mod op_kind;
+mod overload_names;
 mod parent_calls;
 mod path_php;
 mod process_php;

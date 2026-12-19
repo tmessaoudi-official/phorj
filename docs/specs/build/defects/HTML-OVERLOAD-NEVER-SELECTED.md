@@ -1,6 +1,9 @@
 # HTML-OVERLOAD-NEVER-SELECTED
 
-> (P1 proposed; family: static overload resolution, DEC-219 RULED, build deferred)
+> (CLOSED 2026-12-19 by a point fix, not the static-resolution design below: `Html`/`Attr` dispatch as strings,
+> sound because `E-OVERLOAD-ERASE` refuses every set where a raw string could reach them. Acceptance 1 to 3 hold;
+> 4 is met by the dispatcher's `is_string`, not a direct call; 5's comments are rewritten. Ledger:
+> `docs/plans/DEFECTS-CLOSED.md`. DEC-219's static resolution stays a deferred optimisation.)
 >
 > Build spec, written and re-run on 2026-12-14 (package `checker`). The defect and its cause are proven by the
 > runs below; the fix is a design that has not been compiled. Order of work: `docs/plans/MASTER-PLAN.md`, section 2.
