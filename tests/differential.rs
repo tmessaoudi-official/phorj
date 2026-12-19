@@ -1605,6 +1605,38 @@ function main(): void {
     );
 }
 
+/// DEC-643: a `declare`d (foreign) function and static method take reordered named arguments too; the
+/// PHP leg runs them as written and passes them by slot. The foreign-static emit path once missed the
+/// written-order helper and failed `phg transpile` with an internal error.
+#[test]
+fn named_args_written_order_on_foreign_calls() {
+    let Some(php) = php_or_gate("named_args_written_order_on_foreign_calls") else {
+        return;
+    };
+    let src = with_pkg(
+        r#"import Core.Output;
+declare function intdiv(int a, int b): int;
+declare class DateTimeImmutable {
+    static function createFromFormat(string fmt, string datetime): DateTimeImmutable;
+    function format(string f): string;
+}
+function t(string s, int v): int { Output.printLine(s); return v; }
+function ts(string s, string v): string { Output.printLine(s); return v; }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  Output.printLine("{intdiv(b: t("b", 2), a: t("a", 9))}");
+  DateTimeImmutable d = DateTimeImmutable.createFromFormat(datetime: ts("dt", "2020-01-02"), fmt: ts("f", "Y-m-d"));
+  Output.printLine(d.format("Y"));
+}"#,
+    );
+    let php_src = cli::cmd_transpile(&src).expect("transpiles");
+    assert_eq!(
+        run_php(&php, &php_src, "named_args_foreign"),
+        "b\na\n4\ndt\nf\n2020\n",
+        "PHP leg for:\n{php_src}"
+    );
+}
+
 /// DEC-297 part 2: named arguments on a CONSTRUCTOR (`new Point(y: 9, x: 2)`) — reordered + defaults
 /// filled to positional before any backend, byte-identical interp ≡ VM≡php.
 #[test]

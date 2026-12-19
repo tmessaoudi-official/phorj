@@ -290,8 +290,8 @@ impl Transpiler {
                 if let Expr::Ident(cls, _) = &**object {
                     // M8.5: a static call on a foreign class → `\Name::method(…)` (global).
                     if !self.is_local(cls) && self.foreign_classes.contains(cls) {
-                        let a = self.emit_args(args)?;
-                        return Ok(format!("\\{cls}::{name}({a})"));
+                        let (binds, a) = self.emit_call_args(args)?;
+                        return Ok(native_order::wrap(&binds, format!("\\{cls}::{name}({a})")));
                     }
                     if !self.is_local(cls) && self.classes.contains(cls) {
                         let (binds, a) = self.emit_call_args(args)?;
