@@ -12,6 +12,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   leg by every call form, a subclass's override included. Defect HTML-OVERLOAD-NEVER-SELECTED closed.
 - A subclass that redeclared its parent's overload set in another order transpiled to PHP that PHP refused at the
   class declaration. Overload members are now named by their parameter types. Defect OVERLOAD-MEMBER-ORDER closed.
+- A `parent.m(…)` call into an overload set ran one fixed member on the VM and recursed without end in the
+  transpiled PHP; it now selects among the parent's members by the arguments on every leg. Defect
+  PARENT-OVERLOAD-CALL closed.
 
 ### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
 

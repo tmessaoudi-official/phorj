@@ -110,7 +110,7 @@ impl<'a> Compiler<'a> {
             Op::Call(idx) => 1 - self.arities[*idx] as isize,
             // Pops `argc` args, dispatches to one overload, pushes its single return value.
             Op::CallOverload(_, argc) => 1 - *argc as isize,
-            // Statics-B: like `CallOverload` but the compiler pushed a dummy receiver below the args,
+            // Statics-B / PARENT-OVERLOAD-CALL: like `CallOverload` but the compiler pushed a receiver (a dummy, or `this` for a parent call) below the args,
             // and the selected static body's arity pops it too — so this pops `argc + 1`, pushes 1.
             Op::CallStaticOverload(_, argc) => -(*argc as isize),
             Op::MakeEnum(idx) => 1 - self.enum_descs[*idx].arity as isize,

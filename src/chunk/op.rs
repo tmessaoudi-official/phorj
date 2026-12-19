@@ -200,12 +200,14 @@ pub enum Op {
     /// `ParamKind`s, same selector). A no-match/ambiguous selection is a clean runtime fault. The
     /// set index is bounds-checked in `validate` (its target indices are checked there too).
     CallOverload(usize, usize),
-    /// Call an *overloaded static* method `ClassName.m(args)` (Statics-B). Identical at runtime to
+    /// Call an *overloaded static* method `ClassName.m(args)` (Statics-B), or a `parent.m(args)` call
+    /// into an overload set (PARENT-OVERLOAD-CALL). Identical at runtime to
     /// [`Op::CallOverload`] — same operands (overload-set index, argument count), same selector
     /// (`dispatch::select_overload` over the top `argc` argument values) — but the compiler pushes a
-    /// dummy receiver into slot 0 *below* the args first (a static method's compiled frame reserves
-    /// slot 0 for `this`, which it never reads), so the selected body's `arity` (`1 + nparams`) pops
-    /// the dummy together with the args. The only reason this is a distinct op from `CallOverload` is
+    /// receiver into slot 0 *below* the args first: a dummy for a static method (whose frame
+    /// reserves slot 0 for `this` and never reads it), the current `this` for a parent call (the
+    /// selected parent member reads it). The selected body's `arity` (`1 + nparams`) pops it
+    /// together with the args. The only reason this is a distinct op from `CallOverload` is
     /// the compiler's `stack_effect`: this form pops one extra value (the dummy), so its net effect is
     /// `-argc`, not `1 - argc`. `validate` bounds-checks it exactly like `CallOverload`.
     CallStaticOverload(usize, usize),

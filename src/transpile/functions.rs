@@ -129,7 +129,12 @@ impl Transpiler {
         is_method: bool,
     ) -> Result<(), String> {
         let leaf = last_segment(name).to_string();
-        let names = super::overload_names::member_names(&leaf, ovls);
+        let owner = if is_method {
+            self.cur_class.clone()
+        } else {
+            None
+        };
+        let names = super::overload_names::member_names(&leaf, owner.as_deref(), ovls);
         for (f, mangled) in ovls.iter().zip(&names) {
             self.emit_function_named(f, is_method, Some(mangled))?;
         }
@@ -188,10 +193,12 @@ impl Transpiler {
                 }
             }
             let mangled = &names[i];
-            let target = if is_static {
+            // PARENT-OVERLOAD-CALL: a method dispatcher calls its OWN class's members through `self::`
+            // (non-virtual, `$this` kept). A subclass that redeclares the set has its own dispatcher,
+            // so a virtual call still reaches it; `parent::m()` lands in the parent's dispatcher and
+            // must run the parent's member, where `$this->m__ovl_…` re-entered the subclass's.
+            let target = if is_method {
                 format!("self::{mangled}")
-            } else if is_method {
-                format!("$this->{mangled}")
             } else {
                 mangled.clone()
             };

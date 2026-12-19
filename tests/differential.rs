@@ -3373,7 +3373,7 @@ fn mutation_reassign_agrees() {
 /// free call, a pipe, an instance call, a virtual call reaching a subclass's override and a static
 /// call. (Constructors are not overloadable, named arguments on an overload set are
 /// `E-NAMED-ARG-UNSUPPORTED`, UFCS does not reach an `Html` receiver; a `parent.m(…)` call into a set
-/// is PARENT-OVERLOAD-CALL, queued.) At run time an `Html` is a string, and `E-OVERLOAD-ERASE`
+/// is `a_parent_call_into_an_overload_set_selects_the_parents_member`.) At run time an `Html` is a string, and `E-OVERLOAD-ERASE`
 /// refuses every set where a sibling could hold a raw string, so the dispatchers test it as a string.
 #[test]
 fn an_html_overload_is_selected_by_every_call_form() {
@@ -3453,6 +3453,121 @@ function main(): void {
 }"#,
         "w-str\nw-int\nw-u\nw-b\n",
         "overload_member_order",
+    );
+}
+
+/// PARENT-OVERLOAD-CALL: `parent.m(…)` into an overload set selects among the parent's own members by
+/// the arguments, on every leg. The VM ran one fixed member of the set (`w+v-int` for a string) and
+/// PHP recursed: `V`'s dispatcher called `$this->show__ovl_…`, which `W` overrides.
+#[test]
+fn a_parent_call_into_an_overload_set_selects_the_parents_member() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+open class V {
+    open function show(string s): string { return "v-str"; }
+    open function show(int n): string { return "v-int"; }
+}
+open class W extends V {
+    open function show(string s): string { return "w+" + parent.show(s); }
+    open function show(int n): string { return "w+" + parent(V).show(n); }
+}
+class X extends W { }
+class Z extends W {
+    function show(string s): string { return "z+" + parent(V).show(s); }
+    function show(int n): string { return "z-int"; }
+}
+open class V2 extends V { }
+class Y extends V2 {
+    function show(string s): string { return "y+" + parent.show(s); }
+    function show(int n): string { return "y+" + parent.show(n); }
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine(new Z().show("d"));
+    Output.printLine(new Y().show("c"));
+    Output.printLine(new Y().show(3));
+    Output.printLine(new W().show("a"));
+    Output.printLine(new W().show(1));
+    V v = new X();
+    Output.printLine(v.show("b"));
+    Output.printLine(v.show(2));
+}"#,
+        "z+v-str\ny+v-str\ny+v-int\nw+v-str\nw+v-int\nw+v-str\nw+v-int\n",
+        "parent_overload_call",
+    );
+}
+
+/// PARENT-OVERLOAD-CALL under multiple inheritance: `parent(B).m(x)` reaches the second parent's set,
+/// which PHP emulates with a trait alias (`TB::m as __super_B_m`). The trait's dispatcher must call
+/// `B`'s own members, so each member's PHP name carries its declaring class. An abstract set keeps
+/// working through the subclass's dispatcher.
+#[test]
+fn a_named_parent_call_reaches_a_second_parents_overload_set() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+open class A { open function m(string s): string { return "a-str"; } open function m(int n): string { return "a-int"; } }
+open class B { open function m(string s): string { return "b-str"; } open function m(int n): string { return "b-int"; } }
+class C extends A, B {
+    function m(string s): string { return "c+" + parent(B).m(s) + "/" + parent(A).m(s); }
+    function m(int n): string { return "c+" + parent(B).m(n) + "/" + parent(A).m(n); }
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void { C c = new C(); Output.printLine(c.m("x")); Output.printLine(c.m(1)); }"#,
+        "c+b-str/a-str\nc+b-int/a-int\n",
+        "parent_overload_call_multi",
+    );
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+abstract class S {
+    abstract function m(string s): string;
+    abstract function m(int n): string;
+    function both(): string { return this.m("a") + "/" + this.m(1); }
+}
+class T extends S {
+    function m(string s): string { return "t-str"; }
+    function m(int n): string { return "t-int"; }
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    S s = new T();
+    Output.printLine(s.both());
+    Output.printLine(s.m("x"));
+}"#,
+        "t-str/t-int\nt-str\n",
+        "abstract_overload_set",
+    );
+}
+
+/// PARENT-OVERLOAD-CALL's one run-time fault: a parent call that two of the parent's overloads fit
+/// with neither more specific faults as ambiguous on every leg (the VM ran `f(Dog, Animal)`).
+#[test]
+fn an_ambiguous_parent_call_into_an_overload_set_faults_on_every_leg() {
+    let src = r#"import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+open class Animal { }
+class Dog extends Animal { }
+open class V {
+    open function f(Animal a, Dog d): string { return "ad"; }
+    open function f(Dog d, Animal a): string { return "da"; }
+}
+class W extends V {
+    function f(Animal a, Dog d): string { return parent.f(new Dog(), new Dog()); }
+    function f(Dog d, Animal a): string { return "w"; }
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void { Animal a = new Animal(); Output.printLine(new W().f(a, new Dog())); }"#;
+    agree_err_php(src);
+    let out = cmd_run(&with_pkg(src));
+    assert!(
+        format!("{out:?}").contains("ambiguous overloaded call to `f`"),
+        "the VM must fault as ambiguous: {out:?}"
     );
 }
 

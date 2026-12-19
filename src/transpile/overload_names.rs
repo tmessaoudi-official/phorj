@@ -1,16 +1,25 @@
-//! The PHP names of an overload set's members (OVERLOAD-MEMBER-ORDER): each member's body is emitted
-//! under `<leaf>__ovl_<signature>`, keyed by its parameter types, never by its position. A subclass
-//! that redeclares a parent's overloads in another order (or only some of them) then overrides each
-//! one by name, as on the native legs; a positional `__ovl_<i>` paired `W::show(int)` with
-//! `V::show(string)` and PHP refused the class.
+//! The PHP names of an overload set's members: each member's body is emitted under
+//! `<leaf>__ovl_<Owner>_<signature>`, keyed by its declaring class and its parameter types, never by
+//! its position. A subclass must redeclare a whole set (`E-OVERRIDE-SIG`) and gets its own
+//! dispatcher, so no member is ever overridden one by one: a name unique to its owner lets every
+//! dispatcher reach exactly its own class's members, through `parent::`, through the trait alias that
+//! emulates a second parent (`TB::m as __super_B_m`), or through a virtual call. A positional
+//! `__ovl_<i>` paired `W::show(int)` with `V::show(string)` and PHP refused the class
+//! (OVERLOAD-MEMBER-ORDER); a shared name let `parent::show` re-enter the subclass's member
+//! (PARENT-OVERLOAD-CALL).
 
 use crate::ast::{FunctionDecl, Type};
 
 /// The PHP names of a set's members, in `ovls` order. Two members whose types differ only where the
 /// slug does not look (a tuple's labels, a function type's `throws`) would share a name, which PHP
 /// refuses as a redeclaration: those, and only those, take their position as a suffix.
-pub(super) fn member_names(leaf: &str, ovls: &[&FunctionDecl]) -> Vec<String> {
-    let names: Vec<String> = ovls.iter().map(|f| ovl_member_name(leaf, f)).collect();
+/// `owner` is the declaring class or trait of a method set (`None` for free functions).
+pub(super) fn member_names(leaf: &str, owner: Option<&str>, ovls: &[&FunctionDecl]) -> Vec<String> {
+    let head = match owner {
+        Some(o) => format!("{leaf}__ovl_{}_", ident(o)),
+        None => format!("{leaf}__ovl_"),
+    };
+    let names: Vec<String> = ovls.iter().map(|f| ovl_member_name(&head, f)).collect();
     names
         .iter()
         .enumerate()
@@ -24,14 +33,17 @@ pub(super) fn member_names(leaf: &str, ovls: &[&FunctionDecl]) -> Vec<String> {
         .collect()
 }
 
-/// The PHP method or function name of overload `f` of the set named `leaf`.
-fn ovl_member_name(leaf: &str, f: &FunctionDecl) -> String {
+/// The PHP name of overload `f`: `head` (`<leaf>__ovl_` and the owner) and its signature.
+fn ovl_member_name(head: &str, f: &FunctionDecl) -> String {
     let sig: Vec<String> = f.params.iter().map(|p| slug(&p.ty)).collect();
-    if sig.is_empty() {
-        format!("{leaf}__ovl_")
-    } else {
-        format!("{leaf}__ovl_{}", sig.join("_C_"))
-    }
+    format!("{head}{}", sig.join("_C_"))
+}
+
+/// `name` spelled as a PHP identifier fragment.
+fn ident(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
 }
 
 /// A PHP-identifier spelling of `t` that two spellings of one type share (a union's or an
@@ -46,10 +58,7 @@ fn slug(t: &Type) -> String {
     };
     match t {
         Type::Named { name, args, .. } => {
-            let base: String = name
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-                .collect();
+            let base = ident(name);
             if args.is_empty() {
                 base
             } else {
@@ -96,12 +105,17 @@ mod tests {
              function f((a: int, b: string) t): int { return 3; } function f((c: int, d: string) t): int { return 4; }",
         );
         let refs: Vec<&FunctionDecl> = fs.iter().collect();
-        let names = member_names("f", &refs);
+        let names = member_names("f", None, &refs);
         assert_eq!(names[0], "f__ovl_any_L_int_C_string_R");
         assert_eq!(names[1], "f__ovl_bool");
         // A union names alike in either order.
         let g = decls("function f(string | int x): int { return 1; }");
-        assert_eq!(member_names("f", &[&g[0]])[0], names[0]);
+        assert_eq!(member_names("f", None, &[&g[0]])[0], names[0]);
+        // A method set carries its owner, so two classes' members never share a name.
+        assert_eq!(
+            member_names("f", Some("Acme.V"), &[&g[0]])[0],
+            "f__ovl_Acme_V_any_L_int_C_string_R"
+        );
         // The two tuples differ only in labels, which the slug ignores: positions keep them apart.
         assert_eq!(names[2], "f__ovl_tup_L_int_C_string_R_P2");
         assert_eq!(names[3], "f__ovl_tup_L_int_C_string_R_P3");

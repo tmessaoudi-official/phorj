@@ -12,7 +12,7 @@ impl Compiler<'_> {
         &self,
         ancestor: Option<&str>,
         method: &str,
-    ) -> Result<usize, String> {
+    ) -> Result<(String, usize), String> {
         let cur = self
             .cur_class
             .as_deref()
@@ -20,21 +20,21 @@ impl Compiler<'_> {
         let lookup = |class: &str| {
             self.methods
                 .get(&(class.to_string(), method.to_string()))
-                .copied()
+                .map(|&idx| (class.to_string(), idx))
         };
         let func = match ancestor {
             Some(a) => lookup(a),
             None => {
                 let parents = self.parent_parents.and_then(|p| p.get(cur));
-                let mut found: Vec<usize> = Vec::new();
+                let mut found: Vec<(String, usize)> = Vec::new();
                 for p in parents.map(Vec::as_slice).unwrap_or(&[]) {
-                    if let Some(idx) = lookup(p) {
-                        if !found.contains(&idx) {
-                            found.push(idx);
+                    if let Some(hit) = lookup(p) {
+                        if !found.iter().any(|(_, idx)| *idx == hit.1) {
+                            found.push(hit);
                         }
                     }
                 }
-                found.first().copied()
+                found.into_iter().next()
             }
         };
         func.ok_or_else(|| {
@@ -342,7 +342,7 @@ impl Compiler<'_> {
                 args,
                 span,
             } => {
-                let func = self.resolve_parent_target(ancestor.as_deref(), method)?;
+                let (owner, func) = self.resolve_parent_target(ancestor.as_deref(), method)?;
                 // Push the current receiver (`this`) as the call's slot 0, then the args.
                 let this_slot = self
                     .this_slot
@@ -351,7 +351,16 @@ impl Compiler<'_> {
                 for a in args {
                     self.expr(a)?;
                 }
-                self.emit(Op::CallParent(func, args.len()), span.line);
+                // PARENT-OVERLOAD-CALL: into an overload set, select among the parent's own members
+                // by the arguments (`this` stands in slot 0, as a static call's dummy does), never
+                // virtually and never one fixed member.
+                let set = self.method_overloads.get(&(owner, method.clone()));
+                match set {
+                    Some(&set_id) => {
+                        self.emit(Op::CallStaticOverload(set_id, args.len()), span.line)
+                    }
+                    None => self.emit(Op::CallParent(func, args.len()), span.line),
+                }
             }
             Expr::New(..) => {
                 unreachable!("Expr::New is unwrapped before compilation (checker::unwrap_new)")
