@@ -239,6 +239,8 @@ impl ClassTables {
                         ClassMember::Method(f) => {
                             methods.insert(f.name.clone());
                         }
+                        // Its initializer guard is the lowering's too (DEC-674 (a)).
+                        ClassMember::Field { name, .. } if crate::ast::is_hidden_field(name) => {}
                         // Instance fields only: a `static`/`const` member is class-level, a hook is
                         // virtual (no storage) — neither is an instance field.
                         ClassMember::Field {

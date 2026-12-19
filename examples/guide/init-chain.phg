@@ -4,11 +4,11 @@ import Core.Output;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
-// Field initializers down an inheritance chain (DEC-575, DEC-585, DEC-586). Constructing a subclass runs
+// Field initializers down an inheritance chain (DEC-575, DEC-585, DEC-674). Constructing a subclass runs
 // EVERY class's initializers, base-first, each class's traits then its own, in the constructor's prelude
 // (after promotion, before the body). A constructor that forwards with `parent.constructor(…)`
-// initializes its ancestors at that call instead. A diamond's shared base runs once per arm, like its
-// constructor. PHP has neither initializer expressions nor constructor chaining, so the transpiler emits
+// initializes its ancestors at that call instead. Each class's initializers run at most once per
+// construction: a diamond's shared base once, where it is first reached. PHP has neither initializer expressions nor constructor chaining, so the transpiler emits
 // one `protected __phorj_init_<Class>()` per class and a virtual `__phorj_inits()` that runs the chain.
 function note(string what, int value): int {
     Output.printLine("  init {what}");
@@ -77,7 +77,7 @@ function main(): void {
     // 10 20
     Output.printLine("diamond:");
     Diamond d = new Diamond();
-    // Root runs once per arm
+    // Root's initializers run once, where Left first reaches it (DEC-674)
     Output.printLine("{d.root} {d.left} {d.right}");
 }
 // 1 2 3

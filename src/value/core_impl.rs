@@ -156,14 +156,21 @@ impl Value {
                 // Same class ⇒ same shared `layout` ⇒ identical slot order, so compare slot-aligned.
                 // An unset slot (`None`) is equal only to another unset slot — byte-identical to the
                 // pre-S1b key-set comparison (a `None` slot was an absent HashMap key there).
+                // The lowering's initializer guard is not compared (DEC-674 (a)).
+                let names = a.layout.names();
                 let fa = a.fields.borrow();
                 let fb = b.fields.borrow();
                 fa.len() == fb.len()
-                    && fa.iter().zip(fb.iter()).all(|(x, y)| match (x, y) {
-                        (Some(xv), Some(yv)) => xv.eq_val_rec(yv, visited),
-                        (None, None) => true,
-                        _ => false,
-                    })
+                    && fa
+                        .iter()
+                        .zip(fb.iter())
+                        .zip(names.iter())
+                        .filter(|(_, n)| !crate::ast::is_hidden_field(n))
+                        .all(|((x, y), _)| match (x, y) {
+                            (Some(xv), Some(yv)) => xv.eq_val_rec(yv, visited),
+                            (None, None) => true,
+                            _ => false,
+                        })
             }
             (Null, Null) => true,
             // Functions are not comparable — the checker forbids `==`/`!=` on function

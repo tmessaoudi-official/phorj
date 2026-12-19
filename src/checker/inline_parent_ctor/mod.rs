@@ -21,6 +21,7 @@
 //! `ParentCall{method:"constructor"}`.
 
 mod forward;
+mod guard;
 pub(in crate::checker) mod snap;
 pub(in crate::checker) mod synth;
 
@@ -126,7 +127,7 @@ pub fn inline_parent_ctors(mut program: Program) -> Program {
         if let Item::Class(c) = item {
             for kind in [Kind::Promote, Kind::Init, Kind::Body] {
                 if let Some(f) = built.remove(&(kind, c.name.clone())) {
-                    c.members.extend([ClassMember::Method(f)]);
+                    c.members.extend(guard::with_guard(kind, f, &c.name));
                 }
             }
         }

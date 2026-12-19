@@ -1,6 +1,7 @@
 # DIAMOND-INIT-LOSES-WRITE
 
-> (P1 proposed; DEC-674 RULED (a) 2026-12-10, supersedes DEC-586)
+> (CLOSED 2026-12-19, built as DEC-674 RULED (a); `docs/plans/DEFECTS-CLOSED.md`. Two deviations: the guard field
+> is `protected`, not `private`, and the PHP leg sets the guards in `__phorj_inits()`, not through `field_initializers`.)
 >
 > Build spec, written and re-run on 2026-12-14 (package `checker`). The defect and its cause are proven by the
 > runs below; the fix is a design that has not been compiled. Order of work: `docs/plans/MASTER-PLAN.md`, section 2.

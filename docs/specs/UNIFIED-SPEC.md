@@ -737,7 +737,7 @@ field initializers run traits' first (forced: a trait initializer cannot name it
 EVERY class of the chain, base-first, in the constructor prelude (after promotion, before any body; DEC-575, built in
 plan row 4h, 2026-11-18). A constructor that forwards with `parent.constructor(…)` initializes its ancestors at the
 call instead (DEC-585), when it runs: a subclass's own constructor (or a trait's) replaces it, and then its
-ancestors are initialized in the prelude like any others (FORWARDER-NEVER-RUNS, 2026-12-07), and a diamond's shared base runs once per arm, like its constructor (DEC-586). The forward then
+ancestors are initialized in the prelude like any others (FORWARDER-NEVER-RUNS, 2026-12-07), and every class's initializers run at most once per construction, a diamond's shared base included (DEC-674 (a), which superseded DEC-586's once per arm; built 2026-12-19). Constructor bodies still run once per forward. The forward then
 runs the target's constructor plan body by body, each as its own call, as `new` runs it: its own parameters, locals and
 `return`, and `parent` inside it is that body's class's parent (PARENT-CTOR-AS-CALL, 2026-12-07). Single source:
 `ast::field_initializers` / `ast::init_chain_classes`; PHP: `__phorj_init_<Class>()` per class plus the virtual

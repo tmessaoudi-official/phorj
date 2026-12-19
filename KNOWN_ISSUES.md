@@ -252,14 +252,18 @@ Steps 7 and 8 got other shapes wrong on the way, all fixed in step 9: two direct
 initialized it twice (step 8), and forwards to different parents, or to two named ancestors of one chain, on exclusive
 branches left the other's fields unset (step 8; `34ea4558` got the single-chain shape right).
 
-What a constructor with several forwards means is a language question: PENDING DEC-613.
+What a constructor with several forwards means is ruled by DEC-674 (a) (DEC-613 follows it): each class's initializers
+run at most once per construction, so overlapping forwards now initialize once (built 2026-12-19). Its four shapes
+were probed then on every leg: all four now keep `A`'s body write and run `B`'s initializer
+once (pinned as `dec613_shape1..4` in `tests/differential.rs`). A forward on only some paths is a check error by
+DEC-697 (a) (ruled 2026-12-14, not yet built); until it lands, such constructors run with the rule above.
 
-A related question, no defect: a diamond base reached only through a named forward is initialized once, where normal
-construction initializes it once per arm (DEC-586). With `open class Z { int z = mark("z"); }`, `A extends Z`,
+A related question, settled by DEC-674 (a) (built 2026-12-19): a diamond base reached only through a named forward is
+initialized once, and normal construction now initializes it once too (it was once per arm under DEC-586). With `open class Z { int z = mark("z"); }`, `A extends Z`,
 `B extends Z`, `C extends A, B { constructor() { … } }` and `class D extends C { constructor() {
-parent(B).constructor(5); } }`, `new C()` prints `init z` twice and `new D()` once, on every leg [Verified: release
-`phg` with step 9, PHP 8.6, 2026-12-07]. `pcc_named_ancestor_in_a_diamond_initializes_each_class_once` pins once:
-PENDING DEC-614.
+parent(B).constructor(5); } }`, `new C()` printed `init z` twice and `new D()` once on every leg [Verified: release `phg` with step 9, PHP 8.6,
+2026-12-07]; both print it once since DEC-674 (a) was built. `pcc_named_ancestor_in_a_diamond_initializes_each_class_once`
+pins once (DEC-614, ruled by DEC-674 (a)).
 
 ## TRACE-FRAME-NAMES — three stack-trace frame-name forms differ between the native legs (found 2026-10-26)
 

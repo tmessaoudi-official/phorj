@@ -1,4 +1,4 @@
-//! PHP leg of the initializer chain (DEC-575, DEC-585, DEC-586; plan
+//! PHP leg of the initializer chain (DEC-575, DEC-585, DEC-674; plan
 //! `docs/plans/2026-11-18-init-chain.plan.md`). PHP has no field-initializer expressions and never
 //! chains constructors, so:
 //! - each class with initializers of its own (its traits' then its own) emits `protected function
@@ -25,6 +25,8 @@ pub(super) struct InitChain {
     /// Classes whose constructor plan is empty (`ast::ctor_plan`): only they synthesize a zero-arg
     /// `__construct`; any other class inherits or declares one that takes arguments.
     plan_empty: HashSet<String>,
+    /// Per class: the initializer guards its prelude sets first (DEC-674 (a), `ast::ctor_guard_inits`).
+    guards: HashMap<String, Vec<(String, bool)>>,
 }
 
 /// The PHP method holding `class`'s own initializers (a qualified name keeps two packages apart).
@@ -84,6 +86,10 @@ impl Transpiler {
                         })
                         .collect();
                     self.init_chain.calls.insert(c.name.clone(), calls);
+                    let guards = crate::ast::ctor_guard_inits(program, &c.name);
+                    if !guards.is_empty() {
+                        self.init_chain.guards.insert(c.name.clone(), guards);
+                    }
                 }
                 Item::Trait(t) => {
                     members.push(t.name.clone());
@@ -162,12 +168,21 @@ impl Transpiler {
             .get(class)
             .cloned()
             .unwrap_or_default();
-        if calls.is_empty() {
+        let guards = self
+            .init_chain
+            .guards
+            .get(class)
+            .cloned()
+            .unwrap_or_default();
+        if calls.is_empty() && guards.is_empty() {
             self.line("protected function __phorj_inits(): void {}");
             return;
         }
         self.line("protected function __phorj_inits(): void {");
         self.indent += 1;
+        for (g, v) in &guards {
+            self.line(&format!("$this->{g} = {v};"));
+        }
         for k in &calls {
             self.line(&format!("$this->{}();", init_method(k)));
         }

@@ -19,7 +19,7 @@ pub(in crate::checker) struct ClassSnap {
     pub(in crate::checker) field_inits: Vec<(String, Expr)>,
     /// Whose initializer sets a forwarding call into this class runs, in order: `ast::init_chain_classes`
     /// (its chain, base-first, stopping at a class whose own constructor forwards; DEC-575, DEC-585,
-    /// DEC-586). Each set runs in its own class's scope (`__phorj_ctorinit_<Class>`).
+    /// DEC-674: a diamond-shared base once). Each set runs in its own class's scope (`__phorj_ctorinit_<Class>`).
     pub(in crate::checker) init_chain: Vec<String>,
 }
 

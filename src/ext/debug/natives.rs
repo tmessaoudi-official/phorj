@@ -87,6 +87,9 @@ pub(super) fn render(v: &Value, indent: usize, seen: &mut Vec<usize>) -> String 
             seen.push(addr);
             let mut parts = Vec::new();
             for name in inst.layout.names() {
+                if crate::ast::is_hidden_field(name) {
+                    continue; // the lowering's initializer guard (DEC-674 (a))
+                }
                 let field = match inst.get_field(name) {
                     Some(fv) => render(&fv, indent + 1, seen),
                     None => "<unset>".into(),

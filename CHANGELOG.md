@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
+
+- With multiple inheritance, a base reached through two parents ran its field initializers once per parent, and
+  when both parents forwarded to its constructor the second run reset what the first parent's constructor wrote
+  (`count=10` instead of `count=11`). Each class's initializers now run at most once per construction, where they
+  are first reached; constructor bodies still run once per forward. This changes documented behaviour: a diamond's
+  shared base used to initialize once per arm, and a constructor that forwards twice to one parent used to run that
+  parent's initializers twice. Defect DIAMOND-INIT-LOSES-WRITE closed.
+
 ### Fixed — a compound assignment evaluates its place once (DEC-643)
 
 - `a[next()] += 1`, `a[next()]++` and `make().count += 5` now run `next()` / `make()` once, as in PHP; every leg ran

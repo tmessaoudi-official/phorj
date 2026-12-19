@@ -89,7 +89,12 @@ fn render_into(value: &Value, caps: &RenderCaps, depth: usize, out: &mut String)
             out.push(' ');
             let names = inst.layout.names();
             let fields = inst.fields.borrow();
-            push_seq(out, '{', '}', names.len(), caps, depth, |i, out| {
+            // The lowering's initializer guard is not the program's (DEC-674 (a)).
+            let shown: Vec<usize> = (0..names.len())
+                .filter(|&i| !crate::ast::is_hidden_field(&names[i]))
+                .collect();
+            push_seq(out, '{', '}', shown.len(), caps, depth, |k, out| {
+                let i = shown[k];
                 out.push_str(&names[i]);
                 out.push_str(": ");
                 match &fields[i] {
@@ -214,6 +219,14 @@ mod tests {
             inst.set_field(n, v.clone());
         }
         Value::Instance(Rc::new(inst))
+    }
+
+    /// The lowering's initializer guard (DEC-674 (a)) is not the program's: the inspector skips it.
+    #[test]
+    fn the_initializer_guard_is_not_rendered() {
+        let guard = crate::ast::ctor_guard_field("A");
+        let v = instance("B", &[(&guard, Value::Bool(true)), ("x", Value::Int(1))]);
+        assert_eq!(render(&v), "B {x: 1}");
     }
 
     #[test]

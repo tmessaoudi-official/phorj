@@ -12425,7 +12425,7 @@ fn static_owner_order_trait_first_inits_and_a_protected_multi_parent_static() {
     }
 }
 
-/// Defect INIT-CHAIN (P0), DEC-575 refined by DEC-585 and DEC-586 (plan
+/// Defect INIT-CHAIN (P0), DEC-575 refined by DEC-585 and DEC-586, then DEC-674 (a) (plan
 /// `docs/plans/2026-11-18-init-chain.plan.md`): every class's field initializers run on construction, base-first,
 /// in the prelude of a constructor that does not forward; a `parent.constructor(…)` statement runs the forwarded
 /// ancestors' initializers at the call; a diamond's shared base runs once per arm. Before the fix the first group
@@ -12478,8 +12478,8 @@ fn init_chain_runs_every_class_initializers() {
             "open class Base { int b = k(\"base\", 1); } open class L extends Base { int l = k(\"l\", 2); } \
              open class R extends Base { int r = k(\"r\", 3); } class D extends L, R {} \
              #[Entry(kind: EntryKind.Cli)] function main(): void { D d = new D(); Output.printLine(\"{d.b} {d.l} {d.r}\"); }",
-            "base\nl\nbase\nr\n1 2 3\n",
-            "initchain_diamond_per_arm",
+            "base\nl\nr\n1 2 3\n",
+            "initchain_diamond_once_first_reach",
         ),
         (
             "open class A { int a = k(\"A.init\", 1); constructor() { Output.printLine(\"A.body\"); } } \
@@ -12514,7 +12514,113 @@ fn init_chain_runs_every_class_initializers() {
     ]);
 }
 
-/// DEC-585 / DEC-586: shapes that already agree on every leg and must not change (regression pins).
+/// DEC-674 (a): a class's field initializers run at most once per construction, on first reach, even
+/// when two arms of a diamond both forward to the shared base (DIAMOND-INIT-LOSES-WRITE). Constructor
+/// bodies still run once per forward.
+#[test]
+fn a_diamond_base_initializes_once_when_both_arms_forward() {
+    run_init_chain_cases(&[(
+        "open class Base { mutable int count = 0; constructor() { Output.printLine(\"Base.body\"); } } \
+         open class L extends Base { constructor() { parent.constructor(); this.count = this.count + 1; } } \
+         open class R extends Base { constructor() { parent.constructor(); this.count = this.count + 10; } } \
+         class D extends L, R { } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { D d = new D(); Output.printLine(\"count={d.count}\"); }",
+        "Base.body\nBase.body\ncount=11\n",
+        "initchain_diamond_forward_once",
+    ),
+    // One arm forwards, the other does not: the prelude initializes Base through `R`, so its guard
+    // starts `true` and `L`'s forward skips the initializers (`base` once), in both `extends` orders.
+    (
+        "open class Base { mutable int count = k(\"base\", 0); constructor() {} } \
+         open class L extends Base { constructor() { parent.constructor(); this.count = this.count + 1; } } \
+         open class R extends Base { } \
+         class D extends L, R { } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { D d = new D(); Output.printLine(\"count={d.count}\"); }",
+        "base\ncount=1\n",
+        "initchain_diamond_mixed_arms_lr",
+    ),
+    (
+        "open class Base { mutable int count = k(\"base\", 0); constructor() {} } \
+         open class L extends Base { constructor() { parent.constructor(); this.count = this.count + 1; } } \
+         open class R extends Base { } \
+         class D extends R, L { } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { D d = new D(); Output.printLine(\"count={d.count}\"); }",
+        "base\ncount=1\n",
+        "initchain_diamond_mixed_arms_rl",
+    ),
+    // DEC-613's shape 1 as the register writes it: overlapping direct forwards keep `A`'s body write
+    // (`a=5` before DEC-674 (a)).
+    (
+        "open class A { mutable int a = 5; constructor(int x) { this.a = x; } } \
+         open class B extends A { int b = k(\"b\", 0); constructor() { Output.printLine(\"B.body\"); } } \
+         class C extends B { constructor() { parent(A).constructor(1); parent.constructor(); } } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(); Output.printLine(\"a={c.a}\"); }",
+        "b\nB.body\na=1\n",
+        "dec613_shape1",
+    ),
+    // DEC-613's shapes 2 to 4, ruled by DEC-674 (a): `b` initialized once and `A`'s body write kept.
+    // Each forwards on only some paths, which DEC-697 (a) (ruled 2026-12-14, not yet built) makes a check
+    // error: when it lands these three move to its refusal tests.
+    (
+        "open class A { mutable int a = 5; constructor(int x) { this.a = x; } } open class B { mutable int bb = k(\"b\", 0); constructor(int y) { this.bb = y; } } \
+         class C extends A, B { constructor(bool f) { if (f) { parent(A).constructor(1); parent(B).constructor(2); } } } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(true); Output.printLine(\"a={c.a}\"); }",
+        "b\na=1\n",
+        "dec613_shape2",
+    ),
+    // DEC-613's shapes, ruled by DEC-674 (a): `b` initialized once and `A`'s body write kept.
+    (
+        "open class A { mutable int a = 5; constructor(int x) { this.a = x; } } open class B { mutable int bb = k(\"b\", 0); constructor(int y) { this.bb = y; } } \
+         class C extends A, B { constructor(bool f) { if (f) { parent(A).constructor(1); } parent(B).constructor(2); } } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(true); Output.printLine(\"a={c.a}\"); }",
+        "b\na=1\n",
+        "dec613_shape3",
+    ),
+    // DEC-613's shapes, ruled by DEC-674 (a): `b` initialized once and `A`'s body write kept.
+    (
+        "open class A { mutable int a = 5; constructor(int x) { this.a = x; } } open class B { mutable int bb = k(\"b\", 0); constructor(int y) { this.bb = y; } } \
+         class C extends A, B { constructor(bool f) { parent(A).constructor(1); if (f) { parent(B).constructor(2); } } } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(true); Output.printLine(\"a={c.a}\"); }",
+        "b\na=1\n",
+        "dec613_shape4",
+    )]);
+}
+
+/// DEC-674 (a): the hidden initializer guard of a forwarded-to class is invisible to a program —
+/// reflection, `Debug.dump`, `==` and list search see only declared fields. `a` forwards (guard set),
+/// `b` does not and sets the field itself (guard unset), so the two differ only in the guard. The
+/// conditional forward is the only way to give one class two guard states; DEC-697 (a) (ruled
+/// 2026-12-14, not yet built) refuses it, and with it this whole case can no longer arise.
+#[test]
+fn the_initializer_guard_is_invisible() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Reflection;
+import Core.String;
+import Core.List;
+import Core.DebugModule;
+import Core.DebugModule.Debug;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+open class A { mutable int x = 1; constructor() {} }
+class B extends A {
+    constructor(bool forward) { if (forward) { parent.constructor(); } else { this.x = 1; } }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    B a = new B(true);
+    B b = new B(false);
+    Output.printLine("fields={String.join(Reflection.fields(a), ",")}");
+    Output.printLine("equal={a == b}");
+    Output.printLine("dump={Debug.dump(a).text()}");
+    List<B> xs = [b];
+    Output.printLine("contains={List.contains(xs, a)} index={List.indexOf(xs, a) ?? -1} lists={[b] == [a]}");
+}"#,
+        "fields=x\nequal=true\nB { x: 1 }\ndump=B { x: 1 }\ncontains=true index=0 lists=true\n",
+        "ctor_guard_invisible",
+    );
+}
+
+/// DEC-585 / DEC-586, DEC-674: forwarding and diamond shapes on every leg (regression pins).
 #[test]
 fn init_chain_keeps_the_forwarding_and_diamond_shapes() {
     run_init_chain_cases(&[
@@ -12536,8 +12642,8 @@ fn init_chain_keeps_the_forwarding_and_diamond_shapes() {
             "open class Base { int b = k(\"base\", 1); } open class L extends Base {} open class R extends Base {} \
              class D extends L, R {} \
              #[Entry(kind: EntryKind.Cli)] function main(): void { D d = new D(); Output.printLine(\"{d.b}\"); }",
-            "base\nbase\n1\n",
-            "initchain_keep_diamond_twice",
+            "base\n1\n",
+            "initchain_keep_diamond_once",
         ),
         (
             "open class A { int x = k(\"A.init\", 1); constructor() { Output.printLine(\"A.body\"); } } \
@@ -12551,7 +12657,7 @@ fn init_chain_keeps_the_forwarding_and_diamond_shapes() {
             "open class A { int x = k(\"A.init\", 1); constructor() { Output.printLine(\"A.body\"); } } \
              class B extends A { int y = k(\"B.init\", 2); constructor() { parent.constructor(); parent.constructor(); } } \
              #[Entry(kind: EntryKind.Cli)] function main(): void { B b = new B(); Output.printLine(\"{b.y}\"); }",
-            "B.init\nA.init\nA.body\nA.init\nA.body\n2\n",
+            "B.init\nA.init\nA.body\nA.body\n2\n",
             "initchain_keep_double_forward",
         ),
         (

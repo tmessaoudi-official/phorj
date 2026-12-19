@@ -56,7 +56,8 @@ const HELPER: &str = r#"function __phorj_eq($a, $b) {
             $pair = spl_object_id($a) . ':' . spl_object_id($b);
             if (isset($seen[$pair])) { return true; }
             $seen[$pair] = true;
-            return __phorj_eq((array)$a, (array)$b);
+            $own = fn($k) => !str_contains((string)$k, '__phorj_ctorinited_');
+            return __phorj_eq(array_filter((array)$a, $own, ARRAY_FILTER_USE_KEY), array_filter((array)$b, $own, ARRAY_FILTER_USE_KEY));
         }
         return $a === $b;
     } finally {
@@ -169,5 +170,15 @@ impl Transpiler {
                 format!("{bang}{bs}__phorj_eq({l}, {r})")
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The helper skips the lowering's initializer guard by its prefix (DEC-674 (a)): the literal in
+    /// the PHP text must stay `ast::CTOR_GUARD_PREFIX`.
+    #[test]
+    fn the_eq_helper_skips_the_initializer_guard() {
+        assert!(super::HELPER.contains(&format!("'{}'", crate::ast::CTOR_GUARD_PREFIX)));
     }
 }

@@ -111,7 +111,7 @@ own; PHP via a `protected function __phorj_init_<Class>()` per class. Queued as 
 ruled that day). `ast::field_initializers` now walks the whole chain base-first, each class's traits then its own,
 stopping at a class whose own constructor forwards (`ClassDecl::ctor_forwards`, set by the inliner before it splices
 the call away); a `parent.constructor(…)` call runs the target's chain at the call, as before, plus any class between
-a named ancestor and the caller; a diamond's shared base runs once per arm. The inliner counts a composed trait
+a named ancestor and the caller; a diamond's shared base ran once per arm (DEC-586; since 2026-12-19 once per construction, DEC-674 (a)). The inliner counts a composed trait
 constructor as its class's. The PHP leg emits `protected __phorj_init_<Class>()` per class and a virtual
 `__phorj_inits()` per class of an initializing hierarchy, called from every constructor prelude, so an inherited
 constructor runs the subclass's chain in the native order and a `private` field is set in its own class's scope; the
