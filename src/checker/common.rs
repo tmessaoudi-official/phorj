@@ -217,6 +217,7 @@ pub(super) fn ty_has_error(ty: &Ty) -> bool {
         | Ty::Empty
         | Ty::Never
         | Ty::Null
+        | Ty::Unknown
         | Ty::Param(_) => false,
     }
 }

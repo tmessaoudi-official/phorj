@@ -3202,9 +3202,10 @@ type argument (`instanceof Box<int>` ≡ `instanceof Box`). These refinements ar
   (since 2026-12-10). A type pattern (`Box b =>`), `instanceof Box` and `x as Box` over `Box<int> | Other`
   give `Box<int>`, so `b.v + 1` is an `int` sum on every leg and over `Box<string> | Other` it is refused at
   check. When the static type does not name the arguments (`Shape s` narrowed to `Bag`, two different
-  `Box<…>` members, a member some subclass of `Box` could also be), the members stay erased and every check
-  accepts them: a wrong assumption about the payload is then a disagreement between the legs (the VM refuses
-  the program, the tree-walker faults, PHP coerces). What those members should be is PENDING as DEC-667.
+  `Box<…>` members, a member some subclass of `Box` could also be), the members are of unknown type since
+  2026-12-19 (DEC-667 (a)): a use that needs the type is refused, binding with `var` and comparing two of them
+  are allowed. Until `Any` (DEC-335) gives a checked `as` way in, such a member cannot be used as a number or
+  printed (printing is PENDING DEC-773: the legs disagree on a list or a `#[ToString]` payload).
 - **A subclass of a generic class cannot fix its type arguments.** `class IntBox extends Box<int>` is a
   parse error, and `class IntBox extends Box` keeps `T` unbound, so `parent.constructor(7)` is refused
   (`argument 1 expects `T``). Extend a non-generic class, or hold a `Box<int>` in a field. A refusal, so a

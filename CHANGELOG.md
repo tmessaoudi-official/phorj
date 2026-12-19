@@ -23,6 +23,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - Changed: a constructor that forwards with `parent.constructor(…)` must reach it on every path that returns
   (`E-PARENT-CTOR-PATH`); a skipped forward left the parent's fields unset. Defect
   CONDITIONAL-FORWARD-LEAVES-ANCESTOR-UNSET closed.
+- Changed: after a type test names a generic class whose type arguments the value's type does not give
+  (`s instanceof Bag` on a `Shape`), the class's generic members are of unknown type: using one as a number,
+  string or typed argument is refused; binding it with `var` and comparing two of them are allowed. Defect
+  GENERIC-NARROW-ERASED-ARGS-UNCHECKED closed.
 
 ### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
 

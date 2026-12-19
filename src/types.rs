@@ -61,8 +61,7 @@ pub enum Ty {
     List(Box<Ty>),
     /// `[T; N]` — a fixed-length list (Phase 1 types slice): a `List<T>` carrying a compile-time
     /// length `N`. Invariant in both `T` and `N` (`from == to`), assignable *to* `List<T>` (a fixed
-    /// list is a list) but not the reverse. Erased to `List` for the backends — runtime rep is a
-    /// plain list.
+    /// list is a list) but not the reverse. Erased to `List` for the backends (a plain list at run time).
     FixedList(Box<Ty>, usize),
     Map(Box<Ty>, Box<Ty>),
     Set(Box<Ty>),
@@ -98,13 +97,13 @@ pub enum Ty {
     /// union. **Normalized** like a union (flatten/dedupe/canonical-sort by `Display`), so `A & B` and
     /// `B & A` are the *same* `Ty` and assignability is order-independent. A collapse to one member *is*
     /// that member (built via [`Ty::intersection_of`]). Members are interfaces plus at most one class
-    /// (the checker enforces the kind rule). Erased to PHP 8.1 `A&B`; the backends never see an
-    /// intersection as a runtime *value* shape (a value is always a concrete instance) — the annotation
-    /// gates only the checker and the PHP signature, and member access searches every member.
+    /// (the checker enforces the kind rule). Erased to PHP 8.1 `A&B`; never a runtime *value* shape (a
+    /// value is a concrete instance): it gates the checker and the PHP signature; member access searches all.
     Intersection(Vec<Ty>),
-    /// Poison type: a failed sub-expression yields this. Assignable both ways so a
-    /// single error does not cascade into many.
+    /// Poison type: a failed sub-expression yields this. Assignable both ways (no error cascade).
     Error,
+    /// A type argument a narrowing could not recover (DEC-667 (a), `checker::generic_narrow`); no wildcard.
+    Unknown,
     /// A function type: `(int, string) -> bool [throws E]`. Params/ret are exact-match (A6); the third
     /// field is the declared checked-exception set (DEC-222, empty for a non-throwing function). Throws
     /// is **covariant in the "fewer" direction**: a function throwing fewer/no exceptions is
@@ -351,6 +350,7 @@ impl fmt::Display for Ty {
                 write!(f, "{m}")
             }
             Ty::Error => write!(f, "<error>"),
+            Ty::Unknown => write!(f, "unknown"),
             Ty::Function(params, ret, throws) => {
                 let ps = params
                     .iter()

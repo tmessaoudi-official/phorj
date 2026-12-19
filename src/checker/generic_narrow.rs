@@ -5,7 +5,9 @@
 //! list: `Box<string> | Other` and `Box<string>?` narrow to `Box<string>`. Any member that could hold
 //! a `Box` of other arguments (a second `Box<…>`, a subclass of `Box`, an interface or class that
 //! some subclass of `Box` also is, a type parameter, an erased type) keeps them erased to the poison
-//! type, as before; what that should become instead is DEC-667 (PENDING).
+//! `Ty::Unknown` (DEC-667 (a), built 2026-12-19): a use that needs the type is refused, and binding
+//! it with `var` or comparing two such values stays allowed. Printing it is refused too, PENDING DEC-773
+//! (the legs disagree on a list or a `#[ToString]` object).
 
 use super::*;
 
@@ -25,7 +27,7 @@ impl Checker {
         self.collect_args(type_name, arity, from, &mut found);
         let args = match found.args.split_first() {
             Some((first, rest)) if !found.erase && rest.iter().all(|a| a == first) => first.clone(),
-            _ => vec![Ty::Error; arity],
+            _ => vec![Ty::Unknown; arity],
         };
         Ty::Named(type_name.to_string(), args)
     }

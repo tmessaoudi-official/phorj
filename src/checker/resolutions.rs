@@ -166,7 +166,7 @@ impl Checker {
 fn writable_type_arg(t: &Ty) -> bool {
     match t {
         Ty::Int | Ty::Float | Ty::Decimal | Ty::Bool | Ty::String | Ty::Bytes => true,
-        Ty::Param(_) | Ty::Error => true,
+        Ty::Param(_) | Ty::Error | Ty::Unknown => true,
         Ty::Named(_, args) => args.iter().all(writable_type_arg),
         Ty::List(e) | Ty::Set(e) | Ty::Optional(e) => writable_type_arg(e),
         Ty::Map(k, v) => writable_type_arg(k) && writable_type_arg(v),

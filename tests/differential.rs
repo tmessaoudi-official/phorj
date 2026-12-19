@@ -3571,6 +3571,26 @@ function main(): void { Animal a = new Animal(); Output.printLine(new W().f(a, n
     );
 }
 
+/// DEC-667 (a): a generic member read through a narrowing that cannot recover the type arguments is of
+/// unknown type; the uses still allowed (binding it with `var`, comparing two unknown values) agree on
+/// every leg whatever the payload holds.
+#[test]
+fn an_unknown_generic_member_compares_alike_on_every_leg() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+interface Shape {}
+open class Bag<T> implements Shape { constructor(public T v) {} }
+class P { }
+function show(Shape s): void { if (s instanceof Bag) { var w = s.v; bool same = w == s.v; Output.printLine("same={same}"); } }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void { show(new Bag(7)); show(new Bag([1, 2])); show(new Bag(new P())); show(new Bag("s")); }"#,
+        "same=true\nsame=true\nsame=true\nsame=true\n",
+        "unknown_generic_member",
+    );
+}
+
 #[test]
 fn a_compound_assignment_evaluates_its_place_once() {
     agree_out_php(
