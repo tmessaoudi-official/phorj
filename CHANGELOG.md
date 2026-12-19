@@ -27,6 +27,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   (`s instanceof Bag` on a `Shape`), the class's generic members are of unknown type: using one as a number,
   string or typed argument is refused; binding it with `var` and comparing two of them are allowed. Defect
   GENERIC-NARROW-ERASED-ARGS-UNCHECKED closed.
+- A call through an interface of a method no class declares no longer stops the VM's compile step. Defect
+  VM-BOUND-CALL-NO-IMPLEMENTOR closed.
 
 ### Changed — a class's field initializers run once per construction (DEC-674; a behaviour change)
 

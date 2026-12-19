@@ -3591,6 +3591,33 @@ function main(): void { show(new Bag(7)); show(new Bag([1, 2])); show(new Bag(ne
     );
 }
 
+/// VM-BOUND-CALL-NO-IMPLEMENTOR: a call of an interface (or trait) method whose name no class declares
+/// failed the VM's compile step (`unknown field `name``) though the call is never reached; the name
+/// pool held only names classes declare. Every leg now prints `start`.
+#[test]
+fn an_interface_method_nobody_implements_still_compiles() {
+    let head = "import Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\n\
+                interface Named { function name(): string; }\n";
+    let main =
+        "#[Entry(kind: EntryKind.Cli)]\nfunction main(): void { Output.printLine(\"start\"); }";
+    for (body, tag) in [
+        (
+            "class Box<T: Named> { constructor(public T v) {} function label(): string { return this.v.name(); } }\n",
+            "bound_call_no_implementor",
+        ),
+        (
+            "function show(Named n): string { return n.name(); }\n",
+            "interface_call_no_implementor",
+        ),
+        (
+            "trait Greets { abstract function hello(): string; function twice(): string { return this.hello() + this.hello(); } }\n",
+            "trait_call_no_user",
+        ),
+    ] {
+        agree_out_php(&format!("{head}{body}{main}"), "start\n", tag);
+    }
+}
+
 #[test]
 fn a_compound_assignment_evaluates_its_place_once() {
     agree_out_php(

@@ -60,6 +60,9 @@ pub(super) fn compile_program_with(
         })
         .collect();
     let mut class_decls: Vec<&ClassDecl> = Vec::new();
+    // VM-BOUND-CALL-NO-IMPLEMENTOR: an interface's method names, interned after the classes' so a
+    // call through the interface compiles even when no class declares the method.
+    let mut interface_methods: Vec<&str> = Vec::new();
     for it in &program.items {
         match it {
             Item::Function(f) => {
@@ -114,8 +117,11 @@ pub(super) fn compile_program_with(
                 }
             }
             Item::Class(c) => class_decls.push(c),
-            // Interfaces emit no bytecode; they feed only the `class_implements` table built below.
-            Item::Interface(_) => {}
+            // Interfaces emit no bytecode; they feed the `class_implements` table built below and
+            // the name pool (their method names).
+            Item::Interface(i) => {
+                interface_methods.extend(i.methods.iter().map(|m| m.name.as_str()))
+            }
             // M-RT S8: traits are handled via `trait_synths` (appended to `class_decls` below).
             Item::Trait(_) => {}
             Item::Import { .. } => {}
@@ -281,6 +287,9 @@ pub(super) fn compile_program_with(
         });
         class_field_ctys.insert(c.name.clone(), tags);
         class_mutable_fields.insert(c.name.clone(), muts);
+    }
+    for name in interface_methods {
+        intern(name, &mut names);
     }
     // `intern`'s unique borrow of `names_index` ends at its last call above (NLL), so the
     // immutable `&names_index` borrows below are free.

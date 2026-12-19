@@ -1,6 +1,6 @@
 # VM-BOUND-CALL-NO-IMPLEMENTOR
 
-> (P1 proposed; no DEC)
+> (P1 proposed; no DEC) **CLOSED 2026-12-19** as specified (interface names interned; traits already reached the pool).
 >
 > Build spec, written and re-run on 2026-12-14 (package `checker`). The defect and its cause are proven by the
 > runs below; the fix is a design that has not been compiled. Order of work: `docs/plans/MASTER-PLAN.md`, section 2.

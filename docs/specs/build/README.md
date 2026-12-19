@@ -66,7 +66,7 @@ Each prints its output and exit code; an entry's "Output" section shows what the
 | [`PROJECT-FN-OVERLOAD-DUP-DEF`](defects/PROJECT-FN-OVERLOAD-DUP-DEF.md) | (P1 proposed; DEC-670 RULED (a) 2026-12-10) | - |
 | [`TEXT-ONE-INDEX-SPACE`](defects/TEXT-ONE-INDEX-SPACE.md) | (P1 proposed; DEC-677 RULED (a) 2026-12-10, supersedes DEC-616 and DEC-256's 2026-07-17 amendment) | - |
 | [`TRAIT-CTOR-VISIBILITY-DROPPED`](defects/TRAIT-CTOR-VISIBILITY-DROPPED.md) | (P1 proposed; no DEC: an existing rule not enforced) | - |
-| [`VM-BOUND-CALL-NO-IMPLEMENTOR`](defects/VM-BOUND-CALL-NO-IMPLEMENTOR.md) | (P1 proposed; no DEC) | - |
+| [`VM-BOUND-CALL-NO-IMPLEMENTOR`](defects/VM-BOUND-CALL-NO-IMPLEMENTOR.md) | CLOSED 2026-12-19 | done |
 
 Not landed from that package: `LIFT-COMPOUND-TARGET-TWICE` (its lift run was not compared a second time; build it
 after `COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE`, whose entry describes the same rewrite) and three rows that wait on a
