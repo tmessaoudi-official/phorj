@@ -43,6 +43,7 @@ impl Checker {
             Stmt::Assign {
                 target,
                 value,
+                compound,
                 span,
             } => {
                 use crate::ast::Expr;
@@ -73,6 +74,9 @@ impl Checker {
                             ),
                         );
                     }
+                }
+                if compound.is_some() {
+                    self.record_compound_hoists(target);
                 }
             }
             Stmt::Return { value, span } => {

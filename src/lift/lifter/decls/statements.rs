@@ -257,6 +257,7 @@ impl Lifter {
                     return Ok(Stmt::Assign {
                         target: base.clone(),
                         value: list_append(base, elem),
+                        compound: None,
                         span: SP,
                     });
                 }
@@ -279,6 +280,7 @@ impl Lifter {
                     return Ok(Stmt::Assign {
                         target: lift_expr(target)?,
                         value: v,
+                        compound: None,
                         span: SP,
                     });
                 }
@@ -292,6 +294,7 @@ impl Lifter {
                 Ok(Stmt::Assign {
                     target: lift_expr(target)?,
                     value: v,
+                    compound: None,
                     span: SP,
                 })
             }
@@ -311,6 +314,7 @@ impl Lifter {
                 Ok(Stmt::Assign {
                     target: lift_expr(target)?,
                     value,
+                    compound: None,
                     span: SP,
                 })
             }
@@ -325,6 +329,7 @@ impl Lifter {
                         rhs: Box::new(Expr::Int(1, SP)),
                         span: SP,
                     },
+                    compound: None,
                     span: SP,
                 })
             }

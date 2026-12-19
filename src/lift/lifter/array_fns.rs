@@ -70,6 +70,7 @@ pub(in crate::lift::lifter) fn lift_usort_stmt(e: &php::PhpExpr) -> Option<Resul
         Ok(Stmt::Assign {
             target: lift_expr(target)?,
             value: list_receiver_call(recv, "sortWith", cmp),
+            compound: None,
             span: SP,
         })
     })())

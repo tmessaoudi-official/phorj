@@ -1708,6 +1708,7 @@ impl Connection<'_> {
                         ifb.push(Stmt::Assign {
                             target,
                             value: m,
+                            compound: None,
                             span: assign_span,
                         });
                         let if_span = self.sp();
@@ -1756,6 +1757,7 @@ impl Connection<'_> {
                         let ifb = vec![Stmt::Assign {
                             target,
                             value: j,
+                            compound: None,
                             span: assign_span,
                         }];
                         let if_span = self.sp();
@@ -1845,6 +1847,7 @@ impl Connection<'_> {
                     ifb.push(Stmt::Assign {
                         target,
                         value: sub,
+                        compound: None,
                         span: assign_span,
                     });
                     let if_span = self.sp();
@@ -2136,6 +2139,7 @@ impl Connection<'_> {
         loop_body.push(Stmt::Assign {
             target,
             value: appended,
+            compound: None,
             span: assign_span,
         });
         let for_ty = self.named("Row");
@@ -2436,6 +2440,7 @@ impl Connection<'_> {
         loop_body.push(Stmt::Assign {
             target,
             value: set,
+            compound: None,
             span: assign_span,
         });
         let for_ty = self.named("Row");
@@ -2874,9 +2879,11 @@ impl Connection<'_> {
                 target,
                 value,
                 span,
+                compound,
             } => Stmt::Assign {
                 target: self.rexpr(target),
                 value: self.rexpr(value),
+                compound,
                 span,
             },
             // `expected`-typed by the mandatory `using` type, exactly as a `VarDecl` is — that is what

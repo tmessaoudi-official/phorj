@@ -35,6 +35,7 @@ impl Compiler<'_> {
                 target,
                 value,
                 span,
+                ..
             } => match target {
                 // Local reassignment reuses `Op::SetLocal` — no new Op (M-mut.1). The checker
                 // guarantees the target is a `mutable` in-scope local, so the slot always resolves.

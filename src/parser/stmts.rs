@@ -1,6 +1,7 @@
 //! Recursive-descent parser — stmts (M-Decomp W3.1). See parser/mod.rs for the struct + token-stream primitives.
 
 use super::*;
+use crate::ast::CompoundOp;
 
 impl Parser {
     /// Parse one statement.
@@ -539,6 +540,7 @@ impl Parser {
                     rhs: Box::new(Expr::Int(1, sp)),
                     span: sp,
                 },
+                compound: None,
                 span: sp,
             });
         }
@@ -805,44 +807,38 @@ impl Parser {
             return Ok(Stmt::Assign {
                 target: expr,
                 value,
+                compound: None,
                 span: sp,
             });
         }
-        if let Some(op) = compound_op(self.peek()) {
+        // `x op= e` / `x++` / `x--` build the desugar `x = x op e` and keep how they were written.
+        let (op, rhs, how) = if let Some(op) = compound_op(self.peek()) {
             self.advance();
-            let rhs = self.parse_expr()?;
-            let value = Expr::Binary {
-                op,
-                lhs: Box::new(expr.clone()),
-                rhs: Box::new(rhs),
-                span: sp,
-            };
-            return Ok(Stmt::Assign {
-                target: expr,
-                value,
-                span: sp,
-            });
-        }
-        if matches!(self.peek(), TokenKind::PlusPlus | TokenKind::MinusMinus) {
-            let op = if matches!(self.peek(), TokenKind::PlusPlus) {
-                BinaryOp::Add
+            (op, self.parse_expr()?, CompoundOp::Op(op))
+        } else if matches!(self.peek(), TokenKind::PlusPlus | TokenKind::MinusMinus) {
+            let inc = matches!(self.peek(), TokenKind::PlusPlus);
+            self.advance();
+            let (op, how) = if inc {
+                (BinaryOp::Add, CompoundOp::Inc)
             } else {
-                BinaryOp::Sub
+                (BinaryOp::Sub, CompoundOp::Dec)
             };
-            self.advance();
-            let value = Expr::Binary {
-                op,
-                lhs: Box::new(expr.clone()),
-                rhs: Box::new(Expr::Int(1, sp)),
-                span: sp,
-            };
-            return Ok(Stmt::Assign {
-                target: expr,
-                value,
-                span: sp,
-            });
-        }
-        Ok(Stmt::Expr(expr, sp))
+            (op, Expr::Int(1, sp), how)
+        } else {
+            return Ok(Stmt::Expr(expr, sp));
+        };
+        let value = Expr::Binary {
+            op,
+            lhs: Box::new(expr.clone()),
+            rhs: Box::new(rhs),
+            span: sp,
+        };
+        Ok(Stmt::Assign {
+            target: expr,
+            value,
+            compound: Some(how),
+            span: sp,
+        })
     }
 
     /// Speculatively parse a var-decl header `Type name =`. Restores the cursor and

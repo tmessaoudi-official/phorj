@@ -3366,6 +3366,72 @@ fn mutation_reassign_agrees() {
     agree("import Core.Output; #[Entry(kind: EntryKind.Cli)] function main()-> void { mutable int sum = 0; for (int n in 1..=3) { sum = sum + n; } Output.printLine(\"{sum}\"); }");
 }
 
+/// DEC-643 (COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE): `place op= value`, `place++` and `place--` evaluate every
+/// sub-expression of the place once, as written, on every leg: an index call, a call as the place's root, `??=`,
+/// and a C-style `for` step. Each call below bumps a counter.
+#[test]
+fn a_compound_assignment_evaluates_its_place_once() {
+    agree_out_php(
+        r#"import Core.Output;
+class Counter { mutable int n = 0; constructor() {} }
+class Box { mutable int count = 0; mutable int? opt = null; constructor() {} }
+function k(Counter c): int { c.n = c.n + 1; return 0; }
+function h(Counter c, Box b): Box { c.n = c.n + 1; return b; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Counter c = new Counter();
+    mutable List<int> a = [10, 20];
+    a[k(c)] += 5;
+    Output.printLine("calls={c.n} a0={a[0]}");
+    a[k(c)]++;
+    Output.printLine("calls={c.n} a0={a[0]}");
+    Box b = new Box();
+    h(c, b).count += 5;
+    Output.printLine("calls={c.n} count={b.count}");
+    h(c, b).opt ??= 7;
+    Output.printLine("calls={c.n} opt={b.opt ?? -1}");
+    for (mutable int i = 0; i < 2; a[k(c)]++) { i = i + 1; }
+    Output.printLine("calls={c.n} a0={a[0]}");
+}"#,
+        "calls=1 a0=15\ncalls=2 a0=16\ncalls=3 count=5\ncalls=4 opt=7\ncalls=6 a0=18\n",
+        "compound_place_once",
+    );
+}
+
+#[test]
+fn a_compound_place_binds_nested_and_mixed_parts_once() {
+    // DEC-643: nested indexes, an index under a field, an effectful right-hand side (the place's
+    // parts run before it), a `continue` in a loop whose step is lowered, and a lambda body.
+    agree_out_php(
+        r#"import Core.Output;
+class Counter { mutable int n = 0; mutable string log = ""; constructor() {} }
+class Box { mutable int count = 0; constructor() {} }
+function k(Counter c): int { c.n = c.n + 1; c.log = c.log + "k"; return 0; }
+function j(Counter c): int { c.n = c.n + 1; c.log = c.log + "j"; return 1; }
+function t(Counter c): int { c.log = c.log + "t"; return 100; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Counter c = new Counter();
+    mutable List<List<int>> g = [[1, 2], [3, 4]];
+    g[k(c)][j(c)] += 10;
+    Output.printLine("calls={c.n} g01={g[0][1]} log={c.log}");
+    List<Box> bs = [new Box()];
+    bs[k(c)].count += 3;
+    Output.printLine("calls={c.n} count={bs[0].count}");
+    mutable List<int> a = [0];
+    a[k(c)] += t(c);
+    Output.printLine("calls={c.n} a0={a[0]} log={c.log}");
+    for (mutable int i = 0; i < 4; a[k(c)]++) {
+        i = i + 1;
+        if (i == 2) { continue; }
+    }
+    Output.printLine("calls={c.n} a0={a[0]}");
+    var f = function(int x): int { mutable List<int> l = [0]; l[k(c)] += x; return l[0]; };
+    Output.printLine("f={f(9)} calls={c.n}");
+}"#,
+        "calls=2 g01=12 log=kj\ncalls=3 count=3\ncalls=4 a0=100 log=kjkkt\ncalls=8 a0=104\nf=9 calls=9\n",
+        "compound_place_nested",
+    );
+}
+
 #[test]
 fn mutation_compound_assign_agrees() {
     // M-mut.2: compound-assign + ++/-- + ??= desugar to `Stmt::Assign`, byte-identical on both.

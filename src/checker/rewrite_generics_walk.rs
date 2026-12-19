@@ -357,9 +357,11 @@ pub(in crate::checker) fn rstmt(s: &Stmt, params: &dyn TyMap) -> Stmt {
             target,
             value,
             span,
+            compound,
         } => Stmt::Assign {
             target: rexpr(target, params),
             value: rexpr(value, params),
+            compound: *compound,
             span: *span,
         },
         Stmt::Return { value, span } => Stmt::Return {

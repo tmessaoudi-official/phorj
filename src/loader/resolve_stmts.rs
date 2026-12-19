@@ -32,9 +32,11 @@ pub(super) fn resolve_stmt(stmt: Stmt, ctx: &ResolveCtx) -> Stmt {
             target,
             value,
             span,
+            compound,
         } => Stmt::Assign {
             target: resolve_expr(target, ctx),
             value: resolve_expr(value, ctx),
+            compound,
             span,
         },
         Stmt::Return { value, span } => Stmt::Return {

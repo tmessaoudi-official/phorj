@@ -191,6 +191,7 @@ fn assign_free_vars_includes_target_and_value() {
     let s = Stmt::Assign {
         target: ident("x"),
         value: ident("y"),
+        compound: None,
         span: sp(),
     };
     let mut found = std::collections::BTreeSet::new();

@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a compound assignment evaluates its place once (DEC-643)
+
+- `a[next()] += 1`, `a[next()]++` and `make().count += 5` now run `next()` / `make()` once, as in PHP; every leg ran
+  them twice. Places built only from locals, literals and arithmetic over them compile as before. A get hook on
+  a field step inside the place still runs twice (COMPOUND-HOOK-STEP-TWICE, open). `phg format` keeps `x += e`, `x++` and `x--` as written
+  instead of printing `x = x + e`. Defect COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE closed.
+
 ### Fixed — named arguments run in the order written (DEC-643)
 
 - `f(b: t("b"), a: t("a"))` now runs `t("b")` first, as in PHP; every leg ran the arguments in declaration order.

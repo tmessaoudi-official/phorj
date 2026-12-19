@@ -323,9 +323,11 @@ pub(super) fn rstmt(s: Stmt, inv: &Names, ts: &Names) -> Stmt {
             target,
             value,
             span,
+            compound,
         } => Stmt::Assign {
             target: rexpr(target, inv, ts),
             value: rexpr(value, inv, ts),
+            compound,
             span,
         },
         Stmt::Return { value, span } => Stmt::Return {

@@ -333,9 +333,11 @@ pub(super) fn rstmt(s: Stmt, m: &VarMap) -> Stmt {
             target,
             value,
             span,
+            compound,
         } => Stmt::Assign {
             target: rexpr(target, m),
             value: rexpr(value, m),
+            compound,
             span,
         },
         Stmt::Return { value, span } => Stmt::Return {

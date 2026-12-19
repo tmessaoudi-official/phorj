@@ -1,6 +1,7 @@
 # COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE
 
-> (P1 proposed; DEC-643 RULED (a) 2026-12-09)
+> (CLOSED 2026-12-19, built as DEC-643 RULED (a); `docs/plans/DEFECTS-CLOSED.md`. Built with a recorded
+> written form on `Stmt::Assign` and a post-check lowering instead of a new `Stmt` variant.)
 >
 > Build spec, written and re-run on 2026-12-14 (package `checker`). The defect and its cause are proven by the
 > runs below; the fix is a design that has not been compiled. Order of work: `docs/plans/MASTER-PLAN.md`, section 2.

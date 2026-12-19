@@ -297,9 +297,11 @@ impl Di<'_> {
                 target,
                 value,
                 span,
+                compound,
             } => Stmt::Assign {
                 target: self.rexpr(target),
                 value: self.rexpr(value),
+                compound,
                 span,
             },
             Stmt::Return { value, span } => Stmt::Return {

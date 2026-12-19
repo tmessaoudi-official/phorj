@@ -234,6 +234,7 @@ fn declare(site: Site, declared: &mut std::collections::HashSet<String>) -> Resu
         Stmt::Assign {
             target: Expr::Ident(site.var, SP),
             value: init,
+            compound: None,
             span: SP,
         }
     })

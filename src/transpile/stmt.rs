@@ -477,7 +477,16 @@ impl Transpiler {
                 format!("{lhs} = {e}")
             }
             Stmt::Expr(e, _) => self.emit_expr(e)?,
-            _ => unreachable!("c-for init/step is a decl, assignment, or expression"),
+            // A compound step whose place binds parts once (`checker::lower_compound_assigns`): the
+            // bindings then the assignment, comma-joined, which PHP runs left to right.
+            Stmt::Block(parts, _) => parts
+                .iter()
+                .map(|p| self.emit_for_clause(p))
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", "),
+            _ => unreachable!(
+                "c-for init/step is a decl, assignment, expression or lowered compound"
+            ),
         })
     }
 }

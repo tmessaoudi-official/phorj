@@ -142,6 +142,7 @@ pub(in crate::lift::lifter) fn lift_unshift_stmt(e: &php::PhpExpr) -> Option<Res
         Ok(Stmt::Assign {
             target: lift_expr(target)?,
             value: module_call("List", "concat", vec![front, back]),
+            compound: None,
             span: SP,
         })
     })())

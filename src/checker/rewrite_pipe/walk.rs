@@ -159,7 +159,7 @@ fn vstmt(s: &mut Stmt, pre: bool, f: &mut impl FnMut(&mut Expr)) {
     }
 }
 
-pub(super) fn vexpr(e: &mut Expr, pre: bool, f: &mut impl FnMut(&mut Expr)) {
+pub(in crate::checker) fn vexpr(e: &mut Expr, pre: bool, f: &mut impl FnMut(&mut Expr)) {
     if pre {
         f(e);
     }

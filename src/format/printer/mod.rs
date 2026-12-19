@@ -91,6 +91,7 @@ impl Printer<'_> {
 }
 
 pub(crate) mod atoms;
+mod compound;
 pub(crate) mod escape;
 mod exprs;
 mod items;

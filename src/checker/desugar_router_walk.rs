@@ -256,9 +256,11 @@ pub(super) fn rstmt(s: Stmt, r: &[Route]) -> Stmt {
             target,
             value,
             span,
+            compound,
         } => Stmt::Assign {
             target: rexpr(target, r),
             value: rexpr(value, r),
+            compound,
             span,
         },
         Stmt::Return { value, span } => Stmt::Return {

@@ -19,9 +19,16 @@ pub enum Stmt {
     /// `<lvalue> = expr;` — reassignment (M-mut.1). `target` is an lvalue expression; this slice
     /// accepts only `Expr::Ident` (field/index targets land in M-mut.5/6 and extend this same
     /// statement). The checker enforces the target is `mutable` (`E-ASSIGN-IMMUTABLE`).
+    ///
+    /// `compound` is `Some` when the source was `target op= rhs`, `target++` or `target--` (M-mut.2):
+    /// the parser still builds `target = target op rhs`, so every analysis sees the desugar, and
+    /// `phg format` prints the form as written. Before any backend, `ast::lower_compound` binds each
+    /// part of the place that could be observed running twice to a temporary, so the place is
+    /// evaluated once, as written (DEC-643).
     Assign {
         target: Expr,
         value: Expr,
+        compound: Option<CompoundOp>,
         span: Span,
     },
     /// `return;` or `return expr;`
@@ -137,6 +144,17 @@ pub enum Stmt {
         body: Vec<Stmt>,
         span: Span,
     },
+}
+
+/// How a compound assignment was written (`Stmt::Assign::compound`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CompoundOp {
+    /// `+= -= *= /= %= ??=`: the operator `value`'s binary applies.
+    Op(BinaryOp),
+    /// `target++`
+    Inc,
+    /// `target--`
+    Dec,
 }
 
 /// The target of a [`Stmt::Destructure`] (Phase 1 slice 5). A dedicated, flat (no nested sub-patterns)

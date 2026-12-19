@@ -254,6 +254,8 @@ fn check_and_expand_reified_mode(
                     // (after erasure, before the Iterator lowering consumes the For's `ty`).
                     crate::checker::materialize_for_binds(
                         crate::checker::materialize_inferred_types(
+                            // DEC-643: a compound place's parts bound once, typed by the pass above.
+                            crate::checker::lower_compound_assigns(
                             crate::checker::inline_parent_ctors(
                                 crate::checker::rename_overload_defs(
                                     crate::checker::rewrite_ufcs(
@@ -279,7 +281,7 @@ fn check_and_expand_reified_mode(
                                     ),
                                     &overload_renames,
                                 ),
-                            ),
+                            )),
                             &pipe_params,
                         ),
                         &for_binds,

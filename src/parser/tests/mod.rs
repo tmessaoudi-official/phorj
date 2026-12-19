@@ -1,5 +1,6 @@
 //! Parser test suite, split by construct to mirror the source clusters (M-Decomp W3.1b).
 
+mod compound;
 mod exprs;
 mod if_let_guard;
 mod items;

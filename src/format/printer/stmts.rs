@@ -28,9 +28,18 @@ impl Printer<'_> {
                 self.line(&s);
                 Ok(())
             }
-            Stmt::Assign { target, value, .. } => {
-                let prefix = format!("{} = ", self.expr(target)?);
-                let s = self.render_expr(&prefix, value, ";")?;
+            Stmt::Assign {
+                target,
+                value,
+                compound,
+                ..
+            } => {
+                let t = self.expr(target)?;
+                let s = match super::compound::compound_parts(*compound, value) {
+                    Some((op, Some(rhs))) => self.render_expr(&format!("{t}{op}"), rhs, ";")?,
+                    Some((op, None)) => format!("{t}{op};"),
+                    None => self.render_expr(&format!("{t} = "), value, ";")?,
+                };
                 self.line(&s);
                 Ok(())
             }
@@ -444,9 +453,12 @@ impl Printer<'_> {
                 let m = if *mutable { "mutable " } else { "" };
                 Ok(format!("{m}{} {name} = {}", ty(t)?, self.expr(init)?))
             }
-            Stmt::Assign { target, value, .. } => {
-                Ok(format!("{} = {}", self.expr(target)?, self.expr(value)?))
-            }
+            Stmt::Assign {
+                target,
+                value,
+                compound,
+                ..
+            } => self.inline_assign(target, value, *compound),
             Stmt::Expr(e, _) => self.expr(e),
             _ => Err("printer: only var-decl/assign/expr are valid in a for-clause".into()),
         }

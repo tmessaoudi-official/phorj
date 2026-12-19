@@ -47,6 +47,7 @@ pub(super) fn assign_this(name: &str, value: Expr, span: Span) -> Stmt {
             span,
         },
         value,
+        compound: None,
         span,
     }
 }

@@ -9,6 +9,7 @@ use crate::token::Span;
 // using `crate::ast::{free_vars, class_implements, ...}` unchanged.
 mod class_hierarchy;
 mod class_layout;
+mod compound_place;
 mod entry;
 mod field_inits;
 mod item_meta;
@@ -26,6 +27,7 @@ mod walk;
 mod walk_tests;
 pub use class_hierarchy::*;
 pub use class_layout::*;
+pub use compound_place::*;
 pub use entry::*;
 pub use field_inits::*;
 pub use item_meta::*;

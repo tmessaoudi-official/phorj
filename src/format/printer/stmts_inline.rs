@@ -30,9 +30,15 @@ impl Printer<'_> {
                 let m = if *mutable { "mutable " } else { "" };
                 Ok(format!("{m}{} {name} = {};", ty(t)?, self.expr(init)?))
             }
-            Stmt::Assign { target, value, .. } => {
-                Ok(format!("{} = {};", self.expr(target)?, self.expr(value)?))
-            }
+            Stmt::Assign {
+                target,
+                value,
+                compound,
+                ..
+            } => Ok(format!(
+                "{};",
+                self.inline_assign(target, value, *compound)?
+            )),
             Stmt::Return { value, .. } => match value {
                 Some(e) => Ok(format!("return {};", self.expr(e)?)),
                 None => Ok("return;".to_string()),

@@ -13,7 +13,8 @@
   2026-12-14 (DEC-758 to DEC-766 and seven P0 rows); their four follow-ups were answered too (DEC-767 to DEC-770); the
   other packets are not written.
 - **Building (2026-12-19).** "Fix first, then panels" (developer, 2026-12-19): defects are fixed one at a time from the
-  landed build specs; NEG-POW-PRECEDENCE closed (DEC-647), NAMED-ARG-EVAL-ORDER closed (DEC-643). New PENDING:
+  landed build specs; NEG-POW-PRECEDENCE closed (DEC-647), NAMED-ARG-EVAL-ORDER and
+  COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE closed (DEC-643). New PENDING:
   DEC-771 (`~` against `**`).
 - **In flight.** G8, `HtmlDocument` (DEC-469, DEC-747, DEC-749): plan `docs/plans/2026-12-13-html-document.plan.md`;
   step 0 done (the oracle's `php -n` carries `dom`); DEC-752's three questions were ruled on 2026-12-14 (DEC-764, DEC-765, DEC-766). The other readiness rows:
@@ -199,7 +200,7 @@ P0 (4 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | OVERRIDE-WIDENS-THROWS | `src/` | P0 (proposed); ruled 2026-12-14 (DEC-701 (a): the widening is refused); the fix is owed | D: a checked exception escapes through a base-typed call, `using` or `foreach`; review S04; re-probed on the release binary 2026-12-11: all three routes check clean and end in an uncaught `BadError` on both native legs and under PHP 8.6 (programs in DEC-701) |
 | TOSTRING-THROWS-ESCAPES | `src/checker/program/attributes_invoke.rs` | P0 (proposed); ruled 2026-12-14 (DEC-702 (a): a `throws` on the method is refused); the fix is owed | D: a `#[ToString]` that throws escapes through interpolation; review S04; re-probed on the release binary 2026-12-11: checks clean, then an uncaught `BadError` on both native legs (program in DEC-702) |
 
-P1 (77 open; FS-NUL-PATH-PHP-FATAL found 2026-12-13 certifying G11; NATIVE-ARG-ACCEPTS-SHADOWING-CLASS and INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES closed 2026-12-13 by DEC-686's build; FAULTS-CATCHABLE-ON-PHP found 2026-12-12 closing FILE-COPY-FAILURE-SWALLOWED-PHP; AMBIGUOUS-OVERLOAD-NOT-AT-CHECK found 2026-12-11 closing AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST; HTML-OVERLOAD-NEVER-SELECTED found 2026-12-11 checking the DECIMAL-OVERLOAD-NEVER-SELECTED fix; PARSE-HUGE-YEAR-FAULTS found 2026-12-11 checking the DATE-PARSE-ACCEPTS-IMPOSSIBLE-DATES fix; VM-BOUND-CALL-NO-IMPLEMENTOR found 2026-12-11; STRUCT-PATTERN-UNUSED-BINDING-READ found 2026-12-09 after the review; NATIVE-ARG-ACCEPTS-SHADOWING-CLASS found 2026-12-10 building R8; INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES found 2026-12-10 building R7; REFLECT-CLASSNAME-MAIN-NAMESPACE, UNION-EMPTY-AND-NULL-PHP-FATAL and EMPTY-VALUE-OBSERVED-AS-NULL-ON-PHP found 2026-12-10 checking TYPENAME-PRIMITIVE-UNION-NULL):
+P1 (77 open; COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE closed and COMPOUND-HOOK-STEP-TWICE found 2026-12-19 by DEC-643's build; FS-NUL-PATH-PHP-FATAL found 2026-12-13 certifying G11; NATIVE-ARG-ACCEPTS-SHADOWING-CLASS and INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES closed 2026-12-13 by DEC-686's build; FAULTS-CATCHABLE-ON-PHP found 2026-12-12 closing FILE-COPY-FAILURE-SWALLOWED-PHP; AMBIGUOUS-OVERLOAD-NOT-AT-CHECK found 2026-12-11 closing AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST; HTML-OVERLOAD-NEVER-SELECTED found 2026-12-11 checking the DECIMAL-OVERLOAD-NEVER-SELECTED fix; PARSE-HUGE-YEAR-FAULTS found 2026-12-11 checking the DATE-PARSE-ACCEPTS-IMPOSSIBLE-DATES fix; VM-BOUND-CALL-NO-IMPLEMENTOR found 2026-12-11; STRUCT-PATTERN-UNUSED-BINDING-READ found 2026-12-09 after the review; NATIVE-ARG-ACCEPTS-SHADOWING-CLASS found 2026-12-10 building R8; INJECTED-TYPE-CAPTURED-ACROSS-PACKAGES found 2026-12-10 building R7; REFLECT-CLASSNAME-MAIN-NAMESPACE, UNION-EMPTY-AND-NULL-PHP-FATAL and EMPTY-VALUE-OBSERVED-AS-NULL-ON-PHP found 2026-12-10 checking TYPENAME-PRIMITIVE-UNION-NULL):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -231,6 +232,7 @@ P1 (77 open; FS-NUL-PATH-PHP-FATAL found 2026-12-13 certifying G11; NATIVE-ARG-A
 | SERVE-STATIC-INIT-SKIPPED | `src/interpreter/entry.rs` | P1 (proposed) | L: computed static initializers never run under `phg serve`; review S09 |
 | EXIT-RUNS-FINALLY | `src/interpreter/stmt.rs` | P1 (proposed) | T: the oracle runs `finally` on exit or fault; the VM and PHP skip it (ruling: skip); review S09 |
 | LIFT-FLOAT-STRING-PRECISION | `src/lift/lifter/decls/statements.rs` | P1 (proposed) | L: a lifted float-to-string prints different text; review S11 |
+| COMPOUND-HOOK-STEP-TWICE | `src/ast/compound_place.rs` `src/checker/lower_compound.rs` | P1 (proposed): every leg agrees on the DEC-643-ruled-wrong count | found 2026-12-19 closing COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE. A field step inside a compound place is not bound once, so a get hook on it runs twice: `w.inner.amount += 1.00d` with `Acct inner { get => this.bump(); }` gives `hits=2` on the VM, the tree-walker and PHP (PHP runs it once). Field steps stay in place on purpose: binding a value-typed field's object would write through a copy. Fix: bind a field step whose type is a class instance (a shared handle), which needs the checker's type of each step in the lowering. |
 | LIFT-COMPOUND-TARGET-TWICE | `src/lift/lifter/decls/statements.rs` | P1 (proposed) | L: a lifted `$a[f()] += v` calls `f` twice (fix per DEC-643); review S11 |
 | LSP-SIGHELP-UTF8-PANIC | `src/lsp/signature.rs` | P1 (proposed) | L: the LSP crashes on valid files with a non-ASCII comment; review S13 |
 | LOADER-SYMLINK-WALK | `src/loader/fs.rs` | P1 (proposed) | security: hang on a hostile workspace (denial of service); detail withheld until the fix (DEC-645) |
@@ -265,7 +267,6 @@ P1 (77 open; FS-NUL-PATH-PHP-FATAL found 2026-12-13 certifying G11; NATIVE-ARG-A
 | QUERY-PARSE-QUADRATIC | `src/native/http/` | P1 (proposed) | security: CPU exhaustion in request parsing; detail withheld until the fix (DEC-645) |
 | ALLOC-ABORT-KILLS-PROCESS | `src/native/` | P1 (proposed) | security: one request can abort the server process; detail withheld until the fix (DEC-645) |
 | PROCESS-TIMEOUT-BYPASS | `src/native/registry_modules/process_run/` | P1 (proposed) | security: resource control bypass in `Process.runWith`; detail withheld until the fix (DEC-645) — fixed with DEC-680 (PENDING, 2026-12-10) |
-| COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE | `src/` | P1 (proposed) | ruled DEC-643; every leg agrees on the ruled-wrong count |
 | LEVENSHTEIN-NOT-GRAPHEME | `src/native/` | P1 (proposed) | R: DEC-675 RULED (a) 2026-12-10: DEC-243 kept, build grapheme-aware — unblocked |
 | DIAMOND-INIT-LOSES-WRITE | `src/` | P1 (proposed) | R: DEC-674 RULED (a) 2026-12-10: every class's initializers run at most once per construction (supersedes DEC-586) — unblocked |
 | STDOUT-HELD-UNTIL-EXIT | `src/cli/` | P1 (proposed) | R: a killed program loses all its output, and a prompt shows after its answer; DEC-673 RULED (a) 2026-12-10: stream live, line-buffered, `Output.capture` keeps its buffer — unblocked |
