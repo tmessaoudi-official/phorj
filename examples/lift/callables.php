@@ -29,8 +29,8 @@ final class Classifier {
 }
 
 // A first-class callable of a NAMED function (row 4f) is a phorj function reference: `lens` lifts to
-// `xs.map(len)`. A builtin's `strlen(...)` is still refused (row 4g).
-function len(string $s): int { return strlen($s); }
+// `xs.map(len)`. A builtin's `substr_count(...)` is still refused (row 4g).
+function len(string $s): int { return substr_count($s, 'c') + 1; }
 
 /**
  * @param list<string> $xs

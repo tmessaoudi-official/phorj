@@ -1863,9 +1863,11 @@ policy existed for which PHP functions emitted code may use.
 Tier-2 is the trap — "works on my machine" is precisely its failure mode. The rule collapses it
 away: core targets tier-1; anything beyond is tier-3 and must be explicit. In force concretely:
 UTF-8 validity → `preg_match('//u', $s) === 1`, **not** `mb_check_encoding`; string length/slice →
-`strlen`/`substr` (byte semantics). The known tension — codepoint-true Unicode string semantics want
-mbstring — is the W4-4 design question (its case-folding divergence from the `php -n` oracle is a
-LADDER-quarantine candidate).
+codepoints through PCRE `/u` (DEC-677, built 2026-12-19: `String.length`, `indexOf`, `lastIndexOf` and
+`substring` share one codepoint index space; `preg_match_all('/./us')` counts, `preg_split('//u')` +
+`array_slice` slices; the byte count is `Bytes.length`). Residue PENDING as DEC-775 (what `strlen`/`substr`
+lift to, `padLeft`/`padRight` width, Regex offsets, `charAt`). Case folding beyond ASCII wants mbstring,
+the W4-4 design question (a LADDER-quarantine candidate).
 
 ### The tier-3 mechanism (proposed; for `Core.Image`/intl-class modules later)
 
@@ -2267,8 +2269,8 @@ single-impl interface auto-bind; `#[Provides]` static factories (precedence over
 
 **Status: DESIGN, RESOLVED (developer, commit `dbc5215`) — build byte-identity-critical, multi-leg.**
 Source: the retired `web-spine` plan (folded here, original deleted — panel K14). Complements `String.format` (the `%`-sprintf engine,
-SHIPPED); `String.charCount` (codepoint count, `é`=1) ships alongside as a companion to byte-based
-`String.length`.
+SHIPPED); `String.charCount` (codepoint count, `é`=1) ships alongside as a companion to
+`String.length` (byte-based when this was written; codepoints since DEC-677).
 
 **`Bytes.format(spec, [bytes…]) -> bytes`** — a SEPARATE function from `String.format`, formatting each
 argument **byte-by-byte** (raw; precision truncates to exact bytes, no UTF-8 char-boundary rounding),

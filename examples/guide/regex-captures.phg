@@ -1,8 +1,9 @@
 // Core.Regex captures (DEC-554) — `Regex.first` returns the first match as a typed `RegexMatch`, or
 // `null`; `Regex.all` returns every match. A match answers by POSITION (`at(n)`, group 0 being the whole
 // match) and by NAME (`group(name)`); a group that did not take part is `null`, never a silent `""`.
-// `start()` / `startOf(n)` are BYTE offsets — the unit `String.substring` and `String.length` use — so
-// a match after `é` (two bytes) starts one further than its character count suggests.
+// `start()` / `startOf(n)` are BYTE offsets — `Bytes`' unit, not `String.substring`'s codepoints
+// (DEC-677; whether they change is PENDING, DEC-775) — so a match after `é` (two bytes) starts one
+// further than its character count suggests.
 package Main;
 
 import Core.Output;

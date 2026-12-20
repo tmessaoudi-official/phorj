@@ -21,10 +21,10 @@ function fold(string $s): string
 }
 
 // Reaches `fold` through a call — propagation: `throws` is declared here too, and the call is
-// spelled `fold(s)?`. The `strlen` receiver keeps its parentheses: `(fold(s)?).length()`.
+// spelled `fold(s)?`. The `substr_count` receiver keeps its parentheses: `(fold(s)?).count("e")`.
 function measure(string $s): int
 {
-    return strlen(fold($s));
+    return substr_count(fold($s), 'e');
 }
 
 final class Report

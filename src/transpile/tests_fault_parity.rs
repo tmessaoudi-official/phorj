@@ -13,7 +13,8 @@ fn php(src: &str) -> String {
 /// DEC-560: where the native legs FAULT, the PHP leg must fault too (KNOWN_ISSUES "where Phorj faults
 /// PHP must fault"). Three shapes were silent successes in PHP: `i64::MIN % -1` (PHP gives 0),
 /// `List.product` overflow (PHP promotes to float) and `String.substring` splitting a multibyte char
-/// (PHP's `substr` returns the broken bytes).
+/// (PHP's `substr` returned the broken bytes). The third no longer faults anywhere: `substring` counts
+/// codepoints since DEC-677, so the PHP leg keeps the helper only to slice by codepoints.
 #[test]
 fn dec560_fault_shapes_are_guarded_on_the_php_leg() {
     // `%` by a non-literal could be `-1`: checked helper. By a literal other than -1 it cannot

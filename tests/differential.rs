@@ -11020,9 +11020,9 @@ function main(): void {
     );
 }
 
-/// DEC-560 — where the native legs fault, the PHP leg faults too: `i64::MIN % -1` (PHP: `0`),
-/// `List.product` overflow (PHP: a float) and `String.substring` splitting a multibyte character
-/// (PHP: the broken bytes). Each was a silent success on the PHP leg.
+/// DEC-560 — where the native legs fault, the PHP leg faults too: `i64::MIN % -1` (PHP: `0`) and
+/// `List.product` overflow (PHP: a float). Each was a silent success on the PHP leg. (Its third case,
+/// `String.substring` splitting a character, cannot happen since DEC-677: codepoint indices.)
 #[test]
 fn dec560_remainder_product_and_substring_faults_also_fault_on_php() {
     agree_err_php(
@@ -11034,8 +11034,35 @@ fn dec560_remainder_product_and_substring_faults_also_fault_on_php() {
     agree_err_php(
         r#"import Core.Output; import Core.List; #[Entry(kind: EntryKind.Cli)] function main() -> void { Output.printLine("{List.product([9223372036854775807, 2])}"); }"#,
     );
-    agree_err_php(
-        r#"import Core.Output; import Core.String; #[Entry(kind: EntryKind.Cli)] function main() -> void { Output.printLine("[{String.substring("héllo", 0, 2)}]"); }"#,
+}
+
+/// TEXT-ONE-INDEX-SPACE (DEC-677 (a)): `String.length`, `indexOf`, `lastIndexOf` and `substring` count
+/// codepoints on every leg. They counted bytes, and `substring` faulted inside `café`. The clamping
+/// cases follow PHP `substr`'s rules over codepoints (negative start/length from the end, out of range
+/// empty, `PHP_INT_MAX` to the end); expected output stated, not taken from a leg.
+#[test]
+fn text_indices_count_codepoints_on_every_leg() {
+    agree_out_php(
+        r#"import Core.Output; import Core.String;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string s = "café:latte";
+    Output.printLine("length={String.length(s)}");
+    Output.printLine("indexOf={String.indexOf(s, ":") ?? -1}");
+    Output.printLine("lastIndexOf={String.lastIndexOf(s, "t") ?? -1}");
+    Output.printLine("after={String.substring(s, (String.indexOf(s, ":") ?? -1) + 1, String.length(s))}");
+    Output.printLine("head={String.substring(s, 0, 4)}");
+    Output.printLine("[{String.substring(s, -5, 2)}|{String.substring(s, 2, -6)}|{String.substring(s, 99, 1)}|{String.substring(s, -99, 3)}|{String.substring(s, 5, 9223372036854775807)}|{String.substring(s, 3, -9)}|{String.substring("", 0, 1)}]");
+    Output.printLine("empty needle {String.indexOf(s, "") ?? -1} {String.lastIndexOf(s, "") ?? -1} {String.indexOf(s, "z") ?? -1}");
+    string w = "a😀b";
+    Output.printLine("{String.length(w)} {String.indexOf(w, "b") ?? -1} [{String.substring(w, 1, 1)}] {String.length("")}");
+    Output.printLine("{s.length()} {w.length() + 1} {String.length("ñu")} {"日本語".substring(1, 1)} {"añb".indexOf("b") ?? -1} {"añbñ".lastIndexOf("ñ") ?? -1}");
+    // ASCII text takes PHP's `substr` path in the helper: the same clamping rules.
+    string h = "hello";
+    Output.printLine("[{String.substring(h, -9, 2)}|{String.substring(h, 2, -9)}|{String.substring(h, 9, 1)}|{String.substring(h, 1, 9223372036854775807)}|{String.substring(h, -2, -1)}]");
+}"#,
+        "length=10\nindexOf=4\nlastIndexOf=8\nafter=latte\nhead=café\n[la|fé||caf|latte||]\nempty needle 0 10 -1\n3 2 [😀] 0\n10 4 2 本 2 3\n[he|||ello|l]\n",
+        "text_indices_codepoints",
     );
 }
 

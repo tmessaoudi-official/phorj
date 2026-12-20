@@ -346,9 +346,9 @@ fn end_to_end_representative_program_reparses() {
 
 #[test]
 fn lifts_registered_builtins_to_receiver_form_with_imports() {
-    // DEC-326: the RECEIVER form is the canonical style — `strlen(strtoupper($s))` lifts to
+    // DEC-326: the RECEIVER form is the canonical style — `mb_strlen(strtoupper($s))` lifts to
     // `"hi".upperCase().length()`, visibly more modern than the PHP original.
-    let out = lift(r#"<?php echo strlen(strtoupper("hi"));"#);
+    let out = lift(r#"<?php echo mb_strlen(strtoupper("hi"));"#);
     // Inside an interpolation hole, so its quotes are escaped as `phg format` prints them (row 4b).
     assert!(out.contains(r#"\"hi\".upperCase().length()"#), "{out}");
     assert!(out.contains("import Core.String;"), "{out}");
@@ -357,14 +357,14 @@ fn lifts_registered_builtins_to_receiver_form_with_imports() {
 
 #[test]
 fn unregistered_or_wrong_arity_builtins_stay_unresolved() {
-    // `metaphone` has no registered native; a wrong-arity `strlen` must not resolve either — the
+    // `metaphone` has no registered native; a wrong-arity `mb_strlen` must not resolve either — the
     // draft stays loud, never a wrong guess. (`trim` was the unregistered example until DEC-549 gave
     // it `String.trimAscii`, row 4n.)
     let out = lift(r#"<?php echo metaphone(" x ");"#);
     assert!(out.contains(r#"metaphone(\" x \")"#), "{out}");
     assert!(!out.contains("import Core.String;"), "{out}");
-    let out2 = lift(r#"<?php echo strlen("a", "b");"#);
-    assert!(out2.contains(r#"strlen(\"a\", \"b\")"#), "{out2}");
+    let out2 = lift(r#"<?php echo mb_strlen("a", "b");"#);
+    assert!(out2.contains(r#"mb_strlen(\"a\", \"b\")"#), "{out2}");
 }
 
 /// DEC-419 — PHPDoc survives PHP → phorj → PHP, with the SAME body text at both ends.

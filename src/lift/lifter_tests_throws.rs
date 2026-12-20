@@ -130,14 +130,14 @@ fn a_rethrow_of_a_caught_exception_declares_its_type() {
     checks_clean(&out);
 }
 
-/// Row 4j1 — a propagated call lifted as a RECEIVER (`strlen(fold($s))` → the receiver form) prints
+/// Row 4j1 — a propagated call lifted as a RECEIVER (`mb_strlen(fold($s))` → the receiver form) prints
 /// parenthesized: `fold(s)?.m()` would lex `?.` as safe navigation and drop the propagation.
 #[test]
 fn a_propagated_receiver_is_parenthesized() {
     let out = lifted(&format!(
         "<?php\n{ERR}\
          function fold(string $s): string {{ throw new BadInputException($s); }}\n\
-         function size(string $s): int {{ return strlen(fold($s)); }}"
+         function size(string $s): int {{ return mb_strlen(fold($s)); }}"
     ));
     assert!(out.contains("(fold(s)?)."), "{out}");
     checks_clean(&out);

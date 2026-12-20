@@ -37,6 +37,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   is just freeing up to take. Defect SERVE-IDLE-YIELD-EARLY closed.
 - A project overloads free functions as a single file does (DEC-670): a library package's overload set may span
   its files when every member shares one visibility. Defect PROJECT-FN-OVERLOAD-DUP-DEF closed.
+- **Behaviour change:** `String.length`, `indexOf`, `lastIndexOf` and `substring` count CODEPOINTS on every leg (DEC-677), so an
+  index one returns is valid for the others and a slice never splits a character (`substring` used to fault mid-`é`).
+  `"café".length()` is now 4; the byte count is `Bytes.length`. PHP's byte `strlen`/`substr` no longer lift (a
+  `CANNOT LIFT` note until DEC-775 rules); `mb_strlen`/`mb_substr` do. Under the JIT `String.length` checks for
+  ASCII before using the byte count, so string-heavy micro-benches lost speed (strbuild 2.08x -> 1.07x PHP's speed,
+  interp 2.45x -> 1.86x; all still ahead of PHP; queued as TEXT-LENGTH-JIT-COST). The PHP leg's `substring` slices
+  ASCII text with `substr` (splitting an 8 MB string into an array exhausted `memory_limit`). Defect
+  TEXT-ONE-INDEX-SPACE closed.
 - A library package no longer reaches `Main`'s functions by a bare name (a call, a function value or a template tag)
   it never imported; it is an unknown name at check (DEC-671). Defect LIBRARY-REACHES-MAIN closed.
 

@@ -1,6 +1,6 @@
 //! Row 4f — PHP 8.1 first-class callables. `name(...)` of a NAMED function lifts to a phorj
 //! function reference (`len`), which phorj already has: `xs.map(len)` runs on all three legs and
-//! transpiles back to `len(...)`. A BUILTIN's `strlen(...)` is still refused — which native it
+//! transpiles back to `len(...)`. A BUILTIN's `mb_strlen(...)` is still refused — which native it
 //! means can depend on the arity it is called with (`min($xs)` vs `min($a, $b)`), and that data is
 //! row 4g's. `$f(...)`, `$o->m(...)` and `C::m(...)` are refused too. Every refusal names a
 //! rewrite that lifts TODAY: a closure with typed parameters (an untyped `fn ($x)` does not lift).
@@ -28,7 +28,7 @@ fn refused(src: &str) -> String {
 #[test]
 fn a_named_functions_first_class_callable_lifts_to_a_reference() {
     let out = lifted(
-        "<?php\nfunction len(string $s): int { return strlen($s); }\n\
+        "<?php\nfunction len(string $s): int { return mb_strlen($s); }\n\
          /** @param list<string> $xs\n * @return list<int> */\n\
          function lens(array $xs): array { return array_map(len(...), $xs); }\n\
          function one(): int { $f = len(...); return $f('x'); }",
@@ -40,9 +40,9 @@ fn a_named_functions_first_class_callable_lifts_to_a_reference() {
 
 #[test]
 fn a_builtins_first_class_callable_is_refused_by_name() {
-    let e = refused("<?php function f(): int { $g = strlen(...); return $g('x'); }");
+    let e = refused("<?php function f(): int { $g = mb_strlen(...); return $g('x'); }");
     assert!(
-        e.contains("first-class callable") && e.contains("`strlen`"),
+        e.contains("first-class callable") && e.contains("`mb_strlen`"),
         "{e}"
     );
     assert!(

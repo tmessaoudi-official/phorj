@@ -42,10 +42,37 @@ fn three_argument_min_folds_and_two_argument_min_keeps_its_registry_lift() {
 }
 
 #[test]
-fn two_argument_substr_runs_to_the_end() {
-    let out = lifted("<?php\nfunction tail(string $s): string { return substr($s, 1); }");
+fn two_argument_mb_substr_runs_to_the_end() {
+    let out = lifted("<?php\nfunction tail(string $s): string { return mb_substr($s, 1); }");
     assert!(out.contains("s.substring(1, 9223372036854775807)"), "{out}");
     checks_clean(&out);
+}
+
+/// TEXT-ONE-INDEX-SPACE (DEC-677): PHP's BYTE builtins `strlen` and `substr` do not lift to the
+/// codepoint natives (a silent change on non-ASCII text); they are named in a `CANNOT LIFT` note
+/// until DEC-775 (1) rules their target.
+#[test]
+fn byte_strlen_and_substr_are_named_not_lifted() {
+    for php in [
+        "<?php\nfunction n(string $s): int { return strlen($s); }",
+        "<?php\nfunction t(string $s): string { return substr($s, 1); }",
+        "<?php\nfunction t(string $s): string { return substr($s, 1, 2); }",
+    ] {
+        let out = lifted(php);
+        let name = if php.contains("strlen") {
+            "strlen"
+        } else {
+            "substr"
+        };
+        assert!(
+            out.contains(&format!("CANNOT LIFT: PHP function `{name}()`")),
+            "{out}"
+        );
+        assert!(
+            !out.contains(".length()") && !out.contains(".substring("),
+            "{out}"
+        );
+    }
 }
 
 #[test]

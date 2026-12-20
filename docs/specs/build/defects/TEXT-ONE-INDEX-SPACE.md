@@ -1,6 +1,6 @@
 # TEXT-ONE-INDEX-SPACE
 
-> (P1 proposed; DEC-677 RULED (a) 2026-12-10, supersedes DEC-616 and DEC-256's 2026-07-17 amendment)
+> (P1 proposed; DEC-677 RULED (a) 2026-12-10, supersedes DEC-616 and DEC-256's 2026-07-17 amendment) **CLOSED 2026-12-20** with measured departures (`docs/plans/DEFECTS-CLOSED.md`); the residue is PENDING as DEC-775.
 >
 > Build spec, written and re-run on 2026-12-14 (package `checker`). The defect and its cause are proven by the
 > runs below; the fix is a design that has not been compiled. Order of work: `docs/plans/MASTER-PLAN.md`, section 2.
@@ -50,7 +50,7 @@ row below probed on the binary or read]
 | `String.indexOf(s, n): int?` | byte offset | codepoint offset | `s.find(n).map(\|i\| s[..i].chars().count())` | helper below |
 | `String.lastIndexOf(s, n): int?` | byte offset | codepoint offset | `s.rfind(n).map(\|i\| s[..i].chars().count())` | helper below |
 | `String.substring(s, start, length): string` | byte start / byte length, PHP `substr` clamping, mid-character fault | codepoint start / codepoint length, the same clamping rules (negative start and negative length count from the end, out of range clamps to empty, a huge length means "to the end"), no fault possible | collect `char_indices`, apply today's `begin`/`end` arithmetic to the codepoint count `n`, slice at the two byte offsets | helper below |
-| `String.charAt` | does not exist (`grep -rn charAt src` has no hit) | not built here | — | see `RULINGS.md`, "Residue: TEXT-ONE-INDEX-SPACE" |
+| `String.charAt` | does not exist (`grep -rn charAt src` has no hit) | not built here | — | see DEC-775 (the register) |
 | `String.codepointLength(s)` | codepoints | unchanged; now equal to `length` | none | none (keep: removing a native is a separate decision) |
 | `String.characters`, `chunk`, `reverse`, `codepoints` | already per codepoint (`chunk("cafés", 4)` → `café`, `s`) | unchanged | none | none |
 | `String.padLeft` / `padRight(s, width, pad)` | width in BYTES (`padLeft("café", 6, ".")` → `.café`) | NOT ruled | none in this change | residue |
@@ -99,8 +99,8 @@ arithmetic in `fn text_substring`. `length` needs no helper: emit `preg_match_al
    functions; mapping them to codepoint natives would change a lifted program on non-ASCII text silently). Add
    `"mb_strlen"` to `length`, `"mb_strpos"` to `indexOf`, `"mb_strrpos"` to `lastIndexOf`, `"mb_substr"` to
    `substring` ONLY for the call shapes whose semantics match (two or three arguments, no encoding argument, no
-   offset argument). What `strlen` / `substr` / `strpos` lift to instead is a choice: `RULINGS.md`, "Residue:
-   TEXT-ONE-INDEX-SPACE", question 3. Until it is answered the build removes the two `lift_from` entries and the
+   offset argument). What `strlen` / `substr` / `strpos` lift to instead is a choice: DEC-775 (the register),
+   question (1). Until it is answered the build removes the two `lift_from` entries and the
    `("substr", [s, i])` arm of `src/lift/lifter/arity_fns.rs`, so those calls fall to the lifter's loud
    unmapped-builtin path. [Inferred: that an unmapped builtin is reported loudly, from `unmapped_builtins.rs`
    existing; not run.] `examples/lift/arity.phg` (holds `s.substring(i, 9223372036854775807)`) and its PHP source

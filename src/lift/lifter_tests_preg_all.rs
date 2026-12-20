@@ -32,7 +32,8 @@ final class H {
             return -1;
         }
         foreach ($m[0] as [$word, $at]) {
-            return $at + strlen($word);
+            // Not `$at + strlen($word)`: a byte offset plus a length is DEC-775's open question (3).
+            return $at + ($word === '' ? 0 : 1);
         }
         return -1;
     }

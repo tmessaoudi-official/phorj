@@ -29,7 +29,7 @@ class Classifier {
 }
 
 function len(string s): int {
-    return s.length();
+    return s.count("c") + 1;
 }
 
 /**

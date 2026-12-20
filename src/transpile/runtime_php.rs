@@ -553,15 +553,17 @@ impl Transpiler {
             self.line("}");
         }
         if self.gates.uses_substring {
-            // DEC-560: `String.substring` is byte-indexed and FAULTS when the slice splits a multibyte
-            // character; PHP's `substr` returns the broken bytes. A slice of a valid UTF-8 string is valid
-            // UTF-8 exactly when both cut points fall on character boundaries (`preg_match('//u')`, core
-            // PCRE, available under `php -n`).
+            // DEC-677: `String.substring` counts codepoints. `preg_split('//u')` yields the codepoints
+            // (core PCRE, available under `php -n`; no mbstring) and `array_slice` has `substr`'s
+            // start/length rules, so the clamping cases agree with the native `text_substring`.
             self.line("function __phorj_substring($s, $start, $length) {");
             self.indent += 1;
-            self.line("$r = substr($s, $start, $length);");
-            self.line("if (preg_match('//u', $r) !== 1) { throw new \\UnexpectedValueException('String.substring split a multibyte character (byte-indexed)'); }");
-            self.line("return $r;");
+            // ASCII text: codepoints are bytes and `substr` has the same rules, without splitting the
+            // whole string into an array (an 8 MB string exhausted `memory_limit`).
+            self.line(
+                "if (!preg_match('/[\\x80-\\xff]/', $s)) { return substr($s, $start, $length); }",
+            );
+            self.line("return implode('', array_slice(preg_split('//u', $s, -1, PREG_SPLIT_NO_EMPTY), $start, $length));");
             self.indent -= 1;
             self.line("}");
         }
@@ -1154,11 +1156,12 @@ impl Transpiler {
         }
         if self.gates.uses_text_index_of {
             // PHP `strpos` returns the byte offset or `false` (note: 0 is a valid offset); map only
-            // `false` to `null` for the `int?` return.
+            // `false` to `null`, and the byte offset to a codepoint offset (DEC-677): the count of
+            // codepoints before it (`preg_match_all('/./us')`, core PCRE).
             self.line("function __phorj_text_index_of($s, $needle) {");
             self.indent += 1;
             self.line("$i = strpos($s, $needle);");
-            self.line("return $i === false ? null : $i;");
+            self.line("return $i === false ? null : preg_match_all('/./us', substr($s, 0, $i));");
             self.indent -= 1;
             self.line("}");
         }

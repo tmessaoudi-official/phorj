@@ -155,12 +155,36 @@ pub(in crate::jit) extern "C" fn rt_u_validate(
     r
 }
 
-/// `String.length` slow leg (the emit arm inlines slot-length reads) — byte length of any
-/// string handle. `-1` = defensive non-string operand (code 5). `free != 0` releases.
+/// `String.length` — the codepoint count of any string handle (DEC-677; ASCII bytes counted
+/// directly). An ACC record counts only the bytes appended since the last call (`acc_cp`), so the
+/// strbuild loop stays O(1) per call. `-1` = defensive non-string operand (code 5).
 pub(in crate::jit) extern "C" fn rt_u_str_len(ctx: *mut UbCtx, h: i64, free: i64) -> i64 {
     let ctx = unsafe { &mut *ctx };
+    if h & (UB_TAG_SLOT | UB_TAG_FLAT) == 0 && h & UB_TAG_ACC != 0 {
+        let idx = (h & UB_IDX_MASK) as usize;
+        if idx >= UB_ACC_CAP {
+            return -1;
+        }
+        let len = ctx.acc_recs[idx].len as usize;
+        let (k, c) = match ctx.acc_cp[idx] {
+            (k, c) if k <= len => (k, c),
+            _ => (0, 0),
+        };
+        let tail = &ctx.acc_bufs[idx][k..len];
+        let n = c + if tail.is_ascii() {
+            tail.len()
+        } else {
+            tail.iter().filter(|&&b| (b & 0xC0) != 0x80).count()
+        } as i64;
+        ctx.acc_cp[idx] = (len, n);
+        if free != 0 {
+            ctx.release(h);
+        }
+        return n;
+    }
     let n = match ctx.str_bytes(h) {
-        Some(bytes) => bytes.len() as i64,
+        Some(bytes) if bytes.is_ascii() => bytes.len() as i64,
+        Some(bytes) => bytes.iter().filter(|&&c| (c & 0xC0) != 0x80).count() as i64,
         None => return -1,
     };
     if free != 0 {

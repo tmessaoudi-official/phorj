@@ -144,7 +144,7 @@ fn trim_of_a_form_feed_follows_php_8_6() {
         return;
     };
     let src = r#"<?php
-echo strlen(trim("\x0Cx\x0C"));"#;
+echo '[' . trim("\x0Cx\x0C") . ']';"#;
     let version: u32 = run_php(&php, "<?php echo PHP_VERSION_ID;", "php_version_id")
         .trim()
         .parse()
@@ -155,14 +155,14 @@ echo strlen(trim("\x0Cx\x0C"));"#;
     }
     assert_eq!(
         run_php(&php, src, "trim_form_feed_orig"),
-        "3",
+        "[\u{c}x\u{c}]",
         "PHP {version} keeps \\f"
     );
     let phorj = lift::lifter::lift_source(src).expect("lift ok");
-    assert_eq!(cmd_treewalk(&phorj).expect("interpreter"), "1");
-    assert_eq!(cmd_run(&phorj).expect("vm"), "1");
+    assert_eq!(cmd_treewalk(&phorj).expect("interpreter"), "[x]");
+    assert_eq!(cmd_run(&phorj).expect("vm"), "[x]");
     let back = cli::cmd_transpile(&phorj).expect("transpile back");
-    assert_eq!(run_php(&php, &back, "trim_form_feed_back"), "1");
+    assert_eq!(run_php(&php, &back, "trim_form_feed_back"), "[x]");
 }
 
 #[test]
@@ -249,7 +249,7 @@ echo Fold::show();"#,
 final readonly class TenureSignal {
     public int $length;
     public function __construct(public string $evidence, ?int $length = null) {
-        $this->length = $length ?? strlen($evidence);
+        $this->length = $length ?? substr_count($evidence, 'e');
     }
 }
 $a = new TenureSignal("lease");
@@ -504,20 +504,21 @@ $some = new Classifier(function (string $k): ?Src { if ($k === 'a') { return new
 echo $none->classify('a'); echo "|"; echo $some->classify('a'); echo "|"; echo $some->classify('b');"#,
         ),
         // Row 4f: a named function's first-class callable is a phorj function reference — mapped
-        // over a list (`xs.map(len)`) and bound to a local that is then called.
+        // over a list (`xs.map(cs)`) and bound to a local that is then called.
         (
             "first_class_callable_of_a_named_function",
             r#"<?php
-function len(string $s): int { return strlen($s); }
+function cs(string $s): int { return substr_count($s, 'c'); }
 /** @param list<string> $xs
  * @return list<int> */
-function lens(array $xs): array { return array_map(len(...), $xs); }
-$f = len(...);
-$ns = lens(['a', 'bcd']);
-echo $ns[0]; echo "|"; echo $ns[1]; echo "|"; echo $f('xy');"#,
+function counts(array $xs): array { return array_map(cs(...), $xs); }
+$f = cs(...);
+$ns = counts(['a', 'bcd']);
+echo $ns[0]; echo "|"; echo $ns[1]; echo "|"; echo $f('ccx');"#,
         ),
-        // Row 4g: arities the registry cannot place — one-array `min`/`max`, a three-value fold, and
-        // `substr` to the end with a positive, a negative and an out-of-range start.
+        // Row 4g: arities the registry cannot place — one-array `min`/`max` and a three-value fold.
+        // (`substr` to the end no longer lifts, DEC-677/DEC-775; `mb_substr`'s form is a lift-only test:
+        // the oracle's `php -n` has no mbstring.)
         (
             "builtins_by_arity",
             r#"<?php
@@ -526,9 +527,7 @@ function lo(array $xs): int { return min($xs); }
 /** @param list<int> $xs */
 function hi(array $xs): int { return max($xs); }
 function m3(int $a, int $b, int $c): int { return min($a, $b, $c) * 100 + max($a, $b, $c); }
-function tail(string $s, int $i): string { return substr($s, $i); }
-echo lo([4, 1, 7]); echo "|"; echo hi([4, 1, 7]); echo "|"; echo m3(5, 2, 9);
-echo "|"; echo tail('hello', 1); echo "|"; echo tail('hello', -2); echo "|["; echo tail('hi', 5); echo "]";"#,
+echo lo([4, 1, 7]); echo "|"; echo hi([4, 1, 7]); echo "|"; echo m3(5, 2, 9);"#,
         ),
         // Row 4h: PHP's untyped `[]` where the program declared the collection — a strict `=== []` /
         // `!== []` on a declared list and map (both operand orders), and a nested `return [];` that
@@ -705,7 +704,7 @@ echo '|'; echo sorted([3, 1, 2])[0];"#,
             "trim_default_set",
             r#"<?php
 function clean(string $s): string { return '[' . trim($s) . ']'; }
-echo clean(" \t\n\r\0\x0Bx y \n"); echo '|'; echo strlen(trim("\0x\x0B")); echo '|'; echo clean('');"#,
+echo clean(" \t\n\r\0\x0Bx y \n"); echo '|'; echo clean("\0x\x0B"); echo '|'; echo clean('');"#,
         ),
         // DEC-643 (NAMED-ARG-EVAL-ORDER): PHP evaluates named arguments in the order written and passes
         // them by name. The lift keeps `f(b: …, a: …)` verbatim, and every Phorj leg now agrees with it.

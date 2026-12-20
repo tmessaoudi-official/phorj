@@ -17,7 +17,7 @@
 //! Semantics guarantees relied on by the value kernels:
 //! - equality / ordering are byte-wise, and for valid UTF-8 byte order ≡ code-point order, so
 //!   `compare_ord` semantics are unchanged from the previous `String` representation;
-//! - `String.length` remains byte length (documented pre-W4-4 semantics);
+//! - `String.length` counts codepoints (DEC-677; `char_count`, cached on a heap string);
 //! - `Display`/`Debug` render exactly like the underlying `str`.
 
 use std::borrow::Borrow;
@@ -38,6 +38,8 @@ pub const INLINE_CAP: usize = 22;
 #[derive(Debug)]
 pub struct HeapStr {
     hash: Cell<u64>,
+    /// Codepoint count + 1, cached like `hash` (0 = not yet counted; DEC-677).
+    cps: Cell<u64>,
     s: String,
 }
 
@@ -45,6 +47,15 @@ pub struct HeapStr {
 pub enum PhStr {
     Inline { len: u8, buf: [u8; INLINE_CAP] },
     Heap(Rc<HeapStr>),
+}
+
+/// The codepoints in valid UTF-8 `bytes`: every byte that is not a continuation byte.
+fn count_cps(bytes: &[u8]) -> usize {
+    if bytes.is_ascii() {
+        bytes.len()
+    } else {
+        bytes.iter().filter(|&&b| (b & 0xC0) != 0x80).count()
+    }
 }
 
 /// FNV-1a over raw bytes — the one hash function both variants (and the map index) use.
@@ -93,6 +104,7 @@ impl PhStr {
         };
         PhStr::Heap(Rc::new(HeapStr {
             hash: Cell::new(h),
+            cps: Cell::new(0),
             s: s.to_string(),
         }))
     }
@@ -101,6 +113,7 @@ impl PhStr {
     pub fn heap(s: String) -> PhStr {
         PhStr::Heap(Rc::new(HeapStr {
             hash: Cell::new(0),
+            cps: Cell::new(0),
             s,
         }))
     }
@@ -191,10 +204,29 @@ impl PhStr {
                 };
                 h.s.push_str(s);
                 h.hash.set(0); // content changed — recompute lazily on next use
+                if h.cps.get() != 0 {
+                    h.cps.set(h.cps.get() + count_cps(bytes) as u64); // an append adds its own
+                }
                 return true;
             }
         }
         false
+    }
+
+    /// The codepoint count (DEC-677: `String.length`). A heap string counts once and caches it,
+    /// so `char_count() == len()` is an O(1) "is ASCII" after the first call.
+    pub fn char_count(&self) -> usize {
+        match self {
+            PhStr::Inline { len, buf } => count_cps(&buf[..*len as usize]),
+            PhStr::Heap(h) => match h.cps.get() {
+                0 => {
+                    let n = count_cps(h.s.as_bytes());
+                    h.cps.set(n as u64 + 1);
+                    n
+                }
+                c => (c - 1) as usize,
+            },
+        }
     }
 
     pub fn concat(a: &PhStr, b: &PhStr) -> PhStr {
@@ -380,100 +412,5 @@ impl Default for PhStr {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sizes_hold_the_32_byte_value_budget() {
-        assert_eq!(std::mem::size_of::<PhStr>(), 24);
-        assert_eq!(std::mem::size_of::<crate::value::Value>(), 32);
-    }
-
-    #[test]
-    fn inline_vs_heap_split_at_cap() {
-        assert!(matches!(PhStr::new("x"), PhStr::Inline { .. }));
-        assert!(matches!(
-            PhStr::new(&"a".repeat(INLINE_CAP)),
-            PhStr::Inline { .. }
-        ));
-        assert!(matches!(
-            PhStr::new(&"a".repeat(INLINE_CAP + 1)),
-            PhStr::Heap(_)
-        ));
-        // Literals are always heap (interned + hash-cached), even short ones.
-        assert!(matches!(PhStr::literal("a"), PhStr::Heap(_)));
-    }
-
-    #[test]
-    fn equality_is_value_based_across_variants() {
-        let i = PhStr::new("alpha");
-        let h = PhStr::literal("alpha");
-        assert_eq!(i, h);
-        assert_eq!(h, i);
-        assert_eq!(i, "alpha");
-        assert_ne!(i, PhStr::new("beta"));
-    }
-
-    #[test]
-    fn concat_stays_inline_when_short_and_heaps_when_long() {
-        let a = PhStr::literal("alpha");
-        let b = PhStr::literal("beta");
-        let s = PhStr::concat(&a, &b);
-        assert!(matches!(s, PhStr::Inline { .. }));
-        assert_eq!(s.as_str(), "alphabeta");
-        assert_eq!(s.len(), 9);
-
-        let long = PhStr::new(&"x".repeat(20));
-        let l = PhStr::concat(&long, &long);
-        assert!(matches!(l, PhStr::Heap(_)));
-        assert_eq!(l.len(), 40);
-    }
-
-    #[test]
-    fn concat_multibyte_is_utf8_safe() {
-        let a = PhStr::new("héllo");
-        let b = PhStr::new("wörld");
-        let s = PhStr::concat(&a, &b);
-        assert_eq!(s.as_str(), "héllowörld");
-    }
-
-    #[test]
-    fn hash_is_cached_and_consistent_across_variants() {
-        let h = PhStr::literal("gamma");
-        let i = PhStr::new("gamma");
-        assert_eq!(h.cached_hash(), i.cached_hash());
-        assert_ne!(h.cached_hash(), 0);
-        // Second call returns the cached value (same result, exercised path).
-        assert_eq!(h.cached_hash(), h.cached_hash());
-    }
-
-    #[test]
-    fn ordering_matches_str_ordering() {
-        let mut v = [PhStr::new("b"), PhStr::literal("a"), PhStr::new("ab")];
-        v.sort();
-        let sorted: Vec<&str> = v.iter().map(|s| s.as_str()).collect();
-        assert_eq!(sorted, vec!["a", "ab", "b"]);
-    }
-
-    #[test]
-    fn display_and_debug_match_string_rendering() {
-        let s = PhStr::new("he\"y");
-        assert_eq!(format!("{s}"), "he\"y");
-        assert_eq!(format!("{s:?}"), format!("{:?}", "he\"y"));
-    }
-
-    #[test]
-    fn deref_gives_str_apis() {
-        let s = PhStr::new("hello world");
-        assert!(s.starts_with("hello"));
-        assert_eq!(s.split(' ').count(), 2);
-    }
-
-    #[test]
-    fn into_string_round_trips() {
-        let s: String = PhStr::literal("round trip").into();
-        assert_eq!(s, "round trip");
-        let long: String = PhStr::new(&"y".repeat(50)).into();
-        assert_eq!(long.len(), 50);
-    }
-}
+#[path = "phstr_tests.rs"]
+mod tests;

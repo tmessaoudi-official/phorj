@@ -251,8 +251,8 @@ pub(in crate::transpile) struct HelperGates {
     /// FLOAT-POW-ZERO-NEGATIVE: a float `**` or `Math.pow` was emitted → `__phorj_float_pow` returns
     /// +-inf for a zero base and a negative exponent without PHP 8.4+'s deprecation notice.
     pub(in crate::transpile) uses_float_pow: bool,
-    /// DEC-560: `String.substring` was emitted → `__phorj_substring` throws when the byte-indexed slice
-    /// splits a multibyte character (PHP's `substr` returns the broken bytes, phorj faults).
+    /// `String.substring` was emitted → `__phorj_substring`, a codepoint slice (DEC-677; PHP's `substr`
+    /// slices bytes).
     pub(in crate::transpile) uses_substring: bool,
     /// DEC-561: `Cryptography.verifyPassword` was emitted → `__phorj_verify_password` throws on a bcrypt
     /// hash (PHP's `password_verify` would verify it; phorj has no bcrypt and faults).

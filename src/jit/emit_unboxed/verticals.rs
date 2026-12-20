@@ -639,10 +639,10 @@ pub(super) fn arm_set_index_map_local(
     Ok(())
 }
 
-/// `String.length` native — INLINE for a slot operand (the length is the slot's leading
-/// byte) and for a BORROWED accumulator record (the length is the record's len word — the
-/// `String.length(s) > 512` reset probe in the strbuild pattern); the helper otherwise
-/// (an OWNED ACC temp also goes to the helper — its free is the helper's job).
+/// `String.length` native — a codepoint count (TEXT-ONE-INDEX-SPACE, DEC-677). INLINE for an
+/// all-ASCII arena slot: the slot's ≤22 content bytes are three words at offsets 1/9/17; masked to
+/// the length, no high bit set ⇒ the count is the leading byte. Anything else (non-ASCII, an
+/// accumulator, a handle) takes the helper, which keeps an accumulator's counted prefix.
 pub(super) fn arm_str_len(
     b: &mut FunctionBuilder,
     ec: &Ec,
@@ -659,34 +659,54 @@ pub(super) fn arm_str_len(
     }
     let merge = b.create_block();
     b.append_block_param(merge, types::I64);
-    let fast_blk = b.create_block();
+    let slot_blk = b.create_block();
+    let ascii_blk = b.create_block();
     let slow_blk = b.create_block();
     let slot_bit = b.ins().band_imm_s(sv, UB_TAG_SLOT);
-    if sk.is_owned_handle() {
-        b.ins().brif(slot_bit, fast_blk, &[], slow_blk, &[]);
-    } else {
-        // Borrowed: a non-slot operand may be an ACC record — read its len word inline.
-        let chk_acc = b.create_block();
-        let fast_acc = b.create_block();
-        b.ins().brif(slot_bit, fast_blk, &[], chk_acc, &[]);
-        b.switch_to_block(chk_acc);
-        let acc_bit = b.ins().band_imm_s(sv, UB_TAG_ACC);
-        b.ins().brif(acc_bit, fast_acc, &[], slow_blk, &[]);
-        b.switch_to_block(fast_acc);
-        let abase = b.ins().load(types::I64, ec.stable, ec.ctx, 40);
-        let aidx = b.ins().band_imm_s(sv, UB_IDX_MASK);
-        let aroff = b.ins().imul_imm_s(aidx, 24);
-        let aprec = b.ins().iadd(abase, aroff);
-        let alen = b.ins().load(types::I64, MemFlagsData::new(), aprec, 8);
-        b.ins().jump(merge, &[alen.into()]);
-    }
-    // INLINE: the length is the slot's leading byte.
-    b.switch_to_block(fast_blk);
+    b.ins().brif(slot_bit, slot_blk, &[], slow_blk, &[]);
+    b.switch_to_block(slot_blk);
     let buf = b.ins().load(types::I64, ec.stable, ec.ctx, 0);
     let si = b.ins().band_imm_s(sv, UB_IDX_MASK);
     let soff = b.ins().ishl_imm_s(si, 6);
     let ps = b.ins().iadd(buf, soff);
     let n = b.ins().uload8(types::I64, MemFlagsData::new(), ps, 0);
+    // Bytes past the length are stale (old content, pointer debris), so the words are masked to the
+    // content. SHORT (n ≤ 8, most keys): one word, mask = !0 >> (64 - 8n) (n = 0 masks nothing and
+    // takes the correct helper). LONG: three words, s = clamp(8n - 64k, 0, 64) bits each.
+    let n8 = b.ins().ishl_imm_s(n, 3);
+    let zero = b.ins().iconst(types::I64, 0);
+    let all = b.ins().iconst(types::I64, -1);
+    let s64 = b.ins().iconst(types::I64, 64);
+    let short_blk = b.create_block();
+    let long_blk = b.create_block();
+    let short = b.ins().icmp_imm_s(IntCC::UnsignedLessThanOrEqual, n, 8);
+    b.ins().brif(short, short_blk, &[], long_blk, &[]);
+    b.switch_to_block(short_blk);
+    let inv = b.ins().isub(s64, n8);
+    let m = b.ins().ushr(all, inv);
+    let w = b.ins().load(types::I64, MemFlagsData::new(), ps, 1);
+    let w = b.ins().band(w, m);
+    let w = b.ins().band_imm_s(w, 0x8080_8080_8080_8080_u64 as i64);
+    b.ins().brif(w, slow_blk, &[], ascii_blk, &[]);
+    b.switch_to_block(long_blk);
+    let mut hi = zero;
+    for k in 0..3i64 {
+        let rem = b.ins().iadd_imm_s(n8, -64 * k);
+        let sk_bits = b.ins().smin(rem, s64);
+        let sk_bits = b.ins().smax(sk_bits, zero);
+        let inv = b.ins().isub(s64, sk_bits);
+        let m = b.ins().ushr(all, inv);
+        let any = b.ins().icmp_imm_s(IntCC::SignedGreaterThan, sk_bits, 0);
+        let m = b.ins().select(any, m, zero);
+        let w = b
+            .ins()
+            .load(types::I64, MemFlagsData::new(), ps, (1 + 8 * k) as i32);
+        let w = b.ins().band(w, m);
+        hi = b.ins().bor(hi, w);
+    }
+    let hi = b.ins().band_imm_s(hi, 0x8080_8080_8080_8080_u64 as i64);
+    b.ins().brif(hi, slow_blk, &[], ascii_blk, &[]);
+    b.switch_to_block(ascii_blk);
     if sk.is_owned_handle() {
         ec.slot_free_if_owned(b, sv);
     }

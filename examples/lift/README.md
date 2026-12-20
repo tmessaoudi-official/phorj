@@ -658,7 +658,7 @@ issues).
 
 **First-class callables (row 4f).** `len(...)` of a NAMED function lifts to the phorj function reference
 `len` — `array_map(len(...), $xs)` becomes `xs.map(len)`, and it transpiles back to `len(...)`. A
-builtin's `strlen(...)` is still refused: which phorj native it means can depend on the arity it is
+builtin's `substr_count(...)` is still refused: which phorj native it means can depend on the arity it is
 called with (`min($xs)` is a list minimum, `min($a, $b)` the lesser value), and that data is the next
 row's. `$f(...)`, `$o->m(...)` and `C::m(...)` are refused too, and every one of these refusals names a
 rewrite that lifts: a closure with a TYPED parameter, or a `foreach` where the parameter is an `array`.
@@ -691,7 +691,7 @@ alone, what each function and method throws, and says so (DEC-547):
   `f(…)?` and its caller declares the type too; closed over the whole call graph, so a chain of any
   depth is covered. In a directory lift the graph spans the whole tree, and a type thrown from
   another namespace is imported. A propagated call used as a receiver is parenthesized:
-  `(fold(s)?).length()`, since `f()?.m()` would read as safe navigation.
+  `(fold(s)?).count("e")`, since `f()?.m()` would read as safe navigation.
 - **`$e->getMessage()`** on a variable a `catch` bound reads its `message` field: `e.message` (row
   4j3). Any other receiver keeps the call — a user class may declare its own `getMessage`.
 - **Coverage is judged in phorj names**, as the checker judges it: `catch (\RuntimeException $e)`
@@ -800,7 +800,7 @@ legs and against the PHP — the round-trip that pinned this also found scout ro
 ## Builtins by arity — `arity.php` / `arity.phg` (scout row 4g, 2026-09-27)
 
 The registry maps one phorj native to each PHP builtin, for ONE arity: `min($a, $b)` is `a.min(b)`,
-`substr($s, $i, $n)` is `s.substring(i, n)`. The arities it cannot place used to lift to an unresolved call:
+`mb_substr($s, $i, $n)` is `s.substring(i, n)`. The arities it cannot place used to lift to an unresolved call:
 
 - **`min($xs)` / `max($xs)`** — the one-argument form takes an array, and lifts to `xs.min()!`. Three
   costs, disclosed: every site carries a `W-FORCE-UNWRAP` warning (the accepted cost, as `division.phg`'s
@@ -808,9 +808,13 @@ The registry maps one phorj native to each PHP builtin, for ONE arity: `min($a, 
   fatal, a different class; and a list of strings orders byte-wise, not by PHP's numeric-string rules.
 - **`min($a, $b, $c)`** — three or more values fold left, `a.min(b).min(c)`; the arguments are still
   evaluated in source order.
-- **`substr($s, $i)`** — to the end, `s.substring(i, 9223372036854775807)`: PHP's own idiom for "no
+- **`mb_substr($s, $i)`** — to the end, `s.substring(i, 9223372036854775807)`: PHP's own idiom for "no
   length", and `substring` clamps it exactly as PHP does (row 5z made that safe). Not `s.length()`,
-  which would evaluate `$s` twice.
+  which would evaluate `$s` twice. (Not shipped in `arity.php`: the oracle's `php -n` has no mbstring.)
+
+PHP's BYTE builtins `strlen` and `substr` do not lift (DEC-677: `String.length` and `substring` count
+codepoints, so a lift would change a program on non-ASCII text silently). The lift names them in a
+`CANNOT LIFT` note until DEC-775 rules what they lift to.
 
 Refused by name: `array_filter($xs)` with no callback (it keeps the PHP-*truthy* values, and truthiness
 depends on the element type — write the callback), and the two-argument `strtr($s, $pairs)` (replace
@@ -884,7 +888,7 @@ ordinary-looking file:
 |---|---|
 | `interface Scorer { … }` with a bodiless method | `interface Scorer { function score(…): int; }` |
 | `final readonly class … implements Scorer` | a class whose fields carry no `mutable` |
-| `public const string NAME = 'lengths'` (PHP 8.3 typed constant) | `const string NAME` |
+| `public const string NAME = 'e-counts'` (PHP 8.3 typed constant) | `const string NAME` |
 | `public function __construct(public int $bonus = 1)` | a promoted parameter with its default |
 | `/** @param list<string> $words */ … array $words` | `List<string> words` |
 | `/** @return array<string, int> */ … : array` | `Map<string, int>` |

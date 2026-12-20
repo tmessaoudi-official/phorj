@@ -4,7 +4,7 @@ use crate::value::Value;
 
 pub(super) fn text_len(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Int(s.len() as i64)),
+        [Value::Str(s)] => Ok(Value::Int(s.char_count() as i64)), // DEC-677: codepoints, cached
         _ => Err("String.length expects (string)".into()),
     }
 }
@@ -440,19 +440,31 @@ pub(super) fn text_pad_right(args: &[Value], _: &mut String) -> Result<Value, St
 pub(super) fn text_index_of(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(s), Value::Str(needle)] => Ok(s
-            .find(needle.as_str())
-            .map_or(Value::Null, |i| Value::Int(i as i64))),
+            .find(needle.as_str()) // DEC-677: a codepoint offset (bytes when ASCII)
+            .map_or(Value::Null, |i| {
+                Value::Int(if s.char_count() == s.len() {
+                    i as i64
+                } else {
+                    super::text_substring::cp_len(&s[..i])
+                })
+            })),
         _ => Err("String.indexOf expects (string, string)".into()),
     }
 }
-/// `lastIndexOf(string, string) -> int?` — the byte offset of the **last** occurrence of `needle`,
-/// else `null` (PHP `strrpos`, mapped from `false`). An empty needle is `strlen(s)` (PHP 8 + Rust
-/// `rfind` agree). The byte/`int?` complement of `indexOf`.
+/// `lastIndexOf(string, string) -> int?` — the codepoint offset of the **last** occurrence of `needle`,
+/// else `null` (PHP `strrpos`, mapped from `false`). An empty needle is the codepoint length (PHP 8 +
+/// Rust `rfind` agree). The `int?` complement of `indexOf`.
 pub(super) fn text_last_index_of(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(s), Value::Str(needle)] => Ok(s
-            .rfind(needle.as_str())
-            .map_or(Value::Null, |i| Value::Int(i as i64))),
+            .rfind(needle.as_str()) // DEC-677: a codepoint offset (bytes when ASCII)
+            .map_or(Value::Null, |i| {
+                Value::Int(if s.char_count() == s.len() {
+                    i as i64
+                } else {
+                    super::text_substring::cp_len(&s[..i])
+                })
+            })),
         _ => Err("String.lastIndexOf expects (string, string)".into()),
     }
 }

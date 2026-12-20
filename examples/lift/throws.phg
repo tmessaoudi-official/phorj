@@ -22,7 +22,7 @@ function fold(string s): string throws BadInputException {
 }
 
 function measure(string s): int throws BadInputException {
-    return (fold(s)?).length();
+    return (fold(s)?).count("e");
 }
 
 class Report {

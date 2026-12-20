@@ -11,7 +11,7 @@ interface Scorer
 
 final readonly class Ranking implements Scorer
 {
-    public const string NAME = 'lengths';
+    public const string NAME = 'e-counts';
 
     public function __construct(public int $bonus = 1) {}
 
@@ -20,7 +20,7 @@ final readonly class Ranking implements Scorer
     {
         $total = 0;
         foreach ($words as $w) {
-            $total += strlen($w) + $this->bonus;
+            $total += substr_count($w, 'e') + $this->bonus;
         }
         return $total;
     }
@@ -52,12 +52,12 @@ final class Tally
 }
 
 /** @param list<string> $words */
-function longest(array $words, int $floor = 2): string
+function richest(array $words, int $floor = 1): string
 {
-    $pick = static fn (string $a, string $b): bool => strlen($a) >= strlen($b);
+    $pick = static fn (string $a, string $b): bool => substr_count($a, 'e') >= substr_count($b, 'e');
     $best = '';
     foreach ($words as $w) {
-        if (strlen($w) >= $floor && $pick($w, $best)) {
+        if (substr_count($w, 'e') >= $floor && $pick($w, $best)) {
             $best = $w;
         }
     }
@@ -71,7 +71,7 @@ $words[] = 'lift';
 $words[] = 'scout';
 $r = new Ranking(bonus: 2);
 echo $r->score($words) . "\n";
-echo longest($words) . "\n";
+echo richest($words) . "\n";
 echo intdiv($r->score($words), 2) . "\n";
 echo (float) $r->score($words) / 2.0 . "\n";
 echo Ranking::NAME . " " . 1_000 . "\n";

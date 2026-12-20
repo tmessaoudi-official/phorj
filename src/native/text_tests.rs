@@ -28,11 +28,11 @@ fn text_last_index_of_matches_strrpos() {
         )
         .unwrap()
     };
-    // Reference values captured from real `php -n` 8.5 (strrpos).
+    // Reference values captured from real `php -n` 8.5 (strrpos); ASCII, so bytes = codepoints.
     assert!(matches!(li("hello world", "o"), Value::Int(7)));
     assert!(matches!(li("aXbXc", "X"), Value::Int(3)));
     assert!(matches!(li("abc", "x"), Value::Null)); // absent → null
-    assert!(matches!(li("abc", ""), Value::Int(3))); // empty needle → strlen (PHP 8 + Rust agree)
+    assert!(matches!(li("abc", ""), Value::Int(3))); // empty needle → the length (PHP 8 + Rust agree)
 }
 
 #[test]
@@ -333,7 +333,7 @@ fn text_breadth_pad_indexof_substring() {
     );
     // empty pad faults cleanly (PHP ValueError), never panics.
     assert!(text_pad_left(&[s("x"), Value::Int(3), s("")], &mut o).is_err());
-    // indexOf (PHP strpos): first byte offset, else null; empty needle → 0.
+    // indexOf (PHP strpos): first offset, else null; empty needle → 0.
     assert!(matches!(
         text_index_of(&[s("hello"), s("ll")], &mut o).unwrap(),
         Value::Int(2)

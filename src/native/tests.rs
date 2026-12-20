@@ -155,7 +155,7 @@ fn lift_from_builtins_are_unique() {
 
 #[test]
 fn lift_of_resolves_the_seeded_builtins() {
-    let n = lift_of("strlen").expect("strlen registered");
+    let n = lift_of("mb_strlen").expect("mb_strlen registered");
     assert_eq!((n.module, n.name), ("Core.String", "length"));
     let n = lift_of("strtoupper").expect("strtoupper registered");
     assert_eq!((n.module, n.name), ("Core.String", "upperCase"));

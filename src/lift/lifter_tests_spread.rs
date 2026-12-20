@@ -221,7 +221,7 @@ fn a_first_class_callable_and_a_variadic_parameter_are_refused_by_name() {
     // data); the `array` param is annotated so the refusal under test is the one that fires.
     let fcc = refused(
         "<?php\n/** @param list<string> $xs\n * @return list<int> */\n\
-         function f(array $xs): array { return array_map(strlen(...), $xs); }",
+         function f(array $xs): array { return array_map(mb_strlen(...), $xs); }",
     );
     assert!(fcc.contains("first-class callable"), "{fcc}");
     let variadic = refused("<?php function f(int ...$xs): int { return 0; }");

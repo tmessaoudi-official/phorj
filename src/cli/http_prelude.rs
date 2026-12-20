@@ -196,8 +196,8 @@ class Router {
   }
   static function paramInner(string seg): string {
     // Drop only the OUTER braces (substring 1..len-1) — a constraint regex may itself contain braces
-    // (`\d{4}`), so stripping every `{`/`}` would corrupt it. `substring(s, 1, -1)` = bytes[1..len-1]
-    // on both backends and PHP `substr($s, 1, -1)`.
+    // (`\d{4}`), so stripping every `{`/`}` would corrupt it. `substring(s, 1, -1)` drops the first and last
+    // codepoint on every leg (DEC-677).
     return String.substring(seg, 1, -1);
   }
   static function paramName(string seg): string {

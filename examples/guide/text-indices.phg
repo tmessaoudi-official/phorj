@@ -1,0 +1,23 @@
+// One index space for text (DEC-677): `String.length`, `indexOf`, `lastIndexOf` and `substring` all
+// count CODEPOINTS, so an index one of them returns is a valid index for the others, on any text. A
+// slice can never split a character. The byte count is `Bytes.length` (`Core.Bytes`).
+package Main;
+
+import Core.Output;
+import Core.String;
+import Core.Bytes;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string s = "café:latte";
+    // 10 codepoints (11 bytes: the é is two).
+    Output.printLine("{String.length(s)} codepoints, {Bytes.length(Bytes.fromString(s))} bytes");
+    int colon = String.indexOf(s, ":") ?? -1;
+    // Everything after the colon, then the head before it.
+    Output.printLine(String.substring(s, colon + 1, String.length(s)));
+    Output.printLine(String.substring(s, 0, colon));
+    // The last `t`, and a slice counted from the end.
+    Output.printLine("{String.lastIndexOf(s, \"t\") ?? -1} {String.substring(s, -5, 2)}");
+}

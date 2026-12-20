@@ -6,7 +6,6 @@ import Core.Runtime.EntryKind;
 import Core.Output;
 import Core.List;
 import Core.Math;
-import Core.String;
 
 /**
  * One argument: `min`/`max` take an ARRAY and lift to `xs.min()!` — `!` because an empty list has no
@@ -18,24 +17,16 @@ function spread(List<int> xs): int {
     return xs.max()! - xs.min()!;
 }
 
-function clamp(int v, int lo, int hi): int {
+function bound(int v, int lo, int hi): int {
     return lo.max(v.min(hi).min(100));
-}
-
-function tail(string s, int i): string {
-    return s.substring(i, 9223372036854775807);
 }
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     Output.print("{spread([4, 1, 7])}");
     Output.print("|");
-    Output.print("{clamp(250, 0, 150)}");
+    Output.print("{bound(250, 0, 150)}");
     Output.print("|");
-    Output.print("{clamp(-5, 0, 150)}");
-    Output.print("|");
-    Output.print("{tail(\"hello\", 1)}");
-    Output.print("|");
-    Output.print("{tail(\"hello\", -2)}");
+    Output.print("{bound(-5, 0, 150)}");
     Output.print("\n");
 }

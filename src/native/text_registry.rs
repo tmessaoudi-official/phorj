@@ -69,8 +69,9 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             ret: Ty::Int,
             pure: true,
             eval: NativeEval::Pure(text_len),
-            lift_from: &["strlen"],
-            php: |a| format!("strlen({})", parg(a, 0)),
+            // Codepoints (DEC-677): byte `strlen` no longer lifts here (PENDING, DEC-775).
+            lift_from: &["mb_strlen"],
+            php: |a| format!("preg_match_all('/./us', {})", parg(a, 0)),
         },
         NativeFn {
             module: "Core.String",
@@ -485,7 +486,7 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
                 )
             },
         },
-        // `indexOf(string, string) -> int?` — gated `__phorj_text_index_of` (PHP `strpos` → null).
+        // `indexOf(string, string) -> int?` — codepoint offset (DEC-677), `__phorj_text_index_of`.
         NativeFn {
             module: "Core.String",
             name: "indexOf",
@@ -496,8 +497,7 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| format!("__phorj_text_index_of({}, {})", parg(a, 0), parg(a, 1)),
         },
-        // `lastIndexOf(string, string) -> int?` — the last occurrence (PHP `strrpos` → null via a
-        // single-eval arrow-IIFE, like `parseBool`; no helper-file edit).
+        // `lastIndexOf(string, string) -> int?` — codepoint offset (DEC-677), single-eval arrow-IIFE.
         NativeFn {
             module: "Core.String",
             name: "lastIndexOf",
@@ -508,7 +508,7 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(fn($__h, $__n) => ($__p = strrpos($__h, $__n)) === false ? null : $__p)({}, {})",
+                    "(fn($__h, $__n) => ($__p = strrpos($__h, $__n)) === false ? null : preg_match_all('/./us', substr($__h, 0, $__p)))({}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -548,7 +548,7 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
                 )
             },
         },
-        // `substring(string, int, int) -> string` — PHP `substr` (byte-indexed; negatives from end).
+        // `substring(string, int, int) -> string` — codepoints (DEC-677), `substr`'s negative rules.
         NativeFn {
             module: "Core.String",
             name: "substring",
@@ -556,7 +556,7 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             ret: Ty::String,
             pure: true,
             eval: NativeEval::Pure(super::text_substring::text_substring),
-            lift_from: &["substr"],
+            lift_from: &["mb_substr"],
             php: super::text_substring::php_substring,
         },
     ]

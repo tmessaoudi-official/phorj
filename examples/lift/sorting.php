@@ -14,10 +14,10 @@
  * @param list<string> $words
  * @return list<string>
  */
-function byLength(array $words): array
+function byPs(array $words): array
 {
     $out = $words;
-    usort($out, fn(string $a, string $b): int => strlen($a) <=> strlen($b));
+    usort($out, fn(string $a, string $b): int => substr_count($a, 'p') <=> substr_count($b, 'p'));
     return $out;
 }
 
@@ -25,14 +25,14 @@ function byLength(array $words): array
  * @param list<string> $words
  * @return list<int>
  */
-function lengths(array $words): array
+function pCounts(array $words): array
 {
-    return array_map(fn(string $w): int => strlen($w), $words);
+    return array_map(fn(string $w): int => substr_count($w, 'p'), $words);
 }
 
-foreach (byLength(["pear", "fig", "plum", "kiwi", "yam"]) as $w) {
+foreach (byPs(["pear", "fig", "plum", "kiwi", "yam", "papaya"]) as $w) {
     echo $w . "\n";
 }
-foreach (lengths(["pear", "fig"]) as $n) {
+foreach (pCounts(["pear", "papaya"]) as $n) {
     echo $n . "\n";
 }

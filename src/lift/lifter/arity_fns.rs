@@ -1,7 +1,7 @@
 //! Row 4g — PHP builtins whose phorj form depends on how many arguments the call passes. The
 //! registry's `lift_of` is arity-EXACT (one native per PHP name), so these arities fell through to an
 //! unresolved call. Only the arities the registry CANNOT place are handled here — `min($a, $b)`,
-//! `substr($s, $i, $n)`, `array_filter($xs, $f)` and `strtr($s, $from, $to)` keep their registry lift —
+//! `mb_substr($s, $i, $n)`, `array_filter($xs, $f)` and `strtr($s, $from, $to)` keep their registry lift —
 //! and a spread or named argument is never read as one of these shapes (it falls through, loud later).
 //!
 //! * `min($xs)` / `max($xs)` — the one-argument form takes an ARRAY → `xs.min()!` / `xs.max()!`. Three
@@ -10,9 +10,9 @@
 //!   orders byte-wise, not by PHP's numeric-string juggling (`Core.List`'s documented `natural_cmp`).
 //! * `min($a, $b, $c, …)` — a left fold of the two-argument `Math.min`, `a.min(b).min(c)`: arguments
 //!   are still evaluated in source order, and `min` is associative.
-//! * `substr($s, $i)` — "to the end" → `s.substring(i, 9223372036854775807)`, PHP's own idiom (a length
-//!   of `PHP_INT_MAX`); `substring` saturates exactly as PHP clamps (row 5z). Not `s.length()`, which
-//!   would evaluate `s` twice.
+//! * `mb_substr($s, $i)` — "to the end" → `s.substring(i, 9223372036854775807)`, PHP's own idiom (a
+//!   length of `PHP_INT_MAX`); `substring` saturates exactly as PHP clamps (row 5z). Not `s.length()`,
+//!   which would evaluate `s` twice. (The byte `substr` no longer lifts: DEC-677, DEC-775.)
 //! * `array_filter($xs)` and the two-argument `strtr($s, $pairs)` — refused by name: the first keeps the
 //!   PHP-TRUTHY values, which depends on the element type; the second replaces substrings
 //!   longest-first, which no phorj native does yet (row 4i).
@@ -23,7 +23,7 @@ use super::*;
 
 /// The PHP builtins whose phorj native is chosen by arity. Row 4f2 refuses their `f(...)` by name.
 pub(super) fn handles(name: &str) -> bool {
-    matches!(name, "min" | "max" | "substr" | "array_filter" | "strtr")
+    matches!(name, "min" | "max" | "mb_substr" | "array_filter" | "strtr")
 }
 
 pub(super) fn member_call(object: Expr, name: &str, args: Vec<Expr>) -> Expr {
@@ -69,7 +69,7 @@ pub(super) fn lift_by_arity(
             }
             Ok(acc)
         })()),
-        ("substr", [s, i]) => Some((|| {
+        ("mb_substr", [s, i]) => Some((|| {
             record_native_module("Core.String");
             Ok(member_call(
                 lift_expr(s)?,

@@ -194,32 +194,29 @@ pub(super) struct UbCtx {
     /// Owns the accumulator record table `acc_base` points into (fixed `UB_ACC_CAP` length).
     #[allow(dead_code)]
     acc_recs: Vec<AccRec>,
-    /// Accumulator byte buffers: `acc_bufs[i]` backs `acc_recs[i]` (always `cap + SLACK` long,
-    /// zero-filled — the inline over-copy may touch the slack). KEPT on record release so a
-    /// recycled record reuses its grown capacity.
+    /// `acc_bufs[i]` backs `acc_recs[i]` (`cap + SLACK` long, zero-filled for the inline over-copy;
+    /// KEPT on release so a recycled record reuses its capacity).
     acc_bufs: Vec<Vec<u8>>,
+    /// Per record: (bytes counted, their codepoints) for `String.length` (DEC-677); claim/reset clear it.
+    acc_cp: Vec<(usize, i64)>,
     /// Recycled accumulator record indices.
     acc_free: Vec<u32>,
     /// Next never-used accumulator record index (grows toward `UB_ACC_CAP`).
     acc_next: u32,
-    /// Owns the memo words `memo_base` points into (fixed 120-word length — 40 × 3: map
-    /// entries 0..16, string-predicate entries 16..24 (`strings_ext.rs`), set-op entries
-    /// 24..32 difference / 32..40 union (`sets_ext.rs`)).
+    /// The memo words `memo_base` points into (120 = 40 × 3: map 0..16, string-predicate 16..24
+    /// (`strings_ext.rs`), set-op 24..32 difference / 32..40 union (`sets_ext.rs`)).
     memo_storage: Vec<i64>,
-    /// FULL keys/values memo behind the direct-mapped inline table: map handle → `(keys_h,
-    /// values_h)` (0 = that side not built yet). An inline-cache eviction re-installs from
-    /// here instead of rebuilding — record/arena growth is bounded by DISTINCT maps.
+    /// FULL keys/values memo behind the inline table: map handle → `(keys_h, values_h)` (0 = not
+    /// built). An eviction re-installs from here — record/arena growth is bounded by DISTINCT maps.
     memo_kv: std::collections::HashMap<i64, (i64, i64)>,
     /// FULL merge memo behind the inline pair table: `(a, b)` → merged flat-map handle. Same
     /// discipline — an eviction re-installs, NEVER re-seals (the rebuild-per-iteration cliff).
     memo_merge: std::collections::HashMap<(i64, i64), i64>,
-    /// FULL string-predicate memo behind the direct-mapped lines (entries 16..24): keys are
-    /// PINNED words only (see `strings_ext::word_is_pinned_str`), value = result + 1.
+    /// FULL string-predicate memo behind entries 16..24: PINNED-word keys, value = result + 1.
     memo_str: std::collections::HashMap<(i64, i64), i64>,
     /// FULL set-op memo behind entries 24..40: `(a, b, which)` → the sealed result handle.
     memo_setop: std::collections::HashMap<(i64, i64, u8), i64>,
-    /// `bump` right after const seeding — the pinned-const arena prefix. Everything at or past
-    /// it is per-run state that [`UbCtx::reset_for_run`] reclaims (the ctx-reuse lever).
+    /// `bump` after const seeding (the pinned prefix); past it is per-run state `reset_for_run` reclaims.
     const_bump: u64,
 }
 
@@ -231,7 +228,7 @@ pub(super) struct AccRec {
     ptr: *mut u8,
     /// offset 8: current content length in bytes.
     len: u64,
-    /// offset 16: usable capacity (the buffer itself holds `cap + UB_ACC_SLACK` bytes).
+    /// offset 16: usable capacity (the buffer holds `cap + UB_ACC_SLACK` bytes).
     cap: u64,
 }
 
@@ -288,6 +285,7 @@ impl UbCtx {
             interned,
             acc_recs,
             acc_bufs: vec![Vec::new(); UB_ACC_CAP],
+            acc_cp: vec![(0, 0); UB_ACC_CAP],
             acc_free: Vec::new(),
             acc_next: 0,
             memo_storage,
@@ -322,6 +320,7 @@ impl UbCtx {
         for i in 0..self.acc_next {
             self.acc_free.push(i);
             self.acc_recs[i as usize].len = 0;
+            self.acc_cp[i as usize] = (0, 0);
         }
         // Map-materialization memos: entries key on THIS run's map handles (bump slots the
         // reset just reclaimed) — clearing is CORRECTNESS, not hygiene: a stale hit on a
@@ -623,15 +622,16 @@ impl UbCtx {
     /// Take a free accumulator record (recycled first — its buffer keeps the grown capacity),
     /// or `None` when all `UB_ACC_CAP` records are live (fall back to the plain concat path).
     fn acc_take_record(&mut self) -> Option<usize> {
-        if let Some(i) = self.acc_free.pop() {
-            return Some(i as usize);
-        }
-        if (self.acc_next as usize) < UB_ACC_CAP {
-            let i = self.acc_next;
-            self.acc_next += 1;
-            return Some(i as usize);
-        }
-        None
+        let i = match self.acc_free.pop() {
+            Some(i) => i as usize,
+            None if (self.acc_next as usize) < UB_ACC_CAP => {
+                self.acc_next += 1;
+                self.acc_next as usize - 1
+            }
+            None => return None,
+        };
+        self.acc_cp[i] = (0, 0);
+        Some(i)
     }
 }
 
