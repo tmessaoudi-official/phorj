@@ -435,7 +435,7 @@ pub(super) fn text_pad_right(args: &[Value], _: &mut String) -> Result<Value, St
         _ => Err("String.padRight expects (string, int, string)".into()),
     }
 }
-/// `indexOf(string, string) -> int?` — the byte offset of the first occurrence of `needle`, else
+/// `indexOf(string, string) -> int?` — the codepoint offset of the first occurrence of `needle`, else
 /// `null` (PHP `strpos`, mapped from `false`). An empty needle is `0` (PHP 8 + Rust `find` agree).
 pub(super) fn text_index_of(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {

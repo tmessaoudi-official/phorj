@@ -34,26 +34,16 @@ pub type TaskCoroutine = Coroutine<(), (Trap, String), (Result<Value, String>, S
 /// counts the whole writable mapping against its commit limit).
 pub const TASK_STACK: usize = 256 * 1024 * 1024;
 
-/// The smallest stack [`task_coroutine`] falls back to: corosensei's own default.
-const MIN_TASK_STACK: usize = 1024 * 1024;
-
 /// A [`TaskCoroutine`] on a [`TASK_STACK`]-byte stack, for either engine. An address-space limit
-/// (`ulimit -v`, strict overcommit) can refuse that reservation after a few dozen tasks, so it takes
-/// the largest stack the limit grants, down to [`MIN_TASK_STACK`]: such a limit never runs fewer tasks
-/// than before, and a task on a smaller stack keeps the old, lower depth. When not even that stack can
-/// be mapped it returns `Err` with [`crate::value::faults::FAULT_TASK_STACK`], a runtime fault on every
-/// engine, where `Coroutine::new` panicked.
+/// (`ulimit -v`, strict overcommit) can refuse that reservation after a few dozen tasks; it then returns
+/// `Err` with [`crate::value::faults::FAULT_TASK_STACK`], a runtime fault on every engine, where
+/// `Coroutine::new` panicked. It never takes a smaller stack: a task on one would crash on a recursion
+/// the depth limit allows (how large the stack should be is PENDING as DEC-776).
 pub fn task_coroutine(
     body: impl FnOnce(&TaskYielder, ()) -> (Result<Value, String>, String) + 'static,
 ) -> Result<TaskCoroutine, String> {
-    let mut size = TASK_STACK;
-    let stack = loop {
-        match corosensei::stack::DefaultStack::new(size) {
-            Ok(stack) => break stack,
-            Err(_) if size > MIN_TASK_STACK => size /= 4,
-            Err(_) => return Err(crate::value::faults::FAULT_TASK_STACK.to_string()),
-        }
-    };
+    let stack = corosensei::stack::DefaultStack::new(TASK_STACK)
+        .map_err(|_| crate::value::faults::FAULT_TASK_STACK.to_string())?;
     Ok(Coroutine::with_stack(stack, body))
 }
 

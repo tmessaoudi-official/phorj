@@ -31,13 +31,23 @@ function main(): void {
 
 /// Run `SRC` on `leg` under `ulimit -v` (KiB): (stdout, exit code, stderr).
 fn run_limited(leg: Option<&str>, limit_kib: u64) -> (String, i32, String) {
+    run_src_limited(SRC, "main", leg, limit_kib)
+}
+
+/// Run `src` on `leg` under `ulimit -v` (KiB): (stdout, exit code, stderr).
+fn run_src_limited(
+    src: &str,
+    tag: &str,
+    leg: Option<&str>,
+    limit_kib: u64,
+) -> (String, i32, String) {
     let dir = std::env::temp_dir().join(format!("phorj-task-stack-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let file = dir.join(format!(
-        "main-{}.phg",
+        "{tag}-{}.phg",
         leg.unwrap_or("vm").trim_start_matches('-')
     ));
-    std::fs::write(&file, SRC).expect("write program");
+    std::fs::write(&file, src).expect("write program");
     let mut cmd = Command::new("sh");
     cmd.arg("-c")
         .arg(format!("ulimit -v {limit_kib} && exec \"$0\" \"$@\""))
@@ -68,5 +78,43 @@ fn a_task_stack_an_address_space_limit_refuses_is_a_clean_fault_on_both_legs() {
             stdout, "before\n",
             "{name}: output before the fault is kept"
         );
+    }
+}
+
+/// N small tasks, then a task recursing 3000 deep. Near the limit's edge, where the next stack is the one
+/// refused, every task either gets the full stack or faults: a task on a smaller stack crashed the
+/// tree-walker (SIGSEGV) while the VM printed (panel round 2 on TASK-STACK-MAP-PANIC). Sweeping N across
+/// the edge, the two legs give the same output and exit code and neither crashes.
+#[test]
+fn near_the_limit_a_deep_task_gets_its_full_stack_or_faults_alike() {
+    for n in 20..=40 {
+        let src = format!(
+            "package Main;
+import Core.Output;
+import Core.List;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+function square(int n): int {{ return n * n; }}
+function rec(int n): int {{ if (n == 0) {{ return 0; }} return 1 + rec(n - 1); }}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {{
+    mutable List<Task<int>> ts = new List<Task<int>>();
+    for (int i in 1..={n}) {{ ts = List.append(ts, spawn square(i)); }}
+    Output.printLine(\"spawned\");
+    Task<int> d = spawn rec(3000);
+    Output.printLine(\"deep {{d.join()}}\");
+}}
+"
+        );
+        let tag = format!("deep{n}");
+        let vm = run_src_limited(&src, &tag, None, 8_000_000);
+        let tw = run_src_limited(&src, &tag, Some("--tree-walker"), 8_000_000);
+        for (name, (_, code, stderr)) in [("vm", &vm), ("tree-walker", &tw)] {
+            assert!(
+                *code == 0 || *code == 1,
+                "n={n} {name}: exit {code}; stderr: {stderr}"
+            );
+        }
+        assert_eq!((&vm.0, vm.1), (&tw.0, tw.1), "n={n}: the legs disagree");
     }
 }
