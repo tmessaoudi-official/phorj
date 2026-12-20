@@ -15,6 +15,7 @@
 //! `/proc/self/cwd` (`… (deleted)`) contradicts.
 
 pub(super) const FS_REAL_PATH_HELPER: &str = r#"function __phorj_fs_real_path($p) {
+if ($e = __phorj_fs_nul('FileSystemIoError', 'realPath', $p)) { return $e; }
 if ($p === '') { return __phorj_fs_err('NotFound', 'realPath', $p); }
 clearstatcache(true);
 $r = realpath($p);

@@ -86,8 +86,8 @@ another process (PHP caches `realpath` answers; the twin clears that cache first
 - Windows, PHP leg: the walk splits on `/` only, and no PHP runs on CI's `fs-windows` job. The native legs run there
   (`tests/fs_real_path_any_os.rs`: the answer is the OS's canonical path with the `\\?\` prefix stripped, `.` is the
   working directory, a missing file is NotFound); links are not made there (a privilege CI does not have).
-- A path holding a NUL byte kills the PHP leg (an uncaught `ValueError`), as it does for every `FileSystem` verb:
-  FS-NUL-PATH-PHP-FATAL in the defect queue.
+- A path holding a NUL byte answers alike on every leg (`FileSystemIoError`, or the `NotFound` an earlier check gives), as for every `FileSystem` verb (FS-NUL-PATH-PHP-FATAL,
+  closed 2026-12-20: the PHP leg used to die with an uncaught `ValueError`).
 
 ## HTTP-LOOPBACK-OWN-PUBLIC-IP — what `HttpClient.allowLoopback(false)` (G12, DEC-745) does not refuse
 

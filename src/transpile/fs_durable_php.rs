@@ -64,7 +64,9 @@ function __phorj_fs_temp_write($dir, $p, $data, $keep) {
 function __phorj_fs_write_atomic($p, $data) {
     clearstatcache();
     $dir = dirname($p);
-    if (!is_dir($dir)) { return __phorj_fs_err('NotFound', 'writeAtomic', $p); }
+    // The folder check comes first natively (`check_folder`); a folder named with a NUL is missing.
+    if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', 'writeAtomic', $p); }
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'writeAtomic', $p)) { return $e; }
     if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'writeAtomic', $p); }
     $t = __phorj_fs_temp_write($dir, $p, $data, DIRECTORY_SEPARATOR === '/' ? $p : null);
     if ($t === null) { return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', 'writeAtomic', $p); }
@@ -76,7 +78,8 @@ function __phorj_fs_write_atomic($p, $data) {
 function __phorj_fs_create_new_as($op, $p, $data) {
     clearstatcache();
     $dir = dirname($p);
-    if (!is_dir($dir)) { return __phorj_fs_err('NotFound', $op, $p); }
+    if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', $op, $p); }
+    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $p)) { return $e; }
     // PHP resolves the path before `open`, so `fopen($p, 'x')` on a DANGLING symlink creates the
     // link's target instead of failing (measured on 8.6). Refuse a link first, as O_EXCL does on the
     // native legs. A link made between this check and the open is not caught (PHP has no O_NOFOLLOW).
@@ -97,6 +100,7 @@ function __phorj_fs_create_new_as($op, $p, $data) {
 // `copyAtomic` replaces the target; `copyNew` reserves the name first, as `createNew` does. The checks
 // run in the native order: the source, the target's folder, a folder at the target.
 function __phorj_fs_copy_durable($op, $f, $t) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $f)) { return $e; }
     clearstatcache();
     if (!file_exists($f)) { return __phorj_fs_err('NotFound', $op, $f); }
     if (is_dir($f)) { return __phorj_fs_err('IsADirectory', $op, $f); }
@@ -106,7 +110,8 @@ function __phorj_fs_copy_durable($op, $f, $t) {
     // The mode of the OPENED source, as natively (no second path lookup); none kept on Windows.
     $mode = DIRECTORY_SEPARATOR === '/' ? (fstat($in)['mode'] & 07777) : null;
     $dir = dirname($t);
-    if (!is_dir($dir)) { fclose($in); return __phorj_fs_err('NotFound', $op, $t); }
+    if (str_contains($dir, "\0") || !is_dir($dir)) { fclose($in); return __phorj_fs_err('NotFound', $op, $t); }
+    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $t)) { fclose($in); return $e; }
     if (is_dir($t)) { fclose($in); return __phorj_fs_err('IsADirectory', $op, $t); }
     $new = $op === 'copyNew';
     $fail = function () use ($in, $dir, $op, $t, $new) {
@@ -138,6 +143,7 @@ function __phorj_fs_copy_durable($op, $f, $t) {
 }
 // Appends and fsyncs, or cuts the file back to its old size; never creates the file.
 function __phorj_fs_append_durable($p, $data) {
+    if ($e = __phorj_fs_nul('NotFound', 'appendDurable', $p)) { return $e; }
     clearstatcache();
     if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'appendDurable', $p); }
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'appendDurable', $p); }
@@ -156,6 +162,7 @@ function __phorj_fs_append_durable($p, $data) {
     return [true, null];
 }
 function __phorj_fs_link_info($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'linkInfo', $p)) { return $e; }
     clearstatcache(true, $p);
     $st = @lstat($p);
     if ($st === false) { return __phorj_fs_err('NotFound', 'linkInfo', $p); }
@@ -173,6 +180,7 @@ function __phorj_fs_held_for_process($p) {
     return $k !== false && isset(__phorj_fs_process_locks()[$k]);
 }
 function __phorj_fs_lock_for_process($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'lockForProcess', $p)) { return $e; }
     $o = __phorj_fs_lock_open($p, 'lockForProcess');
     if (!$o[0]) { return [false, $o[1]]; }
     $held = &__phorj_fs_process_locks();

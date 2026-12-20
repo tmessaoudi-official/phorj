@@ -39,7 +39,16 @@ const FS_HELPERS: &str = r#"function __phorj_fs_err($kind, $op, $p) {
     if ($kind === 'FileSystemIoError' && $e !== null && str_contains($e['message'], 'No space left on device')) { $kind = 'NoSpace'; }
     return [false, '<<' . $kind . '>>Core.FileSystemModule.' . $op . ': `' . $p . '`'];
 }
+// A path holding a NUL byte: every PHP path builtin throws `ValueError` there, where the native legs'
+// `std::fs` returns an `InvalidInput` error (`FileSystemIoError`). Each path helper runs this check
+// where a NUL first matters natively (after a missing source or a missing folder, which a folder named
+// with a NUL is), so the leg answers as the native ones do (FS-NUL-PATH-PHP-FATAL).
+function __phorj_fs_nul($kind, $op, ...$ps) {
+    foreach ($ps as $p) { if (str_contains($p, "\0")) { return __phorj_fs_err($kind, $op, $ps[0]); } }
+    return null;
+}
 function __phorj_fs_read_text($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'readText', $p)) { return $e; }
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'readText', $p); }
     if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'readText', $p); }
     $t = @file_get_contents($p);
@@ -52,6 +61,7 @@ function __phorj_fs_read_text($p) {
 // properties the prelude depends on: the chunk KEEPS its terminators (so the caller's byte-offset
 // advance is exact) and it never ends mid-line (so the caller never stitches).
 function __phorj_fs_read_lines_chunk($p, $off) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'lines', $p)) { return $e; }
     if ($off < 0) { return [false, '<<FileSystemIoError>>Core.FileSystemModule.lines: `' . $p . '`: negative offset ' . $off]; }
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'lines', $p); }
     if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'lines', $p); }
@@ -86,6 +96,7 @@ function __phorj_fs_read_lines_chunk($p, $off) {
 // terminator, and returns the final unterminated line too, so a file with no trailing newline needs no
 // special case on either side.
 function __phorj_fs_for_each_line($p, $fn) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'forEachLine', $p)) { return $e; }
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'forEachLine', $p); }
     if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'forEachLine', $p); }
     $h = @fopen($p, 'rb');
@@ -118,6 +129,7 @@ function __phorj_fs_split_lines($chunk) {
     return $out;
 }
 function __phorj_fs_read_bytes($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'readBytes', $p)) { return $e; }
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'readBytes', $p); }
     if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'readBytes', $p); }
     $t = @file_get_contents($p);
@@ -125,6 +137,7 @@ function __phorj_fs_read_bytes($p) {
     return [true, $t];
 }
 function __phorj_fs_put($p, $c, $append, $op) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $p)) { return $e; }
     if (is_dir($p)) { return __phorj_fs_err('IsADirectory', $op, $p); }
     $d = dirname($p);
     if (!is_dir($d)) { return __phorj_fs_err('NotFound', $op, $p); }
@@ -148,7 +161,10 @@ function __phorj_fs_copy_bytes($f, $t) {
     return (fclose($out) && $n !== false) ? $n : false;
 }
 function __phorj_fs_copy($f, $t) {
+    // `std::fs::copy` opens the source first, so a missing source answers before a NUL target.
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'copy', $f)) { return $e; }
     if (!file_exists($f)) { return __phorj_fs_err('NotFound', 'copy', $f); }
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'copy', $f, $t)) { return $e; }
     if (is_dir($f)) { return __phorj_fs_err('IsADirectory', 'copy', $f); }
     // The native legs' order (`std::fs::copy`): open the target with no group or other access, set the
     // source's mode, THEN write, so a private file is never readable through its copy. PHP's `copy`
@@ -157,11 +173,13 @@ function __phorj_fs_copy($f, $t) {
     return [true, null];
 }
 function __phorj_fs_move($f, $t) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'move', $f, $t)) { return $e; }
     if (!file_exists($f)) { return __phorj_fs_err('NotFound', 'move', $f); }
     if (@rename($f, $t) === false) { return __phorj_fs_err('FileSystemIoError', 'move', $f); }
     return [true, null];
 }
 function __phorj_fs_delete($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'delete', $p)) { return $e; }
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'delete', $p); }
     if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'delete', $p); }
     if (!is_writable(dirname($p))) { return __phorj_fs_err('PermissionDenied', 'delete', $p); }
@@ -169,18 +187,21 @@ function __phorj_fs_delete($p) {
     return [true, null];
 }
 function __phorj_fs_size($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'size', $p)) { return $e; }
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'size', $p); }
     $s = @filesize($p);
     if ($s === false) { return __phorj_fs_err('FileSystemIoError', 'size', $p); }
     return [true, $s];
 }
 function __phorj_fs_create_dir($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'createDir', $p)) { return $e; }
     if (is_dir($p)) { return [true, null]; }
     if (file_exists($p)) { return __phorj_fs_err('AlreadyExists', 'createDir', $p); }
     if (@mkdir($p, 0777, true) === false) { return __phorj_fs_err('FileSystemIoError', 'createDir', $p); }
     return [true, null];
 }
 function __phorj_fs_remove_dir($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'removeDir', $p)) { return $e; }
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'removeDir', $p); }
     if (!is_dir($p)) { return __phorj_fs_err('NotADirectory', 'removeDir', $p); }
     if (count(scandir($p)) > 2) { return __phorj_fs_err('DirNotEmpty', 'removeDir', $p); }
@@ -196,6 +217,7 @@ function __phorj_fs_rmrf($p) {
     return @rmdir($p) !== false;
 }
 function __phorj_fs_remove_dir_all($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'removeDirAll', $p)) { return $e; }
     if ($p === '/' || $p === '.' || $p === '..' || $p === '') {
         return __phorj_fs_err('PermissionDenied', 'removeDirAll', $p);
     }
@@ -205,6 +227,7 @@ function __phorj_fs_remove_dir_all($p) {
     return [true, null];
 }
 function __phorj_fs_list_dir($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'listDir', $p)) { return $e; }
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'listDir', $p); }
     if (!is_dir($p)) { return __phorj_fs_err('NotADirectory', 'listDir', $p); }
     $names = array_values(array_diff(scandir($p), ['.', '..']));
@@ -220,6 +243,7 @@ function __phorj_fs_walk_into($dir, $rel, &$out) {
     }
 }
 function __phorj_fs_walk($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'walk', $p)) { return $e; }
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'walk', $p); }
     if (!is_dir($p)) { return __phorj_fs_err('NotADirectory', 'walk', $p); }
     $out = [];
@@ -254,6 +278,7 @@ function __phorj_fs_lock_store($h) {
     return $t;
 }
 function __phorj_fs_lock_acquire($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'withLock', $p)) { return $e; }
     if (__phorj_fs_held_for_process($p)) { return [false, 'Core.FileSystemModule.withLock: `' . $p . '`: this process holds it until exit (lockForProcess)']; }
     $o = __phorj_fs_lock_open($p, 'withLock');
     if (!$o[0]) { return [false, $o[1]]; }
@@ -261,6 +286,7 @@ function __phorj_fs_lock_acquire($p) {
     return [true, __phorj_fs_lock_store($o[1])];
 }
 function __phorj_fs_lock_try_acquire($p) {
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'tryWithLock', $p)) { return $e; }
     if (__phorj_fs_held_for_process($p)) { return [false, 'Core.FileSystemModule.tryWithLock: `' . $p . '`: this process holds it until exit (lockForProcess)']; }
     $o = __phorj_fs_lock_open($p, 'tryWithLock');
     if (!$o[0]) { return [false, $o[1]]; }

@@ -300,7 +300,7 @@ pub fn fs_natives() -> Vec<NativeFn> {
             &[],
             |a| {
                 format!(
-                    "new FileSystemResult_Ok(file_exists({}))",
+                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && file_exists($p))({}))",
                     a.first().map_or("''", |s| s)
                 )
             },
@@ -313,7 +313,7 @@ pub fn fs_natives() -> Vec<NativeFn> {
             &[],
             |a| {
                 format!(
-                    "new FileSystemResult_Ok(is_file({}))",
+                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && is_file($p))({}))",
                     a.first().map_or("''", |s| s)
                 )
             },
@@ -326,7 +326,7 @@ pub fn fs_natives() -> Vec<NativeFn> {
             &[],
             |a| {
                 format!(
-                    "new FileSystemResult_Ok(is_dir({}))",
+                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && is_dir($p))({}))",
                     a.first().map_or("''", |s| s)
                 )
             },
