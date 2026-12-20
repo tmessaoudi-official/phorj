@@ -163,7 +163,7 @@ impl Checker {
 /// unbound arguments (`Ty::Error`) as holes, which `ty_to_ast_type` writes as `Type::Erased` and the
 /// backends read as untyped. `null`, a function, a union, an intersection or a fixed-size list is
 /// never written.
-fn writable_type_arg(t: &Ty) -> bool {
+pub(in crate::checker) fn writable_type_arg(t: &Ty) -> bool {
     match t {
         Ty::Int | Ty::Float | Ty::Decimal | Ty::Bool | Ty::String | Ty::Bytes => true,
         Ty::Param(_) | Ty::Error | Ty::Unknown => true,

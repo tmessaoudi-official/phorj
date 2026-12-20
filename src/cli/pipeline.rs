@@ -281,7 +281,7 @@ fn check_and_expand_reified_mode(
                                     ),
                                     &overload_renames,
                                 ),
-                            )),
+                            ), &pipe_params),
                             &pipe_params,
                         ),
                         &for_binds,

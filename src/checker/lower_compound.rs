@@ -3,7 +3,8 @@
 //! The parser builds `place op= value` as `place = place op value` and marks it
 //! (`Stmt::Assign::compound`), so every check runs on that desugar and reports exactly what it always
 //! has. Here, after every expression rewrite and before `materialize_inferred_types`, each marked
-//! statement whose place has a part that could be observed running twice (`ast::compound_hoists`)
+//! statement whose place has a part that could be observed running twice (`ast::compound_hoists`;
+//! a field step whose value is a class instance counts, so a get hook on it runs once)
 //! becomes a block that binds those parts to immutable temporaries, in the order written, then
 //! assigns through them:
 //!
@@ -21,9 +22,14 @@ use super::rewrite_foreach::{walk_member_stmts, walk_stmts};
 use super::rewrite_pipe::walk::{vexpr, visit_exprs_mut};
 use super::Checker;
 use crate::ast::{Expr, Item, LambdaBody, Program, Stmt, Type};
+use crate::types::Ty;
+use std::collections::HashMap;
 
-/// Lower every compound assignment whose place has a part to bind once.
-pub fn lower_compound_assigns(mut program: Program) -> Program {
+/// Lower every compound assignment whose place has a part to bind once. `inferred` holds the type
+/// the checker recorded for each part; a field step is bound exactly when a class instance was recorded
+/// for it.
+pub fn lower_compound_assigns(mut program: Program, inferred: &HashMap<usize, Ty>) -> Program {
+    let mut lower = |s: &mut Stmt| lower(s, inferred);
     for item in &mut program.items {
         match item {
             Item::Function(f) => walk_stmts(&mut f.body, &mut lower),
@@ -50,7 +56,7 @@ fn temp(at: usize, i: usize) -> String {
     format!("__phorj_ca{at}_{i}")
 }
 
-fn lower(s: &mut Stmt) {
+fn lower(s: &mut Stmt, inferred: &HashMap<usize, Ty>) {
     let Stmt::Assign {
         target,
         value,
@@ -60,7 +66,13 @@ fn lower(s: &mut Stmt) {
     else {
         return;
     };
-    let parts: Vec<Expr> = crate::ast::compound_hoists(target)
+    let mut bind = |e: &Expr| {
+        matches!(
+            inferred.get(&Checker::expr_span(e).start),
+            Some(Ty::Named(..))
+        )
+    };
+    let parts: Vec<Expr> = crate::ast::compound_hoists(target, &mut bind)
         .into_iter()
         .cloned()
         .collect();
@@ -112,7 +124,25 @@ impl Checker {
     /// this second look at the same parts reports nothing new: its diagnostics are dropped.
     pub(in crate::checker) fn record_compound_hoists(&mut self, place: &Expr) {
         let (errors, warnings) = (self.errors.len(), self.warnings.len());
-        for part in crate::ast::compound_hoists(place) {
+        // A field step is bound exactly when `record_inferred_var` will record it as a class
+        // instance, the one fact the lowering reads; the parts inside it are recorded too, so a
+        // step the lowering leaves in place still finds its inner parts typed.
+        let mut instance = |e: &Expr| {
+            let ty = self.check_expr(e);
+            let span = Self::expr_span(e);
+            let bind = span.len > 0
+                && matches!(&ty, Ty::Named(n, args) if (self.classes.contains_key(n) || self.interfaces.contains_key(n))
+                    && args.iter().all(super::resolutions::writable_type_arg));
+            if !bind {
+                // A step declined here and bound in another check of the same body (one span,
+                // two contexts) then reads as a conflict, which the lowering does not bind.
+                self.record_inferred_var(&Ty::Error, span);
+            }
+            bind
+        };
+        let mut parts = crate::ast::compound_hoists(place, &mut instance);
+        parts.extend(crate::ast::compound_hoists(place, &mut |_: &Expr| false));
+        for part in parts {
             let ty = self.check_expr(part);
             self.record_inferred_var(&ty, Self::expr_span(part));
         }

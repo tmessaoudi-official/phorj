@@ -37,6 +37,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   is just freeing up to take. Defect SERVE-IDLE-YIELD-EARLY closed.
 - A project overloads free functions as a single file does (DEC-670): a library package's overload set may span
   its files when every member shares one visibility. Defect PROJECT-FN-OVERLOAD-DUP-DEF closed.
+- A get hook on a field step inside a compound assignment's place runs once, as PHP's hooks do: `w.inner.amount += 1.50d`
+  with `Acct inner { get => … }` ran the hook twice on every leg, and so did `w.items[0].n += 1` with a hooked list.
+  A field or element read whose value is a class instance is bound once; a value-typed step stays in place. Defect COMPOUND-HOOK-STEP-TWICE closed.
 - **Behaviour change:** `String.length`, `indexOf`, `lastIndexOf` and `substring` count CODEPOINTS on every leg (DEC-677), so an
   index one returns is valid for the others and a slice never splits a character (`substring` used to fault mid-`é`).
   `"café".length()` is now 4; the byte count is `Bytes.length`. PHP's byte `strlen`/`substr` no longer lift (a
@@ -61,7 +64,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 - `a[next()] += 1`, `a[next()]++` and `make().count += 5` now run `next()` / `make()` once, as in PHP; every leg ran
   them twice. Places built only from locals, literals and arithmetic over them compile as before. A get hook on
-  a field step inside the place still runs twice (COMPOUND-HOOK-STEP-TWICE, open). `phg format` keeps `x += e`, `x++` and `x--` as written
+  a field step inside the place ran twice then (COMPOUND-HOOK-STEP-TWICE, closed 2026-12-20). `phg format` keeps `x += e`, `x++` and `x--` as written
   instead of printing `x = x + e`. Defect COMPOUND-ASSIGN-EVALUATES-PLACE-TWICE closed.
 
 ### Fixed — named arguments run in the order written (DEC-643)

@@ -8,6 +8,7 @@ mod casing;
 mod casting;
 mod collection_consts;
 mod collections;
+mod compound_bind;
 mod concurrency;
 mod constants;
 mod ctor_forward_path;

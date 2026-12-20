@@ -3682,6 +3682,81 @@ function t(Counter c): int { c.log = c.log + "t"; return 100; }
 }
 
 #[test]
+fn a_compound_place_runs_a_field_get_hook_once() {
+    // COMPOUND-HOOK-STEP-TWICE (DEC-643): a field step whose value is a class instance is bound once,
+    // so its get hook runs once per compound statement, as PHP's own hooks do (`hits=3 subHits=1`;
+    // every leg gave 6 and 2 before). A bound step carries the hooks inside it along (`inner.sub`).
+    agree_out_php(
+        r#"import Core.Output;
+class Leaf { mutable int n = 0; constructor() {} }
+class Acct {
+    mutable decimal amount = 0.00d;
+    mutable int n = 0;
+    mutable int subHits = 0;
+    mutable string? label = null;
+    Leaf leaf = new Leaf();
+    Leaf sub { get => this.touch(); }
+    constructor() {}
+    function touch(): Leaf { this.subHits = this.subHits + 1; return this.leaf; }
+}
+class Wallet {
+    mutable int hits = 0;
+    Acct store = new Acct();
+    Acct inner { get => this.bump(); }
+    constructor() {}
+    function bump(): Acct { this.hits = this.hits + 1; return this.store; }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Wallet w = new Wallet();
+    w.inner.amount += 1.50d;
+    w.inner.n++;
+    w.inner.sub.n += 5;
+    w.inner.label ??= "set";
+    int h = w.hits;
+    Output.printLine("hits={h} subHits={w.store.subHits} amount={w.store.amount} n={w.store.n} leaf={w.store.leaf.n} label={w.store.label ?? "-"}");
+}"#,
+        "hits=4 subHits=1 amount=1.50 n=1 leaf=5 label=set\n",
+        "compound_field_hook_once",
+    );
+}
+
+#[test]
+fn a_compound_place_binds_a_class_valued_element_once() {
+    // COMPOUND-HOOK-STEP-TWICE: `w.items[0].n += 1` binds the element `w.items[0]` (a class
+    // instance), never the list, so the `items` get hook runs once per statement: `hits=2012`
+    // (1 + 1 + 1000 + 10 + 1000); every leg gave 2014 before. A local list's element binds too.
+    agree_out_php(
+        r#"import Core.Output;
+interface Tally { function bump(): void; }
+class Acct implements Tally { mutable int n = 0; constructor() {} function bump(): void { this.n = this.n + 1; } }
+class Box { mutable Tally t = new Acct(); constructor() {} }
+class W {
+    mutable int hits = 0;
+    List<Acct> store = [new Acct()];
+    List<Acct> items { get => this.grab(); }
+    Box box = new Box();
+    Box hooked { get => this.grabBox(); }
+    mutable List<int> nums = [1, 2];
+    constructor() {}
+    function grab(): List<Acct> { this.hits = this.hits + 1; return this.store; }
+    function grabBox(): Box { this.hits = this.hits + 10; return this.box; }
+}
+function k(W w): int { w.hits = w.hits + 1000; return 0; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    W w = new W();
+    w.items[0].n += 1;
+    w.items[k(w)].n++;
+    w.hooked.t.bump();
+    List<Acct> local = [new Acct()];
+    local[k(w)].n *= 3;
+    Output.printLine("hits={w.hits} n={w.store[0].n} local={local[0].n}");
+}"#,
+        "hits=2012 n=2 local=0\n",
+        "compound_element_hook_once",
+    );
+}
+
+#[test]
 fn mutation_compound_assign_agrees() {
     // M-mut.2: compound-assign + ++/-- + ??= desugar to `Stmt::Assign`, byte-identical on both.
     // The five op= forms as accumulators.
