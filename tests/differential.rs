@@ -1584,6 +1584,91 @@ import Core.Math;
 /// DEC-643: `spawn` with named arguments written out of declaration order runs them as written on both native
 /// legs (concurrency has no PHP leg, E-CONCURRENCY-NO-PHP). The VM's spawn path once bypassed the written-order
 /// argument helper and panicked on this program.
+/// SPAWN-TREEWALKER-STACK-OVERFLOW: recursion inside a spawned task reaches the call-depth limit on
+/// the tree-walker as on the VM: a deep call returns, a deeper one faults "stack overflow", and neither
+/// aborts the process (the task's coroutine stack once overflowed at a depth of about 300).
+#[test]
+fn recursion_inside_a_spawned_task_reaches_the_depth_limit_on_both_legs() {
+    let prog = |n: u32| {
+        with_pkg(&format!(
+            "import Core.Output;\n\
+             function d(int n): int {{ if (n == 0) {{ return 0; }} return 1 + d(n - 1); }}\n\
+             #[Entry(kind: EntryKind.Cli)]\n\
+             function main(): void {{\n\
+               Task<int> t = spawn d({n});\n\
+               Output.printLine(\"r={{t.join()}}\");\n\
+             }}"
+        ))
+    };
+    let deep = prog(4000);
+    assert_eq!(cmd_run(&deep).expect("vm run"), "r=4000\n", "vm");
+    assert_eq!(
+        cmd_treewalk(&deep).expect("tree-walker run"),
+        "r=4000\n",
+        "tree-walker"
+    );
+    let over = prog(5000);
+    let vm = cmd_run(&over).expect_err("vm faults");
+    let tw = cmd_treewalk(&over).expect_err("tree-walker faults");
+    assert!(
+        vm.contains("stack overflow") && tw.contains("stack overflow"),
+        "vm: {vm}\ntw: {tw}"
+    );
+    // `main` itself runs as a task once a program spawns: a heavier frame (a method, a `match`, a
+    // string) 4000 deep there and in a task.
+    let heavy = with_pkg(
+        r#"package Main;
+import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+class W {
+    public function go(int n): int {
+        if (n == 0) { return 0; }
+        string s = "{n}-{n % 7}";
+        return match (n % 3) { 0 => this.go(n - 1) + 1, 1 => 1 + this.go(n - 1), default => this.go(n - 1) + s.length() - s.length() + 1 };
+    }
+}
+function deep(int n): int { return new W().go(n); }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Task<int> t = spawn deep(4000);
+    Output.printLine("main={deep(4000)} task={t.join()}");
+}"#,
+    );
+    assert_eq!(
+        cmd_run(&heavy).expect("vm run"),
+        "main=4000 task=4000\n",
+        "vm"
+    );
+    assert_eq!(
+        cmd_treewalk(&heavy).expect("tree-walker run"),
+        "main=4000 task=4000\n",
+        "tree-walker"
+    );
+    // The VM recurses on the native stack too when a native calls back into it (`List.map`); a
+    // shutdown handler runs as a task of its own.
+    let callback = with_pkg(
+        r#"import Core.Output;
+import Core.List;
+import Core.Runtime;
+function down(int n): int { if (n == 0) { return 0; } return 1 + down(n - 1); }
+function cb(int n): int { if (n == 0) { return 0; } List<int> r = List.map([n], function(int k): int => 1 + cb(k - 1)); return r[0]; }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Task<int> t = spawn cb(1500);
+    Output.printLine("task={t.join()}");
+    Runtime.onShutdown(function() => Output.printLine("handler={down(4000)}"));
+}"#,
+    );
+    let want = "task=1500\nhandler=4000\n";
+    assert_eq!(cmd_run(&callback).expect("vm run"), want, "vm");
+    assert_eq!(
+        cmd_treewalk(&callback).expect("tree-walker run"),
+        want,
+        "tree-walker"
+    );
+}
+
 #[test]
 fn named_args_written_order_under_spawn() {
     let src = with_pkg(

@@ -25,6 +25,24 @@ use corosensei::{Coroutine, CoroutineResult, Yielder};
 /// because the loop owns the task map (so `Coop` never holds the coroutines that hold its `Rc`).
 pub type TaskCoroutine = Coroutine<(), (Trap, String), (Result<Value, String>, String)>;
 
+/// The native stack of a green task, in bytes. The tree-walker recurses on the native stack, and the VM
+/// does too when a native calls back into it (`List.map` with a function), so a task's stack must hold
+/// `limits::MAX_CALL_DEPTH` calls for the depth limit, not the stack's end, to stop a deep recursion,
+/// as the 256 MB pipeline thread does outside a task. corosensei's default 1 MiB stack overflowed at a
+/// depth of about 300 (tree-walker) or 400 (VM through a callback). The mapping is reserved, not
+/// committed: only the pages a task touches use memory.
+pub const TASK_STACK: usize = 256 * 1024 * 1024;
+
+/// A [`TaskCoroutine`] on a [`TASK_STACK`]-byte stack, for either engine. Like [`Coroutine::new`], it panics
+/// when the stack cannot be mapped.
+pub fn task_coroutine(
+    body: impl FnOnce(&TaskYielder, ()) -> (Result<Value, String>, String) + 'static,
+) -> TaskCoroutine {
+    let stack =
+        corosensei::stack::DefaultStack::new(TASK_STACK).expect("failed to allocate a task stack");
+    Coroutine::with_stack(stack, body)
+}
+
 /// The corosensei yielder type matching [`TaskCoroutine`]'s protocol — handed to a coroutine body so it
 /// can build a [`YielderSuspend`].
 pub type TaskYielder = Yielder<(), (Trap, String)>;

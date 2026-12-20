@@ -14,10 +14,11 @@
 //! holds. Every non-concurrent program stays on the unchanged synchronous [`run_main`](Vm::run_main).
 
 use super::*;
-use crate::green::coro::{CoroutineTask, TaskCoroutine, TaskYielder, YielderSuspend};
+use crate::green::coro::{
+    task_coroutine, CoroutineTask, TaskCoroutine, TaskYielder, YielderSuspend,
+};
 use crate::green::exec::{exit_or_unit, run_end_phase, run_loop, Coop, Task};
 use crate::green::sched::TaskId;
-use corosensei::Coroutine;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -34,7 +35,7 @@ impl<'a> Vm<'a> {
             .expect("a cooperative task-VM holds its program");
         let coop = self.coop.clone();
         let statics = self.statics.clone();
-        let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
+        let coro: TaskCoroutine = task_coroutine(move |yielder: &TaskYielder, ()| {
             let ys = YielderSuspend::new(yielder);
             let mut task = Vm::new_cooperative(&prog, coop, &ys);
             task.statics = statics; // PER-TASK-STATICS: the run's one store, not a fresh copy
@@ -103,7 +104,7 @@ pub fn run_cooperative_vm(
     // PER-TASK-STATICS: one statics store for the whole run, handed to every task built.
     let statics = std::rc::Rc::new(std::cell::RefCell::new(prog.static_seeds()));
     let statics0 = statics.clone();
-    let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
+    let coro: TaskCoroutine = task_coroutine(move |yielder: &TaskYielder, ()| {
         let ys = YielderSuspend::new(yielder);
         let mut vm = Vm::new_cooperative(&prog0, coop0, &ys);
         vm.statics = statics0;
@@ -123,7 +124,7 @@ pub fn run_cooperative_vm(
         .into_iter()
         .map(|h| {
             let (prog1, coop1, statics1) = (prog.clone(), coop.clone(), statics.clone());
-            let coro: TaskCoroutine = Coroutine::new(move |yielder: &TaskYielder, ()| {
+            let coro: TaskCoroutine = task_coroutine(move |yielder: &TaskYielder, ()| {
                 let ys = YielderSuspend::new(yielder);
                 let mut vm = Vm::new_cooperative(&prog1, coop1, &ys);
                 vm.statics = statics1;
