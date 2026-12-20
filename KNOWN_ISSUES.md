@@ -3594,9 +3594,10 @@ gives the Pythonic `for (int i, T x in enumerate(xs))` (index→element `Map<int
   tuple. Deferred to **B3 (tuples + multiple return values)**; a `Map<A, B>` interim was rejected (it
   requires `A` hashable *and* unique, which a general `zip` does not guarantee). Once tuples land, `zip`
   returns `List<(A, B)>` and `enumerate` may gain a tuple-returning form alongside the `Map` one.
-- **String iteration is ASCII-domain** (Unicode scalars on the Rust backends; PHP `str_split` is
-  byte-wise) — they agree for ASCII. Non-ASCII char iteration would diverge run-vs-PHP, consistent with
-  the rest of the String stdlib's tier-1 ASCII contract.
+- **String iteration differs on the PHP leg for non-ASCII text** (Unicode scalars on the Rust backends;
+  the PHP leg's `str_split` walks bytes). This was once accepted under a tier-1 ASCII contract, which
+  DEC-677 retired: every String operation counts codepoints now, so it is an open defect,
+  STRING-FOR-IN-PHP-ITERATES-BYTES (`docs/plans/SLICE-STATE.md`).
 
 ## Core.String breadth (M4) — Unicode-correct trim/reverse; ASCII-fold case ops; byte length
 

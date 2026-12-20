@@ -42,7 +42,17 @@ impl Transpiler {
             // UTF-8 in, UTF-8 out: the only question is validity, and `//u` is PCRE (always compiled
             // in), never mbstring.
             self.line("if ($n === 'Utf8') { return preg_match('//u', $b) === 1 ? $b : null; }");
-            self.line("$len = strlen($b); $cps = [];");
+            self.line("$len = strlen($b); $out = '';");
+            // Code points → UTF-8 as each is read, one place for every branch below (the native leg's
+            // `char` push); appending at once keeps a long input from piling up code points.
+            self.line("$u8 = static function ($cp) {");
+            self.indent += 1;
+            self.line("if ($cp < 0x80) { return chr($cp); }");
+            self.line("elseif ($cp < 0x800) { return chr(0xC0 | ($cp >> 6)) . chr(0x80 | ($cp & 0x3F)); }");
+            self.line("elseif ($cp < 0x10000) { return chr(0xE0 | ($cp >> 12)) . chr(0x80 | (($cp >> 6) & 0x3F)) . chr(0x80 | ($cp & 0x3F)); }");
+            self.line("else { return chr(0xF0 | ($cp >> 18)) . chr(0x80 | (($cp >> 12) & 0x3F)) . chr(0x80 | (($cp >> 6) & 0x3F)) . chr(0x80 | ($cp & 0x3F)); }");
+            self.indent -= 1;
+            self.line("};");
             self.line("if ($n === 'Utf16Le' || $n === 'Utf16Be') {");
             self.indent += 1;
             self.line("if ($len % 2 !== 0) { return null; }");
@@ -58,9 +68,9 @@ impl Transpiler {
             self.line("$a2 = ord($b[$i]); $c2 = ord($b[$i + 1]); $i += 2;");
             self.line("$u2 = $le ? ($a2 | ($c2 << 8)) : (($a2 << 8) | $c2);");
             self.line("if ($u2 < 0xDC00 || $u2 > 0xDFFF) { return null; }");
-            self.line("$cps[] = 0x10000 + (($u - 0xD800) << 10) + ($u2 - 0xDC00);");
+            self.line("$out .= $u8(0x10000 + (($u - 0xD800) << 10) + ($u2 - 0xDC00));");
             self.indent -= 1;
-            self.line("} else { $cps[] = $u; }");
+            self.line("} else { $out .= $u8($u); }");
             self.indent -= 1;
             self.line("}");
             self.indent -= 1;
@@ -71,10 +81,10 @@ impl Transpiler {
             self.line("for ($i = 0; $i < $len; $i++) {");
             self.indent += 1;
             self.line("$o = ord($b[$i]);");
-            self.line("if ($n === 'Ascii') { if ($o >= 0x80) { return null; } $cps[] = $o; }");
-            self.line("elseif ($n === 'Latin1') { $cps[] = $o; }");
+            self.line("if ($n === 'Ascii') { if ($o >= 0x80) { return null; } $out .= $u8($o); }");
+            self.line("elseif ($n === 'Latin1') { $out .= $u8($o); }");
             self.line(
-                "elseif ($n === 'Latin9') { $cps[] = array_key_exists($o, $L9) ? $L9[$o] : $o; }",
+                "elseif ($n === 'Latin9') { $out .= $u8(array_key_exists($o, $L9) ? $L9[$o] : $o); }",
             );
             self.line("else {");
             self.indent += 1;
@@ -82,23 +92,13 @@ impl Transpiler {
             self.indent += 1;
             self.line("$m = $C1[$o - 0x80];");
             self.line("if ($m === 0) { return null; }");
-            self.line("$cps[] = $m;");
+            self.line("$out .= $u8($m);");
             self.indent -= 1;
-            self.line("} else { $cps[] = $o; }");
-            self.indent -= 1;
-            self.line("}");
+            self.line("} else { $out .= $u8($o); }");
             self.indent -= 1;
             self.line("}");
             self.indent -= 1;
             self.line("}");
-            // Code points → UTF-8, one place for every branch above (the native leg's `char` push).
-            self.line("$out = '';");
-            self.line("foreach ($cps as $cp) {");
-            self.indent += 1;
-            self.line("if ($cp < 0x80) { $out .= chr($cp); }");
-            self.line("elseif ($cp < 0x800) { $out .= chr(0xC0 | ($cp >> 6)) . chr(0x80 | ($cp & 0x3F)); }");
-            self.line("elseif ($cp < 0x10000) { $out .= chr(0xE0 | ($cp >> 12)) . chr(0x80 | (($cp >> 6) & 0x3F)) . chr(0x80 | ($cp & 0x3F)); }");
-            self.line("else { $out .= chr(0xF0 | ($cp >> 18)) . chr(0x80 | (($cp >> 12) & 0x3F)) . chr(0x80 | (($cp >> 6) & 0x3F)) . chr(0x80 | ($cp & 0x3F)); }");
             self.indent -= 1;
             self.line("}");
             self.line("return $out;");
@@ -109,16 +109,21 @@ impl Transpiler {
             self.indent += 1;
             self.line("$n = __phorj_cs_name($cs);");
             self.line("if ($n === 'Utf8') { return $s; }");
-            // `//u` split yields whole code points; phorj strings are UTF-8 by construction, so a
-            // `false` here would mean an already-broken string rather than user input.
-            self.line("$chars = preg_split('//u', $s, -1, PREG_SPLIT_NO_EMPTY);");
-            self.line("if ($chars === false) { return null; }");
+            // Phorj strings are UTF-8 by construction, so a failed `//u` check would mean an
+            // already-broken string rather than user input. The walk below reads one code point at a
+            // time from the bytes: splitting the whole text into an array ran out of memory on a few
+            // million code points.
+            self.line("if (preg_match('//u', $s) !== 1) { return null; }");
+            self.line("$len = strlen($s);");
             self.line(&format!("$L9 = [{}];", l9.join(", ")));
             self.line(&format!("$C1 = [{}];", c1.join(", ")));
             self.line("$out = '';");
-            self.line("foreach ($chars as $ch) {");
+            self.line("for ($i = 0; $i < $len; $i += $l) {");
             self.indent += 1;
-            self.line("$l = strlen($ch);");
+            self.line(
+                "$o = ord($s[$i]); $l = $o < 0x80 ? 1 : ($o < 0xE0 ? 2 : ($o < 0xF0 ? 3 : 4));",
+            );
+            self.line("$ch = substr($s, $i, $l);");
             self.line("if ($l === 1) { $cp = ord($ch); }");
             self.line(
                 "elseif ($l === 2) { $cp = ((ord($ch[0]) & 0x1F) << 6) | (ord($ch[1]) & 0x3F); }",

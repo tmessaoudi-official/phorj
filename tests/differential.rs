@@ -11373,6 +11373,77 @@ function main(): void {
 }"#, "[][][][a][aé€𝄞][][a][aé€][aé€𝄞][aé€𝄞b][aé€𝄞b][aé€𝄞b]\n[][][][a][aé€𝄞][][a][aé€][aé€𝄞][aé€𝄞b][aé€𝄞b][aé€𝄞b]\n[][][][a][aé€𝄞][][a][aé€][aé€𝄞][aé€𝄞b][aé€𝄞b][aé€𝄞b]\n[][][][][é€𝄞][][é][é€𝄞][é€𝄞b][é€𝄞b][é€𝄞b][é€𝄞b]\n[][][][][][][b][b][b][b][b][b]\n[][][][a][aé€𝄞][][a][aé€][aé€𝄞][aé€𝄞b][aé€𝄞b][aé€𝄞b]\n[][][][][é€𝄞][][é][é€𝄞][é€𝄞b][é€𝄞b][é€𝄞b][é€𝄞b]\n[][][][][𝄞][][𝄞][𝄞b][𝄞b][𝄞b][𝄞b][𝄞b]\n[][][][][][][b][b][b][b][b][b]\n[][][][][][][][][][][][]\n[][][][][][][][][][][][]\n[][][][][][][][][][][][]\nééé 2 2\n", "substring_non_ascii_grid");
 }
 
+/// CHARSET-ENCODE-SPLITS-WHOLE-TEXT: every charset encodes and decodes a few million codepoints on the PHP
+/// leg inside its default 128 MB memory limit, as the native legs do (the twins split the whole text into
+/// one array entry per codepoint and ran out of memory).
+#[test]
+fn every_charset_transcodes_long_text_within_php_memory() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Bytes;
+import Core.String;
+import Core.Encoding;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string s = String.repeat("é€", 1000000);
+    string l = String.repeat("é", 2000000);
+    bytes a = Encoding.encode(String.repeat("a", 2000000), new Charset.Ascii()) ?? b"";
+    bytes l1 = Encoding.encode(l, new Charset.Latin1()) ?? b"";
+    bytes l9 = Encoding.encode(s, new Charset.Latin9()) ?? b"";
+    bytes w = Encoding.encode(s, new Charset.Windows1252()) ?? b"";
+    bytes le = Encoding.encode(String.repeat("é𝄞", 1000000), new Charset.Utf16Le()) ?? b"";
+    bytes be = Encoding.encode(s, new Charset.Utf16Be()) ?? b"";
+    Output.printLine("{Bytes.length(a)} {Bytes.length(l1)} {Bytes.length(l9)} {Bytes.length(w)} {Bytes.length(le)} {Bytes.length(be)}");
+    Output.printLine("{String.length(Encoding.decode(a, new Charset.Ascii()) ?? "?")} {String.length(Encoding.decode(l1, new Charset.Latin1()) ?? "?")} {(Encoding.decode(l9, new Charset.Latin9()) ?? "?") == s} {(Encoding.decode(w, new Charset.Windows1252()) ?? "?") == s} {String.length(Encoding.decode(le, new Charset.Utf16Le()) ?? "?")} {(Encoding.decode(be, new Charset.Utf16Be()) ?? "?") == s}");
+    bytes big1 = Encoding.encode(String.repeat("é", 8000000), new Charset.Latin1()) ?? b"";
+    bytes big16 = Encoding.encode(String.repeat("é", 6000000), new Charset.Utf16Be()) ?? b"";
+    Output.printLine("{String.length(Encoding.decode(big1, new Charset.Latin1()) ?? "?")} {String.length(Encoding.decode(big16, new Charset.Utf16Be()) ?? "?")}");
+}
+"#,
+        "2000000 2000000 2000000 2000000 6000000 4000000\n2000000 2000000 true true 2000000 true\n8000000 6000000\n",
+        "charset_long_text",
+    );
+}
+
+/// Every charset's boundaries: the last byte each one encodes and the first it refuses, the Latin-9 and
+/// Windows-1252 remaps and holes, UTF-16 surrogate pairs, a lone or reversed surrogate, an odd length,
+/// and empty input. Pins that the streaming twins answer exactly as the split-based ones did.
+#[test]
+fn every_charset_answers_its_boundaries_alike() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Encoding;
+import Core.Encoding.Charset;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+function enc(string s, Charset c, bytes want): string {
+    bytes b = Encoding.encode(s, c) ?? b"\xEE\xEE\xEE";
+    if (b == b"\xEE\xEE\xEE") { return "null"; }
+    if (b == want) { return "ok"; }
+    return "bad";
+}
+function dec(bytes b, Charset c): string {
+    return Encoding.decode(b, c) ?? "null";
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("{enc("\u{7F}", new Charset.Ascii(), b"\x7F")} {enc("\u{80}", new Charset.Ascii(), b"")} {dec(b"\x7F", new Charset.Ascii()) == "\u{7F}"} {dec(b"\x80", new Charset.Ascii())}");
+    Output.printLine("{enc("\u{FF}", new Charset.Latin1(), b"\xFF")} {enc("\u{100}", new Charset.Latin1(), b"")} {dec(b"\xFF", new Charset.Latin1())}");
+    Output.printLine("{enc("€Šž", new Charset.Latin9(), b"\xA4\xA6\xB8")} {enc("¤", new Charset.Latin9(), b"")} {enc("\u{A5}", new Charset.Latin9(), b"\xA5")} {dec(b"\xA4\xA6\xBE\xA5", new Charset.Latin9())}");
+    Output.printLine("{enc("€‚Ÿ", new Charset.Windows1252(), b"\x80\x82\x9F")} {enc("\u{81}", new Charset.Windows1252(), b"")} {dec(b"\x80\x9F\xA0", new Charset.Windows1252()) == "€Ÿ\u{A0}"} {dec(b"\x81", new Charset.Windows1252())}");
+    Output.printLine("{enc("a𝄞é", new Charset.Utf16Le(), b"a\x00\x34\xD8\x1E\xDD\xE9\x00")} {enc("a𝄞é", new Charset.Utf16Be(), b"\x00a\xD8\x34\xDD\x1E\x00\xE9")} {dec(b"\x34\xD8\x1E\xDD", new Charset.Utf16Le())} {dec(b"\xD8\x34", new Charset.Utf16Be())} {dec(b"\x00\xDC", new Charset.Utf16Le())} {dec(b"\x00", new Charset.Utf16Le())} {dec(b"\xD8\x34\x00\x41", new Charset.Utf16Be())}");
+    Output.printLine("{enc("", new Charset.Utf16Le(), b"")}|{dec(b"", new Charset.Latin1())}|{enc("é", new Charset.Utf8(), b"\xC3\xA9")} {dec(b"\xC3", new Charset.Utf8())}");
+}
+"#,
+        "ok null true null\nok null ÿ\nok null ok €ŠŸ¥\nok null true null\nok ok 𝄞 null null null null\nok||ok null\n",
+        "charset_boundaries",
+    );
+}
+
 #[test]
 fn substring_and_slice_clamp_a_huge_length_like_php() {
     agree_out_php(
