@@ -210,11 +210,18 @@ impl Transpiler {
                     self.declare(vname);
                     self.declare_kind(vname, kind_of_type(vty));
                 } else {
-                    // A `string` iterates its characters — PHP `foreach` over a raw string is invalid,
-                    // so wrap it in `str_split` (1-byte chunks; byte-identical to the backends' char
-                    // walk in the ASCII domain). A List/Set transpiles to a PHP array `foreach` directly.
+                    // A `string` iterates its codepoints, as the backends' `char` walk does. PHP
+                    // `foreach` over a raw string is invalid, so the string goes through an inline
+                    // generator that reads one UTF-8 sequence at a time from the bytes: `str_split`
+                    // walked bytes, and any split holds the whole text in an array. Its own closure
+                    // scope keeps its locals apart from the loop body's. A List/Set transpiles to a
+                    // PHP array `foreach` directly.
                     let src = if matches!(self.operand_kind(iter), OpKind::Str) {
-                        format!("str_split({it})")
+                        format!(
+                            "(static function ($s) {{ $n = strlen($s); for ($i = 0; $i < $n; $i += $l) {{ \
+                             $o = ord($s[$i]); $l = $o < 0x80 ? 1 : ($o < 0xE0 ? 2 : ($o < 0xF0 ? 3 : 4)); \
+                             yield substr($s, $i, $l); }} }})({it})"
+                        )
                     } else {
                         it
                     };

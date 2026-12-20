@@ -41,6 +41,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   codepoint change above). Defect SUBSTRING-PHP-SPLITS-WHOLE-TEXT closed.
 - `Encoding.encode` and `Encoding.decode` on text of a few million characters no longer exhaust PHP's memory on
   the PHP leg: both read one character at a time. Defect CHARSET-ENCODE-SPLITS-WHOLE-TEXT closed.
+- A `for` loop over a string walks its characters on the PHP leg too: it walked bytes there, splitting a non-ASCII
+  character into broken pieces, and ran out of memory on a few million characters. Defect
+  STRING-FOR-IN-PHP-ITERATES-BYTES closed.
 - A green task whose stack cannot be mapped (an address-space limit such as `ulimit -v`) ends the program with the
   runtime error `cannot start a task: out of memory` on both engines, where `phg` panicked. How large a task's
   stack should be under such a limit is PENDING as DEC-776. Defect TASK-STACK-MAP-PANIC closed.

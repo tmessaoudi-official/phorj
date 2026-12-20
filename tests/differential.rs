@@ -11444,6 +11444,46 @@ function main(): void {
     );
 }
 
+/// STRING-FOR-IN-PHP-ITERATES-BYTES: a `for` over a string walks codepoints on every leg (the PHP leg
+/// walked bytes through `str_split`), keeps `break`/`continue` and nesting, and holds a few million
+/// codepoints within PHP's memory (no per-codepoint array).
+#[test]
+fn a_for_over_a_string_walks_codepoints_on_every_leg() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    mutable string o = "";
+    for (string c in "aé€𝄞b") { o = "{o}[{c}]"; }
+    Output.printLine(o);
+    mutable string p = "";
+    for (string c in "xé€y") {
+        if (c == "€") { continue; }
+        if (c == "y") { break; }
+        for (string d in "ñ1") { p = "{p}{c}{d} "; }
+    }
+    Output.printLine(p);
+    mutable int empty = 0;
+    for (string c in "") { empty = empty + 1; }
+    Output.printLine("{empty}");
+    mutable int n = 0;
+    mutable int wide = 0;
+    for (string c in String.repeat("é𝄞a", 1500000)) {
+        n = n + 1;
+        if (c == "𝄞") { wide = wide + 1; }
+    }
+    Output.printLine("{n} {wide}");
+}
+"#,
+        "[a][é][€][𝄞][b]\nxñ x1 éñ é1 \n0\n4500000 1500000\n",
+        "string_for_in_codepoints",
+    );
+}
+
 #[test]
 fn substring_and_slice_clamp_a_huge_length_like_php() {
     agree_out_php(
