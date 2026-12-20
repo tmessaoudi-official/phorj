@@ -29,18 +29,50 @@ pub type TaskCoroutine = Coroutine<(), (Trap, String), (Result<Value, String>, S
 /// does too when a native calls back into it (`List.map` with a function), so a task's stack must hold
 /// `limits::MAX_CALL_DEPTH` calls for the depth limit, not the stack's end, to stop a deep recursion,
 /// as the 256 MB pipeline thread does outside a task. corosensei's default 1 MiB stack overflowed at a
-/// depth of about 300 (tree-walker) or 400 (VM through a callback). The mapping is reserved, not
-/// committed: only the pages a task touches use memory.
+/// depth of about 300 (tree-walker) or 400 (VM through a callback). With no address-space limit the
+/// mapping only reserves: pages a task never touches use no memory (under strict overcommit the kernel
+/// counts the whole writable mapping against its commit limit).
 pub const TASK_STACK: usize = 256 * 1024 * 1024;
 
-/// A [`TaskCoroutine`] on a [`TASK_STACK`]-byte stack, for either engine. Like [`Coroutine::new`], it panics
-/// when the stack cannot be mapped.
+/// The smallest stack [`task_coroutine`] falls back to: corosensei's own default.
+const MIN_TASK_STACK: usize = 1024 * 1024;
+
+/// A [`TaskCoroutine`] on a [`TASK_STACK`]-byte stack, for either engine. An address-space limit
+/// (`ulimit -v`, strict overcommit) can refuse that reservation after a few dozen tasks, so it takes
+/// the largest stack the limit grants, down to [`MIN_TASK_STACK`]: such a limit never runs fewer tasks
+/// than before, and a task on a smaller stack keeps the old, lower depth. When not even that stack can
+/// be mapped it returns `Err` with [`crate::value::faults::FAULT_TASK_STACK`], a runtime fault on every
+/// engine, where `Coroutine::new` panicked.
 pub fn task_coroutine(
     body: impl FnOnce(&TaskYielder, ()) -> (Result<Value, String>, String) + 'static,
-) -> TaskCoroutine {
-    let stack =
-        corosensei::stack::DefaultStack::new(TASK_STACK).expect("failed to allocate a task stack");
-    Coroutine::with_stack(stack, body)
+) -> Result<TaskCoroutine, String> {
+    let mut size = TASK_STACK;
+    let stack = loop {
+        match corosensei::stack::DefaultStack::new(size) {
+            Ok(stack) => break stack,
+            Err(_) if size > MIN_TASK_STACK => size /= 4,
+            Err(_) => return Err(crate::value::faults::FAULT_TASK_STACK.to_string()),
+        }
+    };
+    Ok(Coroutine::with_stack(stack, body))
+}
+
+/// A task that could not be built: it finishes at once with the fault, as a task that faults on its
+/// first step does.
+struct UnbuiltTask(Option<String>);
+
+impl Task for UnbuiltTask {
+    fn resume(&mut self, _coop: &std::cell::RefCell<Coop>) -> Step {
+        Step::Finished(Err(self.0.take().unwrap_or_default()), String::new())
+    }
+}
+
+/// The task [`task_coroutine`] built, or one that reports why it could not be.
+pub fn task_or_fault(built: Result<TaskCoroutine, String>) -> Box<dyn Task> {
+    match built {
+        Ok(coro) => Box::new(CoroutineTask::new(coro)),
+        Err(fault) => Box::new(UnbuiltTask(Some(fault))),
+    }
 }
 
 /// The corosensei yielder type matching [`TaskCoroutine`]'s protocol — handed to a coroutine body so it

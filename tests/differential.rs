@@ -195,6 +195,7 @@ const FAULT_TABLE: &[(&str, fn() -> FaultKind)] = &[
     }),
     (faults::FAULT_CHANNEL_EMPTY, || FaultKind::Concurrency),
     (faults::FAULT_JOIN_INCOMPLETE, || FaultKind::Concurrency),
+    (faults::FAULT_TASK_STACK, || FaultKind::Concurrency),
     (faults::FAULT_NON_EXHAUSTIVE_MATCH, || {
         FaultKind::NonExhaustiveMatch
     }),
@@ -11345,6 +11346,33 @@ function main(): void {
 /// but computed the end as `start + length` in plain `i64` — a length near `PHP_INT_MAX` (PHP's own
 /// idiom for "to the end") overflowed: a panic in debug, a wrapped negative end and a slice-index
 /// panic in release, on BOTH backends, where PHP prints the tail. The add now saturates.
+/// SUBSTRING-PHP-SPLITS-WHOLE-TEXT: the PHP twin of a codepoint `substring` split non-ASCII text into one
+/// array entry per codepoint, so a slice of a 4-million-codepoint string exhausted `memory_limit`. It now
+/// walks byte offsets; the grid pins every `substr` clamping case on text of 1- to 4-byte codepoints.
+#[test]
+fn substring_of_non_ascii_text_clamps_like_php_and_fits_in_memory() {
+    agree_out_php(r#"package Main;
+import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string s = "aé€𝄞b";
+    List<int> ns = [-9223372036854775807 - 1, -7, -5, -4, -1, 0, 1, 3, 4, 5, 6, 9223372036854775807];
+    mutable string out = "";
+    for (int a in ns) {
+        for (int b in ns) {
+            out = "{out}[{s.substring(a, b)}]";
+        }
+        out = "{out}\n";
+    }
+    Output.print(out);
+    string big = String.repeat("é", 4000000);
+    Output.printLine("{big.substring(1, 3)} {big.substring(-2, 9223372036854775807).length()} {big.substring(3999998, 5).length()}");
+}"#, "[][][][a][aé€𝄞][][a][aé€][aé€𝄞][aé€𝄞b][aé€𝄞b][aé€𝄞b]\n[][][][a][aé€𝄞][][a][aé€][aé€𝄞][aé€𝄞b][aé€𝄞b][aé€𝄞b]\n[][][][a][aé€𝄞][][a][aé€][aé€𝄞][aé€𝄞b][aé€𝄞b][aé€𝄞b]\n[][][][][é€𝄞][][é][é€𝄞][é€𝄞b][é€𝄞b][é€𝄞b][é€𝄞b]\n[][][][][][][b][b][b][b][b][b]\n[][][][a][aé€𝄞][][a][aé€][aé€𝄞][aé€𝄞b][aé€𝄞b][aé€𝄞b]\n[][][][][é€𝄞][][é][é€𝄞][é€𝄞b][é€𝄞b][é€𝄞b][é€𝄞b]\n[][][][][𝄞][][𝄞][𝄞b][𝄞b][𝄞b][𝄞b][𝄞b]\n[][][][][][][b][b][b][b][b][b]\n[][][][][][][][][][][][]\n[][][][][][][][][][][][]\n[][][][][][][][][][][][]\nééé 2 2\n", "substring_non_ascii_grid");
+}
+
 #[test]
 fn substring_and_slice_clamp_a_huge_length_like_php() {
     agree_out_php(

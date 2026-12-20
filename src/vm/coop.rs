@@ -15,7 +15,7 @@
 
 use super::*;
 use crate::green::coro::{
-    task_coroutine, CoroutineTask, TaskCoroutine, TaskYielder, YielderSuspend,
+    task_coroutine, task_or_fault, CoroutineTask, TaskCoroutine, TaskYielder, YielderSuspend,
 };
 use crate::green::exec::{exit_or_unit, run_end_phase, run_loop, Coop, Task};
 use crate::green::sched::TaskId;
@@ -27,8 +27,11 @@ impl<'a> Vm<'a> {
     /// Defer a `SpawnCall` as a new scheduler task (cooperative path): allocate a task id, build a child
     /// task-VM coroutine rooted at `func_idx` with `args`, queue it, and return the id. The coroutine
     /// captures a `'static` `Rc` of the program (so it outlives the borrow) + the shared `coop`.
-    pub(super) fn spawn_call_cooperative(&mut self, func_idx: usize, args: Vec<Value>) -> TaskId {
-        let id = self.coop.borrow_mut().sched.spawn();
+    pub(super) fn spawn_call_cooperative(
+        &mut self,
+        func_idx: usize,
+        args: Vec<Value>,
+    ) -> Result<TaskId, String> {
         let prog = self
             .program_rc
             .clone()
@@ -42,12 +45,14 @@ impl<'a> Vm<'a> {
             task.program_rc = Some(prog.clone());
             let result = task.run_task_function(func_idx, args);
             (result, std::mem::take(&mut task.out))
-        });
+        })?;
+        // The id is taken once the task exists, so a stack that cannot be mapped leaves no task behind.
+        let id = self.coop.borrow_mut().sched.spawn();
         self.coop
             .borrow_mut()
             .spawned
             .push((id, Box::new(CoroutineTask::new(coro))));
-        id
+        Ok(id)
     }
 
     /// Run a spawned free function (by table index) as this task-VM's root frame, returning its value.
@@ -111,7 +116,8 @@ pub fn run_cooperative_vm(
         vm.program_rc = Some(prog0.clone());
         let result = vm.run_main_task();
         (result, std::mem::take(&mut vm.out))
-    });
+    })
+    .map_err(|fault| crate::diagnostic::Fault::boxed(Diagnostic::runtime(fault), String::new()))?;
 
     let mut tasks: HashMap<TaskId, Box<dyn Task>> = HashMap::new();
     tasks.insert(t0, Box::new(CoroutineTask::new(coro)));
@@ -124,7 +130,7 @@ pub fn run_cooperative_vm(
         .into_iter()
         .map(|h| {
             let (prog1, coop1, statics1) = (prog.clone(), coop.clone(), statics.clone());
-            let coro: TaskCoroutine = task_coroutine(move |yielder: &TaskYielder, ()| {
+            let coro = task_coroutine(move |yielder: &TaskYielder, ()| {
                 let ys = YielderSuspend::new(yielder);
                 let mut vm = Vm::new_cooperative(&prog1, coop1, &ys);
                 vm.statics = statics1;
@@ -133,7 +139,7 @@ pub fn run_cooperative_vm(
                 let exited = vm.report_shutdown_handler(&h);
                 (exit_or_unit(exited), std::mem::take(&mut vm.out))
             });
-            Box::new(CoroutineTask::new(coro)) as Box<dyn Task>
+            task_or_fault(coro)
         })
         .collect();
     let (tail, exited) = run_end_phase(&coop, handlers);

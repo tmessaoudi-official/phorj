@@ -344,7 +344,7 @@ impl<'a> Vm<'a> {
                 // and register the finished task, byte-identical to the former `<call>; Op::Spawn`.
                 #[cfg(all(feature = "green", not(target_arch = "wasm32")))]
                 if self.coop_suspend.is_some() {
-                    let id = self.spawn_call_cooperative(func_idx, args);
+                    let id = self.spawn_call_cooperative(func_idx, args)?;
                     self.stack.push(Value::Task(id));
                     return Ok(Flow::Next);
                 }

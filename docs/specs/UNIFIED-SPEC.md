@@ -1864,8 +1864,8 @@ Tier-2 is the trap — "works on my machine" is precisely its failure mode. The 
 away: core targets tier-1; anything beyond is tier-3 and must be explicit. In force concretely:
 UTF-8 validity → `preg_match('//u', $s) === 1`, **not** `mb_check_encoding`; string length/slice →
 codepoints through PCRE `/u` (DEC-677, built 2026-12-19: `String.length`, `indexOf`, `lastIndexOf` and
-`substring` share one codepoint index space; `preg_match_all('/./us')` counts, `preg_split('//u')` +
-`array_slice` slices; the byte count is `Bytes.length`). Residue PENDING as DEC-775 (what `strlen`/`substr`
+`substring` share one codepoint index space; `preg_match_all('/./us')` counts, `substring` finds
+its two byte offsets by counting UTF-8 lead bytes in 64 KB chunks; the byte count is `Bytes.length`). Residue PENDING as DEC-775 (what `strlen`/`substr`
 lift to, `padLeft`/`padRight` width, Regex offsets, `charAt`). Case folding beyond ASCII wants mbstring,
 the W4-4 design question (a LADDER-quarantine candidate).
 

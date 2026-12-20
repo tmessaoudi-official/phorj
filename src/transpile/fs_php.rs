@@ -42,7 +42,7 @@ const FS_HELPERS: &str = r#"function __phorj_fs_err($kind, $op, $p) {
 // A path holding a NUL byte: every PHP path builtin throws `ValueError` there, where the native legs'
 // `std::fs` returns an `InvalidInput` error (`FileSystemIoError`). Each path helper runs this check
 // where a NUL first matters natively (after a missing source or a missing folder, which a folder named
-// with a NUL is), so the leg answers as the native ones do (FS-NUL-PATH-PHP-FATAL).
+// with a NUL is), so the leg answers as the native ones do.
 function __phorj_fs_nul($kind, $op, ...$ps) {
     foreach ($ps as $p) { if (str_contains($p, "\0")) { return __phorj_fs_err($kind, $op, $ps[0]); } }
     return null;

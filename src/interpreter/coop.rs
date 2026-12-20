@@ -16,7 +16,7 @@
 
 use super::*;
 use crate::green::coro::{
-    task_coroutine, CoroutineTask, TaskCoroutine, TaskYielder, YielderSuspend,
+    task_coroutine, task_or_fault, CoroutineTask, TaskCoroutine, TaskYielder, YielderSuspend,
 };
 use crate::green::exec::{exit_or_unit, run_end_phase, run_loop, Coop, Suspend, Task};
 use crate::green::sched::TaskId;
@@ -103,14 +103,13 @@ impl<'c> Interp<'c> {
     /// Queue a single-overload free function (with already-evaluated args) as a new scheduler task whose
     /// coroutine root is the function body itself, and return its `Task` handle.
     fn defer_free_fn_task(&mut self, f: FunctionDecl, argv: Vec<Value>) -> R<Value> {
-        let id = self.coop.borrow_mut().sched.spawn();
         let program = self
             .program
             .clone()
             .expect("a cooperative task interpreter holds its program");
         let coop = self.coop.clone();
         let statics = self.statics.clone();
-        let coro: TaskCoroutine = task_coroutine(move |yielder: &TaskYielder, ()| {
+        let coro = task_coroutine(move |yielder: &TaskYielder, ()| {
             let ys = YielderSuspend::new(yielder);
             let mut task = Interp::for_task(program, coop, &ys);
             task.statics = statics; // PER-TASK-STATICS: the run's one store, not a fresh copy
@@ -118,6 +117,11 @@ impl<'c> Interp<'c> {
             let result = run_task_call(&mut task, &f.name, &names, &f.body, argv);
             (result, std::mem::take(&mut task.out))
         });
+        let Ok(coro) = coro else {
+            return rt(crate::value::faults::FAULT_TASK_STACK);
+        };
+        // The id is taken once the task exists, so a stack that cannot be mapped leaves no task behind.
+        let id = self.coop.borrow_mut().sched.spawn();
         self.coop
             .borrow_mut()
             .spawned
@@ -206,7 +210,8 @@ pub fn run_cooperative_interp(
         }
         let result = run_task_call(&mut task, &call_name, &names, &body, args);
         (result, std::mem::take(&mut task.out))
-    });
+    })
+    .map_err(|fault| crate::diagnostic::Fault::boxed(Diagnostic::runtime(fault), String::new()))?;
 
     let mut tasks: HashMap<TaskId, Box<dyn Task>> = HashMap::new();
     tasks.insert(t0, Box::new(CoroutineTask::new(coro)));
@@ -219,7 +224,7 @@ pub fn run_cooperative_interp(
         .into_iter()
         .map(|h| {
             let (prog1, coop1, statics1) = (prog.clone(), coop.clone(), statics.clone());
-            let coro: TaskCoroutine = task_coroutine(move |yielder: &TaskYielder, ()| {
+            let coro = task_coroutine(move |yielder: &TaskYielder, ()| {
                 let ys = YielderSuspend::new(yielder);
                 let mut task = Interp::for_task(prog1.clone(), coop1, &ys);
                 task.statics = statics1;
@@ -228,7 +233,7 @@ pub fn run_cooperative_interp(
                 let exited = super::run_shutdown_handler(&mut task, h);
                 (exit_or_unit(exited), std::mem::take(&mut task.out))
             });
-            Box::new(CoroutineTask::new(coro)) as Box<dyn Task>
+            task_or_fault(coro)
         })
         .collect();
     let (tail, exited) = run_end_phase(&coop, handlers);

@@ -1,10 +1,10 @@
-// Core.String breadth (M4 stdlib) — padding, search, slicing. Byte-based (no mbstring; the example
-// domain is ASCII), byte-identical on both backends and real PHP:
+// Core.String breadth (M4 stdlib) — padding, search, slicing. Offsets and lengths count codepoints
+// (DEC-677; no mbstring needed), byte-identical on both backends and real PHP:
 //   • `padLeft`/`padRight(s, width, pad) -> string` — fill to `width` by repeating `pad` (PHP
 //                                                     `str_pad`); an already-wide string is unchanged.
-//   • `indexOf(s, needle) -> int?`  — byte offset of the first occurrence, else `null` (PHP `strpos`).
-//   • `lastIndexOf(s, needle) -> int?` — byte offset of the LAST occurrence, else `null` (`strrpos`).
-//   • `substring(s, start, len) -> string` — a byte slice (PHP `substr`: negatives count from the end).
+//   • `indexOf(s, needle) -> int?`  — codepoint offset of the first occurrence, else `null` (PHP `strpos`).
+//   • `lastIndexOf(s, needle) -> int?` — codepoint offset of the LAST occurrence, else `null` (`strrpos`).
+//   • `substring(s, start, len) -> string` — a codepoint slice (PHP `substr`'s rules: negatives count from the end).
 //   • `removePrefix`/`removeSuffix(s, affix) -> string` — drop a leading/trailing affix if present.
 package Main;
 

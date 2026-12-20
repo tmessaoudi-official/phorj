@@ -553,9 +553,9 @@ impl Transpiler {
             self.line("}");
         }
         if self.gates.uses_substring {
-            // DEC-677: `String.substring` counts codepoints. `preg_split('//u')` yields the codepoints
-            // (core PCRE, available under `php -n`; no mbstring) and `array_slice` has `substr`'s
-            // start/length rules, so the clamping cases agree with the native `text_substring`.
+            // DEC-677: `String.substring` counts codepoints, with `substr`'s start/length rules, so the
+            // clamping cases agree with the native `text_substring` (core PCRE only: no mbstring under
+            // `php -n`).
             self.line("function __phorj_substring($s, $start, $length) {");
             self.indent += 1;
             // ASCII text: codepoints are bytes and `substr` has the same rules, without splitting the
@@ -563,7 +563,24 @@ impl Transpiler {
             self.line(
                 "if (!preg_match('/[\\x80-\\xff]/', $s)) { return substr($s, $start, $length); }",
             );
-            self.line("return implode('', array_slice(preg_split('//u', $s, -1, PREG_SPLIT_NO_EMPTY), $start, $length));");
+            // Other text: count codepoints as UTF-8 lead bytes (`preg_match_all` with no match array
+            // keeps nothing per match), clamp `start`/`length` by `substr`'s rules, and find the two
+            // byte offsets by walking 64 KB chunks. Splitting the string into one array entry per
+            // codepoint exhausted `memory_limit` at a few million codepoints.
+            self.line("$n = preg_match_all('/[^\\x80-\\xbf]/', $s);");
+            self.line("if ($start < 0) { $start = max($n + $start, 0); } elseif ($start > $n) { return ''; }");
+            self.line("$end = $length < 0 ? $n + $length : ($length > $n - $start ? $n : $start + $length);");
+            self.line("if ($end <= $start) { return ''; }");
+            self.line("$off = static function ($k) use ($s) {");
+            self.indent += 1;
+            self.line("$b = 0; $len = strlen($s);");
+            self.line("while ($b < $len) { $m = preg_match_all('/[^\\x80-\\xbf]/', substr($s, $b, 65536)); if ($m > $k) { break; } $k -= $m; $b += 65536; }");
+            self.line("if ($b >= $len) { return $len; }");
+            self.line("for ($i = $b; ; $i++) { if ((ord($s[$i]) & 0xC0) !== 0x80) { if ($k === 0) { return $i; } $k--; } }");
+            self.indent -= 1;
+            self.line("};");
+            self.line("$from = $off($start);");
+            self.line("return substr($s, $from, $off($end) - $from);");
             self.indent -= 1;
             self.line("}");
         }

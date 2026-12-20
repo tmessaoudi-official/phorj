@@ -37,6 +37,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   is just freeing up to take. Defect SERVE-IDLE-YIELD-EARLY closed.
 - A project overloads free functions as a single file does (DEC-670): a library package's overload set may span
   its files when every member shares one visibility. Defect PROJECT-FN-OVERLOAD-DUP-DEF closed.
+- `String.substring` on a large non-ASCII string no longer exhausts PHP's memory on the PHP leg (a regression of the
+  codepoint change above). Defect SUBSTRING-PHP-SPLITS-WHOLE-TEXT closed.
+- A green task whose stack cannot be mapped (an address-space limit such as `ulimit -v`) ends the program with the
+  runtime error `cannot start a task: out of memory` on both engines, where `phg` panicked. How large a task's
+  stack should be under such a limit is PENDING as DEC-776. Defect TASK-STACK-MAP-PANIC closed.
 - `Environment.get` with a name holding a NUL byte answers `null` on the PHP leg as on the native legs, where the
   transpiled program died with `ValueError`. Defect ENV-NUL-NAME-PHP-FATAL closed.
 - Recursion inside a spawned task, in `main` of a program that spawns or in a shutdown handler reaches the

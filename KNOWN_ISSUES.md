@@ -3392,6 +3392,11 @@ deleted; see git history):
 oracle** (PHP has no green threads — the transpiler emits `E-CONCURRENCY-NO-PHP`, never a misleading
 synchronous lowering).
 
+- **A task's stack is a 256 MiB reservation** (`src/green/coro.rs`), so recursion inside a task reaches the
+  call-depth limit as outside one. Under an address-space limit (`ulimit -v`, strict overcommit) far fewer tasks
+  fit: about 30 under an 8 GB `ulimit -v`. Past that `spawn` faults `cannot start a task: out of memory` on both
+  engines (no crash). The size is PENDING as DEC-776.
+
 - **Cooperative scheduling is LIVE (S4.3 cutover).** A `spawn`ned single-overload free-function call is
   **deferred** (it does NOT run at `spawn`); tasks run on stackful coroutines (`corosensei`, native) or
   the eager model (wasm) driven by the single deterministic `green::sched` scheduler — both backends, so

@@ -34,7 +34,7 @@ function __phorj_fs_write_all($h, $data) {
 // A temp file beside the target, written whole and fsynced; null (and nothing left) on any failure.
 function __phorj_fs_temp_open($dir, $p, $mode) {
     // A temp named after the target; with a `$mode`, created private and given that mode BEFORE any
-    // byte (WRITEATOMIC-TEMP-READABLE: a handle opened on a wider temp keeps reading after a chmod).
+    // byte: a handle opened on a wider temp keeps reading after a chmod.
     static $n = 0;
     for ($i = 0; $i < 100; $i++) {
         $t = $dir . '/.' . basename($p) . '.tmp-' . getmypid() . '-' . ($n++);
