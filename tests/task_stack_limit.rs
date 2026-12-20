@@ -66,7 +66,7 @@ fn run_src_limited(
 
 #[test]
 fn a_task_stack_an_address_space_limit_refuses_is_a_clean_fault_on_both_legs() {
-    for leg in [None, Some("--tree-walker")] {
+    for leg in [None, Some("--no-jit"), Some("--tree-walker")] {
         let (stdout, code, stderr) = run_limited(leg, 8_000_000);
         let name = leg.unwrap_or("vm");
         assert_eq!(code, 1, "{name}: exit code; stderr: {stderr}");
@@ -87,6 +87,7 @@ fn a_task_stack_an_address_space_limit_refuses_is_a_clean_fault_on_both_legs() {
 /// the edge, the two legs give the same output and exit code and neither crashes.
 #[test]
 fn near_the_limit_a_deep_task_gets_its_full_stack_or_faults_alike() {
+    let (mut full, mut faulted) = (0, 0);
     for n in 20..=40 {
         let src = format!(
             "package Main;
@@ -116,5 +117,16 @@ function main(): void {{
             );
         }
         assert_eq!((&vm.0, vm.1), (&tw.0, tw.1), "n={n}: the legs disagree");
+        if vm.0.contains("deep 3000") {
+            full += 1;
+        } else if vm.1 == 1 {
+            faulted += 1;
+        }
     }
+    // The sweep straddles the edge: some runs fit the deep task, some fault. Without both, every run
+    // agrees trivially and the edge was never reached.
+    assert!(
+        full > 0 && faulted > 0,
+        "the sweep missed the limit's edge: {full} runs fit, {faulted} faulted"
+    );
 }
