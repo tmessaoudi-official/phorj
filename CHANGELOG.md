@@ -37,6 +37,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   is just freeing up to take. Defect SERVE-IDLE-YIELD-EARLY closed.
 - A project overloads free functions as a single file does (DEC-670): a library package's overload set may span
   its files when every member shares one visibility. Defect PROJECT-FN-OVERLOAD-DUP-DEF closed.
+- `Environment.get` with a name holding a NUL byte answers `null` on the PHP leg as on the native legs, where the
+  transpiled program died with `ValueError`. Defect ENV-NUL-NAME-PHP-FATAL closed.
 - Recursion inside a spawned task, in `main` of a program that spawns or in a shutdown handler reaches the
   call-depth limit on both engines, where it crashed the process at a depth of about 300 on the tree-walker, and
   about 400 on the VM when it went through a callback such as `List.map`. Defect

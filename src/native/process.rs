@@ -137,13 +137,14 @@ pub(crate) fn process_natives() -> Vec<NativeFn> {
             params: vec![Ty::String],
             ret: Ty::Optional(Box::new(Ty::String)),
             pure: false,
-            // `getenv` returns `false` when unset → coerce to `null`. The arg is single-evaluated via
+            // `getenv` returns `false` when unset → coerce to `null`; a name holding a NUL byte names no
+            // variable on the native legs, where `getenv` would throw `ValueError`. The arg is single-evaluated via
             // an assignment-expression temp (`$__phorj_env`), which Phorj variables never collide with.
             eval: NativeEval::Pure(env_get),
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(($__phorj_env = getenv({})) === false ? null : $__phorj_env)",
+                    "((str_contains($__phorj_env = {}, \"\\0\") || ($__phorj_env = getenv($__phorj_env)) === false) ? null : $__phorj_env)",
                     parg(a, 0)
                 )
             },

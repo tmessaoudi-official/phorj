@@ -4024,6 +4024,19 @@ fn core_file_answers_a_nul_path_alike_on_every_leg() {
 
 #[test]
 fn a_log_file_a_zone_file_or_a_process_holding_a_nul_byte_answers_alike() {
+    // ENV-NUL-NAME-PHP-FATAL: an environment variable name holding a NUL byte names no variable.
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Environment;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine("e={Environment.get("PA\u{0}TH") ?? "none"}");
+}"#,
+        "e=none\n",
+        "env_nul_name",
+    );
     // A zone file path holding a NUL byte reads as no file on every leg.
     agree_out_php(
         r#"package Main;
