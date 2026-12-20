@@ -4491,3 +4491,10 @@ making the VM agree with the oracle is not (Invariant 2).
 
 These entries were FIXED with no open remainder and moved verbatim to `docs/KNOWN-ISSUES-FIXED.md`; a citation
 "KNOWN_ISSUES <id>" of one of them resolves there: SET-HOOK-DURING-CONSTRUCTION; PARENT-IN-LAMBDA; IFLET-GUARD-EXPONENTIAL; DISASSEMBLE-OVERLOAD-ORDER; NULL-SAFE-UNKNOWN-MEMBER; INIT-CHAIN; TRANSPILE-WITH-CALL; TRAIT-BARE-NAME; SERVE-IDLE-KEEPALIVE-STARVATION; SERVE-ACCEPT-POLL-LATENCY; LIST-CONTAINS-INSTANCES; LIFT-UNICODE-ESCAPE; TEST-RAW-CHECKER; PRELUDE-ALIAS-COLLISION; BENCHMARK-SKIPS-LADDER-GATE; VALIDATION-regex-trailing-newline; the `Process.args()` doc drift; `new Module.Class(...)` skipping defaults and named args; CTOR-PLAN-SHARED-SCOPE; PARENT-CTOR-INTO-MULTI-PARENT; PARENT-CTOR-RETURN-ESCAPES; PARENT-CTOR-SCOPE-LEAK; PARENT-CTOR-PARENT-CALL; MI-CROSS-PACKAGE-TRANSPILE; XPKG-STATIC-NAME.
+
+## Performance losses against PHP (DEC-777)
+
+Thirteen benchmarked features are still slower than release PHP with its JIT. Each is a known issue and a
+defect-queue row (`PERF-LOSS-*` in `docs/plans/SLICE-STATE.md`). The php/vm ratios (below 1.0 is a loss), measured
+on the PHP 8.5 baseline: `coalesceor` (0.026), `constmap` (0.008), `deepjson` (0.975), `fsforeachline` (0.329), `fslines` (0.119), `jsonround` (0.311), `listcontains` (0.743), `mapunion` (0.07), `queryparse` (0.287), `spaceshipsort` (0.459), `strappend` (0.486), `throwexpr` (0.025), `trimascii` (0.059). The oracle is PHP 8.6 now, so the re-measure on 8.6 is owed and may move
+features in or out of this list. Source: `bench/micro-baseline.json` `_owed`.
