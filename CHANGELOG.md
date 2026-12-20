@@ -37,6 +37,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   is just freeing up to take. Defect SERVE-IDLE-YIELD-EARLY closed.
 - A project overloads free functions as a single file does (DEC-670): a library package's overload set may span
   its files when every member shares one visibility. Defect PROJECT-FN-OVERLOAD-DUP-DEF closed.
+- `Core.File`, a log file, a zone file and `Process.run` given a path, argument or environment entry holding a NUL byte answer on the PHP leg as on the
+  native legs (`false`/`null`, a dropped log line, a fault), where the transpiled program died with `ValueError`.
+  Defect FILE-NUL-PATH-PHP-FATAL closed.
 - A `FileSystem` path holding a NUL byte answers on the PHP leg as on the native legs (`FileSystemIoError`, or the
   `NotFound` an earlier check gives; the predicates answer `false`), where the transpiled program died with an uncaught `ValueError`. Defect FS-NUL-PATH-PHP-FATAL closed.
 - A get hook on a field step inside a compound assignment's place runs once, as PHP's hooks do: `w.inner.amount += 1.50d`

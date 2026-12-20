@@ -39,7 +39,7 @@ fn file_natives_eval_and_emit() {
     );
     assert_eq!(
         (registry()[index_of("Core.File", "read").unwrap()].php)(&["$p".into()]),
-        "(($__c = @file_get_contents($p)) === false ? null : $__c)"
+        "((str_contains($__p = $p, \"\\0\") || ($__c = @file_get_contents($__p)) === false) ? null : $__c)"
     );
     assert_eq!(
         index_of_by_leaf("File", "exists"),

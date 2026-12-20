@@ -60,7 +60,9 @@ $maxOutput = $o === null ? __DEFAULT_MAX_OUTPUT__ : $o->maxOutput;
 $cmd = array_merge([$program], $args);
 $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
 $envArg = $env === null ? null : array_merge(getenv(), $env);
-$proc = @proc_open($cmd, $desc, $pipes, $cwd, $envArg);
+// A NUL byte in the program, an argument, the folder or the environment: the native legs cannot start it.
+$nul = str_contains(implode('', $cmd) . ($cwd ?? '') . ($env === null ? '' : implode('', array_keys($env)) . implode('', $env)), "\0");
+$proc = $nul ? false : @proc_open($cmd, $desc, $pipes, $cwd, $envArg);
 if ($proc === false) { throw new \RuntimeException("Process.run: cannot start `" . $program . "`"); }
 fclose($pipes[0]);
 stream_set_blocking($pipes[1], false);

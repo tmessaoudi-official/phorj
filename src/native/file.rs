@@ -108,7 +108,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(($__c = @file_get_contents({})) === false ? null : $__c)",
+                    "((str_contains($__p = {}, \"\\0\") || ($__c = @file_get_contents($__p)) === false) ? null : $__c)",
                     parg(a, 0)
                 )
             },
@@ -121,7 +121,12 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(file_exists),
             lift_from: &["file_exists"],
-            php: |a| format!("file_exists({})", parg(a, 0)),
+            php: |a| {
+                format!(
+                    "(fn($p) => !str_contains($p, \"\\0\") && file_exists($p))({})",
+                    parg(a, 0)
+                )
+            },
         },
         NativeFn {
             module: "Core.File",
@@ -135,7 +140,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             // Phorj `catch` (which transpiles to `\Exception` or a user class) can catch it.
             php: |a| {
                 format!(
-                    "(function($p,$c){{if(@file_put_contents($p,$c)===false){{throw new \\Error('File.write failed');}}}})({}, {})",
+                    "(function($p,$c){{if(str_contains($p,\"\\0\")||@file_put_contents($p,$c)===false){{throw new \\Error('File.write failed');}}}})({}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -151,7 +156,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(function($p,$c){{if(@file_put_contents($p,$c,FILE_APPEND)===false){{throw new \\Error('File.append failed');}}}})({}, {})",
+                    "(function($p,$c){{if(str_contains($p,\"\\0\")||@file_put_contents($p,$c,FILE_APPEND)===false){{throw new \\Error('File.append failed');}}}})({}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -167,7 +172,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(function($p){{if(!@unlink($p)){{throw new \\Error('File.delete failed');}}}})({})",
+                    "(function($p){{if(str_contains($p,\"\\0\")||!@unlink($p)){{throw new \\Error('File.delete failed');}}}})({})",
                     parg(a, 0)
                 )
             },
@@ -182,7 +187,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &["rename"],
             php: |a| {
                 format!(
-                    "(function($f,$t){{if(!@rename($f,$t)){{throw new \\Error('File.rename failed');}}}})({}, {})",
+                    "(function($f,$t){{if(str_contains($f.$t,\"\\0\")||!@rename($f,$t)){{throw new \\Error('File.rename failed');}}}})({}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -202,7 +207,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(function($f,$t){{$i=is_file($f)?@fopen($f,'rb'):false;$o=false;if($i!==false){{$m=umask(0077);$o=@fopen($t,'wb');umask($m);}}clearstatcache(true,$t);$n=false;if($o!==false&&(DIRECTORY_SEPARATOR==='\\\\'||!is_file($t)||@chmod($t,fileperms($f)&07777))){{$n=@stream_copy_to_stream($i,$o);}}if($i!==false){{fclose($i);}}if($o!==false&&!fclose($o)){{$n=false;}}if($n===false){{throw new \\Error('File.copy failed');}}return $n;}})({}, {})",
+                    "(function($f,$t){{if(str_contains($f.$t,\"\\0\")){{throw new \\Error('File.copy failed');}}$i=is_file($f)?@fopen($f,'rb'):false;$o=false;if($i!==false){{$m=umask(0077);$o=@fopen($t,'wb');umask($m);}}clearstatcache(true,$t);$n=false;if($o!==false&&(DIRECTORY_SEPARATOR==='\\\\'||!is_file($t)||@chmod($t,fileperms($f)&07777))){{$n=@stream_copy_to_stream($i,$o);}}if($i!==false){{fclose($i);}}if($o!==false&&!fclose($o)){{$n=false;}}if($n===false){{throw new \\Error('File.copy failed');}}return $n;}})({}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -220,7 +225,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(($__sz = @filesize({})) === false ? null : $__sz)",
+                    "((str_contains($__p = {}, \"\\0\") || ($__sz = @filesize($__p)) === false) ? null : $__sz)",
                     parg(a, 0)
                 )
             },
@@ -231,7 +236,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
 // ---- Core.Bytes ---------------------------------------------------------------------------------
 // Octet-sequence natives bridging `bytes` ↔ `string` (M6 W0). `to_string` returns `string?` — `null`
 // on invalid UTF-8 (composes with S2 `??` / if-let), never a fault. `len` is the BYTE count
-// (`strlen`), as is `Core.Text.length` — the std stays extension-free (no mbstring). `slice` is a total,
+// (`strlen`), unlike `Core.Text.length`, which counts codepoints (DEC-677) — the std stays extension-free (no mbstring). `slice` is a total,
 // bounds-clamped half-open `[start, end)` (no fault, unlike list `xs[i]`). PHP strings are byte
 // arrays, so the erasures are exact.
 

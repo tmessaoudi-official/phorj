@@ -33,7 +33,7 @@ function __phorj_tz_source() {
 }
 function __phorj_tz_file($p) {
     clearstatcache();
-    if (!is_file($p)) { return []; }
+    if (str_contains($p, "\0") || !is_file($p)) { return []; }
     $d = @file_get_contents($p, false, null, 0, 1048577);
     if ($d === false || $d === '' || strlen($d) > 1048576) { return []; }
     return array_values(unpack('C*', $d));

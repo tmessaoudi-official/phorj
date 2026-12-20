@@ -3899,6 +3899,134 @@ import Core.FileSystemModule.FileSystemNotSyncedError;
 }
 
 #[test]
+fn core_file_answers_a_nul_path_alike_on_every_leg() {
+    // FILE-NUL-PATH-PHP-FATAL: `Core.File` given a path with a NUL byte. The native legs answer
+    // `false`/`null` or fault ("unexpected NUL byte"); the PHP twins died with an uncaught `ValueError`.
+    agree_out_php(
+        r#"import Core.Output; import Core.File; #[Entry(kind: EntryKind.Cli)] function main(): void { string p = "/tmp/phorj-nul\u{0}x";  Output.printLine("exists {File.exists(p)} read {File.read(p) ?? "null"} size {File.size(p) ?? -1}"); }"#,
+        "exists false read null size -1\n",
+        "file_nul_answers",
+    );
+    // A fault on every leg; `agree_err_php` skips an impure module's PHP leg, so it is run here.
+    for (i, stmt) in [
+        r#"File.write(p, "x");"#,
+        r#"File.append(p, "x");"#,
+        "File.delete(p);",
+        r#"File.rename(p, "/tmp/phorj-nul-zz");"#,
+        r#"File.rename("/tmp/phorj-nul-zz", p);"#,
+        r#"discard File.copy(p, "/tmp/phorj-nul-zz");"#,
+        r#"discard File.copy("/tmp/phorj-nul-zz", p);"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        let src = format!(
+            "{}{stmt} Output.printLine(\"unreachable\"); }}",
+            r#"import Core.Output; import Core.File; #[Entry(kind: EntryKind.Cli)] function main(): void { string p = "/tmp/phorj-nul\u{0}x";  "#
+        );
+        agree_err(&src);
+        let label = format!("file_nul_fault_{i}");
+        if let Some(php) = php_or_gate(&label) {
+            let php_src = cli::cmd_transpile(&with_pkg(&src)).expect("transpile ok");
+            let (_, ok, stderr) = run_php_fault(php.as_ref(), &php_src);
+            assert!(
+                !ok && stderr.contains("Uncaught Error: File.") && !stderr.contains("ValueError"),
+                "{label}: {stderr}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_log_file_a_zone_file_or_a_process_holding_a_nul_byte_answers_alike() {
+    // A zone file path holding a NUL byte reads as no file on every leg.
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Native.Time;
+import Core.List;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    List<int> b = Time.zoneFile("/etc/a\u{0}b");
+    Output.printLine("z={b.length()}");
+}"#,
+        "z=0\n",
+        "zone_file_nul_path",
+    );
+    // FILE-NUL-PATH-PHP-FATAL: a log file path with a NUL byte is dropped on every leg, as an
+    // unwritable one is (PHP's `is_dir` threw `ValueError`).
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Log;
+import Core.Log.Level;
+import Core.Log.LineFormatter;
+import Core.Log.FileHandler;
+import Core.Log.ChannelConfig;
+import Core.Log.LogConfig;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Log.configure(new LogConfig([new ChannelConfig("default", [new FileHandler("/tmp/phorj-nul-difflog\u{0}x/a.log", new Level.Debug(), new LineFormatter())])]));
+    Log.error("kept");
+    Output.printLine("after");
+}"#,
+        "after\n",
+        "log_nul_path",
+    );
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Log;
+import Core.Log.Level;
+import Core.Log.LineFormatter;
+import Core.Log.RotatingFileHandler;
+import Core.Log.ChannelConfig;
+import Core.Log.LogConfig;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Log.configure(new LogConfig([new ChannelConfig("default", [new RotatingFileHandler("/tmp/phorj-nul-difflogr\u{0}x/a.log", 10, 2, new Level.Debug(), new LineFormatter())])]));
+    Log.error("kept");
+    Output.printLine("after");
+}"#,
+        "after\n",
+        "log_nul_rotating_path",
+    );
+    // A process whose program, argument, folder or environment holds a NUL byte cannot start on any leg; PHP
+    // raises the twin's own start failure, not `proc_open`'s `ValueError`.
+    for (i, call) in [
+        r#"Process.runWith("echo", ["hi"], new ProcessOptions(cwd: "/tmp/a\u{0}b"))"#,
+        r#"Process.runWith("ec\u{0}ho", ["hi"], new ProcessOptions(timeout: 5))"#,
+        r#"Process.runWith("echo", ["h\u{0}i"], new ProcessOptions(timeout: 5))"#,
+        r#"Process.runWith("echo", ["hi"], new ProcessOptions(env: ["A" => "x\u{0}y"]))"#,
+        r#"Process.runWith("echo", ["hi"], new ProcessOptions(env: ["A\u{0}B" => "x"]))"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        let src = format!(
+            "import Core.Output; import Core.Process; import Core.Process.ProcessResult; \
+             import Core.Process.ProcessOptions; #[Entry(kind: EntryKind.Cli)] function main(): void {{ \
+             ProcessResult r = {call}; Output.printLine(\"code={{r.exitCode}}\"); }}"
+        );
+        agree_err(&src);
+        let label = format!("process_nul_{i}");
+        if let Some(php) = php_or_gate(&label) {
+            let php_src = cli::cmd_transpile(&with_pkg(&src)).expect("transpile ok");
+            let (_, ok, stderr) = run_php_fault(php.as_ref(), &php_src);
+            assert!(
+                !ok && stderr.contains("cannot start") && !stderr.contains("ValueError"),
+                "{label}: {stderr}"
+            );
+        }
+    }
+}
+
+#[test]
 fn mutation_compound_assign_agrees() {
     // M-mut.2: compound-assign + ++/-- + ??= desugar to `Stmt::Assign`, byte-identical on both.
     // The five op= forms as accumulators.
