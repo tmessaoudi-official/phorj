@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — throwable subclasses on the PHP leg
+
+A subclass of a throwable class that repeated `implements Error` lost its parent in the transpiled PHP, so a `catch` of the parent missed it; a subclass re-declaring `message`, an error with `file` or `line` fields, and an interface extending `Error` were refused by PHP at load. All four now run as they do natively.
+
 ### Fixed — names that differ only in letter case are refused
 
 Two types of a package, two functions, two methods of one type or two variants of one enum whose names differ only in letter case (`Foo` and `FOO`, `get` and `gEt`) are now refused at check time with `E-CASE-ONLY-NAME-CLASH`. PHP reads such names as one, so the transpiled file failed to load.

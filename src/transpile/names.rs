@@ -68,11 +68,14 @@ pub(super) fn php_free_fn_name(name: &str) -> String {
     }
 }
 
-/// Property names PHP's `\Exception` already declares (M-faults 2b). A Phorj `Error` subtype
-/// transpiles to `extends \Exception`, so a promoted/declared field with one of these names would be
-/// a typed redeclaration of an inherited untyped property — a PHP fatal — and must be emitted untyped.
+/// Property names PHP's `\Exception` declares untyped (M-faults 2b): `message` and `code`, plus the
+/// private `previous`, which any type may redeclare. A Phorj `Error` subtype transpiles to
+/// `extends \Exception`, so a promoted/declared field with one of these names would be a typed
+/// redeclaration of an inherited untyped property — a PHP fatal — and must be emitted untyped.
+/// `file` (`string`) and `line` (`int`) are typed there, so they keep their declared type, which
+/// must then match it (TRANSPILE-ERROR-SUBCLASS).
 pub(super) fn exception_reserved(name: &str) -> bool {
-    matches!(name, "message" | "code" | "file" | "line" | "previous")
+    matches!(name, "message" | "code" | "previous")
 }
 
 /// Whether `ty` is the built-in marker `Error` (bare `Error` or optional `Error?`). Used by M-faults

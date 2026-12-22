@@ -17,6 +17,7 @@ pub mod db_php;
 mod decl_order;
 mod driver;
 mod enums;
+mod error_class;
 mod escapes;
 mod expr;
 mod field_inits;

@@ -15588,3 +15588,42 @@ function main(): void {
         "native_arg_order_local",
     );
 }
+
+/// TRANSPILE-ERROR-SUBCLASS: a throwable subclass keeps its throwable parent on PHP (a repeated
+/// `implements Error` used to emit `extends \Exception`, so `catch (BaseError e)` missed it), a
+/// subclass may re-promote `message`, `file`/`line` fields carry `\Exception`'s own types, and an
+/// interface extending `Error` extends PHP's `\Throwable`, not the engine's `Error` class.
+#[test]
+fn error_subclasses_keep_their_parent_and_exception_fields_on_php() {
+    agree_out_php(
+        r#"import Core.Output;
+open class BaseError implements Error {
+  constructor(public string message) {}
+  public function tag(): string { return "b"; }
+}
+class SubError extends BaseError implements Error {
+  public function x(): int { return 1; }
+}
+class OtherError extends BaseError {
+  constructor(public string message) {}
+}
+class PlaceError implements Error {
+  constructor(public string message, public string file, public int line) {}
+}
+interface Tagged { function tag(): string; }
+interface AppError extends Error {}
+class TaggedError implements AppError, Tagged {
+  constructor(public string message) {}
+  public function tag(): string { return "t"; }
+}
+function show(Tagged t): string { return t.tag(); }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  try { throw new TaggedError("a"); } catch (AppError e) { Output.printLine("caught {show(new TaggedError("y"))}"); }
+  try { throw new SubError("s"); } catch (BaseError e) { Output.printLine("{e.message} {e.tag()}"); }
+  try { throw new OtherError("o"); } catch (BaseError e) { Output.printLine("{e.message} {e.tag()}"); }
+  try { throw new PlaceError("p", "f.txt", 7); } catch (PlaceError e) { Output.printLine("{e.message} {e.file} {e.line}"); }
+}"#,
+        "caught t\ns b\no b\np f.txt 7\n",
+        "error_subclass_parent_fields",
+    );
+}

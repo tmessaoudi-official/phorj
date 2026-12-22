@@ -234,8 +234,7 @@ impl Transpiler {
                 }
             }
         }
-        let is_error = c.implements.iter().any(|i| last_segment(i) == "Error");
-        (promoted_names, is_error)
+        (promoted_names, self.reaches_error(&c.name))
     }
 
     /// Emit a PHP `interface` (M-RT S2): the name, an optional `extends A, B` clause, and one
@@ -245,7 +244,13 @@ impl Transpiler {
         let extends = if i.extends.is_empty() {
             String::new()
         } else {
-            let parents: Vec<String> = i.extends.iter().map(|e| php_type_ref(e)).collect();
+            // The `Error` marker is PHP's `\Throwable` here: `Error` would name the engine class,
+            // which no interface may extend (TRANSPILE-ERROR-SUBCLASS).
+            let parent = |e: &String| match last_segment(e) {
+                "Error" => "\\Throwable".to_string(),
+                _ => php_type_ref(e),
+            };
+            let parents: Vec<String> = i.extends.iter().map(parent).collect();
             format!(" extends {}", parents.join(", "))
         };
         let disp = php_class_name(if self.namespaced {

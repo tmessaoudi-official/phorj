@@ -9,17 +9,22 @@ impl Transpiler {
         // M-faults 2b: a class `implements Error` becomes a real PHP exception — `extends \Exception`
         // (so `throw` targets a `\Throwable`, and native `getMessage()` works). The built-in `Error`
         // marker has no PHP declaration, so it is dropped from the `implements` list; any *other*
-        // interfaces stay. A promoted/declared field whose name collides with one of `\Exception`'s
-        // own properties (`message`/`code`/`file`/`line`) must be emitted **untyped** — PHP rejects a
-        // typed redeclaration of an inherited untyped property.
-        let is_error = c.implements.iter().any(|i| last_segment(i) == "Error");
+        // interfaces stay. A promoted/declared field named after one of `\Exception`'s untyped
+        // properties (`message`/`code`) must be emitted **untyped** — PHP rejects a typed
+        // redeclaration of an inherited untyped property (`names::exception_reserved`).
+        let is_error = self.reaches_error(&c.name);
         let other_ifaces: Vec<String> = c
             .implements
             .iter()
             .filter(|i| last_segment(i) != "Error")
             .map(|i| php_type_ref(i))
             .collect();
-        let extends_clause = if is_error {
+        // A throwable parent class carries `\Exception` already, so it is extended even when the
+        // class repeats `implements Error` (TRANSPILE-ERROR-SUBCLASS).
+        let error_parent = c.extends.first().filter(|p| self.reaches_error(p));
+        let extends_clause = if let Some(parent) = error_parent {
+            format!(" extends {}", php_type_ref(parent))
+        } else if is_error {
             " extends \\Exception".to_string()
         } else if let Some(parent) = c.extends.first() {
             // M-RT S6: single inheritance → PHP `extends Parent`. (Multiple parents lower via trait
