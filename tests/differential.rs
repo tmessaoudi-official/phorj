@@ -13647,6 +13647,18 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "set:u\nz h\n",
             "mic_composer_names_the_trait_its_parent_also_reaches",
         ),
+        (
+            "trait U { mutable string name = \"u\"; } open class Animal { use U; } class Pug extends Animal { string name { get => \"h\"; set(string v) { Output.printLine(\"set:{v}\"); } } } open class B {} class M extends Animal, B {} ",
+            "Output.printLine(\"{new Pug().name} {new M().name}\");",
+            "set:u\nh u\n",
+            "mic_leaf_hooks_a_decomposed_ancestors_trait_field",
+        ),
+        (
+            "trait U { mutable string name = \"u\"; } trait HN { string name { get => \"g\"; } } class Dog { use U; use HN; } ",
+            "Output.printLine(new Dog().name);",
+            "g\n",
+            "trait_field_under_another_traits_get_only_hook",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(

@@ -89,13 +89,25 @@ impl Transpiler {
             }
             let mut backed: Vec<(String, String)> = Vec::new();
             for d in classes.iter().filter(|d| meets(d)) {
-                for m in &d.members {
-                    if let ClassMember::Hook {
-                        name, set: None, ..
-                    } = m
-                    {
-                        if fields.iter().any(|(f, _)| f == name) {
-                            backed.extend([(d.name.clone(), name.clone())]);
+                // The class's own get-only hooks, and those of the traits it uses (the hook is then
+                // emitted inside that trait, so it is recorded under the trait's name).
+                let mut owners: Vec<(String, &Vec<ClassMember>)> =
+                    vec![(d.name.clone(), &d.members)];
+                owners.extend(
+                    d.uses
+                        .iter()
+                        .filter_map(|u| find_trait(program, &u.name))
+                        .map(|ht| (ht.name.clone(), &ht.members)),
+                );
+                for (owner, members) in owners {
+                    for m in members {
+                        if let ClassMember::Hook {
+                            name, set: None, ..
+                        } = m
+                        {
+                            if fields.iter().any(|(f, _)| f == name) {
+                                backed.extend([(owner.clone(), name.clone())]);
+                            }
                         }
                     }
                 }
@@ -132,6 +144,15 @@ impl Transpiler {
                 continue;
             };
             for (f, ty) in fs {
+                // A multi-parent class naming the trait (plain) while a parent's arm hooks the field:
+                // the native legs read the plain storage, which a PHP property cannot reproduce.
+                if c.extends.len() >= 2 && !own_hook(program, c, &f) && arm_hooks(program, c, &f) {
+                    return Err(format!(
+                        "class `{}` reaches field `{f}` hooked through one parent and plain through another; \
+                         this combination does not transpile to PHP yet",
+                        c.name
+                    ));
+                }
                 // A multi-parent class reaching the field through a parent's `T<…>` too declares it
                 // there (`emit_hooked_over_fields`); declaring it twice is a PHP redeclare fatal.
                 let via_parent =
@@ -320,6 +341,20 @@ fn trait_fields(t: &crate::ast::TraitDecl) -> Vec<(String, Type)> {
         }
     }
     out
+}
+
+/// Whether a direct parent of `c`, or one of its ancestors, hooks `f`.
+fn arm_hooks(program: &Program, c: &ClassDecl, f: &str) -> bool {
+    c.extends
+        .iter()
+        .filter_map(|p| find_class(program, p))
+        .any(|pc| {
+            own_hook(program, pc, f)
+                || ancestors(program, pc)
+                    .iter()
+                    .filter_map(|n| find_class(program, n))
+                    .any(|x| own_hook(program, x, f))
+        })
 }
 
 /// Whether one direct parent of `c` reaches `f` with a hook on its arm and another reaches it with none.

@@ -233,6 +233,37 @@ fn a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it() {
         out.contains("use TA, TB, U;\n    public string $name;"),
         "{out}"
     );
+    // A decomposed class naming the trait hands the field to its composers: each declares it.
+    let decomposed = "package Main; trait U { mutable string name = \"u\"; } open class Animal { use U; } \
+        open class Dog extends Animal { string name { get => \"h\"; set(string v) { } } } \
+        open class Cat { use U; } open class B {} class M extends Dog, B {} class N extends Cat, B {}";
+    let out = php(decomposed);
+    assert!(
+        out.contains(
+            "class Animal implements IAnimal {\n    use TAnimal;\n    public string $name;"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains("class Cat implements ICat {\n    use TCat;\n    public string $name;"),
+        "{out}"
+    );
+    let n = &out[out.find("final class N implements ICat, IB {").expect("N")..];
+    assert!(
+        n[..n.find("\n}").expect("end")].contains("\n    public string $name;"),
+        "{out}"
+    );
+    // A multi-parent class naming the trait plain while a parent hooks the field: refused.
+    let own_plain = "package Main; trait U { mutable string name = \"u\"; } \
+        open class Dog { use U; string name { get => \"h\"; set(string v) { } } } open class B {} \
+        class M extends Dog, B { use U; }";
+    let tokens = lex(own_plain).expect("lex");
+    let prog = Parser::new(tokens).parse_program().expect("parse");
+    let err = emit(&prog, &crate::checker::Reified::default()).expect_err("refused");
+    assert!(
+        err.contains("hooked through one parent and plain through another"),
+        "{err}"
+    );
     // A promoted trait parameter cannot leave the trait: refused.
     let promoted = "package Main; trait U { constructor(public mutable string name) {} } \
         class Dog { use U; string name { get => \"h\"; } }";

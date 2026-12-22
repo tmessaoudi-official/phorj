@@ -4509,7 +4509,8 @@ hook override the plain property, and the trait is unchanged. PENDING DEC-815 (r
 `mic_decomposed_class_hooks_its_trait_field` and `mic_trait_field_hooked_on_one_chain_plain_on_another` cases, and
 `a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it`. Left out: a trait's promoted constructor parameter
 hooked inside one composition is refused at transpile (TRAIT-PROMOTED-HOOK, fixable without a ruling); the reverse
-twin, a class's plain field against its trait's hook, is TRAIT-HOOK-OVER-CLASS-FIELD (open); a multi-parent class reaching the field
+twin, a class's plain field against its trait's hook, is TRAIT-HOOK-OVER-CLASS-FIELD (open, PENDING DEC-816); a
+multi-parent class naming the trait plain while a parent's arm hooks the field is refused as the DEC-814 shape; a multi-parent class reaching the field
 hooked on one parent and plain through the trait on another is refused as the DEC-814 shape.
 
 ## DUMP-READS-HOOK — `Debug.dump` reads property hooks on PHP only (found 2026-12-21)
