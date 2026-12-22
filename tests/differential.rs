@@ -9456,6 +9456,49 @@ fn every_internal_function_of_the_oracle_php_is_mangled() {
     );
 }
 
+/// PHP-BUILTIN-CLASS-LIST-INCOMPLETE: every global class, interface and trait the oracle declares
+/// from an extension PHP cannot be built without (Core, standard, SPL, date, json, pcre, random,
+/// Reflection, hash) is in the reserved-name list, so a user type of that name is refused at check
+/// instead of redeclaring the builtin on the PHP leg. Optional extensions (session, openssl, …) stay
+/// out, as the list's module doc rules. The list lacked the `Reflection*` family, `RoundingMode`,
+/// `HashContext` and others, and spelled `__PHP_Incomplete_Class` without its underscores.
+#[test]
+fn every_always_present_class_of_the_oracle_php_is_reserved() {
+    let Some(php) = php_or_gate("every_always_present_class_of_the_oracle_php_is_reserved") else {
+        return;
+    };
+    let out = Command::new(&php)
+        .args(php_n_args(&php))
+        .args([
+            "-r",
+            r#"$keep = ["Core", "standard", "SPL", "date", "json", "pcre", "random", "Reflection", "hash"];
+foreach (array_merge(get_declared_classes(), get_declared_interfaces(), get_declared_traits()) as $c) {
+    $e = (new ReflectionClass($c))->getExtensionName();
+    if (strpos($c, '\\') === false && in_array($e, $keep, true)) { echo $c, "\n"; }
+}"#,
+        ])
+        .output()
+        .expect("php runs");
+    assert!(out.status.success(), "php failed: {out:?}");
+    let names = String::from_utf8(out.stdout).expect("utf-8 names");
+    assert!(
+        names.lines().count() > 100,
+        "too few classes listed: {names}"
+    );
+    let missing: Vec<&str> = names
+        .lines()
+        .filter(|n| !phorj::php_names::is_php_builtin_class_name(n))
+        // Renamed by the transpiler instead (`php_class_name`, src/transpile/names.rs): Core.Decimal's
+        // own `RoundingMode` and any user type of that name emit as `RoundingMode_`.
+        .filter(|n| *n != "RoundingMode")
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "always-present classes of {php} the reserved list does not cover (add them to \
+         src/php_names.rs): {missing:?}"
+    );
+}
+
 /// Write a throwaway multi-package project whose construction sites sit at the SAME byte offset in
 /// every file. `files` is `(relative path under src/, source)`, entry FIRST; each file shorter up to
 /// `needle` gets a comment line spliced after its package line, so the alignment is computed, not a

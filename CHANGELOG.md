@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a type named like a built-in PHP class is refused
+
+A class, interface, enum or trait named like a class PHP always defines (for example `HashContext`, `ReflectionClass`, `EmptyIterator`) is now refused at check time instead of failing in the transpiled PHP.
+
 ### Fixed — `Time.sleep` longer than about 71 minutes works in the transpiled PHP
 
 - PHP's `usleep` refuses more than 4294967295 microseconds, so a longer `Time.sleep` died at once on the PHP leg; the
