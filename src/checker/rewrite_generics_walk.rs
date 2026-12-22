@@ -185,7 +185,8 @@ pub(in crate::checker) fn rexpr(e: &Expr, params: &dyn TyMap) -> Expr {
         } => Expr::Call {
             callee: Box::new(rexpr(callee, params)),
             args: args.iter().map(|a| rexpr(a, params)).collect(),
-            type_args: type_args.clone(),
+            // Explicit call type arguments (`id<T>(x)`) are types like any annotation.
+            type_args: type_args.iter().map(|t| params.ty(t)).collect(),
             span: *span,
         },
         // A return-overload selector (Slice C1) / a `parent` call (super/parent): recurse the

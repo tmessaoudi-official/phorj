@@ -9139,6 +9139,20 @@ class Box {
     );
 }
 
+#[test]
+fn s1_qualified_injected_type_as_call_type_argument_resolves() {
+    agree_out_php(
+        r#"import Core.Output; import Core.Time; import Core.Time.Duration;
+function id<T>(T x): T { return x; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  Duration d = id<Time.Duration>(Duration.milliseconds(4));
+  Output.printLine("{d.toMilliseconds()}");
+}"#,
+        "4\n",
+        "s1_qualified_injected_type_in_turbofish",
+    );
+}
+
 // --- Import redesign S2 (stage A): member-imports (import Core.Http.Response etc.) -------------
 // A member-import triggers the injected prelude and binds the leaf type; a type whose prelude
 // self-references its module (Time's Instant.now -> Time.nowMilliseconds) is self-contained. Bare

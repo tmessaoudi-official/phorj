@@ -138,6 +138,17 @@ fn bare_injected_type_in_new_collection_args_without_import_is_rejected() {
 }
 
 #[test]
+fn bare_injected_type_in_call_type_args_without_import_is_rejected() {
+    // An explicit call type argument (`id<Duration>(...)`) names the type like an annotation.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.Output;\n\
+        function id<T>(T x): T { return x; }\n\
+        function viaTurbofish(Time.Duration d): void { Time.Duration e = id<Duration>(d); }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
 fn di_injectable_attribute_bare_without_import_is_rejected() {
     let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         #[Injectable] class A { constructor() {} }\n\

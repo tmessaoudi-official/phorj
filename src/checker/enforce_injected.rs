@@ -335,9 +335,18 @@ impl Ctx {
             // Construction `new Router(…)` — the callee is a bare injected type name. A qualified
             // `new Http.Router(…)` (callee is a `Member`) is fine. Recurse into the args regardless.
             Expr::New(inner, span) => {
-                if let Expr::Call { callee, args, .. } = inner.as_ref() {
+                if let Expr::Call {
+                    callee,
+                    args,
+                    type_args,
+                    ..
+                } = inner.as_ref()
+                {
                     if let Expr::Ident(name, _) = callee.as_ref() {
                         self.check_name(name, *span, errs);
+                    }
+                    for t in type_args {
+                        self.walk_type(t, errs);
                     }
                     for a in args {
                         self.walk_expr(a, errs);
@@ -373,7 +382,16 @@ impl Ctx {
                 self.walk_expr(rhs, errs);
             }
             Expr::PipePlaceholder(_) => {}
-            Expr::Call { callee, args, .. } => {
+            Expr::Call {
+                callee,
+                args,
+                type_args,
+                ..
+            } => {
+                // An explicit call type argument (`id<Duration>(x)`) is an annotation too.
+                for t in type_args {
+                    self.walk_type(t, errs);
+                }
                 self.walk_expr(callee, errs);
                 for a in args {
                     self.walk_expr(a, errs);

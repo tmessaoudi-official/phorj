@@ -8,11 +8,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — a qualified injected type inside a lambda
 
-`function(Time.Duration d): Time.Duration { … }` was refused as an unknown type, while the same annotation in a statement was accepted. The same held in a field initializer, a property-hook getter and `new List<Time.Duration>()`. All now check and run the same on every leg.
+`function(Time.Duration d): Time.Duration { … }` was refused as an unknown type, while the same annotation in a statement was accepted. The same held in a field initializer, a property-hook getter, `new List<Time.Duration>()` and an explicit call type argument (`id<Time.Duration>(x)`). All now check and run the same on every leg.
 
-### Fixed — `new List<Duration>()` needs `Duration` imported
+### Changed — `new List<Duration>()` and `id<Duration>(x)` need `Duration` imported
 
-A bare injected type in the type arguments of `new List<…>()` or `new Map<…>()` was accepted with only its module imported. It is now refused like any other bare use (`E-INJECTED-TYPE-BARE`); import the member (`import Core.Time.Duration;`) or write `Time.Duration`.
+A bare injected type in the type arguments of `new List<…>()`, `new Map<…>()` or an explicit call type argument was accepted with only its module imported. It is now refused like any other bare use (`E-INJECTED-TYPE-BARE`). Existing programs must add the member import (`import Core.Time.Duration;`, `import Core.Http.Route;`) or write the qualified name (`Time.Duration`).
 
 ### Fixed — an enum-variant default may name an enum declared later
 
