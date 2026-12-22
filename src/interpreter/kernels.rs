@@ -250,7 +250,7 @@ pub(super) fn match_pattern(
         // `obj.field` read, as on the VM and in PHP: at once when a test needs it (a literal, a nested
         // or type pattern), and once the whole pattern has matched when a binding names it (see
         // `unset` above); a `_` step reads nothing, as on the VM and in PHP. It was a silent no-match
-        // here until 2026-12-09 (INIT-READ-VIA-STRUCT-PATTERN); an unused binding is DEC-660, PENDING.
+        // here until 2026-12-09 (INIT-READ-VIA-STRUCT-PATTERN); an unused binding is DEC-660.
         Pattern::Struct {
             type_name, fields, ..
         } => {

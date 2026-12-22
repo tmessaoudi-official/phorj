@@ -47,6 +47,8 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
     // DEC-589 (a): the group names seen so far; a second `(?<n>…)`/`(?P<n>…)` is refused, because PCRE
     // refuses a duplicate name unless `(?J)` is set, while the native engines accept it.
     let mut names: Vec<&[u8]> = Vec::new();
+    // The `|` left to each open group that is a condition: PCRE takes one.
+    let mut bars: Vec<Option<usize>> = Vec::new();
     while i < b.len() {
         let c = b[i];
         if c == b'\\' {
@@ -85,7 +87,8 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                          group's pattern again, or `\\1`/`\\k<name>` for what it matched)",
                     )
                 }
-                b'k' if matches!(b.get(i + 2), Some(b'<' | b'\''))
+                b'k' if !in_class
+                    && matches!(b.get(i + 2), Some(b'<' | b'\''))
                     && matches!(b.get(i + 3), Some(b'0'..=b'9' | b'-' | b'+')) =>
                 {
                     return Some(
@@ -124,6 +127,21 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
             }
             i += 1;
             continue;
+        }
+        match c {
+            b'(' => bars.push(b[i..].starts_with(b"(?(").then_some(1)),
+            b')' => {
+                bars.pop();
+            }
+            b'|' => match bars.last_mut() {
+                Some(Some(0)) => return Some(
+                    "a condition with more than two branches (PCRE refuses it; put the `|` of a \
+                         branch in a group)",
+                ),
+                Some(Some(left)) => *left -= 1,
+                _ => {}
+            },
+            _ => {}
         }
         match c {
             b'[' => {
@@ -368,117 +386,5 @@ pub fn linear_unsupported(pattern: &str) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn portable_syntax_passes_both_scans() {
-        for p in [
-            r"[a-z]+",
-            r"[^\]]",
-            r"\p{L}+",
-            r"[\[\]]",
-            r"x{2,3}",
-            r"(?i)a",
-            r"(?P<n>a)b",
-            r"\bword\b",
-            r"[a-]",
-            r"a\{b",
-            r"(?<y>\d{4})-(?<m>\d{2})",
-            r"[+]+",
-            r"\+",
-        ] {
-            assert_eq!(pcre_divergent(p), None, "{p}");
-            assert_eq!(linear_unsupported(p), None, "{p}");
-        }
-    }
-
-    #[test]
-    fn divergent_syntax_is_named() {
-        for p in [
-            r"[[ab]]",
-            r"[a-z&&[^aeiou]]",
-            r"[a-z--b]",
-            r"[a~~b]",
-            r"[[:alpha:]]",
-            r"a\v",
-            r"\V",
-            r"a\h",
-            r"\Hx",
-            r"[\h]",
-            r"(?-u)\w",
-            r"(?u)a",
-            r"(?R)a",
-            r"\<a",
-            r"a\>",
-            r"\b{start}",
-            r"\Qa\E",
-            r"(?#c)a",
-            r"(?|a)",
-            r"(?'n'a)",
-            r"(?P=n)",
-            r"(?P>n)",
-            r"(?C)a",
-            r"\X",
-            r"\N",
-            r"\0",
-            r"\e",
-            r"\cA",
-            // fancy-regex 0.15 (`\O`) and 0.18 (`(?~…)`) began accepting these; PCRE still refuses them.
-            r"a\Ob",
-            r"(?~abc)",
-            // PCRE2 10.43 made these quantifiers; 10.42 (CI's ubuntu-24.04) reads them as literal text.
-            r"x{,2}y",
-            r"x{ 2}y",
-            r"x{2 }y",
-            r"x{1 , 2}y",
-            "x{\t2}y",
-            r"x{ ,2}y",
-            r"\d{ 2}",
-            r"a\\{ 2}",
-            // A quantifier to `fancy-regex`, literal text under PCRE.
-            r"x{,}y",
-            // PCRE back-references; `fancy-regex` calls the group for the first and refuses the others.
-            r"(a|b)\g1",
-            r"(a|b)\g{1}",
-            r"(a|b)\g{-1}",
-        ] {
-            assert!(
-                pcre_divergent(p).is_some(),
-                "{p} must be rejected on both engines"
-            );
-        }
-    }
-
-    #[test]
-    fn brace_forms_every_pcre2_reads_alike_are_not_divergent() {
-        for p in [
-            r"x{2}", r"x{2,}", r"x{2,3}", r"x{ }y", r"x{ , }y", r"x{2 3}y", r"[{ 2}]", r"a\{ 2}",
-            r"\p{L}", r"\x{41}", r"\x{ 41}", r"\p{ L}", r"[x{,}]", r"x\{,}y",
-        ] {
-            assert_eq!(pcre_divergent(p), None, "{p}");
-        }
-    }
-
-    #[test]
-    fn linear_only_syntax_is_named() {
-        for p in [
-            r"a++",
-            r"a(?=b)",
-            r"(a)\1",
-            r"a\R",
-            r"a\Z",
-            r"a{,3}b",
-            r"(?>a)b",
-            r"a*+",
-            r"(?<=a)b",
-            r"\k<n>",
-            r"(*ACCEPT)a",
-        ] {
-            assert!(
-                linear_unsupported(p).is_some(),
-                "{p} must be linear-rejected"
-            );
-        }
-    }
-}
+#[path = "reject_tests.rs"]
+mod tests;

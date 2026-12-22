@@ -51,6 +51,9 @@ pub(super) fn prelude_signature(text: &str, callee: &str) -> Option<(String, Opt
 /// Whether an `import Core.…;` of the buffer names `name`. Lexical, since the buffer rarely parses while
 /// a call is being typed.
 fn imports_from_core(text: &str, name: &str) -> bool {
+    // A line that is commented out imports nothing. What `//` cuts from a string is no import either.
+    let lines = text.lines().map(|l| l.split("//").next().unwrap_or(l));
+    let text = lines.collect::<Vec<_>>().join("\n");
     text.split("import ").skip(1).any(|rest| {
         let path = rest.split(';').next().unwrap_or(rest).trim_start();
         let word = |c: char| c.is_alphanumeric() || c == '_';

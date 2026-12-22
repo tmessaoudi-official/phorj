@@ -35,7 +35,7 @@ function __phorj_regex_check($r, $re) {
     throw new \Error('regex error: ' . preg_last_error_msg());
 }
 function __phorj_regex_pcre_divergent($p) {
-    $b = $p; $n = strlen($b); $i = 0; $inClass = false; $names = [];
+    $b = $p; $n = strlen($b); $i = 0; $inClass = false; $names = []; $bars = [];
     while ($i < $n) {
         $c = $b[$i];
         if ($c === '\\') {
@@ -49,7 +49,7 @@ function __phorj_regex_pcre_divergent($p) {
             if (!$inClass && ($x === '<' || $x === '>')) { return 'the `\\<`/`\\>` word boundaries (literal `<`/`>` under PCRE)'; }
             if (!$inClass && $x === 'b' && $i + 2 < $n && $b[$i + 2] === '{') { return 'a `\\b{…}` boundary assertion (crate-only)'; }
             if ($x === 'g') { return 'a `\\g` group call or back-reference (the engines read it differently; write the group\'s pattern again, or `\\1`/`\\k<name>` for what it matched)'; }
-            if ($x === 'k' && preg_match('/\A[<\'][0-9+-]/', substr($b, $i + 2, 2)) === 1) { return 'a numbered `\\k<1>` back-reference (`\\k` takes a name under PCRE; write `\\1`)'; }
+            if (!$inClass && $x === 'k' && preg_match('/\A[<\'][0-9+-]/', substr($b, $i + 2, 2)) === 1) { return 'a numbered `\\k<1>` back-reference (`\\k` takes a name under PCRE; write `\\1`)'; }
             if (strpos('xopPk', $x) !== false && $i + 2 < $n && $b[$i + 2] === '{') {
                 $close = strpos($b, '}', $i + 2);
                 if ($close !== false) { $i = $close + 1; continue; }
@@ -62,6 +62,10 @@ function __phorj_regex_pcre_divergent($p) {
             elseif (($c === '&' || $c === '-' || $c === '~') && $i + 1 < $n && $b[$i + 1] === $c) { return 'a class-set operator (`&&`, `--`, `~~` — PCRE reads them as characters)'; }
             $i++; continue;
         }
+        if ($c === '(') { $bars[] = substr($b, $i, 3) === '(?(' ? 1 : null; }
+        elseif ($c === ')') { array_pop($bars); }
+        elseif ($c === '|' && end($bars) === 0) { return 'a condition with more than two branches (PCRE refuses it; put the `|` of a branch in a group)'; }
+        elseif ($c === '|' && end($bars) === 1) { $bars[count($bars) - 1] = 0; }
         if ($c === '[') {
             $inClass = true; $i++;
             if ($i < $n && $b[$i] === '^') { $i++; }

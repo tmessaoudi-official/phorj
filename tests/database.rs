@@ -505,6 +505,32 @@ class Member { constructor(public string userName, public string firstName) {} }
     both(src, "Ada/@ada\nGrace/@grace\n");
 }
 
+/// A class called `MemberSnakeToCamel` and `Member` read by snake-case columns are read by two functions.
+#[test]
+fn a_class_named_like_a_strategy_keeps_its_own_columns() {
+    let src = r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.Database;
+import Core.Database.Connection;
+import Core.Database.Naming;
+import Core.Database.DatabaseError;
+class Member { constructor(public string userName) {} }
+class MemberSnakeToCamel { constructor(public int userName) {} }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  try {
+    Connection db = new Connection("sqlite::memory:");
+    Naming snake = new Naming.SnakeToCamel();
+    List<Member> a = db.prepare("SELECT 'ada' AS user_name").namingStrategy(snake).queryInto();
+    List<MemberSnakeToCamel> b = db.prepare("SELECT 1 AS userName").queryInto();
+    for (Member m in a) { Output.printLine(m.userName); }
+    for (MemberSnakeToCamel m in b) { Output.printLine("{m.userName + 1}"); }
+  } catch (DatabaseError e) { Output.printLine("caught: {e.message}"); }
+}
+"#;
+    both(src, "ada\n2\n");
+}
+
 #[test]
 fn db_naming_default_exact_needs_exact_column() {
     // The strict-exact DEFAULT is unchanged: with no `namingStrategy`, a camelCase field looks up a

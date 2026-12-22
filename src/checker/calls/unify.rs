@@ -207,36 +207,53 @@ impl Checker {
         }
     }
 
-    /// Whether `name` is an enum whose payloads hold its type parameter `i` as a value only. A payload of
-    /// the enum itself may take the parameter in its own place `i` alone: in another one it means what that
-    /// parameter means (`enum R<T, E> { B(Box<E> b), Rec(R<E, T> r) }` reaches a `Box<T>` through `Rec`).
+    /// Whether `name` is an enum whose payloads hold its type parameter `i` as a value only. What a payload
+    /// that is an enum itself does with the parameter is what that enum does with its own: `enum R<T, E> {
+    /// B(Box<E> b), Rec(R<E, T> r) }` reaches a `Box<T>` through `Rec`.
     fn payloads_only_read(&self, name: &str, i: usize) -> bool {
-        fn free(t: &Ty, me: (&str, usize), gone: &HashMap<String, Ty>) -> bool {
-            let absent = |t: &Ty| apply_subst(t, gone) == *t;
-            match t {
-                Ty::Param(_) => true,
-                Ty::Optional(t) | Ty::List(t) | Ty::FixedList(t, _) | Ty::Set(t) => {
-                    free(t, me, gone)
-                }
-                Ty::Map(k, v) => free(k, me, gone) && free(v, me, gone),
-                Ty::Tuple(ts, _) | Ty::Union(ts) => ts.iter().all(|t| free(t, me, gone)),
-                Ty::Named(n, ts) if n == me.0 => ts.iter().enumerate().all(|(at, t)| {
-                    if at == me.1 {
-                        free(t, me, gone)
-                    } else {
-                        absent(t)
-                    }
-                }),
-                t => absent(t),
-            }
+        self.enum_only_reads(name, i, &mut Vec::new())
+    }
+
+    /// `asked` holds the parameters on the way here: one that comes back adds nothing new.
+    fn enum_only_reads(&self, name: &str, i: usize, asked: &mut Vec<(String, usize)>) -> bool {
+        let Some(e) = self.enums.get(name) else {
+            return false;
+        };
+        let Some(param) = e.type_params.get(i) else {
+            return false;
+        };
+        if asked.iter().any(|(n, at)| n == name && *at == i) {
+            return true;
         }
-        self.enums.get(name).is_some_and(|e| {
-            e.type_params.get(i).is_some_and(|p| {
-                let gone = HashMap::from([(p.clone(), Ty::Error)]);
-                let mut payloads = e.variants.values().flatten();
-                payloads.all(|t| free(t, (name, i), &gone))
-            })
-        })
+        asked.push((name.to_string(), i));
+        let gone = HashMap::from([(param.clone(), Ty::Error)]);
+        let mut payloads = e.variants.values().flatten();
+        payloads.all(|t| self.only_reads(t, &gone, asked))
+    }
+
+    /// Whether type `t` holds the parameter `gone` names as a value only, or not at all.
+    fn only_reads(
+        &self,
+        t: &Ty,
+        gone: &HashMap<String, Ty>,
+        asked: &mut Vec<(String, usize)>,
+    ) -> bool {
+        if apply_subst(t, gone) == *t {
+            return true;
+        }
+        match t {
+            Ty::Param(_) => true,
+            Ty::Optional(t) | Ty::List(t) | Ty::FixedList(t, _) | Ty::Set(t) => {
+                self.only_reads(t, gone, asked)
+            }
+            Ty::Map(k, v) => self.only_reads(k, gone, asked) && self.only_reads(v, gone, asked),
+            Ty::Tuple(ts, _) | Ty::Union(ts) => ts.iter().all(|t| self.only_reads(t, gone, asked)),
+            Ty::Named(n, ts) => ts.iter().enumerate().all(|(at, t)| {
+                apply_subst(t, gone) == *t
+                    || (self.enum_only_reads(n, at, asked) && self.only_reads(t, gone, asked))
+            }),
+            _ => false,
+        }
     }
 
     /// Report every argument that does not fit its parameter once `θ` is final

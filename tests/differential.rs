@@ -4846,7 +4846,7 @@ fn run_php(php: &str, php_src: &str, label: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    let path = std::env::temp_dir().join(format!("phorj_oracle_{safe}.php"));
+    let path = std::env::temp_dir().join(format!("phorj_oracle_{}_{safe}.php", std::process::id()));
     std::fs::write(&path, php_src).expect("write temp php");
     let out = Command::new(php)
         .args(php_n_args(php))
@@ -10926,6 +10926,8 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
         r"^(a)?(?(<1>)b|c)$",
         r"^(a)?(?('-1')b|c)$",
         r"^(a)\k<1>b$",
+        r"^(a)?(?(1)b|c|d)$",
+        r"^(a)?(?(1)(x|y)|[|]|d)$",
         r"^(a)\k'-1'b$",
         r"(a|b)\g'1'",
         r"[a\g]",
@@ -10971,6 +10973,29 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
             );
         }
     }
+    // PCRE refuses a third branch by itself; the generated PHP says why, as the other legs do.
+    if let Some(php) = php_or_gate("three branches") {
+        let src = with_pkg(&regex_prog(
+            r#"string p = r"(a)?(?(1)b" + r"|c|d)";
+    var re = Regex.compileBacktracking(p);"#,
+        ));
+        let file = std::env::temp_dir().join(format!("phorj-branches-{}.php", std::process::id()));
+        std::fs::write(&file, cli::cmd_transpile(&src).expect("transpile ok")).unwrap();
+        let out = Command::new(php).arg(&file).output().unwrap();
+        let _ = std::fs::remove_file(&file);
+        let said = [out.stdout, out.stderr].concat();
+        let said = String::from_utf8_lossy(&said).into_owned();
+        assert!(said.contains("more than two branches"), "{said}");
+    }
+    // In a class a `\k` is the letter to both, though not to the linear engine.
+    agree_out_php(
+        &regex_prog(
+            r#"var re = Regex.compileBacktracking(r"(a)\1[\k<1>]");
+    Output.printLine("{Regex.matches(re, "aak")} {Regex.matches(re, "aag")}");"#,
+        ),
+        "true false\n",
+        "a `\\k` in a class",
+    );
     // Other braces with no digit are literal text under every PCRE2 and on the backtracking engine, so
     // they stay accepted there. Anchored: an unanchored `x{,}y` once matched the lone `y` and hid that
     // the engine read a quantifier.

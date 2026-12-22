@@ -147,6 +147,9 @@ fn a_library_class_can_be_hydrated_and_injected() {
                try {{\n    Connection db = new Connection(\"sqlite::memory:\");\n\
                  List<Repo> rs = db.prepare(\"SELECT 4 AS n\").queryInto<Repo>();\n\
                  Output.printLine(\"{{rs[0].n + 1}}\");\n\
+                 for (Repo r in db.prepare(\"SELECT 8 AS n\").streamInto<Repo>()) {{ Output.printLine(\"{{r.n + 1}}\"); }}\n\
+                 Map<string, Repo> m = db.prepare(\"SELECT 'k', 9 AS n\").queryMap();\n\
+                 for (string k, Repo r in m) {{ Output.printLine(\"{{k}} {{r.n + 1}}\"); }}\n\
                }} catch (DatabaseError e) {{ Output.printLine(e.message); }}\n}}\n"
         ),
     );
@@ -159,7 +162,7 @@ fn a_library_class_can_be_hydrated_and_injected() {
         "package Acme.Model;\nimport Core.DependencyInjection;\nimport Core.DependencyInjection.Injectable;\n\
          #[Injectable] class Svc { constructor() {} function n(): int { return 6; } }\n",
     );
-    assert_eq!(run(&entry).expect("checks and runs"), "7\n5\n");
+    assert_eq!(run(&entry).expect("checks and runs"), "7\n5\n9\nk 10\n");
 }
 
 /// `Acme.Repo` and a class `AcmeRepo` are two classes, and so are the functions built for them.

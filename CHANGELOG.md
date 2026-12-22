@@ -49,13 +49,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   ignored, an absent key takes the default or `null`, and a wrong type names the field. A type with no settled JSON
   form is refused at check time (`E-JSON-TYPE`).
 - `(spawn f()).join()` keeps its parentheses in `phg format`; without them it is another program.
-- `queryInto<T>` and `DependencyInjection.inject<T>` accept a class of a library package.
+- `queryInto<T>`, `streamInto<T>`, `queryMap` and `DependencyInjection.inject<T>` accept a class of a library package.
 - `Hash.hkdf` refuses an empty key on every leg, as PHP does.
 - A call that fixes `T` to a wider type takes a fresh `new Result.Success(x)` of a narrower one again.
 - `FileSystem.createDir("")` is refused (DEC-876), and in the generated PHP `createDir("a/../b")` makes `a` too, as the
   other legs do. `createDir(path, mode: …)` never takes a wider folder that another process made meanwhile for its own.
 - A fetched package may not name a git address of the form `helper::address`. Defects CREATE-DIR-MODE-RACE,
   PM-GIT-HELPER-ADDRESS, ALIAS-ERRORS-REPEATED and REGEX-PARTS-MEMORY closed.
+- The compiled patterns a program keeps share 1 GB, and the parts of one pattern 512 MB (DEC-884). A regex condition with
+  more than two branches is refused (DEC-883). `FileSystem.createDir` always answers in generated PHP, and names what
+  is in the way as the other legs do. Defects REGEX-CACHE-UNBOUNDED, REGEX-CONDITION-BRANCHES and
+  CREATE-DIR-ENDLESS-PHP closed.
 - Signature help for a library class shows its parameters without the comments between them, and only
   where the program imports the class.
 - A transpiled program that captures more than 2 MB of output of a child process holds the rest in a temporary file, or in

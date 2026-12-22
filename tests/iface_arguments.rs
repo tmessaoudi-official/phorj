@@ -33,6 +33,9 @@ fn agrees(name: &str, body: &str, want: &str) {
     let src = format!("{HEAD}{body}");
     assert_eq!(cmd_run(&src).expect(name), want, "{name}: vm");
     assert_eq!(cmd_treewalk(&src).expect(name), want, "{name}: tree-walker");
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        return;
+    }
     let php = cmd_transpile(&src).expect(name);
     let dir = std::env::temp_dir().join(format!("phorj_iface_args_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

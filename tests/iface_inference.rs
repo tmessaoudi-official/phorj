@@ -50,6 +50,9 @@ fn agrees(name: &str, decl: &str, body: &str, want: &str) {
     let src = program(decl, body);
     assert_eq!(cmd_run(&src).expect(name), want, "{name}: vm");
     assert_eq!(cmd_treewalk(&src).expect(name), want, "{name}: tree-walker");
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        return;
+    }
     let php = cmd_transpile(&src).expect(name);
     let dir = std::env::temp_dir().join(format!("phorj_iface_infer_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -293,6 +296,53 @@ function act<T, E>(T t, Act<T, E> a): string { return match (a) { Act.Do(run) =>
                 "int? base = null; int? a = f(base, {arg}); Output.printLine(\"{{a ?? 0}}\");"
             ),
             "4\n",
+        );
+    }
+    // A payload that is another enum of the parameter, on its own or beside a list of it.
+    let nested = format!(
+        "{decl}
+enum Maybe<T> {{ Some(T v), None() }}
+enum P<T, E> {{ One(Maybe<T> v), Two(Maybe<List<E>> r) }}
+function pick<E>(P<Animal, E> p): string {{ return match (p) {{ P.One(o) => shown(o), P.Two(r) => \"two\" }}; }}
+function shown(Maybe<Animal> o): string {{ return match (o) {{ Maybe.Some(v) => v.name(), Maybe.None() => \"none\" }}; }}"
+    );
+    agrees(
+        "fresh_other_enum",
+        &nested,
+        "Output.printLine(pick(new P.One(new Maybe.Some(new Dog()))));",
+        "dog\n",
+    );
+    // An enum that holds itself adds nothing to what its other payloads do.
+    agrees(
+        "fresh_recursive",
+        &format!(
+            "{decl}
+enum Tree<T, E> {{ Leaf(T v), Node(List<Tree<T, E>> kids), Bad(E e) }}
+function top<E>(Tree<Animal, E> t): string {{ return match (t) {{ Tree.Leaf(v) => v.name(), Tree.Node(k) => \"node\", Tree.Bad(e) => \"bad\" }}; }}"
+        ),
+        "Output.printLine(top(new Tree.Leaf(new Dog())));",
+        "dog\n",
+    );
+    agrees(
+        "fresh_optional",
+        "enum Held<T, E> { One(T v), Bad(E e) }
+function read<E>(Held<int?, E> h): int { return match (h) { Held.One(v) => (v ?? 0) + 1, Held.Bad(e) => 0 }; }",
+        "Output.printLine(\"{read(new Held.One(4))}\");",
+        "5\n",
+    );
+    // The other enum may hold it in a box, or give it to a function: then it stays exact.
+    for (name, held) in [("box", "Box<T> b"), ("function", "(T) => string f")] {
+        refused(
+            &format!("fresh_other_enum_{name}"),
+            &format!(
+                "{decl}
+class Box<T> {{ constructor(public mutable T v) {{}} }}
+enum In<T> {{ Has({held}), No(T v) }}
+enum P<T, E> {{ One(In<T> v), Bad(E e) }}
+function pick<E>(P<Animal, E> p): string {{ return \"shown\"; }}"
+            ),
+            "Output.printLine(pick(new P.One(new In.No(new Dog()))));",
+            "expects",
         );
     }
     // A payload that is the enum with its arguments swapped reaches the box through the other one.

@@ -184,6 +184,27 @@ fn a_pattern_too_large_to_compile_is_refused() {
         "{}",
         err.message
     );
+    // A long list of plain words is one part, whatever else the pattern holds.
+    let words: String = (0..3_000).map(|k| format!("|word{k}")).collect();
+    for pat in [
+        format!("^(?:x{words})$"),
+        format!("^(?!foo)(?:x{words})$"),
+        format!(r"^(?:x{words})(\w)\1$"),
+        format!(r"^(?!x)(?:x{})[\p{{L}}\p{{N}}]{{1,200}}$", &words[..500]),
+    ] {
+        let found = validate(&pat, Engine::Backtracking);
+        assert!(found.is_ok(), "{}: {:?}", &pat[..20], found.err());
+    }
+    // Alternatives that are tried one by one are as many parts.
+    let tried: String = (0..900)
+        .map(|k| format!(r"|(?:\w\d|\pL\w){{60}}{k}"))
+        .collect();
+    let err = validate(&format!(r"(x{tried})\1"), Engine::Backtracking).expect_err("tried");
+    assert!(
+        err.message.contains("too large a program"),
+        "{}",
+        err.message
+    );
     // Large counted repeats stay accepted.
     for pat in [
         r"^(?:(?=a)a){1000}$",
@@ -231,4 +252,38 @@ fn php_emission_shapes() {
         "__phorj_regex_first($re, $s)"
     );
     assert_eq!(emit("all", &["$re", "$s"]), "__phorj_regex_all($re, $s)");
+}
+
+/// A program that builds a new pattern for each input keeps only so many of them compiled.
+#[test]
+fn compiled_patterns_share_a_limit() {
+    use super::engine::{cached, compiled, Engine};
+    let mut most = 0;
+    for k in 0..80 {
+        let made = re(&format!(r"^(?:\w\d|\pL\w){{60}}{k}$"));
+        let subject = format!("{}{k}", "a1".repeat(60));
+        let hit = regex_matches(&[made, Value::Str(subject.into())], &mut String::new());
+        assert!(matches!(hit, Ok(Value::Bool(true))), "{k}: {hit:?}");
+        let (count, bytes, _) = cached();
+        assert!(bytes <= 1 << 30, "{count} patterns count for {bytes}");
+        most = most.max(count);
+    }
+    assert!((8..80).contains(&most), "{most} patterns kept");
+    // The largest pattern leaves room for others, and one that is refused takes none.
+    let looks = |n: usize| r"(?=\w{40})".repeat(n);
+    let large = format!(r"^{}(?:\w\d|\pL\w){{60}}$", looks(45));
+    let mut made = Vec::new();
+    for turn in 0..4 {
+        for pat in [large.as_str(), "small", "(a)"] {
+            compiled(pat, Engine::Backtracking).expect("compiles");
+        }
+        let (_, bytes, count) = cached();
+        made.extend([count]);
+        assert!(bytes >= 512 << 20, "the large one counts for {bytes}");
+        assert!(compiled(&format!("(b{turn}"), Engine::Backtracking).is_err());
+    }
+    assert!(
+        made.iter().all(|n| *n == made[0]),
+        "compiled again: {made:?}"
+    );
 }

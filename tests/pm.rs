@@ -465,3 +465,32 @@ fn a_remote_address_is_never_read_from_the_project_folder() {
     assert!(err.contains("git clone failed"), "{err}");
     assert!(!app.join("vendor/Acme/Evil").exists());
 }
+
+/// `PHORJ_GIT=./tools/git` is taken from the folder `phg` runs in, whichever folder git starts in.
+#[cfg(unix)]
+#[test]
+fn a_relative_git_program_is_found_for_a_remote_address() {
+    use std::os::unix::fs::PermissionsExt;
+    let ws = workspace("relative_git");
+    let app = ws.join("app");
+    std::fs::create_dir_all(app.join("tools")).unwrap();
+    let git = app.join("tools/git");
+    std::fs::write(&git, "#!/bin/sh\necho 'own git ran' >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        app.join("phorj.json"),
+        "{\"name\":\"Acme/App\",\"require\":{\"Acme/Far\":{\"git\":\"https://nohost.invalid/x\",\"ref\":\"v1\"}}}",
+    )
+    .unwrap();
+    for program in ["./tools/git", "tools/git"] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_phg"))
+            .arg("install")
+            .env("PHORJ_GIT", program)
+            .current_dir(&app)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("own git ran"), "{program}: {err}");
+    }
+    let _ = std::fs::remove_dir_all(&ws);
+}

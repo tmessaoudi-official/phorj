@@ -152,7 +152,7 @@ enum NamingMode {
 /// the same class under different strategies dedup to two distinct helpers with distinct column
 /// literals. `Exact` keeps the historic (unsuffixed) name → a program with no `namingStrategy` is
 /// byte-for-byte unchanged.
-fn naming_suffix(naming: Naming) -> &'static str {
+fn naming_label(naming: Naming) -> &'static str {
     match naming {
         Naming::Exact => "",
         Naming::SnakeToCamel => "SnakeToCamel",
@@ -200,7 +200,7 @@ enum MapVal {
 /// recursively at synthesis time from `ctor_params` (not precomputed), so a `Class`/`Map`-entity
 /// helper carries only the top class name.
 enum HelperSpec {
-    /// `phorjQueryIntoList<Class>[<Naming>]` / `phorjQueryOneInto<Class>[<Naming>]`. `naming` bakes the
+    /// `phorj[<Naming>]QueryIntoList<Class>` / `phorj[<Naming>]QueryOneInto<Class>`. `naming` bakes the
     /// column-name transform (DEC-208 slice B2) into the generated `getX("…")` literals.
     Class {
         kind: ClassKind,
@@ -213,7 +213,7 @@ enum HelperSpec {
         accessor: &'static str,
         ret: Type,
     },
-    /// `phorjQueryMap<KLabel><VLabel>[<Naming>]` — a `Map<key_ty, val_ty>` keyed by the first column.
+    /// `phorjQueryMap<KLabel><VLabel>` / `phorj[<Naming>]QueryMap<KLabel>Of<Class>` — a `Map<key_ty, val_ty>` keyed by the first column.
     /// `naming` applies only to an ENTITY value (hydrated by field name); a scalar value is by
     /// position, so a scalar-value map always carries `Naming::Exact`.
     Map {
@@ -223,7 +223,7 @@ enum HelperSpec {
         val_ty: Type,
         naming: Naming,
     },
-    /// `phorjStreamInto<Class>[<Naming>]` (DEC-208 item H) — a `DatabaseStream<Class>` whose per-row
+    /// `phorj[<Naming>]StreamInto<Class>` (DEC-208 item H) — a `DatabaseStream<Class>` whose per-row
     /// hydration closure reuses the SAME `build_class` machinery as `queryInto`, but runs it lazily
     /// per pulled row.
     Stream {
@@ -250,15 +250,40 @@ enum HelperSpec {
     },
 }
 
-/// A camelCase synthetic free-function name (free functions are `E-NAME-CASE`-checked; `Class`/type
-/// labels are PascalCase, so the whole name is camelCase). Collision with a hand-written
+/// What a synthetic function reads its rows into.
+#[derive(Clone, Copy)]
+enum Into<'a> {
+    List(&'a str),
+    One(&'a str),
+    Stream(&'a str),
+    /// A map with this key label and this value class.
+    Map(&'a str, &'a str),
+}
+
+/// A camelCase synthetic free-function name (free functions are `E-NAME-CASE`-checked). The strategy comes
+/// first and the class last, so no two of them share a name. Collision with a hand-written
 /// `phorjQuery…` is astronomically unlikely and disclosed (KNOWN_ISSUES), matching `phorjInject…`.
-fn class_helper_name(kind: ClassKind, class: &str, naming: Naming) -> String {
-    let sfx = naming_suffix(naming);
+fn helper_name(into: Into<'_>, naming: &str) -> String {
+    let (what, class) = match into {
+        Into::List(class) => ("QueryIntoList".to_string(), class),
+        Into::One(class) => ("QueryOneInto".to_string(), class),
+        Into::Stream(class) => ("StreamInto".to_string(), class),
+        Into::Map(key, class) => (format!("QueryMap{key}Of"), class),
+    };
     let class = super::desugar_di::name_part(class);
-    match kind {
-        ClassKind::List => format!("phorjQueryIntoList{class}{sfx}"),
-        ClassKind::One => format!("phorjQueryOneInto{class}{sfx}"),
+    format!("phorj{naming}{what}{class}")
+}
+
+fn class_helper_name(kind: ClassKind, class: &str, naming: Naming) -> String {
+    helper_name(kind.of(class), naming_label(naming))
+}
+
+impl ClassKind {
+    fn of(self, class: &str) -> Into<'_> {
+        match self {
+            ClassKind::List => Into::List(class),
+            ClassKind::One => Into::One(class),
+        }
     }
 }
 
@@ -1058,7 +1083,7 @@ impl Connection<'_> {
                     NamingMode::Dynamic => {
                         self.ensure_class_helper(kind, &class, span, Naming::Exact)?;
                         self.ensure_class_helper(kind, &class, span, Naming::SnakeToCamel)?;
-                        let name = format!("{}Dyn", class_helper_name(kind, &class, Naming::Exact));
+                        let name = helper_name(kind.of(&class), "Dyn");
                         self.helpers
                             .entry(name.clone())
                             .or_insert(HelperSpec::ClassDyn { kind, class });
@@ -1086,7 +1111,7 @@ impl Connection<'_> {
     /// Register (and name) one baked stream helper. The [`Connection::ensure_class_helper`] twin for
     /// `streamInto` (DEC-258 factored it out so the dynamic tier can register both variants).
     fn ensure_stream_helper(&mut self, class: &str, span: Span, naming: Naming) -> Option<String> {
-        let helper = format!("phorjStreamInto{class}{}", naming_suffix(naming));
+        let helper = helper_name(Into::Stream(class), naming_label(naming));
         if !self.helpers.contains_key(&helper) {
             if !self.validate_class(class, span, &mut Vec::new()) {
                 return None;
@@ -1144,7 +1169,7 @@ impl Connection<'_> {
                     NamingMode::Dynamic => {
                         self.ensure_stream_helper(&class, span, Naming::Exact)?;
                         self.ensure_stream_helper(&class, span, Naming::SnakeToCamel)?;
-                        let name = format!("phorjStreamInto{class}Dyn");
+                        let name = helper_name(Into::Stream(&class), "Dyn");
                         self.helpers
                             .entry(name.clone())
                             .or_insert(HelperSpec::StreamDyn { class });
@@ -1277,9 +1302,12 @@ impl Connection<'_> {
             return None;
         };
         let k_label = scalar_label(&k_ty).expect("int/string key ⇒ a scalar label exists");
-        let v_label = match &val {
-            MapVal::Scalar { .. } => scalar_label(&v_ty).expect("scalar value ⇒ a label"),
-            MapVal::Entity { class } => class.clone(),
+        let named = |naming: &str| match &val {
+            MapVal::Scalar { .. } => {
+                let v_label = scalar_label(&v_ty).expect("scalar value ⇒ a label");
+                format!("phorjQueryMap{k_label}{v_label}")
+            }
+            MapVal::Entity { class } => helper_name(Into::Map(&k_label, class), naming),
         };
         // The naming strategy only affects an ENTITY value (hydrated by field name); a scalar value is
         // read by column POSITION, so a scalar-value map is `Exact` regardless of any `namingStrategy`
@@ -1290,7 +1318,7 @@ impl Connection<'_> {
             (MapVal::Entity { .. }, m) => m,
         };
         let ensure_map = |db: &mut Self, n: Naming| {
-            let name = format!("phorjQueryMap{k_label}{v_label}{}", naming_suffix(n));
+            let name = named(naming_label(n));
             if !db.helpers.contains_key(&name) {
                 db.helpers.insert(
                     name.clone(),
@@ -1318,7 +1346,7 @@ impl Connection<'_> {
                 let MapVal::Entity { class } = &val else {
                     unreachable!("Dynamic map naming implies an entity value");
                 };
-                let name = format!("phorjQueryMap{k_label}{v_label}Dyn");
+                let name = named("Dyn");
                 self.helpers
                     .entry(name.clone())
                     .or_insert(HelperSpec::MapDyn {
@@ -2046,8 +2074,8 @@ impl Connection<'_> {
                     args: vec![ct],
                     span: sp,
                 };
-                let exact = format!("phorjStreamInto{class}");
-                let snake = format!("phorjStreamInto{class}SnakeToCamel");
+                let exact = helper_name(Into::Stream(class), naming_label(Naming::Exact));
+                let snake = helper_name(Into::Stream(class), naming_label(Naming::SnakeToCamel));
                 (ret, self.dyn_dispatch_body(&exact, &snake))
             }
             HelperSpec::MapDyn {
@@ -2057,8 +2085,9 @@ impl Connection<'_> {
                 k_label,
             } => {
                 let ret = self.map_ty(key_ty, val_ty);
-                let exact = format!("phorjQueryMap{k_label}{val_class}");
-                let snake = format!("phorjQueryMap{k_label}{val_class}SnakeToCamel");
+                let into = Into::Map(k_label, val_class);
+                let exact = helper_name(into, naming_label(Naming::Exact));
+                let snake = helper_name(into, naming_label(Naming::SnakeToCamel));
                 (ret, self.dyn_dispatch_body(&exact, &snake))
             }
         };

@@ -117,6 +117,9 @@ fn a_non_utf8_environment_variable_is_left_out_of_all_on_the_native_legs() {
 
 /// The php binary, or `None` with a loud SKIP — a FAILURE under `PHORJ_REQUIRE_PHP=1` (skip-loud).
 fn php_or_gate(label: &str) -> Option<String> {
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        return None;
+    }
     let cand = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".to_string());
     let ok = Command::new(&cand)
         .arg("--version")

@@ -105,7 +105,8 @@ The PHP command line ignores SIGPIPE, and a program it starts inherits that. A p
 (`Process.runWith("sh", ["-c", "yes | head -1"], …)`) then writes `Broken pipe` to `stderr` on the PHP leg, and its first
 program ends with an error status; under `phg run` the signal ends it silently. Only PHP's `pcntl` extension can restore
 the signal, and generated PHP never depends on an extension that a default PHP lacks. A program that compares `stderr`
-should not start such a pipeline in the transpiled form.
+should not start such a pipeline in the transpiled form, or start it through `env --default-signal=PIPE` where the
+machine has GNU coreutils.
 
 ## NONUTF8-PROCESS-INPUT — the native and PHP legs disagree on a non-UTF-8 argument or environment variable (found 2026-11-20)
 
@@ -2384,7 +2385,8 @@ not a panic:
   hydrated field must be `int`/`string`/`float`/`bool` or their `?` forms (`E-DB-HYDRATE-FIELD-TYPE`).
   (3) The sink type must be a literal `List<Class>` / `Class?` — an *aliased* sink (`type Users =
   List<User>`) is not resolved (this pass runs before alias expansion, same limitation `desugar_di`
-  discloses). (4) A hand-written `phorjQueryIntoList…`/`phorjQueryOneInto…` free function could collide
+  discloses). (4) A hand-written `phorjQueryIntoList…`/`phorjQueryOneInto…` free function (`phorjSnakeToCamelQueryIntoList…` and so on
+  under a naming strategy) could collide
   with a synthesized helper name (astronomically unlikely; matches the `phorjInject…` convention).
 
 - **`Core.Database` transactions & correctness (DEC-208 slice C) — shipped subset + one PENDING adjudication.**
@@ -2465,7 +2467,7 @@ not a panic:
   method names under `import Core.Database`. (b) A self-referential row class (`class Employee { …, public
   Employee? manager; }`) is a compile error `E-DB-HYDRATE-CYCLE`, not a stack overflow — eager whole-graph
   hydration cannot bound a cycle; graph/recursive loading is deliberately ORM territory (DEC-208). (c) The
-  synthesized helper names extend to `phorjQueryScalar<Label>` / `phorjQueryMap<KLabel><VLabel>` (same
+  synthesized helper names extend to `phorjQueryScalar<Label>` / `phorjQueryMap<KLabel><VLabel>` / `phorjQueryMap<KLabel>Of<Class>` (same
   astronomical-collision disclosure). (d) A **column naming strategy** (snake_case-DB ↔ camelCase-phorj,
   the 4th slice-B item) **SHIPPED** as slice B2 + **DEC-258**'s COMBINED model — `Naming.Exact` (default) /
   `Naming.SnakeToCamel`, a promoted `naming` field on the connection, `.namingStrategy(…)` copy-builder,
@@ -3746,7 +3748,7 @@ are deliberate edges, each either rejected cleanly or kept inside ASCII where th
   under PCRE — moved here from the linear-only list on 2026-10-06, after `compileBacktracking("a\\h")` was
   found answering the opposite of PHP; `\u`/`\U` are NOT yet in the scan — `Regex.compile("a\\u0041")` passes `phg check`, matches natively and faults under PCRE: scout plan row 4l-b8b, open), `\<` `\>` `\b{…}`, the inline `u`/`R` flags, and
   `\Q…\E` `(?#…)` `(?|…)` `(?'n'…)` `(?P=n)` `(?P>n)` `(?C…)` `\X` `\N` `\0` `\e` `\c`, plus `\O` and
-  `(?~…)` (accepted by `fancy-regex` since 0.15/0.18, refused by PCRE; added 2026-09-13 with the 0.19 upgrade), and the brace quantifiers PCRE2 10.43 re-read (DEC-522, added the same day after CI's PCRE2 10.42 redded master): `{,n}` and spaces or tabs inside `{n,m}` (`x{ 2}`, `x{1 , 2}`) are a quantifier from PCRE2 10.43 and literal text before, so the PHP leg's reading depended on the host's PCRE2 build — PHP 8.3.33 / PCRE2 10.42 prints `0` for `x{,2}y` on `xxy` where PHP 8.5.10 / PCRE2 10.44 prints `1` (both measured). `{ }` holds no digit, is literal under every PCRE2, and stays accepted by `compileBacktracking`; `{,}` is refused since 2026-12-22 (`fancy-regex` reads it as `*`), and so is every `\g` form: a group call leaves what it matched in the group natively and restores the group under PCRE. Spaces inside an ESCAPE's braces (`\x{ 41}`) are not in the scan: the native crates refuse them, so they fall in the dynamic-pattern gap disclosed below. A value built
+  `(?~…)` (accepted by `fancy-regex` since 0.15/0.18, refused by PCRE; added 2026-09-13 with the 0.19 upgrade), and the brace quantifiers PCRE2 10.43 re-read (DEC-522, added the same day after CI's PCRE2 10.42 redded master): `{,n}` and spaces or tabs inside `{n,m}` (`x{ 2}`, `x{1 , 2}`) are a quantifier from PCRE2 10.43 and literal text before, so the PHP leg's reading depended on the host's PCRE2 build — PHP 8.3.33 / PCRE2 10.42 prints `0` for `x{,2}y` on `xxy` where PHP 8.5.10 / PCRE2 10.44 prints `1` (both measured). `{ }` holds no digit, is literal under every PCRE2, and stays accepted by `compileBacktracking`; `{,}` is refused since 2026-12-22 (`fancy-regex` reads it as `*`), and so is every `\g` form: a group call leaves what it matched in the group natively and restores the group under PCRE. Refused the same day (DEC-883): a condition that is not a group (`(?(a)b|c)`, `(?(name)…)`), one with more than two branches, and a numbered `\k<1>`. A pattern of `compileBacktracking` whose parts need more than 512 MB compiled is refused natively and runs under PHP (DEC-884). Spaces inside an ESCAPE's braces (`\x{ 41}`) are not in the scan: the native crates refuse them, so they fall in the dynamic-pattern gap disclosed below. A value built
   directly (`new Regex(p, e)`) is validated at first USE on every leg. **Disclosure (Invariant 14):** the
   scans are NOT the `regex` crate's grammar. A LITERAL pattern is gated exactly on every leg except for the open `\u`/`\U` gap above (the crate
   itself validates it at check time); a DYNAMIC pattern is gated by the ported reject lists, which cover

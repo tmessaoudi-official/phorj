@@ -2,7 +2,7 @@
 //! with a sub-pattern that needs the value (a binding, a literal, a nested pattern), so the two
 //! read-before-set checks count it like a `this.f` read: `E-FIELD-READ-BEFORE-INIT` in a constructor
 //! body (DEC-524), `E-FIELD-INIT-FORWARD-REF` in an initializer. A `_` field step reads nothing on any
-//! leg today; whether it, or an unused binding, should read is PENDING (DEC-660).
+//! leg today; DEC-660 rules that it will read, as every named field does.
 
 use super::support::*;
 

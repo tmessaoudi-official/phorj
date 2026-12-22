@@ -190,6 +190,76 @@ fn create_dir_walks_the_path_as_written() {
     );
 }
 
+/// Each way the system refuses has its own error, the same with and without `mode:`.
+#[test]
+fn create_dir_names_what_is_in_the_way() {
+    let program = r#"  say("file", function(): void throws FileSystemError { FileSystem.writeText("ROOT/f", "x")?; });
+  for (string p in ["ROOT/dangling/x", "ROOT/loop/x", "ROOT/f/", "ROOT/f/.", "ROOT/nn/../f/x", "/proc/zz", "/proc/zz/y"]) {
+    for (bool bits in [false, true]) {
+      try { if (bits) { FileSystem.createDir(p, mode: 0o755); } else { FileSystem.createDir(p); } Output.printLine("{p}: made"); }
+      catch (FileSystemAlreadyExistsError e) { Output.printLine("{p}: exists"); }
+      catch (FileSystemNotADirectoryError e) { Output.printLine("{p}: not a folder"); }
+      catch (FileSystemNotFoundError e) { Output.printLine("{p}: not found"); }
+      catch (FileSystemError e) { Output.printLine("{p}: other"); }
+    }
+  }"#;
+    let php = php_bin();
+    let mut answers = Vec::new();
+    for leg in ["tree", "vm", "php"] {
+        let root = scratch(&format!("way-{leg}"));
+        let text = root.to_str().unwrap();
+        std::os::unix::fs::symlink("nowhere", root.join("dangling")).unwrap();
+        std::os::unix::fs::symlink("loop", root.join("loop")).unwrap();
+        let src = format!(
+            "{HEAD}#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{}\n}}\n",
+            program.replace("ROOT", text)
+        );
+        let got = match (leg, &php) {
+            ("tree", _) => cmd_treewalk(&src).expect("runs on the tree-walker"),
+            ("vm", _) => cmd_run(&src).expect("runs on the VM"),
+            (_, Some(php)) => run_php(php, &src, "way"),
+            (_, None) => continue,
+        };
+        answers.extend([got.replace(text, "ROOT")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    for want in [
+        "ROOT/f/: exists\nROOT/f/: exists\n",
+        "ROOT/f/.: exists\nROOT/f/.: exists\n",
+        "/proc/zz: not found\n",
+    ] {
+        assert!(answers[0].contains(want), "{want}: {}", answers[0]);
+    }
+    for got in &answers[1..] {
+        assert_eq!(got, &answers[0]);
+    }
+}
+
+/// Where PHP hides the root (`open_basedir`) the walk up the path still ends.
+#[test]
+fn create_dir_ends_where_php_hides_the_root() {
+    let Some(php) = php_bin() else { return };
+    let root = scratch("basedir");
+    let src = format!(
+        "{HEAD}#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  say(\"plain\", function(): void throws FileSystemError {{ FileSystem.createDir(\"/srv/none/app\")?; }});
+  say(\"mode\", function(): void throws FileSystemError {{ FileSystem.createDir(\"/srv/none/app\", mode: 0o755)?; }});
+}}\n"
+    );
+    let file = root.join("prog.php");
+    std::fs::write(&file, cmd_transpile(&src).expect("program transpiles")).unwrap();
+    let out = std::process::Command::new(php)
+        .args(["-d", "display_errors=0", "-d", "max_execution_time=5", "-d"])
+        .arg(format!("open_basedir={}", root.display()))
+        .arg(&file)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let _ = std::fs::remove_dir_all(&root);
+    let refused = "Core.FileSystemModule.createDir: `/srv/none/app`";
+    assert_eq!(text, format!("plain: {refused}\nmode: {refused}\n"));
+}
+
 #[test]
 fn create_new_gives_the_file_the_asked_bits() {
     every_leg(

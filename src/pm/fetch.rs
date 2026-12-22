@@ -265,8 +265,17 @@ fn harden(cmd: &mut Command) {
 /// The leading args every invocation carries (see [`harden`]): `-c protocol.ext.allow=never`.
 const GIT_HARDENING_ARGS: [&str; 2] = ["-c", "protocol.ext.allow=never"];
 
+/// The program `git` names. A path to one (`./tools/git`) is taken from the folder `phg` runs in, also
+/// where git itself starts in another.
+fn git_program(git: &str) -> PathBuf {
+    let named = Path::new(git);
+    let is_path = named.components().count() > 1 || git.starts_with('.');
+    let whole = is_path.then(|| std::path::absolute(named).ok()).flatten();
+    whole.unwrap_or_else(|| named.to_path_buf())
+}
+
 fn run_git(git: &str, args: &[&str], dest: &Path, is_clone: bool) -> Result<(), String> {
-    let mut cmd = Command::new(git);
+    let mut cmd = Command::new(git_program(git));
     harden(&mut cmd);
     cmd.args(GIT_HARDENING_ARGS);
     cmd.args(args);
@@ -274,7 +283,7 @@ fn run_git(git: &str, args: &[&str], dest: &Path, is_clone: bool) -> Result<(), 
         // Git takes `host:path` as a folder where one of that name is in its start folder, so a remote
         // address is cloned from the staging folder, which holds packages only.
         let parent = dest.parent().filter(|p| p.is_dir());
-        let absolute = parent.and_then(|p| p.canonicalize().ok());
+        let absolute = parent.and_then(|p| std::path::absolute(p).ok());
         match (absolute, dest.file_name(), args.last()) {
             (Some(parent), Some(name), Some(url)) if is_remote(url) => {
                 cmd.arg(dest_str(&parent.join(name))?).current_dir(parent);
@@ -298,7 +307,7 @@ fn run_git(git: &str, args: &[&str], dest: &Path, is_clone: bool) -> Result<(), 
 }
 
 fn capture_git(git: &str, args: &[&str]) -> Result<String, String> {
-    let mut cmd = Command::new(git);
+    let mut cmd = Command::new(git_program(git));
     harden(&mut cmd);
     let out = cmd
         .args(GIT_HARDENING_ARGS)

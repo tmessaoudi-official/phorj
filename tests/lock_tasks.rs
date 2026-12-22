@@ -89,6 +89,9 @@ fn both(tag: &str, src: &str, stdout: &str, code: i32) -> [String; 2] {
 /// [`both`], and the transpiled PHP does the same.
 fn three(tag: &str, src: &str, stdout: &str, code: i32) {
     both(tag, src, stdout, code);
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        return;
+    }
     let php = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".into());
     let found = Command::new(&php)
         .arg("--version")

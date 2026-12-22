@@ -197,18 +197,36 @@ function __phorj_fs_size($p) {
     if ($s === false) { return __phorj_fs_err('FileSystemIoError', 'size', $p); }
     return [true, $s];
 }
+// Why the last `mkdir` failed, as the native legs name it (PHP gives the system's own words).
+function __phorj_fs_mkdir_kind() {
+    return [
+        'File exists' => 'AlreadyExists', 'No such file or directory' => 'NotFound',
+        'Not a directory' => 'NotADirectory', 'Permission denied' => 'PermissionDenied',
+        'Operation not permitted' => 'PermissionDenied', 'No space left on device' => 'NoSpace',
+    ][substr(error_get_last()['message'] ?? '', 9)] ?? 'FileSystemIoError';
+}
+// `a//b/./` is `a/b`.
+function __phorj_fs_whole($p) {
+    $p = preg_replace('~/+(\./+)*(\.\z)?~', '/', $p);
+    return $p === '/' ? $p : rtrim($p, '/');
+}
 function __phorj_fs_create_dir($p) {
     if ($e = __phorj_fs_nul('FileSystemIoError', 'createDir', $p)) { return $e; }
     if ($p === '') { return [false, '<<FileSystemIoError>>Core.FileSystemModule.createDir: ``: the path is empty']; }
+    clearstatcache();
+    // Up to the first folder that is there or can be made, as `create_dir_all` does. One at a time:
+    // `mkdir`'s own recursion drops `a/..` instead of making `a`.
     $missing = [];
-    for ($d = $p; !is_dir($d); $d = dirname($d)) {
-        if (file_exists($d) || is_link($d)) { return __phorj_fs_err($missing === [] ? 'AlreadyExists' : 'NotADirectory', 'createDir', $p); }
+    for ($d = __phorj_fs_whole($p); !@mkdir($d); $d = dirname($d)) {
+        $why = __phorj_fs_mkdir_kind();
+        if (is_dir($d)) { break; }
+        if ($why !== 'NotFound' || dirname($d) === $d) { return __phorj_fs_err($why, 'createDir', $p); }
         array_unshift($missing, $d);
     }
-    // One at a time: `mkdir`'s own recursion drops `a/..` instead of making `a`.
     foreach ($missing as $d) {
-        if (@mkdir($d) || is_dir($d)) { continue; }
-        return __phorj_fs_err(is_writable(dirname($d)) ? 'FileSystemIoError' : 'PermissionDenied', 'createDir', $p);
+        if (@mkdir($d)) { continue; }
+        $why = __phorj_fs_mkdir_kind();
+        if (!is_dir($d)) { return __phorj_fs_err($why, 'createDir', $p); }
     }
     return [true, null];
 }

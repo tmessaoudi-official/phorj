@@ -20,9 +20,11 @@ function __phorj_fs_create_dir_mode($p, $mode) {
     clearstatcache();
     $unix = DIRECTORY_SEPARATOR === '/';
     $missing = [];
-    for ($d = $p; $d !== '' && !is_dir($d); $d = dirname($d)) {
+    for ($d = __phorj_fs_whole($p); !is_dir($d); $d = dirname($d)) {
         if (file_exists($d)) { return __phorj_fs_err($missing === [] ? 'AlreadyExists' : 'NotADirectory', 'createDir', $p); }
         array_unshift($missing, $d);
+        // The root may be hidden (`open_basedir`) or a drive that is not there.
+        if (dirname($d) === $d) { break; }
     }
     if ($missing === []) {
         clearstatcache();
@@ -30,16 +32,19 @@ function __phorj_fs_create_dir_mode($p, $mode) {
         if ($unix && ($has & 0777 & ~$mode) !== 0) { return __phorj_fs_err('AlreadyExists', 'createDir', $p); }
         return [true, null];
     }
+    $last = end($missing);
     foreach ($missing as $d) {
         if (@mkdir($d, $mode)) {
             if (!$unix || @chmod($d, $mode)) { continue; }
-        } elseif (is_dir($d)) {
+            return __phorj_fs_err('PermissionDenied', 'createDir', $p);
+        }
+        $why = __phorj_fs_mkdir_kind();
+        if (is_dir($d)) {
             clearstatcache();
-            if ($d !== $p || !$unix || (fileperms($p) & 0777 & ~$mode) === 0) { continue; }
+            if ($d !== $last || !$unix || (fileperms($p) & 0777 & ~$mode) === 0) { continue; }
             return __phorj_fs_err('AlreadyExists', 'createDir', $p);
         }
-        if (is_link($d)) { return __phorj_fs_err('AlreadyExists', 'createDir', $p); }
-        return __phorj_fs_err(is_writable(dirname($d)) ? 'FileSystemIoError' : 'PermissionDenied', 'createDir', $p);
+        return __phorj_fs_err($why, 'createDir', $p);
     }
     return [true, null];
 }"#;
