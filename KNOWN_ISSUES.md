@@ -4520,6 +4520,13 @@ the native legs run the trait's hook (`set:d h`); PHP 8.6 and 8.5 stop at compos
 hooked property`). Which side wins is a language decision: PENDING DEC-816 ((a) the trait's hook, (b) the class's
 field, (c) reject at check). P1 (proposed); awaits the ruling, does not block.
 
+## TRAIT-RENAME-NATIVE — a `rename` of a class's own trait method makes no alias natively (found 2026-12-21)
+
+`trait Tr1 { function tr(): int { return 4; } } trait Tr2 { function tr(): int { return 5; } } class Zd { use Tr1; use Tr2; use Tr1.tr; rename Tr2.tr as tr2; }`, then `Output.printLine("{new Zd().tr2()}");` checks clean, then fails on
+the VM and the tree-walker (`no method `tr2` on `Zd``), while PHP prints `5` (8.6 and 8.5). Renamed onto a name the
+class inherits (`rename T2.tp as w` over a parent's public `w`), PHP's alias overrides the parent's method and the
+native legs keep the parent's: `9` against `1`. Which is right for that case is PENDING DEC-821. Open, P1 proposed.
+
 ## PRIVATE-FIELD-REDECLARED — a subclass's private field shares its parent's slot natively (found 2026-12-21)
 
 `open class Q { private int x = 1; public function qx(): int { return this.x; } } class R extends Q { private int x = 2; public function rx(): int { return this.x; } }`, then `R r = new R(); Output.printLine("{r.qx()} {r.rx()}");` prints `2 2` on the native legs

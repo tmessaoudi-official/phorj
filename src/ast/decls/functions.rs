@@ -6,11 +6,11 @@ use super::*;
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionDecl {
     pub modifiers: Vec<Modifier>,
-    /// Item-level attributes (`#[Route("GET", "/p")]`, M6 W2) on a free function. **Front-end-only**:
-    /// the checker validates them (`E-UNKNOWN-ATTRIBUTE`/`E-ROUTE-*`) and the `Http.autoRouter()`
-    /// desugar consumes the `Route` ones; no backend ever reads this field, so it is inert with
-    /// respect to the byte-identity spine (like `throws`). empty for a function with no attributes
-    /// (the common case) and always empty on a method (attributes are free-function-only this slice).
+    /// Item-level attributes (`#[Route("GET", "/p")]`, M6 W2) on a function or method. The checker
+    /// validates them (`E-UNKNOWN-ATTRIBUTE`/`E-ROUTE-*`) and the `Http.autoRouter()` desugar
+    /// consumes the `Route` ones. The one backend reader is the PHP transpiler, which keeps an
+    /// attributed method public (`src/transpile/method_vis.rs`); no execution leg reads it. Empty
+    /// for a function with no attributes (the common case).
     pub attrs: Vec<Attribute>,
     /// Declaration-level visibility. Meaningful only for a free (top-level) function; a method or an
     /// interface method signature carries `Visibility::Public` and the loader never checks it.

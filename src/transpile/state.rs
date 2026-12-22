@@ -35,6 +35,7 @@ impl Transpiler {
             class_field_types: HashMap::new(),
             class_parents: HashMap::new(),
             method_supers: HashMap::new(),
+            method_vis: HashMap::new(),
             class_subtypes: HashMap::new(),
             variant_field_kinds: HashMap::new(),
             variant_field_types: HashMap::new(),

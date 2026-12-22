@@ -6,6 +6,19 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — private and protected methods keep their visibility in PHP
+
+- `phg transpile` emitted every method without a visibility keyword, so PHP code calling the generated classes could
+  reach a `private` or `protected` method. Such a method now carries its keyword. Some stay wider in PHP, so that
+  every program still runs there: the methods of a class used as one of several parents and of the traits it
+  composes, methods marked `#[ToString]` or `#[Invoke]`, an `open private` method and its overrides (emitted
+  `protected`, since a PHP private method does not dispatch to an override), and an override narrower than the
+  method it overrides (PHP refuses the narrowing; whether Phorj should too is a pending question). A trait
+  method narrower than a method one of its users inherits is widened for every class using that trait. An overload
+  set's shared entry point takes its widest member's keyword, so a private member of a set that also has a public
+  one stays reachable from PHP through it.
+  Defect METHOD-VISIBILITY-PHP narrowed to those cases.
+
 ### Fixed — `Debug.dump` prints the same fields on PHP
 
 - On PHP, `Debug.dump` of an object listed only its public properties and read them through their get hooks. It now

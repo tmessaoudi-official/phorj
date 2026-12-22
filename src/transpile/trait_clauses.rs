@@ -14,7 +14,7 @@ impl Transpiler {
     /// is the source named by a `use X.m` clause, else the single source left after `rename`/`exclude`
     /// remove the others; every other providing source is listed after `insteadof`. A class that
     /// overrides the method itself needs no clause (the class method wins). A `rename X.m as n` also
-    /// emits `<X>::m as n;`.
+    /// emits `<X>::m as <vis> n;`, the alias keyword from `alias_vis` (`method_vis.rs`).
     pub(super) fn build_trait_clauses(&self, c: &ClassDecl, program: &Program) -> Vec<String> {
         use crate::ast::{Item, Resolution};
         let (origins, _conflicts) = crate::ast::class_method_origins(program);
@@ -106,7 +106,8 @@ impl Transpiler {
                 ..
             } = r
             {
-                clauses.push(format!("{}::{method} as {as_name};", src(parent)));
+                let vis = self.alias_vis(&c.name, parent, method, as_name);
+                clauses.push(format!("{}::{method} as {vis} {as_name};", src(parent)));
             }
         }
         clauses
@@ -196,7 +197,8 @@ impl Transpiler {
                 ..
             } = r
             {
-                clauses.push(format!("{parent}::{method} as {as_name};"));
+                let vis = self.alias_vis(&c.name, parent, method, as_name);
+                clauses.push(format!("{parent}::{method} as {vis} {as_name};"));
             }
         }
         clauses

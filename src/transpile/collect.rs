@@ -192,6 +192,7 @@ impl Transpiler {
     /// T6c: a class's, interface's or trait's method return kind and type; overloads that differ
     /// collapse to `Other` (kind) and `None` (type, spans included).
     fn record_method_ret(&mut self, owner: &str, f: &FunctionDecl) {
+        self.record_method_vis(owner, f);
         let key = (owner.to_string(), f.name.clone());
         let rk = f.ret.as_ref().map_or(OpKind::Other, member_kind);
         if let Some(i) = f.generic_ret_from_param {

@@ -62,13 +62,21 @@ impl Transpiler {
         } else {
             ""
         };
+        // A method keeps its `private` or `protected` keyword in PHP (`method_vis.rs`); public and
+        // unmarked methods stay bare, as they always were.
+        let vis_prefix = if is_method {
+            self.method_vis_prefix(f)
+        } else {
+            ""
+        };
         // DEC-437: re-emit the declaration's `#[…]` attributes. An OVERLOAD set emits one body per
         // member under a mangled name, so each carries its own attributes — which is faithful: the
         // attributes were written on that declaration.
         let attrs = self.attr_lines(&f.attrs);
         self.out.push_str(&attrs);
         self.line(&format!(
-            "{}function {}({}){} {{",
+            "{}{}function {}({}){} {{",
+            vis_prefix,
             static_prefix,
             disp,
             params.join(", "),
@@ -174,7 +182,22 @@ impl Transpiler {
         let is_static = is_method && ovls[0].modifiers.contains(&Modifier::Static);
         let static_prefix = if is_static { "static " } else { "" };
         let ret = self.ret_suffix(&ovls[0].ret);
-        self.line(&format!("{static_prefix}function {disp}(...$args){ret} {{"));
+        // The dispatcher takes the widest keyword of its members (`method_vis.rs`).
+        let vis_prefix = if is_method {
+            ovls.iter()
+                .map(|f| self.method_vis_prefix(f))
+                .min_by_key(|p| match *p {
+                    "" => 0,
+                    "protected " => 1,
+                    _ => 2,
+                })
+                .unwrap_or("")
+        } else {
+            ""
+        };
+        self.line(&format!(
+            "{vis_prefix}{static_prefix}function {disp}(...$args){ret} {{"
+        ));
         self.indent += 1;
         // AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST: a branch fires only when its overload is the unique
         // most-specific match, the rule `select_overload` applies on the native legs. Overload `i`

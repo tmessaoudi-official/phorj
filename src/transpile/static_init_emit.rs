@@ -28,9 +28,11 @@ impl Transpiler {
                 self.line(&format!(
                     "(\\Closure::bind(static function () {{ {owner}::${field} = {v}; }}, null, {owner}::class))();"
                 ));
-            } else if class_has_restricted_ctor(program, cls) {
-                // Run the initializer in the class's own scope so a `private`/`protected` ctor is
-                // callable here (the singleton pattern), matching the Phorj backends (Batch A).
+            } else if class_has_restricted_ctor(program, cls) || self.has_restricted_method(cls) {
+                // Run the initializer in the class's own scope so a `private`/`protected` ctor or
+                // method is callable here (the singleton pattern, `static int x = K.seed();`),
+                // matching the Phorj backends, which run a static initializer as in-class (Batch A,
+                // METHOD-VISIBILITY-PHP).
                 self.line(&format!(
                     "{owner}::${field} = (\\Closure::bind(static fn() => {v}, null, {owner}::class))();"
                 ));

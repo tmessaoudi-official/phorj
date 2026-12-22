@@ -4887,7 +4887,7 @@ class Duck extends Swimmer, Flyer {
     let expected = cmd_treewalk(&src).expect("interpreter runs");
     let php_src = cli::cmd_transpile(&src).expect("transpiles");
     assert!(
-        php_src.contains("insteadof") && php_src.contains("as glide"),
+        php_src.contains("insteadof") && php_src.contains("as public glide"),
         "expected insteadof + as in:\n{php_src}"
     );
     assert_eq!(
@@ -9404,6 +9404,86 @@ class E { string name { get => "g"; set(string v) { Output.printLine("set:{v}");
         src,
         "P { a: 1, b: 2, c: 3 }\nR { y: 8, z: 9 }\nH { raw: \"r\" }\nD { name: \"e\" }\nset:x\nE {}\n4 g\n",
         "debug_dump_stored_fields",
+    );
+}
+
+/// METHOD-VISIBILITY-PHP: a `private` or `protected` method keeps that keyword in PHP. Pinned here: the
+/// shapes PHP is stricter about than the checker. A lambda callback and a peer instance reaching a
+/// private method; an overload set; trait-private methods; a hook calling a private method; a
+/// decomposed class (its body runs in a child that does not extend it, so its methods stay public);
+/// overrides narrower than what they override (emitted with the overridden keyword); an `open
+/// private` method and its override (both `protected`: PHP private does not dispatch); a protected
+/// overload set reached from a child; a trait-private method reached on a peer from an MI child.
+#[test]
+fn a_method_keeps_its_visibility_and_every_leg_still_runs() {
+    let src = r#"import Core.Output;
+import Core.List;
+trait T { private function tp(): int { return 7; } protected function tq(): int { return 8; } }
+open class A {
+    use T;
+    open private function p(int x): int { return x + 1; }
+    open protected function q(): int { return 2; }
+    open public function w(): int { return 9; }
+    private static function u(): int { return 5; }
+    private function o(int x): int { return x; }
+    private function o(string s): int { return 100; }
+    public function r(): int {
+        List<int> xs = [1, 2];
+        List<int> ys = xs.map(function(int v): int { return this.p(v); });
+        return ys[0] + ys[1] + A.u() + this.tp() + this.o(3) + this.o("s");
+    }
+    public function peer(A other): int { return other.p(0); }
+    public function tpeer(A other): int { return other.tp(); }
+}
+open class B { protected function bq(): int { return 30; } }
+class C extends A, B {
+    private function p(int x): int { return 1000; }
+    public function q(): int { return 20; }
+    private function w(): int { return 90; }
+    public function s(): int { return this.q() + this.tq() + this.bq() + this.r(); }
+}
+class H { private function k(): string { return "k"; } string name { get => this.k(); } }
+open class P {
+    open public function w(): int { return 9; }
+    open protected function v(): int { return 3; }
+    public function both(): int { return this.w() + this.v(); }
+}
+class Q extends P {
+    private function w(): int { return 90; }
+    private function v(): int { return 30; }
+}
+open class X { open private function x(): int { return 1; } function call(): int { return this.x(); } }
+class Y extends X { private function x(): int { return 10; } }
+open class O {
+    protected function o(int x): int { return x; }
+    protected function o(string s): int { return 100; }
+    function use(): int { return this.o(1) + this.o("s"); }
+}
+class O2 extends O { function more(): int { return this.o(5); } }
+class St { private int v = 2; #[ToString] private function show(): string { return "st{this.v}"; } }
+class Iv { #[Invoke] private function go(int x): int { return x * 2; } }
+open class E { use T; function e(): int { return this.tq(); } }
+class F extends E { protected function tq(): int { return 9; } }
+open class Az { open public function z(): int { return 1; } public function cz(): int { return this.z(); } }
+trait Tz { private function z(): int { return 2; } }
+class Cz extends Az { use Tz; use Tz.z; }
+open class Ay { open protected function y(): int { return 1; } public function cy(): int { return this.y(); } }
+trait Ty { private function y(): int { return 3; } }
+class Cy extends Ay { use Ty; use Ty.y; }
+class Ks { static int x = Ks.seed(); private static function seed(): int { return 6; } }
+open class Sp { #[ToString] open protected function show(): string { return "s"; } }
+class Sc extends Sp { protected function show(): string { return "sc"; } }
+open class Vp { #[Invoke] open protected function go(int x): int { return x; } }
+class Vc extends Vp { private function go(int x): int { return x * 3; } }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  C c = new C();
+  Output.printLine("{c.s()} {c.peer(new A())} {new A().r()} {new H().name} {new Q().both()}");
+  Output.printLine("{c.tpeer(new A())} {new Y().call()} {new O2().use()} {new O2().more()} {new St()} {new Iv()(4)} {new Sc()} {new Vc()(2)} {new F().e()} {Ks.x} {new Cz().cz()} {new Cy().cy()}");
+}"#;
+    agree_out_php(
+        src,
+        "2173 1 120 k 120\n7 10 101 5 st2 8 sc 6 9 6 2 3\n",
+        "method_visibility_runs",
     );
 }
 

@@ -193,6 +193,9 @@ struct Transpiler {
     /// used traits, an interface's parent interfaces. Kept apart from `class_parents`, whose readers
     /// mean classes only (the reverse index, `==` on decimal fields).
     method_supers: HashMap<String, Vec<String>>,
+    /// `type -> method name -> declared visibility rank` (0 public, 1 protected, 2 private), for the
+    /// keyword a method is emitted with (`method_vis.rs`).
+    method_vis: HashMap<String, HashMap<String, u8>>,
     /// `type -> every class that extends or implements it`: the REVERSE of `class_parents` plus the
     /// interface edges, so `==` on an interface- or base-typed operand can see its implementers'
     /// decimal fields (DEC-557).
@@ -277,6 +280,7 @@ enum MatchTarget {
     Discard,
 }
 
+mod method_vis;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -289,6 +293,8 @@ mod tests_enums;
 mod tests_fault_parity;
 #[cfg(test)]
 mod tests_map_keys;
+#[cfg(test)]
+mod tests_method_visibility;
 #[cfg(test)]
 mod tests_receivers;
 #[cfg(test)]
