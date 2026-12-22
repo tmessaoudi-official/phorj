@@ -93,6 +93,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - Loading a project no longer hangs on a source tree whose directories link back to an ancestor, or link to
   one directory many times over: the loader still follows symbolic links, but enters each real directory once.
   Defect LOADER-SYMLINK-WALK closed.
+- Transpiled PHP: `Decimal.of` now gives the canonical form the native legs print. `Decimal.of("007")` is `7`,
+  `".5"` is `0.5`, and `"-0"` and `"-0.00"` lose their sign (`0`, `0.00`). PHP printed the text as written. The
+  scale (trailing zeros) is kept on every leg. Defect DECIMAL-NONCANONICAL-ON-PHP closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.

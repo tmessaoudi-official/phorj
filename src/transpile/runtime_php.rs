@@ -244,17 +244,20 @@ impl Transpiler {
         if self.gates.uses_dec_of {
             // `Decimal.of(s) -> decimal?`: validate the literal grammar (optional sign, digits with an
             // optional single fractional part — `12`, `12.34`, `.5`; NO exponent/underscore/whitespace)
-            // with a PCRE, then bounds-check the i128 range; return the normalized string or null.
-            // Mirrors the Rust `value::decimal_of` exactly. The string is already its own decimal form
-            // (no `bc*` normalization needed — Phorj preserves trailing zeros as scale).
+            // with a PCRE, then bounds-check the i128 range; return the canonical string or null.
+            // Mirrors the Rust `value::decimal_of` exactly.
             self.line("function __phorj_dec_of($s) {");
             self.indent += 1;
             self.line("if (preg_match('/^[+-]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)$/D', $s) !== 1) { return null; }");
             self.line("$digits = ltrim(str_replace(['-', '+', '.'], '', $s), '0');");
             self.line("if ($digits === '') { $digits = '0'; }");
             self.line("if (bccomp($digits, '170141183460469231731687303715887105727', 0) > 0) { return null; }");
-            // Normalize a leading `+` away (Phorj's render has no `+`); keep the scale (trailing zeros).
-            self.line("return ltrim($s, '+');");
+            // The canonical render, as the native legs print the parsed value: no sign on zero or `+`,
+            // no leading zeros, a `0` before a bare `.`; the scale (trailing zeros) stays.
+            self.line("$p = explode('.', ltrim($s, '+-'), 2);");
+            self.line("$i = ltrim($p[0], '0');");
+            self.line("$r = ($i === '' ? '0' : $i) . (isset($p[1]) ? '.' . $p[1] : '');");
+            self.line("return ($s[0] === '-' && $digits !== '0') ? '-' . $r : $r;");
             self.indent -= 1;
             self.line("}");
         }

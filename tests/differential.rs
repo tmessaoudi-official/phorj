@@ -6320,6 +6320,31 @@ function main(): void {
     );
 }
 
+/// DECIMAL-NONCANONICAL-ON-PHP: `Decimal.of` renders the parsed value in its canonical form on
+/// every leg. The PHP helper returned its input with only a `+` dropped, so `-0`, `.5`, `007`,
+/// `-0.00` and `00.010` printed as written there while the native legs print `0`, `0.5`, `7`,
+/// `0.00` and `0.010`. The scale (trailing zeros) is part of the value and stays.
+#[test]
+fn decimal_of_renders_the_canonical_form_on_every_leg() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Decimal;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    for (string s in ["-0", ".5", "-.5", "007", "-007.250", "+0.00", "-0.00", "00.010", "+12", "0", "-0.5", "+.5"]) {
+        decimal d = Decimal.of(s) ?? 1d;
+        Output.printLine("{s} {d} {d + 0d}");
+    }
+}
+"#,
+        "-0 0 0\n.5 0.5 0.5\n-.5 -0.5 -0.5\n007 7 7\n-007.250 -7.250 -7.250\n+0.00 0.00 0.00\n-0.00 0.00 0.00\n00.010 0.010 0.010\n+12 12 12\n0 0 0\n-0.5 -0.5 -0.5\n+.5 0.5 0.5\n",
+        "decimal_of_renders_the_canonical_form_on_every_leg",
+    );
+}
+
 /// R9-CJ-1 PARSEINT-INT-MIN: the PHP helper checked for a clamped `(int)` by negating the cast
 /// value and comparing it to the input's digits, and `-PHP_INT_MIN` overflows to a float, so the
 /// most negative `int` (with or without leading zeros) parsed as null on the PHP leg only. One past
