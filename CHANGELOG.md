@@ -6,6 +6,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — program output is written as it is printed
+- `phg run` and a built program write each finished line to stdout as it is printed, and everything printed before a read from stdin, so a prompt appears before the program waits for its answer and a program that is killed keeps the lines it already printed. `Output.capture` still captures.
+
 ### Fixed — decimal arithmetic across very different scales
 - On the VM and the tree-walker, an exact `/` whose result is the smallest decimal now gives that decimal, and `%` of the smallest decimal by `-1` gives 0; both faulted with a decimal overflow while the PHP leg printed the value.
 - On the PHP leg, a decimal result just past the largest decimal now faults like the VM and the tree-walker, `Decimal.of` refuses the same strings, and the smallest decimal prints (the bound held a wrong digit).

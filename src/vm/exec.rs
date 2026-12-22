@@ -446,7 +446,7 @@ impl<'a> Vm<'a> {
                         // the prior `split_off` order (which removed the args before the call), so a
                         // native `Err` unwinds with exactly the stack the interpreter/old VM had.
                         let start = self.pop_n_start(argc);
-                        let r = f(&self.stack[start..], &mut self.out);
+                        let r = self.call_pure_live(idx, f, start);
                         self.stack.truncate(start);
                         r?
                     }
@@ -474,11 +474,7 @@ impl<'a> Vm<'a> {
                         // throw propagates the `THROW_SENTINEL` string (with `pending_throw` intact),
                         // exactly as the higher-order path does, so the outer `run` loop unwinds it.
                         let args = self.split_off(argc);
-                        let mut capture = |fv: &Value| {
-                            let start = self.out.len();
-                            self.call_closure_value(fv, &[])?;
-                            Ok(self.out.split_off(start))
-                        };
+                        let mut capture = |fv: &Value| self.capture_out(fv);
                         f(&args, &mut capture)?
                     }
                 };

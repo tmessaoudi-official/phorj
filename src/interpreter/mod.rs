@@ -181,6 +181,8 @@ pub struct Interp<'c> {
     /// resolve, and a class name never leaf-captures a same-leaf native module.
     imports: HashMap<String, String>,
     out: String,
+    /// Open `Output.capture` calls: the live stdout drain (`crate::live_out`) waits while > 0.
+    capturing: u32,
     /// Logical call stack for runtime stack traces (error-handling slice 1). A frame is pushed at each
     /// `run_call` entry (function name + current line) and popped **only on success** — an error path
     /// skips the pop, so at the top-level catch the stack still holds every active frame to snapshot.
@@ -326,6 +328,7 @@ fn run_program_main(
         parent_mro: std::collections::BTreeMap::new(),
         imports: HashMap::new(),
         out: String::new(),
+        capturing: 0,
         trace_stack: Vec::new(),
         depth: 0,
         pending_throw: None,
@@ -460,6 +463,7 @@ mod entry;
 pub use entry::{call_closure_in, call_named};
 mod call;
 mod helpers;
+mod live;
 use helpers::*;
 mod construct;
 mod expr;

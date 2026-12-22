@@ -56,6 +56,7 @@ impl<'c> Interp<'c> {
             parent_mro: std::collections::BTreeMap::new(),
             imports: HashMap::new(),
             out: String::new(),
+            capturing: 0,
             trace_stack: Vec::new(),
             depth: 0,
             pending_throw: None,

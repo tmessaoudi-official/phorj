@@ -167,6 +167,8 @@ pub struct Vm<'a> {
     /// `Op::Concat`). A test asserts it is non-zero on the idiom — the memory rule is "prove
     /// `hits > 0`, not wall-clock", because a fast-path that silently never fires reads green.
     pub(crate) concat_in_place: u64,
+    /// Open `Output.capture` calls: the live stdout drain (`crate::live_out`) waits while > 0.
+    capturing: u32,
     /// Per-site monomorphic **inline caches** for `Op::GetField`/`SetField` (M-perf S2), indexed
     /// `[func][ip]`. A site that repeatedly reads one class hits `(layout_ptr, slot)` and skips the
     /// `name → slot` hash entirely (and the name clone); a class change at the site refills it. The
@@ -235,6 +237,7 @@ mod closure;
 mod cmp_seq;
 mod concat;
 mod exec;
+mod live;
 mod runtime_class;
 
 // Cooperative green-thread driver (M6 W4 / S4.3) — native + `green` only (stackful coroutines, which
@@ -256,6 +259,7 @@ impl<'a> Vm<'a> {
             pending_throw: None,
             exit_value: Value::Unit,
             concat_in_place: 0,
+            capturing: 0,
             // One cache cell per op in every function (sparse use — only field sites read it — but a
             // one-time, per-run allocation keyed directly by `ip`, so the hot path is a flat index).
             field_caches: program

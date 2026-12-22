@@ -922,6 +922,13 @@ the partial output internally (see the `Output.capture` entry below); the loss i
 path; the fault-parity gate starts comparing pre-fault stdout. The exit code stays 1 (PHP's is 255 — both
 non-zero, which is what the gate asserts). Build: scout plan row 5f0.
 
+**Amended 2026-12-21 (DEC-673, STDOUT-HELD-UNTIL-EXIT):** stdout is no longer held for the whole run under
+`phg run` and a built Cli binary: finished lines are written as the program prints them, and everything printed
+is written before a stdin read, so a prompt shows before the read waits and a killed program has printed its
+finished lines. Only the unfinished tail is handed back on a fault, so the order (output, then error) is
+unchanged. `Output.capture`, cooperative green tasks, `phg serve`, `phg test` and the in-process APIs keep
+the whole buffer.
+
 **Fixed 2026-09-24 (row 5f0).** The backends' `*_keeping_output` entry points and the concurrency `run_loop`
 hand the partial output back with the error; `cli::RunFailure` carries it to `main.rs`, which prints it
 before the error on `run`, `-e`/stdin and a built binary. `agree_err` / `agree_err_php` now compare pre-fault stdout (PHP run with

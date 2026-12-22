@@ -40,6 +40,7 @@ pub mod jit;
 pub mod json;
 pub mod lift;
 pub mod limits;
+pub mod live_out;
 pub mod loader;
 pub mod lsp;
 pub mod mem;

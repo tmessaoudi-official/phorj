@@ -32,13 +32,19 @@ pub fn run_embedded(embedded: Embedded) -> ! {
     }
     match program {
         EmbeddedProgram::Source(source) => match baked.role {
-            EntryRole::Cli => finish(super::cmd_run_exit(&source)),
+            EntryRole::Cli => {
+                crate::live_out::enable(); // DEC-673: a Cli binary streams its stdout live
+                finish(super::cmd_run_exit(&source))
+            }
             EntryRole::Web => serve(&source, baked.profile),
         },
         EmbeddedProgram::Archive(archive) => {
             let entry = crate::loader::vfs::install_replay(archive);
             match baked.role {
-                EntryRole::Cli => run_project(&entry),
+                EntryRole::Cli => {
+                    crate::live_out::enable();
+                    run_project(&entry)
+                }
                 EntryRole::Web => serve_project(&entry, baked.profile),
             }
         }

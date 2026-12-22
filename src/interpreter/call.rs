@@ -29,7 +29,9 @@ impl<'c> Interp<'c> {
                             // closure argument via `call_closure` — the same body the VM drives with
                             // its re-entrant `call_closure_value` (structural parity, M-RT S7b-3).
                             let result = match crate::native::registry()[idx].eval {
-                                crate::native::NativeEval::Pure(f) => f(&argv, &mut self.out),
+                                crate::native::NativeEval::Pure(f) => {
+                                    self.call_pure_live(idx, f, &argv)
+                                }
                                 crate::native::NativeEval::HigherOrder(f) => {
                                     // The shared invoker hands args as a borrowed SLICE (no
                                     // allocation on the VM's side); the tree-walker's `call_closure`
@@ -69,17 +71,7 @@ impl<'c> Interp<'c> {
                                 // the higher-order arm (sentinel + `pending_throw`).
                                 crate::native::NativeEval::Capturing(f) => {
                                     let mut capture = |fv: &Value| match fv {
-                                        Value::Closure(rc) => {
-                                            let start = self.out.len();
-                                            match self.call_closure(rc.clone(), Vec::new()) {
-                                                Ok(_) => Ok(self.out.split_off(start)),
-                                                Err(Signal::Throw(v)) => {
-                                                    self.pending_throw = Some(v);
-                                                    Err(THROW_SENTINEL.to_string())
-                                                }
-                                                Err(other) => Err(signal_msg(other)),
-                                            }
-                                        }
+                                        Value::Closure(rc) => self.capture_out(rc.clone()),
                                         v => Err(format!(
                                             "cannot call {} as a function",
                                             v.type_name()

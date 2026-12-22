@@ -340,6 +340,8 @@ fn main() {
         // status. Print stdout, then exit with the code (errors already exit 1 above/below).
         if cmd == "run" {
             // Default backend = the VM (the runtime); `--tree-walker` selects the interpreter oracle.
+            // Finished lines reach stdout as the program prints them (DEC-673).
+            phorj::live_out::enable();
             let outcome = if tree_walker {
                 cli::treewalk_program_exit(&unit)
             } else {
