@@ -57,6 +57,8 @@
 - OPEN list-dec-order-bench since a669b179 `fix: a list of decimals sorts and folds by value on every leg (DEC-604` (2026-12-21, cloud): the $dec test added to every PHP sort/min/max helper and the decimal arm of natural_cmp are unmeasured: microbench needs the PC
 - OPEN dependency-update-bench since f5bc18ee `fix: tasks, locks, signals, allocations and URIs; Json classes; every version` (2026-12-22, cloud): every crate, cranelift included, and the toolchain moved to the newest version; the microbench, the macro benches and the binary size need the PC
 - OPEN regex-compile-bench since f1fa26f1 `fix: the findings of review round 12` (2026-12-22, cloud): compile and refusal time of regex patterns, and a program that uses more patterns than the cache keeps: measured only by hand here (large Unicode classes on the linear engine compile about twice as sl
+- OPEN set-class-bench since 9074ee73 `fix: ordered types and map keys, web and database defects, hooks, task` (2026-12-22, cloud): a transpiled Set is a small class: its speed against the plain PHP array of before is unmeasured (Invariant 18)
+- OPEN sort-with-bench since 9074ee73 `fix: ordered types and map keys, web and database defects, hooks, task` (2026-12-22, cloud): List.sortWith runs the engine's merge sort in the generated PHP where usort ran: unmeasured (Invariant 18)
 <!-- /owed-legs -->
 
 ## DEFECT QUEUE (DEC-578) — the ONE list; grades RATIFIED 2026-11-17 (seeded 2026-11-13)
