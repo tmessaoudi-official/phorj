@@ -217,3 +217,20 @@ fn variant_default_type_must_match() {
         "got {e:?}"
     );
 }
+
+#[test]
+fn variant_default_may_name_an_enum_declared_later() {
+    // The enum's variants are known whatever the declaration order (DEFAULT-VARIANT-FORWARD-REF).
+    let src = "function f(Color c = new Color.Red()) -> int { return 1; } \
+               enum Color { Red, Blue } \
+               function main() -> void { int a = f(); }";
+    assert!(errors_of(src).is_empty(), "got {:?}", errors_of(src));
+}
+
+#[test]
+fn method_variant_default_may_name_an_enum_declared_later() {
+    let src = "class K { public function f(Color c = new Color.Red()) -> int { return 1; } } \
+               enum Color { Red, Blue } \
+               function main() -> void { int a = new K().f(); }";
+    assert!(errors_of(src).is_empty(), "got {:?}", errors_of(src));
+}

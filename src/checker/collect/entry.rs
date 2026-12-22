@@ -92,6 +92,7 @@ impl Checker {
         self.parent_parents = crate::ast::class_parents(program);
         self.parent_mro = crate::ast::class_mro(program);
         self.parent_origins = crate::ast::class_method_origins(program).0;
+        let mut deferred = Vec::new();
         for item in &program.items {
             // PHP reserves a set of words in symbol positions (a free function / class / enum /
             // interface / trait / type-alias). Several are usable Phorj value identifiers (param /
@@ -150,11 +151,12 @@ impl Checker {
                 }
             }
             match item {
-                Item::Function(f) => self.collect_function(f),
+                // Enums go first: a parameter default may name a variant of an enum declared
+                // later (DEFAULT-VARIANT-FORWARD-REF). The rest keep their source order.
                 Item::Enum(e) => self.collect_enum(e),
-                Item::Class(c) => self.collect_class(c),
-                Item::Interface(i) => self.collect_interface(i),
-                Item::Trait(t) => self.collect_trait(t),
+                Item::Function(_) | Item::Class(_) | Item::Interface(_) | Item::Trait(_) => {
+                    deferred.push(item)
+                }
                 Item::Import { .. } => {} // import map already built above; nothing per-item to hoist
                 Item::TypeAlias { name, ty, span } => {
                     if is_builtin_type_name(name) {
@@ -170,6 +172,15 @@ impl Checker {
                 // M-Test: a `test` item declares no top-level symbol; nothing to hoist here. Its body
                 // is checked (test mode) / rejected (normal build) in `check_program`.
                 Item::Test { .. } => {}
+            }
+        }
+        for item in deferred {
+            match item {
+                Item::Function(f) => self.collect_function(f),
+                Item::Class(c) => self.collect_class(c),
+                Item::Interface(i) => self.collect_interface(i),
+                Item::Trait(t) => self.collect_trait(t),
+                _ => {}
             }
         }
         // Interfaces are fully registered now: validate the extends graph + every class's
