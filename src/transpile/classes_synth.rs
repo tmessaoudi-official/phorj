@@ -234,6 +234,8 @@ impl Transpiler {
                 }
             }
         }
+        // A direct `implements Error` only: the multi-inheritance paths have not moved to
+        // `reaches_error` yet (TRANSPILE-MI-IMPLEMENTS-DROPPED).
         let is_error = c.implements.iter().any(|i| last_segment(i) == "Error");
         (promoted_names, is_error)
     }
