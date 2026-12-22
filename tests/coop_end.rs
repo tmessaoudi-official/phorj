@@ -156,7 +156,8 @@ fn a_handler_that_deadlocks_is_reported_and_the_exit_code_stands() {
 }
 
 /// Every handler runs even when an earlier one blocks forever, as on the synchronous paths: each
-/// handler is its own task, so the first one's deadlock does not drop the second.
+/// handler is its own task, so the first one's deadlock does not drop the second. A handler that
+/// never finishes counts as a faulted one, so the program exits 1.
 #[test]
 fn a_blocked_handler_does_not_stop_the_next_one() {
     let src = r#"function work(int n): int { return n; }
@@ -168,7 +169,7 @@ fn a_blocked_handler_does_not_stop_the_next_one() {
     Output.printLine("joined {t.join()}");
 }
 "#;
-    for err in both_legs("twohandlers", src, "joined 2\nsecond ran\n", 0) {
+    for err in both_legs("twohandlers", src, "joined 2\nsecond ran\n", 1) {
         assert!(
             err.contains("deadlock"),
             "the first handler's deadlock is reported: {err}"
@@ -252,4 +253,69 @@ function read(int k): int { Output.printLine("task sees {Cfg.base + k}"); return
 }
 "#;
     both_legs("literalstatic", src, "main sees 40\ntask sees 42\n", 0);
+}
+
+/// `spawn` of a method, a static method and a closure value: the call runs at once, in the spawning
+/// task, and `join` gives its result. It used to queue an id no executor owned, and the scheduler
+/// panicked on it (SPAWN-NON-FUNCTION-PANICS).
+#[test]
+fn spawning_a_method_or_a_closure_gives_a_finished_task() {
+    let src = r#"class A {
+    constructor() {}
+    function up(int n): int { Output.printLine("up {n}"); return n + 1; }
+    static function twice(int n): int { Output.printLine("twice {n}"); return n * 2; }
+}
+function work(int n): int { return n; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    A a = new A();
+    (int) => int neg = function(int n): int { return 0 - n; };
+    Task<int> t = spawn a.up(1);
+    Task<int> s = spawn A.twice(4);
+    Task<int> c = spawn neg(3);
+    Task<int> w = spawn work(5);
+    Output.printLine("{t.join()} {s.join()} {c.join()} {w.join()}");
+}
+"#;
+    both_legs("spawnmethod", src, "up 1\ntwice 4\n2 8 -3 5\n", 0);
+}
+
+/// A task that waits inside `Output.capture`: what it captured so far stays captured, and what the
+/// program printed before goes out in order. It used to hand the captured text to the scheduler and
+/// panic when the capture ended (CAPTURE-WITH-TASK-PANICS).
+#[test]
+fn a_capture_that_waits_for_a_task_keeps_its_text() {
+    let src = r#"function put(Channel<int> c): int { Output.printLine("put"); c.send(7); return 1; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Channel<int> c = Channel.create();
+    Output.printLine("before");
+    Task<int> t = spawn put(c);
+    string s = Output.capture(function(): void {
+        Output.print("a");
+        string i = Output.capture(function(): void { Output.print("i"); Output.print("{c.receive()}"); });
+        Output.print("[{i}]{t.join()}");
+    });
+    Output.printLine("cap={s}");
+}
+"#;
+    both_legs("capturewait", src, "before\nput\ncap=a[i7]1\n", 0);
+}
+
+/// DEC-850 in a concurrent program: a handler registered by a handler runs, and one that faults makes
+/// a successful program exit 1.
+#[test]
+fn a_faulting_handler_of_a_concurrent_program_exits_one() {
+    let src = r#"function work(int n): int { return n; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Task<int> t = spawn work(5);
+    Runtime.onShutdown(function(): void {
+        Runtime.onShutdown(function(): void { Output.printLine("late"); });
+        int z = 1 / (t.join() - 5);
+    });
+    Runtime.onShutdown(function(): void { Output.printLine("h2"); });
+    Output.printLine("main");
+}
+"#;
+    for err in both_legs("coophandler", src, "main\nh2\nlate\n", 1) {
+        assert!(err.contains("handler faulted (division by zero)"), "{err}");
+    }
 }

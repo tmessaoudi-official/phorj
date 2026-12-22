@@ -11,7 +11,7 @@
   regressions of that range, though every gate and CI run was green. The range is NOT certified. Everything it found is
   in the queue (rows marked "deep review 2026-12-21"). The developer answered every open question that evening:
   DEC-823 to DEC-851, and DEC-568 to DEC-822 where they were pending.
-- **Order (DEC-830).** (1) the P0 rows and the regressions; (2) the ruled rows on the port's path: DEC-762 (R9-K6),
+- **Order (DEC-830).** (1) the P0 rows and the regressions; (2) the ruled rows on the port's path:
   DEC-503, DEC-758 to DEC-761, DEC-763; (3) security, wrong output on the default engine, crashes, the PHP side. One
   specification settles DEC-818 to DEC-827 together (private members, renames, overloads, several parents) before that
   family is touched again. Small cases: DEC-831.
@@ -84,7 +84,7 @@
 > to `docs/plans/DEFECTS-CLOSED.md` (so a citation of it still resolves); a new defect is added here, with its grade
 > and reason, in the change that records it. Each section's count is the number of rows under it.
 
-**A. Wrong behaviour (59)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
+**A. Wrong behaviour (58)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
 
 | Entry (id in `KNOWN_ISSUES.md` or plan row) | Where | Grade | Note |
 |---|---|---|---|
@@ -119,7 +119,6 @@
 | QA-N4 ADD-NOT-ATOMIC | ground-prep row 8 (QA sweep, N-4, reproduced 2026-11-16); not in KNOWN_ISSUES | P2 | see also R9-B-1 (the same verb, a different trigger). record only. `PHORJ_REGISTRY=https://127.0.0.1:9/index.json phg add Acme/Json` exits 1 ("registry index fetch failed") yet writes `"require": {"Acme/Json": "*"}` into `phorj.json`; every later `phg install` fails until `phg remove`. Same with a git source that is not a repository |
 | LIVE-ROUNDTRIPS-NOWHERE | DEC-599 (cloud audit 2026-11-23); `scripts/gate-legs.tsv` row `cargo nextest run --all-features` | P2 (ratified 2026-11-23) | a gate that runs nowhere, not a wrong output: the live PostgreSQL, MySQL and mail round-trips self-skip on every machine, because no CI workflow sets `PHORJ_PG_TEST_DSN`, `PHORJ_MYSQL_TEST_DSN` or `PHORJ_MAILPIT_SMTP`. The fix: CI service containers for the three. |
 | QA-N7 FORMAT-TRAILING-COMMENT | ground-prep row 8 (QA sweep, N-7); not in KNOWN_ISSUES | P3 | record only. `return a; // why` as the last statement of a body is moved after the closing `}`, outside the function; a trailing comment on an earlier statement moves to the next line. The help says "comment-preserving" (DEC-170). Same class, found building R4 (2026-12-11): a comment alone in an empty block (`if (true) { // why }`, or an empty `catch`) is moved after the block's `}` |
-| R9-K6 FAULT-SKIPS-FINALLY | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth K6 | P0 (regraded 2026-12-21: the default engine skips `finally` and `using` cleanup when an ordinary program faults); RULED 2026-12-14 (DEC-762), unbuilt | Invariant 15: does a fault run pending `finally` and `using` cleanup? The VM skips it, the tree-walker and PHP run it. Ruled since: DEC-762 (a), the VM runs cleanup (build spec owed). |
 | R9-AE-14 CALL-DEPTH-VS-PHP | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-14 | P1; RULED 2026-12-21 (DEC-842): a resource limit, the third disclosed exception; left: the table and its check | the 4096 call-depth bound faults where PHP runs deeper: raise it, quarantine deep recursion, or disclose it (Conflicts, item 2). No register row yet. |
 | R9-AE-2 SPLITONCE-EMPTY-SEPARATOR | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth AE-2 | P1; unblocked by DEC-632 (fault where either side rejects); re-probe first | native succeeds, PHP throws `ValueError`; row 9 flagged the fault kind as a decision (Conflicts, item 9). |
 | R9-CJ-2 MATH-ROUND-NONFINITE | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-2 (= AE-6) | P1; unblocked by DEC-632; re-probe first | NaN, infinities and huge values: natives saturate, PHP warns and wraps; row 9 flagged the contract as a decision (Conflicts, item 9). |
@@ -209,28 +208,25 @@ in an ordinary program; L = a tooling command (lsp, format, test, build, lift, s
 S = a security exposure. *re-probe owed* = verified by the review shard only, not re-run by the main session.
 The review findings below carry proposed grades. The P0 rows of 2026-12-21 come first in the order of work (DEC-830).
 
-P0 (9 open in this table, 2 in the queue above: SET-ELEMENT-GENERIC and R9-K6; found by the deep review of 2026-12-21, whose reports are in the session scratchpad only; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P0 (7 open in this table, 1 in the queue above: SET-ELEMENT-GENERIC; found by the deep review of 2026-12-21, whose reports are in the session scratchpad only; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
+| SPAWN-METHOD-RUNS-INLINE | `src/compiler/expr/` `src/interpreter/expr.rs` (found 2026-12-21 closing SPAWN-NON-FUNCTION-PANICS) | P0 (proposed): the default engine faults on an ordinary program | only a single-overload free function is deferred. `spawn` of a method, a static method, an overloaded function or a closure value runs the call at once inside the spawning task, so `spawn w.take(ch); ch.send(14); t.join()` faults `deadlock` on both engines where the same function spawned free prints its result |
 | INTERFACE-THROWS-ESCAPE | `src/checker/collect/iface_throws.rs` `src/checker/collect/subtyping.rs` (deep review 2026-12-21) | P0 (proposed): re-opens OVERRIDE-WIDENS-THROWS | a checked error escapes when an interface extending another adds a `throws`, when a several-parent class picks a method that throws more (`use B1.m`), and when an interface redeclares its parent's method with other types: `interface Q extends P { function m(): void throws BadError; }`, a `Q` used as a `P` ends in ``uncaught exception`` on every leg |
 | OVERLOAD-THROWS-ESCAPE | `src/checker/calls/overloads.rs` (deep review 2026-12-21) | P0 (proposed): a program that checks clean ends in an uncaught checked error; ruled by DEC-824 | the check judges the overload of the declared type, the run takes the one of the object's class |
 | CLAUSE-CROSS-PACKAGE | `src/loader/resolve.rs` `src/transpile/trait_clauses.rs` (deep review 2026-12-21) | P0 (proposed): the default engine runs another method than the clause names | a `use`, `rename` or `exclude` clause naming a trait or parent of another package is never resolved to that package |
 | RENAME-REMOVES-PROMISED-METHOD | `src/ast/member_origins/` (deep review 2026-12-21) | P0 (proposed): a program that checks clean faults on the default engine; ruled by DEC-823 | a lone `rename A.m as x` takes `m` away, though an interface or a parent promises it; `exclude` against a parent's method splits the legs the same way |
-| SPAWN-NON-FUNCTION-PANICS | `src/green/exec.rs` `src/vm/exec.rs` `src/interpreter/coop.rs` (deep review 2026-12-21) | P0 (proposed): a panic on an ordinary program | `spawn a.m()`, and `spawn` of a static method, a lambda or a native, panics on both native engines |
 | SORT-UNORDERED-SILENT | `src/native/list_order.rs` (deep review 2026-12-21) | P0 (proposed): wrong output on the default engine; ruled by DEC-826 | `List.sort`, `min`, `max` and the key functions treat tuples, bytes, lists, objects, enums and unions as all equal: `List.sort([(2, "b"), (1, "a")])` prints `2b 1a` natively, `1a 2b` on PHP |
-| RANGE-FOR-BUILDS-LIST | `src/value/collections.rs` (deep review 2026-12-21) | P0 (proposed): the default engine faults on an ordinary program | `for (int i in 0..20000000)` faults `range too large`; 10,000,000 steps use 622 MB; the generated PHP calls `range()` and runs out of memory at 5,000,000 |
 | JIT-WINDOWS-ABI | `src/jit/compile/` (deep review 2026-12-21) | P0 (proposed; inferred from the ABI, never run on Windows) | the default engine's native code on 64-bit Windows; no gate runs an engine test on Windows or macOS |
-| CAPTURE-WITH-TASK-PANICS | `src/vm/live.rs` `src/interpreter/live.rs` (deep review 2026-12-21) | P0 (proposed): a panic on an ordinary program | `Output.capture` around a body that joins a task or receives from a channel panics on both native engines |
 
-P1 (86 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (83 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
 | DUMP-THROWABLE-PHP | `src/transpile/runtime_php.rs` (deep review 2026-12-21) | P1 (proposed): regression of 2026-12-21; security: information exposure on the PHP leg | detail withheld until the fix (DEC-645) |
 | HTTP-CLIENT-CHUNKED-COST | `src/ext/http_client/protocol.rs` (deep review 2026-12-21) | P1 (proposed): security: CPU exhaustion | detail withheld until the fix (DEC-645); fixed together with HTTP-CLIENT-CHUNKED-REFUSED by one incremental reader |
 | HTTP-CLIENT-CHUNKED-REFUSED | `src/ext/http_client/protocol.rs` (deep review 2026-12-21) | P1 (proposed): valid responses are refused | a valid chunked response with trailers is refused |
-| PRINT-NO-NEWLINE-QUADRATIC | `src/live_out.rs` (deep review 2026-12-21) | P1 (DEC-832): regression of 2026-12-21 | 100,000 `Output.print` calls with no newline take 1.9 s where `printLine` takes 0.07 s: each call searches the whole held tail for a newline |
 | PRIVATE-TRAIT-METHOD-REDECLARED-PHP | `src/transpile/method_vis.rs` (deep review 2026-12-21) | P1 (proposed): regression of 2026-12-21 | a private trait method redeclared in a subclass no longer runs the subclass's one on PHP |
 | PARENT-CALL-PROTECTED-TRAIT | `src/checker/calls/overloads.rs` (deep review 2026-12-21) | P1 (proposed): regression of 2026-12-21, a valid program is refused | `parent.h()` is refused when `h` is a protected method the parent takes from a trait |
 | ALIAS-LOSES-VISIBILITY | `src/checker/` `src/transpile/trait_clauses.rs` (deep review 2026-12-21) | P1 (proposed): regression of 2026-12-21 | a private or protected trait method under a renamed name is callable from outside natively and a fatal on PHP; a public alias over a private name, and a private call to a trait-bound peer, are PHP access fatals |
@@ -245,8 +241,6 @@ P1 (86 open; the performance losses count here since DEC-832; closed rows are in
 | LIFT-INTERFACE-THROWS-DROPPED | `src/lift/` (deep review 2026-12-21) | P1 (proposed): regression of 2026-12-21, Invariant 17 | the lift does not carry `@throws` onto interface methods, and a closure writing its by-value capture lifts to `E-CAPTURE-WRITE` |
 | INTERFACE-THROWS-XPKG | `src/loader/resolve.rs` `src/checker/collapse_injected.rs` (deep review 2026-12-21) | P1 (proposed): regression of 2026-12-21 | the types in an interface method's `throws` and in `implements I<T>` arguments are not resolved across packages or collapsed when qualified |
 | MUTABLE-GUARD-UNBUILT | `src/checker/` (deep review 2026-12-21) | P1 (proposed): DEC-404 (1) ruled and unbuilt (rule 2 withdrawn, DEC-848) | the `Mutable<T>` escalation guard does not exist |
-| SHUTDOWN-HANDLER-FAULT | `src/vm/shutdown.rs` `src/interpreter/` `src/native/runtime.rs` (deep review 2026-12-21) | P1 (proposed): the VM resumes a handler after its fault; ruled by DEC-850 | exit code, the remaining handlers and a handler registered by a handler differ between the legs |
-| EXIT-IN-STATIC-INIT-TREEWALK | `src/interpreter/mod.rs` (deep review 2026-12-21) | P1 (proposed) | `Runtime.exit` inside a static initializer prints an internal marker on the tree-walker |
 | DECIMAL-SCALE-UNCHECKED-PHP | `src/transpile/runtime_php.rs` (deep review 2026-12-21) | P1 (proposed) | a decimal scale above 255 faults natively and runs on PHP |
 | FORMAT-PRECISION-PANIC | `src/native/text_format.rs` (deep review 2026-12-21) | P1 (proposed); DEC-787 closes it | a precision above 65535 panics |
 | CHANNEL-WITHOUT-SPAWN-PHP | `src/ast/walk.rs` (deep review 2026-12-21) | P1 (proposed): Invariant 14 | a program using `Channel` with no `spawn` transpiles with exit 0 to PHP that dies |

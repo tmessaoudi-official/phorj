@@ -14,6 +14,15 @@ impl Compiler<'_> {
         body: &[Stmt],
         line: u32,
     ) -> Result<(), String> {
+        if let Expr::Range {
+            start,
+            end,
+            inclusive,
+            ..
+        } = iter
+        {
+            return self.compile_for_range(name, (start, end, *inclusive), body, line);
+        }
         self.begin_scope();
         self.expr(iter)?; // [iterable]
                           // B1 iteration protocol: normalize the source collection (`List`/`Set`) to a plain element

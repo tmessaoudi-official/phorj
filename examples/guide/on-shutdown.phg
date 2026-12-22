@@ -6,7 +6,8 @@ package Main;
 // **When handlers run.** At normal termination — `main` returning, or `Runtime.exit` — and after a
 // faulting `main`, for the same reason a `finally` block is not skipped by the exception that
 // triggered it. They run in REGISTRATION order, and their output goes to the same stdout `main` was
-// writing to.
+// writing to. A handler that faults is reported on stderr, the ones after it still run, and a
+// program that would have exited 0 exits 1; one registered by a handler runs after those already waiting (DEC-850).
 //
 // **The cooperative half.** A signal does not run handlers by itself: a phorj closure cannot run
 // inside a signal handler. What a signal does is flip `Runtime.isShuttingDown()` and wake
@@ -18,8 +19,8 @@ package Main;
 // the others still hard-kill (INHERITED-IGNORE-DROPS-GRACEFUL-STOP, DEC-663). The
 // guarantee is cooperative, not pre-emptive, and that is stated rather than implied.
 //
-// **On the PHP leg**, handlers become `register_shutdown_function`, which covers exactly the
-// normal-exit half. `Runtime.isShuttingDown()` is always `false` there, because PHP cannot read a
+// **On the PHP leg**, handlers go through `register_shutdown_function` (wrapped, so that a
+// faulting one follows the same rule), which covers exactly the normal-exit half. `Runtime.isShuttingDown()` is always `false` there, because PHP cannot read a
 // signal flag without the `pcntl` ini extension the transpile rules forbid. Every program the oracle
 // can express is unsignalled, so all three legs agree byte-for-byte (DEC-497).
 import Core.Output;

@@ -133,15 +133,6 @@ fn exit_code_of(v: &Value) -> i64 {
     }
 }
 
-/// Display name of a thrown value for an uncaught-exception message — its class for an instance,
-/// else its type name (M-faults 2b; mirrors the interpreter's `throw_what` for trace parity).
-fn throw_display(v: &Value) -> String {
-    match v {
-        Value::Instance(inst) => inst.class.to_string(),
-        other => other.type_name().to_string(),
-    }
-}
-
 pub struct Vm<'a> {
     program: &'a BytecodeProgram,
     stack: Vec<Value>,
@@ -159,6 +150,8 @@ pub struct Vm<'a> {
     /// interpreter's field): set by `Op::Throw`, taken by the unwind that lands it or by the
     /// uncaught-exception path (M-faults 2b).
     pending_throw: Option<Value>,
+    /// The fault whose pending `finally` blocks are running (DEC-762), see `vm::unwind`.
+    pending_fault: Option<Box<unwind::PendingFault>>,
     /// `main`'s return value, captured by `Op::Return` when the entry frame is about to pop (Batch-1
     /// B). `do_return` discards a return value once the stack is empty, so it is stashed here first;
     /// [`run_main`](Vm::run_main) reads its `int` (or `0` for `Value::Unit`) as the process exit code.
@@ -167,8 +160,9 @@ pub struct Vm<'a> {
     /// `Op::Concat`). A test asserts it is non-zero on the idiom — the memory rule is "prove
     /// `hits > 0`, not wall-clock", because a fast-path that silently never fires reads green.
     pub(crate) concat_in_place: u64,
-    /// Open `Output.capture` calls: the live stdout drain (`crate::live_out`) waits while > 0.
-    capturing: u32,
+    /// One entry per open `Output.capture`, outermost first: the output buffer it set aside, so that
+    /// `out` holds only the captured text. The live stdout drain (`crate::live_out`) waits meanwhile.
+    capturing: Vec<String>,
     /// Per-site monomorphic **inline caches** for `Op::GetField`/`SetField` (M-perf S2), indexed
     /// `[func][ip]`. A site that repeatedly reads one class hits `(layout_ptr, slot)` and skips the
     /// `name → slot` hash entirely (and the name clone); a class change at the site refills it. The
@@ -257,9 +251,10 @@ impl<'a> Vm<'a> {
             out: String::new(),
             handlers: Vec::new(),
             pending_throw: None,
+            pending_fault: None,
             exit_value: Value::Unit,
             concat_in_place: 0,
-            capturing: 0,
+            capturing: Vec::new(),
             // One cache cell per op in every function (sparse use — only field sites read it — but a
             // one-time, per-run allocation keyed directly by `ip`, so the hot path is a flat index).
             field_caches: program
@@ -374,13 +369,13 @@ impl<'a> Vm<'a> {
             // it is a shutdown, so the handlers run before the output is handed back (DEC-204).
             Err(e) if crate::chunk::exit_sentinel_code(&e.message).is_some() => {
                 let code = crate::chunk::exit_sentinel_code(&e.message).expect("guarded");
-                let code = self.run_shutdown_handlers().unwrap_or(code);
+                let code = self.run_shutdown_handlers().exit_code(code);
                 return Ok((self.out, code, self.concat_in_place));
             }
             Err(e) => {
                 // A faulting `main` is still a termination, so cleanup still runs — the same reason a
                 // `finally` block is not skipped by the exception that triggered it.
-                let exit = self.run_shutdown_handlers();
+                let exit = self.run_shutdown_handlers().exit;
                 // DEC-530: the output written before the fault (and by the handlers) goes back too.
                 return Err(Fault::new(e, self.out, exit));
             }
@@ -393,7 +388,7 @@ impl<'a> Vm<'a> {
         // DEC-204 / DEC-497 — the shutdown handlers run HERE, the VM twin of the interpreter's drain
         // in `run_program_main`: after `main`, while this Vm still owns both the call machinery and
         // the output buffer, so a cleanup message lands on the same stdout `main` was writing.
-        let exit = self.run_shutdown_handlers().unwrap_or(exit);
+        let exit = self.run_shutdown_handlers().exit_code(exit);
         Ok((self.out, exit, self.concat_in_place))
     }
 
@@ -491,76 +486,14 @@ impl<'a> Vm<'a> {
                 Ok(Flow::Next) => {}
                 Ok(Flow::Done) => return Ok(()),
                 Err(msg) => {
-                    // A thrown exception: unwind to the nearest handler (any handler, floor 0) and
-                    // resume at its catch landing pad. If none exists, it escapes `main` uncaught —
-                    // fall through to the diagnostic path below with an uncaught-exception body
-                    // (the checker's `E-UNCAUGHT-THROW` makes this unreachable for a checked program).
-                    if msg == crate::chunk::THROW_SENTINEL && self.unwind_throw(0) {
+                    // A throw or a fault: unwind to the nearest handler (any handler, floor 0) and
+                    // resume at its landing pad. With none left, report it.
+                    if self.unwind(&msg, 0) {
                         continue;
                     }
-                    // Walk the live call stack innermost → outermost. Each frame's line is the source
-                    // line of the op it is paused on: the faulting op for the top frame, the pending
-                    // `Call` for the rest. `Frame.ip` was pre-incremented before `exec_op`, so `ip - 1`
-                    // is that op. `file` is filled later by the loader source map (Task 4).
-                    let frames: Vec<crate::diagnostic::Frame> = self
-                        .frames
-                        .iter()
-                        .rev()
-                        .map(|fr| {
-                            let fline = self.program.functions[fr.func]
-                                .chunk
-                                .lines
-                                .get(fr.ip.saturating_sub(1))
-                                .copied()
-                                .unwrap_or(0);
-                            crate::diagnostic::Frame {
-                                function: self.program.functions[fr.func].name.clone(),
-                                file: None,
-                                line: fline,
-                                col: 0,
-                            }
-                        })
-                        .collect();
-                    let line = frames.first().map_or(0, |f| f.line);
-                    // An uncaught throw (no handler matched above) surfaces as an uncaught-exception
-                    // fault naming the thrown type; any other `msg` is a plain runtime fault.
-                    let body = if msg == crate::chunk::THROW_SENTINEL {
-                        let what = self
-                            .pending_throw
-                            .take()
-                            .map_or_else(|| "?".to_string(), |v| throw_display(&v));
-                        format!("uncaught exception `{what}`")
-                    } else {
-                        msg
-                    };
-                    return Err(Diagnostic::runtime_at_line(body, line).with_frames(frames));
+                    return Err(self.escaped_diagnostic(msg));
                 }
             }
-        }
-    }
-
-    /// Try to unwind a pending `Throw` to the topmost handler owned by the current run loop (one
-    /// whose `frame_depth` is above `floor`: `0` for the main loop, `target_depth` for a re-entrant
-    /// `run_until`). On success, truncate frames + stack to the handler's marks, push the thrown
-    /// value, jump the landed frame to the catch landing pad, and return `true` (ready to resume).
-    /// On no handler, leave all state — including `pending_throw` — untouched and return `false`
-    /// (the caller propagates the sentinel / reports an uncaught exception). M-faults 2b.
-    fn unwind_throw(&mut self, floor: usize) -> bool {
-        match self.handlers.last() {
-            Some(h) if h.frame_depth > floor => {
-                let h = self.handlers.pop().expect("checked by the guard");
-                let v = self
-                    .pending_throw
-                    .take()
-                    .expect("the throw sentinel implies a pending value");
-                self.frames.truncate(h.frame_depth);
-                self.stack.truncate(h.stack_height);
-                self.stack.push(v);
-                let top = self.frames.len() - 1;
-                self.frames[top].ip = h.catch_ip;
-                true
-            }
-            _ => false,
         }
     }
 
@@ -607,6 +540,7 @@ fn compare(op: &Op, a: &Value, b: &Value) -> Result<bool, String> {
 
 mod shutdown;
 mod stack;
+mod unwind;
 
 #[cfg(test)]
 mod tests;

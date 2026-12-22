@@ -23,6 +23,7 @@ mod escapes;
 mod expr;
 mod field_inits;
 mod fold_php;
+mod for_stmt;
 mod fs_durable_php;
 mod fs_php;
 mod fs_real_path_php;
@@ -61,6 +62,7 @@ mod runtime_php_http;
 mod runtime_php_regex;
 mod runtime_php_search;
 mod runtime_tables;
+mod shutdown_php;
 pub mod split;
 mod state;
 mod static_init_emit;
@@ -226,6 +228,9 @@ struct Transpiler {
     /// flag is set when its helper is first emitted and read by the runtime-helper emitters to define
     /// that helper exactly once per file — accessed throughout as `self.gates.uses_*`.
     gates: HelperGates,
+    /// The program registers a `Runtime.onShutdown` handler, so every `exit(…)` records its code
+    /// (`shutdown_php.rs`).
+    records_exit: bool,
     /// True when the program carries mangled (`\`-bearing) names — a multi-package project (M5 S2c).
     /// Switches emission from the flat single-package form to one `namespace …{}` brace-block per
     /// package + a nameless bootstrap block, and forces fully-qualified (leading-`\`) call emission.
@@ -258,7 +263,7 @@ struct Transpiler {
     /// `emit_multi_class`, not listed here.
     decomposed: BTreeSet<String>,
     /// Monotonic counter for the hidden `$__phorj_d{N}` temporary that a let-destructuring spills its
-    /// initializer into (Phase 1 slice 5). The name never collides with a user local (`$__phorj_` is
+    /// initializer into (Phase 1 slice 5), and the `$__phorj_r{N}` end of a counting `for`. The name never collides with a user local (`$__phorj_` is
     /// not a writable Phorj identifier) and the value is immaterial to stdout, so any deterministic
     /// sequence is byte-identity-safe.
     tmp: usize,

@@ -176,6 +176,12 @@ pub(in crate::transpile) struct HelperGates {
     /// this leg either), immediate return for a non-positive duration, else `usleep`. PHP cannot
     /// poll for SIGINT without `pcntl`, so the interruptibility half is native-only and disclosed.
     pub(in crate::transpile) uses_sleep: bool,
+    /// Set when `Runtime.onShutdown` is emitted (DEC-497) — defines `__phorj_on_shutdown`, the queue
+    /// one PHP shutdown callback drains (`shutdown_php.rs`).
+    pub(in crate::transpile) uses_on_shutdown: bool,
+    /// Set when an `exit(…)` is emitted in a program that registers a shutdown handler — defines
+    /// `__phorj_exit_code`, which remembers the code for it (`shutdown_php.rs`).
+    pub(in crate::transpile) uses_exit_code: bool,
     /// Set when a `Core.Native.Time` native is emitted (R2a, DEC-721) — defines `__phorj_tz_*`,
     /// the system-zone resolution and the bounded zone-file read (`time_zone_php.rs`).
     pub(in crate::transpile) uses_zone: bool,

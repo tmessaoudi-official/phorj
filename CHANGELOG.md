@@ -6,6 +6,37 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a loop over a range counts instead of building a list
+
+- `for (int i in 0..20000000)` faulted `range too large`, ten million turns used 622 MB, and the generated PHP ran
+  out of memory. A range written in the loop header now counts on every leg and holds no list, whatever its width;
+  the output is a plain PHP `for`. Such loops now compile to native code too: a probe of 16 million turns went from
+  3.7 s to 0.04 s (one run, cloud machine). A range used as a value is still a `List<int>`, refused from 10,000,000 values. Defect
+  RANGE-FOR-BUILDS-LIST closed.
+
+### Fixed — a fault runs `finally` and `using` cleanup
+
+- On the default engine a fault (a division by zero, an index out of bounds) skipped every pending `finally` and
+  `using`, so a file lock or an open transaction stayed held; the tree-walker and PHP ran them. They now run on every
+  leg (DEC-762). The fault stays uncatchable and keeps its message, line and trace. Defect R9-K6 closed.
+- The tree-walker's trace no longer shows frames of an exception that was caught earlier.
+
+### Fixed — how a program ends
+
+- A `Runtime.onShutdown` handler that faults is reported on stderr, the handlers after it run, and a program that
+  would have exited 0 exits 1, on every leg (DEC-850); a non-zero code already chosen is kept. The VM used to resume the handler and exit 0; PHP stopped there and exited 255. A handler
+  registered by a handler runs too. Defect SHUTDOWN-HANDLER-FAULT closed.
+- `Runtime.exit` in a static initializer ends the program with its code on the tree-walker, which printed an internal
+  marker. Defect EXIT-IN-STATIC-INIT-TREEWALK closed.
+
+### Fixed — `spawn` and `Output.capture` no longer panic
+
+- `spawn` of a method, a static method or a closure panicked on both engines; it now gives a finished task. The call
+  still runs at once rather than concurrently (SPAWN-METHOD-RUNS-INLINE, open). Defect SPAWN-NON-FUNCTION-PANICS closed.
+- `Output.capture` around a body that waits for a task or a channel panicked; it now returns its text. Defect
+  CAPTURE-WITH-TASK-PANICS closed.
+- Printing without newlines no longer slows down as the line grows. Defect PRINT-NO-NEWLINE-QUADRATIC closed.
+
 ### Fixed — a renamed method keeps its alias after a `use` or `exclude` clause
 
 - `class Zd { use Tr1; use Tr2; use Tr1.tr; rename Tr2.tr as tr2; }` checked clean, then `tr2()` failed with

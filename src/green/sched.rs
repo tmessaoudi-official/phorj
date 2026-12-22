@@ -64,6 +64,15 @@ impl Scheduler {
         id
     }
 
+    /// Register a task that has already finished: its call ran inline in the spawning task, and nothing
+    /// is left to schedule. A `join` finds its result at once.
+    pub fn spawn_finished(&mut self) -> TaskId {
+        let id = TaskId(self.next_task);
+        self.next_task += 1;
+        self.done.insert(id);
+        id
+    }
+
     /// Allocate a fresh channel handle. (The backend owns the channel's value buffer; the kernel only
     /// tracks who is *blocked* on it.)
     pub fn new_channel(&mut self) -> ChanId {
@@ -158,6 +167,21 @@ mod tests {
         assert_eq!(s.next_ready(), Some(TaskId(0))); // FIFO
         assert_eq!(s.next_ready(), Some(TaskId(1)));
         assert_eq!(s.next_ready(), None);
+    }
+
+    /// A task whose call already ran inline is joinable at once and is never scheduled; the ids after it
+    /// stay distinct.
+    #[test]
+    fn a_finished_spawn_is_done_and_never_ready() {
+        let mut s = Scheduler::new();
+        let main = s.spawn();
+        let t = s.spawn_finished();
+        assert_eq!(t, TaskId(1));
+        assert_eq!(s.spawn(), TaskId(2));
+        assert_eq!(s.next_ready(), Some(main));
+        s.on_trap(main, Trap::Join(t));
+        assert_eq!(s.next_ready(), Some(TaskId(2)));
+        assert_eq!(s.next_ready(), Some(main), "the join did not block");
     }
 
     #[test]

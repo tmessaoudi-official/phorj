@@ -3441,8 +3441,9 @@ synchronous lowering).
 - **Cooperative `spawn` defers only a single-overload free-function call.** A spawned *method* call, an
   *overloaded* free function, a *closure* value, or a *variant* constructor runs **inline** in the
   spawning task (synchronous-degenerate) on both backends — identical `interp ≡ VM`, but not yet truly
-  concurrent. True deferral for those forms is a follow-up (the VM needs an overload-dispatching /
-  receiver-bound spawn op).
+  concurrent: `spawn w.take(ch)` where `take` waits for a value the spawning task sends afterwards faults
+  `deadlock`. True deferral for those forms is owed (SPAWN-METHOD-RUNS-INLINE; the VM needs an
+  overload-dispatching / receiver-bound spawn op). Until 2026-12-21 these forms panicked.
 - **A cooperative task fault renders without its stack-trace frames.** The cooperative driver propagates
   a task fault as a bare message (the coroutine boundary doesn't yet thread the interpreter's
   `trace_stack` / the VM's frame attribution out). Fault *kind* + message are byte-identical `interp ≡ VM`;

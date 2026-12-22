@@ -152,9 +152,9 @@ pub fn run_loop(
     }
 }
 
-/// Drive the program's END phase after [`run_loop`] returned, however it returned: run `handlers` (one
-/// task per `Runtime.onShutdown` handler, in registration order, DEC-204/DEC-497) and return their
-/// output for the caller to append after the program's own.
+/// Drive the program's END phase after [`run_loop`] returned, however it returned: run every
+/// `Runtime.onShutdown` handler as its own task, built by `make` (DEC-204/DEC-497), and return their
+/// output for the caller to append after the program's own, with how they ended.
 ///
 /// The program is over, so every task still ready or blocked is ABANDONED first: after a
 /// `Runtime.exit` or a fault, a task the scheduler still holds must not run again (exit is immediate,
@@ -165,20 +165,16 @@ pub fn run_loop(
 /// would trip `run_loop`'s one-executor-per-ready-id `expect`. `done` and `results` stay (a handler
 /// may `join` a finished task).
 ///
-/// Each handler runs alone, and whatever it left ready or blocked is abandoned before the next: a
-/// handler that blocks forever, or a task it spawned that faults, is reported to stderr like a
-/// faulting handler, and the next handler still runs, as on the synchronous paths. None of it changes
-/// the program's result, which was decided before the handlers ran, except an exit: a handler, or a
-/// task it spawned, that calls `Runtime.exit(n)` ends the shutdown there, no later handler runs, and
-/// `n` comes back as the exit code (PHP's `exit()` in a shutdown function, DEC-238, DEC-497;
-/// SHUTDOWN-HANDLER-EXIT-LEAKS). The engine's handler task reports its own handler's exit as the
-/// sentinel fault, so both reach this one test on `run_loop`'s result.
+/// Each handler runs alone, and whatever it left ready or blocked is abandoned before the next. A
+/// handler that blocks forever, or a task it spawned that faults or exits, counts as the handler
+/// doing so: the order, the report and the exit code are [`crate::shutdown::run_handlers`]'s, as on
+/// the synchronous paths.
 pub fn run_end_phase(
     coop: &std::cell::RefCell<Coop>,
-    handlers: Vec<Box<dyn Task>>,
-) -> (String, Option<i64>) {
+    make: impl Fn(Value) -> Box<dyn Task>,
+) -> (String, crate::shutdown::Ended) {
     let mut out = String::new();
-    for handler in handlers {
+    let ended = crate::shutdown::run_handlers(|handler| {
         let id = {
             let mut c = coop.borrow_mut();
             c.sched.abandon_all();
@@ -187,28 +183,15 @@ pub fn run_end_phase(
         };
         let mut tasks: std::collections::HashMap<TaskId, Box<dyn Task>> =
             std::collections::HashMap::new();
-        tasks.insert(id, handler);
-        match run_loop(coop, &mut tasks) {
-            Ok(frag) => out.push_str(&frag),
-            Err((msg, frag)) => {
-                out.push_str(&frag);
-                if let Some(code) = crate::chunk::exit_sentinel_code(&msg) {
-                    return (out, Some(code));
-                }
-                eprintln!("phg: a Runtime.onShutdown handler faulted ({msg}); continuing shutdown");
-            }
-        }
-    }
-    (out, None)
-}
-
-/// A shutdown handler task's result: the `Runtime.exit(n)` sentinel when the handler exited, else
-/// `Unit` (its faults are already reported). [`run_end_phase`] reads the sentinel.
-pub fn exit_or_unit(exited: Option<i64>) -> Result<crate::value::Value, String> {
-    match exited {
-        Some(code) => Err(format!("{}{code}", crate::chunk::EXIT_SENTINEL_PREFIX)),
-        None => Ok(crate::value::Value::Unit),
-    }
+        tasks.insert(id, make(handler));
+        let (frag, end) = match run_loop(coop, &mut tasks) {
+            Ok(frag) => (frag, Ok(())),
+            Err((msg, frag)) => (frag, Err(msg)),
+        };
+        out.push_str(&frag);
+        end
+    });
+    (out, ended)
 }
 
 #[cfg(test)]
@@ -391,23 +374,22 @@ mod tests {
         assert_eq!((msg.as_str(), out.as_str()), ("exit", "BA"));
         // The first handler blocks forever; the second still runs, alone, and exits 9; the third
         // never runs.
-        let tail = run_end_phase(
-            &coop,
-            vec![
-                Box::new(MockTask::new(vec![Step::Trapped(
-                    Trap::Recv(ChanId(1)),
-                    "H1".into(),
-                )])),
-                Box::new(MockTask::new(vec![Step::Finished(
-                    Err(format!("{}9", crate::chunk::EXIT_SENTINEL_PREFIX)),
-                    "H2".into(),
-                )])),
-                Box::new(MockTask::new(vec![Step::Finished(
-                    Ok(Value::Unit),
-                    "H3".into(),
-                )])),
-            ],
-        );
-        assert_eq!(tail, ("H1H2".to_string(), Some(9)));
+        let _others = crate::shutdown::take_handlers();
+        for n in 1..=3 {
+            crate::shutdown::register(Value::Int(n));
+        }
+        let (tail, ended) = run_end_phase(&coop, |h| {
+            let Value::Int(n) = h else { unreachable!() };
+            let end = match n {
+                2 => Err(format!("{}9", crate::chunk::EXIT_SENTINEL_PREFIX)),
+                _ => Ok(Value::Unit),
+            };
+            Box::new(MockTask::new(vec![match n {
+                1 => Step::Trapped(Trap::Recv(ChanId(1)), "H1".into()),
+                _ => Step::Finished(end, format!("H{n}")),
+            }]))
+        });
+        assert_eq!(tail, "H1H2");
+        assert_eq!((ended.exit, ended.faulted), (Some(9), true));
     }
 }

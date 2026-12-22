@@ -27,7 +27,7 @@ impl<'c> Interp<'c> {
                     return self.spawn_cooperative(call);
                 }
                 let result = self.eval(call)?;
-                let id = self.coop.borrow_mut().sched.spawn();
+                let id = self.coop.borrow_mut().sched.spawn_finished();
                 self.coop.borrow_mut().results.insert(id, result);
                 Ok(Value::Task(id))
             }
@@ -291,16 +291,7 @@ impl<'c> Interp<'c> {
                 inclusive,
                 ..
             } => {
-                // Evaluate start before end (matches the compiler's emit order, for side-effect
-                // parity), then materialize via the same native ranges the VM uses.
-                let s = match self.eval(start)? {
-                    Value::Int(n) => n,
-                    v => return rt(format!("range start must be int, found {}", v.type_name())),
-                };
-                let e = match self.eval(end)? {
-                    Value::Int(n) => n,
-                    v => return rt(format!("range end must be int, found {}", v.type_name())),
-                };
+                let (s, e) = self.range_bounds(start, end)?;
                 // Shared size-guarded materialization (P1-#9): a range too wide to fit faults
                 // `"range too large"` on both backends instead of OOM-aborting (EV-7).
                 match crate::value::build_range(s, e, *inclusive) {

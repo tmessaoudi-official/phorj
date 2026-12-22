@@ -211,12 +211,12 @@ impl<'a> Vm<'a> {
                 // cleanly rather than spin if a future caller passes `target_depth == 0`.
                 Ok(Flow::Done) => return Ok(()),
                 Err(msg) => {
-                    // A throw raised inside this re-entrant call: unwind to a handler owned by *this*
-                    // call (frame_depth above `target_depth`, i.e. a `try` inside the closure). If
-                    // none exists, the throw escapes the closure — propagate the sentinel (with
-                    // `pending_throw` intact) so the native returns it and the outer `run` loop
-                    // unwinds to the `try` surrounding the higher-order call (M-faults 2b).
-                    if msg == crate::chunk::THROW_SENTINEL && self.unwind_throw(target_depth) {
+                    // A throw or a fault raised inside this re-entrant call: unwind to a handler
+                    // owned by *this* call (frame_depth above `target_depth`, i.e. a `try` inside the
+                    // closure). If none exists, it escapes the closure: propagate `msg` (with the
+                    // pending value or fault intact) so the native returns it and the outer `run`
+                    // loop unwinds to the `try` surrounding the higher-order call (M-faults 2b).
+                    if self.unwind(&msg, target_depth) {
                         continue;
                     }
                     return Err(msg);

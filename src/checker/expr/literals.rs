@@ -215,7 +215,7 @@ impl Checker {
     }
 
     /// The source span of an expression (used to position errors precisely).
-    pub(in crate::checker) fn expr_span(e: &crate::ast::Expr) -> Span {
+    pub(crate) fn expr_span(e: &crate::ast::Expr) -> Span {
         use crate::ast::Expr;
         match e {
             Expr::Int(_, s)

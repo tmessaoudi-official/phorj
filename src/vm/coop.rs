@@ -17,7 +17,7 @@ use super::*;
 use crate::green::coro::{
     task_coroutine, task_or_fault, CoroutineTask, TaskCoroutine, TaskYielder, YielderSuspend,
 };
-use crate::green::exec::{exit_or_unit, run_end_phase, run_loop, Coop, Task};
+use crate::green::exec::{run_end_phase, run_loop, Coop, Task};
 use crate::green::sched::TaskId;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -66,7 +66,7 @@ impl<'a> Vm<'a> {
             ip: 0,
             slot_base,
         });
-        self.run_until(0)?;
+        self.run_until(0).map_err(|m| self.fault_body(m))?;
         Ok(std::mem::replace(&mut self.exit_value, Value::Unit))
     }
 
@@ -84,7 +84,7 @@ impl<'a> Vm<'a> {
             ip: 0,
             slot_base: 0,
         });
-        self.run_until(0)?;
+        self.run_until(0).map_err(|m| self.fault_body(m))?;
         Ok(std::mem::replace(&mut self.exit_value, Value::Unit))
     }
 }
@@ -126,36 +126,31 @@ pub fn run_cooperative_vm(
     drop(tasks);
     // DEC-204 / DEC-497: the shutdown handlers run however the program ended, after it, each as its own
     // task — the twin of `interpreter::coop`, byte for byte.
-    let handlers: Vec<Box<dyn Task>> = crate::shutdown::take_handlers()
-        .into_iter()
-        .map(|h| {
-            let (prog1, coop1, statics1) = (prog.clone(), coop.clone(), statics.clone());
-            let coro = task_coroutine(move |yielder: &TaskYielder, ()| {
-                let ys = YielderSuspend::new(yielder);
-                let mut vm = Vm::new_cooperative(&prog1, coop1, &ys);
-                vm.statics = statics1;
-                vm.program_rc = Some(prog1.clone());
-                // A handler's `Runtime.exit(n)` goes back as the sentinel (`interpreter::coop`).
-                let exited = vm.report_shutdown_handler(&h);
-                (exit_or_unit(exited), std::mem::take(&mut vm.out))
-            });
-            task_or_fault(coro)
-        })
-        .collect();
-    let (tail, exited) = run_end_phase(&coop, handlers);
+    let (tail, handlers) = run_end_phase(&coop, |h| {
+        let (prog1, coop1, statics1) = (prog.clone(), coop.clone(), statics.clone());
+        let coro = task_coroutine(move |yielder: &TaskYielder, ()| {
+            let ys = YielderSuspend::new(yielder);
+            let mut vm = Vm::new_cooperative(&prog1, coop1, &ys);
+            vm.statics = statics1;
+            vm.program_rc = Some(prog1.clone());
+            let ended = vm.run_shutdown_handler(&h);
+            (ended.map(|()| Value::Unit), std::mem::take(&mut vm.out))
+        });
+        task_or_fault(coro)
+    });
     match ended {
         Ok(out) => {
             let exit = coop.borrow().results.get(&t0).map_or(0, exit_code_of);
-            Ok((out + &tail, exited.unwrap_or(exit)))
+            Ok((out + &tail, handlers.exit_code(exit)))
         }
         // `Runtime.exit(code)` in ANY task (DEC-238): `run_loop` stops at the first task that ends
         // in an error, so the exit is immediate, PHP's `exit()`, and it is a clean completion.
         Err((msg, out)) => match crate::chunk::exit_sentinel_code(&msg) {
-            Some(code) => Ok((out + &tail, exited.unwrap_or(code))),
+            Some(code) => Ok((out + &tail, handlers.exit_code(code))),
             None => Err(crate::diagnostic::Fault::new(
                 Diagnostic::runtime(msg),
                 out + &tail,
-                exited,
+                handlers.exit,
             )),
         },
     }

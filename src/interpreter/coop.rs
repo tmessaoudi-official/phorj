@@ -18,7 +18,7 @@ use super::*;
 use crate::green::coro::{
     task_coroutine, task_or_fault, CoroutineTask, TaskCoroutine, TaskYielder, YielderSuspend,
 };
-use crate::green::exec::{exit_or_unit, run_end_phase, run_loop, Coop, Suspend, Task};
+use crate::green::exec::{run_end_phase, run_loop, Coop, Suspend, Task};
 use crate::green::sched::TaskId;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -56,7 +56,7 @@ impl<'c> Interp<'c> {
             parent_mro: std::collections::BTreeMap::new(),
             imports: HashMap::new(),
             out: String::new(),
-            capturing: 0,
+            capturing: Vec::new(),
             trace_stack: Vec::new(),
             depth: 0,
             pending_throw: None,
@@ -96,7 +96,7 @@ impl<'c> Interp<'c> {
         // Fallback: run the call inline in this task (synchronous-degenerate), then register it as a
         // finished task — byte-identical to the VM's cooperative `Op::Spawn`.
         let result = self.eval(call)?;
-        let id = self.coop.borrow_mut().sched.spawn();
+        let id = self.coop.borrow_mut().sched.spawn_finished();
         self.coop.borrow_mut().results.insert(id, result);
         Ok(Value::Task(id))
     }
@@ -201,7 +201,7 @@ pub fn run_cooperative_interp(
         *statics0.borrow_mut() = std::mem::take(&mut *task.statics.borrow_mut());
         task.statics = statics0;
         // Non-literal static initializers run once, before main (mirrors `interpret_main`).
-        if let Err(sig) = task.eval_static_inits(&prog0) {
+        if let Err(sig) = task.eval_static_inits(&prog0, &call_name) {
             let msg = match sig {
                 Signal::Runtime(d) => d.message,
                 Signal::Throw(v) => format!("uncaught exception `{}`", throw_what(&v)),
@@ -221,36 +221,30 @@ pub fn run_cooperative_interp(
     drop(tasks);
     // DEC-204 / DEC-497: the shutdown handlers run however the program ended, after it, as on the
     // synchronous path, each as its own task; their output follows the program's.
-    let handlers: Vec<Box<dyn Task>> = crate::shutdown::take_handlers()
-        .into_iter()
-        .map(|h| {
-            let (prog1, coop1, statics1) = (prog.clone(), coop.clone(), statics.clone());
-            let coro = task_coroutine(move |yielder: &TaskYielder, ()| {
-                let ys = YielderSuspend::new(yielder);
-                let mut task = Interp::for_task(prog1.clone(), coop1, &ys);
-                task.statics = statics1;
-                // A handler's `Runtime.exit(n)` goes back as the sentinel, so `run_end_phase`
-                // sees it as it sees a task the handler spawned that exits.
-                let exited = super::run_shutdown_handler(&mut task, h);
-                (exit_or_unit(exited), std::mem::take(&mut task.out))
-            });
-            task_or_fault(coro)
-        })
-        .collect();
-    let (tail, exited) = run_end_phase(&coop, handlers);
+    let (tail, handlers) = run_end_phase(&coop, |h| {
+        let (prog1, coop1, statics1) = (prog.clone(), coop.clone(), statics.clone());
+        let coro = task_coroutine(move |yielder: &TaskYielder, ()| {
+            let ys = YielderSuspend::new(yielder);
+            let mut task = Interp::for_task(prog1.clone(), coop1, &ys);
+            task.statics = statics1;
+            let ended = super::run_shutdown_handler(&mut task, h);
+            (ended.map(|()| Value::Unit), std::mem::take(&mut task.out))
+        });
+        task_or_fault(coro)
+    });
     match ended {
         Ok(out) => {
             let exit = coop.borrow().results.get(&t0).map_or(0, exit_code_of);
-            Ok((out + &tail, exited.unwrap_or(exit)))
+            Ok((out + &tail, handlers.exit_code(exit)))
         }
         // `Runtime.exit(code)` in ANY task (DEC-238): `run_loop` stops at the first task that ends
         // in an error, so the exit is immediate, PHP's `exit()`, and it is a clean completion.
         Err((msg, out)) => match crate::chunk::exit_sentinel_code(&msg) {
-            Some(code) => Ok((out + &tail, exited.unwrap_or(code))),
+            Some(code) => Ok((out + &tail, handlers.exit_code(code))),
             None => Err(crate::diagnostic::Fault::new(
                 Diagnostic::runtime(msg),
                 out + &tail,
-                exited,
+                handlers.exit,
             )),
         },
     }

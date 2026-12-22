@@ -50,7 +50,7 @@ fn fresh_interp(program: &Program) -> Result<Interp<'_>, Diagnostic> {
         parent_mro: std::collections::BTreeMap::new(),
         imports: HashMap::new(),
         out: String::new(),
-        capturing: 0,
+        capturing: Vec::new(),
         trace_stack: Vec::new(),
         depth: 0,
         pending_throw: None,
@@ -60,7 +60,7 @@ fn fresh_interp(program: &Program) -> Result<Interp<'_>, Diagnostic> {
         debug: None,
     };
     interp.collect(program);
-    if let Err(sig) = interp.eval_static_inits(program) {
+    if let Err(sig) = interp.eval_static_inits(program, "<static-init>") {
         return Err(match sig {
             Signal::Runtime(e) => e.with_frames(interp.snapshot_frames()),
             Signal::Throw(v) => {

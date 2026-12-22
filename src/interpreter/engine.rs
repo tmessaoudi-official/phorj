@@ -197,14 +197,23 @@ impl<'c> Interp<'c> {
     /// `__phorj_init_statics` use. Evaluated with no `this` (statics are class-level); a later static
     /// may read an earlier one (already stored). Runs after `collect`, so every function is available.
     /// Serve runs no `main`: its fresh interpreters run this too, per request (`entry.rs`).
-    pub(super) fn eval_static_inits(&mut self, program: &Program) -> R<()> {
+    pub(super) fn eval_static_inits(&mut self, program: &Program, caller: &str) -> R<()> {
         for (class, field, e) in crate::ast::static_runtime_inits(program) {
+            // The frame a fault here is reported in: the VM runs the initializers inside `caller`.
+            let at = crate::checker::Checker::expr_span(e);
+            self.trace_stack.push(crate::diagnostic::Frame {
+                function: caller.to_string(),
+                file: None,
+                line: at.line,
+                col: at.col,
+            });
             let saved_frame = std::mem::replace(&mut self.frame, CallScopes::new());
             let saved_this = self.this.take();
             let v = self.eval(e);
             self.frame = saved_frame;
             self.this = saved_this;
             self.statics.borrow_mut().insert((class, field), v?);
+            self.trace_stack.pop();
         }
         Ok(())
     }

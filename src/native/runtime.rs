@@ -136,10 +136,10 @@ pub(crate) fn runtime_natives() -> Vec<NativeFn> {
             ret: Ty::Void,
             pure: false,
             eval: NativeEval::Pure(runtime_on_shutdown),
-            // PHP's `register_shutdown_function` is core (no ini extension) and is the faithful
-            // mapping for the normal-exit half — which is the whole half the oracle can test.
+            // The gated helper sits on PHP's `register_shutdown_function`, which is core (no ini
+            // extension) and covers the normal-exit half — the whole half the oracle can test.
             lift_from: &["register_shutdown_function"],
-            php: |a| format!("register_shutdown_function({})", parg(a, 0)),
+            php: |a| format!("__phorj_on_shutdown({})", parg(a, 0)),
         },
         // `Runtime.isShuttingDown()` (developer-ruled 2026-09-04) — the cooperating half of DEC-497.
         // Without it a `while (true) { …; Time.sleep(…) }` watch loop wakes early on Ctrl-C and then

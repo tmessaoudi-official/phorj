@@ -5634,9 +5634,9 @@ fn m7_emitter_uses_correctness_helpers() {
         "{p}"
     );
     assert!(p.contains("!($a < $b)"), "{p}");
-    // QW-13: ranges route through the empty/reversed-safe helper (PHP range() descends; Phorj ⇒ []).
+    // QW-13: a range value goes through the empty/reversed-safe helper (PHP range() descends; Phorj ⇒ []).
     let r = transpile_ok(
-        "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output; #[Entry(kind: EntryKind.Cli)] function main()-> void { for (int i in 5..2) { Output.printLine(\"{i}\"); } }",
+        "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output; #[Entry(kind: EntryKind.Cli)] function main()-> void { var xs = 5..2; for (int i in xs) { Output.printLine(\"{i}\"); } }",
     );
     assert!(r.contains("__phorj_range(5, 2, false)"), "{r}");
 }
@@ -5656,7 +5656,7 @@ fn m7_int_division_truncates_toward_zero() {
 #[test]
 fn m7_large_range_faults_identically() {
     agree_err(
-        "import Core.Output; #[Entry(kind: EntryKind.Cli)] function main()-> void { for (int i in 0..2000000000) { Output.printLine(\"{i}\"); } }",
+        "import Core.Output; #[Entry(kind: EntryKind.Cli)] function main()-> void { var xs = 0..2000000000; Output.printLine(\"{xs[0]}\"); }",
     );
     agree_err("import Core.Output; #[Entry(kind: EntryKind.Cli)] function main()-> void { var xs = 0..=2000000000; Output.printLine(\"{xs[0]}\"); }");
     // The exactly-at-cap boundary is also a fault (span >= MAX_RANGE_LEN), while a small range is fine.

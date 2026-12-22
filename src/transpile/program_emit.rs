@@ -37,7 +37,7 @@ fn main_entry_shape(program: &Program) -> (bool, bool) {
 /// flat mode, `"\Main\"` namespaced). A top-level entry is `{prefix}main(...)`; a class-static entry
 /// (Batch-1 D) is `{prefix}App::main(...)`. Empty string when the program has no entry (a library/web
 /// file) — the caller guards on that too. Composes [`main_entry_shape`]'s argv + exit-code decisions.
-fn main_bootstrap_stmt(program: &Program, ns_prefix: &str) -> String {
+fn main_bootstrap_stmt(t: &mut Transpiler, program: &Program, ns_prefix: &str) -> String {
     let Some((entry_class, entry_decl)) =
         crate::ast::entry_for(program, crate::ast::EntryRole::Cli)
     else {
@@ -56,7 +56,7 @@ fn main_bootstrap_stmt(program: &Program, ns_prefix: &str) -> String {
         format!("{callee}()")
     };
     if returns_int {
-        format!("exit({call});")
+        format!("exit({});", t.exit_code_php(call))
     } else {
         format!("{call};")
     }
@@ -90,6 +90,7 @@ impl Transpiler {
     }
 
     pub(super) fn emit_program(&mut self, program: &Program) -> Result<(), String> {
+        self.records_exit = Self::records_exit_code(program);
         // A mangled (`\`-bearing) top-level name means a multi-package project (M5 S2c): switch to
         // the brace-namespace form. A single-package program (every existing example) has no `\`
         // names and stays on the flat path — byte-identical to today's output.
@@ -165,7 +166,7 @@ impl Transpiler {
             if !rt_statics.is_empty() {
                 self.line("__phorj_init_statics();");
             }
-            let stmt = main_bootstrap_stmt(program, "");
+            let stmt = main_bootstrap_stmt(self, program, "");
             self.line(&stmt);
         }
         if self.split == split::SplitPass::Runtime && !rt_statics.is_empty() {
@@ -406,7 +407,7 @@ impl Transpiler {
         if self.split == split::SplitPass::Off
             && crate::ast::entry_for(program, crate::ast::EntryRole::Cli).is_some()
         {
-            let stmt = main_bootstrap_stmt(program, "\\Main\\");
+            let stmt = main_bootstrap_stmt(self, program, "\\Main\\");
             self.line(&stmt);
         }
         // DEC-320: helpers live in the shared runtime for a split build (see the flat path).

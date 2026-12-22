@@ -181,8 +181,9 @@ pub struct Interp<'c> {
     /// resolve, and a class name never leaf-captures a same-leaf native module.
     imports: HashMap<String, String>,
     out: String,
-    /// Open `Output.capture` calls: the live stdout drain (`crate::live_out`) waits while > 0.
-    capturing: u32,
+    /// One entry per open `Output.capture`, outermost first: the output buffer it set aside, so that
+    /// `out` holds only the captured text. The live stdout drain (`crate::live_out`) waits meanwhile.
+    capturing: Vec<String>,
     /// Logical call stack for runtime stack traces (error-handling slice 1). A frame is pushed at each
     /// `run_call` entry (function name + current line) and popped **only on success** — an error path
     /// skips the pop, so at the top-level catch the stack still holds every active frame to snapshot.
@@ -264,41 +265,17 @@ pub fn interpret_debug(
 /// The statics store of one run (see `Interp::statics`).
 pub(crate) type Statics = std::rc::Rc<std::cell::RefCell<HashMap<(String, String), Value>>>;
 
-/// Run and clear this thread's `Runtime.onShutdown` handlers (DEC-204, shape DEC-497).
-///
-/// A handler's own fault is REPORTED to stderr and does not become the program's exit status: the
-/// handler runs after `main`'s result is already decided, so letting it overwrite that result would
-/// mean a cleanup routine could silently turn a successful run into a failing one — and, worse, turn
-/// a *failing* one into a differently-failing one, losing the original diagnosis. Every handler runs
-/// even if an earlier one faulted, for the same reason `finally` blocks are not skipped by each
-/// other. `take_handlers` drains, so a handler that registers another does not loop. The one
-/// exception is `Runtime.exit(n)` inside a handler (SHUTDOWN-HANDLER-EXIT-LEAKS): PHP's `exit()` in a
-/// `register_shutdown_function` callback (DEC-238, DEC-497), so no later handler runs and `n`, returned
-/// here, becomes the exit code.
-fn run_shutdown_handlers(interp: &mut Interp) -> Option<i64> {
-    crate::shutdown::take_handlers()
-        .into_iter()
-        .find_map(|h| run_shutdown_handler(interp, h))
-}
-
-/// Run ONE shutdown handler, reporting its fault to stderr (see [`run_shutdown_handlers`]). The
-/// cooperative driver runs each handler as its own task through this, so a handler that blocks
-/// cannot keep the next one from running. `Some(n)` when the handler called `Runtime.exit(n)`.
-fn run_shutdown_handler(interp: &mut Interp, h: Value) -> Option<i64> {
-    if let Value::Closure(cd) = h {
-        if let Err(sig) = interp.call_closure(cd, vec![]) {
-            let what = match sig {
-                Signal::Runtime(e) => match crate::chunk::exit_sentinel_code(&e.message) {
-                    Some(code) => return Some(code),
-                    None => e.message,
-                },
-                Signal::Throw(v) => format!("uncaught exception `{}`", throw_what(&v)),
-                _ => "control escaped a shutdown handler".to_string(),
-            };
-            eprintln!("phg: a Runtime.onShutdown handler faulted ({what}); continuing shutdown");
-        }
+/// Run ONE `Runtime.onShutdown` handler (DEC-204, shape DEC-497). `Err` is its fault, or the
+/// `Runtime.exit(n)` sentinel; [`crate::shutdown::run_handlers`], the one rule every engine shares,
+/// says what either does.
+fn run_shutdown_handler(interp: &mut Interp, h: Value) -> Result<(), String> {
+    let Value::Closure(cd) = h else { return Ok(()) };
+    match interp.call_closure(cd, vec![]) {
+        Ok(_) | Err(Signal::Return(_)) => Ok(()),
+        Err(Signal::Runtime(e)) => Err(e.message),
+        Err(Signal::Throw(v)) => Err(format!("uncaught exception `{}`", throw_what(&v))),
+        Err(Signal::Break | Signal::Continue) => Err("internal error: loop control escaped".into()),
     }
-    None
 }
 
 fn run_program_main(
@@ -328,7 +305,7 @@ fn run_program_main(
         parent_mro: std::collections::BTreeMap::new(),
         imports: HashMap::new(),
         out: String::new(),
-        capturing: 0,
+        capturing: Vec::new(),
         trace_stack: Vec::new(),
         depth: 0,
         pending_throw: None,
@@ -338,20 +315,6 @@ fn run_program_main(
         debug,
     };
     interp.collect(program);
-    // Feature B-static: runtime static initializers run once, before `main`. A fault here surfaces
-    // like any runtime fault (with the frames captured so far).
-    if let Err(sig) = interp.eval_static_inits(program) {
-        let diag = match sig {
-            Signal::Runtime(e) => e.with_frames(interp.snapshot_frames()),
-            Signal::Throw(v) => {
-                Diagnostic::runtime(format!("uncaught exception `{}`", throw_what(&v)))
-                    .with_frames(interp.snapshot_frames())
-            }
-            _ => Diagnostic::runtime("internal error: control escaped a static initializer"),
-        };
-        // DEC-530: a static initializer may have printed before it faulted.
-        return Err(crate::diagnostic::Fault::boxed(diag, interp.out));
-    }
     // Batch-1 D: the entry is a top-level `function main` OR a class-static `main` method — the shared
     // `ast::entry_for` picks the one for this ROLE (`E-DUPLICATE-ENTRY-KIND`: ≤1 entry per kind).
     let (entry_class, main) = match crate::ast::entry_for(program, crate::ast::EntryRole::Cli) {
@@ -376,15 +339,20 @@ fn run_program_main(
         Some(c) => format!("{c}::{}", main.name),
         None => main.name.clone(),
     };
-    let outcome = interp.run_call(
-        &call_name,
-        &names,
-        &main.body,
-        args,
-        None,
-        None,
-        attrs_unchecked(&main.attrs),
-    );
+    // Feature B-static: runtime static initializers run once, before `main`. One that faults or exits
+    // ends the program as `main` would: same report, same shutdown handlers (DEC-204).
+    let outcome = match interp.eval_static_inits(program, &call_name) {
+        Ok(()) => interp.run_call(
+            &call_name,
+            &names,
+            &main.body,
+            args,
+            None,
+            None,
+            attrs_unchecked(&main.attrs),
+        ),
+        Err(sig) => Err(sig),
+    };
     let result = match outcome {
         // `run_call` converts `main`'s `return n` into `Ok(Value::Int(n))` (and a fall-off-the-end
         // `void` `main` into `Ok(Value::Unit)`); `exit_code_of` maps both to the exit status.
@@ -421,10 +389,10 @@ fn run_program_main(
     // `Runtime.exit(n)` makes `n` the exit code (SHUTDOWN-HANDLER-EXIT-LEAKS).
     // DEC-530: on a fault the stdout written so far (the shutdown handlers' included) goes back
     // with the error, so the CLI can print it first, as PHP does.
-    match (result, run_shutdown_handlers(&mut interp)) {
-        (Ok(_), Some(code)) => Ok((interp.out, code)),
-        (Ok(code), None) => Ok((interp.out, code)),
-        (Err(diag), exit) => Err(crate::diagnostic::Fault::new(diag, interp.out, exit)),
+    let ended = crate::shutdown::run_handlers(|h| run_shutdown_handler(&mut interp, h));
+    match result {
+        Ok(code) => Ok((interp.out, ended.exit_code(code))),
+        Err(diag) => Err(crate::diagnostic::Fault::new(diag, interp.out, ended.exit)),
     }
 }
 
@@ -468,6 +436,7 @@ use helpers::*;
 mod construct;
 mod expr;
 mod expr_leaves;
+mod for_loop;
 mod stmt;
 mod variants;
 

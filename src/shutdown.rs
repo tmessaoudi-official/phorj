@@ -134,11 +134,58 @@ pub fn register(handler: crate::value::Value) {
 
 /// Drain the handlers, returning them in registration order. Draining (rather than borrowing) is what
 /// makes running them re-entrancy-safe: a handler that itself calls `Runtime.onShutdown` appends to a
-/// now-empty list instead of mutating the vector being iterated, and a second drain runs nothing —
-/// so `Runtime.exit` inside a handler cannot re-run the whole set.
+/// now-empty list instead of mutating the vector being iterated; [`run_handlers`] drains again.
 #[must_use]
 pub fn take_handlers() -> Vec<crate::value::Value> {
     HANDLERS.with(|h| std::mem::take(&mut *h.borrow_mut()))
+}
+
+/// How the shutdown handlers ended, and so what they do to the program's exit code (DEC-850).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Ended {
+    /// The code a handler chose with `Runtime.exit(n)`: PHP's `exit()` in a shutdown function
+    /// (DEC-238, DEC-497). No later handler ran.
+    pub exit: Option<i64>,
+    /// A handler faulted (reported to stderr; the rest still ran).
+    pub faulted: bool,
+}
+
+impl Ended {
+    /// The process exit code of a program that ended with `code` before its handlers ran: a handler's
+    /// own exit wins, a faulting handler turns a success into 1, and a program that already failed
+    /// keeps its code.
+    #[must_use]
+    pub fn exit_code(&self, code: i64) -> i64 {
+        match self.exit {
+            Some(n) => n,
+            None if self.faulted && code == 0 => 1,
+            None => code,
+        }
+    }
+}
+
+/// Run every handler through `run`, in registration order; one a handler registers runs after those
+/// already waiting, as PHP does (DEC-850). A fault (`Err`) is reported and the rest still run, for the
+/// reason one `finally` block does not skip another; the exit sentinel ends the shutdown. Every
+/// engine drives its handlers through this, so the order and the exit code are one rule.
+pub fn run_handlers(mut run: impl FnMut(crate::value::Value) -> Result<(), String>) -> Ended {
+    let mut ended = Ended::default();
+    loop {
+        let batch = take_handlers();
+        if batch.is_empty() {
+            return ended;
+        }
+        for handler in batch {
+            let Err(msg) = run(handler) else { continue };
+            ended.exit = crate::chunk::exit_sentinel_code(&msg);
+            if ended.exit.is_some() {
+                let _never_run = take_handlers();
+                return ended;
+            }
+            ended.faulted = true;
+            eprintln!("phg: a Runtime.onShutdown handler faulted ({msg}); continuing shutdown");
+        }
+    }
 }
 
 /// Test-only: clear the flag so one case's signal cannot leak into the next.

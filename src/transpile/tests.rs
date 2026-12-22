@@ -2,7 +2,7 @@ use super::emit;
 use crate::parser::Parser;
 use crate::tokenizer::lex;
 
-fn php(src: &str) -> String {
+pub(super) fn php(src: &str) -> String {
     let tokens = lex(src).expect("lex");
     let prog = Parser::new(tokens).parse_program().expect("parse");
     emit(&prog, &crate::checker::Reified::default()).expect("emit")
@@ -214,19 +214,6 @@ fn indexing_emits_php_subscript() {
         write.contains("$xs[1] = 9"),
         "assignment target stays bare: {write}"
     );
-}
-
-#[test]
-fn ranges_emit_php_range() {
-    // Ranges route through `__phorj_range` (QW-13): the helper yields `[]` for an empty/reversed
-    // range, where PHP's bare `range()` would descend. The `inclusive` flag is the third arg.
-    let out = php(r#"import Core.Output;
-function main() -> void { for (int i in 0..3) { Output.printLine("{i}"); } }"#);
-    assert!(out.contains("__phorj_range(0, 3, false)"), "{out}");
-    assert!(out.contains("function __phorj_range"), "{out}");
-    let inc = php(r#"import Core.Output;
-function main() -> void { for (int i in 1..=3) { Output.printLine("{i}"); } }"#);
-    assert!(inc.contains("__phorj_range(1, 3, true)"), "{inc}");
 }
 
 #[test]

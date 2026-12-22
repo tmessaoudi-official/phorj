@@ -482,7 +482,7 @@ impl<'c> Interp<'c> {
                             Some(v) => return Ok(v),
                             None => match self.coop_suspend {
                                 Some(s) => {
-                                    let frag = std::mem::take(&mut self.out);
+                                    let frag = self.take_fragment();
                                     s.suspend(crate::green::sched::Trap::Recv(*id), frag);
                                 }
                                 None => return rt(faults::FAULT_CHANNEL_EMPTY.to_string()),
@@ -503,7 +503,7 @@ impl<'c> Interp<'c> {
                             Some(v) => return Ok(v),
                             None => match self.coop_suspend {
                                 Some(s) => {
-                                    let frag = std::mem::take(&mut self.out);
+                                    let frag = self.take_fragment();
                                     s.suspend(crate::green::sched::Trap::Join(*id), frag);
                                 }
                                 None => return rt(faults::FAULT_JOIN_INCOMPLETE.to_string()),

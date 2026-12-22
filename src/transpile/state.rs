@@ -46,6 +46,7 @@ impl Transpiler {
             method_echo_param: HashMap::new(),
             imports: HashMap::new(),
             gates: HelperGates::default(),
+            records_exit: false,
             namespaced: false,
             attr_classes: Vec::new(),
             class_implements: std::collections::BTreeMap::new(),

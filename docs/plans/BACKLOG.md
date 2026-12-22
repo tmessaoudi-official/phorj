@@ -79,7 +79,7 @@ PENDING register row.)
 | Q-1001-1 | PCRE against the Rust regex engine on Unicode classes | same file |
 | An `if` expression with a `T` branch and a `null` branch under a declared `T?` | refused today | same file (known issues) |
 | A function-typed field cannot be called (`(this.f)(x)`) | relates to DEC-222 | same file (known issues) |
-| V50, K6, AE-14 | a pseudo-type question; whether a fault runs `finally` (queue row R9-K6); the call-depth bound against PHP (queue row R9-AE-14) | `docs/archive/plans/2026-11-14-ground-prep.plan.md` |
+| V50, K6, AE-14 | a pseudo-type question; whether a fault runs `finally` (it does: DEC-762, built 2026-12-21); the call-depth bound against PHP (queue row R9-AE-14) | `docs/archive/plans/2026-11-14-ground-prep.plan.md` |
 | Q1 (a, c), Q6, Q7, Q9, Q13, Q14 | configuration, Postgres TLS, XAdES, streaming bodies, the naming of DEC-403 | `docs/archive/plans/product-driven-gap-programme.plan.md` |
 | T12 | what a bare PHP `array` lifts to | `docs/archive/plans/2026-09-27-twes-in-forcing-function.plan.md` |
 | ARM-JOIN-NARROW | a narrowing rule built without a ruling | `docs/archive/plans/2026-12-06-generic-operand-checked-arith.plan.md` |

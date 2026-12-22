@@ -333,7 +333,7 @@ impl<'a> Vm<'a> {
                 // finished task and store the result by id. (The cooperative cutover will instead
                 // defer the call as a scheduler task rather than running it here.)
                 let result = self.pop();
-                let id = self.coop.borrow_mut().sched.spawn();
+                let id = self.coop.borrow_mut().sched.spawn_finished();
                 self.coop.borrow_mut().results.insert(id, result);
                 self.stack.push(Value::Task(id));
             }
@@ -349,7 +349,7 @@ impl<'a> Vm<'a> {
                     return Ok(Flow::Next);
                 }
                 let result = self.call_function_value(func_idx, args)?;
-                let id = self.coop.borrow_mut().sched.spawn();
+                let id = self.coop.borrow_mut().sched.spawn_finished();
                 self.coop.borrow_mut().results.insert(id, result);
                 self.stack.push(Value::Task(id));
             }
@@ -395,7 +395,7 @@ impl<'a> Vm<'a> {
                         }
                         None => match self.coop_suspend {
                             Some(s) => {
-                                let frag = std::mem::take(&mut self.out);
+                                let frag = self.take_fragment();
                                 s.suspend(crate::green::sched::Trap::Recv(id), frag);
                             }
                             None => return Err(faults::FAULT_CHANNEL_EMPTY.to_string()),
@@ -416,7 +416,7 @@ impl<'a> Vm<'a> {
                         }
                         None => match self.coop_suspend {
                             Some(s) => {
-                                let frag = std::mem::take(&mut self.out);
+                                let frag = self.take_fragment();
                                 s.suspend(crate::green::sched::Trap::Join(id), frag);
                             }
                             None => return Err(faults::FAULT_JOIN_INCOMPLETE.to_string()),
@@ -1025,8 +1025,7 @@ impl<'a> Vm<'a> {
             // propagates up to the outer loop, which unwinds to the `try` around the native call.
             Op::Throw => {
                 let v = self.pop();
-                self.pending_throw = Some(v);
-                return Err(crate::chunk::THROW_SENTINEL.to_string());
+                return Err(self.raise(v));
             }
         }
         Ok(Flow::Next)

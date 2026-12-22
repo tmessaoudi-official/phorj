@@ -193,52 +193,7 @@ impl Transpiler {
                 iter,
                 body,
                 ..
-            } => {
-                let it = self.emit_expr(iter)?;
-                self.push_scope();
-                if let Some((vty, vname)) = val {
-                    // B1 two-binding Map form → PHP `foreach ($map as $k => $v)`.
-                    self.line(&format!("foreach ({it} as ${name} => ${vname}) {{"));
-                    self.indent += 1;
-                    // R9-AE-7: PHP stores an integer-like string key as an int; give it back as
-                    // the `string` the binding is typed with.
-                    if matches!(kind_of_type(ty), OpKind::Str) {
-                        self.line(&format!("${name} = (string) ${name};"));
-                    }
-                    self.declare(name);
-                    self.declare_kind(name, kind_of_type(ty));
-                    self.declare(vname);
-                    self.declare_kind(vname, kind_of_type(vty));
-                } else {
-                    // A `string` iterates its codepoints, as the backends' `char` walk does. PHP
-                    // `foreach` over a raw string is invalid, so the string goes through an inline
-                    // generator that reads one UTF-8 sequence at a time from the bytes: `str_split`
-                    // walked bytes, and any split holds the whole text in an array. Its own closure
-                    // scope keeps its locals apart from the loop body's. A List/Set transpiles to a
-                    // PHP array `foreach` directly.
-                    let src = if matches!(self.operand_kind(iter), OpKind::Str) {
-                        format!(
-                            "(static function ($s) {{ $n = strlen($s); for ($i = 0; $i < $n; $i += $l) {{ \
-                             $o = ord($s[$i]); $l = $o < 0x80 ? 1 : ($o < 0xE0 ? 2 : ($o < 0xF0 ? 3 : 4)); \
-                             yield substr($s, $i, $l); }} }})({it})"
-                        )
-                    } else {
-                        it
-                    };
-                    self.line(&format!("foreach ({src} as ${name}) {{"));
-                    self.indent += 1;
-                    self.declare(name);
-                    // T6: the loop variable's element type drives operand specialization in the body
-                    // (`for (int i in 0..n) { … i / 2 … }` → native `intdiv`).
-                    self.declare_kind(name, kind_of_type(ty));
-                }
-                for st in body {
-                    self.emit_stmt(st)?;
-                }
-                self.pop_scope();
-                self.indent -= 1;
-                self.line("}");
-            }
+            } => self.emit_for(ty, name, val.as_ref(), iter, body)?,
             Stmt::While {
                 cond,
                 body,

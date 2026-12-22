@@ -243,6 +243,10 @@ impl Transpiler {
         if nat.module == "Core.String" && nat.name == "wordWrap" {
             self.gates.uses_wordwrap = true;
         }
+        // `Runtime.onShutdown` erases to the gated `__phorj_on_shutdown` queue (DEC-850).
+        if nat.module == "Core.Runtime" && nat.name == "onShutdown" {
+            self.gates.uses_on_shutdown = true;
+        }
         // `Time.sleep` erases to the gated `__phorj_sleep` helper (DEC-487).
         if nat.module == "Core.Time" && nat.name == "sleep" {
             self.gates.uses_sleep = true;

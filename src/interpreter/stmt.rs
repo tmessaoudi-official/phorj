@@ -179,38 +179,7 @@ impl<'c> Interp<'c> {
                 iter,
                 body,
                 ..
-            } => {
-                // B1 iteration protocol: normalize the source (`List`/`Set`/`string`/`Map`) to its
-                // element sequence via the shared `value::iter_elements` kernel (byte-identical order
-                // to the VM's `Op::IterElems`). A `Map` yields `[key, value]` 2-lists.
-                let iterable = self.eval(iter)?;
-                let items = match crate::value::iter_elements(&iterable) {
-                    Ok(v) => v,
-                    Err(e) => return rt(e),
-                };
-                for item in items.iter() {
-                    self.frame.push_scope();
-                    match val {
-                        // Two-binding Map form: `item` is a `[key, value]` list — unpack both.
-                        Some((_, vname)) => {
-                            if let Value::List(pair) = item {
-                                self.frame.declare(name, pair[0].clone());
-                                self.frame.declare(vname, pair[1].clone());
-                            }
-                        }
-                        None => self.frame.declare(name, item.clone()),
-                    }
-                    let r = self.exec_stmts(body);
-                    self.frame.pop_scope();
-                    match r {
-                        Ok(()) => {}
-                        Err(Signal::Break) => break,
-                        Err(Signal::Continue) => continue,
-                        Err(other) => return Err(other),
-                    }
-                }
-                Ok(())
-            }
+            } => self.exec_for(name, val.as_ref().map(|(_, n)| n.as_str()), iter, body),
             Stmt::While {
                 cond,
                 body,
@@ -261,9 +230,12 @@ impl<'c> Interp<'c> {
                 finally_block,
                 ..
             } => {
+                let live = self.trace_stack.len();
                 let outcome = match self.exec_scoped(body) {
                     Err(Signal::Throw(v)) => match self.match_catch(catches, &v) {
                         Some(clause) => {
+                            // The throw ends here: the frames it left are gone.
+                            self.trace_stack.truncate(live);
                             self.frame.push_scope();
                             self.frame.declare(&clause.name, v);
                             let r = self.exec_stmts(&clause.body);
@@ -284,21 +256,37 @@ impl<'c> Interp<'c> {
                     }
                 }
                 if let Some(fb) = finally_block {
-                    // A fault's or an uncaught throw's line and trace are read from the live
-                    // trace stack when it is reported, and the `finally` moves it: keep the
-                    // frames it left (TREEWALK-FAULT-LINE-AFTER-FINALLY).
-                    let at_fault = matches!(outcome, Err(Signal::Runtime(_) | Signal::Throw(_)))
-                        .then(|| self.trace_stack.clone());
                     // A `finally` that itself diverges (return/throw/break/continue/fault) overrides
                     // the body/catch outcome; a normal `finally` lets `outcome` propagate.
-                    self.exec_scoped(fb)?;
-                    if let Some(frames) = at_fault {
-                        self.trace_stack = frames;
+                    if matches!(outcome, Err(Signal::Runtime(_) | Signal::Throw(_))) {
+                        self.exec_finally_over_fault(fb, live)?;
+                    } else {
+                        self.exec_scoped(fb)?;
                     }
                 }
                 outcome
             }
         }
+    }
+
+    /// Run a `finally` while a fault or an uncaught throw is on its way out. Its line and trace are
+    /// read from the trace stack when it is reported, so the frames it left stay, and the `finally`
+    /// runs in a copy of its own function's frame on top of them (TREEWALK-FAULT-LINE-AFTER-FINALLY):
+    /// one frame per level, never the whole stack. `live` is the stack's length at the `try`. When
+    /// the `finally` diverges, its outcome replaces the fault's and the frames below go away.
+    fn exec_finally_over_fault(&mut self, fb: &[Stmt], live: usize) -> R<()> {
+        let left = self.trace_stack.len();
+        let own = live.saturating_sub(1);
+        if live > 0 {
+            self.trace_stack.push(self.trace_stack[own].clone());
+        }
+        let r = self.exec_scoped(fb);
+        if r.is_ok() {
+            self.trace_stack.truncate(left);
+        } else {
+            self.trace_stack.drain(own..left);
+        }
+        r
     }
 
     /// Find the first `catch` clause matching a thrown value `v` (M-faults 2b): a clause whose type

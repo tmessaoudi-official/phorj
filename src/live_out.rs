@@ -9,7 +9,7 @@
 //! The drain is off unless [`enable`] was called (only the run and embedded-binary entry points
 //! call it: serve, test, benchmark, the LSP and the playground keep the whole buffer), and it is
 //! held while the buffer is not the program's stdout: inside `Output.capture` (the backend's
-//! `capturing` counter) and in a cooperative green task, whose fragments the scheduler merges.
+//! `capturing` stack) and in a cooperative green task, whose fragments the scheduler merges.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -34,17 +34,40 @@ pub(crate) fn before_native(idx: usize, held: bool, out: &mut String) {
     }
 }
 
-/// After a native ran: write out every finished line.
-pub(crate) fn after_native(held: bool, out: &mut String) {
-    if held || out.is_empty() || !LIVE.load(Ordering::Relaxed) {
+/// After a native ran: write out every finished line. `from` is the buffer's length before the
+/// native appended to it: only the new bytes are searched, so a long unfinished line is not read
+/// again on every call.
+pub(crate) fn after_native(held: bool, out: &mut String, from: usize) {
+    if held || out.len() == from || !LIVE.load(Ordering::Relaxed) {
         return;
     }
-    if let Some(end) = out.rfind('\n') {
-        drain(out, end + 1);
+    if let Some(end) = last_finished_line(out, from) {
+        drain(out, end);
     }
+}
+
+/// Where the last line finished by the bytes after `from` ends, if one was.
+fn last_finished_line(out: &str, from: usize) -> Option<usize> {
+    out[from..].rfind('\n').map(|i| from + i + 1)
 }
 
 fn drain(out: &mut String, n: usize) {
     crate::cli::write_stdout(&out[..n]);
     out.drain(..n);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::last_finished_line;
+
+    /// PRINT-NO-NEWLINE-QUADRATIC: a call that finishes no line reads its own bytes only. Searching the
+    /// whole buffer again would find the newline before `from` here, and in a long unfinished line it
+    /// would read everything printed so far on every call.
+    #[test]
+    fn only_the_new_bytes_are_searched() {
+        assert_eq!(last_finished_line("a\nbc", 3), None);
+        assert_eq!(last_finished_line("abc", 0), None);
+        assert_eq!(last_finished_line("ab\nc\nd", 2), Some(5));
+        assert_eq!(last_finished_line("ab\n", 0), Some(3));
+    }
 }

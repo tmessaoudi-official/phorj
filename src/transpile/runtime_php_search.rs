@@ -40,6 +40,10 @@ impl Transpiler {
             return php;
         }
         let kinds = match (nat.module, nat.name) {
+            ("Core.Runtime", "exit") => {
+                let code = argv.first().map_or("0", String::as_str);
+                return format!("exit({})", self.exit_code_php(format!("(int) {code}")));
+            }
             ("Core.List", "contains" | "indexOf" | "lastIndexOf") => {
                 vec![
                     self.held_kind(args.first(), false),
