@@ -106,11 +106,27 @@ impl Transpiler {
             self.line("function __phorj_json_decode($s) {");
             self.indent += 1;
             self.line("$d = json_decode($s);");
-            self.line("if (json_last_error() !== JSON_ERROR_NONE) { return null; }");
-            self.line("return __phorj_json_build($d);");
+            // An object key starting with NUL is not a valid PHP property name, so `json_decode` into
+            // objects refuses the whole document. Then every key is prefixed with one letter (a string
+            // token followed by `:`; outside strings valid JSON holds no quote, so the scan stays aligned),
+            // the text is decoded again, and the build strips the letter back off. Adding a letter inside a
+            // string never makes an invalid document valid.
+            self.line("$strip = 0;");
+            self.line("if (json_last_error() === JSON_ERROR_INVALID_PROPERTY_NAME) {");
+            self.indent += 1;
+            self.line(
+                "$t = preg_replace_callback('/\"(?:[^\"\\\\\\\\]|\\\\\\\\.)*+\"(?=[ \\t\\n\\r]*:)/s', function ($m) { return '\"k' . substr($m[0], 1); }, $s);",
+            );
+            self.line("if (!is_string($t)) { return null; }");
+            self.line("$d = json_decode($t);");
+            self.line("$strip = 1;");
             self.indent -= 1;
             self.line("}");
-            self.line("function __phorj_json_build($d) {");
+            self.line("if (json_last_error() !== JSON_ERROR_NONE) { return null; }");
+            self.line("return __phorj_json_build($d, $strip);");
+            self.indent -= 1;
+            self.line("}");
+            self.line("function __phorj_json_build($d, $strip = 0) {");
             self.indent += 1;
             self.line(&format!(
                 "if (is_null($d)) {{ return new {jp}Json_Null(); }}"
@@ -130,13 +146,13 @@ impl Transpiler {
             self.line("if (is_array($d)) {");
             self.indent += 1;
             self.line("$items = [];");
-            self.line("foreach ($d as $x) { $items[] = __phorj_json_build($x); }");
+            self.line("foreach ($d as $x) { $items[] = __phorj_json_build($x, $strip); }");
             self.line(&format!("return new {jp}Json_Array($items);"));
             self.indent -= 1;
             self.line("}");
             self.line("$entries = [];");
             self.line(
-                "foreach (get_object_vars($d) as $k => $v) { $entries[(string)$k] = __phorj_json_build($v); }",
+                "foreach (get_object_vars($d) as $k => $v) { $entries[substr((string)$k, $strip)] = __phorj_json_build($v, $strip); }",
             );
             self.line(&format!("return new {jp}Json_Object($entries);"));
             self.indent -= 1;
@@ -153,9 +169,9 @@ impl Transpiler {
             self.indent += 1;
             self.line("$t = trim($line, \" \\t\\n\\r\\0\\x0B\");");
             self.line("if ($t === \"\") { continue; }");
-            self.line("$d = json_decode($t);");
-            self.line("if (json_last_error() !== JSON_ERROR_NONE) { return null; }");
-            self.line("$out[] = __phorj_json_build($d);");
+            self.line("$j = __phorj_json_decode($t);");
+            self.line("if ($j === null) { return null; }");
+            self.line("$out[] = $j;");
             self.indent -= 1;
             self.line("}");
             self.line("return $out;");

@@ -72,6 +72,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - Security (non-default `http-client`): a URL or a redirect location holding a control character, a space or DEL
   is refused (`InvalidUrlError`) instead of being written into the request line, where it could add a header.
   Defect HTTP-CLIENT-REQUEST-LINE closed.
+- On PHP, `Json.parse` and `Json.parseLines` parse a document whose object key starts with a NUL character, as the
+  native legs do; they returned None. Defect JSON-NUL-KEY-PHP-NULL closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.
