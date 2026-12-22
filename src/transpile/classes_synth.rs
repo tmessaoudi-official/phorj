@@ -136,6 +136,7 @@ impl Transpiler {
         self.emit_composed_use(c, &clauses);
         let prev_aliases = self.parent_aliases.replace(parent_aliases);
         let (promoted_names, is_error) = self.class_field_context(c);
+        self.emit_trait_dropped_fields(c, program)?;
         self.emit_class_members(c, &promoted_names, is_error, false)?;
         self.emit_hook_delegates(c, program, false, true)?;
         // M-RT S6c.2b: a multi-parent class with no own constructor gets a synthesized orchestrating

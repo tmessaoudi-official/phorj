@@ -13611,6 +13611,42 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "set:u\nhooked z\n",
             "mic_trait_field_hooked_on_one_chain_plain_on_another",
         ),
+        (
+            "trait U { mutable string name = \"u\"; } open class P { use U; } class Dog extends P { string name { get => \"h\"; set(string v) { Output.printLine(\"set:{v}\"); } } } ",
+            "Output.printLine(new Dog().name);",
+            "set:u\nh\n",
+            "trait_field_hooked_through_a_plain_extends",
+        ),
+        (
+            "trait U { constructor(public mutable string name) {} } open class P { use U; } class Dog extends P { string name { get => \"g\"; } } ",
+            "Output.printLine(new Dog(\"m\").name);",
+            "g\n",
+            "promoted_trait_field_hooked_through_a_plain_extends",
+        ),
+        (
+            "trait U { mutable string name = \"u\"; } class Dog { use U; string name { get => \"g\"; } } ",
+            "Output.printLine(new Dog().name);",
+            "g\n",
+            "trait_field_under_its_users_get_only_hook",
+        ),
+        (
+            "trait U { mutable string name = \"u\"; } open class Animal { use U; string name { get => \"g\"; } } open class B {} class M extends Animal, B {} ",
+            "Output.printLine(new M().name);",
+            "g\n",
+            "mic_decomposed_get_only_hook_over_its_trait_field",
+        ),
+        (
+            "trait U { mutable string name = \"u\"; } open class Animal { use U; } open class Dog extends Animal { string name { get => \"g\"; } } open class B {} class M extends Dog, B {} ",
+            "Output.printLine(new M().name);",
+            "g\n",
+            "mic_get_only_hook_over_ancestor_trait_field",
+        ),
+        (
+            "trait U { mutable string name = \"u\"; } open class Animal { use U; } open class Dog extends Animal { string name { get => \"h\"; set(string v) { Output.printLine(\"set:{v}\"); } } } open class B {} class M extends Animal, B { use U; } class N extends Dog, B {} ",
+            "M m = new M(); m.name = \"z\"; Output.printLine(\"{m.name} {new N().name}\");",
+            "set:u\nz h\n",
+            "mic_composer_names_the_trait_its_parent_also_reaches",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(

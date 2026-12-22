@@ -68,21 +68,39 @@ impl Transpiler {
     fn seed_trait_dropped_fields(&mut self, program: &Program, classes: &[&ClassDecl]) {
         for it in &program.items {
             let Item::Trait(t) = it else { continue };
+            // The hook and the trait meet in one PHP composition only when the hooking class names
+            // the trait itself, or composes a decomposed ancestor's `T<…>` that names it; a plain
+            // `extends` reaches it by PHP inheritance, where a hook may override a plain property.
+            let names = |x: &ClassDecl| traits_reached(program, &x.uses).contains(&t.name);
+            let meets = |d: &ClassDecl| {
+                names(d)
+                    || (self.decomposed.contains(&d.name) || d.extends.len() >= 2)
+                        && ancestors(program, d).iter().any(|a| {
+                            self.decomposed.contains(a)
+                                && find_class(program, a).is_some_and(&names)
+                        })
+            };
             let fields: Vec<(String, Type)> = trait_fields(t)
                 .into_iter()
-                .filter(|(f, _)| {
-                    classes.iter().any(|d| {
-                        own_hook(program, d, f)
-                            && std::iter::once(d.name.clone())
-                                .chain(ancestors(program, d))
-                                .filter_map(|n| find_class(program, &n))
-                                .any(|x| traits_reached(program, &x.uses).contains(&t.name))
-                    })
-                })
+                .filter(|(f, _)| classes.iter().any(|d| own_hook(program, d, f) && meets(d)))
                 .collect();
             if fields.is_empty() {
                 continue;
             }
+            let mut backed: Vec<(String, String)> = Vec::new();
+            for d in classes.iter().filter(|d| meets(d)) {
+                for m in &d.members {
+                    if let ClassMember::Hook {
+                        name, set: None, ..
+                    } = m
+                    {
+                        if fields.iter().any(|(f, _)| f == name) {
+                            backed.extend([(d.name.clone(), name.clone())]);
+                        }
+                    }
+                }
+            }
+            self.composition.backed_hooks.extend(backed);
             for a in classes.iter().filter(|a| self.decomposed.contains(&a.name)) {
                 if traits_reached(program, &a.uses).contains(&t.name) {
                     let entry = self
@@ -92,7 +110,7 @@ impl Transpiler {
                         .or_default();
                     for fld in &fields {
                         if !entry.iter().any(|(n, _)| n == &fld.0) {
-                            entry.push(fld.clone());
+                            entry.extend([fld.clone()]);
                         }
                     }
                 }
@@ -114,7 +132,11 @@ impl Transpiler {
                 continue;
             };
             for (f, ty) in fs {
-                if own_hook(program, c, &f) || !done.insert(f.clone()) {
+                // A multi-parent class reaching the field through a parent's `T<…>` too declares it
+                // there (`emit_hooked_over_fields`); declaring it twice is a PHP redeclare fatal.
+                let via_parent =
+                    c.extends.len() >= 2 && self.reaches_hooked_over(c, program, false, &f);
+                if own_hook(program, c, &f) || via_parent || !done.insert(f.clone()) {
                     continue;
                 }
                 let pty = self.emit_type(&ty);

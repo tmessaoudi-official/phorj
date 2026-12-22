@@ -225,6 +225,14 @@ fn a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it() {
         "{out}"
     );
     assert!(out.contains("public string $name {"), "{out}");
+    // A multi-parent class that names the trait itself declares the field (else a dynamic property).
+    let multi = "package Main; trait U { mutable string name = \"u\"; } open class A {} open class B {} \
+        class M extends A, B { use U; } class Dog { use U; string name { get => \"h\"; set(string v) { } } }";
+    let out = php(multi);
+    assert!(
+        out.contains("use TA, TB, U;\n    public string $name;"),
+        "{out}"
+    );
     // A promoted trait parameter cannot leave the trait: refused.
     let promoted = "package Main; trait U { constructor(public mutable string name) {} } \
         class Dog { use U; string name { get => \"h\"; } }";

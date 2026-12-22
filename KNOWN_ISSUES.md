@@ -4502,11 +4502,14 @@ stays backed too (`mic_trait_hook_over_ancestor_field`, `mic_inline_get_only_hoo
 `class M extends Dog, B`, ran on the native legs and stopped PHP 8.6 and 8.5 at composition. Wider than its name: with
 no multiple inheritance, `class Dog { use U; string name { … } }` stopped PHP the same way. FIXED: the field leaves the
 PHP trait `U`; a decomposed class composing `U` passes it to its composers, and every other class whose `use` list names
-`U` declares it (plain, or hooked where it hooks it). PENDING DEC-815 (ratify the lowering). Regressions: the
+`U` declares it (plain, or hooked where it hooks it; a get-only hook stays backed). The field leaves the trait only
+where the hook and the trait meet in one PHP composition: through a plain `extends`, PHP inheritance already lets the
+hook override the plain property, and the trait is unchanged. PENDING DEC-815 (ratify the lowering). Regressions: the
 `mic_hook_over_trait_field_of_ancestor`, `trait_field_hooked_by_its_user_beside_plain_users`,
 `mic_decomposed_class_hooks_its_trait_field` and `mic_trait_field_hooked_on_one_chain_plain_on_another` cases, and
 `a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it`. Left out: a trait's promoted constructor parameter
-hooked the same way is refused at transpile (TRAIT-PROMOTED-HOOK, DEC-815); a multi-parent class reaching the field
+hooked inside one composition is refused at transpile (TRAIT-PROMOTED-HOOK, fixable without a ruling); the reverse
+twin, a class's plain field against its trait's hook, is TRAIT-HOOK-OVER-CLASS-FIELD (open); a multi-parent class reaching the field
 hooked on one parent and plain through the trait on another is refused as the DEC-814 shape.
 
 ## DUMP-READS-HOOK — `Debug.dump` reads property hooks on PHP only (found 2026-12-21)
