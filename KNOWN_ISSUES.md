@@ -3046,6 +3046,10 @@ Checked exceptions — `throws`/`throw`/`try`/`catch`/`finally` and `?`-throws �
   subtype is catchable. This is intentional — panics signal bugs, not recoverable conditions. The
   transpiled PHP agrees since 2026-12-20: every fault twin throws `\Error` (`\ArithmeticError` for an
   overflow), which the `catch (\Exception $e)` a Phorj `catch (Error e)` becomes does not see.
+  One gap stays, in transpile-only programs (native legs refuse a foreign program, `E-FOREIGN-RUNTIME`):
+  a foreign `declare class` named after a PHP `\Error`-family class is caught by its global PHP name,
+  so a `catch` of it on the PHP leg catches the fault twins too. Whether to reject those names is open
+  (FOREIGN-CATCH-SEES-FAULT-TWINS, P2 in `docs/plans/SLICE-STATE.md`).
 - **Multi-type catch is supported** — both multiple sequential `catch (X e) catch (Y e)` clauses and a
   union `catch (A | B e)`. A clause shadowed by an earlier (broader/equal) one is `W-CATCH-UNREACHABLE`
   (a non-fatal lint, like the dead-code lints).
