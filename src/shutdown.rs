@@ -2,8 +2,8 @@
 //!
 //! `ctrlc::set_handler` may be called **once per process** — a second call returns
 //! `MultipleHandlers` and the second caller silently gets nothing. Before this module there was
-//! exactly one caller (`serve::install_shutdown_handler`), so that was invisible; `Time.sleep` being
-//! SIGINT-interruptible (DEC-487) makes a second caller real, and a CLI program that sleeps inside a
+//! exactly one caller (`serve::install_shutdown_handler`), so that was invisible; `Runtime.isShuttingDown`
+//! (the checkpoint that also lets `Time.sleep` wake early, DEC-487/DEC-663) makes a second caller real, and a CLI program that sleeps inside a
 //! `phg serve` worker would have been the first to lose. Everything that wants to know "has the
 //! process been asked to stop?" goes through [`flag`], which installs at most once.
 //!
@@ -44,8 +44,8 @@ pub fn flag() -> Arc<AtomicBool> {
 }
 
 /// Install the handler from the cooperative checkpoint, `Runtime.isShuttingDown` (DEC-498); since
-/// DEC-663 Q1 (c) a `Time.sleep` no longer installs, it only wakes early once this has run. A program that never reaches one keeps the default
-/// disposition, so a signal kills it as it always did; and a signal the parent chose to ignore stays
+/// DEC-663 Q1 (c) a `Time.sleep` no longer installs, it only wakes early once this has run. A program
+/// that never polls keeps the default disposition, so a signal kills it as it always did; and a signal the parent chose to ignore stays
 /// ignored, because `phg run` never caught one before.
 pub fn install() {
     install_with(false);

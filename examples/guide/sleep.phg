@@ -18,7 +18,8 @@ package Main;
 //    poll for signals without the `pcntl` ini extension, which the transpile rules forbid, so an
 //    unfrozen sleep on the PHP leg always runs to completion. It is stated here rather than left to
 //    be discovered. The wake is sticky: after a signal every later `Time.sleep` returns at once, so
-//    a polling loop should leave once `Runtime.isShuttingDown()` turns true.
+//    a polling loop should leave once `Runtime.isShuttingDown()` turns true; one that polled once
+//    and then only sleeps spins until a second signal ends it (DEC-663).
 import Core.Output;
 import Core.Time;
 import Core.Time.Duration;
