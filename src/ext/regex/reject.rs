@@ -41,6 +41,9 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
     let b = pattern.as_bytes();
     let mut i = 0;
     let mut in_class = false;
+    // DEC-589 (a): the group names seen so far; a second `(?<n>…)`/`(?P<n>…)` is refused, because PCRE
+    // refuses a duplicate name unless `(?J)` is set, while the native engines accept it.
+    let mut names: Vec<&[u8]> = Vec::new();
     while i < b.len() {
         let c = b[i];
         if c == b'\\' {
@@ -119,6 +122,21 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                 continue;
             }
             b'(' if b.get(i + 1) == Some(&b'?') => {
+                let name_at = match (b.get(i + 2), b.get(i + 3)) {
+                    (Some(b'<'), Some(n)) if *n != b'=' && *n != b'!' => Some(i + 3),
+                    (Some(b'P'), Some(b'<')) => Some(i + 4),
+                    _ => None,
+                };
+                if let Some(s) = name_at {
+                    let e = b[s..].iter().position(|&x| x == b'>').map_or(b.len(), |p| s + p);
+                    if names.contains(&&b[s..e]) {
+                        return Some(
+                            "a group name used twice (PCRE refuses a duplicate name; give each group \
+                             its own name)",
+                        );
+                    }
+                    names.push(&b[s..e]);
+                }
                 match (b.get(i + 2), b.get(i + 3)) {
                     (Some(b'#'), _) => return Some("a `(?#…)` comment (PCRE-only)"),
                     (Some(b'|'), _) => return Some("a `(?|…)` branch-reset group (PCRE-only)"),

@@ -157,7 +157,10 @@ impl Checker {
             match item {
                 Item::Function(f) => self.collect_function(f),
                 Item::Enum(e) => self.collect_enum(e),
-                Item::Class(c) => self.collect_class(c),
+                Item::Class(c) => {
+                    self.reject_dup_ctors(c);
+                    self.collect_class(c);
+                }
                 Item::Interface(i) => self.collect_interface(i),
                 Item::Trait(t) => self.collect_trait(t),
                 Item::Import { .. } => {} // import map already built above; nothing per-item to hoist

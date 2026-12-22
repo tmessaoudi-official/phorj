@@ -35,7 +35,7 @@ function __phorj_regex_check($r, $re) {
     throw new \Error('regex error: ' . preg_last_error_msg());
 }
 function __phorj_regex_pcre_divergent($p) {
-    $b = $p; $n = strlen($b); $i = 0; $inClass = false;
+    $b = $p; $n = strlen($b); $i = 0; $inClass = false; $names = [];
     while ($i < $n) {
         $c = $b[$i];
         if ($c === '\\') {
@@ -68,6 +68,12 @@ function __phorj_regex_pcre_divergent($p) {
         }
         if ($c === '(' && $i + 1 < $n && $b[$i + 1] === '?') {
             $y = $i + 2 < $n ? $b[$i + 2] : ''; $z = $i + 3 < $n ? $b[$i + 3] : '';
+            $at = ($y === '<' && $z !== '' && $z !== '=' && $z !== '!') ? $i + 3 : (($y === 'P' && $z === '<') ? $i + 4 : -1);
+            if ($at >= 0) {
+                $e = strpos($b, '>', $at); $name = substr($b, $at, ($e === false ? $n : $e) - $at);
+                if (isset($names[$name])) { return 'a group name used twice (PCRE refuses a duplicate name; give each group its own name)'; }
+                $names[$name] = true;
+            }
             if ($y === '#') { return 'a `(?#…)` comment (PCRE-only)'; }
             if ($y === '|') { return 'a `(?|…)` branch-reset group (PCRE-only)'; }
             if ($y === "'") { return 'a `(?\'name\'…)` group (PCRE-only spelling)'; }

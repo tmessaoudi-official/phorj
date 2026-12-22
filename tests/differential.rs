@@ -10607,6 +10607,47 @@ fn php_leg_fails_with(src: &str, needle: &str, label: &str) {
     );
 }
 
+/// DEC-589 (a), defect REGEX-DUP-GROUP-NAME: a group name used twice is refused on every leg. The
+/// native engines accepted it and PHP died (`invalid regex`: PCRE refuses a duplicate name unless
+/// `(?J)` is set). A literal pattern is a check error; a pattern built at run time faults on every leg.
+#[test]
+fn a_duplicate_group_name_is_refused_on_every_leg() {
+    for pat in [
+        r"(?<a>x)|(?<a>y)",
+        r"(?P<a>x)(?<a>y)",
+        r"(?<a>x)(?P<a>y)",
+        r"(?<ab>x)(?<c>y)(?<ab>z)",
+    ] {
+        let src = with_pkg(&regex_prog(&format!(
+            "var re = Regex.compileBacktracking(r\"{pat}\");\n    Output.printLine(\"{{Regex.matches(re, \\\"y\\\")}}\");"
+        )));
+        let err = cmd_treewalk(&src).expect_err(&format!("literal `{pat}` must not check"));
+        assert!(err.contains("E-REGEX-UNSUPPORTED"), "`{pat}`: {err}");
+        assert!(err.contains("twice"), "`{pat}` names the duplicate: {err}");
+        let (a, b) = pat.split_at(pat.len() / 2);
+        let dynamic = regex_prog(&format!(
+            "string p = r\"{a}\" + r\"{b}\";\n    var re = Regex.compileBacktracking(p);\n    Output.printLine(\"{{Regex.matches(re, \\\"y\\\")}}\");"
+        ));
+        agree_err_php(&dynamic);
+        // The PHP leg refuses it through the ported scan, not through PCRE's own compile error.
+        php_leg_fails_with(&dynamic, "used twice", &format!("dynamic `{pat}`"));
+    }
+    // Distinct names, and look-behinds (`(?<=`, `(?<!`), are not named groups and stay accepted.
+    for (pat, expected) in [
+        (r"(?<a>x)|(?<b>y)", "true"),
+        (r"(?<=a)(?<=a)y", "false"),
+        (r"(?<!a)(?<!a)y", "true"),
+    ] {
+        agree_out_php(
+            &regex_prog(&format!(
+                "var re = Regex.compileBacktracking(r\"{pat}\");\n    Output.printLine(\"{{Regex.matches(re, \\\"y\\\")}}\");"
+            )),
+            &format!("{expected}\n"),
+            &format!("distinct names `{pat}`"),
+        );
+    }
+}
+
 /// Round-4 correctness R1–R3/R6–R7, safety F1–F2: syntax that the `regex` crate (and, by delegation,
 /// `fancy-regex`) reads DIFFERENTLY from PCRE — or that only one side accepts — is rejected on BOTH
 /// constructors, at check time for a literal and at run time on every leg for a dynamic pattern. Before

@@ -125,7 +125,7 @@ PENDING row there. Groups, in the order they are asked:
 - **A. Port blockers.** A process timeout and an output cap as a result, not a fault; child stdin and file modes;
   typed JSON decode and encode; a run-once server value; lock release when a fault unwinds; DEC-752 and the `dom`
   extension as a second named exception.
-- **B. The open P0 rows.** DEC-691, DEC-589, DEC-634, DEC-697, DEC-667, DEC-701, DEC-702.
+- **B. The open P0 rows.** DEC-691 only (it waits on the bound's name, DEC-808); DEC-589, DEC-634, DEC-667, DEC-697, DEC-701 and DEC-702 are fixed (`docs/plans/DEFECTS-CLOSED.md`).
 - **C. Foundations.** The tier of multiple inheritance (DEC-624); where the typed-program stage sits (DEC-630);
   overloads at check time; one primary error channel; the loopback default (DEC-678 against DEC-745 and DEC-750);
   what 1.0 means; version numbering; the end condition of DEC-707.

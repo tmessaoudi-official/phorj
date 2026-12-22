@@ -8,6 +8,7 @@ mod class_graph;
 mod class_variant;
 mod conformance;
 mod consts;
+mod dup_ctor;
 mod entry;
 mod enums;
 mod erase;

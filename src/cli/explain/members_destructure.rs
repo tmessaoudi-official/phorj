@@ -83,6 +83,12 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              Give each field a distinct name. (An explicit field that also names a promoted constructor\n\
              param is allowed — the explicit declaration is authoritative.)\n"
         }
+        "E-DUP-CTOR" => {
+            "E-DUP-CTOR — a class declares more than one constructor.\n\n\
+             A class has at most one `constructor`; overloaded constructors are not a feature. For each\n\
+             other way to build the object, add a `static` factory function that calls `new` with the\n\
+             one constructor's arguments, e.g. `static function fromName(string n): P { return new P(…); }`.\n"
+        }
         "E-MAIN-SIGNATURE" => {
             "E-MAIN-SIGNATURE — the entry point `main` has an unsupported signature.\n\n\
              `main` is where a Phorj program starts. It may take no parameters, or a single\n\
