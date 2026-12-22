@@ -340,7 +340,16 @@ impl Transpiler {
                             self.declare_kind(&p.name, kind_of_type(&p.ty)); // UNTYPED-CHECKED-OPERAND
                         }
                         if let Some(args) = parent_args {
-                            self.line(&format!("parent::__construct({args});"));
+                            // Under a throwable Phorj parent, `parent::` is that class's own
+                            // constructor; `\Exception`'s stores are fed by name instead.
+                            let error_parent =
+                                c.extends.first().is_some_and(|p| self.reaches_error(p));
+                            let target = if error_parent {
+                                "\\Exception"
+                            } else {
+                                "parent"
+                            };
+                            self.line(&format!("{target}::__construct({args});"));
                         }
                         self.emit_inits_call(&c.name);
                         for s in body {

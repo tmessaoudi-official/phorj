@@ -15627,3 +15627,30 @@ function show(Tagged t): string { return t.tag(); }
         "error_subclass_parent_fields",
     );
 }
+
+/// TRANSPILE-ERROR-SUBCLASS: under a throwable Phorj parent, `parent::__construct` is that class's
+/// own constructor, so a subclass feeds `\Exception`'s stores by name: a narrower constructor, an
+/// inherited one and a `cause`-only one all run on PHP.
+#[test]
+fn error_subclass_constructors_feed_exception_not_the_phorj_parent() {
+    agree_out_php(
+        r#"import Core.Output;
+open class BaseError implements Error {
+  constructor(public string message, public int code) {}
+}
+class SubError extends BaseError {
+  constructor(public string message) {}
+}
+class BareError extends BaseError {}
+class CauseError extends BaseError {
+  constructor(public Error? cause) {}
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  try { throw new SubError("s"); } catch (BaseError e) { Output.printLine("{e.message}"); }
+  try { throw new BareError("b", 2); } catch (BaseError e) { Output.printLine("{e.message} {e.code}"); }
+  try { throw new CauseError(null); } catch (BaseError e) { Output.printLine("cause"); }
+}"#,
+        "s\nb 2\ncause\n",
+        "error_subclass_ctor",
+    );
+}

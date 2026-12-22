@@ -234,7 +234,8 @@ impl Transpiler {
                 }
             }
         }
-        (promoted_names, self.reaches_error(&c.name))
+        let is_error = c.implements.iter().any(|i| last_segment(i) == "Error");
+        (promoted_names, is_error)
     }
 
     /// Emit a PHP `interface` (M-RT S2): the name, an optional `extends A, B` clause, and one
