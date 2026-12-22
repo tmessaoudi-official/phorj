@@ -81,6 +81,31 @@ fn parent_call_to_a_private_method_is_error() {
     assert!(errors_of(ok).is_empty(), "{:?}", errors_of(ok));
 }
 
+/// PARENT-CALL-PROTECTED-TRAIT: a trait's method belongs to the class that `use`s it, so a parent's
+/// `protected` one is reachable through `parent.m()` and its `private` one is not.
+#[test]
+fn parent_call_reaches_a_protected_trait_method_of_the_parent() {
+    let program = |vis: &str, call: &str| {
+        format!(
+            "trait T {{ {vis} function h() -> int {{ return 1; }} }} \
+             open class A {{ use T; }} \
+             open class Mid extends A {{}} \
+             class B extends Mid {{ function go() -> int {{ return {call}; }} }} \
+             function main() -> void {{ var x = new B().go(); }}"
+        )
+    };
+    for call in ["parent.h()", "parent(A).h()", "this.h()"] {
+        let ok = program("protected", call);
+        assert!(errors_of(&ok).is_empty(), "{call}: {:?}", errors_of(&ok));
+        let bad = program("private", call);
+        assert!(
+            has(&bad, "E-METHOD-VISIBILITY"),
+            "{call}: {:?}",
+            errors_of(&bad)
+        );
+    }
+}
+
 #[test]
 fn parent_constructor_call_to_a_private_constructor_is_error() {
     let bad = "open class A { private constructor() {} } \

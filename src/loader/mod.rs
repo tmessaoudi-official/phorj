@@ -36,7 +36,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::ast::{
-    ClassMember, Expr, Item, LambdaBody, MatchArm, Param, Program, Stmt, StrPart, Type, Visibility,
+    ClassMember, Expr, Item, LambdaBody, MatchArm, Param, Program, Resolution, Stmt, StrPart, Type,
+    Visibility,
 };
 use crate::diagnostic::Diagnostic;
 use crate::parser::Parser;

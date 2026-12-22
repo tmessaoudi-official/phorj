@@ -292,10 +292,11 @@ impl<'a> Vm<'a> {
     /// (once, on first call) to native code and run through the unboxed path, with a VM-fallback on
     /// any fault. Pass the SAME `Rc` to every `Vm` built for one program (e.g. across `benchmark`'s
     /// timed iterations) so compilation is amortized. Builder-style so non-JIT call sites are
-    /// untouched.
+    /// untouched. On a target [`crate::jit::TARGET_SUPPORTED`] rules out, the cache is not attached and
+    /// every call runs on the VM.
     #[cfg(feature = "jit")]
     pub fn with_jit(mut self, cache: Rc<RefCell<JitCache>>) -> Self {
-        self.jit = Some(cache);
+        self.jit = crate::jit::TARGET_SUPPORTED.then_some(cache);
         self
     }
 

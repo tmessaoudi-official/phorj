@@ -1458,8 +1458,9 @@ Interface conformance compared parameters and the return type but **not** `throw
 could declare `function close(): void throws IoError`. Since DEC-774 (2026-12-21) an interface method
 may declare `throws`, a call through the interface must handle it, and an implementation that throws
 more than its interface is refused (`E-OVERRIDE-SIG`), so `Closable.close` (which declares none) can no
-longer be widened; `E-USING-CLOSE-THROWS` stays as the check for the synthesized call, which a legal
-program now reaches only through a user interface whose `close` declares `throws`. That call is synthesized into a `finally`,
+longer be widened; `E-USING-CLOSE-THROWS` stays as the check for the synthesized call, though no
+program that passes the interface checks reaches it any more: an interface extending `Closable` may not add a `throws`
+either. That call is synthesized into a `finally`,
 so without a check a *checked* fault would escape a function that neither catches nor declares it.
 `E-USING-CLOSE-THROWS` applies the rule DEC-257 already ruled for a throwing iterator's `foreach`:
 caught by an enclosing `try`, or declared by the enclosing function.

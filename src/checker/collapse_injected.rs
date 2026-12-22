@@ -196,7 +196,11 @@ pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
                 type_param_bounds: c.type_param_bounds.clone(),
                 extends: c.extends.clone(),
                 implements: c.implements.clone(),
-                implements_args: c.implements_args.clone(),
+                implements_args: c
+                    .implements_args
+                    .iter()
+                    .map(|a| a.iter().map(rt).collect())
+                    .collect(),
                 open: c.open,
                 is_abstract: c.is_abstract,
                 sealed: c.sealed,

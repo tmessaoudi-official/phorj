@@ -22,7 +22,7 @@ keep the `Core.` import root.
 | html | default | `html` | — | WHATWG HTML parsing (html5ever) and a page's visible text, behind `HtmlDocument` (being built: G8) |
 | http-client | default | `http-client` | Core.HttpClientModule, Core.Native.HttpClient | outbound HTTP(S) client (rustls; same-host redirect hygiene) |
 | ini | default | `ini` | Core.Ini | INI config parsing (`Ini.parse`) — the pilot extension |
-| jit | default | `jit` | — | native codegen for hot int/float loops — CORE-classified (the kernel list); this row documents its BUILD FLAG for discoverability. `--no-jit` / artifact `PHG_NO_JIT=1` = the byte-identical escape hatches |
+| jit | default | `jit` | — | native codegen for hot int/float loops — CORE-classified (the kernel list); this row documents its BUILD FLAG for discoverability. Off on Windows. `--no-jit` / artifact `PHG_NO_JIT=1` = the byte-identical escape hatches |
 | json | default | `json` | Core.Json | JSON parse/render + the injected `Json` enum |
 | path | default | `path` | Core.Path | pure path-string manipulation (join/normalize/…) |
 | regex | default | `regex` | Core.Regex | regular expressions: `Regex.compile` (linear, ReDoS-immune) and `Regex.compileBacktracking` (PCRE-class syntax under a step budget) |

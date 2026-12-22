@@ -6,6 +6,31 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a checked error can no longer escape through an interface
+
+- An interface that extends another and declares the same method again must keep its signature (`E-IFACE-SIG`) and may
+  not throw more (`E-OVERRIDE-SIG`); a method coming from two parent interfaces must agree in both. A class is held to
+  every declaration of a method it implements. Before, such a program checked clean and ended in an uncaught error.
+  Defect INTERFACE-THROWS-ESCAPE closed.
+
+### Fixed — names of another package in clauses and interface types
+
+- `use Lib.m`, `rename` and `exclude` clauses naming a parent or trait of another package had no effect: the first
+  source's method ran. The types in an interface method's `throws` and in `implements I<T>` were not resolved there
+  either. Defects CLAUSE-CROSS-PACKAGE and INTERFACE-THROWS-XPKG closed.
+- `parent.h()` reaches a protected method the parent takes from a trait again. Defect PARENT-CALL-PROTECTED-TRAIT closed.
+
+### Fixed — `phg test` in a project that declares PHP symbols
+
+- A project holding a `*.d.phg` file or an inline `declare` was refused whole. Its tests now run; a test that calls a
+  declared PHP symbol fails with `E-FOREIGN-RUNTIME`. Defect TEST-REFUSES-DECL-FILES closed.
+
+### Changed — no native code on Windows for now
+
+- The code the JIT generates follows the calling rules of Linux and macOS, not those of 64-bit Windows. On Windows
+  `phg` now runs programs on the bytecode VM only: same output, slower on hot loops. Defect JIT-WINDOWS-ABI closed; the
+  speed is tracked as PERF-NO-JIT-ON-WINDOWS.
+
 ### Fixed — a loop over a range counts instead of building a list
 
 - `for (int i in 0..20000000)` faulted `range too large`, ten million turns used 622 MB, and the generated PHP ran

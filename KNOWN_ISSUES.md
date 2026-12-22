@@ -3488,6 +3488,8 @@ synchronous lowering).
   with the "no prebuilt stub … cross-building from source needs the `phg` built in a phorj
   checkout" message (its baked manifest is empty). Host builds always work
   offline (the running binary is the stub).
+- **No native code on Windows.** The JIT's code follows the System V calling rules, so on Windows `phg` runs programs on
+  the bytecode VM only: same output, slower on hot loops (PERF-NO-JIT-ON-WINDOWS).
 - **No code signing (Phase 3b deferred).** Downloaded/produced binaries are unsigned. Windows
   Authenticode + macOS codesign/notarize (and the macOS stub itself) need certs + a Mac SDK the
   maintainer does not currently have; `--sign` is not a flag yet. Integrity rests on the sha256 manifest
@@ -3673,6 +3675,8 @@ to `\name(...)`. Interop is a **migration bridge**, transpile-target-only by nat
   the PHP runtime. `check`/`transpile` work; run it via `phg transpile app.phg > app.php && php app.php`.
   This is by design (the byte-identity spine covers pure Phorj only); such programs are quarantined from
   the `differential.rs` oracle and gated by `tests/interop.rs` (transpile → real PHP golden).
+- **`phg test` runs a project that declares PHP symbols**; a test that calls one fails with `E-FOREIGN-RUNTIME`, since
+  there is no PHP runtime to call it.
 - **`declare class` (foreign PHP classes) shipped (S2):** constructor / instance methods / static
   methods / public fields → `new \Name`, `$o->m`, `\Name::s`, `$o->f`. Scope: `package Main`, no
   `extends`/`implements` on a foreign class, no foreign generics.

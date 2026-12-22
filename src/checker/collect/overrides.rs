@@ -194,7 +194,10 @@ impl Checker {
 /// copy of the declaring ancestor's).
 fn same_sigs(a: &[FnSig], b: &[FnSig]) -> bool {
     a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|(x, y)| x.params == y.params && x.ret == y.ret && x.type_params == y.type_params)
+        && a.iter().zip(b).all(|(x, y)| {
+            x.params == y.params
+                && x.ret == y.ret
+                && x.type_params == y.type_params
+                && x.throws == y.throws
+        })
 }

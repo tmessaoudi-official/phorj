@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::ast::{FunctionDecl, Item, Program, Stmt, Type, Visibility};
+use crate::ast::{ClassMember, Expr, FunctionDecl, Item, Program, Stmt, StrPart, Type, Visibility};
 use crate::interpreter::interpret_main;
 use crate::loader::{self, Unit};
 use crate::token::Span;
@@ -112,10 +112,7 @@ fn run_file(file: &Path, out: &mut String, outcomes: &mut Vec<Outcome>) {
     // finding is CLOSED (CD-31): the walks carry explicit `Item::Test` arms. It returns the EXPANDED program; the runner deliberately keeps using
     // `unit.program` below, because lowering test bodies into synthetic mains is its own concern and
     // each lowered body goes through the ordinary compile path afterwards.
-    // A foreign `declare` cannot run on the Rust backends: refuse it here, as `phg run` does.
-    let checked = crate::cli::check_and_expand_tests(&unit.program, &unit.diag_src)
-        .and_then(|p| super::pipeline::foreign_runtime_gate(&p));
-    if let Err(rendered) = checked {
+    if let Err(rendered) = crate::cli::check_and_expand_tests(&unit.program, &unit.diag_src) {
         out.push_str(&format!("{fname} :: <check> ... FAILED\n"));
         outcomes.push(Outcome {
             file: fname,
@@ -173,16 +170,70 @@ fn run_one(unit: &Unit, body: &[Stmt], span: Span) -> Option<String> {
     match check_and_expand(&synth, &unit.diag_src) {
         // `interpret_main`, not `interpret`: a `Runtime.exit(n)` (or `Debug.dd`) ends the body early,
         // and a non-zero status is a failure, never a pass.
-        Ok(expanded) => match interpret_main(&expanded) {
-            Ok((_stdout, 0)) => None,
-            Ok((_stdout, code)) => Some(format!("the test exited with exit code {code}")),
-            Err(mut e) => {
-                let src = unit.attribute_frames(&mut e);
-                Some(e.render(&src))
+        Ok(mut expanded) => {
+            fault_foreign_bodies(&mut expanded);
+            match interpret_main(&expanded) {
+                Ok((_stdout, 0)) => None,
+                Ok((_stdout, code)) => Some(format!("the test exited with exit code {code}")),
+                Err(mut e) => {
+                    let src = unit.attribute_frames(&mut e);
+                    Some(e.render(&src))
+                }
             }
-        },
+        }
         // The file already type-checked in test mode; a failure here is unexpected, but surface it.
         Err(err) => Some(err),
+    }
+}
+
+/// A foreign `declare` has no body the Rust backends can run, and a unit holds every declaration file
+/// of its project, so the whole-program gate of `phg run` would refuse every test of that project.
+/// Each foreign function, method and constructor gets a body that faults instead: a test that calls one
+/// fails and names it, and the others run.
+fn fault_foreign_bodies(program: &mut Program) {
+    let fault = |name: &str, span: Span| {
+        let text = format!(
+            "E-FOREIGN-RUNTIME: `{name}` is a foreign PHP symbol (`declare`); `phg test` has no PHP runtime to call it"
+        );
+        vec![Stmt::Expr(
+            Expr::Call {
+                callee: Box::new(Expr::Ident("panic".into(), span)),
+                args: vec![Expr::Str(vec![StrPart::Literal(text)], span)],
+                type_args: Vec::new(),
+                span,
+            },
+            span,
+        )]
+    };
+    for item in &mut program.items {
+        match item {
+            Item::Function(f) if f.foreign => f.body = fault(&f.name, f.span),
+            Item::Class(c) if c.foreign => {
+                let mut constructed = false;
+                for m in &mut c.members {
+                    match m {
+                        ClassMember::Method(f) => {
+                            f.body = fault(&format!("{}.{}", c.name, f.name), f.span);
+                        }
+                        ClassMember::Constructor { body, span, .. } => {
+                            constructed = true;
+                            *body = fault(&c.name, *span);
+                        }
+                        ClassMember::Field { .. } | ClassMember::Hook { .. } => {}
+                    }
+                }
+                if !constructed {
+                    c.members.extend([ClassMember::Constructor {
+                        modifiers: Vec::new(),
+                        params: Vec::new(),
+                        throws: Vec::new(),
+                        body: fault(&c.name, c.span),
+                        span: c.span,
+                    }]);
+                }
+            }
+            _ => {}
+        }
     }
 }
 

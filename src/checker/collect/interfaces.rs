@@ -164,6 +164,7 @@ impl Checker {
 
         // Interface `extends` must target interfaces; detect cycles.
         self.check_interface_extends(program);
+        self.check_interface_redeclarations(program);
 
         // DEC-275: a throwable type must be named `*Error`/`*Exception`.
         self.check_error_names(program);

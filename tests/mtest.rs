@@ -296,17 +296,44 @@ fn a_test_that_exits_non_zero_fails() {
 }
 
 #[test]
-fn a_test_file_with_a_foreign_declare_is_refused() {
-    // A foreign `declare` has no PHP runtime behind it on the Rust backends; `phg run` refuses the
-    // program, and `phg test` must too rather than run the call to a wrong value.
+fn a_test_that_calls_a_foreign_declare_fails_and_the_others_run() {
+    // A foreign `declare` has no PHP runtime behind it on the Rust backends: a call must fail the test
+    // that makes it, never run to a wrong value. The tests that make none still run.
     let d = TempDir::new("foreign");
     d.write(
         "foreign_test.phg",
         "package Main;\nimport Core.Test;\n\
          declare function strtoupper(string s): string;\n\
-         test \"upper\" { Test.assertTrue(strtoupper(\"a\") == \"A\"); }\n",
+         declare class Clock { function now(): int; }\n\
+         declare class Timer { constructor(int ms); static function of(int ms): int; }\n\
+         test \"upper\" { Test.assertTrue(strtoupper(\"a\") == \"A\"); }\n\
+         test \"clock\" { Clock c = new Clock(); Test.assertTrue(true); }\n\
+         test \"timer\" { Timer t = new Timer(3); Test.assertTrue(true); }\n\
+         test \"plain\" { Test.assertEquals(2 + 2, 4); }\n",
     );
     let (report, code) = cli::cmd_test(&[d.path().display().to_string()]);
     assert_eq!(code, 1, "{report}");
-    assert!(report.contains("E-FOREIGN-RUNTIME"), "{report}");
+    for name in ["strtoupper", "Clock", "Timer"] {
+        let line = format!("E-FOREIGN-RUNTIME: `{name}` is a foreign PHP symbol");
+        assert!(report.contains(&line), "{name}: {report}");
+    }
+    assert!(report.contains(":: plain ... ok"), "{report}");
+    assert!(report.contains("1 passed, 3 failed"), "{report}");
+}
+
+#[test]
+fn a_project_with_a_declaration_file_still_runs_its_tests() {
+    let d = TempDir::new("decl_file");
+    d.write(
+        "src/php.d.phg",
+        "declare function strtoupper(string s): string;\n",
+    );
+    d.write(
+        "src/main_test.phg",
+        "package Main;\nimport Core.Test;\ntest \"plain\" { Test.assertEquals(2 + 2, 4); }\n",
+    );
+    let file = d.path().join("src/main_test.phg");
+    let (report, code) = cli::cmd_test(&[file.display().to_string()]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("1 passed, 0 failed"), "{report}");
 }

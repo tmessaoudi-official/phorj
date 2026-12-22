@@ -177,7 +177,7 @@ pub const EXTENSIONS: &[Extension] = &[
         modules: &[],
         summary:
             "native codegen for hot int/float loops — CORE-classified (the kernel list); this \
-                  row documents its BUILD FLAG for discoverability. `--no-jit` \
+                  row documents its BUILD FLAG for discoverability. Off on Windows. `--no-jit` \
                   / artifact `PHG_NO_JIT=1` = the byte-identical escape hatches",
         migrated: false,
     },

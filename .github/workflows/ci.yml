@@ -150,6 +150,7 @@ jobs:
     # stays unrun: no PHP on this job).
     # And FileSystem.realPath (DEC-744): `canonicalize` answers the verbatim `\\?\` form only on Windows,
     # so the strip back to the ordinary form is checked against a real Windows path here.
+    # And both engines on one hot program (JIT-WINDOWS-ABI): the only engine test that runs on Windows.
     name: fs-windows (durable file verbs and Process.which on Windows)
     runs-on: windows-latest
     env:
@@ -167,11 +168,12 @@ jobs:
           cargo test --lib -- native::registry_modules::process_run::which 2>&1 | tee which-lib.log
           cargo test --test fs_real_path_any_os 2>&1 | tee realpath-int.log
           cargo test --lib -- native::fs_real_path 2>&1 | tee realpath-lib.log
+          cargo test --test engines_any_os 2>&1 | tee engines-int.log
       - name: More than zero tests ran
         shell: bash
         run: |
           set -euo pipefail
-          for f in fs-int.log fs-copy.log fs-lib.log which-lib.log realpath-int.log realpath-lib.log; do
+          for f in fs-int.log fs-copy.log fs-lib.log which-lib.log realpath-int.log realpath-lib.log engines-int.log; do
             n=$(sed -n 's/^test result: ok\. \([0-9]*\) passed.*/\1/p' "$f" | awk '{s+=$1} END {print s+0}')
             echo "$f: $n passed"
             if [ "$n" -eq 0 ]; then echo "fs-windows: FAIL — $f ran zero tests" >&2; exit 1; fi

@@ -251,3 +251,126 @@ class C extends B implements Getter {}
         "a call through `Getter` would not account for it",
     );
 }
+
+const THROWER: &str =
+    "class G implements Q { function m(): void throws BadError { throw new BadError(\"boom\"); } }
+#[Entry(kind: EntryKind.Cli)] function main(): void { P p = new G(); p.m(); }
+";
+
+#[test]
+fn an_interface_may_not_widen_the_throws_of_the_one_it_extends() {
+    // A `Q` is used as a `P`, whose `m` throws nothing: the error would escape uncaught. Refused at
+    // the interface itself, with no class to implement it.
+    let quiet =
+        "#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    for rest in [THROWER, quiet] {
+        refused(
+            &format!(
+                "interface P {{ function m(): void; }}
+interface Q extends P {{ function m(): void throws BadError; }}
+{rest}"
+            ),
+            "E-OVERRIDE-SIG",
+            "a call through `P` would not account for it",
+        );
+    }
+}
+
+#[test]
+fn a_class_answers_every_declaration_its_interface_inherits() {
+    // `Q` takes `m` from both parents: the class may throw what the first allows, not the second.
+    refused(
+        &format!(
+            "interface T {{ function m(): void throws BadError; }}
+interface P {{ function m(): void; }}
+interface Q extends T, P {{}}
+{THROWER}"
+        ),
+        "E-OVERRIDE-SIG",
+        "a call through `P` would not account for it",
+    );
+}
+
+#[test]
+fn an_interface_keeps_the_signature_of_a_method_it_redeclares() {
+    let main = "#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    refused(
+        &format!(
+            "interface P {{ function m(int a): int; }}
+interface Q extends P {{ function m(string a): string; }}
+{main}"
+        ),
+        "E-IFACE-SIG",
+        "redeclares `m` with another signature than `P`",
+    );
+    refused(
+        &format!(
+            "interface P {{ function m(int a): int; }}
+interface R {{ function m(string a): int; }}
+interface Q extends P, R {{}}
+{main}"
+        ),
+        "E-IFACE-SIG",
+        "gets `m` from both `P` and `R`",
+    );
+    // The same signature again, a narrower `throws` and a diamond are fine.
+    let ok = format!(
+        "{HEAD}interface P {{ function m(int a): int throws BadError; }}
+interface Q extends P {{ function m(int a): int; }}
+interface R extends P {{}}
+interface S extends Q, R {{}}
+class G implements S {{ function m(int a): int {{ return a + 1; }} }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{ Q q = new G(); Output.printLine(\"{{q.m(1)}}\"); }}
+"
+    );
+    assert_eq!(cmd_treewalk(&ok).unwrap(), "2\n");
+    assert_eq!(cmd_run(&ok).unwrap(), "2\n");
+}
+
+#[test]
+fn a_clause_may_not_pick_a_method_that_throws_more() {
+    // `C` is used as a `B2` too, whose `m` throws nothing.
+    refused(
+        "open class B1 { open function m(): void throws BadError { throw new BadError(\"boom\"); } }
+open class B2 { open function m(): void { Output.printLine(\"quiet\"); } }
+class C extends B1, B2 { use B1.m; }
+#[Entry(kind: EntryKind.Cli)] function main(): void { B2 b = new C(); b.m(); }
+",
+        "E-OVERRIDE-SIG",
+        "a call through `B2` would not account for it",
+    );
+}
+
+#[test]
+fn an_aliased_implements_argument_is_read_as_the_type_it_names() {
+    let src = format!(
+        "{HEAD}type Fail = BadError;
+interface Src<T, E> {{ function pull(): T throws E; }}
+class S implements Src<int, Fail> {{ function pull(): int throws BadError {{ return 4; }} }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  Src<int, BadError> s = new S();
+  try {{ Output.printLine(\"{{s.pull()}}\"); }} catch (BadError e) {{ Output.printLine(e.message); }}
+}}
+"
+    );
+    assert_eq!(cmd_treewalk(&src).unwrap(), "4\n");
+    assert_eq!(cmd_run(&src).unwrap(), "4\n");
+}
+
+#[test]
+fn a_qualified_type_in_an_implements_argument_is_the_imported_one() {
+    let src = format!(
+        "{HEAD}import Core.FileSystemModule; import Core.FileSystemModule.FileSystemError;
+interface Src<T, E> {{ function pull(): T throws E; }}
+class S implements Src<int, FileSystemModule.FileSystemError> {{
+  function pull(): int throws FileSystemError {{ return 4; }}
+}}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  Src<int, FileSystemError> s = new S();
+  try {{ Output.printLine(\"{{s.pull()}}\"); }} catch (FileSystemError e) {{ Output.printLine(e.message); }}
+}}
+"
+    );
+    assert_eq!(cmd_treewalk(&src).unwrap(), "4\n");
+    assert_eq!(cmd_run(&src).unwrap(), "4\n");
+}

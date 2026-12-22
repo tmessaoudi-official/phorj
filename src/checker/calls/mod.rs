@@ -15,6 +15,7 @@ mod member;
 mod methods;
 mod named_order;
 mod overloads;
+mod parent;
 mod regex;
 mod subst;
 mod tuple_field;

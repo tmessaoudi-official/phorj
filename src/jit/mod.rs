@@ -301,6 +301,11 @@ fn emit_fault_check(b: &mut FunctionBuilder, res: ClValue, fault_block: &mut Opt
     b.switch_to_block(cont);
 }
 
+/// Whether native code may run on this target. Not on Windows (JIT-WINDOWS-ABI): a compiled function
+/// returns its value and its fault code in two registers, while the Rust side there expects such a pair
+/// through a pointer the caller passes, so a run would read a wrong code or value. The VM runs instead.
+pub const TARGET_SUPPORTED: bool = !cfg!(windows);
+
 /// True iff `entry_idx` and every function it transitively (reachably) calls are in the JIT subset —
 /// the cheap predicate a caller checks before committing to [`Compiled::compile`] (it runs the same
 /// default-deny walk without building any code).

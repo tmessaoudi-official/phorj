@@ -138,12 +138,25 @@ pub(super) fn resolve_item(item: Item, ctx: &ResolveCtx) -> Item {
                     *imp = m;
                 }
             }
+            for t in c.implements_args.iter_mut().flatten() {
+                *t = resolve_type(t, ctx);
+            }
             // A `use T;` trait-composition clause names a trait by its (possibly cross-package) name;
             // mangle it to the trait's FQN so the checker's by-name flatten (`trait.name == use.name`)
             // and the transpiler's `use \FQN` both line up with the mangled trait declaration.
             for u in &mut c.uses {
                 if let Some(m) = resolve_type_ref(&u.name, ctx) {
                     u.name = m;
+                }
+            }
+            // A clause (`use P.m`, `rename P.m as n`, `exclude P.m`) names one of those parents or
+            // traits, so it is mangled with them; a bare name matched none and the clause was dropped.
+            for r in &mut c.resolutions {
+                let (Resolution::Use { parent, .. }
+                | Resolution::Rename { parent, .. }
+                | Resolution::Exclude { parent, .. }) = r;
+                if let Some(m) = resolve_type_ref(parent, ctx) {
+                    *parent = m;
                 }
             }
             resolve_members(&mut c.members, ctx);
@@ -180,6 +193,7 @@ pub(super) fn resolve_item(item: Item, ctx: &ResolveCtx) -> Item {
                     p.default = p.default.take().map(|d| Box::new(resolve_expr(*d, ctx)));
                 }
                 m.ret = m.ret.as_ref().map(|r| resolve_type(r, ctx));
+                m.throws = m.throws.iter().map(|t| resolve_type(t, ctx)).collect();
             }
             Item::Interface(i)
         }

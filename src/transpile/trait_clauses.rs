@@ -183,9 +183,17 @@ impl Transpiler {
                 .collect();
             let winner = used.or_else(|| traits.iter().find(|p| !removed.contains(*p)).cloned());
             if let Some(w) = winner {
-                let losers: Vec<String> = traits.iter().filter(|p| **p != w).cloned().collect();
+                let losers: Vec<String> = traits
+                    .iter()
+                    .filter(|p| **p != w)
+                    .map(|p| self.type_pos_ref(p))
+                    .collect();
                 if !losers.is_empty() {
-                    clauses.push(format!("{w}::{m} insteadof {};", losers.join(", ")));
+                    clauses.push(format!(
+                        "{}::{m} insteadof {};",
+                        self.type_pos_ref(&w),
+                        losers.join(", ")
+                    ));
                 }
             }
         }
@@ -198,7 +206,8 @@ impl Transpiler {
             } = r
             {
                 let vis = self.alias_vis(&c.name, parent, method, as_name);
-                clauses.push(format!("{parent}::{method} as {vis} {as_name};"));
+                let src = self.type_pos_ref(parent);
+                clauses.extend([format!("{src}::{method} as {vis} {as_name};")]);
             }
         }
         clauses
