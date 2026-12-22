@@ -242,7 +242,7 @@ impl Transpiler {
             ParamKind::List | ParamKind::Map | ParamKind::Set => format!("is_array({a})"),
             ParamKind::Fn => format!("({a} instanceof \\Closure)"),
             ParamKind::Named(n) => {
-                // The same PHP type every other type position names: `Error` is `\Exception`, a class
+                // The same PHP type every other type position names: `Error` is `\Throwable`, a class
                 // decomposed for multiple inheritance is its companion interface.
                 let ty = self.type_pos_ref(n);
                 format!("({a} instanceof {ty})")
