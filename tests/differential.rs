@@ -10632,25 +10632,40 @@ fn a_duplicate_group_name_is_refused_on_every_leg() {
         // The PHP leg refuses it through the ported scan, not through PCRE's own compile error.
         php_leg_fails_with(&dynamic, "used twice", &format!("dynamic `{pat}`"));
     }
-    // A name that starts with a digit: the native engines accept it, PCRE refuses it.
-    for pat in [r"(?<1>x)y", r"(?P<0a>x)y"] {
+    // A name outside PCRE's grammar (a leading digit, a `-` or `.`, over 128 bytes): the native
+    // engines accept it, PCRE refuses it.
+    let long = format!("(?<{}>x)y", "a".repeat(129));
+    let edge = format!("(?<{}>y)", "a".repeat(128));
+    for pat in [
+        r"(?<1>x)y",
+        r"(?P<0a>x)y",
+        r"(?<a-b>x)y",
+        r"(?<a.b>x)y",
+        long.as_str(),
+    ] {
         let src = with_pkg(&regex_prog(&format!(
             "var re = Regex.compileBacktracking(r\"{pat}\");\n    Output.printLine(\"{{Regex.matches(re, \\\"xy\\\")}}\");"
         )));
         let err = cmd_treewalk(&src).expect_err(&format!("literal `{pat}` must not check"));
-        assert!(err.contains("starts with a digit"), "`{pat}`: {err}");
+        assert!(err.contains("group name PCRE refuses"), "`{pat}`: {err}");
         let (a, b) = pat.split_at(pat.len() / 2);
         let dynamic = regex_prog(&format!(
             "string p = r\"{a}\" + r\"{b}\";\n    var re = Regex.compileBacktracking(p);\n    Output.printLine(\"{{Regex.matches(re, \\\"xy\\\")}}\");"
         ));
         agree_err_php(&dynamic);
-        php_leg_fails_with(&dynamic, "starts with a digit", &format!("dynamic `{pat}`"));
+        php_leg_fails_with(
+            &dynamic,
+            "group name PCRE refuses",
+            &format!("dynamic `{pat}`"),
+        );
     }
     // Distinct names, and look-behinds (`(?<=`, `(?<!`), are not named groups and stay accepted.
     for (pat, expected) in [
+        (r"(?<é_1>x)|(?<b>y)", "true"),
         (r"(?<a>x)|(?<b>y)", "true"),
         (r"(?<=a)(?<=a)y", "false"),
         (r"(?<!a)(?<!a)y", "true"),
+        (edge.as_str(), "true"),
     ] {
         agree_out_php(
             &regex_prog(&format!(
@@ -10691,6 +10706,7 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
         r"(?|a)",
         r"(?'n'a)",
         r"(?P<n>a)(?P=n)",
+        r"(?<n>a)(?&n)",
         r"a\X",
         r"a\N",
         r"a\0",

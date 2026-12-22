@@ -12,8 +12,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   check clean, and `new` then ran a different body on each leg. Defect CTOR-OVERLOAD-ACCEPTED closed (DEC-634).
 - A regex group name used twice (`(?<a>x)|(?<a>y)`) is refused on every leg: a literal pattern at check time
   (`E-REGEX-UNSUPPORTED`), one built at run time as a fault. It used to match on the native legs and fail under PHP.
-  Defect REGEX-DUP-GROUP-NAME closed (DEC-589). A group name that starts with a digit (`(?<1>x)`) is refused the
-  same way (PCRE refuses it); defect REGEX-DIGIT-GROUP-NAME, found and closed the same day.
+  Defect REGEX-DUP-GROUP-NAME closed (DEC-589). A group name outside PCRE's grammar (a leading digit, a `-` or `.`,
+  more than 128 bytes) is refused the same way, and so is a `(?&name)` recursion; defects REGEX-DIGIT-GROUP-NAME and
+  REGEX-AMP-RECURSION, found and closed the same day.
 
 ### Changed — interface methods may declare `throws`; `ThrowingIterator<T, E>` (breaking)
 

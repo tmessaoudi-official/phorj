@@ -129,10 +129,15 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                 };
                 if let Some(s) = name_at {
                     let e = b[s..].iter().position(|&x| x == b'>').map_or(b.len(), |p| s + p);
-                    if b[s..e].first().is_some_and(u8::is_ascii_digit) {
+                    let name = &b[s..e];
+                    let word = |x: &u8| x.is_ascii_alphanumeric() || *x == b'_' || *x >= 0x80;
+                    if name.first().is_some_and(u8::is_ascii_digit)
+                        || !name.iter().all(word)
+                        || name.len() > 128
+                    {
                         return Some(
-                            "a group name that starts with a digit (PCRE refuses it; start the name \
-                             with a letter or `_`)",
+                            "a group name PCRE refuses (start it with a letter or `_`, use only \
+                             letters, digits and `_`, at most 128 bytes)",
                         );
                     }
                     if names.contains(&&b[s..e]) {
@@ -151,6 +156,7 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                         return Some("a `(?P=name)` back-reference (PCRE-only spelling)")
                     }
                     (Some(b'P'), Some(b'>')) => return Some("a `(?P>name)` recursion (PCRE-only)"),
+                    (Some(b'&'), _) => return Some("a `(?&name)` recursion (PCRE-only)"),
                     (Some(b'C'), _) => return Some("a `(?C…)` callout (PCRE-only)"),
                     (Some(b'~'), _) => return Some(
                         "a `(?~…)` absent operator (Oniguruma syntax `fancy-regex` accepts; PCRE \

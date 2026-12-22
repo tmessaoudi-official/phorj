@@ -5,7 +5,7 @@ pub(crate) const FS_PRELUDE_ITER_LOCK: &str = r#"
 // The held lock, as a `Closable` so `using` releases it. Carries an opaque native ticket (an `int`,
 // so DEC-348 needs no new `Value`); `close()` is idempotent and declares no `throws`, which is what
 // keeps `using (FileLock …)` free of `E-USING-CLOSE-THROWS` boilerplate at every call site.
-// DEC-347's `Iterator<string>` over an offset. It THROWS from `hasNext`/`next`: a read can fail
+// DEC-347's line stream (a `ThrowingIterator<string, FileSystemError>` since DEC-774) over an offset. It THROWS from `hasNext`/`next`: a read can fail
 // mid-iteration (the file is deleted, permissions change), and the alternative — swallowing it and
 // reporting exhaustion — would turn a truncated read into a silently short loop. DEC-257 already
 // requires a `foreach` over a throwing iterator to catch or declare, so the cost lands where it should.

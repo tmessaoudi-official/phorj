@@ -212,7 +212,7 @@ pub fn fs_natives() -> Vec<NativeFn> {
             wrapped!("__phorj_fs_size", 1),
         ),
         // DEC-347 — the streaming-lines primitive. INTERNAL: user code calls `FileSystem.lines(path)`,
-        // which wraps this in an `Iterator<string>`. Returns a chunk ending on a line boundary (or
+        // which wraps this in a `ThrowingIterator<string, FileSystemError>`. Returns a chunk ending on a line boundary (or
         // `null` at EOF), terminators INTACT so the caller's offset advance is exact.
         entry(
             "readLinesChunk",
