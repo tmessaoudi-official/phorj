@@ -15775,3 +15775,31 @@ function k(Thing t): string { return match (t) { Error e => "err", default => "n
         "error_type_tests",
     );
 }
+
+/// ERROR-TYPE-POSITION-PHP: a declared foreign `\Error`-family class is a Phorj `Error`, so an
+/// `Error`-typed parameter, `is Error` and an overload on `Error` accept it on the PHP leg.
+#[test]
+fn a_foreign_error_family_class_is_an_error_on_php() {
+    let Some(php) = php_or_gate("a_foreign_error_family_class_is_an_error_on_php") else {
+        return;
+    };
+    let src = with_pkg(
+        r#"import Core.Output;
+declare function intdiv(int a, int b): int;
+declare class DivisionByZeroError implements Error { function getMessage(): string; }
+function k(Error e): string { return "err"; }
+function k(int i): string { return "int"; }
+function f(Error e): string { return "f"; }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+  try { int q = intdiv(10, 0); Output.printLine("{q}"); }
+  catch (DivisionByZeroError e) { Output.printLine("{e is Error} {k(e)} {f(e)} {k(1)}"); }
+}"#,
+    );
+    let php_src = cli::cmd_transpile(&src).expect("transpiles");
+    assert_eq!(
+        run_php(&php, &php_src, "foreign_error_family"),
+        "true err f int\n",
+        "PHP leg for:\n{php_src}"
+    );
+}

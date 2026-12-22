@@ -41,11 +41,12 @@ impl Transpiler {
     /// and single `extends <name>` keep the concrete class (they use `php_type_ref` directly). S6 is
     /// namespaced like any type reference (`mi_companion_ref`, MI-CROSS-PACKAGE-TRANSPILE).
     pub(super) fn type_pos_ref(&self, name: &str) -> String {
-        // A Phorj `Error` is a PHP `\Exception` (every throwable class extends it): every type
-        // position, `is`, `match` arm, `as` and catch names that, never PHP's own `Error`, which no
-        // user throwable satisfies.
+        // A Phorj `Error` is a PHP `\Throwable` in every type position and type test (`is`, a
+        // `match` arm, `as`, an overload test): it holds a user throwable (an `\Exception`) and a
+        // declared foreign `\Error`-family class alike. PHP's own `Error` would refuse the first.
+        // `catch` keeps `\Exception` (`php_catch_type`), so runtime faults stay uncatchable.
         if last_segment(name) == "Error" {
-            "\\Exception".to_string()
+            "\\Throwable".to_string()
         } else if self.decomposed.contains(name) {
             mi_companion_ref("I", name)
         } else {
