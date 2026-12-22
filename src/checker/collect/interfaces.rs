@@ -113,7 +113,10 @@ impl Checker {
                     type_param_bounds: Vec::new(),
                     // DEC-774 (a): an interface method may declare `throws`; a call through the
                     // interface discharges it, and an implementation may not widen it.
-                    throws: m.throws.iter().map(|t| self.resolve_type(t)).collect(),
+                    throws: {
+                        let throws = m.throws.iter().map(|t| self.resolve_type(t)).collect();
+                        Self::flatten_throws(throws)
+                    },
                     is_static: false,
                     variadic: false, // DEC-298: interface methods don't support variadics in v1
                     param_names: m.params.iter().map(|p| p.name.clone()).collect(), // DEC-297
@@ -139,6 +142,7 @@ impl Checker {
         // graphs, and the backends only run after a clean check, so a cyclic table never reaches them.
         self.class_implements = crate::ast::class_implements(program);
         self.class_supertypes = crate::ast::class_supertypes(program);
+        self.record_iface_args(program);
 
         // Class `extends` targets must be `open` classes; detect cycles (M-RT S6).
         self.check_class_extends(program);

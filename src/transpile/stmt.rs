@@ -117,22 +117,8 @@ impl Transpiler {
                 self.line(&format!("${name} = {e};"));
             }
             Stmt::Assign { target, value, .. } => {
-                // Reassignment (`$x = …;`) and value-type element set (`$xs[$i] = …;`, M-mut.5) share
-                // one shape: the lhs is the target rendered as an expression. PHP arrays are COW value
-                // types, so `$xs[$i] = $e` has the same value semantics as Phorj's `Op::SetIndex`.
-                // `mutable`/immutable is erased (PHP locals are always mutable).
-                let lhs = match target {
-                    Expr::Ident(n, _) => format!("${n}"),
-                    // Element set `$xs[$i]` (M-mut.5) and instance-field set `$o->f` (M-mut.6) both
-                    // render the target as a PHP lvalue expression. PHP objects are mutable handles,
-                    // so `$o->f = $e` is byte-identical to the backends' `Op::SetField`. DEC-255:
-                    // `emit_lvalue` keeps an index target BARE (`$xs[$i]`) — the read path's
-                    // `__phorj_index(...)` wrapper is not a valid assignment target.
-                    Expr::Index { .. } | Expr::Member { .. } => self.emit_lvalue(target)?,
-                    _ => unreachable!("checker rejects other assignment targets"),
-                };
-                let e = self.emit_expr(value)?;
-                self.line(&format!("{lhs} = {e};"));
+                let set = self.assignment(target, value)?;
+                self.line(&format!("{set};"));
             }
             Stmt::Return { value, .. } => match value {
                 Some(e) => {
@@ -428,16 +414,7 @@ impl Transpiler {
                 self.declare_kind(name, kind); // UNTYPED-CHECKED-OPERAND
                 format!("${name} = {e}")
             }
-            Stmt::Assign { target, value, .. } => {
-                let lhs = match target {
-                    Expr::Ident(n, _) => format!("${n}"),
-                    // DEC-255: `emit_lvalue` keeps an index target bare (see the sibling Assign arm).
-                    Expr::Index { .. } | Expr::Member { .. } => self.emit_lvalue(target)?,
-                    _ => unreachable!("checker rejects other assignment targets"),
-                };
-                let e = self.emit_expr(value)?;
-                format!("{lhs} = {e}")
-            }
+            Stmt::Assign { target, value, .. } => self.assignment(target, value)?,
             Stmt::Expr(e, _) => self.emit_expr(e)?,
             // A compound step whose place binds parts once (`checker::lower_compound_assigns`): the
             // bindings then the assignment, comma-joined, which PHP runs left to right.

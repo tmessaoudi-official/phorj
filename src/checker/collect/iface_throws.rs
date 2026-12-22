@@ -45,17 +45,40 @@ impl Checker {
         }
     }
 
-    /// Whether `iface` declares type parameters.
-    fn iface_is_generic(&self, iface: &str) -> bool {
-        self.interfaces
-            .get(iface)
-            .is_some_and(|i| !i.type_params.is_empty())
+    /// Whether `t` names a type parameter of `iface`.
+    fn iface_param_in(&self, iface: &str, t: &Ty) -> bool {
+        let params = self.interfaces.get(iface).map(|i| &i.type_params);
+        let theta: HashMap<String, Ty> = params
+            .into_iter()
+            .flatten()
+            .map(|p| (p.clone(), Ty::Void))
+            .collect();
+        !theta.is_empty() && crate::checker::common::apply_subst(t, &theta) != *t
+    }
+
+    /// Whether `have` matches what `iface` declares as `want`, wherever the declaration names no type
+    /// parameter of `iface`: `extends` takes no type arguments, so there `have` stands for any type.
+    fn matches_iface_decl(&self, iface: &str, have: &FnSig, want: &FnSig) -> bool {
+        let same = |a: &Ty, b: &Ty| a == b || self.iface_param_in(iface, b);
+        have.params.len() == want.params.len()
+            && have
+                .params
+                .iter()
+                .zip(&want.params)
+                .all(|(a, b)| same(a, b))
+            && same(&have.ret, &want.ret)
+    }
+
+    /// Whether `iface`'s own `throws` names one of its type parameters, so that an interface which
+    /// extends it has no argument to read it with.
+    fn throws_a_type_param(&self, iface: &str, want: &FnSig) -> bool {
+        want.throws.iter().any(|t| self.iface_param_in(iface, t))
     }
 
     /// A value of an interface is used as any interface it extends, so a method it redeclares, or
     /// inherits from two of them, keeps one signature: the same parameters and return, and a
-    /// redeclaration may not add a checked exception (INTERFACE-THROWS-ESCAPE). A generic parent is
-    /// not compared: `extends` carries no type arguments to read its signature with.
+    /// redeclaration may not add a checked exception (INTERFACE-THROWS-ESCAPE). What a generic
+    /// parent declares with its type parameter is not compared: `extends` gives that no type.
     pub(in crate::checker) fn check_interface_redeclarations(
         &mut self,
         program: &crate::ast::Program,
@@ -105,10 +128,7 @@ impl Checker {
         let own = i.methods.iter().find(|f| f.name == m);
         let span = own.map_or(i.span, |f| f.span);
         for (parent, want) in rest {
-            if self.iface_is_generic(parent) {
-                continue;
-            }
-            if !Self::one_sig_conforms(sig, &(want.params.clone(), want.ret.clone())) {
+            if !self.matches_iface_decl(parent, sig, want) {
                 let (what, hint) = if own.is_some() {
                     (
                         format!(
@@ -132,7 +152,7 @@ impl Checker {
                 self.err_coded(span, what, "E-IFACE-SIG", Some(hint));
                 return;
             }
-            if own.is_some() {
+            if own.is_some() && !self.throws_a_type_param(parent, want) {
                 let (have, want) = (std::slice::from_ref(sig), std::slice::from_ref(want));
                 if !self.check_override_throws(m, span, parent, have, want) {
                     return;
@@ -152,8 +172,7 @@ impl Checker {
         span: Span,
     ) {
         for (decl, want) in self.iface_method_decls(iface, mname) {
-            // A generic parent's `throws E` has no argument to be read with (`extends` carries none).
-            if decl != iface && self.iface_is_generic(&decl) {
+            if decl != iface && self.throws_a_type_param(&decl, &want) {
                 continue;
             }
             if !self.check_iface_decl_throws(&decl, want, mname, have, theta, span) {

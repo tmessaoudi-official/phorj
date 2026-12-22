@@ -36,7 +36,7 @@
 //! ## The count was wrong three times
 //!
 //! DEC-377 said **168**; DEC-412 corrected to **149 real**; the audited figure was **165**, and it is
-//! **224** as of DUMP-THROWABLE-PHP (`__phorj_own_fields`: the fields the program declares, since an array cast of a PHP exception also yields its trace, file and line); **223** as of DEC-850 (`__phorj_on_shutdown` and `__phorj_exit_code`: a shutdown handler that faults is reported, the next one still runs and the exit code becomes 1, where PHP stops at the first fault and exits 255); **221** as of DEC-631 (`__phorj_dec_cmp`: decimal comparisons through `bccomp`, where PHP compares two numeric strings as floats); **220** as of JSON-NUL-KEY-PHP-NULL (`__phorj_json_prefix_keys`: the decode retry prefixes object keys by a byte scan, since `json_decode` into objects refuses a key starting with NUL); **219** as of FS-NUL-PATH-PHP-FATAL (`__phorj_fs_nul`: a path holding a NUL byte answers with the native legs' kind, where PHP's path builtins throw `ValueError`); **218** as of G11c (DEC-744: `__phorj_fs_real_path`, `realpath` with the native leg's failure kinds, which PHP's `realpath` does not report); **217** as of G11b (DEC-743: `__phorj_path_normalize`, the POSIX `normpath` fold by text); **216** as of R2a (DEC-721: `__phorj_tz_source`, `__phorj_tz_default` and `__phorj_tz_file`, the system zone resolved as glibc resolves `TZ` and a zone file read under a cap); **213** as of R3b (DEC-720: `__phorj_fs_copy_durable`, `copyAtomic` and `copyNew`, a durable copy keeping the source's mode); **212** as of WRITEATOMIC-TEMP-READABLE (`__phorj_fs_temp_open`: the durable writes' temp, created private and given its mode before any byte); **211** as of FS-COPY-MODE (`__phorj_fs_copy_bytes`: a copy that sets the source's mode before it writes, as `std::fs::copy` does; PHP's `copy` keeps no mode); **210** as of DEC-711..718 (R3, the durable-write and process-lock helpers: `writeAtomic`, `createNew`, `appendDurable`, `linkInfo` and `lockForProcess`, ten in all, each needing a temp file, an fsync or a static lock table PHP has no single call for); **200** as of DEC-657 (`__phorj_json_encode_with`: the `JsonOptions` flags of `Json.stringifyWith`, folded into `json_encode`'s flag word for the shared walker); **199** as of DEC-658 (`__phorj_proc_which`: PHP has no PATH lookup builtin); **198** as of LIST-CONTAINS-INSTANCES (`__phorj_search`: the list value searches compare instances field by field, decimals numerically and maps by membership, where PHP's strict `in_array`/`array_search` compares by identity, by bytes and by order); **197** as of FLOAT-POW-ZERO-NEGATIVE (`__phorj_float_pow`: float `**` and `Math.pow` of a zero base to a negative power return +-inf without PHP 8.4+'s deprecation notice); **196** as of R9-AE-1 (`__phorj_checked_pow`: `**` and `Math.integerPower` fault on a negative exponent and on overflow where PHP returns a float); **195** as of DEC-575 (row 4h added `__phorj_inits`, the per-class initializer-chain dispatcher: PHP has no field-initializer expressions and never chains constructors); **194** as of DEC-561 (DEC-560 added `__phorj_checked_rem` and `__phorj_substring`, DEC-561 `__phorj_verify_password`; DEC-557 reached 191; DEC-348 added six lock helpers, DEC-347 two streaming-lines helpers,
+//! **226** as of LIST-SET-OUT-OF-RANGE-PHP (`__phorj_list_set` and `__phorj_set_in`: an element write the container has no place for is refused, where PHP adds the element); **224** as of DUMP-THROWABLE-PHP (`__phorj_own_fields`: the fields the program declares, since an array cast of a PHP exception also yields its trace, file and line); **223** as of DEC-850 (`__phorj_on_shutdown` and `__phorj_exit_code`: a shutdown handler that faults is reported, the next one still runs and the exit code becomes 1, where PHP stops at the first fault and exits 255); **221** as of DEC-631 (`__phorj_dec_cmp`: decimal comparisons through `bccomp`, where PHP compares two numeric strings as floats); **220** as of JSON-NUL-KEY-PHP-NULL (`__phorj_json_prefix_keys`: the decode retry prefixes object keys by a byte scan, since `json_decode` into objects refuses a key starting with NUL); **219** as of FS-NUL-PATH-PHP-FATAL (`__phorj_fs_nul`: a path holding a NUL byte answers with the native legs' kind, where PHP's path builtins throw `ValueError`); **218** as of G11c (DEC-744: `__phorj_fs_real_path`, `realpath` with the native leg's failure kinds, which PHP's `realpath` does not report); **217** as of G11b (DEC-743: `__phorj_path_normalize`, the POSIX `normpath` fold by text); **216** as of R2a (DEC-721: `__phorj_tz_source`, `__phorj_tz_default` and `__phorj_tz_file`, the system zone resolved as glibc resolves `TZ` and a zone file read under a cap); **213** as of R3b (DEC-720: `__phorj_fs_copy_durable`, `copyAtomic` and `copyNew`, a durable copy keeping the source's mode); **212** as of WRITEATOMIC-TEMP-READABLE (`__phorj_fs_temp_open`: the durable writes' temp, created private and given its mode before any byte); **211** as of FS-COPY-MODE (`__phorj_fs_copy_bytes`: a copy that sets the source's mode before it writes, as `std::fs::copy` does; PHP's `copy` keeps no mode); **210** as of DEC-711..718 (R3, the durable-write and process-lock helpers: `writeAtomic`, `createNew`, `appendDurable`, `linkInfo` and `lockForProcess`, ten in all, each needing a temp file, an fsync or a static lock table PHP has no single call for); **200** as of DEC-657 (`__phorj_json_encode_with`: the `JsonOptions` flags of `Json.stringifyWith`, folded into `json_encode`'s flag word for the shared walker); **199** as of DEC-658 (`__phorj_proc_which`: PHP has no PATH lookup builtin); **198** as of LIST-CONTAINS-INSTANCES (`__phorj_search`: the list value searches compare instances field by field, decimals numerically and maps by membership, where PHP's strict `in_array`/`array_search` compares by identity, by bytes and by order); **197** as of FLOAT-POW-ZERO-NEGATIVE (`__phorj_float_pow`: float `**` and `Math.pow` of a zero base to a negative power return +-inf without PHP 8.4+'s deprecation notice); **196** as of R9-AE-1 (`__phorj_checked_pow`: `**` and `Math.integerPower` fault on a negative exponent and on overflow where PHP returns a float); **195** as of DEC-575 (row 4h added `__phorj_inits`, the per-class initializer-chain dispatcher: PHP has no field-initializer expressions and never chains constructors); **194** as of DEC-561 (DEC-560 added `__phorj_checked_rem` and `__phorj_substring`, DEC-561 `__phorj_verify_password`; DEC-557 reached 191; DEC-348 added six lock helpers, DEC-347 two streaming-lines helpers,
 //! DEC-494/496/487/489/472 the charset, accent-fold, sleep, word-wrap and process rows, DEC-554 the
 //! three typed-match helpers, DEC-557 the structural `__phorj_eq`). The number moves whenever a
 //! helper is added, which is fine; what must never drift again is the number stated here versus the
@@ -45,7 +45,7 @@
 //! table, and is asserted by the test below. `__phorj_unwrap` appears in comments but was inlined at
 //! M3 S2.5 and is not a helper.
 //!
-//! ## Bucket 1 — semantic necessity (84)
+//! ## Bucket 1 — semantic necessity (86)
 //!
 //! `checked_*` PHP overflows int→float instead of faulting · `dec_*` bcmath fixed-point, PHP has no
 //! decimal · `float_*` `round_*` `trunc` `div` `rem` `add` PHP's rounding/division differ at the edges ·
@@ -56,6 +56,7 @@
 //! native equivalent · `sleep` PHP's `sleep`/`usleep` take whole seconds or microseconds and cannot
 //! express a frozen clock, which is what makes a sleeping program deterministic (DEC-487/497) ·
 //! `search` PHP's strict `in_array`/`array_search` is identity on instances, byte-exact on decimals and order-sensitive on maps (LIST-CONTAINS-INSTANCES) ·
+//! `list_set` `set_in` a PHP write past the end of a list adds the element and never faults ·
 //! `wordwrap` PHP's `wordwrap` breaks on BYTES and mid-grapheme, and differs on an over-long word
 //! (DEC-489) · `proc_run` PHP's `exec`/`shell_exec`/`system` all take a SHELL STRING, exactly the
 //! form DEC-472 refuses; only `proc_open`'s array form passes argv without a shell.
@@ -74,6 +75,7 @@
 //!   `__phorj_json_build` `__phorj_json_decode` `__phorj_json_encode` `__phorj_json_encode_pretty`
 //!   `__phorj_json_encode_with`
 //!   `__phorj_json_parse_lines` `__phorj_json_prefix_keys` `__phorj_json_pretty` `__phorj_json_stringify_lines` `__phorj_kind`
+//!   `__phorj_list_set` `__phorj_set_in`
 //!   `__phorj_none` `__phorj_own_fields` `__phorj_on_shutdown` `__phorj_option_and_then` `__phorj_option_filter` `__phorj_option_get_or_else`
 //!   `__phorj_option_map` `__phorj_option_of_nullable` `__phorj_option_to_nullable` `__phorj_parse_float`
 //!   `__phorj_parse_int` `__phorj_proc_run` `__phorj_reflect_of` `__phorj_rem`
@@ -313,6 +315,7 @@ const HELPER_BUCKETS: &[(&str, u8)] = &[
     ("__phorj_lcm", 2),
     ("__phorj_list_difference", 2),
     ("__phorj_list_intersection", 2),
+    ("__phorj_list_set", 1),
     ("__phorj_log_configure", 2),
     ("__phorj_log_emit", 2),
     ("__phorj_log_fmt", 2),
@@ -399,6 +402,7 @@ const HELPER_BUCKETS: &[(&str, u8)] = &[
     // DEC-487 — `Time.sleep`. Bucket 1 (semantic necessity): the naive `usleep($ms*1000)` would be
     // WRONG under `Time.freeze`, where the native is a no-op, so a frozen example would sleep for
     // real on this leg only and stop being byte-identical.
+    ("__phorj_set_in", 1),
     ("__phorj_sleep", 1),
     ("__phorj_sort", 2),
     ("__phorj_sort_with", 2),

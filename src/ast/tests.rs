@@ -229,3 +229,21 @@ fn class_field_layout_unions_promoted_explicit_inherited_and_trait_fields() {
     // Stable slots: index lookups are deterministic.
     assert_eq!(d.iter().position(|f| f == "name"), Some(2));
 }
+
+/// Each class of a deep diamond is read once: forty levels are 2^40 paths.
+#[test]
+fn the_constants_of_a_deep_diamond_are_read_once_per_class() {
+    let mut src = String::from("package Main; open class T0 { const int MAX = 7; }\n");
+    for n in 1..=40 {
+        let up = n - 1;
+        src.push_str(&format!(
+            "open class L{n} extends T{up} {{}} open class R{n} extends T{up} {{}} open class T{n} extends L{n}, R{n} {{}}\n"
+        ));
+    }
+    let tokens = crate::tokenizer::lex(&src).expect("lexes");
+    let program = crate::parser::Parser::new(tokens)
+        .parse_program()
+        .expect("parses");
+    let consts = class_consts(&program);
+    assert!(consts.contains_key(&("T40".to_string(), "MAX".to_string())));
+}

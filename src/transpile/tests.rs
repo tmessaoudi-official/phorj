@@ -204,16 +204,17 @@ fn checked_int_natives_wrap_overflow_promoting_builtins() {
 #[test]
 fn indexing_emits_php_subscript() {
     // DEC-255: a READ index routes through `__phorj_index` (throws on OOB/missing, matching phorj's
-    // fault — bare `$xs[$i]` would silently return null). An ASSIGNMENT target stays a bare `$xs[$i]`
-    // lvalue (a function call can't be assigned to).
+    // fault — bare `$xs[$i]` would silently return null). An element WRITE goes through a helper too:
+    // a bare `$xs[$i] = …` adds an element that is not there.
     let read = php("function at(List<int> xs, int i) -> int { return xs[i]; }");
     assert!(read.contains("__phorj_index($xs, $i)"), "{read}");
     assert!(read.contains("function __phorj_index"), "{read}");
     let write = php("function set() -> void { mutable List<int> xs = [1, 2, 3]; xs[1] = 9; }");
-    assert!(
-        write.contains("$xs[1] = 9"),
-        "assignment target stays bare: {write}"
-    );
+    assert!(write.contains("__phorj_list_set($xs, 1, 9);"), "{write}");
+    let map =
+        php("function set() -> void { mutable Map<string, int> m = [\"a\" => 1]; m[\"b\"] = 9; }");
+    assert!(map.contains("$m[\"b\"] = 9;"), "{map}");
+    assert!(!map.contains("__phorj_list_set"), "{map}");
 }
 
 #[test]

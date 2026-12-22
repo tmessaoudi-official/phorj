@@ -125,6 +125,14 @@ pub(super) fn respond_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<
             http_500()
         }
         Err(e) => {
+            // `Runtime.exit` ends a program; a request handler has none to end, so its request fails.
+            let mut e = e;
+            if let Some(code) = crate::chunk::exit_sentinel_code(&e.message) {
+                e.message = format!(
+                    "the handler called `Runtime.exit({code})`, which ends a program, not a \
+                     request; return a response instead"
+                );
+            }
             eprintln!("serve: request failed: {e}");
             // Dev mode renders a rich HTML error page (the trace + request context). Production never
             // leaks a trace/source — a bare generic 500 (a security rule, error-handling slice 1).

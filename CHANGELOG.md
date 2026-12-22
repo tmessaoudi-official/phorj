@@ -8,10 +8,28 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Security
 
+- `phg add` and `phg install` refuse a package holding a symbolic link that leads outside it: the lock file pins the
+  link, not what it leads to, so that content could change unnoticed. Defect PM-LINK-PIN-SCOPE closed.
 - On PHP, `Debug.dump` of an error object printed the state PHP keeps in its base exception: file, line, and the stack
   trace with the arguments of the pending calls. It shows the declared fields only. Defect DUMP-THROWABLE-PHP closed.
 - `Core.HttpClientModule`: a server sending a chunked body or long headers in small pieces could keep the client busy
   for minutes. Each byte is now looked at once. Defect HTTP-CLIENT-CHUNKED-COST closed.
+
+### Fixed — generic interfaces, function values and list writes
+
+- A class that reaches a generic interface through a parent keeps the type arguments given there: it could be used as
+  that interface with any others. The checks on a method two interfaces declare put the arguments in too. Defects
+  GENERIC-PARENT-INTERFACE-UNCHECKED and INHERITED-INTERFACE-ARGUMENTS-LOST closed.
+- A method taken as a function value from an interface or a generic class keeps its `throws` and its types. Defect
+  METHOD-VALUE-LOSES-THROWS closed.
+- A lambda may not declare again a name it captures (`E-SHADOW-LOCAL`). Defect CAPTURED-NAME-REDECLARED closed.
+- In the generated PHP a write past the end of a list (`xs[9] = v`) faults, as in Phorj; it added the element. Defect
+  LIST-SET-OUT-OF-RANGE-PHP closed.
+- `parent.m()?` is accepted, and `type A = Lib.T;` names a type of another package. Defects PARENT-CALL-PROPAGATE and
+  ALIAS-TO-IMPORTED-TYPE closed.
+- Smaller: completion offers the names a `rename` adds, `Runtime.exit` in a request handler no longer writes an
+  internal marker to the server log, and inherited constants resolve in linear time. Defects
+  LSP-RENAMED-MEMBER-COMPLETION, SERVE-LOG-EXIT-MARKER and CONST-TABLE-EXPONENTIAL closed.
 
 ### Fixed — HTTP client responses
 
@@ -55,7 +73,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — `FileSystem.walk` on deep trees
 
-- The walk resolved the whole path again at every directory. A tree 900 levels deep took about 4.8 s and now takes 35 ms; 6,000 files in 120 directories take 3.6 ms instead of 9.2. Defect WALK-CANONICALIZE-PER-LEVEL closed.
+- The walk resolved the whole path again at every directory. A tree 900 levels deep took about 4.8 s and now takes 35 ms; 6,000 files in 60 directories take 3.6 ms instead of 9.2. Defect WALK-CANONICALIZE-PER-LEVEL closed.
 
 ### Fixed — a checked error can no longer escape through an interface
 

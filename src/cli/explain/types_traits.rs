@@ -196,7 +196,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-IFACE-SIG — a class method's signature does not match the interface's.\n\n\
              An implementing method must match the interface method's parameter types and return type\n\
              exactly (no variance this slice). Align the class method's signature with the interface\n\
-             declaration.\n"
+             declaration.\n\n\
+             An interface that extends another follows the same rule: a method it declares again keeps\n\
+             the parent's parameter and return types, and two parents may not give one name two\n\
+             signatures.\n"
         }
         "E-IFACE-VIS" => {
             "E-IFACE-VIS — a class implements an interface method with reduced visibility.\n\n\

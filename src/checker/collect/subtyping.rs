@@ -137,6 +137,61 @@ impl Checker {
         false
     }
 
+    /// The type arguments class `class<cargs>` implements the generic interface `iface` with, its own
+    /// or those of the ancestor that implements it. `None` when nothing says them: `extends` names a
+    /// generic parent without arguments, so what reaches `iface` through one is of no known type.
+    fn iface_args_of(&self, class: &str, cargs: &[Ty], iface: &str) -> Option<Vec<Ty>> {
+        let ci = self.classes.get(class)?;
+        if let Some(args) = ci.iface_args.get(iface) {
+            let theta: HashMap<String, Ty> = ci
+                .type_params
+                .iter()
+                .cloned()
+                .zip(cargs.iter().cloned())
+                .collect();
+            let subst = |a| crate::checker::common::apply_subst(a, &theta);
+            return Some(args.iter().map(subst).collect());
+        }
+        let ancestors = self.class_supertypes.get(class)?;
+        ancestors.iter().find_map(|a| {
+            let up = self.classes.get(a)?;
+            let args = up.iface_args.get(iface)?;
+            let open: HashMap<String, Ty> = up
+                .type_params
+                .iter()
+                .map(|p| (p.clone(), Ty::Void))
+                .collect();
+            let known = |t: &Ty| crate::checker::common::apply_subst(t, &open) == *t;
+            args.iter().all(known).then(|| args.clone())
+        })
+    }
+
+    /// Records the arguments each class gives the generic interfaces it implements (`Ints` →
+    /// `Producer<int>`), for every assignability question the later passes ask. A wrong count is
+    /// left to [`Self::check_class_conformance`].
+    pub(in crate::checker) fn record_iface_args(&mut self, program: &crate::ast::Program) {
+        for item in &program.items {
+            let crate::ast::Item::Class(c) = item else {
+                continue;
+            };
+            for (iface, args) in c.implements.iter().zip(&c.implements_args) {
+                let arity = self
+                    .interfaces
+                    .get(iface)
+                    .map_or(0, |i| i.type_params.len());
+                if arity == 0 || arity != args.len() {
+                    continue;
+                }
+                self.active_type_params = c.type_params.clone();
+                let args: Vec<Ty> = args.iter().map(|t| self.resolve_type(t)).collect();
+                self.active_type_params.clear();
+                if let Some(ci) = self.classes.get_mut(&c.name) {
+                    ci.iface_args.insert(iface.clone(), args);
+                }
+            }
+        }
+    }
+
     /// Context-aware assignability: [`Ty::assignable`] plus this checker's nominal subtyping.
     pub(in crate::checker) fn ty_assignable(&self, from: &Ty, to: &Ty) -> bool {
         // DEC-211: a BOUNDED type parameter is assignable to its bound interface (and anything the
@@ -149,31 +204,18 @@ impl Checker {
                 }
             }
         }
-        // DEC-257 generic interfaces: a class instance flowing into a PARAMETERIZED interface type
-        // (`Ints` → `Producer<int>`) must match the arguments it implements the interface with —
-        // the name-only `subtype` closure below can't see them, and would wrongly accept
-        // `Ints` → `Producer<string>`. Invariant per argument (`Ty::Error` is the wildcard, same
-        // rule as same-head generics); the class's own type parameters in the recorded arguments
-        // are substituted from the instance (`Boxed<int>` → `Producer<int>`). A class whose
-        // generic-implements is only INHERITED from a parent has no recorded entry and falls
-        // through to the name-based path (documented deferral — direct implementors only).
+        // DEC-257 generic interfaces: a class instance flowing into a PARAMETERIZED type (`Ints` →
+        // `Producer<int>`) must match the arguments its class implements the interface with: the
+        // name-only `subtype` closure below cannot see them. Invariant per argument (`Ty::Error` is
+        // the wildcard, as for same-head generics).
         if let (Ty::Named(fc, fargs), Ty::Named(tn, targs)) = (from, to) {
-            if !targs.is_empty() && fc != tn && self.interfaces.contains_key(tn) {
-                if let Some(ci) = self.classes.get(fc) {
-                    if let Some(decl_args) = ci.iface_args.get(tn) {
-                        let theta: HashMap<String, Ty> = ci
-                            .type_params
-                            .iter()
-                            .cloned()
-                            .zip(fargs.iter().cloned())
-                            .collect();
-                        return decl_args.len() == targs.len()
-                            && decl_args.iter().zip(targs).all(|(da, ta)| {
-                                let da = crate::checker::common::apply_subst(da, &theta);
-                                da == *ta || da == Ty::Error || *ta == Ty::Error
-                            });
-                    }
-                }
+            if !targs.is_empty() && fc != tn && self.is_subtype(fc, tn) {
+                let have = self.iface_args_of(fc, fargs, tn).unwrap_or_default();
+                return have.len() == targs.len()
+                    && have
+                        .iter()
+                        .zip(targs)
+                        .all(|(h, t)| h == t || *h == Ty::Error || *t == Ty::Error);
             }
         }
         Ty::assignable_with(from, to, &|a, b| self.is_subtype(a, b))

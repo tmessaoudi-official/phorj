@@ -119,3 +119,19 @@ fn package_paths_differing_only_in_case_are_refused_with_both_paths_named() {
         "expected both package paths named, got: {err}"
     );
 }
+
+/// `type A = T;` over a type imported from another package names that type.
+#[test]
+fn an_alias_of_an_imported_type_names_it() {
+    let tmp = TempDir::new();
+    let entry = tmp.write(
+        "src/main.phg",
+        "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Output;\nimport Acme.Zoo.Dog;\ntype Pet = Dog;\n#[Entry(kind: EntryKind.Cli)] function main() -> void {\n  Pet p = new Dog(3);\n  Output.printLine(\"{p.age}\");\n}",
+    );
+    tmp.write(
+        "src/Acme/Zoo/Dog.phg",
+        "package Acme.Zoo;\npublic class Dog { constructor(public int age) {} }",
+    );
+    let unit = loader::load(&entry).expect("project loads");
+    assert_eq!(cli::treewalk_program(&unit).expect("runs"), "3\n");
+}

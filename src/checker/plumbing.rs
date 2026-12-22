@@ -33,6 +33,7 @@ impl Checker {
             class_supertypes: std::collections::BTreeMap::new(),
             scopes: Vec::new(),
             fn_scope_floor: 0,
+            captured: HashSet::new(),
             lambda_floor: None,
             errors: Vec::new(),
             warnings: Vec::new(),
@@ -244,7 +245,8 @@ impl Checker {
         // would still let `phg run` accept a program that cannot transpile.
         //
         // `fn_scope_floor` is what keeps the accepted cases working: a lambda starts a new function, so
-        // its params may shadow an enclosing local. Sibling scopes are already popped, so they never
+        // its params may shadow an enclosing local, and so may its body unless it reads that local
+        // (`captured`: a capture lives in the lambda's own PHP scope). Sibling scopes are already popped, so they never
         // collide. Class fields are not in `scopes` at all, so a method local may share a field's name.
         // Canonical 23-row case list: `docs/specs/UNIFIED-SPEC.md#block-scope-shadowing--the-redeclaration-rule`.
         if let Some(prev) = self.live_binding_span(name) {
@@ -257,6 +259,18 @@ impl Checker {
                 Some(format!(
                     "the existing `{name}` is declared at line {}; rename this one, or assign to it instead of declaring a new one",
                     prev.line
+                )),
+            );
+        } else if self.captured.contains(name) {
+            let outer = self.innermost_binding(name).map_or(0, |b| b.span.line);
+            self.err_coded(
+                span,
+                format!(
+                    "this lambda reads the `{name}` declared outside it — a second `{name}` in its body would replace the one it reads in the transpiled PHP"
+                ),
+                "E-SHADOW-LOCAL",
+                Some(format!(
+                    "the `{name}` it reads is declared at line {outer}; rename this one"
                 )),
             );
         }

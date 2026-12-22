@@ -7,7 +7,7 @@
 //! module or native shows up in completion the moment it is registered, with no LSP edit. Project-source
 //! package discovery (scanning the user's `src/`/`bin/`/`views/`/`vendor/`) is a follow-up increment
 //! wired through `crate::loader`.
-use crate::ast::{class_supertypes, ClassMember, Item, Program};
+use crate::ast::{class_supertypes, ClassMember, Item, Program, Resolution};
 use crate::native;
 
 /// The completable instance members (methods + fields + property hooks + ctor-promoted params) of a
@@ -40,7 +40,15 @@ pub(super) fn class_members(program: &Program, class_name: &str) -> Vec<(String,
 fn decl_members(program: &Program, name: &str) -> Vec<(String, u32)> {
     for it in &program.items {
         match it {
-            Item::Class(c) if c.name == name => return collect_members(&c.members),
+            Item::Class(c) if c.name == name => {
+                let mut out = collect_members(&c.members);
+                // A `rename P.m as n` clause gives the class a method `n`.
+                out.extend(c.resolutions.iter().filter_map(|r| match r {
+                    Resolution::Rename { as_name, .. } => Some((as_name.clone(), 2)),
+                    _ => None,
+                }));
+                return out;
+            }
             Item::Trait(t) if t.name == name => return collect_members(&t.members),
             Item::Interface(i) if i.name == name => {
                 return i.methods.iter().map(|m| (m.name.clone(), 2)).collect();

@@ -548,6 +548,7 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
         }
+        self.emit_index_set_helpers(); // `place_set.rs`
         self.emit_checked_int_helpers(); // `runtime_php_checked.rs` (DEC-255, DEC-560, R9-AE-1)
         if self.gates.uses_verify_password {
             // DEC-561: phorj admits only argon2, so a bcrypt hash (`$2a$`/`$2b$`/`$2x$`/`$2y$`, PHP's

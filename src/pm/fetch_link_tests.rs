@@ -59,11 +59,52 @@ fn tree_hash_hashes_a_link_by_its_target() {
     let d = dir.clone();
     let h1 = bounded(move || tree_hash(&d)).unwrap();
     std::fs::remove_file(dir.join("loop")).unwrap();
-    symlink("..", dir.join("loop")).unwrap();
+    symlink("a.phg", dir.join("loop")).unwrap();
     let d = dir.clone();
     let h2 = bounded(move || tree_hash(&d)).unwrap();
     assert_ne!(h1, h2, "a changed link target must change the hash");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_link_that_leaves_the_package_is_refused() {
+    for (rel, target, inside) in [
+        ("a", "b", true),
+        ("a", "./sub/b", true),
+        ("sub/up", "..", true),
+        ("sub/deep/l", "../../a.phg", true),
+        ("sub/deep/l", "../../..", false),
+        ("up", "..", false),
+        ("up", "../other/b", false),
+        ("abs", "/etc/hostname", false),
+        // `d` may itself be a link two levels down: `d/..` is then not the package.
+        ("sub/l", "../d/../../x", false),
+        ("l", "d/..", false),
+        ("sub/l", "d/..", false),
+    ] {
+        assert_eq!(
+            stays_inside(rel, Path::new(target)),
+            inside,
+            "{rel} -> {target}"
+        );
+    }
+    let src = tmp("refuse");
+    std::fs::create_dir_all(src.join("sub")).unwrap();
+    std::fs::write(src.join("a.phg"), b"x").unwrap();
+    symlink("../a.phg", src.join("sub/ok")).unwrap();
+    let dst = tmp("refuse_dst");
+    fetch_path(&src, ".", &dst)
+        .map(|_| ())
+        .expect("a link inside the package");
+    symlink("../../elsewhere", src.join("sub/out")).unwrap();
+    let _ = std::fs::remove_dir_all(&dst);
+    let e = fetch_path(&src, ".", &dst)
+        .map(|_| ())
+        .expect_err("a link outside it");
+    assert!(e.contains("`sub/out` points outside the package"), "{e}");
+    for p in [&src, &dst] {
+        let _ = std::fs::remove_dir_all(p);
+    }
 }
 
 #[test]

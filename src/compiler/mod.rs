@@ -446,6 +446,10 @@ fn ty_to_cty(ty: &crate::types::Ty) -> CTy {
         // tuple-returning native resolves as an operand. No native returns a tuple today; the arm
         // exists so adding one cannot silently re-open the Invariant-7 trap.
         Ty::Tuple(ts, _) => CTy::Tuple(ts.iter().map(ty_to_cty).collect()),
+        Ty::Function(params, ret, _) => CTy::Fn {
+            params: params.iter().map(ty_to_cty).collect(),
+            ret: Box::new(ty_to_cty(ret)),
+        },
         _ => CTy::Other,
     }
 }

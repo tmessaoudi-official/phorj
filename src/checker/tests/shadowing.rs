@@ -279,3 +279,51 @@ fn case_22_method_local_named_like_a_class_field_is_fine() {
          function main() -> void { Counter c = new Counter(1); discard c.bump(); }",
     );
 }
+
+// ── A capture lives in the lambda's own scope ───────────────────────────────────────────────────
+
+#[test]
+fn a_lambda_body_may_not_declare_the_name_it_captures() {
+    // The capture and the second declaration are one PHP variable, so the outer value was lost.
+    for body in [
+        "int y = x; { int x = 5; discard x; } return x + y;",
+        "for (int x in 0..x) { discard x; } return 1;",
+        "for (mutable int x = 0; x < 3; x += 1) { discard x; } return x;",
+        "int? o = 1; if (var x = o) { discard x; } return x;",
+        "return x + match (3) { 1 => 0, x => x };",
+    ] {
+        let src = format!(
+            "function main() -> void {{ int x = 7; var f = function(): int {{ {body} }}; discard f(); }}"
+        );
+        let errs = shadow_errs(&src);
+        assert!(!errs.is_empty(), "accepted: {body}");
+    }
+    // An inner lambda reads it: the outer lambda captures it all the same.
+    let src = "function main() -> void { int x = 7; var f = function(): int { \
+               var g = function(): int { return x; }; { int x = 1; discard x; } return g(); }; discard f(); }";
+    assert!(!shadow_errs(src).is_empty());
+    // After an inner lambda, the outer one still has its own captures.
+    let src = "function main() -> void { int x = 7; var f = function(): int { \
+               var g = function(): int { return 1; }; { int x = 1; discard x; } return x + g(); }; discard f(); }";
+    assert!(!shadow_errs(src).is_empty());
+}
+
+#[test]
+fn a_lambda_body_may_reuse_a_name_it_does_not_capture() {
+    for body in [
+        "int x = 5; return x;",
+        "for (int x in 0..3) { discard x; } return 1;",
+        "var g = function(int x): int { return x; }; return g(2);",
+    ] {
+        assert_accepted(
+            "captured",
+            &format!("function main() -> void {{ int x = 7; var f = function(): int {{ {body} }}; discard f(); discard x; }}"),
+        );
+    }
+    // A lambda written after another starts with its own captures only.
+    assert_accepted(
+        "sibling",
+        "function main() -> void { int x = 7; var f = function(): int { return x; }; \
+         var g = function(): int { int x = 1; return x; }; discard f(); discard g(); }",
+    );
+}

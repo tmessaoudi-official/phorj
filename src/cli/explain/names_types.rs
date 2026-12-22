@@ -154,6 +154,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              IN THE SAME FUNCTION — same scope or an enclosing one. Fix it by renaming the inner one,\n\
              or by ASSIGNING to the existing binding (`a = 2;`) instead of declaring a second one\n\
              (`int a = 2;`) if writing through was what you meant.\n\n\
+             A lambda is a new function, but the variables it reads from outside live in its own scope in\n\
+             PHP. So a lambda body may not declare a name it also reads from outside: rename one.\n\n\
              These stay legal, and are not shadowing:\n    \
              * sibling blocks reusing a name — the first binding is already dead\n    \
              * sequential `for` loops reusing the counter — the ubiquitous idiom\n    \

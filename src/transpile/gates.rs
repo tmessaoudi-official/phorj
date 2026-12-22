@@ -246,6 +246,11 @@ pub(in crate::transpile) struct HelperGates {
     /// that THROWS on an out-of-range / missing key (PHP's bare `$o[$k]` silently returns null+Warning,
     /// where phorj faults — a byte-identity break in the fault direction the helper closes).
     pub(in crate::transpile) uses_index: bool,
+    /// An element of a list was written → `__phorj_list_set`, which refuses an index the list does
+    /// not have (`place_set.rs`).
+    pub(in crate::transpile) uses_list_set: bool,
+    /// An element of a nested list or map was written → `__phorj_set_in` (`place_set.rs`).
+    pub(in crate::transpile) uses_set_in: bool,
     /// DEC-255: an int `+`/`-`/`*`/unary-neg was emitted → emit the `__phorj_checked_*` helpers that
     /// THROW on integer overflow (bare PHP int arithmetic silently promotes to float, where phorj
     /// faults). Only int-int arithmetic wraps; a float operand yields a legitimate float (no fault).

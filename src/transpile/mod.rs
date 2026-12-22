@@ -53,6 +53,7 @@ mod overload_names;
 mod parent_calls;
 mod parent_forwards;
 mod path_php;
+mod place_set;
 mod process_php;
 mod program_emit;
 mod runtime_php;
@@ -268,7 +269,13 @@ struct Transpiler {
     /// not a writable Phorj identifier) and the value is immaterial to stdout, so any deterministic
     /// sequence is byte-identity-safe.
     tmp: usize,
+    /// `ast::class_method_origins` of the program, filled by the first class that asks
+    /// (`method_origins`): working it out per class made the transpile quadratic.
+    origins: std::cell::OnceCell<std::rc::Rc<OriginMap>>,
 }
+
+/// `(class, method)` → the declaration it runs.
+type OriginMap = std::collections::BTreeMap<(String, String), Origin>;
 
 /// A resolved method origin: `(declaring class, method name)` — mirrors `ast::class_method_origins`.
 type Origin = (String, String);

@@ -207,12 +207,15 @@ pub(super) fn resolve_item(item: Item, ctx: &ResolveCtx) -> Item {
             body: resolve_block(body, ctx),
             span,
         },
-        // An import binds a qualifier — no call site. A type alias's TARGET is not resolved here, and
-        // that is untested territory: a `public type` alias in a library package is not even indexed by
-        // Pass 1 (`assemble.rs`, `_ => continue`), so importing one fails `E-IMPORT-UNKNOWN` before this
-        // arm could matter (KNOWN_ISSUES §LOADER-ALIAS-EXPORT, probed 2026-09-02). Kept explicit so a
-        // new `Item` variant must decide rather than inherit.
-        leaf @ (Item::Import { .. } | Item::TypeAlias { .. }) => leaf,
+        // An alias names its target as any annotation does. Its own name is not indexed by Pass 1
+        // (KNOWN_ISSUES §LOADER-ALIAS-EXPORT), so it stays bare and is used in its own file.
+        Item::TypeAlias { name, ty, span } => Item::TypeAlias {
+            name,
+            ty: resolve_type(&ty, ctx),
+            span,
+        },
+        // An import binds a qualifier — no call site.
+        leaf @ Item::Import { .. } => leaf,
     }
 }
 

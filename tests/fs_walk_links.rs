@@ -104,3 +104,35 @@ fn walk_enters_each_real_directory_once_on_php() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// One directory mounted at two paths is two directories, as it is for PHP's `realpath`. Needs a mount
+/// namespace, so it says so and stops where the machine gives none.
+#[cfg(target_os = "linux")]
+#[test]
+fn walk_enters_a_directory_mounted_twice_at_both_paths() {
+    let root = std::env::temp_dir().join(format!("phorj-walk-mount-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("tree/x")).unwrap();
+    std::fs::create_dir_all(root.join("tree/y")).unwrap();
+    std::fs::write(root.join("tree/x/f"), "f").unwrap();
+    let file = root.join("main.phg");
+    std::fs::write(&file, program(&root.join("tree"))).unwrap();
+    let script = "mount --bind \"$1/tree/x\" \"$1/tree/y\" || exit 77; \"$2\" run \"$3\"; \"$2\" run --tree-walker \"$3\"";
+    let out = std::process::Command::new("unshare")
+        .args(["-rm", "sh", "-c", script, "sh"])
+        .arg(&root)
+        .arg(env!("CARGO_BIN_EXE_phg"))
+        .arg(&file)
+        .output();
+    let _ = std::fs::remove_dir_all(&root);
+    let out = match out {
+        Ok(o) if o.status.code() != Some(77) && !o.stdout.is_empty() => o,
+        other => return eprintln!("SKIP walk over a bind mount: {other:?}"),
+    };
+    let want = "walk x/f\nwalk y/f\n";
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("{want}{want}"),
+        "{out:?}"
+    );
+}

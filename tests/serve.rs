@@ -376,6 +376,35 @@ fn dev_profile_shows_rich_error_page_release_shows_bare_500() {
     );
 }
 
+/// `Runtime.exit` ends a program, and a request is none: the request fails with words a reader
+/// understands, on both engines, and the next request is served.
+#[test]
+fn a_handler_that_calls_exit_fails_its_request_by_name() {
+    let src = FAULTING_WEB_PROGRAM
+        .replace(
+            "import Core.Http;",
+            "import Core.Runtime;\nimport Core.Http;",
+        )
+        .replace(
+            "List<int> xs = [1];",
+            "if (req.path == \"/bye\") { Runtime.exit(3); }",
+        )
+        .replace("\"{xs[5]}\"", "\"up\"");
+    let prog = checked(&src);
+    for factory in [ifac(&prog), vfac(&src)] {
+        let mut fx = FixtureTransport::new(vec![
+            b"GET /bye HTTP/1.1\r\n\r\n".to_vec(),
+            b"GET / HTTP/1.1\r\n\r\n".to_vec(),
+        ]);
+        serve(&factory, &mut fx, true).expect("loop completes");
+        let page = String::from_utf8_lossy(&fx.sent[0]);
+        assert!(page.starts_with("HTTP/1.1 500"), "{page}");
+        assert!(page.contains("Runtime.exit(3)"), "{page}");
+        assert!(!page.contains("__phorj"), "{page}");
+        assert!(String::from_utf8_lossy(&fx.sent[1]).ends_with("up"));
+    }
+}
+
 /// P1-e: a handler that returns a non-`bytes` value degrades to a 500 (the runtime never trusts the
 /// declared return type — it checks the actual value).
 ///

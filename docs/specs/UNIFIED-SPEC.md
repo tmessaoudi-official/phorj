@@ -775,6 +775,32 @@ and `new static()`'s type is an F-bounded-polymorphism shape Phorj doesn't have.
 reject cleanly** — the factory-returns-subclass pattern is achievable by overriding the static in
 each subclass (explicit > magic). Revisit as its own milestone only if a concrete need appears.
 
+## Several parents and traits — the `use`, `rename` and `exclude` clauses
+
+*(DEC-780, DEC-823; built 2026-12-22.)*
+
+A class gets a method from its parents (`extends A, B`) and its traits (`use T;`). Two of them giving the same name is
+`E-MI-CONFLICT`, unless both reach one declaration, until the class says which it wants or declares its own:
+
+- **`use P.m;`** picks `P`'s `m`. The checker types `m` as `P` declares it, and every leg runs that body.
+- **`rename P.m as n;`** adds the name `n` for `P`'s `m`, as PHP's `as` does. It removes no name, so it never settles a
+  conflict on `m`. `n` keeps the method's visibility and `static`; subclasses inherit it. A name the class already gets
+  elsewhere cannot be `n` (`E-MI-CONFLICT`).
+- **`exclude P.m;`** leaves `P`'s `m` out.
+
+`E-MI-CLAUSE` refuses a clause whose `P` is no parent or trait of the class or has no `m`, and clauses that together
+leave `m` with no source at all. On PHP the clauses are `insteadof` and `as` for traits, and a forwarding method for a
+parent class.
+
+## Shutdown handlers — `Runtime.onShutdown`
+
+*(DEC-204, DEC-497, DEC-850.)*
+
+Handlers run in the order they were registered: after `main` ends, after `main` faults, and on `Runtime.exit`. One that a
+handler registers runs too. A handler that faults is reported on stderr and the others still run; an exit code of 0 then
+becomes 1. A signal runs no handler by itself: the program sees it at its next checkpoint (`Time.sleep` returning early,
+the accept loop of `serve`). On PHP the handlers go through `register_shutdown_function`.
+
 ## Runtime-class dispatch — `with` and property hooks
 
 *(2026-10-26, plan `docs/archive/plans/2026-10-08-audit-remediation.plan.md` row 4b; KNOWN_ISSUES VM-WITH-STATIC-CLASS.)*
@@ -793,10 +819,9 @@ static type:
 - **A property hook** (`T name { get => …; set(T v) { … } }`) is looked up on the runtime class's own members and the
   traits it `use`s, then inherited from its parents like a method, **per accessor** (DEC-572, built 2026-11-17: a child
   that redeclares only `get` keeps its parent's `set`); the stored field is used when no class on the chain has the
-  hook. Open: a hooked property inherited from two parents (hook + hook, or hook + field) is not inherited (the native
-  legs keep their pre-fix behaviour) while PHP fatals (PENDING DEC-584); a subclass's own stored field named like an inherited hook wins on the native
-  legs while PHP runs the hook (PENDING DEC-582), and the checker still types a partial redeclaration as replacing
-  the whole property (PENDING DEC-583). A read through a supertype, an untyped
+  hook. Ruled and not built yet (`docs/specs/build/members-family.md`): a hooked property inherited from two parents and
+  a subclass's own stored field named like an inherited hook are refused at check time (DEC-584, DEC-582, DEC-852), and a
+  partial redeclaration is typed per accessor (DEC-583). A read through a supertype, an untyped
   receiver (an erased generic binder, `null ?? …`) or a trait body's `this` all follow this rule. A hook-only property
   read on a class without the hook faults `no field`. Open: a hook body that reads or writes its own property
   (`this.name` inside `name`'s hook) calls the hook again on the native legs, which stop with `stack overflow`, while PHP
@@ -1122,6 +1147,8 @@ bindings, and `catch` bindings. One shape **changes control flow**, not just pri
 | 13 | Local redeclares a **non-promoted** ctor param | `constructor(int seed){ int seed=5; }` | identical — same as 12 |
 | 14 | Local redeclares a **promoted** ctor param | `constructor(public int myVar){ int myVar=5; }` | identical — see the note below |
 
+| 14b | A lambda body declares a name it also **captures** (a local, a loop variable, a `match` or `catch` binding) | `int x=7; var f = function(): int { int y = x; { int x=5; } return x+y; };` | `14` → **`12`**: PHP copies a captured variable into the lambda's own scope, which has one `x` (2026-12-22, DEC-855) |
+
 ### ACCEPTED — all byte-identical, all must keep working
 
 | # | Case | Why it is safe |
@@ -1132,6 +1159,7 @@ bindings, and `catch` bindings. One shape **changes control flow**, not just pri
 | 18 | Sibling binding-`if`s reuse a name | Same |
 | 19 | Lambda param shadows an outer local (expr body) | Emits PHP `fn($x) => …`; arrow-fn params shadow correctly and auto-capture excludes params |
 | 20 | Lambda param shadows an outer local (block body) | The capture list is `free_vars` **minus params** |
+| 20b | A lambda body declares a name of an outer local it does **not** read | Nothing is captured under that name, so the lambda's PHP scope holds only its own |
 | 21 | Nested lambda params shadow each other | A new function boundary each time |
 | 22 | Method local named like a class field | `this.n` is **mandatory** (Invariant 12) — the field is not a local binding, so nothing is shadowed |
 | 23 | Loop body re-declares per iteration | Safe **because** `int a;` (uninitialized) is a parse error — a declaration always initializes, so a stale PHP `$a` is never readable |

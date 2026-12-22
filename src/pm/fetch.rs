@@ -63,7 +63,8 @@ pub fn fetch_git(url: &str, git_ref: &str, dest: &Path) -> Result<Fetched, Strin
 /// SHA-256 over the tree's sorted `(relative-path, length, bytes)` stream — order-independent and
 /// content-addressing (the `phorj.lock` integrity pin; reuses `bundle::sha256`). A link is never
 /// followed (DEC-784): it enters the stream as its target text behind a length no file can have
-/// (`u64::MAX`), so a tree without links hashes exactly as before.
+/// (`u64::MAX`), so a tree without links hashes exactly as before. The hash vouches for the tree
+/// alone, so a link that leaves it is refused (DEC-806).
 pub fn tree_hash(dir: &Path) -> Result<String, String> {
     let mut files = Vec::new();
     collect_files(dir, dir, &mut files)?;
@@ -76,6 +77,13 @@ pub fn tree_hash(dir: &Path) -> Result<String, String> {
             buf.extend_from_slice(&u64::MAX.to_le_bytes());
             let target =
                 std::fs::read_link(dir.join(rel)).map_err(|e| format!("hash link {rel}: {e}"))?;
+            if !stays_inside(rel, &target) {
+                return Err(format!(
+                    "the package's link `{rel}` points outside the package, to `{}`; the lock file \
+                     cannot vouch for what is there",
+                    target.display()
+                ));
+            }
             target.to_string_lossy().into_owned().into_bytes()
         } else {
             std::fs::read(dir.join(rel)).map_err(|e| format!("hash read {rel}: {e}"))?
@@ -84,6 +92,27 @@ pub fn tree_hash(dir: &Path) -> Result<String, String> {
         buf.extend_from_slice(&bytes);
     }
     Ok(sha256_hex(&buf))
+}
+
+/// Whether the link at `rel` (`/`-separated, inside a package) leads inside the package: a relative
+/// target that climbs no higher than the package and climbs first. After a name a `..` leaves the
+/// directory that name leads to, which may be a link's, so no text can bound it.
+fn stays_inside(rel: &str, target: &Path) -> bool {
+    use std::path::Component;
+    let mut above = rel.split('/').count() - 1;
+    let mut down = false;
+    target.components().all(|c| match c {
+        Component::CurDir => true,
+        Component::Normal(_) => {
+            down = true;
+            true
+        }
+        Component::ParentDir if !down && above > 0 => {
+            above -= 1;
+            true
+        }
+        Component::ParentDir | Component::RootDir | Component::Prefix(_) => false,
+    })
 }
 
 /// Recursively copy `src` → `dst`, skipping `.git` and nested `vendor/`.

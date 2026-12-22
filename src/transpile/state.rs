@@ -55,7 +55,14 @@ impl Transpiler {
             current_ns: None,
             decomposed: BTreeSet::new(),
             tmp: 0,
+            origins: std::cell::OnceCell::new(),
         }
+    }
+
+    /// Which declaration each `(class, method)` runs, worked out once for the program.
+    pub(super) fn method_origins(&self, program: &Program) -> std::rc::Rc<OriginMap> {
+        let table = || std::rc::Rc::new(crate::ast::class_method_origins(program).0);
+        self.origins.get_or_init(table).clone()
     }
 
     /// Indentation-aware line writer.

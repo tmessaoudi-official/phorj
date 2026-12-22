@@ -67,6 +67,7 @@ impl Checker {
                 | Ty::Map(_, _)
                 | Ty::Named(_, _)
                 | Ty::Optional(_)
+                | Ty::Function(..)
         )
     }
 

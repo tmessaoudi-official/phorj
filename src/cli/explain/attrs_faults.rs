@@ -138,8 +138,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-FOREIGN-RUNTIME — a program using foreign PHP `declare` symbols was run on a Rust backend.\n\n\
              `declare function …;` (M8.5 interop) describes an existing PHP function so Phorj can\n\
              type-check calls into it and transpile to real PHP. But foreign PHP only exists in the PHP\n\
-             runtime — the interpreter and VM (`phg run`) have no PHP runtime, so they\n\
-             cannot execute it. Such a program is PHP-target-only: `phg check` and `phg transpile` work,\n\
+             runtime — the interpreter and VM (`phg run`, `phg test`) have no PHP runtime,\n\
+             so they cannot execute it. Such a program is PHP-target-only: `phg check` and `phg transpile` work,\n\
              but to run it, transpile and execute under PHP:\n\n    \
              phg transpile app.phg > app.php && php app.php\n\n\
              Pure Phorj (no `declare`) runs on all three backends byte-identically, as always.\n"

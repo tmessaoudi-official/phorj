@@ -389,3 +389,100 @@ interface J {{ function m(): int throws BadError; }}\n{main}"
     );
     cmd_check(&generic).expect("a type parameter is judged where it is bound");
 }
+
+/// `extends` gives a generic parent no type arguments, but what the parent declares without its type
+/// parameter still binds, and nothing that reaches it that way is a `Source<string>`.
+#[test]
+fn an_interface_keeps_what_its_generic_parent_declares() {
+    let main = "#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    refused(
+        &format!(
+            "interface Source<T> {{ function size(): int; }}
+interface Risky extends Source {{ function size(): int throws BadError; }}
+{main}"
+        ),
+        "E-OVERRIDE-SIG",
+        "`size`",
+    );
+    refused(
+        &format!(
+            "interface Source<T> {{ function size(): int; }}
+interface Text extends Source {{ function size(): string; }}
+{main}"
+        ),
+        "E-IFACE-SIG",
+        "`size`",
+    );
+    refused(
+        &format!(
+            "interface Source<T> {{ function get(): T; }}
+interface Text extends Source {{ function get(): string; }}
+class C implements Text {{ function get(): string {{ return \"s\"; }} }}
+function add(Source<int> s): int {{ return s.get() + 1; }}
+function call(C c): int {{ return add(c); }}
+{main}"
+        ),
+        "`add` argument 1 expects `Source<int>`, found `C`",
+        "",
+    );
+    // Where the parent says a type parameter, the child gives the type: a return, and a `throws`.
+    let src = format!(
+        "{HEAD}interface Source<T, E> {{ function get(): T throws E; }}
+interface Text extends Source {{ function get(): string throws BadError; }}
+class C implements Text {{ function get(): string throws BadError {{ return \"s\"; }} }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  Text t = new C(); try {{ Output.printLine(t.get()); }} catch (BadError e) {{ }}
+}}
+"
+    );
+    assert_eq!(cmd_run(&src).expect("runs"), "s\n");
+    // A generic class between them says no more: its own parameter has no value here.
+    refused(
+        &format!(
+            "interface Source<T> {{ function get(): T; }}
+open class Held<T> implements Source<T> {{ constructor(private T v) {{}} function get(): T {{ return this.v; }} }}
+class Name extends Held {{ constructor() {{ parent.constructor(\"n\"); }} }}
+function add(Source<int> s): int {{ return s.get() + 1; }}
+function call(Name n): int {{ return add(n); }}
+{main}"
+        ),
+        "`add` argument 1 expects `Source<int>`, found `Name`",
+        "",
+    );
+}
+
+/// A class takes the type arguments its ancestor gives an interface.
+#[test]
+fn a_subclass_keeps_the_type_arguments_of_an_inherited_interface() {
+    let decl = "interface Source<T> { function get(): T; }
+open class Five implements Source<int> { function get(): int { return 5; } }
+class Sub extends Five {}
+function add(Source<int> s): int { return s.get() + 1; }
+function shout(Source<string> s): string { return s.get(); }
+";
+    refused(
+        &format!("{decl}#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(shout(new Sub())); }}\n"),
+        "`shout` argument 1 expects `Source<string>`, found `Sub`",
+        "",
+    );
+    let src = format!("{HEAD}{decl}#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"{{add(new Sub())}}\"); }}\n");
+    assert_eq!(cmd_run(&src).expect("runs"), "6\n");
+    assert_eq!(cmd_treewalk(&src).expect("runs"), "6\n");
+}
+
+/// `throws A | B` on an interface method is the two types, as on any method.
+#[test]
+fn an_interface_method_may_throw_a_union() {
+    let src = format!(
+        "{HEAD}class WorseError implements Error {{ constructor(public string message) {{}} }}
+interface Getter {{ function get(int n): int throws BadError | WorseError; }}
+class G implements Getter {{ function get(int n): int throws BadError {{ throw new BadError(\"b{{n}}\"); }} }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  Getter g = new G();
+  try {{ discard g.get(3); }} catch (BadError e) {{ Output.printLine(e.message); }} catch (WorseError e) {{ Output.printLine(\"w\"); }}
+}}
+"
+    );
+    assert_eq!(cmd_run(&src).expect("runs"), "b3\n");
+    assert_eq!(cmd_treewalk(&src).expect("runs"), "b3\n");
+}

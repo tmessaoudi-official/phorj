@@ -1134,20 +1134,16 @@ that quietly answers in the clear.
 
 ## LOADER-ALIAS-EXPORT — a `public type` alias in a library package cannot be imported (P2, 2026-09-02)
 
-Found while probing DEC-486's loader arm, NOT caused by it. The loader's Pass-1 index
-(`src/loader/assemble.rs`, the `match item { … _ => continue }` that fills the function/type tables)
-registers functions, classes, enums, interfaces and traits — never `Item::TypeAlias` — so a library
-package that declares `public type Boxes = List<Box>;` exports nothing under that name:
+The loader's index of a package (`src/loader/assemble.rs`) registers functions, classes, enums, interfaces and traits,
+not type aliases, so a library package that declares `public type Boxes = List<Box>;` exports nothing under that name:
 
 ```console
 $ phg run main.phg          # main.phg: `import Lib.Boxes;`  Lib/Boxes.phg: `public type Boxes = List<Box>;`
 main.phg: package `Lib` exports no member `Boxes` — no such function, type, or sub-module [E-IMPORT-UNKNOWN]
 ```
 
-[Reproduced 2026-09-02 on the debug binary.] Consequently `resolve_item`'s `TypeAlias` arm (the
-alias TARGET is not mangled either) has never been reachable across packages; both halves are one
-fix — index the alias in Pass 1 and resolve its target like a field type — and belong to the same
-slice. Aliases inside `package Main` are unaffected (expanded by `check_and_expand`, Invariant 5).
+The other half is fixed since 2026-12-22: an alias in `package Main` may name an imported type
+(`import Lib.Box; type Boxes = List<Box>;`), which was refused as an unknown type.
 
 ## DOCS-STALE-SPEC-PATHS — 35 references still point at spec files archived in July (found 2026-09-02, PRE-EXISTING)
 
@@ -2084,7 +2080,7 @@ is a plaintext/secret leak. Each deserves its own fresh-context slice.
   `decimal`/`bytes` as its string shape; an int-like STRING map key (`"1"`) as an int key (PHP
   array-key coercion). Any example hitting these fails the differential loudly — nothing ships
   silently. Queued niceties: TTY-colorized rendering; `dd`/`exit` PHP semantics note (exit maps to
-  PHP exit($code) — finally blocks skipped on both, matching). **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** not matching: the tree-walker runs `finally` on `Runtime.exit` and on a fault, the VM and PHP skip it (EXIT-RUNS-FINALLY). **Fixed 2026-12-20:** every leg skips `finally` on `Runtime.exit`; on a fault cleanup runs (DEC-762), which the VM does not do yet.
+  PHP exit($code) — finally blocks skipped on both, matching). **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** not matching: the tree-walker runs `finally` on `Runtime.exit` and on a fault, the VM and PHP skip it (EXIT-RUNS-FINALLY). **Fixed 2026-12-20:** every leg skips `finally` on `Runtime.exit`. On a fault every leg runs the cleanup since 2026-12-21 (DEC-762).
 - **DEC-233 · Core.SessionModule SHIPPED** (TOP-20 #3; secure-by-default cookies; fixation defense;
   worker-shared store). QUEUED: (a) SessionStore contract + swappable backends (file/external —
   layered-openness v2); (b) cookie-attribute config (incl. `; Secure` auto-when-TLS); (c) the

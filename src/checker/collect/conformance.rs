@@ -120,16 +120,10 @@ impl Checker {
                     let theta: HashMap<String, Ty> = if iface_tps.is_empty() {
                         HashMap::new()
                     } else {
-                        self.active_type_params = c.type_params.clone();
-                        let arg_tys: Vec<Ty> =
-                            arg_asts.iter().map(|t| self.resolve_type(t)).collect();
-                        self.active_type_params.clear();
-                        // Record the class's instantiation of the generic interface for later
-                        // assignability / foreach-element lookups (`Ints` → `Producer<int>`).
-                        if let Some(ci) = self.classes.get_mut(&c.name) {
-                            ci.iface_args.insert(iface.clone(), arg_tys.clone());
-                        }
-                        iface_tps.into_iter().zip(arg_tys).collect()
+                        let args = self.classes.get(&c.name);
+                        let args = args.and_then(|ci| ci.iface_args.get(iface)).cloned();
+                        let args = args.unwrap_or_default(); // `record_iface_args`
+                        iface_tps.into_iter().zip(args).collect()
                     };
                     let mut required = self.iface_flat_methods(iface);
                     if !theta.is_empty() {

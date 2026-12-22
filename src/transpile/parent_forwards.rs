@@ -14,7 +14,10 @@ impl Transpiler {
         let Some(parent) = c.extends.first() else {
             return;
         };
-        let (origins, _) = crate::ast::class_method_origins(program);
+        if c.uses.is_empty() && c.resolutions.is_empty() {
+            return;
+        }
+        let origins = self.method_origins(program);
         let own: HashSet<&str> = method_names(&c.members).collect();
         // (the name in `c`, the parent's name for it)
         let mut forwards: std::collections::BTreeSet<(String, String)> =
@@ -71,7 +74,11 @@ impl Transpiler {
             let is_static = f.modifiers.contains(&Modifier::Static);
             let stat = if is_static { "static " } else { "" };
             let ret = self.ret_suffix(&f.ret);
-            let give = if ret == ": void" { "" } else { "return " };
+            let give = if matches!(ret.as_str(), ": void" | ": never") {
+                ""
+            } else {
+                "return "
+            };
             self.line(&format!(
                 "{vis}{stat}function {name}({params}){ret} {{ {give}parent::{method}({args}); }}"
             ));

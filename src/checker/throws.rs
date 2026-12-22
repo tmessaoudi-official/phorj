@@ -89,11 +89,11 @@ impl Checker {
         inner: &crate::ast::Expr,
         span: Span,
     ) -> Option<PropagateOutcome> {
-        // A throwing operand is a bare call (`f()?`) OR a throwing construction (`new X()?`, DEC-221):
+        // A throwing operand is a call (`f()?`, `parent.m()?`) OR a throwing construction (`new X()?`, DEC-221):
         // `new X()` is `Expr::New(box Call)`, and the construction site honors the same `skip_throws`
         // suppression as a call (see `try_variant_or_class_call`), so both collect into `propagate_sink`.
         let is_throwing_operand = match inner {
-            crate::ast::Expr::Call { .. } => true,
+            crate::ast::Expr::Call { .. } | crate::ast::Expr::ParentCall { .. } => true,
             crate::ast::Expr::New(boxed, _) => matches!(&**boxed, crate::ast::Expr::Call { .. }),
             _ => false,
         };

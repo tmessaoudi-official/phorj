@@ -17,11 +17,11 @@ impl Transpiler {
     /// emits `<X>::m as <vis> n;`, the alias keyword from `alias_vis` (`method_vis.rs`).
     pub(super) fn build_trait_clauses(&self, c: &ClassDecl, program: &Program) -> Vec<String> {
         use crate::ast::{Item, Resolution};
-        let (origins, _conflicts) = crate::ast::class_method_origins(program);
+        let origins = self.method_origins(program);
         // method name -> [(direct parent or used trait, origin (declaring class or trait, method))]
         let mut provides: std::collections::BTreeMap<String, Vec<(String, Origin)>> =
             std::collections::BTreeMap::new();
-        for ((cls, name), origin) in &origins {
+        for ((cls, name), origin) in origins.iter() {
             if c.extends.contains(cls) {
                 provides
                     .entry(name.clone())

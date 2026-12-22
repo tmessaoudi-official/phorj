@@ -209,29 +209,45 @@ pub(super) fn list_dir_inner(args: &[Value]) -> Result<Value, String> {
     )))
 }
 
-/// What makes two paths one directory: its device and inode number, read without resolving the path
-/// again (a canonical path per level made a deep tree cubic). Elsewhere, the canonical path.
-#[cfg(unix)]
-type DirKey = (u64, u64);
-#[cfg(not(unix))]
-type DirKey = std::path::PathBuf;
-
-/// The key of the directory at `p`, or `None` when it is something else (a link that leads nowhere
-/// included). On Unix one look at the path answers both questions.
-#[cfg(unix)]
-fn dir_key(p: &std::path::Path) -> std::io::Result<Option<DirKey>> {
-    use std::os::unix::fs::MetadataExt;
-    Ok(std::fs::metadata(p)
-        .ok()
-        .filter(|m| m.is_dir())
-        .map(|m| (m.dev(), m.ino())))
+/// The directories a walk has entered.
+#[derive(Default)]
+struct Entered {
+    /// The paths entered with each file identity. Two paths of one identity may still be two
+    /// directories (one directory mounted at both), so a second one is compared by its real path.
+    #[cfg(unix)]
+    by_id: std::collections::HashMap<(u64, u64), Vec<std::path::PathBuf>>,
+    #[cfg(not(unix))]
+    real: std::collections::HashSet<std::path::PathBuf>,
 }
-#[cfg(not(unix))]
-fn dir_key(p: &std::path::Path) -> std::io::Result<Option<DirKey>> {
-    if p.is_dir() {
-        std::fs::canonicalize(p).map(Some)
-    } else {
-        Ok(None)
+
+impl Entered {
+    /// `None` when `p` is no directory (a link that leads nowhere included), else whether this is the
+    /// first time the walk meets it. On Unix one look at the path answers both questions, and only
+    /// a directory met again costs its real path.
+    #[cfg(unix)]
+    fn enter(&mut self, p: &std::path::Path) -> std::io::Result<Option<bool>> {
+        use std::os::unix::fs::MetadataExt;
+        let Some(m) = std::fs::metadata(p).ok().filter(|m| m.is_dir()) else {
+            return Ok(None);
+        };
+        let met = self.by_id.entry((m.dev(), m.ino())).or_default();
+        if !met.is_empty() {
+            let real = std::fs::canonicalize(p)?;
+            for q in met.iter() {
+                if std::fs::canonicalize(q)? == real {
+                    return Ok(Some(false));
+                }
+            }
+        }
+        met.push(p.to_path_buf());
+        Ok(Some(true))
+    }
+    #[cfg(not(unix))]
+    fn enter(&mut self, p: &std::path::Path) -> std::io::Result<Option<bool>> {
+        if !p.is_dir() {
+            return Ok(None);
+        }
+        Ok(Some(self.real.insert(std::fs::canonicalize(p)?)))
     }
 }
 
@@ -243,7 +259,7 @@ fn walk_into(
     root: &str,
     dir: &std::path::Path,
     rel: &str,
-    seen: &mut std::collections::HashSet<DirKey>,
+    entered: &mut Entered,
     out: &mut Vec<String>,
 ) -> Result<(), String> {
     // The listing says what each entry is; only a directory or a link needs a look of its own.
@@ -268,12 +284,12 @@ fn walk_into(
             continue;
         }
         let path = dir.join(&name);
-        match dir_key(&path).map_err(|e| classify("walk", root, &e))? {
-            Some(key) => {
-                if seen.insert(key) {
-                    walk_into(root, &path, &child_rel, seen, out)?;
-                }
-            }
+        match entered
+            .enter(&path)
+            .map_err(|e| classify("walk", root, &e))?
+        {
+            Some(true) => walk_into(root, &path, &child_rel, entered, out)?,
+            Some(false) => {}
             None => out.push(child_rel),
         }
     }
@@ -283,10 +299,11 @@ fn walk_into(
 pub(super) fn walk_inner(args: &[Value]) -> Result<Value, String> {
     let root = one_path(args, "walk")?;
     let mut out: Vec<String> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut entered = Entered::default();
     let start = std::path::PathBuf::from(root);
-    seen.extend(dir_key(&start).map_err(|e| classify("walk", root, &e))?);
-    walk_into(root, &start, "", &mut seen, &mut out)?;
+    let first = entered.enter(&start);
+    first.map_err(|e| classify("walk", root, &e))?;
+    walk_into(root, &start, "", &mut entered, &mut out)?;
     out.sort();
     Ok(Value::List(Rc::new(
         out.into_iter().map(|n| Value::Str(n.into())).collect(),

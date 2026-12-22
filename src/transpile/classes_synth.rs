@@ -198,7 +198,7 @@ impl Transpiler {
         if calls.is_empty() {
             return (lookup, clauses);
         }
-        let (origins, _) = crate::ast::class_method_origins(program);
+        let origins = self.method_origins(program);
         for (ancestor, method) in calls {
             // The direct parent whose trait carries the target method.
             let dp = match &ancestor {

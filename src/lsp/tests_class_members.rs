@@ -172,3 +172,21 @@ function f(): int { return M.s + V.ts; }
         "T's static: {hover}"
     );
 }
+
+#[test]
+fn completion_offers_the_name_a_rename_clause_adds() {
+    let src = "package Main;
+open class A { function m(): string { return \"A\"; } }
+class C extends A { rename A.m as am; }
+class D { function f(C c): string { return c.am(); } }
+";
+    let toks = crate::tokenizer::lex(src).expect("lex");
+    let program = crate::parser::Parser::new(toks)
+        .parse_program()
+        .expect("parse");
+    let names: Vec<String> = catalog::class_members(&program, "C")
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(names, ["am", "m"]);
+}

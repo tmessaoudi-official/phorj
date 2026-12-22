@@ -18,6 +18,8 @@ impl Checker {
         // valid only as a bare statement — see `check_parent_ctor_call`). Taken before anything else so
         // a nested `parent.constructor(…)` inside an argument sees it cleared.
         let stmt_ok = std::mem::take(&mut self.parent_ctor_ok);
+        // `parent.m(…)?` collects the method's throws; a call among the arguments does not.
+        let skip = std::mem::take(&mut self.skip_throws_discharge);
         // `parent` is valid only inside an instance method/constructor body.
         let Some(lexical) = self.cur_class.clone() else {
             for a in args {
@@ -127,7 +129,7 @@ impl Checker {
         match matched {
             Some(sig) => {
                 for e in sig.throws.clone() {
-                    self.discharge_call_throw(method, &e, span);
+                    self.route_call_throw(skip, method, &e, span);
                 }
                 sig.ret.clone()
             }

@@ -255,7 +255,12 @@ pub fn class_consts(
         extends: &BTreeMap<String, Vec<String>>,
         uses: &BTreeMap<String, Vec<String>>,
         seen: &mut BTreeSet<String>,
+        done: &mut BTreeMap<String, BTreeMap<String, (crate::value::Value, Type)>>,
     ) -> BTreeMap<String, (crate::value::Value, Type)> {
+        // Each class once: a class reached along many paths is as costly as one reached along one.
+        if let Some(known) = done.get(c) {
+            return known.clone();
+        }
         let mut acc: BTreeMap<String, (crate::value::Value, Type)> = BTreeMap::new();
         if !seen.insert(c.to_string()) {
             return acc; // `extends` cycle — `E-MI-CYCLE` reported elsewhere
@@ -268,23 +273,25 @@ pub fn class_consts(
         }
         // Then `use`d traits, then parents — only filling names not already bound (nearer wins).
         for t in uses.get(c).map(Vec::as_slice).unwrap_or(&[]) {
-            for (k, v) in flatten(t, own, extends, uses, seen) {
+            for (k, v) in flatten(t, own, extends, uses, seen, done) {
                 acc.entry(k).or_insert(v);
             }
         }
         for p in extends.get(c).map(Vec::as_slice).unwrap_or(&[]) {
-            for (k, v) in flatten(p, own, extends, uses, seen) {
+            for (k, v) in flatten(p, own, extends, uses, seen, done) {
                 acc.entry(k).or_insert(v);
             }
         }
         seen.remove(c);
+        done.insert(c.to_string(), acc.clone());
         acc
     }
+    let mut done = BTreeMap::new();
     let mut out: BTreeMap<(String, String), (crate::value::Value, Type)> = BTreeMap::new();
     for item in &program.items {
         if let Item::Class(c) = item {
             let mut seen = BTreeSet::new();
-            for (name, vt) in flatten(&c.name, &own, &extends, &uses, &mut seen) {
+            for (name, vt) in flatten(&c.name, &own, &extends, &uses, &mut seen, &mut done) {
                 out.insert((c.name.clone(), name), vt);
             }
         }

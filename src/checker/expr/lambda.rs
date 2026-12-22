@@ -90,6 +90,9 @@ impl Checker {
         // correctly and the block-body capture list is `free_vars` minus params, so both legs agree).
         let saved_floor = std::mem::replace(&mut self.fn_scope_floor, self.scopes.len());
         let saved_lambda = self.lambda_floor.replace(self.scopes.len());
+        let mut reads = crate::ast::free_vars(params, body);
+        reads.retain(|n| self.innermost_binding(n).is_some());
+        let saved_captured = std::mem::replace(&mut self.captured, reads.into_iter().collect());
         // A lambda body sees no enclosing loop and no enclosing `finally`: a `break` in it cannot
         // reach a loop around the lambda (the VM refused it at compile time while the tree-walker ran
         // it), and a `return` in it leaves the lambda, not a `finally` it is written in (DEC-595/596).
@@ -148,6 +151,7 @@ impl Checker {
         self.in_constructor = saved_ctor;
         self.fn_scope_floor = saved_floor;
         self.lambda_floor = saved_lambda;
+        self.captured = saved_captured;
         Ty::Function(param_tys, Box::new(ret_ty), lambda_throws)
     }
 

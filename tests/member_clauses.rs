@@ -296,3 +296,16 @@ trait T { static function s(): string { return \"S\"; } }
 class C { use T; rename T.s as ss; }";
     agrees(types, "{C.s()} {C.ss()}", "S S");
 }
+
+/// A forward to a method that never returns has nothing to give back: PHP refuses `return` there.
+#[test]
+fn a_forward_to_a_method_that_never_returns_loads_in_php() {
+    agrees(
+        "import Core.Abort.panic;
+open class A { open function die(): never { panic(\"dead\"); } function ok(): string { return \"ok\"; } }
+trait T { function die(): never { panic(\"trait\"); } }
+class B extends A { use T; use A.die; rename A.die as stop; }",
+        "{new B().ok()}",
+        "ok",
+    );
+}
