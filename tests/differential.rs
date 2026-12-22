@@ -13587,6 +13587,30 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "set:m\nn q hooked\n",
             "mic_plain_and_hooked_composers_side_by_side",
         ),
+        (
+            "trait U { mutable string name = \"u\"; } open class Animal { use U; } open class Dog extends Animal { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } open class B {} class M extends Dog, B {} ",
+            "M m = new M(); Output.printLine(\"{m.name} {new Animal().name}\");",
+            "set:u\nhooked u\n",
+            "mic_hook_over_trait_field_of_ancestor",
+        ),
+        (
+            "trait U { mutable string name = \"u\"; } class Dog { use U; string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } class Other { use U; } open class P { use U; } class Q extends P {} ",
+            "Other o = new Other(); o.name = \"x\"; Q q = new Q(); Output.printLine(\"{new Dog().name} {o.name} {q.name}\");",
+            "set:u\nhooked x u\n",
+            "trait_field_hooked_by_its_user_beside_plain_users",
+        ),
+        (
+            "trait U { mutable string name = \"u\"; } open class Animal { use U; string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } open class B {} class M extends Animal, B {} ",
+            "M m = new M(); Output.printLine(m.name);",
+            "set:u\nhooked\n",
+            "mic_decomposed_class_hooks_its_trait_field",
+        ),
+        (
+            "trait U { mutable string name = \"u\"; } open class Animal { use U; } open class Dog extends Animal { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } open class Cat { use U; } open class B {} class M extends Dog, B {} class N extends Cat, B {} ",
+            "N n = new N(); n.name = \"z\"; Output.printLine(\"{new M().name} {n.name}\");",
+            "set:u\nhooked z\n",
+            "mic_trait_field_hooked_on_one_chain_plain_on_another",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(

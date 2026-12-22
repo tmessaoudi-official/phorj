@@ -79,6 +79,7 @@ impl Transpiler {
                 self.line("}");
             }
         }
+        self.emit_trait_dropped_fields(c, program)?;
         self.emit_class_members(c, &promoted_names, is_error, false)?;
         self.emit_hook_delegates(c, program, false, false)?;
         self.emit_tostring_delegate(c)?; // DEC-331 D9b (magic_php.rs)
@@ -91,6 +92,7 @@ impl Transpiler {
     /// trait mode (`as_trait = true`) — promoted ctor params become plain properties — reusing the
     /// shared `emit_class_members`. A trait is `package Main`-only this slice, so its name is bare.
     pub(super) fn emit_trait(&mut self, t: &crate::ast::TraitDecl) -> Result<(), String> {
+        self.check_trait_promoted_hooked(t)?;
         let mut promoted_names: HashSet<String> = HashSet::new();
         for m in &t.members {
             if let ClassMember::Constructor { params, .. } = m {
@@ -183,7 +185,9 @@ impl Transpiler {
                 } => {
                     // A field that is ALSO a promoted ctor param is declared by the
                     // promotion — emitting it again is a PHP "redeclare" fatal.
-                    if promoted_names.contains(name) || as_trait && self.hooked_over(&c.name, name)
+                    if promoted_names.contains(name)
+                        || (as_trait || self.composition.trait_names.contains(&c.name))
+                            && self.hooked_over(&c.name, name)
                     {
                         continue;
                     }

@@ -204,3 +204,47 @@ fn a_field_hooked_on_one_arm_and_plain_on_another_is_refused() {
         "{out}"
     );
 }
+
+#[test]
+fn a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it() {
+    let src = "package Main; trait U { mutable string name = \"u\"; } \
+        class Dog { use U; string name { get => \"h\"; set(string v) { } } } \
+        class Other { use U; } open class P { use U; } class Q extends P {}";
+    let out = php(src);
+    assert!(!out.contains("trait U {\n    public string $name"), "{out}");
+    assert!(
+        out.contains("final class Other {\n    use U;\n    public string $name;"),
+        "{out}"
+    );
+    assert!(
+        out.contains("class P {\n    use U;\n    public string $name;"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("final class Q extends P {\n    public string $name;"),
+        "{out}"
+    );
+    assert!(out.contains("public string $name {"), "{out}");
+    // A promoted trait parameter cannot leave the trait: refused.
+    let promoted = "package Main; trait U { constructor(public mutable string name) {} } \
+        class Dog { use U; string name { get => \"h\"; } }";
+    let tokens = lex(promoted).expect("lex");
+    let prog = Parser::new(tokens).parse_program().expect("parse");
+    let err = emit(&prog, &crate::checker::Reified::default()).expect_err("refused");
+    assert!(
+        err.contains("trait `U` promotes constructor parameter `name`"),
+        "{err}"
+    );
+    // A multi-parent class whose other parent reaches the field plain through the trait: refused.
+    let mixed =
+        "package Main; trait U { mutable string name = \"u\"; } open class Animal { use U; } \
+        open class Dog extends Animal { string name { get => \"h\"; set(string v) { } } } \
+        open class Cat { use U; } class M extends Dog, Cat {}";
+    let tokens = lex(mixed).expect("lex");
+    let prog = Parser::new(tokens).parse_program().expect("parse");
+    let err = emit(&prog, &crate::checker::Reified::default()).expect_err("refused");
+    assert!(
+        err.contains("hooked through one parent and plain through another"),
+        "{err}"
+    );
+}

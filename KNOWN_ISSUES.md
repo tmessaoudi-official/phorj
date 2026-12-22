@@ -4496,11 +4496,18 @@ arm natively; the transpiler refuses it rather than emit the hook (PENDING DEC-8
 The hook may come from a trait the hooking class uses, and a get-only hook declared in the multi-parent class itself
 stays backed too (`mic_trait_hook_over_ancestor_field`, `mic_inline_get_only_hook_in_composer`).
 
-## MI-HOOK-OVER-TRAIT-FIELD — a hooked field that comes from a user trait (found 2026-12-21)
+## MI-HOOK-OVER-TRAIT-FIELD — a hooked field that comes from a user trait (found 2026-12-21, FIXED 2026-12-21)
 
 `trait U { mutable string name = "u"; }` used by `open class Animal`, hooked in `open class Dog extends Animal`, with
-`class M extends Dog, B`: the native legs run; PHP 8.6 and 8.5 stop at composition because the plain `$name` of `U`
-and the hooked one meet. The MI-HOOK-OVER-FIELD fix moves only fields declared in the class itself. P1 proposed.
+`class M extends Dog, B`, ran on the native legs and stopped PHP 8.6 and 8.5 at composition. Wider than its name: with
+no multiple inheritance, `class Dog { use U; string name { … } }` stopped PHP the same way. FIXED: the field leaves the
+PHP trait `U`; a decomposed class composing `U` passes it to its composers, and every other class whose `use` list names
+`U` declares it (plain, or hooked where it hooks it). PENDING DEC-815 (ratify the lowering). Regressions: the
+`mic_hook_over_trait_field_of_ancestor`, `trait_field_hooked_by_its_user_beside_plain_users`,
+`mic_decomposed_class_hooks_its_trait_field` and `mic_trait_field_hooked_on_one_chain_plain_on_another` cases, and
+`a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it`. Left out: a trait's promoted constructor parameter
+hooked the same way is refused at transpile (TRAIT-PROMOTED-HOOK, DEC-815); a multi-parent class reaching the field
+hooked on one parent and plain through the trait on another is refused as the DEC-814 shape.
 
 ## DUMP-READS-HOOK — `Debug.dump` reads property hooks on PHP only (found 2026-12-21)
 

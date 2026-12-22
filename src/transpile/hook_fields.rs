@@ -40,6 +40,7 @@ impl Transpiler {
                 self.composition.hooked_over.insert(a.name.clone(), fields);
             }
         }
+        self.seed_trait_dropped_fields(program, &classes);
         // A multi-parent class's own get-only hook over such a field stays backed, as a delegate does.
         for d in classes.iter().filter(|d| d.extends.len() >= 2) {
             for m in &d.members {
@@ -58,6 +59,91 @@ impl Transpiler {
                 }
             }
         }
+    }
+
+    /// A user trait's plain field that a class reaching the trait hooks leaves the trait (PHP refuses
+    /// a plain and a hooked property of one name meeting in a composition): it is recorded under the
+    /// trait's name, and under each decomposed class that composes the trait, whose composers then
+    /// declare it; a normal class that composes it declares it itself (`emit_trait_dropped_fields`).
+    fn seed_trait_dropped_fields(&mut self, program: &Program, classes: &[&ClassDecl]) {
+        for it in &program.items {
+            let Item::Trait(t) = it else { continue };
+            let fields: Vec<(String, Type)> = trait_fields(t)
+                .into_iter()
+                .filter(|(f, _)| {
+                    classes.iter().any(|d| {
+                        own_hook(program, d, f)
+                            && std::iter::once(d.name.clone())
+                                .chain(ancestors(program, d))
+                                .filter_map(|n| find_class(program, &n))
+                                .any(|x| traits_reached(program, &x.uses).contains(&t.name))
+                    })
+                })
+                .collect();
+            if fields.is_empty() {
+                continue;
+            }
+            for a in classes.iter().filter(|a| self.decomposed.contains(&a.name)) {
+                if traits_reached(program, &a.uses).contains(&t.name) {
+                    let entry = self
+                        .composition
+                        .hooked_over
+                        .entry(a.name.clone())
+                        .or_default();
+                    for fld in &fields {
+                        if !entry.iter().any(|(n, _)| n == &fld.0) {
+                            entry.push(fld.clone());
+                        }
+                    }
+                }
+            }
+            self.composition.hooked_over.insert(t.name.clone(), fields);
+        }
+    }
+
+    /// A normal (single-parent) class owes a plain declaration for each field left out of a trait its
+    /// own `use` list reaches, unless it hooks the field itself.
+    pub(super) fn emit_trait_dropped_fields(
+        &mut self,
+        c: &ClassDecl,
+        program: &Program,
+    ) -> Result<(), String> {
+        let mut done: HashSet<String> = HashSet::new();
+        for tn in traits_reached(program, &c.uses) {
+            let Some(fs) = self.composition.hooked_over.get(&tn).cloned() else {
+                continue;
+            };
+            for (f, ty) in fs {
+                if own_hook(program, c, &f) || !done.insert(f.clone()) {
+                    continue;
+                }
+                let pty = self.emit_type(&ty);
+                self.line(&format!("public {pty} ${f};"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses a trait whose promoted constructor parameter some class reaching it hooks: the
+    /// promotion declares the property inside the trait, where the hook cannot meet it.
+    pub(super) fn check_trait_promoted_hooked(
+        &self,
+        t: &crate::ast::TraitDecl,
+    ) -> Result<(), String> {
+        for m in &t.members {
+            if let ClassMember::Constructor { params, .. } = m {
+                for p in params.iter().filter(|p| is_promoted(&p.modifiers)) {
+                    if self.hooked_over(&t.name, &p.name) {
+                        return Err(format!(
+                            "trait `{}` promotes constructor parameter `{}`, which a class using the trait hooks; \
+                             this combination does not transpile to PHP yet",
+                            t.name, p.name
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Whether `T<class>` leaves `field` out (a descendant hooks it).
@@ -177,6 +263,43 @@ fn instance_fields(c: &ClassDecl) -> Vec<(String, Type)> {
     out
 }
 
+/// The traits a `use` list names (a trait uses no trait), each once.
+fn traits_reached(_program: &Program, uses: &[crate::ast::UseTrait]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for u in uses {
+        if !out.contains(&u.name) {
+            out.push(u.name.clone());
+        }
+    }
+    out
+}
+
+/// A trait's instance fields and promoted constructor parameters, in declaration order.
+fn trait_fields(t: &crate::ast::TraitDecl) -> Vec<(String, Type)> {
+    let mut out = Vec::new();
+    for m in &t.members {
+        match m {
+            ClassMember::Field {
+                modifiers,
+                ty,
+                name,
+                ..
+            } if !modifiers.contains(&Modifier::Static)
+                && !modifiers.contains(&Modifier::Const) =>
+            {
+                out.push((name.clone(), ty.clone()));
+            }
+            ClassMember::Constructor { params, .. } => {
+                for p in params.iter().filter(|p| is_promoted(&p.modifiers)) {
+                    out.push((p.name.clone(), p.ty.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// Whether one direct parent of `c` reaches `f` with a hook on its arm and another reaches it with none.
 fn mixed_arms(program: &Program, c: &ClassDecl, f: &str) -> bool {
     let mut hooked = false;
@@ -193,10 +316,13 @@ fn mixed_arms(program: &Program, c: &ClassDecl, f: &str) -> bool {
         );
         if arm.iter().any(|x| own_hook(program, x, f)) {
             hooked = true;
-        } else if arm
-            .iter()
-            .any(|x| instance_fields(x).iter().any(|(n, _)| n == f))
-        {
+        } else if arm.iter().any(|x| {
+            instance_fields(x).iter().any(|(n, _)| n == f)
+                || traits_reached(program, &x.uses)
+                    .iter()
+                    .filter_map(|tn| find_trait(program, tn))
+                    .any(|t| trait_fields(t).iter().any(|(n, _)| n == f))
+        }) {
             plain = true;
         }
     }

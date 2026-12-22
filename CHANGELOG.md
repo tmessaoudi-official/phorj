@@ -8,6 +8,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — a hook over an ancestor's field transpiles under multiple inheritance
 
+- A class that hooks a field it gets from a trait now transpiles, with multiple inheritance or without: PHP stopped at
+  composition (`Dog and U define the same hooked property`). The field leaves the PHP trait, and every class that uses
+  the trait declares it. A trait's promoted constructor parameter hooked the same way is refused at transpile (a
+  pending question). Defect MI-HOOK-OVER-TRAIT-FIELD closed; TRAIT-PROMOTED-HOOK filed.
 - A class that hooks a field it inherits (`Dog extends Animal` hooking Animal's `name`) now transpiles when it is a
   parent of a multi-parent class: PHP stopped at composition (`Dog and TDog define the same hooked property`). The
   field moves out of the ancestor's PHP trait into each class that composes it. A multi-parent class reaching the
