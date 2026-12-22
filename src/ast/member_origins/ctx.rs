@@ -2,10 +2,11 @@
 //! after override, multi-parent and trait composition and the `use`/`rename`/`exclude` clauses.
 
 use super::super::*;
+use super::ClauseFault;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Per member name, the `(direct parent or trait, origin)` pairs that supply it.
-type Sources = BTreeMap<String, Vec<(String, (String, String))>>;
+pub(super) type Sources = BTreeMap<String, Vec<(String, (String, String))>>;
 
 pub(super) struct Ctx {
     pub(super) decl: BTreeMap<String, BTreeSet<String>>,
@@ -19,6 +20,8 @@ pub(super) struct Ctx {
     pub(super) spans: BTreeMap<String, Span>,
     pub(super) memo: BTreeMap<String, BTreeMap<String, (String, String)>>,
     pub(super) conflicts: Vec<(String, String, Span)>,
+    /// Methods only: the `use`/`rename`/`exclude` clauses that name nothing or leave nothing.
+    pub(super) clause_faults: Vec<ClauseFault>,
     pub(super) in_progress: BTreeSet<String>,
     /// Hooks only (DEC-584): a clash leaves a slot; a trait's entry is one declaration in every user.
     pub(super) hooks: bool,
@@ -45,22 +48,24 @@ impl Ctx {
         // method arrives through (so a `use/rename/exclude P.m` clause can target it) and the true
         // origin (so a diamond dedups by origin).
         let mut contrib: Sources = BTreeMap::new();
+        // A method C overrides still feeds a `rename` of it (PHP aliases it too), so it is kept
+        // aside for the rename snapshot below.
+        let mut overridden: Sources = BTreeMap::new();
         for p in self.extends.get(c).cloned().unwrap_or_default() {
             let p_map = self.resolve(&p);
             for (name, origin) in p_map {
-                if map.contains_key(&name) {
-                    continue; // overridden by C itself
-                }
-                contrib.entry(name).or_default().push((p.clone(), origin));
+                let into = if map.contains_key(&name) {
+                    &mut overridden // C's own method wins the name
+                } else {
+                    &mut contrib
+                };
+                into.entry(name).or_default().push((p.clone(), origin));
             }
         }
         // M-RT S8: each `use`d trait contributes its own declared methods. Tracked by the trait
         // name (so a `use/rename/exclude Trait.m` clause can target it) with origin `(trait, m)`
         // (so two traits supplying the *same* method collide and need resolution; the class's own
         // method still wins via the `map.contains_key` guard).
-        // A trait method C overrides still feeds a `rename` of it (PHP aliases it too), so it is kept
-        // aside for the rename snapshot below.
-        let mut overridden: Sources = BTreeMap::new();
         for t in self.uses.get(c).cloned().unwrap_or_default() {
             for name in self.trait_decl.get(&t).cloned().unwrap_or_default() {
                 if map.contains_key(&name) {
@@ -83,7 +88,8 @@ impl Ctx {
         for (name, v) in overridden {
             before.entry(name).or_default().extend(v);
         }
-        for r in self.resolutions.get(c).cloned().unwrap_or_default() {
+        let clauses = self.resolutions.get(c).cloned().unwrap_or_default();
+        for r in clauses.clone() {
             match r {
                 Resolution::Use { parent, method, .. } => {
                     if let Some(v) = contrib.get_mut(&method) {
@@ -101,18 +107,19 @@ impl Ctx {
                     as_name,
                     ..
                 } => {
-                    if let Some(v) = contrib.get_mut(&method) {
-                        v.retain(|(pn, _)| pn != &parent);
-                    }
-                    let moved: Vec<(String, (String, String))> = before
+                    // DEC-823: a rename adds a name and removes none, like PHP's `as`.
+                    let named: Vec<(String, (String, String))> = before
                         .get(&method)
                         .map(|v| v.iter().filter(|(pn, _)| pn == &parent).cloned().collect())
                         .unwrap_or_default();
-                    if !moved.is_empty() {
-                        contrib.entry(as_name).or_default().extend(moved);
+                    if !named.is_empty() {
+                        contrib.entry(as_name).or_default().extend(named);
                     }
                 }
             }
+        }
+        if !self.hooks {
+            self.check_clauses(c, &clauses, &before, &contrib, &map);
         }
         // Hooks: a property clashes when two direct parents bring it with different declaration sets
         // (classes or traits, any accessor); one parent's get override over a stored field is not one.

@@ -3,7 +3,7 @@
 // Composing two traits that both declare a method `m` is a collision. Phorj resolves it with clean,
 // explicit clauses in the class body:
 //   • use P.m          — pick trait P's `m` as the winner for the name `m`
-//   • rename P.m as n  — keep P's `m` under a NEW name `n` (and let the other trait win `m`)
+//   • rename P.m as n  — give P's `m` a second name `n`; `m` itself still needs a winner
 //   • exclude P.m      — drop P's contribution to `m`
 // These lower to PHP `use P, Q { P::m insteadof Q; P::m as n; }` — the awkward `insteadof`/`as`
 // mechanics that Phorj hides behind a clearer surface. PHP is the floor: the resolution is verified
@@ -38,18 +38,19 @@ class Greeter {
     use English;
     use French;
     use English.hello;
+    exclude French.bye;
     rename French.bye as goodbyeFr;
 }
 
 // `hello` resolves to English's
-// keep French's `bye` as `goodbyeFr`; `bye` then falls to English
+// `bye` falls to English once French's is excluded; French's stays reachable as `goodbyeFr`
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     Greeter g = new Greeter();
     Output.printLine(g.hello());
     // English wins  -> hello
     Output.printLine(g.bye());
-    // English (French.bye renamed away) -> bye
+    // English (French.bye excluded) -> bye
     Output.printLine(g.goodbyeFr());
 }
 // French's bye under its new name -> au revoir

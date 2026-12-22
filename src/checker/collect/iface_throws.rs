@@ -70,6 +70,32 @@ impl Checker {
         }
     }
 
+    /// What an interface method declares to throw must implement `Error`, as for any function. A type
+    /// parameter (`ThrowingIterator<T, E>`) is judged where it gets its type.
+    pub(in crate::checker) fn check_interface_throw_types(
+        &mut self,
+        program: &crate::ast::Program,
+    ) {
+        for item in &program.items {
+            let crate::ast::Item::Interface(i) = item else {
+                continue;
+            };
+            for f in &i.methods {
+                let sig = self
+                    .interfaces
+                    .get(&i.name)
+                    .and_then(|info| info.methods.get(&f.name));
+                let throws: Vec<Ty> = sig
+                    .into_iter()
+                    .flat_map(|s| s.throws.iter())
+                    .filter(|t| !matches!(t, Ty::Param(_)))
+                    .cloned()
+                    .collect();
+                self.validate_throw_types(&throws, f.span);
+            }
+        }
+    }
+
     /// [`Self::check_interface_redeclarations`] for one method name; stops at its first diagnostic.
     fn check_interface_redeclaration(&mut self, i: &crate::ast::InterfaceDecl, m: &str) {
         let decls = self.iface_method_decls(&i.name, m);

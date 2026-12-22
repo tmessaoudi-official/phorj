@@ -175,3 +175,41 @@ fn get_message_on_a_caught_exception_reads_its_message() {
     assert!(out.contains("n.getMessage()"), "{out}");
     checks_clean(&out);
 }
+
+/// A phorj method may throw no more than the interface or abstract method it answers, so that
+/// method declares what its implementations throw; a caller through the interface then handles it.
+#[test]
+fn an_interface_or_abstract_method_declares_what_its_implementations_throw() {
+    let out = lifted(&format!(
+        "<?php\n{ERR}\
+         interface Finds {{ public function find(int $id): string; public function name(): string; }}\n\
+         interface Repo extends Finds {{}}\n\
+         class Base {{ public function find(int $id): string {{ throw new BadInputException('no'); }} }}\n\
+         final class MemRepo extends Base implements Repo {{ public function name(): string {{ return 'mem'; }} }}\n\
+         abstract class Shape {{ abstract public function area(): int; public function twice(): int {{ return $this->area() * 2; }} }}\n\
+         final class Bad extends Shape {{ public function area(): int {{ throw new BadInputException('area'); }} }}\n\
+         function show(Finds $r): string {{ try {{ return $r->find(1); }} catch (BadInputException $e) {{ return $e->getMessage(); }} }}\n\
+         echo show(new MemRepo());"
+    ));
+    for line in [
+        "function find(int id): string throws BadInputException;",
+        "function name(): string;",
+        "abstract function area(): int throws BadInputException;",
+        "function twice(): int throws BadInputException",
+        "this.area()?",
+    ] {
+        assert!(out.contains(line), "{line}\n{out}");
+    }
+    checks_clean(&out);
+}
+
+/// A private method answers for no parent method of its name.
+#[test]
+fn a_private_method_gives_its_throws_to_no_parent() {
+    let out = lifted(&format!(
+        "<?php\n{ERR}\
+         class A {{ private function load(): int {{ return 1; }} public function get(): int {{ return $this->load(); }} }}\n\
+         final class B extends A {{ private function load(): int {{ throw new BadInputException('b'); }} public function other(): int {{ return $this->load(); }} }}"
+    ));
+    assert_eq!(out.matches("throws BadInputException").count(), 2, "{out}");
+}

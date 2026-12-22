@@ -10,6 +10,10 @@
 //!
 //! The copy's initializer carries the parameter's declared type (`Declared`, the `@var` form), so a
 //! shaped or collection parameter's copy is registered exactly as the parameter was (DEC-515).
+//! A block closure's own parameters and its by-value captures (`use ($n)`) are copied the same way, as
+//! the closure is parsed: PHP lets the closure write its own copy of a capture, phorj refuses it
+//! (`E-CAPTURE-WRITE`).
+//!
 //! Kotlin parameters are `val` and Swift removed `var` parameters (SE-0003); the copy is the idiom
 //! both leave.
 
@@ -17,17 +21,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::lift::ast as php;
 
-/// The copy each written parameter gets, in parameter order: `(parameter, copy)`. A name the scope
+/// The copy each written parameter (or captured variable) gets, in order: `(name, copy)`. A name the scope
 /// already uses is skipped (`vLocal` taken → `vLocal2`), deterministically.
 pub(super) fn plan(
-    params: &[php::PhpParam],
+    names: &[String],
     written: &BTreeSet<String>,
     seen: &BTreeSet<String>,
 ) -> Vec<(String, String)> {
     let mut taken = seen.clone();
     let mut out = Vec::new();
-    for p in params.iter().filter(|p| written.contains(&p.name)) {
-        let base = format!("{}Local", p.name);
+    for name in names.iter().filter(|n| written.contains(*n)) {
+        let base = format!("{name}Local");
         let mut to = base.clone();
         let mut n = 2;
         while taken.contains(&to) {
@@ -35,7 +39,7 @@ pub(super) fn plan(
             n += 1;
         }
         taken.insert(to.clone());
-        out.push((p.name.clone(), to));
+        out.push((name.clone(), to));
     }
     out
 }

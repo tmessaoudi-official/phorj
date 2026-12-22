@@ -300,7 +300,7 @@ fn main() {
     let tree_walker = cmd == "run" && flags.iter().any(|a| a == "--tree-walker");
     // `phg run --no-jit` runs on the pure VM (no native codegen) — an escape hatch without a rebuild.
     // A no-op on a `--no-default-features` (jit-off) build; harmless to set unconditionally.
-    if cmd == "run" && flags.iter().any(|a| a == "--no-jit") {
+    if matches!(cmd, "run" | "benchmark") && flags.iter().any(|a| a == "--no-jit") {
         phorj::vm::set_jit_enabled(false);
     }
     let rest = cli::strip_phg_flags(flags, &args[argv_at..]);

@@ -161,21 +161,24 @@ rc=$?
 grep -qiE 'divide by zero|division by 0' <<<"$out" && bad "zero codes divides by zero" || ok "zero codes does not divide by zero"
 [[ $rc -ne 0 ]] && ok "zero emitted codes is a hard failure" || bad "zero emitted codes is a hard failure (exit $rc)"
 
-# ── 8. The happy path still passes when nothing changed. ────────────────────────────────────────
+# ── 8. A code no test names fails by name, whatever the floors say (2026-12-22: the total grew from
+# 311 to 336 with four untested codes, and the floor of 311 stayed green). ─────────────────────────
 R="$TMP/steady"
 mkrepo "$R"
 run "$R" --emit >/dev/null
 out=$(run "$R")
 rc=$?
-[[ $rc -eq 0 ]] && ok "an unchanged tree passes" || bad "an unchanged tree passes (exit $rc: $out)"
-grep -qF 'PASS' <<<"$out" && ok "reports PASS" || bad "reports PASS"
-
+[[ $rc -ne 0 ]] && grep -qF 'no test names: E-GAMMA' <<<"$out" && ok "an untested code fails, by name" \
+                                                              || bad "an untested code: rc=$rc out=${out:0:200}"
+out=$(run "$R")
+rc=$?
 # ── 9. Coverage going UP passes and is reported as re-emittable. ────────────────────────────────
 printf 'assert_eq!(code, Some("E-GAMMA"));\n' >>"$R/src/checker/tests/alpha_test.rs"
 commit_all "$R"
 out=$(run "$R")
 rc=$?
 [[ $rc -eq 0 ]] && ok "coverage going UP passes" || bad "coverage going UP passes (exit $rc)"
+grep -qF 'PASS' <<<"$out" && ok "reports PASS" || bad "reports PASS"
 grep -qF 're-emit to lock it in' <<<"$out" && ok "invites a re-emit" || bad "invites a re-emit (got: $out)"
 
 # ── 10. A BRACKETED emit (`[E-FOO]` in a message — the loader's form) is in the denominator. ────
@@ -242,6 +245,7 @@ sed -i "s|^lsp_providers .*|lsp_providers 1"$'\033'"]0;T|" "$R/scripts/surface-b
 out=$(run "$R"); rc=$?
 [[ $rc -ne 0 && "$out" != *$'\033'* ]] && ok "a malformed floor with control bytes fails, printed %q" || bad "floor ESC: rc=$rc out=${out:0:160}"
 # A leading zero is DECIMAL: floor 01 equals 1, not an error and not octal.
+printf 'assert_eq!(code, Some("E-GAMMA"));\n' >>"$R/src/checker/tests/alpha_test.rs"
 sed -i "s|^lsp_providers .*|lsp_providers 01|" "$R/scripts/surface-baseline.txt"; commit_all "$R"
 out=$(run "$R"); rc=$?
 [[ $rc -eq 0 ]] && ok "floor 01 means 1 (base 10)" || bad "floor 01: rc=$rc out=${out:0:160}"

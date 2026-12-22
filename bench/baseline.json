@@ -1,7 +1,8 @@
 {
-  "_comment": "Lane 2 W1 VM-REGRESSION baseline (a VM-health signal, NOT a perf-vs-PHP claim; the G-8 php mandate is gated by scripts/microbench.sh). Gate on vm_speedup (tree-walk / VM ratio), which is machine-independent (both backends run on the same CPU) unlike absolute ns. Timing noise is one-directional (scheduler/GC only ever slow a run — observed a 3.27 outlier vs a ~22 true value), so the gate uses best-of-N (max speedup = least-perturbed run) and a generous floor = baseline_vm_speedup * min_ratio. The gate catches gross (>~1.7x) VM regressions, not micro-noise. baseline_vm_speedup is set conservatively below the observed best (~22.5) so a slower CI ratio-regime does not false-fail.",
+  "_comment": "Regression baselines of scripts/perf-gate.sh (engine health, NOT a perf-vs-PHP claim; scripts/microbench.sh gates that). Both are tree-walk time divided by the engine's time, so the machine cancels out: baseline_vm_speedup from `phg benchmark --no-jit` (measured about 30), baseline_jit_speedup from a plain `phg benchmark` (measured 800 to 930, 2026-12-22). Noise only ever slows a run, so the gate takes the best of N against baseline * min_ratio.",
   "workload": "examples/benchmark/workload.phg",
-  "baseline_vm_speedup": 18.0,
+  "baseline_vm_speedup": 25.0,
+  "baseline_jit_speedup": 600.0,
   "min_ratio": 0.6,
   "runs": 5
 }

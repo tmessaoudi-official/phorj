@@ -132,7 +132,7 @@ impl Checker {
     ///
     /// A thin driver over the sub-phase checks (in the sibling modules named above). The ordering is
     /// load-bearing — it fixes diagnostic emission order — and matches the pre-split single method:
-    /// class `extends` → member inheritance → `rename` → override variance → MI method/field
+    /// class `extends` → member inheritance → clause picks → override variance → MI method/field
     /// conflicts → abstract/trait checks → interface `extends` → throwable naming → class conformance.
     pub(in crate::checker) fn check_interface_graph(&mut self, program: &crate::ast::Program) {
         // Always safe to compute (the shared fn is cycle-guarded); diagnostics below catch malformed
@@ -147,14 +147,15 @@ impl Checker {
         // before interface-conformance below — so an inherited method can satisfy an interface.
         self.inherit_class_members(program);
 
-        // M-RT S6b: `rename P.m as n` exposes a parent method under a new name (must run before the
-        // override check, which reads the resulting method table).
-        self.apply_rename_resolutions(program);
+        // M-RT S6b: type each inherited method from the parent or trait the class's clauses pick, and
+        // give each `rename P.m as n` its name (before the override check, which reads the table).
+        self.settle_inherited_methods(program);
 
         // M-RT S6: override must target an `open` ancestor + return-covariance / param-contravariance.
         self.check_method_overrides(program);
 
         // M-RT S6b/S6c.1: unresolved cross-parent method / field collisions.
+        self.check_resolution_clauses(program);
         self.check_mi_method_conflicts(program);
         self.check_mi_field_conflicts(program);
 
@@ -165,6 +166,7 @@ impl Checker {
         // Interface `extends` must target interfaces; detect cycles.
         self.check_interface_extends(program);
         self.check_interface_redeclarations(program);
+        self.check_interface_throw_types(program);
 
         // DEC-275: a throwable type must be named `*Error`/`*Exception`.
         self.check_error_names(program);

@@ -20,6 +20,7 @@ globs `examples/**/*.phg`).
 
 ```sh
 phg benchmark  examples/benchmark/workload.phg            # per-phase wall-clock + memory
+phg benchmark --no-jit examples/benchmark/workload.phg   # the VM alone, without native code
 phg benchmark --vs-php examples/benchmark/workload.phg    # + a 3-way comparison against transpiled PHP
 phg disassemble examples/benchmark/workload.phg           # the bytecode the VM executes
 phg run --tree-walker examples/benchmark/workload.phg    # tree-walking interpreter oracle

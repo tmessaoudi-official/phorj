@@ -42,7 +42,8 @@ fn transpile_ok(src: &str) -> String {
 /// line numbers are preserved — fault diagnostics that assert a line stay valid.
 fn with_pkg(src: &str) -> String {
     // DEC-191 addendum: #[Entry] is import-gated; inject its import for embedded programs.
-    let src = if src.trim_start().starts_with("package ") {
+    // A file may open with comments.
+    let src = if src.lines().any(|l| l.trim_start().starts_with("package ")) {
         src.to_string()
     } else {
         format!("package Main; {src}")
@@ -61,6 +62,8 @@ fn with_pkg(src: &str) -> String {
     }
 }
 
+/// Both engines RUN `src` and print the same. A program both refuse would compare equal and prove
+/// nothing, so it fails here.
 fn agree(src: &str) {
     let src = with_pkg(src);
     let tree = cmd_treewalk(&src);
@@ -69,6 +72,7 @@ fn agree(src: &str) {
         tree, vm,
         "backend mismatch for:\n{src}\n  run={tree:?}\n  vm={vm:?}"
     );
+    assert!(vm.is_ok(), "both engines refuse:\n{src}\n  {vm:?}");
 }
 
 /// Semantic classification of a runtime fault, independent of the CLI's stage-specific prefix.
@@ -309,6 +313,9 @@ fn no_canonical_fault_body_escapes_the_classification_table() {
 /// `Ok` classifies to `None`, so an `Ok`-vs-`Err` divergence is flagged too.
 fn agree_err(src: &str) {
     let src = with_pkg(src);
+    if let Err(e) = cli::cmd_check(&src) {
+        panic!("a program the checker refuses never faults:\n{src}\n{e}");
+    }
     let tree = cmd_treewalk(&src);
     let vm = cmd_run(&src);
     let tree_kind = tree.as_ref().err().map(|e| classify(e));
@@ -328,6 +335,17 @@ fn agree_err(src: &str) {
         pre_fault_stdout(cmd_run_exit(&src)),
         "pre-fault stdout mismatch (interpreter vs VM) for:\n{src}"
     );
+}
+
+/// Both engines refuse `src` at check time, for the reason `why` (a code or a piece of the message).
+fn refused(src: &str, why: &str) {
+    let src = with_pkg(src);
+    for r in [cmd_treewalk(&src), cmd_run(&src)] {
+        let e = r.expect_err(&src);
+        assert!(e.contains(why), "expected `{why}` for:\n{src}\n{e}");
+    }
+    let checked = cli::cmd_check(&src).expect_err(&src);
+    assert!(checked.contains(why), "expected `{why}`:\n{checked}");
 }
 
 /// The stdout a faulting run wrote before its fault (DEC-530). Panics if the run succeeded — every
@@ -392,9 +410,7 @@ fn agree_err_php(src: &str) {
     let Some(php) = php_bin_cached() else {
         return; // pre-commit / no php — the interp ≡ VM leg above still gates
     };
-    let Ok(php_src) = cli::cmd_transpile(&src) else {
-        return; // compile-time fault or native-only ladder module → no runnable PHP leg
-    };
+    let php_src = cli::cmd_transpile(&src).unwrap_or_else(|e| panic!("no PHP leg:\n{src}\n{e}"));
     let (stdout, ok, stderr) = run_php_fault(php, &php_src);
     assert!(
         !ok,
@@ -947,8 +963,8 @@ class C { use A; rename A.m as x; function m(): string { return "own"; } }
 }
 
 /// M-RT S6b.2 — `rename P.m as n` keeps both colliding methods: the renamed one under the new name,
-/// the other under the original. `rename Flyer.move as glide` leaves `move` resolved to Swimmer (the
-/// only remaining source) and binds `glide` to Flyer's `move`. Both calls dispatch identically.
+/// the other under the original. `use Swimmer.move` picks `move`, and `rename Flyer.move as glide` binds
+/// `glide` to Flyer's (a rename settles no collision by itself, DEC-823). Both calls dispatch identically.
 #[test]
 fn s6b_resolution_rename_keeps_both() {
     agree(
@@ -956,11 +972,12 @@ fn s6b_resolution_rename_keeps_both() {
 open class Swimmer { open function move() -> string { return "swims"; } }
 open class Flyer { open function move() -> string { return "flies"; } }
 class Duck extends Swimmer, Flyer {
+    use Swimmer.move;
     rename Flyer.move as glide
 }
 #[Entry(kind: EntryKind.Cli)] function main() -> void {
     Duck d = new Duck();
-    Output.printLine(d.move());  // Swimmer's (the remaining source)
+    Output.printLine(d.move());  // Swimmer's, picked
     Output.printLine(d.glide()); // Flyer's, under the new name
 }"#,
     );
@@ -2330,7 +2347,7 @@ function greet(string who) -> void { Output.printLine("hi, {who}"); }
     // call used as a statement (return value discarded)
     r#"import Core.Output;
 function noisy(int n) -> int { Output.printLine("got {n}"); return n; }
-       #[Entry(kind: EntryKind.Cli)] function main() -> void { noisy(42); Output.printLine("done"); }"#,
+       #[Entry(kind: EntryKind.Cli)] function main() -> void { discard noisy(42); Output.printLine("done"); }"#,
 ];
 
 #[test]
@@ -2353,13 +2370,13 @@ enum Grade { Pass(int score), Fail(int score), }
                Fail(s) => "FAIL ({s})",
            };
        }
-       #[Entry(kind: EntryKind.Cli)] function main() -> void { Output.printLine(describe(new Pass(90))); Output.printLine(describe(new Fail(40))); }"#,
+       #[Entry(kind: EntryKind.Cli)] function main() -> void { Output.printLine(describe(new Grade.Pass(90))); Output.printLine(describe(new Grade.Fail(40))); }"#,
     // no-payload variants matched with `()` (DEC-209 — bare `Red` in a pattern is rejected), catch-all
     // `default` arm, `match` in var-decl-init position
     r#"import Core.Output;
 enum Color { Red, Green, Blue, }
        #[Entry(kind: EntryKind.Cli)] function main() -> void {
-           Color c = Green;
+           Color c = new Color.Green();
            string name = match c { Red() => "red", Green() => "green", default => "other", };
            Output.printLine(name);
        }"#,
@@ -2371,7 +2388,7 @@ function label(int n) -> string {
        #[Entry(kind: EntryKind.Cli)] function main() -> void { Output.printLine(label(0)); Output.printLine(label(1)); Output.printLine(label(7)); }"#,
     // bool literal patterns
     r#"import Core.Output;
-function yn(bool b) -> string { return match b { true => "Y", false => "N", }; }
+function yn(bool b) -> string { return match b { true => "Y", default => "N", }; }
        #[Entry(kind: EntryKind.Cli)] function main() -> void { Output.printLine(yn(true)); Output.printLine(yn(false)); }"#,
     // string literal patterns + wildcard
     r#"import Core.Output;
@@ -2383,8 +2400,8 @@ function kind(string s) -> string {
     r#"import Core.Output;
 enum Dir { N, S, }
        #[Entry(kind: EntryKind.Cli)] function main() -> void {
-           Dir d = N;
-           Output.printLine("{d == N}");
+           Dir d = new Dir.N();
+           Output.printLine("{d == new Dir.N()}");
            string t = match d { N() => "north", S() => "south", };
            Output.printLine(t);
        }"#,
@@ -2402,7 +2419,7 @@ enum Pair { P(int a, int b), }
                P(a, b) => match a { 0 => "first=zero b={b}", default => "a={a} b={b}", },
            };
        }
-       #[Entry(kind: EntryKind.Cli)] function main() -> void { Output.printLine(f(new P(0, 9))); Output.printLine(f(new P(5, 2))); }"#,
+       #[Entry(kind: EntryKind.Cli)] function main() -> void { Output.printLine(f(new Pair.P(0, 9))); Output.printLine(f(new Pair.P(5, 2))); }"#,
 ];
 
 #[test]
@@ -2429,8 +2446,8 @@ class Greeter { constructor(public string name) { Output.printLine("made {name}"
        #[Entry(kind: EntryKind.Cli)] function main() -> void { Greeter g = new Greeter("Ada"); Output.printLine("hello {g.name}"); }"#,
     // a no-constructor class builds an empty instance; structural instance equality
     r#"import Core.Output;
-class Empty {}
-       #[Entry(kind: EntryKind.Cli)] function main() -> void { Empty a = new Empty(); Empty b = new Empty(); Output.printLine("{a == b}"); }"#,
+class Blank {}
+       #[Entry(kind: EntryKind.Cli)] function main() -> void { Blank a = new Blank(); Blank b = new Blank(); Output.printLine("{a == b}"); }"#,
     // instance equality is structural over fields (same class + equal fields)
     r#"import Core.Output;
 class P { constructor(public int x) {} }
@@ -2464,11 +2481,12 @@ fn p4b_programs_match_between_backends() {
 /// the field-read analogue of the runtime backstop; it is genuinely reachable (unlike P4a's
 /// checker-enforced exhaustiveness), so it gets a real `agree_err` case.
 #[test]
-fn p4b_field_miss_faults_identically() {
-    agree_err(
+fn p4b_a_field_no_one_sets_is_refused() {
+    refused(
         r#"import Core.Output;
 class Box { public int tag; constructor(public int x) {} }
            #[Entry(kind: EntryKind.Cli)] function main() -> void { Box b = new Box(5); Output.printLine("{b.tag}"); }"#,
+        "E-FIELD-UNINITIALIZED",
     );
 }
 
@@ -2502,9 +2520,9 @@ fn split_empty_separator_faults_identically() {
 /// identically on both backends. (No `agree_err` case: like P4a's exhaustiveness, method existence
 /// is checker-enforced, so the VM's method-not-found fault is a checker-unreachable backstop.)
 const P4C_PROGRAMS: &[&str] = &[
-    // a method reads a *bare* field (`total` resolves to `this.total`) + a param
+    // a method reads a field + a param
     r#"import Core.Output;
-class Counter { constructor(private int total) {} function add(int n) -> int { return total + n; } }
+class Counter { constructor(private int total) {} function add(int n) -> int { return this.total + n; } }
        #[Entry(kind: EntryKind.Cli)] function main() -> void { Counter c = new Counter(100); Output.printLine("{c.add(23)}"); }"#,
     // a method calls another method via `this`, and reads a field via `this.`
     r#"import Core.Output;
@@ -2512,9 +2530,9 @@ class C { constructor(public int x) {}
            function dbl() -> int { return this.x + this.x; }
            function quad() -> int { int d = this.dbl(); return d + d; } }
        #[Entry(kind: EntryKind.Cli)] function main() -> void { C c = new C(5); Output.printLine("{c.quad()}"); }"#,
-    // mixed bare-field + explicit-`this` field reads in one expression
+    // two field reads in one expression
     r#"import Core.Output;
-class P { constructor(public int x, public int y) {} function sum() -> int { return x + this.y; } }
+class P { constructor(public int x, public int y) {} function sum() -> int { return this.x + this.y; } }
        #[Entry(kind: EntryKind.Cli)] function main() -> void { P p = new P(3, 4); Output.printLine("{p.sum()}"); }"#,
     // recursion *through* a method (`this.fact(n - 1)`)
     r#"import Core.Output;
@@ -2523,7 +2541,7 @@ class F { constructor(public int base) {}
        #[Entry(kind: EntryKind.Cli)] function main() -> void { F f = new F(0); Output.printLine("{f.fact(5)}"); }"#,
     // a void (no-return) method invoked as a statement, twice (side effects + Unit result)
     r#"import Core.Output;
-class Logger { constructor(public string tag) {} function log() -> void { Output.printLine("log {tag}"); } }
+class Logger { constructor(public string tag) {} function log() -> void { Output.printLine("log {this.tag}"); } }
        #[Entry(kind: EntryKind.Cli)] function main() -> void { Logger l = new Logger("X"); l.log(); l.log(); }"#,
 ];
 
@@ -3294,18 +3312,18 @@ fn rich_request_multipart_agrees_on_all_legs() {
 /// parser, so the rendered fault is byte-identical. 5000 levels is well past the 512 limit. Built
 /// programmatically rather than as a string literal to keep the corpus readable.
 #[test]
-fn deep_nesting_faults_identically() {
+fn deep_nesting_is_refused() {
     let parens = format!(
         "import Core.Output; #[Entry(kind: EntryKind.Cli)] function main() -> void {{ int x = {}1{}; Output.printLine(\"{{x}}\"); }}",
         "(".repeat(5000),
         ")".repeat(5000),
     );
-    agree_err(&parens);
+    refused(&parens, "nests too deeply");
     let unary = format!(
         "import Core.Output; #[Entry(kind: EntryKind.Cli)] function main() -> void {{ bool b = {}true; Output.printLine(\"{{b}}\"); }}",
         "!".repeat(5000),
     );
-    agree_err(&unary);
+    refused(&unary, "nests too deeply");
     // A long left-associative chain is built *iteratively*, so it escapes the parser's nesting
     // limit but produces a deeply left-leaning AST. The checker's depth guard (the gate both
     // backends share) must fault it identically rather than letting a walker overflow its stack.
@@ -3313,7 +3331,7 @@ fn deep_nesting_faults_identically() {
         "import Core.Output; #[Entry(kind: EntryKind.Cli)] function main() -> void {{ int x = 1{}; Output.printLine(\"{{x}}\"); }}",
         "+1".repeat(20_000),
     );
-    agree_err(&chain);
+    refused(&chain, "nests too deeply");
 }
 
 #[test]
@@ -3468,7 +3486,7 @@ fn lambdas_agree() {
 #[test]
 fn lambda_call_errors_agree() {
     // Arity mismatch: lambda expects 1 arg, called with 2
-    agree_err("import Core.Output; #[Entry(kind: EntryKind.Cli)] function main()-> void { var f=function(int x)=>x; Output.printLine(\"{f(1,2)}\"); }");
+    refused("import Core.Output; #[Entry(kind: EntryKind.Cli)] function main()-> void { var f=function(int x)=>x; Output.printLine(\"{f(1,2)}\"); }", "argument");
 }
 
 #[test]
@@ -4274,8 +4292,8 @@ fn mutation_instance_field_set_agrees() {
                                                                                                                                                                                                    // see it (the opposite of value-type COW). This is the value/handle slip a 2-binding test catches.
     agree("import Core.Output; class P { constructor(public mutable int x) {} } #[Entry(kind: EntryKind.Cli)] function main()-> void { P p = new P(1); P q = p; p.x = 99; Output.printLine(\"{p.x} {q.x}\"); }"); // 99 99
                                                                                                                                                                                                                   // `this.f = e` inside a method, visible through the original binding across calls.
-    agree("import Core.Output; class C { constructor(public mutable int n) {} function bump() -> int { this.n = this.n + 1; return this.n; } } #[Entry(kind: EntryKind.Cli)] function main()-> void { C c = new C(10); c.bump(); c.bump(); Output.printLine(\"{c.n}\"); }"); // 12
-                                                                                                                                                                                                                                                                             // A declared (non-promoted) `mutable` field initialized in the ctor body via `this.f = e`.
+    agree("import Core.Output; class C { constructor(public mutable int n) {} function bump() -> int { this.n = this.n + 1; return this.n; } } #[Entry(kind: EntryKind.Cli)] function main()-> void { C c = new C(10); discard c.bump(); discard c.bump(); Output.printLine(\"{c.n}\"); }"); // 12
+                                                                                                                                                                                                                                                                                             // A declared (non-promoted) `mutable` field initialized in the ctor body via `this.f = e`.
     agree("import Core.Output; class B { mutable int v; constructor(int seed) { this.v = seed * 2; } function get() -> int { return this.v; } } #[Entry(kind: EntryKind.Cli)] function main()-> void { B b = new B(5); b.v = b.v + 1; Output.printLine(\"{b.get()}\"); }"); // 11
                                                                                                                                                                                                                                                                             // Field set on an instance reached through another field (`a.b.c = e`) — handle semantics all the way.
     agree("import Core.Output; class Inner { constructor(public mutable int v) {} } class Outer { constructor(public Inner inner) {} } #[Entry(kind: EntryKind.Cli)] function main()-> void { Outer o = new Outer(new Inner(1)); o.inner.v = 7; Output.printLine(\"{o.inner.v}\"); }");
@@ -4287,8 +4305,8 @@ fn mutation_static_field_agrees() {
     // M-mut.7: program-lifetime `static mutable` class fields, read/written as `ClassName.field` —
     // byte-identical interp/VM + real PHP. A static is shared across all instances (one program-level
     // slot), so a counter incremented in the constructor accumulates across constructions.
-    agree("import Core.Output; class Counter { static mutable int total = 0; constructor() { Counter.total = Counter.total + 1; } } #[Entry(kind: EntryKind.Cli)] function main()-> void { new Counter(); new Counter(); new Counter(); Output.printLine(\"{Counter.total}\"); }"); // 3
-                                                                                                                                                                                                                                                                                    // Direct read/write from a free function; an immutable static string too.
+    agree("import Core.Output; class Counter { static mutable int total = 0; constructor() { Counter.total = Counter.total + 1; } } #[Entry(kind: EntryKind.Cli)] function main()-> void { discard new Counter(); discard new Counter(); discard new Counter(); Output.printLine(\"{Counter.total}\"); }"); // 3
+                                                                                                                                                                                                                                                                                                            // Direct read/write from a free function; an immutable static string too.
     agree("import Core.Output; class Cfg { static mutable int n = 10; static string name = \"cfg\"; } #[Entry(kind: EntryKind.Cli)] function main()-> void { Cfg.n = Cfg.n + 5; Output.printLine(\"{Cfg.name}={Cfg.n}\"); }"); // cfg=15
                                                                                                                                                                                                                                // A static read used as an arithmetic operand inside a method (the CTy-operand path).
     agree("import Core.Output; class C { static mutable int k = 1; function step() -> int { C.k = C.k * 2; return C.k + 1; } } #[Entry(kind: EntryKind.Cli)] function main()-> void { C c = new C(); Output.printLine(\"{c.step()} {c.step()}\"); }");
@@ -4651,12 +4669,14 @@ fn html_literal_sugar_agrees() {
 #[test]
 fn html_literal_bad_hole_rejected_by_both() {
     // A non-renderable hole type (an enum value) is `E-HTML-HOLE` — rejected on both backends.
-    agree_err(
+    refused(
         r#"import Core.Html; enum E { A() } #[Entry(kind: EntryKind.Cli)] function main()-> void { var p = html"<h1>{new A()}</h1>"; }"#,
+        "E-HTML-HOLE",
     );
     // `html"…"` without `import Core.Html;` is `E-HTML-IMPORT` — rejected on both backends.
-    agree_err(
+    refused(
         r#"#[Entry(kind: EntryKind.Cli)] function main()-> void { var p = html"<h1>x</h1>"; }"#,
+        "E-HTML-IMPORT",
     );
 }
 
@@ -4680,19 +4700,19 @@ fn named_tag_helpers_agree() {
     // so it inherits parity. (interp ≡ VM here; the glob test adds run ≡ php on the guide example.)
     // Content element: attribute value escaped, text child escaped.
     agree(
-        r#"import Core.Output; import Core.Html; #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(Html.render(Html.a([Html.attr("href","/?x=1&y=2")],[Html.text("A & B")]))); }"#,
+        r#"import Core.Output; import Core.Html; import Core.Html.Attr; #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(Html.render(Html.a([Html.attribute("href","/?x=1&y=2")],[Html.text("A & B")]))); }"#,
     ); // <a href="/?x=1&amp;y=2">A &amp; B</a>
        // Empty attr list built with `new List<Attr>()` (DEC-214); tags nest.
     agree(
-        r#"import Core.Output; import Core.Html; #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(Html.render(Html.ul(new List<Attr>(),[Html.li(new List<Attr>(),[Html.text("x")])]))); }"#,
+        r#"import Core.Output; import Core.Html; import Core.Html.Attr; #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(Html.render(Html.ul(new List<Attr>(),[Html.li(new List<Attr>(),[Html.text("x")])]))); }"#,
     ); // <ul><li>x</li></ul>
        // A void (self-closing) element.
     agree(
-        r#"import Core.Output; import Core.Html; #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(Html.render(Html.hr(new List<Attr>()))); }"#,
+        r#"import Core.Output; import Core.Html; import Core.Html.Attr; #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(Html.render(Html.hr(new List<Attr>()))); }"#,
     ); // <hr/>
        // A tag helper and the equivalent el() call produce identical bytes.
     agree(
-        r#"import Core.Output; import Core.Html; #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(Html.render(Html.p(new List<Attr>(),[Html.text("hi")]))); Output.printLine(Html.render(Html.el("p",new List<Attr>(),[Html.text("hi")]))); }"#,
+        r#"import Core.Output; import Core.Html; import Core.Html.Attr; #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(Html.render(Html.p(new List<Attr>(),[Html.text("hi")]))); Output.printLine(Html.render(Html.element("p",new List<Attr>(),[Html.text("hi")]))); }"#,
     ); // <p>hi</p>\n<p>hi</p>
 }
 
@@ -4916,6 +4936,7 @@ fn s6b_rename_decomposition_matches_php() {
 open class Swimmer { open function move() -> string { return "swims"; } }
 open class Flyer { open function move() -> string { return "flies"; } }
 class Duck extends Swimmer, Flyer {
+    use Swimmer.move;
     rename Flyer.move as glide
 }
 #[Entry(kind: EntryKind.Cli)] function main() -> void {
@@ -5679,13 +5700,19 @@ fn m7_int_min_div_neg_one_faults_identically() {
 /// `FaultMsg` body → same `FaultKind::Panic`). `assert(true)` is a no-op, so the program completes.
 #[test]
 fn faults_panic_intrinsics_agree() {
-    agree_err(r#"#[Entry(kind: EntryKind.Cli)] function main()-> void { panic("boom"); }"#);
-    agree_err("#[Entry(kind: EntryKind.Cli)] function main()-> void { todo(); }");
-    agree_err("#[Entry(kind: EntryKind.Cli)] function main()-> void { unreachable(); }");
-    agree_err(r#"#[Entry(kind: EntryKind.Cli)] function main()-> void { assert(2 < 1, "nope"); }"#);
-    agree_err("#[Entry(kind: EntryKind.Cli)] function main()-> void { assert(false); }");
+    agree_err(
+        r#"import Core.Abort; #[Entry(kind: EntryKind.Cli)] function main()-> void { Abort.panic("boom"); }"#,
+    );
+    agree_err(
+        "import Core.Abort; #[Entry(kind: EntryKind.Cli)] function main()-> void { Abort.todo(); }",
+    );
+    agree_err("import Core.Abort; #[Entry(kind: EntryKind.Cli)] function main()-> void { Abort.unreachable(); }");
+    agree_err(
+        r#"import Core.Assert; #[Entry(kind: EntryKind.Cli)] function main()-> void { Assert.assert(2 < 1, "nope"); }"#,
+    );
+    agree_err("import Core.Assert; #[Entry(kind: EntryKind.Cli)] function main()-> void { Assert.assert(false); }");
     agree(
-        r#"import Core.Output; #[Entry(kind: EntryKind.Cli)] function main()-> void { assert(1 < 2, "ok"); Output.printLine("done"); }"#,
+        r#"import Core.Output; import Core.Assert; #[Entry(kind: EntryKind.Cli)] function main()-> void { Assert.assert(1 < 2, "ok"); Output.printLine("done"); }"#,
     );
 }
 
@@ -5694,7 +5721,7 @@ fn faults_panic_intrinsics_agree() {
 #[test]
 fn never_intrinsic_satisfies_return_totality() {
     agree_err(
-        r#"function bad() -> int { panic("never returns"); } #[Entry(kind: EntryKind.Cli)] function main()-> void { var x = bad(); }"#,
+        r#"import Core.Abort; function bad() -> int { Abort.panic("never returns"); } #[Entry(kind: EntryKind.Cli)] function main()-> void { var x = bad(); }"#,
     );
 }
 
@@ -6459,8 +6486,8 @@ function main(): void {
 /// (a float is not a map key); the PHP helper used it as an array key, which PHP truncates to an
 /// int, so the program ran on with merged groups.
 #[test]
-fn group_by_with_a_float_key_faults_on_every_leg() {
-    agree_err_php(
+fn group_by_with_a_float_key_is_refused() {
+    refused(
         r#"import Core.Output;
 import Core.List;
 import Core.Map;
@@ -6474,6 +6501,7 @@ function main(): void {
     Output.printLine("{g.size()}");
 }
 "#,
+        "E-MAP-KEY",
     );
 }
 
@@ -8926,7 +8954,7 @@ fn m_num_s2_decimal_div_by_zero_faults_identically() {
     // helper throws the same body — but a fault is not a runnable example (Ok-only rule), so this is a
     // interp ≡ VM parity check, not a 3-way one.
     agree_err(
-        "import Core.Decimal; #[Entry(kind: EntryKind.Cli)] function main() -> void { decimal r = Decimal.divide(10.00d, 0d, 2, new HalfUp()); }",
+        "import Core.Decimal; import Core.Decimal.RoundingMode; #[Entry(kind: EntryKind.Cli)] function main() -> void { decimal r = Decimal.divide(10.00d, 0d, 2, new RoundingMode.HalfUp()); }",
     );
 }
 
@@ -8935,10 +8963,10 @@ fn m_num_s2_decimal_scale_out_of_range_faults_identically() {
     // A negative `scale` faults `decimal scale out of range` on both backends (FaultKind::Other, but
     // the body is byte-identical so `agree_err` is satisfied).
     agree_err(
-        "import Core.Decimal; #[Entry(kind: EntryKind.Cli)] function main() -> void { decimal r = Decimal.divide(10.00d, 3d, -1, new HalfUp()); }",
+        "import Core.Decimal; import Core.Decimal.RoundingMode; #[Entry(kind: EntryKind.Cli)] function main() -> void { decimal r = Decimal.divide(10.00d, 3d, -1, new RoundingMode.HalfUp()); }",
     );
     agree_err(
-        "import Core.Decimal; #[Entry(kind: EntryKind.Cli)] function main() -> void { decimal r = Decimal.round(2.345d, -1, new HalfUp()); }",
+        "import Core.Decimal; import Core.Decimal.RoundingMode; #[Entry(kind: EntryKind.Cli)] function main() -> void { decimal r = Decimal.round(2.345d, -1, new RoundingMode.HalfUp()); }",
     );
 }
 
@@ -8946,7 +8974,7 @@ fn m_num_s2_decimal_scale_out_of_range_faults_identically() {
 fn m_num_s2_decimal_div_overflow_faults_identically() {
     // A target scale that overflows 10^k before the division faults `decimal overflow` on both.
     agree_err(
-        "import Core.Decimal; #[Entry(kind: EntryKind.Cli)] function main() -> void { decimal r = Decimal.divide(1d, 3d, 200, new HalfUp()); }",
+        "import Core.Decimal; import Core.Decimal.RoundingMode; #[Entry(kind: EntryKind.Cli)] function main() -> void { decimal r = Decimal.divide(1d, 3d, 200, new RoundingMode.HalfUp()); }",
     );
 }
 
@@ -8978,7 +9006,7 @@ fn m6w4_channel_send_recv_agrees() {
     agree(
         "import Core.Output; #[Entry(kind: EntryKind.Cli)] function main() -> void { Channel<int> ch = Channel.create(); \
          ch.send(1); ch.send(2); ch.send(3); \
-         Output.printLine(\"{ch.recv()} {ch.recv()} {ch.recv()}\"); }",
+         Output.printLine(\"{ch.receive()} {ch.receive()} {ch.receive()}\"); }",
     );
 }
 
@@ -8986,14 +9014,14 @@ fn m6w4_channel_send_recv_agrees() {
 fn m6w4_channel_carries_strings_agrees() {
     agree(
         "import Core.Output; #[Entry(kind: EntryKind.Cli)] function main() -> void { Channel<string> ch = Channel.create(); \
-         ch.send(\"a\"); ch.send(\"b\"); Output.printLine(\"{ch.recv()}{ch.recv()}\"); }",
+         ch.send(\"a\"); ch.send(\"b\"); Output.printLine(\"{ch.receive()}{ch.receive()}\"); }",
     );
 }
 
 #[test]
 fn m6w4_recv_empty_faults_identically() {
     // `recv` on an empty channel faults the same on both backends (no scheduler to yield to in step 2).
-    agree_err("#[Entry(kind: EntryKind.Cli)] function main() -> void { Channel<int> ch = Channel.create(); int x = ch.recv(); }");
+    agree_err("#[Entry(kind: EntryKind.Cli)] function main() -> void { Channel<int> ch = Channel.create(); int x = ch.receive(); }");
 }
 
 #[test]
@@ -9018,7 +9046,7 @@ fn m6w4_cooperative_cutover_interleaves_identically() {
     // driven by the shared `green::sched` scheduler. PHP-quarantined (no green threads in PHP).
     agree(
         "import Core.Output; \
-         function consume(Channel<int> ch) -> int { int v = ch.recv(); Output.printLine(\"got {v}\"); return v; } \
+         function consume(Channel<int> ch) -> int { int v = ch.receive(); Output.printLine(\"got {v}\"); return v; } \
          #[Entry(kind: EntryKind.Cli)] function main() -> void { \
              Channel<int> ch = Channel.create(); \
              Task<int> t = spawn consume(ch); \
@@ -9035,7 +9063,7 @@ fn m6w4_cooperative_cutover_interleaves_identically() {
          #[Entry(kind: EntryKind.Cli)] function main() -> void { \
              Channel<int> ch = Channel.create(); \
              Task<int> p = spawn produce(ch); \
-             int v = ch.recv(); \
+             int v = ch.receive(); \
              Output.printLine(\"recv {v}\"); \
              int r = p.join(); \
              Output.printLine(\"done {r}\"); \
@@ -13567,7 +13595,7 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
         ),
         (
             "open class A { function hi(): string { return \"a\"; } } open class B {} \
-             class M extends A, B { use T; rename T.hi as thi; } ",
+             class M extends A, B { use T; use A.hi; rename T.hi as thi; } ",
             "M m = new M(); Output.printLine(\"{m.hi()} {m.thi()}\");",
             "a hi\n",
             "dpt_rename_own_trait_method",

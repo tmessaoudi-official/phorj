@@ -164,16 +164,28 @@ fn scope(
     }
     walk_params(params, &mut apply);
     walk_stmts(body, &mut apply);
-    copy_reassigned(params, body);
+    copy_reassigned(params, &[], body);
     Ok(())
 }
 
-/// Row 4q, DEC-548: copy every parameter the (already keyword-renamed) body writes — see `copies`.
-fn copy_reassigned(params: &[php::PhpParam], body: &mut Vec<php::PhpStmt>) {
-    let (mut seen, mut written) = (BTreeSet::new(), BTreeSet::new());
-    for p in params {
-        seen.insert(p.name.clone());
-    }
+/// A block closure's body, given a copy of each parameter and each by-value capture it writes.
+pub(in crate::lift) fn copy_closure_writes(
+    params: &[php::PhpParam],
+    captured: &[String],
+    body: &mut Vec<php::PhpStmt>,
+) {
+    copy_reassigned(params, captured, body);
+}
+
+/// Row 4q, DEC-548: copy every parameter and every `captured` name the body writes — see `copies`.
+fn copy_reassigned(params: &[php::PhpParam], captured: &[String], body: &mut Vec<php::PhpStmt>) {
+    let names: Vec<String> = params
+        .iter()
+        .map(|p| p.name.clone())
+        .chain(captured.iter().cloned())
+        .collect();
+    let (mut seen, mut written): (BTreeSet<String>, _) =
+        (names.iter().cloned().collect(), BTreeSet::new());
     // A write inside a closure is to the closure's own local — PHP captures by value.
     let mut depth = 0usize;
     walk_stmts(body, &mut |n: &mut String, site: Site| match site {
@@ -188,7 +200,7 @@ fn copy_reassigned(params: &[php::PhpParam], body: &mut Vec<php::PhpStmt>) {
         }
         Site::NamedArg => {}
     });
-    let copies = copies::plan(params, &written, &seen);
+    let copies = copies::plan(&names, &written, &seen);
     if copies.is_empty() {
         return;
     }

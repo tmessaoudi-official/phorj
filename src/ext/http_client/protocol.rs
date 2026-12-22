@@ -90,8 +90,8 @@ pub(super) fn default_port(https: bool) -> u16 {
     }
 }
 
-/// Resolve a redirect `Location` against the current URL: absolute stands alone; `/path` keeps the
-/// origin; a relative path resolves against the current target's directory.
+/// Resolve a redirect `Location` against the current URL: absolute stands alone; `//host/path`
+/// keeps the scheme, `/path` the origin; a relative path resolves against the current target's directory.
 pub(crate) fn resolve_location(cur: &Url, location: &str) -> Result<Url, String> {
     if location.starts_with("http://") || location.starts_with("https://") {
         return parse_url(location);
@@ -102,6 +102,10 @@ pub(crate) fn resolve_location(cur: &Url, location: &str) -> Result<Url, String>
              character, a space or DEL: `{}`",
             location.escape_debug()
         ));
+    }
+    if location.starts_with("//") {
+        let scheme = if cur.https { "https" } else { "http" };
+        return parse_url(&format!("{scheme}:{location}"));
     }
     let mut next = cur.clone();
     if let Some(abs) = location.strip_prefix('/') {
@@ -119,7 +123,7 @@ pub(crate) fn resolve_location(cur: &Url, location: &str) -> Result<Url, String>
 // ── Response reading (Content-Length + chunked) ──────────────────────────────────────────────────────
 
 /// Response size cap: 64 MB — a DoS bound (PHP's curl has none by default; ours is explicit).
-const MAX_RESPONSE: usize = 64 * 1024 * 1024;
+pub(super) const MAX_RESPONSE: usize = 64 * 1024 * 1024;
 
 #[derive(Debug)]
 pub(crate) struct RawResponse {
@@ -136,10 +140,12 @@ pub(crate) fn read_response(r: &mut impl Read) -> Result<RawResponse, String> {
     // Read until the header terminator.
     let mut buf: Vec<u8> = Vec::with_capacity(2048);
     let mut chunk = [0u8; 4096];
+    let mut seen = 0; // bytes already searched
     let head_end = loop {
-        if let Some(i) = find_crlfcrlf(&buf) {
-            break i;
+        if let Some(i) = buf[seen..].windows(4).position(|w| w == b"\r\n\r\n") {
+            break seen + i;
         }
+        seen = buf.len().saturating_sub(3); // the terminator may be cut by the read
         if buf.len() > 1024 * 1024 {
             return Err(
                 "<<ProtocolError>>Core.HttpClientModule: response headers exceed 1 MB".into(),
@@ -181,21 +187,7 @@ pub(crate) fn read_response(r: &mut impl Read) -> Result<RawResponse, String> {
         .map(|v| v.to_ascii_lowercase().contains("chunked"))
         .unwrap_or(false);
     if chunked {
-        // Keep reading until the terminal 0-chunk is present, then decode.
-        while !has_final_chunk(&body) {
-            if body.len() > MAX_RESPONSE {
-                return Err(size_err());
-            }
-            let n = r.read(&mut chunk).map_err(io)?;
-            if n == 0 {
-                return Err(
-                    "<<ProtocolError>>Core.HttpClientModule: connection closed mid-chunked-body"
-                        .into(),
-                );
-            }
-            body.extend_from_slice(&chunk[..n]);
-        }
-        body = decode_chunked(&body)?;
+        body = super::chunked::read_chunked(r, body)?;
     } else if let Some(len) = header("content-length") {
         let len: usize = len.parse().map_err(|_| {
             "<<ProtocolError>>Core.HttpClientModule: malformed Content-Length".to_string()
@@ -237,47 +229,8 @@ pub(crate) fn read_response(r: &mut impl Read) -> Result<RawResponse, String> {
     })
 }
 
-fn size_err() -> String {
+pub(super) fn size_err() -> String {
     "<<TooLargeError>>Core.HttpClientModule: response exceeds the 64 MB cap".into()
-}
-
-fn find_crlfcrlf(buf: &[u8]) -> Option<usize> {
-    buf.windows(4).position(|w| w == b"\r\n\r\n")
-}
-
-/// Does a raw chunked body already contain its terminal `0\r\n...\r\n\r\n`? A cheap containment
-/// probe (decode validates properly afterwards).
-fn has_final_chunk(buf: &[u8]) -> bool {
-    // The terminal chunk is "0\r\n" followed (possibly after trailers) by "\r\n".
-    buf.windows(5).any(|w| w == b"0\r\n\r\n") || buf.windows(7).any(|w| w == b"\r\n0\r\n\r\n")
-}
-
-/// Decode a complete chunked body (chunk-size lines in hex; trailers dropped).
-pub(crate) fn decode_chunked(mut buf: &[u8]) -> Result<Vec<u8>, String> {
-    let bad = || "<<ProtocolError>>Core.HttpClientModule: malformed chunked body".to_string();
-    let mut out = Vec::with_capacity(buf.len());
-    loop {
-        let line_end = buf.windows(2).position(|w| w == b"\r\n").ok_or_else(bad)?;
-        let size_str = std::str::from_utf8(&buf[..line_end]).map_err(|_| bad())?;
-        let size_hex = size_str.split(';').next().unwrap_or("").trim();
-        let size = usize::from_str_radix(size_hex, 16).map_err(|_| bad())?;
-        buf = &buf[line_end + 2..];
-        if size == 0 {
-            return Ok(out); // trailers (if any) dropped
-        }
-        // `size + 2` could overflow for a size near `usize::MAX`; compare without adding.
-        if size > buf.len() || buf.len() - size < 2 {
-            return Err(bad());
-        }
-        out.extend_from_slice(&buf[..size]);
-        if &buf[size..size + 2] != b"\r\n" {
-            return Err(bad());
-        }
-        buf = &buf[size + 2..];
-        if out.len() > MAX_RESPONSE {
-            return Err(size_err());
-        }
-    }
 }
 
 pub(super) fn classify_io(e: &std::io::Error) -> String {

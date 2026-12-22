@@ -6,6 +6,57 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Security
+
+- On PHP, `Debug.dump` of an error object printed the state PHP keeps in its base exception: file, line, and the stack
+  trace with the arguments of the pending calls. It shows the declared fields only. Defect DUMP-THROWABLE-PHP closed.
+- `Core.HttpClientModule`: a server sending a chunked body or long headers in small pieces could keep the client busy
+  for minutes. Each byte is now looked at once. Defect HTTP-CLIENT-CHUNKED-COST closed.
+
+### Fixed — HTTP client responses
+
+- A chunked response with trailers is accepted, and one whose data looks like the end of a body is no longer cut short.
+  A chunk size with a sign, or a chunk not followed by a line end, is a `ProtocolError`. Defect
+  HTTP-CLIENT-CHUNKED-REFUSED closed.
+- A redirect to `//host/path` goes to that host. Defect REDIRECT-PROTOCOL-RELATIVE closed.
+
+### Fixed — errors
+
+- On PHP two error objects with equal fields compare equal, wherever they were made. Defect THROWABLE-EQUALITY-PHP closed.
+- An interface method may only declare `throws` of an `Error` type (`E-THROW-TYPE`). Defect ERROR-HINTS-STALE closed.
+
+### Fixed — the project's own gates
+
+- The differential tests fail when both engines merely refuse a program; the performance gate judges the VM and native
+  code each against its own floor; a diagnostic code no test names fails the coverage gate. Defect
+  GATES-GREEN-WHILE-BROKEN closed.
+- `phg benchmark --no-jit` measures the VM alone. Defect BENCHMARK-IGNORES-NO-JIT closed.
+
+### Changed — `use`, `rename` and `exclude` clauses
+
+- `rename P.m as n;` adds the name `n` and keeps `m`, as PHP's `as` does (DEC-823). It used to take `m` away when it
+  stood alone, and a class could lose a method its interface promises. Two sources that both bring `m` need
+  `use P.m;`, an `exclude`, or an own `m`. The new name keeps the method's visibility and `static`, and subclasses
+  inherit it.
+- The checker types a picked method by the source the clause names. It used the first parent's signature, so a program
+  could check clean and stop on a missing method.
+- New error `E-MI-CLAUSE`: a clause that names no parent, trait or method of the class, or clauses that leave a method
+  with no source at all (DEC-780).
+- In the generated PHP a class with one parent and a trait runs the method its clause picks; the trait's always ran.
+- Defects CLAUSE-PICK-NOT-TYPED, CLAUSE-NAMES-NOTHING, RENAME-REMOVES-PROMISED-METHOD, EXCLUDE-ALL-SOURCES-PHP-FATAL,
+  CLAUSE-PARENT-VS-TRAIT-PHP, TRAIT-RENAME-PHP-ALIAS, ALIAS-NOT-INHERITED, RENAME-STATIC-ALIAS and
+  RENAME-OVERRIDDEN-PARENT closed.
+
+### Fixed — `phg lift`: interface methods and closures
+
+- A lifted interface or abstract method declares what its implementations throw. A closure that writes a captured
+  variable or a parameter works on a local copy. Both drafts were refused by `phg check`. Defect
+  LIFT-INTERFACE-THROWS-DROPPED closed.
+
+### Fixed — `FileSystem.walk` on deep trees
+
+- The walk resolved the whole path again at every directory. A tree 900 levels deep took about 4.8 s and now takes 35 ms; 6,000 files in 120 directories take 3.6 ms instead of 9.2. Defect WALK-CANONICALIZE-PER-LEVEL closed.
+
 ### Fixed — a checked error can no longer escape through an interface
 
 - An interface that extends another and declares the same method again must keep its signature (`E-IFACE-SIG`) and may
@@ -359,9 +410,9 @@ A class, interface, enum or trait named like a class PHP always defines (for exa
 - `phg build --php` no longer overwrites a PHP file it did not generate: a file at a sibling or runtime path without
   its `@generated` marker is left alone and the build stops with an error. Defect
   BUILD-PHP-OVERWRITES-HAND-WRITTEN-SIBLING closed.
-- Security (non-default `http-client`): a chunked response with a chunk size near the integer maximum no longer
+- Security (`http-client`): a chunked response with a chunk size near the integer maximum no longer
   crashes the client; it is reported as a malformed chunked body. Defect HTTP-CLIENT-CHUNK-OVERFLOW closed.
-- Security (non-default `http-client`): a URL or a redirect location holding a control character, a space or DEL
+- Security (`http-client`): a URL or a redirect location holding a control character, a space or DEL
   is refused (`InvalidUrlError`) instead of being written into the request line, where it could add a header.
   Defect HTTP-CLIENT-REQUEST-LINE closed.
 - On PHP, `Json.parse` and `Json.parseLines` parse a document whose object key starts with a NUL character, as the

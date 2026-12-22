@@ -452,11 +452,10 @@ fn a_rename_onto_a_name_a_use_clause_settled_is_a_conflict() {
     );
 }
 
-/// Today's answer while DEC-821 is PENDING: a trait method renamed onto a name the class inherits
-/// collides with the inherited method, also after a `use` clause (PHP lets the alias override). A
-/// ruling for overriding changes this test on purpose.
+/// DEC-821: a trait method renamed onto a name the class inherits collides with the inherited
+/// method, also after a `use` clause (PHP lets the alias override).
 #[test]
-fn a_rename_onto_an_inherited_name_is_a_conflict_while_dec_821_is_pending() {
+fn a_rename_onto_an_inherited_name_is_a_conflict() {
     let errs = errors_of(
         "trait T { private function tp(): int { return 7; } } \
          trait T2 { private function tp(): int { return 9; } } \

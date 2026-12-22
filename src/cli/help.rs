@@ -110,10 +110,11 @@ pub fn help_for(cmd: &str) -> String {
         }
         "benchmark" => {
             "benchmark — benchmark the interpreter vs the VM (median wall-clock + memory).\n\n\
-                    usage:\n  phg benchmark [--vs-php] <file | - | -e code>\n\n\
+                    usage:\n  phg benchmark [--vs-php] [--no-jit] <file | - | -e code>\n\n\
                     flags:\n  \
                     --vs-php   also transpile + median-time the PHP backend (3-way comparison;\n             \
-                               requires `php` on PATH; output-identity-gated)\n\n\
+                               requires `php` on PATH; output-identity-gated)\n  \
+                    --no-jit   time the VM alone, without native code\n\n\
                     examples:\n  \
                     phg benchmark examples/benchmark/workload.phg\n  \
                     phg benchmark --vs-php examples/benchmark/workload.phg\n"

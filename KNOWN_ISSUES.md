@@ -1056,7 +1056,7 @@ gated behind a NON-default feature:
   boundaries** (advisory dated 2026-09-14; affected 0.23.13 to 0.23.44, patched 0.23.45). The refresh moved the lock
   from `rustls` 0.23.44 to 0.23.45, and the `Cargo.toml` floor is now `0.23.45` so a fresh resolve cannot go back
   [Verified by the panel's safety lens: `cargo audit --no-fetch` on the pre-refresh lock lists it, on the refreshed
-  lock does not]. Reached through the non-default `http-client`, `http-server-tls` and `mail` features.
+  lock does not]. Reached through `http-client` (a default feature) and the non-default `http-server-tls` and `mail`.
 - **RUSTSEC-2025-0052 — `async-std` 1.13.2, unmaintained.** Listed in `Cargo.lock` as an optional
   `lettre` dependency that phorj does not enable; it is never compiled
   (`cargo tree --workspace --all-features --target all -i async-std` finds no path). Nothing to do
@@ -4524,32 +4524,6 @@ hooked on one parent and plain through the trait on another is refused as the DE
 the native legs run the trait's hook (`set:d h`); PHP 8.6 and 8.5 stop at composition (`Dog and V define the same
 hooked property`). Which side wins is a language decision: PENDING DEC-816 ((a) the trait's hook, (b) the class's
 field, (c) reject at check). P1 (proposed); awaits the ruling, does not block.
-
-## TRAIT-RENAME-PHP-ALIAS — a `rename` moves a method natively and aliases it in PHP (found 2026-12-21)
-
-With `trait A { function m(): string { return "A"; } } trait B { function m(): string { return "B"; } }`: natively a
-`rename A.m as n` takes A's `m` off the name `m`, while the generated PHP writes a bare alias (`A::m as public n;`),
-which keeps `m`, and no `insteadof`. `class C { use A; use B; rename A.m as m2; rename B.m as m; }` prints `BA` on the
-native legs and is a PHP collision fatal (8.6 and 8.5). `use A; use B; exclude A.m; rename A.m as x; rename B.m as y;`
-checks clean, then `c.m()` faults with `no method` natively, and PHP fatals on the collision. `use A; use B; use A.m;
-rename A.m as z;` checks clean, then `c.m()` faults natively while PHP prints `AA`; which is right is PENDING DEC-822.
-Silent on PHP: `open class Base { open public function m(): string { return "base"; } } class C extends Base { use A;
-rename A.m as x; }` prints `baseA` natively and `AA` on PHP, where the alias keeps `A::m` over `Base::m`.
-Open, P1 proposed.
-
-## RENAME-STATIC-ALIAS — a renamed static trait method loses `static` (found 2026-12-21)
-
-`trait A { static function s(): string { return "S"; } } class C { use A; rename A.s as ss; }`, then `C.ss()` is
-refused on every leg with `E-STATIC-CALL` ("`ss` is an instance method of `C`"), although `C.s()` is accepted without
-the rename and a PHP alias of a static method stays static. Open, P2 proposed (no output difference).
-
-## RENAME-OVERRIDDEN-PARENT — a rename of a parent method the class overrides makes no alias (found 2026-12-21)
-
-`open class P { open function m(): string { return "P"; } } class C extends P { rename P.m as x; function m():
-string { return "own"; } }`, then `c.x()` checks clean and faults on every leg (`no method` natively, `Call to
-undefined method` in PHP). Whether such a rename should alias the parent's body (a plain parent has no PHP alias form)
-or be refused at check time is open. Open, P2 proposed. The trait twin (`use A; rename A.m as x;` with an own `m`)
-was fixed 2026-12-21 and now aliases the trait's body on every leg.
 
 ## PRIVATE-FIELD-REDECLARED — a subclass's private field shares its parent's slot natively (found 2026-12-21)
 

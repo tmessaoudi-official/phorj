@@ -67,9 +67,34 @@ impl Analysis {
             }
             throws.insert(key.clone(), own);
         }
+        // A method may throw no more than the interface or parent method it answers, so each of those
+        // declares what any answer throws. `answers`: (a supertype's method, the method answering it).
+        let mut answers: Vec<(Key, Key)> = Vec::new();
+        for class in f.supers.keys() {
+            for sup in supertypes(f, class) {
+                for key in f.decls.keys().filter(|k| !f.private.contains(k)) {
+                    let Key::Method(owner, m) = key else { continue };
+                    if *owner != sup {
+                        continue;
+                    }
+                    match decl(&Key::Method(class.clone(), m.clone())) {
+                        Some(k) if k != *key && !f.private.contains(&k) => {
+                            answers.push((key.clone(), k));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         // Close over the call graph. Each round only ADDS names drawn from a finite set, so it ends.
         loop {
             let mut changed = false;
+            for (asked, answer) in &answers {
+                let more: Vec<String> =
+                    throws[answer].difference(&throws[asked]).cloned().collect();
+                changed |= !more.is_empty();
+                throws.get_mut(asked).expect("seeded").extend(more);
+            }
             for (key, s) in &f.decls {
                 let mut add = Vec::new();
                 for (callee, at) in &s.calls {
@@ -111,6 +136,20 @@ impl Analysis {
         }
         None
     }
+}
+
+/// Every type `class` extends or implements, at any distance.
+fn supertypes(f: &Facts, class: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut stack = vec![class.to_string()];
+    while let Some(t) = stack.pop() {
+        for s in f.supers.get(&t).into_iter().flatten() {
+            if out.insert(s.clone()) {
+                stack.push(s.clone());
+            }
+        }
+    }
+    out
 }
 
 /// `k`, or the ancestor declaring the method `k` names (a `$this->m()` may be inherited).

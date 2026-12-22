@@ -5,8 +5,8 @@
 // `implements` the interfaces and `use`s the traits — the model the field (Haxe, Hack) uses.
 //
 // When two parents supply a method of the same name, Phorj will NOT silently pick one: the collision
-// must be resolved explicitly with `use P.m` (pick a parent), `rename P.m as n` (keep both), or
-// `exclude P.m` (drop one) — else `E-MI-CONFLICT`. A *diamond* shared base (a method reached through
+// must be resolved explicitly with `use P.m` (pick a parent) or `exclude P.m` (drop one) — else
+// `E-MI-CONFLICT`; `rename P.m as n` then keeps the other one under a second name. A *diamond* shared base (a method reached through
 // two arms that both resolve to the SAME declaring method) auto-merges and is never a conflict.
 //
 // Fields and statics compose too (plan row 4c, DEC-574): constructing Duck runs BOTH parents'

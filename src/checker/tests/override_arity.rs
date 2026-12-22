@@ -191,11 +191,11 @@ fn the_sound_overrides_still_check_clean() {
 
 #[test]
 fn a_resolution_clause_cannot_hide_a_parent_signature() {
-    // `use`, `exclude` and `rename` pick which parent body runs under `m`, but a `B` receiver
+    // `use` and `exclude` pick which parent body runs under `m`, but a `B` receiver
     // still calls `m` with `B`'s two arguments and dispatches to the winner.
     let ab = "open class A { open function m(int a) -> int { return 100 + a; } } \
               open class B { open function m(int a, int b) -> int { return a + b; } } ";
-    for clause in ["use A.m;", "exclude B.m;", "rename B.m as m2;"] {
+    for clause in ["use A.m;", "exclude B.m;", "use A.m; rename B.m as m2;"] {
         let e = errors_of(&format!("{ab} class Sub extends A, B {{ {clause} }}"));
         assert!(sig_err(&e, "`B`'s"), "{clause}: got {e:?}");
     }
@@ -268,7 +268,7 @@ fn a_resolution_clause_cannot_hide_a_trait_signature() {
     let traits = "trait T1 { function m(int a) -> int { return 100 + a; } } \
                   trait T2 { function m(int a, int b) -> int { return a + b; } \
                              function run() -> int { return this.m(1, 2); } } ";
-    for clause in ["use T1.m;", "exclude T2.m;", "rename T2.m as m2;"] {
+    for clause in ["use T1.m;", "exclude T2.m;", "use T1.m; rename T2.m as m2;"] {
         let e = errors_of(&format!("{traits} class C {{ use T1; use T2; {clause} }}"));
         assert!(sig_err(&e, "`T2`'s"), "{clause}: got {e:?}");
     }

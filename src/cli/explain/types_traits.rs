@@ -231,12 +231,22 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-MI-CONFLICT — a method is inherited from more than one parent.\n\n\
              Under multiple inheritance (`class C extends A, B`, M-RT S6b), if two parents each supply a\n\
              method of the same name Phorj will not silently pick one. Resolve it in C's body with a\n\
-             clause: `use P.m` (pick parent P's `m`), `rename P.m as n` (keep both under a new name),\n\
-             `exclude P.m` (drop one), or override by declaring `function m(…)` in C. A diamond where\n\
-             both arms reach the *same* declaring method auto-merges and is never a conflict.\n\n\
+             clause: `use P.m` (pick parent P's `m`) or `exclude P.m` (drop one), or override by declaring\n\
+             `function m(…)` in C. `rename P.m as n` adds a second name and removes none, so it keeps the\n\
+             loser reachable beside one of these. A diamond where both arms reach the *same* declaring\n\
+             method auto-merges and is never a conflict.\n\n\
              A trait counts as a parent here, and so does the alias a `rename P.m as n` clause makes: an\n\
              alias onto a name C already gets elsewhere (one a `use` clause settled, or a method C\n\
              inherits) is a second source for that name, and the same error.\n"
+        }
+        "E-MI-CLAUSE" => {
+            "E-MI-CLAUSE — a `use`, `rename` or `exclude` clause names nothing, or leaves nothing.\n\n\
+             A clause such as `use P.m` works on a method the class gets from a parent listed after\n\
+             `extends` or from a trait it composes with `use`. It is refused when `P` is neither, when\n\
+             `P` has no method `m`, and when the clauses together leave `m` with no source at all\n\
+             (`exclude` for every trait that has it, with no parent and no own method behind them): the\n\
+             class would lose a method its parents or interfaces promise. Keep one source, or declare\n\
+             `m` in the class.\n"
         }
         "E-USE-UNKNOWN" => {
             "E-USE-UNKNOWN — a `use` clause names something that is not a declared trait.\n\n\

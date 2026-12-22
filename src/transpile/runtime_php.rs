@@ -30,6 +30,9 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
         }
+        if self.gates.uses_eq || self.gates.uses_debug_render {
+            self.emit_own_fields_helper();
+        }
         if self.gates.uses_eq {
             self.emit_eq_helper(); // `runtime_php_eq.rs` (DEC-557)
         }
@@ -701,8 +704,8 @@ impl Transpiler {
             // The native legs dump an object's stored fields: every visibility, a hooked field's
             // raw storage, no virtual hook. `(array)` gives exactly that in PHP (it runs no get hook
             // and lists no virtual property); a non-public key is prefixed `\0Class\0` or `\0*\0`.
-            // The generated initializer guard is skipped, as `__phorj_eq` skips it.
-            self.line("$vars = []; foreach ((array) $v as $k => $p) { $k = (string) $k; if (str_contains($k, '__phorj_ctorinited_')) { continue; } $j = strrpos($k, chr(0)); $vars[$j === false ? $k : substr($k, $j + 1)] = $p; } ksort($vars);");
+            // `__phorj_own_fields` leaves out what PHP and the transpiler add.
+            self.line("$vars = []; foreach (__phorj_own_fields($v) as $k => $p) { $j = strrpos($k, chr(0)); $vars[$j === false ? $k : substr($k, $j + 1)] = $p; } ksort($vars);");
             self.line("$parts = [];");
             self.line("foreach ($vars as $k => $p) { $parts[] = $k . ': ' . __phorj_debug_render($p, $indent + 1, $seen); }");
             self.line("if (count($parts) === 0) { return $cls . ' {}'; }");

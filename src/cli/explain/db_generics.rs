@@ -196,6 +196,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
                is never passed either);\n\
              - each parameter accepts the overridden parameter's type (contravariance: wider is fine,\n\
                narrower is not);\n\
+             - it `throws` nothing the overridden method, or the interface method it answers, does not\n\
+               declare: the caller only knows that declaration, so the error would escape unhandled;\n\
              - when the parent overloads the name, the override answers every one of its overloads,\n\
                because a class that declares the name replaces the whole inherited overload set;\n\
              - a generic parameter keeps its shape (`m<U>(List<U>)` does not override `m<T>(T)`);\n\

@@ -1,5 +1,6 @@
 //! Lift printer — interfaces (Lane R-5): `interface Name [extends A, B] { function m(…): T; }`.
 
+use super::items::ret_and_throws;
 use super::*;
 use crate::ast::InterfaceDecl;
 
@@ -13,10 +14,7 @@ impl Printer {
         self.line(&header);
         self.indent += 1;
         for f in &i.methods {
-            let ret = match &f.ret {
-                Some(t) => format!(": {}", ty(t)?),
-                None => String::new(),
-            };
+            let ret = ret_and_throws(f)?;
             self.line(&format!(
                 "function {}({}){ret};",
                 f.name,

@@ -43,7 +43,7 @@ mod identity;
 mod interfaces;
 #[cfg(test)]
 mod interfaces_tests;
-mod keyword_locals;
+pub(in crate::lift) mod keyword_locals;
 mod leaves;
 mod magic;
 mod map_consts;

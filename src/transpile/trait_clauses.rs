@@ -11,8 +11,8 @@ impl Transpiler {
     /// `class_method_origins` composes them. A method name supplied by ≥2 sources with **distinct
     /// origins** is a real PHP trait collision needing `insteadof` (a diamond shared base, or one trait
     /// reached through a parent and directly — same origin — is skipped, PHP auto-merges it). The winner
-    /// is the source named by a `use X.m` clause, else the single source left after `rename`/`exclude`
-    /// remove the others; every other providing source is listed after `insteadof`. A class that
+    /// is the source named by a `use X.m` clause, else the single source left after the `exclude`
+    /// clauses; every other providing source is listed after `insteadof`. A class that
     /// overrides the method itself needs no clause (the class method wins). A `rename X.m as n` also
     /// emits `<X>::m as <vis> n;`, the alias keyword from `alias_vis` (`method_vis.rs`).
     pub(super) fn build_trait_clauses(&self, c: &ClassDecl, program: &Program) -> Vec<String> {
@@ -68,7 +68,7 @@ impl Transpiler {
             }
             let providing: std::collections::BTreeSet<String> =
                 entries.iter().map(|(p, _)| p.clone()).collect();
-            // The winner: `use P.m` names it; otherwise the one parent left after rename/exclude.
+            // The winner: `use P.m` names it; otherwise the one source left after `exclude`.
             let used = c.resolutions.iter().find_map(|r| match r {
                 Resolution::Use { parent, method, .. } if method == m => Some(parent.clone()),
                 _ => None,
@@ -77,9 +77,6 @@ impl Transpiler {
                 .resolutions
                 .iter()
                 .filter_map(|r| match r {
-                    Resolution::Rename { parent, method, .. } if method == m => {
-                        Some(parent.clone())
-                    }
                     Resolution::Exclude { parent, method, .. } if method == m => {
                         Some(parent.clone())
                     }
@@ -163,25 +160,26 @@ impl Transpiler {
             if traits.len() < 2 || own.contains(m.as_str()) {
                 continue; // single source, or the class overrides it (the class method wins)
             }
-            // The winner: `use P.m` names it; else the one trait left after `rename`/`exclude`.
+            // The winner: `use P.m` names it; else the one trait left after `exclude`. When the
+            // class's parent wins, any trait may stand here: `emit_parent_forwards` overrides it.
             let used = c.resolutions.iter().find_map(|r| match r {
                 Resolution::Use { parent, method, .. } if method == m => Some(parent.clone()),
                 _ => None,
             });
+            let used = used.filter(|w| traits.contains(w));
             let removed: std::collections::BTreeSet<String> = c
                 .resolutions
                 .iter()
                 .filter_map(|r| match r {
-                    Resolution::Rename { parent, method, .. } if method == m => {
-                        Some(parent.clone())
-                    }
                     Resolution::Exclude { parent, method, .. } if method == m => {
                         Some(parent.clone())
                     }
                     _ => None,
                 })
                 .collect();
-            let winner = used.or_else(|| traits.iter().find(|p| !removed.contains(*p)).cloned());
+            let winner = used
+                .or_else(|| traits.iter().find(|p| !removed.contains(*p)).cloned())
+                .or_else(|| traits.first().cloned());
             if let Some(w) = winner {
                 let losers: Vec<String> = traits
                     .iter()
@@ -205,6 +203,9 @@ impl Transpiler {
                 ..
             } = r
             {
+                if c.extends.contains(parent) {
+                    continue; // a PHP parent has no alias clause: `emit_parent_forwards` names it
+                }
                 let vis = self.alias_vis(&c.name, parent, method, as_name);
                 let src = self.type_pos_ref(parent);
                 clauses.extend([format!("{src}::{method} as {vis} {as_name};")]);

@@ -64,9 +64,9 @@ Phorj is a language toolchain, so the relevant attack surface is **untrusted inp
   as given (`https://…`, `file://…`, and local paths are all supported), so treat a third-party
   `phorj.json` with the same care as any build manifest you did not write. `run`/`check`/
   `transpile` never fetch — they resolve offline from the committed `vendor/`. Programs
-  themselves can open outbound connections at run time only through the non-default features
-  (`http-client`, `mail`, `database-postgres`/`database-mysql`); the shipped release binaries
-  are built with default features only, which exclude all four.
+  themselves can open outbound connections at run time only through `http-client` (a default
+  feature, so in the shipped release binaries) and the non-default `mail` and
+  `database-postgres`/`database-mysql` (not in them).
 - **`phg serve` (HTTP runtime).** The server runs a **bounded OS-thread worker pool** (`--workers N`,
   default = number of CPU cores; `--workers 1` restores the single-threaded path). Each worker owns
   its own `Rc` value heap — values never cross threads — and handles one connection at a time. It is

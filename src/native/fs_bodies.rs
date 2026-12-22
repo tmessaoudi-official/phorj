@@ -209,37 +209,72 @@ pub(super) fn list_dir_inner(args: &[Value]) -> Result<Value, String> {
     )))
 }
 
+/// What makes two paths one directory: its device and inode number, read without resolving the path
+/// again (a canonical path per level made a deep tree cubic). Elsewhere, the canonical path.
+#[cfg(unix)]
+type DirKey = (u64, u64);
+#[cfg(not(unix))]
+type DirKey = std::path::PathBuf;
+
+/// The key of the directory at `p`, or `None` when it is something else (a link that leads nowhere
+/// included). On Unix one look at the path answers both questions.
+#[cfg(unix)]
+fn dir_key(p: &std::path::Path) -> std::io::Result<Option<DirKey>> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(std::fs::metadata(p)
+        .ok()
+        .filter(|m| m.is_dir())
+        .map(|m| (m.dev(), m.ino())))
+}
+#[cfg(not(unix))]
+fn dir_key(p: &std::path::Path) -> std::io::Result<Option<DirKey>> {
+    if p.is_dir() {
+        std::fs::canonicalize(p).map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
 /// `walk` — every FILE under a root, recursive, as `/`-joined paths RELATIVE to the root, sorted.
 /// Walks `dir` in name order. Links are followed, but each real directory is entered once: a
-/// directory whose canonical path was already seen (a loop back to an ancestor, or a second link to
+/// directory already seen under any path (a loop back to an ancestor, or a second link to
 /// a directory walked before) is skipped and not listed.
 fn walk_into(
     root: &str,
     dir: &std::path::Path,
     rel: &str,
-    seen: &mut std::collections::HashSet<std::path::PathBuf>,
+    seen: &mut std::collections::HashSet<DirKey>,
     out: &mut Vec<String>,
 ) -> Result<(), String> {
-    let mut names: Vec<std::ffi::OsString> = Vec::new();
+    // The listing says what each entry is; only a directory or a link needs a look of its own.
+    let mut names: Vec<(std::ffi::OsString, bool)> = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|e| classify("walk", root, &e))? {
-        names.push(entry.map_err(|e| classify("walk", root, &e))?.file_name());
+        let entry = entry.map_err(|e| classify("walk", root, &e))?;
+        let plain = entry
+            .file_type()
+            .is_ok_and(|t| !t.is_dir() && !t.is_symlink());
+        names.push((entry.file_name(), plain));
     }
     names.sort();
-    for name in names {
+    for (name, plain) in names {
         let shown = name.to_string_lossy();
         let child_rel = if rel.is_empty() {
             shown.into_owned()
         } else {
             format!("{rel}/{shown}")
         };
-        let path = dir.join(&name);
-        if path.is_dir() {
-            let real = std::fs::canonicalize(&path).map_err(|e| classify("walk", root, &e))?;
-            if seen.insert(real) {
-                walk_into(root, &path, &child_rel, seen, out)?;
-            }
-        } else {
+        if plain {
             out.push(child_rel);
+            continue;
+        }
+        let path = dir.join(&name);
+        match dir_key(&path).map_err(|e| classify("walk", root, &e))? {
+            Some(key) => {
+                if seen.insert(key) {
+                    walk_into(root, &path, &child_rel, seen, out)?;
+                }
+            }
+            None => out.push(child_rel),
         }
     }
     Ok(())
@@ -250,7 +285,7 @@ pub(super) fn walk_inner(args: &[Value]) -> Result<Value, String> {
     let mut out: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let start = std::path::PathBuf::from(root);
-    seen.insert(std::fs::canonicalize(&start).map_err(|e| classify("walk", root, &e))?);
+    seen.extend(dir_key(&start).map_err(|e| classify("walk", root, &e))?);
     walk_into(root, &start, "", &mut seen, &mut out)?;
     out.sort();
     Ok(Value::List(Rc::new(

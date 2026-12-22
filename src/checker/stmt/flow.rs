@@ -382,10 +382,10 @@ impl Checker {
                             if self.class_implements.get(n.as_str())
                                 .is_some_and(|is| is.iter().any(|i| i == "Iterator" || i == "ThrowingIterator")))
                         {
-                            // Implements Iterator only via a parent — the generic arguments are
-                            // not recorded for inherited implements (documented deferral).
-                            " (it implements `Iterator` only through a parent — declare \
-                             `implements Iterator<…>` on the class itself to make it foreach-able)"
+                            // Implements it only via a parent — the generic arguments are not
+                            // recorded for inherited implements (documented deferral).
+                            " (it implements `Iterator` or `ThrowingIterator` only through a parent: \
+                             name that interface on the class itself to loop over it)"
                         } else {
                             ""
                         };

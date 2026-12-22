@@ -106,8 +106,8 @@ pub struct ClassDecl {
     /// it erases in PHP output (rides the `open` = non-`final` emission; PHP has no sealed classes).
     pub sealed: bool,
     /// Explicit multi-inheritance resolution clauses (M-RT S6b), declared in the class body before/among
-    /// members: `use P.m` (pick `P`'s `m` for the colliding name), `rename P.m as n` (rebind `P`'s `m`
-    /// under a fresh name `n`, removing it from the collision), `exclude P.m` (drop `P`'s `m`). empty
+    /// members: `use P.m` (pick `P`'s `m` for the colliding name), `rename P.m as n` (give `P`'s `m`
+    /// a second name `n`), `exclude P.m` (drop `P`'s `m`). empty
     /// for a single-parent or collision-free class. Consumed by `ast::class_method_origins` (dispatch)
     /// and the transpiler (`insteadof`/`as` emission). An unresolved cross-parent method collision is
     /// `E-MI-CONFLICT`.
@@ -160,7 +160,7 @@ pub struct TraitDecl {
 
 /// A multi-inheritance conflict-resolution clause (M-RT S6b) — see [`ClassDecl::resolutions`]. Each
 /// names a **direct parent** and one of its methods; the checker validates the parent/method exist and
-/// that every cross-parent collision is resolved (`E-MI-CONFLICT`).
+/// (`E-MI-CLAUSE`) and that every cross-parent collision is resolved (`E-MI-CONFLICT`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Resolution {
     /// `use P.m` — pick parent `P`'s `m` as the winner for the method name `m`; other parents' `m` drop.
@@ -169,8 +169,7 @@ pub enum Resolution {
         method: String,
         span: Span,
     },
-    /// `rename P.m as n` — bind parent `P`'s `m` under the new name `n` (and remove it from the `m`
-    /// collision, so a single remaining source resolves `m`).
+    /// `rename P.m as n` — bind `P`'s `m` under a second name `n`; `m` itself is unchanged (DEC-823).
     Rename {
         parent: String,
         method: String,

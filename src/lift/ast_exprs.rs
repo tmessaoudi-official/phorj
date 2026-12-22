@@ -68,7 +68,8 @@ pub enum PhpExpr {
         body: Box<PhpExpr>,
     },
     /// `function (params) [use (…)] : T { stmts }` — a block-bodied closure (lane L1b, 2026-09-07).
-    /// The `use` list is NOT carried: a by-VALUE capture is what a phorj lambda does anyway, and a
+    /// The `use` list is NOT carried: a by-VALUE capture is what a phorj lambda does anyway (one the
+    /// body writes is copied into a local as the closure is parsed), and a
     /// by-REFERENCE one is refused at the parser by name (DEC-506) rather than reaching here.
     BlockClosure {
         params: Vec<PhpParam>,

@@ -27,6 +27,8 @@ cp "$HERE/perf-gate.sh" "$TMP/scripts/perf-gate.sh"
 cat > "$TMP/phg" <<EOF
 #!/usr/bin/env bash
 echo x >> "$TMP/calls"
+# A line of \$TMP/jit, when there is one, answers the runs without --no-jit.
+if [[ -s "$TMP/jit" && " \$* " != *" --no-jit "* ]]; then printf '{"vm_speedup": %s}\n' "\$(cat "$TMP/jit")"; exit; fi
 n=\$(wc -l < "$TMP/calls")
 v=\$(sed -n "\${n}p" "$TMP/speedup"); [[ -n "\$v" ]] || v=\$(tail -n 1 "$TMP/speedup")
 if [[ "\$v" == "{}" ]]; then echo '{}'; else printf '{"vm_speedup": %s}\n' "\$v"; fi
@@ -38,7 +40,7 @@ mkdir -p "$TMP/bin"; printf '#!/bin/sh\ntouch "%s/pwned"\n' "$TMP" > "$TMP/bin/x
 
 # base <baseline_vm_speedup> <min_ratio> <runs> [workload] — each argument is a raw JSON value.
 base() {
-  printf '{"workload": %s, "baseline_vm_speedup": %s, "min_ratio": %s, "runs": %s}\n' \
+  printf '{"workload": %s, "baseline_vm_speedup": %s, "baseline_jit_speedup": 18, "min_ratio": %s, "runs": %s}\n' \
     "${4:-\"examples/w.phg\"}" "$1" "$2" "$3" > "$TMP/bench/baseline.json"
 }
 gate() { rm -f "$TMP/calls"; (cd "$TMP" && PATH="$TMP/bin:$PATH" PHG_BIN="$TMP/phg" bash scripts/perf-gate.sh 2>&1); }
@@ -49,15 +51,30 @@ echo "perf-gate.sh — baseline values are data"
 # ── 1. Controls: the ordinary gate passes and fails (each later case must be able to differ) ──────
 echo 20 > "$TMP/speedup"; base 18.0 0.6 3
 out="$(gate)"; rc=$?
-[[ $rc -eq 0 && "$(calls)" -eq 3 ]] && ok "20 vs floor 10.8 passes, 3 runs" || bad "control pass: rc=$rc calls=$(calls) ${out:0:160}"
+[[ $rc -eq 0 && "$(calls)" -eq 6 ]] && ok "20 vs floor 10.8 passes, 3 runs of each engine" || bad "control pass: rc=$rc calls=$(calls) ${out:0:160}"
 echo 5 > "$TMP/speedup"
 out="$(gate)"; rc=$?
 [[ $rc -eq 1 ]] && ok "5 vs floor 10.8 is a regression (exit 1)" || bad "control fail: rc=$rc ${out:0:160}"
 
+# Each engine has its own floor: one cannot pass for the other.
+echo 20 > "$TMP/speedup"; echo 5 > "$TMP/jit"
+out="$(gate)"; rc=$?
+[[ $rc -eq 1 && "$out" == *"JIT best 5"* ]] && ok "a JIT regression fails beside a healthy VM" || bad "jit alone: rc=$rc ${out:0:300}"
+echo 5 > "$TMP/speedup"; echo 900 > "$TMP/jit"
+out="$(gate)"; rc=$?
+[[ $rc -eq 1 && "$out" == *"VM best 5"* ]] && ok "a VM regression fails beside a fast JIT" || bad "vm alone: rc=$rc ${out:0:300}"
+echo 20 > "$TMP/speedup"; echo null > "$TMP/jit"
+out="$(gate)"; rc=$?
+[[ $rc -eq 2 ]] && ok "an unmeasured JIT is a setup error" || bad "jit null: rc=$rc ${out:0:300}"
+: > "$TMP/jit"; base 18.0 0.6 3
+jq '.baseline_jit_speedup = null' "$TMP/bench/baseline.json" > "$TMP/b.json" && mv "$TMP/b.json" "$TMP/bench/baseline.json"
+out="$(gate)"; rc=$?
+[[ $rc -eq 2 ]] && ok "a missing JIT baseline is a setup error" || bad "no jit baseline: rc=$rc ${out:0:300}"
+
 # ── 2. A leading zero is DECIMAL: "08" means 8 runs (octal 08 used to be an arithmetic error) ────
 echo 20 > "$TMP/speedup"; base 18.0 0.6 '"08"'
 out="$(gate)"; rc=$?
-[[ $rc -eq 0 && "$(calls)" -eq 8 ]] && ok "runs \"08\" = 8 runs" || bad "runs 08: rc=$rc calls=$(calls) ${out:0:160}"
+[[ $rc -eq 0 && "$(calls)" -eq 16 ]] && ok "runs \"08\" = 8 runs" || bad "runs 08: rc=$rc calls=$(calls) ${out:0:160}"
 
 # ── 3. Hostile run counts are never executed, and are a setup error (exit 2) ───────────────────────
 for payload in 'PWD[$(touch${IFS}%s/pwned)]' '1+PWD[$(touch${IFS}%s/pwned)]' '1+_[$(x)]'; do

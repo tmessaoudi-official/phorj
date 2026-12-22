@@ -1,4 +1,4 @@
-//! Collection pass — class `extends` graph, `rename` resolutions, and multiple-inheritance conflicts.
+//! Collection pass — class `extends` graph and multiple-inheritance conflicts.
 
 use super::*;
 
@@ -61,40 +61,9 @@ impl Checker {
         }
     }
 
-    /// M-RT S6b: a `rename P.m as n` clause exposes parent `P`'s method `m` on the child under the
-    /// new name `n`, so a `child.n()` call type-checks (the backends dispatch it via the shared
-    /// origin table). `use`/`exclude` keep method names unchanged, so they need no signature edit.
-    pub(in crate::checker) fn apply_rename_resolutions(&mut self, program: &crate::ast::Program) {
-        use crate::ast::Item;
-        for item in &program.items {
-            if let Item::Class(c) = item {
-                for r in &c.resolutions {
-                    if let crate::ast::Resolution::Rename {
-                        parent,
-                        method,
-                        as_name,
-                        ..
-                    } = r
-                    {
-                        if let Some(sigs) = self
-                            .classes
-                            .get(parent)
-                            .and_then(|p| p.methods.get(method))
-                            .cloned()
-                        {
-                            if let Some(child) = self.classes.get_mut(&c.name) {
-                                child.methods.entry(as_name.clone()).or_insert(sigs);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     /// M-RT S6b: an unresolved cross-parent method collision is `E-MI-CONFLICT`. The shared origin
     /// resolver returns every name a class inherits from ≥2 distinct parents without a `use`/
-    /// `rename`/`exclude` clause (or own override) to disambiguate. A clean program produces an
+    /// `exclude` clause (or own override) to disambiguate. A clean program produces an
     /// empty list; the backends then dispatch through the same resolved table.
     pub(in crate::checker) fn check_mi_method_conflicts(&mut self, program: &crate::ast::Program) {
         let (_, conflicts) = crate::ast::class_method_origins(program);
@@ -106,8 +75,9 @@ impl Checker {
                 ),
                 "E-MI-CONFLICT",
                 Some(format!(
-                    "resolve it: `use P.{name}` to pick a parent, `rename P.{name} as <new>` to keep \
-                     both, `exclude P.{name}` to drop one, or override `function {name}(…)` in `{class}`"
+                    "resolve it: `use P.{name}` to pick a source, `exclude P.{name}` to drop one, or \
+                     declare `function {name}(…)` in `{class}`; add `rename P.{name} as <new>` to keep \
+                     the other one under a second name"
                 )),
             );
         }

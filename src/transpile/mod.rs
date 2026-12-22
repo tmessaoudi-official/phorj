@@ -51,6 +51,7 @@ mod native_order;
 mod op_kind;
 mod overload_names;
 mod parent_calls;
+mod parent_forwards;
 mod path_php;
 mod process_php;
 mod program_emit;

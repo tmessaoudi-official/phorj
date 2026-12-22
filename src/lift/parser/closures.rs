@@ -48,6 +48,7 @@ impl PParser {
         }
         self.advance(); // `function`
         let params = self.parse_params()?;
+        let mut captured: Vec<String> = Vec::new();
         if matches!(self.peek(), PTok::Ident(w) if w == "use") {
             self.advance();
             self.expect(&PTok::LParen, "`(` after `use`")?;
@@ -62,7 +63,8 @@ impl PParser {
                     )));
                 }
                 match self.peek() {
-                    PTok::Var(_) => {
+                    PTok::Var(v) => {
+                        captured.push(v.clone());
                         self.advance();
                     }
                     _ => return Err(self.err("a variable in a closure `use (…)` list")),
@@ -80,7 +82,8 @@ impl PParser {
                 "a block-bodied closure needs a declared return type (`function (…): T { … }`) —                  phorj requires one on a statement-bodied lambda and the lifter does not infer it",
             ));
         };
-        let body = self.parse_block()?;
+        let mut body = self.parse_block()?;
+        crate::lift::lifter::keyword_locals::copy_closure_writes(&params, &captured, &mut body);
         Ok(PhpExpr::BlockClosure { params, ret, body })
     }
 }

@@ -59,13 +59,31 @@ const HELPER: &str = r#"function __phorj_eq($a, $b) {
             $pair = spl_object_id($a) . ':' . spl_object_id($b);
             if (isset($seen[$pair])) { return true; }
             $seen[$pair] = true;
-            $own = fn($k) => !str_contains((string)$k, '__phorj_ctorinited_');
-            return __phorj_eq(array_filter((array)$a, $own, ARRAY_FILTER_USE_KEY), array_filter((array)$b, $own, ARRAY_FILTER_USE_KEY));
+            return __phorj_eq(__phorj_own_fields($a), __phorj_own_fields($b));
         }
         return $a === $b;
     } finally {
         if (--$depth === 0) { $seen = []; }
     }
+}"#;
+
+/// The fields of `$o` that the source declares, by their `(array)` keys: not the transpiler's
+/// initializer guard, and not what PHP's own `Exception` keeps in a class that implements `Error`
+/// (its trace holds the arguments of every pending call).
+const OWN_FIELDS: &str = r#"function __phorj_own_fields($o) {
+    $own = [];
+    foreach ((array)$o as $k => $v) {
+        $k = (string)$k;
+        if (str_contains($k, '__phorj_ctorinited_')) { continue; }
+        $j = strrpos($k, chr(0));
+        if ($j !== false && $o instanceof \Throwable) {
+            $by = substr($k, 1, $j - 1);
+            $of = $by === '*' ? (new \ReflectionProperty($o, substr($k, $j + 1)))->getDeclaringClass() : new \ReflectionClass($by);
+            if ($of->isInternal()) { continue; }
+        }
+        $own[$k] = $v;
+    }
+    return $own;
 }"#;
 
 /// `__phorj_dec_cmp($a, $b)`: -1, 0 or 1, exact at the larger of the two scales (DEC-631).
@@ -82,6 +100,13 @@ impl Transpiler {
     /// Emit the `__phorj_eq` helper (called from `emit_runtime_helpers` under `uses_eq`).
     pub(super) fn emit_eq_helper(&mut self) {
         for l in HELPER.lines() {
+            self.line(l);
+        }
+    }
+
+    /// Emit `__phorj_own_fields`, which `__phorj_eq` and `Debug.dump` read an object with.
+    pub(super) fn emit_own_fields_helper(&mut self) {
+        for l in OWN_FIELDS.lines() {
             self.line(l);
         }
     }
@@ -237,7 +262,7 @@ mod tests {
     /// The helper skips the lowering's initializer guard by its prefix (DEC-674 (a)): the literal in
     /// the PHP text must stay `ast::CTOR_GUARD_PREFIX`.
     #[test]
-    fn the_eq_helper_skips_the_initializer_guard() {
-        assert!(super::HELPER.contains(&format!("'{}'", crate::ast::CTOR_GUARD_PREFIX)));
+    fn the_fields_helper_skips_the_initializer_guard() {
+        assert!(super::OWN_FIELDS.contains(&format!("'{}'", crate::ast::CTOR_GUARD_PREFIX)));
     }
 }

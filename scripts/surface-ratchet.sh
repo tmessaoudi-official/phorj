@@ -125,6 +125,8 @@ mapfile -t conformance_list < <(
 # would abort the script rather than report zero.
 asserted=$(printf '%s\n' "${codes[@]}" \
   | grep -cFxf <(printf '%s\n' "${asserted_list[@]}") || true)
+mapfile -t unasserted < <(printf '%s\n' "${codes[@]}" \
+  | grep -vFxf <(printf '%s\n' "${asserted_list[@]}") || true)
 conformance=$(printf '%s\n' "${codes[@]}" \
   | grep -cFxf <(printf '%s\n' "${conformance_list[@]}") || true)
 
@@ -193,17 +195,18 @@ check() { # name actual floor
 
 echo "surface-ratchet: Invariant 17 / Invariant 9 coverage floors"
 check codes_asserted "$asserted" "$(get codes_asserted)"
+# A floor on the number asserted says nothing once old codes gain tests: a new code with none stayed
+# green under it. So a code no test names fails, by name.
+if ((${#unasserted[@]} > 0)); then
+  printf 'surface-ratchet: FAIL — no test names: %s\n' "${unasserted[*]}" >&2
+  fails=$((fails + ${#unasserted[@]}))
+fi
 check codes_in_conformance "$conformance" "$(get codes_in_conformance)"
 check lsp_providers "$lsp" "$(get lsp_providers)"
 check examples "$examples" "$(get examples)"
 
 pct=$((asserted * 100 / total))
-if ((asserted >= total)); then
-  echo "surface-ratchet: $asserted/$total diagnostic codes asserted (${pct}%) — the 100% RULE is MET for diagnostics; the floor keeps it there"
-else
-  echo "surface-ratchet: $asserted/$total diagnostic codes asserted (${pct}%) — the 100% RULE is NOT met yet"
-  echo "surface-ratchet:   remaining debt is tracked, not hidden; see docs/plans/SLICE-STATE.md"
-fi
+echo "surface-ratchet: $asserted/$total diagnostic codes asserted (${pct}%)"
 
 if ((fails > 0)); then
   echo "surface-ratchet: FAILED — $fails failure(s): floor(s) breached and/or malformed $BASELINE rows" >&2

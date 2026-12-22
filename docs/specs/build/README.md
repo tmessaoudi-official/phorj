@@ -51,6 +51,7 @@ Each prints its output and exit code; an entry's "Output" section shows what the
 | File | What |
 |---|---|
 | [`cleanup-comments.md`](cleanup-comments.md) | plan row 4: seventeen comment lines that name an archived plan |
+| [`members-family.md`](members-family.md) | private members, overloads chosen at check time, several parents (DEC-779, 816, 818 to 820, 824, 825, 827, 852 to 854) |
 | `docs/specs/2026-07-26-capture-write-rejection.md` (outside this folder) | DEC-357, the capture-write refusal: an older spec, not yet re-validated against today's code |
 
 ### Defects (10 entries, package "checker and semantics")

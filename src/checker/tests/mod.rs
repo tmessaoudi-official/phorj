@@ -48,6 +48,7 @@ mod mutation;
 mod named_args;
 mod narrow_operators;
 mod narrow_reassign;
+mod operators_order;
 mod optionals;
 mod output_capture;
 mod overloading;

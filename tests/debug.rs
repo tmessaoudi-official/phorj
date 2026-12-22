@@ -116,3 +116,64 @@ import Core.DebugModule.Debug;
         "enum table missing:\n{php}"
     );
 }
+
+/// PHP's `Exception` adds its own state to a class that implements `Error`: the trace, holding the
+/// arguments of every pending call, the file and the line. Neither a dump nor `==` sees it.
+#[test]
+fn an_error_object_shows_and_compares_its_own_fields_on_every_leg() {
+    let src = r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output; import Core.DebugModule.Debug;
+class PlainError implements Error { constructor(public string message) {} }
+class CodeError implements Error { constructor(public string message, public int code, public string file) {} }
+class GuardedError implements Error { constructor(public string message, protected int code) {} }
+open class BaseError implements Error { constructor(public string message, public Error? cause) {} }
+class SubError extends BaseError { private string trace = "t"; private string previous = "p"; }
+open class Count { public int from = 1; constructor(public int n) {} }
+class Step extends Count { public int by = 2; constructor(int n) { parent.constructor(n); } }
+function make(string password): Error { return new PlainError("no"); }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  discard Debug.dump(make("s3cret"));
+  discard Debug.dump(new CodeError("c", 4, "f"));
+  discard Debug.dump(new GuardedError("g", 5));
+  discard Debug.dump(new SubError("s", null));
+  Error first = make("a");
+  Error second = make("b");
+  Error third = new PlainError("other");
+  Output.printLine("{first == second} {first == third}");
+  Output.printLine("{new GuardedError(\"g\", 5) == new GuardedError(\"g\", 6)}");
+  discard Debug.dump(new Step(3));
+}
+"#;
+    let want = "PlainError { message: \"no\" }
+CodeError { code: 4, file: \"f\", message: \"c\" }
+GuardedError { code: 5, message: \"g\" }
+SubError {
+    cause: null
+    message: \"s\"
+    previous: \"p\"
+    trace: \"t\"
+}
+true false
+false
+Step { by: 2, from: 1, n: 3 }
+";
+    both(src, want);
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        return;
+    }
+    let php = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".into());
+    let code = cmd_transpile(src).expect("transpiles");
+    let args = ["-n", "-d", "display_errors=1", "-r"];
+    let code = code.trim_start_matches("<?php").to_string();
+    match std::process::Command::new(&php)
+        .args(args)
+        .arg(&code)
+        .output()
+    {
+        Ok(o) => assert_eq!(String::from_utf8_lossy(&o.stdout), want, "{o:?}\n{code}"),
+        Err(e) => assert!(
+            std::env::var("PHORJ_REQUIRE_PHP").as_deref() != Ok("1"),
+            "php required but not found: {e}"
+        ),
+    }
+}

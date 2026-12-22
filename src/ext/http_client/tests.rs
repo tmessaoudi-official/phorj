@@ -6,7 +6,7 @@
 use super::engine::{headers_for_hop, run_request, same_origin};
 use super::guard::Policy;
 use super::natives::*;
-use super::protocol::{decode_chunked, parse_url, resolve_location};
+use super::protocol::{parse_url, resolve_location};
 use crate::value::Value;
 use std::io::{Read as _, Write as _};
 use std::rc::Rc;
@@ -50,6 +50,19 @@ fn resolve_location_absolute_rooted_and_relative() {
     );
     assert_eq!(resolve_location(&cur, "/root").unwrap().target, "/root");
     assert_eq!(resolve_location(&cur, "sib").unwrap().target, "/a/b/sib");
+    // `//host/path` names another server, reached with the scheme in use.
+    let other = resolve_location(&cur, "//other:82/x").unwrap();
+    assert_eq!(
+        (other.host.as_str(), other.port, other.https),
+        ("other", 82, false)
+    );
+    assert_eq!(other.target, "/x");
+    let tls = parse_url("https://h/a").unwrap();
+    let other = resolve_location(&tls, "//other/x").unwrap();
+    assert_eq!(
+        (other.host.as_str(), other.port, other.https),
+        ("other", 443, true)
+    );
 }
 
 #[test]
@@ -78,28 +91,6 @@ fn a_url_that_could_split_the_request_line_is_refused() {
 }
 
 // ── Chunked decoding ─────────────────────────────────────────────────────────────────────────────────
-
-#[test]
-fn decode_chunked_reassembles_and_rejects_junk() {
-    let body = b"4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n";
-    assert_eq!(decode_chunked(body).unwrap(), b"Wikipedia");
-    // A chunk-size extension is tolerated; garbage sizes are not.
-    let ext = b"4;name=v\r\nWiki\r\n0\r\n\r\n";
-    assert_eq!(decode_chunked(ext).unwrap(), b"Wiki");
-    assert!(decode_chunked(b"zz\r\nx\r\n0\r\n\r\n").is_err());
-    assert!(decode_chunked(b"5\r\nab\r\n").is_err());
-}
-
-#[test]
-fn decode_chunked_refuses_a_size_larger_than_the_body() {
-    // A size the body cannot hold is malformed, whatever its magnitude: an error, never a panic.
-    for size in ["ffffffffffffffff", "fffffffffffffffe", "fffffffffffffffd"] {
-        let raw = format!("{size}\r\nab\r\n0\r\n\r\n");
-        assert!(decode_chunked(raw.as_bytes()).is_err(), "{size}");
-    }
-}
-
-// ── Fixture-server round-trips ───────────────────────────────────────────────────────────────────────
 
 /// Spawn a one-shot (or N-shot) fixture server returning canned raw responses; returns its port.
 fn fixture(responses: Vec<Vec<u8>>) -> u16 {

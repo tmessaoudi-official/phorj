@@ -33,8 +33,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              same rule applies: catch it, or declare it.\n\n\
              \x20 try { using (Handle h = open()) { … } } catch (IoError e) { … }   // caught\n\
              \x20 function f(): void throws IoError { using (Handle h = open()) { … } }  // declared\n\n\
-             `Closable.close()` itself declares no `throws`, so this only arises when an implementor\n\
-             adds them (interface conformance compares parameters and the return type, not `throws`).\n\
+             `Closable.close()` declares no `throws`, so a class that implements `Closable` may not add\n\
+             any (`E-OVERRIDE-SIG`). A type whose `close()` can fail names an interface that says so.\n\
              This is the same auto-propagation rule that applies to a throwing iterator's `foreach`.\n"
         }
         "E-PARENT-OUTSIDE-METHOD" => {

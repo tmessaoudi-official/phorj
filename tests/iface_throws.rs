@@ -374,3 +374,18 @@ class S implements Src<int, FileSystemModule.FileSystemError> {{
     assert_eq!(cmd_treewalk(&src).unwrap(), "4\n");
     assert_eq!(cmd_run(&src).unwrap(), "4\n");
 }
+
+#[test]
+fn an_interface_method_throws_error_types_only() {
+    let main = "#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    refused(
+        &format!("interface I {{ function m(): int throws string; }}\n{main}"),
+        "E-THROW-TYPE",
+        "a thrown type must implement `Error`",
+    );
+    let generic = format!(
+        "{HEAD}interface I<E> {{ function m(): int throws E; }}
+interface J {{ function m(): int throws BadError; }}\n{main}"
+    );
+    cmd_check(&generic).expect("a type parameter is judged where it is bound");
+}

@@ -145,3 +145,29 @@ final class Tally {
     assert!(out.contains("nLocal = nLocal + 1;"), "{out}");
     checks_clean(&out);
 }
+
+/// A block closure may write its own copy of a by-value capture and of a parameter: both become a
+/// local of the closure, and the enclosing variable keeps its value.
+#[test]
+fn a_closure_copies_the_captures_and_parameters_it_writes() {
+    let out = lift(
+        "<?php
+function byVal(int $n): int {
+    $k = 1;
+    $f = function (int $x) use ($n, $k): int { $n = $n + $x; $x++; return $n + $x + $k; };
+    return $f(3) + $n;
+}
+echo byVal(2);",
+    );
+    for text in [
+        "mutable var nLocal = n;",
+        "mutable var xLocal = x;",
+        "+ k;",
+        "f(3) + n;",
+    ] {
+        assert!(out.contains(text), "{text}\n{out}");
+    }
+    assert!(!out.contains("kLocal"), "{out}");
+    checks_clean(&out);
+    assert_eq!(crate::cli::cmd_run(&out).expect("runs"), "12");
+}

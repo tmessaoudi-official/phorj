@@ -5,7 +5,9 @@
 
 use super::*;
 
+mod clause_faults;
 mod ctx;
+pub use clause_faults::{class_clause_faults, ClauseFault, ClauseFaultKind};
 use ctx::Ctx;
 
 /// `(class, member) -> (declaring class, member)`, plus every unresolved cross-parent collision as
@@ -50,6 +52,18 @@ enum Members {
 }
 
 fn member_origins(program: &Program, kind: Members) -> MemberOrigins {
+    let ctx = resolve_all(program, kind);
+    let mut out = std::collections::BTreeMap::new();
+    for (c, m) in &ctx.memo {
+        for (name, origin) in m {
+            out.insert((c.clone(), name.clone()), origin.clone());
+        }
+    }
+    (out, ctx.conflicts)
+}
+
+/// Every class of `program` resolved for one kind of member.
+fn resolve_all(program: &Program, kind: Members) -> Ctx {
     use std::collections::{BTreeMap, BTreeSet};
 
     let mut ctx = Ctx {
@@ -61,6 +75,7 @@ fn member_origins(program: &Program, kind: Members) -> MemberOrigins {
         spans: BTreeMap::new(),
         memo: BTreeMap::new(),
         conflicts: Vec::new(),
+        clause_faults: Vec::new(),
         in_progress: BTreeSet::new(),
         hooks: kind == Members::Hooks,
         via_trait: BTreeMap::new(),
@@ -135,11 +150,5 @@ fn member_origins(program: &Program, kind: Members) -> MemberOrigins {
     for n in &names {
         ctx.resolve(n);
     }
-    let mut out: BTreeMap<(String, String), (String, String)> = BTreeMap::new();
-    for (c, m) in &ctx.memo {
-        for (name, origin) in m {
-            out.insert((c.clone(), name.clone()), origin.clone());
-        }
-    }
-    (out, ctx.conflicts)
+    ctx
 }

@@ -33,6 +33,10 @@ pub(super) struct Summary {
 pub(in crate::lift) struct Facts {
     /// Class leaf → its parent's phorj name (a mapped PHP base becomes its `Core.ErrorModule` type).
     pub(super) parents: HashMap<String, String>,
+    /// Class or interface leaf → every type it directly extends or implements, its parent first.
+    pub(super) supers: HashMap<String, Vec<String>>,
+    /// The private methods, which override nothing and answer for no supertype.
+    pub(super) private: std::collections::HashSet<Key>,
     /// A static method whose declared return is its own class (`self`/`static`/the name).
     pub(super) factories: HashMap<Key, String>,
     pub(super) decls: HashMap<Key, Summary>,
@@ -57,6 +61,8 @@ impl Facts {
         }
         self.ambiguous.extend(other.ambiguous);
         self.parents.extend(other.parents);
+        self.supers.extend(other.supers);
+        self.private.extend(other.private);
         self.factories.extend(other.factories);
         self.decls.extend(other.decls);
         self.homes.extend(other.homes);
@@ -76,6 +82,10 @@ impl Facts {
         f.decls.retain(|k, _| !key_bad(k));
         f.factories.retain(|k, c| !key_bad(k) && !bad(c));
         f.parents.retain(|c, p| !bad(c) && !bad(p));
+        f.supers.retain(|c, _| !bad(c));
+        for s in f.supers.values_mut() {
+            s.retain(|p| !bad(p));
+        }
         f.homes.retain(|c, _| !bad(c));
         for s in f.decls.values_mut() {
             s.throws
@@ -105,6 +115,11 @@ pub(in crate::lift) fn facts_of(prog: &php::PhpProgram) -> Facts {
                 if let Some(base) = &c.extends {
                     f.parents.insert(c.name.clone(), type_name(base));
                 }
+                let supers = c.extends.iter().chain(&c.implements);
+                f.supers.insert(
+                    c.name.clone(),
+                    supers.map(|s| leaf(s).to_string()).collect(),
+                );
                 for m in &c.members {
                     let php::PhpMember::Method(m) = m else {
                         continue;
@@ -113,11 +128,23 @@ pub(in crate::lift) fn facts_of(prog: &php::PhpProgram) -> Facts {
                     if m.is_static && returns_own_class(m, &c.name) {
                         f.factories.insert(key.clone(), c.name.clone());
                     }
-                    if let (Some(body), true) = (&m.body, can_declare(&m.name)) {
+                    if can_declare(&m.name) {
                         let mut w = Walk::new(Some(&c.name), c.extends.as_deref());
-                        w.block(body);
+                        w.block(m.body.as_deref().unwrap_or_default());
+                        if m.vis == php::PhpVisibility::Private {
+                            f.private.insert(key.clone());
+                        }
                         f.decls.insert(key, w.out);
                     }
+                }
+            }
+            php::PhpItem::Interface(i) => {
+                f.homes.insert(i.name.clone(), prog.namespace.clone());
+                let supers = i.extends.iter().map(|s| leaf(s).to_string()).collect();
+                f.supers.insert(i.name.clone(), supers);
+                for m in i.methods.iter().filter(|m| can_declare(&m.name)) {
+                    let key = Key::Method(i.name.clone(), m.name.clone());
+                    f.decls.insert(key, Summary::default());
                 }
             }
             _ => {}

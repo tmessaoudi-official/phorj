@@ -4,8 +4,8 @@
 #
 # codes_total is informational and may move in EITHER direction (a code can be legitimately retired);
 # the ratio floors below are what actually gate.
-codes_total 311
-codes_asserted 311
-codes_in_conformance 25
+codes_total 337
+codes_asserted 337
+codes_in_conformance 26
 lsp_providers 11
-examples 303
+examples 387

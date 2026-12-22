@@ -20,5 +20,6 @@ mod interfaces;
 mod override_sigs;
 mod override_throws;
 mod overrides;
+mod settle_clauses;
 mod subtyping;
 mod types_decls;

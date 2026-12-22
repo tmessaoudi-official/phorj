@@ -277,13 +277,10 @@ pub(super) fn bench_report_opts(
         let jit_cache = std::rc::Rc::new(std::cell::RefCell::new(crate::vm::JitCache::new()));
         let make_vm = || {
             #[cfg(feature = "jit")]
-            {
-                Vm::new(&program).with_jit(jit_cache.clone())
+            if crate::vm::jit_enabled() {
+                return Vm::new(&program).with_jit(jit_cache.clone());
             }
-            #[cfg(not(feature = "jit"))]
-            {
-                Vm::new(&program)
-            }
+            Vm::new(&program)
         };
 
         // Output-identity gate: comparing the speed of two backends that *disagree* is
