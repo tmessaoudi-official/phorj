@@ -7,7 +7,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 ## [Unreleased]
 
 ### Fixed — `is null` on an `empty` value
-- `x is null` where `x` holds the `empty` value (a function returning `empty`, or an `empty | int`) printed `true` in the transpiled PHP, where `empty` is PHP `null`, and `false` on the VM and the tree-walker. It is now `false` on every leg where the operand's type is known; the operand is still evaluated once. Not yet fixed: an operand typed by a type parameter (`function g<T>(T x): bool { return x is null; }` called with an `empty`) still prints `true` on PHP (DEC-801, PENDING).
+- `x is null` where `x` holds the `empty` value (a function returning `empty`, or an `empty | int`) printed `true` in the transpiled PHP, where `empty` is PHP `null`, and `false` on the VM and the tree-walker. It is now `false` on every leg when the operand's static type can hold `empty` but never `null` (`empty`, `empty | int`, `Foo | empty`); the operand is still evaluated once. Not yet fixed: a type that can hold both (`empty?`, `empty | null`) and a type parameter (`function g<T>(T x): bool { return x is null; }` called with an `empty`) still print `true` on PHP for a held `empty` (DEC-801, PENDING).
 
 ### Fixed — a `Main` class is named alike on the PHP leg
 - In a multi-package project, `Reflection.className`, `Reflection.typeName` and `Debug.dump` of a class declared in package `Main` printed `Main\Local` in the transpiled PHP and `Local` on the VM and the tree-walker. The PHP leg now prints `Local` too, and `Reflection.parents`, `interfaces`, `methods` and `fields` of such a class, empty on PHP, now list what the other legs list; a library class keeps its qualified name on every leg.
