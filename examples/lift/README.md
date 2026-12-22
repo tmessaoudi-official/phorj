@@ -860,6 +860,11 @@ exact `6 / 3` is int `2`; the lift gives float `2.0`, which prints `2` too. The 
 `int` slot: `function f(int $a): int { return $a / 3; }` lifts to a draft that fails `phg check`
 (`expected int, found float`). Use `intdiv($a, 3)` in the PHP when int division is what you mean.
 
+A compound assignment whose place runs code (a call, `new`, an assignment) keeps the compound form, so
+the draft runs the place once, as PHP does: `$a[k()] += 5` lifts to `a[k()] += 5`, `$a[k()]++` to
+`a[k()]++`. Over such a place `$a[k()] /= 2` and `$a[k()][] = v` are refused with a reason: their
+lift writes the place twice, which would run `k()` twice. Rewrite them with a local in the PHP.
+
 ## Sorting and mapping — `sorting.php` / `sorting.phg` (scout row 5f, 2026-09-13)
 
 PHP's two most common array callbacks lift to phorj's receiver-form `Core.List` calls:
