@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::ast::{FunctionDecl, Item, Program, Stmt, Type, Visibility};
-use crate::interpreter::interpret;
+use crate::interpreter::interpret_main;
 use crate::loader::{self, Unit};
 use crate::token::Span;
 
@@ -33,6 +33,13 @@ struct Outcome {
 /// Run `phg test` over `paths` (empty ⇒ the project's `tests/` directory). Returns the report text
 /// and the process exit code (`0` all-pass, `1` any failure or a discovery error).
 pub fn cmd_test(paths: &[String]) -> (String, i64) {
+    // On the same 256 MB worker as `phg run` (`on_deep_stack`), so recursion is bounded by
+    // `limits::MAX_CALL_DEPTH` and faults cleanly: on the caller's thread a test that recursed as deep
+    // as `phg run` allows overflowed the native stack and aborted the whole runner.
+    super::pipeline::on_deep_stack(|| run_all(paths))
+}
+
+fn run_all(paths: &[String]) -> (String, i64) {
     let files = match discover(paths) {
         Ok(f) => f,
         Err(e) => return (format!("test discovery failed: {e}\n"), 1),
@@ -161,8 +168,11 @@ fn run_file(file: &Path, out: &mut String, outcomes: &mut Vec<Outcome>) {
 fn run_one(unit: &Unit, body: &[Stmt], span: Span) -> Option<String> {
     let synth = synthesize_main(&unit.program, body, span);
     match check_and_expand(&synth, &unit.diag_src) {
-        Ok(expanded) => match interpret(&expanded) {
-            Ok(_stdout) => None,
+        // `interpret_main`, not `interpret`: a `Runtime.exit(n)` (or `Debug.dd`) ends the body early,
+        // and a non-zero status is a failure, never a pass.
+        Ok(expanded) => match interpret_main(&expanded) {
+            Ok((_stdout, 0)) => None,
+            Ok((_stdout, code)) => Some(format!("the test exited with exit code {code}")),
             Err(mut e) => {
                 let src = unit.attribute_frames(&mut e);
                 Some(e.render(&src))

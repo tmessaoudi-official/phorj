@@ -259,3 +259,38 @@ fn each_file_of_a_package_runs_only_its_own_tests() {
         assert!(own, "a test reported under another file: {line}\n{report}");
     }
 }
+
+#[test]
+fn a_test_recursing_as_deep_as_phg_run_allows_passes() {
+    // `phg run` interprets on a 256 MB worker thread (`on_deep_stack`), so recursion is bounded by
+    // `limits::MAX_CALL_DEPTH` (4096). `phg test` interpreted on the caller's thread, whose small stack
+    // overflowed long before that limit: the runner aborted on a recursion `phg run` handles.
+    let d = TempDir::new("deep");
+    d.write(
+        "deep_test.phg",
+        "package Main;\nimport Core.Test;\n\
+         function down(int n): int { if (n == 0) { return 0; } return 1 + down(n - 1); }\n\
+         test \"deep\" { Test.assertTrue(down(4000) == 4000); }\n",
+    );
+    let (report, code) = cli::cmd_test(&[d.path().display().to_string()]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("deep ... ok"), "{report}");
+}
+
+#[test]
+fn a_test_that_exits_non_zero_fails() {
+    // `Runtime.exit(3)` ends the test body early with a failing status; the runner dropped the exit
+    // code and reported the test as passed.
+    let d = TempDir::new("exit");
+    d.write(
+        "exit_test.phg",
+        "package Main;\nimport Core.Test;\nimport Core.Runtime;\n\
+         test \"exits\" { Runtime.exit(3); Test.assertTrue(false); }\n\
+         test \"after\" { Test.assertTrue(true); }\n",
+    );
+    let (report, code) = cli::cmd_test(&[d.path().display().to_string()]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("exits ... FAILED"), "{report}");
+    assert!(report.contains("exit code 3"), "{report}");
+    assert!(report.contains("after ... ok"), "{report}");
+}

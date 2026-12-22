@@ -55,6 +55,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A throwable class that gets `getMessage` (or another method PHP's `Exception` makes `final`) from a trait, or
   through `rename … as getMessage`, is refused at check (`E-FINAL-PARENT-METHOD`), as an own one already was: its
   PHP file died at load. Defect FINAL-EXCEPTION-METHOD-VIA-TRAIT closed.
+- `phg test` runs on the same deep stack as `phg run`, so a test that recurses as deep as `phg run` allows passes
+  instead of aborting the runner. Defect TEST-RUNNER-NOT-ON-DEEP-STACK closed.
+- `phg test` reports a test that ends with a non-zero `Runtime.exit` (or `Debug.dd`) as failed, with its exit code;
+  it reported it as passed. Defect TEST-RUNTIME-EXIT-REPORTED-AS-PASS closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.
