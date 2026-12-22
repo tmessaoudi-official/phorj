@@ -41,7 +41,9 @@ pub fn expand_replacement(
                 Some(close) => {
                     let inner = &after[1..close];
                     let r = if !inner.is_empty() && inner.bytes().all(|b| b.is_ascii_digit()) {
-                        inner.parse().ok().map(GroupRef::Index)
+                        // An index past `usize` names no group: absent, so empty (as `$N` and the
+                        // PHP twin do), never the literal `${}` of empty braces.
+                        Some(GroupRef::Index(inner.parse().unwrap_or(usize::MAX)))
                     } else if !inner.is_empty() {
                         Some(GroupRef::Name(inner))
                     } else {
@@ -109,6 +111,8 @@ mod tests {
             ("$", "$"),
             ("${x", "${x"),
             ("$-", "$-"),
+            ("${99999999999999999999}|", "|"),
+            ("$99999999999999999999|", "|"),
         ] {
             assert_eq!(
                 expand_replacement(template, &groups),

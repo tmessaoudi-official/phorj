@@ -74,6 +74,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   Defect HTTP-CLIENT-REQUEST-LINE closed.
 - On PHP, `Json.parse` and `Json.parseLines` parse a document whose object key starts with a NUL character, as the
   native legs do; they returned None. Defect JSON-NUL-KEY-PHP-NULL closed.
+- In a `Regex.replace` template, `${N}` with an index past the integer range expands to the empty string (no such
+  group) on every leg; the native legs printed `${}`. Defect REGEX-REPLACE-GROUP-OVERFLOW closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.

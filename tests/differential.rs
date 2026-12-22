@@ -10063,6 +10063,16 @@ fn regex_replace_grammar_is_identical_on_every_leg() {
         (r#"r"[${x}]""#, "[a]-\n", "named group in braces"),
         (r#"r"<$x>""#, "<a>-\n", "bare named group"),
         (r#"r"${1}${1}""#, "aa-\n", "numbered group in braces"),
+        (
+            r#"r"${99999999999999999999}|""#,
+            "|-\n",
+            "an index past the integer range is an absent group",
+        ),
+        (
+            r#"r"$99999999999999999999|""#,
+            "|-\n",
+            "a bare index past the integer range is an absent group",
+        ),
     ] {
         agree_out_php(
             &regex_prog(&format!(
