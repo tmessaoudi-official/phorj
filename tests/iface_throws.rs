@@ -236,3 +236,18 @@ class It implements Iterator<int> {{
         "the hint names the interface to use: {err}"
     );
 }
+
+#[test]
+fn a_widening_inherited_from_a_parent_class_is_refused_too() {
+    // `C` gets `get` from `B`, not from its own body: the throws it brings still may not exceed
+    // what `Getter` declares.
+    refused(
+        "interface Getter { function get(): int; }
+open class B { function get(): int throws BadError { throw new BadError(\"boom\"); } }
+class C extends B implements Getter {}
+#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }
+",
+        "E-OVERRIDE-SIG",
+        "a call through `Getter` would not account for it",
+    );
+}
