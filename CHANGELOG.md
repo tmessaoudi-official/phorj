@@ -8,7 +8,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — a qualified injected type inside a lambda
 
-`function(Time.Duration d): Time.Duration { … }` was refused as an unknown type, while the same annotation in a statement was accepted. The same held in a field initializer, a property-hook getter, `new List<Time.Duration>()` an explicit call type argument (`id<Time.Duration>(x)`), a return-overload selector (`<Time.Duration>mk()`) and a tuple-destructure binder (`(Time.Duration a, int b) = …`). All now check and run the same on every leg.
+`function(Time.Duration d): Time.Duration { … }` was refused as an unknown type, while the same annotation in a statement was accepted. The same held in a field initializer, a property-hook getter, `new List<Time.Duration>()`, an explicit call type argument (`id<Time.Duration>(x)`), a return-overload selector (`<Time.Duration>mk()`) and a tuple-destructure binder (`(Time.Duration a, int b) = …`). All now check and run the same on every leg.
 
 ### Changed — a bare injected type needs its import in type arguments and patterns too
 
