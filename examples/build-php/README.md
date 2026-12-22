@@ -16,6 +16,9 @@ src/Billing/Invoice.phg  ──►  src/Billing/Invoice.php     (sibling; every 
   expects (the folder=package law and the public-surface file rule already enforce the layout).
   Each carries a first-line `@generated` marker; add `*.php linguist-generated` to
   `.gitattributes` if you commit them.
+  The marker is also what lets a rebuild replace them: a PHP file at a sibling (or runtime)
+  path WITHOUT it is treated as hand-written, and `phg build --php` stops with an error before
+  writing anything. Move or delete that file, then build again.
 * **`_phorj/runtime.php`** holds everything the siblings share: the `__phorj_*` helpers the
   project actually uses, the injected preludes (`Result`, `Option`, …), **every free function**
   (PHP autoloads classes, never functions), the runtime-static initializer (runs at include

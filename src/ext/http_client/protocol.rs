@@ -17,7 +17,13 @@ pub(crate) struct Url {
 /// smuggling — pass credentials via headers, never the URL), and empty hosts — each a clean
 /// `<<InvalidUrlError>>`. IPv6 literals in brackets are supported.
 pub(crate) fn parse_url(url: &str) -> Result<Url, String> {
-    let bad = |m: &str| format!("<<InvalidUrlError>>Core.HttpClientModule: {m}: `{url}`");
+    // `escape_debug`: a refused URL may hold the very control characters it was refused for.
+    let bad = |m: &str| {
+        format!(
+            "<<InvalidUrlError>>Core.HttpClientModule: {m}: `{}`",
+            url.escape_debug()
+        )
+    };
     if splits_a_line(url) {
         return Err(bad(
             "a URL may not contain a control character, a space or DEL",

@@ -66,6 +66,10 @@ fn a_url_that_could_split_the_request_line_is_refused() {
     ] {
         let err = parse_url(url).expect_err(url);
         assert!(err.contains("InvalidUrlError"), "{url}: {err}");
+        assert!(
+            !err.contains(['\r', '\n']),
+            "{url}: the message echoes a raw line break"
+        );
     }
     let cur = parse_url("http://h/dir/page").unwrap();
     for location in ["/a b", "a b", "/a\tb", "x HTTP/1.0"] {

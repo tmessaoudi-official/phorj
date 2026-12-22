@@ -166,3 +166,60 @@ fn a_hand_written_sibling_is_never_overwritten() {
         );
     }
 }
+
+#[test]
+fn a_refused_build_writes_nothing() {
+    // The refusal is checked for every target before any write: a hand-written runtime leaves the
+    // siblings of the classes unwritten too, not half the output rebuilt.
+    let dir = scratch_shapes("refuse_whole");
+    let runtime = dir.join("src/_phorj/runtime.php");
+    std::fs::create_dir_all(runtime.parent().unwrap()).expect("mkdir");
+    std::fs::write(&runtime, "<?php\n// hand-written\n").expect("write");
+    let out = Command::new(BIN)
+        .args(["build", dir.join("src/main.phg").to_str().unwrap(), "--php"])
+        .output()
+        .expect("spawn phg");
+    assert!(!out.status.success());
+    assert!(
+        !dir.join("src/Acme/Geometry/Shape.php").exists(),
+        "a sibling was written before the refusal"
+    );
+}
+
+#[test]
+fn a_generated_file_with_crlf_endings_or_a_bom_is_still_recognised() {
+    // A checkout with `core.autocrlf` (or an editor adding a BOM) keeps the marker; it is still
+    // generated output and is rebuilt, not refused.
+    for (tag, convert) in [
+        (
+            "crlf",
+            (|s: &str| s.replace('\n', "\r\n")) as fn(&str) -> String,
+        ),
+        ("bom", |s: &str| format!("\u{feff}{s}")),
+    ] {
+        let dir = scratch_shapes(tag);
+        let entry = dir.join("src/main.phg");
+        build_php(&entry);
+        for rel in ["src/Acme/Geometry/Shape.php", "src/_phorj/runtime.php"] {
+            let p = dir.join(rel);
+            let converted = convert(&std::fs::read_to_string(&p).unwrap());
+            std::fs::write(&p, converted).unwrap();
+        }
+        build_php(&entry);
+    }
+}
+
+#[test]
+fn an_unreadable_target_is_reported_not_overwritten() {
+    // A directory where a sibling belongs cannot be read as a file: the build reports it rather than
+    // treating it as absent.
+    let dir = scratch_shapes("unreadable");
+    std::fs::create_dir_all(dir.join("src/Acme/Geometry/Shape.php")).expect("mkdir");
+    let out = Command::new(BIN)
+        .args(["build", dir.join("src/main.phg").to_str().unwrap(), "--php"])
+        .output()
+        .expect("spawn phg");
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("cannot read"), "{err}");
+}
