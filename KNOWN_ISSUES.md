@@ -2018,7 +2018,9 @@ is a plaintext/secret leak. Each deserves its own fresh-context slice.
    a `Main` class printed `Local` on the Rust legs and `Main\Local` on PHP in a multi-package project.
    **FIXED 2026-12-21 for classes:** the PHP twins of `className` (and so `typeName`) and of `Debug.dump`'s
    class rendering drop a leading `Main\` when no further namespace follows, so a `Main` class is named bare
-   on every leg; a library class keeps its qualified name everywhere. A `Main` enum already agreed (its
+   on every leg; a library class keeps its qualified name everywhere. The `Reflection.parents`, `interfaces`,
+   `methods` and `fields` table (`__phorj_reflect_of`) looked a `Main` class up by its qualified name and
+   returned empty lists on PHP; it now strips the same prefix. A `Main` enum already agreed (its
    variant table is keyed by the qualified name). Test `a_main_class_is_named_bare_in_a_multi_package_project`.
 
    Sub-note (same family, from the DEC-263 fix): the DEC-263 twin now matches the trailing `\Secret`

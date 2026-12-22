@@ -374,7 +374,10 @@ impl Transpiler {
         }
         self.indent -= 1;
         self.line("];");
-        self.line("return $t[get_class($v)][$kind] ?? [];");
+        // A `Main` class is keyed bare; namespaced emission puts it in `namespace Main`.
+        self.line("$c = get_class($v);");
+        self.line("if (str_starts_with($c, 'Main\\\\') && strpos($c, '\\\\', 5) === false) { $c = substr($c, 5); }");
+        self.line("return $t[$c][$kind] ?? [];");
         self.indent -= 1;
         self.line("}");
     }

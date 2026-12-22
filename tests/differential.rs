@@ -15919,16 +15919,14 @@ fn a_main_class_is_named_bare_in_a_multi_package_project() {
         &[
             (
                 "main.phg",
-                "package Main;\nimport Core.Output;\nimport Core.Reflection;\nimport Core.DebugModule;\nimport Core.DebugModule.Debug;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Acme.Geo.Rect;\nclass Local { constructor(public int n) {} }\nenum Tint { Red, Blue }\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    Local l = new Local(1);\n    Output.printLine(Reflection.className(l) ?? \"null\");\n    Output.printLine(Reflection.typeName(l));\n    Output.printLine(Reflection.className(new Rect(2)) ?? \"null\");\n    Output.printLine(Reflection.className(new Blue()) ?? \"null\");\n    discard Debug.dump(l);\n    discard Debug.dump(new Red());\n}\n",
+                "package Main;\nimport Core.Output;\nimport Core.Reflection;\nimport Core.String;\nimport Core.DebugModule;\nimport Core.DebugModule.Debug;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Acme.Geo.Rect;\ninterface Shape { function area(): int; }\nopen class Base { constructor(public int n) {} }\nclass Local extends Base implements Shape { function area(): int { return this.n; } }\nenum Tint { Red, Blue }\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    Local l = new Local(1);\n    Output.printLine(Reflection.className(l) ?? \"null\");\n    Output.printLine(Reflection.typeName(l));\n    Output.printLine(Reflection.className(new Rect(2)) ?? \"null\");\n    Output.printLine(Reflection.className(new Blue()) ?? \"null\");\n    discard Debug.dump(l);\n    discard Debug.dump(new Red());\n    Output.printLine(\"{String.join(Reflection.parents(l), \",\")} {String.join(Reflection.interfaces(l), \",\")} {String.join(Reflection.methods(l), \",\")}\");\n}\n",
             ),
             ("Acme/Geo/Rect.phg", "package Acme.Geo;\nclass Rect { constructor(public int w) {} }\n"),
         ],
     );
-    let unit = loader::load(&entry).expect("load");
-    let tree = cli::treewalk_program(&unit).expect("tree-walker");
-    project_agrees_php(&entry, &tree, "reflect_main_ns");
-    assert!(
-        tree.starts_with("Local\nLocal\n"),
-        "the oracle names a Main class bare:\n{tree}"
+    project_agrees_php(
+        &entry,
+        "Local\nLocal\nAcme\\Geo\\Rect\nBlue\nLocal { n: 1 }\nTint.Red\nBase Shape area\n",
+        "reflect_main_ns",
     );
 }

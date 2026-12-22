@@ -7,7 +7,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 ## [Unreleased]
 
 ### Fixed — a `Main` class is named alike on the PHP leg
-- In a multi-package project, `Reflection.className`, `Reflection.typeName` and `Debug.dump` of a class declared in package `Main` printed `Main\Local` in the transpiled PHP and `Local` on the VM and the tree-walker. The PHP leg now prints `Local` too; a library class keeps its qualified name on every leg.
+- In a multi-package project, `Reflection.className`, `Reflection.typeName` and `Debug.dump` of a class declared in package `Main` printed `Main\Local` in the transpiled PHP and `Local` on the VM and the tree-walker. The PHP leg now prints `Local` too, and `Reflection.parents`, `interfaces`, `methods` and `fields` of such a class, empty on PHP, now list what the other legs list; a library class keeps its qualified name on every leg.
 
 ### Changed — a signal kills a program that only sleeps
 - `Time.sleep` no longer installs the signal handler; only `Runtime.isShuttingDown()` and `phg serve` do. A program that sleeps but never polls `isShuttingDown()` now dies by the first Ctrl-C or SIGTERM, as it did before 2026-12-09, instead of surviving it and spinning with every later sleep returning at once. A program that polls keeps the graceful stop: its sleep wakes early and its `Runtime.onShutdown` handlers run.
