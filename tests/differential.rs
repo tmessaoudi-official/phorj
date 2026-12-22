@@ -15899,4 +15899,11 @@ fn decimal_results_at_the_i128_bounds_agree_on_php() {
         "170141183460469231731687303715884105727 -170141183460469231731687303715884105728\n-170141183460469231731687303715884105728\n170141183460469231731687303715884105727 -1 -1\n",
         "decimal_i128_bounds",
     );
+    // An exact quotient or a remainder whose value is exactly representable never faults:
+    // `MIN / 1` is MIN and `MIN % -1` is 0, on every leg.
+    agree_out_php(
+        "import Core.Output;\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n  decimal m = 0d - 170141183460469231731687303715884105727d - 1d;\n  Output.printLine(\"{m / 1d} {m % -1d} {m % -1.0d}\");\n}\n",
+        "-170141183460469231731687303715884105728 0 0.0\n",
+        "decimal_i128_min_quotient_remainder",
+    );
 }

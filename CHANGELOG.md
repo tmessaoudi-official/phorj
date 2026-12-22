@@ -7,6 +7,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 ## [Unreleased]
 
 ### Fixed — decimal arithmetic across very different scales
+- On the VM and the tree-walker, an exact `/` whose result is the smallest decimal now gives that decimal, and `%` of the smallest decimal by `-1` gives 0; both faulted with a decimal overflow while the PHP leg printed the value.
 - On the PHP leg, a decimal result just past the largest decimal now faults like the VM and the tree-walker, `Decimal.of` refuses the same strings, and the smallest decimal prints (the bound held a wrong digit).
 - `%`, `Decimal.divide`, adding or subtracting zero and `Decimal.round` of zero no longer fault with a decimal overflow on the VM and the tree-walker when the result fits (a tiny fraction against a whole number, or a division to a large scale).
 - `Decimal.round` of a decimal with 39 or more fractional digits down to a small scale no longer faults, and `Conversion.decimalToInt` or `as int` of such a value gives its integer part (0) on the VM and the tree-walker instead of null.

@@ -96,10 +96,12 @@ pub fn decimal_rem(a: &Value, b: &Value) -> Result<Value, String> {
     let Some((x, y, scale)) = dec_align(au, sa, bu, sb) else {
         return Ok(rem_past_alignment(au, sa, bu, sb));
     };
-    let unscaled = x
-        .checked_rem(y)
-        .ok_or_else(|| FAULT_DECIMAL_OVERFLOW.to_string())?;
-    Ok(Value::Decimal { unscaled, scale })
+    // `y != 0` here, so the only overflow `checked_rem` reports is `MIN % -1`, whose true
+    // remainder is 0: `wrapping_rem` returns exactly that.
+    Ok(Value::Decimal {
+        unscaled: x.wrapping_rem(y),
+        scale,
+    })
 }
 
 /// `%` when aligning the scales overflows i128 (DECIMAL-INTERMEDIATE-OVERFLOW): the remainder
@@ -205,10 +207,15 @@ pub fn decimal_div_exact(a: &Value, b: &Value) -> Result<Value, String> {
         mag = mag.checked_mul(factor).ok_or_else(ovf)?;
         0
     };
-    if mag > i128::MAX as u128 {
+    // A negative result may reach 2^127 (i128::MIN), one past the positive bound.
+    if mag > i128::MAX as u128 + u128::from(neg) {
         return Err(FAULT_DECIMAL_OVERFLOW.to_string());
     }
-    let mut unscaled = if neg { -(mag as i128) } else { mag as i128 };
+    let mut unscaled = if neg {
+        (mag as i128).wrapping_neg()
+    } else {
+        mag as i128
+    };
     // Canonical minimal form: strip trailing zeros (division has no inherent scale, unlike `* + -`),
     // matching the PHP helper's rtrim — so `2.50d / 1d` is `2.5`, not `2.50`.
     let mut scale = scale;
