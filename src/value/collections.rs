@@ -197,8 +197,8 @@ pub fn compare_ord(a: &Value, b: &Value) -> Result<Option<Ordering>, String> {
         (Value::Float(x), Value::Float(y)) => Ok(x.partial_cmp(y)),
         // Decimal ordering is numeric + scale-insensitive (mixed `decimal`/`int` allowed): the checker
         // guarantees `< > <= >=` operands match (decimal⊕decimal or decimal⊕int), so this only fires
-        // for those. `decimal_cmp` returns `None` only on an (unreachable-for-equal-values) alignment
-        // overflow, which projects to `false` like NaN — sound, since equality is `Some(Equal)` only.
+        // for those. `decimal_cmp` orders an alignment overflow by sign, so it is `None` only for a
+        // non-decimal operand, which the checker rules out.
         (Value::Decimal { .. }, Value::Decimal { .. } | Value::Int(_))
         | (Value::Int(_), Value::Decimal { .. }) => Ok(decimal_cmp(a, b)),
         // TUPLES compare lexicographically (DEC-512). A tuple is erased to a plain `Value::List`

@@ -105,7 +105,7 @@ impl Value {
             // `2d == 2` matches `decimal == int` operator typing). An alignment overflow can't occur
             // here — it would only change two unequal values, never make equal values compare wrong:
             // when alignment overflows, the magnitudes differ by ≥10^Δ at i128 scale, so they are not
-            // equal, and `decimal_cmp` returns `None` ⇒ `false`, which is correct.
+            // equal, and `decimal_cmp` orders them by sign, never `Equal`.
             (Decimal { .. } | Int(_), Decimal { .. } | Int(_))
                 if matches!((self, other), (Decimal { .. }, _) | (_, Decimal { .. })) =>
             {

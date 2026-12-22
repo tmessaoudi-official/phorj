@@ -15847,3 +15847,15 @@ fn static_initializers_outside_main_resolve_their_names() {
     );
     project_agrees_php(&entry, "5 4 3 11 2 14 10\n", "xpkg_static_names");
 }
+
+/// DECIMAL-CMP-ALIGN-OVERFLOW: two decimals whose scales are far apart overflow i128 when aligned,
+/// and the order must still come out right on every leg (the native legs answered `false` to both
+/// `<` and `>`).
+#[test]
+fn decimals_of_far_apart_scales_still_order() {
+    agree_out_php(
+        "import Core.Output;\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n  decimal big = 100000000000000000000000000000000000000d;\n  decimal tiny = 0.000000000000000000000000000000000000001d;\n  Output.printLine(\"{big > tiny} {big < tiny} {tiny < big} {(0d - big) < tiny} {big >= tiny} {tiny > (0d - big)} {big == tiny}\");\n}\n",
+        "true false true true true true false\n",
+        "decimal_far_scales",
+    );
+}

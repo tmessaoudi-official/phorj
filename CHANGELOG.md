@@ -6,6 +6,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — ordering decimals of very different scale
+- `<`, `>`, `<=` and `>=` between two decimals whose scales are far apart (a huge whole number against a tiny fraction) now order correctly on the VM and the tree-walker; both answered `false`.
+
 ### Fixed — static initializers in multi-package projects on the PHP leg
 - A project with more than one package now runs its computed static field initializers before `main` in the transpiled PHP; reading one no longer fails.
 - A field initializer in a package other than `Main` may name its own class, another class, a function of its package or an imported class; it was refused before.
