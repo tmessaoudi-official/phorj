@@ -9100,6 +9100,24 @@ function label(Time.Duration d): string { return "{d.toMilliseconds()}ms"; }
     );
 }
 
+#[test]
+fn s1_qualified_injected_type_inside_a_lambda_resolves() {
+    // A qualified injected type in a lambda's parameter, return and body is collapsed like one in
+    // a statement (COLLAPSE-INJECTED-SKIPS-EXPRESSIONS: it was refused as an unknown type).
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Time;
+
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  Time.Duration a = Duration.milliseconds(250);
+  mutable var f = function(Time.Duration d): Time.Duration { Time.Duration e = d; return e; };
+  Output.printLine("{f(a).toMilliseconds()}ms");
+}"#,
+        "250ms\n",
+        "s1_qualified_injected_type_in_lambda",
+    );
+}
+
 // --- Import redesign S2 (stage A): member-imports (import Core.Http.Response etc.) -------------
 // A member-import triggers the injected prelude and binds the leaf type; a type whose prelude
 // self-references its module (Time's Instant.now -> Time.nowMilliseconds) is self-contained. Bare

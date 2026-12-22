@@ -1,3 +1,4 @@
+use super::rewrite_generics::walk;
 use super::*;
 
 /// Import-redesign S1 — collapse a **qualified injected-type reference** in TYPE-ANNOTATION position
@@ -16,8 +17,8 @@ use super::*;
 /// Modeled deliberately on [`super::expand_aliases`] (same rt/rparam/rstmt/rfunc/rmember walk + Item
 /// assembly) but with two differences: (a) `Item::TypeAlias` is KEPT (this pass runs before `check`,
 /// which still needs the alias declarations), its target type rewritten in place; (b) the `rt` Named
-/// rule collapses registered qualifiers instead of expanding aliases. Expr nodes carry no `Type`, so
-/// they clone unchanged (identical to `expand_aliases`).
+/// rule collapses registered qualifiers instead of expanding aliases. Statements and expressions go
+/// through the shared generics walk, so a type inside a lambda is collapsed too.
 pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
     use crate::ast::{
         ClassDecl, ClassMember, CtorParam, EnumDecl, EnumVariant, FunctionDecl, InterfaceDecl,
@@ -81,138 +82,20 @@ pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
             Type::Erased(s, i) => Type::Erased(*s, *i),
         }
     }
-    fn rparam(p: &Param) -> Param {
-        Param {
-            ty: rt(&p.ty),
-            name: p.name.clone(),
-            default: p.default.clone(),
-            variadic: p.variadic,
-            span: p.span,
+    // Statements and parameters go through the walk `erase_generics` uses, so a qualified
+    // injected type written inside an expression (a lambda's parameters, return and body) is
+    // collapsed too (COLLAPSE-INJECTED-SKIPS-EXPRESSIONS).
+    struct Collapse;
+    impl walk::TyMap for Collapse {
+        fn ty(&self, ty: &Type) -> Type {
+            rt(ty)
         }
     }
+    fn rparam(p: &Param) -> Param {
+        walk::rparam(p, &Collapse)
+    }
     fn rstmt(s: &Stmt) -> Stmt {
-        match s {
-            Stmt::VarDecl {
-                ty,
-                name,
-                init,
-                mutable,
-                span,
-            } => Stmt::VarDecl {
-                ty: rt(ty),
-                name: name.clone(),
-                init: init.clone(),
-                mutable: *mutable,
-                span: *span,
-            },
-            Stmt::For {
-                ty,
-                name,
-                val,
-                iter,
-                body,
-                span,
-            } => Stmt::For {
-                ty: rt(ty),
-                name: name.clone(),
-                val: val.as_ref().map(|(t, n)| (rt(t), n.clone())),
-                iter: iter.clone(),
-                body: body.iter().map(rstmt).collect(),
-                span: *span,
-            },
-            Stmt::Using {
-                ty,
-                name,
-                init,
-                body,
-                span,
-            } => Stmt::Using {
-                ty: rt(ty),
-                name: name.clone(),
-                init: init.clone(),
-                body: body.iter().map(rstmt).collect(),
-                span: *span,
-            },
-            Stmt::If {
-                cond,
-                bind,
-                guard,
-                then_block,
-                else_block,
-                span,
-            } => Stmt::If {
-                cond: cond.clone(),
-                bind: bind.clone(),
-                guard: guard.clone(),
-                then_block: then_block.iter().map(rstmt).collect(),
-                else_block: else_block.as_ref().map(|b| b.iter().map(rstmt).collect()),
-                span: *span,
-            },
-            Stmt::While {
-                cond,
-                body,
-                post_cond,
-                span,
-            } => Stmt::While {
-                cond: cond.clone(),
-                body: body.iter().map(rstmt).collect(),
-                post_cond: *post_cond,
-                span: *span,
-            },
-            Stmt::CFor {
-                init,
-                cond,
-                step,
-                body,
-                span,
-            } => Stmt::CFor {
-                init: init.as_ref().map(|s| Box::new(rstmt(s))),
-                cond: cond.clone(),
-                step: step.as_ref().map(|s| Box::new(rstmt(s))),
-                body: body.iter().map(rstmt).collect(),
-                span: *span,
-            },
-            Stmt::Block(stmts, span) => Stmt::Block(stmts.iter().map(rstmt).collect(), *span),
-            Stmt::Try {
-                body,
-                catches,
-                finally_block,
-                span,
-            } => Stmt::Try {
-                body: body.iter().map(rstmt).collect(),
-                catches: catches
-                    .iter()
-                    .map(|c| crate::ast::CatchClause {
-                        ty: rt(&c.ty),
-                        name: c.name.clone(),
-                        body: c.body.iter().map(rstmt).collect(),
-                        span: c.span,
-                    })
-                    .collect(),
-                finally_block: finally_block
-                    .as_ref()
-                    .map(|b| b.iter().map(rstmt).collect()),
-                span: *span,
-            },
-            Stmt::Destructure {
-                pat,
-                init,
-                else_block,
-                span,
-            } => Stmt::Destructure {
-                pat: pat.clone(),
-                init: init.clone(),
-                else_block: else_block.as_ref().map(|b| b.iter().map(rstmt).collect()),
-                span: *span,
-            },
-            Stmt::Throw { .. }
-            | Stmt::Return { .. }
-            | Stmt::Expr(..)
-            | Stmt::Discard(..)
-            | Stmt::Assign { .. }
-            | Stmt::Break(_)
-            | Stmt::Continue(_) => s.clone(),
-        }
+        walk::rstmt(s, &Collapse)
     }
     fn rfunc(f: &FunctionDecl) -> FunctionDecl {
         FunctionDecl {

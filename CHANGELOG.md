@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a qualified injected type inside a lambda
+
+`function(Time.Duration d): Time.Duration { … }` was refused as an unknown type, while the same annotation in a statement was accepted. It now checks and runs the same on every leg.
+
 ### Fixed — an enum-variant default may name an enum declared later
 
 A parameter default such as `Color c = new Color.Red()` was refused when `enum Color` came after the function or class. Declaration order no longer matters, and the enum may come from another package (`import Lib.Color;`).
