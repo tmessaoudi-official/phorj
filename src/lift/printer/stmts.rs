@@ -21,8 +21,14 @@ impl Printer {
                 self.line(&format!("{m}{} {name} = {};", ty(t)?, self.expr(init)?));
                 Ok(())
             }
-            Stmt::Assign { target, value, .. } => {
-                self.line(&format!("{} = {};", self.expr(target)?, self.expr(value)?));
+            Stmt::Assign {
+                target,
+                value,
+                compound,
+                ..
+            } => {
+                let line = self.assign_text(target, value, *compound)?;
+                self.line(&format!("{line};"));
                 Ok(())
             }
             Stmt::Return { value, .. } => {

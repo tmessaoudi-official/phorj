@@ -16,9 +16,12 @@ impl Printer {
                 let m = if *mutable { "mutable " } else { "" };
                 Ok(format!("{m}{} {name} = {}", ty(t)?, self.expr(init)?))
             }
-            Stmt::Assign { target, value, .. } => {
-                Ok(format!("{} = {}", self.expr(target)?, self.expr(value)?))
-            }
+            Stmt::Assign {
+                target,
+                value,
+                compound,
+                ..
+            } => self.assign_text(target, value, *compound),
             Stmt::Expr(e, _) => self.expr(e),
             _ => Err("printer: only var-decl/assign/expr are valid in a for-clause".into()),
         }

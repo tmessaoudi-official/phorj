@@ -84,6 +84,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   tree-walker ran every one between the exit and `main`. A fault still runs them. Defect EXIT-RUNS-FINALLY closed.
 - A fault that a `finally` block runs after is reported by `--tree-walker` at its own line and stack trace, as on the
   VM; it was reported at the last line the `finally` ran. Defect TREEWALK-FAULT-LINE-AFTER-FINALLY closed.
+- `phg lift` of a compound assignment or increment whose place calls code (`$a[k()] += 5`, `$a[k()]++`) writes the
+  compound form, so the draft calls `k` once, as PHP does; it wrote `a[k()] = a[k()] + 5`. A `/=` or an append
+  `[] =` over such a place is refused with a reason. Defect LIFT-COMPOUND-TARGET-TWICE closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.

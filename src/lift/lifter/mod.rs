@@ -31,6 +31,7 @@ mod arity_fns;
 mod array_fns;
 mod attrs;
 mod callables;
+mod compound;
 mod const_infer;
 mod decls;
 mod division;

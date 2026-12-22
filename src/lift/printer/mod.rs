@@ -14,6 +14,7 @@ use crate::ast::{
     Modifier, Param, Pattern, Program, Stmt, StrPart, Type, UnaryOp,
 };
 
+mod assign;
 mod docs;
 mod exprs;
 mod interfaces;

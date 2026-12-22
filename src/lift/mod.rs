@@ -59,6 +59,8 @@ mod lifter_tests_callable;
 #[cfg(test)]
 mod lifter_tests_closures;
 #[cfg(test)]
+mod lifter_tests_compound_place;
+#[cfg(test)]
 mod lifter_tests_const_arrays;
 #[cfg(test)]
 mod lifter_tests_division;

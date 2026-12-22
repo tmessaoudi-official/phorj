@@ -246,6 +246,15 @@ impl Lifter {
             }
             php::PhpExpr::Assign { target, value } => {
                 if let php::PhpExpr::AppendSlot(base) = target.as_ref() {
+                    if crate::lift::lifter::compound::runs_code(base) {
+                        // `List.append(base, v)` reads the place and writes it back: a place that
+                        // calls code would run it twice (DEC-643, LIFT-COMPOUND-TARGET-TWICE).
+                        return Err(
+                            "lift: an append `[] =` whose place calls code would run that \
+                                    code twice; bind the index or receiver to a variable first"
+                                .into(),
+                        );
+                    }
                     // `$xs[] = v` → `xs = List.append(xs, v)`: a phorj list is a COW value, so the
                     // append is a reassignment of the whole collection (O(n) per append — the
                     // wave-2 plan's Known findings name it as the twin's expected first loss).
@@ -299,39 +308,10 @@ impl Lifter {
                 })
             }
             php::PhpExpr::CompoundAssign { target, op, value } => {
-                // `x op= e` → `x = x op e`; `x /= e` is float division (row 5g, DEC-523/529).
-                let t = lift_expr(target)?;
-                let value = if *op == php::PhpBinOp::Div {
-                    float_division(target, t, value, lift_expr(value)?)
-                } else {
-                    Expr::Binary {
-                        op: lift_binop(*op)?,
-                        lhs: Box::new(t),
-                        rhs: Box::new(lift_expr(value)?),
-                        span: SP,
-                    }
-                };
-                Ok(Stmt::Assign {
-                    target: lift_expr(target)?,
-                    value,
-                    compound: None,
-                    span: SP,
-                })
+                crate::lift::lifter::compound::lift_compound_assign(target, *op, value)
             }
             php::PhpExpr::IncDec { target, inc, .. } => {
-                // `x++`/`x--` → `x = x +/- 1`.
-                let t = lift_expr(target)?;
-                Ok(Stmt::Assign {
-                    target: lift_expr(target)?,
-                    value: Expr::Binary {
-                        op: if *inc { BinaryOp::Add } else { BinaryOp::Sub },
-                        lhs: Box::new(t),
-                        rhs: Box::new(Expr::Int(1, SP)),
-                        span: SP,
-                    },
-                    compound: None,
-                    span: SP,
-                })
+                crate::lift::lifter::compound::lift_inc_dec(target, *inc)
             }
             // Row 5f: `usort($xs, $cmp);` has a meaning only as a statement.
             // DEC-538: `array_unshift($v, ...$xs);` likewise.
