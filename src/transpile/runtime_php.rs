@@ -157,15 +157,19 @@ impl Transpiler {
             self.line("}");
             // Fault if the result's unscaled magnitude leaves signed-i128 range, byte-identically to
             // the Rust `checked_*` overflow. The unscaled magnitude is the result digits with the dot
-            // and sign removed; compared against i128::MAX (2^127 - 1) via `bccomp` (string-exact).
+            // and sign removed; compared via `bccomp` (string-exact) against the i128 range: 2^127 - 1 for a
+            // positive result, 2^127 for a negative one (`i128::MIN`, which the native legs hold).
             self.line("function __phorj_dec_check($r) {");
             self.indent += 1;
             self.line("$digits = str_replace(['-', '.'], '', $r);");
             self.line("$digits = ltrim($digits, '0');");
             self.line("if ($digits === '') { $digits = '0'; }");
             self.line(
-                "if (bccomp($digits, '170141183460469231731687303715887105727', 0) > 0) { \
-                 throw new \\Error('decimal overflow'); }",
+                "$max = str_starts_with($r, '-') ? '170141183460469231731687303715884105728' \
+                 : '170141183460469231731687303715884105727';",
+            );
+            self.line(
+                "if (bccomp($digits, $max, 0) > 0) { throw new \\Error('decimal overflow'); }",
             );
             self.line("return $r;");
             self.indent -= 1;
@@ -251,7 +255,7 @@ impl Transpiler {
             self.line("if (preg_match('/^[+-]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)$/D', $s) !== 1) { return null; }");
             self.line("$digits = ltrim(str_replace(['-', '+', '.'], '', $s), '0');");
             self.line("if ($digits === '') { $digits = '0'; }");
-            self.line("if (bccomp($digits, '170141183460469231731687303715887105727', 0) > 0) { return null; }");
+            self.line("if (bccomp($digits, '170141183460469231731687303715884105727', 0) > 0) { return null; }");
             // The canonical render, as the native legs print the parsed value: no sign on zero or `+`,
             // no leading zeros, a `0` before a bare `.`; the scale (trailing zeros) stays.
             self.line("$p = explode('.', ltrim($s, '+-'), 2);");

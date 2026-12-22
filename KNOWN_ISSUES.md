@@ -2543,7 +2543,7 @@ not a panic:
   exact paths are byte-identity-gated through `decimals.phg`.) (2) **i128 overflow is
   a runtime fault, not a compile error** — an exact `+ - *` result (or a scale alignment) that leaves
   the `i128` range faults `"decimal overflow"` (byte-identical on interp/VM and in the emitted
-  BCMath — **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** not for `%` and `Decimal.divide`, which fault natively where the result fits while PHP succeeds, DECIMAL-INTERMEDIATE-OVERFLOW, and `<`/`>` across very different scales is wrong natively, DECIMAL-CMP-ALIGN-OVERFLOW — which bounds-checks the result against i128 range and `throw`s the same body). Because every
+  BCMath — **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** `%`, `Decimal.divide` and `<`/`>` across very different scales now agree too: DECIMAL-INTERMEDIATE-OVERFLOW and DECIMAL-CMP-ALIGN-OVERFLOW closed 2026-12-21 — which bounds-checks the result against i128 range and `throw`s the same body). Because every
   shipped example must produce identical *Ok* output, the fault is **not** a runnable example — it is
   exercised by the kernel unit tests (`value::decimal_overflow_is_a_clean_fault`); a program that
   overflows simply faults identically on all three backends. (3) **No `decimal`↔`float` coercion** — by

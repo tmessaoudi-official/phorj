@@ -15885,3 +15885,18 @@ fn far_scale_decimals_round_convert_and_still_fault_past_range() {
         "import Core.Output;\nimport Core.Decimal;\nimport Core.Decimal.RoundingMode;\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n  decimal big = 100000000000000000000000000000000000000d;\n  Output.printLine(\"{Decimal.divide(big, 0.5d, 0, new RoundingMode.HalfUp())}\");\n}\n",
     );
 }
+
+/// DECIMAL-PHP-BOUND-TYPO: the PHP leg checked decimal results against a mistyped i128::MAX (about
+/// 3·10^9 too high), so `MAX + 1d` printed on PHP while both native legs faulted; and a result of
+/// exactly -2^127, which the native legs hold, must print on PHP too.
+#[test]
+fn decimal_results_at_the_i128_bounds_agree_on_php() {
+    agree_err_php(
+        "import Core.Output;\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n  decimal m = 170141183460469231731687303715884105727d;\n  Output.printLine(\"{m + 1d}\");\n}\n",
+    );
+    agree_out_php(
+        "import Core.Output;\nimport Core.Decimal;\nimport Core.Decimal.RoundingMode;\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n  decimal m = 170141183460469231731687303715884105727d;\n  Output.printLine(\"{m} {0d - m - 1d}\");\n  Output.printLine(\"{Decimal.divide(-85070591730234615865843651857942052864d, 0.5d, 0, new RoundingMode.Down())}\");\n  Output.printLine(\"{Decimal.of(\\\"170141183460469231731687303715884105727\\\") ?? -1d} {Decimal.of(\\\"170141183460469231731687303715884105728\\\") ?? -1d} {Decimal.of(\\\"-170141183460469231731687303715884105728\\\") ?? -1d}\");\n}\n",
+        "170141183460469231731687303715884105727 -170141183460469231731687303715884105728\n-170141183460469231731687303715884105728\n170141183460469231731687303715884105727 -1 -1\n",
+        "decimal_i128_bounds",
+    );
+}
