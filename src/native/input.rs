@@ -136,10 +136,12 @@ fn input_read_line(_args: &[Value], _: &mut String) -> Result<Value, String> {
     let raw = if let Some(over) = override_read_line() {
         over
     } else {
-        let mut line = String::new();
-        match std::io::stdin().read_line(&mut line) {
+        // Bytes, not a `String`: `read_line` fails on invalid UTF-8, and that error used to
+        // read as end of input, losing every later line.
+        let mut line = Vec::new();
+        match std::io::BufRead::read_until(&mut std::io::stdin().lock(), b'\n', &mut line) {
             Ok(0) | Err(_) => None,
-            Ok(_) => Some(line.into_bytes()),
+            Ok(_) => Some(line),
         }
     };
     Ok(match raw {

@@ -144,3 +144,44 @@ import Core.Output;
         "should name the missing module: {err}"
     );
 }
+
+/// A line that is not valid UTF-8 must not end the input: the real-stdin path read into a
+/// `String`, whose UTF-8 error was taken for end of input, so every later line was lost.
+#[test]
+fn read_line_keeps_reading_past_an_invalid_utf8_line() {
+    use std::io::Write;
+    let src = r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.Input;
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    mutable int n = 0;
+    while (true) {
+        string? l = Input.readLine();
+        if (var line = l) { n = n + 1; } else { break; }
+    }
+    Output.printLine("{n}");
+}"#;
+    let dir = std::env::temp_dir().join(format!("phorj-readline-utf8-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.phg");
+    std::fs::write(&file, src).unwrap();
+    for leg in [&["run"][..], &["run", "--tree-walker"][..]] {
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_phg"))
+            .args(leg)
+            .arg(&file)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("phg starts");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"a\n\xffb\nc\n")
+            .unwrap();
+        let out = child.wait_with_output().expect("phg runs");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "3\n", "leg {leg:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

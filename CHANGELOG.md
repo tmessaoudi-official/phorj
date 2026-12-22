@@ -6,6 +6,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Input.readLine` reads past a line that is not valid UTF-8
+
+- Piped input stopped at the first line holding invalid UTF-8, as though the input had ended; that line now reads
+  with U+FFFD in place of the bad bytes, and the lines after it follow. Defect READLINE-INVALID-UTF8 closed.
+
 ### Fixed — `lines` keeps a final bare carriage return, like `forEachLine`
 
 - A file ending in `\r` with no `\n` after it gave its last line without the `\r` through `lines` and with it
