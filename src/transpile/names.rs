@@ -138,6 +138,18 @@ pub(super) fn php_class_name(name: &str) -> String {
     }
 }
 
+/// A class constant's PHP name. PHP reserves `class` as a constant name in any case (`Foo::class`
+/// is the class-name fetch), so a Phorj `CLASS` would make the whole file fatal. It is renamed to
+/// the lowercase `class_`, which no Phorj constant can be (constants are SCREAMING_SNAKE_CASE), so
+/// the rename never collides. Transpiler-only: no leg prints a constant's name.
+pub(super) fn php_const_name(name: &str) -> String {
+    if name.eq_ignore_ascii_case("class") {
+        "class_".to_string()
+    } else {
+        name.to_string()
+    }
+}
+
 /// Whether a native's PHP erasure is a global function call (`strlen(...)`, `str_replace(...)`) — an
 /// identifier immediately followed by `(`. Such calls need a leading `\` inside a namespace block so
 /// they resolve to the global PHP builtin, not `CurrentNs\strlen`. A language construct like

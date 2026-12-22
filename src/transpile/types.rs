@@ -27,7 +27,7 @@ impl Transpiler {
     pub(super) fn const_ref(&self, object: &Expr, name: &str) -> Option<String> {
         if let Expr::Ident(cls, _) = object {
             if !self.is_local(cls) && self.consts.contains(&(cls.clone(), name.to_string())) {
-                return Some(format!("{}::{name}", php_type_ref(cls)));
+                return Some(format!("{}::{}", php_type_ref(cls), php_const_name(name)));
             }
         }
         None

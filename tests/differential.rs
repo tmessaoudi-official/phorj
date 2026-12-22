@@ -6405,6 +6405,31 @@ function main(): void {
     );
 }
 
+/// TRANSPILE-CLASS-CONSTANT-NAMED-CLASS: PHP reserves `class` as a constant name in any case
+/// (`Foo::class`), so a Phorj `const int CLASS` made the whole PHP file fatal. The transpiler renames
+/// it; a neighbouring `CLASS_` constant must keep its own value.
+#[test]
+fn a_class_constant_named_class_runs_on_every_leg() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class K {
+    public const int CLASS = 3;
+    public const int CLASS_ = 4;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("{K.CLASS} {K.CLASS_}");
+}
+"#,
+        "3 4\n",
+        "a_class_constant_named_class_runs_on_every_leg",
+    );
+}
+
 /// FORMAT-LEFT-JUSTIFY-ZERO: `String.format` follows PHP `sprintf` when `-` and `0` are both given:
 /// PHP left-justifies and pads on the RIGHT with `0` for every conversion but `%d`, which pads with
 /// spaces. The native legs always padded with spaces (`%-07.2f` of 3.14159: `3.14   ` against

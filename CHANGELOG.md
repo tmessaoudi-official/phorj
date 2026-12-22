@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a class constant named `CLASS` transpiles to working PHP
+
+PHP reserves `class` as a constant name, so a `const int CLASS` made the whole transpiled file fatal. The constant is now renamed in the emitted PHP only.
+
 ### Fixed — a type named after a PHP keyword is refused
 
 A class, enum, interface or trait named `Final`, `Try`, `Static`, `Null` or any other PHP keyword (and a function named `final`) is now refused at check time with `E-RESERVED-NAME` instead of transpiling to unparsable PHP.

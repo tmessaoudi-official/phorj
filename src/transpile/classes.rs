@@ -197,8 +197,9 @@ impl Transpiler {
                             None => "null".to_string(),
                         };
                         self.line(&format!(
-                            "{v} const {} {name} = {init_php};",
-                            self.emit_type(ty)
+                            "{v} const {} {} = {init_php};",
+                            self.emit_type(ty),
+                            php_const_name(name)
                         ));
                     } else if modifiers.contains(&Modifier::Static) {
                         // DEC-574: a decomposed parent's static is ONE slot its multi-parent children
