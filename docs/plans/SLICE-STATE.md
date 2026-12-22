@@ -23,7 +23,7 @@
   (AMBIGUOUS-OVERLOAD-NOT-AT-CHECK waits on DEC-705; the P0 waits on its ruling; URI-AUTHORITY-CONFUSION and
   URI-TWIN-GAPS were skipped in the cloud: their detail is only in the PC's review reports, S01 to S08). The 13 DEC-777 performance-loss rows
   are filed (`PERF-LOSS-*`, P2 table; closing one needs a PC measurement). `src/transpile/stmt.rs` is at 499 lines,
-  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778 to DEC-801.
+  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778 to DEC-802.
   `tests/task_stack_limit.rs` has only run on the PC: a red elsewhere is a finding to report, not to loosen.
 - **State.** The full review of 2026-12-14 ended in an approved plan (DEC-753 to DEC-756). Its cleanup is done: one
   short MASTER-PLAN, this file cut to cursor and queue, 50 plan files archived. The build specs are unfinished:
@@ -320,7 +320,7 @@ P2 and P3 (171 open; PARENT-CALL-SKIPS-VISIBILITY closed 2026-12-21; SERVE-TIMEO
 | FORMAT-BLOCK-COMMENT-REINDENT | `src/format/printer/mod.rs` | P2 (proposed) | the formatter is not idempotent on an indented multi-line block comment |
 | COLLAPSE-INJECTED-SKIPS-EXPRESSIONS | `src/checker/collapse_injected.rs` | P2 (proposed) | a qualified injected type (`Time.Duration`) is accepted in a statement but rejected inside a lambda |
 | DEFAULT-VARIANT-FORWARD-REF | `src/checker/collect/functions.rs` | P2 (proposed) | an enum-variant default parameter is rejected when the enum is declared after the function |
-| INTERFACE-METHOD-DEFAULT-DROPPED | `src/checker/collect/interfaces.rs` | P2 (proposed) | a default on an interface method is accepted at the declaration and silently discarded |
+| INTERFACE-METHOD-DEFAULT-DROPPED | `src/checker/collect/interfaces.rs` | P2 (proposed); the fix waits on DEC-802 (PENDING) | a default on an interface method is accepted at the declaration and silently discarded; reproduced 2026-12-21: a call through the interface that omits the argument is refused on every leg (`expects 1 argument(s), found 0`) |
 | HOOK-DUP-SPAN | `src/checker/collect/types_decls.rs` | P3 (proposed) | `E-HOOK-DUP` points at the class, not the hook |
 | FIXEDLIST-INVISIBLE-TO-GENERICS | `src/checker/common.rs` | P2 (proposed) | `Ty::FixedList` has no arm in `unify`, `apply_subst` or `ty_has_param` |
 | CONFIG-KEY-IS-SYNTACTIC | `src/checker/desugar_config/mod.rs` | P3 (proposed) | `#[Config]` keys are spellings, not types: an alias provider is "missing" |
