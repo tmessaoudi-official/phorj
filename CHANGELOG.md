@@ -78,6 +78,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   group) on every leg; the native legs printed `${}`. Defect REGEX-REPLACE-GROUP-OVERFLOW closed.
 - The transpiled PHP keeps a `$` before a non-ASCII character literal in an interpolating string (`"a$é {x}"`);
   PHP read it as a variable and printed nothing. Defect TRANSPILE-DOLLAR-NONASCII closed.
+- The transpiled PHP keeps a literal `{` followed by `$` literal in an interpolating string (`"a\{$5\}"`); the PHP
+  file did not parse. Defect TRANSPILE-BRACE-DOLLAR-PARSE-ERROR closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.

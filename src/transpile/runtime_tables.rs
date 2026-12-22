@@ -107,23 +107,36 @@ impl Transpiler {
             self.indent += 1;
             self.line("$d = json_decode($s);");
             // An object key starting with NUL is not a valid PHP property name, so `json_decode` into
-            // objects refuses the whole document. Then every key is prefixed with one letter (a string
-            // token followed by `:`; outside strings valid JSON holds no quote, so the scan stays aligned),
-            // the text is decoded again, and the build strips the letter back off. Adding a letter inside a
-            // string never makes an invalid document valid.
+            // objects refuses the whole document. Then every key is prefixed with one letter, the text is
+            // decoded again, and the build strips the letter back off. The scan walks the text string token
+            // by string token (a byte scan, never a regex: a match could start at a closing quote, and PCRE
+            // limits would make a large document fail), so a string is a key exactly when `:` follows it.
+            // Adding a letter inside a string never makes an invalid document valid.
             self.line("$strip = 0;");
             self.line("if (json_last_error() === JSON_ERROR_INVALID_PROPERTY_NAME) {");
             self.indent += 1;
-            self.line(
-                "$t = preg_replace_callback('/\"(?:[^\"\\\\\\\\]|\\\\\\\\.)*+\"(?=[ \\t\\n\\r]*:)/s', function ($m) { return '\"k' . substr($m[0], 1); }, $s);",
-            );
-            self.line("if (!is_string($t)) { return null; }");
-            self.line("$d = json_decode($t);");
+            self.line("$d = json_decode(__phorj_json_prefix_keys($s));");
             self.line("$strip = 1;");
             self.indent -= 1;
             self.line("}");
             self.line("if (json_last_error() !== JSON_ERROR_NONE) { return null; }");
             self.line("return __phorj_json_build($d, $strip);");
+            self.indent -= 1;
+            self.line("}");
+            self.line("function __phorj_json_prefix_keys($s) {");
+            self.indent += 1;
+            self.line("$t = ''; $n = strlen($s); $i = 0;");
+            self.line(r#"while (($q = strpos($s, '"', $i)) !== false) {"#);
+            self.indent += 1;
+            self.line("$t .= substr($s, $i, $q - $i); $j = $q + 1;");
+            self.line(r#"while ($j < $n) { $j += strcspn($s, "\"\\", $j); if ($j < $n && $s[$j] === '\\') { $j += 2; continue; } break; }"#);
+            self.line("if ($j >= $n) { $t .= substr($s, $q); $i = $n; break; }");
+            self.line(r#"$k = $j + 1 + strspn($s, " \t\n\r", $j + 1);"#);
+            self.line(r#"$t .= ($k < $n && $s[$k] === ':') ? '"k' . substr($s, $q + 1, $j - $q) : substr($s, $q, $j - $q + 1);"#);
+            self.line("$i = $j + 1;");
+            self.indent -= 1;
+            self.line("}");
+            self.line("return $t . substr($s, $i);");
             self.indent -= 1;
             self.line("}");
             self.line("function __phorj_json_build($d, $strip = 0) {");
@@ -158,7 +171,7 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
         }
-        // NDJSON (JSON Lines). `parse_lines` reuses `__phorj_json_build` (gated via uses_json_decode);
+        // NDJSON (JSON Lines). `parse_lines` reuses `__phorj_json_decode` (gated via uses_json_decode);
         // `stringify_lines` reuses `__phorj_json_encode` (uses_json_encode). Split/join + the pre-8.6 `trim()`
         // default set (passed EXPLICITLY: 8.6 added `\f` to the default) match the Rust `json_parse_lines`/`json_stringify_lines` exactly.
         if self.gates.uses_json_parse_lines {

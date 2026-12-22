@@ -55,6 +55,9 @@ function main(): void {
     show("(\"\\u0000a\":1,)");
     show("(\"\\u0000a\" 1)");
     show("[\"\\u0000x\",(\"\\u0000y\":true)]");
+    show("(\"\\u0000\":[\"a\", \":\"])");
+    show("(\"\\u0000\":[\"a\",\":\"],\"b\":1)");
+    show("(\"\\u0000\":\"x\\\\\",\"y\":\" : \")");
     var lines = Json.parseLines(String.replace("(\"\\u0000a\":1)\n[2]", "(", "\{") |> String.replace(%, ")", "\}"));
     if (var xs = lines) {
         Output.printLine(Json.stringifyLines(xs));
@@ -73,6 +76,9 @@ const EXPECTED: &str = concat!(
     "\"NONE\"\n",
     "\"NONE\"\n",
     "[\"\\u0000x\",{\"\\u0000y\":true}]\n",
+    "{\"\\u0000\":[\"a\",\":\"]}\n",
+    "{\"\\u0000\":[\"a\",\":\"],\"b\":1}\n",
+    "{\"\\u0000\":\"x\\\\\",\"y\":\" : \"}\n",
     "{\"\\u0000a\":1}\n[2]\n",
 );
 

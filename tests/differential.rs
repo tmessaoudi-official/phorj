@@ -5143,6 +5143,8 @@ const TIER1_PHP: &[&str] = &[
     // Four FN-STR rows (developer-named 2026-09-04). All ext/standard/string.c, always compiled
     // in; str_increment/str_decrement are PHP 8.3+, and the transpile floor is 8.5.
     "strspn",
+    // The JSON NUL-key retry's byte scan (`__phorj_json_prefix_keys`): ext/standard, always compiled in.
+    "strcspn",
     "str_increment",
     "str_decrement",
     // DEC-472 `__phorj_proc_run`. All ext/standard, always compiled in — no ini extension.
@@ -10093,6 +10095,18 @@ fn a_dollar_before_a_non_ascii_character_is_literal_on_every_leg() {
         "import Core.Output;\n#[Entry(kind: EntryKind.Cli)] function main() -> void {\n    string x = \"z\";\n    Output.printLine(\"a$é {x} $π-$€ $\u{80}!\");\n}",
         "a$é z $π-$€ $\u{80}!\n",
         "dollar before a non-ASCII character",
+    );
+}
+
+/// A literal `{` followed by `$` in an interpolating string stays literal on every leg. PHP reads `{$`
+/// as the opening of a complex interpolation, so the transpiled literal must escape that `$` whatever
+/// follows it; `{$5}` was emitted bare and the PHP file did not parse.
+#[test]
+fn a_brace_before_a_dollar_is_literal_on_every_leg() {
+    agree_out_php(
+        "import Core.Output;\n#[Entry(kind: EntryKind.Cli)] function main() -> void {\n    string x = \"z\";\n    Output.printLine(\"a\\{$5\\} b\\{$ \\} c\\{$\\} d\\{$-{x}\");\n}",
+        "a{$5} b{$ } c{$} d{$-z\n",
+        "brace before a dollar",
     );
 }
 
