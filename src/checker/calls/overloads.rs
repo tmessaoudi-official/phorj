@@ -96,6 +96,12 @@ impl Checker {
                 return self.err_coded(span, msg, code, Some(hint));
             }
         };
+        // The resolved method's visibility, as at an ordinary call site (PARENT-CALL-SKIPS-VISIBILITY).
+        let v = self
+            .classes
+            .get(&decl)
+            .and_then(|c| c.method_vis.get(&m).cloned());
+        self.enforce_member_vis(v, method, span, false);
         // Type against the resolved method's signature (the declaring class declares `m`). An overloaded
         // parent method selects the arm matching the static argument types (like a normal overloaded
         // call); a single method is the common path.

@@ -6,6 +6,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `parent.m()` honours `private`
+- `parent.m()` from a subclass reached the parent's `private` method `m` and ran it on every leg. It is now `E-METHOD-VISIBILITY`, as `this.m()` already was; a `protected` or public parent method is still callable.
+
 ### Fixed — `Validation.isEmail` on a long domain in transpiled PHP
 - An address whose domain has many labels (`u@a.a.a…com`, 20 000 labels) is valid on the VM and the tree-walker, and the transpiled PHP said `false`: its regex ran PCRE's JIT out of stack. The PHP twin now uses an equivalent regex with no repeated group, so every leg says `true`.
 

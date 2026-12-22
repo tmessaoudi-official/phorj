@@ -66,6 +66,21 @@ fn external_private_method_call_is_error() {
     assert!(has(src, "E-METHOD-VISIBILITY"), "{:?}", errors_of(src));
 }
 
+/// PARENT-CALL-SKIPS-VISIBILITY: `parent.m()` reached a parent's `private` method (and every leg ran
+/// it, the transpiled PHP included, since methods are emitted without their visibility). A `protected`
+/// or public parent method stays reachable.
+#[test]
+fn parent_call_to_a_private_method_is_error() {
+    let src = "open class A { private function m() -> int { return 1; } protected function p() -> int { return 2; } function q() -> int { return 3; } } \
+               class B extends A { function go() -> int { return parent.m(); } } \
+               function main() -> void { var x = new B().go(); }";
+    assert!(has(src, "E-METHOD-VISIBILITY"), "{:?}", errors_of(src));
+    let ok = "open class A { private function m() -> int { return 1; } protected function p() -> int { return 2; } function q() -> int { return 3; } } \
+              class B extends A { function go() -> int { return parent.p() + parent.q(); } } \
+              function main() -> void { var x = new B().go(); }";
+    assert!(errors_of(ok).is_empty(), "{:?}", errors_of(ok));
+}
+
 #[test]
 fn external_public_method_call_is_ok() {
     let src = "class C { function shown() -> int { return 1; } } \
