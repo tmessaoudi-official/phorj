@@ -76,6 +76,9 @@ pub fn enforce_injected_discipline(prog: &Program) -> Vec<Diagnostic> {
                 });
             }
             Item::Interface(i) => ctx.with_tparams(&i.type_params, || {
+                for n in &i.extends {
+                    ctx.check_name(n, i.span, &mut errs);
+                }
                 for m in &i.methods {
                     ctx.walk_fn(m, &mut errs);
                 }

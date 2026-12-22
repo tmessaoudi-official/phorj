@@ -307,6 +307,46 @@ fn bare_injected_type_in_implements_type_argument_without_import_is_rejected() {
 }
 
 #[test]
+fn bare_injected_type_in_interface_extends_without_import_is_rejected() {
+    // An interface's `extends` list.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.ClosableModule;\nimport Core.Output;\n\
+        interface J extends Closable { function m(): int; }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_class_implements_name_without_import_is_rejected() {
+    // A class's `implements` name.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.ClosableModule;\nimport Core.Output;\n\
+        class C implements Closable { constructor() {} function close(): void {} }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_class_generic_bound_without_import_is_rejected() {
+    // A class-level generic bound.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.ClosableModule;\nimport Core.Output;\n\
+        class C<T: Duration> { constructor() {} }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_enum_generic_bound_without_import_is_rejected() {
+    // An enum-level generic bound.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.ClosableModule;\nimport Core.Output;\n\
+        enum E<T: Duration> { A(T x) }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
 fn di_injectable_attribute_bare_without_import_is_rejected() {
     let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         #[Injectable] class A { constructor() {} }\n\

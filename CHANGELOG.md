@@ -12,7 +12,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Changed — a bare injected type needs its import in type arguments and patterns too
 
-A bare injected type in the type arguments of `new List<…>()`, `new Map<…>()` or a call (`id<Duration>(x)`), in a tuple-destructure binder, a struct or match pattern, a return-overload selector, `inject<…>()`, an interpolation, html or tagged-template hole, a field initializer, a generic bound (`<T: Duration>`) an `implements` type argument (`implements I<Duration>`) or an `extends`/`implements` name (`implements Closable`) was accepted with only its module imported. It is now refused like any other bare use (`E-INJECTED-TYPE-BARE`). Existing programs must add the member import (`import Core.Time.Duration;`, `import Core.Http.Route;`) or write the qualified name (`Time.Duration`).
+A bare injected type in the type arguments of `new List<…>()`, `new Map<…>()` or a call (`id<Duration>(x)`), in a tuple-destructure binder, a struct or match pattern, a return-overload selector, `inject<…>()`, an interpolation, html or tagged-template hole, a field initializer, a generic bound (`<T: Duration>`) an `implements` type argument (`implements I<Duration>`) or an `extends`/`implements` name of a class or interface (`implements Closable`, `interface J extends Closable`) was accepted with only its module imported. It is now refused like any other bare use (`E-INJECTED-TYPE-BARE`). Existing programs must add the member import (`import Core.Time.Duration;`, `import Core.Http.Route;`) or write the qualified name (`Time.Duration`).
 
 ### Fixed — a type parameter may share an injected type's name
 
