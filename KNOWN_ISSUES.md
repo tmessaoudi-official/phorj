@@ -1067,7 +1067,7 @@ gated behind a NON-default feature:
 
 Re-run `cargo audit` after any `cargo update`; it is not in CI (developer ruling 2026-09-13).
 
-## LIST-DECIMAL-KEY-UNSEEN — a `decimal` key held in a variable orders by string on the PHP leg (found 2026-12-21 closing LIST-DECIMAL-ORDER)
+## LIST-DECIMAL-KEY-UNSEEN — decimals the transpiler cannot see sort and fold by string on the PHP leg (found 2026-12-21 closing LIST-DECIMAL-ORDER)
 
 ```phorj
 List<string> ws = ["aa", "b", "cccc"];
@@ -1076,8 +1076,13 @@ Output.printLine(List.minBy(ws, k) ?? "");   // cccc natively, b on PHP 8.6
 ```
 
 [Verified 2026-12-21 on the release binary and `/usr/bin/php8.6 -n -d extension=bcmath`.] LIST-DECIMAL-ORDER's fix
-passes the PHP helpers a decimal flag when the key is a lambda or a named function whose declared return is
-`decimal`. A function value read from a variable has no kind in the transpiler, so its keys are compared as strings.
+passes the PHP helpers a decimal flag when it can see that the list holds decimals, or that the key (a lambda's
+declared return or body, or a named function's return) is `decimal`. Where it cannot, the helpers compare the decimal
+strings byte by byte, as before: a function value read from a variable (above), a list built by `List.map` (whose
+element kind is not tracked: `List.min(List.map(ws, key))` is `6.0` natively and `10.5` on PHP), and a list inside an
+erased generic body (`function lo<T>(List<T> xs): T? { return List.min(xs); }` called with `[10.5d, 9.25d]`: `9.25`
+natively, `10.5` on PHP). A runtime test cannot replace the flag: a decimal and a string are both PHP strings, and a
+`List<string>` of numeric strings must stay byte-ordered.
 
 ## DECIMAL-ORDER — FIXED 2026-12-21 (DEC-631 built)
 

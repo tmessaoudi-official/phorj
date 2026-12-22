@@ -77,7 +77,7 @@ pub(in crate::transpile) struct HelperGates {
     /// `null` otherwise — incl. i64 overflow, which PHP's `(int)` cast would silently clamp.
     pub(in crate::transpile) uses_text_parse_int: bool,
     /// Set when `Core.List.sort`/`sortWith` is emitted — the matching `__phorj_sort*` helper, once
-    /// per file; copies before `usort` (immutability); `sort` = a `<=>`/`strcmp` type-dispatched
+    /// per file; copies before `usort` (immutability); `sort` = a `<=>`/`strcmp` (or, with `$dec`, `__phorj_dec_cmp`) type-dispatched
     /// comparator (byte order, not PHP numeric-string — Rust's natural order), `sortWith` = closure.
     pub(in crate::transpile) uses_list_sort: bool,
     pub(in crate::transpile) uses_list_sort_with: bool,

@@ -17,6 +17,7 @@ use std::cmp::Ordering;
 /// The SORT comparator: a total order over the scalar element types, matching the PHP `__phorj_sort`
 /// comparator wherever PHP's is itself total: ints/bools numerically (≡ PHP `<=>`), strings by byte
 /// (Rust `String` Ord ≡ PHP `strcmp` — NOT PHP's numeric-string-juggling `<=>`), floats numerically with
+/// decimals by value (scale-insensitive), floats numerically with
 /// `-0.0 == 0.0` as on PHP (R9-AE-8: plain `total_cmp` put every `-0` first). A NaN keeps `total_cmp`'s
 /// place: PHP's `<=>` is not total there, so no sort can match it (SORT-ALGORITHM-PARITY, PENDING
 /// DEC-603), and this one stays total. A homogeneous typed list never mixes arms; a stray mix is equal.

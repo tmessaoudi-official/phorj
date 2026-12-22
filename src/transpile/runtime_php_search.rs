@@ -222,6 +222,12 @@ impl Transpiler {
             // The key's declared type: a lambda's, or a named top-level function's (not a local).
             "minBy" | "maxBy" => match args.get(1) {
                 Some(Expr::Lambda { ret: Some(rt), .. }) => kind_of_type(rt) == OpKind::Decimal,
+                // `function(string w) => expr` declares no return: the body expression's kind.
+                Some(Expr::Lambda {
+                    ret: None,
+                    body: LambdaBody::Expr(e),
+                    ..
+                }) => self.expr_kind(e) == OpKind::Decimal,
                 Some(Expr::Ident(name, _)) => {
                     !self.local_kinds.iter().any(|s| s.contains_key(name))
                         && self.fn_ret_kinds.get(name) == Some(&OpKind::Decimal)

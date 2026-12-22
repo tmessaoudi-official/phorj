@@ -10,8 +10,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 - `List.sort`, `sortDescending`, `min`, `max` over `List<decimal>`, and `minBy`/`maxBy` with a `decimal` key, now
   order by value on every leg. The VM and the tree-walker kept the input order, and PHP compared the decimal
-  strings byte by byte. Defect LIST-DECIMAL-ORDER closed. A key whose type the transpiler cannot see (a lambda
-  held in a variable) still compares as a string on PHP: LIST-DECIMAL-KEY-UNSEEN.
+  strings byte by byte. Defect LIST-DECIMAL-ORDER closed. Where the transpiler cannot see the decimals (a key function held
+  in a variable, a `List.map` result, an erased generic body) PHP still compares them as strings: LIST-DECIMAL-KEY-UNSEEN.
 
 ### Fixed — decimal comparisons are exact on the PHP leg
 

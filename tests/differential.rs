@@ -12821,10 +12821,11 @@ fn a_list_of_decimals_orders_by_value_on_every_leg() {
          Output.printLine(String.join(List.map(List.sortDescending(xs), function(decimal d): string { return \"{d}\"; }), \" \")); \
          Output.printLine(\"{List.min(xs) ?? 0d} {List.max(xs) ?? 0d}\"); \
          List<string> ws = [\"aa\", \"b\", \"cccc\"]; \
-         string lo = List.minBy(ws, function(string w): decimal { return 10.0d - w.length() * 1.5d; }) ?? \"\"; \
-         string hi = List.maxBy(ws, function(string w): decimal { return 10.0d - w.length() * 1.5d; }) ?? \"\"; \
-         Output.printLine(\"{lo} {hi}\"); }",
-        "-2 9.25 9.3 10.5 100 9007199254740992.50 9007199254740993.00\n9007199254740993.00 9007199254740992.50 100 10.5 9.3 9.25 -2\n-2 9007199254740993.00\ncccc b\n",
+         string lo = List.minBy(ws, function(string w): decimal { return 12.0d - w.length() * 1.5d; }) ?? \"\"; \
+         string hi = List.maxBy(ws, function(string w): decimal { return 12.0d - w.length() * 1.5d; }) ?? \"\"; \
+         Output.printLine(\"{lo} {hi}\"); \
+         List<decimal> tie = [1.50d, 1.5d, 1.500d]; Output.printLine(String.join(List.map(List.sort(tie), function(decimal d): string { return \"{d}\"; }), \" \")); }",
+        "-2 9.25 9.3 10.5 100 9007199254740992.50 9007199254740993.00\n9007199254740993.00 9007199254740992.50 100 10.5 9.3 9.25 -2\n-2 9007199254740993.00\ncccc b\n1.50 1.5 1.500\n",
         "list_dec_order",
     );
     // The key as a named function, and the method-call forms.
@@ -12834,8 +12835,9 @@ fn a_list_of_decimals_orders_by_value_on_every_leg() {
          #[Entry(kind: EntryKind.Cli)] function main(): void { \
          List<string> ws = [\"aa\", \"b\", \"cccc\"]; List<decimal> xs = [10.5d, 9.25d, 100d]; \
          string lo = List.minBy(ws, key) ?? \"\"; string hi = List.maxBy(ws, key) ?? \"\"; \
-         Output.printLine(\"{lo} {hi} {xs.min() ?? 0d} {xs.max() ?? 0d} {xs.sort()[0]}\"); }",
-        "cccc b 9.25 100 9.25\n",
+         string nr = List.minBy(ws, function(string w) => 12.0d - w.length() * 1.5d) ?? \"\"; \
+         Output.printLine(\"{lo} {hi} {xs.min() ?? 0d} {xs.max() ?? 0d} {xs.sort()[0]} {nr}\"); }",
+        "cccc b 9.25 100 9.25 cccc\n",
         "list_dec_order_ref",
     );
 }

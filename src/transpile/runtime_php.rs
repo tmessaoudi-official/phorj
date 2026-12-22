@@ -1090,7 +1090,7 @@ impl Transpiler {
         // `List.unique` / `difference` / `intersection` / `indexOf` / `lastIndexOf` and their shared
         // `__phorj_search` (LIST-CONTAINS-INSTANCES): `runtime_php_search.rs`.
         self.emit_search_helpers();
-        // `List.min` / `List.max` — byte-order compare (string via `strcmp`, NOT PHP `min`/`max`'s
+        // `List.min` / `List.max` — byte-order compare, or `__phorj_dec_cmp` when `$dec` says the list holds decimals (string via `strcmp`, NOT PHP `min`/`max`'s
         // numeric-string juggling), null for an empty list. Same `cmp` as `__phorj_sort`.
         if self.gates.uses_list_min {
             self.line("function __phorj_min($xs, $dec = false) {");
