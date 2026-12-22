@@ -76,6 +76,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   native legs do; they returned None. Defect JSON-NUL-KEY-PHP-NULL closed.
 - In a `Regex.replace` template, `${N}` with an index past the integer range expands to the empty string (no such
   group) on every leg; the native legs printed `${}`. Defect REGEX-REPLACE-GROUP-OVERFLOW closed.
+- The transpiled PHP keeps a `$` before a non-ASCII character literal in an interpolating string (`"a$é {x}"`);
+  PHP read it as a variable and printed nothing. Defect TRANSPILE-DOLLAR-NONASCII closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.

@@ -57,7 +57,7 @@ fn push_control_escaped(out: &mut String, c: char) {
 
 /// Escape a literal segment for emission *inside an interpolating* PHP double-quoted string (B-9).
 /// Like [`php_escape`] for `\` and `"`, but escapes `$` **only where PHP would actually interpolate**
-/// — i.e. when the next char is an identifier start (`[A-Za-z_]`), a `{`/`$` (the `${…}`/`$$`
+/// — i.e. when the next char is an identifier start (`[A-Za-z_]` or any non-ASCII char), a `{`/`$` (the `${…}`/`$$`
 /// complex-var forms), or the segment end (conservative: the following segment may begin with one of
 /// those, incl. an emitted `{$…}` hole). `$5`, `$ `, a trailing-symbol `$` etc. stay bare — cleaner
 /// PHP with identical output. Used only by [`emit_string`](expr); the other `php_escape` call sites
@@ -71,7 +71,14 @@ pub(super) fn php_escape_interp(s: &str) -> String {
             '"' => out.push_str("\\\""),
             '$' => {
                 let interpolates = match chars.peek() {
-                    Some(n) => n.is_ascii_alphabetic() || *n == '_' || *n == '{' || *n == '$',
+                    // PHP's name start is `[A-Za-z_\x80-\xff]`: every non-ASCII char starts a name.
+                    Some(n) => {
+                        n.is_ascii_alphabetic()
+                            || !n.is_ascii()
+                            || *n == '_'
+                            || *n == '{'
+                            || *n == '$'
+                    }
                     None => true, // trailing `$`: next segment might start a var / `{$…}` hole
                 };
                 out.push_str(if interpolates { "\\$" } else { "$" });

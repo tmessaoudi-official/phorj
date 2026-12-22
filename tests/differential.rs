@@ -10084,6 +10084,18 @@ fn regex_replace_grammar_is_identical_on_every_leg() {
     }
 }
 
+/// A `$` before a non-ASCII character in an interpolating string stays a literal `$` on every leg. PHP
+/// reads any byte from 0x80 up as a variable-name character, so the transpiled literal must escape it;
+/// it was left bare and PHP printed nothing for `$é` (an undefined variable).
+#[test]
+fn a_dollar_before_a_non_ascii_character_is_literal_on_every_leg() {
+    agree_out_php(
+        "import Core.Output;\n#[Entry(kind: EntryKind.Cli)] function main() -> void {\n    string x = \"z\";\n    Output.printLine(\"a$é {x} $π-$€ $\u{80}!\");\n}",
+        "a$é z $π-$€ $\u{80}!\n",
+        "dollar before a non-ASCII character",
+    );
+}
+
 /// C3 — `$` means end of SUBJECT on every leg: the PHP helper emits PCRE's `D` modifier, so `a$` no
 /// longer matches `"a\n"` under PHP while the Rust engines say false.
 #[test]
