@@ -20,6 +20,10 @@ pub(super) fn dec_parts(v: &Value) -> Option<(i128, u8)> {
 /// Multiply `unscaled` by `10^exp`, checked (an alignment that leaves `i128` range faults). Used to
 /// align two decimals to a common scale before add/sub/compare.
 fn dec_scale_up(unscaled: i128, exp: u8) -> Option<i128> {
+    // Zero at any scale is zero: `10^exp` alone may pass i128 (DECIMAL-INTERMEDIATE-OVERFLOW).
+    if unscaled == 0 {
+        return Some(0);
+    }
     let factor = 10i128.checked_pow(u32::from(exp))?;
     unscaled.checked_mul(factor)
 }
@@ -86,15 +90,40 @@ pub fn decimal_mul(a: &Value, b: &Value) -> Result<Value, String> {
 pub fn decimal_rem(a: &Value, b: &Value) -> Result<Value, String> {
     let (au, sa) = dec_parts(a).ok_or_else(|| FAULT_DECIMAL_OVERFLOW.to_string())?;
     let (bu, sb) = dec_parts(b).ok_or_else(|| FAULT_DECIMAL_OVERFLOW.to_string())?;
-    let (x, y, scale) =
-        dec_align(au, sa, bu, sb).ok_or_else(|| FAULT_DECIMAL_OVERFLOW.to_string())?;
-    if y == 0 {
+    if bu == 0 {
         return Err(FAULT_DECIMAL_MOD_ZERO.to_string());
     }
+    let Some((x, y, scale)) = dec_align(au, sa, bu, sb) else {
+        return Ok(rem_past_alignment(au, sa, bu, sb));
+    };
     let unscaled = x
         .checked_rem(y)
         .ok_or_else(|| FAULT_DECIMAL_OVERFLOW.to_string())?;
     Ok(Value::Decimal { unscaled, scale })
+}
+
+/// `%` when aligning the scales overflows i128 (DECIMAL-INTERMEDIATE-OVERFLOW): the remainder
+/// itself always fits. A divisor scaled past i128 outranges the dividend, so the dividend is the
+/// remainder; a dividend scaled up by `10^Δ` is reduced modulo the divisor one digit at a time.
+/// The sign follows the dividend, as `bcmod` does.
+fn rem_past_alignment(au: i128, sa: u8, bu: i128, sb: u8) -> Value {
+    if sa > sb {
+        return Value::Decimal {
+            unscaled: au,
+            scale: sa,
+        };
+    }
+    let m = bu.unsigned_abs();
+    let mut r = au.unsigned_abs() % m;
+    for _ in sa..sb {
+        r = mul10_divmod(r, m).1;
+    }
+    // `r < m <= 2^127`, so it fits i128 either way.
+    let mag = r as i128;
+    Value::Decimal {
+        unscaled: if au < 0 { -mag } else { mag },
+        scale: sb,
+    }
 }
 
 /// Euclidean gcd of two non-zero `u128` magnitudes (used by exact decimal division to reduce the

@@ -15859,3 +15859,14 @@ fn decimals_of_far_apart_scales_still_order() {
         "decimal_far_scales",
     );
 }
+
+/// DECIMAL-INTERMEDIATE-OVERFLOW: `%` and `Decimal.divide` must not fault when only an intermediate
+/// (the aligned or power-of-ten-scaled operand) overflows i128 and the result itself fits.
+#[test]
+fn decimal_remainder_and_divide_survive_an_overflowing_intermediate() {
+    agree_out_php(
+        "import Core.Output;\nimport Core.Decimal;\nimport Core.Decimal.RoundingMode;\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n  decimal big = 100000000000000000000000000000000000000d;\n  decimal tiny = 0.000000000000000000000000000000000000003d;\n  decimal step = 0.000000000000000000000000000000000000007d;\n  Output.printLine(\"{0d + tiny} {Decimal.round(0d, 50, new RoundingMode.HalfUp())}\");\n  Output.printLine(\"{tiny % 7d} {(0d - tiny) % 7d}\");\n  Output.printLine(\"{big % step} {(0d - big) % step}\");\n  Output.printLine(\"{Decimal.divide(10d, 7d, 38, new RoundingMode.HalfUp())}\");\n  Output.printLine(\"{Decimal.divide(10d, 7d, 38, new RoundingMode.Down())}\");\n  Output.printLine(\"{Decimal.divide(-10d, 7d, 38, new RoundingMode.Floor())}\");\n  Output.printLine(\"{Decimal.divide(tiny, 1000d, 0, new RoundingMode.HalfUp())} {Decimal.divide(tiny, 1000d, 0, new RoundingMode.Ceiling())} {Decimal.divide(0d - tiny, 1000d, 0, new RoundingMode.Floor())} {Decimal.divide(0d - tiny, 1000d, 0, new RoundingMode.Up())}\");\n}\n",
+        "0.000000000000000000000000000000000000003 0.00000000000000000000000000000000000000000000000000\n0.000000000000000000000000000000000000003 -0.000000000000000000000000000000000000003\n0.000000000000000000000000000000000000005 -0.000000000000000000000000000000000000005\n1.42857142857142857142857142857142857143\n1.42857142857142857142857142857142857142\n-1.42857142857142857142857142857142857143\n0 1 -1 -1\n",
+        "decimal_intermediate_overflow",
+    );
+}

@@ -6,6 +6,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — decimal arithmetic across very different scales
+- `%`, `Decimal.divide`, adding or subtracting zero and `Decimal.round` of zero no longer fault with a decimal overflow on the VM and the tree-walker when the result fits (a tiny fraction against a whole number, or a division to a large scale).
+
 ### Fixed — ordering decimals of very different scale
 - `<`, `>`, `<=` and `>=` between two decimals whose scales are far apart (a huge whole number against a tiny fraction) now order correctly on the VM and the tree-walker; both answered `false`.
 

@@ -68,64 +68,58 @@ pub fn round_div(n: i128, d: i128, mode: RoundMode) -> Result<i128, String> {
     if rem == 0 {
         return Ok(q); // exact
     }
-    // `s` = sign of the dividend (and of the exact quotient): the direction "away from zero".
-    let s: i128 = if n > 0 { 1 } else { -1 };
-    // Magnitudes for the half-comparison. `d > 0`, so `d` is its own magnitude; `|rem| <= d - 1 < d`,
-    // so `d - abs_rem` is `>= 1 > 0` and never underflows.
-    let abs_rem =
-        i128::try_from(rem.unsigned_abs()).map_err(|_| FAULT_DECIMAL_OVERFLOW.to_string())?;
-    let complement = d - abs_rem; // safe: 0 < abs_rem < d
-    let bump = |q: i128, by: i128| q.checked_add(by).ok_or(FAULT_DECIMAL_OVERFLOW.to_string());
-    let result = match mode {
+    // The dividend's sign is the quotient's (`d > 0`). The half test compares `|rem|` against
+    // `d - |rem|`, so no `2*rem` doubling can overflow.
+    let abs_rem = rem.unsigned_abs();
+    let half = abs_rem.cmp(&(d.unsigned_abs() - abs_rem));
+    round_tail(q, n < 0, half, mode)
+}
+
+/// The rounding step `round_div` and [`decimal_div`] share: `q` is the truncated quotient of an
+/// INEXACT division, `neg` its sign, `half` how the remainder compares with the half-way point.
+fn round_tail(q: i128, neg: bool, half: Ordering, mode: RoundMode) -> Result<i128, String> {
+    // `s` is the direction away from zero.
+    let s: i128 = if neg { -1 } else { 1 };
+    let bump = |by: i128| q.checked_add(by).ok_or(FAULT_DECIMAL_OVERFLOW.to_string());
+    Ok(match mode {
         RoundMode::Down => q,
-        RoundMode::Up => bump(q, s)?,
-        RoundMode::Ceiling => {
-            if n > 0 {
-                bump(q, 1)?
-            } else {
-                q
-            }
-        }
-        RoundMode::Floor => {
-            if n < 0 {
-                bump(q, -1)?
-            } else {
-                q
-            }
-        }
-        RoundMode::HalfUp => {
-            if abs_rem >= complement {
-                bump(q, s)?
-            } else {
-                q
-            }
-        }
-        RoundMode::HalfDown => {
-            if abs_rem > complement {
-                bump(q, s)?
-            } else {
-                q
-            }
-        }
-        RoundMode::HalfEven => match abs_rem.cmp(&complement) {
-            Ordering::Greater => bump(q, s)?,
+        RoundMode::Up => bump(s)?,
+        RoundMode::Ceiling if !neg => bump(1)?,
+        RoundMode::Floor if neg => bump(-1)?,
+        RoundMode::Ceiling | RoundMode::Floor => q,
+        RoundMode::HalfUp if half != Ordering::Less => bump(s)?,
+        RoundMode::HalfDown if half == Ordering::Greater => bump(s)?,
+        RoundMode::HalfUp | RoundMode::HalfDown => q,
+        RoundMode::HalfEven => match half {
+            Ordering::Greater => bump(s)?,
             Ordering::Less => q,
             // Exact tie: round to even — bump only if `q` is currently odd.
-            Ordering::Equal => {
-                if q % 2 != 0 {
-                    bump(q, s)?
-                } else {
-                    q
-                }
-            }
+            Ordering::Equal if q % 2 != 0 => bump(s)?,
+            Ordering::Equal => q,
         },
-    };
-    Ok(result)
+    })
+}
+
+/// `(10·r) / d` and `(10·r) mod d` for `r < d <= 2^127`, without forming `10·r` (which can pass
+/// `u128::MAX`): `10·r = 5·(2·r)`, and `2·r < 2^128` splits as `q0·d + r0`; the five `r0` are then
+/// added one at a time, each sum staying under `2·d <= 2^128`.
+pub(super) fn mul10_divmod(r: u128, d: u128) -> (u128, u128) {
+    let t = r * 2;
+    let (q0, r0) = (t / d, t % d);
+    let (mut acc, mut carry) = (0u128, 0u128);
+    for _ in 0..5 {
+        acc += r0;
+        if acc >= d {
+            acc -= d;
+            carry += 1;
+        }
+    }
+    (5 * q0 + carry, acc)
 }
 
 /// `Decimal.div(a, b, scale, mode)` (M-NUM S2): the exact rational `a / b`, rounded to `scale`
-/// fractional digits under `mode`. Computes `N = a.unscaled * 10^(b.scale + scale)` and
-/// `D = b.unscaled * 10^a.scale` (both checked), then `round_div(N, D, mode)` at `scale`.
+/// fractional digits under `mode`: `N = a.unscaled * 10^(b.scale + scale)` over
+/// `D = b.unscaled * 10^a.scale`, divided without forming either when it would pass i128.
 /// `b == 0` ⇒ [`FAULT_DECIMAL_DIV_ZERO`]; `scale < 0` ⇒ [`FAULT_DECIMAL_SCALE`]; any i128 overflow ⇒
 /// [`FAULT_DECIMAL_OVERFLOW`]. Mirrored by the PHP `__phorj_dec_div` helper.
 pub fn decimal_div(a: &Value, b: &Value, scale: i64, mode: RoundMode) -> Result<Value, String> {
@@ -135,13 +129,48 @@ pub fn decimal_div(a: &Value, b: &Value, scale: i64, mode: RoundMode) -> Result<
     if bu == 0 {
         return Err(FAULT_DECIMAL_DIV_ZERO.to_string());
     }
-    // N = au * 10^(sb + out_scale); D = bu * 10^sa. Both exponents are non-negative `u8` sums.
-    let n_exp = u32::from(sb)
-        .checked_add(u32::from(out_scale))
-        .ok_or_else(|| FAULT_DECIMAL_OVERFLOW.to_string())?;
-    let n = pow10_mul(au, n_exp)?;
-    let d = pow10_mul(bu, u32::from(sa))?;
-    let unscaled = round_div(n, d, mode)?;
+    // The exact quotient is `au·10^(sb + out_scale) / (bu·10^sa)`. Either scaled operand can pass
+    // i128 while the quotient fits (DECIMAL-INTERMEDIATE-OVERFLOW), so the common power of ten is
+    // cancelled first and the rest is done on u128 magnitudes: one side keeps a power of ten.
+    let n_exp = u32::from(sb) + u32::from(out_scale);
+    let common = n_exp.min(u32::from(sa));
+    let (n_exp, d_exp) = (n_exp - common, u32::from(sa) - common);
+    let neg = (au < 0) != (bu < 0);
+    let (a_mag, b_mag) = (au.unsigned_abs(), bu.unsigned_abs());
+    let (q_mag, half) = if a_mag == 0 {
+        (0, None)
+    } else if d_exp == 0 {
+        // Long division of `a_mag·10^n_exp` by `b_mag`, one decimal digit at a time.
+        let (mut q, mut r) = (a_mag / b_mag, a_mag % b_mag);
+        for _ in 0..n_exp {
+            let (digit, rest) = mul10_divmod(r, b_mag);
+            q = q
+                .checked_mul(10)
+                .and_then(|q| q.checked_add(digit))
+                .ok_or_else(|| FAULT_DECIMAL_OVERFLOW.to_string())?;
+            r = rest;
+        }
+        (q, (r != 0).then(|| r.cmp(&(b_mag - r))))
+    } else {
+        // `a_mag / (b_mag·10^d_exp)`. A divisor past u128 exceeds `2·a_mag`: quotient 0, under half.
+        match 10u128.checked_pow(d_exp).and_then(|p| b_mag.checked_mul(p)) {
+            Some(d) => {
+                let r = a_mag % d;
+                (a_mag / d, (r != 0).then(|| r.cmp(&(d - r))))
+            }
+            None => (0, Some(Ordering::Less)),
+        }
+    };
+    let q = if neg {
+        0i128.checked_sub_unsigned(q_mag)
+    } else {
+        i128::try_from(q_mag).ok()
+    }
+    .ok_or_else(|| FAULT_DECIMAL_OVERFLOW.to_string())?;
+    let unscaled = match half {
+        None => q,
+        Some(half) => round_tail(q, neg, half, mode)?,
+    };
     Ok(Value::Decimal {
         unscaled,
         scale: out_scale,
@@ -211,6 +240,10 @@ fn pow10(exp: u32) -> Result<i128, String> {
 
 /// `value * 10^exp` as a checked `i128`, [`FAULT_DECIMAL_OVERFLOW`] on overflow (M-NUM S2 helper).
 fn pow10_mul(value: i128, exp: u32) -> Result<i128, String> {
+    // Zero at any scale is zero: `10^exp` alone may pass i128 (DECIMAL-INTERMEDIATE-OVERFLOW).
+    if value == 0 {
+        return Ok(0);
+    }
     value
         .checked_mul(pow10(exp)?)
         .ok_or_else(|| FAULT_DECIMAL_OVERFLOW.to_string())
