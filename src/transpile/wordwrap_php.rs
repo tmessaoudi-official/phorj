@@ -24,39 +24,42 @@ impl Transpiler {
     }
 }
 
-/// `//u` splitting is PCRE, always compiled in — never mbstring.
+/// The algorithm walks BYTE offsets and keeps a parallel CODEPOINT count for every width test, so the
+/// text is never split into one array entry per codepoint (that exhausted PHP's 128 MB `memory_limit`
+/// at a few million codepoints: TEXT-HELPERS-SPLIT-WHOLE-TEXT). `$x` is a codepoint index and `$xb` its
+/// byte offset. On valid UTF-8 a byte match of the break at a codepoint boundary is a codepoint match,
+/// and a space is one byte. No ASCII shortcut through PHP's own `wordwrap`: it raises a `ValueError` for
+/// width 0 with `cut`, where phorj clamps the width to 1.
 const WORDWRAP_HELPER: &str = r#"function __phorj_wordwrap($s, $w, $b, $c) {
-$cs = preg_split('//u', $s, -1, PREG_SPLIT_NO_EMPTY);
-$bs = preg_split('//u', $b, -1, PREG_SPLIT_NO_EMPTY);
-if ($cs === false || $bs === false) { return $s; }
-$n = count($cs); $bn = count($bs);
-if ($n === 0 || $bn === 0) { return $s; }
+$len = strlen($s); $blen = strlen($b);
+if ($len === 0 || $blen === 0) { return $s; }
 if ($w < 1) { $w = 1; }
-$out = ''; $laststart = 0; $lastspace = 0; $current = 0;
-while ($current < $n) {
-$match = $current + $bn <= $n;
-if ($match) { for ($k = 0; $k < $bn; $k++) { if ($cs[$current + $k] !== $bs[$k]) { $match = false; break; } } }
-if ($match) {
-$out .= implode('', array_slice($cs, $laststart, $current + $bn - $laststart));
-$current += $bn; $laststart = $current; $lastspace = $current; continue;
+$bn = preg_match_all('/[^\x80-\xbf]/', $b);
+$out = ''; $ls = 0; $lsb = 0; $sp = 0; $spb = 0; $cur = 0; $curb = 0;
+while ($curb < $len) {
+if ($curb + $blen <= $len && substr($s, $curb, $blen) === $b) {
+$out .= substr($s, $lsb, $curb + $blen - $lsb);
+$cur += $bn; $curb += $blen; $ls = $cur; $lsb = $curb; $sp = $cur; $spb = $curb; continue;
 }
-if ($cs[$current] === ' ') {
-if ($current - $laststart >= $w) {
-$out .= implode('', array_slice($cs, $laststart, $current - $laststart)) . $b;
-$laststart = $current + 1;
+if ($s[$curb] === ' ') {
+if ($cur - $ls >= $w) {
+$out .= substr($s, $lsb, $curb - $lsb) . $b;
+$ls = $cur + 1; $lsb = $curb + 1;
 }
-$lastspace = $current;
-} elseif ($current - $laststart >= $w && $laststart >= $lastspace) {
+$sp = $cur; $spb = $curb;
+} elseif ($cur - $ls >= $w && $ls >= $sp) {
 if ($c) {
-$out .= implode('', array_slice($cs, $laststart, $current - $laststart)) . $b;
-$laststart = $current; $lastspace = $current;
+$out .= substr($s, $lsb, $curb - $lsb) . $b;
+$ls = $cur; $lsb = $curb; $sp = $cur; $spb = $curb;
 }
-} elseif ($current - $laststart >= $w && $laststart < $lastspace) {
-$out .= implode('', array_slice($cs, $laststart, $lastspace - $laststart)) . $b;
-$laststart = $lastspace + 1; $lastspace = $laststart;
+} elseif ($cur - $ls >= $w && $ls < $sp) {
+$out .= substr($s, $lsb, $spb - $lsb) . $b;
+$ls = $sp + 1; $lsb = $spb + 1; $sp = $ls; $spb = $lsb;
 }
-$current++;
+$o = ord($s[$curb]);
+$curb += $o < 0x80 ? 1 : ($o < 0xE0 ? 2 : ($o < 0xF0 ? 3 : 4));
+$cur++;
 }
-if ($laststart !== $current) { $out .= implode('', array_slice($cs, $laststart)); }
+if ($lsb !== $curb) { $out .= substr($s, $lsb); }
 return $out;
 }"#;

@@ -836,7 +836,6 @@ impl Transpiler {
             self.line("$fracd = strlen($frac) > 0 ? str_split($frac) : [];");
             self.line("$round_up = isset($fracd[$d]) && ord($fracd[$d]) >= ord('5');");
             self.line("$fracd = array_slice($fracd, 0, $d);");
-            self.line("while (count($fracd) < $d) { $fracd[] = '0'; }");
             self.line("if ($round_up) {");
             self.indent += 1;
             self.line("$carry = 1;");
@@ -865,7 +864,10 @@ impl Transpiler {
             self.line("$out .= $intd[$i];");
             self.indent -= 1;
             self.line("}");
-            self.line("if ($d > 0) { $out .= '.' . implode('', $fracd); }");
+            // The zero padding to `$d` places is appended as one string, never one array entry per digit:
+            // `$d` is the caller's, and millions of entries exhausted `memory_limit`. Rounding never
+            // reaches the padding (it rounds only when a real digit sits at index `$d`).
+            self.line("if ($d > 0) { $out .= '.' . implode('', $fracd) . str_repeat('0', $d - count($fracd)); }");
             self.line("return $out;");
             self.indent -= 1;
             self.line("}");
@@ -1182,36 +1184,12 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
         }
-        if self.gates.uses_text_reverse {
-            // Reverse by Unicode code point to match Rust `str::chars().rev()` — NOT `strrev`, whose
-            // byte reversal corrupts multibyte text (UA-1.2). `preg_split('//u')` yields code points
-            // without mbstring (absent under `php -n`); empty string → empty array → "".
-            self.line("function __phorj_text_reverse($s) {");
-            self.indent += 1;
-            self.line(
-                "return implode('', array_reverse(preg_split('//u', $s, -1, PREG_SPLIT_NO_EMPTY)));",
-            );
-            self.indent -= 1;
-            self.line("}");
-        }
-        // `String.chunk(s, n)` — split into consecutive pieces of `n` CODE POINTS (last may be
-        // shorter), NOT PHP `str_split`'s bytes (which splits mid-codepoint into broken strings —
-        // phorj's `PhStr` is valid-UTF-8 by invariant, so byte chunks are unrepresentable anyway).
-        // `preg_split('//u')` yields code points without mbstring; `array_chunk` throws `ValueError`
-        // on `$n < 1`, matching the Rust native's fault; empty string → [] (PHP 8.5 `str_split("")`).
-        if self.gates.uses_text_chunk {
-            self.line("function __phorj_str_chunk($s, $n) {");
-            self.indent += 1;
-            self.line("$cps = $s === '' ? [] : preg_split('//u', $s, -1, PREG_SPLIT_NO_EMPTY);");
-            self.line("return array_map(fn($g) => implode('', $g), array_chunk($cps, $n));");
-            self.indent -= 1;
-            self.line("}");
-        }
-        // `trim`/`trimStart`/`trimEnd` strip Rust's Unicode White_Space set (`char::is_whitespace`) —
-        // NOT PHP's `trim`/`ltrim`/`rtrim`, whose default set is ASCII-ish and both misses the
-        // multibyte spaces (U+00A0/U+2028/U+3000/…) AND differs even in ASCII (Rust strips form-feed
-        // U+000C but not NUL; PHP is the reverse). The class below is exactly that set (verified
-        // byte-identical to `str::trim` across the multibyte + form-feed edges). UA-1.1.
+        self.emit_text_split_helpers(); // `reverse` / `chunk` (own file: text_split_php.rs)
+                                        // `trim`/`trimStart`/`trimEnd` strip Rust's Unicode White_Space set (`char::is_whitespace`) —
+                                        // NOT PHP's `trim`/`ltrim`/`rtrim`, whose default set is ASCII-ish and both misses the
+                                        // multibyte spaces (U+00A0/U+2028/U+3000/…) AND differs even in ASCII (Rust strips form-feed
+                                        // U+000C but not NUL; PHP is the reverse). The class below is exactly that set (verified
+                                        // byte-identical to `str::trim` across the multibyte + form-feed edges). UA-1.1.
         const WS: &str = super::PHP_TRIM_WS; // single-sourced (transpile::PHP_TRIM_WS) — shared with __phorj_http_trim
         if self.gates.uses_text_trim {
             self.line("function __phorj_text_trim($s) {");

@@ -44,6 +44,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A `for` loop over a string walks its characters on the PHP leg too: it walked bytes there, splitting a non-ASCII
   character into broken pieces, and ran out of memory on a few million characters. Defect
   STRING-FOR-IN-PHP-ITERATES-BYTES closed.
+- `String.reverse`, `String.chunk` and `String.wordWrap` on text of a few million characters no longer exhaust
+  PHP's memory on the PHP leg: none holds the whole text as one array entry per character. Defect
+  TEXT-HELPERS-SPLIT-WHOLE-TEXT closed.
+- `Math.numberFormat` with millions of decimal places no longer exhausts PHP's memory on the PHP leg. Defect
+  NUMBER-FORMAT-DIGITS-ARRAY closed.
 - A green task whose stack cannot be mapped (an address-space limit such as `ulimit -v`) ends the program with the
   runtime error `cannot start a task: out of memory` on both engines, where `phg` panicked. How large a task's
   stack should be under such a limit is PENDING as DEC-776. Defect TASK-STACK-MAP-PANIC closed.

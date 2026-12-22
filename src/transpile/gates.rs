@@ -136,8 +136,8 @@ pub(in crate::transpile) struct HelperGates {
     /// float grammar (strict / permissive, rejecting inf/nan) then casts, mirroring the Rust kernel.
     pub(in crate::transpile) uses_text_parse_float: bool,
     /// Set when `Core.String.chunk` is emitted — defines `__phorj_str_chunk`, which splits by CODE
-    /// POINTS (not PHP str_split's bytes — no broken multibyte) via `preg_split('//u')` + `array_chunk`
-    /// (the latter throws `ValueError` on n<1, matching the Rust native's fault), then `implode`s each.
+    /// POINTS (not PHP str_split's bytes — no broken multibyte), one 64 KB block at a time
+    /// (`text_split_php.rs`); `array_chunk` throws the `ValueError` on n<1, matching the Rust native's fault.
     pub(in crate::transpile) uses_text_chunk: bool,
     /// Set when a `decimal` `+`/`-`/`*` (or `Decimal.of`) is emitted — each defines its BCMath
     /// `__phorj_dec_*` helper once per file (M-NUM S1). The helpers derive operand scales at runtime,

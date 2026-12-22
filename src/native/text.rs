@@ -94,7 +94,7 @@ pub(super) fn text_characters(args: &[Value], _: &mut String) -> Result<Value, S
 /// `str_split`'s bytes: byte chunks would split multibyte mid-code-point into broken strings, which a
 /// valid-UTF-8 `PhStr` cannot even hold. `n < 1` FAULTS on both backends (charter §3, mirrors
 /// `List.chunk` / PHP `array_chunk`); empty string → empty list (PHP 8.5 `str_split("")`). Erases to
-/// the gated `__phorj_str_chunk` (`preg_split('//u')` + `array_chunk` + `implode`).
+/// the gated `__phorj_str_chunk` (`src/transpile/text_split_php.rs`: one 64 KB block at a time).
 pub(super) fn text_chunk(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(s), Value::Int(n)] => {

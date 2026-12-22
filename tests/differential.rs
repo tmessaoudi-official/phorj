@@ -1333,8 +1333,8 @@ import Core.String;
 
 /// Wave-B (DEC-303): `String.chunk` — split into pieces of N CODE POINTS (the string twin of
 /// `List.chunk`), NOT PHP `str_split`'s bytes (a valid-UTF-8 `PhStr` cannot hold a mid-code-point
-/// byte chunk). Byte-identical interp ≡ VM≡php via the gated `__phorj_str_chunk` (`preg_split('//u')` +
-/// `array_chunk` + `implode`); covers ASCII, a multibyte code point kept intact, empty→[], and n>len.
+/// byte chunk). Byte-identical interp ≡ VM≡php via the gated `__phorj_str_chunk` (one 64 KB
+/// block at a time); covers ASCII, a multibyte code point kept intact, empty→[], and n>len.
 #[test]
 fn string_chunk_codepoint_is_byte_identical() {
     agree_out_php(
@@ -11481,6 +11481,187 @@ function main(): void {
 "#,
         "[a][é][€][𝄞][b]\nxñ x1 éñ é1 \n0\n4500000 1500000\n",
         "string_for_in_codepoints",
+    );
+}
+
+/// TEXT-HELPERS-SPLIT-WHOLE-TEXT: `String.reverse` answers on a few million codepoints within PHP's 128 MB
+/// memory limit, as the native legs do (the PHP twin split the whole text into one array entry per
+/// codepoint). `t` puts a 3-byte codepoint and `u` a 4-byte one across the twin's 64 KB block edge.
+#[test]
+fn reverse_answers_on_long_text_within_php_memory() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string big = String.repeat("é", 4000000);
+    string t = "{String.repeat("a", 65535)}€𝄞{String.repeat("b", 70000)}é";
+    string u = "{String.repeat("a", 65534)}𝄞{String.repeat("b", 70000)}é";
+    string r = String.reverse("{big}x");
+    Output.printLine("{String.length(r)} {String.substring(r, 0, 2)} {String.reverse(t) == "é{String.repeat("b", 70000)}𝄞€{String.repeat("a", 65535)}"} {String.reverse(u) == "é{String.repeat("b", 70000)}𝄞{String.repeat("a", 65534)}"}");
+}
+"#,
+        "4000001 xé true true\n",
+        "reverse_long_text",
+    );
+}
+
+/// TEXT-HELPERS-SPLIT-WHOLE-TEXT: `String.chunk` answers on a few million codepoints within PHP's memory
+/// limit, and a chunk carried across the twin's 64 KB block edge keeps its codepoints whole.
+#[test]
+fn chunk_answers_on_long_text_within_php_memory() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.String;
+import Core.List;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string big = String.repeat("é", 4000000);
+    string t = "{String.repeat("a", 65535)}€𝄞{String.repeat("b", 70000)}é";
+    string u = "{String.repeat("a", 65534)}𝄞{String.repeat("b", 70000)}é";
+    List<string> cs = String.chunk(big, 1000);
+    List<string> tc = String.chunk(t, 65536);
+    List<string> uc = String.chunk(u, 65535);
+    Output.printLine("{List.length(cs)} {String.length(cs[3999])} {List.length(tc)} {String.substring(tc[0], 65534, 5)} {String.substring(tc[1], 0, 3)} {String.length(tc[2])} {List.length(uc)} {String.substring(uc[1], 0, 2)}");
+}
+"#,
+        "4000 1000 3 a€ 𝄞bb 4466 3 bb\n",
+        "chunk_long_text",
+    );
+}
+
+/// TEXT-HELPERS-SPLIT-WHOLE-TEXT: `String.wordWrap` answers on a few million codepoints within PHP's memory
+/// limit; the digests pin where every break lands, a multi-codepoint break included.
+#[test]
+fn word_wrap_answers_on_long_text_within_php_memory() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.String;
+import Core.List;
+import Core.Bytes;
+import Core.Hash;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string big = String.repeat("é", 4000000);
+    string t = "{String.repeat("a", 65535)}€𝄞{String.repeat("b", 70000)}é";
+    string u = "{String.repeat("a", 65534)}𝄞{String.repeat("b", 70000)}é";
+    string w = String.wordWrap(big, 1000, "\n", true);
+    string ws = String.wordWrap(String.repeat("ééé €", 1000000), 7, "¶", false);
+    string wu = String.wordWrap("{u} {t}", 65535, "€𝄞", true);
+    Output.printLine("{String.length(w)} {Hash.sha256(Bytes.fromString(w))}");
+    Output.printLine("{String.length(ws)} {Hash.sha256(Bytes.fromString(ws))}");
+    Output.printLine("{String.length(wu)} {Hash.sha256(Bytes.fromString(wu))}");
+}
+"#,
+        "4003999 731e5f5608853cded03c9631f5bd3a3a41cd7a473620ec5c6443e9137d35a42f\n5000000 a40d4583ff34b21780a078ee3c2daebd186790360cccc89380ff3f6a311b1724\n271082 f55b3ec3e39fe209a53d4bc885243641a58e4f8c78d88beb28bccb7609dd3f78\n",
+        "word_wrap_long_text",
+    );
+}
+
+/// The streaming `reverse` / `chunk` / `wordWrap` twins answer every edge exactly as the split-based ones did
+/// (the digest pins the wrap grid: widths below 1, breaks of one to three codepoints, a break already in the
+/// text or cut short at its end, runs of spaces, leading and trailing spaces, `cut` on and off). Recorded
+/// from the old helpers on PHP 8.6 and 8.5, where all legs agreed.
+#[test]
+fn text_helpers_answer_their_edges_as_before() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.String;
+import Core.List;
+import Core.Bytes;
+import Core.Hash;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    mutable string all = "";
+    List<string> ss = ["", "a", "ab", "aé€𝄞b", "𝄞", "hello world", "é é  é€ € 𝄞𝄞𝄞 x"];
+    for (string s in ss) {
+        mutable string o = "[{String.reverse(s)}]";
+        for (int n in [1, 2, 3, 5, 100]) { o = "{o} {String.join(String.chunk(s, n), "|")}"; }
+        all = "{all}{o}\n";
+        Output.printLine(o);
+    }
+    List<string> ws = ["", "a", "The quick brown fox", "ééé ééé éééé", "aaaaaaaaaa", "a  b   c", " lead and trail ", "x¶y¶¶z long¶word", "€€€€€ 𝄞𝄞 é", "aaa <b", "a<bx<br>y <b<br", "€𝄞€ x€𝄞"];
+    List<string> brks = ["\n", "¶", "<br>", "€𝄞"];
+    for (string s in ws) {
+        for (int w in [-3, 0, 1, 2, 3, 5, 100]) {
+            mutable string o = "{w}:";
+            for (string b in brks) {
+                o = "{o} [{String.wordWrap(s, w, b, false)}] [{String.wordWrap(s, w, b, true)}]";
+            }
+            all = "{all}{o}\n";
+        }
+    }
+    Output.printLine(Hash.sha256(Bytes.fromString(all)));
+    Output.printLine("[{String.wordWrap("abc", 2, "", true)}] [{String.wordWrap("ab¶cd", 1, "¶", false)}] [{String.wordWrap("ab", 5, "abcdef", true)}]");
+}
+"#,
+        "[]     \n[a] a a a a a\n[ba] a|b ab ab ab ab\n[b𝄞€éa] a|é|€|𝄞|b aé|€𝄞|b aé€|𝄞b aé€𝄞b aé€𝄞b\n[𝄞] 𝄞 𝄞 𝄞 𝄞 𝄞\n[dlrow olleh] h|e|l|l|o| |w|o|r|l|d he|ll|o |wo|rl|d hel|lo |wor|ld hello| worl|d hello world\n[x 𝄞𝄞𝄞 € €é  é é] é| |é| | |é|€| |€| |𝄞|𝄞|𝄞| |x é |é | é|€ |€ |𝄞𝄞|𝄞 |x é é|  é|€ €| 𝄞𝄞|𝄞 x é é  |é€ € |𝄞𝄞𝄞 x é é  é€ € 𝄞𝄞𝄞 x\nd745538abeba94cebc9f47e828f2a2422ce504ac4d96707a24bb1ecc6bf43f7b\n[abc] [ab¶cd] [ab]\n",
+        "text_helpers_edges",
+    );
+}
+
+/// NUMBER-FORMAT-DIGITS-ARRAY: `Math.numberFormat` with millions of decimals answers within PHP's 128 MB
+/// memory limit, as the native legs do (the PHP twin padded the fraction one array entry per digit).
+#[test]
+fn number_format_pads_millions_of_digits_within_php_memory() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.String;
+import Core.Math;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string a = Math.numberFormat(1.5, 8000000);
+    string b = Math.numberFormat(-1234567.89, 9000000);
+    string c = Math.numberFormat(0.0, 8000000);
+    Output.printLine("{String.length(a)} {String.substring(a, 0, 4)} {String.substring(a, -2, 2)}");
+    Output.printLine("{String.length(b)} {String.substring(b, 0, 14)} {String.substring(b, -2, 2)}");
+    Output.printLine("{String.length(c)} {String.substring(c, 0, 3)}");
+}
+"#,
+        "8000002 1.50 00\n9000011 -1,234,567.890 00\n8000002 0.0\n",
+        "number_format_many_digits",
+    );
+}
+
+/// `Math.numberFormat` rounds, groups and pads exactly as before the padding change: negative and zero
+/// decimals, a carry into the integer part, a negative zero after rounding, a long float string. Recorded
+/// from the old helper on PHP 8.6 and 8.5, where all legs agreed.
+#[test]
+fn number_format_answers_its_edges_as_before() {
+    agree_out_php(
+        r#"package Main;
+import Core.Output;
+import Core.Math;
+import Core.List;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    List<float> vs = [0.0, -0.0, 0.5, 1.5, -1.5, 0.125, 2.5, 9.995, 999999.9999, -0.0004, 1.0e21, 1.0e-7, 123456789.987654321, -999.5, 0.05];
+    for (float v in vs) {
+        mutable string o = "";
+        for (int d in [-2, 0, 1, 2, 3, 10, 25]) { o = "{o} {Math.numberFormat(v, d)}"; }
+        Output.printLine(o);
+    }
+}
+"#,
+        " 0 0 0.0 0.00 0.000 0.0000000000 0.0000000000000000000000000\n 0 0 0.0 0.00 0.000 0.0000000000 0.0000000000000000000000000\n 1 1 0.5 0.50 0.500 0.5000000000 0.5000000000000000000000000\n 2 2 1.5 1.50 1.500 1.5000000000 1.5000000000000000000000000\n -2 -2 -1.5 -1.50 -1.500 -1.5000000000 -1.5000000000000000000000000\n 0 0 0.1 0.13 0.125 0.1250000000 0.1250000000000000000000000\n 3 3 2.5 2.50 2.500 2.5000000000 2.5000000000000000000000000\n 10 10 10.0 10.00 9.995 9.9950000000 9.9950000000000000000000000\n 1,000,000 1,000,000 1,000,000.0 1,000,000.00 1,000,000.000 999,999.9999000000 999,999.9999000000000000000000000\n 0 0 0.0 0.00 0.000 -0.0004000000 -0.0004000000000000000000000\n 1,000,000,000,000,000,000,000 1,000,000,000,000,000,000,000 1,000,000,000,000,000,000,000.0 1,000,000,000,000,000,000,000.00 1,000,000,000,000,000,000,000.000 1,000,000,000,000,000,000,000.0000000000 1,000,000,000,000,000,000,000.0000000000000000000000000\n 0 0 0.0 0.00 0.000 0.0000001000 0.0000001000000000000000000\n 123,456,790 123,456,790 123,456,790.0 123,456,789.99 123,456,789.988 123,456,789.9876543300 123,456,789.9876543300000000000000000\n -1,000 -1,000 -999.5 -999.50 -999.500 -999.5000000000 -999.5000000000000000000000000\n 0 0 0.1 0.05 0.050 0.0500000000 0.0500000000000000000000000\n",
+        "number_format_edges",
     );
 }
 

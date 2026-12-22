@@ -59,6 +59,7 @@ pub mod split;
 mod state;
 mod stmt;
 mod synth_ctor;
+mod text_split_php;
 mod time_zone_php;
 mod trait_clauses;
 mod types;
