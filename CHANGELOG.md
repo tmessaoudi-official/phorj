@@ -52,6 +52,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A fault is no longer caught by `catch (Error e)` in the transpiled PHP: every fault twin throws `\Error`
   (`\ArithmeticError` for an overflow), as the VM and the tree-walker never let a `catch` see a fault. Defect
   FAULTS-CATCHABLE-ON-PHP closed.
+- A throwable class that gets `getMessage` (or another method PHP's `Exception` makes `final`) from a trait, or
+  through `rename … as getMessage`, is refused at check (`E-FINAL-PARENT-METHOD`), as an own one already was: its
+  PHP file died at load. Defect FINAL-EXCEPTION-METHOD-VIA-TRAIT closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.

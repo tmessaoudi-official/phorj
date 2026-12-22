@@ -123,7 +123,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              getMessage  getCode  getFile  getLine  getTrace  getPrevious  getTraceAsString\n\n\
              Defining one of them used to type-check clean and run fine on both Rust backends, then die on\n\
              the PHP leg with `Fatal error: Cannot override final method Exception::getMessage()` — the\n\
-             byte-identity spine broken at RUNTIME, on one leg only. It is now refused here instead.\n\n\
+             byte-identity spine broken at RUNTIME, on one leg only. It is now refused here instead, whether\n\
+             the method is the class's own, comes from a `use`d trait (an `exclude` does not help: PHP's\n\
+             `use` still imports it), or is bound by `rename T.m as getMessage`.\n\n\
              Fix it by renaming yours (`getMessageText`, `describe`, …), or by exposing the value as a\n\
              field — a throwable's message is already carried by its constructor, so `getMessage` is\n\
              usually re-inventing what you already have.\n\n\

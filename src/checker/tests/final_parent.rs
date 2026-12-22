@@ -113,3 +113,59 @@ fn a_foreign_declare_class_may_declare_a_final_method() {
         final_errs(src)
     );
 }
+
+#[test]
+fn a_final_exception_method_composed_from_a_trait_is_rejected() {
+    // The method arrives through `use`, not as the class's own member: PHP still refuses the class
+    // (`Cannot override final method Exception::getMessage()`), so the check must see composed members.
+    let src = "trait Msg { function getMessage(): string { return \"t\"; } } \
+               class CustomError implements Error { use Msg; } \
+               function main() -> void { }";
+    assert!(
+        !final_errs(src).is_empty(),
+        "a trait-composed `getMessage` must be rejected: {:?}",
+        errors_of(src)
+    );
+}
+
+#[test]
+fn a_trait_method_renamed_to_a_final_exception_method_is_rejected() {
+    // `rename P.m as getMessage` binds a trait method under the final name on the PHP leg.
+    let src = "trait Msg { function text(): string { return \"m\"; } } \
+               trait Other { function text(): string { return \"o\"; } } \
+               class CustomError implements Error { use Msg; use Other; use Other.text; \
+               rename Msg.text as getMessage; } \
+               function main() -> void { }";
+    assert!(
+        !final_errs(src).is_empty(),
+        "a rename onto `getMessage` must be rejected: {:?}",
+        errors_of(src)
+    );
+}
+
+#[test]
+fn a_trait_without_a_final_name_is_still_allowed() {
+    let src = "trait Msg { function describe(): string { return \"t\"; } } \
+               class CustomError implements Error { use Msg; } \
+               function main() -> void { }";
+    assert!(
+        final_errs(src).is_empty(),
+        "an ordinary trait method must stay legal: {:?}",
+        final_errs(src)
+    );
+}
+
+#[test]
+fn excluding_the_trait_method_does_not_lift_the_rejection() {
+    // PHP's `use Msg` imports every method of `Msg`; `exclude` lowers to `insteadof`, which cannot remove
+    // the last source. The PHP file stays fatal, so the check must not trust the exclusion.
+    let src = "trait Msg { function getMessage(): string { return \"m\"; } \
+               function text(): string { return \"t\"; } } \
+               class CustomError implements Error { use Msg; exclude Msg.getMessage; } \
+               function main() -> void { }";
+    assert!(
+        !final_errs(src).is_empty(),
+        "an excluded trait `getMessage` still reaches PHP: {:?}",
+        errors_of(src)
+    );
+}

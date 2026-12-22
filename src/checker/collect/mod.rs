@@ -11,6 +11,7 @@ mod consts;
 mod entry;
 mod enums;
 mod erase;
+mod final_parent;
 mod functions;
 mod inherit;
 mod interfaces;
