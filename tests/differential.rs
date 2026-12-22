@@ -15930,3 +15930,15 @@ fn a_main_class_is_named_bare_in_a_multi_package_project() {
         "reflect_main_ns",
     );
 }
+
+/// EMPTY-VALUE-OBSERVED-AS-NULL-ON-PHP (`is null` half): an `empty` value is PHP `null`, so a bare
+/// `is_null` told the legs apart. A test whose operand's static type holds `empty` and cannot hold
+/// `null` is `false` on every leg, and the operand is still evaluated once.
+#[test]
+fn an_empty_value_is_not_null_on_any_leg() {
+    agree_out_php(
+        "import Core.Output;\nfunction side(): empty { Output.printLine(\"side\"); }\nfunction pick(bool b): empty | int { if (b) { return 3; } return side(); }\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    empty e = side();\n    Output.printLine(\"{e is null}\");\n    Output.printLine(\"{side() is null}\");\n    Output.printLine(\"{pick(false) is null} {pick(true) is null}\");\n    int? o = null;\n    Output.printLine(\"{o is null}\");\n}\n",
+        "side\nfalse\nside\nfalse\nside\nfalse false\ntrue\n",
+        "empty_is_null",
+    );
+}

@@ -62,6 +62,23 @@ pub(super) fn rexpr(e: Expr, u: &Map) -> Expr {
             rhs: Box::new(rexpr(*rhs, u)),
             span,
         },
+        // An `x is null` the checker proved `false` (its operand holds `empty`, never `null`): rebuilt
+        // as `(x is null) && false`, the operand evaluated once, `false` on every leg
+        // (checker/expr/empty_null.rs). The rebuilt test keeps its span but is not re-walked here.
+        Expr::InstanceOf {
+            value,
+            type_name,
+            span,
+        } if u.contains_key(&span.start) => Expr::Binary {
+            op: crate::ast::BinaryOp::And,
+            lhs: Box::new(Expr::InstanceOf {
+                value: Box::new(rexpr(*value, u)),
+                type_name,
+                span,
+            }),
+            rhs: Box::new(Expr::Bool(false, span)),
+            span,
+        },
         Expr::InstanceOf {
             value,
             type_name,

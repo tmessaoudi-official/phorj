@@ -220,6 +220,7 @@ impl Checker {
         // and it accepts any left operand (a primitive value flows in), so it returns before the
         // class-operand check below.
         if let Some(prim) = prim_pat_ty(type_name) {
+            self.record_empty_null_test(&v, &prim, span);
             // Byte-identity guard (mirrors `match`'s E-MATCH-ERASED-AMBIG): a `string` test over a
             // union (or optional-union) that also holds a PHP-string-erased sibling (decimal/bytes/
             // html/attr) can't be told apart by the transpiled `is_string()`.
