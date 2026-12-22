@@ -37,8 +37,8 @@ pub(in crate::jit) struct UbJsonRet {
 
 /// `Json.parse(doc)` — validate + parse `doc` (an untagged/slot/acc str handle) and return the
 /// ROOT node as a `(payload, tag)` pair (one level eager, container children stay lazy — the
-/// `deepjson` win). Malformed input → phorj null (tag 7), matching the VM's `Json.parse` contract
-/// (`Ok(Value::Null)`), so `if (var j = parse(x))` fails closed. `free != 0` (compile-time OWNED
+/// `deepjson` win). Malformed input → tag 7, "no node": the emit arm that lands must turn it into the
+/// `Result.Failure` the language gives (DEC-503) by redoing the call on the VM. `free != 0` (compile-time OWNED
 /// arg, e.g. `Json.parse(a + b)`) releases the arg handle — but only AFTER the bytes are copied
 /// out (a free-before-copy on a boxed owned input would be a use-after-free).
 #[cfg(feature = "json")]
@@ -67,18 +67,8 @@ pub(in crate::jit) extern "C" fn rt_u_json_parse(ctx: *mut UbCtx, s: i64, free: 
     if free != 0 {
         ctx.release(s); // bytes already copied — safe to release the (owned) arg now
     }
-    let mut scratch = String::new();
-    let parsed = match crate::ext::json::json_parse_str(&doc, &mut scratch) {
-        // Valid → JsonLazy root; malformed → Value::Null (the parse contract).
-        Ok(v) => v,
-        // Unreachable for a `[Str]` arg, but fail closed rather than trust it.
-        Err(_) => {
-            return UbJsonRet {
-                payload: 0,
-                tag: -1,
-            }
-        }
-    };
+    // Valid → JsonLazy root; malformed → the absent tag.
+    let parsed = crate::ext::json::json_parse_str(&doc).unwrap_or(Value::Null);
     // Force ONE level (root variant + its immediate payload); container children stay lazy.
     encode_json_value(ctx, crate::ext::json::materialize_if_lazy(parsed))
 }

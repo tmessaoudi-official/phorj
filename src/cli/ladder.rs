@@ -113,5 +113,5 @@ pub(super) fn reject_native_only_transpile(prog: &Program) -> Result<(), String>
             }
         }
     }
-    Ok(())
+    crate::checker::enforce_injected::concurrency_use(prog).map_or(Ok(()), Err)
 }

@@ -21,6 +21,7 @@ pub use state::reset as reset_channels;
 use super::{NativeEval, NativeFn};
 use crate::types::Ty;
 use crate::value::{ClassLayout, Instance, Value};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 fn ty_class(name: &str) -> Ty {
@@ -92,11 +93,18 @@ fn log_configure(args: &[Value], _out: &mut String) -> Result<Value, String> {
         return Err("Log.configure: LogConfig.channels missing".into());
     };
     let mut extracted: state::ChannelTable = Vec::new();
+    let mut names = HashSet::new();
     for ch in channels.iter() {
         let Value::Instance(cc) = ch else {
             return Err("Log.configure: channels must hold ChannelConfig values".into());
         };
         let name = field_str(cc, "name")?;
+        // One of the two would be dropped in silence (DEC-785); the PHP twin says the same.
+        if !names.insert(name.clone()) {
+            return Err(format!(
+                "Log.configure: channel `{name}` is configured twice"
+            ));
+        }
         let Some(Value::List(handlers)) = cc.get_field("handlers") else {
             return Err("Log.configure: ChannelConfig.handlers missing".into());
         };

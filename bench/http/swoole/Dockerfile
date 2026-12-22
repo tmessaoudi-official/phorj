@@ -1,8 +1,8 @@
-# The Swoole bench server (php/worker-swoole.php). Swoole's newest release, 6.3.1, caps PHP at 8.5.99
-# (pecl.php.net deps.6.3.1.txt), so this server runs on 8.5, the transpile floor, and the others on 8.6.
+# The Swoole bench server (php/worker-swoole.php). Swoole's newest release, 6.3.2, caps PHP at 8.5.99
+# (pecl.php.net deps.6.3.2.txt; an `#error` in its headers too), so this server runs on 8.5, the transpile floor, and the others on 8.6.
 FROM php:8.5-cli-trixie
-ARG SWOOLE_VERSION=6.3.1
-ARG SWOOLE_SHA256=f0eec2603bb1a4225e3077f2e19eed70fc9b1ab11f595946553214ec917f4411
+ARG SWOOLE_VERSION=6.3.2
+ARG SWOOLE_SHA256=c30c02e4b80047fe7b9f034672499e76239936b6ae068e648e2e90ba97ddda50
 # The tarball is fetched with curl and checked against its hash, then pecl builds the local file: pecl's own
 # downloader is refused by a proxy that requires HTTP/1.1 (426 Upgrade Required, a claude.ai cloud session).
 # Such a proxy hands its CA bundle in as an optional secret; on the PC the secret is empty and the image's own

@@ -4,6 +4,8 @@
 //! the twin, never that the twin is "wrong".
 
 use super::kernel::*;
+use super::kernel_norm::recompose;
+use super::withers::{with_host, with_path, with_port, with_scheme, with_user_info};
 
 fn p(s: &str) -> Parts {
     parse(s).unwrap_or_else(|e| panic!("must parse: {s} ({e:?})"))
@@ -315,4 +317,66 @@ fn component_validators_gate_wither_input() {
     assert!(!valid_path("a:b/c", false, false));
     assert!(valid_path("a:b/c", false, true));
     assert!(valid_query_or_fragment("a?b/c=1&x") && !valid_query_or_fragment("a b"));
+}
+
+/// A text built from a URI without a host never reads back as one with a host, and a text without a
+/// scheme never reads back with one: the dot segment of RFC 3986 §5.3 stands in front of the path.
+#[test]
+fn a_path_never_becomes_an_authority_or_a_scheme() {
+    for (text, normal) in [
+        ("/a/..//h/x", "/.//h/x"),
+        ("s:/a/..//h/x", "s:/.//h/x"),
+        ("/.//h/x", "/.//h/x"),
+        ("x/../a:b", "./a:b"),
+        ("./a:b", "./a:b"),
+    ] {
+        assert_eq!(tos(text), normal, "{text}");
+        let back = p(&tos(text));
+        assert_eq!((back.host, back.scheme), (None, p(text).scheme), "{text}");
+    }
+    let raw = |r: Result<Parts, String>| recompose_raw(&r.unwrap());
+    assert_eq!(raw(with_path(p("s:/a"), "//h/x")), "s:/.//h/x");
+    assert_eq!(raw(with_path(p("a"), "b:c")), "./b:c");
+    assert_eq!(raw(with_host(p("s://k//h/x"), None)), "s:/.//h/x");
+    assert_eq!(raw(with_scheme(p("s:a:b/c"), None)), "./a:b/c");
+    assert_eq!(raw(with_host(p("a"), Some("h"))), "//h/a");
+    assert_eq!(raw(with_host(p("s:/"), Some("h"))), "s://h");
+    for (reference, want) in [
+        ("..//h/x", "s:/.//h/x"),
+        ("/..//h/x", "s:/.//h/x"),
+        ("..", "s:/./"),
+    ] {
+        assert_eq!(recompose_raw(&resolve(&p("s:/a/b"), &p(reference))), want);
+    }
+}
+
+/// Userinfo and port need a host, and a host that has either cannot go: PHP's words.
+#[test]
+fn authority_parts_need_a_host() {
+    for (got, want) in [
+        (
+            with_port(p("s:a"), Some(8)),
+            "Cannot set a port without having a host",
+        ),
+        (
+            with_user_info(p("/a"), Some("u")),
+            "Cannot set a userinfo without having a host",
+        ),
+        (
+            with_host(p("//u@h"), None),
+            "Cannot remove the host from a URI that has a userinfo",
+        ),
+        (
+            with_host(p("//h:8"), None),
+            "Cannot remove the host from a URI that has a port",
+        ),
+        (
+            with_port(p("//h"), Some(-1)),
+            "The specified port is malformed",
+        ),
+        (with_path(p("//h"), "a"), "The specified path is malformed"),
+    ] {
+        assert_eq!(got, Err(want.to_string()));
+    }
+    assert_eq!(with_port(p("s:a"), None), Ok(p("s:a")));
 }

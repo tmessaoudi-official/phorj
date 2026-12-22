@@ -14,7 +14,7 @@
 //!     deviation);
 //!   * ParamBag keys (query/form/cookies) are case-SENSITIVE; ONLY HeaderBag lowercases (D8d);
 //!     cookie pairs split on the FIRST `=`; values verbatim;
-//!   * `body.json()` memoizes via `private mutable` fields (observationally immutable) and calls
+//!   * `body.json()` memoizes via a `mutable` field (observationally immutable) and calls
 //!     ONLY the always-registered `Core.Native.Http.jsonParse` (feature story: flag-naming fault
 //!     on a no-`json` build — the `Json` TYPE below is always injected via `import Core.Json`);
 //!   * route params live in the mutable `attributes` bag (PSR-7 convention, §7 P3 — the ONE
@@ -22,6 +22,7 @@
 pub(crate) const REQUEST_PRELUDE: &str = r#"
 import Core.Native.Http as NativeHttp;
 import Core.Json;
+import Core.Result;
 import Core.Map;
 class ParamBag {
   constructor(private Map<string, List<string>> data) {}
@@ -99,18 +100,16 @@ class FileBag {
 }
 class RequestBody {
   constructor(private bytes inline, private int spillHandle) {}
-  mutable Json? cachedJson = null;
-  mutable bool jsonParsed = false;
+  mutable Result<Json, JsonError>? cachedJson = null;
   function bytes(): bytes {
     return if (this.spillHandle >= 0) { NativeHttp.readSpill(this.spillHandle) } else { this.inline };
   }
   function text(): string { return Bytes.toString(this.bytes()) ?? ""; }
-  function json(): Json? {
-    if (!this.jsonParsed) {
-      this.cachedJson = NativeHttp.jsonParse(this.bytes());
-      this.jsonParsed = true;
-    }
-    return this.cachedJson;
+  function json(): Result<Json, JsonError> {
+    if (var done = this.cachedJson) { return done; }
+    Result<Json, JsonError> parsedJson = NativeHttp.jsonParse(this.bytes());
+    this.cachedJson = parsedJson;
+    return parsedJson;
   }
 }
 class Request {

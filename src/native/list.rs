@@ -1,6 +1,6 @@
 use super::list_order::fold_cmp;
 use super::*;
-use crate::value::{HKey, Value};
+use crate::value::{alloc, HKey, Value};
 use std::cmp::Ordering;
 
 pub(super) fn list_reverse(args: &[Value], _: &mut String) -> Result<Value, String> {
@@ -84,10 +84,10 @@ pub(super) fn list_fill(args: &[Value], _: &mut String) -> Result<Value, String>
             if *n < 0 {
                 return Err("List.fill count must be >= 0".into());
             }
-            Ok(Value::List(std::rc::Rc::new(vec![
-                value.clone();
-                *n as usize
-            ])))
+            Ok(Value::List(std::rc::Rc::new(alloc::filled(
+                value,
+                *n as usize,
+            )?)))
         }
         _ => Err("List.fill expects (T, int)".into()),
     }
@@ -201,8 +201,8 @@ pub(super) fn list_last_index_of(args: &[Value], _: &mut String) -> Result<Value
 pub(super) fn list_concat(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::List(a), Value::List(b)] => {
-            let mut out = (**a).clone();
-            out.extend(b.iter().cloned());
+            let mut out = alloc::vec(a.len() + b.len())?;
+            out.extend(a.iter().chain(b.iter()).cloned());
             Ok(Value::List(std::rc::Rc::new(out)))
         }
         _ => Err("List.concat expects (List<T>, List<T>)".into()),
@@ -366,6 +366,7 @@ pub(super) fn list_flatten(args: &[Value], _: &mut String) -> Result<Value, Stri
             let mut out = Vec::new();
             for x in xs.iter() {
                 if let Value::List(inner) = x {
+                    alloc::reserve(&mut out, inner.len())?;
                     out.extend(inner.iter().cloned());
                 }
             }
@@ -385,7 +386,10 @@ pub(super) fn list_flat_map(args: &[Value], call: &mut ClosureInvoker) -> Result
             let mut out = Vec::new();
             for x in xs.iter() {
                 match call(f, std::slice::from_ref(x))? {
-                    Value::List(inner) => out.extend(inner.iter().cloned()),
+                    Value::List(inner) => {
+                        alloc::reserve(&mut out, inner.len())?;
+                        out.extend(inner.iter().cloned());
+                    }
                     other => {
                         return Err(format!(
                             "List.flatMap mapper must return List, got {}",

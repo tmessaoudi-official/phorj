@@ -263,7 +263,7 @@ impl Parser {
     /// bare `spawn` followed by `;`, `.`, `(`, `=`, or an operator stays an ordinary identifier (so the
     /// same word is usable as a value/field/parameter name), per [[contextual-var-and-reserved-names]].
     fn at_spawn(&self) -> bool {
-        self.at_kw("spawn") && matches!(self.peek2(), TokenKind::Ident(_))
+        self.at_kw("spawn") && matches!(self.peek2(), TokenKind::Ident(_) | TokenKind::This)
     }
 
     /// Consume the contextual keyword `kw` (its presence already established by the caller) or error.

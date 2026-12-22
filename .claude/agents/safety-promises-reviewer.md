@@ -108,8 +108,8 @@ Every bad input is a clean fault, never a panic. Grep the diff for `unwrap()`, `
 These are narrow but real, and each has a defence that a diff can quietly remove:
 
 - **HTTP response splitting** — DEC-363 guards response headers against CRLF/NUL. Any new header path
-  must go through it. Grep for a header written without the guard. Known, so do not
-  re-report it as new: DEC-568 (ruled 2026-12-21, not built yet) names three raw header lines the guard still lets through.
+  must go through it. Grep for a header written without the guard. `serialize()`
+  also refuses a leading blank, a line with no `:` and a second body length (DEC-568, built 2026-12-22).
 - **SQL** — `Core.DatabaseModule` is prepared-statement-based. A new query path that interpolates a
   value into SQL text is a P0 injection finding.
 - **Crypto** — `argon2` for password hashing; never a hand-rolled or general-purpose hash for

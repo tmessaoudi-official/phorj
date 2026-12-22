@@ -834,8 +834,10 @@ pub(super) extern "C" fn rt_u_concat(ctx: *mut UbCtx, a: i64, b: i64, free_mask:
             };
             if bb.len() <= small.len() {
                 small[..bb.len()].copy_from_slice(bb);
-            } else {
+            } else if text_fits(bb.len()) {
                 spill = bb.to_vec();
+            } else {
+                return -1;
             }
             bb.len()
         };
@@ -855,6 +857,9 @@ pub(super) extern "C" fn rt_u_concat(ctx: *mut UbCtx, a: i64, b: i64, free_mask:
         return -1;
     };
     let total = ab.len() + bb.len();
+    if !text_fits(total) {
+        return -1;
+    }
     let res = if total <= crate::phstr::INLINE_CAP {
         let mut joined = [0u8; crate::phstr::INLINE_CAP];
         joined[..ab.len()].copy_from_slice(ab);
@@ -877,9 +882,10 @@ pub(super) extern "C" fn rt_u_concat(ctx: *mut UbCtx, a: i64, b: i64, free_mask:
         let (Ok(xs), Ok(ys)) = (std::str::from_utf8(ab), std::str::from_utf8(bb)) else {
             return -1;
         };
-        let joined = crate::phstr::PhStr::concat(&crate::phstr::PhStr::new(xs), &{
-            crate::phstr::PhStr::new(ys)
-        });
+        let (xs, ys) = (crate::phstr::PhStr::new(xs), crate::phstr::PhStr::new(ys));
+        let Ok(joined) = crate::phstr::PhStr::concat(&xs, &ys) else {
+            return -1;
+        };
         let v = Value::Str(joined);
         // Reborrow dance: `str_bytes` borrows ended above (bytes copied) — safe to mutate now.
         ctx.alloc(v)
@@ -928,6 +934,9 @@ pub(super) extern "C" fn rt_u_acc_append(ctx: *mut UbCtx, a: i64, b: i64, free_m
             return -1;
         }
         let need = ctx_ref.acc_recs[idx].len as usize + rhs_len;
+        if !text_fits(need) {
+            return -1;
+        }
         ctx_ref.acc_grow_to(idx, need);
         ctx_ref.acc_push(idx, rhs);
         a
@@ -957,39 +966,6 @@ pub(super) extern "C" fn rt_u_acc_append(ctx: *mut UbCtx, a: i64, b: i64, free_m
         ctx_ref.release(b);
     }
     res
-}
-
-/// Render an `Int` operand of a mixed `Concat` as its decimal string — exactly the VM's
-/// `as_display` for `Value::Int` (`n.to_string()`) — into a fresh arena slot. An i64 decimal is
-/// ≤ 20 bytes, so the result ALWAYS fits inline (`INLINE_CAP` = 22): one slot alloc, no heap.
-/// Registered content (real hash + canon) so a rendered key probes maps fully inline. Returns
-/// the owned slot handle, or `-1` on arena exhaustion (→ code 5, redo on VM).
-pub(super) extern "C" fn rt_u_int_to_str(ctx: *mut UbCtx, v: i64) -> i64 {
-    let ctx = unsafe { &mut *ctx };
-    // Zero-alloc decimal render — the exact bytes of the VM's `as_display` (`n.to_string()`):
-    // digits written backward into a stack buffer ("-9223372036854775808" is 20 bytes, the max).
-    let mut buf = [0u8; 20];
-    let mut pos = buf.len();
-    let neg = v < 0;
-    let mut u = v.unsigned_abs();
-    loop {
-        pos -= 1;
-        buf[pos] = b'0' + (u % 10) as u8;
-        u /= 10;
-        if u == 0 {
-            break;
-        }
-    }
-    if neg {
-        pos -= 1;
-        buf[pos] = b'-';
-    }
-    let bytes = &buf[pos..];
-    // hash 0 + canon 0 = "punt to the helper" — same marker as the INLINE concat result. A
-    // rendered int used as a map key just takes the helper probe (correct, rare); skipping
-    // the fnv1a + canon-registry probe here is the hot-path win.
-    // arena exhausted → -1 → code 5, redo on VM
-    ctx.alloc_slot_bytes(bytes, 0, 0).unwrap_or(-1)
 }
 
 /// FUSED mixed-interpolation concat (`Concat(n)`, n ≤ 6, any mix of string handles and raw
@@ -1048,6 +1024,9 @@ pub(super) extern "C" fn rt_u_concat_mix(
                 None => return -1,
             }
         };
+        if !text_fits(slen + overflow.as_ref().map_or(0, Vec::len) + piece.len()) {
+            return -1;
+        }
         match &mut overflow {
             Some(v) => v.extend_from_slice(piece),
             None if slen + piece.len() <= small.len() => {

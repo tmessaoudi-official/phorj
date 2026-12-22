@@ -70,6 +70,11 @@ pub const STEP_BUDGET: usize = 1_000_000;
 pub const STEP_BUDGET_FAULT: &str =
     "regex step budget exceeded: the pattern backtracks catastrophically on this subject";
 
+/// The largest program the backtracking engine may compile a pattern into. A group call (`\g<1>`) is
+/// expanded in place, so a dozen characters that call their own group more than once grew until the
+/// process ran out of memory and aborted. At this size the refusal costs about 80 ms and 50 MB.
+const PROGRAM_LIMIT: usize = 500_000;
+
 /// A compiled pattern on either engine.
 pub enum Compiled {
     Linear(::regex::Regex),
@@ -127,11 +132,12 @@ fn build(pattern: &str, engine: Engine) -> Result<Compiled, RegexError> {
         }
         Engine::Backtracking => fancy_regex::RegexBuilder::new(pattern)
             .backtrack_limit(STEP_BUDGET)
+            .max_prog_size(PROGRAM_LIMIT)
             .build()
             .map(Compiled::Backtracking)
             .map_err(|e| RegexError {
                 kind: RejectKind::Invalid,
-                message: format!("invalid regex: {e}"),
+                message: format!("invalid regex: {}", build_err(&e)),
             }),
     }
 }
@@ -145,6 +151,19 @@ pub fn compiled(pattern: &str, engine: Engine) -> Result<Rc<Compiled>, String> {
     let re = Rc::new(build(pattern, engine)?);
     CACHE.with(|c| c.borrow_mut().insert(key, re.clone()));
     Ok(re)
+}
+
+/// The compile error's text. The size refusal gets its own: the crate's names a builder option.
+fn build_err(e: &fancy_regex::Error) -> String {
+    match e {
+        fancy_regex::Error::CompileError(c)
+            if matches!(**c, fancy_regex::CompileError::PatternTooComplex) =>
+        {
+            "the pattern expands to too large a program; it calls its own groups too many times"
+                .to_string()
+        }
+        other => other.to_string(),
+    }
 }
 
 fn fancy_err(e: fancy_regex::Error) -> String {

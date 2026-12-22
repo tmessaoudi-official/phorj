@@ -15,7 +15,7 @@
 //!
 //! `null` (→ `Value::Null`) = malformed/oversize (the eager D8a contract — NEVER a fault, so the
 //! serve bridge 400s it); a spill-store IO failure is the sole genuine `Err` (an ambient error).
-use super::query::{decode_path, parse_query_pairs};
+use super::query::{decode_path, parse_query_pairs, FirstWins};
 use super::{pairs_to_map, parse_multipart, stash_decision};
 use crate::value::{ClassLayout, Instance, Value};
 use std::rc::Rc;
@@ -77,15 +77,6 @@ fn inline_bytes(handle: i64, bytes: &[u8]) -> Value {
     }))
 }
 
-/// Append `val` under `key` preserving FIRST-occurrence key order (D8b first-wins) — the phorj
-/// `out[key] = List.concat(Map.get(out, key) ?? [], [val])` accumulation.
-fn push_pair(out: &mut Vec<(String, Vec<String>)>, key: String, val: String) {
-    match out.iter_mut().find(|(k, _)| *k == key) {
-        Some((_, vs)) => vs.push(val),
-        None => out.push((key, vec![val])),
-    }
-}
-
 /// Read a `Value::Str` field of a hand-built `MultipartPart` (always present — parse_multipart set it).
 fn part_str(part: &Value, field: &str) -> String {
     match part {
@@ -110,23 +101,19 @@ fn part_content(part: &Value) -> Vec<u8> {
 
 /// `Request.headerPairs` — lowercased-key bag over the header lines (first-wins order, values trimmed).
 fn header_pairs(lines: &[&str]) -> Vec<(String, Vec<String>)> {
-    let mut out = Vec::new();
+    let mut out = FirstWins::default();
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
-            push_pair(
-                &mut out,
-                k.trim().to_ascii_lowercase(),
-                v.trim().to_string(),
-            );
+            out.push(k.trim().to_ascii_lowercase(), v.trim().to_string());
         }
     }
-    out
+    out.into_pairs()
 }
 
 /// `Request.cookiePairs` — every `cookie` header, pieces split on `;`, FIRST `=` only, names
 /// case-SENSITIVE, values verbatim (first-wins key order).
 fn cookie_pairs(header_map: &[(String, Vec<String>)]) -> Vec<(String, Vec<String>)> {
-    let mut out = Vec::new();
+    let mut out = FirstWins::default();
     let lines = header_map.iter().find(|(k, _)| k == "cookie");
     if let Some((_, values)) = lines {
         for line in values {
@@ -136,26 +123,26 @@ fn cookie_pairs(header_map: &[(String, Vec<String>)]) -> Vec<(String, Vec<String
                     continue;
                 }
                 match p.find('=') {
-                    Some(eq) => push_pair(&mut out, p[..eq].to_string(), p[eq + 1..].to_string()),
-                    None => push_pair(&mut out, p.to_string(), String::new()),
+                    Some(eq) => out.push(p[..eq].to_string(), p[eq + 1..].to_string()),
+                    None => out.push(p.to_string(), String::new()),
                 }
             }
         }
     }
-    out
+    out.into_pairs()
 }
 
 /// `Request.multipartFields` — non-file parts fold into the form bag (values verbatim, NOT urlencoded).
 fn multipart_fields(parts: &[Value]) -> Vec<(String, Vec<String>)> {
-    let mut out = Vec::new();
+    let mut out = FirstWins::default();
     for p in parts {
         if part_str(p, "fileName").is_empty() {
             let content = part_content(p);
             let val = std::str::from_utf8(&content).unwrap_or("").to_string();
-            push_pair(&mut out, part_str(p, "name"), val);
+            out.push(part_str(p, "name"), val);
         }
     }
-    out
+    out.into_pairs()
 }
 
 /// `Request.boundaryOf` — the `boundary=` parameter of a multipart content-type (`""` when absent).
@@ -211,7 +198,6 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
             ("inline", inline_bytes(stash, body_bytes)),
             ("spillHandle", Value::Int(stash)),
             ("cachedJson", Value::Null),
-            ("jsonParsed", Value::Bool(false)),
         ],
     );
 

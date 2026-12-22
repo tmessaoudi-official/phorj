@@ -101,7 +101,14 @@ class FileSystem {
   }
   // Recursive create (mkdir -p semantics); removeDir removes ONE EMPTY dir; removeDirAll is the
   // loud recursive delete (refuses "/", "." and "..").
-  static function createDir(string path): void throws FileSystemError {
+  // DEC-763: `mode` (as `0o700`) is the permission bits of every folder this creates, exactly and from the
+  // start, whatever the umask. A folder already there is refused when it is open wider than `mode`.
+  // Windows has only the read-only flag: `mode` at creation changes nothing there.
+  static function createDir(string path, int? mode = null): void throws FileSystemError {
+    if (var bits = mode) {
+      match (NativeFileSystem.createDirMode(path, bits)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
+      return;
+    }
     match (NativeFileSystem.createDir(path)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
   }
   static function removeDir(string path): void throws FileSystemError {
@@ -157,6 +164,9 @@ class FileSystem {
   // readers/writers. Byte-range locking and timeouts were both REJECTED by the ruling (byte-range
   // needs `fcntl`; a timeout would need a spin-sleep bandaid).
   //
+  // Under `spawn`, a task that waits for the lock lets the others run. A lock the program already holds
+  // and cannot release while it waits (nested on one file, say) is a `FileSystemError` (DEC-841).
+  //
   // The lock file is created if absent and never truncated — locking must not destroy the content
   // the lock protects.
   //
@@ -197,11 +207,12 @@ class FileSystem {
   static function writeAtomic(string path, string contents): void throws FileSystemError {
     match (NativeFileSystem.writeAtomic(path, contents)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
   }
-  static function createNew(string path, string contents): void throws FileSystemError {
-    match (NativeFileSystem.createNew(path, contents)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
+  // `mode` (DEC-763): the new file has exactly these permission bits before its first byte is written.
+  static function createNew(string path, string contents, int? mode = null): void throws FileSystemError {
+    match (NativeFileSystem.createNew(path, contents, mode)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
   }
-  static function createNewBytes(string path, bytes contents): void throws FileSystemError {
-    match (NativeFileSystem.createNewBytes(path, contents)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
+  static function createNewBytes(string path, bytes contents, int? mode = null): void throws FileSystemError {
+    match (NativeFileSystem.createNewBytes(path, contents, mode)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
   }
   static function appendDurable(string path, string contents): void throws FileSystemError {
     match (NativeFileSystem.appendDurable(path, contents)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
@@ -214,6 +225,12 @@ class FileSystem {
   }
   static function copyNew(string from, string to): void throws FileSystemError {
     match (NativeFileSystem.copyNew(from, to)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
+  }
+  // DEC-763: set the permission bits of what is at `path` (a link is followed); `linkInfo(path).mode`
+  // reads them. On Windows only the read-only flag can change: it is set when `mode` has no owner write
+  // bit (`0o200`), as PHP's `chmod` does there.
+  static function setMode(string path, int mode): void throws FileSystemError {
+    match (NativeFileSystem.setMode(path, mode)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
   }
   // G11c (DEC-744): the absolute path with every link and `.`/`..` resolved against the disk; the file
   // must exist (a missing one, or a dangling link, is FileSystemNotFoundError; a link loop a plain

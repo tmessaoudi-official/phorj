@@ -12,7 +12,7 @@ repository = "https://github.com/tmessaoudi-official/phorj"
 # Cargo floor for the `[lints]` table below (stabilised in Cargo 1.74); older Cargo silently
 # ignores `[lints]`, which would drop the warnings=deny / clippy=deny quality gate. The crate is
 # developed and verified on the toolchain pinned in `rust-toolchain.toml`.
-rust-version = "1.100.0"
+rust-version = "1.100.1"
 
 # Test/dev build-speed profile (perf, 2026-07-08). The test suite ran ~126s because EVERYTHING
 # compiled at opt-level 0: memory-hard `argon2` verify alone took ~25s, and the workspace-code
@@ -162,14 +162,14 @@ database-all = ["database", "database-postgres", "database-mysql"]
 argon2 = { version = "0.6", optional = true }
 # DEC-256 (developer-admitted 2026-07-17): UAX #29 grapheme clusters — pure data tables, zero
 # transitive deps, unicode-rs org. Graphemes ONLY; everything else Unicode is std.
-unicode-segmentation = { version = "1", optional = true }
+unicode-segmentation = { version = "1.14.0", optional = true }
 # The TLS domain, admitted 2026-07-03. Now TWO consumers: `http-client` (outbound, `ClientConfig`)
 # and `http-server-tls` (inbound `phg serve`, `ServerConfig` — DEC-331 D7, S3.5). The feature set is
 # shared and unchanged by the second consumer: rustls 0.23 compiles both roles unconditionally, so
 # the server side needed no additional feature and no additional crate (no PEM crate either — the
 # decoder is 40 lines in `src/serve/tls.rs`).
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"], optional = true }
-webpki-roots = { version = "1.0.10", optional = true }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12", "logging"], optional = true }
+webpki-roots = { version = "1.0.12", optional = true }
 # FOURTH external dependency (Amanieu d'Antras — author of hashbrown/parking_lot, in the Rust nursery;
 # stackful coroutines with miri-tested context switching). Powers green-thread task suspension (M6 W4):
 # each `spawn`ned task runs on its own stack and yields at `recv`/`join`/`yield`. std has no
@@ -184,14 +184,14 @@ corosensei = { version = "0.3", optional = true }
 # under a minimal feature set: blocking SMTP (NO tokio at the API), rustls TLS, RFC-correct MIME
 # builder, DKIM, sendmail pipe. Its `unsafe`/async internals stay inside the dependency (the
 # rusqlite/postgres criterion). Feature-gated (`mail`), non-default, non-wasm, spine-quarantined.
-lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "rustls-tls", "builder", "dkim", "sendmail-transport"], optional = true }
+lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "rustls", "ring", "webpki-roots", "builder", "dkim", "sendmail-transport"], optional = true }
 
 # EIGHTH external-dependency domain (embedded SQL, admitted 2026-07-03). Powers the `Core.DatabaseModule`
 # enhanced-PDO primitive (DEC-208) over SQLite. `bundled` compiles SQLite from vendored C source, so
 # there is no system-libsqlite3 build dependency. rusqlite's `unsafe` is the SQLite C-FFI boundary,
 # internal to the crate (like argon2/corosensei/cranelift) — phorj's own crate stays unsafe-free.
 # Native-only: no SQLite on wasm32. Feature-gated (`database`), spine-quarantined (Tier-3 fixture-tested).
-rusqlite = { version = "0.43", optional = true, features = ["bundled"] }
+rusqlite = { version = "0.44", optional = true, features = ["bundled"] }
 
 # EIGHTH domain, second driver (Postgres, DEC-208 slice I). The SYNC `postgres` crate (sfackler) speaks
 # the native Postgres wire protocol in pure Rust — NO libpq / system dependency, and with TLS left off
@@ -215,9 +215,9 @@ mysql = { version = "28.0.4", default-features = false, features = ["minimal-rus
 # VM). Feature-gated (`jit`) and non-wasm (wasm32 has no native JIT target). Its
 # finalize→transmute→fn-ptr call is phorj's first first-party `unsafe`, confined to `src/jit/` behind
 # the CI `unsafe-island` gate. See docs/specs/UNIFIED-SPEC.md#external-dependency-policy.
-cranelift = { version = "0.137", optional = true }
-cranelift-jit = { version = "0.137", optional = true }
-cranelift-module = { version = "0.137", optional = true }
+cranelift = { version = "0.139", optional = true }
+cranelift-jit = { version = "0.139", optional = true }
+cranelift-module = { version = "0.139", optional = true }
 
 # SECOND external dependency (Rust project / BurntSushi, exhaustively fuzzed). Powers `Core.Regex` —
 # a RE2-style finite-automaton engine with guaranteed linear-time matching (ReDoS-immune by
@@ -229,7 +229,7 @@ regex = { version = "1", optional = true }
 # the linear engine deliberately omits. It delegates the regular subset to `regex` and runs the rest on a
 # backtracking VM with a STEP BUDGET (`backtrack_limit`) that raises a typed fault instead of hanging,
 # so ReDoS stays opt-in and bounded. `Regex.compile` is untouched (linear, ReDoS-immune by construction).
-fancy-regex = { version = "0.20.2", optional = true }
+fancy-regex = { version = "0.22.0", optional = true }
 # SIXTEENTH external dependency (DEC-469, admitted by the developer; G8 2026-12-13). Powers
 # `HtmlDocument.parse`: the WHATWG tree-construction algorithm (error recovery, foster parenting, the
 # adoption agency, implied tags) that turns a real-world page into the tree a browser and PHP's

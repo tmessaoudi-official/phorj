@@ -4,6 +4,7 @@ import Core.Output;
 import Core.Runtime;
 import Core.String;
 import Core.Json;
+import Core.Result;
 import Core.Map;
 import Core.List;
 import Core.Runtime.Entry;
@@ -61,16 +62,14 @@ function bench(string doc, int iters): int {
     mutable int acc = 0;
     mutable int i = 0;
     while (i < iters) {
-        Json? parsed = Json.parse(doc);
-        if (var j = parsed) {
-            // A real handler reads only a handful of fields — status + the first record's name/email —
-            // and never touches the other records or the nested meta block.
-            string status = topString(j, "status");
-            Json rec0 = firstRecord(j);
-            string name = topString(rec0, "name");
-            string email = topString(rec0, "email");
-            acc = acc + String.length(status) + String.length(name) + String.length(email);
-        }
+        Json j = match (Json.parse(doc)) { Result.Success(v) => v, Result.Failure(_) => new Json.Null() };
+        // A real handler reads only a handful of fields — status + the first record's name/email —
+        // and never touches the other records or the nested meta block.
+        string status = topString(j, "status");
+        Json rec0 = firstRecord(j);
+        string name = topString(rec0, "name");
+        string email = topString(rec0, "email");
+        acc = acc + String.length(status) + String.length(name) + String.length(email);
         i = i + 1;
     }
     return acc;

@@ -108,8 +108,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              This version supports `%s`/`%d`/`%f`/`%%`, scientific `%e`/`%E`, shortest-repr `%g`/`%G`,\n\
              integer-radix `%x`/`%X`/`%o`/`%b`, and `%N$` positional args, with flags `-`/`0`/`+`, a width,\n\
              and a `.precision` on `%s` (truncate to N chars) and the float conversions `%f`/`%e`/`%E`/`%g`/`%G`\n\
-             (default 6). Precision on `%d` is deliberately unsupported (PHP silently ignores it). Still\n\
-             coming: the `%c` char conversion and precision on the radix conversions. (A dynamic runtime spec\n\
+             (default 6, at most 53: PHP prints no more digits than that). Precision on `%d` is\n\
+             deliberately unsupported (PHP silently ignores it). Still coming: the `%c` char conversion\n\
+             and precision on the radix conversions. (A dynamic runtime spec\n\
              faults at render time on an unsupported directive instead of at compile time.)\n"
         }
         "E-ENUM-BACKING-TYPE" => {
@@ -183,7 +184,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              either engine: syntax the native engines and PHP's PCRE read DIFFERENTLY, or that only one\n\
              side accepts — class-set operators and nested classes (`[a-z&&[^aeiou]]`, `[[ab]]`), POSIX\n\
              classes (`[[:alpha:]]`), `\\v`/`\\V`, `\\h`/`\\H`, `\\<` `\\>` `\\b{…}`, the inline `u`/`R` flags, and\n\
-             `\\Q…\\E` `(?#…)` `(?|…)` `(?'n'…)` `(?P=n)` `\\X` `\\N` `\\0` `\\e` `\\c` `\\O` `(?~…)`, and\n\
+             `\\Q…\\E` `(?#…)` `(?|…)` `(?'n'…)` `(?P=n)` `\\X` `\\N` `\\0` `\\e` `\\c` `\\O` `(?~…)`,\n\
+             `\\g1` `\\g{1}` (write `\\1`), `{,}` (write `*`), and\n\
              `{,n}` or spaces inside `{n,m}` (a quantifier only from PCRE2 10.43, literal text before,\n\
              so PHP's reading depends on its PCRE2 build). Rewrite these portably (an explicit class,\n\
              `\\p{…}`, `(?<n>…)`/`\\k<n>`, `{0,n}` without spaces). Both constructors compile to\n\

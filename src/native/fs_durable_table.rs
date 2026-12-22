@@ -8,6 +8,7 @@ use super::fs_durable::{
     write_atomic_with,
 };
 use super::fs_durable_copy::copy_durable_with;
+use super::fs_mode::{checked, fs_create_dir_mode, fs_set_mode};
 use super::{NativeEval, NativeFn};
 use crate::types::Ty;
 use crate::value::Value;
@@ -19,14 +20,21 @@ fn fs_write_atomic(args: &[Value], _out: &mut String) -> Result<Value, String> {
     ))
 }
 fn fs_create_new(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(text_args(args, "createNew").and_then(|(p, d)| {
-        create_new_with("createNew", p, d, &sync_folder)
-    })))
+    Ok(wrap(create_new("createNew", args)))
 }
 fn fs_create_new_bytes(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(text_args(args, "createNewBytes").and_then(
-        |(p, d)| create_new_with("createNewBytes", p, d, &sync_folder),
-    )))
+    Ok(wrap(create_new("createNewBytes", args)))
+}
+/// `(path, contents, int? mode)` (DEC-763).
+fn create_new(op: &str, args: &[Value]) -> Result<Value, String> {
+    let (rest, mode) = match args {
+        [rest @ .., Value::Null] => (rest, None),
+        [rest @ .., Value::Int(m)] => (rest, Some(*m)),
+        _ => (args, None),
+    };
+    let (p, d) = text_args(rest, op)?;
+    let mode = mode.map(|m| checked(op, p, m)).transpose()?;
+    create_new_with(op, p, d, mode, &sync_folder)
 }
 fn fs_append_durable(args: &[Value], _out: &mut String) -> Result<Value, String> {
     Ok(wrap(text_args(args, "appendDurable").and_then(|(p, d)| {
@@ -102,17 +110,31 @@ pub fn fs_durable_natives() -> Vec<NativeFn> {
         ),
         row(
             "createNew",
-            vec![Ty::String, Ty::String],
+            vec![Ty::String, Ty::String, Ty::Optional(Box::new(Ty::Int))],
             unit(),
             fs_create_new,
             |a| php_wrapped("__phorj_fs_create_new_as", &op_first("createNew", a)),
         ),
         row(
             "createNewBytes",
-            vec![Ty::String, Ty::Bytes],
+            vec![Ty::String, Ty::Bytes, Ty::Optional(Box::new(Ty::Int))],
             unit(),
             fs_create_new_bytes,
             |a| php_wrapped("__phorj_fs_create_new_as", &op_first("createNewBytes", a)),
+        ),
+        row(
+            "createDirMode",
+            vec![Ty::String, Ty::Int],
+            unit(),
+            fs_create_dir_mode,
+            |a| php_wrapped("__phorj_fs_create_dir_mode", a),
+        ),
+        row(
+            "setMode",
+            vec![Ty::String, Ty::Int],
+            unit(),
+            fs_set_mode,
+            |a| php_wrapped("__phorj_fs_set_mode", a),
         ),
         row(
             "appendDurable",

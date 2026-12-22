@@ -1,0 +1,228 @@
+//! DEC-758: `Process.runWith` throws a typed error when the child passes its time limit or its output
+//! cap, carrying what was captured before the kill, and when the program cannot be started. The program
+//! goes on afterwards, on every leg.
+//!
+//! DEC-759: `ProcessOptions.stdin` is what the child reads on its standard input.
+//!
+//! `Core.Process` is impure, so the differential quarantines its examples; these are the three-leg cases.
+
+use phorj::cli::{cmd_check, cmd_run, cmd_transpile, cmd_treewalk};
+use std::process::Command;
+
+fn php_bin() -> Option<String> {
+    let cand = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".to_string());
+    let ok = Command::new(&cand)
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok {
+        eprintln!("SKIP process errors php leg: php not found; PHORJ_REQUIRE_PHP=1 requires it");
+        assert!(
+            std::env::var("PHORJ_REQUIRE_PHP").as_deref() != Ok("1"),
+            "php required but not found"
+        );
+    }
+    ok.then_some(cand)
+}
+
+/// All three legs print `expected` and succeed.
+fn agree(src: &str, expected: &str, tag: &str) {
+    assert_eq!(cmd_treewalk(src).as_deref(), Ok(expected), "tree-walker");
+    assert_eq!(cmd_run(src).as_deref(), Ok(expected), "vm");
+    let code = cmd_transpile(src).expect("transpiles");
+    let Some(php) = php_bin() else { return };
+    let dir = std::env::temp_dir().join(format!("phorj-procerr-{}-{tag}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("prog.php");
+    std::fs::write(&file, &code).unwrap();
+    let out = Command::new(php)
+        .args(["-n", "-d", "display_errors=1", "-d", "error_reporting=-1"])
+        .arg(&file)
+        .output()
+        .expect("php runs");
+    let _ = std::fs::remove_dir_all(&dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "php: {stderr}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "php");
+}
+
+const HEAD: &str = r#"package Main;
+import Core.Output;
+import Core.List;
+import Core.Process;
+import Core.Process.ProcessOptions;
+import Core.Process.ProcessError;
+import Core.Process.ProcessTimeoutError;
+import Core.Process.ProcessOutputLimitError;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+function report(string script, ProcessOptions o): string {
+    try {
+        return "ended {Process.runWith("sh", ["-c", script], o).exitCode}";
+    } catch (ProcessTimeoutError e) {
+        return "slow [{e.stdout}] [{e.stderr}] {e.message}";
+    } catch (ProcessOutputLimitError e) {
+        return "long [{e.stdout}] [{e.stderr}] {e.message}";
+    } catch (ProcessError e) {
+        return "failed {e.message}";
+    }
+}
+"#;
+
+#[test]
+fn a_killed_child_is_a_typed_error_with_its_output() {
+    let src = format!(
+        "{HEAD}{}",
+        r#"#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine(report("echo out; echo err 1>&2; exec sleep 30", new ProcessOptions(timeout: 1)));
+    Output.printLine(report("printf warn 1>&2; sleep 0.3; printf abcdefgh; exec sleep 30", new ProcessOptions(maxOutput: 5)));
+    Output.printLine(report("exit 7", new ProcessOptions(timeout: 20)));
+    Output.printLine("the program goes on");
+}
+"#
+    );
+    agree(
+        &src,
+        "slow [out\n] [err\n] Process.runWith: `sh` exceeded its 1s timeout and was killed\n\
+         long [abcde] [warn] Process.runWith: `sh` wrote more than 5 bytes to stdout and was \
+         killed (raise `maxOutput`, or set it to 0 for no limit)\n\
+         ended 7\nthe program goes on\n",
+        "killed",
+    );
+}
+
+#[test]
+fn a_program_that_cannot_start_is_the_base_error() {
+    let src = format!(
+        "{HEAD}{}",
+        r#"#[Entry(kind: EntryKind.Cli)] function main(): void {
+    try {
+        discard Process.runWith("phorj-no-such-tool", new List<string>(), new ProcessOptions());
+    } catch (ProcessTimeoutError | ProcessOutputLimitError e) {
+        Output.printLine("wrong type");
+    } catch (ProcessError e) {
+        Output.printLine("{e.message} [{e.stdout}{e.stderr}]");
+    }
+    Output.printLine(report("true", new ProcessOptions()));
+}
+"#
+    );
+    agree(
+        &src,
+        "Process.runWith: cannot start `phorj-no-such-tool` []\nended 0\n",
+        "nostart",
+    );
+}
+
+/// The capture can stop in the middle of a character, and a child may print any bytes: `stdout` is a
+/// `string`, so what is not UTF-8 becomes U+FFFD, the same number of them on every leg.
+#[test]
+fn captured_bytes_are_text_on_every_leg() {
+    let src = format!(
+        "{HEAD}{}",
+        r#"#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine(report("printf 'ab\\303\\251\\303\\251'; exec sleep 30", new ProcessOptions(maxOutput: 5)));
+    Output.printLine(Process.run("printf", ["a\\377\\360\\237\\230x\\355\\240\\200\\360\\237\\230\\200\\342\\202"]).stdout);
+}
+"#
+    );
+    agree(
+        &src,
+        "long [ab\u{e9}\u{fffd}] [] Process.runWith: `sh` wrote more than 5 bytes to stdout and was \
+         killed (raise `maxOutput`, or set it to 0 for no limit)\n\
+         a\u{fffd}\u{fffd}x\u{fffd}\u{fffd}\u{fffd}\u{1f600}\u{fffd}\n",
+        "bytes",
+    );
+}
+
+/// A child whose own child still holds the pipe: the call ends when the pipe does, with all the text.
+#[test]
+fn output_written_after_the_child_ended_is_captured() {
+    let src = format!(
+        "{HEAD}{}",
+        r#"#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine(Process.run("sh", ["-c", "(sleep 0.4; echo late) & echo early"]).stdout);
+}
+"#
+    );
+    agree(&src, "early\nlate\n\n", "late");
+}
+
+#[test]
+fn run_with_must_be_caught_or_declared() {
+    let src = format!(
+        "{HEAD}{}",
+        r#"#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine(report("true", new ProcessOptions()));
+    discard Process.runWith("true", new List<string>(), new ProcessOptions());
+}
+"#
+    );
+    let e = cmd_check(&src).expect_err("an uncaught `throws` is refused");
+    assert!(e.contains("ProcessError"), "{e}");
+}
+
+const STDIN_HEAD: &str = r#"package Main;
+import Core.Output;
+import Core.Bytes;
+import Core.List;
+import Core.String;
+import Core.Process;
+import Core.Process.ProcessOptions;
+import Core.Process.ProcessError;
+import Core.Process.ProcessTimeoutError;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+function through(string script, ProcessOptions o): string {
+    try {
+        return Process.runWith("sh", ["-c", script], o).stdout;
+    } catch (ProcessTimeoutError e) {
+        return "slow [{e.stdout}]";
+    } catch (ProcessError e) {
+        return e.message;
+    }
+}
+"#;
+
+#[test]
+fn a_child_reads_the_given_bytes() {
+    let src = format!(
+        "{STDIN_HEAD}{}",
+        r#"#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine(through("cat", new ProcessOptions(stdin: Bytes.fromString("hello"))));
+    // `null`, the default, and an empty input both end at once.
+    Output.printLine("[{through("cat", new ProcessOptions())}] [{through("cat", new ProcessOptions(stdin: b""))}]");
+    // Any byte goes through: no text conversion, a NUL and a non-UTF-8 byte included.
+    Output.printLine(through("od -An -tx1", new ProcessOptions(stdin: b"a\x00\xff\x0a")));
+    // A child that never reads, or stops reading, is not an error.
+    bytes big = Bytes.fromString(String.repeat("0123456789", 100000));
+    Output.printLine(through("exit 0", new ProcessOptions(stdin: big)) + "none");
+    Output.printLine(through("head -c 3", new ProcessOptions(stdin: big)));
+    // The time limit still holds while the input waits for a child that read a little and stopped.
+    Output.printLine(through("echo up; head -c 8192 >/dev/null; exec sleep 30", new ProcessOptions(timeout: 1, stdin: big)));
+}
+"#
+    );
+    agree(
+        &src,
+        "hello\n[] []\n 61 00 ff 0a\n\nnone\n012\nslow [up\n]\n",
+        "stdin",
+    );
+}
+
+/// More than a pipe holds (64 KiB), echoed back while it is still being written: one thread writing all
+/// of the input before reading any output would wait for ever.
+#[test]
+fn a_large_input_echoed_back_does_not_deadlock() {
+    let src = format!(
+        "{STDIN_HEAD}{}",
+        r#"#[Entry(kind: EntryKind.Cli)] function main(): void {
+    string text = String.repeat("0123456789abcdef", 200000);
+    string back = through("cat", new ProcessOptions(timeout: 60, stdin: Bytes.fromString(text)));
+    Output.printLine("{String.length(back)} {back == text}");
+    Output.printLine(through("cat; cat", new ProcessOptions(timeout: 60, stdin: Bytes.fromString("once"))));
+}
+"#
+    );
+    agree(&src, "3200000 true\nonce\n", "echo");
+}

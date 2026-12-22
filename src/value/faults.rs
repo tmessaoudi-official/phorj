@@ -33,6 +33,9 @@ pub const FAULT_STACK_OVERFLOW: &str = "stack overflow";
 /// `spawn`, `main` of a program that spawns, or a shutdown handler, on either engine.
 pub const FAULT_TASK_STACK: &str = "cannot start a task: out of memory";
 
+/// An allocation whose size the program chose, refused by the machine ([`super::alloc`], DEC-778).
+pub const FAULT_OUT_OF_MEMORY: &str = "out of memory";
+
 /// A list index outside `0..len` — checker-valid (the checker proves the index is an `int`, never that
 /// it is in range), runtime-reachable, and raised on both the read and the write path.
 pub const FAULT_INDEX_OOB: &str = "list index out of range";

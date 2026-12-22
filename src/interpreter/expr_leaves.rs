@@ -29,14 +29,19 @@ impl<'c> Interp<'c> {
     }
 
     pub(super) fn eval_str(&mut self, parts: &[StrPart]) -> R<Value> {
+        let push = |s: &mut String, t: &str| crate::value::alloc::push_str(s, t).or_else(rt);
         let mut s = String::new();
         for part in parts {
             match part {
-                StrPart::Literal(lit) => s.push_str(lit),
+                StrPart::Literal(lit) => push(&mut s, lit)?,
                 StrPart::Expr(e) => {
                     let v = self.eval(e)?;
+                    if let Value::Str(text) = &v {
+                        push(&mut s, text)?; // no copy of a text that may be large
+                        continue;
+                    }
                     match v.as_display() {
-                        Some(text) => s.push_str(&text),
+                        Some(text) => push(&mut s, &text)?,
                         None => {
                             return rt(format!(
                                 "cannot interpolate {} into a string",

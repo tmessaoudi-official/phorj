@@ -4,6 +4,7 @@ import Core.Output;
 import Core.Runtime;
 import Core.String;
 import Core.Json;
+import Core.Result;
 import Core.Map;
 import Core.Runtime.Entry;
 
@@ -37,20 +38,18 @@ function bench(int iters): int {
     mutable int acc = 0;
     mutable int i = 0;
     while (i < iters) {
-        Json? parsed = Json.parse(doc);
-        if (var j = parsed) {
-            int id = extractInt(j, "id");
-            int qty = extractInt(j, "qty");
-            Json resp = new Json.Object(
-                [
-                    "ok" => new Json.Bool(true),
-                    "id" => new Json.Int(id),
-                    "total" => new Json.Int(id * qty)
-                ]
-            );
-            string body = Json.stringify(resp);
-            acc = acc + String.length(body) + id + qty;
-        }
+        Json j = match (Json.parse(doc)) { Result.Success(v) => v, Result.Failure(_) => new Json.Null() };
+        int id = extractInt(j, "id");
+        int qty = extractInt(j, "qty");
+        Json resp = new Json.Object(
+            [
+                "ok" => new Json.Bool(true),
+                "id" => new Json.Int(id),
+                "total" => new Json.Int(id * qty)
+            ]
+        );
+        string body = Json.stringify(resp);
+        acc = acc + String.length(body) + id + qty;
         i = i + 1;
     }
     return acc;

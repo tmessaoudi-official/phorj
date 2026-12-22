@@ -213,7 +213,7 @@ fn prelude_statics_surface_in_member_completion_without_an_lsp_edit() {
     // R3 (DEC-652, DEC-711..718), R3b (DEC-720) and G11 (DEC-744 `realPath`): the durable verbs
     // surface with no LSP-side edit too.
     let wanted = "withLock tryWithLock lines forEachLine writeAtomic createNew createNewBytes \
-                  appendDurable linkInfo lockForProcess copyAtomic copyNew realPath";
+                  appendDurable linkInfo lockForProcess copyAtomic copyNew realPath setMode";
     for want in wanted.split_whitespace() {
         assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
     }
@@ -355,4 +355,22 @@ fn a_mutable_box_receiver_completes_to_value() {
                function main(): void {\n  Mutable<int> m = new Mutable(0);\n  m.\n}\n";
     let got = labels_after(src, "  m.");
     assert!(got.iter().any(|l| l == "value"), "want value in {got:?}");
+}
+
+/// `Process.` offers the natives of the module AND the static method of the injected class of the same
+/// name (DEC-758), and nothing of the raw native under it.
+#[test]
+fn process_offers_its_natives_and_its_class_method() {
+    let src = "package Main;\nimport Core.Process;\nfunction main(): void {\n  Process.\n}\n";
+    let offset = src.find("Process.\n}").unwrap() + "Process.".len();
+    let got = labels(&complete(
+        src,
+        offset,
+        None,
+        None,
+        &std::collections::HashMap::new(),
+    ));
+    for want in ["run", "runWith", "which", "arguments"] {
+        assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
+    }
 }

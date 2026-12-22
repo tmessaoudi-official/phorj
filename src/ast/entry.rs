@@ -222,6 +222,9 @@ pub fn entry_shape_matches(f: &FunctionDecl, declared: EntryRole) -> bool {
 /// `kind: Desktop` is a clear "reserved kind" error, never "unknown"), none built yet.
 pub const RESERVED_ENTRY_KINDS: [&str; 4] = ["Desktop", "Mobile", "Worker", "Embedded"];
 
+/// The built kinds, the members an editor offers after `EntryKind.`.
+pub const ENTRY_KINDS: [&str; 3] = ["Cli", "Web", "WebStart"];
+
 /// DEC-331 D1: the outcome of reading an `#[Entry]`'s declared `kind:`. Drives the checker's coded
 /// errors (`E-ENTRY-KIND-REQUIRED` / `-UNKNOWN` / `-RESERVED`) and — for the `Active` arm — every
 /// backend's entry selection via [`entry_declared_role`].
@@ -235,6 +238,9 @@ pub enum EntryKind {
     Reserved(String),
     /// An active kind — `Cli`/`Web`. The role every backend selects on.
     Active(EntryRole),
+    /// `kind: WebStart` (DEC-761) — the function `phg serve` runs once before the `Web` entry. Not a
+    /// role: no verb runs a program by it alone.
+    WebStart,
 }
 
 /// Classify an `#[Entry]` attribute's declared `kind:` by its variant NAME (DEC-331 D1 / DEC-337).
@@ -252,6 +258,7 @@ pub fn parse_entry_kind(attr: &Attribute) -> EntryKind {
     match name.as_str() {
         "Cli" => EntryKind::Active(EntryRole::Cli),
         "Web" => EntryKind::Active(EntryRole::Web),
+        "WebStart" => EntryKind::WebStart,
         n if RESERVED_ENTRY_KINDS.contains(&n) => EntryKind::Reserved(n.to_string()),
         n => EntryKind::Unknown(n.to_string()),
     }
@@ -301,6 +308,19 @@ pub fn entry_for(program: &Program, role: EntryRole) -> Option<(Option<&str>, &F
     entry_candidates(program)
         .into_iter()
         .find(|(_, f)| entry_declared_role(f) == Some(role))
+}
+
+/// DEC-761: the program's run-once start function (`kind: EntryKind.WebStart`), if it has one.
+pub fn web_start_for(program: &Program) -> Option<(Option<&str>, &FunctionDecl)> {
+    entry_candidates(program)
+        .into_iter()
+        .find(|(_, f)| is_web_start(f))
+}
+
+pub fn is_web_start(f: &FunctionDecl) -> bool {
+    f.attrs
+        .iter()
+        .any(|a| is_entry_attr(a) && parse_entry_kind(a) == EntryKind::WebStart)
 }
 
 // NOTE — the NAME-based entry resolver (`entry_point(program, "main")` /

@@ -24,6 +24,7 @@ mod bytes;
 mod convert;
 pub(crate) mod error_prelude;
 mod file;
+pub mod freeze;
 mod fs;
 mod fs_bodies;
 mod fs_durable;
@@ -32,12 +33,14 @@ mod fs_durable_table;
 mod fs_for_each_line;
 mod fs_lines;
 mod fs_lock;
+mod fs_mode;
 pub(crate) mod fs_prelude;
 pub(crate) mod fs_prelude_iter_lock;
 mod fs_real_path;
 mod html;
 pub(crate) mod http;
 mod input;
+mod input_wait;
 mod list;
 mod list_order;
 mod list_registry;
@@ -48,6 +51,7 @@ mod math;
 mod math_libm;
 mod option;
 mod process;
+pub(crate) mod process_prelude;
 mod random;
 pub(crate) mod random_prelude;
 mod reflect;
@@ -72,6 +76,14 @@ pub(crate) mod validate;
 pub(crate) use input::stdin_disabled;
 pub use input::{set_stdin_disabled, set_stdin_override};
 pub use process::{process_args_value, set_process_args, PHP_PROGRAM_ARGS};
+
+/// Drop what the natives keep on this thread for the program that ran on it before: a frozen clock or
+/// zone, and a file lock it still held (only `Runtime.exit` leaves one). Called where a program starts
+/// and where a `phg serve` request ends.
+pub(crate) fn forget_program() {
+    freeze::reset();
+    fs_lock::release_all();
+}
 
 /// One built-in function, addressed by `(module, name)`. See the module docs for the four facets.
 pub struct NativeFn {

@@ -1,0 +1,92 @@
+package Main;
+import Core.Json as PhorjJson;
+import Core.List as PhorjList;
+import Core.Map as PhorjMap;
+function phorjJsonKind(Json value): string {
+    return match (value) {
+        Json.Null() => "null", Json.Bool(_) => "bool", Json.Int(_) => "int", Json.Float(_) => "float",
+        Json.String(_) => "string", Json.Array(_) => "list", Json.Object(_) => "object"
+    };
+}
+function phorjJsonRefuse(string at, string wanted, string found): never throws JsonError {
+    string reason = "expected {wanted}, found {found}";
+    mutable string message = reason;
+    if (at != "") { message = "{at}: {reason}"; }
+    throw new JsonError(message, reason, null);
+}
+function phorjJsonAt(string at, string name): string {
+    if (at == "") { return name; }
+    return "{at}.{name}";
+}
+function phorjJsonDecode<T>(string text, (Json, string) => T throws JsonError read): Result<T, JsonError> {
+    return match (PhorjJson.parse(text)) {
+        Result.Failure(e) => new Result.Failure(e),
+        Result.Success(tree) => phorjJsonReadAll(tree, read)
+    };
+}
+function phorjJsonReadAll<T>(Json tree, (Json, string) => T throws JsonError read): Result<T, JsonError> {
+    try {
+        return new Result.Success(read(tree, ""));
+    } catch (JsonError e) {
+        return new Result.Failure(e);
+    }
+}
+function phorjJsonReadInt(Json value, string at): int throws JsonError {
+    return match (value) { Json.Int(n) => n, default => phorjJsonRefuse(at, "int", phorjJsonKind(value))? };
+}
+// JSON has one number type: `3` is what `Json.encode` writes for `3.0`.
+function phorjJsonReadFloat(Json value, string at): float throws JsonError {
+    return match (value) {
+        Json.Float(n) => n, Json.Int(n) => n as float,
+        default => phorjJsonRefuse(at, "float", phorjJsonKind(value))?
+    };
+}
+function phorjJsonReadBool(Json value, string at): bool throws JsonError {
+    return match (value) { Json.Bool(b) => b, default => phorjJsonRefuse(at, "bool", phorjJsonKind(value))? };
+}
+function phorjJsonReadString(Json value, string at): string throws JsonError {
+    return match (value) { Json.String(s) => s, default => phorjJsonRefuse(at, "string", phorjJsonKind(value))? };
+}
+function phorjJsonReadJson(Json value, string at): Json throws JsonError { return value; }
+function phorjJsonReadObject(Json value, string at): Map<string, Json> throws JsonError {
+    return match (value) { Json.Object(m) => m, default => phorjJsonRefuse(at, "object", phorjJsonKind(value))? };
+}
+function phorjJsonReadOptional<T>(Json value, string at, (Json, string) => T throws JsonError read): T? throws JsonError {
+    if (phorjJsonKind(value) == "null") { return null; }
+    return read(value, at)?;
+}
+function phorjJsonReadList<T>(Json value, string at, (Json, string) => T throws JsonError read): List<T> throws JsonError {
+    List<Json> items = match (value) { Json.Array(l) => l, default => phorjJsonRefuse(at, "list", phorjJsonKind(value))? };
+    mutable List<T> out = new List<T>();
+    mutable int i = 0;
+    for (Json item in items) {
+        out = PhorjList.append(out, read(item, "{at}[{i}]")?);
+        i = i + 1;
+    }
+    return out;
+}
+function phorjJsonReadMap<T>(Json value, string at, (Json, string) => T throws JsonError read): Map<string, T> throws JsonError {
+    mutable Map<string, T> out = new Map<string, T>();
+    for (string key, Json item in phorjJsonReadObject(value, at)?) {
+        out[key] = read(item, phorjJsonAt(at, key))?;
+    }
+    return out;
+}
+function phorjJsonWriteInt(int value): Json { return new Json.Int(value); }
+function phorjJsonWriteFloat(float value): Json { return new Json.Float(value); }
+function phorjJsonWriteBool(bool value): Json { return new Json.Bool(value); }
+function phorjJsonWriteString(string value): Json { return new Json.String(value); }
+function phorjJsonWriteJson(Json value): Json { return value; }
+function phorjJsonWriteOptional<T>(T? value, (T) => Json write): Json {
+    return match (value) { null => new Json.Null(), some => write(some) };
+}
+function phorjJsonWriteList<T>(List<T> value, (T) => Json write): Json {
+    mutable List<Json> out = new List<Json>();
+    for (T item in value) { out = PhorjList.append(out, write(item)); }
+    return new Json.Array(out);
+}
+function phorjJsonWriteMap<T>(Map<string, T> value, (T) => Json write): Json {
+    mutable Map<string, Json> out = new Map<string, Json>();
+    for (string key, T item in value) { out[key] = write(item); }
+    return new Json.Object(out);
+}

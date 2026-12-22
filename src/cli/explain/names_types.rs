@@ -244,14 +244,14 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-ENTRY-KIND-UNKNOWN — `#[Entry(kind: …)]` that does not name a known `EntryKind` variant.\n\n\
              This fires two ways: the qualifier is not `EntryKind` (nor the fully-qualified\n\
              `Core.Runtime.EntryKind`) — e.g. `kind: Foo.Cli` — or the variant name is unrecognized —\n\
-             e.g. `kind: EntryKind.Banana`. The active kinds are `Cli` and `Web`;\n\
+             e.g. `kind: EntryKind.Banana`. The active kinds are `Cli`, `Web` and `WebStart`;\n\
              `Desktop`/`Mobile`/`Worker`/`Embedded` are reserved (recognized, not yet built).\n\
              Use `#[Entry(kind: EntryKind.Cli)]` or `#[Entry(kind: EntryKind.Web)]`.\n"
         }
         "E-ENTRY-KIND-RESERVED" => {
             "E-ENTRY-KIND-RESERVED — `#[Entry(kind: …)]` naming a reserved-but-unbuilt kind.\n\n\
              `Desktop`/`Mobile`/`Worker`/`Embedded` are recognized for forward-compatibility but not\n\
-             yet implemented. The active kinds are `Cli` and `Web`.\n"
+             yet implemented. The active kinds are `Cli`, `Web` and `WebStart`.\n"
         }
         "E-ENTRY-SIG" => {
             "E-ENTRY-SIG — an `#[Entry(kind: …)]` function whose signature does not match its kind.\n\n\
@@ -267,6 +267,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `kind:`, not from the shape. What a `Web` entry may NOT borrow are the Cli-only shapes —\n\
              `(): int` is a process exit code and `(List<string>)` is argv, and neither means\n\
              anything to a server.\n\n\
+             A `WebStart` function is run once by `phg serve`, before the `Web` entry, and its value is\n\
+             given to the `Web` entry on every worker: `function start(): string` and then\n\
+             `function web(string token): void`. It takes no parameter and returns plain data, which\n\
+             can be copied to a worker: a `string`, `int`, `bool`, `bytes`, or a list or map of them.\n\n\
              Config parameters are not part of the shape: `#[Config]` providers are injected by a\n\
              pre-check that erases the parameters before this rule runs, so\n\
              `function web(Http.ServeConfig cfg): void` is checked as `(): void`.\n\

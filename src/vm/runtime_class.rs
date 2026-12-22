@@ -80,7 +80,7 @@ impl Vm<'_> {
     /// Enter `func` with the `argc + 1` values on top of the stack as its slots (receiver = `this`),
     /// exactly as `CallMethod` does once it has resolved its target.
     fn enter_hook(&mut self, func: usize, argc: usize) -> Result<(), String> {
-        if self.frames.len() >= MAX_CALL_DEPTH {
+        if self.frames.len() >= self.max_frames {
             return Err(faults::FAULT_STACK_OVERFLOW.to_string());
         }
         let slot_base = self.pop_n_start(argc + 1);

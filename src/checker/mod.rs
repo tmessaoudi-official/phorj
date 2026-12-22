@@ -20,11 +20,12 @@ mod desugar_db_facts;
 mod desugar_di;
 mod desugar_router;
 mod desugar_variadics;
-mod enforce_injected;
+pub(crate) mod enforce_injected;
 mod erase_tuples;
 mod function_imports;
 mod inline_parent_ctor;
 mod intrinsic_imports;
+pub(crate) mod json_codec;
 mod lower_compound;
 mod member_vis;
 mod overloads;
@@ -42,12 +43,12 @@ mod rewrite_new;
 mod rewrite_pipe;
 mod rewrite_tuple_fields;
 mod rewrite_ufcs;
+mod type_size;
 pub use self::{desugar_config::desugar_config, desugar_db::desugar_db, desugar_di::desugar_di};
+pub use self::{desugar_router::desugar_auto_router, desugar_variadics::desugar_variadic_params};
 pub use self::{erase_tuples::erase_tuples, lower_compound::lower_compound_assigns};
 pub use self::{qualify_variants::qualify_variants, rewrite_alias::expand_aliases};
 pub use collapse_injected::collapse_injected_type_qualifiers;
-pub use desugar_router::desugar_auto_router;
-pub use desugar_variadics::desugar_variadic_params;
 pub use enforce_injected::enforce_injected_discipline;
 pub use inline_parent_ctor::{inline_parent_ctors, CTOR_LOWERING_PREFIX};
 pub use intrinsic_imports::resolve_intrinsic_imports;
@@ -458,6 +459,9 @@ pub struct Checker {
     aliases: HashMap<String, crate::ast::Type>,
     /// alias names currently being expanded — detects `type A = B; type B = A;` cycles.
     alias_stack: Vec<String>,
+    /// The aliases whose type was refused (one too large among them, `type_size.rs`): reported once,
+    /// never expanded again.
+    refused_aliases: HashSet<String>,
     /// Alias names already reported as part of a cycle (W0-4). Dedupes the collect-time graph walk
     /// against the resolve-time use-site detection so one cycle yields exactly one `E-ALIAS-CYCLE`.
     alias_cycle_reported: std::collections::HashSet<String>,
@@ -500,6 +504,8 @@ pub struct Checker {
     /// backends see only ordinary calls/literals — the same "erase front-end sugar before any backend"
     /// discipline. No new `Op`/`Value`; byte-identical by construction.
     reflect_resolutions: HashMap<usize, crate::ast::Expr>,
+    /// DEC-760: the types `Json.decode` / `Json.encode` calls convert, and the classes they reach.
+    json_codecs: json_codec::JsonCodecs,
     /// Span-keyed **default-argument fills** (M4 default parameters): a call that omits trailing
     /// defaulted parameters maps its `Call` node's `Span.start` to the **full replacement `Call`**
     /// (provided args + appended default literals). Merged into the call-rewrite map and applied by
@@ -647,8 +653,6 @@ pub struct Checker {
 mod placeholder;
 mod plumbing;
 
-/// Type-check a whole program. `Ok(())` means it is well-typed; otherwise every
-/// detected error is returned.
 /// Type-check `program`. On success returns the collected non-fatal warnings (the warning channel,
 /// M3 S2.5) — possibly empty; on failure returns the errors. Warnings never gate the build: the CLI
 /// renders them to stderr and proceeds.

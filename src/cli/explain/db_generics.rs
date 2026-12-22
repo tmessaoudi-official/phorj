@@ -12,6 +12,23 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              (`Set.of([1.5d])`, a generic function returning `Set<T>` at `float`). Key the set by an id\n\
              (`Set<string>`), or keep the values in a `List<T>`.\n"
         }
+        "E-JSON-DECODE-NO-TYPE" => {
+            "E-JSON-DECODE-NO-TYPE — `Json.decode` was not told what to read.\n\n\
+             The type to build is written in angle brackets, exactly one: `Json.decode<Repo>(text)`.\n\
+             The result is a `Result<Repo, JsonError>`. For a document of unknown shape use\n\
+             `Json.parse(text)`, which gives a `Json` tree.\n"
+        }
+        "E-JSON-TYPE" => {
+            "E-JSON-TYPE — `Json.decode` or `Json.encode` met a type that has no JSON form.\n\n\
+             Both are written by the compiler from a class's public constructor parameters, the\n\
+             parameter's name being the key. What they convert: `int`, `float`, `bool`, `string`,\n\
+             `Json`, an enum whose variants hold nothing (written by name), a class whose constructor\n\
+             parameters are all public, and lists, string-keyed maps and nullable forms of those.\n\n\
+             Refused, because no rule says how to write them: `decimal`, `bytes`, dates and other\n\
+             library types, unions, generic classes, enums with values or payloads, sets and tuples.\n\
+             The message names the parameter. Convert it by hand: keep the field as a `string` (or a\n\
+             `Json`) in the class you read, then build the value from it.\n"
+        }
         "E-DB-INTO-NO-TYPE" => {
             "E-DB-INTO-NO-TYPE — `queryInto()` / `queryOneInto()` had no type to infer its row class from.\n\n\
              The typed-generic hydration draws its row class `T` from the binding's declared\n\
@@ -142,6 +159,13 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              fills the `?`. Likewise a `var` cannot take such an argument where\n\
              it could later hold another type: a `mutable var o = new None();`, or a list of them\n\
              (`var xs = [new None()];`). Write the type: `mutable Option<int> o = new None();`.\n"
+        }
+        "E-TYPE-TOO-LARGE" => {
+            "E-TYPE-TOO-LARGE — one type has more than 10,000 parts.\n\n\
+             A type can double at each step: `type B = (A, A); type C = (B, B);`, or a generic call\n\
+             that returns a pair of its argument, called on its own result. A few dozen such lines\n\
+             would take all the memory there is, so the checker stops at a limit no hand-written\n\
+             type comes near. Name the inner part with a class, and each type stays small.\n"
         }
         "E-TYPE-ARG-COUNT" => {
             "E-TYPE-ARG-COUNT — a type or a turbofish call was given the wrong number of type arguments.\n\n\

@@ -10,7 +10,8 @@ impl Transpiler {
     /// `json_encode` (authoritative escaping); a float uses `__phorj_float` (positional shortest
     /// round-trip — NOT json's scientific notation, so it matches interp/VM); structure is
     /// hand-walked. Decoding delegates to native `json_decode` (objects → `stdClass` so `{}` ≠ `[]`),
-    /// returning `null` (Phorj `None`) on any parse error, then rebuilds the enum hierarchy.
+    /// returning `null` on any parse error (`json_fault_php` then says where and why), then rebuilds the
+    /// enum hierarchy.
     pub(super) fn emit_json_helpers(&mut self) {
         // The injected `Json` enum is a `package Main` type, so its PHP variant classes live in
         // `\Main\` in a multi-package (namespaced) program but in the global namespace in a flat one.
@@ -102,6 +103,7 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
         }
+        self.emit_json_fault_helpers();
         if self.gates.uses_json_decode {
             self.line("function __phorj_json_decode($s) {");
             self.indent += 1;
@@ -178,16 +180,20 @@ impl Transpiler {
             self.line("function __phorj_json_parse_lines($s) {");
             self.indent += 1;
             self.line("$out = [];");
+            self.line("$start = 0;");
             self.line("foreach (explode(\"\\n\", $s) as $line) {");
             self.indent += 1;
-            self.line("$t = trim($line, \" \\t\\n\\r\\0\\x0B\");");
+            self.line("$t = ltrim($line, \" \\t\\n\\r\\0\\x0B\");");
+            self.line("$at = $start + strlen($line) - strlen($t);");
+            self.line("$start += strlen($line) + 1;");
+            self.line("$t = rtrim($t, \" \\t\\n\\r\\0\\x0B\");");
             self.line("if ($t === \"\") { continue; }");
             self.line("$j = __phorj_json_decode($t);");
-            self.line("if ($j === null) { return null; }");
+            self.line("if ($j === null) { [$i, $why] = __phorj_json_fault($t); return __phorj_json_failure($at + $i, $why); }");
             self.line("$out[] = $j;");
             self.indent -= 1;
             self.line("}");
-            self.line("return $out;");
+            self.line("return new Result_Success($out);");
             self.indent -= 1;
             self.line("}");
         }

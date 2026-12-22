@@ -1,0 +1,39 @@
+//! PHP transpiler — the twins of the permission-bit verbs (DEC-763, `src/native/fs_mode.rs`), emitted
+//! with the other `__phorj_fs_*` helpers (`fs_php.rs`, gated by `uses_fs`). Same checks in the same
+//! order, so the `<<Kind>>` marker agrees. The bits are exactly those asked, whatever the umask.
+
+pub(super) const FS_MODE_HELPERS: &str = r#"function __phorj_fs_bad_mode($op, $p, $mode) {
+    if ($mode >= 0 && $mode <= 07777) { return null; }
+    return [false, '<<FileSystemIoError>>Core.FileSystemModule.' . $op . ': `' . $p . '`: mode ' . $mode . ' is not between 0 and 0o7777'];
+}
+function __phorj_fs_set_mode($p, $mode) {
+    if ($e = __phorj_fs_bad_mode('setMode', $p, $mode)) { return $e; }
+    clearstatcache();
+    if (str_contains($p, "\0") || !file_exists($p)) { return __phorj_fs_err('NotFound', 'setMode', $p); }
+    if (!@chmod($p, $mode)) { return __phorj_fs_err('PermissionDenied', 'setMode', $p); }
+    return [true, null];
+}
+function __phorj_fs_create_dir_mode($p, $mode) {
+    if ($e = __phorj_fs_bad_mode('createDir', $p, $mode)) { return $e; }
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'createDir', $p)) { return $e; }
+    clearstatcache();
+    $unix = DIRECTORY_SEPARATOR === '/';
+    if (is_dir($p)) {
+        $has = fileperms($p) & 07777;
+        if ($unix && ($has & 0777 & ~$mode) !== 0) { return __phorj_fs_err('AlreadyExists', 'createDir', $p); }
+        return [true, null];
+    }
+    $missing = [];
+    for ($d = $p; $d !== '' && !is_dir($d); $d = dirname($d)) {
+        if (file_exists($d)) { return __phorj_fs_err($missing === [] ? 'AlreadyExists' : 'NotADirectory', 'createDir', $p); }
+        array_unshift($missing, $d);
+    }
+    foreach ($missing as $d) {
+        if (@mkdir($d, $mode)) {
+            if (!$unix || @chmod($d, $mode)) { continue; }
+        } elseif (is_dir($d)) { continue; }
+        if (is_link($d)) { return __phorj_fs_err('AlreadyExists', 'createDir', $p); }
+        return __phorj_fs_err(is_writable(dirname($d)) ? 'FileSystemIoError' : 'PermissionDenied', 'createDir', $p);
+    }
+    return [true, null];
+}"#;

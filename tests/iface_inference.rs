@@ -1,0 +1,217 @@
+//! A generic call learns the type arguments of an interface from a class that implements it, wherever
+//! the interface stands in the parameter: under `&`, `|`, `?`, in a constructor, a method or a function
+//! type. A type the call cannot take is refused even when another part of the argument is still open.
+
+use phorj::cli::{cmd_check, cmd_run, cmd_transpile, cmd_treewalk};
+
+const HEAD: &str = "package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+enum Opt<T> { Some(T v), Nothing }
+interface Source<T> { function get(): T; }
+interface Named { function label(): string; }
+open class Five implements Source<int>, Named {
+  open public function get(): int { return 5; }
+  open public function label(): string { return \"five\"; }
+}
+class Six implements Source<int>, Named {
+  public function get(): int { return 6; }
+  public function label(): string { return \"six\"; }
+}
+class Word implements Source<string>, Named {
+  public function get(): string { return \"w\"; }
+  public function label(): string { return \"word\"; }
+}
+function say(string s): bool { Output.printLine(s); return true; }
+function show<T>(Source<T> s): T { return s.get(); }
+function label<T>(Source<T> & Named s): string { return s.label(); }
+function both<T>(Source<T> & Named s, T other): T { return s.get(); }
+function orElse<T>(Source<T> | string s, T other): T { return other; }
+function maybe<T>((Source<T> & Named)? s): string { return \"x\"; }
+class Holder<T> {
+  public mutable (Source<T> | string)? s = null;
+  constructor(public T d, public Source<T>? from) {}
+  public function or(Source<T> | string s): T { return this.d; }
+  public static function st<U>(Source<U> & Named s): string { return s.label(); }
+}
+class Pick<T> { constructor(private Source<T> | string s, private T d) {} public function val(): T { return this.d; } }
+class Tag<T> { constructor(private Source<T> & Named s, private T d) {} public function val(): string { return this.s.label(); } }
+function pair(): Five & Named { return new Five(); }
+function either(): Five | Six { return new Six(); }
+function mixed(): Five | Word { return new Word(); }
+";
+
+fn program(decl: &str, body: &str) -> String {
+    format!("{HEAD}{decl}\n#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}\n")
+}
+
+/// Both engines print `want`, and so does PHP when it is there.
+fn agrees(name: &str, decl: &str, body: &str, want: &str) {
+    let src = program(decl, body);
+    assert_eq!(cmd_run(&src).expect(name), want, "{name}: vm");
+    assert_eq!(cmd_treewalk(&src).expect(name), want, "{name}: tree-walker");
+    let php = cmd_transpile(&src).expect(name);
+    let dir = std::env::temp_dir().join(format!("phorj_iface_infer_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{name}.php"));
+    std::fs::write(&file, php).unwrap();
+    let bin = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".into());
+    match std::process::Command::new(bin).arg(&file).output() {
+        Ok(out) => assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{name}: php"),
+        Err(e) => assert!(
+            std::env::var("PHORJ_REQUIRE_PHP").is_err(),
+            "{name}: no php: {e}"
+        ),
+    }
+}
+
+fn refused(name: &str, decl: &str, body: &str, needle: &str) {
+    let err = cmd_check(&program(decl, body)).expect_err(name);
+    assert!(err.contains(needle), "{name}: expected `{needle}`: {err}");
+}
+
+#[test]
+fn an_interface_behind_and_or_or_a_question_mark_is_solved() {
+    for (name, body, want) in [
+        ("and", "Output.printLine(label(new Five()));", "five"),
+        (
+            "and_explicit",
+            "Output.printLine(label<int>(new Five()));",
+            "five",
+        ),
+        (
+            "and_result",
+            "int n = both(new Five(), 1); Output.printLine(\"{n + 1}\");",
+            "6",
+        ),
+        ("and_ufcs", "Output.printLine(new Five().label());", "five"),
+        (
+            "or",
+            "Output.printLine(\"{orElse(new Five(), 3) + 1}\");",
+            "4",
+        ),
+        ("or_plain", "Output.printLine(orElse(\"s\", \"z\"));", "z"),
+        ("optional", "Output.printLine(maybe(new Five()));", "x"),
+        ("optional_null", "Output.printLine(maybe<int>(null));", "x"),
+        ("from_and", "Output.printLine(\"{show(pair()) + 1}\");", "6"),
+        (
+            "from_or",
+            "Output.printLine(\"{show(either()) + 1}\");",
+            "7",
+        ),
+        (
+            "ctor_or",
+            "Output.printLine(\"{new Pick(new Five(), 3).val() + 1}\");",
+            "4",
+        ),
+        (
+            "ctor_and",
+            "Output.printLine(new Tag(new Five(), 3).val());",
+            "five",
+        ),
+        ("static", "Output.printLine(Holder.st(new Six()));", "six"),
+        (
+            "method",
+            "Holder<int> h = new Holder(2, null); Output.printLine(\"{h.or(new Five()) + 1}\");",
+            "3",
+        ),
+        (
+            "field",
+            "Holder<int> h = new Holder(2, null); h.s = new Five(); Output.printLine(\"ok\");",
+            "ok",
+        ),
+        (
+            "with",
+            "Holder<int> h = new Holder(2, null); Holder<int> g = h with { from = new Five() }; \
+             Output.printLine(\"{g.d}\");",
+            "2",
+        ),
+        ("bounded", "Output.printLine(\"{up(new Five())}\");", "6"),
+    ] {
+        agrees(
+            name,
+            "function up<U: Five>(U x): int { return show(x) + 1; }",
+            body,
+            &format!("{want}\n"),
+        );
+    }
+}
+
+#[test]
+fn the_solved_arguments_are_held_to() {
+    for (name, body, needle) in [
+        (
+            "and",
+            "string s = both(new Five(), \"s\"); Output.printLine(s);",
+            "expects",
+        ),
+        (
+            "or",
+            "string s = orElse(new Five(), \"s\"); Output.printLine(s);",
+            "expects",
+        ),
+        (
+            "two_kinds",
+            "Output.printLine(\"{show(mixed())}\");",
+            "expects",
+        ),
+        (
+            "ctor",
+            "Pick<string> p = new Pick(new Five(), \"s\"); Output.printLine(p.val());",
+            "expects",
+        ),
+        (
+            "field",
+            "Holder<int> h = new Holder(2, null); h.s = new Word(); Output.printLine(\"ok\");",
+            "Word",
+        ),
+        (
+            "with",
+            "Holder<int> h = new Holder(2, null); Holder<int> g = h with { from = new Word() }; \
+             Output.printLine(\"{g.d}\");",
+            "`from: Source<int>?` to `Word`",
+        ),
+    ] {
+        refused(name, "", body, needle);
+    }
+}
+
+/// A function argument is handed the declared type, so it may ask for a type above it, never one below.
+/// Its open result (`new Opt.Nothing()` names no `U`) does not excuse the parameter.
+#[test]
+fn a_function_argument_that_asks_for_a_subclass_is_refused() {
+    let decl = "function ap<T, U>(Source<T> s, (Source<T>) => Opt<U> k, U d): U {
+  return match (k(s)) { Opt.Some(v) => v, Opt.Nothing => d };
+}
+function first<T, U>((Source<T>) => Opt<U> k, Source<T> s, U d): U { return ap(s, k, d); }
+open class Animal { constructor() {} }
+class Dog extends Animal { constructor() {} function bark(): string { return \"w\"; } }
+class Cat extends Animal { constructor() {} }
+function any<T, U>(T s, (T) => Opt<U> k, U d): U { return match (k(s)) { Opt.Some(v) => v, Opt.Nothing => d }; }";
+    for (name, body) in [
+        (
+            "after",
+            "Source<int> x = new Six(); Output.printLine(ap(x, function(Five f) => \
+             if (say(f.label())) { new Opt.Nothing() } else { new Opt.Nothing() }, \"d\"));",
+        ),
+        (
+            "before",
+            "Output.printLine(first(function(Five f) => if (say(f.label())) { new Opt.Nothing() } \
+             else { new Opt.Nothing() }, new Six(), \"d\"));",
+        ),
+        (
+            "class",
+            "Animal a = new Cat(); Output.printLine(any(a, function(Dog f) => if (say(f.bark())) \
+             { new Opt.Nothing() } else { new Opt.Nothing() }, \"d\"));",
+        ),
+    ] {
+        refused(name, decl, body, "expects");
+    }
+    agrees(
+        "same",
+        decl,
+        "Source<int> x = new Six(); Output.printLine(ap(x, function(Source<int> f) => \
+         if (say(\"{f.get()}\")) { new Opt.Nothing() } else { new Opt.Nothing() }, \"d\"));",
+        "6\nd\n",
+    );
+}

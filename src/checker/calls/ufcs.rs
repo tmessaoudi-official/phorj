@@ -184,9 +184,11 @@ impl Checker {
     /// `typeName(x)` call would instead reach the backend (where its PHP erasure is only coarse)
     /// and diverge. It is excluded: call it qualified. `kind` / `className` are plain natives
     /// (byte-identical), so they stay UFCS-eligible. Shared with the DEC-617 import hint, so the
-    /// hint never names an import that UFCS would still refuse.
+    /// hint never names an import that UFCS would still refuse. `Json.decode` / `Json.encode` are
+    /// compile-time expansions, reached by a plain call only.
     pub(super) fn ufcs_eligible_native(n: &crate::native::NativeFn) -> bool {
-        !(n.module == "Core.Reflection" && n.name == "typeName")
+        !(n.module == "Core.Reflection" && n.name == "typeName"
+            || n.module == "Core.Json" && Self::is_json_codec(n.name))
     }
 
     pub(in crate::checker) fn ufcs_first_accepts(&self, param0: &Ty, recv_ty: &Ty) -> bool {

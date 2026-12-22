@@ -147,6 +147,11 @@ impl Chunk {
     }
 }
 
+/// The name of the function the compiler makes for a spawned call that is not a plain function call
+/// (`compiler::expr::spawn`). It stands for no call the program wrote: a stack trace leaves it out and
+/// the call-depth limit does not count it, so both read as for a spawned function.
+pub const SPAWN_CALL_NAME: &str = "<spawn>";
+
 /// A compiled function: name, parameter count, and its own bytecode chunk. Each function
 /// owns its chunk so its jump targets and constant pool are self-contained (decision P3-1).
 /// `n_captures` is the number of captured values that `Op::MakeClosure` pops from the enclosing

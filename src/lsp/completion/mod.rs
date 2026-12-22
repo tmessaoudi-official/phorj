@@ -182,7 +182,12 @@ pub(super) fn complete(
                 super::class_member::static_members(p, offset, &recv)
             });
             let mods = catalog::module_members(&recv);
-            if !statics.is_empty() || !mods.is_empty() {
+            if recv == "EntryKind" && statics.is_empty() {
+                let kinds = crate::ast::ENTRY_KINDS.iter();
+                kinds
+                    .map(|k| completion_item(k, 20 /* EnumMember */, "entry kind"))
+                    .collect()
+            } else if !statics.is_empty() || !mods.is_empty() {
                 let statics = statics
                     .into_iter()
                     .map(|(m, kind, _)| completion_item(&m, kind, "static member"));

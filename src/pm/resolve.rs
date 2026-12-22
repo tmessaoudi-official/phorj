@@ -31,6 +31,8 @@ struct Item {
     dep: Dependency,
     /// The directory of the manifest that declared this dep (path deps resolve relative to it).
     from_dir: PathBuf,
+    /// The staged tree of the fetched package this dep belongs to; `None` in the developer's own trees.
+    fetched_root: Option<PathBuf>,
 }
 
 /// Resolve `root`'s dependencies transitively, staging fetched trees under `stage`. With a `lock`,
@@ -48,6 +50,7 @@ pub fn resolve(
         .map(|d| Item {
             dep: d.clone(),
             from_dir: root_dir.to_path_buf(),
+            fetched_root: None,
         })
         .collect();
     let mut out: Vec<Resolved> = Vec::new();
@@ -55,8 +58,15 @@ pub fn resolve(
 
     let mut head = 0;
     while head < queue.len() {
-        let Item { dep, from_dir } = queue[head].clone();
+        let Item {
+            dep,
+            from_dir,
+            fetched_root,
+        } = queue[head].clone();
         head += 1;
+        if let (SourceSpec::Path(rel), Some(root)) = (&dep.source, &fetched_root) {
+            stays_inside(root, &from_dir, rel, &dep.name)?;
+        }
 
         // Physical identity for dedup/conflict (path deps by canonical dir, not rel string).
         let ident = match &dep.source {
@@ -125,6 +135,10 @@ pub fn resolve(
                 .unwrap_or_else(|_| dest.clone()),
             _ => dest.clone(),
         };
+        let children_root = match &dep.source {
+            SourceSpec::Path(_) => fetched_root,
+            SourceSpec::Git { .. } | SourceSpec::Registry(_) => Some(dest.clone()),
+        };
         let sub_manifest = dest.join(MANIFEST_FILE);
         if sub_manifest.is_file() {
             let txt = std::fs::read_to_string(&sub_manifest)
@@ -134,6 +148,7 @@ pub fn resolve(
                 queue.push(Item {
                     dep: d,
                     from_dir: children_base.clone(),
+                    fetched_root: children_root.clone(),
                 });
             }
         }
@@ -151,6 +166,23 @@ pub fn resolve(
         });
     }
     Ok(out)
+}
+
+/// A package that came from a repository or the registry names path dependencies inside its own tree
+/// only. The lock pins that tree; a folder outside it would come from the machine it is installed on.
+fn stays_inside(root: &Path, from_dir: &Path, rel: &str, name: &str) -> Result<(), String> {
+    let inside = match (root.canonicalize(), from_dir.join(rel).canonicalize()) {
+        (Ok(root), Ok(target)) => Path::new(rel).is_relative() && target.starts_with(root),
+        _ => false,
+    };
+    if inside {
+        return Ok(());
+    }
+    Err(format!(
+        "a fetched package names the path dependency `{name}` at `{rel}`, which is not a folder inside \
+         that package — only its own folders are allowed; its publisher can use a git or registry \
+         dependency instead"
+    ))
 }
 
 /// Staging dir for `Publisher/Name` under `stage` (mirrors the eventual `vendor/` layout).

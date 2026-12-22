@@ -1,0 +1,164 @@
+//! DEC-763 — permission bits: `FileSystem.setMode(path, mode)`, and the `mode` a folder or a file is
+//! created with (`createDir`, `createNew`, `createNewBytes`). Each behaviour runs on the three legs —
+//! the tree-walker, the VM and the transpiled PHP — in its own fresh folder. Unix only: on Windows there
+//! are no permission bits to look at.
+#![cfg(unix)]
+
+use phorj::cli::{cmd_run, cmd_transpile, cmd_treewalk};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+const HEAD: &str = r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.FileSystemModule.FileSystemNotFoundError;
+import Core.FileSystemModule.FileSystemAlreadyExistsError;
+function say(string label, () => void throws FileSystemError act): void {
+    try { act(); Output.printLine("{label}: done"); }
+    catch (FileSystemNotFoundError e) { Output.printLine("{label}: not found"); }
+    catch (FileSystemAlreadyExistsError e) { Output.printLine("{label}: already exists"); }
+    catch (FileSystemError e) { Output.printLine("{label}: {e.message}"); }
+}
+"#;
+
+fn scratch(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("phorj-fsm-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn php_bin() -> Option<String> {
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        return None;
+    }
+    let cand = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".to_string());
+    let ok = std::process::Command::new(&cand)
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok {
+        assert!(
+            std::env::var("PHORJ_REQUIRE_PHP").as_deref() != Ok("1"),
+            "php required but not found"
+        );
+        eprintln!("SKIP php leg: php not found — set PHORJ_REQUIRE_PHP=1 to require it");
+    }
+    ok.then_some(cand)
+}
+
+fn run_php(php: &str, src: &str, tag: &str) -> String {
+    let dir = scratch(&format!("{tag}-phpsrc"));
+    let file = dir.join("prog.php");
+    std::fs::write(&file, cmd_transpile(src).expect("program transpiles")).unwrap();
+    let out = std::process::Command::new(php).arg(&file).output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success(),
+        "php leg failed: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// Run `body` (`ROOT` = the leg's fresh folder) on every leg; assert its output, then `check(root)`.
+fn every_leg(tag: &str, body: &str, expected: &str, check: impl Fn(&Path)) {
+    let php = php_bin();
+    for leg in ["tree", "vm", "php"] {
+        let root = scratch(&format!("{tag}-{leg}"));
+        let src = format!(
+            "{HEAD}#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{}\n}}\n",
+            body.replace("ROOT", root.to_str().unwrap())
+        );
+        let got = match (leg, &php) {
+            ("tree", _) => cmd_treewalk(&src).expect("runs on the tree-walker"),
+            ("vm", _) => cmd_run(&src).expect("runs on the VM"),
+            (_, Some(php)) => run_php(php, &src, tag),
+            (_, None) => continue,
+        };
+        let root_text = root.to_str().unwrap();
+        assert_eq!(got.replace(root_text, "ROOT"), expected, "{leg} leg output");
+        check(&root);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+fn mode(p: &Path) -> u32 {
+    std::fs::metadata(p).unwrap().permissions().mode() & 0o7777
+}
+
+#[test]
+fn set_mode_changes_the_bits_link_info_reads() {
+    every_leg(
+        "set",
+        r#"  try {
+    FileSystem.createDir("ROOT/d");
+    FileSystem.setMode("ROOT/d", 0o755);
+    Output.printLine("mode before: {FileSystem.linkInfo("ROOT/d").mode}");
+    FileSystem.setMode("ROOT/d", 0o700);
+    Output.printLine("mode after: {FileSystem.linkInfo("ROOT/d").mode}");
+  } catch (FileSystemError e) { Output.printLine("unexpected: {e.message}"); }
+  say("missing", function(): void throws FileSystemError { FileSystem.setMode("ROOT/none", 0o700)?; });
+  say("negative", function(): void throws FileSystemError { FileSystem.setMode("ROOT/d", -1)?; });
+  say("too big", function(): void throws FileSystemError { FileSystem.setMode("ROOT/d", 0o10000)?; });"#,
+        "mode before: 493\nmode after: 448\nmissing: not found\n\
+         negative: Core.FileSystemModule.setMode: `ROOT/d`: mode -1 is not between 0 and 0o7777\n\
+         too big: Core.FileSystemModule.setMode: `ROOT/d`: mode 4096 is not between 0 and 0o7777\n",
+        |root| assert_eq!(mode(&root.join("d")), 0o700),
+    );
+}
+
+#[test]
+fn create_dir_gives_every_folder_it_makes_the_asked_bits() {
+    every_leg(
+        "dir",
+        r#"  say("tree", function(): void throws FileSystemError { FileSystem.createDir("ROOT/a/b/c", mode: 0o700)?; });
+  say("again", function(): void throws FileSystemError { FileSystem.createDir("ROOT/a/b/c", mode: 0o700)?; });
+  // Within what was asked: a folder more closed than `mode` is fine.
+  say("closed enough", function(): void throws FileSystemError { FileSystem.createDir("ROOT/a", mode: 0o755)?; });
+  say("umask", function(): void throws FileSystemError { FileSystem.createDir("ROOT/open", mode: 0o777)?; });
+  say("wider", function(): void throws FileSystemError { FileSystem.createDir("ROOT/open", mode: 0o700)?; });
+  say("plain", function(): void throws FileSystemError { FileSystem.createDir("ROOT/open")?; });
+  say("bad", function(): void throws FileSystemError { FileSystem.createDir("ROOT/x", mode: 0o10000)?; });"#,
+        "tree: done\nagain: done\nclosed enough: done\numask: done\nwider: already exists\nplain: done\n\
+         bad: Core.FileSystemModule.createDir: `ROOT/x`: mode 4096 is not between 0 and 0o7777\n",
+        |root| {
+            for d in ["a", "a/b", "a/b/c"] {
+                assert_eq!(mode(&root.join(d)), 0o700, "{d}");
+            }
+            assert_eq!(mode(&root.join("open")), 0o777);
+            assert!(!root.join("x").exists());
+        },
+    );
+}
+
+#[test]
+fn create_new_gives_the_file_the_asked_bits() {
+    every_leg(
+        "file",
+        r#"  say("text", function(): void throws FileSystemError { FileSystem.createNew("ROOT/t", "secret", mode: 0o600)?; });
+  say("bytes", function(): void throws FileSystemError { FileSystem.createNewBytes("ROOT/b", b"\x00", mode: 0o666)?; });
+  say("default", function(): void throws FileSystemError { FileSystem.createNew("ROOT/n", "x")?; });
+  say("twice", function(): void throws FileSystemError { FileSystem.createNew("ROOT/t", "other", mode: 0o600)?; });
+  say("bad", function(): void throws FileSystemError { FileSystem.createNew("ROOT/z", "x", mode: -1)?; });"#,
+        "text: done\nbytes: done\ndefault: done\ntwice: already exists\n\
+         bad: Core.FileSystemModule.createNew: `ROOT/z`: mode -1 is not between 0 and 0o7777\n",
+        |root| {
+            assert_eq!(mode(&root.join("t")), 0o600);
+            // Exactly what was asked, whatever the umask.
+            assert_eq!(mode(&root.join("b")), 0o666);
+            assert_eq!(std::fs::read(root.join("t")).unwrap(), b"secret");
+            // Nothing left behind: no temp file, no half-made `z`.
+            let mut names: Vec<_> = std::fs::read_dir(root)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            assert_eq!(names, ["b", "n", "t"]);
+        },
+    );
+}

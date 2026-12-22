@@ -52,18 +52,19 @@ fn equals_native(a: &[Value], _: &mut String) -> Result<Value, String> {
     Ok(Value::Bool(constant_time_eq(x, y)))
 }
 
-fn nonneg_len(v: &Value, who: &str) -> Result<usize, String> {
+/// A key length in `1..=max`. 0 is refused too: PHP reads it as "the digest's full length" (DEC-781).
+fn key_len(v: &Value, max: i64, who: &str) -> Result<usize, String> {
     match v {
-        Value::Int(n) if *n >= 0 => Ok(*n as usize),
-        _ => Err(format!("Hash.{who}: length must be a non-negative int")),
+        Value::Int(n) if (1..=max).contains(n) => Ok(*n as usize),
+        _ => Err(format!("Hash.{who}: length must be 1..={max}")),
     }
 }
 
 fn hkdf_native(a: &[Value], _: &mut String) -> Result<Value, String> {
     match a {
         [Value::Bytes(ikm), Value::Bytes(salt), Value::Bytes(info), len] => {
-            let length = nonneg_len(len, "hkdf")?;
-            let okm = hkdf_sha256(ikm, salt, info, length)?;
+            let length = key_len(len, HKDF_MAX, "hkdf")?;
+            let okm = hkdf_sha256(ikm, salt, info, length);
             Ok(Value::Bytes(std::rc::Rc::new(okm)))
         }
         _ => Err("Hash.hkdf expects (bytes ikm, bytes salt, bytes info, int length)".to_string()),
@@ -73,8 +74,8 @@ fn hkdf_native(a: &[Value], _: &mut String) -> Result<Value, String> {
 fn pbkdf2_native(a: &[Value], _: &mut String) -> Result<Value, String> {
     match a {
         [Value::Bytes(pw), Value::Bytes(salt), Value::Int(iters), len] if *iters > 0 => {
-            let length = nonneg_len(len, "pbkdf2")?;
-            let dk = pbkdf2_sha256(pw, salt, *iters as u64, length);
+            let length = key_len(len, PBKDF2_MAX, "pbkdf2")?;
+            let dk = pbkdf2_sha256(pw, salt, *iters as u64, length)?;
             Ok(Value::Bytes(std::rc::Rc::new(dk)))
         }
         _ => Err(
@@ -142,7 +143,7 @@ pub fn hash_natives() -> Vec<NativeFn> {
             lift_from: &["hash_equals"],
             php: |a| format!("hash_equals({}, {})", parg(a, 0), parg(a, 1)),
         },
-        // `hkdf(ikm, salt, info, length)` → PHP `hash_hkdf(algo, ikm, length, info, salt)` (raw bytes).
+        // `hkdf(ikm, salt, info, length)` → PHP `hash_hkdf` (raw bytes) behind the same length check.
         NativeFn {
             module: "Core.Hash",
             name: "hkdf",
@@ -153,15 +154,15 @@ pub fn hash_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "hash_hkdf('sha256', {}, {}, {}, {})",
+                    "__phorj_hash_hkdf({}, {}, {}, {})",
                     parg(a, 0),
-                    parg(a, 3),
+                    parg(a, 1),
                     parg(a, 2),
-                    parg(a, 1)
+                    parg(a, 3)
                 )
             },
         },
-        // `pbkdf2(password, salt, iterations, length)` → PHP `hash_pbkdf2(..., raw_output=true)`.
+        // `pbkdf2(password, salt, iterations, length)` → PHP `hash_pbkdf2` (raw bytes), same check.
         NativeFn {
             module: "Core.Hash",
             name: "pbkdf2",
@@ -172,7 +173,7 @@ pub fn hash_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "hash_pbkdf2('sha256', {}, {}, {}, {}, true)",
+                    "__phorj_hash_pbkdf2({}, {}, {}, {})",
                     parg(a, 0),
                     parg(a, 1),
                     parg(a, 2),

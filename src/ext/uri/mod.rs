@@ -8,6 +8,7 @@ mod kernel_norm;
 pub mod natives;
 mod registry;
 pub mod url_compat;
+mod withers;
 
 #[cfg(test)]
 #[path = "kernel_tests.rs"]

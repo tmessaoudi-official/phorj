@@ -254,3 +254,31 @@ fn text_format_shortest_repr_matches_php_byte_for_byte() {
     )
     .is_err());
 }
+
+#[test]
+fn a_float_precision_above_53_is_refused() {
+    // DEC-787: PHP cuts it to 53 and prints a Notice; Phorj refuses it on every leg. The formatter
+    // itself panicked above 65535 (FORMAT-PRECISION-PANIC).
+    let fmt = |spec: &str, v: Value| {
+        text_format(
+            &[
+                Value::Str(spec.into()),
+                Value::List(std::rc::Rc::new(vec![v])),
+            ],
+            &mut String::new(),
+        )
+    };
+    for conv in ['f', 'e', 'E', 'g', 'G'] {
+        assert!(fmt(&format!("%.53{conv}"), Value::Float(0.1)).is_ok());
+        for prec in ["54", "60", "65536", "2147483647"] {
+            assert_eq!(
+                fmt(&format!("%.{prec}{conv}"), Value::Float(0.1)).unwrap_err(),
+                format!("String.format: precision on `%{conv}` must be at most 53, found {prec}")
+            );
+        }
+    }
+    // `%s` truncates, so any precision is a length there.
+    assert!(
+        matches!(fmt("%.99999s", Value::Str("ab".into())), Ok(Value::Str(s)) if s.as_str() == "ab")
+    );
+}

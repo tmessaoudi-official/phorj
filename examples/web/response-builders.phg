@@ -12,9 +12,9 @@
 //     with chainable `.path()`/`.secure()`/`.httpOnly()`/`.partitioned()` builders)
 //   * `resp.withCookies(list)`          — a copy with one `Set-Cookie` header per Cookie
 //   * `resp.serialize() -> bytes`       — render to the HTTP/1.1 wire form (checks every header
-//     line for CR/LF/NUL first, so even `new Response(status, body, lines)` cannot break a line;
-//     a line starting with whitespace, or a second `Content-Length`, is still accepted — see
-//     KNOWN_ISSUES § RICHREQ-2026-07-24, item 4, and DEC-568)
+//     line first, so even `new Response(status, body, lines)` cannot break one: CR/LF/NUL, a line
+//     without a `:`, one that starts with a space or a tab, and `Content-Length` or
+//     `Transfer-Encoding`, which the server writes, all fault)
 // Pure value construction → byte-identical across `run`, the VM, and real PHP.
 package Main;
 

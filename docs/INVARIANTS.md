@@ -130,8 +130,8 @@ Malformed or adversarial `.phg` must exit 1 with a clean `Diagnostic`, **never**
 - The whole pipeline runs on a 256 MB worker thread (`cli::on_deep_stack`) so the *explicit* depth
   limits — not Rust's ambient stack — bound recursion.
 - Limits are centralised in `src/limits.rs`: `MAX_CALL_DEPTH`, `MAX_NEST_DEPTH` (parser),
-  `MAX_EXPR_DEPTH` (checker). Both backends share `MAX_CALL_DEPTH` — a single limit, no
-  divergence band.
+  `MAX_EXPR_DEPTH` and `MAX_TYPE_PARTS` (checker). Both backends share `MAX_CALL_DEPTH` — a single
+  limit, no divergence band.
 - `BytecodeProgram::validate` turns would-be out-of-range panics into clean errors before the VM
   runs a single op.
 

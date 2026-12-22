@@ -19,6 +19,8 @@ mod tests_ctor_visibility;
 #[cfg(test)]
 mod tests_if_let_guard;
 #[cfg(test)]
+mod tests_int_spelling;
+#[cfg(test)]
 mod tests_invisible;
 #[cfg(test)]
 mod tests_optional_types;
@@ -35,7 +37,7 @@ use crate::tokenizer::lex_with_comments;
 pub fn format(src: &str) -> Result<String, Diagnostic> {
     let (tokens, comments) = lex_with_comments(src)?;
     let program = Parser::new(tokens).parse_program()?;
-    printer::format_program(&program, &comments).map_err(|m| {
+    printer::format_program(&program, &comments, src).map_err(|m| {
         // The printer only errors on AST a parsed program cannot contain — treat as an internal
         // formatter bug, surfaced (never silently) as a Parse-stage diagnostic.
         Diagnostic::new(crate::diagnostic::Stage::Parse, m, 1, 1)

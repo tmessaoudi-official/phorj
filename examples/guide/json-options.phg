@@ -11,6 +11,7 @@ package Main;
 import Core.Output;
 import Core.Json;
 import Core.Json.JsonOptions;
+import Core.Result;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
@@ -29,8 +30,8 @@ function main(): void {
     JsonOptions plain = new JsonOptions(escapeUnicode: false, escapeSlashes: false);
     Output.printLine(Json.stringifyWith(doc, plain));
     // A parsed document takes the options all the way down.
-    Json? parsed = Json.parse("\{\"k/ü\": [\"\\u00e9\", \{\"q\": \"\\/\"\}]\}");
-    if (var j = parsed) {
-        Output.printLine(Json.stringifyWith(j, plain));
-    }
+    Json parsed = Json.parse(
+        "\{\"k/ü\": [\"\\u00e9\", \{\"q\": \"\\/\"\}]\}"
+    ) |> Result.getOrElse(%, new Json.Null());
+    Output.printLine(Json.stringifyWith(parsed, plain));
 }

@@ -14,10 +14,11 @@
 //! `parser`. This file owns the node constructors, the native wrappers, and the registry.
 
 use super::encode::{encode, encode_pretty, encode_with, Esc};
-use super::parser::{materialize_lazy, parse_json, validate_json};
+use super::parser::{json_fault, materialize_lazy, parse_json, validate_json};
 use crate::native::*;
+use crate::phstr::PhStr;
 use crate::types::Ty;
-use crate::value::{EnumVal, LazyJson, Payload, Value};
+use crate::value::{ClassLayout, EnumVal, Instance, LazyJson, Payload, Value};
 use std::rc::Rc;
 
 thread_local! {
@@ -129,28 +130,35 @@ fn json_stringify_with(args: &[Value], _: &mut String) -> Result<Value, String> 
 }
 
 // NDJSON (JSON Lines): one JSON value per line. `parseLines` parses each non-empty (trimmed) line;
-// any malformed line makes the whole parse fail (None), mirroring `parse`. `stringifyLines` encodes
+// the first malformed line fails the whole parse, its offset counted from the start of the text. `stringifyLines` encodes
 // each value and joins with `\n` (no trailing newline). Both backends and the transpiled-PHP
 // `__phorj_json_{parse,stringify}_lines` helpers split/join identically, so byte-identity holds.
 pub(super) fn json_parse_lines(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(s)] => {
             let mut out: Vec<Value> = Vec::new();
+            let mut start = 0; // of the current line, in the whole text
             for line in s.split('\n') {
+                let line_start = start;
+                start += line.len() + 1;
                 // Trim exactly PHP `trim()`'s default set (space, \t, \r, \v, \0 — \n already split
                 // out), NOT Rust's Unicode `.trim()`, so the transpiled `__phorj_json_parse_lines`
                 // (which passes this list to PHP `trim` explicitly — 8.6 added `\f` to the default) is
                 // byte-identical on exotic-whitespace input too.
-                let t = line.trim_matches([' ', '\t', '\r', '\u{0b}', '\0']);
+                let trimmed = [' ', '\t', '\r', '\u{0b}', '\0'];
+                let t = line.trim_matches(trimmed);
                 if t.is_empty() {
                     continue;
                 }
                 match parse_json(t) {
                     Some(v) => out.push(v),
-                    None => return Ok(Value::Null), // any malformed line → None
+                    None => {
+                        let lead = line.len() - line.trim_start_matches(trimmed).len();
+                        return failure(t, line_start + lead);
+                    }
                 }
             }
-            Ok(Value::List(Rc::new(out)))
+            Ok(success(Value::List(Rc::new(out))))
         }
         _ => Err("Json.parseLines expects (string)".into()),
     }
@@ -184,30 +192,77 @@ fn json_stringify_pretty(args: &[Value], _: &mut String) -> Result<Value, String
 
 // ---- decode (parse) natives ---------------------------------------------------------------------
 
+/// Lazy parse (DEC-294): validate the WHOLE document up front (alloc-free skip-scan), then return a
+/// top-level LAZY node over the source. Nodes materialize to `Value::Enum` one level at a time on
+/// deconstruction, so unread subtrees never allocate. `None` = malformed (byte-identical acceptance to
+/// the eager `parse_json`).
+fn lazy_root(s: &PhStr) -> Option<Value> {
+    // Share the input `PhStr` (Rc bump for a heap doc — no full-doc copy) as the lazy backing.
+    validate_json(s).map(|root| {
+        Value::JsonLazy(Rc::new(LazyJson {
+            src: s.clone(),
+            start: root,
+            cached: std::cell::OnceCell::new(),
+        }))
+    })
+}
+
+fn success(v: Value) -> Value {
+    result_value("Success", v)
+}
+
+/// The `Result.Failure(JsonError)` of the malformed text `s` (DEC-503); `base` = where `s` starts in
+/// the text the caller was given.
+fn failure(s: &str, base: usize) -> Result<Value, String> {
+    let (at, reason) = json_fault(s)
+        .ok_or("Core.Json: a text was refused but no fault was found in it (internal error)")?;
+    Ok(json_error(base + at, reason))
+}
+
+/// `Result.Failure(JsonError)` for a fault at byte `at`.
+fn json_error(at: usize, reason: &str) -> Value {
+    let e = Instance::new(
+        "JsonError".into(),
+        ClassLayout::from_sorted_names(&["message", "offset", "reason"]),
+    );
+    e.set_field("message", Value::Str(format!("byte {at}: {reason}").into()));
+    e.set_field("reason", Value::Str(reason.into()));
+    e.set_field("offset", Value::Int(i64::try_from(at).unwrap_or(i64::MAX)));
+    result_value("Failure", Value::Instance(Rc::new(e)))
+}
+
+fn result_value(variant: &str, payload: Value) -> Value {
+    Value::Enum(Rc::new(EnumVal {
+        ty: "Result".into(),
+        variant: variant.into(),
+        payload: Payload::One(payload),
+    }))
+}
+
 fn json_parse(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        // Lazy parse (DEC-294): validate the WHOLE document up front (alloc-free skip-scan — preserves
-        // null-on-malformed), then return a top-level LAZY node over the source. Nodes materialize to
-        // `Value::Enum` one level at a time on deconstruction, so unread subtrees never allocate. A
-        // malformed doc is `Value::Null` (byte-identical acceptance to the eager `parse_json`).
-        [Value::Str(s)] => Ok(match validate_json(s) {
-            // Share the input `PhStr` (Rc bump for a heap doc — no full-doc copy) as the lazy backing.
-            Some(root) => Value::JsonLazy(Rc::new(LazyJson {
-                src: s.clone(),
-                start: root,
-                cached: std::cell::OnceCell::new(),
-            })),
-            None => Value::Null,
-        }),
+        [Value::Str(s)] => match lazy_root(s) {
+            Some(root) => Ok(success(root)),
+            None => failure(s, 0),
+        },
         _ => Err("Json.parse expects (string)".into()),
     }
 }
 
-/// Shared parse entry for `Core.Native.Http.jsonParse` (the rich Request's `body.json()`,
-/// DEC-331 slice 2): byte-identical acceptance to `Json.parse` — lazy node on valid, null on
-/// malformed — so "one stringification story" has one PARSING story too.
-pub(crate) fn json_parse_str(s: &str, out: &mut String) -> Result<Value, String> {
-    json_parse(&[Value::Str(s.into())], out)
+/// `Json.parse` over raw bytes for `Core.Native.Http.jsonParse` (the rich Request's `body.json()`,
+/// DEC-331 slice 2): the same acceptance and the same errors; a body that is not UTF-8 fails at its
+/// first bad byte.
+pub(crate) fn json_parse_result(b: &[u8]) -> Result<Value, String> {
+    match std::str::from_utf8(b) {
+        Ok(s) => json_parse(&[Value::Str(s.into())], &mut String::new()),
+        Err(e) => Ok(json_error(e.valid_up_to(), "invalid UTF-8")),
+    }
+}
+
+/// The parsed node itself, or `None` when `s` is malformed: the JIT's entry, which carries a `Json` as
+/// a register pair with its own tag for "absent".
+pub(crate) fn json_parse_str(s: &str) -> Option<Value> {
+    lazy_root(&s.into())
 }
 
 /// Owned-value form of [`materialize_lazy`]: if `v` is a lazy Json node, materialize one level;
@@ -224,24 +279,35 @@ pub fn materialize_if_lazy(v: Value) -> Value {
 /// The `Core.Json` registry entries. `Json` is the compiler-injected enum (`cli::inject_core_modules`)
 /// — referenced here as a bare `Ty::Named`; the type resolves because a *call* to one of these natives
 /// requires `import Core.Json;`, which triggers the injection before the checker runs.
+/// `Json.decode` / `Json.encode`: reached only if a call was not expanded, which the checker rules out.
+fn json_codec_unexpanded(_: &[Value], _: &mut String) -> Result<Value, String> {
+    Err("Json.decode and Json.encode are expanded before the program runs (internal error)".into())
+}
+
 pub fn json_natives() -> Vec<NativeFn> {
     let json = || Ty::Named("Json".to_string(), vec![]);
+    let result = |ok: Ty| {
+        Ty::Named(
+            "Result".into(),
+            vec![ok, Ty::Named("JsonError".into(), vec![])],
+        )
+    };
     vec![
         NativeFn {
             module: "Core.Json",
             name: "parse",
             params: vec![Ty::String],
-            ret: Ty::Optional(Box::new(json())),
+            ret: result(json()),
             pure: true,
             eval: NativeEval::Pure(json_parse),
             lift_from: &[],
-            php: |a| format!("__phorj_json_decode({})", parg(a, 0)),
+            php: |a| format!("__phorj_json_parse({})", parg(a, 0)),
         },
         NativeFn {
             module: "Core.Json",
             name: "parseLines",
             params: vec![Ty::String],
-            ret: Ty::Optional(Box::new(Ty::List(Box::new(json())))),
+            ret: result(Ty::List(Box::new(json()))),
             pure: true,
             eval: NativeEval::Pure(json_parse_lines),
             lift_from: &[],
@@ -286,6 +352,29 @@ pub fn json_natives() -> Vec<NativeFn> {
             eval: NativeEval::Pure(json_stringify_pretty),
             lift_from: &[],
             php: |a| format!("__phorj_json_encode_pretty({})", parg(a, 0)),
+        },
+        // DEC-760: both calls become a call of a generated function before any backend
+        // (`checker/json_codec.rs`), so neither body can run; the rows give the names, the signatures
+        // and the editors' completion.
+        NativeFn {
+            module: "Core.Json",
+            name: "decode",
+            params: vec![Ty::String],
+            ret: result(Ty::Param("T".into())),
+            pure: true,
+            eval: NativeEval::Pure(json_codec_unexpanded),
+            lift_from: &[],
+            php: |_| String::new(),
+        },
+        NativeFn {
+            module: "Core.Json",
+            name: "encode",
+            params: vec![Ty::Param("T".into())],
+            ret: Ty::String,
+            pure: true,
+            eval: NativeEval::Pure(json_codec_unexpanded),
+            lift_from: &[],
+            php: |_| String::new(),
         },
     ]
 }

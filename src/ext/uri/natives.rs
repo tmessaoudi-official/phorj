@@ -9,19 +9,15 @@
 //! pinned to it by `kernel_tests.rs` + the probe record.
 
 use super::kernel::{self, Parts, UriErr};
+use super::withers::{self, MSG_PORT_RANGE};
 use crate::value::Value;
 
 const EMARK: &str = "<<E>>";
 const MSG_MALFORMED: &str = "The specified URI is malformed";
-const MSG_PORT_RANGE: &str = "The port is out of range";
 const MSG_BASE_NOT_ABS: &str = "The specified base URI must be absolute";
 
 fn err_value(msg: &str) -> Value {
     Value::Str(format!("{EMARK}{msg}").into())
-}
-
-pub(super) fn component_msg(component: &str) -> String {
-    format!("The specified {component} is malformed")
 }
 
 /// The single string argument of a getter/parse native.
@@ -85,54 +81,40 @@ pub(super) fn split_userinfo(u: &str) -> (&str, &str) {
 
 // ── withers ─────────────────────────────────────────────────────────────────────────────────────
 
-/// Apply a component swap: validate the new component (twin message on failure), swap, re-validate
-/// the whole shape (a cross-component break — e.g. removing the scheme in front of a `a:b`-first
-/// path segment — reports the same component message; the twin's exact choice here is unprobed, so
-/// the component message is the [Inferred] mapping), and return the new raw form.
-pub(super) fn wither(
+/// Apply one component change to the stored URI and return the new raw form, or the twin's message.
+fn changed(
     a: &[Value],
     what: &str,
-    component: &str,
-    apply: impl Fn(&mut Parts, &[Value]) -> Result<(), String>,
+    change: impl Fn(Parts) -> Result<Parts, String>,
 ) -> Result<Value, String> {
-    let mut p = stored(arg_str(a, what)?)?;
-    if let Err(msg) = apply(&mut p, a) {
-        return Ok(err_value(&msg));
-    }
-    Ok(match kernel::validate(&p) {
-        Ok(()) => Value::Str(kernel::recompose(&p).into()),
-        Err(UriErr::PortRange) => err_value(MSG_PORT_RANGE),
-        Err(UriErr::Malformed) => err_value(&component_msg(component)),
+    let p = stored(arg_str(a, what)?)?;
+    Ok(match change(p) {
+        Ok(p) => Value::Str(kernel::recompose_raw(&p).into()),
+        Err(msg) => err_value(&msg),
     })
 }
 
-pub(super) fn opt_arg(a: &[Value], i: usize) -> Option<&Value> {
-    match a.get(i) {
-        Some(Value::Null) | None => None,
-        Some(v) => Some(v),
-    }
-}
-
-pub(super) fn with_string_component(
+/// A wither whose new value is a text, or `null` to clear the component.
+pub(super) fn with_text(
     a: &[Value],
     what: &str,
-    component: &'static str,
-    valid: impl Fn(&str) -> bool + Copy,
-    set: impl Fn(&mut Parts, Option<String>) + Copy,
+    with: impl Fn(Parts, Option<&str>) -> Result<Parts, String>,
 ) -> Result<Value, String> {
-    wither(a, what, component, |p, args| {
-        match opt_arg(args, 1) {
-            None => set(p, None),
-            Some(Value::Str(s)) => {
-                if !valid(s) {
-                    return Err(component_msg(component));
-                }
-                set(p, Some(s.to_string()));
-            }
-            Some(_) => return Err(format!("{what}: expected a string argument")),
-        }
-        Ok(())
-    })
+    let v = match a.get(1) {
+        Some(Value::Str(s)) => Some(s.as_str()),
+        Some(Value::Null) => None,
+        _ => return Err(format!("{what}: expected a string argument")),
+    };
+    changed(a, what, |p| with(p, v))
+}
+
+pub(super) fn uri_with_port(a: &[Value], _: &mut String) -> Result<Value, String> {
+    let v = match a.get(1) {
+        Some(Value::Int(n)) => Some(*n),
+        Some(Value::Null) => None,
+        _ => return Err("Uri.withPort: expected an int".into()),
+    };
+    changed(a, "Uri.withPort", |p| withers::with_port(p, v))
 }
 
 // ── resolve / equals ────────────────────────────────────────────────────────────────────────────
@@ -143,12 +125,11 @@ pub(super) fn uri_resolve(a: &[Value], _: &mut String) -> Result<Value, String> 
         Some(Value::Str(s)) => s,
         _ => return Err("Uri.resolve: expected a string reference".into()),
     };
-    if base.scheme.is_none() {
-        return Ok(err_value(MSG_BASE_NOT_ABS));
-    }
+    // The twin reads the reference first, then looks at the base, then at the reference's port.
     Ok(match kernel::parse(r) {
-        Ok(rp) => Value::Str(kernel::recompose(&kernel::resolve(&base, &rp)).into()),
         Err(UriErr::Malformed) => err_value(MSG_MALFORMED),
+        _ if base.scheme.is_none() => err_value(MSG_BASE_NOT_ABS),
+        Ok(rp) => Value::Str(kernel::recompose_raw(&kernel::resolve(&base, &rp)).into()),
         Err(UriErr::PortRange) => err_value(MSG_PORT_RANGE),
     })
 }

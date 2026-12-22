@@ -18,6 +18,7 @@
 //! tasks in spawn order, and appends output in resume order — no wall-clock, no nondeterminism.
 
 use super::sched::{Scheduler, TaskId, Trap};
+use super::wait;
 use crate::value::Value;
 
 /// What a single [`Task::resume`] produced: the reason it handed control back, plus the output
@@ -98,7 +99,8 @@ impl Coop {
 /// Drive every task to completion, returning the merged output (or the first fault). `coop` and the
 /// `tasks` map start seeded with the entry task (`TaskId(0)` = `main`); the loop registers any task
 /// spawned mid-run from `coop.spawned`. Terminates when no task is ready: a clean finish if nothing is
-/// blocked, else a deadlock fault (every task waiting on a `recv`/`join` that can never arrive).
+/// blocked, else a deadlock fault (every task waiting on a `recv`, a `join` or a lock that can never
+/// arrive). A task that waits for another process is not blocked for ever: the loop waits with it.
 ///
 /// # Errors
 /// Returns the fault string if any task finishes with `Err`, or `"deadlock: all tasks are blocked"`
@@ -117,7 +119,18 @@ pub fn run_loop(
             tasks.insert(id, task);
         }
 
+        for due in wait::take_due(false) {
+            coop.borrow_mut().sched.on_wake(due);
+        }
         let Some(task_id) = coop.borrow_mut().sched.next_ready() else {
+            // A task that waits on another process can still go on: sleep, then let it try again.
+            let due = wait::take_due(true);
+            if !due.is_empty() {
+                for task in due {
+                    coop.borrow_mut().sched.on_wake(task);
+                }
+                continue;
+            }
             // Nothing ready: either everything finished (clean) or everyone is blocked (deadlock).
             if coop.borrow().sched.is_deadlocked() {
                 return Err(("deadlock: all tasks are blocked".to_string(), out));
@@ -131,7 +144,10 @@ pub fn run_loop(
         let mut task = tasks
             .remove(&task_id)
             .expect("a ready task id always has a registered executor");
-        let step = task.resume(coop);
+        let step = wait::running(task_id, || task.resume(coop));
+        for woken in wait::take_woken() {
+            coop.borrow_mut().sched.on_wake(woken);
+        }
         match step {
             Step::Trapped(trap, frag) => {
                 out.push_str(&frag);
@@ -174,7 +190,9 @@ pub fn run_end_phase(
     make: impl Fn(Value) -> Box<dyn Task>,
 ) -> (String, crate::shutdown::Ended) {
     let mut out = String::new();
+    wait::abandon_all();
     let ended = crate::shutdown::run_handlers(|handler| {
+        wait::abandon_all();
         let id = {
             let mut c = coop.borrow_mut();
             c.sched.abandon_all();

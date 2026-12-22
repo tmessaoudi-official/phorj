@@ -9,6 +9,7 @@ package Main;
 import Core.Output;
 import Core.Json;
 import Core.Json.JsonOptions;
+import Core.Result;
 import Acme.Meta;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
@@ -28,6 +29,14 @@ function main(): void {
         Json.stringifyWith(new Json.String("a/é"), new JsonOptions(escapeUnicode: false))
     );
     Output.printLine(Meta.plain(new Json.String("lib/é")));
-    var parsed = Json.parse("[1, 2, 3]");
-    Output.printLine(Json.stringify(parsed ?? new Json.Null()));
+    Output.printLine(describe("[1, 2, 3]"));
+    // The error class is a `\Main\` type as well.
+    Output.printLine(describe("[1, 2 3]"));
+}
+
+function describe(string text): string {
+    return match (Json.parse(text)) {
+        Result.Success(j) => Json.stringify(j),
+        Result.Failure(e) => e.message
+    };
 }

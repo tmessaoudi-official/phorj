@@ -81,7 +81,7 @@ fn keys_and_nested_values_take_the_options() {
 /// A parsed document is a lazy node (DEC-294): the options reach the values below it too.
 #[test]
 fn a_parsed_document_takes_the_options() {
-    let lazy = json_parse_str("{\"p/a\":[\"é\",{\"q\":\"/\"}]}", &mut String::new()).unwrap();
+    let lazy = json_parse_str("{\"p/a\":[\"é\",{\"q\":\"/\"}]}").unwrap();
     assert!(matches!(lazy, Value::JsonLazy(_)));
     assert_eq!(
         enc_with(&lazy, false, false),

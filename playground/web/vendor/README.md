@@ -21,17 +21,20 @@ A single esbuild bundle inlines the whole tree from one `node_modules`, so there
 ```sh
 mkdir cmbuild && cd cmbuild
 printf '{"name":"cmbuild","private":true,"type":"module"}\n' > package.json
-npm i codemirror@6.0.2 esbuild
+npm i codemirror@6.0.2 esbuild@0.28.2
 printf 'export { EditorView, basicSetup } from "codemirror";\n' > entry.js
 npx esbuild entry.js --bundle --format=esm --minify --legal-comments=none \
   --outfile=../codemirror.js
 ```
 
-Current bundle (rebuilt 2026-11-19, node 28.0.0-nightly, esbuild 0.28.2): `codemirror` 6.0.2 resolving
-`@codemirror/state` 6.7.6, `view` 6.43.15, `language` 6.13.1, `commands` 6.11.1, `autocomplete`
-6.20.4, `search` 6.7.2, `lint` 6.9.8, `@lezer/common` 1.5.5, `@lezer/highlight` 1.2.5, `@lezer/lr`
-1.4.12, `style-mod` 4.1.5, `crelt` 1.0.7, `w3c-keyname` 2.2.8; verified by serving `playground/web` and
-confirming the editor mounts and takes input, before and after (the 2026-09-29 build held view 6.43.13,
+Current bundle (rebuilt 2026-12-22, node 22.23.5, esbuild 0.28.2): `codemirror` 6.0.2 resolving
+`@codemirror/state` 6.7.6, `view` 6.44.3, `language` 6.13.1, `commands` 6.11.2, `autocomplete`
+6.20.4, `search` 6.7.3, `lint` 6.9.8, `streamparser` 6.0.0 (split out of `language`), `@lezer/common`
+1.5.7, `@lezer/highlight` 1.2.5, `@lezer/lr` 1.4.14, `style-mod` 4.1.5, `crelt` 1.0.7, `w3c-keyname`
+2.2.8, `@marijn/find-cluster-break` 1.0.4; verified in headless Chromium on a page that mounts the bundle:
+the editor mounts, takes input, undoes and closes brackets, with the same screenshot as the build before
+(the 2026-11-19 build held view 6.43.15, commands 6.11.1, search 6.7.2, `@lezer/common` 1.5.5,
+`@lezer/lr` 1.4.12; the 2026-09-29 build held view 6.43.13,
 language 6.12.4, autocomplete 6.20.3, lint 6.9.7, `@lezer/common` 1.5.3, `@lezer/lr` 1.4.10, style-mod 4.1.4;
 the 2026-09-13 build held state 6.7.4,
 view 6.43.11, commands 6.11.0, `@lezer/common` 1.5.2, `@lezer/highlight` 1.2.3, style-mod 4.1.3; the

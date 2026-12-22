@@ -219,9 +219,11 @@ impl Checker {
         let obj_ty = self.check_expr(object);
         // Always check the override value expressions (surface nested errors regardless).
         let value_tys: Vec<Ty> = fields.iter().map(|(_, e)| self.check_expr(e)).collect();
-        let class = match &obj_ty {
+        let (class, theta) = match &obj_ty {
             Ty::Error => return Ty::Error,
-            Ty::Named(name, _) if self.classes.contains_key(name) => name.clone(),
+            Ty::Named(name, args) if self.classes.contains_key(name) => {
+                (name.clone(), self.class_subst(name, args))
+            }
             other => {
                 return self.err_coded(
                     span,
@@ -256,7 +258,8 @@ impl Checker {
                     // enforces `(set)` visibility on overridden properties; mirror it.
                     let sv = self.classes[&class].set_vis.get(name).cloned();
                     self.enforce_set_vis(sv, name, span);
-                    if !self.ty_assignable(vty, fty) {
+                    let fty = apply_subst(fty, &theta);
+                    if !self.ty_assignable(vty, &fty) {
                         self.err_coded(
                             span,
                             format!("cannot set `{name}: {fty}` to `{vty}` in `with`"),

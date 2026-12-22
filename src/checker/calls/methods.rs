@@ -75,13 +75,17 @@ impl Checker {
         let ret = match base {
             // Built-in concurrency handles (M6 W4): `Channel<T>` (send/recv), `Task<T>` (join).
             // Dispatched before user-class lookup — `Channel`/`Task` are reserved built-ins, never a
-            // user class. `?.` on a (never-optional) handle behaves like a plain call.
+            // user class.
             Ty::Named(ref cls, ref cargs) if cls == "Channel" || cls == "Task" => {
                 let elem = cargs.first().cloned().unwrap_or(Ty::Error);
                 self.reject_turbofish(tf, name, span);
-                return self
+                let ret = self
                     .check_concurrency_method(cls, &elem, name, args, span)
                     .expect("concurrency method dispatch is total");
+                if ret == Ty::Void {
+                    return ret; // `c?.send(v);` is a statement, on `null` too
+                }
+                ret
             }
             // A class method, or an interface method via an interface-typed receiver (M-RT S2) —
             // see `dispatch_named_call`. It returns the FINAL type (opt-wrap already applied).

@@ -15,6 +15,7 @@
 
 pub mod exec;
 pub mod sched;
+pub mod wait;
 
 // Native coroutine bridge (S4.3 step 3b-2a) — corosensei↔run_loop glue; native + `green` only
 // (corosensei doesn't compile on wasm32; the wasm playground uses VM frame-swap instead).

@@ -152,6 +152,9 @@ pub struct Vm<'a> {
     pending_throw: Option<Value>,
     /// The fault whose pending `finally` blocks are running (DEC-762), see `vm::unwind`.
     pending_fault: Option<Box<unwind::PendingFault>>,
+    /// How many frames may be live: `MAX_CALL_DEPTH`, plus one under a `<spawn>` function, whose frame
+    /// is no call of the program's (`chunk::SPAWN_CALL_NAME`).
+    max_frames: usize,
     /// `main`'s return value, captured by `Op::Return` when the entry frame is about to pop (Batch-1
     /// B). `do_return` discards a return value once the stack is empty, so it is stashed here first;
     /// [`run_main`](Vm::run_main) reads its `int` (or `0` for `Value::Unit`) as the process exit code.
@@ -252,6 +255,7 @@ impl<'a> Vm<'a> {
             handlers: Vec::new(),
             pending_throw: None,
             pending_fault: None,
+            max_frames: MAX_CALL_DEPTH,
             exit_value: Value::Unit,
             concat_in_place: 0,
             capturing: Vec::new(),
@@ -343,6 +347,7 @@ impl<'a> Vm<'a> {
     }
 
     fn run_main_inner(mut self) -> Result<(String, i64, u64), crate::diagnostic::Faulted> {
+        crate::native::forget_program();
         // Fail fast on malformed bytecode (a compiler bug) with a clean error instead of a panic
         // mid-execution — keeps the no-crash contract (EV-7). See `BytecodeProgram::validate`.
         // Bytecode-validation faults have no source line, so they surface position-less.

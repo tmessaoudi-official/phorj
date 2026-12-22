@@ -68,11 +68,18 @@ the both-backends half still holds (both Rust backends share one process) — on
   stance of reflection). `Environment.all()` is sorted by key for a stable result.
 - **`Process.run` / `runWith` output is bounded** (DEC-654). Each captured stream is held up to
   `ProcessOptions.maxOutput` bytes, 64 MiB by default (`0` = no bound); a child that writes more is
-  killed and the call faults, naming the stream and the cap ("… wrote more than N bytes to stdout
-  and was killed").
-  The PHP leg reads each pipe with the same bound and throws the same message. These calls are
-  quarantined from the differential like the rest of `Core.Process`, so their three legs are gated
-  by [`tests/process_output_cap.rs`](../../tests/process_output_cap.rs) instead.
+  killed. The message names the stream and the cap ("… wrote more than N bytes to stdout and was
+  killed"), the same on every leg.
+- **`ProcessOptions.stdin`** (DEC-759) is what the child reads on its standard input, as `bytes`, then
+  end-of-file; `null`, the default, is an empty input. A child that stops reading early is not an error.
+- **`runWith` throws, `run` faults** (DEC-758, DEC-767). `runWith` declares `throws ProcessError`: a
+  `ProcessTimeoutError` when the time limit ran out, a `ProcessOutputLimitError` past the output limit,
+  both with the `stdout` and `stderr` captured before the kill, and a plain `ProcessError` when the
+  program cannot be started. The plain `run` takes no limit from its caller, so its default cap and a
+  program that cannot be started stay faults: use `runWith` to handle them. These calls are
+  quarantined from the differential like the rest of `Core.Process`, so their three legs are gated by
+  [`tests/process_errors.rs`](../../tests/process_errors.rs) and
+  [`tests/process_output_cap.rs`](../../tests/process_output_cap.rs) instead.
 - **`Process.which(name)` looks a program up without running it** (DEC-658), as `run.phg` shows.
   PATH entries are tried in order; one that is not absolute (the empty entry and `.`, which a
   shell reads as the working directory) is skipped, so the answer is always an absolute path or

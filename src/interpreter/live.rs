@@ -17,12 +17,21 @@ impl Interp<'_> {
         f: fn(&[Value], &mut String) -> Result<Value, String>,
         argv: &[Value],
     ) -> Result<Value, String> {
-        let held = self.output_held();
-        crate::live_out::before_native(idx, held, &mut self.out);
-        let from = self.out.len();
-        let r = f(argv, &mut self.out);
-        crate::live_out::after_native(held, &mut self.out, from);
-        r
+        loop {
+            let held = self.output_held();
+            crate::live_out::before_native(idx, held, &mut self.out);
+            let from = self.out.len();
+            let r = f(argv, &mut self.out);
+            crate::live_out::after_native(held, &mut self.out, from);
+            // The native waits for another task (`green::wait`): suspend, then call it again.
+            match (&r, self.coop_suspend) {
+                (Err(m), Some(s)) if m == crate::green::wait::WAIT_SENTINEL => {
+                    let frag = self.take_fragment();
+                    s.suspend(crate::green::sched::Trap::Wait, frag);
+                }
+                _ => return r,
+            }
+        }
     }
 
     /// `Output.capture`: run the closure and return the output it appended, diverted. A throw is

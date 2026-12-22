@@ -4,10 +4,9 @@
 //! stackful `corosensei` coroutine, all driven by the shared, backend-agnostic
 //! [`run_loop`](crate::green::exec::run_loop) over the single-sourced
 //! [`Scheduler`](crate::green::sched::Scheduler) — so `run`'s task interleaving is identical to the
-//! VM's, the byte-identity spine. `spawn` **defers** (args eval'd eagerly in the spawning
-//! task, the resolved function body run as the coroutine's root call — *not* a synthetic lambda, so a
-//! fault inside it traces exactly like a direct call; the reverted thunk's lambda frame was what broke
-//! that, `b5053a4`); `recv`-on-empty / `join`-on-incomplete suspend via the coroutine yielder until the
+//! VM's, the byte-identity spine. `spawn` **defers** every form of call: the
+//! receiver and the arguments run eagerly in the spawning task, the call itself as the coroutine's root
+//! (`ast::split_spawn`); `recv`-on-empty / `join`-on-incomplete suspend via the coroutine yielder until the
 //! scheduler wakes the task. wasm keeps the eager model (corosensei has no native stack to switch).
 //!
 //! Wired into `cmd_treewalk`/`cmd_treewalk_exit` (S4.3 flip): a `uses_concurrency` program routes here, every
@@ -70,52 +69,59 @@ impl<'c> Interp<'c> {
         interp
     }
 
-    /// `spawn` on the cooperative path. **Defers** only a single-overload **free-function** call — the
-    /// exact form the VM compiler lowers to `Op::SpawnCall` and defers — so the two backends agree on
-    /// what runs as a separate task. The args are evaluated **now**, in the spawning task (the new task
-    /// interpreter has a fresh scope and cannot see the spawner's locals), and the function body is the
-    /// new coroutine's root call (no synthetic lambda → fault traces match a direct call). Every other
-    /// operand (method / overloaded / closure / variant call) runs **inline** here, matching the VM
-    /// (whose compiler emits `<call>; Op::Spawn`, run inline) — so `interp ≡ VM`; those forms are
-    /// synchronous-degenerate for now (true concurrency for them is a documented follow-up).
+    /// `spawn` on the cooperative path: evaluate the operands **now**, in the spawning task (the new
+    /// task's interpreter has a fresh scope), and queue the call over their values as a new scheduler
+    /// task. `ast::split_spawn` is what the VM's compiler defers by too, so both engines run the same
+    /// part of every form of call in the task (SPAWN-METHOD-RUNS-INLINE).
     pub(super) fn spawn_cooperative(&mut self, call: &Expr) -> R<Value> {
-        // Defer iff the operand is a call to a bare identifier naming a single-overload free function.
-        if let Expr::Call { callee, args, .. } = call {
-            if let Expr::Ident(name, _) = &**callee {
-                if let Some(set) = self.funcs.get(name) {
-                    if set.len() == 1 {
-                        let f = set[0].clone();
-                        let argv = self.eval_args(args)?;
-                        if argv.len() == f.params.len() {
-                            return self.defer_free_fn_task(f, argv);
-                        }
-                    }
-                }
+        let split = crate::ast::split_spawn(call, &|n| self.funcs.contains_key(n), &|n| {
+            self.frame.lookup(n).is_some()
+        });
+        let Some(split) = split else {
+            // The front end turned the call into a plain value: the task is finished as it starts.
+            let result = self.eval(call)?;
+            return Ok(self.finished_task(result));
+        };
+        let mut operands = Vec::with_capacity(split.operands.len());
+        for (i, e) in split.operands.iter().enumerate() {
+            let v = self.eval(e)?;
+            if i == 0 && split.null_skips && matches!(v, Value::Null) {
+                return Ok(self.finished_task(Value::Null));
             }
+            operands.push(v);
         }
-        // Fallback: run the call inline in this task (synchronous-degenerate), then register it as a
-        // finished task — byte-identical to the VM's cooperative `Op::Spawn`.
-        let result = self.eval(call)?;
-        let id = self.coop.borrow_mut().sched.spawn_finished();
-        self.coop.borrow_mut().results.insert(id, result);
-        Ok(Value::Task(id))
+        self.defer_call(split.call, operands)
     }
 
-    /// Queue a single-overload free function (with already-evaluated args) as a new scheduler task whose
-    /// coroutine root is the function body itself, and return its `Task` handle.
-    fn defer_free_fn_task(&mut self, f: FunctionDecl, argv: Vec<Value>) -> R<Value> {
+    /// The handle of a task that has nothing left to run, with `result` as its result.
+    pub(super) fn finished_task(&mut self, result: Value) -> Value {
+        let mut coop = self.coop.borrow_mut();
+        let id = coop.sched.spawn_finished();
+        coop.results.insert(id, result);
+        Value::Task(id)
+    }
+
+    /// Queue `call`, which names its already evaluated `operands` (`ast::spawn_operand`), as a new
+    /// scheduler task, and return its `Task` handle.
+    fn defer_call(&mut self, call: Expr, operands: Vec<Value>) -> R<Value> {
         let program = self
             .program
             .clone()
             .expect("a cooperative task interpreter holds its program");
         let coop = self.coop.clone();
         let statics = self.statics.clone();
+        // What `parent.m()` resolves against; every other call carries its receiver as an operand.
+        let (this, cur_class) = (self.this.clone(), self.cur_class.clone());
         let coro = task_coroutine(move |yielder: &TaskYielder, ()| {
             let ys = YielderSuspend::new(yielder);
             let mut task = Interp::for_task(program, coop, &ys);
             task.statics = statics; // PER-TASK-STATICS: the run's one store, not a fresh copy
-            let names: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
-            let result = run_task_call(&mut task, &f.name, &names, &f.body, argv);
+            task.this = this;
+            task.cur_class = cur_class;
+            for (i, v) in operands.into_iter().enumerate() {
+                task.frame.declare(&crate::ast::spawn_operand(i), v);
+            }
+            let result = task_result(task.eval(&call));
             (result, std::mem::take(&mut task.out))
         });
         let Ok(coro) = coro else {
@@ -131,19 +137,11 @@ impl<'c> Interp<'c> {
     }
 }
 
-/// Run a task's root call, flattening the interpreter's `Signal` control flow into the
+/// How a task's root call ended, flattening the interpreter's `Signal` control flow into the
 /// `Result<Value, String>` the coroutine protocol carries (a fault body; the driver aborts the
 /// program with it). Used for `main` (task 0) and every `spawn`ed task alike.
-fn run_task_call(
-    task: &mut Interp<'_>,
-    fn_name: &str,
-    names: &[String],
-    body: &[Stmt],
-    args: Vec<Value>,
-) -> Result<Value, String> {
-    // Concurrency is interp ≡ VM-only + LADDER-excluded from PHP; `#[UncheckedOverflow]` inside a spawned task is
-    // not supported this slice (no decl/attrs threaded here) → checked. Documented in KNOWN_ISSUES.
-    match task.run_call(fn_name, names, body, args, None, None, false) {
+fn task_result(ended: R<Value>) -> Result<Value, String> {
+    match ended {
         Ok(v) => Ok(v),
         Err(Signal::Return(v)) => Ok(v),
         Err(Signal::Runtime(d)) => Err(d.message),
@@ -161,6 +159,7 @@ fn run_task_call(
 pub fn run_cooperative_interp(
     program: &Program,
 ) -> Result<(String, i64), crate::diagnostic::Faulted> {
+    crate::native::forget_program();
     let prog = Rc::new(program.clone());
     let coop = Rc::new(RefCell::new(Coop::new()));
     let t0 = coop.borrow_mut().sched.spawn(); // TaskId(0) — the entry/main task
@@ -209,7 +208,7 @@ pub fn run_cooperative_interp(
             };
             return (Err(msg), std::mem::take(&mut task.out));
         }
-        let result = run_task_call(&mut task, &call_name, &names, &body, args);
+        let result = task_result(task.run_call(&call_name, &names, &body, args, None, None, false));
         (result, std::mem::take(&mut task.out))
     })
     .map_err(|fault| crate::diagnostic::Fault::boxed(Diagnostic::runtime(fault), String::new()))?;

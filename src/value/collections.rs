@@ -185,7 +185,9 @@ pub fn build_range(start: i64, end: i64, inclusive: bool) -> Result<Vec<Value>, 
     if span >= MAX_RANGE_LEN {
         return Err(super::faults::FAULT_RANGE_TOO_LARGE.to_string());
     }
-    Ok((start..=hi).map(Value::Int).collect())
+    let mut out = super::alloc::vec(span as usize + 1)?;
+    out.extend((start..=hi).map(Value::Int));
+    Ok(out)
 }
 
 /// Ordering probe for `< > <= >=`. `Ok(None)` is the NaN case (every ordered comparison of NaN is

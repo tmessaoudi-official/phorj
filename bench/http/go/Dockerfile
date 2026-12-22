@@ -1,5 +1,5 @@
 # The Go bench server (main.go): built with cgo for the SQLite C library, run on the same Debian as the others.
-FROM golang:1.24-trixie AS build
+FROM golang:1.27-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 # A proxy that re-terminates TLS (a claude.ai cloud session) hands its CA bundle in as an optional secret;

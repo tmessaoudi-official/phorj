@@ -18,6 +18,7 @@ import Core.Http;
 import Core.Http.Request;
 import Core.Http.Response;
 import Core.Json;
+import Core.Result;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
@@ -32,13 +33,11 @@ function handle(Request req): Response {
     if (var f = req.files.get("avatar")) {
         upload = "{f.name} {f.size}B {f.contentType}";
     }
-    mutable string parsed = "(not json)";
-    if (var doc = req.body.json()) {
-        parsed = match (doc) {
-            Json.Array(items) => "array[{List.length(items)}]",
-            default => "other"
-        };
-    }
+    string parsed = match (req.body.json()) {
+        Result.Success(Json.Array(items)) => "array[{List.length(items)}]",
+        Result.Success(_) => "other",
+        Result.Failure(_) => "(not json)"
+    };
     string trace = req.attributes.get("traceId") ?? "(none)";
     return Response.text(
         200,

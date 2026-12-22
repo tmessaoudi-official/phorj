@@ -29,6 +29,8 @@ pub enum Trap {
     Recv(ChanId),
     /// The task is `join`ing another task that has not completed yet.
     Join(TaskId),
+    /// The task waits inside a native (`super::wait`) until [`Scheduler::on_wake`] names it.
+    Wait,
     /// A voluntary cooperative yield — the task stays ready and is re-queued.
     Yield,
 }
@@ -42,6 +44,8 @@ pub struct Scheduler {
     waiting_recv: HashMap<ChanId, VecDeque<TaskId>>,
     /// Tasks blocked in `join` on a key task, in registration order (woken together when it completes).
     waiting_join: HashMap<TaskId, Vec<TaskId>>,
+    /// Tasks waiting inside a native; each is woken by name.
+    waiting_native: HashSet<TaskId>,
     /// Completed tasks (so a `join` on an already-done task is immediately ready).
     done: HashSet<TaskId>,
     next_task: usize,
@@ -91,6 +95,9 @@ impl Scheduler {
     pub fn on_trap(&mut self, task: TaskId, trap: Trap) {
         match trap {
             Trap::Yield => self.ready.push_back(task),
+            Trap::Wait => {
+                self.waiting_native.insert(task);
+            }
             Trap::Recv(chan) => self.waiting_recv.entry(chan).or_default().push_back(task),
             Trap::Join(target) => {
                 if self.done.contains(&target) {
@@ -123,6 +130,14 @@ impl Scheduler {
         woken
     }
 
+    /// What `task` waits for inside a native may have happened: let it run and see. Nothing happens
+    /// when it does not wait.
+    pub fn on_wake(&mut self, task: TaskId) {
+        if self.waiting_native.remove(&task) {
+            self.ready.push_back(task);
+        }
+    }
+
     /// Whether `task` has completed.
     #[must_use]
     pub fn is_done(&self, task: TaskId) -> bool {
@@ -145,13 +160,15 @@ impl Scheduler {
         self.ready.clear();
         self.waiting_recv.clear();
         self.waiting_join.clear();
+        self.waiting_native.clear();
     }
 
-    /// Whether any task is currently blocked (waiting on a `recv` or a `join`).
+    /// Whether any task is currently blocked (waiting on a `recv`, a `join` or inside a native).
     #[must_use]
     pub fn has_blocked(&self) -> bool {
         self.waiting_recv.values().any(|q| !q.is_empty())
             || self.waiting_join.values().any(|v| !v.is_empty())
+            || !self.waiting_native.is_empty()
     }
 }
 
@@ -246,6 +263,21 @@ mod tests {
         s.on_trap(j, Trap::Join(worker)); // worker already done → j resumes at once
         assert_eq!(s.next_ready(), Some(j));
         assert_eq!(s.next_ready(), None); // no duplicate enqueue
+    }
+
+    #[test]
+    fn a_task_waiting_in_a_native_runs_again_when_woken() {
+        let mut s = Scheduler::new();
+        let a = s.spawn();
+        let _ = s.next_ready();
+        s.on_wake(a);
+        assert_eq!(s.next_ready(), None, "a does not wait yet");
+        s.on_trap(a, Trap::Wait);
+        assert!(s.is_deadlocked());
+        s.on_wake(a);
+        s.on_wake(a);
+        assert_eq!(s.next_ready(), Some(a));
+        assert_eq!(s.next_ready(), None, "woken once");
     }
 
     #[test]

@@ -147,10 +147,11 @@ pub fn float_to_int_exact(v: f64) -> Option<i64> {
 /// `.5`-boundary divergence (Rust `f64::round` had no pre-rounding, PHP `round` did): both legs now
 /// round the *intended* decimal identically (`numberFormat(0.285, 2) == "0.29"` on all three backends).
 /// A negative `decimals` is clamped to `0`. A non-finite `value` is outside the format domain and
-/// falls back to its plain display.
-pub fn number_format(value: f64, decimals: usize) -> String {
+/// falls back to its plain display. The zeros up to `decimals` places are written straight into the
+/// result; a count the machine cannot hold is the shared `out of memory` fault (DEC-778).
+pub fn number_format(value: f64, decimals: usize) -> Result<String, String> {
     if !value.is_finite() {
-        return format!("{value}");
+        return Ok(format!("{value}"));
     }
     let s = format!("{value}");
     let neg = s.starts_with('-');
@@ -164,9 +165,6 @@ pub fn number_format(value: f64, decimals: usize) -> String {
     // Round half-away-from-zero: round up iff the first dropped fractional digit is >= '5'.
     let round_up = frac_digits.get(decimals).is_some_and(|&d| d >= b'5');
     frac_digits.truncate(decimals);
-    while frac_digits.len() < decimals {
-        frac_digits.push(b'0');
-    }
     if round_up {
         let mut carry = 1u8;
         for d in frac_digits.iter_mut().rev() {
@@ -195,11 +193,11 @@ pub fn number_format(value: f64, decimals: usize) -> String {
     }
     // A result that is entirely zero never carries a sign (no `-0`).
     let all_zero = int_digits.iter().all(|&d| d == b'0') && frac_digits.iter().all(|&d| d == b'0');
-    let mut out = String::new();
+    let n = int_digits.len();
+    let mut out = super::alloc::string(n + n / 3 + 2 + decimals)?; // sign, separators, point
     if neg && !all_zero {
         out.push('-');
     }
-    let n = int_digits.len();
     for (i, b) in int_digits.iter().enumerate() {
         if i > 0 && (n - i).is_multiple_of(3) {
             out.push(',');
@@ -211,8 +209,10 @@ pub fn number_format(value: f64, decimals: usize) -> String {
         for b in &frac_digits {
             out.push(*b as char);
         }
+        // Rounding never reaches this padding: it rounds only when a digit sits at index `decimals`.
+        out.extend(std::iter::repeat_n('0', decimals - frac_digits.len()));
     }
-    out
+    Ok(out)
 }
 
 /// Bitwise AND / OR / XOR on `int` (never fault — total over `i64`). PHP-identical.

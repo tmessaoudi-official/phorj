@@ -329,9 +329,8 @@ impl<'a> Vm<'a> {
             // scheduler ids (allocated from `self.coop`); a task's result lives in `coop.results`. The
             // fault strings MUST match the interpreter's exactly (interp ≡ VM + `agree_err` parity).
             Op::Spawn => {
-                // Eager: the spawned call already ran inline (its result is on top); register a
-                // finished task and store the result by id. (The cooperative cutover will instead
-                // defer the call as a scheduler task rather than running it here.)
+                // A task with nothing left to run: `o?.m()` on `null`, or a call the front end turned
+                // into a value. Register it finished, with the value on top as its result.
                 let result = self.pop();
                 let id = self.coop.borrow_mut().sched.spawn_finished();
                 self.coop.borrow_mut().results.insert(id, result);
@@ -339,9 +338,8 @@ impl<'a> Vm<'a> {
             }
             Op::SpawnCall(func_idx, argc) => {
                 let args = self.split_off(argc);
-                // Cooperative path (S4.3): defer the free function as a scheduler task rooted at its own
-                // frame (no lambda → trace-identical to the interpreter). Eager path: run it inline now
-                // and register the finished task, byte-identical to the former `<call>; Op::Spawn`.
+                // Cooperative path (S4.3): defer the function as a scheduler task rooted at its own
+                // frame. Eager path: run it inline now and register the finished task.
                 #[cfg(all(feature = "green", not(target_arch = "wasm32")))]
                 if self.coop_suspend.is_some() {
                     let id = self.spawn_call_cooperative(func_idx, args)?;
@@ -482,7 +480,7 @@ impl<'a> Vm<'a> {
             }
 
             Op::Call(idx) => {
-                if self.frames.len() >= MAX_CALL_DEPTH {
+                if self.frames.len() >= self.max_frames {
                     return Err(faults::FAULT_STACK_OVERFLOW.to_string());
                 }
                 let arity = self.program.functions[idx].arity;
@@ -528,7 +526,7 @@ impl<'a> Vm<'a> {
                         // JIT entry is frame `frames.len() + 1`; its depth counter must equal
                         // live-frames-including-itself (under-fault is the one divergence the
                         // fallback cannot catch).
-                        let start_depth = self.frames.len() + 1;
+                        let start_depth = self.frames.len() + 1 + MAX_CALL_DEPTH - self.max_frames;
                         match c.run_unboxed(&args, start_depth) {
                             crate::jit::JitRun::Value(v) => {
                                 // Net stack effect mirrors `do_return`: consume the `arity` args,
@@ -558,7 +556,7 @@ impl<'a> Vm<'a> {
             // pops the dummy together with the args. The two ops differ only in compile-time
             // `stack_effect`, so they share this arm.
             Op::CallOverload(set_id, argc) | Op::CallStaticOverload(set_id, argc) => {
-                if self.frames.len() >= MAX_CALL_DEPTH {
+                if self.frames.len() >= self.max_frames {
                     return Err(faults::FAULT_STACK_OVERFLOW.to_string());
                 }
                 // M-RT dynamic dispatch: peek the `argc` argument values already on the stack and
@@ -849,7 +847,7 @@ impl<'a> Vm<'a> {
 
             // --- P4c: methods + `this` ---
             Op::CallMethod(name_idx, argc) => {
-                if self.frames.len() >= MAX_CALL_DEPTH {
+                if self.frames.len() >= self.max_frames {
                     return Err(faults::FAULT_STACK_OVERFLOW.to_string());
                 }
                 // This op's inline-cache site is `(func, ip - 1)` (`ip` was pre-incremented), exactly
@@ -939,7 +937,7 @@ impl<'a> Vm<'a> {
             // as `CallMethod` (slot 0 = the receiver/`this`, slots `1..=argc` the args) but the target
             // is resolved at compile time (the version an override shadows), not from the receiver.
             Op::CallParent(func, argc) => {
-                if self.frames.len() >= MAX_CALL_DEPTH {
+                if self.frames.len() >= self.max_frames {
                     return Err(faults::FAULT_STACK_OVERFLOW.to_string());
                 }
                 let slot_base = self.pop_n_start(argc + 1);
@@ -969,7 +967,7 @@ impl<'a> Vm<'a> {
             // so `GetLocal(0)` is the first capture and `GetLocal(n_captures)` is the first arg,
             // matching the frame layout the compiler emits inside the lambda body.
             Op::CallValue(argc) => {
-                if self.frames.len() >= MAX_CALL_DEPTH {
+                if self.frames.len() >= self.max_frames {
                     return Err(faults::FAULT_STACK_OVERFLOW.to_string());
                 }
                 // Pop the `argc` args (in source order: last pushed = last arg).

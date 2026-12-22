@@ -353,10 +353,17 @@ impl Checker {
                             self.report_alias_cycle(&cycle, *span);
                             return Ty::Error;
                         }
+                        if self.refused_aliases.contains(other) {
+                            return Ty::Error;
+                        }
                         let aliased = self.aliases.get(other).cloned().expect("alias present");
                         self.alias_stack.push(other.to_string());
                         let ty = self.resolve_type(&aliased);
                         self.alias_stack.pop();
+                        let ty = self.within_type_size(ty, *span);
+                        if ty == Ty::Error {
+                            self.refused_aliases.insert(other.to_string());
+                        }
                         ty
                     } else if let Some(info) = self.interfaces.get(other) {
                         // DEC-257 generic interfaces: `Iterator<int>` resolves with arity-checked

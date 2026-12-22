@@ -24,14 +24,14 @@ FROM node:${NODE_MAJOR}-trixie-slim AS node
 FROM php:${FORWARD_PHP_MINOR}-cli-trixie AS forward-php
 
 FROM php:${PHP_MINOR}-cli-trixie AS dev
-ARG NEXTEST_VERSION=0.9.152
-ARG ZIGBUILD_VERSION=0.24.1
+ARG NEXTEST_VERSION=0.9.154
+ARG ZIGBUILD_VERSION=0.25.1
 # The HTTP bench load generator (scripts/http-bench.sh; open loop with --latency-correction).
 ARG OHA_VERSION=1.17.0
 ARG ZIG_VERSION=0.17.1
 ARG ZIG_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
-ARG WASM_PACK_VERSION=v0.15.1
-ARG WASM_PACK_SHA256=410101009739b9d01c7d5affaaad6e9c9a24b4cba6791a4805db8e89b9bf7af2
+ARG WASM_PACK_VERSION=v0.15.2
+ARG WASM_PACK_SHA256=2de6f571dc0dcaa5e141930310b2ac63be16d93712f74897c110399a16203adf
 
 # System tools the gates and tests call (git, jq, python3, flock/taskset, sha256sum, openssl, curl) and the libraries
 # the PHP extensions build against. build-essential: cargo build scripts (cc) and rusqlite's bundled SQLite.

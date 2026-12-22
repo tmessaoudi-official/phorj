@@ -1,0 +1,73 @@
+// Reading JSON into a class, and writing a class as JSON (`Core.Json`, DEC-760).
+//
+// `Json.decode<Repo>(text)` gives `Result<Repo, JsonError>`; `Json.encode(repo)` gives the text. The
+// compiler writes both from the constructor's public parameters, so there is nothing to declare and
+// nothing is looked up while the program runs. The rules (DEC-769), lenient on shape, strict on type:
+//
+// - the key is the parameter's name, and a key the class does not know is ignored;
+// - an absent key takes the parameter's default, else `null` when it is nullable, else it is an error;
+// - a value of another type is an error that says where it stands: `owner.id: expected int, found string`;
+// - classes, enums (by the variant's name), lists and string-keyed maps nest.
+//
+// A type with no settled JSON form (`decimal`, `bytes`, a union, a generic class, an enum with values)
+// is refused when the program is checked, `E-JSON-TYPE`, never at run time.
+package Main;
+
+import Core.Output;
+import Core.Json;
+import Core.Result;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+enum Visibility { Open, Closed }
+
+class Owner {
+    constructor(public string login, public int id) {}
+}
+
+class Repo {
+    constructor(public string name, public string? url, public Owner? owner, public Visibility? visibility, public List<string>? topics, public int stars = 0) {}
+}
+
+function show(string text): void {
+    match (Json.decode<Repo>(text)) {
+        Result.Success(repo) => Output.printLine(
+            "{repo.name}: {repo.stars} {repo.url ?? \"no url\"}"
+        ),
+        Result.Failure(e) => Output.printLine("refused: {e.message}")
+    };
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    // `stars` is absent and has a default, `url` is absent and nullable, `extra` is not a parameter.
+    show("\{\"name\": \"phorj\", \"extra\": 1\}");
+    show("\{\"name\": \"phorj\", \"stars\": \"many\"\}");
+    show("\{\"stars\": 3\}");
+    show("\{\"name\": \"phorj\", \"owner\": \{\"login\": \"ada\", \"id\": \"7\"\}\}");
+    show("\{\"name\": \"phorj\", \"topics\": [\"php\", 5]\}");
+    show("\{\"name\": \"phorj\", \"visibility\": \"Hidden\"\}");
+    show("\{\"name\": ");
+    Repo repo = new Repo(
+        "phorj",
+        null,
+        new Owner("ada", 7),
+        new Visibility.Open(),
+        ["language", "php"],
+        42
+    );
+    string text = Json.encode(repo);
+    Output.printLine(text);
+    // What was written reads back the same.
+    match (Json.decode<Repo>(text)) {
+        Result.Success(again) => Output.printLine(
+            "read back the same: {Json.encode(again) == text}"
+        ),
+        Result.Failure(e) => Output.printLine(e.message)
+    };
+    // A list or a map of classes is a document too.
+    match (Json.decode<List<Owner>>("[\{\"login\": \"ada\", \"id\": 1\}, \{\"login\": \"bob\"\}]")) {
+        Result.Success(_) => Output.printLine("read"),
+        Result.Failure(e) => Output.printLine(e.message)
+    };
+}

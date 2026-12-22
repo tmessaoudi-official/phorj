@@ -23,6 +23,10 @@ pub(crate) use crate::token::INJECTED_SPAN_BASE;
 /// 16 MiB of headroom keeps each module's range disjoint from every other's.
 pub(super) const INJECTED_SPAN_STRIDE: usize = 1 << 24;
 
+/// Where the offsets of code generated for one program start (`json_codec`): a fragment slot no shipped
+/// prelude reaches.
+pub(super) const GENERATED_SPAN_BASE: usize = INJECTED_SPAN_BASE + 100 * INJECTED_SPAN_STRIDE;
+
 /// Appended to every prelude-declared `Core.Native.*` alias at injection (DEC-459). `#` is not an
 /// identifier character, so no user token can ever spell the isolated name.
 pub(crate) const PRELUDE_ALIAS_SUFFIX: &str = "#prelude";

@@ -11,17 +11,24 @@
 //! filled in at emission from `native::DEFAULT_MAX_OUTPUT` (64 MiB, DEC-654), so the legs share one
 //! number.
 //!
-//! The helper returns a 3-element array and the CALL SITE constructs `ProcessResult` from it via
-//! argument unpacking. That is the DEC-313 `FileSystemResult` precedent, and it is not cosmetic: a
+//! Captured bytes that are not UTF-8 become U+FFFD, one per maximal broken sequence, as Rust's
+//! `String::from_utf8_lossy` does natively (`__phorj_utf8_scrub`); a `string` is always UTF-8.
+//!
+//! The helper returns the fields of the native's `ProcessOutcome` as a list (DEC-758) and the CALL SITE
+//! constructs it via argument unpacking; the plain `run` passes the list through `__phorj_proc_result`,
+//! which throws a fault where `runWith` throws a typed error, and builds a `ProcessResult`. That is the DEC-313 `FileSystemResult` precedent, and it is not cosmetic: a
 //! `new ProcessResult(...)` written inside a global helper would bind whatever `ProcessResult` is
 //! visible THERE, which in a namespaced program is the wrong class or none.
 //!
-//! Each stream is read at most `$maxOutput + 1` bytes at a time and the child is killed past the
-//! cap (DEC-654), so this leg is bounded like the native one and faults with the same text.
+//! Each stream is read up to `$maxOutput` bytes, then one more byte on its own (cutting a string at the
+//! 64 MiB default would hold it twice, past PHP's own memory limit), and the child is killed past the cap
+//! (DEC-654), so this leg is bounded like the native one and ends with the same text.
 //!
-//! Both pipes are drained on every poll rather than after the wait. A child that fills a pipe blocks
+//! Both pipes are drained while the child runs, never after the wait: a child that fills a pipe blocks
 //! on write while we wait for it to exit — the same deadlock the native side spawns reader threads
-//! to avoid, in the shape PHP can express.
+//! to avoid. The child's input (DEC-759) is written in the same loop, without blocking, for the same
+//! reason. `stream_select` wakes the loop when a pipe has bytes or takes some, or every 20 ms to look at
+//! the clock. The call ends when both pipes have ended AND the child has, as natively.
 
 use super::*;
 
@@ -56,46 +63,64 @@ const PROC_RUN_HELPER: &str = r#"function __phorj_proc_run($who, $program, $args
 $timeout = $o === null ? 0 : $o->timeout;
 $cwd = $o === null ? null : $o->cwd;
 $env = $o === null ? null : $o->env;
-$maxOutput = $o === null ? __DEFAULT_MAX_OUTPUT__ : $o->maxOutput;
+$maxOutput = max(0, $o === null ? __DEFAULT_MAX_OUTPUT__ : $o->maxOutput);
 $cmd = array_merge([$program], $args);
 $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
 $envArg = $env === null ? null : array_merge(getenv(), $env);
 // A NUL byte in the program, an argument, the folder or the environment: the native legs cannot start it.
 $nul = str_contains(implode('', $cmd) . ($cwd ?? '') . ($env === null ? '' : implode('', array_keys($env)) . implode('', $env)), "\0");
 $proc = $nul ? false : @proc_open($cmd, $desc, $pipes, $cwd, $envArg);
-if ($proc === false) { throw new \Error("Process.run: cannot start `" . $program . "`"); }
-fclose($pipes[0]);
-stream_set_blocking($pipes[1], false);
-stream_set_blocking($pipes[2], false);
-$out = ''; $err = ''; $code = -1; $start = microtime(true);
+if ($proc === false) { return [1, $who . ": cannot start `" . $program . "`", '', '', -1]; }
+$in = $o === null ? null : $o->stdin; $sent = 0;
+if ($in === null || $in === '') { fclose($pipes[0]); $in = null; } else { stream_set_blocking($pipes[0], false); }
+$got = ['', '']; $open = [$pipes[1], $pipes[2]]; $over = null; $start = microtime(true);
+stream_set_blocking($open[0], false);
+stream_set_blocking($open[1], false);
+$read = function () use (&$got, &$open, &$over, $maxOutput) {
+foreach ($open as $i => $p) {
+$room = $maxOutput > 0 ? $maxOutput - strlen($got[$i]) : null;
+if ($room !== 0) { $got[$i] .= stream_get_contents($p, $room); }
+if (strlen($got[$i]) === $maxOutput && $maxOutput > 0 && (string)fread($p, 1) !== '') {
+$over ??= $i;
+unset($open[$i]);
+} elseif (feof($p)) { unset($open[$i]); }
+}
+};
+$kind = 0; $message = ''; $code = -1;
 while (true) {
 $st = proc_get_status($proc);
-$out .= stream_get_contents($pipes[1], $maxOutput > 0 ? $maxOutput + 1 - strlen($out) : null);
-$err .= stream_get_contents($pipes[2], $maxOutput > 0 ? $maxOutput + 1 - strlen($err) : null);
-foreach (['stdout' => $out, 'stderr' => $err] as $name => $got) {
-if ($maxOutput > 0 && strlen($got) > $maxOutput) {
+$read();
+if ($over !== null) {
+$kind = 3;
+$message = $who . ": `" . $program . "` wrote more than " . $maxOutput . " bytes to " . ['stdout', 'stderr'][$over] . " and was killed (raise `maxOutput`, or set it to 0 for no limit)";
+break;
+}
+if ($open === [] && !$st['running']) { $code = $st['exitcode']; break; }
+if ($timeout > 0 && microtime(true) - $start >= $timeout) {
+$kind = 2;
+$message = $who . ": `" . $program . "` exceeded its " . $timeout . "s timeout and was killed";
+break;
+}
+$r = $open; $w = $in === null ? [] : [$pipes[0]]; $e = null;
+if (($r === [] && $w === []) || @stream_select($r, $w, $e, 0, 20000) === false) { usleep(20000); continue; }
+if ($w !== []) {
+// A failed write is a child that stopped reading: how it chose to read, not a failure of the call.
+$n = @fwrite($pipes[0], substr($in, $sent, 65536));
+$sent += (int)$n;
+if ($n === false || $sent >= strlen($in)) { fclose($pipes[0]); $in = null; }
+}
+}
+if ($in !== null) { fclose($pipes[0]); }
+if ($kind !== 0) {
 proc_terminate($proc, 9);
+for ($n = 0; $n < 10 && $open !== []; $n++) { usleep(20000); $read(); }
+}
 fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
-throw new \Error($who . ": `" . $program . "` wrote more than " . $maxOutput . " bytes to " . $name . " and was killed (raise `maxOutput`, or set it to 0 for no limit)");
+return [$kind, $message, __phorj_utf8_scrub($got[0]), __phorj_utf8_scrub($got[1]), $code];
 }
-}
-if (!$st['running']) { $code = $st['exitcode']; break; }
-if ($timeout > 0 && (microtime(true) - $start) >= $timeout) {
-proc_terminate($proc, 9);
-fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
-throw new \Error("Process.runWith: `" . $program . "` exceeded its " . $timeout . "s timeout and was killed");
-}
-usleep(20000);
-}
-$out .= stream_get_contents($pipes[1], $maxOutput > 0 ? $maxOutput + 1 - strlen($out) : null);
-$err .= stream_get_contents($pipes[2], $maxOutput > 0 ? $maxOutput + 1 - strlen($err) : null);
-fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
-foreach (['stdout' => $out, 'stderr' => $err] as $name => $got) {
-if ($maxOutput > 0 && strlen($got) > $maxOutput) {
-throw new \Error($who . ": `" . $program . "` wrote more than " . $maxOutput . " bytes to " . $name . " and was killed (raise `maxOutput`, or set it to 0 for no limit)");
-}
-}
-return [$out, $err, $code];
+function __phorj_proc_result($o) {
+if ($o[0] !== 0) { throw new \Error($o[1]); }
+return array_slice($o, 2);
 }"#;
 
 const PROC_WHICH_HELPER: &str = r#"function __phorj_proc_which($name) {

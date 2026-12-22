@@ -68,7 +68,7 @@ fn err_kind(e: &rusqlite::Error) -> Option<&'static str> {
         rusqlite::Error::SqlInputError { error, .. } => error,
         _ => return None,
     };
-    let ext = err.extended_code;
+    let ext = err.extended_code.get();
     if ext == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
         || ext == rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY
     {

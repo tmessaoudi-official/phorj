@@ -140,7 +140,7 @@ impl Checker {
                             Some(
                                 "this version supports `%s`/`%d`/`%f`/`%%`, scientific `%e`/`%E`, shortest-repr \
                                  `%g`/`%G`, integer-radix `%x`/`%X`/`%o`/`%b`, `%N$` positional, flags `-`/`0`/`+`, \
-                                 width, precision on `%s` (truncate) and the float conversions. Precision on `%d` is \
+                                 width, precision on `%s` (truncate) and the float conversions (at most 53). Precision on `%d` is \
                                  deliberately unsupported (PHP silently ignores it)"
                                     .into(),
                             ),

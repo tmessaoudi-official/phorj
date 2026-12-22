@@ -13,6 +13,9 @@ impl Checker {
         use crate::ast::Item;
         let mut cli_seen = false;
         let mut web_seen = false;
+        let mut start_seen = false;
+        // DEC-761: with a start function the `Web` entry takes its value; `check_web_start` checks both.
+        let has_start = crate::ast::web_start_for(program).is_some();
         // DEC-337: `EntryKind` is import-gated — a qualified `EntryKind.<Variant>` kind requires
         // the member import `import Core.Runtime.EntryKind;` (or the whole-module `Core.Runtime`).
         let entrykind_imported = program.items.iter().any(|it| {
@@ -126,7 +129,7 @@ impl Checker {
                     crate::ast::EntryKind::Unknown(n) => {
                         self.err_coded(
                             attr.span,
-                            format!("unknown entry kind `{n}` — active kinds are `Cli` and `Web`; `Desktop`/`Mobile`/`Worker`/`Embedded` are reserved"),
+                            format!("unknown entry kind `{n}` — active kinds are `Cli`, `Web` and `WebStart`; `Desktop`/`Mobile`/`Worker`/`Embedded` are reserved"),
                             "E-ENTRY-KIND-UNKNOWN",
                             Some("use `#[Entry(kind: EntryKind.Cli)]` or `#[Entry(kind: EntryKind.Web)]`".into()),
                         );
@@ -135,10 +138,16 @@ impl Checker {
                     crate::ast::EntryKind::Reserved(n) => {
                         self.err_coded(
                             attr.span,
-                            format!("entry kind `{n}` is reserved but not yet implemented — the active kinds are `Cli` and `Web`"),
+                            format!("entry kind `{n}` is reserved but not yet implemented — the active kinds are `Cli`, `Web` and `WebStart`"),
                             "E-ENTRY-KIND-RESERVED",
                             Some("use `#[Entry(kind: EntryKind.Cli)]` or `#[Entry(kind: EntryKind.Web)]` for now".into()),
                         );
+                        return;
+                    }
+                    crate::ast::EntryKind::WebStart => {
+                        if std::mem::replace(&mut start_seen, true) {
+                            self.duplicate_entry(f.span, "WebStart");
+                        }
                         return;
                     }
                     crate::ast::EntryKind::Active(role) => role,
@@ -147,7 +156,8 @@ impl Checker {
                 // `entry_role`: since S3.1 retired DEC-191 inference the question is "is this shape
                 // legal FOR the declared role?", and `(): void` is legal for both Cli and Web (a Web
                 // entry calls `Http.serve(cfg, handler)` in its body — DEC-331 S3.3b).
-                if !crate::ast::entry_shape_matches(f, role) {
+                let with_start = has_start && role == crate::ast::EntryRole::Web;
+                if !with_start && !crate::ast::entry_shape_matches(f, role) {
                     let (kind_name, shape) = match role {
                         crate::ast::EntryRole::Cli => (
                             "Cli",
@@ -194,12 +204,7 @@ impl Checker {
                     }
                 };
                 if dup {
-                    self.err_coded(
-                        f.span,
-                        format!("duplicate `#[Entry(kind: EntryKind.{kind_name})]` — a program has at most one entry per kind"),
-                        "E-DUPLICATE-ENTRY-KIND",
-                        Some("remove the extra entry, or give it a different kind".into()),
-                    );
+                    self.duplicate_entry(f.span, kind_name);
                 }
             };
             match item {
@@ -215,5 +220,15 @@ impl Checker {
                 _ => {}
             }
         }
+        self.check_web_start(program);
+    }
+
+    fn duplicate_entry(&mut self, span: Span, kind_name: &str) {
+        self.err_coded(
+            span,
+            format!("duplicate `#[Entry(kind: EntryKind.{kind_name})]` — a program has at most one entry per kind"),
+            "E-DUPLICATE-ENTRY-KIND",
+            Some("remove the extra entry, or give it a different kind".into()),
+        );
     }
 }

@@ -1450,7 +1450,7 @@ class Doc { constructor(public Json body) {} }
 "#;
     both(
         src,
-        "caught: Core.Database: column `body` does not contain valid JSON\n",
+        "caught: Core.Database: column `body` does not contain valid JSON (byte 0: expected a value)\n",
     );
 }
 

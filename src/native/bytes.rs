@@ -27,7 +27,7 @@ fn bytes_len(args: &[Value], _: &mut String) -> Result<Value, String> {
 fn bytes_concat(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Bytes(a), Value::Bytes(b)] => {
-            let mut out = Vec::with_capacity(a.len() + b.len());
+            let mut out = crate::value::alloc::vec(a.len() + b.len())?;
             out.extend_from_slice(a);
             out.extend_from_slice(b);
             Ok(Value::Bytes(std::rc::Rc::new(out)))

@@ -25,16 +25,20 @@ mod field_inits;
 mod fold_php;
 mod for_stmt;
 mod fs_durable_php;
+mod fs_mode_php;
 mod fs_php;
 mod fs_real_path_php;
 mod functions;
 mod gates;
+#[cfg(feature = "hash")]
+mod hash_php;
 mod helper_buckets;
 mod hook_fields;
 mod hook_methods;
 mod hook_trait_fields;
 mod init_chain;
 mod interfaces_emit;
+mod json_fault_php;
 mod kinds;
 mod kinds_arms;
 mod kinds_calls;
@@ -70,10 +74,12 @@ mod state;
 mod static_init_emit;
 mod stmt;
 mod synth_ctor;
+mod text_php;
 mod text_split_php;
 mod time_zone_php;
 mod trait_clauses;
 mod types;
+mod uri_php;
 mod wordwrap_php;
 
 /// The public transpiler entry point (defined in `driver`) re-exported at `crate::transpile::emit`.

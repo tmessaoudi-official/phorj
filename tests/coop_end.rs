@@ -255,11 +255,12 @@ function read(int k): int { Output.printLine("task sees {Cfg.base + k}"); return
     both_legs("literalstatic", src, "main sees 40\ntask sees 42\n", 0);
 }
 
-/// `spawn` of a method, a static method and a closure value: the call runs at once, in the spawning
-/// task, and `join` gives its result. It used to queue an id no executor owned, and the scheduler
-/// panicked on it (SPAWN-NON-FUNCTION-PANICS).
+/// `spawn` of a method, a static method and a closure value: each runs as a task, after the statement
+/// that follows the last `spawn`, and `join` gives its result. It used to queue an id no executor owned,
+/// and the scheduler panicked on it (SPAWN-NON-FUNCTION-PANICS); then it ran at once, inside the
+/// spawning task (SPAWN-METHOD-RUNS-INLINE; `src/cli/tests/spawn_calls.rs` has every form).
 #[test]
-fn spawning_a_method_or_a_closure_gives_a_finished_task() {
+fn spawning_a_method_or_a_closure_runs_it_as_a_task() {
     let src = r#"class A {
     constructor() {}
     function up(int n): int { Output.printLine("up {n}"); return n + 1; }
@@ -273,10 +274,16 @@ function work(int n): int { return n; }
     Task<int> s = spawn A.twice(4);
     Task<int> c = spawn neg(3);
     Task<int> w = spawn work(5);
+    Output.printLine("all started");
     Output.printLine("{t.join()} {s.join()} {c.join()} {w.join()}");
 }
 "#;
-    both_legs("spawnmethod", src, "up 1\ntwice 4\n2 8 -3 5\n", 0);
+    both_legs(
+        "spawnmethod",
+        src,
+        "all started\nup 1\ntwice 4\n2 8 -3 5\n",
+        0,
+    );
 }
 
 /// A task that waits inside `Output.capture`: what it captured so far stays captured, and what the

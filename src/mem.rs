@@ -43,6 +43,67 @@ fn read_status_field(prefix: &str) -> Option<u64> {
     None
 }
 
+/// The memory a new allocation can use without the kernel ending a process for it, in bytes: what the
+/// machine can give now (free, reclaimable cache and swap), or what is left of this process's cgroup
+/// limit (a container) or address-space limit (`ulimit -v`) when that is lower. `None` when `/proc` does
+/// not say.
+#[must_use]
+pub fn available_bytes() -> Option<u64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kib = |key: &str| -> Option<u64> {
+        info.lines()
+            .find_map(|l| l.strip_prefix(key))?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()
+    };
+    let machine = kib("MemAvailable:")?.saturating_add(kib("SwapFree:").unwrap_or(0)) * 1024;
+    let limits = [cgroup_available(), address_space_available()];
+    Some(limits.into_iter().flatten().fold(machine, u64::min))
+}
+
+/// What the soft address-space limit leaves; `None` when it is unlimited.
+fn address_space_available() -> Option<u64> {
+    let limits = std::fs::read_to_string("/proc/self/limits").ok()?;
+    let soft = limits
+        .lines()
+        .find_map(|l| l.strip_prefix("Max address space"))?
+        .split_whitespace()
+        .next()?;
+    let limit: u64 = soft.parse().ok()?; // `unlimited` does not parse
+    Some(limit.saturating_sub(read_status_field("VmSize:")? * 1024))
+}
+
+/// What the tightest cgroup v2 limit above this process leaves, counting its reclaimable file cache;
+/// `None` when no limit is set.
+fn cgroup_available() -> Option<u64> {
+    let own = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    let path = own.lines().find_map(|l| l.strip_prefix("0::/"))?;
+    let root = std::path::Path::new("/sys/fs/cgroup");
+    let number = |dir: &std::path::Path, file: &str| -> Option<u64> {
+        std::fs::read_to_string(dir.join(file))
+            .ok()?
+            .trim()
+            .parse() // `max` (no limit) does not parse
+            .ok()
+    };
+    root.join(path)
+        .ancestors()
+        .take_while(|d| d.starts_with(root))
+        .filter_map(|d| {
+            let left = number(d, "memory.max")?.saturating_sub(number(d, "memory.current")?);
+            let stat = std::fs::read_to_string(d.join("memory.stat")).unwrap_or_default();
+            let cache: u64 = stat
+                .lines()
+                .find_map(|l| l.strip_prefix("inactive_file "))
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+            Some(left.saturating_add(cache))
+        })
+        .min()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -27,6 +27,9 @@ impl Transpiler {
         for line in super::fs_durable_php::FS_DURABLE_HELPERS.lines() {
             self.line(line);
         }
+        for line in super::fs_mode_php::FS_MODE_HELPERS.lines() {
+            self.line(line);
+        }
         for line in super::fs_real_path_php::FS_REAL_PATH_HELPER.lines() {
             self.line(line);
         }
@@ -286,17 +289,19 @@ function __phorj_fs_lock_store($h) {
 }
 function __phorj_fs_lock_acquire($p) {
     if ($e = __phorj_fs_nul('FileSystemIoError', 'withLock', $p)) { return $e; }
-    if (__phorj_fs_held_for_process($p)) { return [false, 'Core.FileSystemModule.withLock: `' . $p . '`: this process holds it until exit (lockForProcess)']; }
     $o = __phorj_fs_lock_open($p, 'withLock');
     if (!$o[0]) { return [false, $o[1]]; }
+    if (__phorj_fs_lock_holds(__phorj_fs_process_locks(), $o[1])) { fclose($o[1]); return [false, 'Core.FileSystemModule.withLock: `' . $p . '`: this process holds it until exit (lockForProcess)']; }
+    // Waiting for a lock this program holds would never end.
+    if (__phorj_fs_lock_holds(__phorj_fs_locks(), $o[1])) { fclose($o[1]); return [false, 'Core.FileSystemModule.withLock: `' . $p . '`: this program already holds the lock and cannot release it while it waits']; }
     if (!flock($o[1], LOCK_EX)) { fclose($o[1]); return __phorj_fs_err('FileSystemIoError', 'withLock', $p); }
     return [true, __phorj_fs_lock_store($o[1])];
 }
 function __phorj_fs_lock_try_acquire($p) {
     if ($e = __phorj_fs_nul('FileSystemIoError', 'tryWithLock', $p)) { return $e; }
-    if (__phorj_fs_held_for_process($p)) { return [false, 'Core.FileSystemModule.tryWithLock: `' . $p . '`: this process holds it until exit (lockForProcess)']; }
     $o = __phorj_fs_lock_open($p, 'tryWithLock');
     if (!$o[0]) { return [false, $o[1]]; }
+    if (__phorj_fs_lock_holds(__phorj_fs_process_locks(), $o[1])) { fclose($o[1]); return [false, 'Core.FileSystemModule.tryWithLock: `' . $p . '`: this process holds it until exit (lockForProcess)']; }
     $would_block = false;
     if (!flock($o[1], LOCK_EX | LOCK_NB, $would_block)) {
         fclose($o[1]);

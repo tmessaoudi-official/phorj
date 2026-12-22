@@ -12,22 +12,29 @@ package Main;
 // because a native takes a fixed parameter list.
 //
 // A non-zero exit is a RESULT, not a failure: `grep` finding nothing exits 1, and only the caller
-// knows whether that is a problem. A TIMEOUT is different — the child is killed and the call faults,
-// because a killed process has no meaningful exit code and returning one would make "we gave up"
-// indistinguishable from "the program exited with that status".
+// knows whether that is a problem. A child killed at its TIMEOUT is different: it has no meaningful
+// exit code, and returning one would make "we gave up" indistinguishable from "the program exited with
+// that status". So `runWith` throws a `ProcessTimeoutError` (DEC-758).
 //
 // Output is bounded the same way (DEC-654): stdout and stderr are each held up to
-// `ProcessOptions.maxOutput` bytes, 64 MiB by default, and a child that writes more is killed and the
-// call faults. A cut-off result would read as a program that printed less. `maxOutput: 0` = no bound.
+// `ProcessOptions.maxOutput` bytes, 64 MiB by default, and a child that writes more is killed: `runWith`
+// throws a `ProcessOutputLimitError`. A cut-off result would read as a program that printed less.
+// `maxOutput: 0` = no bound. Both errors are `ProcessError`s, carry what was captured before the kill,
+// and a program that cannot be started is a plain `ProcessError`. The plain `run` has no timeout and
+// faults past the default cap: its caller set no limit.
 //
 // `Process.which(name)` (DEC-658) asks whether a program is there BEFORE running it: the absolute
 // path a PATH lookup finds, or `null`. It starts no process. A name holding `/` is not a command
 // name and gives `null`; PATH entries that are not absolute (the empty entry, `.`) are skipped.
 import Core.Output;
+import Core.Bytes;
 import Core.List;
 import Core.Process;
 import Core.Process.ProcessResult;
 import Core.Process.ProcessOptions;
+import Core.Process.ProcessError;
+import Core.Process.ProcessTimeoutError;
+import Core.Process.ProcessOutputLimitError;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
@@ -43,19 +50,19 @@ function main(): void {
     ProcessResult both = Process.run("sh", ["-c", "echo out; echo problem 1>&2"]);
     Output.printLine("out={both.stdout}err={both.stderr}");
     // A working directory, without changing this process's own.
-    ProcessResult where = Process.runWith(
-        "pwd",
-        new List<string>(),
-        new ProcessOptions(cwd: "/tmp")
-    );
-    Output.printLine("cwd={where.stdout}");
+    Output.printLine(report("pwd", new List<string>(), new ProcessOptions(cwd: "/tmp")));
     // A tighter bound for a child whose output you expect to be small; 12 bytes here fit in 16.
-    ProcessResult small = Process.runWith(
-        "echo",
-        ["hello world"],
-        new ProcessOptions(maxOutput: 16)
+    Output.printLine(report("echo", ["hello world"], new ProcessOptions(maxOutput: 16)));
+    // The three ways a run can fail, each caught by its own type; the program goes on.
+    Output.printLine(report("echo", ["hello world"], new ProcessOptions(maxOutput: 5)));
+    Output.printLine(
+        report("sh", ["-c", "echo early; exec sleep 30"], new ProcessOptions(timeout: 1))
     );
-    Output.printLine("small={small.stdout}");
+    Output.printLine(report("phorj-no-such-tool", new List<string>(), new ProcessOptions()));
+    // What the child reads on its standard input, as bytes: no temp file, no shell pipe. `null`, the
+    // default, is an empty input (DEC-759).
+    bytes input = Bytes.fromString("pear\napple\nfig\n");
+    Output.printLine(report("sort", new List<string>(), new ProcessOptions(stdin: input)));
     // The security property, shown rather than asserted: every metacharacter below is LITERAL text
     // in a single argument. Under a shell this line would redirect, chain and delete.
     ProcessResult literal = Process.run("echo", ["a > b ; rm -rf / && whoami | cat $HOME"]);
@@ -66,4 +73,17 @@ function main(): void {
     Output.printLine("sh found={sh != \"\"}");
     string none = Process.which("phorj-no-such-tool") ?? "";
     Output.printLine("no-such-tool found={none != \"\"}");
+}
+
+function report(string program, List<string> args, ProcessOptions options): string {
+    try {
+        ProcessResult r = Process.runWith(program, args, options);
+        return "{program}: {r.stdout}";
+    } catch (ProcessTimeoutError e) {
+        return "too slow, it had printed: {e.stdout}";
+    } catch (ProcessOutputLimitError e) {
+        return "too much output, it starts with: {e.stdout}";
+    } catch (ProcessError e) {
+        return e.message;
+    }
 }

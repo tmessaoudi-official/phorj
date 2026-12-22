@@ -10,12 +10,15 @@
 //! options)` when timeout, cwd or env are needed — natives take a fixed parameter list, so the knobs
 //! ride on an injected `ProcessOptions` class rather than on optional trailing arguments.
 //!
-//! **A timeout FAULTS rather than returning a result.** A killed process has no meaningful exit
-//! code, and returning one in a `ProcessResult` would make "we gave up" indistinguishable from "the
-//! program exited with that status" — precisely the conflation DEC-503 removed from `Json.parse`.
-//! The process is killed first, then the call faults. **So does too much output** (DEC-654):
-//! each captured stream is bounded, 64 MiB by default (`ProcessOptions.maxOutput`, `0` = no bound),
-//! and a child that writes past it is killed and the call faults (`spawn.rs`).
+//! **A killed child is never a result.** It has no meaningful exit code, and returning one in a
+//! `ProcessResult` would make "we gave up" indistinguishable from "the program exited with that
+//! status" — precisely the conflation DEC-503 removed from `Json.parse`. The child is killed at its
+//! deadline, or when a captured stream passes its bound (DEC-654: 64 MiB by default,
+//! `ProcessOptions.maxOutput`, `0` = no bound; `spawn.rs`). `runWith` then THROWS a `ProcessError`
+//! (DEC-758), and so it does when the program cannot be started; a native cannot throw, so it is a
+//! static method of the injected `Process` class (`process_prelude.rs`) over the native here, which
+//! answers with a `ProcessOutcome`. Plain `run` faults (DEC-767): its caller set no limit, so its cap
+//! is a safety net.
 //!
 //! Impure by construction (it observes and changes the world), so it is `pure: false` and its
 //! examples are differential-quarantined like the rest of `Core.Process`.
@@ -24,10 +27,11 @@ use crate::native::*;
 use crate::types::Ty;
 use crate::value::{HKey, Instance, Value};
 use std::rc::Rc;
+use std::sync::Arc;
 
 mod spawn;
 mod which;
-use spawn::spawn_and_wait;
+use spawn::{spawn_and_wait, End};
 
 /// The default bound on each of a child's captured streams, in bytes (DEC-654): 64 MiB.
 pub(crate) const DEFAULT_MAX_OUTPUT: i64 = 64 * 1024 * 1024;
@@ -39,6 +43,8 @@ struct Opts {
     env: Vec<(String, String)>,
     /// Bytes per stream, `<= 0` = no bound (DEC-654).
     max_output: i64,
+    /// What the child reads on its standard input; `None` = an empty input (DEC-759).
+    stdin: Option<Arc<[u8]>>,
 }
 
 impl Default for Opts {
@@ -48,6 +54,7 @@ impl Default for Opts {
             cwd: None,
             env: Vec::new(),
             max_output: DEFAULT_MAX_OUTPUT,
+            stdin: None,
         }
     }
 }
@@ -82,7 +89,12 @@ fn opts_from(v: &Value) -> Result<Opts, String> {
         Some(Value::Int(n)) => n,
         _ => DEFAULT_MAX_OUTPUT,
     };
+    let stdin = match inst.get_field("stdin") {
+        Some(Value::Bytes(b)) => Some(Arc::from(b.as_slice())),
+        _ => None,
+    };
     Ok(Opts {
+        stdin,
         timeout_secs,
         cwd,
         env,
@@ -109,37 +121,90 @@ fn strings(v: &Value, who: &str) -> Result<Vec<String>, String> {
     }
 }
 
-fn result_value(stdout: String, stderr: String, code: i64) -> Value {
+/// What to say about a call that did not run to its end: the `ProcessOutcome` kind and the text, the
+/// same on the PHP leg. `None` = the child ended by itself.
+fn failure(who: &str, program: &str, o: &Opts, end: &End) -> Option<(i64, String)> {
+    let stream = |i: &usize| ["stdout", "stderr"][*i];
+    Some(match end {
+        End::Done(_) => return None,
+        End::NoStart(_) => (1, format!("{who}: cannot start `{program}`")),
+        End::Timeout => (
+            2,
+            format!(
+                "{who}: `{program}` exceeded its {}s timeout and was killed",
+                o.timeout_secs
+            ),
+        ),
+        End::Over(i) => (
+            3,
+            format!(
+                "{who}: `{program}` wrote more than {} bytes to {} and was killed (raise \
+                 `maxOutput`, or set it to 0 for no limit)",
+                o.max_output,
+                stream(i)
+            ),
+        ),
+    })
+}
+
+/// Captured bytes as text: what is not UTF-8 becomes U+FFFD.
+fn text(b: &[u8]) -> Value {
+    Value::Str(String::from_utf8_lossy(b).into_owned().into())
+}
+
+fn instance(class: &str, fields: Vec<(&str, Value)>) -> Value {
+    let names: Vec<&str> = fields.iter().map(|(n, _)| *n).collect();
     let inst = Instance::new(
-        "ProcessResult".into(),
-        crate::value::ClassLayout::from_sorted_names(&["exitCode", "stderr", "stdout"]),
+        class.into(),
+        crate::value::ClassLayout::from_sorted_names(&names),
     );
-    inst.set_field("stdout", Value::Str(stdout.into()));
-    inst.set_field("stderr", Value::Str(stderr.into()));
-    inst.set_field("exitCode", Value::Int(code));
+    for (name, v) in fields {
+        inst.set_field(name, v);
+    }
     Value::Instance(Rc::new(inst))
 }
 
 fn n_run(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Str(p), list] => spawn_and_wait(
-            "Process.run",
-            p,
-            &strings(list, "Process.run")?,
-            &Opts::default(),
-        ),
-        _ => Err("Process.run expects (string, List<string>)".into()),
+    let [Value::Str(p), list] = args else {
+        return Err("Process.run expects (string, List<string>)".into());
+    };
+    let o = Opts::default();
+    let (end, [out, err]) = spawn_and_wait(p, &strings(list, "Process.run")?, &o)?;
+    match (&end, failure("Process.run", p, &o, &end)) {
+        (End::Done(code), _) => Ok(instance(
+            "ProcessResult",
+            vec![
+                ("stdout", text(&out)),
+                ("stderr", text(&err)),
+                ("exitCode", Value::Int(*code)),
+            ],
+        )),
+        (End::NoStart(why), Some((_, m))) => Err(format!("{m} ({why})")),
+        (_, Some((_, m))) => Err(m),
+        (_, None) => Err("Process.run: the call ended without a result (internal error)".into()),
     }
 }
 
+/// `Core.Native.Process.runWith` — the whole answer in one `ProcessOutcome`; the prelude's
+/// `Process.runWith` turns it into a `ProcessResult` or a thrown `ProcessError`.
 fn n_run_with(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Str(p), list, opts] => {
-            let o = opts_from(opts)?;
-            spawn_and_wait("Process.runWith", p, &strings(list, "Process.runWith")?, &o)
-        }
-        _ => Err("Process.runWith expects (string, List<string>, ProcessOptions)".into()),
-    }
+    let [Value::Str(p), list, opts] = args else {
+        return Err("Process.runWith expects (string, List<string>, ProcessOptions)".into());
+    };
+    let o = opts_from(opts)?;
+    let (end, [out, err]) = spawn_and_wait(p, &strings(list, "Process.runWith")?, &o)?;
+    let (kind, message) = failure("Process.runWith", p, &o, &end).unwrap_or_default();
+    let code = if let End::Done(c) = end { c } else { -1 };
+    Ok(instance(
+        "ProcessOutcome",
+        vec![
+            ("kind", Value::Int(kind)),
+            ("message", Value::Str(message.into())),
+            ("stdout", text(&out)),
+            ("stderr", text(&err)),
+            ("exitCode", Value::Int(code)),
+        ],
+    ))
 }
 
 pub(super) fn process_run_natives() -> Vec<NativeFn> {
@@ -158,21 +223,21 @@ pub(super) fn process_run_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "new ProcessResult(...__phorj_proc_run(\"Process.run\", {}, {}, null))",
+                    "new ProcessResult(...__phorj_proc_result(__phorj_proc_run(\"Process.run\", {}, {}, null)))",
                     parg(a, 0),
                     parg(a, 1)
                 )
             },
         },
         NativeFn {
-            module: "Core.Process",
+            module: "Core.Native.Process",
             name: "runWith",
             params: vec![
                 Ty::String,
                 Ty::List(Box::new(Ty::String)),
                 Ty::Named("ProcessOptions".to_string(), vec![]),
             ],
-            ret: result(),
+            ret: Ty::Named("ProcessOutcome".to_string(), vec![]),
             pure: false,
             eval: NativeEval::Pure(n_run_with),
             lift_from: &[],
@@ -180,7 +245,7 @@ pub(super) fn process_run_natives() -> Vec<NativeFn> {
                 format!(
                     // The options go over ONCE and the helper reads their fields: pasting the
                     // expression per field ran a side effect in it once per field on this leg.
-                    "new ProcessResult(...__phorj_proc_run(\"Process.runWith\", {}, {}, {}))",
+                    "new ProcessOutcome(...__phorj_proc_run(\"Process.runWith\", {}, {}, {}))",
                     parg(a, 0),
                     parg(a, 1),
                     parg(a, 2)

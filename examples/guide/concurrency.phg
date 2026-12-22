@@ -53,6 +53,25 @@ function interleave(): int {
     return total;
 }
 
+// Any call can be spawned: a method and a closure value start a task as a free function does. The
+// receiver and the arguments are evaluated at the `spawn`, the body runs later.
+class Adder {
+    constructor(private int by) {}
+    function take(Channel<int> inbox): int {
+        return inbox.receive() + this.by;
+    }
+}
+
+function methodAndClosure(): string {
+    Channel<int> inbox = Channel.create();
+    inbox.send(1);
+    Adder adder = new Adder(5);
+    Task<int> m = spawn adder.take(inbox);
+    (int) => int twice = function(int n): int => n * 2;
+    Task<int> c = spawn twice(21);
+    return "{m.join()} and {c.join()}";
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     // 1. spawn + join — start a task, then collect its value.
@@ -69,4 +88,6 @@ function main(): void {
     // 4. genuine cooperative interleave: a blocked `recv` suspends the consumer until the spawned
     //    producer sends (impossible under the old eager model — it would have faulted at `spawn`).
     Output.printLine("interleaved total = {interleave()}");
+    // 5. a spawned method and a spawned closure.
+    Output.printLine("method and closure: {methodAndClosure()}");
 }

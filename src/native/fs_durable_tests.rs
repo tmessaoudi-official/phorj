@@ -41,8 +41,14 @@ fn a_failed_folder_fsync_after_the_rename_is_not_synced_and_the_text_is_in_place
     assert_eq!(entries(&d), ["a.json"], "no temp left");
 
     let q = d.join("b.json");
-    let err =
-        create_new_with("createNew", q.to_str().unwrap(), b"made", &failing_sync).unwrap_err();
+    let err = create_new_with(
+        "createNew",
+        q.to_str().unwrap(),
+        b"made",
+        None,
+        &failing_sync,
+    )
+    .unwrap_err();
     assert!(err.starts_with("<<NotSynced>>"), "createNew marker: {err}");
     assert_eq!(std::fs::read_to_string(&q).unwrap(), "made");
     let _ = std::fs::remove_dir_all(&d);
@@ -73,9 +79,10 @@ fn create_new_leaves_only_the_target_and_never_overwrites() {
     // The plain path, checked for what it leaves behind: only the target, never a temp or a second name.
     let d = dir("plain");
     let p = d.join("c.json");
-    create_new_with("createNew", p.to_str().unwrap(), b"x", &sync_folder).unwrap();
+    create_new_with("createNew", p.to_str().unwrap(), b"x", None, &sync_folder).unwrap();
     assert_eq!(entries(&d), ["c.json"]);
-    let err = create_new_with("createNew", p.to_str().unwrap(), b"y", &sync_folder).unwrap_err();
+    let err =
+        create_new_with("createNew", p.to_str().unwrap(), b"y", None, &sync_folder).unwrap_err();
     assert!(err.starts_with("<<AlreadyExists>>"), "{err}");
     assert_eq!(
         std::fs::read_to_string(&p).unwrap(),

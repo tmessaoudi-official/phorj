@@ -1,6 +1,7 @@
 //! DEC-654 (PROCESS-OUTPUT-UNBOUNDED): `Process.run`/`runWith` bound each captured stream, on every
-//! leg. Past `ProcessOptions.maxOutput` (64 MiB by default, `0` = no bound) the child is killed and
-//! the call faults with the same message natively and in the transpiled PHP.
+//! leg. Past `ProcessOptions.maxOutput` (64 MiB by default, `0` = no bound) the child is killed;
+//! `runWith` then throws a `ProcessOutputLimitError` (DEC-758, `tests/process_errors.rs`) and the plain
+//! `run`, whose caller set no cap, faults (DEC-767), with the same message on every leg.
 //!
 //! `Core.Process` is impure, so the differential quarantines its examples (`examples/process/run.phg`)
 //! and the PHP helper `__phorj_proc_run` would otherwise run in no gate at all. These are its
@@ -55,8 +56,16 @@ fn prog(script: &str, opts: &str, stream: &str) -> String {
         ("", format!("Process.run(\"sh\", [\"-c\", \"{script}\"])"))
     } else {
         (
-            "import Core.Process.ProcessOptions;\n",
+            "import Core.Process.ProcessOptions;\nimport Core.Process.ProcessError;\n",
             format!("Process.runWith(\"sh\", [\"-c\", \"{script}\"], new ProcessOptions({opts}))"),
+        )
+    };
+    let (open, close) = if opts.is_empty() {
+        ("", "")
+    } else {
+        (
+            "try { ",
+            "} catch (ProcessError e) { Output.printLine(e.message); }\n",
         )
     };
     format!(
@@ -64,9 +73,9 @@ fn prog(script: &str, opts: &str, stream: &str) -> String {
          import Core.Process.ProcessResult;\n{import}import Core.Runtime.Entry;\n\
          import Core.Runtime.EntryKind;\n\
          #[Entry(kind: EntryKind.Cli)] function main(): void {{\n\
-             ProcessResult r = {call};\n\
+             {open}ProcessResult r = {call};\n\
              Output.printLine(\"len={{r.{stream}.length()}}\");\n\
-         }}"
+         {close}}}"
     )
 }
 
@@ -113,16 +122,28 @@ fn output_up_to_the_cap_is_a_result_on_every_leg() {
 }
 
 #[test]
-fn one_byte_past_the_cap_faults_on_every_leg() {
+fn one_byte_past_the_cap_throws_on_every_leg() {
     let src = prog(
         "head -c 1001 /dev/zero | tr '\\\\0' x",
         "maxOutput: 1000",
         "stdout",
     );
+    agree_ok(
+        &src,
+        "Process.runWith: `sh` wrote more than 1000 bytes to stdout and was killed (raise \
+         `maxOutput`, or set it to 0 for no limit)\n",
+        "over",
+    );
+}
+
+/// The plain `run` keeps the fault (DEC-767): a cap its caller did not set is a safety net.
+#[test]
+fn the_plain_run_faults_past_the_default_cap_on_every_leg() {
+    let src = prog("head -c 67108865 /dev/zero", "", "stdout");
     agree_fault(
         &src,
-        "Process.runWith: `sh` wrote more than 1000 bytes to stdout and was killed",
-        "over",
+        "Process.run: `sh` wrote more than 67108864 bytes to stdout and was killed",
+        "plain",
     );
 }
 
@@ -134,7 +155,12 @@ fn an_endless_writer_on_stderr_is_killed_on_every_leg() {
         "maxOutput: 4096",
         "stderr",
     );
-    agree_fault(&src, "wrote more than 4096 bytes to stderr", "endless");
+    agree_ok(
+        &src,
+        "Process.runWith: `sh` wrote more than 4096 bytes to stderr and was killed (raise \
+         `maxOutput`, or set it to 0 for no limit)\n",
+        "endless",
+    );
 }
 
 #[test]
@@ -165,7 +191,7 @@ fn the_default_cap_reaches_the_php_leg() {
     );
     let with = cmd_transpile(&prog("true", "timeout: 5", "stdout")).expect("transpiles");
     assert!(
-        with.contains("new ProcessOptions(5, null, null, 67108864)"),
+        with.contains("new ProcessOptions(5, null, null, 67108864, null)"),
         "ProcessOptions.maxOutput defaults to 64 MiB:\n{with}"
     );
 }
@@ -182,8 +208,9 @@ fn the_options_argument_is_evaluated_once_on_every_leg() {
                    Output.printLine(\"making options\");\n\
                    return new ProcessOptions(timeout: 5);\n\
                }\n\
-               #[Entry(kind: EntryKind.Cli)] function main(): void {\n\
-                   ProcessResult r = Process.runWith(\"echo\", [\"hi\"], opts());\n\
+               import Core.Process.ProcessError;\n\
+               #[Entry(kind: EntryKind.Cli)] function main(): void throws ProcessError {\n\
+                   ProcessResult r = Process.runWith(\"echo\", [\"hi\"], opts())?;\n\
                    Output.printLine(\"len={r.stdout.length()}\");\n\
                }";
     agree_ok(src, "making options\nlen=3\n", "once");

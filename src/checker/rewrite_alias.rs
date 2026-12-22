@@ -3,8 +3,8 @@ use super::*;
 /// Expand every `type` alias into its underlying type and drop the alias declarations, so the
 /// interpreter, compiler, and transpiler all see alias-free types (aliases are pure front-end
 /// sugar). Runs *after* [`check`] succeeds — which has already rejected cycles and built-in
-/// shadowing — so a fixed depth bound is a sufficient guard against a residual self-reference, and
-/// the resolver can be a simple "look the name up, recurse" walk. Statements and expressions share
+/// shadowing — so counting the aliases followed is enough of a guard against a residual
+/// self-reference, and the resolver can be a simple "look the name up, recurse" walk. Statements and expressions share
 /// `erase_generics`' total walk, so a type inside an expression is expanded like any other.
 pub fn expand_aliases(program: &Program) -> Program {
     use super::rewrite_generics::walk::{self, TyMap};
@@ -21,24 +21,25 @@ pub fn expand_aliases(program: &Program) -> Program {
         }
     }
 
-    fn rt(ty: &Type, a: &Aliases, depth: usize) -> Type {
-        if depth > 64 {
-            return ty.clone(); // defensive: check() already rejected alias cycles
+    fn rt(ty: &Type, a: &Aliases, hops: usize) -> Type {
+        // `hops` counts the aliases followed: more than there are is a cycle, which check() refused.
+        if hops > a.len() {
+            return ty.clone();
         }
         match ty {
             Type::Named { name, args, span } => {
                 if let Some(target) = a.get(name) {
-                    rt(target, a, depth + 1)
+                    rt(target, a, hops + 1)
                 } else {
                     Type::Named {
                         name: name.clone(),
-                        args: args.iter().map(|x| rt(x, a, depth + 1)).collect(),
+                        args: args.iter().map(|x| rt(x, a, hops)).collect(),
                         span: *span,
                     }
                 }
             }
             Type::Optional { inner, span } => Type::Optional {
-                inner: Box::new(rt(inner, a, depth + 1)),
+                inner: Box::new(rt(inner, a, hops)),
                 span: *span,
             },
             Type::Function {
@@ -47,28 +48,28 @@ pub fn expand_aliases(program: &Program) -> Program {
                 throws,
                 span,
             } => Type::Function {
-                params: params.iter().map(|p| rt(p, a, depth + 1)).collect(),
-                ret: Box::new(rt(ret, a, depth + 1)),
+                params: params.iter().map(|p| rt(p, a, hops)).collect(),
+                ret: Box::new(rt(ret, a, hops)),
                 // DEC-222: dealias the throws types too (an alias used as a thrown type dealiases here).
-                throws: throws.iter().map(|t| rt(t, a, depth + 1)).collect(),
+                throws: throws.iter().map(|t| rt(t, a, hops)).collect(),
                 span: *span,
             },
             // A union expands each member (an alias used as a member dealiases here), M-RT S4.
             Type::Union(members, span) => {
-                Type::Union(members.iter().map(|m| rt(m, a, depth + 1)).collect(), *span)
+                Type::Union(members.iter().map(|m| rt(m, a, hops)).collect(), *span)
             }
             Type::Tuple(members, labels, span) => Type::Tuple(
-                members.iter().map(|m| rt(m, a, depth + 1)).collect(),
+                members.iter().map(|m| rt(m, a, hops)).collect(),
                 labels.clone(),
                 *span,
             ),
             // An intersection expands each member likewise (M-RT S5).
             Type::Intersection(members, span) => {
-                Type::Intersection(members.iter().map(|m| rt(m, a, depth + 1)).collect(), *span)
+                Type::Intersection(members.iter().map(|m| rt(m, a, hops)).collect(), *span)
             }
             // `[T; N]`: dealias the element (`[MyAlias; 2]` expands its element here).
             Type::FixedList { elem, len, span } => Type::FixedList {
-                elem: Box::new(rt(elem, a, depth + 1)),
+                elem: Box::new(rt(elem, a, hops)),
                 len: *len,
                 span: *span,
             },

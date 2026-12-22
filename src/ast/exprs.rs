@@ -261,9 +261,9 @@ pub enum Expr {
     New(Box<Expr>, Span),
     /// `spawn <call>` — start a green task (M6 W4 concurrency, S4.3). `call` is the function /
     /// closure / method call to run as a task; the expression evaluates to a `Task<T>` handle where
-    /// `T` is the call's return type. In the **step-2 synchronous-degenerate** model the call runs to
-    /// completion immediately at `spawn` (so `join` already has its result); the cooperative scheduler
-    /// (build step 4) will instead enqueue it and run it interleaved. `spawn` is a **contextual**
+    /// `T` is the call's return type. The receiver and the arguments run at the `spawn`, in the spawning
+    /// task; the call is queued and runs interleaved (`ast::split_spawn`, the same split on both
+    /// engines). Without the cooperative scheduler (wasm) the call runs to completion at `spawn`. `spawn` is a **contextual**
     /// keyword (recognized only when it leads a call — an ordinary identifier everywhere else), per the
     /// [[contextual-var-and-reserved-names]] lesson. Unlike `new`/`html`/aliases this is **NOT** erased
     /// before the backends — it is a real runtime construct (like `Range`). Green threads have no PHP

@@ -5,7 +5,7 @@
 // for `42`, a float for `42.0`), strings/bools/null are scalars, and arrays/objects nest recursively.
 // Objects preserve key order (`Map`).
 //
-//   Core.Json.parse(string) -> Json?          // None on malformed input
+//   Core.Json.parse(string) -> Result<Json, JsonError>   // a Failure says where and why
 //   Core.Json.stringify(Json) -> string        // compact (matches json_encode)
 //   Core.Json.stringifyPretty(Json) -> string  // 4-space indent (matches JSON_PRETTY_PRINT)
 //
@@ -16,6 +16,7 @@ package Main;
 
 import Core.Output;
 import Core.Json;
+import Core.Result;
 import Core.String;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
@@ -52,25 +53,28 @@ function main(): void {
     Output.printLine("---");
     Output.printLine(Json.stringifyPretty(doc));
     // 4-space indented
-    // Parse a literal back. `parse` returns `Json?` — None on malformed input.
+    // Parse a literal back. `parse` returns a `Result`: the document, or a `JsonError`.
     Output.printLine("---");
-    var parsed = Json.parse("[true, 1, \"two\", 3.5, null]");
-    Output.printLine(Json.stringify(parsed ?? new Json.Null()));
+    Json parsed = Json.parse(
+        "[true, 1, \"two\", 3.5, null]"
+    ) |> Result.getOrElse(%, new Json.Null());
+    Output.printLine(Json.stringify(parsed));
     // round-trips
-    Output.printLine(shapeOf(parsed ?? new Json.Null()));
+    Output.printLine(shapeOf(parsed));
     // array
     // Round-trip number fidelity: 42 stays an int, 42.0 becomes a float.
-    Output.printLine(shapeOf(Json.parse("42") ?? new Json.Null()));
-    // int
-    Output.printLine(shapeOf(Json.parse("42.0") ?? new Json.Null()));
-    // float
-    // Malformed input yields None — handle it with if-let.
-    if (var v = Json.parse("[1, 2")) {
-        Output.printLine(shapeOf(v));
-    } else {
-        Output.printLine("malformed -> None");
-    }
-    // Nesting depth follows PHP's json_decode default: 511 nested arrays parse, 512 is None — so a
+    Output.printLine(read("42"));
+    Output.printLine(read("42.0"));
+    // The JSON value `null` and a malformed text are two different answers.
+    Output.printLine(read("null"));
+    Output.printLine(read("[1, 2"));
+    Output.printLine(read("[1, 2,]"));
+    // The error's parts: `offset` is the byte where the text went wrong, `reason` what was wrong.
+    match (Json.parse("tru")) {
+        Result.Success(_) => Output.printLine("not reached"),
+        Result.Failure(e) => Output.printLine("offset {e.offset ?? -1}, reason: {e.reason}")
+    };
+    // Nesting depth follows PHP's json_decode default: 511 nested arrays parse, 512 is an error — so a
     // hostile document is bounded and every leg agrees.
     Output.printLine(depthCheck(511));
     Output.printLine(depthCheck(512));
@@ -80,8 +84,12 @@ function depthCheck(int n): string {
     string opening = String.repeat("[", n);
     string closing = String.repeat("]", n);
     string doc = "{opening}{closing}";
-    if (var j = Json.parse(doc)) {
-        return "depth {n}: {shapeOf(j)}";
-    }
-    return "depth {n}: None";
+    return "depth {n}: {read(doc)}";
+}
+
+function read(string doc): string {
+    return match (Json.parse(doc)) {
+        Result.Success(j) => shapeOf(j),
+        Result.Failure(e) => "malformed, {e.message}"
+    };
 }

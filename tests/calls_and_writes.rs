@@ -138,3 +138,17 @@ fn an_element_write_out_of_range_faults_on_every_leg() {
         faults(GRID, main, before, fault);
     }
 }
+
+/// Every alias is replaced by its type however long the chain; past 64 the last name stayed in the
+/// program, so the VM refused `x + 1` and PHP looked for a class of that name.
+#[test]
+fn an_alias_chain_of_any_length_is_replaced() {
+    let chain: String = (1..90)
+        .map(|i| format!("type A{i} = A{};\n", i - 1))
+        .collect();
+    agrees(
+        &format!("type A0 = int;\n{chain}function f(A89 x): A89 {{ return x + 1; }}"),
+        "A89 y = 3; Output.printLine(\"{f(y) + 1}\");",
+        "5\n",
+    );
+}

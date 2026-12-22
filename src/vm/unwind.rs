@@ -80,14 +80,14 @@ impl Vm<'_> {
     /// The live call stack, innermost first. Each frame's line is the source line of the op it is
     /// paused on: the faulting op for the top frame, the pending `Call` for the rest. `Frame.ip` was
     /// incremented before `exec_op`, so `ip - 1` is that op. `file` is filled later by the loader's
-    /// source map.
+    /// source map. A `<spawn>` frame is no call of the program's and is left out.
     fn live_frames(&self) -> Vec<crate::diagnostic::Frame> {
         self.frames
             .iter()
             .rev()
-            .map(|fr| {
+            .filter_map(|fr| {
                 let f = &self.program.functions[fr.func];
-                crate::diagnostic::Frame {
+                (f.name != crate::chunk::SPAWN_CALL_NAME).then(|| crate::diagnostic::Frame {
                     function: f.name.clone(),
                     file: None,
                     line: f
@@ -97,7 +97,7 @@ impl Vm<'_> {
                         .copied()
                         .unwrap_or(0),
                     col: 0,
-                }
+                })
             })
             .collect()
     }

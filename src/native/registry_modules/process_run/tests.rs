@@ -6,19 +6,19 @@ use std::time::Duration;
 fn run(program: &str, args: &[&str]) -> Result<(String, String, i64), String> {
     let o = Opts::default();
     let a: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
-    let v = spawn_and_wait("Process.run", program, &a, &o)?;
-    let Value::Instance(i) = v else {
-        panic!("expected a ProcessResult")
-    };
-    let s = |n: &str| match i.get_field(n) {
-        Some(Value::Str(s)) => s.to_string(),
-        other => panic!("{n}: {other:?}"),
-    };
-    let code = match i.get_field("exitCode") {
-        Some(Value::Int(n)) => n,
-        other => panic!("exitCode: {other:?}"),
-    };
-    Ok((s("stdout"), s("stderr"), code))
+    let (end, [out, err]) = spawn_and_wait(program, &a, &o)?;
+    let s = |b: Vec<u8>| String::from_utf8(b).unwrap();
+    match end {
+        End::Done(code) => Ok((s(out), s(err), code)),
+        other => Err(failure("Process.run", program, &o, &other).unwrap().1),
+    }
+}
+
+/// How `program` ended under `o`, with its captured stdout.
+fn ended(program: &str, args: &[&str], o: &Opts) -> (End, String) {
+    let a: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+    let (end, [out, _]) = spawn_and_wait(program, &a, o).expect("the call answers");
+    (end, String::from_utf8(out).unwrap())
 }
 
 #[test]
@@ -64,19 +64,19 @@ fn a_missing_program_is_an_error_not_a_panic() {
     assert!(e.contains("cannot start"), "{e}");
 }
 
-/// The timeout kills the child and FAULTS. Both halves matter: a timeout that returned a
-/// `ProcessResult` would make "we gave up" indistinguishable from an exit status, and one that
-/// did not kill would leak the process.
+/// The timeout kills the child and says so. Both halves matter: a timeout that read as an ordinary end
+/// would make "we gave up" indistinguishable from an exit status, and one that did not kill would leak
+/// the process. What the child wrote before is kept.
 #[test]
-fn a_timeout_kills_the_child_and_faults() {
+fn a_timeout_kills_the_child_and_is_its_own_end() {
     let o = Opts {
         timeout_secs: 1,
         ..Opts::default()
     };
     let t0 = std::time::Instant::now();
-    let e = spawn_and_wait("Process.runWith", "sleep", &["30".to_string()], &o)
-        .expect_err("must time out");
-    assert!(e.contains("timeout"), "{e}");
+    let (end, out) = ended("sh", &["-c", "echo early; exec sleep 30"], &o);
+    assert!(matches!(end, End::Timeout), "{end:?}");
+    assert_eq!(out, "early\n");
     assert!(
         t0.elapsed() < Duration::from_secs(10),
         "must give up at the deadline, not run the full 30s: {:?}",
@@ -90,76 +90,70 @@ fn cwd_and_env_are_honoured() {
         cwd: Some("/tmp".to_string()),
         ..Opts::default()
     };
-    let v = spawn_and_wait("Process.runWith", "pwd", &[], &o).expect("pwd runs");
-    let Value::Instance(i) = v else { panic!() };
-    assert!(
-        matches!(i.get_field("stdout"), Some(Value::Str(s)) if s.trim() == "/tmp"),
-        "cwd must be honoured"
-    );
+    assert_eq!(ended("pwd", &[], &o).1, "/tmp\n", "cwd must be honoured");
 
     let o2 = Opts {
         env: vec![("PHORJ_TEST_VAR".to_string(), "set-by-test".to_string())],
         ..Opts::default()
     };
-    let v2 = spawn_and_wait(
-        "Process.runWith",
-        "sh",
-        &[
-            "-c".to_string(),
-            "printf %s \"$PHORJ_TEST_VAR\"".to_string(),
-        ],
-        &o2,
-    )
-    .expect("sh runs");
-    let Value::Instance(i2) = v2 else { panic!() };
-    assert!(
-        matches!(i2.get_field("stdout"), Some(Value::Str(s)) if &*s == "set-by-test"),
+    let script = "printf %s \"$PHORJ_TEST_VAR\"";
+    assert_eq!(
+        ended("sh", &["-c", script], &o2).1,
+        "set-by-test",
         "env must reach the child"
     );
 }
 
-fn capped(max_output: i64, script: &str) -> Result<Value, String> {
+fn capped(max_output: i64, script: &str) -> (End, String) {
     let o = Opts {
         max_output,
         ..Opts::default()
     };
-    spawn_and_wait(
-        "Process.runWith",
-        "sh",
-        &["-c".to_string(), script.to_string()],
-        &o,
-    )
+    ended("sh", &["-c", script], &o)
 }
 
-/// DEC-654: a stream that passes the cap kills the child and faults, naming the stream. The
-/// child here never stops writing, so returning at all proves it was killed.
+/// DEC-654: a stream that passes the cap kills the child, naming the stream and keeping exactly the
+/// capped bytes. The child here never stops writing, so returning at all proves it was killed.
 #[test]
-fn output_past_the_cap_kills_the_child_and_faults() {
+fn output_past_the_cap_kills_the_child() {
     let t0 = std::time::Instant::now();
-    let e = capped(1000, "while :; do echo xxxxxxxxxxxxxxxx; done").expect_err("must fault");
-    assert!(
-        e.contains("wrote more than 1000 bytes to stdout") && e.contains("killed"),
-        "{e}"
-    );
+    let (end, out) = capped(1000, "while :; do echo xxxxxxxxxxxxxxxx; done");
+    assert!(matches!(end, End::Over(0)), "{end:?}");
+    assert_eq!(out.len(), 1000);
     // 60s, not 10s: returning at all proves the kill; a tight bound measures the box (the
     // sleep oracle case recorded a 9.7s outlier under the parallel gate).
     assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", t0.elapsed());
-    let e = capped(1000, "while :; do echo xxxxxxxxxxxxxxxx 1>&2; done").expect_err("must fault");
-    assert!(e.contains("to stderr"), "{e}");
+    let (end, _) = capped(1000, "while :; do echo xxxxxxxxxxxxxxxx 1>&2; done");
+    assert!(matches!(end, End::Over(1)), "{end:?}");
+}
+
+/// A process the child started keeps the pipe open: the kill still ends the call, with the text
+/// captured until then.
+#[test]
+fn a_timeout_does_not_wait_for_a_grandchild_holding_the_pipe() {
+    let o = Opts {
+        timeout_secs: 1,
+        ..Opts::default()
+    };
+    let t0 = std::time::Instant::now();
+    let (end, out) = ended("sh", &["-c", "sleep 40 & echo early; wait"], &o);
+    assert!(matches!(end, End::Timeout), "{end:?}");
+    assert_eq!(out, "early\n");
+    assert!(t0.elapsed() < Duration::from_secs(20), "{:?}", t0.elapsed());
 }
 
 /// The cap is inclusive: exactly `max_output` bytes is a result; `0` is no bound.
 #[test]
 fn output_up_to_the_cap_or_unbounded_is_a_result() {
-    let Value::Instance(i) = capped(1000, "head -c 1000 /dev/zero").expect("1000 bytes fit") else {
-        panic!("expected a ProcessResult")
-    };
-    assert!(matches!(i.get_field("stdout"), Some(Value::Str(s)) if s.len() == 1000));
-    let Value::Instance(i) = capped(0, "head -c 200000 /dev/zero").expect("no bound") else {
-        panic!("expected a ProcessResult")
-    };
-    assert!(matches!(i.get_field("stdout"), Some(Value::Str(s)) if s.len() == 200_000));
-    capped(1000, "head -c 1001 /dev/zero").expect_err("one byte over faults");
+    let (end, out) = capped(1000, "head -c 1000 /dev/zero");
+    assert!(matches!(end, End::Done(0)) && out.len() == 1000, "{end:?}");
+    let (end, out) = capped(0, "head -c 200000 /dev/zero");
+    assert!(
+        matches!(end, End::Done(0)) && out.len() == 200_000,
+        "{end:?}"
+    );
+    let (end, _) = capped(1000, "head -c 1001 /dev/zero");
+    assert!(matches!(end, End::Over(0)), "{end:?}");
 }
 
 /// The plain `run` and a `ProcessOptions` with no `maxOutput` both take the 64 MiB default.
@@ -170,7 +164,7 @@ fn the_default_cap_is_64_mib() {
 }
 
 /// DEC-654 also asks the timeout's kill to be proved, not inferred from the elapsed time: the child
-/// records its pid, and after the fault that pid no longer exists.
+/// records its pid, and after the call that pid no longer exists.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_timeout_leaves_no_child_running() {
@@ -182,9 +176,8 @@ fn a_timeout_leaves_no_child_running() {
         ..Opts::default()
     };
     let script = format!("echo $$ > {}; exec sleep 30", pidf.display());
-    let e = spawn_and_wait("Process.runWith", "sh", &["-c".to_string(), script], &o)
-        .expect_err("must time out");
-    assert!(e.contains("timeout"), "{e}");
+    let (end, _) = ended("sh", &["-c", &script], &o);
+    assert!(matches!(end, End::Timeout), "{end:?}");
     let pid = std::fs::read_to_string(&pidf).expect("the child wrote its pid");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
@@ -195,7 +188,7 @@ fn a_timeout_leaves_no_child_running() {
 }
 
 /// The overflow's kill, proved the same way: the endless writer records its pid (the shell runs the
-/// loop itself, so `$$` is the writer), and after the fault that pid no longer exists.
+/// loop itself, so `$$` is the writer), and after the call that pid no longer exists.
 #[cfg(target_os = "linux")]
 #[test]
 fn an_overflow_leaves_no_child_running() {
@@ -203,8 +196,8 @@ fn an_overflow_leaves_no_child_running() {
     std::fs::create_dir_all(&dir).expect("temp dir");
     let pidf = dir.join("pid");
     let script = format!("echo $$ > {}; while :; do echo x; done", pidf.display());
-    let e = capped(1000, &script).expect_err("must fault");
-    assert!(e.contains("wrote more than 1000 bytes"), "{e}");
+    let (end, _) = capped(1000, &script);
+    assert!(matches!(end, End::Over(0)), "{end:?}");
     let pid = std::fs::read_to_string(&pidf).expect("the child wrote its pid");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
@@ -224,8 +217,7 @@ fn a_timeout_too_large_for_the_clock_is_no_deadline() {
             timeout_secs: secs,
             ..Opts::default()
         };
-        let v = spawn_and_wait("Process.runWith", "true", &[], &o)
-            .unwrap_or_else(|e| panic!("timeout {secs}: {e}"));
-        assert!(matches!(v, Value::Instance(_)), "timeout {secs}");
+        let (end, _) = ended("true", &[], &o);
+        assert!(matches!(end, End::Done(0)), "timeout {secs}: {end:?}");
     }
 }

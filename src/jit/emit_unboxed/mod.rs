@@ -303,7 +303,7 @@ pub(super) fn build_body_unboxed(
     // and the optional fault-exit / sticky handles.
     let ec = Ec {
         ctx,
-        stable: MemFlagsData::new().with_notrap().with_can_move(),
+        stable: MemFlagsData::new().with_notrap().with_can_move(true),
         fault_exit,
         sticky,
     };

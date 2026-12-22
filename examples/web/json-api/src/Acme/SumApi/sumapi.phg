@@ -10,6 +10,7 @@ package Acme.SumApi;
 
 import Core.Bytes;
 import Core.Json;
+import Core.Result;
 import Core.Http.Request;
 import Core.Http.Response;
 
@@ -39,14 +40,11 @@ function badRequest(string message): Response {
 // The endpoint: parse the JSON request body, branch on its shape, return a JSON response.
 //
 // Contract: POST a JSON array of integers, get back `{"count": N, "sum": S}`; a non-array body is
-// `400 {"error": "expected a JSON array"}`; malformed JSON is `400 {"error": "invalid JSON"}`.
+// `400 {"error": "expected a JSON array"}`; malformed JSON is a 400 whose message says where the text went wrong.
 function handle(Request req): Response {
-    var parsed = Json.parse(req.body.text());
-    if (var doc = parsed) {
-        return match (doc) {
-            Json.Array(items) => Response.json(Json.stringify(summarize(items))),
-            default => badRequest("expected a JSON array")
-        };
-    }
-    return badRequest("invalid JSON");
+    return match (req.body.json()) {
+        Result.Success(Json.Array(items)) => Response.json(Json.stringify(summarize(items))),
+        Result.Success(_) => badRequest("expected a JSON array"),
+        Result.Failure(e) => badRequest("invalid JSON at {e.message}")
+    };
 }

@@ -44,7 +44,7 @@ fn html_join_fragments(items: &[Value]) -> Result<String, String> {
     let mut out = String::new();
     for it in items {
         match it {
-            Value::Str(s) => out.push_str(s),
+            Value::Str(s) => crate::value::alloc::push_str(&mut out, s)?,
             other => {
                 return Err(format!(
                     "html builder expects rendered string fragments, found {}",

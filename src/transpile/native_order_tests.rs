@@ -49,7 +49,6 @@ fn every_native_evaluates_each_argument_once_in_order() {
         "Core.List.fill",
         "Core.Bytes.toString",
         "Core.String.replace",
-        "Core.Hash.hkdf",
     ] {
         assert!(bound.iter().any(|b| b == name), "{name} not bound");
     }

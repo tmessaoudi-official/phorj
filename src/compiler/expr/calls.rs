@@ -125,28 +125,16 @@ impl Compiler<'_> {
                     }
                 }
             }
-            // Built-in concurrency instance methods (M6 W4): `ch.send(v)` / `ch.receive()` / `t.join()`,
-            // dispatched off the receiver's compile-time type (`Channel`/`Task` are reserved class
-            // names, never user classes). Lowers to the dedicated op — there is no method-table entry
-            // to find, so this MUST precede the generic `CallMethod` path.
-            if !*safe {
-                if let Ok(CTy::Class(cls)) = self.ctype(object) {
-                    if cls == "Channel" || cls == "Task" {
-                        self.expr(object)?;
-                        for a in args {
-                            self.expr(a)?;
-                        }
-                        match (cls.as_str(), name.as_str()) {
-                            ("Channel", "send") => self.emit(Op::ChannelSend, line),
-                            ("Channel", "receive") => self.emit(Op::ChannelRecv, line),
-                            ("Task", "join") => self.emit(Op::Join, line),
-                            _ => {
-                                return Err(format!("`{cls}` has no built-in method `{name}`"));
-                            }
-                        }
-                        return Ok(());
-                    }
+            // Built-in concurrency instance methods (M6 W4): there is no method-table entry to find, so
+            // this MUST precede the generic `CallMethod` path.
+            let handle_op = self.concurrency_op(object, name)?;
+            if let (Some(op), false) = (&handle_op, *safe) {
+                self.expr(object)?;
+                for a in args {
+                    self.expr(a)?;
                 }
+                self.emit(op.clone(), line);
+                return Ok(());
             }
             // DEC-302 enum static methods (compile-time known enum). `cases()` inlines to one
             // `MakeEnum` per variant (payload-less, declaration order) + `MakeList`. `from(x)` /
@@ -230,6 +218,13 @@ impl Compiler<'_> {
             // method is NOT dispatched (the null-skip lowering jumps over the whole `access`).
             if *safe {
                 return self.compile_safe_access(object, line, |c| {
+                    if let Some(op) = handle_op {
+                        for a in args {
+                            c.expr(a)?;
+                        }
+                        c.emit(op, line);
+                        return Ok(());
+                    }
                     // A method the program never declares: dead after `?.` (`compile_member`); its
                     // args are not compiled either, so the branch holds exactly the receiver.
                     let Ok(idx) = c.field_name_index(name) else {
@@ -275,6 +270,22 @@ impl Compiler<'_> {
         self.emit(Op::CallValue(args.len()), line);
         self.end_call_args(tail, line);
         Ok(())
+    }
+
+    /// The op behind `ch.send(v)`, `ch.receive()` and `t.join()`, by the receiver's compile-time type
+    /// (`Channel` and `Task` are reserved, never user classes; the type of a `Channel?` is the same).
+    /// `None` for any other receiver.
+    fn concurrency_op(&self, object: &Expr, name: &str) -> Result<Option<Op>, String> {
+        let Ok(CTy::Class(cls)) = self.ctype(object) else {
+            return Ok(None);
+        };
+        match (cls.as_str(), name) {
+            ("Channel", "send") => Ok(Some(Op::ChannelSend)),
+            ("Channel", "receive") => Ok(Some(Op::ChannelRecv)),
+            ("Task", "join") => Ok(Some(Op::Join)),
+            ("Channel" | "Task", _) => Err(format!("`{cls}` has no built-in method `{name}`")),
+            _ => Ok(None),
+        }
     }
 
     /// Lower a `?.` access (field read or method call): evaluate `object`; if it is `null`, the

@@ -46,8 +46,9 @@ import Core.Runtime.EntryKind;
 // counter empty under the lock rather than by deleting anything.
 //
 // The inner demos use a DIFFERENT lock file (`guard`) than the outer `serial` one on purpose: the OS
-// lock is per-file-descriptor, so a blocking `withLock` nested on the SAME path would deadlock against
-// itself. That is the same property step 4 below turns into a deterministic demonstration.
+// lock is per-file-descriptor, so a `withLock` nested on the SAME path could never be granted: it is a
+// `FileSystemError` (`again` below), not a program that hangs. Under `spawn`, another TASK that wants the
+// lock waits while the other tasks go on.
 // A tally file bumped under the lock — the canonical read-modify-write, where the danger is another
 // holder interleaving BETWEEN the modify and the read-back. One `x` is appended per bump and the new
 // count is the file's size.
@@ -55,6 +56,14 @@ function bump(string counter): int throws FileSystemError {
     return FileSystem.withLock(
         counter,
         function(): int throws FileSystemError { FileSystem.appendText(counter, "x")?; return FileSystem.size(counter)?; }
+    )?;
+}
+
+// Asking twice for a lock the program already holds is a typed error.
+function again(string path): string throws FileSystemError {
+    return FileSystem.withLock(
+        path,
+        function(): string throws FileSystemError { try { return FileSystem.withLock(path, function(): string throws FileSystemError { return "unreachable"; }); } catch (FileSystemError e) { return "asking twice is an error"; } }
     )?;
 }
 
@@ -69,7 +78,7 @@ function main(): void {
         // many copies of this example run at once.
         discard FileSystem.withLock(
             serial,
-            function(): int throws FileSystemError { FileSystem.writeText(counter, "")?; Output.printLine("bump -> {bump(counter)?}"); Output.printLine("bump -> {bump(counter)?}"); int a = FileSystem.withLock(guard, function(): int throws FileSystemError { return 1; })?; int b = FileSystem.withLock(guard, function(): int throws FileSystemError { return 2; })?; Output.printLine("sequential acquisitions: {a} then {b}"); try { discard FileSystem.withLock(guard, function(): int throws FileSystemError { discard FileSystem.readText("{tmp}/phorj-lock-example-absent")?; return 0; }); Output.printLine("unreachable"); } catch (FileSystemError e) { Output.printLine("closure threw, and it propagated"); } int after = FileSystem.withLock(guard, function(): int throws FileSystemError { return 3; })?; Output.printLine("lock was free after the throw: {after}"); string nested = FileSystem.withLock(guard, function(): string throws FileSystemError { Option<string> inner = FileSystem.tryWithLock(guard, function(): string throws FileSystemError { return "inner acquired"; })?; return match (inner) { Option.Some(v) => v, Option.None() => "tryWithLock saw it held" }; })?; Output.printLine(nested); Option<string> free = FileSystem.tryWithLock(guard, function(): string throws FileSystemError { return "acquired"; })?; Output.printLine(match (free) { Option.Some(v) => "tryWithLock on a free lock: {v}", Option.None() => "unreachable" }); return 0; }
+            function(): int throws FileSystemError { FileSystem.writeText(counter, "")?; Output.printLine("bump -> {bump(counter)?}"); Output.printLine("bump -> {bump(counter)?}"); int a = FileSystem.withLock(guard, function(): int throws FileSystemError { return 1; })?; int b = FileSystem.withLock(guard, function(): int throws FileSystemError { return 2; })?; Output.printLine("sequential acquisitions: {a} then {b}"); try { discard FileSystem.withLock(guard, function(): int throws FileSystemError { discard FileSystem.readText("{tmp}/phorj-lock-example-absent")?; return 0; }); Output.printLine("unreachable"); } catch (FileSystemError e) { Output.printLine("closure threw, and it propagated"); } int after = FileSystem.withLock(guard, function(): int throws FileSystemError { return 3; })?; Output.printLine("lock was free after the throw: {after}"); string nested = FileSystem.withLock(guard, function(): string throws FileSystemError { Option<string> inner = FileSystem.tryWithLock(guard, function(): string throws FileSystemError { return "inner acquired"; })?; return match (inner) { Option.Some(v) => v, Option.None() => "tryWithLock saw it held" }; })?; Output.printLine(nested); Output.printLine(again(guard)?); Option<string> free = FileSystem.tryWithLock(guard, function(): string throws FileSystemError { return "acquired"; })?; Output.printLine(match (free) { Option.Some(v) => "tryWithLock on a free lock: {v}", Option.None() => "unreachable" }); return 0; }
         );
     } catch (FileSystemError e) {
         // Reset by CONTENT, not by deleting the tree — a delete is what made this racy before.

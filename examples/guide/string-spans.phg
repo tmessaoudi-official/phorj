@@ -1,8 +1,9 @@
 package Main;
 
 // Four small `Core.String` functions that come up constantly in parsing and in generating
-// sequential identifiers. Each is byte-for-byte its PHP counterpart (`strpbrk`, `strspn`,
-// `str_increment`, `str_decrement`), named descriptively rather than transliterated.
+// sequential identifiers: PHP's `strpbrk`, `strspn`, `str_increment` and `str_decrement`, named
+// descriptively rather than transliterated. The first two read the text and the set as characters,
+// where PHP's compare single bytes and can cut one character in two.
 //
 // `increment`/`decrement` are the interesting pair: they treat a string as an alphanumeric counter,
 // so a sequence goes a, b, … z, aa, ab, and digits carry independently — "a9" becomes "b0". They
@@ -24,6 +25,9 @@ function main(): void {
     int digits = String.countLeadingIn("42 apples", "0123456789");
     Output.printLine("leading digits: {digits}");
     Output.printLine(String.substring("42 apples", 0, digits));
+    // A set holds characters: "é" is found at the "é", never inside the "©" before it.
+    Output.printLine(String.substringFromAny("© crème, café", "é") ?? "<none>");
+    Output.printLine("leading: {String.countLeadingIn(\"ééa\", \"é\")}");
     // increment: an alphanumeric counter. Letters and digits carry within their own kind.
     Output.printLine(
         "{String.increment(\"a\")} {String.increment(\"z\")} {String.increment(\"az\")}"

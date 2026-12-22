@@ -190,8 +190,8 @@ an unrelated second parent, compound assignment and a hot loop (`tests/different
 covered, and unchanged: a subclass that STORES a field named like its parent's hook keeps reading its field natively
 while PHP runs the inherited hook; the shape is refused at check once DEC-852 is built (DEC-582), pinned on
 the native legs in the same test. The checker still types a child that redeclares ONE accessor as replacing the whole
-property (`p.label = 3` on such a child is rejected as read-only; PHP accepts it): PENDING as DEC-583. A hooked property
-inherited from two parents (hook + hook, or hook + stored field) type-checks, and until it is ruled the hook is NOT
+property (`p.label = 3` on such a child is rejected as read-only; PHP accepts it): DEC-583 is ruled (a), not built yet. A hooked property
+inherited from two parents (hook + hook, or hook + stored field) type-checks, and until DEC-852 is built the hook is NOT
 inherited, so both native legs keep their pre-fix behaviour: hook + hook faults ``no field `label` on `C` ``, hook + field
 reads the field (`4 4 4`, whichever parent comes first; verified on both orders), while PHP fatals ("Conflict resolution
 between hooked properties is currently not supported"). One declaration reached twice (a diamond, or a trait both parents
@@ -1026,11 +1026,10 @@ Two more notes on the same row:
   lowered method is written at the top of `Tenure.phg`, while the function it names lives in
   `TenureFunctions.phg`. The note names the function, so it can be found.
 
-## DEP-ADVISORIES — three RustSec advisories remain after the 2026-11-19 dependency refresh, none with a reachable fix
+## DEP-ADVISORIES — four RustSec advisories remain after the 2026-12-22 dependency refresh, none with a reachable fix
 
-`cargo audit` (cargo-audit 0.23.0, advisory DB fetched 2026-11-19, run on `Cargo.lock` after the 2026-11-19 refresh,
-312 crates) reports one vulnerability and two warnings [Verified: `RUSTSEC-2023-0071`, `RUSTSEC-2025-0052`,
-`RUSTSEC-2026-0441`; an OSV batch query over the 310 registry crates returns the same three].
+An OSV batch query over the 324 registry crates of `Cargo.lock` after the 2026-12-22 refresh returns four:
+`RUSTSEC-2023-0071`, `RUSTSEC-2026-0620`, `RUSTSEC-2025-0052` and `RUSTSEC-2026-0441` [Verified 2026-12-22].
 
 **Cleared 2026-11-19** (`docs/archive/plans/2026-11-19-dependency-refresh.plan.md`): an OSV query over the pre-refresh lock
 listed 11 crates; the refresh cleared eight, none of which had been recorded here. `rustls` 0.23.45 (RUSTSEC-2026-0346
@@ -1044,10 +1043,13 @@ gated behind a NON-default feature:
 
 - **RUSTSEC-2023-0071 — `rsa` 0.9.10, Marvin Attack (timing side channel on the private key).** Pulled
   in only by `lettre`'s `dkim` feature (`mail`), which `Core.Mail` uses for DKIM signing
-  (`src/ext/mail/natives.rs`, `MailSys.dkim`). There is no patched release: `rsa` 0.10 is still a
-  release candidate, and dropping `dkim` would remove a shipped feature. The exposure is to an attacker
+  (`src/ext/mail/natives.rs`, `MailSys.dkim`). The fix is in `rsa` 0.10.0, but
+  `lettre` 0.11.26 still requires 0.9, and dropping `dkim` would remove a shipped feature. The exposure is to an attacker
   who can time many signatures made with the same key [Inferred from the advisory; not measured here].
-  Revisit when `rsa` 0.10 ships and `lettre` adopts it.
+  Revisit when `lettre` adopts `rsa` 0.10.
+- **RUSTSEC-2026-0620 — `curve25519-dalek` 4.1.3, an arithmetic bug in the AVX-512 backend.** It comes through the
+  same `lettre` `dkim` feature (`ed25519-dalek` 2). That backend needs a nightly compiler, so the pinned stable build
+  does not contain it. Fixed in 5.1.0, which needs a `lettre` release.
 - **RESOLVED 2026-09-29 — RUSTSEC-2026-0253, `lru` unsound (`LruCache::pop` not panic-safe).** `mysql` 28.0.3
   moved to `lru` 0.18.x, and the lock now holds `lru` 0.18.5, above the fixed 0.18.2
   [Verified: `Cargo.lock` `lru` 0.18.5; `cargo tree -i lru` → `mysql` v28.0.3; `cargo audit` no longer lists it].
@@ -1785,12 +1787,9 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    an empty `lines` list emitted a second blank line, ending the head before the body. `serialize()`
    now checks every line (`HeaderSafety.requireLine`) and ends the head with exactly one blank line;
    tests `dec363_the_public_constructor_cannot_bypass_the_guard`,
-   `an_empty_header_list_serializes_one_head_terminator`. Still accepted, none of them needing CR/LF
-   and all outside DEC-363's ruled set (panel 2026-10-08; whether to widen it was ruled 2026-12-21, DEC-568 (a), not built yet):
-   a raw line with no `:` at all; a raw line starting with a space or tab, which an obsolete
-   line-folding parser joins to the previous header; and a handler-supplied `Content-Length` or
-   `Transfer-Encoding` line, which `serialize()` emits after its own `Content-Length`, so a proxy
-   may frame the body differently from the client. The per-line scan on the serve path is
+   `an_empty_header_list_serializes_one_head_terminator`. Refused since 2026-12-22 (DEC-568 (a)):
+   a raw line with no `:`, one that starts with a space or a tab, and a handler-supplied `Content-Length` or
+   `Transfer-Encoding`. The per-line scan on the serve path is
    unmeasured — **perf OWED** (DEC-365). ~~Separately, `Response.reason()` names only 200/400/404, so
    any other status serializes as `Internal Server Error` (e.g. `HTTP/1.1 302 Internal Server
    Error`).~~ **FIXED 2026-12-07 (SERVE-REASON-PHRASE):** `Response.reason` names every code of the
@@ -2249,7 +2248,7 @@ not a panic:
   min-1-digit no-leading-zero exponent), shortest-repr `%g`/`%G` (int/float — C-printf `%g` branch/strip rules,
   precision = significant digits; `-0.0` is signed by `%g`, unlike `%e`/`%f`), integer-radix `%x`/`%X`/`%o`/`%b`
   (unsigned, 64-bit two's-complement for negatives), `%%`; flags `-`/`0`/`+`, a width, and a `.precision` on the
-  float conversions `%f`/`%e`/`%E`/`%g`/`%G` (default 6) **and on `%s`** (slice 4a — truncate to N chars, never
+  float conversions `%f`/`%e`/`%E`/`%g`/`%G` (default 6, at most 53, DEC-787) **and on `%s`** (slice 4a — truncate to N chars, never
   splitting a UTF-8 char) — e.g. `%-8s`, `%08.2f`, `%+d`, `%.4f`, `%.2e`, `%012.4e`, `%.3g`, `%05x`, `%.3s`,
   `%8.3s`. Qualified `String.format` or bare `import Core.String.format;`; a (possibly heterogeneous) value list.
   **`%s`-precision multibyte = LADDER divergence:** all three Phorj backends char-truncate identically (byte-identical
@@ -3426,7 +3425,7 @@ synchronous lowering).
   fit: about 30 under an 8 GB `ulimit -v`. Past that `spawn` faults `cannot start a task: out of memory` on both
   engines (no crash). The size is PENDING as DEC-776.
 
-- **Cooperative scheduling is LIVE (S4.3 cutover).** A `spawn`ned single-overload free-function call is
+- **Cooperative scheduling is LIVE (S4.3 cutover).** A `spawn`ned call is
   **deferred** (it does NOT run at `spawn`); tasks run on stackful coroutines (`corosensei`, native) or
   the eager model (wasm) driven by the single deterministic `green::sched` scheduler — both backends, so
   interleaving is byte-identical. A `receive` on an **empty** channel (or a `join` on an unfinished task)
@@ -3434,12 +3433,11 @@ synchronous lowering).
   *before* the matching `send`) now work instead of fault. **wasm keeps the eager model** (corosensei has
   no native stack to switch); the playground concurrency demo is synchronous-degenerate until a wasm
   frame-swap executor (tracked).
-- **Cooperative `spawn` defers only a single-overload free-function call.** A spawned *method* call, an
-  *overloaded* free function, a *closure* value, or a *variant* constructor runs **inline** in the
-  spawning task (synchronous-degenerate) on both backends — identical `interp ≡ VM`, but not yet truly
-  concurrent: `spawn w.take(ch)` where `take` waits for a value the spawning task sends afterwards faults
-  `deadlock`. True deferral for those forms is owed (SPAWN-METHOD-RUNS-INLINE; the VM needs an
-  overload-dispatching / receiver-bound spawn op). Until 2026-12-21 these forms panicked.
+- **`spawn` without the scheduler runs the call at once.** `phg run` defers every form of spawned call. `phg test`,
+  `phg serve`, `phg benchmark`, `phg debug` and the playground have no scheduler: there the call runs at the `spawn`, so a
+  task that waits for a value sent later faults.
+- **A checked error thrown by a task cannot be caught at the `join`.** It ends the program as uncaught
+  (SPAWN-THROWS-UNCATCHABLE).
 - **A cooperative task fault renders without its stack-trace frames.** The cooperative driver propagates
   a task fault as a bare message (the coroutine boundary doesn't yet thread the interpreter's
   `trace_stack` / the VM's frame attribution out). Fault *kind* + message are byte-identical `interp ≡ VM`;
@@ -3691,9 +3689,8 @@ byte-identical by construction. The clock is the one non-deterministic surface, 
 - **Unfrozen `Instant.now()` is non-deterministic** and therefore cannot appear in a byte-identity-gated
   example/conformance program — it reads the real wall clock, which differs per run and per backend. A
   program that wants reproducible output calls `Time.freeze(ms)` first (the `Core.Random` pattern); all
-  shipped examples freeze. `Time.unfreeze()` restores real-clock behavior. The frozen clock is
-  process-global, so under `phg serve --workers > 1` it is shared across worker threads (same caveat as
-  `Core.Random`).
+  shipped examples freeze. `Time.unfreeze()` restores real-clock behavior. Under `phg serve` a
+  freeze made in a request lasts that request; one made in the web entry holds for every request (DEC-789).
 - **Offset zones built; named IANA zones queued.** `Instant`'s own civil breakdown (S2/S3) is UTC.
   R2a (2026-12-12, DEC-708) built `Instant.at(zone)`, which gives an `OffsetDateTime`, and the zones
   `Zone.system()` (DEC-651: impure, read from `TZ` or `/etc/localtime`, quarantined like
@@ -3724,7 +3721,7 @@ are deliberate edges, each either rejected cleanly or kept inside ASCII where th
   under PCRE — moved here from the linear-only list on 2026-10-06, after `compileBacktracking("a\\h")` was
   found answering the opposite of PHP; `\u`/`\U` are NOT yet in the scan — `Regex.compile("a\\u0041")` passes `phg check`, matches natively and faults under PCRE: scout plan row 4l-b8b, open), `\<` `\>` `\b{…}`, the inline `u`/`R` flags, and
   `\Q…\E` `(?#…)` `(?|…)` `(?'n'…)` `(?P=n)` `(?P>n)` `(?C…)` `\X` `\N` `\0` `\e` `\c`, plus `\O` and
-  `(?~…)` (accepted by `fancy-regex` since 0.15/0.18, refused by PCRE; added 2026-09-13 with the 0.19 upgrade), and the brace quantifiers PCRE2 10.43 re-read (DEC-522, added the same day after CI's PCRE2 10.42 redded master): `{,n}` and spaces or tabs inside `{n,m}` (`x{ 2}`, `x{1 , 2}`) are a quantifier from PCRE2 10.43 and literal text before, so the PHP leg's reading depended on the host's PCRE2 build — PHP 8.3.33 / PCRE2 10.42 prints `0` for `x{,2}y` on `xxy` where PHP 8.5.10 / PCRE2 10.44 prints `1` (both measured). `{,}` and `{ }` hold no digit, are literal under every PCRE2, and stay accepted by `compileBacktracking`. Spaces inside an ESCAPE's braces (`\x{ 41}`, `\g{ 1}`) are not in the scan: the native crates refuse them, so they fall in the dynamic-pattern gap disclosed below. A value built
+  `(?~…)` (accepted by `fancy-regex` since 0.15/0.18, refused by PCRE; added 2026-09-13 with the 0.19 upgrade), and the brace quantifiers PCRE2 10.43 re-read (DEC-522, added the same day after CI's PCRE2 10.42 redded master): `{,n}` and spaces or tabs inside `{n,m}` (`x{ 2}`, `x{1 , 2}`) are a quantifier from PCRE2 10.43 and literal text before, so the PHP leg's reading depended on the host's PCRE2 build — PHP 8.3.33 / PCRE2 10.42 prints `0` for `x{,2}y` on `xxy` where PHP 8.5.10 / PCRE2 10.44 prints `1` (both measured). `{ }` holds no digit, is literal under every PCRE2, and stays accepted by `compileBacktracking`; `{,}` is refused since 2026-12-22 (`fancy-regex` reads it as `*`), and so are `\g1` and `\g{1}`. Spaces inside an ESCAPE's braces (`\x{ 41}`, `\g{ 1}`) are not in the scan: the native crates refuse them, so they fall in the dynamic-pattern gap disclosed below. A value built
   directly (`new Regex(p, e)`) is validated at first USE on every leg. **Disclosure (Invariant 14):** the
   scans are NOT the `regex` crate's grammar. A LITERAL pattern is gated exactly on every leg except for the open `\u`/`\U` gap above (the crate
   itself validates it at check time); a DYNAMIC pattern is gated by the ported reject lists, which cover
@@ -3740,7 +3737,7 @@ are deliberate edges, each either rejected cleanly or kept inside ASCII where th
   inherits PCRE. This is the remaining engine-level edge beside empty-match placement (below).
   **Widened 2026-09-13 by the `fancy-regex` 0.19.2 upgrade (DEC-521):** the "only PCRE-class patterns
   reach the budget" rule above no longer holds exactly. The newer crate resolves some PCRE-class
-  catastrophic patterns WITHOUT backtracking — measured: `^(?=a)(a|a)+$`, `^(a+)+\1$` and
+  catastrophic patterns WITHOUT backtracking — measured: `^(?=a)(a|a)+$` and
   `^(?:(?=a)(a|a))+$` on `"aaa…ab"` print the correct `false` natively, while PCRE exhausts its limit
   and the PHP helper faults with `regex step budget exceeded`. Before the upgrade all three legs
   faulted. The PHP leg is loud, never silent; pinned by

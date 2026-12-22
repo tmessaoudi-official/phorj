@@ -8,15 +8,20 @@
 // Nothing is shared between workers but what lives outside the program: the store file, read and
 // written under its lock on every request (`Demo.Tally`). `/hit` on one worker during a `/slow` on
 // another is counted, and `/slow` reads the count after its wait, so its answer includes that hit.
+//
+// `start` runs once, before any worker: it names the store and prints where it is. The web entry runs on
+// every worker (and once more to check it), so it would print that line several times.
 // `/slow` waits at most 20 s, under the 30 s connection timeout.
 package Main;
 
+import Core.Output;
 import Core.Http;
 import Core.Http.Request;
 import Core.Http.Response;
 import Core.Http.ServeConfig;
 import Core.String;
 import Core.Process;
+import Core.Process.ProcessError;
 import Core.Process.ProcessOptions;
 import Core.FileSystemModule;
 import Core.FileSystemModule.FileSystem;
@@ -31,7 +36,11 @@ function slow(Request req, string store): Response {
         if (n < 0 || n > 20) {
             return Response.text(400, "s must be 0..20");
         }
-        discard Process.runWith("sleep", ["{n}"], new ProcessOptions(timeout: 25));
+        try {
+            discard Process.runWith("sleep", ["{n}"], new ProcessOptions(timeout: 25));
+        } catch (ProcessError e) {
+            return Response.text(500, e.message);
+        }
         return Tally.handle(Request.fake("GET", "/count"), store);
     }
     return Response.text(400, "s must be a number");
@@ -44,15 +53,25 @@ function route(Request req, string store): Response {
     return Tally.handle(req, store);
 }
 
-// When `tempDir` fails, nothing registers and `phg serve` refuses at startup.
-#[Entry(kind: EntryKind.Web)]
-function web(): void {
+#[Entry(kind: EntryKind.WebStart)]
+function start(): string {
     try {
         string store = "{FileSystem.tempDir()}/phorj-shared-state-example.txt";
+        Output.printLine("counting in {store}");
+        return store;
+    } catch (FileSystemError e) {
+        Output.printLine("no store: {e.message}");
+        return "";
+    }
+}
+
+// Without a store nothing registers, and `phg serve` refuses at startup.
+#[Entry(kind: EntryKind.Web)]
+function web(string store): void {
+    if (store != "") {
         Http.serve(
             new ServeConfig(port: 3000, workers: 2, timeout: 30),
             function(Request req): Response { return route(req, store); }
         );
-    } catch (FileSystemError e) {
     }
 }

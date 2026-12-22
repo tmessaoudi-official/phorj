@@ -66,7 +66,13 @@ fn fs_for_each_line(args: &[Value], call: &mut super::ClosureInvoker) -> Result<
         ForEachEnd::Closure(msg) => Err(msg),
     }
 }
-fs_native!(fs_lock_acquire, lock_acquire_inner);
+/// `lockAcquire`: its wait is for the engine (`green::wait`), not a failure of the file system.
+fn fs_lock_acquire(args: &[Value], _out: &mut String) -> Result<Value, String> {
+    match lock_acquire_inner(args) {
+        Err(m) if m == crate::green::wait::WAIT_SENTINEL => Err(m),
+        r => Ok(wrap(r)),
+    }
+}
 fs_native!(fs_lock_try_acquire, lock_try_acquire_inner);
 fs_native!(fs_lock_release, lock_release_inner);
 

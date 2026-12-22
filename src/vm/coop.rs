@@ -55,10 +55,11 @@ impl<'a> Vm<'a> {
         Ok(id)
     }
 
-    /// Run a spawned free function (by table index) as this task-VM's root frame, returning its value.
+    /// Run a spawned function (by table index) as this task-VM's root frame, returning its value.
     /// The function's `Op::Return` at frame depth 1 stashes the value in `exit_value` (see `do_return`),
     /// which `run_until(0)` leaves set; a fall-off-end (`void`) task yields `Unit`.
     fn run_task_function(&mut self, func_idx: usize, args: Vec<Value>) -> Result<Value, String> {
+        self.uncount_spawn_frame(func_idx);
         let slot_base = self.stack.len();
         self.stack.extend(args);
         self.frames.push(Frame {
@@ -100,6 +101,7 @@ pub fn run_cooperative_vm(
     program
         .validate()
         .map_err(|e| crate::diagnostic::Fault::boxed(Diagnostic::runtime(e), String::new()))?;
+    crate::native::forget_program();
     let prog = Rc::new(program.clone());
     let coop = Rc::new(RefCell::new(Coop::new()));
     let t0 = coop.borrow_mut().sched.spawn(); // TaskId(0) — the entry/main task

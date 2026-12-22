@@ -14,9 +14,9 @@ impl Checker {
                 _ => continue,
             };
             for list in lists {
-                let mut seen = BTreeSet::new();
-                for (at, sup) in list.iter().enumerate() {
-                    if seen.insert(sup) || list[..at].iter().filter(|s| *s == sup).count() > 1 {
+                let (mut seen, mut reported) = (BTreeSet::new(), BTreeSet::new());
+                for sup in list {
+                    if seen.insert(sup) || !reported.insert(sup) {
                         continue;
                     }
                     self.err_coded(

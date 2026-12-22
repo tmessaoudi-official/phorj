@@ -142,35 +142,30 @@ pub(super) fn to_pascal(s: &str) -> String {
 /// unbound parameter is left as-is). Used to compute a generic call's result type from the bindings
 /// inferred at the call site (M-RT S7).
 pub(super) fn apply_subst(ty: &Ty, theta: &HashMap<String, Ty>) -> Ty {
+    subst_or(ty, theta, &|p| Ty::Param(p.to_string()))
+}
+
+/// [`apply_subst`], with `unbound` giving the type of a parameter `θ` does not bind.
+pub(super) fn subst_or(ty: &Ty, theta: &HashMap<String, Ty>, unbound: &dyn Fn(&str) -> Ty) -> Ty {
+    let sub = |t: &Ty| subst_or(t, theta, unbound);
+    let boxed = |t: &Ty| Box::new(sub(t));
+    let all = |ts: &[Ty]| ts.iter().map(sub).collect::<Vec<Ty>>();
     match ty {
-        Ty::Param(p) => theta
-            .get(p)
-            .cloned()
-            .unwrap_or_else(|| Ty::Param(p.clone())),
-        Ty::List(e) => Ty::List(Box::new(apply_subst(e, theta))),
-        Ty::Set(e) => Ty::Set(Box::new(apply_subst(e, theta))),
-        Ty::Optional(e) => Ty::Optional(Box::new(apply_subst(e, theta))),
-        Ty::Map(k, v) => Ty::Map(
-            Box::new(apply_subst(k, theta)),
-            Box::new(apply_subst(v, theta)),
-        ),
-        Ty::Function(ps, r, es) => Ty::Function(
-            ps.iter().map(|p| apply_subst(p, theta)).collect(),
-            Box::new(apply_subst(r, theta)),
-            es.iter().map(|e| apply_subst(e, theta)).collect(),
-        ),
+        Ty::Param(p) => theta.get(p).cloned().unwrap_or_else(|| unbound(p)),
+        Ty::List(e) => Ty::List(boxed(e)),
+        Ty::Set(e) => Ty::Set(boxed(e)),
+        Ty::FixedList(e, n) => Ty::FixedList(boxed(e), *n),
+        Ty::Optional(e) => Ty::Optional(boxed(e)),
+        Ty::Map(k, v) => Ty::Map(boxed(k), boxed(v)),
+        Ty::Function(ps, r, es) => Ty::Function(all(ps), boxed(r), all(es)),
         // A generic class instance type carries its arguments — substitute through them so a
         // `Box<T>` return / field resolves to `Box<int>` (M-RT generics-all).
-        Ty::Named(n, args) => Ty::Named(
-            n.clone(),
-            args.iter().map(|a| apply_subst(a, theta)).collect(),
-        ),
+        Ty::Named(n, args) => Ty::Named(n.clone(), all(args)),
         // A tuple substitutes through each position (DEC-288) — `zip`'s `List<(T, U)>` return resolves
         // to `List<(int, string)>` at the call site.
-        Ty::Tuple(ts, ls) => Ty::Tuple(
-            ts.iter().map(|t| apply_subst(t, theta)).collect(),
-            ls.clone(),
-        ),
+        Ty::Tuple(ts, ls) => Ty::Tuple(all(ts), ls.clone()),
+        Ty::Union(ts) => Ty::union_of(all(ts)),
+        Ty::Intersection(ts) => Ty::intersection_of(all(ts)),
         other => other.clone(),
     }
 }
@@ -181,19 +176,20 @@ pub(super) fn apply_subst(ty: &Ty, theta: &HashMap<String, Ty>) -> Ty {
 pub(super) fn ty_has_param(ty: &Ty) -> bool {
     match ty {
         Ty::Param(_) => true,
-        Ty::List(e) | Ty::Set(e) | Ty::Optional(e) => ty_has_param(e),
+        Ty::List(e) | Ty::Set(e) | Ty::Optional(e) | Ty::FixedList(e, _) => ty_has_param(e),
         Ty::Map(k, v) => ty_has_param(k) || ty_has_param(v),
         Ty::Function(ps, r, es) => {
             ps.iter().any(ty_has_param) || ty_has_param(r) || es.iter().any(ty_has_param)
         }
-        Ty::Named(_, args) => args.iter().any(ty_has_param),
-        Ty::Tuple(ts, _) => ts.iter().any(ty_has_param),
+        Ty::Named(_, ts) | Ty::Tuple(ts, _) | Ty::Union(ts) | Ty::Intersection(ts) => {
+            ts.iter().any(ty_has_param)
+        }
         _ => false,
     }
 }
 
 /// Does `ty` hold the `Ty::Error` wildcard anywhere? Exhaustive over `Ty`, so a new container cannot
-/// fall through unnoticed (the catch-all in `ty_has_param` misses `FixedList`, review F14).
+/// fall through unnoticed (review F14).
 pub(super) fn ty_has_error(ty: &Ty) -> bool {
     match ty {
         Ty::Error => true,

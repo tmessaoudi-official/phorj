@@ -18,7 +18,7 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::{build_map, Instance, Value};
+use crate::value::{alloc, build_map, Instance, Value};
 use std::rc::Rc;
 
 use super::engine::{compiled, Caps, Compiled, Engine};
@@ -176,7 +176,7 @@ pub(super) fn regex_replace(args: &[Value], _: &mut String) -> Result<Value, Str
             let mut out = String::new();
             let mut last_end = 0;
             for caps in engine.captures_all(s)? {
-                out.push_str(&s[last_end..caps.whole.0]);
+                alloc::push_str(&mut out, &s[last_end..caps.whole.0])?;
                 let text = |r: GroupRef<'_>| -> Option<String> {
                     let idx = match r {
                         GroupRef::Index(0) => return Some(s[caps.whole.0..caps.whole.1].into()),
@@ -189,7 +189,7 @@ pub(super) fn regex_replace(args: &[Value], _: &mut String) -> Result<Value, Str
                         .flatten()
                         .map(|(a, b)| s[a..b].to_string())
                 };
-                out.push_str(&expand_replacement(repl, &text));
+                expand_replacement(&mut out, repl, &text)?;
                 last_end = caps.whole.1;
             }
             out.push_str(&s[last_end..]);

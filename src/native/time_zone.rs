@@ -4,7 +4,10 @@
 //! (`transpile::time_zone_php`) resolves the same way; PHP's own zone is never asked (under `php -n`
 //! it is always UTC, the evidence in DEC-721).
 //!
-//! Both natives are `pure: false`: they read the environment and the filesystem.
+//! They are `pure: false`: they read the environment and the filesystem.
+//!
+//! `frozenZone`/`freezeZone` keep the zone a test pinned beside the pinned clock (`super::freeze`), not
+//! in a static of the prelude: under `phg serve` a pin made in the web entry outlives the request.
 
 use super::*;
 use crate::types::Ty;
@@ -96,8 +99,45 @@ fn native_zone_file(args: &[Value], _: &mut String) -> Result<Value, String> {
     }
 }
 
+fn native_frozen_zone(args: &[Value], _: &mut String) -> Result<Value, String> {
+    match args {
+        [] => Ok(super::freeze::zone().unwrap_or(Value::Null)),
+        _ => Err("Time.frozenZone expects ()".into()),
+    }
+}
+
+fn native_freeze_zone(args: &[Value], _: &mut String) -> Result<Value, String> {
+    match args {
+        [Value::Null] => super::freeze::set_zone(None),
+        [z @ Value::Instance(_)] => super::freeze::set_zone(Some(z.clone())),
+        _ => return Err("Time.freezeZone expects (Zone?)".into()),
+    }
+    Ok(Value::Unit)
+}
+
 pub(crate) fn time_zone_natives() -> Vec<NativeFn> {
+    let zone = || Ty::Optional(Box::new(Ty::Named("Zone".to_string(), vec![])));
     vec![
+        NativeFn {
+            module: "Core.Native.Time",
+            name: "frozenZone",
+            params: vec![],
+            ret: zone(),
+            pure: false,
+            eval: NativeEval::Pure(native_frozen_zone),
+            lift_from: &[],
+            php: |_| "__phorj_tz_frozen()".to_string(),
+        },
+        NativeFn {
+            module: "Core.Native.Time",
+            name: "freezeZone",
+            params: vec![zone()],
+            ret: Ty::Void,
+            pure: false,
+            eval: NativeEval::Pure(native_freeze_zone),
+            lift_from: &[],
+            php: |a| format!("__phorj_tz_frozen({})", parg(a, 0)),
+        },
         NativeFn {
             module: "Core.Native.Time",
             name: "zoneSource",

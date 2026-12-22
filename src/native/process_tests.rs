@@ -42,6 +42,8 @@ fn every_other_native_is_pure() {
     // can't be byte-identical across rusqlite and PHP PDO). Only compiled under `--features database`.
     let impure_modules = [
         "Core.Process",
+        // The raw call under `Process.runWith` (DEC-758).
+        "Core.Native.Process",
         "Core.Environment",
         "Core.Time",
         "Core.Runtime",

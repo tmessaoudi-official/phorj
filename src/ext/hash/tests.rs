@@ -107,7 +107,7 @@ fn hkdf_sha256_rfc5869_tc1() {
     let ikm = [0x0b; 22];
     let salt: Vec<u8> = (0x00..=0x0c).collect();
     let info: Vec<u8> = (0xf0..=0xf9).collect();
-    let okm = hkdf_sha256(&ikm, &salt, &info, 42).unwrap();
+    let okm = hkdf_sha256(&ikm, &salt, &info, 42);
     assert_eq!(
         to_hex(&okm),
         "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
@@ -118,11 +118,11 @@ fn hkdf_sha256_rfc5869_tc1() {
 fn pbkdf2_sha256_known_vectors() {
     // password="password", salt="salt", dkLen=32; iteration counts 1 and 2 (published KATs).
     assert_eq!(
-        to_hex(&pbkdf2_sha256(b"password", b"salt", 1, 32)),
+        to_hex(&pbkdf2_sha256(b"password", b"salt", 1, 32).unwrap()),
         "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
     );
     assert_eq!(
-        to_hex(&pbkdf2_sha256(b"password", b"salt", 2, 32)),
+        to_hex(&pbkdf2_sha256(b"password", b"salt", 2, 32).unwrap()),
         "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
     );
 }

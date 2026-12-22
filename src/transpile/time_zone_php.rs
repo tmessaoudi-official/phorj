@@ -1,7 +1,8 @@
 //! PHP transpiler — the twins of `Core.Native.Time` (R2a, DEC-721), gated by `uses_zone`:
 //! `__phorj_tz_source()` resolves `TZ` exactly as `src/native/time_zone.rs` does (glibc's rules) and
 //! `__phorj_tz_file($p)` returns a regular file's bytes as a list of ints, so the pure-Phorj zone
-//! reader runs on the same input on every leg. PHP's own zone (`date_default_timezone_get`) is never
+//! reader runs on the same input on every leg. `__phorj_tz_frozen()` reads the zone a test pinned and,
+//! given an argument, pins it (`null` lets go). PHP's own zone (`date_default_timezone_get`) is never
 //! asked: under `php -n` it is UTC whatever `TZ` says. Ladder case 1: `getenv`, `is_file` and
 //! `file_get_contents` with a length cap are core PHP.
 //!
@@ -37,6 +38,11 @@ function __phorj_tz_file($p) {
     $d = @file_get_contents($p, false, null, 0, 1048577);
     if ($d === false || $d === '' || strlen($d) > 1048576) { return []; }
     return array_values(unpack('C*', $d));
+}
+function __phorj_tz_frozen(...$pin) {
+    static $zone = null;
+    if ($pin !== []) { $zone = $pin[0]; }
+    return $zone;
 }"#;
 
 impl Transpiler {

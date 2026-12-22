@@ -143,6 +143,8 @@ enum FaultKind {
     /// `PREG_BACKTRACK_LIMIT_ERROR` maps to the same body) — the VM's `at N:` prefix would otherwise
     /// split it from the interpreter's render.
     RegexStepBudget,
+    /// A native asked for more memory than the machine has (DEC-778).
+    OutOfMemory,
     /// Anything the corpus doesn't yet classify — carried verbatim so a mismatch stays legible.
     Other(String),
 }
@@ -177,6 +179,9 @@ fn classify(err: &str) -> FaultKind {
 #[allow(clippy::type_complexity)]
 const FAULT_TABLE: &[(&str, fn() -> FaultKind)] = &[
     ("step budget exceeded", || FaultKind::RegexStepBudget),
+    // Before FAULT_OUT_OF_MEMORY, which its text contains.
+    (faults::FAULT_TASK_STACK, || FaultKind::Concurrency),
+    (faults::FAULT_OUT_OF_MEMORY, || FaultKind::OutOfMemory),
     (faults::FAULT_INT_OVERFLOW, || FaultKind::IntOverflow),
     (faults::FAULT_DIV_ZERO, || FaultKind::DivZero),
     (faults::FAULT_MOD_ZERO, || FaultKind::ModZero),
@@ -199,7 +204,6 @@ const FAULT_TABLE: &[(&str, fn() -> FaultKind)] = &[
     }),
     (faults::FAULT_CHANNEL_EMPTY, || FaultKind::Concurrency),
     (faults::FAULT_JOIN_INCOMPLETE, || FaultKind::Concurrency),
-    (faults::FAULT_TASK_STACK, || FaultKind::Concurrency),
     (faults::FAULT_NON_EXHAUSTIVE_MATCH, || {
         FaultKind::NonExhaustiveMatch
     }),
@@ -1026,7 +1030,7 @@ class Duck extends Swimmer, Flyer {}"#,
     );
 }
 
-/// PENDING (Invariant 15, DEC-584): a hooked property with two distinct declarations among a class's
+/// Until DEC-852 is built (it refuses the shape): a hooked property with two distinct declarations among a class's
 /// parents (hook + hook, or hook + stored field). The checker accepts it and PHP fatals ("Conflict
 /// resolution between hooked properties is currently not supported"). Until it is ruled, the hook is
 /// NOT inherited, so both native legs keep their pre-DEC-572 behaviour whichever parent comes first:
@@ -2688,6 +2692,8 @@ const INTERP_VM_EXPECTED_SKIPS: &[&str] = &[
     "examples/fs/foreach-line.phg",
     "examples/fs/lines.phg",
     "examples/fs/lock.phg",
+    // DEC-763 permission bits: `tests/fs_mode.rs` covers the three legs.
+    "examples/fs/private-files.phg",
     // G11 `FileSystem.realPath` + `Process.workingDirectory`: impure (disk, working directory);
     // `tests/fs_real_path.rs` and `tests/process_working_directory.rs` cover the three legs.
     "examples/fs/real-path.phg",
@@ -2737,6 +2743,7 @@ const PHP_ORACLE_EXPECTED_SKIPS: &[&str] = &[
     "examples/fs/foreach-line.phg",
     "examples/fs/lines.phg",
     "examples/fs/lock.phg",
+    "examples/fs/private-files.phg",
     "examples/fs/real-path.phg",
     "examples/fs/walk.phg",
     "examples/guide/dates.phg",
@@ -4186,7 +4193,7 @@ function main(): void {
         "log_nul_rotating_path",
     );
     // A process whose program, argument, folder or environment holds a NUL byte cannot start on any leg; PHP
-    // raises the twin's own start failure, not `proc_open`'s `ValueError`.
+    // throws the twin's own start failure, not `proc_open`'s `ValueError`.
     for (i, call) in [
         r#"Process.runWith("echo", ["hi"], new ProcessOptions(cwd: "/tmp/a\u{0}b"))"#,
         r#"Process.runWith("ec\u{0}ho", ["hi"], new ProcessOptions(timeout: 5))"#,
@@ -4199,19 +4206,12 @@ function main(): void {
     {
         let src = format!(
             "import Core.Output; import Core.Process; import Core.Process.ProcessResult; \
-             import Core.Process.ProcessOptions; #[Entry(kind: EntryKind.Cli)] function main(): void {{ \
-             ProcessResult r = {call}; Output.printLine(\"code={{r.exitCode}}\"); }}"
+             import Core.Process.ProcessOptions; import Core.Process.ProcessError; import Core.String; \
+             #[Entry(kind: EntryKind.Cli)] function main(): void {{ \
+             try {{ ProcessResult r = {call}; Output.printLine(\"code={{r.exitCode}}\"); }} \
+             catch (ProcessError e) {{ Output.printLine(\"{{String.startsWith(e.message, \\\"Process.runWith: cannot start `\\\")}}\"); }} }}"
         );
-        agree_err(&src);
-        let label = format!("process_nul_{i}");
-        if let Some(php) = php_or_gate(&label) {
-            let php_src = cli::cmd_transpile(&with_pkg(&src)).expect("transpile ok");
-            let (_, ok, stderr) = run_php_fault(php.as_ref(), &php_src);
-            assert!(
-                !ok && stderr.contains("cannot start") && !stderr.contains("ValueError"),
-                "{label}: {stderr}"
-            );
-        }
+        agree_out_php(&src, "true\n", &format!("process_nul_{i}"));
     }
 }
 
@@ -5245,6 +5245,7 @@ const TIER1_PHP: &[&str] = &[
     "proc_get_status",
     "proc_terminate",
     "proc_close",
+    "stream_select",
     "stream_set_blocking",
     "strtr",
     // DEC-487 `__phorj_sleep`. ext/standard, always compiled in — NOT an ini extension.
@@ -5281,6 +5282,7 @@ const TIER1_PHP: &[&str] = &[
     "file_get_contents",
     // DEC-348 advisory locking — all four are core (no extension), same tier as the file_* family.
     "fopen",
+    "feof",
     "fclose",
     "flock",
     "is_readable",
@@ -10709,15 +10711,18 @@ fn backtracking_engine_matches_pcre_class_syntax_on_every_leg() {
 /// on every leg (PHP's `preg_*` reports `PREG_BACKTRACK_LIMIT_ERROR` and the helper throws) instead of
 /// hanging. The look-ahead INSIDE the repeated group forces the backtracking VM. (Until fancy-regex
 /// 0.19 this used `^(?=a)(a|a)+$`, which the newer crate resolves without backtracking — see the next
-/// test.)
+/// test. `^(a+)+\1$` was resolved that way from 0.19 to 0.20, with a wrong group 1; since 0.22 it
+/// backtracks and faults like PHP.)
 #[test]
 fn backtracking_engine_step_budget_faults_instead_of_hanging() {
-    let src = regex_prog(
-        "var re = Regex.compileBacktracking(r\"^((?=a)a|a)+$\");\n    Output.printLine(\"{Regex.matches(re, \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab\\\")}\");",
-    );
-    let err = cmd_treewalk(&with_pkg(&src)).expect_err("must fault, not hang");
-    assert!(err.contains("step budget"), "{err}");
-    agree_err_php(&src);
+    for pat in [r"^((?=a)a|a)+$", r"^(a+)+\1$"] {
+        let src = regex_prog(&format!(
+            "var re = Regex.compileBacktracking(r\"{pat}\");\n    Output.printLine(\"{{Regex.matches(re, \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab\\\")}}\");"
+        ));
+        let err = cmd_treewalk(&with_pkg(&src)).expect_err("must fault, not hang");
+        assert!(err.contains("step budget"), "{pat}: {err}");
+        agree_err_php(&src);
+    }
 }
 
 /// Disclosed PHP-leg limitation, widened by the fancy-regex 0.11 → 0.19.2 upgrade (DEC-521): the newer
@@ -10726,7 +10731,7 @@ fn backtracking_engine_step_budget_faults_instead_of_hanging() {
 /// upgrade all three legs faulted. Not an `agree_err_php` case: the native legs succeed.
 #[test]
 fn pcre_class_patterns_the_crate_resolves_without_backtracking_are_a_loud_php_leg_limitation() {
-    for pat in [r"^(?=a)(a|a)+$", r"^(a+)+\1$"] {
+    for pat in [r"^(?=a)(a|a)+$", r"^(?:(?=a)(a|a))+$"] {
         let src = regex_prog(&format!(
             "var re = Regex.compileBacktracking(r\"{pat}\");\n    Output.printLine(\"{{Regex.matches(re, \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab\\\")}}\");"
         ));
@@ -10902,6 +10907,11 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
         r"x{ 2}y",
         r"x{2 }y",
         r"x{1 , 2}y",
+        // Any number of times to `fancy-regex`, literal text under PCRE.
+        r"x{,}y",
+        // Back-references under PCRE; `fancy-regex` calls the group for the first and refuses the second.
+        r"(a|b)\g1",
+        r"(a|b)\g{1}",
     ];
     for ctor in ["compile", "compileBacktracking"] {
         for pat in constructs {
@@ -10944,12 +10954,13 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
             );
         }
     }
-    // Braces with no digit are literal text under every PCRE2 and on the backtracking engine, so they
-    // stay accepted there (the linear engine keeps refusing `{,}` as before).
-    for pat in [r"x{,}y", r"x{ }y"] {
+    // Other braces with no digit are literal text under every PCRE2 and on the backtracking engine, so
+    // they stay accepted there. Anchored: an unanchored `x{,}y` once matched the lone `y` and hid that
+    // the engine read a quantifier.
+    for pat in [r"x{ }y", r"x{ , }y"] {
         agree_out_php(
             &regex_prog(&format!(
-                "string s = r\"{pat}\";\n    var re = Regex.compileBacktracking(r\"{pat}\");\n    Output.printLine(\"{{Regex.matches(re, s)}}\");"
+                "string s = r\"{pat}\";\n    var re = Regex.compileBacktracking(r\"^{pat}$\");\n    Output.printLine(\"{{Regex.matches(re, s)}}\");"
             )),
             "true\n",
             &format!("literal braces `{pat}`"),
@@ -11010,6 +11021,29 @@ fn backtracking_behaviours_changed_by_fancy_regex_0_20_agree_with_php() {
             )),
             &format!("{expected}\n"),
             &format!("fancy-regex 0.20 pin `{pat}` on `{subject}`"),
+        );
+    }
+}
+
+/// The fancy-regex 0.20.2 → 0.22.0 upgrade (2026-12-22) fixed behaviours where the native legs disagreed
+/// with PHP: a repeated group kept the text of all its iterations instead of the last one, for its
+/// captures and for a back-reference to it; a case-insensitive back-reference refused a case pair of
+/// another UTF-8 length (KELVIN SIGN, capital sharp s). Each row printed `false` natively on 0.20.2.
+#[test]
+fn backtracking_behaviours_changed_by_fancy_regex_0_22_agree_with_php() {
+    for (pat, subject, expected) in [
+        (r"^(?:(\d+)+,)\1$", "12,2", "true"),
+        (r"^(a+)+\1$", "aaa", "true"),
+        (r"^((?(1)a|b)+)+$", "baa", "true"),
+        (r"^(?i)(.)\1$", "K\u{212a}", "true"),
+        (r"^(?i)(.)\1$", "\u{df}\u{1e9e}", "true"),
+    ] {
+        agree_out_php(
+            &regex_prog(&format!(
+                "var re = Regex.compileBacktracking(r\"{pat}\");\n    Output.printLine(\"{{Regex.matches(re, \\\"{subject}\\\")}}\");"
+            )),
+            &format!("{expected}\n"),
+            &format!("fancy-regex 0.22 pin `{pat}` on `{subject}`"),
         );
     }
 }

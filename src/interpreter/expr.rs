@@ -14,14 +14,10 @@ impl<'c> Interp<'c> {
                 scale: *scale,
             }),
             Expr::Bool(b, _) => Ok(Value::Bool(*b)),
-            // `spawn <call>` (M6 W4): step-2 synchronous-degenerate — run the call now and wrap its
-            // result in a completed `Task`. Step 4 will enqueue a coroutine via `green::sched` instead.
+            // `spawn <call>` (M6 W4). Inside the cooperative driver the call is DEFERRED as a scheduler
+            // task (its operands run now). On the synchronous path (and on wasm, which keeps the eager
+            // model) it runs inline and its result is stored by a fresh task id, so `join` always has it.
             Expr::Spawn { call, .. } => {
-                // Cooperative cutover (S4.3): when running inside the cooperative driver, DEFER the
-                // call as a scheduler task (args eval'd eagerly here, the function body run as the
-                // task's coroutine root — no synthetic lambda frame, so traces stay interp ≡ VM). On the
-                // synchronous path (and on wasm, which keeps the eager model) run the call inline now
-                // and store its result by a fresh task id, so `join` always has it.
                 #[cfg(all(feature = "green", not(target_arch = "wasm32")))]
                 if self.coop_suspend.is_some() {
                     return self.spawn_cooperative(call);

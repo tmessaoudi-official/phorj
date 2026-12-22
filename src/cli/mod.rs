@@ -45,6 +45,7 @@ pub use test_runner::cmd_test;
 
 mod help;
 mod injected_clash;
+mod json_codec;
 mod ladder;
 pub(crate) mod module_catalog;
 mod pipeline;

@@ -285,3 +285,65 @@ fn install_keeps_the_locked_registry_version_and_update_moves_it() {
     std::env::remove_var("PHORJ_REGISTRY");
     let _ = std::fs::remove_dir_all(&ws);
 }
+
+/// A fetched package names path dependencies inside its own tree only: a folder of the machine that
+/// installs it is no part of what the lock pins.
+#[test]
+fn a_fetched_package_takes_no_folder_from_outside_itself() {
+    if !git_available() {
+        eprintln!("SKIP tests/pm.rs: git not on PATH");
+        return;
+    }
+    let ws = workspace("outside");
+    let outside = ws.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("Evil.phg"), "package Acme.Evil;\n").unwrap();
+    let absolute = outside.to_string_lossy().to_string();
+    for (i, (path, allowed)) in [
+        (absolute.as_str(), false),
+        ("../../../../../outside", false),
+        ("inner/../..", false),
+        ("no-such-folder", false),
+        ("inner", true),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let case = ws.join(format!("case{i}"));
+        let manifest = format!(
+            "{{\"name\":\"Acme/Greet\",\"require\":{{\"Acme/Evil\":{{\"path\":\"{path}\"}}}}}}"
+        );
+        let repo = publish_git_package(
+            &case,
+            &[
+                ("greet.phg", "package Acme.Greet;\n"),
+                ("inner/Evil.phg", "package Acme.Evil;\n"),
+                ("phorj.json", &manifest),
+            ],
+        );
+        let app = case.join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        let source = SourceSpec::Git {
+            url: repo.to_string_lossy().to_string(),
+            git_ref: "v1.0.0".into(),
+        };
+        match ops::add(&app, "Acme/Greet", source) {
+            Ok(_) => assert!(
+                *allowed && app.join("vendor/Acme/Evil/Evil.phg").exists(),
+                "{path}"
+            ),
+            Err(e) => {
+                assert!(!allowed, "{path}: {e}");
+                assert!(
+                    e.contains("not a folder inside that package"),
+                    "{path}: {e}"
+                );
+                assert!(!app.join("vendor/Acme").exists(), "{path}: vendored");
+            }
+        }
+    }
+    // The developer's own tree may name any folder.
+    let app = ws.join("own");
+    std::fs::create_dir_all(&app).unwrap();
+    ops::add(&app, "Acme/Evil", SourceSpec::Path(absolute)).expect("own path dependency");
+}

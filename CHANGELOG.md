@@ -8,14 +8,107 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Security
 
+- A `Uri` never turns a path into a host or a scheme. `toString`, `resolve` and the `with…` methods keep a dot segment
+  in front of such a path, on every leg. The withers refuse what PHP refuses (a port or user info without a host), and
+  `resolve` folds dot segments as PHP does. Defects URI-AUTHORITY-CONFUSION and URI-TWIN-GAPS closed.
+- A response refuses the header lines that can shift its framing (DEC-568): a line that starts with a space or a tab,
+  a line without `:`, and `Content-Length` or `Transfer-Encoding`, which the server writes.
+- Request parsing takes linear time in the number of query, form, header, cookie and multipart keys. Defect
+  QUERY-PARSE-QUADRATIC closed.
+- A native asked for more memory than the machine has faults with `out of memory` (DEC-778) instead of ending the
+  process, so one request can no longer stop `phg serve`: repeat, pad, join, replace, word wrap, format, list
+  fill/concat/flatten, ranges, random bytes, key derivation, regex replace and string concatenation share one check
+  (`src/value/alloc.rs`). Defect ALLOC-ABORT-KILLS-PROCESS closed.
+- `Hash.pbkdf2` and `Hash.hkdf` fault on a length outside their range, 0 included, on every leg (DEC-781). Length 0
+  gave an empty key natively and a full digest on PHP; a huge PBKDF2 length aborted the process. Defects
+  PBKDF2-HUGE-LENGTH-ABORT and KDF-LENGTH-ZERO-PARITY closed.
 - `phg add` and `phg install` refuse a package holding a symbolic link that leads outside it: the lock file pins the
   link, not what it leads to, so that content could change unnoticed. They refuse a file name that reads like another
   one (a `\`, or bytes that are not UTF-8) too, which hid such a link. Defects PM-LINK-PIN-SCOPE and
   PM-LINK-NAME-READS-ALIKE closed.
+- `phg add` and `phg install` refuse a fetched package whose path dependency is not a folder inside that package: it could
+  name any folder of the machine, which was copied into `vendor/` and never held to the lock. Defect
+  PM-FETCHED-PATH-OUTSIDE closed.
+- A type is limited to 10,000 parts (`E-TYPE-TOO-LARGE`): a type that doubles at each line made `phg check` take all
+  memory in a few dozen lines. Defect CHECK-TYPE-GROWTH closed.
 - On PHP, `Debug.dump` of an error object printed the state PHP keeps in its base exception: file, line, and the stack
   trace with the arguments of the pending calls. It shows the declared fields only. Defect DUMP-THROWABLE-PHP closed.
 - `Core.HttpClientModule`: a server sending a chunked body or long headers in small pieces could keep the client busy
   for minutes. Each byte is now looked at once. Defect HTTP-CLIENT-CHUNKED-COST closed.
+
+### Added — JSON to a class, child processes, file modes, a start function
+
+- **`Json.parse` says why a text is not JSON (DEC-503).** `Json.parse`, `Json.parseLines` and a request's
+  `body.json()` return a `Result<…, JsonError>` instead of a nullable value. The error holds the byte offset, the
+  reason and a message with both, the same on every leg. A document that is `null` is no longer mistaken for a
+  malformed one.
+- **JSON to and from a class (DEC-760).** `Json.decode<Repo>(text)` returns a `Result<Repo, JsonError>` and
+  `Json.encode(repo)` a string, written by the compiler from the constructor's public parameters. Unknown keys are
+  ignored, an absent key takes the default or `null`, and a wrong type names the field. A type with no settled JSON
+  form is refused at check time (`E-JSON-TYPE`).
+- **A failed child process is a typed error (DEC-758).** `Process.runWith` throws `ProcessTimeoutError`,
+  `ProcessOutputLimitError`, or their base `ProcessError` when the program cannot be started. The two limits keep the
+  `stdout` and `stderr` captured before the kill. `Process.run` still faults (DEC-767).
+- **`ProcessOptions(stdin: …)` (DEC-759).** Bytes given to the child on its standard input, then end-of-file; empty by
+  default. A large input that the child echoes back does not deadlock on any leg.
+- **File permission bits (DEC-763).** `FileSystem.setMode(path, 0o600)`, and `mode:` on `createDir`, `createNew` and
+  `createNewBytes`: the entry is created with exactly these bits, whatever the umask, and is never open wider. `phg
+  format` now keeps an integer as written (`0o600`, `0xFF`, `1_000`) instead of printing it in decimal.
+- **A function `phg serve` runs once (DEC-761).** `#[Entry(kind: EntryKind.WebStart)] function start(): string` runs
+  before the workers; its value is given to the `Web` entry on every worker. For what must happen once: a token, a
+  banner, an emptied folder.
+
+### Fixed — tasks, locks and signals
+
+- `spawn` starts a task for every form of call: a method, a static method, an overloaded function, a closure value,
+  `this.m()`, `parent.m()`, a native. The receiver and the arguments are evaluated at the `spawn`, the call runs
+  later. Only a plain function did; the others ran at once and could end in a false `deadlock`. Defect
+  SPAWN-METHOD-RUNS-INLINE closed.
+- The VM no longer panics on a lambda that follows one holding another lambda in the same argument list. Defect
+  NESTED-LAMBDA-HEIGHT closed.
+- Two tasks that take the same `FileSystem.withLock` lock no longer hang the program: the second waits its turn while
+  the other tasks run. Asking for a lock the program already holds is a `FileSystemError` on every leg, where it
+  waited for ever. Under `phg serve`, a request that calls `Runtime.exit` inside a lock no longer keeps it. Defect
+  LOCK-TWO-TASKS-HANG closed.
+- A signal ends a read of stdin that waits, once the program has polled `Runtime.isShuttingDown()`: `Input.readLine`
+  returns `null` and the `Runtime.onShutdown` handlers run. The signal was held and the program went on waiting.
+  Defect BLOCKING-READ-SWALLOWS-SIGNAL closed.
+- Under `phg serve`, `Time.freeze` and `Zone.freezeSystem` in a request last that request and are seen by it alone.
+  Made in the web entry, they hold for every request. Defect FREEZE-LEAKS-ACROSS-SERVE-REQUESTS closed.
+- `phg transpile` refuses every use of `spawn`, `Task` and `Channel` (`E-CONCURRENCY-NO-PHP`), with its line. A
+  program with a channel and no `spawn` was turned into PHP that died. Defect CHANNEL-WITHOUT-SPAWN-PHP closed.
+- `?.` on a `Channel?` or a `Task?` works on the VM, and its result is optional. Defect SAFE-CALL-ON-CHANNEL-NULL
+  closed.
+
+### Fixed — natives on every leg
+
+- `Math.numberFormat` with a huge number of decimals faults with `out of memory` instead of aborting the process.
+  Defect NUMBERFORMAT-HUGE-DECIMALS-ABORT closed.
+- `String.format` refuses a float precision above 53 (DEC-787): a literal spec is a check error, a computed one the
+  same runtime fault on every leg. It used to panic above 65535 and to print other digits than PHP above 53. A width
+  the machine cannot hold is now the fault `out of memory`, not a process abort. Defects FORMAT-PRECISION-PANIC,
+  FORMAT-PRECISION-ABOVE-53 and FORMAT-ALLOC-ABORT closed.
+- Input that is not UTF-8 reads as U+FFFD on every leg (DEC-788): `Input.readLine`, `lines` and `readAll`, and the
+  output of `Process.run`. The transpiled PHP kept the raw bytes. Defect INPUT-INVALID-UTF8-CONTENT closed.
+- `Date.parse` and `Instant.parse` read exactly what `toString` and `toIso` write for the years 0000 to 9999
+  (DEC-703). A sign, a missing leading zero or a longer year is null; a huge year used to end the program with
+  `integer overflow`. Defects PARSE-HUGE-YEAR-FAULTS and DATE-PARSE-ACCEPTS-SIGNED-FIELDS closed.
+- `Log.configure` faults when two channels have the same name (DEC-785). The engines used the first, the transpiled
+  PHP the last. Defect LOG-DUPLICATE-CHANNEL closed.
+- `String.substringFromAny` and `String.countLeadingIn` match characters, not bytes (DEC-786), so a result never
+  begins inside a character; the count is in characters. Defect SUBSTRING-FROM-ANY-NONASCII closed.
+- The transpiled PHP refuses a decimal scale above 255, as both engines do: `Decimal.of` returns null, `*`, `/`,
+  `Decimal.divide` and `Decimal.round` fault with the same message. Defect DECIMAL-SCALE-UNCHECKED-PHP closed.
+
+### Changed — tools and dependencies
+
+- Rust 1.100.1 and every crate, tool and bench server at its latest stable release: cranelift 0.139, fancy-regex 0.22,
+  rusqlite 0.44 with SQLite 3.55, rustls 0.23.49, unicode-segmentation 1.14 with Unicode 18, vscode-languageclient 12,
+  CodeMirror view 6.44.3.
+- `Regex.compileBacktracking` agrees with PHP on repeated groups followed by a back-reference, on conditionals naming a
+  missing group and on case-insensitive back-references of another byte length. `{,}`, `\g1` and `\g{1}` are refused by
+  both constructors: PHP reads them differently. A pattern that calls its own groups many times is a fault, where it
+  ended the process.
 
 ### Fixed — generic interfaces, function values and list writes
 
@@ -24,9 +117,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   GENERIC-PARENT-INTERFACE-UNCHECKED and INHERITED-INTERFACE-ARGUMENTS-LOST closed.
 - The type arguments a class implements an interface with are compared behind `?`, in a union and in an intersection
   too: a `Five implements Source<int>` was accepted as a `Source<string>?`, and a call then read an `int` as a string.
-  A generic function takes them from the class (`first(new Five())` for `first<T>(Source<T> s)`), and so does a `for`
-  over a class whose parent is the `Iterator`. Defects INTERFACE-ARGUMENTS-LOST-NESTED, INTERFACE-ARGUMENTS-NOT-INFERRED
-  and FOR-IN-INHERITED-ITERATOR closed.
+  A generic function takes them from the class (`first(new Five())` for `first<T>(Source<T> s)`), also when the parameter
+  is `Source<T> & Named` or `Source<T> | string`, and so does a `for` over a class whose parent is the `Iterator`.
+  Defects INTERFACE-ARGUMENTS-LOST-NESTED, INTERFACE-ARGUMENTS-NOT-INFERRED, INTERFACE-ARGUMENTS-UNDER-AND-OR and
+  FOR-IN-INHERITED-ITERATOR closed.
+- A function given to a generic call is compared with the parameter even when its result leaves a type argument open
+  (`new Option.None()`): one that asks for a subclass was accepted and faulted at run time. Defect
+  FUNCTION-ARGUMENT-WITH-OPEN-RESULT closed.
+- A chain of more than 64 `type` aliases is replaced to its end. Defect ALIAS-CHAIN-OVER-64 closed.
 - A subclass of a generic class (`class Ints extends Box`) is no `Box<int>`: nothing says what its `T` is, and it passed
   as every `Box<X>` at once.
 - A type named twice in an `implements` or `extends` list is refused (`E-DUP-SUPERTYPE`), and the name a `rename` gives
@@ -3327,7 +3425,6 @@ Both editor READMEs updated.
   (an `impl Server`), the JSON-RPC plumbing → `lsp/rpc.rs`, the helper registry's tests →
   `transpile/helper_buckets/tests.rs`, the lift ratchet + echo tests → `lift/lifter_tests_echo_registry.rs`.
 
-
 - **The VM's `s = s + x` accumulator is amortised O(1)** (DEC-431 B; an implementation choice per
   DEC-463). The bytecode is `GetLocal(k); <x>; Concat(2); SetLocal(k)`, so at the `+` the accumulator
   was referenced twice — its slot and the stack — and every append copied the whole string:
@@ -3339,7 +3436,6 @@ Both editor READMEs updated.
   third reference and correctly declines. The fast path is proven to FIRE by count, not by wall-clock,
   and `examples/guide/string-accumulate.phg` pins the aliasing edge cases on all three legs. The
   tree-walker keeps its copying append on purpose (Invariant 2: the oracle stays simple).
-
 
 - **Invariant 17's 100% rule for diagnostics is CLOSED: every emitted `E-*` code now has an
   executing assertion (311/311; was 258/311 after the ratchet repair, "259/314" before it).** 53
@@ -3369,7 +3465,6 @@ Both editor READMEs updated.
   explain entry — which described a live guard nothing has emitted since DEC-282/316 folded it into
   `E-MODULE-NOT-FOUND` — is now a tombstone, and ADR 0005 no longer promises the dead code.
 
-
 - **Every registered PHP-builtin lift is now proven to FIRE**, not merely spelled. Resolution is
   arity-gated in `lift::lifter::exprs`, and a mismatch fails SILENTLY — the call stays a bare PHP
   name while the registration still greps as handled. Three builtins were checked by name
@@ -3381,7 +3476,6 @@ Both editor READMEs updated.
   Measured result: **no dead registrations**, and no optional-argument gap either — `substr($s, 1)`,
   `number_format($n)`, `round($n)`, `str_pad($s, 5)`, `array_slice($a, 1)` and ten more all resolve
   at their common shorter PHP arity.
-
 
 - **The `__phorj_*` helper header is now RATCHETED against the registry**, not merely written beside
   it. `src/transpile/helper_buckets/mod.rs` declared 68 + 105 = 173 helpers while `HELPER_BUCKETS` held
@@ -3404,7 +3498,6 @@ Both editor READMEs updated.
   deliberately NOT moved to by-design: that would shrink the denominator and lift the number without
   shipping anything. The full 631-row §1.2 re-tally is still owed; the floor is now within 12pp of
   the headline.
-
 
 ### Added
 
@@ -3512,7 +3605,6 @@ Both editor READMEs updated.
   `readonly` on a promoted parameter is now retained instead of dropped; `const string NAME = …`
   lifts with its declared type, and an untyped constant keeps inferring from the literal.
 
-
 - **LSP signature help** (`textDocument/signatureHelp`, trigger characters `(` and `,`) — Invariant
   17's 100% RULE names it explicitly, and it was the one named capability the server did not
   advertise. Inside a call's parentheses the client shows the callee's signature with the argument
@@ -3528,7 +3620,6 @@ Both editor READMEs updated.
   wrong call. VS Code extension `0.6.0` and the LSP4IJ guide document it in the same change
   (DEC-181); the extension itself needs no code — both clients negotiate the capability from
   `initialize`.
-
 
 - **`array_slice` lifts to `List.slice`** (DEC-312's inverse). Claimed after checking the two
   directions agree on every edge PHP treats specially — negative offset, negative length, over-long
@@ -3810,7 +3901,6 @@ Both editor READMEs updated.
   surface for `#[Entry(kind:)]`, so using it as a value type is `E-UNKNOWN-TYPE` under `phg test` — and
   identically under `phg check`. The agreement is the property being restored; here it simply shows up
   on a rejection rather than an acceptance.
-
 
 - **The transpile ladder had a bypass, and it shipped: `Core.Native.Http.registerServe` emitted PHP
   that could not run.** `E-TRANSPILE-SERVE` was keyed on the `Http.serve` call and nothing else, so
@@ -4156,7 +4246,6 @@ Both editor READMEs updated.
   - Gated by a new example PROJECT, `examples/project/preludes/`, exercising three prelude families
     so the fix is proven generic rather than shaped to the one fatal first observed. Verified RED with
     that exact fatal before the fix, green after, and sabotage-verified by deleting the alias loop.
-
 
 - **The surface ratchet was measuring wrong and under-protecting 169 diagnostic codes.**
   `scripts/surface-ratchet.sh` decided "is this code asserted?" with `grep --include`, which matches the
@@ -6278,7 +6367,6 @@ JIT (measured ~110× on hot pure loops) — now honor `PHG_NO_JIT=1` as the byte
 escape hatch (env, not argv: the artifact's argv belongs to the embedded program). Certified by
 the full DEC-268 panel (3 evidence-based lenses; security lens closed the feature-gate-bypass question by tracing
 every pipeline entry point; all correctness/completeness findings fixed in-wave).
-
 
 ### Changed — DEC-282: the unified, manifest-less loader ("autoload"), CLI + web (BREAKING)
 

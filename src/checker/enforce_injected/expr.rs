@@ -1,5 +1,5 @@
 //! The expression half of the injected-import walk (split from `mod.rs` by cohesion).
-use super::Ctx;
+use super::{Ctx, Rule};
 use crate::ast::{Expr, LambdaBody, Pattern, StrPart};
 use crate::diagnostic::Diagnostic;
 
@@ -138,7 +138,12 @@ impl Ctx {
                     self.walk_expr(v, errs);
                 }
             }
-            Expr::Spawn { call, .. } => self.walk_expr(call, errs),
+            Expr::Spawn { call, span } => {
+                if self.rule == Rule::Concurrency {
+                    super::concurrency::note("spawn", *span, errs);
+                }
+                self.walk_expr(call, errs);
+            }
             // Leaves — no sub-expressions and no type name to check.
             Expr::Int(..)
             | Expr::Float(..)

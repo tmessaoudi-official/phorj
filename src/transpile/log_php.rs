@@ -19,6 +19,7 @@ impl Transpiler {
         self.line("$chans = [];");
         self.line("foreach ($cfg->channels as $cc) {");
         self.indent += 1;
+        self.line("if (isset($chans[$cc->name])) { throw new \\Error('Log.configure: channel `' . $cc->name . '` is configured twice'); }");
         self.line("$hs = [];");
         self.line("foreach ($cc->handlers as $h) {");
         self.indent += 1;

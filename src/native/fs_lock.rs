@@ -24,19 +24,19 @@
 //! tests, never a second holder — so the cross-process guarantee there is `[Unverified]` and says so in `FEATURES.md`, the prelude, and the example.
 
 use super::fs_bodies::{classify, one_path};
+use crate::green::wait::{self, RunTask};
 use crate::value::Value;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
-use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// `lockForProcess` locks (R3, DEC-652/713): held until the process exits, keyed by canonical path.
+/// `lockForProcess` locks (R3, DEC-652/713): held until the process exits.
 /// Process-wide, not thread-local: `phg serve` workers are threads of one process, and each worker's
 /// call must see the others' lock (`true`), never contend with it.
-static PROCESS_LOCKS: Mutex<Vec<(PathBuf, File)>> = Mutex::new(Vec::new());
+static PROCESS_LOCKS: Mutex<Vec<(LockKey, File)>> = Mutex::new(Vec::new());
 
-fn process_locks() -> std::sync::MutexGuard<'static, Vec<(PathBuf, File)>> {
+fn process_locks() -> std::sync::MutexGuard<'static, Vec<(LockKey, File)>> {
     // A poisoned table only means another thread panicked while holding it; the Vec is never left
     // half-updated (one insertion per call), so its contents stay valid.
     PROCESS_LOCKS
@@ -52,7 +52,7 @@ pub(super) fn lock_for_process_inner(args: &[Value]) -> Result<Value, String> {
     // Held across check, open, try_lock and insert: two workers racing must both get `true`.
     let mut held = process_locks();
     let f = open_for_lock(path).map_err(|e| classify(OP, path, &e))?;
-    let key = std::fs::canonicalize(path).map_err(|e| classify(OP, path, &e))?;
+    let key = lock_key(&f, path).map_err(|e| classify(OP, path, &e))?;
     if held.iter().any(|(k, _)| *k == key) {
         return Ok(Value::Bool(true));
     }
@@ -66,27 +66,63 @@ pub(super) fn lock_for_process_inner(args: &[Value]) -> Result<Value, String> {
     }
 }
 
-/// DEC-713: a scoped lock on a path this process holds for its lifetime would contend with the
-/// process's own `flock` (per open file description): `withLock` would wait forever. Refuse it.
-fn refuse_if_held_for_process(op: &str, path: &str) -> Result<(), String> {
-    let Ok(key) = std::fs::canonicalize(path) else {
-        return Ok(()); // no such file yet, so nothing can hold it
-    };
+/// Which file a lock is on: the file itself, so that a second name of it (a hard or symbolic link)
+/// is the same lock, as it is to the OS.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(super) enum LockKey {
+    #[cfg(unix)]
+    Inode { dev: u64, ino: u64 },
+    #[cfg(not(unix))]
+    Path(std::path::PathBuf),
+}
+
+#[cfg(unix)]
+fn lock_key(f: &File, _path: &str) -> std::io::Result<LockKey> {
+    use std::os::unix::fs::MetadataExt;
+    let m = f.metadata()?;
+    Ok(LockKey::Inode {
+        dev: m.dev(),
+        ino: m.ino(),
+    })
+}
+
+/// The standard library gives no stable file identity here: the canonical path stands for the file.
+#[cfg(not(unix))]
+fn lock_key(_f: &File, path: &str) -> std::io::Result<LockKey> {
+    std::fs::canonicalize(path).map(LockKey::Path)
+}
+
+/// Open the lock file for a scoped lock. DEC-713: on a file this process holds for its lifetime the
+/// lock would contend with the process's own `flock` (per open file description) and `withLock` would
+/// wait forever, so that is refused.
+fn open_scoped(op: &str, path: &str) -> Result<(File, LockKey), String> {
+    let f = open_for_lock(path).map_err(|e| classify(op, path, &e))?;
+    let key = lock_key(&f, path).map_err(|e| classify(op, path, &e))?;
     if process_locks().iter().any(|(k, _)| *k == key) {
         return Err(format!(
             "Core.FileSystemModule.{op}: `{path}`: this process holds it until exit (lockForProcess)"
         ));
     }
-    Ok(())
+    Ok((f, key))
+}
+
+/// A lock this thread's program holds.
+struct Held {
+    file: File,
+    key: LockKey,
+    /// The green task that took it; `None` when the program runs without the scheduler.
+    by: Option<RunTask>,
 }
 
 thread_local! {
     /// Live lock tickets → the open `File` whose file description holds the lock. Dropping the
     /// `File` would release the lock, so the slab existing IS the lock being held.
-    static LOCKS: RefCell<HashMap<i64, File>> = RefCell::new(HashMap::new());
+    static LOCKS: RefCell<HashMap<i64, Held>> = RefCell::new(HashMap::new());
     /// Ticket counter. Starts at 1 so **0 can mean "not acquired"** in `lockTryAcquire`'s result
     /// without needing an optional payload across the native boundary.
     static NEXT_TICKET: Cell<i64> = const { Cell::new(1) };
+    /// The green tasks waiting for each lock, first come first served (DEC-841).
+    static LINES: RefCell<Vec<(LockKey, VecDeque<RunTask>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// `0` — the `lockTryAcquire` result meaning *the lock is held by someone else*. Not an error: a
@@ -104,25 +140,127 @@ fn open_for_lock(path: &str) -> std::io::Result<File> {
         .open(path)
 }
 
-fn store(f: File) -> i64 {
+fn store(file: File, key: LockKey) -> i64 {
     let ticket = NEXT_TICKET.with(|n| {
         let t = n.get();
         n.set(t + 1);
         t
     });
-    LOCKS.with(|m| m.borrow_mut().insert(ticket, f));
+    let by = wait::current();
+    LOCKS.with(|m| m.borrow_mut().insert(ticket, Held { file, key, by }));
     ticket
 }
 
-/// `lockAcquire(path)` — block until the exclusive lock is held, then return its ticket. An `Err`
+/// Who holds `key` here: `None` when no lock of this thread is on it.
+fn holder(key: &LockKey) -> Option<Option<RunTask>> {
+    LOCKS.with_borrow(|m| m.values().find(|h| h.key == *key).map(|h| h.by))
+}
+
+/// The first task in line for `key`, tasks of a program that ended left out.
+fn first_in_line(key: &LockKey) -> Option<RunTask> {
+    LINES.with_borrow_mut(|lines| {
+        for (_, line) in lines.iter_mut() {
+            line.retain(|t| t.alive());
+        }
+        lines.retain(|(_, line)| !line.is_empty());
+        lines
+            .iter()
+            .find(|(k, _)| k == key)
+            .and_then(|(_, line)| line.front().copied())
+    })
+}
+
+/// Put `me` in line for `key`, where it keeps the place it has.
+fn stand_in_line(key: &LockKey, me: RunTask) {
+    LINES.with_borrow_mut(|lines| match lines.iter_mut().find(|(k, _)| k == key) {
+        Some((_, line)) if line.contains(&me) => {}
+        Some((_, line)) => line.push_back(me),
+        None => lines.push((key.clone(), VecDeque::from([me]))),
+    });
+}
+
+/// Take `me` out of every line but `stay`'s, and wake whoever is first in a line it leaves.
+fn leave_lines(me: RunTask, stay: Option<&LockKey>) {
+    let left: Vec<LockKey> = LINES.with_borrow_mut(|lines| {
+        let mut left = Vec::new();
+        for (key, line) in lines.iter_mut() {
+            if Some(&*key) != stay && line.contains(&me) {
+                line.retain(|t| *t != me);
+                left.push(key.clone());
+            }
+        }
+        left
+    });
+    for key in left {
+        if holder(&key).is_none() {
+            first_in_line(&key).into_iter().for_each(wait::wake);
+        }
+    }
+}
+
+/// `lockAcquire(path)` — wait until the exclusive lock is held, then return its ticket. An `Err`
 /// here becomes `FileSystemResult.Err`, which the prelude turns into a typed `FileSystemError`
-/// (the `wrap` convention shared with every other `Core.Native.FileSystem` body).
+/// (the `wrap` convention shared with every other `Core.Native.FileSystem` body), except the wait of
+/// a green task, which the engine takes (`green::wait`).
+///
+/// DEC-841: while one green task waits, the others go on. A lock this program holds and will not
+/// release while the caller waits (the same task asks twice, or a shutdown handler asks after the
+/// holder was ended) is an error instead of a wait for ever.
 pub(super) fn lock_acquire_inner(args: &[Value]) -> Result<Value, String> {
     let path = one_path(args, "withLock")?;
-    refuse_if_held_for_process("withLock", path)?;
-    let f = open_for_lock(path).map_err(|e| classify("withLock", path, &e))?;
-    f.lock().map_err(|e| classify("withLock", path, &e))?;
-    Ok(Value::Int(store(f)))
+    let me = wait::current();
+    let mut waits_for = None;
+    let r = acquire(path, me, &mut waits_for);
+    if let Some(me) = me {
+        leave_lines(me, waits_for.as_ref());
+    }
+    r
+}
+
+/// One try for [`lock_acquire_inner`]. `waits_for` is the lock the task stands in line for.
+fn acquire(
+    path: &str,
+    me: Option<RunTask>,
+    waits_for: &mut Option<LockKey>,
+) -> Result<Value, String> {
+    let (f, key) = open_scoped("withLock", path)?;
+    let held = holder(&key);
+    let Some(me) = me else {
+        if held.is_some() {
+            return Err(never_released(path));
+        }
+        f.lock().map_err(|e| classify("withLock", path, &e))?;
+        return Ok(Value::Int(store(f, key)));
+    };
+    let mut wait_here = |outside: bool| {
+        stand_in_line(&key, me);
+        if outside {
+            wait::wait_outside(me);
+        }
+        *waits_for = Some(key.clone());
+        Err(wait::WAIT_SENTINEL.to_string())
+    };
+    match held {
+        // The holder will release it.
+        Some(Some(by)) if by != me && by.alive() => return wait_here(false),
+        Some(_) => return Err(never_released(path)),
+        None => {}
+    }
+    if first_in_line(&key).is_some_and(|first| first != me) {
+        return wait_here(false);
+    }
+    match f.try_lock() {
+        Ok(()) => Ok(Value::Int(store(f, key))),
+        // Another process, or another thread of this one, holds it.
+        Err(std::fs::TryLockError::WouldBlock) => wait_here(true),
+        Err(std::fs::TryLockError::Error(e)) => Err(classify("withLock", path, &e)),
+    }
+}
+
+fn never_released(path: &str) -> String {
+    format!(
+        "Core.FileSystemModule.withLock: `{path}`: this program already holds the lock and cannot release it while it waits"
+    )
 }
 
 /// `lockTryAcquire(path)` — take the lock if free, else return [`NOT_ACQUIRED`] (`0`).
@@ -133,10 +271,13 @@ pub(super) fn lock_acquire_inner(args: &[Value]) -> Result<Value, String> {
 /// a permissions problem as ordinary contention.
 pub(super) fn lock_try_acquire_inner(args: &[Value]) -> Result<Value, String> {
     let path = one_path(args, "tryWithLock")?;
-    refuse_if_held_for_process("tryWithLock", path)?;
-    let f = open_for_lock(path).map_err(|e| classify("tryWithLock", path, &e))?;
+    let (f, key) = open_scoped("tryWithLock", path)?;
+    // Free, but the first task in line for it takes it next.
+    if first_in_line(&key).is_some() {
+        return Ok(Value::Int(NOT_ACQUIRED));
+    }
     match f.try_lock() {
-        Ok(()) => Ok(Value::Int(store(f))),
+        Ok(()) => Ok(Value::Int(store(f, key))),
         Err(std::fs::TryLockError::WouldBlock) => Ok(Value::Int(NOT_ACQUIRED)),
         Err(std::fs::TryLockError::Error(e)) => Err(classify("tryWithLock", path, &e)),
     }
@@ -151,12 +292,24 @@ pub(super) fn lock_release_inner(args: &[Value]) -> Result<Value, String> {
         [Value::Int(i)] => *i,
         _ => return Err("Core.FileSystemModule.__lockRelease expects (int ticket)".to_string()),
     };
-    if let Some(f) = LOCKS.with(|m| m.borrow_mut().remove(&ticket)) {
-        // An unlock failure is not actionable and must not fault: dropping `f` closes the descriptor,
-        // which releases the flock anyway. Ignoring it here is the OS contract, not a swallowed error.
-        let _ = f.unlock();
+    if let Some(held) = LOCKS.with(|m| m.borrow_mut().remove(&ticket)) {
+        // An unlock failure is not actionable and must not fault: dropping the file closes the
+        // descriptor, which releases the flock anyway. Ignoring it here is the OS contract, not a
+        // swallowed error.
+        let _ = held.file.unlock();
+        first_in_line(&held.key).into_iter().for_each(wait::wake);
     }
     Ok(Value::Bool(true))
+}
+
+/// Release every lock this thread's program still holds. `withLock` releases on every way out of its
+/// closure but `Runtime.exit`, and under `phg serve` the process goes on after one: the next request
+/// for that lock would wait for ever.
+pub(super) fn release_all() {
+    let held = LOCKS.with(|m| std::mem::take(&mut *m.borrow_mut()));
+    for h in held.into_values() {
+        let _ = h.file.unlock(); // as in `lock_release_inner`
+    }
 }
 
 #[cfg(test)]

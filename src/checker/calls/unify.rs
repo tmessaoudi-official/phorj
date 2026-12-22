@@ -53,7 +53,10 @@ impl Checker {
             // bind against) — a type param appearing solely in a throws position is not inferred.
             (Ty::Function(dp, dr, _), Ty::Function(ap, ar, _)) => {
                 dp.len() == ap.len()
-                    && dp.iter().zip(ap).all(|(d, a)| self.unify(d, a, theta))
+                    && dp
+                        .iter()
+                        .zip(ap)
+                        .all(|(d, a)| self.unify_taken(d, a, theta))
                     && self.unify(dr, ar, theta)
             }
             // Two generic class instances with the same head — unify their arguments so a generic
@@ -70,6 +73,30 @@ impl Checker {
                 let have = self.iface_args_of(an, aa, dn).unwrap_or_default();
                 have.len() == da.len() && da.iter().zip(&have).all(|(d, a)| self.unify(d, a, theta))
             }
+            // A type parameter with a bound where a generic type is declared: the bound says what it
+            // implements (`first(x)` with `U: Five`).
+            (Ty::Named(..), Ty::Param(p)) if ty_has_param(declared) => {
+                let mut bounds = self.active_type_param_bounds.iter();
+                let bound = bounds.find(|(n, _)| n == p).map(|(_, b)| b.clone());
+                bound.is_some_and(|b| self.unify(declared, &Ty::Named(b, Vec::new()), theta))
+            }
+            // `Source<T> & Named`: the argument meets every member. `Source<T> | string`: a member
+            // without a type parameter takes the argument first, else the first member that solves it.
+            // A union argument fits when each of its members does, an intersection when one does.
+            (Ty::Intersection(ds), a) if ty_has_param(declared) => {
+                ds.iter().all(|d| self.unify(d, a, theta))
+            }
+            (d, Ty::Union(parts)) if ty_has_param(d) => {
+                parts.iter().all(|a| self.unify(d, a, theta))
+            }
+            (Ty::Union(ds), a) if ty_has_param(declared) => {
+                let (open, plain): (Vec<_>, Vec<_>) = ds.iter().partition(|d| ty_has_param(d));
+                plain.iter().any(|d| self.ty_assignable(a, d))
+                    || (*a != Ty::Null && open.iter().any(|d| self.try_unify(d, a, theta)))
+            }
+            (d, Ty::Intersection(parts)) if ty_has_param(d) => {
+                parts.iter().any(|a| self.try_unify(d, a, theta))
+            }
             // Same-arity tuples unify element-wise (DEC-288) — a generic `f<A, B>((A, B) p)` binds
             // `A`/`B` from an `(int, string)` argument.
             // DEC-504: labels are PART of the type, so a labelled tuple unifies only with an
@@ -82,25 +109,48 @@ impl Checker {
         }
     }
 
+    /// [`Self::unify`], keeping no binding of an attempt that fails.
+    fn try_unify(&self, declared: &Ty, actual: &Ty, theta: &mut HashMap<String, Ty>) -> bool {
+        let mut attempt = theta.clone();
+        let ok = self.unify(declared, actual, &mut attempt);
+        if ok {
+            *theta = attempt;
+        }
+        ok
+    }
+
+    /// [`Self::unify`] at a function type's parameter, where the direction turns: the function is
+    /// given a `declared`, so it may name a type above it (`Named` for a `Five`), never one below.
+    fn unify_taken(&self, declared: &Ty, actual: &Ty, theta: &mut HashMap<String, Ty>) -> bool {
+        match (declared, actual) {
+            (Ty::Named(dn, da), Ty::Named(an, aa)) if dn != an && !da.is_empty() => {
+                let above = self.iface_args_of(dn, da, an).unwrap_or_default();
+                self.is_subtype(dn, an)
+                    && (aa.is_empty()
+                        || above.len() == aa.len()
+                            && above.iter().zip(aa).all(|(d, a)| self.unify(d, a, theta)))
+            }
+            _ => self.unify(declared, actual, theta),
+        }
+    }
+
     /// Does `actual` fit `declared` once `θ` is final (UNIFY-KEEPS-NARROW-BINDING)? [`Self::unify`]
     /// keeps a parameter's FIRST binding (DEC-053) and accepts a later occurrence related to it in
     /// either direction, comparing nested occurrences (a function parameter, a generic class argument)
     /// the same way, so `second(5, n)` with `int? n` and `apply(animal, (Dog d) => …)` checked clean
     /// and handed a `null` to an `int` or a `Cat` to a `Dog`. This re-check applies `ty_assignable`'s
-    /// own variance to the final binding. A position whose type still names an unbound parameter, or
-    /// either side holding the `Ty::Error` wildcard `unify` lets match anything (the unbound `E` of a
-    /// lambda's `new Result.Success(x)`), is not decided by `θ` and passes.
+    /// own variance to the final binding. A parameter `θ` does not bind, and the `Ty::Error` wildcard on
+    /// either side (the unbound `E` of a lambda's `new Result.Success(x)`), fit anything in their own
+    /// place and leave the rest of the type to be compared.
     pub(in crate::checker) fn fits_final(
         &self,
         declared: &Ty,
         actual: &Ty,
         theta: &HashMap<String, Ty>,
     ) -> bool {
-        let want = apply_subst(declared, theta);
-        ty_has_param(&want)
-            || ty_has_error(&want)
-            || ty_has_error(actual)
-            || self.ty_assignable(actual, &want)
+        let want = subst_or(declared, theta, &|_| Ty::Error);
+        let got = settle(actual, &want);
+        self.ty_assignable(&got, &settle(&want, &got))
     }
 
     /// Report every argument that does not fit its parameter once `θ` is final
@@ -123,5 +173,46 @@ impl Checker {
             }
         }
         ok
+    }
+}
+
+/// `t` with each wildcard replaced by what `like` has in the same place, looking through a `?`, a union or
+/// an intersection that only one of the two has. The result still differs from `like` wherever the two name
+/// different types.
+fn settle(t: &Ty, like: &Ty) -> Ty {
+    let boxed = |t: &Ty, l: &Ty| Box::new(settle(t, l));
+    let all = |ts: &[Ty], ls: &[Ty]| -> Vec<Ty> {
+        if ts.len() == ls.len() {
+            ts.iter().zip(ls).map(|(t, l)| settle(t, l)).collect()
+        } else {
+            ts.to_vec()
+        }
+    };
+    match (t, like) {
+        (Ty::Error, l) => l.clone(),
+        (Ty::Optional(t), Ty::Optional(l)) => Ty::Optional(boxed(t, l)),
+        (Ty::Optional(t), l) => Ty::Optional(boxed(t, l)),
+        (t, Ty::Optional(l)) => settle(t, l),
+        (Ty::Union(ts), l) => Ty::union_of(ts.iter().map(|t| settle(t, l)).collect()),
+        (Ty::Intersection(ts), l) => Ty::intersection_of(ts.iter().map(|t| settle(t, l)).collect()),
+        (t, Ty::Union(ls) | Ty::Intersection(ls)) => {
+            let head = |l: &&Ty| match (t, l) {
+                (Ty::Named(a, _), Ty::Named(b, _)) => a == b,
+                (t, l) => std::mem::discriminant(t) == std::mem::discriminant(*l),
+            };
+            ls.iter()
+                .find(head)
+                .map_or_else(|| t.clone(), |l| settle(t, l))
+        }
+        (Ty::Named(n, ts), Ty::Named(m, ls)) if n == m => Ty::Named(n.clone(), all(ts, ls)),
+        (Ty::Tuple(ts, names), Ty::Tuple(ls, _)) => Ty::Tuple(all(ts, ls), names.clone()),
+        (Ty::List(t), Ty::List(l) | Ty::FixedList(l, _)) => Ty::List(boxed(t, l)),
+        (Ty::FixedList(t, n), Ty::List(l) | Ty::FixedList(l, _)) => Ty::FixedList(boxed(t, l), *n),
+        (Ty::Set(t), Ty::Set(l)) => Ty::Set(boxed(t, l)),
+        (Ty::Map(k, v), Ty::Map(lk, lv)) => Ty::Map(boxed(k, lk), boxed(v, lv)),
+        (Ty::Function(ps, r, es), Ty::Function(lp, lr, _)) => {
+            Ty::Function(all(ps, lp), boxed(r, lr), es.clone())
+        }
+        (t, _) => t.clone(),
     }
 }

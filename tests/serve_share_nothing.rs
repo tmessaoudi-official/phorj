@@ -25,6 +25,7 @@ import Core.Http.Request;
 import Core.Http.Response;
 import Core.Http.ServeConfig;
 import Core.Process;
+import Core.Process.ProcessError;
 import Core.Process.ProcessOptions;
 import Core.FileSystemModule;
 import Core.FileSystemModule.FileSystem;
@@ -73,7 +74,9 @@ function route(Request req, string store, Box box): Response {
         Counter.hits = Counter.hits + 1;
         return Response.text(200, "static={Counter.hits} captured={box.bump()}");
     } catch (FileSystemError e) {
-        return Response.text(500, "store unavailable");
+        return Response.text(500, e.message);
+    } catch (ProcessError e) {
+        return Response.text(500, e.message);
     }
 }
 

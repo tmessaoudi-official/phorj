@@ -1,5 +1,5 @@
 # RoadRunner (../php/worker-roadrunner.php): the rr binary in front of WORKERS PHP 8.5 worker processes, each
-# booted once. PHP 8.5, not 8.6: the C protobuf extension's newest release (5.36.2) does not build on 8.6
+# booted once. PHP 8.5, not 8.6: the C protobuf extension's newest release (5.37.1) does not build on 8.6
 # (`zval_dtor` is gone there), and without it RoadRunner falls back to the pure-PHP decoder, no longer its tuned form. A tuned deployment's settings: the C protobuf extension (RoadRunner's HTTP payload is protobuf; the
 # pure-PHP library is the slow fallback), OPcache + JIT from ../php/bench.ini, the non-PSR-7 HttpWorker, an
 # authoritative classmap. Versions: the rr image tag, PROTOBUF_* below, and composer.lock.
@@ -7,8 +7,8 @@ FROM ghcr.io/roadrunner-server/roadrunner:2025.1.15 AS rr
 FROM composer:2 AS composer
 
 FROM php:8.5-cli-trixie
-ARG PROTOBUF_VERSION=5.36.2
-ARG PROTOBUF_SHA256=f0a17c67de29df0fb0e5215a381df9b155125e1ace6252dd617bf16b4194dd5b
+ARG PROTOBUF_VERSION=5.37.1
+ARG PROTOBUF_SHA256=8c4414723a516875921b6d140048c27f528ddb6bdb1279506acad36c9324f238
 RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/* \
     && docker-php-ext-install sockets
 # A proxy that re-terminates TLS (a claude.ai cloud session) hands its CA bundle in as an optional secret; on the PC

@@ -2,8 +2,8 @@ use super::*;
 use crate::value::Value;
 use std::sync::Mutex;
 
-// `FROZEN` is a process global, so these tests must not interleave their freeze/unfreeze calls.
-static CLOCK_LOCK: Mutex<()> = Mutex::new(());
+// The shutdown flag is process-wide, so the tests that sleep must not run beside the one that raises it.
+static FLAG_LOCK: Mutex<()> = Mutex::new(());
 
 fn now() -> i64 {
     match time_now_millis(&[], &mut String::new()).unwrap() {
@@ -20,7 +20,7 @@ fn unfreeze() {
 
 #[test]
 fn frozen_clock_is_deterministic() {
-    let _g = CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _g = FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     freeze(1_700_000_000_000);
     assert_eq!(now(), 1_700_000_000_000);
     assert_eq!(now(), 1_700_000_000_000, "frozen clock must not advance");
@@ -29,7 +29,7 @@ fn frozen_clock_is_deterministic() {
 
 #[test]
 fn unfrozen_clock_reads_wall_clock() {
-    let _g = CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _g = FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     unfreeze();
     // A real wall clock in 2026 is well past 2020-01-01 (1_577_836_800_000 ms).
     assert!(now() > 1_577_836_800_000, "wall clock must be after 2020");
@@ -37,7 +37,7 @@ fn unfrozen_clock_reads_wall_clock() {
 
 #[test]
 fn refreeze_overrides() {
-    let _g = CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _g = FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     freeze(1000);
     assert_eq!(now(), 1000);
     freeze(2000);
@@ -47,7 +47,7 @@ fn refreeze_overrides() {
 
 #[test]
 fn arity_errors() {
-    let _g = CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _g = FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     assert!(time_now_millis(&[Value::Int(1)], &mut String::new()).is_err());
     assert!(time_freeze(&[], &mut String::new()).is_err());
     assert!(time_unfreeze(&[Value::Int(1)], &mut String::new()).is_err());
@@ -73,7 +73,7 @@ fn duration(ms: i64) -> Value {
 /// wall-clock cost explodes — slowly enough that nobody attributes it.
 #[test]
 fn a_frozen_clock_makes_sleep_a_no_op() {
-    let _g = CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _g = FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     time_freeze(&[Value::Int(1_700_000_000_000)], &mut String::new()).unwrap();
     let t0 = std::time::Instant::now();
     // An hour, which would obviously be noticed if it were honoured.
@@ -99,7 +99,7 @@ fn zero_and_negative_durations_return_immediately() {
 /// flaky assertion about scheduler latency on a loaded box.
 #[test]
 fn an_unfrozen_sleep_actually_waits() {
-    let _g = CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _g = FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     crate::shutdown::reset_for_test();
     let t0 = std::time::Instant::now();
     super::time_sleep(&[duration(120)], &mut String::new()).unwrap();
@@ -115,7 +115,7 @@ fn an_unfrozen_sleep_actually_waits() {
 /// `thread::sleep`, and why `crate::shutdown` owns the single ctrlc registration.
 #[test]
 fn a_signalled_process_wakes_a_sleeper_early() {
-    let _g = CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _g = FLAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     crate::shutdown::raise_for_test();
     let t0 = std::time::Instant::now();
     // Ten seconds, which the test would obviously not tolerate if the flag were ignored.
@@ -133,4 +133,16 @@ fn a_signalled_process_wakes_a_sleeper_early() {
 fn sleep_rejects_a_non_duration() {
     assert!(super::time_sleep(&[Value::Int(5)], &mut String::new()).is_err());
     assert!(super::time_sleep(&[], &mut String::new()).is_err());
+}
+
+/// The pins belong to the thread that runs the program: another thread (another `phg serve` worker)
+/// reads its own clock.
+#[test]
+fn a_freeze_is_not_seen_by_another_thread() {
+    freeze(1000);
+    let other = std::thread::spawn(now).join().unwrap();
+    assert!(other > 1_577_836_800_000, "the other thread read {other}");
+    assert_eq!(now(), 1000);
+    super::super::freeze::reset();
+    assert!(now() > 1_577_836_800_000, "a new program starts unfrozen");
 }

@@ -1642,25 +1642,67 @@ impl Connection<'_> {
         }
     }
 
-    /// `Json.parse(<row_var>.getString("col")?) ?? DatabaseError.fail(msg)?` — the JSON-column → `Json` parse
-    /// (DEC-208 slice E). Requires the program's own `import Core.Json` (nothing in the wind); an
-    /// invalid JSON string (`Json.parse` → null) throws a catchable `DatabaseError`.
+    /// `match (Json.parse(<row_var>.getString("col")?)) { Result.Success(j) => j, Result.Failure(e) =>
+    /// DatabaseError.fail(msg + e.message + ")")? }` — the JSON-column → `Json` parse (DEC-208 slice E).
+    /// Requires the program's own `import Core.Json` (nothing in the wind); an invalid JSON string throws a
+    /// catchable `DatabaseError` that says where the text stops being JSON.
     fn json_parse_expr(&mut self, col: &str, row_var: &str) -> Expr {
         let row = self.ident(row_var);
         let col_e = self.str_lit(col);
         let getstr = self.member_call(row, "getString", vec![col_e]);
         let getstr_p = self.propagate(getstr);
         let parse = self.qual_call("Json", "parse", vec![getstr_p]);
-        let msg = format!("Core.Database: column `{col}` does not contain valid JSON");
-        let m = self.str_lit(&msg);
-        let fail = self.qual_call("DatabaseError", "fail", vec![m]);
+        let (node, error) = (self.fresh_local(), self.fresh_local());
+        let ok = self.ident(&node);
+        let e = self.ident(&error);
+        let msg = format!("Core.Database: column `{col}` does not contain valid JSON (");
+        let text = Expr::Binary {
+            op: BinaryOp::Add,
+            lhs: Box::new(self.str_lit(&msg)),
+            rhs: Box::new(Expr::Member {
+                object: Box::new(e),
+                name: "message".into(),
+                safe: false,
+                sep: MemberSep::Dot,
+                span: self.sp(),
+            }),
+            span: self.sp(),
+        };
+        let text = Expr::Binary {
+            op: BinaryOp::Add,
+            lhs: Box::new(text),
+            rhs: Box::new(self.str_lit(")")),
+            span: self.sp(),
+        };
+        let fail = self.qual_call("DatabaseError", "fail", vec![text]);
         let fail_p = self.propagate(fail);
-        let span = self.sp();
-        Expr::Binary {
-            op: BinaryOp::Coalesce,
-            lhs: Box::new(parse),
-            rhs: Box::new(fail_p),
-            span,
+        let arms = vec![
+            self.result_arm("Success", node, ok),
+            self.result_arm("Failure", error, fail_p),
+        ];
+        Expr::Match {
+            scrutinee: Box::new(parse),
+            arms,
+            span: self.sp(),
+        }
+    }
+
+    /// `Result.<variant>(<bind>) => <body>`.
+    fn result_arm(&mut self, variant: &str, bind: String, body: Expr) -> MatchArm {
+        let field = Pattern::Binding {
+            name: bind,
+            span: self.sp(),
+        };
+        MatchArm {
+            pattern: Pattern::Variant {
+                name: variant.into(),
+                fields: vec![field],
+                enum_qualifier: Some("Result".into()),
+                span: self.sp(),
+            },
+            guard: None,
+            body,
+            span: self.sp(),
         }
     }
 
@@ -1739,7 +1781,7 @@ impl Connection<'_> {
                 FieldKind::Json { optional } => {
                     if optional {
                         // mutable Json? local = null; if (!row.isNull("col")?) { local =
-                        // Json.parse(row.getString("col")?) ?? DatabaseError.fail(…)?; }
+                        // <the parse of the column, or a thrown DatabaseError>; }
                         let opt_ty = self.opt_ty("Json");
                         let null_init = self.placeholder();
                         let decl_span = self.sp();
@@ -1770,7 +1812,7 @@ impl Connection<'_> {
                             span: if_span,
                         });
                     } else {
-                        // Json local = Json.parse(row.getString("col")?) ?? DatabaseError.fail(…)?;
+                        // Json local = <the parse of the column, or a thrown DatabaseError>;
                         let j = self.json_parse_expr(&col, row_var);
                         let ty = self.named("Json");
                         let span = self.sp();

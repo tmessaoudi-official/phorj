@@ -48,11 +48,15 @@ impl Transpiler {
                     self.gates.uses_json_pretty = true;
                     self.gates.uses_json_encode = true;
                 }
-                "parse" => self.gates.uses_json_decode = true,
+                "parse" => {
+                    self.gates.uses_json_decode = true;
+                    self.gates.uses_json_parse = true;
+                }
                 // NDJSON: parseLines reuses __phorj_json_build (decode); stringifyLines
                 // reuses __phorj_json_encode. Each gates its own line helper too.
                 "parseLines" => {
                     self.gates.uses_json_decode = true;
+                    self.gates.uses_json_parse = true;
                     self.gates.uses_json_parse_lines = true;
                 }
                 "stringifyLines" => {
@@ -67,10 +71,11 @@ impl Transpiler {
         }
         if nat.module == "Core.Native.Http" {
             // The whole `__phorj_http_*` family is one gated block (DEC-331 s2);
-            // `jsonParse` additionally rides `__phorj_json_decode` (one parser).
+            // `jsonParse` additionally rides `__phorj_json_parse` (one parser).
             self.gates.uses_http = true;
             if nat.name == "jsonParse" {
                 self.gates.uses_json_decode = true;
+                self.gates.uses_json_parse = true;
             }
         }
         if nat.module == "Core.Option" {
@@ -176,6 +181,14 @@ impl Transpiler {
                 _ => {}
             }
         }
+        // `Hash.hkdf`/`pbkdf2` check the key length before the PHP builtin (DEC-781).
+        if nat.module == "Core.Hash" {
+            match nat.name {
+                "hkdf" => self.gates.uses_hash_hkdf = true,
+                "pbkdf2" => self.gates.uses_hash_pbkdf2 = true,
+                _ => {}
+            }
+        }
         // `Core.Random` erases to gated `__phorj_rng_*` helpers (2026-06-27): a
         // hand-rolled xorshift64 byte-identical to the Rust kernel (so seeded output
         // matches across all backends — Random is no longer quarantined).
@@ -228,8 +241,11 @@ impl Transpiler {
             self.gates.uses_fs = true;
         }
         // `Process.run`/`runWith` erase to the gated `__phorj_proc_run` (DEC-472).
-        if nat.module == "Core.Process" && matches!(nat.name, "run" | "runWith") {
+        if (nat.module == "Core.Process" && nat.name == "run")
+            || nat.module == "Core.Native.Process"
+        {
             self.gates.uses_proc_run = true;
+            self.gates.uses_utf8_scrub = true;
         }
         // `Process.which` erases to the gated `__phorj_proc_which` (DEC-658).
         if nat.module == "Core.Process" && nat.name == "which" {
@@ -242,6 +258,15 @@ impl Transpiler {
         // `String.wordWrap` erases to the gated codepoint `__phorj_wordwrap`.
         if nat.module == "Core.String" && nat.name == "wordWrap" {
             self.gates.uses_wordwrap = true;
+        }
+        // The two set matches over characters erase to the gated `__phorj_char_span`.
+        if nat.module == "Core.String" && matches!(nat.name, "substringFromAny" | "countLeadingIn")
+        {
+            self.gates.uses_char_span = true;
+        }
+        // Standard input read as text passes the gated `__phorj_utf8_scrub`.
+        if nat.module == "Core.Native.Input" && matches!(nat.name, "readAll" | "readLine") {
+            self.gates.uses_utf8_scrub = true;
         }
         // `Runtime.onShutdown` erases to the gated `__phorj_on_shutdown` queue (DEC-850).
         if nat.module == "Core.Runtime" && nat.name == "onShutdown" {

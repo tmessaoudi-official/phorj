@@ -1,0 +1,61 @@
+package Main;
+
+import Core.Output;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.FileSystemModule.FileSystemAlreadyExistsError;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+// Permission bits (DEC-763) — a folder or a file only its owner can open.
+//
+// - `createDir(path, mode: 0o700)` and `createNew(path, text, mode: 0o600)` CREATE the entry with these
+//   bits: at no moment is it open wider, which "create, then restrict" cannot promise. The bits are
+//   exactly those given, whatever the process umask.
+// - `setMode(path, mode)` changes them later; `linkInfo(path).mode` reads them (a decimal `int`).
+// - Asking `createDir` for a private folder where a wider one stands is an error, not a silent "it
+//   exists": the caller asked for a folder nobody else can read.
+//
+// On Windows only the read-only flag exists: `setMode` can set it, a mode at creation changes nothing.
+//
+// It works in a folder of its own (`tempDir()` + a name) and removes it at the end; the lock keeps two
+// runs of this example from sharing it.
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    try {
+        string dir = FileSystem.tempDir() + "/phorj-example-private";
+        FileSystem.createDir(dir);
+        int n = FileSystem.withLock(
+            dir + "/serial.lock",
+            function(): int throws FileSystemError { return demo(dir)?; }
+        );
+        Output.printLine("steps: {n}");
+    } catch (FileSystemError e) {
+        Output.printLine("unexpected: {e.message}");
+    }
+}
+
+function demo(string dir): int throws FileSystemError {
+    string box = dir + "/secrets";
+    if (FileSystem.exists(box)?) {
+        FileSystem.removeDirAll(box)?;
+    }
+    // Private from the first moment.
+    FileSystem.createDir(box, mode: 0o700)?;
+    FileSystem.createNew(box + "/token.txt", "s3cret\n", mode: 0o600)?;
+    Output.printLine("text: " + FileSystem.readText(box + "/token.txt")?);
+    // Opened for reading by everyone, then closed again.
+    FileSystem.setMode(box, 0o755)?;
+    try {
+        FileSystem.createDir(box, mode: 0o700)?;
+        Output.printLine("the folder was private already");
+    } catch (FileSystemAlreadyExistsError e) {
+        Output.printLine("a wider folder is refused");
+    }
+    FileSystem.setMode(box, 0o700)?;
+    FileSystem.createDir(box, mode: 0o700)?;
+    Output.printLine("private again");
+    FileSystem.removeDirAll(box)?;
+    return 2;
+}

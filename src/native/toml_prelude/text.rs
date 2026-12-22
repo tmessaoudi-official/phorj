@@ -101,10 +101,7 @@ class TomlText {
     string esc = if (v < 65536) { "\\u" + TomlText.hex4(v) } else {
       "\\u" + TomlText.hex4(55296 + (v - 65536) / 1024) + "\\u" + TomlText.hex4(56320 + (v - 65536) % 1024)
     };
-    if (var j = Json.parse("\"" + esc + "\"")) {
-      return match (j) { Json.String(s) => s, default => "" };
-    }
-    return "";
+    return match (Json.parse("\"" + esc + "\"")) { Result.Success(Json.String(s)) => s, default => "" };
   }
 
   static function hex4(int v): string {

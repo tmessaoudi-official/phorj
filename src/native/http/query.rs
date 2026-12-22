@@ -9,6 +9,8 @@
 //!     (parity-safe rule — phorj strings are UTF-8; PHP checks `preg_match('//u')` the same way);
 //!   * duplicate keys: FIRST-occurrence key order, values appended (D8b first-wins + getAll).
 
+use std::collections::HashMap;
+
 /// Form-decode one component per the module rules; `None` = decoded bytes are not valid UTF-8.
 /// `plus_is_space` distinguishes form components (true) from path segments (false — a literal
 /// `+` in a path stays `+`, per RFC 3986; only `%XX` decodes there).
@@ -56,9 +58,33 @@ pub(crate) fn decode_path(s: &str) -> String {
     pct_decode(s, false).unwrap_or_else(|| s.to_string())
 }
 
+/// `(key, values)` pairs in the order each key FIRST appears (D8b first-wins), every later value appended to
+/// its key. `at` finds a key's place: a client picks the keys, and a search of the list for each one would
+/// cost it the square of their number.
+#[derive(Default)]
+pub(super) struct FirstWins {
+    pairs: Vec<(String, Vec<String>)>,
+    at: HashMap<String, usize>,
+}
+
+impl FirstWins {
+    pub(super) fn push(&mut self, key: String, val: String) {
+        if let Some(&i) = self.at.get(&key) {
+            self.pairs[i].1.push(val);
+        } else {
+            self.at.insert(key.clone(), self.pairs.len());
+            self.pairs.push((key, vec![val]));
+        }
+    }
+
+    pub(super) fn into_pairs(self) -> Vec<(String, Vec<String>)> {
+        self.pairs
+    }
+}
+
 /// Parse a query/form string into first-wins-ordered `(key, values)` pairs.
 pub(crate) fn parse_query_pairs(s: &str) -> Vec<(String, Vec<String>)> {
-    let mut pairs: Vec<(String, Vec<String>)> = Vec::new();
+    let mut pairs = FirstWins::default();
     for seg in s.split('&') {
         if seg.is_empty() {
             continue;
@@ -67,12 +93,7 @@ pub(crate) fn parse_query_pairs(s: &str) -> Vec<(String, Vec<String>)> {
             Some(eq) => (&seg[..eq], &seg[eq + 1..]),
             None => (seg, ""),
         };
-        let key = decode_component(k);
-        let val = decode_component(v);
-        match pairs.iter_mut().find(|(pk, _)| *pk == key) {
-            Some((_, vs)) => vs.push(val),
-            None => pairs.push((key, vec![val])),
-        }
+        pairs.push(decode_component(k), decode_component(v));
     }
-    pairs
+    pairs.into_pairs()
 }

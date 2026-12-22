@@ -7,60 +7,96 @@
 //!
 //! **The output is bounded (DEC-654).** A child's stdout and stderr are each held in memory up to
 //! `max_output` bytes (64 MiB by default, `0` = no bound). A reader that would pass the cap stops
-//! and reports it; the child is then killed and the call faults, the shape the timeout already has:
-//! a truncated `ProcessResult` would be indistinguishable from a program that printed less.
+//! at it and reports it; the child is then killed. How a call ended is an [`End`], never a guess from
+//! the captured bytes: a truncated `ProcessResult` would be indistinguishable from a program that
+//! printed less.
+//!
+//! **The input has its own thread too** (DEC-759): a child that answers while it reads fills its output
+//! pipe before we have written everything, and one thread doing both would wait on it for ever.
+//!
+//! The readers fill shared buffers, so what a child wrote before it was killed is still readable
+//! (DEC-758) when something it started keeps the pipe open and the reader never sees its end.
 
 use super::Opts;
-use crate::value::Value;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// What a reader thread reports; an overflow names its stream (0 = stdout, 1 = stderr).
+/// How a call ended, with the captured (stdout, stderr).
+#[derive(Debug)]
+pub(super) enum End {
+    /// The child ended with this exit code (-1 when a signal ended it).
+    Done(i64),
+    /// It could not be started; the system's own text.
+    NoStart(String),
+    /// It was killed at the deadline.
+    Timeout,
+    /// It was killed for writing past the cap to this stream (0 = stdout, 1 = stderr).
+    Over(usize),
+}
+
+/// What a reader thread reports about its stream.
 enum Event {
     Eof,
     Over(usize),
 }
 
-const STREAMS: [&str; 2] = ["stdout", "stderr"];
+type Shared = Arc<Mutex<Vec<u8>>>;
 
-/// Read `r` to its end, or stop as soon as it would hold more than `cap` bytes (`cap == 0`: no
-/// bound). Reports which, then returns what it read.
-fn drain(mut r: impl Read, cap: u64, idx: usize, tx: mpsc::Sender<Event>) -> Vec<u8> {
-    let mut buf = Vec::new();
+/// How long a killed child's pipes may take to end. Its own ends close with it; only a process it
+/// started can hold them open longer, and that one is not waited for.
+const SETTLE: Duration = Duration::from_millis(200);
+
+/// Read `r` into `buf` to its end, or stop as soon as `buf` would hold more than `cap` bytes
+/// (`cap == 0`: no bound), keeping the first `cap`. Reports which.
+fn drain(mut r: impl Read, cap: usize, idx: usize, buf: &Shared, tx: &Sender<Event>) {
     let mut chunk = [0u8; 64 * 1024];
     loop {
-        match r.read(&mut chunk) {
+        let n = match r.read(&mut chunk) {
             Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if cap > 0 && (buf.len() + n) as u64 > cap {
-                    let _ = tx.send(Event::Over(idx));
-                    return buf;
-                }
-                buf.extend_from_slice(&chunk[..n]);
-            }
+            Ok(n) => n,
+        };
+        let mut held = buf.lock().unwrap_or_else(PoisonError::into_inner);
+        let room = if cap > 0 { cap - held.len() } else { n };
+        held.extend_from_slice(&chunk[..n.min(room)]);
+        if n > room {
+            let _ = tx.send(Event::Over(idx));
+            return;
         }
     }
     let _ = tx.send(Event::Eof);
-    buf
 }
 
-fn kill(child: &mut Child) {
-    // Kill FIRST and reap, so a fault never leaves the child running.
+/// Kill and reap the child, then give the `open` pipes that remain a moment to end.
+fn kill(child: &mut Child, rx: &Receiver<Event>, open: usize) {
+    // Kill FIRST and reap, so no way out leaves the child running.
     let _ = child.kill();
     let _ = child.wait();
+    let until = Instant::now() + SETTLE;
+    for _ in 0..open {
+        if rx
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
+            .is_err()
+        {
+            break;
+        }
+    }
 }
 
 pub(super) fn spawn_and_wait(
-    who: &str,
     program: &str,
     args: &[String],
     o: &Opts,
-) -> Result<Value, String> {
+) -> Result<(End, [Vec<u8>; 2]), String> {
     let mut cmd = Command::new(program);
     cmd.args(args)
-        .stdin(Stdio::null())
+        .stdin(if o.stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if let Some(dir) = &o.cwd {
@@ -69,69 +105,76 @@ pub(super) fn spawn_and_wait(
     for (k, v) in &o.env {
         cmd.env(k, v);
     }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Process.run: cannot start `{program}` ({e})"))?;
-    let cap = u64::try_from(o.max_output).unwrap_or(0);
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return Ok((End::NoStart(e.to_string()), Default::default())),
+    };
+    if let (Some(input), Some(mut pipe)) = (o.stdin.clone(), child.stdin.take()) {
+        // A child may stop reading before the end (`head -c 1`), which breaks the pipe under the write:
+        // that is how it chose to read, not a failure of the call. Dropping the pipe is its end-of-file.
+        std::thread::spawn(move || drop(pipe.write_all(&input)));
+    }
+    let cap = usize::try_from(o.max_output).unwrap_or(0);
     let (tx, rx) = mpsc::channel();
-    let (so, se) = (child.stdout.take(), child.stderr.take());
-    let (tx2, tx1) = (tx.clone(), tx);
-    let t_out = std::thread::spawn(move || so.map(|p| drain(p, cap, 0, tx1)).unwrap_or_default());
-    let t_err = std::thread::spawn(move || se.map(|p| drain(p, cap, 1, tx2)).unwrap_or_default());
+    let bufs: [Shared; 2] = Default::default();
+    if let Some(p) = child.stdout.take() {
+        let (buf, tx) = (Arc::clone(&bufs[0]), tx.clone());
+        std::thread::spawn(move || drain(p, cap, 0, &buf, &tx));
+    }
+    if let Some(p) = child.stderr.take() {
+        let (buf, tx) = (Arc::clone(&bufs[1]), tx.clone());
+        std::thread::spawn(move || drain(p, cap, 1, &buf, &tx));
+    }
+    drop(tx);
+    let end = wait(&mut child, &rx, o)
+        .map_err(|e| format!("Process.run: `{program}` failed while running ({e})"))?;
+    let taken =
+        bufs.map(|b| std::mem::take(&mut *b.lock().unwrap_or_else(PoisonError::into_inner)));
+    Ok((end, taken))
+}
+
+/// Wait until both streams end and the child is gone, or kill it at the deadline or past the cap.
+fn wait(child: &mut Child, rx: &Receiver<Event>, o: &Opts) -> std::io::Result<End> {
     // A deadline past what `Instant` can hold is never reached, so it is no deadline; adding it
     // unchecked panicked the native legs (PROCESS-TIMEOUT-VALUE-OVERFLOW) where PHP waited.
     let deadline = (o.timeout_secs > 0)
         .then(|| Instant::now().checked_add(Duration::from_secs(o.timeout_secs as u64)))
         .flatten();
-    let timed_out = |child: &mut Child| {
-        kill(child);
-        format!(
-            "Process.runWith: `{program}` exceeded its {}s timeout and was killed",
-            o.timeout_secs
-        )
-    };
-    // Until both streams end: an overflow or the deadline ends the call.
     let mut open = 2;
     while open > 0 {
         let ev = match deadline {
             None => rx.recv().ok(),
             Some(d) => match rx.recv_timeout(d.saturating_duration_since(Instant::now())) {
                 Ok(ev) => Some(ev),
-                Err(mpsc::RecvTimeoutError::Timeout) => return Err(timed_out(&mut child)),
-                Err(mpsc::RecvTimeoutError::Disconnected) => None,
+                Err(RecvTimeoutError::Timeout) => {
+                    kill(child, rx, open);
+                    return Ok(End::Timeout);
+                }
+                Err(RecvTimeoutError::Disconnected) => None,
             },
         };
         match ev {
             Some(Event::Eof) => open -= 1,
             Some(Event::Over(i)) => {
-                kill(&mut child);
-                return Err(format!(
-                    "{who}: `{program}` wrote more than {cap} bytes to {} and was killed (raise \
-                     `maxOutput`, or set it to 0 for no limit)",
-                    STREAMS[i]
-                ));
+                kill(child, rx, open - 1);
+                return Ok(End::Over(i));
             }
             None => break,
         }
     }
     // Both streams are closed; the child may still be running (it closed them early).
     let status = match deadline {
-        None => child.wait(),
+        None => child.wait()?,
         Some(d) => loop {
-            match child.try_wait() {
-                Ok(Some(st)) => break Ok(st),
-                Ok(None) if Instant::now() >= d => return Err(timed_out(&mut child)),
-                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-                Err(e) => break Err(e),
+            match child.try_wait()? {
+                Some(st) => break st,
+                None if Instant::now() >= d => {
+                    kill(child, rx, 0);
+                    return Ok(End::Timeout);
+                }
+                None => std::thread::sleep(Duration::from_millis(20)),
             }
         },
-    }
-    .map_err(|e| format!("Process.run: `{program}` failed while running ({e})"))?;
-    let out = t_out.join().unwrap_or_default();
-    let err = t_err.join().unwrap_or_default();
-    Ok(super::result_value(
-        String::from_utf8_lossy(&out).into_owned(),
-        String::from_utf8_lossy(&err).into_owned(),
-        i64::from(status.code().unwrap_or(-1)),
-    ))
+    };
+    Ok(End::Done(i64::from(status.code().unwrap_or(-1))))
 }

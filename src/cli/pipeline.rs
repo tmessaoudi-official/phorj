@@ -174,6 +174,9 @@ fn check_and_expand_reified_mode(
     // type-checks like hand-written code and every backend (and the PHP output) runs the one
     // desugared AST (Inv-5 — pure, so it stays INSIDE the byte-identity spine).
     let routed = crate::checker::desugar_config(routed).map_err(|ds| render_all(&ds, diag_src))?;
+    // DEC-760: the readers and writers behind `Json.decode<T>` / `Json.encode`, added as functions of the
+    // program (a no-op unless it calls one), so they are checked and lowered like the rest.
+    let routed = super::json_codec::expand_json_codecs(routed, test_mode);
     let prog = &routed;
     match crate::checker::check_resolutions_mode(prog, test_mode) {
         Ok((
@@ -352,6 +355,7 @@ pub fn front_end_diagnostics_result(
     let routed = crate::checker::desugar_db(routed)?;
     // DEC-318 `#[Config]` injection — mirrored from `check_and_expand_reified` (DEC-252 drift rule).
     let routed = crate::checker::desugar_config(routed)?;
+    let routed = super::json_codec::expand_json_codecs(routed, test_mode); // DEC-760, mirrored too
     match crate::checker::check_resolutions_mode(&routed, test_mode) {
         Ok((warnings, ..)) => Ok(warnings),
         Err(errs) => Err(errs),

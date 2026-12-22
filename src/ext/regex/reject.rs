@@ -12,6 +12,8 @@
 //!   `fancy-regex`, horizontal whitespace under PCRE — audit F7, 2026-10-06), the crate-only `\<` `\>`
 //!   `\b{…}` boundaries, the inline `u`/`R` flags, and the PCRE-only constructs neither crate implements
 //!   (`\Q…\E`, `(?#…)`, `(?|…)`, `(?'n'…)`, `(?P=n)`, `(?P>n)`, `(?C…)`, `\X`, `\N`, `\0`, `\e`, `\c`),
+//!   `\g1`/`\g{1}` (a group call or an error natively, a back-reference under PCRE) and `{,}` (`*` to
+//!   `fancy-regex`, literal text under PCRE),
 //!   plus the two Oniguruma-isms `fancy-regex` added and PCRE refuses (`\O` since 0.15, `(?~…)` since 0.18),
 //!   and the brace quantifiers PCRE2 10.43 re-read (`{,n}` and spaces inside `{n,m}` — literal text on
 //!   10.42, so the PHP leg's meaning depends on the host's PCRE2 build; DEC-522).
@@ -75,6 +77,12 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                 }
                 b'b' if !in_class && b.get(i + 2) == Some(&b'{') => {
                     return Some("a `\\b{…}` boundary assertion (crate-only)")
+                }
+                b'g' if !in_class && !matches!(b.get(i + 2), Some(b'<' | b'\'')) => {
+                    return Some(
+                        "a `\\g1`/`\\g{1}` back-reference (a group call or an error to the native engines; \
+                         write `\\1` or `\\k<name>`)",
+                    )
                 }
                 _ => {}
             }
@@ -182,6 +190,12 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                     j += 1;
                 }
             }
+            b'{' if b[i + 1..].starts_with(b",}") => {
+                return Some(
+                    "a `{,}` quantifier (any number of times to `fancy-regex`, literal text under PCRE; \
+                     write `*` or `\\{,\\}`)",
+                )
+            }
             b'{' if brace_quantifier_is_version_dependent(&b[i + 1..]) => {
                 return Some(
                     "a `{,n}` quantifier or spaces inside a `{n,m}` quantifier (PCRE2 reads them as \
@@ -199,7 +213,8 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
 /// Whether the text after a top-level `{` is a counted repetition only from PCRE2 10.43 on (DEC-522):
 /// `{,n}`, or a space/tab inside `{n}` `{n,}` `{n,m}`. PCRE2 10.42 reads both as literal text,
 /// `fancy-regex` reads the first as a quantifier and the second as text, and the `regex` crate reads
-/// both as quantifiers. Braces holding no digit (`{,}`, `{ }`) are literal everywhere and pass.
+/// both as quantifiers. Braces holding no digit (`{ }`, `{ , }`) are literal everywhere and pass; the
+/// caller refuses `{,}` itself.
 fn brace_quantifier_is_version_dependent(rest: &[u8]) -> bool {
     fn blanks(rest: &[u8], j: &mut usize) -> bool {
         let start = *j;
@@ -397,6 +412,12 @@ mod tests {
             r"x{ ,2}y",
             r"\d{ 2}",
             r"a\\{ 2}",
+            // A quantifier to `fancy-regex`, literal text under PCRE.
+            r"x{,}y",
+            // PCRE back-references; `fancy-regex` calls the group for the first and refuses the others.
+            r"(a|b)\g1",
+            r"(a|b)\g{1}",
+            r"(a|b)\g{-1}",
         ] {
             assert!(
                 pcre_divergent(p).is_some(),
@@ -408,8 +429,22 @@ mod tests {
     #[test]
     fn brace_forms_every_pcre2_reads_alike_are_not_divergent() {
         for p in [
-            r"x{2}", r"x{2,}", r"x{2,3}", r"x{,}y", r"x{ }y", r"x{ , }y", r"x{2 3}y", r"[{ 2}]",
-            r"a\{ 2}", r"\p{L}", r"\x{41}", r"\x{ 41}", r"\p{ L}",
+            r"x{2}",
+            r"x{2,}",
+            r"x{2,3}",
+            r"x{ }y",
+            r"x{ , }y",
+            r"x{2 3}y",
+            r"[{ 2}]",
+            r"a\{ 2}",
+            r"\p{L}",
+            r"\x{41}",
+            r"\x{ 41}",
+            r"\p{ L}",
+            r"[x{,}]",
+            r"x\{,}y",
+            r"(a)\g<1>",
+            r"(a)\g'1'",
         ] {
             assert_eq!(pcre_divergent(p), None, "{p}");
         }

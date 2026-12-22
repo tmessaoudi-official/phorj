@@ -1,4 +1,4 @@
-use crate::value::Value;
+use crate::value::{alloc, Value};
 // The `String.format` renderer lives in the sibling `text_format` module (M-Decomp, Invariant 13);
 // `text_natives()` below registers it as `Core.String.format`.
 
@@ -225,7 +225,7 @@ pub(super) fn text_join(args: &[Value], _: &mut String) -> Result<Value, String>
                     }
                 }
             }
-            Ok(Value::Str(parts.join(sep.as_str()).into()))
+            Ok(Value::Str(alloc::joined(&parts, sep)?.into()))
         }
         _ => Err("String.join expects (List<string>, string)".into()),
     }
@@ -238,7 +238,7 @@ pub(super) fn text_replace(args: &[Value], _: &mut String) -> Result<Value, Stri
             Ok(Value::Str(s.clone()))
         }
         [Value::Str(s), Value::Str(from), Value::Str(to)] => {
-            Ok(Value::Str(s.replace(from.as_str(), to.as_str()).into()))
+            Ok(Value::Str(alloc::replaced(s, from, to)?.into()))
         }
         _ => Err("String.replace expects (string, string, string)".into()),
     }
@@ -389,7 +389,7 @@ pub(super) fn text_repeat(args: &[Value], _: &mut String) -> Result<Value, Strin
             if *n < 0 {
                 return Err("String.repeat count must be >= 0".into());
             }
-            Ok(Value::Str(s.repeat(*n as usize).into()))
+            Ok(Value::Str(alloc::repeated(s, *n as usize)?.into()))
         }
         _ => Err("String.repeat expects (string, int)".into()),
     }
@@ -409,15 +409,14 @@ pub(super) fn text_pad(s: &str, width: i64, pad: &str, left: bool) -> Result<Val
         return Err("String.pad: pad string must not be empty".into());
     }
     let needed = want - cur;
-    let pb = pad.as_bytes();
-    let padding: Vec<u8> = (0..needed).map(|i| pb[i % pb.len()]).collect();
-    let mut out = Vec::with_capacity(want);
+    let padding = pad.bytes().cycle().take(needed);
+    let mut out = alloc::vec(want)?;
     if left {
-        out.extend_from_slice(&padding);
+        out.extend(padding);
         out.extend_from_slice(s.as_bytes());
     } else {
         out.extend_from_slice(s.as_bytes());
-        out.extend_from_slice(&padding);
+        out.extend(padding);
     }
     String::from_utf8(out)
         .map(|s| Value::Str(s.into()))

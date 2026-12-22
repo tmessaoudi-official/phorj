@@ -2,8 +2,9 @@
 //!
 //! Names ruled by the developer 2026-09-04 (descriptive house style over transliterated C
 //! abbreviations): PHP's `strpbrk`, `strspn`, `str_increment`, `str_decrement` respectively. All four
-//! are byte-oriented in PHP; the first two are set membership over ASCII and the last two are
-//! restricted to `[a-zA-Z0-9]`, so none has the UTF-8 hazard that forced `wordWrap` onto code points.
+//! are byte-oriented in PHP. The first two match CODE POINTS here (DEC-786): a byte set holding `é`
+//! matches the inside of `©`, so the PHP twin is the helper `__phorj_char_span` (`text_php.rs`). The
+//! last two are restricted to `[a-zA-Z0-9]`, where the two readings agree.
 //!
 //! Every behaviour below is pinned to `php -n` output captured BEFORE the port was written — the
 //! alphanumeric carry rules especially, which are not obvious: `str_increment("9")` is `"10"` and
@@ -12,21 +13,19 @@
 use crate::native::*;
 use crate::types::Ty;
 use crate::value::Value;
+use std::collections::HashSet;
 
-/// PHP `strpbrk`: the substring starting at the first byte that appears in `chars`. `None` where PHP
-/// returns `false` — the module's optional convention (developer-ruled), not a fault.
-pub(crate) fn substring_from_any(s: &str, chars: &str) -> Option<String> {
-    let set = chars.as_bytes();
-    s.as_bytes()
-        .iter()
-        .position(|b| set.contains(b))
-        .map(|i| String::from_utf8_lossy(&s.as_bytes()[i..]).into_owned())
+/// PHP `strpbrk` over characters: the substring starting at the first character that appears in `chars`.
+/// `None` where PHP returns `false` — the module's optional convention (developer-ruled), not a fault.
+pub(crate) fn substring_from_any<'s>(s: &'s str, chars: &str) -> Option<&'s str> {
+    let set: HashSet<char> = chars.chars().collect();
+    s.find(|c| set.contains(&c)).map(|i| &s[i..])
 }
 
-/// PHP `strspn`: how many leading bytes are drawn only from `chars`.
+/// PHP `strspn` over characters: how many leading characters are drawn only from `chars`.
 pub(crate) fn count_leading_in(s: &str, chars: &str) -> i64 {
-    let set = chars.as_bytes();
-    s.as_bytes().iter().take_while(|b| set.contains(b)).count() as i64
+    let set: HashSet<char> = chars.chars().collect();
+    s.chars().take_while(|c| set.contains(c)).count() as i64
 }
 
 fn alnum_or_err(s: &str, who: &str) -> Result<Vec<u8>, String> {
@@ -146,16 +145,8 @@ pub(super) fn strspan_natives() -> Vec<NativeFn> {
             ret: Ty::Optional(Box::new(Ty::String)),
             pure: true,
             eval: NativeEval::Pure(n_substring_from_any),
-            // `strpbrk` returns `false`, not null, so the emission maps it — the same false->null
-            // bridge `base64Decode` and `hexDecode` next door already use.
             lift_from: &[],
-            php: |a| {
-                format!(
-                    "(($__pb = strpbrk({}, {})) === false ? null : $__pb)",
-                    parg(a, 0),
-                    parg(a, 1)
-                )
-            },
+            php: |a| format!("__phorj_char_span({}, {}, false)", parg(a, 0), parg(a, 1)),
         },
         NativeFn {
             module: "Core.String",
@@ -165,7 +156,7 @@ pub(super) fn strspan_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(n_count_leading_in),
             lift_from: &["strspn"],
-            php: |a| format!("strspn({}, {})", parg(a, 0), parg(a, 1)),
+            php: |a| format!("__phorj_char_span({}, {}, true)", parg(a, 0), parg(a, 1)),
         },
         NativeFn {
             module: "Core.String",
@@ -274,7 +265,7 @@ mod tests {
     #[test]
     fn set_membership_matches_php() {
         assert_eq!(
-            substring_from_any("This is a test", "st").as_deref(),
+            substring_from_any("This is a test", "st"),
             Some("s is a test")
         );
         assert_eq!(substring_from_any("abc", "xyz"), None);
@@ -286,5 +277,17 @@ mod tests {
         // An empty set matches nothing, and must not loop or panic.
         assert_eq!(count_leading_in("abc", ""), 0);
         assert_eq!(substring_from_any("abc", ""), None);
+    }
+
+    /// `é` is `C3 A9` and `©` is `C2 A9`: a set of bytes matched inside another character.
+    #[test]
+    fn a_set_holds_characters_not_bytes() {
+        assert_eq!(substring_from_any("a\u{a9}b", "\u{e9}"), None);
+        assert_eq!(
+            substring_from_any("a\u{a9}b\u{e9}c", "\u{e9}"),
+            Some("\u{e9}c")
+        );
+        assert_eq!(count_leading_in("\u{e9}\u{e9}a", "\u{e9}"), 2);
+        assert_eq!(count_leading_in("\u{a9}a", "\u{e9}\u{c2}"), 0);
     }
 }

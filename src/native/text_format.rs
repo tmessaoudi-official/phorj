@@ -4,7 +4,7 @@
 //! flag/width padder, and the per-conversion renderers (`%s`/`%d`/`%f`/`%e`/`%E`/`%g`/`%G`/
 //! radix). `text_natives()` (in `text.rs`) registers `text_format` as `Core.String.format`;
 //! the emitted PHP mirror `__phorj_format` lives in `transpile::program`.
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 /// One parsed `%…` directive: an optional positional arg index + flags + width + optional precision +
 /// conversion char. Shared shape for the Rust renderer here and the compile-time gate
@@ -22,6 +22,10 @@ pub(crate) struct FormatDirective {
 
 /// PHP's `sprintf` limit on a width or a precision: anything above it is a ValueError there.
 const FORMAT_NUMBER_MAX: usize = 2_147_483_647;
+
+/// The most digits a float conversion takes: PHP's `sprintf` prints no more than this, with a notice, so
+/// a larger precision is refused instead of cut (DEC-787).
+const FLOAT_PRECISION_MAX: usize = 53;
 
 /// Append one digit to a width or precision, refusing a value above PHP's limit instead of wrapping.
 fn bounded_digit(acc: usize, d: u32, what: &str) -> Result<usize, String> {
@@ -107,6 +111,13 @@ pub(crate) fn parse_format_directive(
     let conv = chars
         .next()
         .ok_or_else(|| "String.format: dangling `%` at the end of the format string".to_string())?;
+    if let (Some(p), 'f' | 'e' | 'E' | 'g' | 'G') = (precision, conv) {
+        if p > FLOAT_PRECISION_MAX {
+            return Err(format!(
+                "String.format: precision on `%{conv}` must be at most {FLOAT_PRECISION_MAX}, found {p}"
+            ));
+        }
+    }
     match conv {
         // Precision is supported on the float conversions `%f`/`%e`/`%E`/`%g`/`%G` (fraction/sig-figs) and
         // on `%s` (slice 4a — truncate to N chars). `%d` deliberately REJECTS it (developer-ruled: PHP
@@ -139,21 +150,20 @@ pub(crate) fn parse_format_directive(
 /// space-pad on the left. `sign` is the already-computed sign prefix (`""`/`"-"`/`"+"`); for `%s` it is
 /// empty. Widths are byte-based (PHP semantics); the pad chars are single-byte, so this stays
 /// byte-identical for multi-byte bodies too.
-fn pad_format(sign: &str, body: &str, d: &FormatDirective) -> String {
-    let cur = sign.len() + body.len();
-    if cur >= d.width {
-        return format!("{sign}{body}");
+fn pad_format(out: &mut String, sign: &str, body: &str, d: &FormatDirective) -> Result<(), String> {
+    let fill = d.width.saturating_sub(sign.len() + body.len());
+    // PHP pads a left-justified `0`-flagged directive on the right with `0`, except `%d`.
+    let zeros = d.zero && !(d.minus && d.conv == 'd');
+    let pad = alloc::repeated(if zeros { "0" } else { " " }, fill)?;
+    let parts = match (d.minus, d.zero) {
+        (true, _) => [sign, body, pad.as_str()],
+        (false, true) => [sign, pad.as_str(), body],
+        (false, false) => [pad.as_str(), sign, body],
+    };
+    for part in parts {
+        alloc::push_str(out, part)?;
     }
-    let fill = d.width - cur;
-    if d.minus {
-        // PHP pads a left-justified `0`-flagged directive on the right with `0`, except `%d`.
-        let pad = if d.zero && d.conv != 'd' { "0" } else { " " };
-        format!("{sign}{body}{}", pad.repeat(fill))
-    } else if d.zero {
-        format!("{sign}{}{body}", "0".repeat(fill))
-    } else {
-        format!("{}{sign}{body}", " ".repeat(fill))
-    }
+    Ok(())
 }
 
 /// Strip trailing zeros (and a now-trailing dot) from a `%g` FIXED-style body — but only when it has a
@@ -256,7 +266,7 @@ pub(crate) fn text_format(args: &[Value], _: &mut String) -> Result<Value, Strin
     let mut used = vec![false; items.len()];
     while let Some(c) = chars.next() {
         if c != '%' {
-            out.push(c);
+            alloc::push_str(&mut out, c.encode_utf8(&mut [0; 4]))?;
             continue;
         }
         if chars.peek() == Some(&'%') {
@@ -303,7 +313,7 @@ pub(crate) fn text_format(args: &[Value], _: &mut String) -> Result<Value, Strin
                     }
                     _ => &body,
                 };
-                out.push_str(&pad_format("", body, &d));
+                pad_format(&mut out, "", body, &d)?;
             }
             'd' => {
                 let n = match v {
@@ -322,7 +332,7 @@ pub(crate) fn text_format(args: &[Value], _: &mut String) -> Result<Value, Strin
                 } else {
                     ""
                 };
-                out.push_str(&pad_format(sign, &n.unsigned_abs().to_string(), &d));
+                pad_format(&mut out, sign, &n.unsigned_abs().to_string(), &d)?;
             }
             'f' => {
                 let f = match v {
@@ -347,7 +357,7 @@ pub(crate) fn text_format(args: &[Value], _: &mut String) -> Result<Value, Strin
                     ""
                 };
                 let mag = format!("{:.*}", d.precision.unwrap_or(6), f.abs());
-                out.push_str(&pad_format(sign, &mag, &d));
+                pad_format(&mut out, sign, &mag, &d)?;
             }
             // Scientific notation (slice 3b): `%e`/`%E`. PHP renders `[sign]D.DDDDDD e[+-]EXP` — a single
             // lead digit, `precision` fraction digits (default 6), and an exponent that is ALWAYS signed
@@ -390,7 +400,7 @@ pub(crate) fn text_format(args: &[Value], _: &mut String) -> Result<Value, Strin
                     }
                     None => raw,
                 };
-                out.push_str(&pad_format(sign, &body, &d));
+                pad_format(&mut out, sign, &body, &d)?;
             }
             // Shortest-repr (slice 3c): `%g`/`%G` — C-printf `%g`, precision = significant digits
             // (default 6). Unlike `%e`/`%f`, `%g` signs by the IEEE sign bit, so `-0.0` renders "-0"
@@ -415,7 +425,7 @@ pub(crate) fn text_format(args: &[Value], _: &mut String) -> Result<Value, Strin
                     ""
                 };
                 let body = format_g_body(f.abs(), d.precision.unwrap_or(6), d.conv == 'G');
-                out.push_str(&pad_format(sign, &body, &d));
+                pad_format(&mut out, sign, &body, &d)?;
             }
             // Integer-radix conversions (slice 3a): hex `%x`/`%X`, octal `%o`, binary `%b`. UNSIGNED —
             // a negative int renders as its 64-bit two's-complement bit pattern, matching PHP `sprintf`
@@ -440,7 +450,7 @@ pub(crate) fn text_format(args: &[Value], _: &mut String) -> Result<Value, Strin
                     'b' => format!("{u:b}"),
                     _ => unreachable!("outer match restricts to x/X/o/b"),
                 };
-                out.push_str(&pad_format("", &body, &d));
+                pad_format(&mut out, "", &body, &d)?;
             }
             _ => unreachable!("parse_format_directive only returns s/d/f/e/E/g/G/x/X/o/b"),
         }

@@ -4,7 +4,10 @@ use crate::diagnostic::{Diagnostic, Stage};
 use crate::token::Span;
 use std::collections::HashSet;
 
+mod concurrency;
 mod expr;
+
+pub(crate) use concurrency::{concurrency_refusal, concurrency_use};
 
 /// Import-redesign S2 stage C — reject a **bare** injected Core member type used without a
 /// member-import. Runs on the RAW user program at the top of [`crate::cli::check_and_expand_reified`],
@@ -21,87 +24,19 @@ mod expr;
 /// without the module's import it is simply the user's type, and with it the declaration is refused
 /// later as `E-DUP-TYPE` (DEC-686, `cli::injected_clash`), which is the more useful message.
 pub fn enforce_injected_discipline(prog: &Program) -> Vec<Diagnostic> {
-    let mut ctx = Ctx {
-        imported: HashSet::new(),
-        user_types: HashSet::new(),
-        tparams: std::cell::RefCell::new(Vec::new()),
-    };
-    for it in &prog.items {
-        match it {
-            // Member-import `import Core.<Module…>.<Type>;` binds the leaf bare. `>= 3` covers deeper
-            // modules too (e.g. `import Core.Runtime.Integer.UncheckedOverflow;` → binds
-            // `UncheckedOverflow`); registering a module-import leaf (`Core.Runtime.Integer` → `Integer`)
-            // is harmless (nothing bare-checks a module name against `module_of`).
-            Item::Import { path, .. } if path.len() >= 3 && path[0] == "Core" => {
-                if let Some(leaf) = path.last() {
-                    ctx.imported.insert(leaf.clone());
-                }
-            }
-            Item::Class(c) => drop(ctx.user_types.insert(c.name.clone())),
-            Item::Enum(e) => drop(ctx.user_types.insert(e.name.clone())),
-            Item::Interface(i) => drop(ctx.user_types.insert(i.name.clone())),
-            Item::Trait(t) => drop(ctx.user_types.insert(t.name.clone())),
-            Item::TypeAlias { name, .. } => drop(ctx.user_types.insert(name.clone())),
-            _ => {}
-        }
-    }
-
     let mut errs = Vec::new();
-    for it in &prog.items {
-        match it {
-            Item::Function(f) => ctx.walk_fn(f, &mut errs),
-            Item::Class(c) => {
-                // Class-level `#[…]` attributes (DEC-194 2a/2b) obey the same nothing-in-the-wind rule
-                // as a function's: a bare injected attribute (e.g. `#[Attribute]`) must be imported.
-                for attr in &c.attrs {
-                    if attr.span.start == 0 && attr.span.len == 0 && attr.span.line == 0 {
-                        continue;
-                    }
-                    ctx.check_name(&attr.name, attr.span, &mut errs);
-                    for a in &attr.args {
-                        ctx.walk_expr(a, &mut errs);
-                    }
-                }
-                ctx.with_tparams(&c.type_params, || {
-                    ctx.walk_bounds(&c.type_param_bounds, c.span, &mut errs);
-                    for n in c.extends.iter().chain(&c.implements) {
-                        ctx.check_name(n, c.span, &mut errs);
-                    }
-                    for t in c.implements_args.iter().flatten() {
-                        ctx.walk_type(t, &mut errs);
-                    }
-                    for m in &c.members {
-                        ctx.walk_member(m, &mut errs);
-                    }
-                });
-            }
-            Item::Interface(i) => ctx.with_tparams(&i.type_params, || {
-                for n in &i.extends {
-                    ctx.check_name(n, i.span, &mut errs);
-                }
-                for m in &i.methods {
-                    ctx.walk_fn(m, &mut errs);
-                }
-            }),
-            Item::Trait(t) => {
-                for m in &t.members {
-                    ctx.walk_member(m, &mut errs);
-                }
-            }
-            Item::Enum(e) => ctx.with_tparams(&e.type_params, || {
-                ctx.walk_bounds(&e.type_param_bounds, e.span, &mut errs);
-                for v in &e.variants {
-                    for p in &v.fields {
-                        ctx.walk_type(&p.ty, &mut errs);
-                    }
-                }
-            }),
-            Item::TypeAlias { ty, .. } => ctx.walk_type(ty, &mut errs),
-            Item::Test { body, .. } => ctx.walk_block(body, &mut errs),
-            Item::Import { .. } => {}
-        }
-    }
+    Ctx::over(prog, Rule::InjectedImport).walk_items(prog, &mut errs);
     errs
+}
+
+/// What the walk looks for. Both rules ask which type names a program writes, so they share the one
+/// total walk.
+#[derive(Clone, Copy, PartialEq)]
+enum Rule {
+    /// A bare injected type with no import (`E-INJECTED-TYPE-BARE`).
+    InjectedImport,
+    /// A use of green threads (`concurrency.rs`).
+    Concurrency,
 }
 
 /// The injected member type → owning module qualifier. UA-L2 (registry-unification): the mapping is
@@ -121,9 +56,102 @@ struct Ctx {
     /// The generic type parameters in scope (class, interface, enum, function): a parameter named
     /// like an injected type (`function g<Response>()`) is the parameter, not the injected type.
     tparams: std::cell::RefCell<Vec<String>>,
+    rule: Rule,
 }
 
 impl Ctx {
+    /// The names `prog` imports and declares, for a walk under `rule`.
+    fn over(prog: &Program, rule: Rule) -> Ctx {
+        let mut ctx = Ctx {
+            imported: HashSet::new(),
+            user_types: HashSet::new(),
+            tparams: std::cell::RefCell::new(Vec::new()),
+            rule,
+        };
+        for it in &prog.items {
+            match it {
+                // Member-import `import Core.<Module…>.<Type>;` binds the leaf bare. `>= 3` covers deeper
+                // modules too (e.g. `import Core.Runtime.Integer.UncheckedOverflow;` → binds
+                // `UncheckedOverflow`); registering a module-import leaf (`Core.Runtime.Integer` → `Integer`)
+                // is harmless (nothing bare-checks a module name against `module_of`).
+                Item::Import { path, .. } if path.len() >= 3 && path[0] == "Core" => {
+                    if let Some(leaf) = path.last() {
+                        ctx.imported.insert(leaf.clone());
+                    }
+                }
+                Item::Class(c) => drop(ctx.user_types.insert(c.name.clone())),
+                Item::Enum(e) => drop(ctx.user_types.insert(e.name.clone())),
+                Item::Interface(i) => drop(ctx.user_types.insert(i.name.clone())),
+                Item::Trait(t) => drop(ctx.user_types.insert(t.name.clone())),
+                Item::TypeAlias { name, .. } => drop(ctx.user_types.insert(name.clone())),
+                _ => {}
+            }
+        }
+        ctx
+    }
+
+    fn walk_items(&self, prog: &Program, errs: &mut Vec<Diagnostic>) {
+        for it in &prog.items {
+            match it {
+                Item::Function(f) => self.walk_fn(f, errs),
+                Item::Class(c) => {
+                    // Class-level `#[…]` attributes (DEC-194 2a/2b) obey the same nothing-in-the-wind rule
+                    // as a function's: a bare injected attribute (e.g. `#[Attribute]`) must be imported.
+                    for attr in &c.attrs {
+                        if attr.span.start == 0 && attr.span.len == 0 && attr.span.line == 0 {
+                            continue;
+                        }
+                        self.check_name(&attr.name, attr.span, errs);
+                        for a in &attr.args {
+                            self.walk_expr(a, errs);
+                        }
+                    }
+                    self.with_tparams(&c.type_params, || {
+                        self.walk_bounds(&c.type_param_bounds, c.span, errs);
+                        for n in c.extends.iter().chain(&c.implements) {
+                            self.check_name(n, c.span, errs);
+                        }
+                        for t in c.implements_args.iter().flatten() {
+                            self.walk_type(t, errs);
+                        }
+                        for m in &c.members {
+                            self.walk_member(m, errs);
+                        }
+                    });
+                }
+                Item::Interface(i) => self.with_tparams(&i.type_params, || {
+                    for n in &i.extends {
+                        self.check_name(n, i.span, errs);
+                    }
+                    for m in &i.methods {
+                        self.walk_fn(m, errs);
+                    }
+                }),
+                Item::Trait(t) => {
+                    for m in &t.members {
+                        self.walk_member(m, errs);
+                    }
+                }
+                Item::Enum(e) => self.with_tparams(&e.type_params, || {
+                    self.walk_bounds(&e.type_param_bounds, e.span, errs);
+                    for v in &e.variants {
+                        for p in &v.fields {
+                            self.walk_type(&p.ty, errs);
+                        }
+                    }
+                }),
+                Item::TypeAlias { ty, .. } => self.walk_type(ty, errs),
+                // A `test` block is never transpiled.
+                Item::Test { body, .. } => {
+                    if self.rule != Rule::Concurrency {
+                        self.walk_block(body, errs);
+                    }
+                }
+                Item::Import { .. } => {}
+            }
+        }
+    }
+
     /// Flag a bare injected member type name (span points at the use site) unless it is member-imported
     /// or shadowed by a user declaration. Dotted (qualified) names are always fine.
     fn check_name(&self, name: &str, span: Span, errs: &mut Vec<Diagnostic>) {
@@ -137,6 +165,10 @@ impl Ctx {
     /// parameter in scope does not make it legal, because construction never names a parameter.
     pub(super) fn check_class_name(&self, name: &str, span: Span, errs: &mut Vec<Diagnostic>) {
         if name.contains('.') || self.user_types.contains(name) || self.imported.contains(name) {
+            return;
+        }
+        if self.rule == Rule::Concurrency {
+            concurrency::check_name(name, span, errs);
             return;
         }
         if let Some(module) = module_of(name) {

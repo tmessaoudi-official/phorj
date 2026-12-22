@@ -278,7 +278,7 @@ the single-sourced `NativeFn` registry (signature + `eval` + `php` in one entry;
 | E-5 | Architecture | Pluggable traits *where earned* | Tempered in practice: only 4 traits in ~75K LOC, each earning its keep (audit-attested no premature abstraction) |
 | E-6 | Testing | One Phorj test surface; PHPUnit-bridge then native | `phg test` shipped (M-Test) |
 | E-7 | First connector | HTTP server + Postgres | HTTP server shipped (M6 `phg serve`); DB = W3-1 SQL DBAL (designed, dep amendment approved) |
-| E-8 | Concurrency | **Uncolored Go-style `spawn`+channels**, pluggable scheduler, **no async/await coloring** (irreversible — deliberately avoided) | Shipped as cooperative single-threaded green threads (`corosensei`); PHP leg excluded under the LADDER rule via **`E-CONCURRENCY-NO-PHP`** (note: some docs cite a nonexistent `E-TRANSPILE-CONCURRENCY` — the real code is `E-CONCURRENCY-NO-PHP`) |
+| E-8 | Concurrency | **Uncolored Go-style `spawn`+channels**, pluggable scheduler, **no async/await coloring** (irreversible — deliberately avoided) | Shipped as cooperative single-threaded green threads (`corosensei`). `spawn` takes any call that returns a value (function, method, closure value, native, `parent` call): receiver and arguments are evaluated at the `spawn`, left to right, and the call runs later. PHP leg excluded under the LADDER rule via **`E-CONCURRENCY-NO-PHP`**, for any use of `spawn`, `Task` or `Channel` (note: some docs cite a nonexistent `E-TRANSPILE-CONCURRENCY` — the real code is `E-CONCURRENCY-NO-PHP`) |
 
 The founding milestone/ROI table (M2→M8) is retired — numbering drifted (two competing M7/M8
 meanings across docs) and the live plan is `docs/plans/MASTER-PLAN.md` waves 0–6. The founding CLI
@@ -345,6 +345,19 @@ reactive streams).
 **`Core.Environment`** (absorbed `Process.get/all` as `Environment.get/all` — a dedicated flat
 module, NOT a `Process.environment.*` object path, rejected D-L9). Kept: `Math File Bytes Html List
 Map Set Json Time Http Regex Path Process Random Encoding Hash Url Csv Decimal Test`.
+
+**`Core.Process` failures (DEC-758, DEC-767).** `Process.runWith(program, arguments, options)` throws a
+`ProcessError` when the call does not run to its end: `ProcessTimeoutError` past `timeout`,
+`ProcessOutputLimitError` past `maxOutput`, both holding the `stdout` and `stderr` captured until then, and the
+plain `ProcessError` when the program cannot be started. A non-zero exit is a result, never an error.
+`Process.run(program, arguments)` takes no options, so it faults in these cases.
+`ProcessOptions.stdin` (`bytes?`, DEC-759) is what the child reads on its standard input, then end-of-file; `null`,
+the default, is an empty input, and a child that stops reading early is not an error.
+
+**File permission bits (DEC-763).** `FileSystem.setMode(path, mode)` sets them; `createDir`, `createNew` and
+`createNewBytes` take a trailing `int? mode = null`, the exact bits the entry is created with, whatever the umask.
+`createDir` gives them to every folder it creates and refuses an existing folder that is open wider. On Windows only
+the read-only flag exists: `setMode` sets it from the owner's write bit, a mode at creation changes nothing.
 
 **Native functions** (per module): Output `println`→`printLine`; String `upper`/`lower`→
 `upperCase`/`lowerCase`; Html `el`→`element`, `voidEl`→`voidElement`, `attr`→`attribute`,
@@ -1545,9 +1558,18 @@ user-declared functions and constructors); order the most-likely-omitted argumen
 The single most important stdlib decision:
 
 - **Return `T?` when absence is an ordinary, expected outcome** the caller routinely handles:
-  `List.first(xs) -> T?`, `Map.get(m,k) -> V?`, `String.parseInt(s) -> int?`, `Json.parse(s)`,
+  `List.first(xs) -> T?`, `Map.get(m,k) -> V?`, `String.parseInt(s) -> int?`,
   `File.read(p)`. The default for any parse/lookup/IO that can fail on normal input; composes with
   `??`/`?.`/if-let/`match`.
+- **Return `Result<T, E>` when `null` would hide the reason, or is itself a value**: `Json.parse(s)`,
+  `Json.parseLines(s)` and a request's `body.json()` give `Result<…, JsonError>` (DEC-503); the error
+  carries the byte `offset`, the `reason` and a `message` with both.
+  `Json.decode<T>(s)` gives `Result<T, JsonError>` too (DEC-760, DEC-769): the reader of `T`, and the writer
+  behind `Json.encode(value): string`, are generated at compile time from the constructor's public parameters,
+  whose names are the keys. Lenient on shape, strict on type: an unknown key is ignored, an absent one takes the
+  default, else `null` when nullable, else it is an error; a wrong type is an error naming its place
+  (`owner.id: expected int, found string`, `offset` null). A type with no settled JSON form (`decimal`, `bytes`, a
+  library type, a union, a generic class, an enum with values or payloads) is `E-JSON-TYPE` at check time.
 - **Fault when the precondition is a programmer error**: index OOB, `m[k]` on a required key,
   division by zero, overflow, a negative scale. A fault aborts with a stack trace — a *bug*, not a
   condition.
@@ -1740,16 +1762,16 @@ Anything outside the admitted domains requires revisiting this policy itself, no
 |---|---|---|---|---|
 | `argon2` (RustCrypto) 0.6.x | Argon2id password hashing | `Core.Cryptography` | `cryptography` | OWASP #1 KDF; audited; emits standard PHC strings → interoperates with PHP `password_verify` |
 | `regex` (BurntSushi) 1.x | ReDoS-safe regex | `Core.Regex` (`Regex.compile`) | `regex` | RE2-style finite automaton, guaranteed linear-time, exhaustively fuzzed; its restricted feature set (no backref/lookaround) is exactly the regular subset PHP `preg_*` matches identically, so the byte-identity spine holds; PCRE-only syntax is rejected at CHECK time for a literal pattern (`E-REGEX-UNSUPPORTED`) and at run time for a dynamic one, on every leg; syntax the crate and PCRE read differently (class-set operators, POSIX classes, `\v`, …) is rejected on BOTH constructors. ReDoS-immunity is a native-leg property — the PHP leg inherits PCRE, and a catastrophic regular pattern is a loud, named PHP-leg fault (KNOWN_ISSUES §Core.Regex) |
-| `fancy-regex` 0.20 | opt-in backtracking regex (DEC-461, 2026-09-02; 0.11 → 0.19 on 2026-09-13; 0.19 → 0.20.2 on 2026-11-19, a crash and two PHP divergences fixed) | `Core.Regex` (`Regex.compileBacktracking`) | `regex` | PCRE-class syntax (look-around, back-references, atomic groups, possessive quantifiers) on a backtracking VM that delegates the regular subset to `regex`; a STEP BUDGET (`backtrack_limit`, 1 000 000 — PHP's default `pcre.backtrack_limit`) raises a typed fault instead of hanging for the patterns the backtracking VM runs (those using PCRE-class syntax), and the PHP twin maps `PREG_BACKTRACK_LIMIT_ERROR` to the same fault; a regular-subset pattern is delegated to `regex` (linear natively) and its PCRE limit hit is a separate, named PHP-leg fault |
+| `fancy-regex` 0.22 | opt-in backtracking regex (DEC-461, 2026-09-02; 0.11 → 0.19 on 2026-09-13; 0.19 → 0.20.2 on 2026-11-19, a crash and two PHP divergences fixed; 0.20.2 → 0.22.0 on 2026-12-22, more PHP divergences fixed) | `Core.Regex` (`Regex.compileBacktracking`) | `regex` | PCRE-class syntax (look-around, back-references, atomic groups, possessive quantifiers) on a backtracking VM that delegates the regular subset to `regex`; a STEP BUDGET (`backtrack_limit`, 1 000 000 — PHP's default `pcre.backtrack_limit`) raises a typed fault instead of hanging for the patterns the backtracking VM runs (those using PCRE-class syntax), and the PHP twin maps `PREG_BACKTRACK_LIMIT_ERROR` to the same fault; a regular-subset pattern is delegated to `regex` (linear natively) and its PCRE limit hit is a separate, named PHP-leg fault |
 | `ctrlc` 3.x | OS signals (SIGINT/SIGTERM) | `phg serve` graceful shutdown | `signals` | Confines the unavoidable `unsafe`; serve is outside the byte-identity spine (quarantined), so this never touches `interpreter ≡ VM ≡ PHP` |
 | `corosensei` 0.3.x | Stackful coroutines | `spawn`/channels (green threads) | `green` (non-wasm) | Miri-tested, by the hashbrown/parking_lot author; wasm32 has no native stack to switch (verified) — on wasm the interpreter delegates to the VM's frame-swap; green threads are quarantined from the PHP oracle |
 | `cranelift-*` (Bytecode Alliance) | Native codegen (JIT) | `phg run`/`serve`/`build` hot paths | `jit` (non-wasm) | The G-8 lever — native codegen beats php+JIT (a spike showed ~3× even with boxed `Value`); `std` has no codegen and hand-emitting machine code is the unsafe-est hand-rolling. phorj's FIRST **first-party** `unsafe`, confined to the `src/jit/` island (crate root `forbid`→`deny`; CI-enforced). **In tree since codegen slice 1** (2026-07-06, `jit` feature; pure-int leaf codegen — since WIRED: `jit` is a DEFAULT feature of `phg run` as of 2026-07-09, opt out `--no-jit`) |
-| `unicode-segmentation` 1.x | UAX #29 grapheme clusters (DEC-256, admitted 2026-07-17) | `Core.Text` graphemes | `unicode` | Pure data tables, zero transitive deps, unicode-rs org; graphemes only — everything else Unicode is std |
-| `rusqlite` 0.43.x | Embedded SQL — SQLite (8th domain, admitted 2026-07-03; DEC-208; 0.40 → 0.43 on 2026-11-19 for RUSTSEC-2026-0459; empty or comment-only SQL is a `DatabaseError` reading "SQL is empty or comment only") | `Core.Database` | `database` | `bundled` compiles vendored SQLite C source (no system libsqlite3); its `unsafe` is the C-FFI boundary internal to the crate; spine-quarantined (`pure:false`) |
+| `unicode-segmentation` 1.14.x | UAX #29 grapheme clusters, Unicode 18 (DEC-256, admitted 2026-07-17) | `Core.Text` graphemes | `unicode` | Pure data tables, zero transitive deps, unicode-rs org; graphemes only — everything else Unicode is std |
+| `rusqlite` 0.44.x | Embedded SQL — SQLite (8th domain, admitted 2026-07-03; DEC-208; 0.40 → 0.43 on 2026-11-19 for RUSTSEC-2026-0459, 0.43 → 0.44 on 2026-12-22; empty or comment-only SQL is a `DatabaseError` reading "SQL is empty or comment only") | `Core.Database` | `database` | `bundled` compiles vendored SQLite C source (no system libsqlite3); its `unsafe` is the C-FFI boundary internal to the crate; spine-quarantined (`pure:false`) |
 | `postgres` 0.19.x (sync) | SQL driver — Postgres (DEC-208 slice I) | `Core.Database` `DriverConn` seam | `database-postgres` (non-default) | Native wire protocol, no libpq; async/tokio is its INTERNAL blocking-wrapper detail — the phorj-facing API stays sync |
 | `mysql` 28.x (sync, `minimal-rust`) | SQL driver — MySQL/MariaDB (DEC-229, 10th-domain completion) | `Core.Database` `DriverConn` seam | `database-mysql` (non-default) | Pure-Rust wire protocol, no TLS/compression extras — the smallest surface; same seam as postgres |
 | `lettre` 0.11.x | Native mailer (11th domain, DEC-223) | `Core.Mail` | `mail` (non-default) | RFC-correct MIME/multipart, blocking SmtpTransport (no tokio at the API), rustls TLS, DKIM; native-only (`E-TRANSPILE-MAIL`) |
-| `rustls` 0.23.x | TLS (6th domain, admitted 2026-07-03) | `Core.HttpClient` https (outbound) **and `phg serve` inbound TLS — BUILT in S3.5, DEC-331 D7** | `http-client` (default since DEC-745, 2026-12-13) **and `http-server-tls`** (non-default) | Memory-safe TLS; admitted to gate the HTTP client, and the SAME crate at the SAME feature set now terminates inbound TLS. **S3.5 added NO crate and NO rustls feature**: 0.23 has no client/server split, so `ServerConfig`/`ServerConnection`/`StreamOwned` were already compiled in. PEM decoding is hand-rolled in `src/serve/pem.rs` rather than admitting a 15th crate for it. Native-only, spine-quarantined |
+| `rustls` 0.23.x | TLS (6th domain, admitted 2026-07-03) | `Core.HttpClient` https (outbound) **and `phg serve` inbound TLS — BUILT in S3.5, DEC-331 D7** | `http-client` (default since DEC-745, 2026-12-13) **and `http-server-tls`** (non-default) | Memory-safe TLS; admitted to gate the HTTP client, and the SAME crate at the SAME feature set now terminates inbound TLS. **S3.5 added NO crate and NO rustls feature**: 0.23 has no client/server split, so `ServerConfig`/`ServerConnection`/`StreamOwned` were already compiled in. PEM decoding is hand-rolled in `src/serve/pem.rs` rather than admitting a 15th crate for it. Native-only, spine-quarantined. Crypto backend: `ring`, named only in `src/tls_provider.rs`; rustls deprecates it since 0.23.48 because it has no post-quantum key exchange, and replacing it (`aws-lc-rs`, `rustls-graviola`) is an open dependency question |
 | `webpki-roots` 1.x | Mozilla trust anchors | `Core.HttpClient` cert validation | `http-client` (default since DEC-745) | No OS cert-store dependency — deterministic trust anchors alongside rustls |
 | `html5ever` 0.40 | HTML5 parsing (DEC-469, ruled 2026-09-02; admitted with G8, 2026-12-13) | `HtmlDocument` (parse, visible text) | `html` | The WHATWG tree-construction algorithm (error recovery, foster parenting, the adoption agency, implied tags), the one browsers and PHP's `Dom\HTMLDocument` (lexbor) run; Servo project, MIT/Apache-2.0, its own tree too (12 lock entries: `markup5ever`, `web_atoms`, `tendril`, `string_cache`, `phf`/`phf_shared` 0.14, `new_debug_unreachable`, `precomputed-hash`, and the build-time `phf_codegen`/`phf_generator`/`string_cache_codegen`). Phorj supplies its own `TreeSink` (`src/ext/html/`), never the test-only `markup5ever_rcdom` |
 
@@ -2451,7 +2473,7 @@ Source: `2026-07-23-rich-request.md`.
 | `cookies` | `ParamBag` | split on the FIRST `=` |
 | `form` | `ParamBag` | urlencoded + multipart fields |
 | `files` | `FileBag` | `get(k): UploadedFile?`, `getAll(k)` |
-| `body` | `RequestBody` | `.bytes()`, `.text()`, `.json(): Json?` (memoized) |
+| `body` | `RequestBody` | `.bytes()`, `.text()`, `.json(): Result<Json, JsonError>` (memoized) |
 | `attributes` | `AttrBag` | `string → string`; the ONE mutable bag — middleware scratch **and** route params (PSR-7 convention) |
 | `localPort` | `int` | the port the request arrived on (DEC-655): under `phg serve` the listener's port, which with `ServeConfig(port: 0)` is the one the OS picked; `0` for a request built off any socket (`Request.fake`, `Request.parse` outside `serve`); inside a served handler `fake`, `parse` and the withers report the serving thread's port. PHP: `$_SERVER['SERVER_PORT']` under a web SAPI, `0` under the CLI (whose `$_SERVER` copies the environment). Whether off-socket stays `0` and whether a wither sets it: PENDING DEC-690 |
 
@@ -2540,13 +2562,18 @@ fully-qualified `Core.Runtime.EntryKind.Cli` is self-gating. It is a compile-tim
 
 ### The rulings
 
-- **D1 — roles and config.** Active kinds `Cli` and `Web`; `Desktop`/`Mobile`/`Worker`/`Embedded` are
+- **D1 — roles and config.** Active kinds `Cli` and `Web` (and `WebStart`, below); `Desktop`/`Mobile`/`Worker`/`Embedded` are
   RESERVED — recognized and parsed, refused with `E-ENTRY-KIND-RESERVED`. Config arrives as **typed
   entry parameters** (DEC-318 injection): the parameter TYPE is the config declaration, so nothing is
   named twice. `#[Entry]` and `#[Config]` work on class static methods too. Precedence, highest
   first: **CLI flag > env var > `#[Config]` provider > `phorj.json` static block > attribute inline
   default.** Injection happens in DECLARATION order, and every unresolved parameter gets its own
   `E-CONFIG-MISSING`.
+- **The run-once start (DEC-761).** `#[Entry(kind: EntryKind.WebStart)] function start(): T` is run once by
+  `phg serve`, before the `Web` entry, which every worker runs. A program with one declares its `Web` entry
+  with a parameter of type `T`, and each worker receives a copy of the value. `T` is plain data: `string`,
+  `int`, `bool`, `bytes`, `List` and `Map` of them; anything else, a parameter that is not `#[Config]`, a class
+  method, or a missing `Web` entry is `E-ENTRY-SIG`. A fault in it stops the server before it listens.
 - **D4 — `Http.ServeConfig`**, the runtime's contract as ordinary stdlib source. **Every field is
   NULLABLE and defaults to `null`, which means UNSET** (amended by DEC-475, 2026-09-05): `host?`,
   `port?`, `workers?`, `timeout?`, `cert?`, `key?`, `serverName?`, `maxBodySize?`, `tlsMinVersion?`,
@@ -2675,14 +2702,16 @@ The builder guard left a hole. The public constructor `new Response(status, body
 before the first `:`). The builder guard stays, so its fault still names the `withHeader` call. The
 rejection above is therefore about choosing serialize-ONLY, and it still stands.
 
-What neither guard covers (panel 2026-10-08, recorded in KNOWN_ISSUES and ruled 2026-12-21 as DEC-568 (a), not built yet):
-- a raw line that STARTS with a space or tab, which an obsolete-line-folding parser reads as a
-  continuation of the previous header;
-- a raw line with no `:`;
-- a handler-supplied `Content-Length` or `Transfer-Encoding` line, which `serialize()` emits after
-  its own `Content-Length` (`src/cli/http_prelude.rs`, the `head` line).
+**Widened 2026-12-22 (DEC-568 (a)): three shapes that need no CR/LF.** `serialize()` also faults on
+- a line that STARTS with a space or tab, which an obsolete-line-folding parser reads as a continuation of
+  the previous header;
+- a line with no `:`;
+- a `Content-Length` or `Transfer-Encoding` line (any case, blanks before the `:` ignored): `serialize()`
+  writes its own `Content-Length`, and a second word on where the body ends lets a proxy and a client split
+  the same bytes differently.
 
-None of these needs CR/LF, and widening the rejected set is a language/API decision.
+`withHeader` faults on the first and the third at the call, and `HeaderSafety.isValidName` is false for such
+a name. A `Cookie` name is not a header name: `Content-Length` stays a legal one.
 
 ### Two ruled extras
 

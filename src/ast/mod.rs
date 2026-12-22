@@ -20,6 +20,7 @@ mod named_order;
 #[macro_use]
 mod leaves;
 mod lower_using;
+mod spawn_call;
 mod static_owners;
 mod subexprs;
 mod walk;
@@ -37,6 +38,7 @@ pub use lower_using::*;
 pub(crate) use member_names::*;
 pub use member_origins::*;
 pub use named_order::*;
+pub use spawn_call::*;
 pub use static_owners::*;
 pub use subexprs::*;
 pub use walk::*;

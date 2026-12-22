@@ -66,20 +66,17 @@ pub(super) fn norm_host_getter(h: &str) -> String {
     lowercase_plain(&pct_normalize(h))
 }
 
+/// An IPv6 literal as eight 4-digit hextets (an IPv4 tail becomes hex); `None` for any other host.
+fn expand_ipv6(h: &str) -> Option<String> {
+    let groups = parse_ipv6(h.strip_prefix('[')?.strip_suffix(']')?)?;
+    let segs: Vec<String> = groups.iter().map(|g| format!("{g:04x}")).collect();
+    Some(format!("[{}]", segs.join(":")))
+}
+
 /// Normalized host for RECOMPOSITION (`toString`): like the getter, except an IPv6 literal is
 /// EXPANDED to eight 4-digit hextets (twin quirk — an IPv4-mixed tail becomes pure hex).
-pub(super) fn norm_host_tostring(h: &str) -> String {
-    if let Some(inner) = h.strip_prefix('[') {
-        if let Some(inner) = inner.strip_suffix(']') {
-            if let Some(groups) = parse_ipv6(inner) {
-                let segs: Vec<String> = groups.iter().map(|g| format!("{g:04x}")).collect();
-                return format!("[{}]", segs.join(":"));
-            }
-            // IPvFuture: lowercased as written.
-            return h.to_ascii_lowercase();
-        }
-    }
-    norm_host_getter(h)
+fn norm_host_tostring(h: &str) -> String {
+    expand_ipv6(h).unwrap_or_else(|| norm_host_getter(h))
 }
 
 /// Normalized port: leading zeros stripped (`0080`→`80`), a lone `0` and the empty port kept.
@@ -95,58 +92,58 @@ pub(super) fn norm_port(p: &str) -> String {
     }
 }
 
-/// Remove dot segments — twin-faithful (the whole PATH corpus in the probe record reproduces):
-/// - a non-trailing `.` segment is removed; a TRAILING `.` (or a trailing matched `..`) becomes a
-///   trailing empty segment (the `/` it leaves behind — `a/.` → `a/`, `/a/..` → `/`);
-/// - a matched `..` pops the previous segment (empty segments pop too, and survive as segments:
-///   `a//b/../c` → `a//c`);
-/// - an UNMATCHED `..` is kept verbatim on a scheme-less relative path (`keep_unmatched`:
-///   `../g/./h` → `../g/h`, `a/../..` → `..`), and dropped otherwise (`mailto:../b` → `b`,
-///   `/a/../../b` → `/b`);
-/// - the exact path `./` is preserved verbatim (uriparser quirk — `s:./` keeps `./` while `./a`
-///   drops the dot; probed).
-pub(super) fn remove_dot_segments(path: &str, keep_unmatched: bool) -> String {
-    if path == "./" {
-        return "./".to_string();
-    }
-    let rooted = path.starts_with('/');
-    let body = if rooted { &path[1..] } else { path };
-    if body.is_empty() {
-        return path.to_string();
-    }
+/// Remove dot segments as uriparser (the twin's parser) does:
+/// - a `.` goes; a trailing one, or a trailing matched `..`, leaves the `/` in front of it (`a/.` → `a/`);
+/// - a matched `..` pops the previous segment (empty segments pop too: `a//b/../c` → `a//c`);
+/// - an unmatched `..` is kept in a `relative` path (`../g/./h` → `../g/h`), else dropped;
+/// - a leading `.` is kept when the path would read as something else without it: before an empty
+///   segment with no host (`/.//a`), or before a segment with a `:` in a `relative` path (`./a:b`).
+fn remove_dot_segments(path: &str, relative: bool, has_host: bool) -> String {
+    let (root, body) = match path.strip_prefix('/') {
+        Some(body) => ("/", body),
+        None => ("", path),
+    };
+    format!(
+        "{root}{}",
+        fold_segments(body, relative, has_host).join("/")
+    )
+}
+
+/// The segments [`remove_dot_segments`] leaves of a path without its root.
+fn fold_segments(body: &str, relative: bool, has_host: bool) -> Vec<&str> {
     let segs: Vec<&str> = body.split('/').collect();
     let mut out: Vec<&str> = Vec::new();
-    let mut kept_dotdots = 0usize; // leading `..` kept verbatim (relative refs only)
-    let last_idx = segs.len() - 1;
     for (i, seg) in segs.iter().enumerate() {
-        let trailing = i == last_idx;
+        let next = segs.get(i + 1);
         match *seg {
             "." => {
-                if trailing {
+                let needed = out.is_empty()
+                    && next.is_some_and(|n| {
+                        (n.is_empty() && !has_host) || (relative && n.contains(':'))
+                    });
+                if needed {
+                    out.push(".");
+                } else if next.is_none() && (has_host || !out.is_empty()) {
                     out.push(""); // the slash `.` leaves behind
                 }
             }
             ".." => {
-                if out.len() > kept_dotdots {
-                    out.pop();
-                    if trailing {
-                        out.push(""); // the slash a matched trailing `..` leaves behind
-                    }
-                } else if !rooted && keep_unmatched {
+                if relative && out.last().is_none_or(|prev| *prev == "..") {
                     out.push("..");
-                    kept_dotdots += 1;
+                } else if out.pop().is_some() && next.is_none() {
+                    out.push(""); // the slash a matched trailing `..` leaves behind
                 }
-                // else: unmatched on a rooted or scheme-ful path — dropped (RFC behavior)
             }
             s => out.push(s),
         }
     }
-    let joined = out.join("/");
-    if rooted {
-        format!("/{joined}")
-    } else {
-        joined
-    }
+    out
+}
+
+/// Whether the twin normalizes this path as a relative one: no scheme, and no root of its own. The `/`
+/// after a host is the authority's end there, so `//h/../a` keeps its `..`.
+fn is_relative(p: &Parts) -> bool {
+    p.scheme.is_none() && (p.host.is_some() || !p.path.starts_with('/'))
 }
 
 /// The fully-normalized components (the getter surface + `toString` recomposition input).
@@ -156,7 +153,7 @@ pub(super) fn normalize(p: &Parts) -> Parts {
         userinfo: p.userinfo.as_deref().map(pct_normalize),
         host: p.host.as_deref().map(norm_host_getter),
         port: p.port.as_deref().map(norm_port),
-        path: remove_dot_segments(&pct_normalize(&p.path), p.scheme.is_none()),
+        path: remove_dot_segments(&pct_normalize(&p.path), is_relative(p), p.host.is_some()),
         query: p.query.as_deref().map(pct_normalize),
         fragment: p.fragment.as_deref().map(pct_normalize),
     }
@@ -164,7 +161,31 @@ pub(super) fn normalize(p: &Parts) -> Parts {
 
 // ── recomposition (RFC 3986 §5.3) ───────────────────────────────────────────────────────────────
 
-/// Recompose raw parts verbatim (`toRawString`), or pass normalized parts for the getter forms.
+/// The path as it must be written after the other components. Without an authority a path that starts
+/// with `//` would be read as one, and without a scheme a `:` in the first segment would end one: a dot
+/// segment in front (RFC 3986 §4.2, §5.3) keeps the path a path. Every string form goes through here.
+fn path_text(p: &Parts) -> std::borrow::Cow<'_, str> {
+    if p.host.is_none() {
+        if p.path.starts_with("//") {
+            return format!("/.{}", p.path).into();
+        }
+        let first = p.path.split('/').next().unwrap_or_default();
+        if p.scheme.is_none() && first.contains(':') {
+            return format!("./{}", p.path).into();
+        }
+    }
+    p.path.as_str().into()
+}
+
+/// The raw form a wither or a resolution returns: the parts as written, except that the twin writes an
+/// IPv6 literal expanded.
+pub(super) fn recompose_raw(p: &Parts) -> String {
+    let mut p = p.clone();
+    p.host = p.host.map(|h| expand_ipv6(&h).unwrap_or(h));
+    recompose(&p)
+}
+
+/// Join the parts, each written as given.
 pub(super) fn recompose(p: &Parts) -> String {
     let mut out = String::new();
     if let Some(s) = &p.scheme {
@@ -183,7 +204,7 @@ pub(super) fn recompose(p: &Parts) -> String {
             out.push_str(port);
         }
     }
-    out.push_str(&p.path);
+    out.push_str(&path_text(p));
     if let Some(q) = &p.query {
         out.push('?');
         out.push_str(q);
@@ -208,50 +229,49 @@ pub(super) fn to_string_normalized(p: &Parts) -> String {
 /// verified `base.scheme.is_some()`. Output components are RAW (normalization happens at the
 /// getter/toString layer, matching the twin).
 pub(super) fn resolve(base: &Parts, r: &Parts) -> Parts {
-    if r.scheme.is_some() {
+    let (scheme, fragment) = (r.scheme.clone().or(base.scheme.clone()), r.fragment.clone());
+    if r.scheme.is_some() || r.host.is_some() {
         return Parts {
-            path: remove_dot_segments(&r.path, false),
-            ..r.clone()
-        };
-    }
-    if r.host.is_some() {
-        return Parts {
-            scheme: base.scheme.clone(),
-            path: remove_dot_segments(&r.path, false),
+            scheme,
+            path: remove_dot_segments(&r.path, false, r.host.is_some()),
             ..r.clone()
         };
     }
     let (path, query) = if r.path.is_empty() {
-        (
-            base.path.clone(),
-            r.query.clone().or_else(|| base.query.clone()),
-        )
+        let query = r.query.clone().or_else(|| base.query.clone());
+        (base.path.clone(), query)
     } else if r.path.starts_with('/') {
-        (remove_dot_segments(&r.path, false), r.query.clone())
+        let path = remove_dot_segments(&r.path, false, base.host.is_some());
+        (path, r.query.clone())
     } else {
-        (
-            remove_dot_segments(&merge_paths(base, &r.path), false),
-            r.query.clone(),
-        )
+        (merged_path(base, &r.path), r.query.clone())
     };
     Parts {
-        scheme: base.scheme.clone(),
-        userinfo: base.userinfo.clone(),
-        host: base.host.clone(),
-        port: base.port.clone(),
         path,
         query,
-        fragment: r.fragment.clone(),
+        fragment,
+        ..base.clone()
     }
 }
 
-/// RFC 3986 §5.2.3 — merge a relative-path reference with the base path.
-fn merge_paths(base: &Parts, rpath: &str) -> String {
-    if base.host.is_some() && base.path.is_empty() {
-        return format!("/{rpath}");
-    }
-    match base.path.rfind('/') {
-        Some(i) => format!("{}{}", &base.path[..=i], rpath),
+/// A relative-path reference merged with the base path (RFC 3986 §5.2.3) and folded. The twin puts a dot
+/// segment in front of a leading empty segment that an empty one, or without a host nothing, follows.
+fn merged_path(base: &Parts, rpath: &str) -> String {
+    let has_host = base.host.is_some();
+    let merged = match base.path.rfind('/') {
+        Some(i) => format!("{}{rpath}", &base.path[..=i]),
+        None if has_host => format!("/{rpath}"),
         None => rpath.to_string(),
-    }
+    };
+    let (root, body) = match merged.strip_prefix('/') {
+        Some(body) => ("/", body),
+        None => ("", merged.as_str()),
+    };
+    let folded = fold_segments(body, false, has_host);
+    let dot = match folded.as_slice() {
+        [""] => !root.is_empty() && !has_host,
+        ["", "", ..] => true,
+        _ => false,
+    };
+    format!("{root}{}{}", if dot { "./" } else { "" }, folded.join("/"))
 }

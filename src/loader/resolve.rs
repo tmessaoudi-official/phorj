@@ -620,8 +620,8 @@ pub(super) fn resolve_call(
     ctx: &ResolveCtx,
 ) -> Expr {
     let args: Vec<Expr> = args.into_iter().map(|a| resolve_expr(a, ctx)).collect();
-    // DEC-208 slice A: preserve the call's turbofish type arguments through import resolution — the
-    // checker resolves the type names downstream like any other type annotation.
+    // DEC-208 slice A: turbofish type arguments name types like any other annotation, so they mangle too.
+    let type_args = type_args.iter().map(|t| resolve_type(t, ctx)).collect();
     match callee {
         Expr::Ident(n, isp) => {
             // A type name wins (a constructor call `Point(x)` — a name is a type XOR a function in a

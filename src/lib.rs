@@ -55,6 +55,8 @@ pub mod serve;
 // and `Runtime.isShuttingDown()` (which `Time.sleep` then reads), because `ctrlc::set_handler` may only be called once.
 pub mod shutdown;
 pub(crate) mod tempdir;
+#[cfg(any(feature = "http-client", feature = "http-server-tls"))]
+pub mod tls_provider;
 pub mod token;
 pub mod tokenizer;
 pub mod transpile;

@@ -10,6 +10,7 @@ package Main;
 
 import Core.Output;
 import Core.Json;
+import Core.Result;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
@@ -24,17 +25,17 @@ function main(): void {
     string dump = Json.stringifyLines(records);
     Output.printLine(dump);
     Output.printLine("--- parsed back ---");
-    // Round-trip: parse the NDJSON back into a `List<Json>?` and re-dump it (identical).
-    if (var parsed = Json.parseLines(dump)) {
-        Output.printLine(Json.stringifyLines(parsed));
-    } else {
-        Output.printLine("malformed NDJSON");
-    }
-    // Blank lines are skipped; a malformed line makes the whole parse None.
-    Output.printLine("--- malformed -> None ---");
-    if (var ok = Json.parseLines("true\nnot json")) {
-        Output.printLine(Json.stringifyLines(ok));
-    } else {
-        Output.printLine("None (a line was not valid JSON)");
-    }
+    // Round-trip: parse the NDJSON back into a `List<Json>` and re-dump it (identical).
+    Output.printLine(reread(dump));
+    // Blank lines are skipped; the first malformed line fails the whole parse. The error's offset
+    // counts bytes from the start of the text, not of the line.
+    Output.printLine("--- malformed ---");
+    Output.printLine(reread("true\nnot json"));
+}
+
+function reread(string text): string {
+    return match (Json.parseLines(text)) {
+        Result.Success(records) => Json.stringifyLines(records),
+        Result.Failure(e) => "malformed NDJSON at {e.message}"
+    };
 }

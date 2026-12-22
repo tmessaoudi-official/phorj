@@ -18,10 +18,10 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 /// PHP's `wordwrap` control flow over a code-point slice.
-pub(crate) fn word_wrap(text: &str, width: i64, brk: &str, cut: bool) -> String {
+pub(crate) fn word_wrap(text: &str, width: i64, brk: &str, cut: bool) -> Result<String, String> {
     let cs: Vec<char> = text.chars().collect();
     let bs: Vec<char> = brk.chars().collect();
     // A zero-or-negative width would make "current - laststart >= width" true at every position and
@@ -29,15 +29,21 @@ pub(crate) fn word_wrap(text: &str, width: i64, brk: &str, cut: bool) -> String 
     // which is the smallest width that still makes progress, and matches PHP's own behaviour at 1.
     let width = width.max(1) as usize;
     if cs.is_empty() || bs.is_empty() {
-        return text.to_string();
+        return Ok(text.to_string());
     }
     let (mut out, mut laststart, mut lastspace) =
         (String::with_capacity(text.len()), 0usize, 0usize);
     let mut current = 0usize;
+    // One wrapped line: its characters, then the text that ends it.
+    let push = |out: &mut String, line: &[char], end: &str| -> Result<(), String> {
+        alloc::reserve_str(out, line.iter().map(|c| c.len_utf8()).sum::<usize>())?;
+        out.extend(line);
+        alloc::push_str(out, end)
+    };
     while current < cs.len() {
         // An existing break in the input resets the line, exactly as PHP does.
         if cs[current..].starts_with(&bs[..]) {
-            out.extend(&cs[laststart..current + bs.len()]);
+            push(&mut out, &cs[laststart..current], brk)?;
             current += bs.len();
             laststart = current;
             lastspace = current;
@@ -45,37 +51,34 @@ pub(crate) fn word_wrap(text: &str, width: i64, brk: &str, cut: bool) -> String 
         }
         if cs[current] == ' ' {
             if current - laststart >= width {
-                out.extend(&cs[laststart..current]);
-                out.push_str(brk);
+                push(&mut out, &cs[laststart..current], brk)?;
                 laststart = current + 1;
             }
             lastspace = current;
         } else if current - laststart >= width && laststart >= lastspace {
             // A single word longer than the width: only `cut` may break it.
             if cut {
-                out.extend(&cs[laststart..current]);
-                out.push_str(brk);
+                push(&mut out, &cs[laststart..current], brk)?;
                 laststart = current;
                 lastspace = current;
             }
         } else if current - laststart >= width && laststart < lastspace {
-            out.extend(&cs[laststart..lastspace]);
-            out.push_str(brk);
+            push(&mut out, &cs[laststart..lastspace], brk)?;
             laststart = lastspace + 1;
             lastspace = laststart;
         }
         current += 1;
     }
     if laststart != current {
-        out.extend(&cs[laststart..]);
+        push(&mut out, &cs[laststart..], "")?;
     }
-    out
+    Ok(out)
 }
 
 fn text_word_wrap(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(s), Value::Int(w), Value::Str(b), Value::Bool(c)] => {
-            Ok(Value::Str(word_wrap(s, *w, b, *c).into()))
+            Ok(Value::Str(word_wrap(s, *w, b, *c)?.into()))
         }
         _ => Err("String.wordWrap expects (string, int, string, bool)".into()),
     }
@@ -106,7 +109,9 @@ pub(super) fn wordwrap_natives() -> Vec<NativeFn> {
 
 #[cfg(test)]
 mod tests {
-    use super::word_wrap;
+    fn word_wrap(text: &str, width: i64, brk: &str, cut: bool) -> String {
+        super::word_wrap(text, width, brk, cut).unwrap()
+    }
 
     /// Pinned to real `php -n` output (php-8.5.9), captured before the port was written. These are
     /// the ASCII cases, where phorj's codepoint algorithm and PHP's byte algorithm must agree

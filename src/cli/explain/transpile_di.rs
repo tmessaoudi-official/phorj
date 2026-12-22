@@ -100,8 +100,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-CONCURRENCY-NO-PHP — green threads (`spawn` / channels) cannot be transpiled to PHP.\n\n\
              PHP has no green threads, and a synchronous lowering would make a concurrent program\n\
              behave differently under PHP than on the Phorj VM/interpreter — breaking the byte-identical\n\
-             spine. So `spawn`/channel programs run on `phg run` only (byte-identically),\n\
-             and `phg transpile` rejects them rather than emitting misleading PHP (M6 W4).\n"
+             spine. So a program that uses `spawn`, `Task` or `Channel` anywhere, an unused function or\n\
+             a type included, runs with `phg run` only, and `phg transpile` refuses it rather than\n\
+             emitting misleading PHP.\n"
         }
         "E-TRANSPILE-SERVE" => {
             "E-TRANSPILE-SERVE — a program that calls `Http.serve` cannot be transpiled to PHP.\n\n\

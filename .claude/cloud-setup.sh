@@ -48,9 +48,9 @@ PHP_PKGS=("php$PHP_MINOR-cli" "php$PHP_MINOR-bcmath" "php$PHP_MINOR-mbstring" "p
 FLOOR_PHP_MINOR="$(dockerfile_arg FLOOR_PHP_MINOR)"
 FORWARD_PHP_MINOR="$(dockerfile_arg FORWARD_PHP_MINOR)"
 NEXTEST_VER="$(dockerfile_arg NEXTEST_VERSION)"
-NEXTEST_SHA_FOR=0.9.152                               # the version the sha256 below was computed for, 2026-11-19
+NEXTEST_SHA_FOR=0.9.154                               # the version the sha256 below was computed for, 2026-12-22
 NEXTEST_URL="https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$NEXTEST_VER/cargo-nextest-$NEXTEST_VER-x86_64-unknown-linux-gnu.tar.gz"
-NEXTEST_SHA=d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a
+NEXTEST_SHA=4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31
 
 say() { printf '%s | phorj-cloud-setup | %s | %s\n' "$(date -u +%FT%TZ)" "$1" "$2"; }
 timed() { local name=$1 t0=$SECONDS; shift; "$@"; say INFO "$name took $((SECONDS - t0))s"; }

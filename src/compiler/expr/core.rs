@@ -197,44 +197,7 @@ impl Compiler<'_> {
             Expr::Call {
                 callee, args, span, ..
             } => self.compile_call(callee, args, span.line)?,
-            // `spawn <call>` (M6 W4): synchronous-degenerate — compile the call (it runs inline,
-            // leaving its result on top), then `Op::Spawn` registers a finished task. Compiling the
-            // call inline (rather than wrapping it in a thunk lambda) keeps the fault stack trace
-            // identical to the interpreter's — a synthetic thunk frame would show as `<lambda@N>` only
-            // on the VM (closures are real frames there, invisible in the tree-walker), breaking the
-            // interp ≡ VM trace. The cooperative cutover will introduce deferral with trace consistency.
-            // `spawn <call>` (M6 W4 / S4.3). A single-overload **free-function** call lowers to
-            // args-push + `Op::SpawnCall(func_idx, argc)` — the call body is NOT run before the op, so
-            // the cooperative driver can defer it as a task rooted at the function's own frame (no
-            // synthetic lambda → fault traces match the interpreter). Any other operand (method,
-            // overloaded, closure, variant) keeps the eager `<call>; Op::Spawn` form; the cooperative
-            // driver rejects those on both backends (a free-function-only restriction, matching the
-            // interpreter), so `interp ≡ VM`.
-            Expr::Spawn { call, span } => {
-                let deferred = if let Expr::Call { callee, args, .. } = &**call {
-                    if let Expr::Ident(name, _) = &**callee {
-                        self.fns
-                            .get(name)
-                            .filter(|m| m.overload.is_none())
-                            .map(|m| (m.index, args))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                };
-                match deferred {
-                    Some((index, args)) => {
-                        let tail = self.call_args(args, 0, span.line)?;
-                        self.emit(Op::SpawnCall(index, args.len()), span.line);
-                        self.end_call_args(tail, span.line);
-                    }
-                    None => {
-                        self.expr(call)?;
-                        self.emit(Op::Spawn, span.line);
-                    }
-                }
-            }
+            Expr::Spawn { call, span } => self.compile_spawn(call, span.line)?,
             Expr::Null(sp) => self.emit_const(Value::Null, sp.line),
             Expr::This(sp) => match self.this_slot {
                 // `this` is the receiver local: slot 0 in a method, the instance slot in a ctor.

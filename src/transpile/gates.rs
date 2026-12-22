@@ -52,6 +52,8 @@ pub(in crate::transpile) struct HelperGates {
     pub(in crate::transpile) uses_http: bool,
     pub(in crate::transpile) uses_json_pretty: bool,
     pub(in crate::transpile) uses_json_decode: bool,
+    /// DEC-503: `Json.parse` & co. return a `Result`, whose error names the fault's byte offset.
+    pub(in crate::transpile) uses_json_parse: bool,
     pub(in crate::transpile) uses_json_parse_lines: bool,
     pub(in crate::transpile) uses_json_stringify_lines: bool,
     pub(in crate::transpile) uses_ini_parse: bool,
@@ -171,6 +173,12 @@ pub(in crate::transpile) struct HelperGates {
     /// cannot hold, so the helper exists to keep all three legs identical rather than to work around
     /// a missing function.
     pub(in crate::transpile) uses_wordwrap: bool,
+    /// Set when `String.substringFromAny` or `String.countLeadingIn` is emitted — defines
+    /// `__phorj_char_span`, their character set match (PHP's `strpbrk`/`strspn` match bytes).
+    pub(in crate::transpile) uses_char_span: bool,
+    /// Set when a native that reads outside bytes as text is emitted (`Input.readAll`/`readLine`,
+    /// `Process.run`) — defines `__phorj_utf8_scrub`, the U+FFFD replacement of `from_utf8_lossy`.
+    pub(in crate::transpile) uses_utf8_scrub: bool,
     /// Set when `Time.sleep` is emitted (DEC-487) — defines `__phorj_sleep`, which mirrors the
     /// native's three properties: a NO-OP under a frozen clock (so a frozen example costs nothing on
     /// this leg either), immediate return for a non-positive duration, else `usleep`. PHP cannot
@@ -281,6 +289,9 @@ pub(in crate::transpile) struct HelperGates {
     /// `__phorj_number_format`, assembling the grouped string byte-for-byte like `value::number_format`
     /// (so the PHP leg never relies on PHP's own `number_format` and its `-0`/locale quirks).
     pub(in crate::transpile) uses_math_number_format: bool,
+    /// `Hash.hkdf` / `Hash.pbkdf2` emitted → `__phorj_hash_hkdf` / `__phorj_hash_pbkdf2` (`hash_php.rs`).
+    pub(in crate::transpile) uses_hash_hkdf: bool,
+    pub(in crate::transpile) uses_hash_pbkdf2: bool,
     /// `Core.Random` emitted → the `__phorj_rng_*` helpers: hand-rolled xorshift64 byte-identical to
     /// the Rust kernel (masked `>>` = logical shift; `GOLDEN` = signed reinterpretation).
     pub(in crate::transpile) uses_rng: bool,

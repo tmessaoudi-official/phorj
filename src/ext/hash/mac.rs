@@ -8,6 +8,11 @@ use super::digests::sha256;
 
 const SHA256_BLOCK: usize = 64;
 
+/// The longest key each function derives: 255 blocks of 32 bytes (RFC 5869), and every block a 32-bit
+/// counter numbers (RFC 8018 §5.2).
+pub(crate) const HKDF_MAX: i64 = 255 * 32;
+pub(crate) const PBKDF2_MAX: i64 = u32::MAX as i64 * 32;
+
 /// HMAC-SHA256 (RFC 2104).
 pub(super) fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
     // Keys longer than the block are hashed first; shorter keys are zero-padded to the block.
@@ -35,16 +40,9 @@ pub(super) fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
 
 /// HKDF-SHA256 (RFC 5869): extract-then-expand. An empty `salt` is HMAC-equivalent to the RFC's
 /// HashLen-zeros default (HMAC zero-pads the key to the block either way), matching PHP `hash_hkdf`.
-pub(super) fn hkdf_sha256(
-    ikm: &[u8],
-    salt: &[u8],
-    info: &[u8],
-    length: usize,
-) -> Result<Vec<u8>, String> {
+/// The caller has checked `length` against [`HKDF_MAX`].
+pub(super) fn hkdf_sha256(ikm: &[u8], salt: &[u8], info: &[u8], length: usize) -> Vec<u8> {
     let n = length.div_ceil(32);
-    if length == 0 || n > 255 {
-        return Err("Hash.hkdf: length must be 1..=8160".to_string());
-    }
     let prk = hmac_sha256(salt, ikm); // extract
     let mut okm = Vec::with_capacity(n * 32);
     let mut t: Vec<u8> = Vec::new();
@@ -57,21 +55,23 @@ pub(super) fn hkdf_sha256(
         okm.extend_from_slice(&t);
     }
     okm.truncate(length);
-    Ok(okm)
+    okm
 }
 
 /// PBKDF2-HMAC-SHA256 (RFC 8018 §5.2). `iterations` is `u64` (not `u32`): PHP's `hash_pbkdf2`
 /// takes the count as a native `int` (i64), so a `u32` cap would silently truncate a large
-/// iteration count and diverge from the PHP leg (UA-1.3). The RFC block counter stays `u32`.
+/// iteration count and diverge from the PHP leg (UA-1.3). The RFC block counter stays `u32`; the caller
+/// has checked `length` against [`PBKDF2_MAX`], so it cannot wrap. A key the machine cannot hold is the
+/// shared `out of memory` fault.
 pub(super) fn pbkdf2_sha256(
     password: &[u8],
     salt: &[u8],
     iterations: u64,
     length: usize,
-) -> Vec<u8> {
-    let mut out = Vec::with_capacity(length);
-    let mut block_index: u32 = 1;
-    while out.len() < length {
+) -> Result<Vec<u8>, String> {
+    let blocks = length.div_ceil(32);
+    let mut out = crate::value::alloc::vec(blocks * 32)?;
+    for block_index in 1..=blocks as u32 {
         let mut salted = Vec::with_capacity(salt.len() + 4);
         salted.extend_from_slice(salt);
         salted.extend_from_slice(&block_index.to_be_bytes());
@@ -84,10 +84,9 @@ pub(super) fn pbkdf2_sha256(
             }
         }
         out.extend_from_slice(&acc);
-        block_index += 1;
     }
     out.truncate(length);
-    out
+    Ok(out)
 }
 
 /// Timing-safe byte equality. Matches PHP `hash_equals`: a length mismatch returns `false`

@@ -187,8 +187,6 @@ class ZoneRuleReader {
 class Zone {
   constructor(private List<int> times, private List<int> offsets, private int first, private ZoneRule? tail) {}
 
-  // DEC-726: a test pins the system zone the way `Time.freeze` pins the clock.
-  private mutable static Zone? frozen = null;
   // The last zone read, by what named it: a changed `TZ` is read again, a changed file is not
   // (as Python and glibc keep what they read).
   private mutable static string cachedSource = "";
@@ -212,7 +210,7 @@ class Zone {
   // The machine's zone (DEC-651, DEC-721): `TZ`, else `/etc/localtime`, read as glibc reads them.
   // Impure: outside the byte-identity-gated examples unless frozen (Invariant 10).
   static function system(): Zone throws ZoneError {
-    if (var f = Zone.frozen) { return f; }
+    if (var f = NativeTime.frozenZone()) { return f; }
     string source = NativeTime.zoneSource();
     if (var c = Zone.cached) {
       if (source == Zone.cachedSource) { return c; }
@@ -223,8 +221,9 @@ class Zone {
     return z;
   }
 
-  static function freezeSystem(Zone zone): void { Zone.frozen = zone; }
-  static function unfreezeSystem(): void { Zone.frozen = null; }
+  // DEC-726: a test pins the system zone the way `Time.freeze` pins the clock.
+  static function freezeSystem(Zone zone): void { NativeTime.freezeZone(zone); }
+  static function unfreezeSystem(): void { NativeTime.freezeZone(null); }
 
   // The offset from UTC in force at `at`.
   function offsetAt(Instant at): Duration { return Duration.seconds(this.offsetSecondsAt(at)); }

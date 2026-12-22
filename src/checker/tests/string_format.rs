@@ -258,3 +258,23 @@ fn dynamic_runtime_spec_type_checks() {
         "a dynamic runtime spec should type-check (validated at runtime)"
     );
 }
+
+#[test]
+fn a_literal_float_precision_above_53_is_refused() {
+    // DEC-787: PHP cuts it to 53 with a Notice, so a literal spec is refused at check time.
+    let prog = |spec: &str| {
+        expand(&format!(
+            "package Main; import Core.String; \
+             function main(): void {{ var s = String.format(\"{spec}\", [1.5]); }}"
+        ))
+    };
+    for conv in ["f", "e", "E", "g", "G"] {
+        assert!(prog(&format!("%.53{conv}")).is_ok(), "%.53{conv}");
+        let err = prog(&format!("%.54{conv}")).expect_err("a precision of 54");
+        assert!(
+            err.contains("E-FORMAT-UNSUPPORTED") && err.contains("at most 53"),
+            "got:\n{err}"
+        );
+    }
+    assert!(prog("%.99s").is_ok(), "`%s` truncates to a length");
+}

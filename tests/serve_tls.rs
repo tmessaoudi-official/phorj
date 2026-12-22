@@ -317,7 +317,7 @@ mod handshake {
     fn client_config(
         versions: &[&'static rustls::SupportedProtocolVersion],
     ) -> rustls::ClientConfig {
-        let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        let provider = phorj::tls_provider::provider();
         let mut c = rustls::ClientConfig::builder_with_provider(provider.clone())
             .with_protocol_versions(versions)
             .expect("the ring provider supports both ruled versions")

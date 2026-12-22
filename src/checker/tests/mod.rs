@@ -77,6 +77,7 @@ mod trait_subclass;
 mod traits;
 mod tuple_field_assign;
 mod turbofish;
+mod type_size;
 mod types;
 mod uninferred;
 mod unions;

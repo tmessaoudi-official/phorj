@@ -12,7 +12,8 @@
 //! - **`createNew(path, text)`** never overwrites and is never partial (DEC-711): the final name is
 //!   reserved with O_EXCL as an EMPTY file, the content goes to a temp file (fsynced) that is renamed
 //!   onto the reservation, then the folder is fsynced. A crash in between leaves at most an empty
-//!   file. An existing name (a dangling symlink included) is `AlreadyExists`.
+//!   file. An existing name (a dangling symlink included) is `AlreadyExists`. With a `mode` (DEC-763) the
+//!   file has exactly those bits before its first byte, and no more from the start.
 //! - **`appendDurable(path, text)`** appends and fsyncs, or cuts the file back to its old size (fsynced)
 //!   and fails (DEC-714). It never creates the file: a missing one is `NotFound`.
 //! - **`linkInfo(path)`** is `lstat`: `[isLink, isFile, size, mode]` of the entry itself, not of a
@@ -181,13 +182,21 @@ pub(super) fn create_new_with(
     op: &str,
     path: &str,
     data: &[u8],
+    mode: Option<u32>,
     sync: &dyn Fn(&Path) -> Io<()>,
 ) -> Result<Value, String> {
     let dir = check_folder(op, path)?;
     // The reservation: O_EXCL refuses any existing entry, a dangling symlink included.
-    let reserved = OpenOptions::new().write(true).create_new(true).open(path);
-    drop(reserved.map_err(|e| classify(op, path, &e))?);
-    let tmp = match temp_with(&dir, op, path, None, &mut |f| f.write_all(data)) {
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    if mode.is_some() {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    drop(opts.open(path).map_err(|e| classify(op, path, &e))?);
+    let perms = mode.and_then(super::fs_mode::permissions);
+    let tmp = match temp_with(&dir, op, path, perms, &mut |f| f.write_all(data)) {
         Ok(t) => t,
         Err(e) => {
             remove_quietly(Path::new(path));

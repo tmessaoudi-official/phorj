@@ -158,18 +158,15 @@ pub enum Op {
     /// to drive the shared `green::sched` scheduler (suspending the coroutine at `recv`/`join`/`yield`).
     /// Quarantined from the PHP oracle — the transpiler never emits these (`E-CONCURRENCY-NO-PHP`).
     ///
-    /// `Spawn`: pop the spawned call's result and push a `Task` wrapping it (step-2 eager: the call has
-    /// already run, leaving its value on top). The general form — used when the spawned operand is a
-    /// method/overloaded/closure call whose function index isn't known at compile time. The cooperative
-    /// driver (S4.3) rejects this form (a non-free-function `spawn` is a documented follow-up), matching
-    /// the interpreter, so `interp ≡ VM`.
+    /// `Spawn`: pop a value and push a FINISHED `Task` holding it. For a `spawn` with nothing left to
+    /// run: `o?.m()` on `null`, or a call the front end turned into a plain value.
     Spawn,
-    /// `SpawnCall(func_idx, argc)`: spawn the **free function** at `func_idx`, taking the top `argc`
-    /// values as its arguments (the call is *not* run before this op — the compiler lowers a
-    /// single-overload `spawn f(args)` to args-push + this, so the function body is the task's root). On
-    /// the synchronous path this runs the function inline and registers the finished task (byte-identical
-    /// to `<call>; Spawn`); the cooperative driver (S4.3) instead defers it as a scheduler task whose
-    /// coroutine root is `func_idx`'s own frame — traced identically to the interpreter (no lambda frame).
+    /// `SpawnCall(func_idx, argc)`: spawn the function at `func_idx`, taking the top `argc` values as
+    /// its arguments. It is the spawned free function itself when that has one overload, and for every
+    /// other form of call the function the compiler makes for it (`compiler::expr::spawn`), which takes
+    /// the receiver and the arguments and makes the call. The cooperative driver (S4.3) defers it as a
+    /// scheduler task rooted at `func_idx`'s own frame; the synchronous path runs it inline and
+    /// registers the finished task.
     SpawnCall(usize, usize),
     /// `ChannelNew`: push a fresh empty `Channel`.
     ChannelNew,

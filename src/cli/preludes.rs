@@ -17,9 +17,16 @@ use super::*;
 /// `Process.ProcessOptions` shape, whose defaults are PHP `json_encode`'s (`/` and every non-ASCII
 /// character escaped), so `new JsonOptions()` encodes exactly as `Json.stringify` does. Import-gated
 /// like its siblings: `import Core.Json.JsonOptions;` (the row's `bare_types`).
-pub(super) const JSON_PRELUDE: &str = "enum Json { Null(), Bool(bool value), Int(int value), \
+///
+/// `JsonError` (DEC-503) is what `Json.parse`, `Json.parseLines` and a request's `body.json()` give for
+/// malformed text: `offset` counts bytes from the start of the text, `reason` says what stood there and
+/// `message` holds both. The prelude imports `Core.Result`, which those calls return.
+pub(super) const JSON_PRELUDE: &str = "import Core.Result; \
+     enum Json { Null(), Bool(bool value), Int(int value), \
      Float(float value), String(string value), Array(List<Json> items), Object(Map<string, Json> entries) } \
-     class JsonOptions { constructor(public bool escapeUnicode = true, public bool escapeSlashes = true) {} }";
+     class JsonOptions { constructor(public bool escapeUnicode = true, public bool escapeSlashes = true) {} } \
+     class JsonError implements Error { \
+     constructor(public string message, public string reason, public int? offset = null) {} }";
 
 /// The canonical `RoundingMode` enum, injected (below) when a program imports `Core.Decimal`
 /// (M-NUM S2). Zero-payload variants — constructed `new HalfUp()` and matched `HalfUp()`, the
@@ -40,35 +47,6 @@ pub(super) const ROUNDING_MODE_PRELUDE: &str =
 /// total. Adding a BOM-sniffing `Utf16()` later is purely additive.
 pub(crate) const CHARSET_PRELUDE: &str = "enum Charset { Utf8(), Utf16Le(), Utf16Be(), Latin1(), \
      Latin9(), Windows1252(), Ascii() }";
-
-/// `Core.Process`'s value types (DEC-472) — injected when a program imports `Core.Process`.
-///
-/// `ProcessResult` is what `run`/`runWith` return; `ProcessOptions` carries the knobs that cannot
-/// ride on a fixed-arity native (developer-ruled 2026-09-04: `run(program, args)` for the common
-/// case, `runWith(program, args, options)` when you need more). The options class is a promoted
-/// constructor with defaults, the `Http.ServeConfig` shape, so named arguments select what you set:
-/// `new Process.ProcessOptions(timeout: 30, cwd: "/tmp")`.
-pub(super) const PROCESS_PRELUDE: &str = r#"
-import Core.Map;
-class ProcessResult {
-  constructor(public string stdout, public string stderr, public int exitCode) {}
-  // The overwhelmingly common question, so it gets a name rather than a magic comparison.
-  function succeeded() -> bool { return this.exitCode == 0; }
-}
-class ProcessOptions {
-  constructor(
-    // Seconds; 0 = wait indefinitely. A process still running at the deadline is KILLED and the
-    // call faults — see the native's doc for why that is not a ProcessResult with a sentinel code.
-    public int timeout = 0,
-    public string? cwd = null,
-    // Added to the inherited environment; a null value is not expressible, so use an empty string.
-    public Map<string, string>? env = null,
-    // Bytes per captured stream; 0 = no bound. A child that writes more is KILLED and the call
-    // faults, like the timeout (64 MiB, the native side's DEFAULT_MAX_OUTPUT).
-    public int maxOutput = 67108864
-  ) {}
-}
-"#;
 
 /// True if the program imports the module `module` (e.g. `["Core", "Http"]`) either as a whole
 /// (`import Core.Http`) OR via a **member-import** of one of its types, one segment deeper
@@ -387,25 +365,33 @@ class Date {
   }
   static function of(int y, int m, int d) -> Date { return new Date(Date.daysFromCivil(y, m, d)); }
   static function ofEpochDay(int d) -> Date { return new Date(d); }
-  // Parse an ISO `YYYY-MM-DD` date (the inverse of `toString`; `Date.parse(d.toString())` round-trips).
-  // Returns null on a malformed input — wrong shape (not three `-`-separated parts), a non-numeric
-  // part, an out-of-range month, or a day the month does not have (`2023-02-29`, `2026-04-31`). Pure Phorj over `String.split`/`parseInt` → byte-identical.
+  // Parse an ISO date, exactly `YYYY-MM-DD`: what `toString` writes for the years 0000 to 9999, so each such
+  // date round-trips. Returns null for anything else: a sign, a missing leading zero, a longer year, a month
+  // out of range, or a day the month does not have (`2023-02-29`, `2026-04-31`).
   static function parse(string s) -> Date? {
-    List<string> parts = String.split(s, "-");
-    if (List.length(parts) != 3) { return null; }
-    if (var y = String.parseInt(parts[0])) {
-      if (var m = String.parseInt(parts[1])) {
-        if (var d = String.parseInt(parts[2])) {
-          if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-            // `of` rolls an impossible day into the next month (Feb 31 -> Mar 3): accept the date
-            // only when it reads back as written (DATE-PARSE-ACCEPTS-IMPOSSIBLE-DATES).
-            Date r = Date.of(y, m, d);
-            if (r.month() == m && r.day() == d) { return r; }
-          }
-        }
-      }
-    }
+    List<int> c = String.codepoints(s);
+    if (List.length(c) != 10 || c[4] != 45 || c[7] != 45) { return null; }
+    int y = Date.digits(c, 0, 4);
+    int m = Date.digits(c, 5, 2);
+    int d = Date.digits(c, 8, 2);
+    if (y < 0 || m < 1 || m > 12 || d < 1 || d > 31) { return null; }
+    // `of` rolls an impossible day into the next month (Feb 31 -> Mar 3): accept the date
+    // only when it reads back as written (DATE-PARSE-ACCEPTS-IMPOSSIBLE-DATES).
+    Date r = Date.of(y, m, d);
+    if (r.month() == m && r.day() == d) { return r; }
     return null;
+  }
+  // The `count` ASCII digits at `at` as a number, -1 when one is not a digit.
+  static function digits(List<int> c, int at, int count) -> int {
+    mutable int v = 0;
+    mutable int k = 0;
+    while (k < count) {
+      int ch = c[at + k];
+      if (ch < 48 || ch > 57) { return -1; }
+      v = v * 10 + ch - 48;
+      k = k + 1;
+    }
+    return v;
   }
   function year() -> int { return Date.civil(this.epochDay)[0]; }
   function month() -> int { return Date.civil(this.epochDay)[1]; }
@@ -437,32 +423,19 @@ class Instant {
   static function ofEpochMilliseconds(int m) -> Instant { return new Instant(m); }
   static function ofEpochSeconds(int s) -> Instant { return new Instant(s * 1000); }
   static function now() -> Instant { return new Instant(Time.nowMilliseconds()); }
-  // Parse an ISO-8601 UTC `YYYY-MM-DDTHH:MM:SSZ` (the inverse of `toIso`; round-trips). A trailing `Z`
-  // is optional; second-resolution (sub-second dropped). Returns null on a malformed / out-of-range
-  // input. Pure Phorj over String ops + `ofCivil` → byte-identical.
+  // Parse an ISO-8601 UTC instant, exactly `YYYY-MM-DDTHH:MM:SSZ` or the same without its `Z`: what `toIso`
+  // writes for the years 0000 to 9999. Returns null for anything else, a fraction of a second included.
   static function parse(string s) -> Instant? {
-    string clean = if (String.endsWith(s, "Z")) { String.substring(s, 0, String.length(s) - 1) } else { s };
-    List<string> dt = String.split(clean, "T");
-    if (List.length(dt) != 2) { return null; }
-    List<string> dp = String.split(dt[0], "-");
-    List<string> tp = String.split(dt[1], ":");
-    if (List.length(dp) != 3 || List.length(tp) != 3) { return null; }
-    if (var y = String.parseInt(dp[0])) {
-      if (var mo = String.parseInt(dp[1])) {
-        if (var d = String.parseInt(dp[2])) {
-          if (var h = String.parseInt(tp[0])) {
-            if (var mi = String.parseInt(tp[1])) {
-              if (var sec = String.parseInt(tp[2])) {
-                if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h >= 0 && h <= 23 && mi >= 0 && mi <= 59 && sec >= 0 && sec <= 59) {
-                  // The day must exist in that month, as in `Date.parse`.
-                  Date c = Date.of(y, mo, d);
-                  if (c.month() == mo && c.day() == d) { return Instant.ofCivil(y, mo, d, h, mi, sec); }
-                }
-              }
-            }
-          }
-        }
-      }
+    List<int> c = String.codepoints(s);
+    int n = List.length(c);
+    if (n != 19 && (n != 20 || c[19] != 90)) { return null; }
+    if (c[10] != 84 || c[13] != 58 || c[16] != 58) { return null; }
+    int h = Date.digits(c, 11, 2);
+    int mi = Date.digits(c, 14, 2);
+    int sec = Date.digits(c, 17, 2);
+    if (h < 0 || h > 23 || mi < 0 || mi > 59 || sec < 0 || sec > 59) { return null; }
+    if (var d = Date.parse(String.substring(s, 0, 10))) {
+      return Instant.ofCivil(d.year(), d.month(), d.day(), h, mi, sec);
     }
     return null;
   }
@@ -578,7 +551,7 @@ pub(crate) fn core_module_bound_names(path: &[String]) -> Option<Vec<String>> {
 
 pub(crate) const CORE_MODULES: &[VirtualModule] = &[
     // NOTE (DEC-331 slice 2): the `Core.Json` row sits AFTER `Core.Http` — the Http prelude is its
-    // sole transitive importer (`RequestBody.json(): Json?`). That placement was REQUIRED when the
+    // sole transitive importer (`RequestBody.json()`). That placement was REQUIRED when the
     // fold was single-pass (it could only reach later rows); since DEC-348 made the fold run to a
     // fixed point it is merely conventional, and the row is left where it is because moving it would
     // shuffle injected-item order for no gain.
@@ -599,14 +572,29 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
         member_gated: true,
         bare_types: &["Charset"],
     },
-    // `Core.Process` (DEC-472) — the value types for `run`/`runWith`. `arguments` is a pure native
-    // and needs no prelude; this row exists to inject `ProcessResult`/`ProcessOptions`.
+    // `Core.Process` (DEC-472) — the value types of `run`/`runWith`, the errors `runWith` throws and
+    // the class that holds it (DEC-758); the module's other functions are natives.
     VirtualModule {
         module: &["Core", "Process"],
         qualifier: "Process",
-        srcs: &[PROCESS_PRELUDE],
+        srcs: &[crate::native::process_prelude::PROCESS_PRELUDE],
         member_gated: true,
-        bare_types: &["ProcessResult", "ProcessOptions"],
+        bare_types: &[
+            "Process",
+            "ProcessError",
+            "ProcessOptions",
+            "ProcessOutputLimitError",
+            "ProcessResult",
+            "ProcessTimeoutError",
+        ],
+    },
+    // `Core.Native.Process` — the INTERNAL native behind `Process.runWith`.
+    VirtualModule {
+        module: &["Core", "Native", "Process"],
+        qualifier: "Native.Process",
+        srcs: &[],
+        member_gated: false,
+        bare_types: &[],
     },
     // DEC-656: `Core.Random`'s natives need no prelude; this row injects the `Rng` class, gated like
     // `JsonOptions`: `import Core.Random.Rng;` or the qualified `Random.Rng`.
@@ -746,14 +734,14 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
         bare_types: &["TomlValue", "TomlError"],
     },
     // `Core.Json` — AFTER Http since DEC-331 slice 2 (see the note at the array head): the Http
-    // prelude's `import Core.Json` transitively injects the enum for `body.json(): Json?`.
+    // prelude's `import Core.Json` transitively injects the enum for `body.json()`.
     VirtualModule {
         module: &["Core", "Json"],
         qualifier: "Json",
         srcs: &[JSON_PRELUDE],
         // DEC-657: `import Core.Json.JsonOptions;` pulls the prelude in and binds the options class.
         member_gated: true,
-        bare_types: &["JsonOptions"],
+        bare_types: &["JsonError", "JsonOptions"],
     },
     VirtualModule {
         module: &["Core", "Regex"],

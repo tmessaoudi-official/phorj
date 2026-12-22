@@ -170,6 +170,7 @@ pub fn desugar_config(program: Program) -> Result<Program, Vec<Diagnostic>> {
 
     // ── Rewrite config-entry candidates. ──
     let mut prog = program;
+    let held = hold_start_value(&mut prog, |key| providers.contains_key(key));
     for it in &mut prog.items {
         let Item::Function(f) = it else { continue };
         let Some(params) = config_entry_params(f) else {
@@ -257,12 +258,40 @@ pub fn desugar_config(program: Program) -> Result<Program, Vec<Diagnostic>> {
         }
         f.body.splice(0..0, decls);
     }
+    if let Some((item, at, param)) = held {
+        if let Some(Item::Function(f)) = prog.items.get_mut(item) {
+            f.params.insert(at.min(f.params.len()), param);
+        }
+    }
 
     if errs.is_empty() {
         Ok(prog)
     } else {
         Err(errs)
     }
+}
+
+/// DEC-761: the `Web` entry's parameter that takes the start function's value is no config. Take it out
+/// while the config parameters are resolved; returns the item, its position and the parameter. It is the
+/// one written with the start's own return type, else (an alias on one side only, or a wrong type the
+/// checker reports) the last one no provider gives.
+fn hold_start_value(
+    prog: &mut Program,
+    provided: impl Fn(&str) -> bool,
+) -> Option<(usize, usize, crate::ast::Param)> {
+    let value = type_key(crate::ast::web_start_for(prog)?.1.ret.as_ref()?);
+    prog.items.iter_mut().enumerate().find_map(|(i, it)| {
+        let Item::Function(f) = it else { return None };
+        if crate::ast::entry_declared_role(f) != Some(crate::ast::EntryRole::Web) {
+            return None;
+        }
+        let keys: Vec<String> = f.params.iter().map(|p| type_key(&p.ty)).collect();
+        let at = keys
+            .iter()
+            .position(|k| *k == value)
+            .or_else(|| keys.iter().rposition(|k| !provided(k)))?;
+        Some((i, at, f.params.remove(at)))
+    })
 }
 
 /// The config-entry candidate test: an `#[Entry]` function that is NOT already a valid entry role,
@@ -305,7 +334,8 @@ fn config_entry_params(f: &FunctionDecl) -> Option<Vec<(String, crate::token::Sp
         }
         Some(_) => false,
     };
-    if !ret_cli {
+    // DEC-761: a start function returns the value it gives, and may take config values too.
+    if !ret_cli && !crate::ast::is_web_start(f) {
         return None;
     }
     f.params

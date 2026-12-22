@@ -17,13 +17,16 @@
 //!
 //! Line semantics: `readLine` strips the trailing `\n`/`\r\n` (the PHP leg `rtrim`s identically —
 //! byte-identity is preserved by construction, not by matching `fgets`'s keep-the-newline shape)
-//! and returns `null` at EOF. `readAll` is a lossy UTF-8 read (invalid sequences → U+FFFD);
-//! `readAllBytes` is the exact-bytes escape hatch.
+//! and returns `null` at EOF. Both text reads are lossy UTF-8 reads (each invalid sequence → U+FFFD, on
+//! the PHP leg through `__phorj_utf8_scrub`, DEC-788); `readAllBytes` is the exact-bytes escape hatch.
+//!
+//! A read that waits when the process is signalled ends as at end of input (DEC-798, `input_wait`),
+//! once the program has the shutdown handler in. PHP reads no signal (`pcntl` is an ini extension), so
+//! its leg keeps waiting: the disclosed difference `Time.sleep` has.
 
 use super::*;
 use crate::types::Ty;
 use crate::value::Value;
-use std::io::Read;
 use std::rc::Rc;
 use std::sync::RwLock;
 
@@ -112,9 +115,7 @@ fn read_all_bytes() -> Vec<u8> {
     if let Some(rest) = override_read_all() {
         return rest;
     }
-    let mut buf = Vec::new();
-    let _ = std::io::stdin().lock().read_to_end(&mut buf);
-    buf
+    super::input_wait::read_to_end()
 }
 
 fn input_read_all(_args: &[Value], _: &mut String) -> Result<Value, String> {
@@ -136,13 +137,7 @@ fn input_read_line(_args: &[Value], _: &mut String) -> Result<Value, String> {
     let raw = if let Some(over) = override_read_line() {
         over
     } else {
-        // Bytes, not a `String`: `read_line` fails on invalid UTF-8, and that error used to
-        // read as end of input, losing every later line.
-        let mut line = Vec::new();
-        match std::io::BufRead::read_until(&mut std::io::stdin().lock(), b'\n', &mut line) {
-            Ok(0) | Err(_) => None,
-            Ok(_) => Some(line),
-        }
+        super::input_wait::read_line()
     };
     Ok(match raw {
         None => Value::Null,
@@ -174,7 +169,7 @@ pub(crate) fn input_natives() -> Vec<NativeFn> {
             // CLI SAPI defines STDIN; a non-CLI context (no stdin) reads as empty.
             lift_from: &[],
             php: |_| {
-                "(defined('STDIN') ? (($__phorj_in = stream_get_contents(STDIN)) === false ? '' : $__phorj_in) : '')"
+                "(defined('STDIN') ? (($__phorj_in = stream_get_contents(STDIN)) === false ? '' : __phorj_utf8_scrub($__phorj_in)) : '')"
                     .to_string()
             },
         },
@@ -204,7 +199,7 @@ pub(crate) fn input_natives() -> Vec<NativeFn> {
             // Rust strip_eol; PCRE is Tier-1).
             lift_from: &[],
             php: |_| {
-                "(defined('STDIN') ? (($__phorj_l = fgets(STDIN)) === false ? null : preg_replace(\"/\\r?\\n$/\", '', $__phorj_l)) : null)"
+                "(defined('STDIN') ? (($__phorj_l = fgets(STDIN)) === false ? null : __phorj_utf8_scrub(preg_replace(\"/\\r?\\n$/\", '', $__phorj_l))) : null)"
                     .to_string()
             },
         },

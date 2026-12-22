@@ -8,4 +8,5 @@ pub mod natives;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use mac::{HKDF_MAX, PBKDF2_MAX};
 pub use natives::hash_natives;

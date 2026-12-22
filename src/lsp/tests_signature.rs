@@ -273,3 +273,16 @@ fn non_ascii_comments_never_panic_signature_help() {
         }
     }
 }
+
+/// Written type arguments stand between the name and its `(`; an arrow or a comparison does not.
+#[test]
+fn type_arguments_are_stepped_over() {
+    for t in [
+        "Json.decode<Repo>(",
+        "Json.decode<Map<string, List<A.B?>>>(",
+    ] {
+        assert_eq!(site(t, t.len()).unwrap().callee, "Json.decode", "{t:?}");
+    }
+    let t = "x = function(int a): int => (";
+    assert_eq!(site(t, t.len()), None);
+}

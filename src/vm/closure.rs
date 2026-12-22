@@ -60,7 +60,7 @@ impl<'a> Vm<'a> {
                 args.len()
             ));
         }
-        if self.frames.len() >= MAX_CALL_DEPTH {
+        if self.frames.len() >= self.max_frames {
             return Err(crate::value::faults::FAULT_STACK_OVERFLOW.to_string());
         }
         // Frame layout `[captures.., args..]` — identical to `Op::CallValue`.
@@ -135,8 +135,7 @@ impl<'a> Vm<'a> {
     }
 
     /// Invoke a plain (capture-less) function by its table index re-entrantly and return its result —
-    /// the `Op::SpawnCall` analogue of [`call_closure_value`] (S4.3). Used by the eager `spawn` path to
-    /// run a free function inline, and by the cooperative driver to run a task's root call. Pushes the
+    /// the `Op::SpawnCall` analogue of [`call_closure_value`] (S4.3), for the eager `spawn` path. Pushes the
     /// function's frame `[args..]` and drives a nested `run_until` to exactly that frame's return.
     pub(super) fn call_function_value(
         &mut self,
@@ -150,7 +149,10 @@ impl<'a> Vm<'a> {
                 args.len()
             ));
         }
-        if self.frames.len() >= MAX_CALL_DEPTH {
+        let limit = self.max_frames;
+        self.uncount_spawn_frame(func_idx);
+        if self.frames.len() >= self.max_frames {
+            self.max_frames = limit;
             return Err(crate::value::faults::FAULT_STACK_OVERFLOW.to_string());
         }
         let slot_base = self.stack.len();
@@ -161,8 +163,18 @@ impl<'a> Vm<'a> {
             ip: 0,
             slot_base,
         });
-        self.run_until(target_depth)?;
+        let ran = self.run_until(target_depth);
+        self.max_frames = limit;
+        ran?;
         Ok(self.pop())
+    }
+
+    /// Before a frame of `func_idx` is pushed: a `<spawn>` function's frame does not count against the
+    /// call-depth limit, so the call it makes gets the depth a spawned function gets.
+    pub(super) fn uncount_spawn_frame(&mut self, func_idx: usize) {
+        if self.program.functions[func_idx].name == crate::chunk::SPAWN_CALL_NAME {
+            self.max_frames += 1;
+        }
     }
 
     /// Drive `exec_op` until the frame stack shrinks back to `target_depth` (the depth *before* the

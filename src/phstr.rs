@@ -195,14 +195,17 @@ impl PhStr {
     /// succeeds): the amortized-O(1) accumulator path — compile-time ownership at the call
     /// site proves the value is a dying temp being rebuilt (`s = s + x`), so mutating it is
     /// unobservable. Resets the lazy hash (content changed). Returns `false` when not
-    /// applicable (inline / shared / non-UTF-8 bytes) — the caller falls back to `concat`.
+    /// applicable (inline / shared / non-UTF-8 bytes) or when the machine refuses the growth — the
+    /// caller falls back to `concat`, which reports a refusal.
     pub fn append_in_place(&mut self, bytes: &[u8]) -> bool {
         if let PhStr::Heap(rc) = self {
             if let Some(h) = Rc::get_mut(rc) {
                 let Ok(s) = std::str::from_utf8(bytes) else {
                     return false;
                 };
-                h.s.push_str(s);
+                if crate::value::alloc::push_str(&mut h.s, s).is_err() {
+                    return false;
+                }
                 h.hash.set(0); // content changed — recompute lazily on next use
                 if h.cps.get() != 0 {
                     h.cps.set(h.cps.get() + count_cps(bytes) as u64); // an append adds its own
@@ -229,7 +232,8 @@ impl PhStr {
         }
     }
 
-    pub fn concat(a: &PhStr, b: &PhStr) -> PhStr {
+    /// `a` then `b`; a result the machine cannot hold is the shared `out of memory` fault.
+    pub fn concat(a: &PhStr, b: &PhStr) -> Result<PhStr, String> {
         let ab = a.as_bytes();
         let bb = b.as_bytes();
         let total = ab.len() + bb.len();
@@ -237,15 +241,15 @@ impl PhStr {
             let mut buf = [0u8; INLINE_CAP];
             buf[..ab.len()].copy_from_slice(ab);
             buf[ab.len()..total].copy_from_slice(bb);
-            PhStr::Inline {
+            Ok(PhStr::Inline {
                 len: total as u8,
                 buf,
-            }
+            })
         } else {
-            let mut s = String::with_capacity(total);
+            let mut s = crate::value::alloc::string(total)?;
             s.push_str(a.as_str());
             s.push_str(b.as_str());
-            PhStr::heap(s)
+            Ok(PhStr::heap(s))
         }
     }
 }

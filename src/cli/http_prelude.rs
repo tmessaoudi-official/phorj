@@ -32,6 +32,7 @@ class Response {
     // `status()` reach too (audit 2026-10-07, A1).
     HeaderSafety.requireName(name);
     HeaderSafety.requireValue(name, value);
+    HeaderSafety.requireShape(name);
     return new Response(this.status, this.body, List.concat(this.headerLines, ["{name}: {value}"]));
   }
   function withCookie(Cookie c): Response {

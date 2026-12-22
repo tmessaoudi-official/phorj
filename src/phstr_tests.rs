@@ -37,13 +37,13 @@ fn equality_is_value_based_across_variants() {
 fn concat_stays_inline_when_short_and_heaps_when_long() {
     let a = PhStr::literal("alpha");
     let b = PhStr::literal("beta");
-    let s = PhStr::concat(&a, &b);
+    let s = PhStr::concat(&a, &b).unwrap();
     assert!(matches!(s, PhStr::Inline { .. }));
     assert_eq!(s.as_str(), "alphabeta");
     assert_eq!(s.len(), 9);
 
     let long = PhStr::new(&"x".repeat(20));
-    let l = PhStr::concat(&long, &long);
+    let l = PhStr::concat(&long, &long).unwrap();
     assert!(matches!(l, PhStr::Heap(_)));
     assert_eq!(l.len(), 40);
 }
@@ -52,7 +52,7 @@ fn concat_stays_inline_when_short_and_heaps_when_long() {
 fn concat_multibyte_is_utf8_safe() {
     let a = PhStr::new("héllo");
     let b = PhStr::new("wörld");
-    let s = PhStr::concat(&a, &b);
+    let s = PhStr::concat(&a, &b).unwrap();
     assert_eq!(s.as_str(), "héllowörld");
 }
 

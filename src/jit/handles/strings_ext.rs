@@ -7,6 +7,12 @@
 
 use super::*;
 
+/// Whether a joined text of `total` bytes may be built here, its copies included. When not, the helper
+/// answers `-1` (redo on the VM), whose concat kernel reports the `out of memory` fault.
+pub(super) fn text_fits(total: usize) -> bool {
+    crate::value::alloc::fits(total.saturating_mul(3))
+}
+
 /// String equality for the unboxed `Op::Eq`/`Op::Ne` on two string operands — the shared
 /// [`Value::eq_val`] kernel (single-sourced, so `==` on strings can never drift from the VM).
 /// Returns 0/1; `-1` = defensive non-string operand (code 5).
@@ -191,4 +197,37 @@ pub(in crate::jit) extern "C" fn rt_u_str_len(ctx: *mut UbCtx, h: i64, free: i64
         ctx.release(h);
     }
     n
+}
+
+/// Render an `Int` operand of a mixed `Concat` as its decimal string — exactly the VM's
+/// `as_display` for `Value::Int` (`n.to_string()`) — into a fresh arena slot. An i64 decimal is
+/// ≤ 20 bytes, so the result ALWAYS fits inline (`INLINE_CAP` = 22): one slot alloc, no heap.
+/// Registered content (real hash + canon) so a rendered key probes maps fully inline. Returns
+/// the owned slot handle, or `-1` on arena exhaustion (→ code 5, redo on VM).
+pub(in crate::jit) extern "C" fn rt_u_int_to_str(ctx: *mut UbCtx, v: i64) -> i64 {
+    let ctx = unsafe { &mut *ctx };
+    // Zero-alloc decimal render — the exact bytes of the VM's `as_display` (`n.to_string()`):
+    // digits written backward into a stack buffer ("-9223372036854775808" is 20 bytes, the max).
+    let mut buf = [0u8; 20];
+    let mut pos = buf.len();
+    let neg = v < 0;
+    let mut u = v.unsigned_abs();
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (u % 10) as u8;
+        u /= 10;
+        if u == 0 {
+            break;
+        }
+    }
+    if neg {
+        pos -= 1;
+        buf[pos] = b'-';
+    }
+    let bytes = &buf[pos..];
+    // hash 0 + canon 0 = "punt to the helper" — same marker as the INLINE concat result. A
+    // rendered int used as a map key just takes the helper probe (correct, rare); skipping
+    // the fnv1a + canon-registry probe here is the hot-path win.
+    // arena exhausted → -1 → code 5, redo on VM
+    ctx.alloc_slot_bytes(bytes, 0, 0).unwrap_or(-1)
 }

@@ -4,6 +4,7 @@
 
 use super::kernel;
 use super::natives::*;
+use super::withers;
 use crate::native::{parg, NativeEval, NativeFn};
 use crate::types::Ty;
 use crate::value::Value;
@@ -13,6 +14,11 @@ use crate::value::Value;
 /// PHP: rebuild the twin object from the stored raw form (always valid, so never throws).
 fn php_obj(raw: &str) -> String {
     format!("__phorj_uri({raw})")
+}
+
+/// PHP: the normalized text of the stored raw form.
+fn php_text(raw: &str) -> String {
+    format!("__phorj_uri_text({}, false)", php_obj(raw))
 }
 
 pub fn uri_natives() -> Vec<NativeFn> {
@@ -36,7 +42,7 @@ pub fn uri_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(uri_to_string),
             lift_from: &[],
-            php: |a| format!("{}->toString()", php_obj(parg(a, 0))),
+            php: |a| php_text(parg(a, 0)),
         },
         NativeFn {
             module: "Core.Native.Uri",
@@ -56,11 +62,11 @@ pub fn uri_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(uri_equals),
             lift_from: &[],
+            // On the text forms, as the native leg compares: PHP's own `equals` reads `/a/..//h` as `//h`.
             php: |a| {
+                let (x, y) = (php_text(parg(a, 0)), php_text(parg(a, 1)));
                 format!(
-                    "{}->equals({}, {} ? \\Uri\\UriComparisonMode::IncludeFragment : \\Uri\\UriComparisonMode::ExcludeFragment)",
-                    php_obj(parg(a, 0)),
-                    php_obj(parg(a, 1)),
+                    "({} ? {x} === {y} : explode('#', {x}, 2)[0] === explode('#', {y}, 2)[0])",
                     parg(a, 2)
                 )
             },
@@ -192,187 +198,45 @@ pub fn uri_natives() -> Vec<NativeFn> {
 /// `<<E>>` message; the PHP side calls the twin's wither inside `__phorj_uri_with`, which catches
 /// `InvalidUriException` into the same sentinel.
 fn wither_rows() -> Vec<NativeFn> {
-    let str_ty = || Ty::String;
-    let opt_str_ty = || Ty::Optional(Box::new(Ty::String));
+    let opt = |t: Ty| Ty::Optional(Box::new(t));
+    macro_rules! row {
+        ($name:literal, $value:expr, $eval:expr) => {
+            NativeFn {
+                module: "Core.Native.Uri",
+                name: $name,
+                params: vec![Ty::String, $value],
+                ret: Ty::String,
+                pure: true,
+                eval: NativeEval::Pure($eval),
+                lift_from: &[],
+                php: |a| {
+                    format!(
+                        concat!("__phorj_uri_with({}, '", $name, "', {})"),
+                        parg(a, 0),
+                        parg(a, 1)
+                    )
+                },
+            }
+        };
+    }
+    macro_rules! text {
+        ($name:literal, $with:path) => {
+            row!($name, opt(Ty::String), |a, _| {
+                with_text(a, concat!("Uri.", $name), $with)
+            })
+        };
+    }
     vec![
-        NativeFn {
-            module: "Core.Native.Uri",
-            name: "withScheme",
-            params: vec![str_ty(), opt_str_ty()],
-            ret: str_ty(),
-            pure: true,
-            eval: NativeEval::Pure(|a, _| {
-                with_string_component(
-                    a,
-                    "Uri.withScheme",
-                    "scheme",
-                    kernel::valid_scheme,
-                    |p, v| {
-                        p.scheme = v;
-                    },
-                )
-            }),
-            lift_from: &[],
-            php: |a| {
-                format!(
-                    "__phorj_uri_with({}, 'withScheme', {})",
-                    parg(a, 0),
-                    parg(a, 1)
-                )
-            },
-        },
-        NativeFn {
-            module: "Core.Native.Uri",
-            name: "withUserInfo",
-            params: vec![str_ty(), opt_str_ty()],
-            ret: str_ty(),
-            pure: true,
-            eval: NativeEval::Pure(|a, _| {
-                with_string_component(
-                    a,
-                    "Uri.withUserInfo",
-                    "userinfo",
-                    kernel::valid_userinfo,
-                    |p, v| p.userinfo = v,
-                )
-            }),
-            lift_from: &[],
-            php: |a| {
-                format!(
-                    "__phorj_uri_with({}, 'withUserInfo', {})",
-                    parg(a, 0),
-                    parg(a, 1)
-                )
-            },
-        },
-        NativeFn {
-            module: "Core.Native.Uri",
-            name: "withHost",
-            params: vec![str_ty(), opt_str_ty()],
-            ret: str_ty(),
-            pure: true,
-            eval: NativeEval::Pure(|a, _| {
-                with_string_component(a, "Uri.withHost", "host", kernel::valid_host, |p, v| {
-                    // Clearing the host removes the whole authority (userinfo/port have nowhere
-                    // to live) — [Inferred] from the twin's recomposition shape; probed for the
-                    // plain case (`withHost(null)` → `http:/p`).
-                    if v.is_none() {
-                        p.userinfo = None;
-                        p.port = None;
-                    }
-                    p.host = v;
-                })
-            }),
-            lift_from: &[],
-            php: |a| {
-                format!(
-                    "__phorj_uri_with({}, 'withHost', {})",
-                    parg(a, 0),
-                    parg(a, 1)
-                )
-            },
-        },
-        NativeFn {
-            module: "Core.Native.Uri",
-            name: "withPort",
-            params: vec![str_ty(), Ty::Optional(Box::new(Ty::Int))],
-            ret: str_ty(),
-            pure: true,
-            eval: NativeEval::Pure(|a, _| {
-                wither(a, "Uri.withPort", "port", |p, args| {
-                    match opt_arg(args, 1) {
-                        None => p.port = None,
-                        Some(Value::Int(n)) => {
-                            if *n < 0 {
-                                return Err(component_msg("port"));
-                            }
-                            p.port = Some(n.to_string());
-                        }
-                        Some(_) => return Err("Uri.withPort: expected an int".into()),
-                    }
-                    Ok(())
-                })
-            }),
-            lift_from: &[],
-            php: |a| {
-                format!(
-                    "__phorj_uri_with({}, 'withPort', {})",
-                    parg(a, 0),
-                    parg(a, 1)
-                )
-            },
-        },
-        NativeFn {
-            module: "Core.Native.Uri",
-            name: "withPath",
-            params: vec![str_ty(), str_ty()],
-            ret: str_ty(),
-            pure: true,
-            eval: NativeEval::Pure(|a, _| {
-                wither(a, "Uri.withPath", "path", |p, args| match args.get(1) {
-                    Some(Value::Str(s)) => {
-                        p.path = s.to_string();
-                        Ok(())
-                    }
-                    _ => Err("Uri.withPath: expected a string".into()),
-                })
-            }),
-            lift_from: &[],
-            php: |a| {
-                format!(
-                    "__phorj_uri_with({}, 'withPath', {})",
-                    parg(a, 0),
-                    parg(a, 1)
-                )
-            },
-        },
-        NativeFn {
-            module: "Core.Native.Uri",
-            name: "withQuery",
-            params: vec![str_ty(), opt_str_ty()],
-            ret: str_ty(),
-            pure: true,
-            eval: NativeEval::Pure(|a, _| {
-                with_string_component(
-                    a,
-                    "Uri.withQuery",
-                    "query",
-                    kernel::valid_query_or_fragment,
-                    |p, v| p.query = v,
-                )
-            }),
-            lift_from: &[],
-            php: |a| {
-                format!(
-                    "__phorj_uri_with({}, 'withQuery', {})",
-                    parg(a, 0),
-                    parg(a, 1)
-                )
-            },
-        },
-        NativeFn {
-            module: "Core.Native.Uri",
-            name: "withFragment",
-            params: vec![str_ty(), opt_str_ty()],
-            ret: str_ty(),
-            pure: true,
-            eval: NativeEval::Pure(|a, _| {
-                with_string_component(
-                    a,
-                    "Uri.withFragment",
-                    "fragment",
-                    kernel::valid_query_or_fragment,
-                    |p, v| p.fragment = v,
-                )
-            }),
-            lift_from: &[],
-            php: |a| {
-                format!(
-                    "__phorj_uri_with({}, 'withFragment', {})",
-                    parg(a, 0),
-                    parg(a, 1)
-                )
-            },
-        },
+        text!("withScheme", withers::with_scheme),
+        text!("withUserInfo", withers::with_user_info),
+        text!("withHost", withers::with_host),
+        row!("withPort", opt(Ty::Int), uri_with_port),
+        row!("withPath", Ty::String, |a, _| {
+            with_text(a, "Uri.withPath", |p, v| {
+                withers::with_path(p, v.ok_or("Uri.withPath: expected a string")?)
+            })
+        }),
+        text!("withQuery", withers::with_query),
+        text!("withFragment", withers::with_fragment),
     ]
 }

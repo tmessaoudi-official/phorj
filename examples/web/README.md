@@ -184,8 +184,8 @@ hits=1                                            # /slow, 10 s later: it re-rea
 ```
 
 Those counts are for a fresh store. The file (`phorj-shared-state-example.txt` in the system temp
-directory) outlives the server, which is the point: restart it and `/hit` goes on from where it
-stopped. Delete the file to start again at 1.
+directory; the `EntryKind.WebStart` function prints its path, once) outlives the server, which is the
+point: restart it and `/hit` goes on from where it stopped. Delete the file to start again at 1.
 
 Measured 2026-12-11 on the release binary: with `workers: 2`, `/hit` answered in 0.6 ms while a
 10 s `/slow` ran, and `/slow` then answered `hits=1`; with `--workers 1` the same `/hit` waited 9.5 s

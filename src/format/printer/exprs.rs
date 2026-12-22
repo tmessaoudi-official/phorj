@@ -23,7 +23,7 @@ impl Printer<'_> {
             return Ok(d);
         }
         match e {
-            Expr::Int(n, _) => Ok(doc::text(n.to_string())),
+            Expr::Int(n, sp) => Ok(doc::text(self.int_text(*n, *sp))),
             Expr::Float(f, _) => Ok(doc::text(format!("{f:?}"))),
             // A `decimal` literal prints back as its rendered value + the `d` suffix (M-NUM S1) — the
             // round-trip-faithful surface form (`19.99d`).
@@ -616,7 +616,7 @@ impl Printer<'_> {
         match p {
             Pattern::Wildcard(_) => Ok("_".to_string()),
             Pattern::Binding { name, .. } => Ok(name.clone()),
-            Pattern::Int(n, _) => Ok(n.to_string()),
+            Pattern::Int(n, sp) => Ok(self.int_text(*n, *sp)),
             Pattern::Float(f, _) => Ok(format!("{f:?}")),
             Pattern::Decimal {
                 unscaled, scale, ..

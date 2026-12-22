@@ -102,6 +102,10 @@ impl Checker {
                             if n.module == "Core.String" && n.name == "format" {
                                 return self.check_string_format(args, span);
                             }
+                            // DEC-760: a compile-time expansion; `decode` takes the type to read.
+                            if n.module == "Core.Json" && Self::is_json_codec(n.name) {
+                                return self.check_json_codec(n.name, args, &tf, span);
+                            }
                             // DEC-461: a LITERAL regex pattern is validated at check time with the
                             // engine that would compile it (`E-REGEX-UNSUPPORTED` / `E-REGEX-INVALID`).
                             if n.module == "Core.Regex"

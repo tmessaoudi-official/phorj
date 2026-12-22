@@ -4,6 +4,7 @@
 use super::*;
 
 pub(in crate::checker) mod args;
+mod concurrency;
 mod core;
 mod dispatch_intersection;
 mod dispatch_named;

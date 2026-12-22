@@ -133,27 +133,24 @@ fn native_read_spill(args: &[Value], _: &mut String) -> Result<Value, String> {
     }
 }
 
-/// `jsonParse(bytes): Json?` — the ONLY parser `RequestBody.json()` references (never the
-/// feature-gated `Json.parse` directly, so `Core.Http` keeps checking under no-default-features;
-/// the `Json` TYPE is always injected). Invalid UTF-8 → null (not JSON), mirroring `Json.parse`'s
-/// null-on-malformed. Without the `json` feature the call faults NAMING THE FLAG (DEC-273 spirit).
-fn native_json_parse(args: &[Value], out: &mut String) -> Result<Value, String> {
+/// `jsonParse(bytes): Result<Json, JsonError>` — the ONLY parser `RequestBody.json()` references
+/// (never the feature-gated `Json.parse` directly, so `Core.Http` keeps checking under
+/// no-default-features; the `Json` TYPE is always injected). A body that is not UTF-8 is a `JsonError`
+/// like any malformed text. Without the `json` feature the call faults NAMING THE FLAG (DEC-273 spirit).
+fn native_json_parse(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Bytes(b)] => match std::str::from_utf8(b) {
-            Ok(text) => json_parse_bytes(text, out),
-            Err(_) => Ok(Value::Null),
-        },
+        [Value::Bytes(b)] => json_parse_bytes(b),
         _ => Err("Http.jsonParse expects (bytes)".into()),
     }
 }
 
 #[cfg(feature = "json")]
-fn json_parse_bytes(text: &str, out: &mut String) -> Result<Value, String> {
-    crate::ext::json::json_parse_str(text, out)
+fn json_parse_bytes(b: &[u8]) -> Result<Value, String> {
+    crate::ext::json::json_parse_result(b)
 }
 
 #[cfg(not(feature = "json"))]
-fn json_parse_bytes(_text: &str, _out: &mut String) -> Result<Value, String> {
+fn json_parse_bytes(_: &[u8]) -> Result<Value, String> {
     Err(
         "`body.json()` requires the `json` feature, which is not compiled into this `phg` build \
          (rebuild with `--features json` or the default feature set)"
@@ -253,7 +250,12 @@ pub(crate) fn http_natives() -> Vec<NativeFn> {
             module: "Core.Native.Http",
             name: "jsonParse",
             params: vec![Ty::Bytes],
-            ret: Ty::Optional(Box::new(Ty::Named("Json".into(), vec![]))),
+            ret: Ty::Named(
+                "Result".into(),
+                ["Json", "JsonError"]
+                    .map(|n| Ty::Named(n.into(), vec![]))
+                    .into(),
+            ),
             pure: true,
             eval: NativeEval::Pure(native_json_parse),
             lift_from: &[],

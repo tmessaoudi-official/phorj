@@ -21,17 +21,18 @@ use crate::ast::{
     EnumDecl, Expr, FieldPat, FunctionDecl, Item, LambdaBody, Modifier, Param, Pattern, Program,
     Resolution, Stmt, StrPart, Type, UnaryOp,
 };
-use crate::token::Comment;
+use crate::token::{Comment, Span, TokenKind};
 
 /// Format a whole program (already parsed) to canonical `.phg` source, interleaving `comments`
 /// (from [`crate::tokenizer::lex_with_comments`]) by source position. `Err` only for an AST a parsed
 /// program cannot contain (see the module docs).
-pub fn format_program(p: &Program, comments: &[Comment]) -> Result<String, String> {
+pub fn format_program(p: &Program, comments: &[Comment], src: &str) -> Result<String, String> {
     let mut pr = Printer {
         out: String::new(),
         indent: 0,
         comments,
         next_comment: 0,
+        src,
     };
     pr.program(p)?;
     pr.flush_remaining_comments();
@@ -44,9 +45,24 @@ struct Printer<'a> {
     /// Captured comments in source order (F1 side-channel); `next_comment` is the cursor.
     comments: &'a [Comment],
     next_comment: usize,
+    /// The text the program was parsed from: an integer keeps the base it was written in.
+    src: &'a str,
 }
 
 impl Printer<'_> {
+    /// An integer as written (`0o600`, `1_000`), read back from the source. The text is used only when
+    /// it lexes to this very value, so a span that points elsewhere prints the plain number.
+    fn int_text(&self, n: i64, sp: Span) -> String {
+        let written = self.src.get(sp.start..sp.start.saturating_add(sp.len));
+        written
+            .filter(|w| {
+                w.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    && crate::tokenizer::lex(w)
+                        .is_ok_and(|t| t.first().is_some_and(|t| t.kind == TokenKind::Int(n)))
+            })
+            .map_or_else(|| n.to_string(), str::to_string)
+    }
+
     fn line(&mut self, s: &str) {
         for _ in 0..self.indent {
             self.out.push_str("    ");

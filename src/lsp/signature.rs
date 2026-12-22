@@ -125,6 +125,12 @@ fn callee_before(text: &str, open: usize) -> Option<String> {
     // (the tail of `à`) reads as a space and 0xAA as a letter, so a byte walk stopped inside a
     // character and the slice below panicked the server.
     let e = back_while(text, open, char::is_whitespace);
+    // `Json.decode<Repo>(`: the name stands before the written type arguments.
+    let e = if text.get(..e)?.ends_with('>') {
+        back_while(text, type_args_start(text, e)?, char::is_whitespace)
+    } else {
+        e
+    };
     let s = back_while(text, e, |c| c.is_alphanumeric() || c == '_' || c == '.');
     if s == e {
         return None;
@@ -157,6 +163,25 @@ fn back_while(text: &str, end: usize, keep: impl Fn(char) -> bool) -> usize {
         .rev()
         .find(|&(_, c)| !keep(c))
         .map_or(0, |(i, c)| i + c.len_utf8())
+}
+
+/// Where the `<…>` that ends at `end` opens, or `None` when it is not a type-argument list.
+fn type_args_start(text: &str, end: usize) -> Option<usize> {
+    let mut depth = 0;
+    for (i, c) in text.get(..end)?.char_indices().rev() {
+        match c {
+            '>' => depth += 1,
+            '<' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            c if c.is_alphanumeric() || c.is_whitespace() || "_.,?".contains(c) => {}
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// Split a rendered signature's parameter list into its individual parameters, at top level.

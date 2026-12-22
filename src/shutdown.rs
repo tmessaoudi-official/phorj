@@ -107,6 +107,13 @@ fn install_with(overwrite: bool) {
     }
 }
 
+/// Whether a signal now raises the flag instead of ending the process: a native that waits must then
+/// look at the flag itself.
+#[must_use]
+pub fn catches_signals() -> bool {
+    cfg!(feature = "signals") && STATE.load(Ordering::SeqCst) == INSTALLED
+}
+
 /// Has the process been signalled to stop? Cheap enough to poll inside a sleep loop.
 #[must_use]
 pub fn signalled() -> bool {

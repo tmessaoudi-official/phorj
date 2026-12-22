@@ -139,7 +139,7 @@ fn read_urandom(n: usize) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let mut f = std::fs::File::open("/dev/urandom")
         .map_err(|e| format!("Random.secure*: cannot open /dev/urandom: {e}"))?;
-    let mut buf = vec![0u8; n];
+    let mut buf = crate::value::alloc::filled(&0u8, n)?;
     f.read_exact(&mut buf)
         .map_err(|e| format!("Random.secure*: entropy read failed: {e}"))?;
     Ok(buf)
@@ -191,7 +191,8 @@ pub(crate) fn random_natives() -> Vec<NativeFn> {
             pure: false,
             eval: NativeEval::Pure(secure_bytes_native),
             lift_from: &["random_bytes"],
-            php: |a| format!("random_bytes({})", parg(a, 0)),
+            // PHP refuses a length of 0; the native answers empty bytes.
+            php: |a| format!("(($__n = {}) === 0 ? '' : random_bytes($__n))", parg(a, 0)),
         },
         NativeFn {
             module: "Core.Random",

@@ -282,6 +282,7 @@ fn run_program_main(
     program: &Program,
     debug: Option<crate::debug::DebugSession>,
 ) -> Result<(String, i64), crate::diagnostic::Faulted> {
+    crate::native::forget_program();
     let mut interp = Interp {
         funcs: HashMap::new(),
         classes: HashMap::new(),

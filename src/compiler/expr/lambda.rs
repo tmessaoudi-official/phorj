@@ -59,45 +59,15 @@ impl Compiler<'_> {
         let fn_idx = self.base_fn_idx + self.extra_functions.len();
 
         // 4. Build a sub-compiler for the lambda body.
-        //    This lambda occupies global slot `fn_idx`; step 8 appends its nested lambdas
+        //    This lambda occupies global slot `fn_idx`; step 7 appends its nested lambdas
         //    *immediately after* it, so they start at `fn_idx + 1`. The sub-compiler therefore
         //    treats `fn_idx + 1` as the start of its own (nested) lambda slice.
         let sub_base = fn_idx + 1;
-        // A lambda body that does not use `this` (checker enforces E-LAMBDA-THIS) needs no class
-        // context, so the sub-compiler is created without one.
-        let mut sub = Compiler::new(
-            self.fns,
-            self.arities,
-            self.variants,
-            self.enum_descs,
-            self.classes,
-            self.imports,
-            self.statics_index,
-            self.consts_index,
-            self.class_descs,
-            self.names_index,
-            self.class_field_ctys,
-            self.method_rets,
-            self.method_generic_ret_from_param,
-            self.reified_operands,
-            self.methods,
-            self.method_overloads,
-            sub_base,
-        );
-        // Row 4b: class exactness, so the lambda body dispatches `with` and hooks as its encloser does.
-        sub.class_parents_all = self.class_parents_all;
-        sub.class_mutable_fields = self.class_mutable_fields;
-        // PARENT-IN-LAMBDA: the parent graph, so `parent.m()` in the body resolves as in its encloser.
-        sub.parent_parents = self.parent_parents;
+        let mut sub = self.sub_compiler(sub_base);
         // 5. Seed the sub-compiler's locals: [this?, captures.., params..] — matching the frame
         //    layout `Op::CallValue` builds (the receiver, if captured, is pushed first below).
         if uses_this {
-            // The receiver's operand type is its class, so `this.x + 1` specializes in the lambda
-            // (without `cur_class`, `ctype(This)` would fail — the documented CTy-operand trap).
-            let this_cty = self.cur_class.clone().map_or(CTy::Other, CTy::Class);
-            sub.add_local("$this", this_cty);
-            sub.this_slot = Some(0);
-            sub.cur_class = self.cur_class.clone();
+            self.seed_this(&mut sub);
         }
         for (cap, cap_name) in &captures {
             // The capture's type comes from the enclosing scope: the local's, or the binding's.
@@ -127,10 +97,7 @@ impl Compiler<'_> {
             }
         }
 
-        // 7. Collect any nested lambdas compiled inside the sub-compiler.
-        let mut nested_extras = sub.extra_functions;
-
-        // 8. Build the sub-function and append it to our own extra_functions.
+        // 7. Append the sub-`Function`, then the lambdas nested in it.
         let lambda_fn = Function {
             name: format!("<lambda@{line}>"),
             arity: n_captures + params.len(),
@@ -144,12 +111,9 @@ impl Compiler<'_> {
             param_scalars: Vec::new(),
             chunk: sub.chunk,
         };
-        self.extra_functions.push(lambda_fn);
-        self.lambda_n_captures.push(n_captures);
-        // Drain nested extras: their indices follow this lambda in the table.
-        self.extra_functions.append(&mut nested_extras);
+        self.add_function(lambda_fn, sub.extra_functions);
 
-        // 9. Push capture values onto the stack (enclosing scope), then emit MakeClosure.
+        // 8. Push capture values onto the stack (enclosing scope), then emit MakeClosure.
         //    The receiver is pushed first (→ sub slot 0), then the free-var captures — matching the
         //    sub-compiler's local order above and the frame `Op::CallValue` rebuilds.
         if uses_this {
@@ -166,6 +130,56 @@ impl Compiler<'_> {
         }
         self.emit(Op::MakeClosure(fn_idx), line);
         Ok(())
+    }
+
+    /// A compiler for a function this one makes (a lambda, a spawned call), whose own such functions
+    /// start at table index `base`. It knows no receiver: [`Self::seed_this`] gives it one (the checker
+    /// enforces `E-LAMBDA-THIS`, so a body without it needs no class context).
+    pub(in crate::compiler) fn sub_compiler(&self, base: usize) -> Self {
+        let mut sub = Compiler::new(
+            self.fns,
+            self.arities,
+            self.variants,
+            self.enum_descs,
+            self.classes,
+            self.imports,
+            self.statics_index,
+            self.consts_index,
+            self.class_descs,
+            self.names_index,
+            self.class_field_ctys,
+            self.method_rets,
+            self.method_generic_ret_from_param,
+            self.reified_operands,
+            self.methods,
+            self.method_overloads,
+            base,
+        );
+        // Row 4b: class exactness, so the lambda body dispatches `with` and hooks as its encloser does.
+        sub.class_parents_all = self.class_parents_all;
+        sub.class_mutable_fields = self.class_mutable_fields;
+        // PARENT-IN-LAMBDA: the parent graph, so `parent.m()` in the body resolves as in its encloser.
+        sub.parent_parents = self.parent_parents;
+        sub
+    }
+
+    /// Give `sub` this body's receiver, in slot 0. Its operand type is its class, so `this.x + 1`
+    /// specializes (without `cur_class`, `ctype(This)` would fail — the documented CTy-operand trap).
+    pub(in crate::compiler) fn seed_this(&self, sub: &mut Self) {
+        let this_cty = self.cur_class.clone().map_or(CTy::Other, CTy::Class);
+        sub.add_local("$this", this_cty);
+        sub.this_slot = Some(0);
+        sub.cur_class = self.cur_class.clone();
+    }
+
+    /// Append a function this body made and the ones `nested` in it, whose table indices follow it.
+    /// `lambda_n_captures` stays parallel to `extra_functions`: with the nested ones left out, the next
+    /// lambda's captures went uncounted and the tracked height ran high (NESTED-LAMBDA-HEIGHT).
+    pub(in crate::compiler) fn add_function(&mut self, f: Function, nested: Vec<Function>) {
+        for f in std::iter::once(f).chain(nested) {
+            self.lambda_n_captures.push(f.n_captures);
+            self.extra_functions.push(f);
+        }
     }
 }
 

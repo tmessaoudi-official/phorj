@@ -209,20 +209,18 @@ pub fn build(req: &TlsRequest) -> Result<TlsServer, String> {
     // `builder_with_provider` rather than `builder_with_protocol_versions`: the latter `.unwrap()`s
     // internally on an incompatible provider/version pair. It cannot fire with ring + tls12, but a
     // handled `Result` costs two lines and this repo does not ship a panic path it can avoid.
-    let config = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_protocol_versions(versions)
-    .map_err(|e| format!("{E_SERVE_TLS_CERT}: TLS version floor not supported: {e}"))?
-    .with_no_client_auth()
-    .with_single_cert(certs, key)
-    .map_err(|e| {
-        format!(
-            "{E_SERVE_TLS_CERT}: {} and {} were not accepted as a certificate/key pair: {e}",
-            req.cert.display(),
-            req.key.display()
-        )
-    })?;
+    let config = rustls::ServerConfig::builder_with_provider(crate::tls_provider::provider())
+        .with_protocol_versions(versions)
+        .map_err(|e| format!("{E_SERVE_TLS_CERT}: TLS version floor not supported: {e}"))?
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .map_err(|e| {
+            format!(
+                "{E_SERVE_TLS_CERT}: {} and {} were not accepted as a certificate/key pair: {e}",
+                req.cert.display(),
+                req.key.display()
+            )
+        })?;
     Ok(TlsServer(std::sync::Arc::new(config)))
 }
 

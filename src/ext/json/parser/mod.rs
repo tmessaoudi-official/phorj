@@ -7,7 +7,9 @@ use crate::limits::MAX_JSON_DEPTH;
 use crate::value::{build_map, Payload, Value};
 use std::rc::Rc;
 
+mod fault;
 mod lazy;
+pub(super) use fault::json_fault;
 pub use lazy::materialize_lazy;
 pub(super) use lazy::validate_json;
 

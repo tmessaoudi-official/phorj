@@ -15,6 +15,8 @@
 //!
 //! A group that did not participate (or does not exist) expands to the empty string.
 
+use crate::value::alloc;
+
 /// A group reference inside a replacement template.
 pub enum GroupRef<'a> {
     Index(usize),
@@ -22,19 +24,20 @@ pub enum GroupRef<'a> {
 }
 
 /// Expand `template` against one match; `group` resolves a reference to its text (`None` = absent).
+/// The text goes to `out`; growth the machine refuses is the shared `out of memory` fault.
 pub fn expand_replacement(
+    out: &mut String,
     template: &str,
     group: &dyn Fn(GroupRef<'_>) -> Option<String>,
-) -> String {
-    let mut out = String::with_capacity(template.len());
+) -> Result<(), String> {
     let mut rest = template;
     while let Some(pos) = rest.find('$') {
-        out.push_str(&rest[..pos]);
+        alloc::push_str(out, &rest[..pos])?;
         let after = &rest[pos + 1..];
         let mut chars = after.chars();
         match chars.next() {
             Some('$') => {
-                out.push('$');
+                alloc::push_str(out, "$")?;
                 rest = &after[1..];
             }
             Some('{') => match after.find('}') {
@@ -50,13 +53,13 @@ pub fn expand_replacement(
                         None
                     };
                     match r {
-                        Some(r) => out.push_str(&group(r).unwrap_or_default()),
-                        None => out.push_str("${}"), // empty braces are literal
+                        Some(r) => alloc::push_str(out, &group(r).unwrap_or_default())?,
+                        None => alloc::push_str(out, "${}")?, // empty braces are literal
                     }
                     rest = &after[close + 1..];
                 }
                 None => {
-                    out.push('$');
+                    alloc::push_str(out, "$")?;
                     rest = after;
                 }
             },
@@ -65,7 +68,7 @@ pub fn expand_replacement(
                     .find(|ch: char| !ch.is_ascii_digit())
                     .unwrap_or(after.len());
                 if let Ok(n) = after[..end].parse::<usize>() {
-                    out.push_str(&group(GroupRef::Index(n)).unwrap_or_default());
+                    alloc::push_str(out, &group(GroupRef::Index(n)).unwrap_or_default())?;
                 }
                 rest = &after[end..];
             }
@@ -73,17 +76,19 @@ pub fn expand_replacement(
                 let end = after
                     .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
                     .unwrap_or(after.len());
-                out.push_str(&group(GroupRef::Name(&after[..end])).unwrap_or_default());
+                alloc::push_str(
+                    out,
+                    &group(GroupRef::Name(&after[..end])).unwrap_or_default(),
+                )?;
                 rest = &after[end..];
             }
             _ => {
-                out.push('$');
+                alloc::push_str(out, "$")?;
                 rest = after;
             }
         }
     }
-    out.push_str(rest);
-    out
+    alloc::push_str(out, rest)
 }
 
 #[cfg(test)]
@@ -114,11 +119,9 @@ mod tests {
             ("${99999999999999999999}|", "|"),
             ("$99999999999999999999|", "|"),
         ] {
-            assert_eq!(
-                expand_replacement(template, &groups),
-                expected,
-                "{template}"
-            );
+            let mut out = String::new();
+            expand_replacement(&mut out, template, &groups).unwrap();
+            assert_eq!(out, expected, "{template}");
         }
     }
 }

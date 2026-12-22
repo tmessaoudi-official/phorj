@@ -3,7 +3,7 @@
 
 use super::Vm;
 use crate::chunk::Op;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 impl Vm<'_> {
     /// The body of the `Op::Concat(n)` arm. `next` is the op that follows in the same chunk — read
@@ -33,7 +33,7 @@ impl Vm<'_> {
         // the ruled shape (`TakeLocal`); this needs none, so Invariant 3's three exhaustive
         // matches are untouched. DEC-463 classes the fix as an implementation choice.
         if n == 2 {
-            if let (Some(&Op::SetLocal(slot)), [Value::Str(a), Value::Str(b)]) =
+            if let (Some(&Op::SetLocal(slot)), [Value::Str(a), Value::Str(_)]) =
                 (next, parts.as_slice())
             {
                 let base = self.frames[fr].slot_base;
@@ -44,10 +44,9 @@ impl Vm<'_> {
                         if std::rc::Rc::ptr_eq(x, y)
                 );
                 if same {
-                    let bytes: Vec<u8> = b.as_bytes().to_vec();
                     self.stack[idx] = Value::Unit;
-                    if let Some(Value::Str(acc)) = parts.first_mut() {
-                        if acc.append_in_place(&bytes) {
+                    if let [Value::Str(acc), Value::Str(piece)] = parts.as_mut_slice() {
+                        if acc.append_in_place(piece.as_bytes()) {
                             self.concat_in_place += 1;
                             let acc = parts.swap_remove(0);
                             self.stack.push(acc);
@@ -60,13 +59,17 @@ impl Vm<'_> {
         // Two-`Str` fast path (`a + b`, the dominant concat shape): the single-sourced
         // `PhStr::concat` kernel — short results stay inline, no display round-trip.
         if let [Value::Str(a), Value::Str(b)] = parts.as_slice() {
-            let joined = crate::phstr::PhStr::concat(a, b);
+            let joined = crate::phstr::PhStr::concat(a, b)?;
             self.stack.push(Value::Str(joined));
         } else {
             let mut s = String::new();
             for v in &parts {
+                if let Value::Str(t) = v {
+                    alloc::push_str(&mut s, t)?; // no copy of a text that may be large
+                    continue;
+                }
                 match v.as_display() {
-                    Some(t) => s.push_str(&t),
+                    Some(t) => alloc::push_str(&mut s, &t)?,
                     None => {
                         return Err(format!(
                             "cannot interpolate {} into a string",

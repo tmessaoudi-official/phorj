@@ -231,6 +231,10 @@ impl Transpiler {
                 "if (strpos($q, '.') !== false) { $q = rtrim($q, '0'); $q = rtrim($q, '.'); }",
             );
             self.line("if ($q === '' || $q === '-' || $q === '-0') { $q = '0'; }");
+            // A decimal holds at most 255 fraction digits on the native legs.
+            self.line(
+                "if (__phorj_dec_scale($q) > 255) { throw new \\Error('decimal overflow'); }",
+            );
             self.line("return __phorj_dec_check($q);");
             self.indent -= 1;
             self.line("}");
@@ -239,6 +243,7 @@ impl Transpiler {
             self.line("function __phorj_dec_mul($a, $b) {");
             self.indent += 1;
             self.line("$s = __phorj_dec_scale($a) + __phorj_dec_scale($b);");
+            self.line("if ($s > 255) { throw new \\Error('decimal overflow'); }");
             self.line("return __phorj_dec_check(bcmul($a, $b, $s));");
             self.indent -= 1;
             self.line("}");
@@ -249,9 +254,12 @@ impl Transpiler {
         self.emit_shutdown_helpers();
         self.emit_tz_helpers();
         self.emit_wordwrap_helper();
+        self.emit_text_helpers();
         self.emit_proc_run_helper();
         self.emit_proc_which_helper();
         self.emit_path_normalize_helper();
+        #[cfg(feature = "hash")]
+        self.emit_key_derivation_helpers();
         if self.gates.uses_dec_of {
             // `Decimal.of(s) -> decimal?`: validate the literal grammar (optional sign, digits with an
             // optional single fractional part — `12`, `12.34`, `.5`; NO exponent/underscore/whitespace)
@@ -267,6 +275,7 @@ impl Transpiler {
             // no leading zeros, a `0` before a bare `.`; the scale (trailing zeros) stays.
             self.line("$p = explode('.', ltrim($s, '+-'), 2);");
             self.line("$i = ltrim($p[0], '0');");
+            self.line("if (strlen($p[1] ?? '') > 255) { return null; }");
             self.line("$r = ($i === '' ? '0' : $i) . (isset($p[1]) ? '.' . $p[1] : '');");
             self.line("return ($s[0] === '-' && $digits !== '0') ? '-' . $r : $r;");
             self.indent -= 1;
@@ -354,10 +363,10 @@ impl Transpiler {
         }
         if self.gates.uses_dec_div {
             // `Decimal.div(a, b, scale, mode)`: N = au*10^(sb+scale), D = bu*10^sa; round_div(N,D);
-            // format at `scale`. scale<0 / b==0 throw the same bodies as the Rust kernel.
+            // format at `scale`. A scale outside 0..=255 / b==0 throw the same bodies as the Rust kernel.
             self.line("function __phorj_dec_div($a, $b, $scale, $mode) {");
             self.indent += 1;
-            self.line("if ($scale < 0) { throw new \\Error('decimal scale out of range'); }");
+            self.line("if ($scale < 0 || $scale > 255) { throw new \\Error('decimal scale out of range'); }");
             self.line("$sa = __phorj_dec_scale($a); $sb = __phorj_dec_scale($b);");
             self.line("$au = __phorj_dec_unscaled($a); $bu = __phorj_dec_unscaled($b);");
             self.line(
@@ -372,10 +381,10 @@ impl Transpiler {
         }
         if self.gates.uses_dec_round {
             // `Decimal.round(d, scale, mode)`: up-scale is exact (u*10^Δ), down-scale rounds via
-            // round_div(u, 10^Δ). scale<0 throws.
+            // round_div(u, 10^Δ). A scale outside 0..=255 throws.
             self.line("function __phorj_dec_round($d, $scale, $mode) {");
             self.indent += 1;
-            self.line("if ($scale < 0) { throw new \\Error('decimal scale out of range'); }");
+            self.line("if ($scale < 0 || $scale > 255) { throw new \\Error('decimal scale out of range'); }");
             self.line("$sd = __phorj_dec_scale($d);");
             self.line("$u = __phorj_dec_unscaled($d);");
             self.line("if ($scale >= $sd) {");
@@ -753,6 +762,8 @@ impl Transpiler {
             self.line("if ($i >= $n) { throw new \\Error('String.format: dangling %'); }");
             self.line("$conv = $spec[$i]; $i++;");
             self.line("$dir = '%' . substr($spec, $start, $i - $start);");
+            // PHP's own `sprintf` cuts a float precision above 53 with a notice; both legs refuse it.
+            self.line("if ($hasPrec && strpos('feEgG', $conv) !== false && ($p = (int)substr($dir, strpos($dir, '.') + 1)) > 53) { throw new \\Error(\"String.format: precision on `%$conv` must be at most 53, found $p\"); }");
             self.line("if ($argIdx >= 1) { $sawPos = true; $idx = $argIdx - 1; } else { $sawSeq = true; $idx = $ai; $ai++; }");
             self.line("if ($idx >= $c) { throw new \\Error('String.format: not enough values'); }");
             self.line("$used[$idx] = true; $v = $args[$idx];");
@@ -891,43 +902,7 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
         }
-        if self.gates.uses_uri {
-            // `Core.UriModule` (DEC-240) — thin wrappers over PHP 8.5's always-on `Uri\Rfc3986\Uri`
-            // (the transpile twin; the Rust kernel is pinned to it byte-for-byte). Fallible
-            // operations catch `Uri\InvalidUriException` into the same `<<E>>`-sentinel messages
-            // the Rust natives produce; the injected `Uri` prelude classifies them into the typed
-            // `UriError` taxonomy. `__phorj_uri` rebuilds the twin object from a stored raw form,
-            // which is valid by construction (only parse/withers mint one) — it never throws.
-            self.line("function __phorj_uri($raw) {");
-            self.indent += 1;
-            self.line("return new \\Uri\\Rfc3986\\Uri($raw);");
-            self.indent -= 1;
-            self.line("}");
-            self.line("function __phorj_uri_parse($s) {");
-            self.indent += 1;
-            self.line("try { new \\Uri\\Rfc3986\\Uri($s); return $s; }");
-            self.line(
-                "catch (\\Uri\\InvalidUriException $e) { return '<<E>>' . $e->getMessage(); }",
-            );
-            self.indent -= 1;
-            self.line("}");
-            self.line("function __phorj_uri_with($raw, $method, $v) {");
-            self.indent += 1;
-            self.line("try { return __phorj_uri($raw)->$method($v)->toRawString(); }");
-            self.line(
-                "catch (\\Uri\\InvalidUriException $e) { return '<<E>>' . $e->getMessage(); }",
-            );
-            self.indent -= 1;
-            self.line("}");
-            self.line("function __phorj_uri_resolve($raw, $r) {");
-            self.indent += 1;
-            self.line("try { return __phorj_uri($raw)->resolve($r)->toRawString(); }");
-            self.line(
-                "catch (\\Uri\\InvalidUriException $e) { return '<<E>>' . $e->getMessage(); }",
-            );
-            self.indent -= 1;
-            self.line("}");
-        }
+        self.emit_uri_helpers();
         if self.gates.uses_rng {
             // `Core.Random` — the SAME xorshift64 as the Rust kernel (`src/native/random.rs`), so a
             // seeded sequence is byte-identical across all backends. State persists in a by-reference

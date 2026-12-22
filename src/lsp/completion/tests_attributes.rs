@@ -135,3 +135,10 @@ fn attribute_items_are_sorted_and_deduped() {
     sorted.dedup();
     assert_eq!(got, sorted, "attribute completion must be sorted + deduped");
 }
+
+/// Every built entry kind is offered after `EntryKind.`, and nothing the checker would refuse.
+#[test]
+fn entry_kind_offers_its_built_kinds() {
+    let got = at_end("package Main;\nimport Core.Runtime.EntryKind;\n#[Entry(kind: EntryKind.");
+    assert_eq!(got, ["Cli", "Web", "WebStart"]);
+}

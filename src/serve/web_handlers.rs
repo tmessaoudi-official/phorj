@@ -30,7 +30,9 @@
 //! the error can live once a worker has started — and a startup-time validation run (below) means the
 //! common case is caught before any socket is bound.
 
+use super::start_value::StartValue;
 use super::{compile_with, Diagnostic, Handler, HandlerFactory, Program, Reified, Value, Vm};
+use crate::native::freeze::{self, Pins};
 use crate::native::http::serve_register;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -63,9 +65,14 @@ pub(super) const E_SERVE_NO_HANDLER: &str = "E-SERVE-NO-HANDLER";
 /// type: `(): void` is the only shape this factory can run, so anything else is refused whatever it
 /// takes. Note the CHECKER still accepts the legacy shape for `kind: Web` — narrowing it there is
 /// S3.3d's job, in the same change that migrates the examples.
-fn web_entry_name(program: &Program) -> Result<String, Diagnostic> {
+///
+/// With a start function (DEC-761) the entry takes one parameter, its value; the second name returned.
+fn web_entry_name(program: &Program) -> Result<(String, Option<String>), Diagnostic> {
+    let start = crate::ast::web_start_for(program).map(|(_, f)| f.name.clone());
     match crate::ast::entry_for(program, crate::ast::EntryRole::Web) {
-        Some((None, f)) if f.params.is_empty() => Ok(f.name.clone()),
+        Some((None, f)) if f.params.len() == usize::from(start.is_some()) => {
+            Ok((f.name.clone(), start))
+        }
         Some((None, f)) => Err(Diagnostic::runtime(format!(
             "serve: the web entry `{}` takes {} parameter(s) — the `respond`/`handle` \
              `(Request): Response` entry is RETIRED. A web entry is now a closure \
@@ -88,38 +95,76 @@ fn web_entry_name(program: &Program) -> Result<String, Diagnostic> {
     }
 }
 
-/// Run the web entry on THIS thread and take the handler closure it registered.
+/// What one worker keeps from its run of the web entry: the handler, and the clock and zone the entry
+/// froze, which every request of this worker starts from (DEC-789).
+struct Registered {
+    closure: Value,
+    pins: Pins,
+}
+
+/// Answer one request. What it froze, and a file lock it left by `Runtime.exit`, end with it.
+fn answer(
+    pins: &Pins,
+    run: impl FnOnce() -> Result<(Value, String), Diagnostic>,
+) -> Result<(Value, String), Diagnostic> {
+    freeze::restore(pins.clone());
+    let r = run();
+    crate::native::forget_program();
+    r
+}
+
+/// Take what the web entry `run` registers on THIS thread; `why` is the message when it registers
+/// nothing.
 ///
 /// `reset` first: a worker thread may build more than one factory over a process lifetime (the test
 /// harness does), and a stale closure left by an earlier build is indistinguishable from this one's —
-/// it would serve the previous program while reporting healthy.
-fn register_on_this_thread(program: &Program, entry: &str) -> Result<Value, Diagnostic> {
+/// it would serve the previous program while reporting healthy. A frozen clock is no different.
+fn register(
+    run: impl FnOnce() -> Result<(), Diagnostic>,
+    why: impl FnOnce() -> String,
+) -> Result<Registered, Diagnostic> {
     serve_register::reset();
-    crate::interpreter::call_named(program, entry, vec![])?;
-    serve_register::take_handler().ok_or_else(|| {
-        Diagnostic::runtime(format!(
-            "serve: the web entry `{entry}` returned without calling `Http.serve(cfg, handler)` — \
-             nothing was registered to handle requests"
-        ))
-        .with_code(E_SERVE_NO_HANDLER)
-    })
+    crate::native::forget_program();
+    let ran = run();
+    let pins = freeze::current();
+    crate::native::forget_program();
+    ran?;
+    serve_register::take_handler()
+        .map(|closure| Registered { closure, pins })
+        .ok_or_else(|| Diagnostic::runtime(why()).with_code(E_SERVE_NO_HANDLER))
 }
 
-/// Same, on the VM: run the web entry through a VM over `compiled`, then take what it registered.
+/// Run the web entry on THIS thread, on the tree-walker.
+fn register_on_this_thread(
+    program: &Program,
+    entry: &str,
+    started: &StartValue,
+) -> Result<Registered, Diagnostic> {
+    register(
+        || crate::interpreter::call_named(program, entry, started.args()).map(drop),
+        || {
+            format!(
+                "serve: the web entry `{entry}` returned without calling `Http.serve(cfg, handler)` — \
+                 nothing was registered to handle requests"
+            )
+        },
+    )
+}
+
+/// Same, on the VM: run the web entry through a VM over `compiled`.
 fn register_on_this_thread_vm(
     compiled: &crate::chunk::BytecodeProgram,
     entry: usize,
-) -> Result<Value, Diagnostic> {
-    serve_register::reset();
-    Vm::new(compiled).run_entry(entry, vec![])?;
-    serve_register::take_handler().ok_or_else(|| {
-        Diagnostic::runtime(
+    started: &StartValue,
+) -> Result<Registered, Diagnostic> {
+    register(
+        || Vm::new(compiled).run_entry(entry, started.args()).map(drop),
+        || {
             "serve: the web entry returned without calling `Http.serve(cfg, handler)` — nothing was \
              registered to handle requests"
-                .to_string(),
-        )
-        .with_code(E_SERVE_NO_HANDLER)
-    })
+                .to_string()
+        },
+    )
 }
 
 /// The tree-walking-interpreter web backend (`phg serve --tree-walker`) — the correctness oracle.
@@ -127,18 +172,23 @@ fn register_on_this_thread_vm(
 /// The entry is run ONCE up front as well, purely to surface a registration failure as a startup
 /// error before any socket binds. That run is discarded; each worker registers its own.
 pub fn web_interp_factory(program: Arc<Program>) -> Result<HandlerFactory, Diagnostic> {
-    let entry = web_entry_name(&program)?;
-    register_on_this_thread(&program, &entry)?;
+    let (entry, start) = web_entry_name(&program)?;
+    let started = Arc::new(StartValue::run(start.as_deref(), |name| {
+        crate::interpreter::call_named(&program, name, vec![])
+    })?);
+    register_on_this_thread(&program, &entry, &started)?;
     Ok(Box::new(move || {
         let program = Arc::clone(&program);
-        let registered = register_on_this_thread(&program, &entry);
+        let registered = register_on_this_thread(&program, &entry, &started);
         let handler: Handler = match registered {
-            Ok(closure) => Box::new(move |raw: &[u8]| {
-                crate::interpreter::call_closure_in(
-                    &program,
-                    &closure,
-                    vec![Value::Bytes(Rc::new(raw.to_vec()))],
-                )
+            Ok(Registered { closure, pins }) => Box::new(move |raw: &[u8]| {
+                answer(&pins, || {
+                    crate::interpreter::call_closure_in(
+                        &program,
+                        &closure,
+                        vec![Value::Bytes(Rc::new(raw.to_vec()))],
+                    )
+                })
             }),
             // Per-worker registration failed after the startup run succeeded. Report it on every
             // request (→ 500) rather than panicking the worker thread.
@@ -158,7 +208,7 @@ pub fn web_vm_factory(
     program: Arc<Program>,
     reified: Arc<Reified>,
 ) -> Result<HandlerFactory, Diagnostic> {
-    let entry_name = web_entry_name(&program)?;
+    let (entry_name, start) = web_entry_name(&program)?;
     let program = if crate::ast::entry_for(&program, crate::ast::EntryRole::Cli).is_none() {
         let mut p = (*program).clone();
         p.items.push(crate::ast::synth_empty_main());
@@ -168,26 +218,31 @@ pub fn web_vm_factory(
     };
     let compiled =
         compile_with(&program, &reified).map_err(|e| Diagnostic::runtime(e.to_string()))?;
-    let entry = compiled
-        .functions
-        .iter()
-        .position(|f| f.name == entry_name)
-        .ok_or_else(|| {
+    let index_of = |name: &str| {
+        let found = compiled.functions.iter().position(|f| f.name == name);
+        found.ok_or_else(|| {
             Diagnostic::runtime(format!(
-                "serve: the web entry `{entry_name}` has no compiled function"
+                "serve: the web entry `{name}` has no compiled function"
             ))
-        })?;
+        })
+    };
+    let entry = index_of(&entry_name)?;
+    let started = Arc::new(StartValue::run(start.as_deref(), |name| {
+        Vm::new(&compiled).run_entry(index_of(name)?, vec![])
+    })?);
     // Startup validation run, discarded — same purpose as the interpreter factory's.
-    register_on_this_thread_vm(&compiled, entry)?;
+    register_on_this_thread_vm(&compiled, entry, &started)?;
     drop(compiled);
     Ok(Box::new(move || {
         let compiled =
             compile_with(&program, &reified).expect("serve program compiled cleanly at startup");
-        let registered = register_on_this_thread_vm(&compiled, entry);
+        let registered = register_on_this_thread_vm(&compiled, entry, &started);
         let handler: Handler = match registered {
-            Ok(closure) => Box::new(move |raw: &[u8]| {
-                Vm::new(&compiled)
-                    .run_closure_entry(&closure, &[Value::Bytes(Rc::new(raw.to_vec()))])
+            Ok(Registered { closure, pins }) => Box::new(move |raw: &[u8]| {
+                answer(&pins, || {
+                    Vm::new(&compiled)
+                        .run_closure_entry(&closure, &[Value::Bytes(Rc::new(raw.to_vec()))])
+                })
             }),
             Err(d) => Box::new(move |_raw: &[u8]| Err(d.clone())),
         };

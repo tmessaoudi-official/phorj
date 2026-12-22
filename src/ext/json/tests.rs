@@ -280,22 +280,44 @@ fn ndjson_stringify_lines_joins_with_newline() {
     );
 }
 
+/// The payload of a `Result` value, as (variant, payload).
+fn unwrap_result(v: Value) -> (String, Value) {
+    match v {
+        Value::Enum(e) if e.ty.as_ref() == "Result" => {
+            (e.variant.to_string(), e.payload.first().unwrap().clone())
+        }
+        other => panic!("expected a Result, got {other:?}"),
+    }
+}
+
 #[test]
 fn ndjson_parse_lines_skips_blank_and_builds() {
     let mut out = String::new();
     // Leading blank + trailing whitespace line are skipped; two values parsed.
     let v = json_parse_lines(&[Value::Str("\n1\n  \ntrue\n".into())], &mut out).unwrap();
-    match v {
-        Value::List(xs) => assert_eq!(xs.len(), 2),
+    match unwrap_result(v) {
+        (v, Value::List(xs)) => assert_eq!((v.as_str(), xs.len()), ("Success", 2)),
         other => panic!("expected a list, got {other:?}"),
     }
 }
 
 #[test]
-fn ndjson_parse_lines_malformed_line_is_none() {
+fn ndjson_parse_lines_names_the_malformed_line_in_the_whole_text() {
     let mut out = String::new();
-    let v = json_parse_lines(&[Value::Str("true\nnot json".into())], &mut out).unwrap();
-    assert!(matches!(v, Value::Null)); // any malformed line → None
+    let v = json_parse_lines(&[Value::Str("true\n \t[1 2]".into())], &mut out).unwrap();
+    let (variant, Value::Instance(e)) = unwrap_result(v) else {
+        panic!("expected an error object");
+    };
+    assert_eq!(variant, "Failure");
+    let (Some(Value::Int(offset)), Some(Value::Str(message))) =
+        (e.get_field("offset"), e.get_field("message"))
+    else {
+        panic!("a JsonError holds an int offset and a message");
+    };
+    assert_eq!(
+        (offset, message.as_str()),
+        (10, "byte 10: expected `,` or `]`")
+    );
 }
 
 #[test]
@@ -303,6 +325,7 @@ fn ndjson_round_trips_through_both_kernels() {
     let mut out = String::new();
     let src = "{\"a\":1}\n[2,3]\ntrue";
     let parsed = json_parse_lines(&[Value::Str(src.into())], &mut out).unwrap();
+    let (_, parsed) = unwrap_result(parsed);
     let redumped = json_stringify_lines(&[parsed], &mut out).unwrap();
     assert!(
         matches!(redumped, Value::Str(ref t) if t == src),

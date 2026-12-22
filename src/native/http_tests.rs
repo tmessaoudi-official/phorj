@@ -2,6 +2,7 @@
 //! multipart acceptance (small / spill / over-cap / malformed), and the spill store.
 use super::{parse_multipart, parse_query_pairs, MULTIPART_MAX_PARTS, SPILL_THRESHOLD};
 use crate::value::Value;
+use std::time::{Duration, Instant};
 
 fn pairs(s: &str) -> Vec<(String, Vec<String>)> {
     parse_query_pairs(s)
@@ -254,4 +255,20 @@ fn rich_request_example_fixture_never_spills() {
         "examples/web/rich_request.phg must stay below SPILL_THRESHOLD ({SPILL_THRESHOLD}B) so its \
          inline bodies can never spill"
     );
+}
+
+/// The time to read a query grows with its length, not with the square of its keys: at 200 000 distinct
+/// keys the square is 2e10 comparisons, minutes in this build.
+#[test]
+fn a_query_of_many_keys_is_read_in_linear_time() {
+    let query: String = (0..200_000).map(|i| format!("key{i}=v&")).collect();
+    let start = Instant::now();
+    let pairs = parse_query_pairs(&format!("{query}key7=w"));
+    assert!(
+        start.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        start.elapsed()
+    );
+    assert_eq!(pairs.len(), 200_000);
+    assert_eq!(pairs[7], ("key7".into(), vec!["v".into(), "w".into()]));
 }

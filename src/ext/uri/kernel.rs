@@ -302,7 +302,7 @@ pub(super) fn parse(input: &str) -> Result<Parts, UriErr> {
     Ok(parts)
 }
 
-/// Validate every present component of `parts` (used by `parse` and by wither recomposition).
+/// Validate every present component of `parts` (used by `parse`; the withers check their own).
 pub(super) fn validate(p: &Parts) -> Result<(), UriErr> {
     if let Some(s) = &p.scheme {
         if !valid_scheme(s) {
@@ -319,8 +319,8 @@ pub(super) fn validate(p: &Parts) -> Result<(), UriErr> {
             return Err(UriErr::Malformed);
         }
     }
-    if let Some(port) = &p.port {
-        valid_port(port)?;
+    if p.port.as_deref().map(valid_port) == Some(Err(UriErr::Malformed)) {
+        return Err(UriErr::Malformed);
     }
     if !valid_path(&p.path, p.host.is_some(), p.scheme.is_some()) {
         return Err(UriErr::Malformed);
@@ -335,12 +335,14 @@ pub(super) fn validate(p: &Parts) -> Result<(), UriErr> {
             return Err(UriErr::Malformed);
         }
     }
-    Ok(())
+    // The twin reads the whole text before it looks at the port's size.
+    p.port.as_deref().map_or(Ok(()), valid_port)
 }
 
 // ── re-exports (normalization/recomposition/resolution live in `kernel_norm.rs`; file-size cap,
 //    Invariant 13) — re-exported so `kernel::…` call-sites (natives, registry, kernel_tests) keep
 //    their paths. ────────────────────────────────────────────────────────────────────────────────
 pub(super) use super::kernel_norm::{
-    norm_host_getter, norm_port, normalize, pct_normalize, recompose, resolve, to_string_normalized,
+    norm_host_getter, norm_port, normalize, pct_normalize, recompose_raw, resolve,
+    to_string_normalized,
 };

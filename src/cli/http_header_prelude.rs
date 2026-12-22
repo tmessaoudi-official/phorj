@@ -44,9 +44,22 @@ class HeaderSafety {
     }
     return false;
   }
-  // A header NAME additionally may not contain `:` — it would forge a second header on the line.
+  // A header NAME additionally may not contain `:` (it would forge a second header on the line), start
+  // with a space or a tab, or be one the server writes itself: `requireShape`.
   static function isValidName(string name): bool {
-    return !HeaderSafety.hasForbidden(name) && !String.contains(name, ":");
+    return !HeaderSafety.hasForbidden(name) && !String.contains(name, ":")
+      && !HeaderSafety.startsBlank(name) && !HeaderSafety.isFraming(name);
+  }
+  // A line that starts with a space or a tab continues the previous header for a parser that still
+  // reads folded lines.
+  static function startsBlank(string s): bool {
+    return String.startsWith(s, " ") || String.startsWith(s, "\t");
+  }
+  // The two headers that say where the body ends. `serialize` writes the length itself; a second word on
+  // it lets a proxy and a client split the same bytes differently.
+  static function isFraming(string name): bool {
+    string n = String.lowerCase(String.trimEnd(name));
+    return n == "content-length" || n == "transfer-encoding";
   }
   static function isValidValue(string value): bool {
     return !HeaderSafety.hasForbidden(value);
@@ -56,18 +69,26 @@ class HeaderSafety {
     NativeHttp.headerFault("header `{what}` contains a forbidden character");
   }
   static function requireName(string name): void {
-    if (!HeaderSafety.isValidName(name)) { HeaderSafety.reject(name); }
+    if (HeaderSafety.hasForbidden(name) || String.contains(name, ":")) { HeaderSafety.reject(name); }
   }
   static function requireValue(string name, string value): void {
     if (!HeaderSafety.isValidValue(value)) { HeaderSafety.reject(name); }
   }
-  // A whole `Name: value` line, as the public `Response` constructor accepts it. Its first `:` is the
-  // separator, so only CR/LF/NUL apply; the fault names the text before that `:`.
-  static function requireLine(string line): void {
-    if (!HeaderSafety.isValidValue(line)) {
-      List<string> parts = String.split(line, ":");
-      HeaderSafety.reject(parts[0]);
+  static function requireShape(string name): void {
+    if (HeaderSafety.startsBlank(name)) {
+      NativeHttp.headerFault("header `{name}` starts with a space or a tab");
     }
+    if (HeaderSafety.isFraming(name)) {
+      NativeHttp.headerFault("header `{name}` is written by the server, a response cannot set it");
+    }
+  }
+  // A whole `Name: value` line, as the public `Response` constructor accepts it. Its first `:` is the
+  // separator; every fault names the text before it.
+  static function requireLine(string line): void {
+    string name = String.split(line, ":")[0];
+    if (!HeaderSafety.isValidValue(line)) { HeaderSafety.reject(name); }
+    if (name == line) { NativeHttp.headerFault("header line `{line}` has no `:`"); }
+    HeaderSafety.requireShape(name);
   }
 }
 class Cookie {

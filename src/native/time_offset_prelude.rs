@@ -58,12 +58,12 @@ class OffsetDateTime {
     int n = List.length(c);
     if (n != 20 && n != 25 && n != 28) { return null; }
     if (c[4] != 45 || c[7] != 45 || c[10] != 84 || c[13] != 58 || c[16] != 58) { return null; }
-    int y = OffsetDateTime.digits(c, 0, 4);
-    int mo = OffsetDateTime.digits(c, 5, 2);
-    int d = OffsetDateTime.digits(c, 8, 2);
-    int h = OffsetDateTime.digits(c, 11, 2);
-    int mi = OffsetDateTime.digits(c, 14, 2);
-    int sec = OffsetDateTime.digits(c, 17, 2);
+    int y = Date.digits(c, 0, 4);
+    int mo = Date.digits(c, 5, 2);
+    int d = Date.digits(c, 8, 2);
+    int h = Date.digits(c, 11, 2);
+    int mi = Date.digits(c, 14, 2);
+    int sec = Date.digits(c, 17, 2);
     if (y < 1 || mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || sec < 0 || sec > 59) {
       return null;
     }
@@ -74,12 +74,12 @@ class OffsetDateTime {
       if (c[19] != 90) { return null; }
     } else {
       if ((c[19] != 43 && c[19] != 45) || c[22] != 58) { return null; }
-      int oh = OffsetDateTime.digits(c, 20, 2);
-      int om = OffsetDateTime.digits(c, 23, 2);
+      int oh = Date.digits(c, 20, 2);
+      int om = Date.digits(c, 23, 2);
       mutable int os = 0;
       if (n == 28) {
         if (c[25] != 58) { return null; }
-        os = OffsetDateTime.digits(c, 26, 2);
+        os = Date.digits(c, 26, 2);
       }
       if (oh < 0 || oh > 23 || om < 0 || om > 59 || os < 0 || os > 59) { return null; }
       offset = oh * 3600 + om * 60 + os;
@@ -87,19 +87,6 @@ class OffsetDateTime {
     }
     Instant local = Instant.ofCivil(y, mo, d, h, mi, sec);
     return new OffsetDateTime(Instant.ofEpochMilliseconds(local.epochMilliseconds() - offset * 1000), offset);
-  }
-
-  // The `count` ASCII digits at `at` as a number, -1 when one is not a digit.
-  private static function digits(List<int> c, int at, int count): int {
-    mutable int v = 0;
-    mutable int k = 0;
-    while (k < count) {
-      int ch = c[at + k];
-      if (ch < 48 || ch > 57) { return -1; }
-      v = v * 10 + ch - 48;
-      k = k + 1;
-    }
-    return v;
   }
 }
 "#;

@@ -1,10 +1,10 @@
 //! `Json.parse` of an object key that starts with a NUL byte. PHP's `json_decode` into objects
-//! refuses such a key (`JSON_ERROR_INVALID_PROPERTY_NAME`), so the PHP leg returned None where the
-//! native legs parse the document. The expected text is pinned literally on every leg (VM,
+//! refuses such a key (`JSON_ERROR_INVALID_PROPERTY_NAME`), so the PHP leg refused what the
+//! native legs parse. The expected text is pinned literally on every leg (VM,
 //! `--no-jit`, tree-walker, transpiled PHP), so the legs must agree on the RIGHT output, not only
 //! with each other. The cases also cover the key rewrite itself: a key holding an escaped quote and
 //! a colon, a string VALUE shaped like a key, nesting, an empty key, a key that already starts with
-//! the rewrite's prefix letter, and malformed documents (still None everywhere).
+//! the rewrite's prefix letter, and malformed documents (the same error everywhere).
 
 use std::fs;
 use std::process::Command;
@@ -38,12 +38,15 @@ fn php_bin() -> Option<String> {
 const SRC: &str = r#"package Main;
 import Core.Output;
 import Core.Json;
+import Core.Result;
 import Core.String;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 function show(string doc): void {
-    var r = Json.parse(String.replace(String.replace(doc, "(", "\{"), ")", "\}"));
-    Output.printLine(Json.stringify(r ?? new Json.String("NONE")));
+    Output.printLine(match (Json.parse(String.replace(String.replace(doc, "(", "\{"), ")", "\}"))) {
+        Result.Success(j) => Json.stringify(j),
+        Result.Failure(e) => e.message
+    });
 }
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
@@ -59,11 +62,7 @@ function main(): void {
     show("(\"\\u0000\":[\"a\",\":\"],\"b\":1)");
     show("(\"\\u0000\":\"x\\\\\",\"y\":\" : \")");
     var lines = Json.parseLines(String.replace("(\"\\u0000a\":1)\n[2]", "(", "\{") |> String.replace(%, ")", "\}"));
-    if (var xs = lines) {
-        Output.printLine(Json.stringifyLines(xs));
-    } else {
-        Output.printLine("NONE");
-    }
+    Output.printLine(match (lines) { Result.Success(xs) => Json.stringifyLines(xs), Result.Failure(e) => e.message });
 }
 "#;
 
@@ -73,8 +72,8 @@ const EXPECTED: &str = concat!(
     "{\"q\\\"u:o\":\"\\\"v\\\":\",\"\\u0000\":\"w\"}\n",
     "{\"\":1,\"\\u0000\":2}\n",
     "{\"kk\":1,\"\\u0000k\":2}\n",
-    "\"NONE\"\n",
-    "\"NONE\"\n",
+    "byte 13: expected a string key\n",
+    "byte 11: expected `:`\n",
     "[\"\\u0000x\",{\"\\u0000y\":true}]\n",
     "{\"\\u0000\":[\"a\",\":\"]}\n",
     "{\"\\u0000\":[\"a\",\":\"],\"b\":1}\n",

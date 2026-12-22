@@ -16,7 +16,8 @@ impl Checker {
                 format!("expression nests too deeply (limit {MAX_EXPR_DEPTH})"),
             )
         } else {
-            self.check_expr_inner(expr)
+            let ty = self.check_expr_inner(expr);
+            self.within_type_size(ty, Self::expr_span(expr))
         };
         // S2.1-broad: record the reified operand type of a call / method-call / field-read / index whose
         // result is concrete, so the VM compiler can specialize `box.get() + 1`, `box.value + 1`,

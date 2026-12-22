@@ -4,6 +4,7 @@
 
 mod backends;
 mod class_variant_clash;
+mod concurrency_no_php;
 mod execution;
 mod explain_coverage;
 mod explain_ratchet;
@@ -14,6 +15,7 @@ mod injected_clash;
 mod prelude_spans;
 mod role_mismatch;
 mod source_resolution;
+mod spawn_calls;
 mod transpile_lift;
 mod virtual_arity;
 

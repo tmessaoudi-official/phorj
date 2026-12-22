@@ -127,13 +127,27 @@ impl Transpiler {
         self.line("return $b;");
         self.indent -= 1;
         self.line("}");
-        // json hand-off: invalid UTF-8 → null (mirrors the Rust twin), else the one Json parser.
+        self.emit_http_json_parse();
+        self.emit_http_parse_request();
+    }
+
+    /// The `body.json()` hand-off: the one Json parser, or a `JsonError` at the first byte that is not
+    /// UTF-8 (the length of the valid prefix, Rust's `Utf8Error::valid_up_to`: the byte ranges are the
+    /// Unicode standard's table 3-7). Only emitted when called: it names the Json helpers, which a
+    /// program that never reads a JSON body does not carry.
+    fn emit_http_json_parse(&mut self) {
+        if !self.gates.uses_json_parse {
+            return;
+        }
         self.line("function __phorj_http_json_parse($b) {");
         self.indent += 1;
-        self.line("return preg_match('//u', $b) === 1 ? __phorj_json_decode($b) : null;");
+        self.line("if (preg_match('//u', $b) === 1) { return __phorj_json_parse($b); }");
+        self.line(r"$ok = '/\G(?:[\x00-\x7F]{1,4096}+|[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}|\xF4[\x80-\x8F][\x80-\xBF]{2})/';");
+        self.line("$i = 0;");
+        self.line("while (preg_match($ok, $b, $m, 0, $i) === 1) { $i += strlen($m[0]); }");
+        self.line("return __phorj_json_failure($i, 'invalid UTF-8');");
         self.indent -= 1;
         self.line("}");
-        self.emit_http_parse_request();
     }
 
     /// DEC-338: the whole wire→`Request` parse (`__phorj_http_parse_request`), the twin of the Rust

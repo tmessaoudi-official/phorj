@@ -1,9 +1,8 @@
-//! Runtime values for both backends. The M1 heap is **immutable + acyclic**: no reassignment, no
-//! post-construction field mutation, and a constructor's args are fully evaluated before the instance
-//! exists (EV-1). So compound objects are *shared* via `Rc`, not deep-cloned (M2 P5a): cloning a `Value`
-//! (the `Op::GetLocal` hot path + every interpreter var-read) is a refcount bump, and `Drop` reclaims
-//! correctly — no cycle can leak, so no tracing collector is needed (deferred to M3, when mutation could
-//! create cycles). Spec: `docs/specs/2026-06-16-m2-p5-object-model-design.md`.
+//! Runtime values for both backends. The M1 heap is **immutable + acyclic**: no reassignment, no field
+//! mutation after construction, a constructor's args fully evaluated before the instance exists (EV-1). So
+//! compound objects are *shared* via `Rc`, not deep-cloned (M2 P5a): cloning a `Value` (`Op::GetLocal`, every
+//! interpreter var-read) is a refcount bump, and `Drop` reclaims: no cycle can leak, so no tracing collector
+//! (M3, when mutation could create cycles). Spec: `docs/specs/2026-06-16-m2-p5-object-model-design.md`.
 
 use crate::green::sched::{ChanId, TaskId};
 use crate::phstr::PhStr;
@@ -13,6 +12,7 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
+pub mod alloc;
 mod arith;
 mod collections;
 mod const_fold;

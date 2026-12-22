@@ -118,3 +118,18 @@ function main(): void { Output.printLine(yell("hi")); }"#);
     );
     assert_eq!(cmd_treewalk(&src).unwrap(), "hi\n");
 }
+
+/// NESTED-LAMBDA-HEIGHT: a capturing lambda after one that holds another, in one argument list. Its
+/// captures were not counted, so the `??` beside it read past the stack and the VM panicked.
+#[test]
+fn a_lambda_after_a_nested_one_keeps_the_stack_height() {
+    let src = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
+        function go(() => () => int f, () => int g, int z): int { return f()() * 100 + g() * 10 + z; }
+        #[Entry(kind: EntryKind.Cli)] function main(): void {
+            int a = 1; int b = 2; int? n = null; int? m = 7;
+            Output.printLine(\"{go(function() => function() => a, function() => a + b, n ?? 3)}\");
+            Output.printLine(\"{go(function() => function() => a, function() => a + b, m ?? 3)}\");
+        }";
+    assert_eq!(cmd_run(src).as_deref(), Ok("133\n137\n"));
+    assert_eq!(cmd_treewalk(src).as_deref(), Ok("133\n137\n"));
+}
