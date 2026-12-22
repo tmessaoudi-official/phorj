@@ -401,7 +401,7 @@ pub fn parse_checked_program_reified(
 /// (interpreter/VM) have no PHP runtime, so a foreign call cannot run — the program is PHP-target-only.
 /// `check`/`transpile` work fully; only interp/VM hit this one clean pre-flight gate (no per-call
 /// fault machinery in the execution paths). A single scan after type-checking, before any backend.
-pub(super) fn foreign_runtime_gate(prog: &Program) -> Result<(), String> {
+pub fn foreign_runtime_gate(prog: &Program) -> Result<(), String> {
     use crate::ast::Item;
     let has_foreign = prog.items.iter().any(|it| {
         matches!(it, Item::Function(f) if f.foreign) || matches!(it, Item::Class(c) if c.foreign)

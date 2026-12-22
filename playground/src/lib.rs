@@ -71,6 +71,7 @@ enum ExecErr {
 pub fn run_json(src: &str) -> String {
     let result = (|| {
         let prog = cli::parse_checked_program(src).map_err(ExecErr::Front)?;
+        cli::foreign_runtime_gate(&prog).map_err(ExecErr::Front)?;
         phorj::interpreter::interpret(&prog).map_err(|d| ExecErr::Fault(d.render(src)))
     })();
     exec_json(result)
@@ -88,6 +89,7 @@ pub fn vm_json(src: &str) -> String {
         let parsed = cli::parse_program(src).map_err(ExecErr::Front)?;
         let (prog, reified) =
             cli::check_and_expand_reified(&parsed, src).map_err(ExecErr::Front)?;
+        cli::foreign_runtime_gate(&prog).map_err(ExecErr::Front)?;
         let program = phorj::compiler::compile_with(&prog, &reified)
             .map_err(|d| ExecErr::Front(d.render(src)))?;
         phorj::vm::Vm::new(&program)
@@ -180,6 +182,24 @@ mod tests {
 
     fn parse(s: &str) -> Value {
         serde_json::from_str(s).expect("wrapper must emit valid JSON")
+    }
+
+    #[test]
+    fn a_foreign_declare_is_refused_by_both_run_panes() {
+        // The Rust backends have no PHP runtime behind a foreign `declare`: `phg run` refuses the
+        // program, and the run panes must too rather than run the call to a wrong value.
+        let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Output;\ndeclare function strtoupper(string s): string;\n#[Entry(kind: EntryKind.Cli)] function main() -> void {\n    Output.printLine(strtoupper(\"a\"));\n}\n";
+        for out in [run_json(src), vm_json(src)] {
+            let v = parse(&out);
+            assert_eq!(v["ok"], json!(false), "{out}");
+            assert!(
+                v["error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("E-FOREIGN-RUNTIME"),
+                "{out}"
+            );
+        }
     }
 
     #[test]
