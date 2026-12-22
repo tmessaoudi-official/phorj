@@ -645,10 +645,11 @@ kind in `OpKind` (or a runtime tag on the carrier) — a design question about t
 ## DECIMAL-EQ-PRECISION — `==` on containers of decimals that differ past ~15 significant digits is `true` on the PHP leg (found 2026-12-07 by the 3C of LIST-CONTAINS-INSTANCES; PRE-EXISTING)
 
 ```phorj
-decimal a = 1.0000000000000000001d;
-decimal b = 1.0000000000000000002d;
-Output.printLine("{a == b}");   // false on the VM and the tree-walker, true on PHP 8.6
+List<decimal> p = [1.0000000000000000001d];
+Output.printLine("{List.contains(p, 1.0000000000000000002d)}");   // false natively, true on PHP 8.6
 ```
+
+(The original scalar `a == b` case agrees since 2026-12-21; see the narrowing note below.)
 
 [Verified 2026-12-07 on the release binary and `/usr/bin/php8.6 -n`.] A kind that holds a `decimal` takes PHP's loose
 `==` (DEC-557: it makes `1.50d == 1.5d` true), and PHP compares two numeric strings as FLOATS, so digits past a double's

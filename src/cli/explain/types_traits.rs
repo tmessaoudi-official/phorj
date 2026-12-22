@@ -21,15 +21,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-ORDER-DECIMAL" => {
             "E-ORDER-DECIMAL — `<=>` (or tuple ordering) was used on a `decimal`.\n\n\
-             `<` `>` `<=` `>=` DO accept decimals; `<=>` and tuple ordering deliberately do not, and\n\
-             the asymmetry is honest rather than accidental.\n\n\
-             A `decimal` transpiles to a PHP numeric STRING (BCMath's carrier), and PHP compares\n\
-             numeric strings as floats. Past 2^53 that loses precision, so phorj's exact i128\n\
-             comparison and the PHP leg part company — `9007199254740992.00 < 9007199254740993.00`\n\
-             is `true` natively and `false` in PHP. Bare `<` carries that pre-existing hole (see\n\
-             KNOWN_ISSUES.md); the newer surfaces refuse rather than inherit it.\n\n\
-             Closing it means routing decimal comparison through a `bccomp`-backed helper, which is\n\
-             a byte-identity trade for the developer to rule (question Q-0908-3).\n\n\
+             `<` `>` `<=` `>=` accept decimals and compare them exactly on every backend, the\n\
+             PHP output included (there through BCMath's `bccomp`, since PHP would otherwise\n\
+             compare the numeric strings as floats). `<=>` and tuple ordering are not yet\n\
+             available on `decimal`.\n\n\
              For now: compare decimals with `< > <= >=`, or convert explicitly first.\n"
         }
         "E-ORDER-TUPLE-SHAPE" => {

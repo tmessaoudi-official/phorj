@@ -12840,6 +12840,22 @@ fn decimal_comparisons_are_exact_on_every_leg() {
         "true true true true false\nfalse true false true true\ntrue true false true\n",
         "dec_cmp_shapes",
     );
+    // The comparison only in another package's method and field initializer: the namespaced call resolves.
+    let entry = write_plain_project(
+        "dec_cmp_xpkg",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Lib.Gauge;\n\
+                 #[Entry(kind: EntryKind.Cli)]\nfunction main(): void { Gauge g = new Gauge(9007199254740993.00d); Output.printLine(\"{g.over(9007199254740992.00d)} {g.same(9007199254740993.000d)} {g.flag}\"); }\n",
+            ),
+            (
+                "Lib/Gauge.phg",
+                "package Lib;\nclass Gauge {\n    public bool flag = 9007199254740992.00d < 9007199254740993.00d;\n    constructor(public decimal v) {}\n    public function over(decimal x): bool { return this.v > x; }\n    public function same(decimal x): bool { return this.v == x; }\n}\n",
+            ),
+        ],
+    );
+    project_agrees_php(&entry, "true true true\n", "dec_cmp_xpkg");
 }
 
 /// OWN-TRAIT-HOOK-SPLIT: a class's own hook wins over the hook of the same name its `use`d trait declares, as an

@@ -17,9 +17,8 @@ use super::*;
 /// carrier is a numeric *string* and PHP compares numeric strings as floats, so the exact i128
 /// `compare_ord` and the PHP leg part company past 2^53 — `9007199254740992.00 < 9007199254740993.00`
 /// is `true` natively and `false` in PHP (measured on php-8.5.9). Bare `d1 < d2` keeps that
-/// pre-existing hole, which is recorded in `KNOWN_ISSUES.md` and gated on question Q-0908-3; the new
-/// surfaces must not inherit it. Closing it means a `__phorj_dec_cmp` helper, which is an
-/// Invariant-16 byte-identity trade and therefore the developer's to rule, not this slice's.
+/// pre-existing hole, closed for `< > <= >=` by the `__phorj_dec_cmp` helper (DEC-631, built 2026-12-21).
+/// Whether `<=>` and tuple ordering now accept `decimal` through the same helper is PENDING (DEC-811).
 pub(in crate::checker) fn unorderable_leaf(t: &Ty) -> Option<Ty> {
     match t {
         Ty::Int | Ty::Float => None,
@@ -52,9 +51,8 @@ impl Checker {
                 format!("`{op}` is not available on `decimal`"),
                 "E-ORDER-DECIMAL",
                 Some(
-                    "A decimal's PHP carrier is a numeric string, which PHP compares as a float, \
-                     so the native and PHP legs diverge past 2^53. Pending question Q-0908-3 — a \
-                     `__phorj_dec_cmp` helper would close it, for bare `<` too."
+                    "`<` `>` `<=` `>=` compare decimals exactly; `<=>` and tuple ordering are not \
+                     yet available on `decimal`. Compare with `<`/`>`, or convert explicitly first."
                         .into(),
                 ),
             ),

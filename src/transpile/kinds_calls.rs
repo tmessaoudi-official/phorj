@@ -22,7 +22,7 @@ pub(super) fn unwrap_optional(k: OpKind) -> OpKind {
 /// second optional, a `null` literal, a `T | null` union, an operand the transpiler cannot resolve such
 /// as `o?.s`), and a peeled `string` sent `==` down the strict path, whose `(string)` cast turned a
 /// runtime `null` into `""` on the PHP leg (audit F1, 2026-10-06). The optional keeps its inner kind, so
-/// a decimal behind it keeps loose `==`; arithmetic, interpolation and iteration peel it again
+/// a decimal behind it compares through `__phorj_dec_cmp`; arithmetic, interpolation and iteration peel it again
 /// ([`Transpiler::operand_kind`]). A structural kind (list, map, tuple, class) is never wrapped: it
 /// never takes the strict path, and its index/bind/member consumers must keep seeing it (panel P0-1).
 pub(super) fn coalesce_kind(lhs: OpKind, rhs: OpKind, rhs_is_null: bool) -> OpKind {

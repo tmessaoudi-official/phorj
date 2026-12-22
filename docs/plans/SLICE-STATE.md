@@ -54,6 +54,7 @@
 - CLEARED microbench-baseline since cef9aca1 `fix(gates): a cloud session prints what is owed and is never refused f` (2026-11-23, pc) by a PASS at fa2a13e0 (2026-11-23, microbench-gate PASS with every bench in the baseline)
 - CLEARED microbench since af5b2d06 `fix(gates): a RECOVERED reading is re-measured before it opens microbe` (2026-11-23, pc) by a PASS at 1ef5261d (2026-12-03, microbench-gate PASS)
 - OPEN microbench since 52bcedc9 `fix: a match value's kind ignores every arm that binds a name (UNTYPED` (2026-12-04, pc): SKIP the G-8 ratchet — php SOURCE MISMATCH (DEC-516).
+- OPEN dec-cmp-bench since d55bb766 `fix: decimal comparisons are exact on the PHP leg (DEC-631 built)` (2026-12-21, cloud): bench the __phorj_dec_cmp call against the old bare comparison on the PHP leg (Invariant 18, WIN-OR-FLAG)
 <!-- /owed-legs -->
 
 ## DEFECT QUEUE (DEC-578) — the ONE list; grades RATIFIED 2026-11-17 (seeded 2026-11-13)

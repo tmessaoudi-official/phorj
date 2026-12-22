@@ -6,7 +6,10 @@
 //! numeric-looking strings, silently (Invariant 14, tier 3).
 //!
 //! The emission is chosen from the operands' statically resolved [`OpKind`]s, in this order:
-//! 1. **A kind that contains a `decimal`** — at any depth, through an optional, a generic instantiation's
+//! 0. **Both sides typed `decimal` or `decimal?`** → `__phorj_dec_cmp(l, r) === 0` (DEC-631): an exact
+//!    `bccomp`, since loose `==` reads two numeric strings as floats (`emit_dec_cmp`, which also serves
+//!    `< <= > >=` with a decimal operand).
+//! 1. **Any other kind that contains a `decimal`** — at any depth, through an optional, a generic instantiation's
 //!    type arguments, a class/enum's fields or payloads, and every subtype of an interface- or base-typed
 //!    operand (`kind_has_decimal`) — keeps PHP's loose `==`. A decimal is a PHP *string* carrier and
 //!    Phorj's decimal equality is numeric and scale-insensitive (`1.50d == 1.5d`), which loose `==`
