@@ -18,8 +18,11 @@ impl Transpiler {
         c: &ClassDecl,
         program: &Program,
     ) -> Result<(), String> {
-        // interface I<name> [extends I<parent>, …] { method signatures }
-        let iparents: Vec<String> = c.extends.iter().map(|p| mi_companion_ref("I", p)).collect();
+        // interface I<name> [extends I<parent>, …, own interfaces] { method signatures }; the
+        // class's own interfaces ride on I<name>, so every class using it keeps them.
+        let mut iparents: Vec<String> =
+            c.extends.iter().map(|p| mi_companion_ref("I", p)).collect();
+        iparents.extend(own_interfaces(c));
         let iext = if iparents.is_empty() {
             String::new()
         } else {
@@ -86,8 +89,9 @@ impl Transpiler {
         // instantiable + single-`extends`able. The constructor logic the trait dropped lives here as an
         // explicit-assignment ctor (M-RT S6c.2b). `parent_aliases` stays active: a synth ctor body's
         // `parent.m(…)` resolves to the same `private` alias (declared in `use T<name>`).
+        let ext = self.exception_extends(c);
         self.line(&format!(
-            "class {} implements {} {{",
+            "class {}{ext} implements {} {{",
             php_class_name(last_segment(&c.name)),
             mi_companion_decl("I", &c.name)
         ));
@@ -110,10 +114,13 @@ impl Transpiler {
         c: &ClassDecl,
         program: &Program,
     ) -> Result<(), String> {
-        let iparents: Vec<String> = c.extends.iter().map(|p| mi_companion_ref("I", p)).collect();
+        let mut iparents: Vec<String> =
+            c.extends.iter().map(|p| mi_companion_ref("I", p)).collect();
+        iparents.extend(own_interfaces(c));
         let final_kw = if c.open { "" } else { "final " };
+        let ext = self.exception_extends(c);
         self.line(&format!(
-            "{final_kw}class {} implements {} {{",
+            "{final_kw}class {}{ext} implements {} {{",
             php_class_name(last_segment(&c.name)),
             iparents.join(", ")
         ));
@@ -234,10 +241,7 @@ impl Transpiler {
                 }
             }
         }
-        // A direct `implements Error` only: the multi-inheritance paths have not moved to
-        // `reaches_error` yet (TRANSPILE-MI-IMPLEMENTS-DROPPED).
-        let is_error = c.implements.iter().any(|i| last_segment(i) == "Error");
-        (promoted_names, is_error)
+        (promoted_names, self.reaches_error(&c.name))
     }
 
     /// Emit a PHP `interface` (M-RT S2): the name, an optional `extends A, B` clause, and one
@@ -280,4 +284,13 @@ impl Transpiler {
         self.line("}");
         Ok(())
     }
+}
+
+/// The interfaces a class names itself, as PHP references; the `Error` marker has no PHP
+/// interface of its own (TRANSPILE-MI-IMPLEMENTS-DROPPED).
+fn own_interfaces(c: &ClassDecl) -> impl Iterator<Item = String> + '_ {
+    c.implements
+        .iter()
+        .filter(|i| last_segment(i) != "Error")
+        .map(|i| php_type_ref(i))
 }

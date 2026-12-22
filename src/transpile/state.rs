@@ -125,7 +125,7 @@ impl Transpiler {
                 format!("\\{}", php_class_name(name))
             }
             Type::Named { name, .. } if last_segment(name) == "Error" => "\\Exception".to_string(),
-            Type::Named { name, .. } => php_type_ref(name),
+            Type::Named { name, .. } => self.type_pos_ref(name),
             Type::Union(members, _) => members
                 .iter()
                 .map(|m| self.php_catch_type(m))

@@ -15676,3 +15676,46 @@ class NumCauseError implements Error {
         "error_non_string_message",
     );
 }
+
+/// TRANSPILE-MI-IMPLEMENTS-DROPPED: a multi-parent class, and a class decomposed because it is a
+/// multi-inheritance parent, keep their own `implements` list on PHP.
+#[test]
+fn multi_inheritance_keeps_the_class_own_interfaces_on_php() {
+    agree_out_php(
+        r#"import Core.Output;
+interface Named { function name(): string; }
+interface Ranked { function rank(): int; }
+open class A implements Ranked {
+  public function a(): int { return 1; }
+  public function rank(): int { return 9; }
+}
+open class B { public function b(): int { return 2; } }
+class C extends A, B implements Named { public function name(): string { return "c"; } }
+function show(Named n): string { return n.name(); }
+function rankOf(Ranked r): int { return r.rank(); }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  C c = new C();
+  Output.printLine("{show(c)} {rankOf(c)} {rankOf(new A())} {c.a()} {c.b()}");
+}"#,
+        "c 9 9 1 2\n",
+        "mi_own_interfaces",
+    );
+}
+
+/// TRANSPILE-MI-IMPLEMENTS-DROPPED: a throwable class that is a multi-inheritance parent is caught
+/// through its interface, so the multi-parent child is caught too.
+#[test]
+fn a_throwable_multi_inheritance_parent_catches_its_child_on_php() {
+    agree_out_php(
+        r#"import Core.Output;
+open class BaseError implements Error { constructor(public string message) {} public function tag(): string { return "t"; } }
+open class B { public function b(): int { return 2; } }
+class MixError extends BaseError, B { constructor(public string message) {} }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  try { throw new MixError("m"); } catch (BaseError e) { Output.printLine("{e.message} {e.tag()}"); }
+  try { throw new BaseError("p"); } catch (BaseError e) { Output.printLine("{e.message}"); }
+}"#,
+        "m t\np\n",
+        "mi_throwable_parent",
+    );
+}

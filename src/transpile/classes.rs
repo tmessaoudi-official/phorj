@@ -258,7 +258,10 @@ impl Transpiler {
                     // concrete class / multi-parent subclass via `emit_synth_construct`.
                     if as_trait {
                         for p in params {
-                            if is_promoted(&p.modifiers) {
+                            if is_promoted(&p.modifiers) && is_error && exception_reserved(&p.name)
+                            {
+                                self.line(&format!("public ${};", p.name));
+                            } else if is_promoted(&p.modifiers) {
                                 self.line(&format!(
                                     "public {} ${};",
                                     self.emit_type(&p.ty),

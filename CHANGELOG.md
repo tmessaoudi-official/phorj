@@ -6,6 +6,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — multiple inheritance on the PHP leg
+- A class with several parents, or one used as a parent of such a class, keeps its own `implements` list in the transpiled PHP; a throwable one now extends `\Exception`, and `catch` of it also catches its multi-parent children.
+
 ### Fixed — throwable subclasses on the PHP leg
 
 A subclass of a throwable class that repeated `implements Error` lost its parent in the transpiled PHP, so a `catch` of the parent missed it; a subclass re-declaring `message`, an error with `file` or `line` fields, and an interface extending `Error` were refused by PHP at load. All four now run as they do natively.

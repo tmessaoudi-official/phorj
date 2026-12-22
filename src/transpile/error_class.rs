@@ -31,4 +31,15 @@ impl Transpiler {
         }
         false
     }
+
+    /// The `extends` clause of a multi-inheritance class (`emit_multi_class`, and the concrete
+    /// class of `emit_decomposed_class`): its parents are traits there, so a throwable one extends
+    /// `\Exception` itself.
+    pub(super) fn exception_extends(&self, c: &ClassDecl) -> &'static str {
+        if self.reaches_error(&c.name) {
+            " extends \\Exception"
+        } else {
+            ""
+        }
+    }
 }
