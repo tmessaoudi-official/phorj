@@ -1255,6 +1255,20 @@ fn is_email_on_a_long_domain_agrees_on_every_leg() {
     );
 }
 
+/// A parameter default naming a variant of an enum declared later, on a function and a method.
+#[test]
+fn variant_default_of_a_later_enum_agrees_on_every_leg() {
+    agree_out_php(
+        "import Core.Output;\n\
+         function f(Color c = new Color.Red()) -> string { return match (c) { Red() => \"red\", Blue() => \"blue\" }; }\n\
+         class K { public function g(Color c = new Color.Blue()) -> string { return f(c); } }\n\
+         enum Color { Red, Blue }\n\
+         #[Entry(kind: EntryKind.Cli)] function main() -> void { Output.printLine(f() + new K().g()); }",
+        "redblue\n",
+        "variant default, later enum",
+    );
+}
+
 /// DEC-297: named arguments on a free function. The checker front-normalizes a mixed positional/named
 /// call into positional order (filling omitted defaults) before any backend, so interp ≡ VM≡php: the
 /// reordered `greet(greeting: "Hey", name: "Cy")` and the default-filled `greet(name: "Ada")` both

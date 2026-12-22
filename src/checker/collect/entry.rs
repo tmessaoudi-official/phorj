@@ -46,11 +46,16 @@ impl Checker {
                     .insert(name.to_string(), bounds.to_vec());
             }
             match item {
-                Item::Enum(_) => {
-                    self.enums.insert(
-                        name.to_string(),
-                        EnumInfo::placeholder(type_params.to_vec()),
-                    );
+                Item::Enum(e) => {
+                    // The variant names (field types unresolved) are known up front, so a parameter
+                    // default naming a variant of an enum declared later checks whatever the order
+                    // (DEFAULT-VARIANT-FORWARD-REF); `collect_enum` fills the real field types.
+                    let mut info = EnumInfo::placeholder(type_params.to_vec());
+                    for v in &e.variants {
+                        info.variants
+                            .insert(v.name.clone(), vec![Ty::Error; v.fields.len()]);
+                    }
+                    self.enums.insert(name.to_string(), info);
                 }
                 Item::Interface(_) => {
                     self.interfaces.insert(
@@ -92,7 +97,6 @@ impl Checker {
         self.parent_parents = crate::ast::class_parents(program);
         self.parent_mro = crate::ast::class_mro(program);
         self.parent_origins = crate::ast::class_method_origins(program).0;
-        let mut deferred = Vec::new();
         for item in &program.items {
             // PHP reserves a set of words in symbol positions (a free function / class / enum /
             // interface / trait / type-alias). Several are usable Phorj value identifiers (param /
@@ -151,12 +155,11 @@ impl Checker {
                 }
             }
             match item {
-                // Enums go first: a parameter default may name a variant of an enum declared
-                // later (DEFAULT-VARIANT-FORWARD-REF). The rest keep their source order.
+                Item::Function(f) => self.collect_function(f),
                 Item::Enum(e) => self.collect_enum(e),
-                Item::Function(_) | Item::Class(_) | Item::Interface(_) | Item::Trait(_) => {
-                    deferred.push(item)
-                }
+                Item::Class(c) => self.collect_class(c),
+                Item::Interface(i) => self.collect_interface(i),
+                Item::Trait(t) => self.collect_trait(t),
                 Item::Import { .. } => {} // import map already built above; nothing per-item to hoist
                 Item::TypeAlias { name, ty, span } => {
                     if is_builtin_type_name(name) {
@@ -172,15 +175,6 @@ impl Checker {
                 // M-Test: a `test` item declares no top-level symbol; nothing to hoist here. Its body
                 // is checked (test mode) / rejected (normal build) in `check_program`.
                 Item::Test { .. } => {}
-            }
-        }
-        for item in deferred {
-            match item {
-                Item::Function(f) => self.collect_function(f),
-                Item::Class(c) => self.collect_class(c),
-                Item::Interface(i) => self.collect_interface(i),
-                Item::Trait(t) => self.collect_trait(t),
-                _ => {}
             }
         }
         // Interfaces are fully registered now: validate the extends graph + every class's
