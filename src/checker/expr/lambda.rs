@@ -89,6 +89,7 @@ impl Checker {
         // cases 19-21 legal (a lambda param MAY shadow an enclosing local; PHP arrow-fn params shadow
         // correctly and the block-body capture list is `free_vars` minus params, so both legs agree).
         let saved_floor = std::mem::replace(&mut self.fn_scope_floor, self.scopes.len());
+        let saved_lambda = self.lambda_floor.replace(self.scopes.len());
         // A lambda body sees no enclosing loop and no enclosing `finally`: a `break` in it cannot
         // reach a loop around the lambda (the VM refused it at compile time while the tree-walker ran
         // it), and a `return` in it leaves the lambda, not a `finally` it is written in (DEC-595/596).
@@ -146,6 +147,7 @@ impl Checker {
         self.ctor_once_fields = saved_once;
         self.in_constructor = saved_ctor;
         self.fn_scope_floor = saved_floor;
+        self.lambda_floor = saved_lambda;
         Ty::Function(param_tys, Box::new(ret_ty), lambda_throws)
     }
 

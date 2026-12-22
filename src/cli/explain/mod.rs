@@ -2,6 +2,7 @@
 //! sibling submodules (M-Decomp, Invariant 13); this module chains them and renders the command.
 
 mod attrs_faults;
+mod closures;
 mod db_generics;
 mod declfile_enums;
 mod imports_casts;
@@ -26,6 +27,7 @@ pub fn explain_text(code: &str) -> Option<String> {
         .or_else(|| db_generics::text(code))
         .or_else(|| declfile_enums::text(code))
         .or_else(|| serve_tls::text(code))
+        .or_else(|| closures::text(code))
         .or_else(|| super::explain_invoke::sub_catalog(code))
         .map(str::to_string)
 }

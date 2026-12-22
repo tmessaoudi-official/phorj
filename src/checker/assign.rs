@@ -12,6 +12,9 @@ impl Checker {
         target: &crate::ast::Expr,
         value: &crate::ast::Expr,
     ) {
+        if self.reject_capture_write(name, Self::expr_span(target)) {
+            return;
+        }
         match self.lookup_binding(name) {
             None => {
                 self.err_coded(

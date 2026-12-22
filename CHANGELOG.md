@@ -6,6 +6,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — writing a captured local inside a lambda is refused; `Core.Mutable` (breaking)
+
+- A lambda captures its enclosing locals by value, so `total = total + x` inside one changed only its copy and the
+  write was lost on every leg. It is now a check error (`E-CAPTURE-WRITE`, `phg explain E-CAPTURE-WRITE`), whose hint
+  routes accumulation to `List.reduce`/`List.sumBy`/`List.count` and shared state to a `Mutable<T>`. A captured
+  object's field and the lambda's own parameters and locals stay assignable. Defect CAPTURE-WRITE-UNREJECTED closed
+  (DEC-357).
+- New module `Core.Mutable` (DEC-368): `Mutable<T>`, a box with one public `mutable T value` field, shared by every
+  holder (`import Core.Mutable;`, `new Mutable(0)`, `m.value = m.value + 1`). Example `examples/guide/mutable-capture.phg`.
+- Not covered yet: setting an element of a captured list (`xs[0] = 9`) is still a lost write
+  (CAPTURE-ELEMENT-WRITE-UNREJECTED, PENDING as DEC-809).
+
 ### Fixed — a second constructor and a duplicate regex group name are refused (breaking)
 
 - A class or a trait with two `constructor`s is a check error (`E-DUP-CTOR`, with a hint to add a `static` factory). It used to

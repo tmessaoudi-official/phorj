@@ -1,6 +1,6 @@
 # Writing to a captured local is rejected (DEC-357, RULED 2026-07-26)
 
-> **Status:** RULED by the developer 2026-07-26, **not yet built**. Canonical home for the rule
+> **Status:** RULED by the developer 2026-07-26, **BUILT 2026-12-21**: `E-CAPTURE-WRITE` (`src/checker/capture_write.rs`) and `Core.Mutable` (`src/cli/preludes_mutable.rs`, the amended `.value` surface). An element-set on a captured value-type local is not covered yet (DEC-809, PENDING). Canonical home for the rule
 > (Invariant 19). Decision *identity + status* = the DEC-357 row in
 > `docs/research/full-audit/raw/C-decisions.md`. Original analysis:
 > `docs/research/2026-07-25-completeness-register.md` §6.4 (GR-19, finding I19).

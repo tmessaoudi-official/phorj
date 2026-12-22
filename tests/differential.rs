@@ -15789,7 +15789,7 @@ import Core.List;
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
   mutable List<int> xs = [1];
-  var f = function(): int { xs = [2]; return 2; };
+  var f = function(): int { mutable List<int> ys = xs; ys = [2]; return 2; };
   Output.printLine("{List.contains(xs, f())} {List.length(List.fill(f(), List.length(xs)))}");
 }"#,
         "false 1\n",

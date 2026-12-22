@@ -1,0 +1,28 @@
+// Core.Mutable (DEC-368) and capture by value (DEC-357). A lambda gets its own COPY of every local it
+// uses, so `total = total + x` inside a lambda would change only that copy: the checker refuses it
+// (`E-CAPTURE-WRITE`). To accumulate, fold with `List.reduce`. To change state the caller sees, capture
+// a `Mutable<T>`: a box whose `value` field is shared by every holder.
+package Main;
+
+import Core.List;
+import Core.Mutable;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function bump(Mutable<int> n): void {
+    n.value = n.value + 1;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    List<int> nums = [1, 2, 3];
+    // Accumulation: a fold, no shared state at all.
+    int total = List.reduce(nums, 0, function(int acc, int x): int => acc + x);
+    Output.printLine("total {total}");
+    // Shared state: the lambda and `bump` both write through the same box.
+    Mutable<int> seen = new Mutable(0);
+    discard List.map(nums, function(int x): int { seen.value = seen.value + 1; return x * 2; });
+    bump(seen);
+    Output.printLine("seen {seen.value}");
+}

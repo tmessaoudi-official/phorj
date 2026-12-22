@@ -346,3 +346,13 @@ fn a_throwing_iterator_receiver_completes_to_its_interface_methods() {
         assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
     }
 }
+
+#[test]
+fn a_mutable_box_receiver_completes_to_value() {
+    // `Core.Mutable`'s `Mutable<T>` (DEC-368): its promoted `value` field is the whole surface.
+    let src = "package Main;\n\
+               import Core.Mutable;\n\
+               function main(): void {\n  Mutable<int> m = new Mutable(0);\n  m.\n}\n";
+    let got = labels_after(src, "  m.");
+    assert!(got.iter().any(|l| l == "value"), "want value in {got:?}");
+}

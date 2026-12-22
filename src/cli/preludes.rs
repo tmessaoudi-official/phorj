@@ -299,7 +299,10 @@ class PriorityQueue<T> {
 /// returns the form as written.
 #[path = "preludes_iterator.rs"]
 mod iterator_prelude;
+#[path = "preludes_mutable.rs"]
+mod mutable_prelude;
 pub(super) use iterator_prelude::ITERATOR_PRELUDE;
+pub(super) use mutable_prelude::MUTABLE_PRELUDE;
 
 /// `Core.ClosableModule` (DEC-364) — the release protocol behind `using (T h = …) { … }`. An
 /// implementor becomes usable as a scope guard: the checker requires this interface before it will
@@ -840,6 +843,15 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
         srcs: &[ITERATOR_PRELUDE],
         member_gated: true,
         bare_types: &["Iterator", "ThrowingIterator"],
+    },
+    // `Core.Mutable` (DEC-368): a shared box with one public mutable `value` field, the value a lambda
+    // captures when it must change state its caller sees (a captured local is a copy, DEC-357).
+    VirtualModule {
+        module: &["Core", "Mutable"],
+        qualifier: "Mutable",
+        srcs: &[MUTABLE_PRELUDE],
+        member_gated: false,
+        bare_types: &[],
     },
     // `Core.Mail` (DEC-223) — the native-mailer prelude (twin of `Core.Database`). MUST precede `Core.Secret`
     // (its `import Core.Secret` transitively injects it — the same forward-fold rule as Connection→Secret) and

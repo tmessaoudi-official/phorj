@@ -33,6 +33,7 @@ impl Checker {
             class_supertypes: std::collections::BTreeMap::new(),
             scopes: Vec::new(),
             fn_scope_floor: 0,
+            lambda_floor: None,
             errors: Vec::new(),
             warnings: Vec::new(),
             cur_ret: Ty::Void,

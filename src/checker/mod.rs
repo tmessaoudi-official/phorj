@@ -12,6 +12,7 @@ use crate::types::Ty;
 // Self-contained post-check AST-rewrite passes (M-Decomp W1.3): each is a pure `Program -> Program`
 // expansion run before the backends (alias expansion, generic erasure, `html"…"` hole resolution).
 // Re-exported so callers keep using `checker::expand_aliases` etc.
+mod capture_write;
 mod collapse_injected;
 mod desugar_config;
 mod desugar_db;
@@ -422,12 +423,11 @@ pub struct Checker {
     /// `mutable` (reassignable) — immutable by default (M-mut.1); only a `mutable` binding may be
     /// the target of `Stmt::Assign`.
     scopes: Vec<HashMap<String, Binding>>,
-    /// DEC-339 — the index in `scopes` at which the CURRENT function's own scopes begin. The
-    /// shadowing rule only looks back as far as this, because *"a lambda starts a new function"*: an
-    /// enclosing local must not make a lambda parameter of the same name illegal (accepted cases
-    /// 19-21 of `docs/specs/UNIFIED-SPEC.md#block-scope-shadowing--the-redeclaration-rule`). Saved/restored around every
-    /// function, method and lambda body, exactly like `cur_ret`/`cur_throws`.
+    /// DEC-339 — the index in `scopes` where the CURRENT function's own scopes begin: the shadowing rule
+    /// looks no further (*"a lambda starts a new function"*, UNIFIED-SPEC shadowing cases 19-21).
     fn_scope_floor: usize,
+    /// DEC-357 — `Some(floor)` inside a lambda body: a binding below it is a by-value capture.
+    lambda_floor: Option<usize>,
     errors: Vec<Diagnostic>,
     /// Non-fatal lints (e.g. `W-FORCE-UNWRAP`). Surfaced to stderr by the CLI but never fail the
     /// build — the first member of Phorj's warning channel (M3 S2.5).

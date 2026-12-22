@@ -376,6 +376,7 @@ impl Checker {
         // into an enclosing function (a method body must not see the names of a lambda it is nested in,
         // and vice versa).
         let prev_floor = std::mem::replace(&mut self.fn_scope_floor, self.scopes.len());
+        let prev_lambda = self.lambda_floor.take();
         self.push_scope();
         for p in &f.params {
             // Variadic param binds as its EFFECTIVE type `List<T>` (single-sourced with the signature).
@@ -385,6 +386,7 @@ impl Checker {
         self.check_body(&f.body);
         self.pop_scope();
         self.fn_scope_floor = prev_floor;
+        self.lambda_floor = prev_lambda;
         self.cur_ret = prev_ret;
         self.cur_throws = prev_throws;
         self.cur_is_main = prev_main;
