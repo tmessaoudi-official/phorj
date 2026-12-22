@@ -13609,6 +13609,24 @@ fn a_multi_parent_class_across_packages_runs_alike_on_every_leg() {
         ],
     );
     project_agrees_php(&entry, "1 2 3 4 11 6\nisA\n", "mi_xpkg_decomposed_twice");
+    // MI-TRANSPILE-COMPOSITION across packages: a trait hook and a diamond base hook in Lib, reached through two parents in Main.
+    let entry = write_plain_project(
+        "mi_xpkg_hooks",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Lib.A;\nimport Lib.B;\nimport Lib.RA;\nimport Lib.RB;\nclass C extends A, B {}\nclass D extends RA, RB {}\n\
+                 #[Entry(kind: EntryKind.Cli)]\nfunction main(): void { C c = new C(); D d = new D(4, 5); Output.printLine(\"{c.label} {d.view} {new A().label}\"); }\n",
+            ),
+            ("Lib/T.phg", "package Lib;\ntrait T {\n    int label { get => 7; }\n}\n"),
+            ("Lib/A.phg", "package Lib;\nopen class A { use T; }\n"),
+            ("Lib/B.phg", "package Lib;\nopen class B { use T; }\n"),
+            ("Lib/R.phg", "package Lib;\nopen class R {\n    constructor(public mutable int raw) {}\n    int view { get => this.raw + 1; }\n}\n"),
+            ("Lib/RA.phg", "package Lib;\nopen class RA extends R {}\n"),
+            ("Lib/RB.phg", "package Lib;\nopen class RB extends R {}\n"),
+        ],
+    );
+    project_agrees_php(&entry, "7 6 7\n", "mi_xpkg_hooks");
     // An own constructor forwarding to a parent in another package, and `parent.m()` in a method.
     let entry = write_plain_project(
         "mi_xpkg_forward",

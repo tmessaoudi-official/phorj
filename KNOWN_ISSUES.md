@@ -276,7 +276,9 @@ hook reports the hook's line and a `Sub::name$get` frame on the VM, the caller's
 tree-walker (round 3, correctness lens; the exact-class path too). (4) Since PARENT-CTOR-AS-CALL (2026-12-07), a fault
 inside a forwarded parent constructor shows the lowering's synthesized method as a frame, named `A::__phorj_ctorbody_A`
 on the VM and `D::__phorj_ctorbody_A` on the tree-walker, above `D::new` (before, only `D::new`); PHP's trace shows
-`A->__phorj_ctorbody_A(0)` [Verified: probe p5, 2026-12-07]. Owner: plan row 9 (the craftsmanship batch), with
+`A->__phorj_ctorbody_A(0)` [Verified: probe p5, 2026-12-07]. (5) Since MI-TRANSPILE-COMPOSITION's fix (2026-12-21),
+a fault inside a hook that a composed trait carries shows a `__phorj_hook_get_<n>` (or `_set_`) frame in PHP's trace
+only [Inferred: the hook now runs as that method on the PHP leg]. Owner: plan row 9 (the craftsmanship batch), with
 DISASSEMBLE-OVERLOAD-ORDER.
 
 ## WHILE-LET-FORMAT-EXPANDS — `phg format` rewrites a while-let into its desugar (found 2026-12-09)
@@ -4456,9 +4458,20 @@ property`; with the name dedup dropped, it fails with `Cannot redeclare C::$labe
 multi-parent class (`open class A { int label { get => 1; } }`, `open class B { int label { get => 2; } }`, `class C
 extends A, B {}`; or an override on one arm of a diamond; or two traits' hooks through different parents) check clean,
 then `new C().label` faults `no field \`label\` on \`C\`` on the VM and the tree-walker, and PHP stops at composition
-(`Trait method TB::__phorj_hook_get_label has not been applied … because of collision`; before this fix, the hooked
-property conflict) [Verified: release binary 2026-12-21, PHP 8.6 and 8.5]. Which hook wins, or whether the checker
+(`Trait method TB::__phorj_hook_get_label has not been applied … because of collision`) [Verified: release binary
+2026-12-21, PHP 8.6 and 8.5]; before this fix PHP stopped on the hooked property conflict instead [Inferred: the same
+composition as row 3, the pre-fix binary not run]. Which hook wins, or whether the checker
 refuses the collision as it does a method's, is DEC-810.
+
+**Found closing it, MI-HOOK-OVER-FIELD (P1 proposed):** a set hook that replaces an ancestor's real field in a
+decomposed chain (`open class Animal { constructor(public mutable string name, …) }`, `open class Dog extends Animal {
+string name { get => "hooked"; set(string v) { … } } }`, `open class B {}`, `class M extends Dog, B {}`) runs on the
+native legs (`set:m body hooked 1`) and stops PHP at composition: `TAnimal`'s plain `$name` and the hooked `$name`
+meet in `Dog` (`Dog and TDog define the same hooked property ($name)`) [Verified: release binary 2026-12-21, PHP 8.6
+and 8.5]. It predates the fix: a hand-written copy of the pre-fix shape (`trait TDog { use TAnimal; public string
+$name { get … set … } }`) stops PHP the same way (`TDog and TAnimal define the same hooked property`) [Inferred: hand
+reconstruction, the pre-fix binary not run]. The single-arm override (`R` hook, `A extends R` overrides, `B`
+unrelated) runs on every leg.
 
 ## PARENT-CTOR-DEFAULT-ARGS — `parent.constructor(…)` refuses to omit a defaulted parameter (found 2026-12-07)
 
