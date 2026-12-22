@@ -1070,7 +1070,10 @@ impl Transpiler {
             self.line("function __phorj_group_by($xs, $f) {");
             self.indent += 1;
             self.line("$out = [];");
-            self.line("foreach ($xs as $x) { $out[$f($x)][] = $x; }");
+            // A float is not a map key on the native legs; PHP would truncate it to an int key.
+            self.line(
+                "foreach ($xs as $x) { $k = $f($x); if (is_float($k)) { throw new \\Error('List.groupBy key must be hashable, got float'); } $out[$k][] = $x; }",
+            );
             self.line("return $out;");
             self.indent -= 1;
             self.line("}");

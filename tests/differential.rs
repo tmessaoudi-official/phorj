@@ -6383,6 +6383,28 @@ function main(): void {
     );
 }
 
+/// GROUPBY-FLOAT-KEY-PHP: a `List.groupBy` selector that returns a float faults on the native legs
+/// (a float is not a map key); the PHP helper used it as an array key, which PHP truncates to an
+/// int, so the program ran on with merged groups.
+#[test]
+fn group_by_with_a_float_key_faults_on_every_leg() {
+    agree_err_php(
+        r#"import Core.Output;
+import Core.List;
+import Core.Map;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("before");
+    var g = List.groupBy([1.5, 1.7, 2.5], function(float x): float => x);
+    Output.printLine("{g.size()}");
+}
+"#,
+    );
+}
+
 /// FORMAT-LEFT-JUSTIFY-ZERO: `String.format` follows PHP `sprintf` when `-` and `0` are both given:
 /// PHP left-justifies and pads on the RIGHT with `0` for every conversion but `%d`, which pads with
 /// spaces. The native legs always padded with spaces (`%-07.2f` of 3.14159: `3.14   ` against

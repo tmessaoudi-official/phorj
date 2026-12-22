@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `List.groupBy` with a float key faults in transpiled PHP too
+
+A selector returning a float faulted on the native legs, but the transpiled PHP truncated the key to an int and merged groups silently. It now faults on every leg.
+
 ### Fixed — a type named like a built-in PHP class is refused
 
 A class, interface, enum or trait named like a class PHP always defines (for example `HashContext`, `ReflectionClass`, `EmptyIterator`) is now refused at check time instead of failing in the transpiled PHP.
