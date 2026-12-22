@@ -23,7 +23,7 @@
   (AMBIGUOUS-OVERLOAD-NOT-AT-CHECK waits on DEC-705; the P0 waits on its ruling; URI-AUTHORITY-CONFUSION and
   URI-TWIN-GAPS were skipped in the cloud: their detail is only in the PC's review reports, S01 to S08). The 13 DEC-777 performance-loss rows
   are filed (`PERF-LOSS-*`, P2 table; closing one needs a PC measurement). `src/transpile/stmt.rs` is at 499 lines,
-  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778 to DEC-805.
+  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778 to DEC-805, DEC-806, DEC-808, DEC-809 and DEC-811 (whether `<=>` and tuple ordering accept `decimal` now that DEC-631's helper exists).
   `tests/task_stack_limit.rs` has only run on the PC: a red elsewhere is a finding to report, not to loosen.
 - **State.** The full review of 2026-12-14 ended in an approved plan (DEC-753 to DEC-756). Its cleanup is done: one
   short MASTER-PLAN, this file cut to cursor and queue, 50 plan files archived. The build specs are unfinished:
