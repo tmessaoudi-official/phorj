@@ -220,3 +220,56 @@ fn signature_help_works_while_the_buffer_does_not_parse() {
     );
     assert!(body.contains("\"activeParameter\":0"), "{body}");
 }
+
+/// LSP-SIGHELP-UTF8-PANIC: a valid file holding non-ASCII text must never crash signature help,
+/// whatever the cursor. Every char boundary of each text is probed.
+#[test]
+fn non_ascii_text_never_panics_call_at() {
+    let texts = [
+        "// café\nf(",
+        "/* é */ f(a, ",
+        "x // ü\n(",
+        "élan(",
+        "f(é, ",
+        "function é(",
+        "naïve.call(1, ",
+        "/* 日本 */(",
+        "s = \"日本\"; g(",
+        "// voilà\nf(",
+        "x = 1; // Å\nhelper(1, ",
+        "à f(",
+        "xÅ(",
+        "תx(",
+    ];
+    for t in texts {
+        for (off, _) in t.char_indices().chain([(t.len(), ' ')]) {
+            let _ = std::panic::catch_unwind(|| site(t, off))
+                .unwrap_or_else(|_| panic!("call_at panicked on {t:?} at {off}"));
+        }
+    }
+}
+
+/// LSP-SIGHELP-UTF8-PANIC, end to end: a request at every position of a file whose comments and
+/// doc comments hold non-ASCII text returns an answer and never panics the server.
+#[test]
+fn non_ascii_comments_never_panic_signature_help() {
+    let files = [
+        "package Main;\n/// Café crème — déjà vu.\nfunction helper(int n) -> int { return n; }\nfunction main() -> void { var x = helper(",
+        "package Main;\n// é\nfunction helper(int n) -> int { return n; } // ü\nfunction main() -> void { var x = helper(1); }\n",
+        "package Main;\n/** 日本語 */\nfunction hé(int n) -> int { return n; }\nfunction main() -> void { hé(",
+        "package Main;\nfunction helper(int n) -> int { return n; } // voilà\nfunction main() -> void {\n    // voilà\n    helper(",
+        "package Main;\nfunction helper(int né) -> int { return né; }\nfunction main() -> void { helper(",
+    ];
+    for f in files {
+        for (line, l) in f.split('\n').enumerate() {
+            for ch in 0..=l.chars().count() as u32 + 1 {
+                let r = std::panic::catch_unwind(|| {
+                    let mut s = Server::default();
+                    s.handle(&did_open("file:///x.phg", f));
+                    s.handle(&req_at("signatureHelp", line as u32, ch))
+                });
+                assert!(r.is_ok(), "signatureHelp panicked on {f:?} at {line}:{ch}");
+            }
+        }
+    }
+}

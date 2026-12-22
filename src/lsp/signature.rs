@@ -121,20 +121,11 @@ pub(super) fn call_at(text: &str, offset: usize) -> Option<CallSite> {
 /// `Output.printLine`. `None` when what precedes is not a name — a grouping paren, a `while (`, or
 /// the parameter list of a declaration.
 fn callee_before(text: &str, open: usize) -> Option<String> {
-    let b = text.as_bytes();
-    let mut e = open;
-    while e > 0 && (b[e - 1] as char).is_whitespace() {
-        e -= 1;
-    }
-    let mut s = e;
-    while s > 0 {
-        let c = b[s - 1] as char;
-        if c.is_alphanumeric() || c == '_' || c == '.' {
-            s -= 1;
-        } else {
-            break;
-        }
-    }
+    // Walk back by CHARS, never by bytes: a lone UTF-8 byte cast to `char` is Latin-1, where 0xA0
+    // (the tail of `à`) reads as a space and 0xAA as a letter, so a byte walk stopped inside a
+    // character and the slice below panicked the server.
+    let e = back_while(text, open, char::is_whitespace);
+    let s = back_while(text, e, |c| c.is_alphanumeric() || c == '_' || c == '.');
     if s == e {
         return None;
     }
@@ -152,14 +143,20 @@ fn callee_before(text: &str, open: usize) -> Option<String> {
     }
     // A name preceded by `function` is the DECLARATION's own parameter list, not a call to it.
     // Checking the name alone missed this: `function helper(` reported `helper` calling itself.
-    let mut p = s;
-    while p > 0 && (b[p - 1] as char).is_whitespace() {
-        p -= 1;
-    }
+    let p = back_while(text, s, char::is_whitespace);
     if text[..p].ends_with("function") {
         return None;
     }
     Some(name.to_string())
+}
+
+/// The char boundary reached by stepping back from `end` over the characters `keep` accepts.
+fn back_while(text: &str, end: usize, keep: impl Fn(char) -> bool) -> usize {
+    text[..end]
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| !keep(c))
+        .map_or(0, |(i, c)| i + c.len_utf8())
 }
 
 /// Split a rendered signature's parameter list into its individual parameters, at top level.

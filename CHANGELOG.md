@@ -87,6 +87,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `phg lift` of a compound assignment or increment whose place calls code (`$a[k()] += 5`, `$a[k()]++`) writes the
   compound form, so the draft calls `k` once, as PHP does; it wrote `a[k()] = a[k()] + 5`. A `/=` or an append
   `[] =` over such a place is refused with a reason. Defect LIFT-COMPOUND-TARGET-TWICE closed.
+- `phg lsp` no longer crashes on signature help in a file holding text such as `// voilà` just before a call: the
+  callee walk stepped back over single bytes, read the tail byte of `à` as a space and sliced inside the character.
+  Defect LSP-SIGHELP-UTF8-PANIC closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.
