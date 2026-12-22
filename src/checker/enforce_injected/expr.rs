@@ -1,6 +1,6 @@
 //! The expression half of the injected-import walk (split from `mod.rs` by cohesion).
 use super::Ctx;
-use crate::ast::{Expr, LambdaBody, Pattern};
+use crate::ast::{Expr, LambdaBody, Pattern, StrPart};
 use crate::diagnostic::Diagnostic;
 
 impl Ctx {
@@ -145,13 +145,23 @@ impl Ctx {
             | Expr::Decimal { .. }
             | Expr::Bool(..)
             | Expr::Null(..)
-            | Expr::Str(..)
             | Expr::Bytes(..)
             | Expr::Ident(..)
-            | Expr::This(..)
-            | Expr::Inject { .. }
-            | Expr::TaggedTemplate { .. }
-            | Expr::Html(..) => {}
+            | Expr::This(..) => {}
+            // Interpolation, html and tagged-template holes are expressions too.
+            Expr::Str(parts, _) | Expr::Html(parts, _) | Expr::TaggedTemplate { parts, .. } => {
+                for part in parts {
+                    if let StrPart::Expr(e) = part {
+                        self.walk_expr(e, errs);
+                    }
+                }
+            }
+            // `inject<T>()` names its type like an annotation.
+            Expr::Inject { ty, .. } => {
+                if let Some(t) = ty {
+                    self.walk_type(t, errs);
+                }
+            }
         }
     }
 

@@ -12,7 +12,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Changed — a bare injected type needs its import in type arguments and patterns too
 
-A bare injected type in the type arguments of `new List<…>()`, `new Map<…>()` or a call (`id<Duration>(x)`), in a tuple-destructure binder or in a match type pattern was accepted with only its module imported. It is now refused like any other bare use (`E-INJECTED-TYPE-BARE`). Existing programs must add the member import (`import Core.Time.Duration;`, `import Core.Http.Route;`) or write the qualified name (`Time.Duration`).
+A bare injected type in the type arguments of `new List<…>()`, `new Map<…>()` or a call (`id<Duration>(x)`), in a tuple-destructure binder, a struct or match pattern, a return-overload selector, `inject<…>()` or an interpolation hole was accepted with only its module imported. It is now refused like any other bare use (`E-INJECTED-TYPE-BARE`). Existing programs must add the member import (`import Core.Time.Duration;`, `import Core.Http.Route;`) or write the qualified name (`Time.Duration`).
+
+### Fixed — a type parameter may share an injected type's name
+
+`function g<Response>(Response r)` was refused as a bare `Core.Http` type; a type parameter in scope is now the parameter.
 
 ### Fixed — an enum-variant default may name an enum declared later
 

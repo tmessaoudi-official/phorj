@@ -168,6 +168,82 @@ fn bare_injected_type_in_match_type_pattern_without_import_is_rejected() {
 }
 
 #[test]
+fn bare_injected_type_in_new_map_args_without_import_is_rejected() {
+    // `new Map<K, V>()` type arguments, like `new List<T>()`.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        function mk(): int { var m = new Map<string, Duration>(); return 0; }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_struct_destructure_without_import_is_rejected() {
+    // A struct-destructure class name.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        function split(Time.Duration d): void { var Duration { x } = d; }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_match_struct_pattern_without_import_is_rejected() {
+    // A match struct pattern class name.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        open class A { constructor() {} }\n\
+        function classify(A a): string { return match (a) { Duration { x } => \"d\", default => \"o\" }; }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_overload_selector_without_import_is_rejected() {
+    // A return-overload selector type (`<Duration>mk()`).
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        function mk(): Time.Duration { return mk(); }\n\
+        function mk(): int { return 9; }\n\
+        function use(): void { var d = <Duration>mk(); }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_interpolation_without_import_is_rejected() {
+    // An expression inside a string interpolation hole.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        function show(Time.Duration d): string { return \"v ${d instanceof Duration}\"; }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_inject_without_import_is_rejected() {
+    // The type of `inject<T>()`.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        import Core.DependencyInjection.inject;\n\
+        function get(): void { var d = inject<Duration>(); }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn type_parameter_named_like_an_injected_type_is_accepted() {
+    // A generic type parameter that shares an injected type's name is in scope, not injected:
+    // `new List<Response>()` and `id<Response>(x)` in its body must not ask for an import.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        function id<T>(T x): T { return x; }\n\
+        function g<Response>(Response r): int { var l = new List<Response>(); Response s = id<Response>(r); return List.length(l); }\n\
+        class Box<Duration> { constructor() {} function make(): int { var l = new List<Duration>(); return List.length(l); } }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    expand(src).unwrap();
+}
+
+#[test]
 fn di_injectable_attribute_bare_without_import_is_rejected() {
     let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         #[Injectable] class A { constructor() {} }\n\

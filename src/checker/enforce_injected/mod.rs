@@ -24,6 +24,7 @@ pub fn enforce_injected_discipline(prog: &Program) -> Vec<Diagnostic> {
     let mut ctx = Ctx {
         imported: HashSet::new(),
         user_types: HashSet::new(),
+        tparams: std::cell::RefCell::new(Vec::new()),
     };
     for it in &prog.items {
         match it {
@@ -61,27 +62,29 @@ pub fn enforce_injected_discipline(prog: &Program) -> Vec<Diagnostic> {
                         ctx.walk_expr(a, &mut errs);
                     }
                 }
-                for m in &c.members {
-                    ctx.walk_member(m, &mut errs);
-                }
+                ctx.with_tparams(&c.type_params, || {
+                    for m in &c.members {
+                        ctx.walk_member(m, &mut errs);
+                    }
+                });
             }
-            Item::Interface(i) => {
+            Item::Interface(i) => ctx.with_tparams(&i.type_params, || {
                 for m in &i.methods {
                     ctx.walk_fn(m, &mut errs);
                 }
-            }
+            }),
             Item::Trait(t) => {
                 for m in &t.members {
                     ctx.walk_member(m, &mut errs);
                 }
             }
-            Item::Enum(e) => {
+            Item::Enum(e) => ctx.with_tparams(&e.type_params, || {
                 for v in &e.variants {
                     for p in &v.fields {
                         ctx.walk_type(&p.ty, &mut errs);
                     }
                 }
-            }
+            }),
             Item::TypeAlias { ty, .. } => ctx.walk_type(ty, &mut errs),
             Item::Test { body, .. } => ctx.walk_block(body, &mut errs),
             Item::Import { .. } => {}
@@ -104,13 +107,20 @@ pub(super) fn module_of(name: &str) -> Option<&'static str> {
 struct Ctx {
     imported: HashSet<String>,
     user_types: HashSet<String>,
+    /// The generic type parameters in scope (class, interface, enum, function): a parameter named
+    /// like an injected type (`function g<Response>()`) is the parameter, not the injected type.
+    tparams: std::cell::RefCell<Vec<String>>,
 }
 
 impl Ctx {
     /// Flag a bare injected member type name (span points at the use site) unless it is member-imported
     /// or shadowed by a user declaration. Dotted (qualified) names are always fine.
     fn check_name(&self, name: &str, span: Span, errs: &mut Vec<Diagnostic>) {
-        if name.contains('.') || self.user_types.contains(name) || self.imported.contains(name) {
+        if name.contains('.')
+            || self.user_types.contains(name)
+            || self.imported.contains(name)
+            || self.tparams.borrow().iter().any(|t| t == name)
+        {
             return;
         }
         if let Some(module) = module_of(name) {
@@ -167,7 +177,19 @@ impl Ctx {
         }
     }
 
+    /// Run `walk` with `tps` in scope as type parameters.
+    fn with_tparams(&self, tps: &[String], walk: impl FnOnce()) {
+        let depth = self.tparams.borrow().len();
+        self.tparams.borrow_mut().extend(tps.iter().cloned());
+        walk();
+        self.tparams.borrow_mut().truncate(depth);
+    }
+
     fn walk_fn(&self, f: &crate::ast::FunctionDecl, errs: &mut Vec<Diagnostic>) {
+        self.with_tparams(&f.type_params, || self.walk_fn_in_scope(f, errs));
+    }
+
+    fn walk_fn_in_scope(&self, f: &crate::ast::FunctionDecl, errs: &mut Vec<Diagnostic>) {
         // `#[Route]` (and any future attribute naming an injected type) is subject to the same rule.
         for attr in &f.attrs {
             // A compiler-SYNTHESIZED attribute (zero span — synth_empty_main, the test runner's
