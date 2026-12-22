@@ -69,6 +69,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   BUILD-PHP-OVERWRITES-HAND-WRITTEN-SIBLING closed.
 - Security (non-default `http-client`): a chunked response with a chunk size near the integer maximum no longer
   crashes the client; it is reported as a malformed chunked body. Defect HTTP-CLIENT-CHUNK-OVERFLOW closed.
+- Security (non-default `http-client`): a URL or a redirect location holding a control character, a space or DEL
+  is refused (`InvalidUrlError`) instead of being written into the request line, where it could add a header.
+  Defect HTTP-CLIENT-REQUEST-LINE closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.

@@ -52,6 +52,27 @@ fn resolve_location_absolute_rooted_and_relative() {
     assert_eq!(resolve_location(&cur, "sib").unwrap().target, "/a/b/sib");
 }
 
+#[test]
+fn a_url_that_could_split_the_request_line_is_refused() {
+    // The target and host are written into the request line and the `Host` header as they are:
+    // a control byte, a space or DEL there would end or split the line, so the URL is invalid.
+    for url in [
+        "http://h/a HTTP/1.1\r\nX-Injected: 1",
+        "http://h/a b",
+        "http://h/a\tb",
+        "http://h/a\x7fb",
+        "http://h\r\nX: 1/",
+        "http://h /",
+    ] {
+        let err = parse_url(url).expect_err(url);
+        assert!(err.contains("InvalidUrlError"), "{url}: {err}");
+    }
+    let cur = parse_url("http://h/dir/page").unwrap();
+    for location in ["/a b", "a b", "/a\tb", "x HTTP/1.0"] {
+        assert!(resolve_location(&cur, location).is_err(), "{location}");
+    }
+}
+
 // ── Chunked decoding ─────────────────────────────────────────────────────────────────────────────────
 
 #[test]

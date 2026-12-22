@@ -18,6 +18,11 @@ pub(crate) struct Url {
 /// `<<InvalidUrlError>>`. IPv6 literals in brackets are supported.
 pub(crate) fn parse_url(url: &str) -> Result<Url, String> {
     let bad = |m: &str| format!("<<InvalidUrlError>>Core.HttpClientModule: {m}: `{url}`");
+    if splits_a_line(url) {
+        return Err(bad(
+            "a URL may not contain a control character, a space or DEL",
+        ));
+    }
     let (https, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
     } else if let Some(r) = url.strip_prefix("http://") {
@@ -65,6 +70,12 @@ pub(crate) fn parse_url(url: &str) -> Result<Url, String> {
     })
 }
 
+/// Whether `s` holds a byte that would end or split a request line or header written from it: an
+/// ASCII control character, a space or DEL. A URL carries none of these unencoded (RFC 3986).
+fn splits_a_line(s: &str) -> bool {
+    s.bytes().any(|b| b <= b' ' || b == 0x7f)
+}
+
 pub(super) fn default_port(https: bool) -> u16 {
     if https {
         443
@@ -78,6 +89,13 @@ pub(super) fn default_port(https: bool) -> u16 {
 pub(crate) fn resolve_location(cur: &Url, location: &str) -> Result<Url, String> {
     if location.starts_with("http://") || location.starts_with("https://") {
         return parse_url(location);
+    }
+    if splits_a_line(location) {
+        return Err(format!(
+            "<<InvalidUrlError>>Core.HttpClientModule: a redirect location may not contain a control \
+             character, a space or DEL: `{}`",
+            location.escape_debug()
+        ));
     }
     let mut next = cur.clone();
     if let Some(abs) = location.strip_prefix('/') {
