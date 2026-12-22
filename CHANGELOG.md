@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a list of decimals sorts and folds by value
+
+- `List.sort`, `sortDescending`, `min`, `max` over `List<decimal>`, and `minBy`/`maxBy` with a `decimal` key, now
+  order by value on every leg. The VM and the tree-walker kept the input order, and PHP compared the decimal
+  strings byte by byte. Defect LIST-DECIMAL-ORDER closed. A key whose type the transpiler cannot see (a lambda
+  held in a variable) still compares as a string on PHP: LIST-DECIMAL-KEY-UNSEEN.
+
 ### Fixed — decimal comparisons are exact on the PHP leg
 
 - `<`, `<=`, `>`, `>=` with a decimal operand, and `==`/`!=` between two `decimal` or `decimal?` operands, now

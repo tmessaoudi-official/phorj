@@ -12808,6 +12808,38 @@ fn a_subclass_set_hook_runs_at_construction_and_with_on_every_leg() {
 /// a second parent, compound assignment, and a hot loop. Before the fix the native legs read the
 /// stored field (`p p p`), faulted `no field label on Puppy`, or silently dropped a write that PHP
 /// sends through the inherited setter. Every expected string is PHP's.
+/// LIST-DECIMAL-ORDER (DEC-604, DEC-631): a list of decimals sorts and folds by value on every leg. The
+/// native comparator had no decimal arm (the list kept its input order) and PHP compared the strings
+/// with `strcmp`; a `minBy`/`maxBy` key declared `decimal` had both faults too.
+#[test]
+fn a_list_of_decimals_orders_by_value_on_every_leg() {
+    agree_out_php(
+        "import Core.Output; import Core.List; import Core.String; \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { \
+         List<decimal> xs = [10.5d, 9.25d, 100d, -2d, 9.3d, 9007199254740993.00d, 9007199254740992.50d]; \
+         Output.printLine(String.join(List.map(List.sort(xs), function(decimal d): string { return \"{d}\"; }), \" \")); \
+         Output.printLine(String.join(List.map(List.sortDescending(xs), function(decimal d): string { return \"{d}\"; }), \" \")); \
+         Output.printLine(\"{List.min(xs) ?? 0d} {List.max(xs) ?? 0d}\"); \
+         List<string> ws = [\"aa\", \"b\", \"cccc\"]; \
+         string lo = List.minBy(ws, function(string w): decimal { return 10.0d - w.length() * 1.5d; }) ?? \"\"; \
+         string hi = List.maxBy(ws, function(string w): decimal { return 10.0d - w.length() * 1.5d; }) ?? \"\"; \
+         Output.printLine(\"{lo} {hi}\"); }",
+        "-2 9.25 9.3 10.5 100 9007199254740992.50 9007199254740993.00\n9007199254740993.00 9007199254740992.50 100 10.5 9.3 9.25 -2\n-2 9007199254740993.00\ncccc b\n",
+        "list_dec_order",
+    );
+    // The key as a named function, and the method-call forms.
+    agree_out_php(
+        "import Core.Output; import Core.List; import Core.String; \
+         function key(string w): decimal { return 12.0d - w.length() * 1.5d; } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { \
+         List<string> ws = [\"aa\", \"b\", \"cccc\"]; List<decimal> xs = [10.5d, 9.25d, 100d]; \
+         string lo = List.minBy(ws, key) ?? \"\"; string hi = List.maxBy(ws, key) ?? \"\"; \
+         Output.printLine(\"{lo} {hi} {xs.min() ?? 0d} {xs.max() ?? 0d} {xs.sort()[0]}\"); }",
+        "cccc b 9.25 100 9.25\n",
+        "list_dec_order_ref",
+    );
+}
+
 /// DEC-631 (DECIMAL-ORDER, DECIMAL-EQ-PRECISION): two decimals compare exactly on every leg. PHP read their
 /// bcmath strings as floats under `<` and `==`, so values past a double's precision (the integer part above
 /// 2^53, or digits past ~15) compared wrong on the PHP leg; a typed decimal comparison now goes through `bccomp`.

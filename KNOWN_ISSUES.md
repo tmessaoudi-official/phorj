@@ -1067,6 +1067,18 @@ gated behind a NON-default feature:
 
 Re-run `cargo audit` after any `cargo update`; it is not in CI (developer ruling 2026-09-13).
 
+## LIST-DECIMAL-KEY-UNSEEN — a `decimal` key held in a variable orders by string on the PHP leg (found 2026-12-21 closing LIST-DECIMAL-ORDER)
+
+```phorj
+List<string> ws = ["aa", "b", "cccc"];
+var k = function(string w): decimal { return 12.0d - w.length() * 1.5d; };
+Output.printLine(List.minBy(ws, k) ?? "");   // cccc natively, b on PHP 8.6
+```
+
+[Verified 2026-12-21 on the release binary and `/usr/bin/php8.6 -n -d extension=bcmath`.] LIST-DECIMAL-ORDER's fix
+passes the PHP helpers a decimal flag when the key is a lambda or a named function whose declared return is
+`decimal`. A function value read from a variable has no kind in the transpiler, so its keys are compared as strings.
+
 ## DECIMAL-ORDER — FIXED 2026-12-21 (DEC-631 built)
 
 `9007199254740992.00d < 9007199254740993.00d` was `true` natively and `false` on PHP, which read the two decimal

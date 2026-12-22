@@ -28,6 +28,11 @@ pub(super) fn natural_cmp(a: &Value, b: &Value) -> Ordering {
         (Value::Float(x), Value::Float(y)) => (x + 0.0).total_cmp(&(y + 0.0)),
         (Value::Str(x), Value::Str(y)) => x.cmp(y),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
+        // By value, scale-insensitive (`1.5d` and `1.50d` are equal, so a stable sort keeps their
+        // order); the PHP helpers take the same `bccomp` path (LIST-DECIMAL-ORDER, DEC-604).
+        (Value::Decimal { .. }, Value::Decimal { .. }) => {
+            crate::value::decimal_cmp(a, b).unwrap_or(Ordering::Equal)
+        }
         _ => Ordering::Equal,
     }
 }

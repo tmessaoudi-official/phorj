@@ -36,6 +36,9 @@ impl Transpiler {
         if let Some(php) = self.string_keys_php(nat, args, argv) {
             return php;
         }
+        if let Some(php) = self.decimal_order_php(nat, args, argv) {
+            return php;
+        }
         let kinds = match (nat.module, nat.name) {
             ("Core.List", "contains" | "indexOf" | "lastIndexOf") => {
                 vec![
@@ -198,5 +201,47 @@ impl Transpiler {
                 self.line("}");
             }
         }
+    }
+
+    /// `List.sort`/`sortDescending`/`min`/`max` over a `List<decimal>`, and `minBy`/`maxBy` whose
+    /// lambda declares a `decimal` key: the helper's `$dec` flag makes it compare through
+    /// `__phorj_dec_cmp` instead of `strcmp` on the decimal strings (LIST-DECIMAL-ORDER, DEC-604).
+    fn decimal_order_php(
+        &mut self,
+        nat: &NativeFn,
+        args: &[Expr],
+        argv: &[String],
+    ) -> Option<String> {
+        if nat.module != "Core.List" {
+            return None;
+        }
+        let dec = match nat.name {
+            "sort" | "sortDescending" | "min" | "max" => {
+                self.held_kind(args.first(), false) == OpKind::Decimal
+            }
+            // The key's declared type: a lambda's, or a named top-level function's (not a local).
+            "minBy" | "maxBy" => match args.get(1) {
+                Some(Expr::Lambda { ret: Some(rt), .. }) => kind_of_type(rt) == OpKind::Decimal,
+                Some(Expr::Ident(name, _)) => {
+                    !self.local_kinds.iter().any(|s| s.contains_key(name))
+                        && self.fn_ret_kinds.get(name) == Some(&OpKind::Decimal)
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        if !dec {
+            return None;
+        }
+        self.gates.uses_dec_cmp = true;
+        let a = |i: usize| argv.get(i).map(String::as_str).unwrap_or("");
+        Some(match nat.name {
+            "sort" => format!("__phorj_sort({}, true)", a(0)),
+            "sortDescending" => format!("array_reverse(__phorj_sort({}, true))", a(0)),
+            "min" => format!("__phorj_min({}, true)", a(0)),
+            "max" => format!("__phorj_max({}, true)", a(0)),
+            "minBy" => format!("__phorj_min_by({}, {}, true)", a(0), a(1)),
+            _ => format!("__phorj_max_by({}, {}, true)", a(0), a(1)),
+        })
     }
 }

@@ -1032,10 +1032,10 @@ impl Transpiler {
             // Natural ascending over a COPY (Phorj lists are immutable). String by byte (`strcmp`,
             // ≡ Rust `String` Ord) — PHP's `<=>` would juggle numeric strings; ints/floats/bools via
             // `<=>` (`natural_cmp`). `usort` is stable on PHP 8.0+, as `stable_order` is.
-            self.line("function __phorj_sort($xs) {");
+            self.line("function __phorj_sort($xs, $dec = false) {");
             self.indent += 1;
             self.line("$ys = $xs;");
-            self.line("usort($ys, function($a, $b) { return is_string($a) ? strcmp($a, $b) : ($a <=> $b); });");
+            self.line("usort($ys, function($a, $b) use ($dec) { return $dec ? __phorj_dec_cmp($a, $b) : (is_string($a) ? strcmp($a, $b) : ($a <=> $b)); });");
             self.line("return $ys;");
             self.indent -= 1;
             self.line("}");
@@ -1093,21 +1093,21 @@ impl Transpiler {
         // `List.min` / `List.max` — byte-order compare (string via `strcmp`, NOT PHP `min`/`max`'s
         // numeric-string juggling), null for an empty list. Same `cmp` as `__phorj_sort`.
         if self.gates.uses_list_min {
-            self.line("function __phorj_min($xs) {");
+            self.line("function __phorj_min($xs, $dec = false) {");
             self.indent += 1;
             self.line("if (!count($xs)) { return null; }");
             self.line("$m = $xs[0];");
-            self.line("foreach ($xs as $x) { if ((is_string($x) ? strcmp($x, $m) : ($x <=> $m)) < 0) { $m = $x; } }");
+            self.line("foreach ($xs as $x) { if (($dec ? __phorj_dec_cmp($x, $m) : (is_string($x) ? strcmp($x, $m) : ($x <=> $m))) < 0) { $m = $x; } }");
             self.line("return $m;");
             self.indent -= 1;
             self.line("}");
         }
         if self.gates.uses_list_max {
-            self.line("function __phorj_max($xs) {");
+            self.line("function __phorj_max($xs, $dec = false) {");
             self.indent += 1;
             self.line("if (!count($xs)) { return null; }");
             self.line("$m = $xs[0];");
-            self.line("foreach ($xs as $x) { if ((is_string($x) ? strcmp($x, $m) : ($x <=> $m)) > 0) { $m = $x; } }");
+            self.line("foreach ($xs as $x) { if (($dec ? __phorj_dec_cmp($x, $m) : (is_string($x) ? strcmp($x, $m) : ($x <=> $m))) > 0) { $m = $x; } }");
             self.line("return $m;");
             self.indent -= 1;
             self.line("}");
@@ -1117,19 +1117,19 @@ impl Transpiler {
         // a primed element-0 double-call) and the key is compared with the same `strcmp`/`<=>` dispatch
         // as `__phorj_min`/`_max` — byte-identical to the `list_min_by`/`_max_by` fold on both backends.
         if self.gates.uses_list_min_by {
-            self.line("function __phorj_min_by($xs, $f) {");
+            self.line("function __phorj_min_by($xs, $f, $dec = false) {");
             self.indent += 1;
             self.line("$best = null; $bk = null; $has = false;");
-            self.line("foreach ($xs as $x) { $k = $f($x); if (!$has || (is_string($k) ? strcmp($k, $bk) : ($k <=> $bk)) < 0) { $best = $x; $bk = $k; $has = true; } }");
+            self.line("foreach ($xs as $x) { $k = $f($x); if (!$has || ($dec ? __phorj_dec_cmp($k, $bk) : (is_string($k) ? strcmp($k, $bk) : ($k <=> $bk))) < 0) { $best = $x; $bk = $k; $has = true; } }");
             self.line("return $best;");
             self.indent -= 1;
             self.line("}");
         }
         if self.gates.uses_list_max_by {
-            self.line("function __phorj_max_by($xs, $f) {");
+            self.line("function __phorj_max_by($xs, $f, $dec = false) {");
             self.indent += 1;
             self.line("$best = null; $bk = null; $has = false;");
-            self.line("foreach ($xs as $x) { $k = $f($x); if (!$has || (is_string($k) ? strcmp($k, $bk) : ($k <=> $bk)) > 0) { $best = $x; $bk = $k; $has = true; } }");
+            self.line("foreach ($xs as $x) { $k = $f($x); if (!$has || ($dec ? __phorj_dec_cmp($k, $bk) : (is_string($k) ? strcmp($k, $bk) : ($k <=> $bk))) > 0) { $best = $x; $bk = $k; $has = true; } }");
             self.line("return $best;");
             self.indent -= 1;
             self.line("}");
