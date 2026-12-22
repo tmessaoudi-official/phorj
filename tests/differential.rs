@@ -9728,6 +9728,39 @@ fn write_plain_project(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf 
     root.join("src").join(files[0].0)
 }
 
+/// A parameter default naming a variant of an enum from another package, at every parameter site
+/// (DEFAULT-CROSS-PACKAGE-UNRESOLVED): the loader resolves defaults like any other expression.
+#[test]
+fn a_default_may_name_a_variant_of_an_imported_enum() {
+    let entry = write_plain_project(
+        "default_xpkg",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Lib.Color;\nimport Lib;\n\
+                 function f(Color c = new Color.Red()): string { return Lib.pick(c); }\n\
+                 interface Namer { function n(Color c = new Color.Red()): string; }\n\
+                 class K implements Namer {\n  constructor(Color c = new Color.Red()) { Output.printLine(Lib.pick(c)); }\n  \
+                 public function n(Color c = new Color.Red()): string { return Lib.pick(c); }\n}\n\
+                 #[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n  Output.printLine(f());\n  K k = new K();\n  \
+                 Output.printLine(k.n());\n  Output.printLine(Lib.pick());\n  \
+                 mutable var h = function(Color c = new Color.Red()): string { return Lib.pick(c); };\n  \
+                 Output.printLine(h(new Color.Blue()));\n}\n",
+            ),
+            ("Lib/Color.phg", "package Lib;\nenum Color { Red, Blue }\n"),
+            (
+                "Lib/pick.phg",
+                "package Lib;\nfunction pick(Color c = new Color.Blue()): string { return match (c) { Red() => \"red\", Blue() => \"blue\" }; }\n",
+            ),
+        ],
+    );
+    project_agrees_php(
+        &entry,
+        "red\nred\nred\nblue\nblue\n",
+        "default naming an imported enum",
+    );
+}
+
 /// Load `entry` and require the interpreter, the VM and transpiled PHP to print `expected`.
 fn project_agrees_php(entry: &std::path::Path, expected: &str, label: &str) {
     let unit = loader::load(entry).unwrap_or_else(|e| panic!("{label}: load: {e}"));
