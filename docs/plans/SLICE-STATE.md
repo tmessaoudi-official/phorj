@@ -15,7 +15,7 @@
   (AMBIGUOUS-OVERLOAD-NOT-AT-CHECK waits on DEC-705; the P0 waits on its ruling; URI-AUTHORITY-CONFUSION and
   URI-TWIN-GAPS were skipped in the cloud: their detail is only in the PC's review reports, S01 to S08). The 13 DEC-777 performance-loss rows
   are filed (`PERF-LOSS-*`, P2 table; closing one needs a PC measurement). `src/transpile/stmt.rs` is at 499 lines,
-  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade and DEC-778.
+  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778 and DEC-779.
   `tests/task_stack_limit.rs` has only run on the PC: a red elsewhere is a finding to report, not to loosen.
 - **State.** The full review of 2026-12-14 ended in an approved plan (DEC-753 to DEC-756). Its cleanup is done: one
   short MASTER-PLAN, this file cut to cursor and queue, 50 plan files archived. The build specs are unfinished:
@@ -217,7 +217,7 @@ P1 (67 open; FINAL-EXCEPTION-METHOD-VIA-TRAIT closed and EXCLUDE-ALL-SOURCES-PHP
 | URI-TWIN-GAPS | `src/ext/uri/registry.rs` | P1 (proposed) | P: six mismatches between the native and PHP Uri; review S01-S08 |
 | PARSE-HUGE-YEAR-FAULTS | `src/cli/preludes.rs` | P1 (proposed 2026-12-11): a documented null return is a fault instead, every leg alike; the fix waits on DEC-703 | Found checking the DATE-PARSE-ACCEPTS-IMPOSSIBLE-DATES fix; it predates that fix (the same `Date.of` / `Instant.ofCivil` call ran before). `Date.parse("99999999999-01-01")` ends the program with `runtime error: integer overflow` in `Date::daysFromCivil`, and `Instant.parse("400000000-01-01T00:00:00Z")` the same in `Instant::ofCivil`; the transpiled PHP throws `ArithmeticError` (`OverflowException` before 2026-12-20). Both are documented to return null for a string they cannot read. DEC-703 option (a), four-digit years, closes it; under (b) or (c) the parsers still need a year bound. Probed on the release binary, VM, tree-walker and PHP 8.6. |
 | EXCLUDE-ALL-SOURCES-PHP-FATAL | `src/transpile/trait_clauses.rs` | P1 (proposed: the PHP file does not compile) | found 2026-12-20 closing FINAL-EXCEPTION-METHOD-VIA-TRAIT. A class that composes two traits defining the same method and writes `exclude` for BOTH runs on the VM and the tree-walker, but the PHP file dies at load (`Trait method Other::m has not been applied as C::m, because of collision with Msg::m`): an exclusion lowers to `insteadof`, which needs a winner. |
-| STATIC-AND-INSTANCE-FIELD-SAME-NAME | `src/checker/collect/types_decls.rs` | P1 (proposed) | P: PHP refuses the class; review S02 |
+| STATIC-AND-INSTANCE-FIELD-SAME-NAME | `src/checker/collect/types_decls.rs` | P1 (proposed); the fix waits on DEC-779 (PENDING) | P: PHP refuses the class; review S02. Reproduced 2026-12-20: native prints, PHP dies on the static access. |
 | TEST-RUNNER-NOT-ON-DEEP-STACK | `src/cli/test_runner.rs` | P1 (proposed) | L: `phg test` aborts on recursion `phg run` handles; review S05 |
 | TEST-RUNTIME-EXIT-REPORTED-AS-PASS | `src/cli/test_runner.rs` | P1 (proposed) | L: `phg test` reports a test that exits as passed; review S05 |
 | FOREIGN-DECLARE-RUNS-SILENTLY-UNDER-SERVE-AND-TEST | `src/cli/serve_pipeline.rs` | P1 (proposed) | L: serve, test and benchmark skip the guard `phg run` has; review S05 |
