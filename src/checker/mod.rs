@@ -141,19 +141,19 @@ struct FnSig {
     private_window: Option<(usize, usize)>,
 }
 
-/// One lexical binding: a parameter or a local. Carries the SPAN of its declaration so DEC-339's
-/// `E-SHADOW-LOCAL` can point a secondary note at the binding being collided with — the thing that
-/// makes the diagnostic actionable rather than just a refusal.
+/// One lexical binding: a parameter or a local. Its declaration SPAN lets DEC-339's `E-SHADOW-LOCAL`
+/// point a secondary note at the binding being collided with, which makes the diagnostic actionable.
 #[derive(Clone)]
 struct Binding {
     ty: Ty,
     /// `mutable` — immutable by default (M-mut.1); only a `mutable` binding may be an assign target.
     mutable: bool,
     span: Span,
-    /// For a flow-narrowing SHADOW only: the variable's DECLARED type, which an assignment through the
-    /// shadow is checked against (DEC-537). Carried on the shadow because a guard narrowing installs
-    /// into the same scope map as the authored binding and replaces it — there is nothing below to find.
+    /// For a flow-narrowing SHADOW only: the variable's DECLARED type, checked on assignment (DEC-537). A
+    /// guard narrowing replaces the authored binding in the same scope map, so nothing below is left.
     declared: Option<Ty>,
+    /// DEC-357: the `scopes` index where the VARIABLE was declared; a narrowing shadow keeps its variable's.
+    home: usize,
 }
 
 /// DEC-417 — a harvested `#[Deprecated(message: "…")]`. Its own type (rather than a bare

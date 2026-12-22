@@ -278,6 +278,11 @@ impl Checker {
     }
 
     fn declare_raw(&mut self, name: &str, ty: Ty, mutable: bool, span: Span, declared: Option<Ty>) {
+        let top = self.scopes.len().saturating_sub(1);
+        let home = match declared {
+            Some(_) => self.innermost_binding(name).map_or(top, |b| b.home),
+            None => top,
+        };
         if let Some(top) = self.scopes.last_mut() {
             top.insert(
                 name.to_string(),
@@ -286,12 +291,13 @@ impl Checker {
                     mutable,
                     span,
                     declared,
+                    home,
                 },
             );
         }
     }
 
-    fn innermost_binding(&self, name: &str) -> Option<&Binding> {
+    pub(super) fn innermost_binding(&self, name: &str) -> Option<&Binding> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
 

@@ -110,6 +110,18 @@ fn a_lambda_may_assign_its_own_params_and_locals() {
 }
 
 #[test]
+fn a_lambda_local_shadowing_an_outer_one_stays_assignable_when_narrowed() {
+    // The guard narrowing replaces the lambda's own `y` in place; it must not read as the outer `y`.
+    accepted(&main_with(
+        "  int? y = 1;
+  var f = function(): void { mutable int? y = null; if (y is null) { return; } y = 2; };
+  f();
+  var g = function(): void { mutable int? y = null; y = 3; };
+  g();",
+    ));
+}
+
+#[test]
 fn a_captured_objects_field_stays_assignable() {
     accepted(&format!(
         "class Box {{ constructor(public mutable int n) {{}} }}\n{}",
@@ -185,5 +197,8 @@ fn mutable_is_not_in_the_wind() {
   Output.printLine(\"{hits.value}\");",
     )))
     .expect_err("Mutable needs its import");
-    assert!(err.contains("Mutable"), "{err}");
+    assert!(
+        err.contains("E-UNKNOWN-TYPE") || err.contains("E-INJECTED-TYPE-BARE"),
+        "{err}"
+    );
 }

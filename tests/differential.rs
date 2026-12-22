@@ -15777,10 +15777,12 @@ function report(): void {
 }
 
 /// The DEC-643 binding leaves a local (and `this`) in place and moves an effectful argument before
-/// it. That is sound only because no expression assigns a caller's local: a lambda's write lands on
-/// its by-value capture (CAPTURE-WRITE-UNREJECTED tracks rejecting it at check time, DEC-357), so
-/// `xs` below still reads `[1]` after `f()` runs, on every leg. If a capture ever writes through,
-/// this program's legs split and `native_order::ordered` must count locals.
+/// it. That is sound only because no expression assigns a caller's local: assigning a captured
+/// local is refused at check time (`E-CAPTURE-WRITE`, DEC-357), and an element-set on one, still
+/// accepted (DEC-809 PENDING), lands on the lambda's by-value copy, so `xs` below still reads `[1]`
+/// after `f()` runs, on every leg. If DEC-809 refuses the element-set, this program moves to a
+/// `Mutable` box. If a capture ever writes through, the legs split and `native_order::ordered` must
+/// count locals.
 #[test]
 fn a_local_left_in_place_by_the_binding_is_never_changed_by_a_later_argument() {
     agree_out_php(
@@ -15789,7 +15791,7 @@ import Core.List;
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
   mutable List<int> xs = [1];
-  var f = function(): int { mutable List<int> ys = xs; ys = [2]; return 2; };
+  var f = function(): int { xs[0] = 2; return 2; };
   Output.printLine("{List.contains(xs, f())} {List.length(List.fill(f(), List.length(xs)))}");
 }"#,
         "false 1\n",

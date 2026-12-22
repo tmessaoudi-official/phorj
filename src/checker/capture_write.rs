@@ -3,9 +3,10 @@
 //! refuses it. Writing a field of a captured OBJECT stays legal (an object is shared), and so does
 //! assigning the lambda's own parameters and locals.
 //!
-//! "Captured" = the variable's AUTHORED binding lives below the innermost lambda's first scope. A flow
-//! narrowing shadow (`declared` is `Some`) is skipped, so narrowing a captured local inside the lambda
-//! does not hide the capture.
+//! "Captured" = the variable was DECLARED below the innermost lambda's first scope. Every binding
+//! records that scope (`home`) and a flow-narrowing shadow inherits it from the variable it narrows, so
+//! narrowing a captured local inside the lambda does not hide the capture, and narrowing the lambda's
+//! own local (which replaces its binding in place) does not make it look captured.
 use super::*;
 
 impl Checker {
@@ -14,12 +15,7 @@ impl Checker {
         let Some(floor) = self.lambda_floor else {
             return false;
         };
-        self.scopes
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(i, scope)| scope.get(name).filter(|b| b.declared.is_none()).map(|_| i))
-            .is_some_and(|i| i < floor)
+        self.innermost_binding(name).is_some_and(|b| b.home < floor)
     }
 
     /// Report `E-CAPTURE-WRITE` when the assignment target `name` is a captured local; true if it was.
