@@ -65,12 +65,68 @@ const HELPER: &str = r#"function __phorj_eq($a, $b) {
     }
 }"#;
 
+/// `__phorj_dec_cmp($a, $b)`: -1, 0 or 1, exact at the larger of the two scales (DEC-631).
+/// A `null` side (a `decimal?` under `==`) compares equal only to `null`; ordering never sees one.
+const DEC_CMP: &str = r#"function __phorj_dec_cmp($a, $b) {
+    if ($a === null || $b === null) { return $a === $b ? 0 : 1; }
+    $pa = strpos($a, '.');
+    $pb = strpos($b, '.');
+    $s = max($pa === false ? 0 : strlen($a) - $pa - 1, $pb === false ? 0 : strlen($b) - $pb - 1);
+    return bccomp($a, $b, $s);
+}"#;
+
 impl Transpiler {
     /// Emit the `__phorj_eq` helper (called from `emit_runtime_helpers` under `uses_eq`).
     pub(super) fn emit_eq_helper(&mut self) {
         for l in HELPER.lines() {
             self.line(l);
         }
+    }
+
+    /// Emit `__phorj_dec_cmp` (under `uses_dec_cmp`): `bccomp` at the larger operand scale, so two
+    /// decimals compare exactly instead of as floats (DEC-631). Self-contained: it does not lean on the
+    /// arithmetic helpers' `__phorj_dec_scale`.
+    pub(super) fn emit_dec_cmp_helper(&mut self) {
+        for l in DEC_CMP.lines() {
+            self.line(l);
+        }
+    }
+
+    /// A decimal comparison: `== !=` when both operands are decimals, `< <= > >=` when either is
+    /// (an int operand is stringified, as the arithmetic helpers do). `None` leaves the other paths.
+    pub(super) fn emit_dec_cmp(
+        &mut self,
+        op: &BinaryOp,
+        lhs: &Expr,
+        rhs: &Expr,
+        l: &str,
+        r: &str,
+    ) -> Option<String> {
+        let (lk, rk) = (self.operand_kind(lhs), self.operand_kind(rhs));
+        let (is_l, is_r) = (lk == OpKind::Decimal, rk == OpKind::Decimal);
+        let sym = match op {
+            BinaryOp::Eq if is_l && is_r => "===",
+            BinaryOp::NotEq if is_l && is_r => "!==",
+            BinaryOp::Lt if is_l || is_r => "<",
+            BinaryOp::Le if is_l || is_r => "<=",
+            BinaryOp::Gt if is_l || is_r => ">",
+            BinaryOp::Ge if is_l || is_r => ">=",
+            _ => return None,
+        };
+        let side = |dec: bool, code: &str| {
+            if dec {
+                code.to_string()
+            } else {
+                format!("(string)({code})")
+            }
+        };
+        self.gates.uses_dec_cmp = true;
+        let bs = if self.namespaced { "\\" } else { "" };
+        Some(format!(
+            "({bs}__phorj_dec_cmp({}, {}) {sym} 0)",
+            side(is_l, l),
+            side(is_r, r)
+        ))
     }
 
     /// Does a kind carry a `decimal` anywhere inside it? `seen` guards a self-referential class.

@@ -12808,6 +12808,40 @@ fn a_subclass_set_hook_runs_at_construction_and_with_on_every_leg() {
 /// a second parent, compound assignment, and a hot loop. Before the fix the native legs read the
 /// stored field (`p p p`), faulted `no field label on Puppy`, or silently dropped a write that PHP
 /// sends through the inherited setter. Every expected string is PHP's.
+/// DEC-631 (DECIMAL-ORDER, DECIMAL-EQ-PRECISION): two decimals compare exactly on every leg. PHP read their
+/// bcmath strings as floats under `<` and `==`, so values past a double's precision (the integer part above
+/// 2^53, or digits past ~15) compared wrong on the PHP leg; a typed decimal comparison now goes through `bccomp`.
+#[test]
+fn decimal_comparisons_are_exact_on_every_leg() {
+    let body = "decimal big = 9007199254740992.00d; decimal big1 = 9007199254740993.00d; \
+        decimal a = 1.0000000000000000001d; decimal b = 1.0000000000000000002d; \
+        decimal n = -9007199254740993.5d; decimal m = -9007199254740993.25d; \
+        Output.printLine(\"{big < big1} {big1 > big} {big <= big1} {big1 >= big} {big1 < big} {big > big1}\"); \
+        Output.printLine(\"{a == b} {a != b} {a < b} {a == a} {1.50d == 1.5d} {1.50d != 1.5d} {1.50d <= 1.5d}\"); \
+        Output.printLine(\"{n < m} {m < n} {n == m} {0.0d == -0.0d} {-0.10d < 0.1d}\");";
+    agree_out_php(
+        &format!(
+            "import Core.Output; #[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}"
+        ),
+        "true true true true false false\nfalse true true true true false true\ntrue false false true true\n",
+        "dec_cmp_exact",
+    );
+    // Operands whose decimal kind comes from a field, a method, an index, a sum, an optional, an
+    // int beside a decimal, or a function parameter; a null `decimal?` side stays equal only to null.
+    agree_out_php(
+        "import Core.Output; class M { constructor(public decimal a) {} function get(): decimal { return this.a; } } \
+         function lt(decimal a, decimal b): bool { return a < b; } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { \
+         M x = new M(9007199254740992.00d); M y = new M(9007199254740993.00d); List<decimal> xs = [x.a, y.a]; \
+         decimal? a = 1.0000000000000000001d; decimal? b = 1.0000000000000000002d; decimal? n = null; \
+         Output.printLine(\"{x.a < y.a} {x.get() < y.get()} {xs[0] < xs[1]} {(x.a + 0.0d) < y.a} {x.a == y.a}\"); \
+         Output.printLine(\"{a == b} {(a ?? 0.0d) < (b ?? 0.0d)} {a == n} {n == n} {a != n}\"); \
+         Output.printLine(\"{y.a > 9007199254740992} {1 < 1.5d} {lt(y.a, x.a)} {lt(x.a, y.a)}\"); }",
+        "true true true true false\nfalse true false true true\ntrue true false true\n",
+        "dec_cmp_shapes",
+    );
+}
+
 /// OWN-TRAIT-HOOK-SPLIT: a class's own hook wins over the hook of the same name its `use`d trait declares, as an
 /// own method wins over a trait's (the oracle's rule). The VM registered the trait's last, so it ran the trait's;
 /// PHP refused the composition. Getter and setter, and a plain class beside a multi-parent one.

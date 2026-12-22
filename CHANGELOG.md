@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — decimal comparisons are exact on the PHP leg
+
+- `<`, `<=`, `>`, `>=` with a decimal operand, and `==`/`!=` between two `decimal` or `decimal?` operands, now
+  transpile to one `bccomp` helper instead of PHP's float comparison of the two strings, so values above 2^53 or with
+  more than ~15 significant digits compare as they do natively. Defect DECIMAL-ORDER closed; DECIMAL-EQ-PRECISION
+  narrowed to containers and the list searches. The helper's PHP-leg cost is still to be benched.
+
 ### Fixed — a class's own hook wins over its trait's hook of the same name
 
 - With `class A { use T; int label { get => 1; } }` and the same hook in `T`, the VM ran the trait's hook and PHP

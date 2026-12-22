@@ -642,7 +642,7 @@ and compares positionally: `false` in the transpiled PHP. The bare loose `==` em
 so this is not a regression, but the helper must not be described as mirroring `eq_val` for Sets. Fix needs a `Set`
 kind in `OpKind` (or a runtime tag on the carrier) — a design question about the PHP carrier, not ruled.
 
-## DECIMAL-EQ-PRECISION — `==` on two decimals that differ past ~15 significant digits is `true` on the PHP leg (found 2026-12-07 by the 3C of LIST-CONTAINS-INSTANCES; PRE-EXISTING)
+## DECIMAL-EQ-PRECISION — `==` on containers of decimals that differ past ~15 significant digits is `true` on the PHP leg (found 2026-12-07 by the 3C of LIST-CONTAINS-INSTANCES; PRE-EXISTING)
 
 ```phorj
 decimal a = 1.0000000000000000001d;
@@ -657,8 +657,14 @@ precision are lost; the integer part above 2^53 likewise. The same loose compari
 old strict search compared the two strings byte for byte, right for two decimals of the same scale and wrong for
 `1.50d` against `1.5d`; the change traded the narrow case for the common one, so the Q-0908-3 ruling covers the list
 searches as well as `==`. The twin of DECIMAL-ORDER, whose entry
-had said equality was not affected. The fix is the same: compare decimals with `bccomp` in a helper, which is the
-Invariant 16 trade banked as Q-0908-3, so this waits on that ruling.
+had said equality was not affected.
+
+**Narrowed 2026-12-21 (DEC-631 built).** `==`/`!=` between two operands typed `decimal` or `decimal?` now go through
+the `bccomp` helper (see DECIMAL-ORDER) and agree. Still open [Verified 2026-12-21 on the release binary and
+`/usr/bin/php8.6 -n -d extension=bcmath`]: a `List<decimal>`, a class or enum holding a decimal, a tuple, and the list
+searches keep the loose `==`, so `[1.0000000000000000001d] == [1.0000000000000000002d]` and
+`List.contains([1.0000000000000000001d], 1.0000000000000000002d)` are `true` on PHP and `false` natively. Their
+helpers would need to know which leaves are decimals.
 
 ## SERVE-SLOW-REQUEST-HOLDS-WORKER — a request that has started but stalls holds its worker without a bound (found 2026-12-09 fixing SERVE-IDLE-KEEPALIVE-STARVATION)
 
@@ -1060,38 +1066,15 @@ gated behind a NON-default feature:
 
 Re-run `cargo audit` after any `cargo update`; it is not in CI (developer ruling 2026-09-13).
 
-## DECIMAL-ORDER — `<` on two large `decimal`s disagrees with the PHP leg (pre-existing; NOT an Invariant-1 exception)
+## DECIMAL-ORDER — FIXED 2026-12-21 (DEC-631 built)
 
-**This is a BUG with a known fix, not a disclosed byte-identity exception.** Invariant 1 still has
-exactly TWO disclosed exceptions — concurrency, and `Time.sleep` under a signal — and this must not
-be counted as a third: those two have no PHP analog at all (Invariant 14 case 2), whereas this one
-has a straightforward fix that has simply not been ruled yet.
-
-Found by measurement while building `<=>` (scout-forcing-function L2, 2026-09-08), not by review:
-
-```
-phorj:  9007199254740992.00 < 9007199254740993.00   →  true
-PHP:    same program, transpiled                    →  false
-```
-
-**Root cause** [Verified on `php-8.5.9`, the gate oracle]. `decimal` is an i128 fixed-point value
-natively, and `compare_ord` compares it exactly. Its PHP carrier is a numeric **string**, and PHP
-compares numeric strings **as floats** — so above 2⁵³ the comparison loses the low bits:
-`9007199254740993.00 <=> 9007199254740992.00` is `0` in PHP and `1` natively. Only `< > <= >=` on
-`decimal` are affected; `Decimal.*` arithmetic, equality and rounding are not. **Refuted for equality on 2026-12-07:**
-`==` on two decimals takes PHP's loose `==`, which reads them as floats too — see DECIMAL-EQ-PRECISION.
-
-**Scope.** Bare `d1 < d2` carries it. The surfaces added by DEC-512 do NOT: `<=>` and tuple ordering
-refuse `decimal` by name (`E-ORDER-DECIMAL`) rather than widening the hole — deliberately narrow, so
-the divergence does not spread to two more operators while it is open.
-
-**The fix, and why it is not applied yet.** A `__phorj_dec_cmp` helper on the PHP leg (`bccomp` over
-the string carriers, which `bcmath` is already a gate requirement for) closes it for `<` and would
-let `decimal` join the new surfaces. Emitting a helper to preserve byte-identity is **Invariant 16's
-trade**, which is explicitly the developer's to rule and never self-decided — so it is banked as
-question **Q-0908-3** in `docs/archive/plans/2026-09-07-scout-forcing-function.plan.md` § *Needs input*.
-scout does not order decimals, so nothing is blocked on it.
-
+`9007199254740992.00d < 9007199254740993.00d` was `true` natively and `false` on PHP, which read the two decimal
+strings as floats. Every `< <= > >=` with a decimal operand, and `== !=` between two operands typed `decimal` or
+`decimal?`, now transpiles to the `__phorj_dec_cmp` helper (`bccomp` at the larger scale; an int operand is cast to a
+string first). Regression `decimal_comparisons_are_exact_on_every_leg` (fields, methods, indexes, sums, optionals,
+an int operand, function parameters); emit shapes in `tests/transpile_eq.rs`. `E-ORDER-DECIMAL` is unchanged: it
+refuses `<=>` and tuple ordering on `decimal`, and lifting it is a language question, not part of this build. The
+perf cost of the helper call on the PHP leg is OWED to a PC bench (Invariant 18).
 
 ## SERVE-TLS — inbound TLS v1 is TERMINATING ONLY; four features are ruled-and-deferred (S3.5, 2026-08-29, DEC-331 D7)
 
@@ -4454,14 +4437,12 @@ set and the delegates all off, `mic_hooked_trait_two_parents` fails with PHP's `
 property`; with the name dedup dropped, it fails with `Cannot redeclare C::$label`. A PHP trace through a lowered hook shows a `__phorj_hook_get_<n>` (or
 `_set_`) frame the native legs do not: one more TRACE-FRAME-NAMES item (no output or exit change).
 
-**Found closing it, MI-HOOK-SAME-NAME (P1 proposed, PENDING DEC-810):** two DIFFERENT hooks of one name meeting in a
-multi-parent class (`open class A { int label { get => 1; } }`, `open class B { int label { get => 2; } }`, `class C
-extends A, B {}`; or an override on one arm of a diamond; or two traits' hooks through different parents) check clean,
-then `new C().label` faults `no field \`label\` on \`C\`` on the VM and the tree-walker, and PHP stops at composition
-(`Trait method TB::__phorj_hook_get_label has not been applied … because of collision`) [Verified: release binary
-2026-12-21, PHP 8.6 and 8.5]; before this fix PHP stopped on the hooked property conflict instead [Inferred: the same
-composition as row 3, the pre-fix binary not run]. Which hook wins, or whether the checker
-refuses the collision as it does a method's, is DEC-810.
+**Seen closing it, the open DEC-584 shape:** two DIFFERENT hooks of one name meeting in a multi-parent class (`A` and
+`B` each declare `label`; an override on one arm of a diamond; two traits' hooks through different parents) still
+fault `no field \`label\` on \`C\`` natively, and PHP now stops on the hook methods' collision (`Trait method
+TB::__phorj_hook_get_label has not been applied … because of collision`) instead of the hooked property conflict
+[Verified: release binary 2026-12-21, PHP 8.6 and 8.5]. That shape is HOOK-MI-COLLISION, PENDING DEC-584 (above):
+unchanged by this fix.
 
 **Found closing it, MI-HOOK-OVER-FIELD (P1 proposed):** a set hook that replaces an ancestor's real field in a
 decomposed chain (`open class Animal { constructor(public mutable string name, …) }`, `open class Dog extends Animal {

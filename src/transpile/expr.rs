@@ -222,6 +222,9 @@ impl Transpiler {
                         _ => {}
                     }
                 }
+                if let Some(code) = self.emit_dec_cmp(op, lhs, rhs, &l, &r) {
+                    return Ok(code);
+                }
                 if matches!(op, BinaryOp::Eq | BinaryOp::NotEq) {
                     return Ok(self.emit_eq(lhs, rhs, l, r, matches!(op, BinaryOp::NotEq)));
                 }

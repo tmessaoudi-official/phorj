@@ -6,7 +6,8 @@
 //! (the enum-with-a-decimal-payload regression did exactly that). Each case below pins one arm and is
 //! sabotaged: removing the arm reddens it.
 //!
-//! The rule under test: a kind that CONTAINS a decimal keeps PHP's loose `==` (a decimal is a PHP string
+//! The rule under test: two operands whose kind IS `decimal` (or `decimal?`) compare through the exact
+//! `__phorj_dec_cmp` helper (DEC-631); any other kind that CONTAINS a decimal keeps PHP's loose `==` (a decimal is a PHP string
 //! carrier and Phorj's decimal equality is numeric); a `string`/scalar operand emits `===`; anything the
 //! transpiler cannot pin goes through `__phorj_eq`.
 
@@ -57,6 +58,20 @@ fn assert_loose(sig: &str, expr: &str) {
     assert!(
         ret.contains(" == ") && !ret.contains("===") && !ret.contains("__phorj_eq"),
         "`{sig}` / `{expr}` must keep LOOSE == (a decimal is inside); got: {ret}"
+    );
+}
+
+/// Two decimals (DEC-631) compare through the exact `bccomp` helper, never a PHP float compare.
+fn assert_dec_cmp(sig: &str, expr: &str, sym: &str) {
+    let php = emit(sig, expr);
+    let ret = cmp_return(&php);
+    assert!(
+        ret.contains("__phorj_dec_cmp(") && ret.contains(&format!(") {sym} 0)")),
+        "`{sig}` / `{expr}` must compare through __phorj_dec_cmp with `{sym}`; got: {ret}"
+    );
+    assert!(
+        php.contains("function __phorj_dec_cmp("),
+        "the helper is not defined:\n{php}"
     );
 }
 
@@ -123,13 +138,13 @@ fn a_plain_class_without_a_decimal_uses_the_helper() {
 }
 
 #[test]
-fn decimal_keeps_loose_equality() {
-    assert_loose("decimal a, decimal b", "a == b");
+fn decimal_compares_exactly() {
+    assert_dec_cmp("decimal a, decimal b", "a == b", "===");
 }
 
 #[test]
-fn an_optional_decimal_keeps_loose_equality() {
-    assert_loose("decimal? a, decimal? b", "a == b");
+fn an_optional_decimal_compares_exactly() {
+    assert_dec_cmp("decimal? a, decimal? b", "a == b", "===");
 }
 
 #[test]
@@ -168,29 +183,35 @@ fn a_directly_constructed_variant_is_typed_as_its_enum() {
 }
 
 #[test]
-fn a_coalesce_over_an_optional_decimal_keeps_loose_equality() {
-    assert_loose("decimal? a, decimal? b", "(a ?? 0.0d) == (b ?? 0.0d)");
+fn a_coalesce_over_an_optional_decimal_compares_exactly() {
+    assert_dec_cmp(
+        "decimal? a, decimal? b",
+        "(a ?? 0.0d) == (b ?? 0.0d)",
+        "===",
+    );
 }
 
 #[test]
-fn a_field_read_off_a_generic_instantiation_keeps_loose_equality() {
-    assert_loose("Box<decimal> a, Box<decimal> b", "a.v == b.v");
+fn a_field_read_off_a_generic_instantiation_compares_exactly() {
+    assert_dec_cmp("Box<decimal> a, Box<decimal> b", "a.v == b.v", "===");
 }
 
 #[test]
 fn a_generic_call_echoes_its_argument_kind() {
-    assert_loose("int x", "idt(mk()) == idt(mk())");
+    assert_dec_cmp("int x", "idt(mk()) == idt(mk())", "===");
 }
 
 #[test]
 fn a_native_call_binds_its_type_parameters_from_the_arguments() {
-    assert_loose(
+    assert_dec_cmp(
         "Map<string, decimal> a, Map<string, decimal> b",
         "Map.get(a, \"k\") == Map.get(b, \"k\")",
+        "===",
     );
-    assert_loose(
+    assert_dec_cmp(
         "List<decimal> a, List<decimal> b",
         "(List.first(a) ?? 0.0d) == (List.first(b) ?? 0.0d)",
+        "===",
     );
 }
 
@@ -275,4 +296,14 @@ fn a_coalesce_over_an_unresolved_default_keeps_its_arithmetic_helpers() {
     );
     let ret = cmp_return(&php);
     assert!(ret.contains("__phorj_dec_mul("), "got: {ret}");
+}
+
+#[test]
+fn decimal_inequality_and_ordering_compare_exactly() {
+    assert_dec_cmp("decimal a, decimal b", "a != b", "!==");
+    assert_dec_cmp("decimal a, decimal b", "a < b", "<");
+    assert_dec_cmp("decimal a, decimal b", "a <= b", "<=");
+    assert_dec_cmp("decimal a, decimal b", "a > b", ">");
+    assert_dec_cmp("decimal a, decimal b", "a >= b", ">=");
+    assert_dec_cmp("decimal a, int b", "a > b", ">");
 }
