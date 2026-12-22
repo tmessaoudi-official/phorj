@@ -3043,7 +3043,9 @@ Checked exceptions — `throws`/`throw`/`try`/`catch`/`finally` and `?`-throws �
 - **Panics/faults are uncatchable by design.** A `panic`/`todo`/`unreachable`/failed `assert`, or a
   runtime fault (division by zero, index out of range, …), is a separate tier from a `throw`: it passes
   straight through every `catch` and aborts the program with a stack trace. Only a `throw` of an `Error`
-  subtype is catchable. This is intentional — panics signal bugs, not recoverable conditions.
+  subtype is catchable. This is intentional — panics signal bugs, not recoverable conditions. The
+  transpiled PHP agrees since 2026-12-20: every fault twin throws `\Error` (`\ArithmeticError` for an
+  overflow), which the `catch (\Exception $e)` a Phorj `catch (Error e)` becomes does not see.
 - **Multi-type catch is supported** — both multiple sequential `catch (X e) catch (Y e)` clauses and a
   union `catch (A | B e)`. A clause shadowed by an earlier (broader/equal) one is `W-CATCH-UNREACHABLE`
   (a non-fatal lint, like the dead-code lints).

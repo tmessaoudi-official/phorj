@@ -134,7 +134,7 @@ pub fn test_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "({} ? null : throw new \\Exception('assertion failed: ' . {}))",
+                    "({} ? null : throw new \\Error('assertion failed: ' . {}))",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -150,7 +150,7 @@ pub fn test_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "({} ? null : throw new \\Exception('assertion failed: expected true, got false'))",
+                    "({} ? null : throw new \\Error('assertion failed: expected true, got false'))",
                     parg(a, 0)
                 )
             },
@@ -165,7 +165,7 @@ pub fn test_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(!{} ? null : throw new \\Exception('assertion failed: expected false, got true'))",
+                    "(!{} ? null : throw new \\Error('assertion failed: expected false, got true'))",
                     parg(a, 0)
                 )
             },
@@ -180,7 +180,7 @@ pub fn test_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(({}) == ({}) ? null : throw new \\Exception('assertion failed: values not equal'))",
+                    "(({}) == ({}) ? null : throw new \\Error('assertion failed: values not equal'))",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -196,7 +196,7 @@ pub fn test_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(({}) != ({}) ? null : throw new \\Exception('assertion failed: values unexpectedly equal'))",
+                    "(({}) != ({}) ? null : throw new \\Error('assertion failed: values unexpectedly equal'))",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -215,7 +215,7 @@ pub fn test_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(({}) === null ? null : throw new \\Exception('assertion failed: expected null'))",
+                    "(({}) === null ? null : throw new \\Error('assertion failed: expected null'))",
                     parg(a, 0)
                 )
             },
@@ -230,7 +230,7 @@ pub fn test_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(({}) !== null ? null : throw new \\Exception('assertion failed: expected non-null'))",
+                    "(({}) !== null ? null : throw new \\Error('assertion failed: expected non-null'))",
                     parg(a, 0)
                 )
             },
@@ -252,7 +252,7 @@ pub fn test_natives() -> Vec<NativeFn> {
             php: |a| {
                 // Bridge-only (never byte-identity-gated): run the closure; pass iff it throws.
                 format!(
-                    "(function($__f) {{ try {{ $__f(); }} catch (\\Throwable $__e) {{ return null; }} throw new \\Exception('assertion failed: expected the closure to fault'); }})({})",
+                    "(function($__f) {{ try {{ $__f(); }} catch (\\Throwable $__e) {{ return null; }} throw new \\Error('assertion failed: expected the closure to fault'); }})({})",
                     parg(a, 0)
                 )
             },

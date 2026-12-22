@@ -63,7 +63,7 @@ $envArg = $env === null ? null : array_merge(getenv(), $env);
 // A NUL byte in the program, an argument, the folder or the environment: the native legs cannot start it.
 $nul = str_contains(implode('', $cmd) . ($cwd ?? '') . ($env === null ? '' : implode('', array_keys($env)) . implode('', $env)), "\0");
 $proc = $nul ? false : @proc_open($cmd, $desc, $pipes, $cwd, $envArg);
-if ($proc === false) { throw new \RuntimeException("Process.run: cannot start `" . $program . "`"); }
+if ($proc === false) { throw new \Error("Process.run: cannot start `" . $program . "`"); }
 fclose($pipes[0]);
 stream_set_blocking($pipes[1], false);
 stream_set_blocking($pipes[2], false);
@@ -76,14 +76,14 @@ foreach (['stdout' => $out, 'stderr' => $err] as $name => $got) {
 if ($maxOutput > 0 && strlen($got) > $maxOutput) {
 proc_terminate($proc, 9);
 fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
-throw new \RuntimeException($who . ": `" . $program . "` wrote more than " . $maxOutput . " bytes to " . $name . " and was killed (raise `maxOutput`, or set it to 0 for no limit)");
+throw new \Error($who . ": `" . $program . "` wrote more than " . $maxOutput . " bytes to " . $name . " and was killed (raise `maxOutput`, or set it to 0 for no limit)");
 }
 }
 if (!$st['running']) { $code = $st['exitcode']; break; }
 if ($timeout > 0 && (microtime(true) - $start) >= $timeout) {
 proc_terminate($proc, 9);
 fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
-throw new \RuntimeException("Process.runWith: `" . $program . "` exceeded its " . $timeout . "s timeout and was killed");
+throw new \Error("Process.runWith: `" . $program . "` exceeded its " . $timeout . "s timeout and was killed");
 }
 usleep(20000);
 }
@@ -92,7 +92,7 @@ $err .= stream_get_contents($pipes[2], $maxOutput > 0 ? $maxOutput + 1 - strlen(
 fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
 foreach (['stdout' => $out, 'stderr' => $err] as $name => $got) {
 if ($maxOutput > 0 && strlen($got) > $maxOutput) {
-throw new \RuntimeException($who . ": `" . $program . "` wrote more than " . $maxOutput . " bytes to " . $name . " and was killed (raise `maxOutput`, or set it to 0 for no limit)");
+throw new \Error($who . ": `" . $program . "` wrote more than " . $maxOutput . " bytes to " . $name . " and was killed (raise `maxOutput`, or set it to 0 for no limit)");
 }
 }
 return [$out, $err, $code];

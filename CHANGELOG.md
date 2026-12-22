@@ -49,6 +49,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   TEXT-HELPERS-SPLIT-WHOLE-TEXT closed.
 - `Math.numberFormat` with millions of decimal places no longer exhausts PHP's memory on the PHP leg. Defect
   NUMBER-FORMAT-DIGITS-ARRAY closed.
+- A fault is no longer caught by `catch (Error e)` in the transpiled PHP: every fault twin throws `\Error`
+  (`\ArithmeticError` for an overflow), as the VM and the tree-walker never let a `catch` see a fault. Defect
+  FAULTS-CATCHABLE-ON-PHP closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.

@@ -1998,7 +1998,7 @@ function main(): void {
         let php_src = cli::cmd_transpile(&src).expect("transpile ok");
         let (stdout, ok, stderr) = run_php_fault(&php, &php_src);
         assert!(
-            !ok && stderr.contains("OverflowException"),
+            !ok && stderr.contains("ArithmeticError"),
             "PHP must fault on the overflow, got stdout {stdout:?}\n{stderr}\n--- php ---\n{php_src}"
         );
     }
@@ -11662,6 +11662,129 @@ function main(): void {
 "#,
         " 0 0 0.0 0.00 0.000 0.0000000000 0.0000000000000000000000000\n 0 0 0.0 0.00 0.000 0.0000000000 0.0000000000000000000000000\n 1 1 0.5 0.50 0.500 0.5000000000 0.5000000000000000000000000\n 2 2 1.5 1.50 1.500 1.5000000000 1.5000000000000000000000000\n -2 -2 -1.5 -1.50 -1.500 -1.5000000000 -1.5000000000000000000000000\n 0 0 0.1 0.13 0.125 0.1250000000 0.1250000000000000000000000\n 3 3 2.5 2.50 2.500 2.5000000000 2.5000000000000000000000000\n 10 10 10.0 10.00 9.995 9.9950000000 9.9950000000000000000000000\n 1,000,000 1,000,000 1,000,000.0 1,000,000.00 1,000,000.000 999,999.9999000000 999,999.9999000000000000000000000\n 0 0 0.0 0.00 0.000 -0.0004000000 -0.0004000000000000000000000\n 1,000,000,000,000,000,000,000 1,000,000,000,000,000,000,000 1,000,000,000,000,000,000,000.0 1,000,000,000,000,000,000,000.00 1,000,000,000,000,000,000,000.000 1,000,000,000,000,000,000,000.0000000000 1,000,000,000,000,000,000,000.0000000000000000000000000\n 0 0 0.0 0.00 0.000 0.0000001000 0.0000001000000000000000000\n 123,456,790 123,456,790 123,456,790.0 123,456,789.99 123,456,789.988 123,456,789.9876543300 123,456,789.9876543300000000000000000\n -1,000 -1,000 -999.5 -999.50 -999.500 -999.5000000000 -999.5000000000000000000000000\n 0 0 0.1 0.05 0.050 0.0500000000 0.0500000000000000000000000\n",
         "number_format_edges",
+    );
+}
+
+/// FAULTS-CATCHABLE-ON-PHP, the structural half: no PHP twin may throw an `\Exception`-family class, which
+/// a Phorj `catch (Error e)` (`catch (\Exception $e)`) would catch. A fault throws `\Error` or one of its
+/// subclasses. Typed Phorj errors never travel as a helper's throw (they are `<<Kind>>` returns), so the
+/// allowlist is empty. Scans every emitter file under `src/transpile`, `src/native` and `src/ext`.
+#[test]
+fn no_php_twin_throws_a_catchable_exception() {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).expect("read_dir") {
+            let p = e.expect("entry").path();
+            if p.is_dir() {
+                if p.file_name().is_some_and(|n| n != "tests") {
+                    walk(&p, out);
+                }
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let n = p.file_name().unwrap().to_string_lossy().to_string();
+                if !(n == "tests.rs" || n.starts_with("tests_") || n.ends_with("_tests.rs")) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for d in ["src/transpile", "src/native", "src/ext"] {
+        walk(&root.join(d), &mut files);
+    }
+    assert!(
+        files.len() > 50,
+        "the scan found only {} files",
+        files.len()
+    );
+    let mut bad = Vec::new();
+    for f in &files {
+        let text = std::fs::read_to_string(f).expect("read");
+        for (n, line) in text.lines().enumerate() {
+            let Some(at) = line.find("throw new \\") else {
+                continue;
+            };
+            let class: String = line[at + "throw new ".len()..]
+                .chars()
+                .skip_while(|c| *c == '\\')
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if class.ends_with("Exception") {
+                bad.push(format!("{}:{}: {class}", f.display(), n + 1));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "a PHP twin throws a class `catch (Error e)` catches:\n{}",
+        bad.join("\n")
+    );
+}
+
+/// FAULTS-CATCHABLE-ON-PHP: a fault ends the program on every leg and no `catch` sees it. The PHP twins
+/// used to throw `\Exception` subclasses, and `catch (Error e)` transpiles to `catch (\Exception $e)`, so
+/// PHP printed `caught` and went on where the VM and the tree-walker stopped. One case per kind of throw
+/// the twins emit (overflow, a helper's `\RuntimeException`, `unreachable`'s `\LogicException`, a missing
+/// key's `\OutOfRangeException`, `panic`, `assert`, force-unwrap).
+#[test]
+fn a_fault_is_not_caught_on_any_leg() {
+    let cases: [(&str, &str, &str); 10] = [
+        (
+            "",
+            "function rem(int a, int b): int { return a % b; }",
+            "int r = rem(-9223372036854775807 - 1, -1); Output.printLine(\"{r}\");",
+        ),
+        (
+            "",
+            "function add(int a, int b): int { return a + b; }",
+            "int r = add(9223372036854775807, 1); Output.printLine(\"{r}\");",
+        ),
+        (
+            "",
+            "",
+            "List<int> xs = [1, 2]; int v = xs[5]; Output.printLine(\"{v}\");",
+        ),
+        (
+            "",
+            "",
+            "Map<string, int> m = [\"a\" => 1]; int v = m[\"z\"]; Output.printLine(\"{v}\");",
+        ),
+        (
+            "import Core.Math;",
+            "",
+            "int v = Math.clamp(5, 3, 1); Output.printLine(\"{v}\");",
+        ),
+        (
+            "import Core.Conversion;",
+            "",
+            "int v = Conversion.round(1.0e300); Output.printLine(\"{v}\");",
+        ),
+        ("import Core.Abort.unreachable;", "", "unreachable();"),
+        ("import Core.Abort.panic;", "", "panic(\"stop\");"),
+        (
+            "import Core.Assert;",
+            "function no(): bool { return false; }",
+            "Assert.assert(no(), \"held\");",
+        ),
+        (
+            "",
+            "",
+            "int? o = null; int x = o!; Output.printLine(\"{x}\");",
+        ),
+    ];
+    for (imports, pre, body) in cases {
+        agree_err_php(&format!(
+            "import Core.Output; {imports} {pre} #[Entry(kind: EntryKind.Cli)] function main(): void {{ \
+             Output.printLine(\"before\"); try {{ {body} }} catch (Error e) {{ Output.printLine(\"caught\"); }} \
+             Output.printLine(\"went on\"); }}"
+        ));
+    }
+    // Control: an error the program throws is still caught on every leg.
+    agree_out_php(
+        "import Core.Output; class BoomError implements Error { } #[Entry(kind: EntryKind.Cli)] function main(): void { \
+         Output.printLine(\"before\"); try { throw new BoomError(); } catch (Error e) { Output.printLine(\"caught\"); } \
+         Output.printLine(\"went on\"); }",
+        "before\ncaught\nwent on\n",
+        "a thrown error is caught",
     );
 }
 

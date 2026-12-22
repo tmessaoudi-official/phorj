@@ -105,7 +105,7 @@ fn working_directory(_args: &[Value], _: &mut String) -> Result<Value, String> {
 const PHP_WORKING_DIRECTORY: &str = "((($__phorj_cwd = getcwd()) !== false \
      && ($__phorj_cwd !== '/' || ($__phorj_cwdl = @readlink('/proc/self/cwd')) === false || $__phorj_cwdl === '/') \
      && preg_match('//u', $__phorj_cwd)) \
-     ? $__phorj_cwd : throw new \\Exception('Process.workingDirectory: the working directory cannot be read'))";
+     ? $__phorj_cwd : throw new \\Error('Process.workingDirectory: the working directory cannot be read'))";
 
 pub(crate) fn process_natives() -> Vec<NativeFn> {
     vec![

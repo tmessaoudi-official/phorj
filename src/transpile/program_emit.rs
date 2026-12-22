@@ -392,8 +392,8 @@ impl Transpiler {
         // FUNCTIONS are deliberately NOT aliased. The helper bodies call PHP builtins bare
         // (`count`, `strlen`, `implode`), and inside the global block a bare call already resolves
         // to the builtin; a `use function \Main\count;` would hijack it. Class aliases carry no such
-        // hazard — the helpers spell every PHP builtin CLASS fully qualified (`\RuntimeException`,
-        // `\OutOfRangeException`, `\Closure`), and the global block declares no classes of its own.
+        // hazard — the helpers spell every PHP builtin CLASS fully qualified (`\Error`,
+        // `\ArithmeticError`, `\Closure`), and the global block declares no classes of its own.
         //
         // Emitted BEFORE the bootstrap statement: a `use` only binds names that follow it.
         if self.split != split::SplitPass::File {

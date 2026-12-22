@@ -22,9 +22,7 @@ impl Transpiler {
                 self.line(&format!("function {name} {{"));
                 self.indent += 1;
                 self.line(&format!("$r = {expr};"));
-                self.line(
-                    "if (is_float($r)) { throw new \\OverflowException('integer overflow'); }",
-                );
+                self.line("if (is_float($r)) { throw new \\ArithmeticError('integer overflow'); }");
                 self.line("return $r;");
                 self.indent -= 1;
                 self.line("}");
@@ -35,7 +33,7 @@ impl Transpiler {
             // divisor still reaches PHP's own `%`, which throws `DivisionByZeroError` like phorj.
             self.line("function __phorj_checked_rem($a, $b) {");
             self.indent += 1;
-            self.line("if ($b === -1 && $a === PHP_INT_MIN) { throw new \\OverflowException('integer overflow'); }");
+            self.line("if ($b === -1 && $a === PHP_INT_MIN) { throw new \\ArithmeticError('integer overflow'); }");
             self.line("return $a % $b;");
             self.indent -= 1;
             self.line("}");
@@ -48,16 +46,16 @@ impl Transpiler {
             self.line("function __phorj_checked_pow($a, $b) {");
             self.indent += 1;
             self.line(&format!(
-                "if ($b < 0) {{ throw new \\RuntimeException('{}'); }}",
+                "if ($b < 0) {{ throw new \\Error('{}'); }}",
                 crate::value::faults::FAULT_NEGATIVE_EXPONENT
             ));
             self.line(&format!(
-                "if ($b > 4294967295) {{ throw new \\OverflowException('{}'); }}",
+                "if ($b > 4294967295) {{ throw new \\ArithmeticError('{}'); }}",
                 crate::value::faults::FAULT_INT_OVERFLOW
             ));
             self.line("$r = $a ** $b;");
             self.line(&format!(
-                "if (is_float($r)) {{ throw new \\OverflowException('{}'); }}",
+                "if (is_float($r)) {{ throw new \\ArithmeticError('{}'); }}",
                 crate::value::faults::FAULT_INT_OVERFLOW
             ));
             self.line("return $r;");

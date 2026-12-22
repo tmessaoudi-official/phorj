@@ -385,12 +385,12 @@ impl Transpiler {
             // evaluates the receiver once and throws iff it is null — exactly the old
             // `__phorj_unwrap` helper, now inline with no runtime function (M3 S2.5). The null-fault
             // message differs from the Phorj backends' (no name/line) — a documented transpile-only
-            // divergence (KNOWN_ISSUES); the present-value case is exact. `\RuntimeException` is
-            // already fully qualified, so this is identical in flat and namespaced mode.
+            // divergence (KNOWN_ISSUES); the present-value case is exact. `\Error` (a fault: no Phorj
+            // `catch` sees it) is already fully qualified, so this is identical in flat and namespaced mode.
             Expr::Force { inner, .. } => {
                 let v = self.emit_expr(inner)?;
                 Ok(format!(
-                    "({v} ?? throw new \\RuntimeException(\"{}\"))",
+                    "({v} ?? throw new \\Error(\"{}\"))",
                         crate::value::faults::FAULT_FORCE_UNWRAP_NULL
                 ))
             }

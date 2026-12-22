@@ -47,20 +47,17 @@ impl Transpiler {
             match name.as_str() {
                 "panic" => {
                     let m = FaultMsg::Panic(lit_arg(args.first())).message();
-                    return Ok(format!(
-                        "throw new \\RuntimeException(\"{}\")",
-                        php_escape(&m)
-                    ));
+                    return Ok(format!("throw new \\Error(\"{}\")", php_escape(&m)));
                 }
                 "todo" => {
                     return Ok(format!(
-                        "throw new \\RuntimeException(\"{}\")",
+                        "throw new \\Error(\"{}\")",
                         php_escape(&FaultMsg::Todo.message())
                     ));
                 }
                 "unreachable" => {
                     return Ok(format!(
-                        "throw new \\LogicException(\"{}\")",
+                        "throw new \\Error(\"{}\")",
                         php_escape(&FaultMsg::Unreachable.message())
                     ));
                 }
@@ -68,7 +65,7 @@ impl Transpiler {
                     let c = self.emit_expr(&args[0])?;
                     let m = FaultMsg::Assert(lit_arg(args.get(1))).message();
                     return Ok(format!(
-                        "({c} ? null : throw new \\RuntimeException(\"{}\"))",
+                        "({c} ? null : throw new \\Error(\"{}\"))",
                         php_escape(&m)
                     ));
                 }

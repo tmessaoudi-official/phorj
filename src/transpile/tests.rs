@@ -86,7 +86,7 @@ fn force_unwrap_uses_native_throw_expression_not_helper() {
     let out =
         php("function f(int? o) -> int { return o!; } function main() -> void { int x = f(5); }");
     assert!(
-        out.contains("($o ?? throw new \\RuntimeException(\"force-unwrap of null\"))"),
+        out.contains("($o ?? throw new \\Error(\"force-unwrap of null\"))"),
         "{out}"
     );
     assert!(!out.contains("__phorj_unwrap"), "{out}");
@@ -455,15 +455,13 @@ fn truncate_round_out_of_range_php_helper_throws() {
         "{t}"
     );
     assert!(
-        t.contains(
-            "throw new \\RuntimeException(\"Conversion.truncate: float is out of int range\")"
-        ),
+        t.contains("throw new \\Error(\"Conversion.truncate: float is out of int range\")"),
         "truncate helper must throw on out-of-range: {t}"
     );
     let r = php("package Main; import Core.Output; import Core.Conversion; function main() -> void { int n = Conversion.round(1.0e30); Output.printLine(\"{n}\"); }");
     assert!(r.contains("function __phorj_round("), "{r}");
     assert!(
-        r.contains("throw new \\RuntimeException(\"Conversion.round: float is out of int range\")"),
+        r.contains("throw new \\Error(\"Conversion.round: float is out of int range\")"),
         "round helper must throw on out-of-range: {r}"
     );
 }

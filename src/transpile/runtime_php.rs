@@ -25,7 +25,7 @@ impl Transpiler {
             self.indent += 1;
             self.line("if ($b == 0) { throw new \\DivisionByZeroError(\"Modulo by zero\"); }");
             // DEC-560: `PHP_INT_MIN % -1` is `0` in PHP but an overflow fault in phorj.
-            self.line("if (is_int($a) && is_int($b) && $b === -1 && $a === PHP_INT_MIN) { throw new \\OverflowException('integer overflow'); }");
+            self.line("if (is_int($a) && is_int($b) && $b === -1 && $a === PHP_INT_MIN) { throw new \\ArithmeticError('integer overflow'); }");
             self.line("return (is_int($a) && is_int($b)) ? $a % $b : fmod($a, $b);");
             self.indent -= 1;
             self.line("}");
@@ -165,7 +165,7 @@ impl Transpiler {
             self.line("if ($digits === '') { $digits = '0'; }");
             self.line(
                 "if (bccomp($digits, '170141183460469231731687303715887105727', 0) > 0) { \
-                 throw new \\RuntimeException('decimal overflow'); }",
+                 throw new \\Error('decimal overflow'); }",
             );
             self.line("return $r;");
             self.indent -= 1;
@@ -215,7 +215,7 @@ impl Transpiler {
             self.line("$prec = __phorj_dec_scale($a) + $sb + 80;");
             self.line("$q = bcdiv($a, $b, $prec);");
             self.line(
-                "if (bccomp(bcmul($q, $b, $prec * 2), $a, $prec) !== 0) { throw new \\RuntimeException('decimal division is not exact'); }",
+                "if (bccomp(bcmul($q, $b, $prec * 2), $a, $prec) !== 0) { throw new \\Error('decimal division is not exact'); }",
             );
             self.line(
                 "if (strpos($q, '.') !== false) { $q = rtrim($q, '0'); $q = rtrim($q, '.'); }",
@@ -314,7 +314,7 @@ impl Transpiler {
             // exact tie → round to even: bump only if q is currently odd.
             self.line("return bccomp(bcmod($q, '2'), '0', 0) !== 0 ? bcadd($q, $s, 0) : $q;");
             self.indent -= 1;
-            self.line("default: throw new \\RuntimeException('unknown RoundingMode');");
+            self.line("default: throw new \\Error('unknown RoundingMode');");
             self.indent -= 1;
             self.line("}");
             self.indent -= 1;
@@ -343,12 +343,12 @@ impl Transpiler {
             // format at `scale`. scale<0 / b==0 throw the same bodies as the Rust kernel.
             self.line("function __phorj_dec_div($a, $b, $scale, $mode) {");
             self.indent += 1;
-            self.line(
-                "if ($scale < 0) { throw new \\RuntimeException('decimal scale out of range'); }",
-            );
+            self.line("if ($scale < 0) { throw new \\Error('decimal scale out of range'); }");
             self.line("$sa = __phorj_dec_scale($a); $sb = __phorj_dec_scale($b);");
             self.line("$au = __phorj_dec_unscaled($a); $bu = __phorj_dec_unscaled($b);");
-            self.line("if (bccomp($bu, '0', 0) === 0) { throw new \\RuntimeException('decimal division by zero'); }");
+            self.line(
+                "if (bccomp($bu, '0', 0) === 0) { throw new \\Error('decimal division by zero'); }",
+            );
             self.line("$N = bcmul($au, bcpow('10', (string)($sb + $scale), 0), 0);");
             self.line("$D = bcmul($bu, bcpow('10', (string)$sa, 0), 0);");
             self.line("$u = __phorj_round_div($N, $D, $mode);");
@@ -361,9 +361,7 @@ impl Transpiler {
             // round_div(u, 10^Δ). scale<0 throws.
             self.line("function __phorj_dec_round($d, $scale, $mode) {");
             self.indent += 1;
-            self.line(
-                "if ($scale < 0) { throw new \\RuntimeException('decimal scale out of range'); }",
-            );
+            self.line("if ($scale < 0) { throw new \\Error('decimal scale out of range'); }");
             self.line("$sd = __phorj_dec_scale($d);");
             self.line("$u = __phorj_dec_unscaled($d);");
             self.line("if ($scale >= $sd) {");
@@ -405,15 +403,13 @@ impl Transpiler {
             self.line("function __phorj_trunc($f) {");
             self.indent += 1;
             self.line(
-                "if (!is_finite($f)) { throw new \\RuntimeException(\"Conversion.truncate: float is out of int range\"); }",
+                "if (!is_finite($f)) { throw new \\Error(\"Conversion.truncate: float is out of int range\"); }",
             );
             self.line("$t = ($f < 0) ? ceil($f) : floor($f);");
             self.line(
                 "if ($t >= -9.2233720368547758E18 && $t < 9.2233720368547758E18) { return (int)$t; }",
             );
-            self.line(
-                "throw new \\RuntimeException(\"Conversion.truncate: float is out of int range\");",
-            );
+            self.line("throw new \\Error(\"Conversion.truncate: float is out of int range\");");
             self.indent -= 1;
             self.line("}");
         }
@@ -424,15 +420,13 @@ impl Transpiler {
             self.line("function __phorj_round($f) {");
             self.indent += 1;
             self.line(
-                "if (!is_finite($f)) { throw new \\RuntimeException(\"Conversion.round: float is out of int range\"); }",
+                "if (!is_finite($f)) { throw new \\Error(\"Conversion.round: float is out of int range\"); }",
             );
             self.line("$r = round($f);");
             self.line(
                 "if ($r >= -9.2233720368547758E18 && $r < 9.2233720368547758E18) { return (int)$r; }",
             );
-            self.line(
-                "throw new \\RuntimeException(\"Conversion.round: float is out of int range\");",
-            );
+            self.line("throw new \\Error(\"Conversion.round: float is out of int range\");");
             self.indent -= 1;
             self.line("}");
         }
@@ -501,7 +495,7 @@ impl Transpiler {
             // native's `u64`→`i64` result (`gcd(i64::MIN, …) = 2^63`), which faults in phorj. Throw to
             // match; every in-range input stays int and is unaffected.
             self.line(
-                "if (is_float($a) || is_float($b)) { throw new \\OverflowException('integer overflow'); }",
+                "if (is_float($a) || is_float($b)) { throw new \\ArithmeticError('integer overflow'); }",
             );
             self.line("while ($b != 0) { $t = $b; $b = $a % $b; $a = $t; }");
             self.line("return $a;");
@@ -515,7 +509,7 @@ impl Transpiler {
             self.line("function __phorj_clamp($v, $lo, $hi) {");
             self.indent += 1;
             self.line(
-                "if ($lo > $hi) { throw new \\RuntimeException(\"Math.clamp: min ($lo) must not exceed max ($hi)\"); }",
+                "if ($lo > $hi) { throw new \\Error(\"Math.clamp: min ($lo) must not exceed max ($hi)\"); }",
             );
             self.line("return max($lo, min($v, $hi));");
             self.indent -= 1;
@@ -532,7 +526,7 @@ impl Transpiler {
             self.line("if (!is_array($o) || !array_key_exists($k, $o)) {");
             self.indent += 1;
             self.line(
-                "throw new \\OutOfRangeException('index or key not found: ' . (is_int($k) ? (string) $k : \"'\" . $k . \"'\"));",
+                "throw new \\Error('index or key not found: ' . (is_int($k) ? (string) $k : \"'\" . $k . \"'\"));",
             );
             self.indent -= 1;
             self.line("}");
@@ -547,7 +541,7 @@ impl Transpiler {
             // answer a silent `false`. PHP's `password_verify` would verify it, so guard first.
             self.line("function __phorj_verify_password($pw, $hash) {");
             self.indent += 1;
-            self.line("if (preg_match('/^\\$2[abxy]\\$/', $hash) === 1) { throw new \\UnexpectedValueException('Cryptography.verifyPassword: unsupported hash algorithm (bcrypt) — only argon2 hashes verify'); }");
+            self.line("if (preg_match('/^\\$2[abxy]\\$/', $hash) === 1) { throw new \\Error('Cryptography.verifyPassword: unsupported hash algorithm (bcrypt) — only argon2 hashes verify'); }");
             self.line("return password_verify($pw, $hash);");
             self.indent -= 1;
             self.line("}");
@@ -592,7 +586,7 @@ impl Transpiler {
             // and pass through unchanged → stdout byte-identical.
             self.line("function __phorj_checked_int($r) {");
             self.indent += 1;
-            self.line("if (is_float($r)) { throw new \\OverflowException('integer overflow'); }");
+            self.line("if (is_float($r)) { throw new \\ArithmeticError('integer overflow'); }");
             self.line("return $r;");
             self.indent -= 1;
             self.line("}");
@@ -724,7 +718,7 @@ impl Transpiler {
             // Optional `[argnum$]` prefix: a digit run followed by `$` (else those digits are flags/width).
             self.line("$argIdx = -1;");
             self.line("$dj = $i; while ($dj < $n && strpos('0123456789', $spec[$dj]) !== false) { $dj++; }");
-            self.line("if ($dj > $i && $dj < $n && $spec[$dj] === '$') { $argIdx = (int)substr($spec, $i, $dj - $i); if ($argIdx < 1) { throw new \\RuntimeException('String.format: positional index must be >= 1'); } $i = $dj + 1; }");
+            self.line("if ($dj > $i && $dj < $n && $spec[$dj] === '$') { $argIdx = (int)substr($spec, $i, $dj - $i); if ($argIdx < 1) { throw new \\Error('String.format: positional index must be >= 1'); } $i = $dj + 1; }");
             // The directive body (flags/width/prec/conv) starts AFTER the argnum — `$dir` excludes it so
             // it is a plain single-value directive for `sprintf`.
             self.line("$start = $i;");
@@ -735,13 +729,11 @@ impl Transpiler {
             self.line("while ($i < $n && strpos('0123456789', $spec[$i]) !== false) { $i++; }");
             self.line("$hasPrec = false;");
             self.line("if ($i < $n && $spec[$i] === '.') { $hasPrec = true; $i++; while ($i < $n && strpos('0123456789', $spec[$i]) !== false) { $i++; } }");
-            self.line(
-                "if ($i >= $n) { throw new \\RuntimeException('String.format: dangling %'); }",
-            );
+            self.line("if ($i >= $n) { throw new \\Error('String.format: dangling %'); }");
             self.line("$conv = $spec[$i]; $i++;");
             self.line("$dir = '%' . substr($spec, $start, $i - $start);");
             self.line("if ($argIdx >= 1) { $sawPos = true; $idx = $argIdx - 1; } else { $sawSeq = true; $idx = $ai; $ai++; }");
-            self.line("if ($idx >= $c) { throw new \\RuntimeException('String.format: not enough values'); }");
+            self.line("if ($idx >= $c) { throw new \\Error('String.format: not enough values'); }");
             self.line("$used[$idx] = true; $v = $args[$idx];");
             self.line("if ($conv === 's') {");
             self.indent += 1;
@@ -762,8 +754,10 @@ impl Transpiler {
             self.indent -= 1;
             self.line("} elseif ($conv === 'd') {");
             self.indent += 1;
-            self.line("if ($hasPrec) { throw new \\RuntimeException('String.format: precision on %d not supported'); }");
-            self.line("if (!is_int($v)) { throw new \\RuntimeException('String.format: %d expects an int'); }");
+            self.line("if ($hasPrec) { throw new \\Error('String.format: precision on %d not supported'); }");
+            self.line(
+                "if (!is_int($v)) { throw new \\Error('String.format: %d expects an int'); }",
+            );
             self.line("$out .= sprintf($dir, $v);");
             self.indent -= 1;
             // Float conversions: `%f`, scientific `%e`/`%E` (slice 3b), shortest-repr `%g`/`%G` (slice
@@ -772,7 +766,7 @@ impl Transpiler {
             // rules, all of which the Rust renderer reproduces byte-for-byte).
             self.line("} elseif (strpos('feEgG', $conv) !== false) {");
             self.indent += 1;
-            self.line("if (!is_int($v) && !is_float($v)) { throw new \\RuntimeException(\"String.format: %$conv expects a number\"); }");
+            self.line("if (!is_int($v) && !is_float($v)) { throw new \\Error(\"String.format: %$conv expects a number\"); }");
             self.line("$out .= sprintf($dir, (float)$v);");
             self.indent -= 1;
             // Integer-radix conversions (slice 3a): int-or-fault, no precision, delegate the raw directive
@@ -780,16 +774,20 @@ impl Transpiler {
             // `n as u64`). `strpos` membership test keeps to tier-1 functions (hermetic `php -n`).
             self.line("} elseif (strpos('xXob', $conv) !== false) {");
             self.indent += 1;
-            self.line("if ($hasPrec) { throw new \\RuntimeException('String.format: precision on integer-radix conversions not supported'); }");
-            self.line("if (!is_int($v)) { throw new \\RuntimeException(\"String.format: %$conv expects an int\"); }");
+            self.line("if ($hasPrec) { throw new \\Error('String.format: precision on integer-radix conversions not supported'); }");
+            self.line(
+                "if (!is_int($v)) { throw new \\Error(\"String.format: %$conv expects an int\"); }",
+            );
             self.line("$out .= sprintf($dir, $v);");
             self.indent -= 1;
-            self.line("} else { throw new \\RuntimeException(\"String.format: unsupported directive %$conv\"); }");
+            self.line(
+                "} else { throw new \\Error(\"String.format: unsupported directive %$conv\"); }",
+            );
             self.indent -= 1;
             self.line("}");
             // Strict post-checks (mirror the Rust renderer): no mixing, every value referenced.
-            self.line("if ($sawPos && $sawSeq) { throw new \\RuntimeException('String.format: cannot mix positional and sequential directives'); }");
-            self.line("for ($k = 0; $k < $c; $k++) { if (empty($used[$k])) { throw new \\RuntimeException('String.format: value not referenced'); } }");
+            self.line("if ($sawPos && $sawSeq) { throw new \\Error('String.format: cannot mix positional and sequential directives'); }");
+            self.line("for ($k = 0; $k < $c; $k++) { if (empty($used[$k])) { throw new \\Error('String.format: value not referenced'); } }");
             self.line("return $out;");
             self.indent -= 1;
             self.line("}");
@@ -806,12 +804,12 @@ impl Transpiler {
             // exceeds `i64::MAX`. Both fault in the native (`checked_mul` + `i64::try_from`). Throw on the
             // promotion; in-range inputs stay int → byte-identical.
             self.line(
-                "if (is_float($a) || is_float($b)) { throw new \\OverflowException('integer overflow'); }",
+                "if (is_float($a) || is_float($b)) { throw new \\ArithmeticError('integer overflow'); }",
             );
             self.line("$x = $a; $y = $b;");
             self.line("while ($y != 0) { $t = $y; $y = $x % $y; $x = $t; }");
             self.line("$r = intdiv($a, $x) * $b;");
-            self.line("if (is_float($r)) { throw new \\OverflowException('integer overflow'); }");
+            self.line("if (is_float($r)) { throw new \\ArithmeticError('integer overflow'); }");
             self.line("return $r;");
             self.indent -= 1;
             self.line("}");
@@ -958,7 +956,7 @@ impl Transpiler {
             self.line("function __phorj_rng_int_between($lo, $hi) {");
             self.indent += 1;
             self.line(
-                "if ($hi < $lo) { throw new \\RuntimeException('Random.intBetween: hi must be >= lo'); }",
+                "if ($hi < $lo) { throw new \\Error('Random.intBetween: hi must be >= lo'); }",
             );
             self.line("$d = $hi - $lo;");
             self.line("if (is_int($d) && $d < PHP_INT_MAX) { return $lo + ((__phorj_rng_step() & PHP_INT_MAX) % ($d + 1)); }");

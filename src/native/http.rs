@@ -186,7 +186,7 @@ pub(crate) fn http_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(native_header_fault),
             lift_from: &[],
-            php: |a| format!("(throw new \\Exception({}))", parg(a, 0)),
+            php: |a| format!("(throw new \\Error({}))", parg(a, 0)),
         },
         NativeFn {
             module: "Core.Native.Http",

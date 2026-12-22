@@ -210,10 +210,10 @@ impl Transpiler {
             .collect::<Vec<_>>()
             .join(" || ");
         self.line(&format!(
-            "if ({any}) {{ throw new \\LogicException(\"ambiguous overloaded call to {leaf}\"); }}"
+            "if ({any}) {{ throw new \\Error(\"ambiguous overloaded call to {leaf}\"); }}"
         ));
         self.line(&format!(
-            "throw new \\LogicException(\"no matching overload for {leaf}\");"
+            "throw new \\Error(\"no matching overload for {leaf}\");"
         ));
         self.indent -= 1;
         self.line("}");

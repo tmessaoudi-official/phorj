@@ -6,7 +6,7 @@
 //! * `__phorj_regex_delim` emits `uD` — `D` (PCRE_DOLLAR_ENDONLY) makes `$` mean end-of-subject,
 //!   like the Rust engines; without it `a$` matched `"a\n"` under PHP only (panel C3).
 //! * `__phorj_regex_check` turns every `preg_*` error (`preg_last_error()`) into a thrown
-//!   `RuntimeException` — the step budget (`PREG_BACKTRACK_LIMIT_ERROR`, or the JIT's stack limit)
+//!   `\Error` (a fault, never caught by a Phorj `catch`) — the step budget (`PREG_BACKTRACK_LIMIT_ERROR`, or the JIT's stack limit)
 //!   raises the SAME fault text as `fancy-regex`'s `backtrack_limit`; PHP would otherwise return
 //!   `false`/`null` and exit 0.
 //! * `__phorj_regex_compile` validates like the Rust `engine::build`: the LINEAR engine's reject list
@@ -28,11 +28,11 @@ function __phorj_regex_check($r, $re) {
     if ($e === PREG_NO_ERROR) { return $r; }
     if ($e === PREG_BACKTRACK_LIMIT_ERROR || $e === PREG_JIT_STACKLIMIT_ERROR || $e === PREG_RECURSION_LIMIT_ERROR) {
         if (__phorj_regex_linear_unsupported($re->pattern) === null) {
-            throw new \RuntimeException('PCRE backtrack limit exceeded on a pattern the native engines match in linear time: the PHP leg inherits PCRE backtracking (a disclosed limitation, KNOWN_ISSUES section Core.Regex)');
+            throw new \Error('PCRE backtrack limit exceeded on a pattern the native engines match in linear time: the PHP leg inherits PCRE backtracking (a disclosed limitation, KNOWN_ISSUES section Core.Regex)');
         }
-        throw new \RuntimeException('regex step budget exceeded: the pattern backtracks catastrophically on this subject');
+        throw new \Error('regex step budget exceeded: the pattern backtracks catastrophically on this subject');
     }
-    throw new \RuntimeException('regex error: ' . preg_last_error_msg());
+    throw new \Error('regex error: ' . preg_last_error_msg());
 }
 function __phorj_regex_pcre_divergent($p) {
     $b = $p; $n = strlen($b); $i = 0; $inClass = false;
@@ -95,19 +95,19 @@ function __phorj_regex_validated($re) {
     static $seen = [];
     $k = $re->engine . "\0" . $re->pattern;
     if (isset($seen[$k])) { return $re; }
-    if ($re->engine !== 'linear' && $re->engine !== 'backtracking') { throw new \RuntimeException('Regex value carries an unknown engine'); }
+    if ($re->engine !== 'linear' && $re->engine !== 'backtracking') { throw new \Error('Regex value carries an unknown engine'); }
     $what = __phorj_regex_pcre_divergent($re->pattern);
     if ($what !== null) {
-        throw new \RuntimeException('unsupported regex: ' . $what . ' — the native engines and PCRE disagree on it, so no engine can match it byte-identically; rewrite the pattern portably (`phg explain E-REGEX-UNSUPPORTED`)');
+        throw new \Error('unsupported regex: ' . $what . ' — the native engines and PCRE disagree on it, so no engine can match it byte-identically; rewrite the pattern portably (`phg explain E-REGEX-UNSUPPORTED`)');
     }
     if ($re->engine === 'linear') {
         $what = __phorj_regex_linear_unsupported($re->pattern);
         if ($what !== null) {
-            throw new \RuntimeException('invalid or unsupported regex: ' . $what . ' is not supported by the linear engine (use `Regex.compileBacktracking` for PCRE-class syntax)');
+            throw new \Error('invalid or unsupported regex: ' . $what . ' is not supported by the linear engine (use `Regex.compileBacktracking` for PCRE-class syntax)');
         }
     }
     if (@preg_match(__phorj_regex_delim($re->pattern), '') === false) {
-        throw new \RuntimeException(($re->engine === 'linear' ? 'invalid or unsupported regex: ' : 'invalid regex: ') . preg_last_error_msg());
+        throw new \Error(($re->engine === 'linear' ? 'invalid or unsupported regex: ' : 'invalid regex: ') . preg_last_error_msg());
     }
     $seen[$k] = true;
     return $re;

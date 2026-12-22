@@ -111,7 +111,7 @@ impl Transpiler {
         self.line("if (strlen($b) > 8388608) { return -2; }");
         self.line("if (strlen($b) <= 262144) { return -1; }");
         self.line("$p = tempnam(sys_get_temp_dir(), 'phorj-spill-');");
-        self.line("if ($p === false || file_put_contents($p, $b) === false) { throw new \\RuntimeException('request body spill failed'); }");
+        self.line("if ($p === false || file_put_contents($p, $b) === false) { throw new \\Error('request body spill failed'); }");
         self.line("$__phorj_http_spills[] = $p;");
         self.line("return count($__phorj_http_spills) - 1;");
         self.indent -= 1;
@@ -119,11 +119,11 @@ impl Transpiler {
         self.line("function __phorj_http_read_spill($h) {");
         self.indent += 1;
         self.line("global $__phorj_http_spills;");
-        self.line("if (!isset($__phorj_http_spills[$h])) { throw new \\RuntimeException('invalid spill handle'); }");
-        self.line("$b = file_get_contents($__phorj_http_spills[$h]);");
         self.line(
-            "if ($b === false) { throw new \\RuntimeException('request body spill read failed'); }",
+            "if (!isset($__phorj_http_spills[$h])) { throw new \\Error('invalid spill handle'); }",
         );
+        self.line("$b = file_get_contents($__phorj_http_spills[$h]);");
+        self.line("if ($b === false) { throw new \\Error('request body spill read failed'); }");
         self.line("return $b;");
         self.indent -= 1;
         self.line("}");
