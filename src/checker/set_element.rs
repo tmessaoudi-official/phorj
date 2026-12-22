@@ -30,7 +30,51 @@ pub(super) fn bad_set_element(ty: &Ty) -> Option<&Ty> {
     }
 }
 
+/// The first `Map<K, V>` inside `ty` whose key is not `int`, `bool`, `string`, a type parameter or an
+/// already-reported error: the rule a map literal already enforces (`E-MAP-KEY`), applied where no
+/// literal is written (`new Map<float, int>()`, a `List.groupBy` selector returning a float).
+pub(super) fn bad_map_key(ty: &Ty) -> Option<&Ty> {
+    match ty {
+        Ty::Map(k, _)
+            if !matches!(
+                **k,
+                Ty::Int | Ty::Bool | Ty::String | Ty::Param(_) | Ty::Error
+            ) =>
+        {
+            Some(k)
+        }
+        Ty::Map(k, v) => bad_map_key(k).or_else(|| bad_map_key(v)),
+        Ty::Set(e) | Ty::List(e) | Ty::FixedList(e, _) | Ty::Optional(e) => bad_map_key(e),
+        Ty::Tuple(xs, _) | Ty::Named(_, xs) | Ty::Union(xs) | Ty::Intersection(xs) => {
+            xs.iter().find_map(bad_map_key)
+        }
+        _ => None,
+    }
+}
+
 impl Checker {
+    /// Report `E-MAP-KEY` at `span` when `ty` carries a map keyed by an unhashable type; one report per
+    /// line, as for `E-SET-ELEMENT`.
+    pub(super) fn check_map_key(&mut self, ty: &Ty, span: Span) {
+        let Some(k) = bad_map_key(ty) else {
+            return;
+        };
+        if self
+            .errors
+            .iter()
+            .any(|d| d.code == Some("E-MAP-KEY") && d.line == span.line)
+        {
+            return;
+        }
+        let k = k.to_string();
+        self.err_coded(
+            span,
+            format!("map key type must be `int`, `bool`, or `string`, found `{k}`"),
+            "E-MAP-KEY",
+            None,
+        );
+    }
+
     /// Report `E-SET-ELEMENT` at `span` when `ty` carries a set of an unhashable element; one report
     /// per line, so a nested call (`Set.union(Set.of(a), Set.of(b))`) is not named three times.
     pub(super) fn check_set_element(&mut self, ty: &Ty, span: Span) {

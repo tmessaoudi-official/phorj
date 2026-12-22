@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — every map key type must be hashable, not only in a literal
+
+A `Map<float, int>` parameter, `new Map<decimal, int>()` or a `List.groupBy` whose selector returns a float, a decimal or an optional is now refused at check time with `E-MAP-KEY`, as a map literal already was. Before, the program faulted on the native legs and ran on with altered keys in the transpiled PHP.
+
 ### Fixed — a class constant named `CLASS` transpiles to working PHP
 
 PHP reserves `class` as a constant name, so a `const int CLASS` made the whole transpiled file fatal. The constant is now renamed in the emitted PHP only.

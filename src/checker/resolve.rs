@@ -283,7 +283,9 @@ impl Checker {
                     }
                     let k = self.resolve_type(&args[0]);
                     let v = self.resolve_type(&args[1]);
-                    Ty::Map(Box::new(k), Box::new(v))
+                    let map = Ty::Map(Box::new(k), Box::new(v));
+                    self.check_map_key(&map, *span);
+                    map
                 }
                 // Green-thread handle types (M6 W4): `Channel<T>` / `Task<T>`. The element type is the
                 // single type argument; kept as a `Ty::Named` (no dedicated `Ty` variant — channels /

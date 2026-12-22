@@ -40,9 +40,12 @@ impl Checker {
         // written type, which `resolve` judges.
         if matches!(
             expr,
-            crate::ast::Expr::Call { .. } | crate::ast::Expr::Member { .. }
+            crate::ast::Expr::Call { .. }
+                | crate::ast::Expr::Member { .. }
+                | crate::ast::Expr::NewColl { .. }
         ) {
             self.check_set_element(&ty, Self::expr_span(expr));
+            self.check_map_key(&ty, Self::expr_span(expr));
         }
         self.depth -= 1;
         ty

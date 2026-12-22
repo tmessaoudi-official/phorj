@@ -25,6 +25,31 @@ fn map_key_must_be_hashable() {
     assert!(e.iter().any(|d| d.code == Some("E-MAP-KEY")), "got {e:?}");
 }
 
+/// GROUPBY-FLOAT-KEY-PHP's class: the hashable-key rule held only for a map literal, so a written
+/// `new Map<float, int>()` and a `List.groupBy` whose selector returns a float, a decimal or an
+/// optional checked clean, then faulted on the native legs while PHP turned the key into an int or a
+/// string and ran on.
+#[test]
+fn map_key_must_be_hashable_where_no_literal_is_written() {
+    for src in [
+        "function main() -> void { var m = new Map<float, int>(); }",
+        "function main() -> void { var m = new Map<int?, int>(); }",
+        "function f(Map<decimal, int> m) -> void {} function main() -> void {}",
+        "import Core.List; function main() -> void { var g = List.groupBy([1.5], function(float x): float => x); }",
+        "import Core.List; function main() -> void { var g = List.groupBy([1], function(int x): int? { return null; }); }",
+    ] {
+        let e = errors_of(src);
+        assert!(e.iter().any(|d| d.code == Some("E-MAP-KEY")), "{src} → got {e:?}");
+    }
+    let ok = errors_of(
+        "import Core.List; function main() -> void { var g = List.groupBy([1], function(int x): bool => x > 0); }",
+    );
+    assert!(
+        !ok.iter().any(|d| d.code == Some("E-MAP-KEY")),
+        "got {ok:?}"
+    );
+}
+
 #[test]
 fn list_literal_unifies_elements() {
     let src = format!(

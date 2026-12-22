@@ -6415,17 +6415,20 @@ fn a_class_constant_named_class_runs_on_every_leg() {
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
-class K {
+open class K {
     public const int CLASS = 3;
     public const int CLASS_ = 4;
+    public function get(): int { return K.CLASS; }
 }
+
+class Sub extends K {}
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
-    Output.printLine("{K.CLASS} {K.CLASS_}");
+    Output.printLine("{K.CLASS} {K.CLASS_} {new K().get()} {Sub.CLASS}");
 }
 "#,
-        "3 4\n",
+        "3 4 3 3\n",
         "a_class_constant_named_class_runs_on_every_leg",
     );
 }
