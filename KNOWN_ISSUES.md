@@ -4441,6 +4441,25 @@ past the constructor and stops at the third row's cause instead: `TA and TB defi
 in the composition of C` (8.6 and 8.5; native `6 6`). Open: a hooked property reached through two parents, rows 1
 and 3.
 
+**FIXED 2026-12-21 (closed):** inside a decomposed `T<name>`, and inside a user trait a decomposed or multi-parent class
+`use`s, a hook now lowers to two methods (`__phorj_hook_get_<n>`, `__phorj_hook_set_<n>`), which PHP merges when they
+come from one origin; each concrete class that composes them declares the property once, delegating to those methods
+(`src/transpile/hook_methods.rs`). A trait only plain classes use keeps its inline hook, so their PHP is unchanged.
+Rows 1 and 3 print `6 2` and `7 7 7` on every leg, PHP 8.6 and 8.5; pinned with get-and-set, a decomposed multi-parent
+class, an own hook over the inherited one and a plain user of the same trait in
+`a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg` (`mic_*`). Sabotage: with the lowering, the trait
+set and the delegates all off, `mic_hooked_trait_two_parents` fails with PHP's `TA and TB define the same hooked
+property`; with the name dedup dropped, it fails with `Cannot redeclare C::$label`. A PHP trace through a lowered hook shows a `__phorj_hook_get_<n>` (or
+`_set_`) frame the native legs do not: one more TRACE-FRAME-NAMES item (no output or exit change).
+
+**Found closing it, MI-HOOK-SAME-NAME (P1 proposed, PENDING DEC-810):** two DIFFERENT hooks of one name meeting in a
+multi-parent class (`open class A { int label { get => 1; } }`, `open class B { int label { get => 2; } }`, `class C
+extends A, B {}`; or an override on one arm of a diamond; or two traits' hooks through different parents) check clean,
+then `new C().label` faults `no field \`label\` on \`C\`` on the VM and the tree-walker, and PHP stops at composition
+(`Trait method TB::__phorj_hook_get_label has not been applied … because of collision`; before this fix, the hooked
+property conflict) [Verified: release binary 2026-12-21, PHP 8.6 and 8.5]. Which hook wins, or whether the checker
+refuses the collision as it does a method's, is DEC-810.
+
 ## PARENT-CTOR-DEFAULT-ARGS — `parent.constructor(…)` refuses to omit a defaulted parameter (found 2026-12-07)
 
 Found probing the plan of PARENT-CTOR-AS-CALL. `open class A { constructor(int x, int y = 4) { … } }` and `class D

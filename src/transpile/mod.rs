@@ -28,6 +28,7 @@ mod fs_real_path_php;
 mod functions;
 mod gates;
 mod helper_buckets;
+mod hook_methods;
 mod init_chain;
 mod kinds;
 mod kinds_arms;

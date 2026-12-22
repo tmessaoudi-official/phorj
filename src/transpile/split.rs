@@ -68,6 +68,7 @@ pub fn emit_split(
     t.composition.static_owners = crate::ast::static_field_owners(program);
     t.seed_init_sets(program);
     t.decomposed = decomposed_classes(program);
+    t.seed_hook_traits(program);
     t.collect(program);
 
     // Route: TYPE items with an origin file → that file's bucket; everything else (free functions,

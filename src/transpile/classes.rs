@@ -80,6 +80,7 @@ impl Transpiler {
             }
         }
         self.emit_class_members(c, &promoted_names, is_error, false)?;
+        self.emit_hook_delegates(c, program, false, false);
         self.emit_tostring_delegate(c)?; // DEC-331 D9b (magic_php.rs)
         self.indent -= 1;
         self.line("}");
@@ -131,7 +132,10 @@ impl Transpiler {
         // constructor automatically (a class composes at most one trait ctor — the checker rejects two
         // via `E-TRAIT-CTOR-COLLISION`). This differs from the S6 MI decomposition, which uses
         // `as_trait = true` precisely to suppress colliding multi-parent trait ctors.
-        self.emit_class_members(&synthetic, &promoted_names, false, false)?;
+        let as_methods = self.trait_hooks_as_methods(&t.name);
+        self.with_method_hooks(as_methods, |t| {
+            t.emit_class_members(&synthetic, &promoted_names, false, false)
+        })?;
         self.indent -= 1;
         self.line("}");
         Ok(())
@@ -398,6 +402,11 @@ impl Transpiler {
                 // A property hook (M-mut.7b) → a PHP 8.4 property hook. The hook is virtual (no
                 // backing store), so it emits no default; the get expression and set block reference
                 // *other* (real) fields. `public` because Phorj does not enforce field visibility.
+                ClassMember::Hook {
+                    ty, name, get, set, ..
+                } if self.composition.hooks_as_methods => {
+                    self.emit_hook_methods(ty, name, get, set)?;
+                }
                 ClassMember::Hook {
                     ty, name, get, set, ..
                 } => {

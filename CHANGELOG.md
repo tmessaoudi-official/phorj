@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a hooked property reached through two parents runs on the PHP leg
+
+- A hook from a trait two parents `use`, or on a diamond's shared base, stopped the transpiled PHP at class composition
+  (`TA and TB define the same hooked property`), while the native legs agreed. Inside a composed trait the hook now
+  lowers to get/set methods, and each concrete class declares the property once. Defect MI-TRANSPILE-COMPOSITION
+  closed (`src/transpile/hook_methods.rs`).
+
 ### Fixed — writing a captured local inside a lambda is refused; `Core.Mutable` (breaking)
 
 - A lambda captures its enclosing locals by value, so `total = total + x` inside one changed only its copy and the

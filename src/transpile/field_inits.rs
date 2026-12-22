@@ -18,6 +18,11 @@ pub(super) struct Composition {
     /// Every class with no constructor of its own that takes a trait constructor: it never
     /// synthesizes a zero-arg `__construct`, which would override that constructor (routed or not).
     pub(super) trait_ctor_users: HashSet<String>,
+    /// The user traits a decomposed or multi-parent class composes: their hooks lower to methods
+    /// (`hook_methods.rs`), since PHP refuses one hooked property reached through two traits.
+    pub(super) hook_traits: HashSet<String>,
+    /// Set while a trait body in that set (or a decomposed `T<name>`) is emitted.
+    pub(super) hooks_as_methods: bool,
 }
 
 impl Transpiler {

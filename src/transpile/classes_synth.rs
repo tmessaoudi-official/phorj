@@ -81,7 +81,9 @@ impl Transpiler {
         let (promoted_names, is_error) = self.class_field_context(c);
         // `as_trait = true`: promoted ctor params become plain fields, the constructor is NOT emitted
         // here (it would be a colliding trait `__construct`).
-        self.emit_class_members(c, &promoted_names, is_error, true)?;
+        self.with_method_hooks(true, |t| {
+            t.emit_class_members(c, &promoted_names, is_error, true)
+        })?;
         self.indent -= 1;
         self.line("}");
 
@@ -97,6 +99,7 @@ impl Transpiler {
         ));
         self.indent += 1;
         self.line(&format!("use {};", mi_companion_decl("T", &c.name)));
+        self.emit_hook_delegates(c, program, true, true);
         self.emit_synth_construct(c, program)?;
         self.emit_inits_dispatch(&c.name); // its `__phorj_init_<C>` went to `T<C>` (init_chain.rs)
         self.indent -= 1;
@@ -134,6 +137,7 @@ impl Transpiler {
         let prev_aliases = self.parent_aliases.replace(parent_aliases);
         let (promoted_names, is_error) = self.class_field_context(c);
         self.emit_class_members(c, &promoted_names, is_error, false)?;
+        self.emit_hook_delegates(c, program, false, true);
         // M-RT S6c.2b: a multi-parent class with no own constructor gets a synthesized orchestrating
         // `__construct` (explicit assignments + each parent body, from `ctor_plan`); its fields live in
         // the `use`d parent traits. A class that declares its own ctor already emitted it above.

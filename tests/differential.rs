@@ -13359,6 +13359,43 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "42 42 11 11\n",
             "dpt_trait_computed_static_and_static_method",
         ),
+        // MI-TRANSPILE-COMPOSITION: a hook reached through two parents. PHP refuses one hooked property
+        // composed through two traits, so the hook lowers to methods there and each concrete class
+        // declares the property once.
+        (
+            "trait U { int label { get => 7; } } open class A { use U; } open class B { use U; } class C extends A, B {} ",
+            "C c = new C(); Output.printLine(\"{c.label} {new A().label} {new B().label}\");",
+            "7 7 7\n",
+            "mic_hooked_trait_two_parents",
+        ),
+        (
+            "open class R { constructor(public mutable int raw) {} int view { get => this.raw + 1; } } \
+             open class A extends R {} open class B extends R {} class C extends A, B {} ",
+            "C c = new C(4, 5); Output.printLine(\"{c.view} {new A(1).view}\");",
+            "6 2\n",
+            "mic_hook_on_diamond_base",
+        ),
+        (
+            "trait U { mutable int store = 1; int dbl { get => this.store * 2; set(int v) { this.store = v; } } } \
+             open class A { use U; } open class B { use U; } class C extends A, B {} ",
+            "C c = new C(); c.dbl = 5; Output.printLine(\"{c.dbl} {c.store}\");",
+            "10 5\n",
+            "mic_get_set_hook_two_parents",
+        ),
+        (
+            "trait U { int label { get => 7; } } open class A { use U; } open class B { use U; } \
+             open class C extends A, B {} open class D {} class E extends C, D {} ",
+            "Output.printLine(\"{new E().label} {new C().label}\");",
+            "7 7\n",
+            "mic_hook_through_decomposed_multi_parent",
+        ),
+        (
+            "trait U { int label { get => 7; } } open class A { use U; } open class B { use U; } \
+             class C extends A, B { int label { get => 9; } } class P { use U; } ",
+            "Output.printLine(\"{new C().label} {new A().label} {new P().label}\");",
+            "9 7 7\n",
+            "mic_own_hook_overrides_and_plain_user",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(
@@ -13371,10 +13408,9 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
     }
 }
 
-/// The two shapes DECOMPOSED-PARENT-TRAITS's fix left open, pinned on the native legs: a `protected` trait static
+/// The shape DECOMPOSED-PARENT-TRAITS's fix left open, pinned on the native legs: a `protected` trait static
 /// owned by a decomposed parent, named from a multi-parent child (PHP `Cannot access protected property A::$s`,
-/// PENDING DEC-611), and a hooked trait reached through two parents (PHP rejects the composition,
-/// MI-TRANSPILE-COMPOSITION). Move each to the three-leg test above once its PHP leg is fixed or ruled.
+/// PENDING DEC-611). Move it to the three-leg test above once its PHP leg is fixed or ruled.
 #[test]
 fn decomposed_trait_open_shapes_agree_on_the_native_legs() {
     let cases: &[(&str, &str, &str, &str)] = &[
@@ -13384,12 +13420,6 @@ fn decomposed_trait_open_shapes_agree_on_the_native_legs() {
             "Output.printLine(\"{M.get()}\");",
             "3\n",
             "dpt_open_protected_trait_static",
-        ),
-        (
-            "trait T { int label { get => 7; } } open class A { use T; } open class B { use T; } class C extends A, B {} ",
-            "C c = new C(); Output.printLine(\"{c.label} {c.label}\");",
-            "7 7\n",
-            "dpt_open_hooked_trait_two_parents",
         ),
     ];
     for (decls, body, expected, label) in cases {
