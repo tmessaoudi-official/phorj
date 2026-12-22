@@ -5,7 +5,7 @@
 //! (a trait cannot exclude a property). So such a field leaves the trait, and each concrete class
 //! that composes the trait declares it plain unless it emits the hook itself (`emit_hook_delegates`).
 
-use super::hook_methods::find_class;
+use super::hook_methods::{find_class, find_trait};
 use super::modifiers::is_promoted;
 use super::*;
 
@@ -28,7 +28,7 @@ impl Transpiler {
             let hooked_below = |f: &str| {
                 classes.iter().any(|d| {
                     d.name != a.name
-                        && own_hook(d, f)
+                        && own_hook(program, d, f)
                         && ancestors(program, d).iter().any(|x| x == &a.name)
                 })
             };
@@ -38,6 +38,24 @@ impl Transpiler {
                 .collect();
             if !fields.is_empty() {
                 self.composition.hooked_over.insert(a.name.clone(), fields);
+            }
+        }
+        // A multi-parent class's own get-only hook over such a field stays backed, as a delegate does.
+        for d in classes.iter().filter(|d| d.extends.len() >= 2) {
+            for m in &d.members {
+                if let ClassMember::Hook {
+                    name, set: None, ..
+                } = m
+                {
+                    if ancestors(program, d)
+                        .iter()
+                        .any(|x| self.hooked_over(x, name))
+                    {
+                        self.composition
+                            .backed_hooks
+                            .insert((d.name.clone(), name.clone()));
+                    }
+                }
             }
         }
     }
@@ -123,10 +141,14 @@ fn ancestors(program: &Program, c: &ClassDecl) -> Vec<String> {
     out
 }
 
-fn own_hook(c: &ClassDecl, f: &str) -> bool {
-    c.members
-        .iter()
-        .any(|m| matches!(m, ClassMember::Hook { name, .. } if name == f))
+/// Whether `c` declares a hook named `f`, itself or through a trait it uses.
+fn own_hook(program: &Program, c: &ClassDecl, f: &str) -> bool {
+    let is_hook = |m: &ClassMember| matches!(m, ClassMember::Hook { name, .. } if name == f);
+    c.members.iter().any(is_hook)
+        || c.uses
+            .iter()
+            .filter_map(|u| find_trait(program, &u.name))
+            .any(|t| t.members.iter().any(is_hook))
 }
 
 /// A class's instance fields and promoted constructor parameters, in declaration order.
@@ -169,7 +191,7 @@ fn mixed_arms(program: &Program, c: &ClassDecl, f: &str) -> bool {
                 .iter()
                 .filter_map(|n| find_class(program, n)),
         );
-        if arm.iter().any(|x| own_hook(x, f)) {
+        if arm.iter().any(|x| own_hook(program, x, f)) {
             hooked = true;
         } else if arm
             .iter()

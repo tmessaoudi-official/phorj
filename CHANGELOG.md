@@ -12,8 +12,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   parent of a multi-parent class: PHP stopped at composition (`Dog and TDog define the same hooked property`). The
   field moves out of the ancestor's PHP trait into each class that composes it. A multi-parent class reaching the
   field hooked through one parent and plain through another is refused at transpile (which should win is a pending
-  question). Defect MI-HOOK-OVER-FIELD closed. Found on the way: `Debug.dump` reads property hooks on PHP only
-  (DUMP-READS-HOOK, open).
+  question). The same holds for a hook brought by a trait, and for a get-only hook declared in the multi-parent
+  class itself. Defect MI-HOOK-OVER-FIELD closed. Found on the way: `Debug.dump` reads property hooks on PHP only
+  (DUMP-READS-HOOK, open); a field a decomposed class gets from a user trait still stops PHP when hooked below
+  (MI-HOOK-OVER-TRAIT-FIELD, open).
 
 ### Fixed — a list of decimals sorts and folds by value
 

@@ -23,6 +23,8 @@ pub(super) struct Composition {
     pub(super) hook_traits: HashSet<String>,
     /// A decomposed class's fields some descendant hooks: declared by composers, not `T<name>`.
     pub(super) hooked_over: HashMap<String, Vec<(String, Type)>>,
+    /// `(class, hook)`: a multi-parent class's own get-only hook over such a field (emitted backed).
+    pub(super) backed_hooks: HashSet<(String, String)>,
     /// Set while a trait body in that set (or a decomposed `T<name>`) is emitted.
     pub(super) hooks_as_methods: bool,
 }

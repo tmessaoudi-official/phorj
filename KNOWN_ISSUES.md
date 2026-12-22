@@ -4492,7 +4492,15 @@ stays backed (`set => $value;`), so the constructor's write still lands. Regress
 and `mic_get_only_hook_over_ancestor_field` cases of `a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg`,
 and `a_field_hooked_on_one_arm_and_plain_on_another_is_refused`. Left out: a multi-parent class reaching the field
 hooked through one parent and plain through another (`class M extends Dog, Cat`, both over `Animal`) reads the plain
-arm natively; the transpiler refuses it rather than emit the hook (PENDING DEC-814).
+arm natively; the transpiler refuses it rather than emit the hook (PENDING DEC-814; queue row MI-HOOK-MIXED-DIAMOND).
+The hook may come from a trait the hooking class uses, and a get-only hook declared in the multi-parent class itself
+stays backed too (`mic_trait_hook_over_ancestor_field`, `mic_inline_get_only_hook_in_composer`).
+
+## MI-HOOK-OVER-TRAIT-FIELD — a hooked field that comes from a user trait (found 2026-12-21)
+
+`trait U { mutable string name = "u"; }` used by `open class Animal`, hooked in `open class Dog extends Animal`, with
+`class M extends Dog, B`: the native legs run; PHP 8.6 and 8.5 stop at composition because the plain `$name` of `U`
+and the hooked one meet. The MI-HOOK-OVER-FIELD fix moves only fields declared in the class itself. P1 proposed.
 
 ## DUMP-READS-HOOK — `Debug.dump` reads property hooks on PHP only (found 2026-12-21)
 

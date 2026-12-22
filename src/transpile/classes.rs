@@ -421,6 +421,14 @@ impl Transpiler {
                         let e = self.emit_expr(g)?;
                         self.line(&format!("get => {e};"));
                     }
+                    if set.is_none()
+                        && self
+                            .composition
+                            .backed_hooks
+                            .contains(&(c.name.clone(), name.clone()))
+                    {
+                        self.line("set => $value;");
+                    }
                     if let Some((p, body)) = set {
                         self.line(&format!("set({pty} ${}) {{", p.name));
                         self.indent += 1;

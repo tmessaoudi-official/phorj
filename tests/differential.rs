@@ -13549,6 +13549,44 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "g g\n",
             "mic_get_only_hook_over_ancestor_field",
         ),
+        (
+            "trait HN { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+             open class Animal { constructor(public mutable string name) {} } open class Dog extends Animal { use HN; } \
+             open class B {} class M extends Dog, B {} ",
+            "M m = new M(\"m\"); Output.printLine(\"{m.name} {new Dog(\"d\").name}\");",
+            "set:m\nset:d\nhooked hooked\n",
+            "mic_trait_hook_over_ancestor_field",
+        ),
+        (
+            "open class Animal { constructor(public mutable string name) {} } open class B {} \
+             class M extends Animal, B { string name { get => \"g\"; } } ",
+            "M m = new M(\"m\"); Output.printLine(m.name);",
+            "g\n",
+            "mic_inline_get_only_hook_in_composer",
+        ),
+        (
+            "open class Animal { constructor(public mutable string name) {} } \
+             class Pug extends Animal { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+             open class B {} class M extends Animal, B {} ",
+            "Pug p = new Pug(\"p\"); M m = new M(\"m\"); Output.printLine(\"{p.name} {m.name}\");",
+            "set:p\nhooked m\n",
+            "mic_leaf_hook_beside_plain_composer",
+        ),
+        (
+            "open class Animal { constructor(public mutable string name) {} } \
+             class Pug extends Animal { string name { get => \"g\"; } } open class B {} class M extends Animal, B {} ",
+            "Pug p = new Pug(\"p\"); M m = new M(\"m\"); Output.printLine(\"{p.name} {m.name}\");",
+            "g m\n",
+            "mic_leaf_get_only_hook_beside_plain_composer",
+        ),
+        (
+            "open class Animal { constructor(public mutable string name) {} } open class Mid extends Animal {} \
+             open class Dog extends Mid { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+             open class B {} class M extends Dog, B {} class N extends Mid, B {} ",
+            "N n = new N(\"n\"); Mid d = new Mid(\"q\"); M m = new M(\"m\"); Output.printLine(\"{n.name} {d.name} {m.name}\");",
+            "set:m\nn q hooked\n",
+            "mic_plain_and_hooked_composers_side_by_side",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(

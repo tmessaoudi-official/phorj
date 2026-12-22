@@ -186,7 +186,10 @@ pub(super) fn find_class<'a>(program: &'a Program, name: &str) -> Option<&'a Cla
     })
 }
 
-fn find_trait<'a>(program: &'a Program, name: &str) -> Option<&'a crate::ast::TraitDecl> {
+pub(super) fn find_trait<'a>(
+    program: &'a Program,
+    name: &str,
+) -> Option<&'a crate::ast::TraitDecl> {
     program.items.iter().find_map(|it| match it {
         Item::Trait(t) if t.name == name => Some(t),
         _ => None,
