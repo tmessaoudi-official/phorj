@@ -3921,7 +3921,7 @@ are byte-identical by construction — the helper throws the same string on both
 - **`opt!`-on-null fault: message body matches across backends; only the source location differs.**
   A null force-unwrap faults with the body `force-unwrap of null` on **all three** backends — `run`/
   the VM (located, classified `FaultKind::ForceUnwrap`) and the transpiled PHP, which throws
-  `RuntimeException("force-unwrap of null")` (same body, verified 2026-06-27). The only residual
+  `\Error("force-unwrap of null")` (`RuntimeException` until 2026-12-20; same body, verified 2026-06-27). The only residual
   difference is the *location*: PHP's exception carries the generated `.php` file:line, not the Phorj
   source line — inherent to transpilation (a PHP exception has no Phorj source position) and
   fault-domain (the differential harness excludes fault cases by design), so it never affects the
@@ -4372,7 +4372,7 @@ its floor at the READ site, so a plain-HTTP server is never refused over a field
 Chromium], while the transpile floor is PHP 8.5 and phorj's `int` is 64-bit. Of 192 transpilable playground examples, 9 do not
 match `phg run` [Verified: sweep 2026-09-29; each cause below read from the pane text]:
 - **32-bit ints:** `checked-arithmetic` (`safeSum(): Argument #1 ($a) must be of type int, float given`), `time`
-  (`Instant::__construct(): Argument #1 ($ms) must be of type int, float given`), `datetimes` (`OverflowException` from
+  (`Instant::__construct(): Argument #1 ($ms) must be of type int, float given`), `datetimes` (`OverflowException`, now `ArithmeticError`, from
   `__phorj_checked_mul(19675, 86400000)`), `string-format` (`ffffffff` where phg prints `ffffffffffffffff`).
 - **PHP 8.5-only:** `clone-with` (parse error, `clone … with`) and `uri` (`Class "Uri\Rfc3986\Uri" not found`).
 - **`STDERR` undefined:** `logging` and `logging-v2` die with `Undefined constant "STDERR"` — NOT a version or int-width issue.

@@ -11700,16 +11700,15 @@ fn no_php_twin_throws_a_catchable_exception() {
     for f in &files {
         let text = std::fs::read_to_string(f).expect("read");
         for (n, line) in text.lines().enumerate() {
-            let Some(at) = line.find("throw new \\") else {
-                continue;
-            };
-            let class: String = line[at + "throw new ".len()..]
-                .chars()
-                .skip_while(|c| *c == '\\')
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            if class.ends_with("Exception") {
-                bad.push(format!("{}:{}: {class}", f.display(), n + 1));
+            for (at, _) in line.match_indices("throw new \\") {
+                let class: String = line[at + "throw new ".len()..]
+                    .chars()
+                    .skip_while(|c| *c == '\\')
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                if class.ends_with("Exception") {
+                    bad.push(format!("{}:{}: {class}", f.display(), n + 1));
+                }
             }
         }
     }
@@ -11772,11 +11771,23 @@ fn a_fault_is_not_caught_on_any_leg() {
         ),
     ];
     for (imports, pre, body) in cases {
-        agree_err_php(&format!(
+        let src = format!(
             "import Core.Output; {imports} {pre} #[Entry(kind: EntryKind.Cli)] function main(): void {{ \
              Output.printLine(\"before\"); try {{ {body} }} catch (Error e) {{ Output.printLine(\"caught\"); }} \
              Output.printLine(\"went on\"); }}"
-        ));
+        );
+        // Not vacuous: `agree_err_php` skips a source that does not transpile, so require both legs here.
+        let full = with_pkg(&src);
+        assert!(
+            cli::cmd_transpile(&full).is_ok(),
+            "the case must transpile:\n{full}"
+        );
+        let err = cmd_run(&full).expect_err("the case must fault on the VM");
+        assert!(
+            err.contains("runtime error"),
+            "the VM must fault at run time, got: {err}"
+        );
+        agree_err_php(&src);
     }
     // Control: an error the program throws is still caught on every leg.
     agree_out_php(

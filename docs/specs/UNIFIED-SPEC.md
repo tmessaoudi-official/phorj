@@ -696,7 +696,7 @@ name key is total.
 form is opt-in via `emit_with_source`. A test asserts the two outputs differ ONLY by the comment lines.
 
 **Known limitation, pre-existing and unrelated:** a phorj → PHP → phorj round-trip is not generally
-possible, because transpiled output contains fully-qualified names (`\OverflowException` from the
+possible, because transpiled output contains fully-qualified names (`\ArithmeticError` from the
 checked-arithmetic helpers) and the lifter's Tier-1 lexer rejects `\`. That gap predates DEC-419 and is
 a lifter-tier matter, not a doc-comment one; the doc round-trip is therefore asserted in the
 PHP → phorj → PHP direction, which the lifter's tier does support.
