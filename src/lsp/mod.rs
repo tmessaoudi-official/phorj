@@ -48,6 +48,8 @@ mod tests_if_let_guard;
 #[cfg(test)]
 mod tests_keyword_members;
 #[cfg(test)]
+mod tests_nonascii;
+#[cfg(test)]
 mod tests_signature;
 #[cfg(test)]
 mod tests_test_mode;
