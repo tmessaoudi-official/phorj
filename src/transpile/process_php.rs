@@ -73,14 +73,19 @@ $proc = $nul ? false : @proc_open($cmd, $desc, $pipes, $cwd, $envArg);
 if ($proc === false) { return [1, $who . ": cannot start `" . $program . "`", '', '', -1]; }
 $in = $o === null ? null : $o->stdin; $sent = 0;
 if ($in === null || $in === '') { fclose($pipes[0]); $in = null; } else { stream_set_blocking($pipes[0], false); }
-$got = ['', '']; $open = [$pipes[1], $pipes[2]]; $over = null; $start = microtime(true);
+// The output waits in a temporary stream: a string that grows is copied, and two copies pass PHP's memory limit.
+$got = [fopen('php://temp', 'w+'), fopen('php://temp', 'w+')]; $size = [0, 0]; $open = [$pipes[1], $pipes[2]]; $over = null; $start = microtime(true);
 stream_set_blocking($open[0], false);
 stream_set_blocking($open[1], false);
-$read = function () use (&$got, &$open, &$over, $maxOutput) {
+$read = function () use ($got, $who, &$size, &$open, &$over, $maxOutput) {
 foreach ($open as $i => $p) {
-$room = $maxOutput > 0 ? $maxOutput - strlen($got[$i]) : null;
-if ($room !== 0) { $got[$i] .= stream_get_contents($p, $room); }
-if (strlen($got[$i]) === $maxOutput && $maxOutput > 0 && (string)fread($p, 1) !== '') {
+$room = $maxOutput > 0 ? $maxOutput - $size[$i] : null;
+if ($room !== 0) {
+$n = stream_copy_to_stream($p, $got[$i], $room);
+if ($n === false) { throw new \Error($who . ": cannot store the output of the program"); }
+$size[$i] += $n;
+}
+if ($size[$i] === $maxOutput && $maxOutput > 0 && (string)fread($p, 1) !== '') {
 $over ??= $i;
 unset($open[$i]);
 } elseif (feof($p)) { unset($open[$i]); }
@@ -116,7 +121,8 @@ proc_terminate($proc, 9);
 for ($n = 0; $n < 10 && $open !== []; $n++) { usleep(20000); $read(); }
 }
 fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
-return [$kind, $message, __phorj_utf8_scrub($got[0]), __phorj_utf8_scrub($got[1]), $code];
+rewind($got[0]); rewind($got[1]);
+return [$kind, $message, __phorj_utf8_scrub(stream_get_contents($got[0])), __phorj_utf8_scrub(stream_get_contents($got[1])), $code];
 }
 function __phorj_proc_result($o) {
 if ($o[0] !== 0) { throw new \Error($o[1]); }

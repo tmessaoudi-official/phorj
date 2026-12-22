@@ -18,7 +18,7 @@ use crate::ast::{ClassMember, Item, Modifier};
 /// completable the moment it is written — no LSP edit, which is what Invariant 17 requires.
 pub(super) fn prelude_class_statics(qualifier: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    each_prelude_decl(qualifier, |it| {
+    each_prelude_decl(qualifier, |it, _| {
         let Item::Class(c) = it else { return };
         for m in &c.members {
             if let ClassMember::Method(f) = m {
@@ -28,6 +28,40 @@ pub(super) fn prelude_class_statics(qualifier: &str) -> Vec<String> {
                     out.push(f.name.clone());
                 }
             }
+        }
+    });
+    out
+}
+
+/// The declaration of the public static method `callee` names (`Process.runWith`), or of the constructor
+/// of the prelude class it names, as written in the prelude, with its doc comment. The compiler does not
+/// say which class an instance call's receiver has here, so those have no answer.
+pub(super) fn prelude_signature(callee: &str) -> Option<(String, Option<String>)> {
+    let (class, method) = match callee.split_once('.') {
+        Some((class, method)) => (class, Some(method)),
+        None => (callee, None),
+    };
+    let mut out = None;
+    each_prelude_decl(class, |it, text| {
+        let Item::Class(c) = it else { return };
+        for m in &c.members {
+            let span = match (m, method) {
+                (ClassMember::Method(f), Some(name))
+                    if f.name == name
+                        && has_mod(&f.modifiers, Modifier::Static)
+                        && is_visible(&f.modifiers) =>
+                {
+                    f.span
+                }
+                (ClassMember::Constructor { span, .. }, None) => *span,
+                _ => continue,
+            };
+            out.get_or_insert_with(|| {
+                (
+                    super::symbols::signature_text(text, span),
+                    crate::doc_comment::doc_markdown_before(text, span.start),
+                )
+            });
         }
     });
     out
@@ -53,7 +87,7 @@ pub(super) fn prelude_class_statics(qualifier: &str) -> Vec<String> {
 pub(super) fn prelude_class_members(class_name: &str) -> Vec<(String, u32)> {
     let leaf = class_name.rsplit('.').next().unwrap_or(class_name);
     let mut out: Vec<(String, u32)> = Vec::new();
-    each_prelude_decl(leaf, |it| match it {
+    each_prelude_decl(leaf, |it, _| match it {
         Item::Class(c) => out.extend(public_instance_members(&c.members)),
         Item::Trait(t) => out.extend(public_instance_members(&t.members)),
         Item::Interface(i) => out.extend(i.methods.iter().map(|m| (m.name.clone(), 2))),
@@ -119,13 +153,14 @@ fn is_visible(modifiers: &[Modifier]) -> bool {
 /// deliberately narrower than the declarations (`Core.Regex` gates none, yet declares `RegexMatch`, the
 /// type `Regex.first` returns), so keying on it left such a receiver completing to nothing. The text
 /// test is only a cheap pre-filter; the exact name match is on the parsed items below.
-fn each_prelude_decl(leaf: &str, mut visit: impl FnMut(&Item)) {
+fn each_prelude_decl(leaf: &str, mut visit: impl FnMut(&Item, &str)) {
     for vm in crate::cli::preludes::CORE_MODULES {
         if !vm.bare_types.contains(&leaf) && !vm.srcs.iter().any(|s| s.contains(leaf)) {
             continue;
         }
         for src in vm.srcs {
-            let Ok(prog) = crate::cli::parse_program(&format!("package Main;\n{src}\n")) else {
+            let text = format!("package Main;\n{src}\n");
+            let Ok(prog) = crate::cli::parse_program(&text) else {
                 continue; // unreachable: registry preludes parse
             };
             for it in &prog.items {
@@ -136,7 +171,7 @@ fn each_prelude_decl(leaf: &str, mut visit: impl FnMut(&Item)) {
                     _ => false,
                 };
                 if named {
-                    visit(it);
+                    visit(it, &text);
                 }
             }
         }

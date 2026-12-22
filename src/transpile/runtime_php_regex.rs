@@ -48,8 +48,8 @@ function __phorj_regex_pcre_divergent($p) {
             if ($x === 'O') { return 'the `\\O` escape (any character to `fancy-regex`, an unknown escape under PCRE)'; }
             if (!$inClass && ($x === '<' || $x === '>')) { return 'the `\\<`/`\\>` word boundaries (literal `<`/`>` under PCRE)'; }
             if (!$inClass && $x === 'b' && $i + 2 < $n && $b[$i + 2] === '{') { return 'a `\\b{…}` boundary assertion (crate-only)'; }
-            if (!$inClass && $x === 'g' && ($i + 2 >= $n || ($b[$i + 2] !== '<' && $b[$i + 2] !== "'"))) { return 'a `\\g1`/`\\g{1}` back-reference (a group call or an error to the native engines; write `\\1` or `\\k<name>`)'; }
-            if (strpos('xopPgk', $x) !== false && $i + 2 < $n && $b[$i + 2] === '{') {
+            if ($x === 'g') { return 'a `\\g` group call or back-reference (the engines read it differently; write the group\'s pattern again, or `\\1`/`\\k<name>` for what it matched)'; }
+            if (strpos('xopPk', $x) !== false && $i + 2 < $n && $b[$i + 2] === '{') {
                 $close = strpos($b, '}', $i + 2);
                 if ($close !== false) { $i = $close + 1; continue; }
             }

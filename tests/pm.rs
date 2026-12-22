@@ -347,3 +347,82 @@ fn a_fetched_package_takes_no_folder_from_outside_itself() {
     std::fs::create_dir_all(&app).unwrap();
     ops::add(&app, "Acme/Evil", SourceSpec::Path(absolute)).expect("own path dependency");
 }
+
+/// The folder a fetched package names may hold a package of its own: it is held to the same root.
+#[test]
+fn a_folder_inside_a_fetched_package_cannot_name_one_outside_it() {
+    if !git_available() {
+        eprintln!("SKIP tests/pm.rs: git not on PATH");
+        return;
+    }
+    let ws = workspace("outside_twice");
+    let outside = ws.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("Deep.phg"), "package Acme.Deep;\n").unwrap();
+    let deep = format!(
+        "{{\"name\":\"Acme/Evil\",\"require\":{{\"Acme/Deep\":{{\"path\":\"{}\"}}}}}}",
+        outside.to_string_lossy()
+    );
+    let repo = publish_git_package(
+        &ws,
+        &[
+            ("greet.phg", "package Acme.Greet;\n"),
+            ("inner/Evil.phg", "package Acme.Evil;\n"),
+            ("inner/phorj.json", &deep),
+            (
+                "phorj.json",
+                "{\"name\":\"Acme/Greet\",\"require\":{\"Acme/Evil\":{\"path\":\"inner\"}}}",
+            ),
+        ],
+    );
+    let app = ws.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let source = SourceSpec::Git {
+        url: repo.to_string_lossy().to_string(),
+        git_ref: "v1.0.0".into(),
+    };
+    let e = ops::add(&app, "Acme/Greet", source).expect_err("refused");
+    assert!(e.contains("not a folder inside that package"), "{e}");
+}
+
+/// Nor does it name a repository of the machine it is installed on, however the path is written.
+#[test]
+fn a_fetched_package_takes_no_repository_of_this_machine() {
+    if !git_available() {
+        eprintln!("SKIP tests/pm.rs: git not on PATH");
+        return;
+    }
+    let ws = workspace("local_repo");
+    let private = publish_git_package(&ws.join("private"), &[("S.phg", "package Acme.Evil;\n")]);
+    let private = private.to_string_lossy().to_string();
+    for (i, url) in [
+        private.clone(),
+        format!("file://{private}"),
+        format!("FILE://{private}"),
+        "../../../../private".to_string(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let case = ws.join(format!("case{i}"));
+        let manifest = format!(
+            "{{\"name\":\"Acme/Greet\",\"require\":{{\"Acme/Evil\":{{\"git\":\"{url}\",\"ref\":\"v1.0.0\"}}}}}}"
+        );
+        let repo = publish_git_package(
+            &case,
+            &[
+                ("greet.phg", "package Acme.Greet;\n"),
+                ("phorj.json", &manifest),
+            ],
+        );
+        let app = case.join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        let source = SourceSpec::Git {
+            url: repo.to_string_lossy().to_string(),
+            git_ref: "v1.0.0".into(),
+        };
+        let e = ops::add(&app, "Acme/Greet", source).expect_err(url);
+        assert!(e.contains("a repository on this machine"), "{url}: {e}");
+        assert!(!app.join("vendor/Acme").exists(), "{url}: vendored");
+    }
+}

@@ -85,19 +85,12 @@ pub(super) fn fs_create_dir_mode(args: &[Value], _: &mut String) -> Result<Value
 fn create_dir(p: &str, mode: u32) -> Result<Value, String> {
     const OP: &str = "createDir";
     if Path::new(p).is_dir() {
-        return match wider_than(p, mode).map_err(|e| classify(OP, p, &e))? {
-            Some(has) => Err(marker(
-                "AlreadyExists",
-                OP,
-                p,
-                &format!("the folder is there with wider permissions (0o{has:o}) than asked (0o{mode:o})"),
-            )),
-            None => Ok(Value::Null),
-        };
+        return keep(p, mode);
     }
-    // The folders to create, the deepest first.
+    // The folders to create, the deepest first. `a/.` is `a`.
+    let whole: std::path::PathBuf = Path::new(p).components().collect();
     let mut missing = Vec::new();
-    for dir in Path::new(p).ancestors() {
+    for dir in whole.ancestors() {
         if dir.as_os_str().is_empty() || dir.is_dir() {
             break;
         }
@@ -111,10 +104,32 @@ fn create_dir(p: &str, mode: u32) -> Result<Value, String> {
         }
         missing.push(dir);
     }
+    let mut made = true;
     for dir in missing.iter().rev() {
-        make(dir, mode).map_err(|e| classify(OP, p, &e))?;
+        made = make(dir, mode).map_err(|e| classify(OP, p, &e))?;
     }
-    Ok(Value::Null)
+    // Another process made the folder since the look above: its bits are not ours.
+    if made {
+        Ok(Value::Null)
+    } else {
+        keep(p, mode)
+    }
+}
+
+/// The answer for a folder that is there already: kept when it is no wider than `mode`.
+fn keep(p: &str, mode: u32) -> Result<Value, String> {
+    const OP: &str = "createDir";
+    match wider_than(p, mode).map_err(|e| classify(OP, p, &e))? {
+        Some(has) => Err(marker(
+            "AlreadyExists",
+            OP,
+            p,
+            &format!(
+                "the folder is there with wider permissions (0o{has:o}) than asked (0o{mode:o})"
+            ),
+        )),
+        None => Ok(Value::Null),
+    }
 }
 
 /// The bits a folder has beyond `mode`'s, as its whole mode; `None` where it has none (or no bits exist).
@@ -133,7 +148,8 @@ fn wider_than(p: &str, mode: u32) -> std::io::Result<Option<u32>> {
     }
 }
 
-fn make(dir: &Path, mode: u32) -> std::io::Result<()> {
+/// Whether the folder was made; `false` when one is there already.
+fn make(dir: &Path, mode: u32) -> std::io::Result<bool> {
     let mut b = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -145,12 +161,12 @@ fn make(dir: &Path, mode: u32) -> std::io::Result<()> {
         Err(e) if !(e.kind() == std::io::ErrorKind::AlreadyExists && dir.is_dir()) => {
             return Err(e)
         }
-        Err(_) => return Ok(()),
+        Err(_) => return Ok(false),
         Ok(()) => {}
     }
     // The umask may have taken bits away.
-    match permissions(mode) {
-        Some(perms) => std::fs::set_permissions(dir, perms),
-        None => Ok(()),
+    if let Some(perms) = permissions(mode) {
+        std::fs::set_permissions(dir, perms)?;
     }
+    Ok(true)
 }

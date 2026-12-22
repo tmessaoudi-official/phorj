@@ -161,7 +161,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              (`var xs = [new None()];`). Write the type: `mutable Option<int> o = new None();`.\n"
         }
         "E-TYPE-TOO-LARGE" => {
-            "E-TYPE-TOO-LARGE — one type has more than 10,000 parts.\n\n\
+            "E-TYPE-TOO-LARGE — one type has more than 1,000 parts.\n\n\
              A type can double at each step: `type B = (A, A); type C = (B, B);`, or a generic call\n\
              that returns a pair of its argument, called on its own result. A few dozen such lines\n\
              would take all the memory there is, so the checker stops at a limit no hand-written\n\

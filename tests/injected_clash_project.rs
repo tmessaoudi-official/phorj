@@ -131,3 +131,33 @@ fn a_library_type_is_not_the_injected_one_even_beside_the_import() {
         "a library's type clashes with nothing, got:\n{err}"
     );
 }
+
+/// `queryInto<T>` and `inject<T>` build a function named after `T`; a library's class is known by its
+/// package too, and that name must still make a valid function name.
+#[test]
+fn a_library_class_can_be_hydrated_and_injected() {
+    let tmp = TempDir::new();
+    let entry = tmp.write(
+        "src/main.phg",
+        &format!(
+            "{HEAD}import Core.Database;\nimport Core.Database.Connection;\nimport Core.Database.DatabaseError;\n\
+             import Core.DependencyInjection;\nimport Acme.Model.Repo;\nimport Acme.Model.Svc;\n\
+             #[Entry(kind: EntryKind.Cli)] function main(): void {{\n\
+               Svc s = DependencyInjection.inject<Svc>();\n  Output.printLine(\"{{s.n() + 1}}\");\n\
+               try {{\n    Connection db = new Connection(\"sqlite::memory:\");\n\
+                 List<Repo> rs = db.prepare(\"SELECT 4 AS n\").queryInto<Repo>();\n\
+                 Output.printLine(\"{{rs[0].n + 1}}\");\n\
+               }} catch (DatabaseError e) {{ Output.printLine(e.message); }}\n}}\n"
+        ),
+    );
+    tmp.write(
+        "src/Acme/Model/Repo.phg",
+        "package Acme.Model;\nclass Repo { constructor(public int n) {} }\n",
+    );
+    tmp.write(
+        "src/Acme/Model/Svc.phg",
+        "package Acme.Model;\nimport Core.DependencyInjection;\nimport Core.DependencyInjection.Injectable;\n\
+         #[Injectable] class Svc { constructor() {} function n(): int { return 6; } }\n",
+    );
+    assert_eq!(run(&entry).expect("checks and runs"), "7\n5\n");
+}

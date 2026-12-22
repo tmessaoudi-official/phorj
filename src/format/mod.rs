@@ -26,6 +26,8 @@ mod tests_invisible;
 mod tests_optional_types;
 #[cfg(test)]
 mod tests_propagate_receiver;
+#[cfg(test)]
+mod tests_spawn_receiver;
 
 use crate::diagnostic::Diagnostic;
 use crate::parser::Parser;

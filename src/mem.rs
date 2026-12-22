@@ -43,12 +43,20 @@ fn read_status_field(prefix: &str) -> Option<u64> {
     None
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often [`available_bytes`] read `/proc` on this thread: a loop must not do it per step.
+    pub(crate) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The memory a new allocation can use without the kernel ending a process for it, in bytes: what the
 /// machine can give now (free, reclaimable cache and swap), or what is left of this process's cgroup
 /// limit (a container) or address-space limit (`ulimit -v`) when that is lower. `None` when `/proc` does
 /// not say.
 #[must_use]
 pub fn available_bytes() -> Option<u64> {
+    #[cfg(test)]
+    READS.with(|n| n.set(n.get() + 1));
     let info = std::fs::read_to_string("/proc/meminfo").ok()?;
     let kib = |key: &str| -> Option<u64> {
         info.lines()

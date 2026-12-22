@@ -5171,6 +5171,7 @@ const TIER1_PHP: &[&str] = &[
     "pow",
     "rad2deg",
     "range",
+    "rewind",
     "round",
     "sin",
     "sinh",
@@ -6568,6 +6569,7 @@ fn format_refuses_a_width_too_large_on_every_leg() {
         "%18446744073709551618d",
         "%2147483648d",
         "%.18446744073709551618f",
+        "%.99999999999f",
     ] {
         agree_err_php(&format!(
             r#"import Core.Output;
@@ -10912,6 +10914,10 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
         // Back-references under PCRE; `fancy-regex` calls the group for the first and refuses the second.
         r"(a|b)\g1",
         r"(a|b)\g{1}",
+        // Group calls: `fancy-regex` keeps what the call matched as the group's text, PCRE restores it.
+        r"(a|b)\g<1>",
+        r"(a|b)\g'1'",
+        r"[a\g]",
     ];
     for ctor in ["compile", "compileBacktracking"] {
         for pat in constructs {
@@ -10969,8 +10975,8 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
 }
 
 /// The fancy-regex 0.11 → 0.19.2 upgrade (2026-09-13) changed or added backtracking-engine behaviour:
-/// case-insensitive back-references (0.15; strict Unicode fold since 0.19), `(*FAIL)` and `\g<n>`
-/// subroutine calls (0.18), Oniguruma quantifier parsing that makes `++`/`?+`/`{n,m}+` possessive
+/// case-insensitive back-references (0.15; strict Unicode fold since 0.19), `(*FAIL)` (0.18; its `\g<n>`
+/// calls are refused, DEC-866), Oniguruma quantifier parsing that makes `++`/`?+`/`{n,m}+` possessive
 /// (0.19). Each pin was checked against PHP 8.5 `preg_*` before it was written; a pin that stops
 /// agreeing is a regression on one leg, never a baseline to update. `{,n}` was pinned here too, until
 /// CI's PCRE2 10.42 read it as literal text: its PHP meaning depends on the host's PCRE2 build, so it
@@ -10982,7 +10988,6 @@ fn backtracking_behaviours_changed_by_the_fancy_regex_upgrade_agree_with_php() {
         (r"(?i)(é)\1", "éÉ", "true"),
         (r"a(*FAIL)|b", "a", "false"),
         (r"a(*FAIL)|b", "ab", "true"),
-        (r"(a|b)\g<1>", "ab", "true"),
         (r"a++a", "aaa", "false"),
         (r"a?+a", "a", "false"),
         (r"a{1,2}+a", "aa", "false"),

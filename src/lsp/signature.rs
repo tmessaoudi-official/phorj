@@ -297,6 +297,8 @@ impl Server {
                 symbols::signature_text(&other, span),
                 crate::doc_comment::doc_markdown_before(&other, span.start),
             )
+        } else if let Some(found) = super::prelude_catalog::prelude_signature(&site.callee) {
+            found
         } else {
             return null;
         };

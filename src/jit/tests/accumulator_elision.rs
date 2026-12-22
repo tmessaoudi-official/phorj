@@ -406,3 +406,30 @@ fn phg_run_hook_hits_the_jit_on_str_list_accumulators() {
         cache.borrow().redos
     );
 }
+
+/// Past 22 MB each append asked how much memory is free, although the buffer had room: a loop of five
+/// million appends took 36 s instead of 0.15 s.
+#[test]
+fn appending_to_a_large_text_asks_for_memory_only_when_the_buffer_grows() {
+    const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
+        import Core.Output; import Core.String;\n\
+        function build(int n, string t): int { mutable string s = \"\"; mutable int i = 0;\n\
+          while (i < n) { s = s + t; i = i + 1; }\n\
+          return String.length(s); }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void {\n\
+          Output.printLine(\"{build(40000, String.repeat(\\\"abcdefgh\\\", 100))}\"); }";
+    // Run on this thread: `cmd_run` works on its own, whose count this test cannot see.
+    let program = compile_source(SRC);
+    let cache = std::rc::Rc::new(std::cell::RefCell::new(crate::vm::JitCache::new()));
+    let reads = || crate::mem::READS.with(std::cell::Cell::get);
+    let before = reads();
+    let out = crate::vm::Vm::new(&program)
+        .with_jit(cache.clone())
+        .run()
+        .expect("runs");
+    assert_eq!(out, "32000000\n");
+    assert!(cache.borrow().hits > 0, "the loop must run natively");
+    let n = reads() - before;
+    assert!(n > 0, "a growing buffer asks at least once");
+    assert!(n < 40, "{n} reads of /proc for one text");
+}

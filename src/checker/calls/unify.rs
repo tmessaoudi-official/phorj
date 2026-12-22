@@ -149,8 +149,59 @@ impl Checker {
         theta: &HashMap<String, Ty>,
     ) -> bool {
         let want = subst_or(declared, theta, &|_| Ty::Error);
-        let got = settle(actual, &want);
+        let got = self.widen_open(actual, settle(actual, &want), &want);
         self.ty_assignable(&got, &settle(&want, &got))
+    }
+
+    /// `got`, the settled `actual`, with the arguments of a value fresh from an enum constructor widened to
+    /// what `want` asks: `new Result.Success(4)` has no error type yet, so nothing says it is a `Result<int, …>`
+    /// rather than a `Result<int?, …>`, and a payload is only read. Not where a payload could be handed a
+    /// value of the wider type (a function's parameter, an object's field).
+    fn widen_open(&self, actual: &Ty, got: Ty, want: &Ty) -> Ty {
+        match (actual, got, want) {
+            (Ty::Named(n, open), Ty::Named(_, args), Ty::Named(m, wanted))
+                if n == m && args.len() == wanted.len() && open.contains(&Ty::Error) =>
+            {
+                let args = args.into_iter().zip(wanted).enumerate();
+                let args = args.map(|(i, (g, w))| {
+                    if self.payloads_only_read(n, i) && self.ty_assignable(&g, w) {
+                        w.clone()
+                    } else {
+                        g
+                    }
+                });
+                Ty::Named(n.clone(), args.collect())
+            }
+            (Ty::Optional(a), Ty::Optional(g), Ty::Optional(w)) => {
+                Ty::Optional(Box::new(self.widen_open(a, *g, w)))
+            }
+            (a, g, Ty::Optional(w)) => self.widen_open(a, g, w),
+            (Ty::Function(_, a, _), Ty::Function(ps, g, es), Ty::Function(_, w, _)) => {
+                Ty::Function(ps, Box::new(self.widen_open(a, *g, w)), es)
+            }
+            (_, g, _) => g,
+        }
+    }
+
+    /// Whether `name` is an enum whose payloads hold its type parameter `i` as a value only.
+    fn payloads_only_read(&self, name: &str, i: usize) -> bool {
+        fn free(t: &Ty, name: &str, gone: &HashMap<String, Ty>) -> bool {
+            let all = |ts: &[Ty]| ts.iter().all(|t| free(t, name, gone));
+            match t {
+                Ty::Param(_) => true,
+                Ty::Optional(t) | Ty::List(t) | Ty::Set(t) => free(t, name, gone),
+                Ty::Map(k, v) => free(k, name, gone) && free(v, name, gone),
+                Ty::Tuple(ts, _) | Ty::Union(ts) => all(ts),
+                Ty::Named(n, ts) if n == name => all(ts),
+                t => apply_subst(t, gone) == *t,
+            }
+        }
+        self.enums.get(name).is_some_and(|e| {
+            e.type_params.get(i).is_some_and(|p| {
+                let gone = HashMap::from([(p.clone(), Ty::Error)]);
+                e.variants.values().flatten().all(|t| free(t, name, &gone))
+            })
+        })
     }
 
     /// Report every argument that does not fit its parameter once `θ` is final

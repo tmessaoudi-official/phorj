@@ -136,6 +136,27 @@ fn create_dir_gives_every_folder_it_makes_the_asked_bits() {
     );
 }
 
+/// A folder that was not there at the first look and is there when it is made keeps its own bits, so it
+/// is measured like one that was there all along (`new/..` is one such folder without a second process).
+#[test]
+fn create_dir_measures_a_folder_that_appears_meanwhile() {
+    every_leg(
+        "appears",
+        r#"  try {
+    FileSystem.createDir("ROOT/open");
+    FileSystem.setMode("ROOT/open", 0o755);
+    try { FileSystem.createDir("ROOT/open/new/..", mode: 0o700); Output.printLine("made"); }
+    catch (FileSystemAlreadyExistsError e) { Output.printLine("refused"); }
+    FileSystem.createDir("ROOT/open/other/..", mode: 0o755);
+    FileSystem.createDir("ROOT/dot/a/.", mode: 0o700);
+    FileSystem.createDir("ROOT/plain/a/.");
+    Output.printLine("{FileSystem.isDir("ROOT/dot/a")} {FileSystem.isDir("ROOT/plain/a")}");
+  } catch (FileSystemError e) { Output.printLine("unexpected: {e.message}"); }"#,
+        "refused\ntrue true\n",
+        |root| assert_eq!(mode(&root.join("dot/a")), 0o700),
+    );
+}
+
 #[test]
 fn create_new_gives_the_file_the_asked_bits() {
     every_leg(

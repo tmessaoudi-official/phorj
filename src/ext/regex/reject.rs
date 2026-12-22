@@ -78,16 +78,16 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                 b'b' if !in_class && b.get(i + 2) == Some(&b'{') => {
                     return Some("a `\\b{…}` boundary assertion (crate-only)")
                 }
-                b'g' if !in_class && !matches!(b.get(i + 2), Some(b'<' | b'\'')) => {
+                b'g' => {
                     return Some(
-                        "a `\\g1`/`\\g{1}` back-reference (a group call or an error to the native engines; \
-                         write `\\1` or `\\k<name>`)",
+                        "a `\\g` group call or back-reference (the engines read it differently; write the \
+                         group's pattern again, or `\\1`/`\\k<name>` for what it matched)",
                     )
                 }
                 _ => {}
             }
-            // The braces after `\x` `\o` `\p` `\P` `\g` `\k` are the escape's argument, not a quantifier.
-            if matches!(n, b'x' | b'o' | b'p' | b'P' | b'g' | b'k') && b.get(i + 2) == Some(&b'{') {
+            // The braces after `\x` `\o` `\p` `\P` `\k` are the escape's argument, not a quantifier.
+            if matches!(n, b'x' | b'o' | b'p' | b'P' | b'k') && b.get(i + 2) == Some(&b'{') {
                 if let Some(close) = b[i + 2..].iter().position(|&x| x == b'}') {
                     i += 2 + close + 1;
                     continue;
@@ -429,22 +429,8 @@ mod tests {
     #[test]
     fn brace_forms_every_pcre2_reads_alike_are_not_divergent() {
         for p in [
-            r"x{2}",
-            r"x{2,}",
-            r"x{2,3}",
-            r"x{ }y",
-            r"x{ , }y",
-            r"x{2 3}y",
-            r"[{ 2}]",
-            r"a\{ 2}",
-            r"\p{L}",
-            r"\x{41}",
-            r"\x{ 41}",
-            r"\p{ L}",
-            r"[x{,}]",
-            r"x\{,}y",
-            r"(a)\g<1>",
-            r"(a)\g'1'",
+            r"x{2}", r"x{2,}", r"x{2,3}", r"x{ }y", r"x{ , }y", r"x{2 3}y", r"[{ 2}]", r"a\{ 2}",
+            r"\p{L}", r"\x{41}", r"\x{ 41}", r"\p{ L}", r"[x{,}]", r"x\{,}y",
         ] {
             assert_eq!(pcre_divergent(p), None, "{p}");
         }

@@ -255,6 +255,7 @@ enum HelperSpec {
 /// `phorjQuery…` is astronomically unlikely and disclosed (KNOWN_ISSUES), matching `phorjInject…`.
 fn class_helper_name(kind: ClassKind, class: &str, naming: Naming) -> String {
     let sfx = naming_suffix(naming);
+    let class = class.replace('\\', ""); // `Acme\Model\Repo`, a class of a library package
     match kind {
         ClassKind::List => format!("phorjQueryIntoList{class}{sfx}"),
         ClassKind::One => format!("phorjQueryOneInto{class}{sfx}"),

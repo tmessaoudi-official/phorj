@@ -6,9 +6,10 @@ use super::*;
 // A camelCase synthetic factory name (free functions are `E-NAME-CASE`-checked, so the `__phorj_`
 // transpile-helper convention can't be used here). Type names are PascalCase, so `phorjInject<Type>` is
 // camelCase. Collision with a hand-written `phorjInject…` function is astronomically unlikely and
-// disclosed (KNOWN_ISSUES); a dedicated reserved-prefix check is a later refinement.
+// disclosed (KNOWN_ISSUES); a dedicated reserved-prefix check is a later refinement. A class of a library
+// package is named with its package (`Acme\Model\Repo`): the separators go.
 pub(super) fn factory_name(t: &str) -> String {
-    format!("phorjInject{t}")
+    format!("phorjInject{}", t.replace('\\', ""))
 }
 
 pub(super) fn di_span() -> Span {
@@ -27,7 +28,7 @@ pub(super) fn err(message: String, span: Span) -> Diagnostic {
 /// A local-variable name for a class instance inside a factory body (unique per class → sharing).
 /// Class names are PascalCase, so `di<Class>` is camelCase (locals are convention-checked too).
 pub(super) fn inst_var(class: &str) -> String {
-    format!("di{class}")
+    format!("di{}", class.replace('\\', ""))
 }
 
 /// Build `function phorjInject<T>(): T { var di<K> = <construct>; …; return <root>; }` by LET-FLOATING

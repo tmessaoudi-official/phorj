@@ -31,7 +31,11 @@ function __phorj_fs_create_dir_mode($p, $mode) {
     foreach ($missing as $d) {
         if (@mkdir($d, $mode)) {
             if (!$unix || @chmod($d, $mode)) { continue; }
-        } elseif (is_dir($d)) { continue; }
+        } elseif (is_dir($d)) {
+            clearstatcache();
+            if ($d !== $p || !$unix || (fileperms($p) & 0777 & ~$mode) === 0) { continue; }
+            return __phorj_fs_err('AlreadyExists', 'createDir', $p);
+        }
         if (is_link($d)) { return __phorj_fs_err('AlreadyExists', 'createDir', $p); }
         return __phorj_fs_err(is_writable(dirname($d)) ? 'FileSystemIoError' : 'PermissionDenied', 'createDir', $p);
     }

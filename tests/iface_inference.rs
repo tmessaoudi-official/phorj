@@ -215,3 +215,54 @@ function any<T, U>(T s, (T) => Opt<U> k, U d): U { return match (k(s)) { Opt.Som
         "6\nd\n",
     );
 }
+
+/// What a member of `A | B` bound before it turned out not to fit says nothing to the next member.
+#[test]
+fn a_member_that_does_not_fit_binds_nothing() {
+    agrees(
+        "failed_member",
+        "class Pair<A, B> { constructor(public A a, public B b) {} }
+function pick<T>(Pair<T, int> | Pair<string, T> x, T other): T { return other; }",
+        "bool b = pick(new Pair(\"a\", true), false); Output.printLine(\"{b}\");",
+        "false\n",
+    );
+}
+
+/// `new Result.Success(x)` says nothing about its error type yet, so what it holds may still be read as
+/// the wider type the call settled on. A payload that takes a value stays exact.
+#[test]
+fn a_fresh_variant_fits_a_wider_payload() {
+    let decl = "enum Res<T, E> { Ok(T value), Bad(E error) }
+enum Act<T, E> { Do((T) => string run), Bad(E error) }
+open class Animal { constructor() {} open function name(): string { return \"animal\"; } }
+class Dog extends Animal { function name(): string { return \"dog\"; } function bark(): string { return \"woof\"; } }
+class Cat extends Animal { function name(): string { return \"cat\"; } }
+function okOr<T, E>(T d, Res<T, E> r): T { return match (r) { Res.Ok(v) => v, Res.Bad(e) => d }; }
+function showRes<E>(Res<Animal, E> r): string { return match (r) { Res.Ok(v) => v.name(), Res.Bad(e) => \"bad\" }; }
+function act<T, E>(T t, Act<T, E> a): string { return match (a) { Act.Do(f) => f(t), Act.Bad(e) => \"bad\" }; }";
+    agrees(
+        "fresh_optional",
+        decl,
+        "int? base = null; int? a = okOr(base, new Res.Ok(4)); Output.printLine(\"{a ?? 0}\");",
+        "4\n",
+    );
+    agrees(
+        "fresh_subclass",
+        decl,
+        "Output.printLine(showRes(new Res.Ok(new Dog())));",
+        "dog\n",
+    );
+    refused(
+        "fresh_taking",
+        decl,
+        "Animal c = new Cat(); Output.printLine(act(c, new Act.Do(function(Dog d) => d.bark())));",
+        "expects",
+    );
+    // A value with a declared type is not fresh: its arguments stay exact.
+    refused(
+        "declared_subclass",
+        decl,
+        "Res<Dog, string> r = new Res.Ok(new Dog()); Output.printLine(showRes(r));",
+        "expects `Res<Animal, string>`, found `Res<Dog, string>`",
+    );
+}

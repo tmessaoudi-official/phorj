@@ -271,7 +271,7 @@ Found by row 4b's close panel (rounds 2 and 3, correctness lens); all three pred
 message or exit code — only the frame names in the trace. (1) A fault inside a trait method names the frame `C::f`
 (the using class) on the tree-walker and `T::f` (the trait) on the VM. (2) A get hook that reads itself
 (`get => this.name`) overflows the stack on both legs, with different frame names in the trace; PHP reads the stored
-value there instead, which is HOOK-SELF-ACCESS (PENDING DEC-608). (3) A fault inside a get
+value there instead, which is HOOK-SELF-ACCESS (DEC-608 RULED (a) 2026-12-22). (3) A fault inside a get
 hook reports the hook's line and a `Sub::name$get` frame on the VM, the caller's line and no hook frame on the
 tree-walker (round 3, correctness lens; the exact-class path too). (4) Since PARENT-CTOR-AS-CALL (2026-12-07), a fault
 inside a forwarded parent constructor shows the lowering's synthesized method as a frame, named `A::__phorj_ctorbody_A`
@@ -312,7 +312,7 @@ Regressions: `checker::tests::init_read_order` (nine tests rejecting, eleven kee
 the diamond and a forward nested in a branch) and `tests/init_read_order_project.rs` (a parent in another package).
 Not covered: a read through a method (DEC-587's scope); a class with two constructors (refused since 2026-12-21, `E-DUP-CTOR`); and, after `this` escapes (a method call on it, `this` passed on, or a property hook running), a
 `mutable` field the code reached never sets: the check counts every mutable field as set from there (an immutable one is still judged, DEC-524), so `open class A { mutable int m = 1; constructor(int z) {} }`, `open class B extends A { int b = 2; constructor() { parent.constructor(5); } }`, `class C extends B { int c0 = this.helper(); int c = this.m + 10; function helper(): int { return 0; } }` checks clean and
-faults on every leg (INIT-READ-AFTER-ESCAPE, PENDING DEC-633).
+faults on every leg (INIT-READ-AFTER-ESCAPE, DEC-633 RULED (b) 2026-12-22).
 
 `open class A { int a = 1; constructor(int z) {} } open class B extends A { int b = 2; constructor() {
 parent.constructor(5); } } class C extends B { int c = this.a + 10; }`, then `new C()`: both native legs fault ``no
@@ -361,7 +361,7 @@ that spliced run to `__phorj_init_A()` (row 4h), but the splice carries no marke
 new `Stmt` variant. Native legs were pinned by `init_chain_private_field_through_forwarding_native_legs` (now `…_forwarding`, on all three legs).
 
 
-## DECOMPOSED-PARENT-TRAITS — a multi-parent parent's own `use T` is dropped in PHP (found 2026-10-27; first half FIXED 2026-12-07, second half PENDING DEC-611)
+## DECOMPOSED-PARENT-TRAITS — a multi-parent parent's own `use T` is dropped in PHP (found 2026-10-27; first half FIXED 2026-12-07, second half DEC-611 RULED (a) 2026-12-22)
 
 **First half FIXED 2026-12-07** (plan `docs/archive/plans/2026-12-07-decomposed-parent-traits.plan.md`). A decomposed class's
 `trait T<A>` and a multi-parent class now compose the class's own traits in their one `use` statement, after the parents'
@@ -371,7 +371,7 @@ parent's, `use A.hi` against an own trait, a `rename` of a trait method). Found 
 multi-parent class that is itself a parent of one (`open class A extends P, Q`, `class M extends A, B`) was emitted as
 a plain multi-parent class, with no `I<A>`/`T<A>` (`Trait "TA" not found`); it is now decomposed. Nineteen shapes agree
 on all three legs and on the PHP 8.5 floor (`a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg`).
-**Still open (second half, PENDING DEC-611):** the protected trait static below.
+**Still open (second half, DEC-611 RULED (a) 2026-12-22):** the protected trait static below.
 
 The original report:
 
@@ -667,6 +667,23 @@ searches keep the loose `==`, so `[1.0000000000000000001d] == [1.000000000000000
 `List.contains([1.0000000000000000001d], 1.0000000000000000002d)` are `true` on PHP and `false` natively. Their
 helpers would need to know which leaves are decimals.
 
+## TEXT-PAD-BYTES — `String.padLeft` and `padRight` count bytes (found 2026-12-22; DEC-775 (2) ruled, not built)
+
+`String.padLeft("a", 4, "é")` faults on the native legs (`pad split a multibyte character`) and prints a broken byte on
+PHP. `String.padLeft("café", 6, ".")` gives `.café` on every leg; the ruling says characters, so `..café`.
+
+## ALLOC-GROWTH-UNCHECKED — memory a program asks for step by step can still end the process (found 2026-12-22)
+
+DEC-778 turns one refused allocation of a native into the fault `out of memory`. A value grown an element at a time, a
+copy of an input that is already large, and a serializer that writes a shared part many times are not checked: when the
+machine refuses that memory the process ends, `phg serve` included. A memory limit on the service and a restart rule
+contain it.
+
+## SIGNAL-WAIT-PHP-LEG — a signal ends a waiting read of stdin on the native legs only (DEC-798)
+
+PHP has no signals without `pcntl`, so the transpiled program dies by the signal instead, as with `Time.sleep`. A wait
+for a child process or for another process's file lock is not ended by the first signal on any leg (DEC-863).
+
 ## SERVE-SLOW-REQUEST-HOLDS-WORKER — a request that has started but stalls holds its worker without a bound (found 2026-12-09 fixing SERVE-IDLE-KEEPALIVE-STARVATION)
 
 ```bash
@@ -680,7 +697,7 @@ phg serve app.phg --workers 1 --timeout 2
 no deadline for the whole request, so a client that keeps sending a byte inside each timeout holds its worker as
 long as it likes (slowloris). A whole-request deadline or a minimum data rate would bound one connection's hold, but
 N clients reconnecting would still occupy N workers: only a serving model where a stalled connection costs a buffer,
-not a worker (DEC-638, DEC-639 `mio`), removes the exposure. The interim bound is PENDING DEC-642 (Invariant 15).
+not a worker (DEC-638, DEC-639 `mio`), removes the exposure. The interim bound is DEC-642 RULED (a) 2026-12-22 (Invariant 15).
 Until then, run `phg serve` behind a reverse proxy that buffers requests (nginx, Caddy) on an untrusted network.
 
 ## SERVE-BUSY-CONNECTION-HOLDS-WORKER — a busy kept-alive connection holds its worker until the 100-request cap while others wait (found 2026-12-09 certifying SERVE-IDLE-KEEPALIVE-STARVATION)
@@ -715,7 +732,7 @@ bytes wire = Response.text(1000, "x").serialize();   // "HTTP/1.1 1000 \r\nConte
 makes a status code three digits, 100 to 599, so a client rejects that status line (a malformed response, where the
 handler meant something else). Nothing checks the range: not `Response`'s constructor, `text`, `status()`, nor
 `serialize()`. Whether an out-of-range code is a programming error (fault, like DEC-363's header guard: `serve`
-turns it into a 500) or is clamped or left alone is an API decision: PENDING DEC-607 (Invariant 15). Graded with the
+turns it into a 500) or is clamped or left alone is an API decision: DEC-607 RULED (a) 2026-12-22 (Invariant 15). Graded with the
 membership-unconfirmed entries until then.
 
 ## SET-ELEMENT-GENERIC — a `Set<T>` built inside a generic body checks clean, then faults natively or splits from PHP (found 2026-12-10 by the 6C of SET-ELEMENT-KIND)
@@ -1795,7 +1812,7 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    Error`).~~ **FIXED 2026-12-07 (SERVE-REASON-PHRASE):** `Response.reason` names every code of the
    IANA registry by its RFC 9110 name (`HTTP/1.1 302 Found`), and an unregistered code has an empty
    phrase (`HTTP/1.1 299 `); test `response_reason_names_every_registered_status`. A status outside
-   100..599 is still written as given (SERVE-STATUS-RANGE, PENDING DEC-607).
+   100..599 is still written as given (SERVE-STATUS-RANGE, DEC-607 RULED (a) 2026-12-22).
 4b. ~~**P2 SECURITY-HARDENING — the DEC-316 PM git path carries none of the retired vendor path's
    argument hardening**~~ — **FIXED 2026-07-29 (Q28 / DEC-414).** `src/pm/fetch.rs` now rejects the
    injection shapes before spawning git (`ext::`/`file::` remote helpers case-insensitively, a leading
@@ -3423,7 +3440,7 @@ synchronous lowering).
 - **A task's stack is a 256 MiB reservation** (`src/green/coro.rs`), so recursion inside a task reaches the
   call-depth limit as outside one. Under an address-space limit (`ulimit -v`, strict overcommit) far fewer tasks
   fit: about 30 under an 8 GB `ulimit -v`. Past that `spawn` faults `cannot start a task: out of memory` on both
-  engines (no crash). The size is PENDING as DEC-776.
+  engines (no crash). The size was ruled in DEC-776.
 
 - **Cooperative scheduling is LIVE (S4.3 cutover).** A `spawn`ned call is
   **deferred** (it does NOT run at `spawn`); tasks run on stackful coroutines (`corosensei`, native) or
@@ -3721,7 +3738,7 @@ are deliberate edges, each either rejected cleanly or kept inside ASCII where th
   under PCRE — moved here from the linear-only list on 2026-10-06, after `compileBacktracking("a\\h")` was
   found answering the opposite of PHP; `\u`/`\U` are NOT yet in the scan — `Regex.compile("a\\u0041")` passes `phg check`, matches natively and faults under PCRE: scout plan row 4l-b8b, open), `\<` `\>` `\b{…}`, the inline `u`/`R` flags, and
   `\Q…\E` `(?#…)` `(?|…)` `(?'n'…)` `(?P=n)` `(?P>n)` `(?C…)` `\X` `\N` `\0` `\e` `\c`, plus `\O` and
-  `(?~…)` (accepted by `fancy-regex` since 0.15/0.18, refused by PCRE; added 2026-09-13 with the 0.19 upgrade), and the brace quantifiers PCRE2 10.43 re-read (DEC-522, added the same day after CI's PCRE2 10.42 redded master): `{,n}` and spaces or tabs inside `{n,m}` (`x{ 2}`, `x{1 , 2}`) are a quantifier from PCRE2 10.43 and literal text before, so the PHP leg's reading depended on the host's PCRE2 build — PHP 8.3.33 / PCRE2 10.42 prints `0` for `x{,2}y` on `xxy` where PHP 8.5.10 / PCRE2 10.44 prints `1` (both measured). `{ }` holds no digit, is literal under every PCRE2, and stays accepted by `compileBacktracking`; `{,}` is refused since 2026-12-22 (`fancy-regex` reads it as `*`), and so are `\g1` and `\g{1}`. Spaces inside an ESCAPE's braces (`\x{ 41}`, `\g{ 1}`) are not in the scan: the native crates refuse them, so they fall in the dynamic-pattern gap disclosed below. A value built
+  `(?~…)` (accepted by `fancy-regex` since 0.15/0.18, refused by PCRE; added 2026-09-13 with the 0.19 upgrade), and the brace quantifiers PCRE2 10.43 re-read (DEC-522, added the same day after CI's PCRE2 10.42 redded master): `{,n}` and spaces or tabs inside `{n,m}` (`x{ 2}`, `x{1 , 2}`) are a quantifier from PCRE2 10.43 and literal text before, so the PHP leg's reading depended on the host's PCRE2 build — PHP 8.3.33 / PCRE2 10.42 prints `0` for `x{,2}y` on `xxy` where PHP 8.5.10 / PCRE2 10.44 prints `1` (both measured). `{ }` holds no digit, is literal under every PCRE2, and stays accepted by `compileBacktracking`; `{,}` is refused since 2026-12-22 (`fancy-regex` reads it as `*`), and so is every `\g` form: a group call leaves what it matched in the group natively and restores the group under PCRE. Spaces inside an ESCAPE's braces (`\x{ 41}`) are not in the scan: the native crates refuse them, so they fall in the dynamic-pattern gap disclosed below. A value built
   directly (`new Regex(p, e)`) is validated at first USE on every leg. **Disclosure (Invariant 14):** the
   scans are NOT the `regex` crate's grammar. A LITERAL pattern is gated exactly on every leg except for the open `\u`/`\U` gap above (the crate
   itself validates it at check time); a DYNAMIC pattern is gated by the ported reject lists, which cover

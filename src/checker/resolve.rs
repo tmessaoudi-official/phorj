@@ -356,6 +356,9 @@ impl Checker {
                         if self.refused_aliases.contains(other) {
                             return Ty::Error;
                         }
+                        if let Some(ty) = self.expanded_aliases.get(other) {
+                            return ty.clone();
+                        }
                         let aliased = self.aliases.get(other).cloned().expect("alias present");
                         self.alias_stack.push(other.to_string());
                         let ty = self.resolve_type(&aliased);
@@ -363,6 +366,11 @@ impl Checker {
                         let ty = self.within_type_size(ty, *span);
                         if ty == Ty::Error {
                             self.refused_aliases.insert(other.to_string());
+                        }
+                        if self.alias_stack.is_empty() {
+                            self.expanded_aliases.clear();
+                        } else {
+                            self.expanded_aliases.insert(other.to_string(), ty.clone());
                         }
                         ty
                     } else if let Some(info) = self.interfaces.get(other) {

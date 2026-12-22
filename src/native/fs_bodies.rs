@@ -167,7 +167,9 @@ pub(super) fn is_dir_inner(args: &[Value]) -> Result<Value, String> {
 
 pub(super) fn create_dir_inner(args: &[Value]) -> Result<Value, String> {
     let p = one_path(args, "createDir")?;
-    std::fs::create_dir_all(p)
+    // `a/.` is `a`: `create_dir_all` looks for `a/.` before `a` exists.
+    let whole: std::path::PathBuf = std::path::Path::new(p).components().collect();
+    std::fs::create_dir_all(whole)
         .map(|()| Value::Null)
         .map_err(|e| classify("createDir", p, &e))
 }

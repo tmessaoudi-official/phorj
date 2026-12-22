@@ -16,9 +16,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - Request parsing takes linear time in the number of query, form, header, cookie and multipart keys. Defect
   QUERY-PARSE-QUADRATIC closed.
 - A native asked for more memory than the machine has faults with `out of memory` (DEC-778) instead of ending the
-  process, so one request can no longer stop `phg serve`: repeat, pad, join, replace, word wrap, format, list
+  process, so one request cannot stop `phg serve` through one of these: repeat, pad, join, replace, word wrap, format, list
   fill/concat/flatten, ranges, random bytes, key derivation, regex replace and string concatenation share one check
-  (`src/value/alloc.rs`). Defect ALLOC-ABORT-KILLS-PROCESS closed.
+  (`src/value/alloc.rs`). Defect ALLOC-ABORT-KILLS-PROCESS closed;
+  a value grown another way can still end the process (ALLOC-GROWTH-UNCHECKED, KNOWN_ISSUES).
 - `Hash.pbkdf2` and `Hash.hkdf` fault on a length outside their range, 0 included, on every leg (DEC-781). Length 0
   gave an empty key natively and a full digest on PHP; a huge PBKDF2 length aborted the process. Defects
   PBKDF2-HUGE-LENGTH-ABORT and KDF-LENGTH-ZERO-PARITY closed.
@@ -26,11 +27,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   link, not what it leads to, so that content could change unnoticed. They refuse a file name that reads like another
   one (a `\`, or bytes that are not UTF-8) too, which hid such a link. Defects PM-LINK-PIN-SCOPE and
   PM-LINK-NAME-READS-ALIKE closed.
-- `phg add` and `phg install` refuse a fetched package whose path dependency is not a folder inside that package: it could
-  name any folder of the machine, which was copied into `vendor/` and never held to the lock. Defect
-  PM-FETCHED-PATH-OUTSIDE closed.
-- A type is limited to 10,000 parts (`E-TYPE-TOO-LARGE`): a type that doubles at each line made `phg check` take all
-  memory in a few dozen lines. Defect CHECK-TYPE-GROWTH closed.
+- `phg add` and `phg install` refuse a fetched package whose path dependency is not a folder inside that package, or
+  whose git dependency is a repository on this machine (a path or a `file:` URL): it could name any folder, which was
+  copied into `vendor/`. Defect PM-FETCHED-PATH-OUTSIDE closed.
+- A type is limited to 1,000 parts (`E-TYPE-TOO-LARGE`): a type that doubles at each line made `phg check` take all
+  memory in a few dozen lines, and an alias that names a wrong type twice is expanded once. Defect CHECK-TYPE-GROWTH
+  closed.
 - On PHP, `Debug.dump` of an error object printed the state PHP keeps in its base exception: file, line, and the stack
   trace with the arguments of the pending calls. It shows the declared fields only. Defect DUMP-THROWABLE-PHP closed.
 - `Core.HttpClientModule`: a server sending a chunked body or long headers in small pieces could keep the client busy
@@ -46,6 +48,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   `Json.encode(repo)` a string, written by the compiler from the constructor's public parameters. Unknown keys are
   ignored, an absent key takes the default or `null`, and a wrong type names the field. A type with no settled JSON
   form is refused at check time (`E-JSON-TYPE`).
+- `(spawn f()).join()` keeps its parentheses in `phg format`; without them it is another program.
+- `queryInto<T>` and `DependencyInjection.inject<T>` accept a class of a library package.
+- `Hash.hkdf` refuses an empty key on every leg, as PHP does.
+- A call that fixes `T` to a wider type takes a fresh `new Result.Success(x)` of a narrower one again.
+- A transpiled program that captures a large output of a child process holds it in a temporary stream: near the 64 MiB
+  default of `maxOutput` it could pass PHP's own memory limit. Defect PROCESS-OUTPUT-PHP-MEMORY closed.
+- **New library types take their names.** A program that imports `Core.Json`, `Core.Http` or `Core.Toml` can no longer
+  declare its own `Result` (nor `JsonError` with the first two), and one that imports `Core.Process` no `Process`: the
+  library now declares them, so the program is refused with `E-DUP-TYPE` (DEC-686). `import Core.Process.runWith;` is
+  gone: `runWith` is a method, `Process.runWith(…)`.
 - **A failed child process is a typed error (DEC-758).** `Process.runWith` throws `ProcessTimeoutError`,
   `ProcessOutputLimitError`, or their base `ProcessError` when the program cannot be started. The two limits keep the
   `stdout` and `stderr` captured before the kill. `Process.run` still faults (DEC-767).
@@ -106,8 +118,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   rusqlite 0.44 with SQLite 3.55, rustls 0.23.49, unicode-segmentation 1.14 with Unicode 18, vscode-languageclient 12,
   CodeMirror view 6.44.3.
 - `Regex.compileBacktracking` agrees with PHP on repeated groups followed by a back-reference, on conditionals naming a
-  missing group and on case-insensitive back-references of another byte length. `{,}`, `\g1` and `\g{1}` are refused by
-  both constructors: PHP reads them differently. A pattern that calls its own groups many times is a fault, where it
+  missing group and on case-insensitive back-references of another byte length. `{,}` and every `\g` form are refused by
+  both constructors: PHP reads them differently. Write a called group's pattern again. A pattern that calls its own groups many times is a fault, where it
   ended the process.
 
 ### Fixed — generic interfaces, function values and list writes
@@ -237,7 +249,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 ### Fixed — `spawn` and `Output.capture` no longer panic
 
 - `spawn` of a method, a static method or a closure panicked on both engines; it now gives a finished task. The call
-  still runs at once rather than concurrently (SPAWN-METHOD-RUNS-INLINE, open). Defect SPAWN-NON-FUNCTION-PANICS closed.
+  still ran at once rather than concurrently then (SPAWN-METHOD-RUNS-INLINE, closed since). Defect SPAWN-NON-FUNCTION-PANICS closed.
 - `Output.capture` around a body that waits for a task or a channel panicked; it now returns its text. Defect
   CAPTURE-WITH-TASK-PANICS closed.
 - Printing without newlines no longer slows down as the line grows. Defect PRINT-NO-NEWLINE-QUADRATIC closed.

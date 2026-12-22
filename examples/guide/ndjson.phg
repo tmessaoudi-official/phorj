@@ -1,6 +1,6 @@
 // NDJSON / JSON Lines — one JSON value per line (`Core.Json`, an extension of `parse`/`stringify`).
 //
-//   Core.Json.parseLines(string) -> List<Json>?     // None if ANY line is malformed JSON
+//   Core.Json.parseLines(string) -> Result<List<Json>, JsonError>
 //   Core.Json.stringifyLines(List<Json>) -> string   // each value compact-encoded, joined by "\n"
 //
 // The de-facto format for log streams and record dumps: `jq`, `kubectl`, and most data pipelines emit

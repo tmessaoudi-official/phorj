@@ -5,7 +5,7 @@
 //! ranges are the native leg's constants, written into the PHP text, never a second copy.
 
 use super::*;
-use crate::ext::hash::{HKDF_MAX, PBKDF2_MAX};
+use crate::ext::hash::{HKDF_MAX, HKDF_NO_KEY, PBKDF2_MAX};
 
 impl Transpiler {
     pub(super) fn emit_key_derivation_helpers(&mut self) {
@@ -16,6 +16,9 @@ impl Transpiler {
             self.line("function __phorj_hash_hkdf($ikm, $salt, $info, $n) {");
             self.indent += 1;
             self.line(&check(HKDF_MAX, "hkdf"));
+            self.line(&format!(
+                "if ($ikm === '') {{ throw new \\Error('{HKDF_NO_KEY}'); }}"
+            ));
             self.line("return hash_hkdf('sha256', $ikm, $n, $info, $salt);");
             self.indent -= 1;
             self.line("}");

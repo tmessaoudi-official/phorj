@@ -40,7 +40,7 @@ pub const MAX_EXPR_DEPTH: usize = 10_000;
 
 /// Cap on the parts of one checked type. A type can double at each line of a program, so without a cap
 /// a few dozen lines take all memory; written types have a few dozen parts.
-pub const MAX_TYPE_PARTS: usize = 10_000;
+pub const MAX_TYPE_PARTS: usize = 1_000;
 
 /// Nesting limit of `Json.parse`, matching PHP's `json_decode` default `$depth = 512`. PHP counts the
 /// innermost value's level too, so at most `MAX_JSON_DEPTH - 1` = 511 nested arrays/objects decode and
@@ -70,7 +70,7 @@ mod tests {
         assert_eq!(MAX_NEST_DEPTH, 512);
         assert_eq!(MAX_EXPR_DEPTH, 10_000);
         assert_eq!(MAX_JSON_DEPTH, 512);
-        assert_eq!(MAX_TYPE_PARTS, 10_000);
+        assert_eq!(MAX_TYPE_PARTS, 1_000);
         assert_eq!(INT_BITS, 64);
         assert_eq!(FLOAT_BITS, 64);
     }

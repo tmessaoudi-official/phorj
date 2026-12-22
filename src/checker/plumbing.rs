@@ -60,6 +60,7 @@ impl Checker {
             aliases: HashMap::new(),
             alias_stack: Vec::new(),
             refused_aliases: HashSet::new(),
+            expanded_aliases: HashMap::new(),
             alias_cycle_reported: std::collections::HashSet::new(),
             imports: HashMap::new(),
             fn_imports: HashMap::new(),

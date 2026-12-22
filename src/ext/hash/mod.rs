@@ -10,3 +10,4 @@ mod tests;
 
 pub(crate) use mac::{HKDF_MAX, PBKDF2_MAX};
 pub use natives::hash_natives;
+pub(crate) use natives::HKDF_NO_KEY;

@@ -934,7 +934,8 @@ pub(super) extern "C" fn rt_u_acc_append(ctx: *mut UbCtx, a: i64, b: i64, free_m
             return -1;
         }
         let need = ctx_ref.acc_recs[idx].len as usize + rhs_len;
-        if !text_fits(need) {
+        // Asked only when the buffer must grow: the answer is a read of `/proc`.
+        if need > ctx_ref.acc_recs[idx].cap as usize && !text_fits(need) {
             return -1;
         }
         ctx_ref.acc_grow_to(idx, need);

@@ -3,7 +3,7 @@
 // `Request` replaces the old thin value: `method`/`path` (percent-decoded, query stripped) plus
 // six BAGS — `query`, `headers` (case-INSENSITIVE), `cookies`, `form` (urlencoded + multipart
 // fields), `files` (multipart uploads), `attributes` (the one MUTABLE bag: middleware scratch +
-// route params) — and `body` (`bytes()` / `text()` / `json(): Json?`, memoized). Bags share the
+// route params) — and `body` (`bytes()` / `text()` / `json()`, a `Result`, memoized). Bags share the
 // API `get(k): string?` / `getOrDefault(k, fallback)` / `getAll(k): List<...>` / `has(k)`;
 // repeated keys are FIRST-wins with `getAll` for the rest (parameter-pollution-safe).
 // `Request.parse(bytes)` is the eager wire constructor (null on malformed/oversize → the 400 the

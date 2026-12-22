@@ -198,7 +198,8 @@ pub(super) fn prec_of(e: &Expr) -> u8 {
         // `lhs |> rhs` (DEC-239) — parenthesized as a child exactly like a Pipe binary would be.
         Expr::Pipe { .. } => bin_prec(BinaryOp::Pipe),
         Expr::InstanceOf { .. } | Expr::Cast { .. } => 8,
-        Expr::Unary { .. } => PREC_UNARY,
+        // `(spawn f()).join()`: without the parentheses the task is `f().join()`.
+        Expr::Unary { .. } | Expr::Spawn { .. } => PREC_UNARY,
         Expr::Range { .. } => PREC_RANGE,
         // A lambda (`function(x) => …`) and the value-position `if`/`match` are "loose" primaries: their
         // bodies/arms extend rightward, so as a postfix receiver (`(lambda)(args)`, the pipe-desugared

@@ -248,9 +248,10 @@ Two consequences worth stating, because both were live proposals in the 2026-08-
    "done" until the full correctness gate above has run green. THREE disclosed exceptions, all
    under rule 14 and none a silent degrade: **concurrency** (its PHP leg is excluded outright),
    **resource limits** (memory, stack depth and PHP's own nesting limits differ per leg: DEC-842)
-   and **`Time.sleep` under a signal** (DEC-487/DEC-497 — the wait transpiles and a frozen clock
-   is a no-op on every leg, so everything the oracle can express agrees; only the native legs'
-   early wake on SIGINT has no PHP counterpart, `pcntl` being a forbidden ini extension). Keep
+   and **a wait under a signal** (`Time.sleep`: DEC-487/DEC-497; a read of stdin: DEC-798 — the
+   sleep transpiles and a frozen clock is a no-op on every leg, so everything the oracle can
+   express agrees; only the native legs' early wake on a signal has no PHP counterpart, `pcntl`
+   being a forbidden ini extension). Keep
    this count correct — README's caveat block and FEATURES carry the same list, and a stale
    "ONE" here teaches the next session that anything else it finds is a bug rather than a
    disclosure.

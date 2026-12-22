@@ -70,9 +70,9 @@ pub const STEP_BUDGET: usize = 1_000_000;
 pub const STEP_BUDGET_FAULT: &str =
     "regex step budget exceeded: the pattern backtracks catastrophically on this subject";
 
-/// The largest program the backtracking engine may compile a pattern into. A group call (`\g<1>`) is
-/// expanded in place, so a dozen characters that call their own group more than once grew until the
-/// process ran out of memory and aborted. At this size the refusal costs about 80 ms and 50 MB.
+/// The largest program the backtracking engine may compile a pattern into, so a pattern built at run
+/// time cannot exhaust the memory (that aborts the process). At this size the refusal costs about 80 ms
+/// and 50 MB.
 const PROGRAM_LIMIT: usize = 500_000;
 
 /// A compiled pattern on either engine.

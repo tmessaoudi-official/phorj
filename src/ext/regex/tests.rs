@@ -164,22 +164,18 @@ fn non_regex_first_arg_is_a_clean_fault() {
     assert!(regex_matches(&[Value::Int(1), Value::Str("x".into())], &mut o).is_err());
 }
 
-/// A pattern whose group calls expand without bound is refused; it used to exhaust the memory and abort
-/// the process.
+/// The size of a compiled pattern is bounded: without a bound the memory is, and the process aborts.
 #[test]
-fn a_pattern_that_expands_without_bound_is_refused() {
+fn a_pattern_too_large_to_compile_is_refused() {
     use super::engine::{validate, Engine};
-    for pat in [r"(a(\g<1>|\g<2>)?)", r"(a\g<1>?\g<1>?)"] {
-        let err = validate(pat, Engine::Backtracking).expect_err(pat);
-        assert!(
-            err.message.contains("too large a program"),
-            "{pat}: {}",
-            err.message
-        );
-    }
-    // Ordinary recursion and large counted repeats stay accepted.
+    let err = validate(&r"(?=(a))\1".repeat(200_000), Engine::Backtracking).expect_err("size");
+    assert!(
+        err.message.contains("too large a program"),
+        "{}",
+        err.message
+    );
+    // Large counted repeats stay accepted.
     for pat in [
-        r"(\((?:[^()]|\g<1>)*\))",
         r"^(?:(?=a)a){1000}$",
         r"(\w)(?:(?=\w)(?:foo|bar)\1?){200,400}",
     ] {

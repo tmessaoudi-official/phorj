@@ -185,7 +185,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              side accepts — class-set operators and nested classes (`[a-z&&[^aeiou]]`, `[[ab]]`), POSIX\n\
              classes (`[[:alpha:]]`), `\\v`/`\\V`, `\\h`/`\\H`, `\\<` `\\>` `\\b{…}`, the inline `u`/`R` flags, and\n\
              `\\Q…\\E` `(?#…)` `(?|…)` `(?'n'…)` `(?P=n)` `\\X` `\\N` `\\0` `\\e` `\\c` `\\O` `(?~…)`,\n\
-             `\\g1` `\\g{1}` (write `\\1`), `{,}` (write `*`), and\n\
+             `\\g` (write `\\1` or the group), `{,}` (write `*`), and\n\
              `{,n}` or spaces inside `{n,m}` (a quantifier only from PCRE2 10.43, literal text before,\n\
              so PHP's reading depends on its PCRE2 build). Rewrite these portably (an explicit class,\n\
              `\\p{…}`, `(?<n>…)`/`\\k<n>`, `{0,n}` without spaces). Both constructors compile to\n\

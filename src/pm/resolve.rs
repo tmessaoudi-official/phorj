@@ -64,8 +64,8 @@ pub fn resolve(
             fetched_root,
         } = queue[head].clone();
         head += 1;
-        if let (SourceSpec::Path(rel), Some(root)) = (&dep.source, &fetched_root) {
-            stays_inside(root, &from_dir, rel, &dep.name)?;
+        if let Some(root) = &fetched_root {
+            stays_inside(root, &from_dir, &dep)?;
         }
 
         // Physical identity for dedup/conflict (path deps by canonical dir, not rel string).
@@ -169,8 +169,20 @@ pub fn resolve(
 }
 
 /// A package that came from a repository or the registry names path dependencies inside its own tree
-/// only. The lock pins that tree; a folder outside it would come from the machine it is installed on.
-fn stays_inside(root: &Path, from_dir: &Path, rel: &str, name: &str) -> Result<(), String> {
+/// only, and no repository by a path of the file system. The lock pins that tree; anything else on disk
+/// belongs to the machine it is installed on.
+fn stays_inside(root: &Path, from_dir: &Path, dep: &Dependency) -> Result<(), String> {
+    let name = &dep.name;
+    let rel = match &dep.source {
+        SourceSpec::Path(rel) => rel,
+        SourceSpec::Git { url, .. } if !is_remote(url) => {
+            return Err(format!(
+                "a fetched package names the git dependency `{name}` at `{url}`, a repository on this \
+                 machine — only a remote URL (`https://…`, `ssh://…`, `user@host:path`) is allowed there"
+            ))
+        }
+        SourceSpec::Git { .. } | SourceSpec::Registry(_) => return Ok(()),
+    };
     let inside = match (root.canonicalize(), from_dir.join(rel).canonicalize()) {
         (Ok(root), Ok(target)) => Path::new(rel).is_relative() && target.starts_with(root),
         _ => false,
@@ -180,9 +192,20 @@ fn stays_inside(root: &Path, from_dir: &Path, rel: &str, name: &str) -> Result<(
     }
     Err(format!(
         "a fetched package names the path dependency `{name}` at `{rel}`, which is not a folder inside \
-         that package — only its own folders are allowed; its publisher can use a git or registry \
+         that package — only its own folders are allowed; its publisher can use a remote git or a registry \
          dependency instead"
     ))
+}
+
+/// Whether git reads `url` as another machine's: a network scheme, or `host:path` with no `/` before
+/// the `:`. Everything else it takes as a path (one letter before the `:` is a Windows drive).
+fn is_remote(url: &str) -> bool {
+    if let Some((scheme, _)) = url.split_once("://") {
+        let scheme = scheme.to_ascii_lowercase();
+        return ["https", "http", "ssh", "git", "git+ssh", "ssh+git"].contains(&scheme.as_str());
+    }
+    url.split_once(':')
+        .is_some_and(|(host, _)| host.len() > 1 && !host.contains(['/', '\\']))
 }
 
 /// Staging dir for `Publisher/Name` under `stage` (mirrors the eventual `vendor/` layout).
@@ -234,6 +257,32 @@ fn check_compat(dep: &Dependency, existing: &Resolved, ident: &str) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_repository_on_disk_is_not_remote() {
+        for url in [
+            "https://example.test/a.git",
+            "ssh://git@example.test/a",
+            "git@example.test:acme/a.git",
+            "example.test:a",
+        ] {
+            assert!(is_remote(url), "{url}");
+        }
+        for url in [
+            "/srv/a",
+            "./a",
+            "../a",
+            "a",
+            "file:///srv/a",
+            "FILE:///srv/a",
+            "./x:y",
+            "C:\\a",
+            "C:/a",
+            "odd://a",
+        ] {
+            assert!(!is_remote(url), "{url}");
+        }
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("phorj_pm_res_{}_{}", name, std::process::id()));

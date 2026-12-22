@@ -174,6 +174,30 @@ fn signature_help_on_a_native_reads_the_registry() {
     assert!(body.contains("\"activeParameter\":1"), "{body}");
 }
 
+/// A static method or a constructor of a class the standard library writes in Phorj.
+#[test]
+fn signature_help_on_a_prelude_class_reads_its_declaration() {
+    for (call, label) in [
+        ("Process.runWith(", "runWith("),
+        ("new ProcessOptions(", "constructor("),
+        ("Process.noSuchMethod(", ""),
+    ] {
+        let mut s = Server::default();
+        let line = format!("function main() -> void {{ var r = {call}");
+        let col = line.chars().count() as u32;
+        s.handle(&did_open(
+            "file:///x.phg",
+            &format!("package Main;\nimport Core.Process;\n{line}"),
+        ));
+        let body = &s.handle(&req_at("signatureHelp", 2, col))[0];
+        if label.is_empty() {
+            assert!(body.contains("\"result\":null"), "{body}");
+        } else {
+            assert!(body.contains(label), "{call}: {body}");
+        }
+    }
+}
+
 #[test]
 fn signature_help_outside_a_call_is_null() {
     let mut s = Server::default();

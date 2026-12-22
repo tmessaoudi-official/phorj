@@ -60,10 +60,16 @@ fn key_len(v: &Value, max: i64, who: &str) -> Result<usize, String> {
     }
 }
 
+/// A key derived from nothing is no secret; PHP's `hash_hkdf` refuses it too.
+pub(crate) const HKDF_NO_KEY: &str = "Hash.hkdf: the key must not be empty";
+
 fn hkdf_native(a: &[Value], _: &mut String) -> Result<Value, String> {
     match a {
         [Value::Bytes(ikm), Value::Bytes(salt), Value::Bytes(info), len] => {
             let length = key_len(len, HKDF_MAX, "hkdf")?;
+            if ikm.is_empty() {
+                return Err(HKDF_NO_KEY.to_string());
+            }
             let okm = hkdf_sha256(ikm, salt, info, length);
             Ok(Value::Bytes(std::rc::Rc::new(okm)))
         }

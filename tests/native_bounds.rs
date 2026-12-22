@@ -164,6 +164,16 @@ fn a_computed_float_precision_above_53_faults_on_every_leg() {
             &format!("String.format: precision on `%{conv}` must be at most 53, found {n}"),
         );
     }
+    for (spec, what) in [("%.99999999999f", "precision"), ("%99999999999d", "width")] {
+        faults(
+            "import Core.String;\nfunction spec(string s): string { return s; }",
+            &format!(
+                "Output.printLine(\"a\");\nOutput.printLine(String.format(spec(\"{spec}\"), [1]));"
+            ),
+            "a\n",
+            &format!("String.format: {what} must be between 0 and 2147483647"),
+        );
+    }
 }
 
 #[test]
@@ -192,6 +202,12 @@ fn a_derived_key_length_outside_its_range_faults_on_every_leg() {
             "Hash.hkdf: length must be 1..=8160",
         );
     }
+    faults(
+        decls,
+        "Output.printLine(\"a\");\nOutput.printLine(Encoding.hexEncode(Hash.hkdf(b\"\", b\"salt\", b\"info\", 16)));",
+        "a\n",
+        "Hash.hkdf: the key must not be empty",
+    );
 }
 
 #[test]

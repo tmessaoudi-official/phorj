@@ -350,8 +350,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-DUPLICATE-ENTRY-KIND" => {
             "E-DUPLICATE-ENTRY-KIND — more than one `#[Entry]` of the same kind.\n\n\
              A program declares at most ONE entry per kind. A `Cli` and a `Web` entry may coexist\n\
-             (`phg run` uses the `Cli` one, `phg serve` the `Web` one), but two of the same kind are\n\
-             ambiguous. Remove the extra, or give it a different kind.\n"
+             (`phg run` uses the `Cli` one, `phg serve` the `Web` one, after the `WebStart` one if\n\
+             there is one), but two of the same kind are ambiguous. Remove the extra, or give it a different kind.\n"
         }
         "E-ERROR-NAME" => {
             "E-ERROR-NAME — a throwable type whose name does not say it is one.\n\n\

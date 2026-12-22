@@ -759,6 +759,8 @@ impl Transpiler {
             self.line("while ($i < $n && strpos('0123456789', $spec[$i]) !== false) { $i++; }");
             self.line("$hasPrec = false;");
             self.line("if ($i < $n && $spec[$i] === '.') { $hasPrec = true; $i++; while ($i < $n && strpos('0123456789', $spec[$i]) !== false) { $i++; } }");
+            // A width or a precision above PHP's own limit has more than nine digits.
+            self.line("if ($i - $start > 9 && preg_match('/^[-0+]*(\\d*)\\.?(\\d*)$/', substr($spec, $start, $i - $start), $m) === 1) { foreach (['width' => $m[1], 'precision' => $m[2]] as $what => $d) { if ((float)$d > 2147483647.0) { throw new \\Error(\"String.format: $what must be between 0 and 2147483647\"); } } }");
             self.line("if ($i >= $n) { throw new \\Error('String.format: dangling %'); }");
             self.line("$conv = $spec[$i]; $i++;");
             self.line("$dir = '%' . substr($spec, $start, $i - $start);");
