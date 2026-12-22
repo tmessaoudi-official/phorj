@@ -1,5 +1,5 @@
 //! Member-name collectors shared by the class-layout and member-origin analyses (split out of
-//! `member_origins.rs`, 2026-11-17): a member list's own storage fields and its hook accessors.
+//! `member_origins/`, 2026-11-17): a member list's own storage fields and its hook accessors.
 
 use super::*;
 

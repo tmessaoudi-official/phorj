@@ -929,6 +929,23 @@ class D extends Swimmer, Flyer { use Swimmer.move; rename Flyer.move as glide; }
     );
 }
 
+/// A `rename` of a trait method the class overrides still aliases the trait's body: every leg prints
+/// `ownA` (natively the override hid the source, so `x()` faulted while PHP ran it).
+#[test]
+fn a_rename_of_an_overridden_trait_method_aliases_the_trait_body() {
+    agree_out_php(
+        r#"import Core.Output;
+trait A { function m(): string { return "A"; } }
+class C { use A; rename A.m as x; function m(): string { return "own"; } }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    C c = new C();
+    Output.printLine(c.m() + c.x());
+}"#,
+        "ownA\n",
+        "rename of an overridden trait method",
+    );
+}
+
 /// M-RT S6b.2 — `rename P.m as n` keeps both colliding methods: the renamed one under the new name,
 /// the other under the original. `rename Flyer.move as glide` leaves `move` resolved to Swimmer (the
 /// only remaining source) and binds `glide` to Flyer's `move`. Both calls dispatch identically.

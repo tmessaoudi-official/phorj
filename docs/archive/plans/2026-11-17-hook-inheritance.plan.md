@@ -33,7 +33,7 @@
    overriding the parent's `get` while inheriting its `set`, a three-level chain, a parent whose hook comes from a
    `use`d trait, the exact subclass (compile-time hook path) and the parent-typed receiver (runtime-class path), a
    hot loop (JIT), a class with its own unrelated hook. Confirm red for the stated reason.
-2. Split `class_method_origins` out of `src/ast/class_hierarchy.rs` (467 lines) into `src/ast/member_origins.rs`
+2. Split `class_method_origins` out of `src/ast/class_hierarchy.rs` (467 lines) into `src/ast/member_origins/mod.rs`
    (pure move, M-Decomp), parameterize the declared-name set, and add `class_hook_origins` (names `<name>$get` /
    `<name>$set` per `ClassMember::Hook`, traits included). `class_method_origins` and its transpiler/checker consumers
    are unchanged (a `$get` name in that table would reach `transpile/classes_synth.rs` as a PHP method name).
@@ -52,7 +52,7 @@
 | # | Step | Size | State | Evidence | Files |
 |---|------|------|-------|----------|-------|
 | 1 | Failing three-leg test, red for the stated reason | S | done | `hooks_are_inherited_like_methods`: pre-fix oracle `p p p hooked` vs PHP `hooked hooked hooked hooked` | tests/differential.rs |
-| 2 | Split the origins resolver and add `class_hook_origins` | S | done | `class_hierarchy.rs` 467 to 268, `member_origins.rs` 300 + `member_names.rs` 47 (`own_storage_fields`, `hook_accessors`, shared with `class_field_layout`) | src/ast/class_hierarchy.rs src/ast/member_origins.rs src/ast/mod.rs |
+| 2 | Split the origins resolver and add `class_hook_origins` | S | done | `class_hierarchy.rs` 467 to 268, `member_origins.rs` 300 + `member_names.rs` 47 (`own_storage_fields`, `hook_accessors`, shared with `class_field_layout`) | src/ast/class_hierarchy.rs src/ast/member_origins/mod.rs src/ast/mod.rs |
 | 3 | Interpreter fallback and compiler aliasing | S | done | 12 of 12 hook tests green; `program.rs` 646 to 635 (alias loop moved to `origin_alias.rs`) | src/interpreter/construct.rs src/interpreter/engine.rs src/interpreter/mod.rs src/compiler/program.rs |
 | 4 | Sabotage both legs | S | done | eleven mutants red for the stated reason, each restored with `cmp`: no hook alias (VM `p p p hooked`), oracle get / set fallback, VM `$get`-only, no field shadow (`4 4`), whole-property override (`1 2`), a two-parent clash inherited again, no trait identity (shared trait faults `no field`), a flat declaration count (read-over-stored `p p p hooked`), no slot marker (`9 9`), an own accessor tagged with its trait (`1` vs `7`); and with the hook table emptied (the pre-fix lookup) every DEC-584 clash case still passes, only the shared trait goes `no field`, so the pinned clash values ARE the pre-DEC-572 behaviour | - |
 | 5 | Example, README, KNOWN_ISSUES, register, audit row, SLICE-STATE, CHANGELOG | S | done | `Savings` prints `savings after -3: 0, empty: true` on three legs; DEC-572 built, DEC-582 PENDING; queue HOOK-FIELD-SHADOW | examples/guide/property-hooks.phg examples/README.md KNOWN_ISSUES.md CHANGELOG.md docs/plans/SLICE-STATE.md |

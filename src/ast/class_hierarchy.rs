@@ -1,5 +1,5 @@
 //! Class analyses — hierarchy: implements/supertypes/entry points/instanceof/MRO/parent
-//! resolution (method origins: `member_origins.rs`). Single-sourced across backends (Invariant discipline).
+//! resolution (method origins: `member_origins/`). Single-sourced across backends (Invariant discipline).
 
 use super::*;
 

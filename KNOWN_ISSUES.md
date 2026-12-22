@@ -181,7 +181,7 @@ recorded PENDING as DEC-572 (Invariant 15). **RULED (a) by the developer, 2026-1
 — queued as plan row 4e.
 
 **Fixed 2026-11-17** (plan `docs/archive/plans/2026-11-17-hook-inheritance.plan.md`). A hook is inherited like a method, per
-accessor: `ast::class_hook_origins` (`src/ast/member_origins.rs`) resolves each `(class, <name>$get|$set)` with the
+accessor: `ast::class_hook_origins` (`src/ast/member_origins/mod.rs`) resolves each `(class, <name>$get|$set)` with the
 method resolver's own machinery (override, multi-parent, diamond), the oracle's `hook_get` / `hook_set` fall back to it,
 and the compiler aliases the accessor to the declaring class's compiled hook exactly as it aliases an inherited method.
 All three rows above now match PHP (`hooked`, `L`, `50`), and so do a child that redeclares only `get` (it keeps the
@@ -4531,6 +4531,20 @@ rename A.m as z;` checks clean, then `c.m()` faults natively while PHP prints `A
 Silent on PHP: `open class Base { open public function m(): string { return "base"; } } class C extends Base { use A;
 rename A.m as x; }` prints `baseA` natively and `AA` on PHP, where the alias keeps `A::m` over `Base::m`.
 Open, P1 proposed.
+
+## RENAME-STATIC-ALIAS — a renamed static trait method loses `static` (found 2026-12-21)
+
+`trait A { static function s(): string { return "S"; } } class C { use A; rename A.s as ss; }`, then `C.ss()` is
+refused on every leg with `E-STATIC-CALL` ("`ss` is an instance method of `C`"), although `C.s()` is accepted without
+the rename and a PHP alias of a static method stays static. Open, P2 proposed (no output difference).
+
+## RENAME-OVERRIDDEN-PARENT — a rename of a parent method the class overrides makes no alias (found 2026-12-21)
+
+`open class P { open function m(): string { return "P"; } } class C extends P { rename P.m as x; function m():
+string { return "own"; } }`, then `c.x()` checks clean and faults on every leg (`no method` natively, `Call to
+undefined method` in PHP). Whether such a rename should alias the parent's body (a plain parent has no PHP alias form)
+or be refused at check time is open. Open, P2 proposed. The trait twin (`use A; rename A.m as x;` with an own `m`)
+was fixed 2026-12-21 and now aliases the trait's body on every leg.
 
 ## PRIVATE-FIELD-REDECLARED — a subclass's private field shares its parent's slot natively (found 2026-12-21)
 

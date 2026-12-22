@@ -13,6 +13,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   with several parents. A `rename` now takes its source from before any clause ran, so the alias exists on every
   leg. A rename onto a name a `use` clause already settled is still refused as a conflict, as PHP refuses it. A rename onto a name the class inherits now has its alias too, which collides with the inherited
   method: every leg refuses it with `E-MI-CONFLICT` (PHP lets the alias override; which is right is still open).
+- A `rename` of a trait method the class overrides itself (`use A; rename A.m as x;` beside its own `m`) made no
+  alias on `phg run` and `--tree-walker` while PHP ran it; the alias now runs the trait's body on every leg.
 
 ### Fixed — private and protected methods keep their visibility in PHP
 
@@ -1940,7 +1942,7 @@ A property hook is now inherited like a method, per accessor, on the tree-walker
 transpiled PHP. Before, `class Puppy extends Dog {}` read the stored field instead of `Dog`'s `get` hook, a hook-only
 property read through a `Puppy` faulted ``no field `label` on `Puppy` ``, and a write through an inherited `set` hook
 was silently dropped, including on a child that redeclares only `get`. `ast::class_hook_origins` (new,
-`src/ast/member_origins.rs`, split with `class_method_origins` out of `class_hierarchy.rs`) resolves each accessor with
+`src/ast/member_origins/mod.rs`, split with `class_method_origins` out of `class_hierarchy.rs`) resolves each accessor with
 the method resolver (override, multi-parent, diamond); the oracle falls back to it, and the compiler aliases the
 accessor to the declaring class's compiled hook (`src/compiler/origin_alias.rs`, moved out of `program.rs`).
 Regression: `tests/differential.rs::hooks_are_inherited_like_methods` (ten shapes, three legs). Example:
