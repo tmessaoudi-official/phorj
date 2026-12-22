@@ -25,6 +25,8 @@ with no park left (DEC-493), built defects-first (DEC-578), with staged stable r
    - P0/P1 = wrong output, a crash or hang, or a security exposure: these block. P2/P3 = no difference in a
      program's output or exit behaviour and no security exposure: queued, may run alongside features. The ruled
      pair: `DECIMAL-ORDER` blocks, `TRACE-FRAME-NAMES` does not.
+   - Every performance loss is P1 (DEC-832); a tie closes only when proven (within 5 %, and the machine code shows
+     the inner loop is minimal). Order inside the queue: DEC-830.
    - The ONE list is the defect queue in `docs/plans/SLICE-STATE.md`; every entry carries its grade and the
      reason for it.
    - A defect whose fix needs a ruling does not block: record the question (Invariant 15), raise it at the closing
@@ -70,6 +72,4 @@ with no park left (DEC-493), built defects-first (DEC-578), with staged stable r
 - Whether DEC-416 (a retired form is changed outright, no deprecation window) still holds after the first stable
   release; `SEMVER.md` promises a `W-DEPRECATED` grace release.
 - The grades of the defect queue: an entry's grade is a proposal until the developer ratifies it.
-- Whether a perf row is a feature row under rule 1: the definition does not name perf work, yet the ruling paused
-  one (readiness row 19). DEC-598 settles only the regressions an owed or gating leg confirms, not new perf work.
 - The budgets and ceilings of axes 7 and 12 (axis 14's is DEC-640).

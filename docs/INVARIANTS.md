@@ -39,9 +39,9 @@ central correctness contract.
     checked arithmetic, and malformed/adversarial images return `None`, never a panic or OOB read.
 
 ## T-2. The interpreter is the reference oracle
-When the VM and the interpreter disagree, the **interpreter is right by definition** — it is the
-older, simpler implementation and the semantics of record. New VM behaviour is validated *against*
-the interpreter, never the reverse.
+The ruling or the spec decides who is right (DEC-848, 2026-12-21). Where neither says, the **interpreter breaks the
+tie**: it is the older, simpler implementation, and new VM behaviour is validated *against* it, never the reverse. It
+was the wrong leg three times, so an agreement with it is not proof on its own.
 
 ## T-2b. Mechanical exhaustiveness covers `Expr` / `Stmt` / `Pattern`, not just `Op` (DEC-356)
 A new `Op` variant must extend three exhaustive, wildcard-free matches (Invariant 3 below / rule 3 in

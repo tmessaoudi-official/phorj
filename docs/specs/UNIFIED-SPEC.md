@@ -2644,7 +2644,7 @@ The builder guard left a hole. The public constructor `new Response(status, body
 before the first `:`). The builder guard stays, so its fault still names the `withHeader` call. The
 rejection above is therefore about choosing serialize-ONLY, and it still stands.
 
-What neither guard covers (panel 2026-10-08, recorded in KNOWN_ISSUES and PENDING as DEC-568):
+What neither guard covers (panel 2026-10-08, recorded in KNOWN_ISSUES and ruled 2026-12-21 as DEC-568 (a), not built yet):
 - a raw line that STARTS with a space or tab, which an obsolete-line-folding parser reads as a
   continuation of the previous header;
 - a raw line with no `:`;

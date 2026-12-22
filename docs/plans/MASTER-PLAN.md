@@ -58,13 +58,14 @@ imports for libraries; test-first with a mutation check; the toolchain in Docker
 entries that exist.
 
 This list is the only statement of order in the repository. A spec, the backlog and the queue say what and how,
-never when. Take the first row that is not done; a row marked *on the developer's word* is skipped until given.
+never when. **DEC-830 (2026-12-21) puts one thing before every row:** the P0 rows and the regressions the deep
+review of that day found (the top of SLICE-STATE). Then take the first row that is not done; a row marked *on the developer's word* is skipped until given.
 
 | # | Work | Kind | Where it is specified |
 |---|---|---|---|
 | 1 | Comment lines that still name an archived plan are re-pointed (17 lines, 14 files), under the full gate | code, no ruling | `docs/specs/build/cleanup-comments.md` |
 | 2 | Speed step 1 (DEC-755): the defect fast lane, no commit hashes in prose, the microbench leg off the push path, the short reading rule, CI brought up to the stated gate | hooks, CI, rules | spec owed (unification plan, Resume); the ruling is DEC-755 |
-| 3 | Rulings the developer gave on 2026-12-14 are built; the questions still open are PENDING rows in the register | per ruling | section 5 below |
+| 3 | Rulings the developer gave on 2026-12-14 and on 2026-12-21 (DEC-823 to DEC-852) are built, the port's first (DEC-762, 503, 758 to 761, 763); the questions still open are PENDING rows in the register | per ruling | section 5 below |
 | 4 | The defects and unbuilt rulings on the first application's path: a write to a captured local is refused (DEC-357, built 2026-12-21); `Json.parse` returns a Result (DEC-503); the G8 HTML-document rows; the serve, process, lock and closure rows the port leans on | code | `docs/specs/2026-07-26-capture-write-rejection.md` (to re-validate); the two live plans `docs/plans/2026-12-13-html-document.plan.md` and `docs/plans/2026-12-09-first-real-app-readiness.plan.md`; other specs owed |
 | 5 | Speed step 2: the integration-test binaries merged, the defect queue as data, one generated LSP conformance test | code | spec owed |
 | 6 | Check time, part 1: typed errors for native input (DEC-180); `override` (DEC-192); the hashed, insertion-ordered map kernel | code | specs owed |

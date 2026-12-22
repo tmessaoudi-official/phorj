@@ -443,12 +443,14 @@ Every program under [`examples/`](examples/README.md) runs byte-identically on b
 `examples/realworld/` holds four real programs (a ledger, a shop, an RPG, a small library);
 `examples/guide/` holds focused tours of each feature.
 
-> **Byte-identity caveats (disclosed):** two exceptions to `interpreter ≡ VM ≡ transpiled PHP`. (1) *Concurrency*
+> **Byte-identity caveats (disclosed):** three exceptions to `interpreter ≡ VM ≡ transpiled PHP`. (1) *Concurrency*
 > (`spawn`/`Channel`/`Task`) is permanently outside the PHP oracle — both backends still agree, the PHP leg is a
 > hard error (`E-CONCURRENCY-NO-PHP`). (2) *`Time.sleep` under a signal* (DEC-487/DEC-497): the wait itself
 > transpiles to `usleep`, and a **frozen** clock makes it a no-op on every leg, so every program the oracle
 > can express agrees byte-for-byte — but the native backends return early when the process is signalled and
 > the PHP leg cannot, because polling for SIGINT needs the `pcntl` ini extension the transpile rules forbid.
+> (3) *Resource limits* (DEC-842): memory, stack depth and PHP's own nesting limits differ, so a program that
+> reaches one may stop on one leg and run on another.
 > See [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) and [`docs/INVARIANTS.md`](docs/INVARIANTS.md).
 >
 > *(A third caveat listed here until 2026-09-04 — fault line numbers inside `"{…}"` interpolation reporting

@@ -245,16 +245,18 @@ Two consequences worth stating, because both were live proposals in the 2026-08-
    `--tree-walker` oracle) —
    identical stdout AND identical failure behaviour, for every program and every example.
    Enforced by `tests/differential.rs` (globs `examples/**/*.phg`, project-aware). Nothing is
-   "done" until the full correctness gate above has run green. TWO disclosed exceptions, both
-   under rule 14 and neither a silent degrade: **concurrency** (its PHP leg is excluded outright)
+   "done" until the full correctness gate above has run green. THREE disclosed exceptions, all
+   under rule 14 and none a silent degrade: **concurrency** (its PHP leg is excluded outright),
+   **resource limits** (memory, stack depth and PHP's own nesting limits differ per leg: DEC-842)
    and **`Time.sleep` under a signal** (DEC-487/DEC-497 — the wait transpiles and a frozen clock
    is a no-op on every leg, so everything the oracle can express agrees; only the native legs'
    early wake on SIGINT has no PHP counterpart, `pcntl` being a forbidden ini extension). Keep
    this count correct — README's caveat block and FEATURES carry the same list, and a stale
    "ONE" here teaches the next session that anything else it finds is a bug rather than a
    disclosure.
-2. **The interpreter is the reference oracle.** When backends disagree, the interpreter is right
-   by definition; validate the VM against it, never the reverse.
+2. **The ruling or the spec decides; the interpreter breaks ties** (DEC-848, 2026-12-21). When
+   backends disagree and neither a ruling nor the spec says who is right, the tree-walker is the
+   reference. It was the wrong leg three times, so read the ruling first.
 3. **Mechanical exhaustiveness — `Op` AND `Expr`/`Stmt`/`Pattern`** (widened 2026-07-30, DEC-356).
    A **new `Op` variant extends three exhaustive matches in the same commit:** `vm::exec_op`
    (`src/vm/exec.rs:12`), `BytecodeProgram::validate` (`src/chunk/validate.rs:21`),
@@ -334,7 +336,10 @@ Two consequences worth stating, because both were live proposals in the 2026-08-
     premise"* escape. Questions are delivered via **`AskUserQuestion`** (re-inverted 2026-08-18 —
     the container-era plain-text ban existed because the tool silently failed in the dead cloud
     container; on this machine it works and the global Stop hook requires it), then STOP and wait;
-    never assume an answer, never proceed on a default. The protocol is the global `/ask-human` skill
+    never assume an answer, never proceed on a default. **Small cases (DEC-831, 2026-12-21):** where the legs
+    disagree on a corner and no rule decides, a session refuses the program at check time (or faults the same way
+    on every leg), logs it `ASSUMED (review)` as a register row, and the developer may reverse it; syntax, the
+    meaning of ordinary code, defaults and security stay the developer's, asked in one weekly batch. The protocol is the global `/ask-human` skill
     plus this repo's additions in `.claude/skills/phg-ask-human/SKILL.md` (which carries this rule's autonomous-mode carve-out).
 
 16. **CROSS-LANGUAGE SCAN + BYTE-IDENTITY-IS-A-TOOL** (META-7, ratified 2026-07-16). Before

@@ -1790,7 +1790,7 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    now checks every line (`HeaderSafety.requireLine`) and ends the head with exactly one blank line;
    tests `dec363_the_public_constructor_cannot_bypass_the_guard`,
    `an_empty_header_list_serializes_one_head_terminator`. Still accepted, none of them needing CR/LF
-   and all outside DEC-363's ruled set (panel 2026-10-08; whether to widen it is PENDING as DEC-568):
+   and all outside DEC-363's ruled set (panel 2026-10-08; whether to widen it was ruled 2026-12-21, DEC-568 (a), not built yet):
    a raw line with no `:` at all; a raw line starting with a space or tab, which an obsolete
    line-folding parser joins to the previous header; and a handler-supplied `Content-Length` or
    `Transfer-Encoding` line, which `serialize()` emits after its own `Content-Length`, so a proxy
