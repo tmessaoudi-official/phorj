@@ -129,6 +129,12 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                 };
                 if let Some(s) = name_at {
                     let e = b[s..].iter().position(|&x| x == b'>').map_or(b.len(), |p| s + p);
+                    if b[s..e].first().is_some_and(u8::is_ascii_digit) {
+                        return Some(
+                            "a group name that starts with a digit (PCRE refuses it; start the name \
+                             with a letter or `_`)",
+                        );
+                    }
                     if names.contains(&&b[s..e]) {
                         return Some(
                             "a group name used twice (PCRE refuses a duplicate name; give each group \

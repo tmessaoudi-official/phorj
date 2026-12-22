@@ -16,7 +16,7 @@ import Core.Runtime.EntryKind;
 // line with no terminator still a line. The two APIs disagreeing on any file shape would be a bug in
 // one of them, and `tests/fs.rs` runs both over the same fixtures to keep it that way.
 //
-// The difference is WHERE THE LOOP RUNS. `lines` hands back an `Iterator<string>`, so every element
+// The difference is WHERE THE LOOP RUNS. `lines` hands back a `ThrowingIterator<string, FileSystemError>`, so every element
 // costs a `hasNext` plus a `next` at the phorj level — against PHP's C loop that is a MEASURED 4x loss,
 // structural rather than a tuning miss. `forEachLine` runs the whole loop inside the native (and inside
 // `fgets` on the PHP leg), so there are no per-element virtual calls and the file is opened ONCE for
@@ -27,7 +27,7 @@ import Core.Runtime.EntryKind;
 //   * `forEachLine` — the common case. Fastest, and reads O(one line) of memory.
 //   * `lines` — when you need any of the things a closure cannot do: `break` out early, `return` from
 //     the enclosing function, throw an error other than `FileSystemError`, or pass the sequence along
-//     as an `Iterator<string>` VALUE.
+//     as a `ThrowingIterator` VALUE.
 //
 // ACCUMULATION NEEDS A HOLDER, and it is the first thing everyone gets wrong. phorj closures capture
 // enclosing locals BY VALUE, so a `mutable int n` assigned inside the closure silently leaves the outer

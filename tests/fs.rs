@@ -265,7 +265,7 @@ import Core.FileSystemModule.FileSystemNotFoundError;
     let _ = std::fs::remove_dir_all(&root2);
 }
 
-/// DEC-347 — `FileSystem.lines` streams a file as an `Iterator<string>`, agreeing on all three legs.
+/// DEC-347 — `FileSystem.lines` streams a file as a `ThrowingIterator<string, FileSystemError>`, agreeing on all three legs.
 ///
 /// The cases are the ones that actually break line readers: a blank line (content, not a terminator), a
 /// final line with NO terminator, CRLF (must read like LF), an empty file (empty iteration, not an

@@ -71,6 +71,7 @@ function __phorj_regex_pcre_divergent($p) {
             $at = ($y === '<' && $z !== '' && $z !== '=' && $z !== '!') ? $i + 3 : (($y === 'P' && $z === '<') ? $i + 4 : -1);
             if ($at >= 0) {
                 $e = strpos($b, '>', $at); $name = substr($b, $at, ($e === false ? $n : $e) - $at);
+                if ($name !== '' && $name[0] >= '0' && $name[0] <= '9') { return 'a group name that starts with a digit (PCRE refuses it; start the name with a letter or `_`)'; }
                 if (isset($names[$name])) { return 'a group name used twice (PCRE refuses a duplicate name; give each group its own name)'; }
                 $names[$name] = true;
             }

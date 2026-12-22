@@ -1,8 +1,8 @@
 // Streaming query results with `Core.Database` (DEC-208 item H, DEC-257 reshape) — rows delivered ONE
 // AT A TIME through the `Core.IteratorModule` pull protocol, so streams are foreach-able:
 //
-//   * `stmt.stream()`            → `RowStream` — an `Iterator<Row>`: `for (Row r in …)` just works.
-//   * `stmt.streamInto<User>()`  → `DatabaseStream<User>` — an `Iterator<User>`, typed + LAZY: each row
+//   * `stmt.stream()`            → `RowStream` — a `ThrowingIterator<Row, DatabaseError>`: `for (Row r in …)` just works.
+//   * `stmt.streamInto<User>()`  → `DatabaseStream<User>` — a `ThrowingIterator<User, DatabaseError>`, typed + LAZY: each row
 //                                   is hydrated only when pulled, so an early exit skips the
 //                                   hydration (and the hydration errors!) of rows never pulled.
 //

@@ -1637,7 +1637,7 @@ fn raw_native_database_import_transpile_is_a_clean_ladder_error() {
 
 // ── DEC-208 item H: streaming (`stream()` / `streamInto<T>()`) ───────────────────────────────────────
 
-/// Untyped streaming (DEC-257 reshape): `stmt.stream()` → `RowStream`, an `Iterator<Row>` —
+/// Untyped streaming (DEC-257 reshape): `stmt.stream()` → `RowStream`, a `ThrowingIterator<Row, DatabaseError>` —
 /// foreach pulls row-at-a-time via the lowered hasNext/next while-pull.
 #[test]
 fn db_stream_delivers_rows_one_at_a_time() {
@@ -1655,7 +1655,7 @@ fn db_stream_delivers_rows_one_at_a_time() {
 }
 
 /// Typed lazy streaming with a turbofish (DEC-257 reshape): `stmt.streamInto<User>()` is an
-/// `Iterator<User>` — foreach hydrates one row per pull.
+/// `ThrowingIterator<User, DatabaseError>` — foreach hydrates one row per pull.
 #[test]
 fn db_stream_into_turbofish_hydrates_per_row() {
     let src = typed_program(

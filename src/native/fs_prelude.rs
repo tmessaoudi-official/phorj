@@ -120,7 +120,7 @@ class FileSystem {
   static function tempDir(): string throws FileSystemError {
     return match (NativeFileSystem.tempDir()) { FileSystemResult.Ok(v) => v, FileSystemResult.Err(e) => FileSystemError.fail(e)? };
   }
-  // DEC-347 — STREAMING line reads. `lines(path)` is an `Iterator<string>`, so it is foreach-able and
+  // DEC-347 — STREAMING line reads. `lines(path)` is a `ThrowingIterator<string, FileSystemError>`, so it is foreach-able and
   // reads O(chunk) memory rather than slurping the file: `readText` on an 88 MB file costs ~200 MB,
   // which is the gap this closes.
   //
@@ -138,13 +138,13 @@ class FileSystem {
   //
   // Same lines as `lines(path)`, same terminator rules, but the loop runs INSIDE the native (and
   // inside `fgets` on the PHP leg), so there are no per-line phorj virtual calls. `lines` is an
-  // `Iterator<string>`, which costs a `hasNext` plus a `next` per element against PHP's C loop — a
+  // `ThrowingIterator`, which costs a `hasNext` plus a `next` per element against PHP's C loop — a
   // MEASURED 4x loss that no tuning inside that design removes.
   //
   // What you give up for it: the body is a CLOSURE, so there is no `break`, no `return` from the
   // enclosing function, and the only error it may throw is `FileSystemError` (a native parameter type
   // is fixed in Rust; the same restriction `withLock` carries). Reach for `lines` when you need any of
-  // those, or when you need an `Iterator<string>` as a VALUE to pass along.
+  // those, or when you need a `ThrowingIterator` as a VALUE to pass along.
   static function forEachLine(string path, (string) => void throws FileSystemError fn): void throws FileSystemError {
     match (NativeFileSystem.forEachLine(path, fn)) { FileSystemResult.Ok(_) => FileSystem.ok(), FileSystemResult.Err(e) => FileSystemError.fail(e)? };
   }

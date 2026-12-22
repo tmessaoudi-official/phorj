@@ -38,9 +38,15 @@ impl Checker {
                          does not; a call through `{anc}` would not account for it"
                     ),
                     "E-OVERRIDE-SIG",
-                    Some(format!(
-                        "declare `throws {e}` on `{anc}`'s `{name}` too, or catch it inside this `{name}`"
-                    )),
+                    Some(if anc == "Iterator" {
+                        format!(
+                            "implement `ThrowingIterator<T, {e}>` instead of `Iterator<T>`, or catch it inside this `{name}`"
+                        )
+                    } else {
+                        format!(
+                            "declare `throws {e}` on `{anc}`'s `{name}` too, or catch it inside this `{name}`"
+                        )
+                    }),
                 );
                 break;
             }

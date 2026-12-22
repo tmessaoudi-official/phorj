@@ -217,3 +217,22 @@ function f(Src<int, BadError> s): int throws OtherError { return s.pull(); }
         "can throw `BadError`",
     );
 }
+
+#[test]
+fn a_throwing_iterator_implementation_is_pointed_at_throwing_iterator() {
+    let src = format!(
+        "{HEAD}import Core.IteratorModule; import Core.IteratorModule.Iterator;
+class It implements Iterator<int> {{
+  function hasNext(): bool {{ return false; }}
+  function next(): int throws BadError {{ throw new BadError(\"x\"); }}
+}}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"x\"); }}
+"
+    );
+    let err = cmd_check(&src).expect_err("must be refused");
+    assert!(err.contains("E-OVERRIDE-SIG"), "{err}");
+    assert!(
+        err.contains("ThrowingIterator<T, BadError>"),
+        "the hint names the interface to use: {err}"
+    );
+}

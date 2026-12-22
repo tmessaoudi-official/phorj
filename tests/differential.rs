@@ -10632,6 +10632,20 @@ fn a_duplicate_group_name_is_refused_on_every_leg() {
         // The PHP leg refuses it through the ported scan, not through PCRE's own compile error.
         php_leg_fails_with(&dynamic, "used twice", &format!("dynamic `{pat}`"));
     }
+    // A name that starts with a digit: the native engines accept it, PCRE refuses it.
+    for pat in [r"(?<1>x)y", r"(?P<0a>x)y"] {
+        let src = with_pkg(&regex_prog(&format!(
+            "var re = Regex.compileBacktracking(r\"{pat}\");\n    Output.printLine(\"{{Regex.matches(re, \\\"xy\\\")}}\");"
+        )));
+        let err = cmd_treewalk(&src).expect_err(&format!("literal `{pat}` must not check"));
+        assert!(err.contains("starts with a digit"), "`{pat}`: {err}");
+        let (a, b) = pat.split_at(pat.len() / 2);
+        let dynamic = regex_prog(&format!(
+            "string p = r\"{a}\" + r\"{b}\";\n    var re = Regex.compileBacktracking(p);\n    Output.printLine(\"{{Regex.matches(re, \\\"xy\\\")}}\");"
+        ));
+        agree_err_php(&dynamic);
+        php_leg_fails_with(&dynamic, "starts with a digit", &format!("dynamic `{pat}`"));
+    }
     // Distinct names, and look-behinds (`(?<=`, `(?<!`), are not named groups and stay accepted.
     for (pat, expected) in [
         (r"(?<a>x)|(?<b>y)", "true"),

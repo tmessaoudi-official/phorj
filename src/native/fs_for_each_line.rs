@@ -1,6 +1,6 @@
 //! `Core.FileSystemModule.forEachLine` — the native-driven line reader (DEC-422(a)).
 //!
-//! **Why it exists.** DEC-347's `FileSystem.lines(path)` is an `Iterator<string>`, which is the right
+//! **Why it exists.** DEC-347's `FileSystem.lines(path)` is a `ThrowingIterator<string, FileSystemError>`, which is the right
 //! shape for composition but a MEASURED 4x loss against PHP's `fgets` loop (21.0 ms vs 5.2 ms on 40k
 //! lines), recorded OWED under DEC-365's no-hidden-loss rule. The residual is structural rather than a
 //! tuning miss: an iterator pays two phorj-level virtual calls per element (`hasNext` then `next`)
@@ -19,7 +19,7 @@
 //!      the handle simply lives on the stack, and the offset bookkeeping disappears with it.
 //!
 //! **What it costs the caller.** `lines` composes — it is a value that flows into any function taking
-//! an `Iterator<string>`, and its loop body can `break`, `return`, or throw whatever the enclosing
+//! a `ThrowingIterator`, and its loop body can `break`, `return`, or throw whatever the enclosing
 //! function declares. `forEachLine` does none of that: the body is a closure, so there is no `break`
 //! and no `return` from the caller, and the closure may throw only `FileSystemError` (the same
 //! restriction `withLock` carries, and for the same reason — a native's parameter type is fixed in

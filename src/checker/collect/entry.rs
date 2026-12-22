@@ -158,11 +158,14 @@ impl Checker {
                 Item::Function(f) => self.collect_function(f),
                 Item::Enum(e) => self.collect_enum(e),
                 Item::Class(c) => {
-                    self.reject_dup_ctors(c);
+                    self.reject_dup_ctors("class", &c.name, &c.members);
                     self.collect_class(c);
                 }
                 Item::Interface(i) => self.collect_interface(i),
-                Item::Trait(t) => self.collect_trait(t),
+                Item::Trait(t) => {
+                    self.reject_dup_ctors("trait", &t.name, &t.members);
+                    self.collect_trait(t);
+                }
                 Item::Import { .. } => {} // import map already built above; nothing per-item to hoist
                 Item::TypeAlias { name, ty, span } => {
                     if is_builtin_type_name(name) {

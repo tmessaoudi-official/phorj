@@ -1,6 +1,6 @@
 //! `Core.FileSystemModule` STREAMING line reads — the native half of DEC-347.
 //!
-//! The ruling: `FileSystem.lines(path): Iterator<string>` over an **offset-chunk native, NO file
+//! The ruling: `FileSystem.lines(path): ThrowingIterator<string, FileSystemError>` (DEC-774) over an **offset-chunk native, NO file
 //! handle**. A `FileHandle` type was rejected (blocked by C4 — no transpiling precedent for an opaque
 //! handle, and `emit_type` would emit an unsatisfiable PHP class hint), so the iterator's entire state
 //! is a byte OFFSET the prelude carries in an `int`. Zero new `Value`, zero new type, zero new

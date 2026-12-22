@@ -54,3 +54,16 @@ fn one_constructor_still_checks() {
     )
     .expect("one constructor is fine");
 }
+
+#[test]
+fn a_second_constructor_in_a_trait_is_refused() {
+    let err = check(
+        "trait T { mutable int q = 3; constructor() { this.q = 1; } constructor(int y) { this.q = y; } }
+class C { use T; }
+#[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(4); Output.printLine(\"{c.q}\"); }
+",
+    )
+    .expect_err("two constructors in a trait must be refused");
+    assert!(err.contains("E-DUP-CTOR"), "{err}");
+    assert!(err.contains("trait `T`"), "{err}");
+}

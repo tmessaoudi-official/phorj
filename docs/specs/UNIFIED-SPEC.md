@@ -60,7 +60,9 @@
 >   DEC-249 method default params · DEC-245 intersection overload-set resolution · DEC-250
 >   `Optional<enum>` variant match · DEC-257 Iterator interface — **slices 1–2 SHIPPED 2026-07-16**
 >   (generic interfaces `interface I<T>`/`implements I<int>`; injected `Core.IteratorModule<T>` with the
->   dev-ruled `hasNext(): bool`/`next(): T` shape — nullable elements sound; foreach lowers to a
+>   dev-ruled `hasNext(): bool`/`next(): T` shape — nullable elements sound; since DEC-774 interface methods may declare
+>   `throws`, enforced at calls through the interface, and a source whose reads can fail implements
+>   `ThrowingIterator<T, E>` (`hasNext`/`next` declare `throws E`; `Iterator` throws nothing; `FileSystem.lines` is one); foreach lowers to a
 >   while-pull pre-backend; throwing iterators legal under try-or-declares; exhausted `next()` =
 >   fault contract; PHP leg emits `Iterator_`, RoundingMode-mangle precedent; slice 3 = Db stream
 >   reshape) · DEC-244 extension methods (✅ RESOLVED 2026-07-16: UFCS ratified AS the story, no new syntax) ·
@@ -1454,7 +1456,8 @@ Interface conformance compared parameters and the return type but **not** `throw
 could declare `function close(): void throws IoError`. Since DEC-774 (2026-12-21) an interface method
 may declare `throws`, a call through the interface must handle it, and an implementation that throws
 more than its interface is refused (`E-OVERRIDE-SIG`), so `Closable.close` (which declares none) can no
-longer be widened; `E-USING-CLOSE-THROWS` stays as the check for the synthesized call. That call is synthesized into a `finally`,
+longer be widened; `E-USING-CLOSE-THROWS` stays as the check for the synthesized call, which a legal
+program now reaches only through a user interface whose `close` declares `throws`. That call is synthesized into a `finally`,
 so without a check a *checked* fault would escape a function that neither catches nor declares it.
 `E-USING-CLOSE-THROWS` applies the rule DEC-257 already ruled for a throwing iterator's `foreach`:
 caught by an enclosing `try`, or declared by the enclosing function.
@@ -2150,7 +2153,8 @@ per-slice realization notes — the authoritative slice-level record).
   (contextual OR turbofish, strict by-field-NAME; flat-or-nested chosen by T's shape — dotted
   `"order.total"` aliases, EAGER-only, zero N+1; lazy relations REJECTED as ORM territory) +
   `queryScalar<T>()` + `queryMap<K,V>()`; lazy `stream()`/`streamInto<T>()` (`RowStream`/`DatabaseStream<T>` —
-  since DEC-257 both implement `Core.IteratorModule` (`hasNext()/next()`, foreach-able; exhausted `next()`
+  since DEC-807 they implement `ThrowingIterator<Row, DatabaseError>` / `ThrowingIterator<T, DatabaseError>`
+  (`hasNext()/next()` declare `throws DatabaseError`, foreach-able, the loop catching or declaring it; exhausted `next()`
   faults); hydrate-on-pull, hydration only in `next()`; drivers currently materialize at `stream()` —
   disclosed, surface-stable); column
   naming strategy = the DEC-258 COMBINED model: `naming` is a real promoted field
