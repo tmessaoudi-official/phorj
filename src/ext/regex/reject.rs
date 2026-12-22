@@ -96,6 +96,11 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                          group's pattern again, or `\\1`/`\\k<name>` for what it matched)",
                     )
                 }
+                b'k' if in_class => {
+                    return Some(
+                        "a `\\k` in a class (the letter to one PCRE2 release, refused by another; write `k`)",
+                    )
+                }
                 b'k' if !in_class
                     && matches!(b.get(i + 2), Some(b'<' | b'\''))
                     && matches!(b.get(i + 3), Some(b'0'..=b'9' | b'-' | b'+')) =>

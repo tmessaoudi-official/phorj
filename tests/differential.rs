@@ -11068,6 +11068,8 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
         r"^(a)?(?(1)b|c|d)$",
         r"^(a)?(?(1)(x|y)|[|]|d)$",
         r"^(a)\k'-1'b$",
+        // The letter to PCRE2 10.49, a compile error to 10.44.
+        r"^(a)[\k<1>]b$",
         r"(a|b)\g'1'",
         r"[a\g]",
     ];
@@ -11126,15 +11128,6 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
         let said = String::from_utf8_lossy(&said).into_owned();
         assert!(said.contains("more than two branches"), "{said}");
     }
-    // In a class a `\k` is the letter to both, though not to the linear engine.
-    agree_out_php(
-        &regex_prog(
-            r#"var re = Regex.compileBacktracking(r"(a)\1[\k<1>]");
-    Output.printLine("{Regex.matches(re, "aak")} {Regex.matches(re, "aag")}");"#,
-        ),
-        "true false\n",
-        "a `\\k` in a class",
-    );
     // Other braces with no digit are literal text under every PCRE2 and on the backtracking engine, so
     // they stay accepted there. Anchored: an unanchored `x{,}y` once matched the lone `y` and hid that
     // the engine read a quantifier.

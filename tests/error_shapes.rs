@@ -48,8 +48,9 @@ fn codes(types: &str) -> Vec<String> {
         .filter_map(|l| {
             Some(
                 l.trim()
-                    .strip_prefix("[E-")?
-                    .trim_end_matches(']')
+                    .strip_prefix('[')?
+                    .strip_suffix(']')
+                    .filter(|c| c.starts_with("E-"))?
                     .to_string(),
             )
         })
@@ -103,9 +104,9 @@ fn a_field_that_does_not_fit_exception_is_refused() {
         "public string? file;",
     ] {
         let own = format!("class AError implements Error {{ {member} }}");
-        assert_eq!(codes(&own), ["ERROR-FIELD"], "{own}");
+        assert_eq!(codes(&own), ["E-ERROR-FIELD"], "{own}");
         let through = format!("trait T {{ {member} }} class AError implements Error {{ use T; }}");
-        assert_eq!(codes(&through), ["ERROR-FIELD"], "{through}");
+        assert_eq!(codes(&through), ["E-ERROR-FIELD"], "{through}");
         let plain = format!("class A {{ {member} }}");
         assert!(codes(&plain).is_empty(), "{plain}: {:?}", codes(&plain));
     }
@@ -126,7 +127,7 @@ fn an_error_class_has_error_classes_as_parents() {
         "interface App extends Error {} class AError extends Base implements App {}",
         "open class MError implements Error {} class AError extends MError, Base {}",
     ] {
-        assert_eq!(codes(&format!("{plain}{t}")), ["ERROR-PARENT"], "{t}");
+        assert_eq!(codes(&format!("{plain}{t}")), ["E-ERROR-PARENT"], "{t}");
     }
     let fits = "interface App extends Error {} open class MError implements App {}
                 class AError extends MError {} class BError extends MError implements Error {}";
@@ -144,15 +145,15 @@ fn a_constructor_sets_the_error_fields_it_inherits() {
     ] {
         let got = codes(&format!("{base}{t}"));
         assert!(
-            !got.is_empty() && got.iter().all(|c| c == "FIELD-UNINITIALIZED"),
+            !got.is_empty() && got.iter().all(|c| c == "E-FIELD-UNINITIALIZED"),
             "{t}: {got:?}"
         );
     }
     // A trait's field, whose class has no constructor that sets it.
     let t = "trait T { public mutable string message; } class AError implements Error { use T; constructor() {} }";
-    assert_eq!(codes(t), ["FIELD-UNINITIALIZED"]);
+    assert_eq!(codes(t), ["E-FIELD-UNINITIALIZED"]);
     let t = "trait T { public mutable string message; } class AError implements Error { use T; }";
-    assert_eq!(codes(t), ["FIELD-UNINITIALIZED"]);
+    assert_eq!(codes(t), ["E-FIELD-UNINITIALIZED"]);
     prints(
         "open class BaseError implements Error { constructor(public mutable string message, public mutable int code) {} }
          class CError extends BaseError { constructor(string m) { parent.constructor(m, 4); } }
@@ -191,7 +192,7 @@ fn with_copies_an_error_object() {
 
 #[test]
 fn a_method_name_differs_by_more_than_case_over_the_whole_class() {
-    let clash = ["CASE-ONLY-NAME-CLASH"];
+    let clash = ["E-CASE-ONLY-NAME-CLASH"];
     for t in [
         "open class P { open function get(): int { return 1; } } class Q extends P { function gEt(): int { return 2; } }",
         "open class P { static function get(): int { return 1; } } open class M extends P {} class Q extends M { function gEt(): int { return 2; } }",
@@ -209,7 +210,7 @@ fn a_method_name_differs_by_more_than_case_over_the_whole_class() {
     }
     assert_eq!(
         codes("class AError implements Error { function getmessage(): string { return \"\"; } }"),
-        ["FINAL-PARENT-METHOD"]
+        ["E-FINAL-PARENT-METHOD"]
     );
     // A parent's private method, its own or its trait's, is not the subclass's.
     prints(

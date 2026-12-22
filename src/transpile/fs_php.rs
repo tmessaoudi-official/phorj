@@ -200,6 +200,9 @@ function __phorj_fs_size($p) {
 // `mkdir`: null when it is made, else why not, as the native legs name it. PHP gives the system's own
 // words, and only to the error handler: the one of the application would take them.
 function __phorj_fs_mkdir($d, $mode = 0777) {
+    // A thread-safe PHP follows a dead link itself and would make what it names.
+    if (PHP_ZTS && is_link($d) && !file_exists($d)) { return 'AlreadyExists'; }
+    if (PHP_ZTS && __phorj_fs_loops(dirname($d))) { return 'FileSystemIoError'; }
     $why = '';
     set_error_handler(function ($level, $text) use (&$why) { $why = $text; return true; });
     try { $made = mkdir($d, $mode); } finally { restore_error_handler(); }
@@ -208,6 +211,39 @@ function __phorj_fs_mkdir($d, $mode = 0777) {
         'Not a directory' => 'NotADirectory', 'Permission denied' => 'PermissionDenied',
         'Operation not permitted' => 'PermissionDenied', 'No space left on device' => 'NoSpace',
     ][substr($why, 9)] ?? 'FileSystemIoError';
+}
+// Whether the link `$l` leads back to itself, as the system decides: after 40 links.
+function __phorj_fs_loops($l) {
+    for ($n = 0; $n <= 40; $n++) {
+        if (!is_link($l)) { return false; }
+        $to = readlink($l);
+        $l = str_starts_with($to, '/') ? $to : dirname($l) . '/' . $to;
+    }
+    return true;
+}
+// A thread-safe PHP drops `a/..` from a path before the system sees it, so `a` would not be made. There
+// each `..` goes once the folder before it is there. The path left, whether a folder was made, and why
+// one could not be.
+function __phorj_fs_undot($p, $make) {
+    $made = false;
+    while (PHP_ZTS && DIRECTORY_SEPARATOR === '/' && preg_match('~(?:\A|/)\.\.(?=/|\z)~', $p, $m, PREG_OFFSET_CAPTURE)) {
+        [$dots, $at] = $m[0];
+        $a = $at > 0 ? substr($p, 0, $at) : ($dots === '..' ? '.' : '/');
+        if (!is_dir($a)) {
+            $r = $make($a);
+            if (!$r[0]) {
+                preg_match('/<<(\w+)>>/', $r[1], $k);
+                if ($made && $k[1] === 'NotADirectory') { $k[1] = 'AlreadyExists'; }
+                elseif (!$made && $k[1] === 'AlreadyExists' && file_exists($a)) { $k[1] = 'NotADirectory'; }
+                return [$p, $made, $k[1]];
+            }
+            $made = true;
+        }
+        $real = realpath($a);
+        if ($real === false) { break; }
+        $p = dirname($real) . substr($p, $at + strlen($dots));
+    }
+    return [$p, $made, null];
 }
 // `a//b/./` is `a/b`.
 function __phorj_fs_whole($p) {
@@ -219,14 +255,16 @@ function __phorj_fs_create_dir($p) {
     if (strlen($p) >= PHP_MAXPATHLEN) { return __phorj_fs_err('FileSystemIoError', 'createDir', $p); }
     if ($p === '') { return [false, '<<FileSystemIoError>>Core.FileSystemModule.createDir: ``: the path is empty']; }
     clearstatcache();
+    [$q, $made, $why] = __phorj_fs_undot($p, __phorj_fs_create_dir(...));
+    if ($why) { return __phorj_fs_err($why, 'createDir', $p); }
     // Up to the first folder that is there or can be made, as `create_dir_all` does. One at a time:
     // `mkdir`'s own recursion drops `a/..` instead of making `a`.
     $missing = [];
-    for ($d = __phorj_fs_whole($p); $why = __phorj_fs_mkdir($d); $d = $up) {
+    for ($d = __phorj_fs_whole($q); $why = __phorj_fs_mkdir($d); $d = $up) {
         if (is_dir($d)) { break; }
         // What is there decides, not the words: they follow the locale.
         $up = dirname($d);
-        if (file_exists($d)) { $why = $missing === [] ? 'AlreadyExists' : 'NotADirectory'; }
+        if (file_exists($d)) { $why = $missing === [] || $made ? 'AlreadyExists' : 'NotADirectory'; }
         elseif (!is_link($d) && !is_dir($up) && $up !== $d && ($why === 'NotFound' || !is_link($up))) {
             array_unshift($missing, $d);
             continue;

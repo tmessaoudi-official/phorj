@@ -101,7 +101,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `Hash.hkdf` refuses an empty key on every leg, as PHP does.
 - A call that fixes `T` to a wider type takes a fresh `new Result.Success(x)` of a narrower one again.
 - `FileSystem.createDir("")` is refused (DEC-876), and in the generated PHP `createDir("a/../b")` makes `a` too, as the
-  other legs do. `createDir(path, mode: …)` never takes a wider folder that another process made meanwhile for its own.
+  other legs do, on a thread-safe PHP as well. `createDir(path, mode: …)` never takes a wider folder that another process made meanwhile for its own.
 - A fetched package may not name a git address of the form `helper::address`. Defects CREATE-DIR-MODE-RACE,
   PM-GIT-HELPER-ADDRESS, ALIAS-ERRORS-REPEATED and REGEX-PARTS-MEMORY closed.
 - The compiled patterns a program keeps share 1 GB for each thread (each worker of `phg serve`). A pattern that needs more
@@ -243,7 +243,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   ended the process.
 - `Regex.compileBacktracking` refuses a condition that is not a group's number or bracketed name: `(?(name)a|b)` was
   text to match in `phg run` and a test of the group in PHP, so the two could answer differently with no error. Write
-  `(?(<name>)a|b)`. A numbered `\k<1>` is refused too; write `\1`. Defect REGEX-CONDITION-NOT-A-GROUP closed.
+  `(?(<name>)a|b)`. A numbered `\k<1>` is refused too; write `\1`. So is `\k` in a class, which PCRE2 releases read
+  differently; write `k`. Defect REGEX-CONDITION-NOT-A-GROUP closed.
 
 ### Changed — private members and overloads
 

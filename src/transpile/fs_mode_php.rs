@@ -19,17 +19,19 @@ function __phorj_fs_create_dir_mode($p, $mode) {
     if (strlen($p) >= PHP_MAXPATHLEN) { return __phorj_fs_err('FileSystemIoError', 'createDir', $p); }
     if ($p === '') { return [false, '<<FileSystemIoError>>Core.FileSystemModule.createDir: ``: the path is empty']; }
     clearstatcache();
+    [$q, $made, $why] = __phorj_fs_undot($p, fn($a) => __phorj_fs_create_dir_mode($a, $mode));
+    if ($why) { return __phorj_fs_err($why, 'createDir', $p); }
     $unix = DIRECTORY_SEPARATOR === '/';
     $missing = [];
-    for ($d = __phorj_fs_whole($p); !is_dir($d); $d = dirname($d)) {
-        if (file_exists($d)) { return __phorj_fs_err($missing === [] ? 'AlreadyExists' : 'NotADirectory', 'createDir', $p); }
+    for ($d = __phorj_fs_whole($q); !is_dir($d); $d = dirname($d)) {
+        if (file_exists($d)) { return __phorj_fs_err($missing === [] || $made ? 'AlreadyExists' : 'NotADirectory', 'createDir', $p); }
         array_unshift($missing, $d);
         // The root may be hidden (`open_basedir`) or a drive that is not there.
         if (dirname($d) === $d) { break; }
     }
     if ($missing === []) {
         clearstatcache();
-        $has = fileperms($p) & 07777;
+        $has = fileperms($q) & 07777;
         if ($unix && ($has & 0777 & ~$mode) !== 0) { return __phorj_fs_err('AlreadyExists', 'createDir', $p); }
         return [true, null];
     }
@@ -42,7 +44,7 @@ function __phorj_fs_create_dir_mode($p, $mode) {
         }
         if (is_dir($d)) {
             clearstatcache();
-            if ($d !== $last || !$unix || (fileperms($p) & 0777 & ~$mode) === 0) { continue; }
+            if ($d !== $last || !$unix || (fileperms($q) & 0777 & ~$mode) === 0) { continue; }
             return __phorj_fs_err('AlreadyExists', 'createDir', $p);
         }
         return __phorj_fs_err($why, 'createDir', $p);

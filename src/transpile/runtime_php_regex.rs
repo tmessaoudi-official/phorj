@@ -50,6 +50,7 @@ function __phorj_regex_pcre_divergent($p) {
             if (!$inClass && ($x === '<' || $x === '>')) { return 'the `\\<`/`\\>` word boundaries (literal `<`/`>` under PCRE)'; }
             if (!$inClass && $x === 'b' && $i + 2 < $n && $b[$i + 2] === '{') { return 'a `\\b{…}` boundary assertion (crate-only)'; }
             if ($x === 'g') { return 'a `\\g` group call or back-reference (the engines read it differently; write the group\'s pattern again, or `\\1`/`\\k<name>` for what it matched)'; }
+            if ($inClass && $x === 'k') { return 'a `\\k` in a class (the letter to one PCRE2 release, refused by another; write `k`)'; }
             if (!$inClass && $x === 'k' && preg_match('/\A[<\'][0-9+-]/', substr($b, $i + 2, 2)) === 1) { return 'a numbered `\\k<1>` back-reference (`\\k` takes a name under PCRE; write `\\1`)'; }
             if (strpos('xopPk', $x) !== false && $i + 2 < $n && $b[$i + 2] === '{') {
                 $close = strpos($b, '}', $i + 2);

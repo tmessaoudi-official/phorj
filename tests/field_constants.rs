@@ -18,14 +18,16 @@ fn prints(program: &str, want: &str) -> String {
         return code;
     }
     let php = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".into());
-    let args = [
-        "-n",
-        "-d",
-        "extension=bcmath",
-        "-d",
-        "display_errors=1",
-        "-r",
-    ];
+    // The toolchain image's `php -n` has bcmath already, and says so when it is loaded twice.
+    let has = Command::new(&php)
+        .args(["-n", "-r", "exit(extension_loaded('bcmath') ? 0 : 1);"])
+        .status()
+        .is_ok_and(|s| s.success());
+    let mut args = vec!["-n", "-d", "display_errors=1"];
+    if !has {
+        args.extend(["-d", "extension=bcmath"]);
+    }
+    args.push("-r");
     let body = code.trim_start_matches("<?php").to_string();
     match Command::new(&php).args(args).arg(&body).output() {
         Ok(o) => assert_eq!(
