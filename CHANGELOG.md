@@ -6,6 +6,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `String.format` pads `%-0…` directives as PHP does
+
+- With both `-` and `0`, `String.format` padded with spaces on the native legs and with `0`s in the transpiled PHP;
+  it now pads with `0`s on the right on every leg (spaces for `%d`, as PHP). Defect FORMAT-LEFT-JUSTIFY-ZERO closed.
+
 ### Fixed — `String.decrement` refuses a leading zero, as PHP does
 
 - `String.decrement("01")` returned `"0"` natively and faulted in the transpiled PHP; it now faults on every leg.

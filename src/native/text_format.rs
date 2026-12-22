@@ -124,7 +124,7 @@ pub(crate) fn parse_format_directive(
 }
 
 /// Pad a rendered numeric/string body to `width` per the flags — matching PHP `sprintf`: left-justify
-/// (`-`) beats zero-pad; zero-pad puts the pad *after* the sign (`%05d` of -42 → `-0042`); otherwise
+/// (`-`) puts the pad on the right, as `0`s when `0` is also given (spaces for `%d`); zero-pad puts the pad *after* the sign (`%05d` of -42 → `-0042`); otherwise
 /// space-pad on the left. `sign` is the already-computed sign prefix (`""`/`"-"`/`"+"`); for `%s` it is
 /// empty. Widths are byte-based (PHP semantics); the pad chars are single-byte, so this stays
 /// byte-identical for multi-byte bodies too.
@@ -135,7 +135,9 @@ fn pad_format(sign: &str, body: &str, d: &FormatDirective) -> String {
     }
     let fill = d.width - cur;
     if d.minus {
-        format!("{sign}{body}{}", " ".repeat(fill))
+        // PHP pads a left-justified `0`-flagged directive on the right with `0`, except `%d`.
+        let pad = if d.zero && d.conv != 'd' { "0" } else { " " };
+        format!("{sign}{body}{}", pad.repeat(fill))
     } else if d.zero {
         format!("{sign}{}{body}", "0".repeat(fill))
     } else {

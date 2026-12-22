@@ -6383,6 +6383,30 @@ function main(): void {
     );
 }
 
+/// FORMAT-LEFT-JUSTIFY-ZERO: `String.format` follows PHP `sprintf` when `-` and `0` are both given:
+/// PHP left-justifies and pads on the RIGHT with `0` for every conversion but `%d`, which pads with
+/// spaces. The native legs always padded with spaces (`%-07.2f` of 3.14159: `3.14   ` against
+/// PHP's `3.14000`). Expected text captured from PHP 8.6 and 8.5, which agree.
+#[test]
+fn format_left_justify_with_zero_pads_as_php_does() {
+    agree_out_php(
+        r#"import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine(String.format("[%-08d][%-08d][%-0+8d][%-08x][%-08X][%-08o][%-08b]", [42, -42, 42, 42, 42, 42, 5]));
+    Output.printLine(String.format("[%-012.2f][%-012.2f][%-014e][%-012g][%-012G][%-08s][%-07.2f]", [3.5, -3.5, 3.5, 3.5, -3.5, "ab", 3.14159]));
+    Output.printLine(String.format("[%08d][%-8d][%-8s][%08.2f]", [-42, 42, "ab", -3.5]));
+}
+"#,
+        "[42      ][-42     ][+42     ][2a000000][2A000000][52000000][10100000]\n[3.5000000000][-3.500000000][3.500000e+0000][3.5000000000][-3.500000000][ab000000][3.14000]\n[-0000042][42      ][ab      ][-0003.50]\n",
+        "format_left_justify_with_zero_pads_as_php_does",
+    );
+}
+
 /// R9-CJ-1 PARSEINT-INT-MIN: the PHP helper checked for a clamped `(int)` by negating the cast
 /// value and comparing it to the input's digits, and `-PHP_INT_MIN` overflows to a float, so the
 /// most negative `int` (with or without leading zeros) parsed as null on the PHP leg only. One past
