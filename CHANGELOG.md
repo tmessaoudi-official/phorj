@@ -6,6 +6,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `String.format` refuses a width or precision above 2147483647
+
+- A huge width wrapped around silently on the native legs (`%18446744073709551618d` padded to 2); a width or precision
+  above PHP's limit is now refused on every leg, at check time for a literal spec. Defect FORMAT-WIDTH-WRAP closed.
+
 ### Fixed — `String.format` pads `%-0…` directives as PHP does
 
 - With both `-` and `0`, `String.format` padded with spaces on the native legs and with `0`s in the transpiled PHP;

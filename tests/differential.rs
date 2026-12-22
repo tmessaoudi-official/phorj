@@ -6407,6 +6407,33 @@ function main(): void {
     );
 }
 
+/// FORMAT-WIDTH-WRAP: a width or precision too large for PHP's `sprintf` (above 2147483647) is a
+/// fault on every leg. The native parser multiplied without a check, so a huge width wrapped
+/// silently (`%18446744073709551618d` padded to 2) where PHP throws a ValueError.
+#[test]
+fn format_refuses_a_width_too_large_on_every_leg() {
+    for spec in [
+        "%18446744073709551618d",
+        "%2147483648d",
+        "%.18446744073709551618f",
+    ] {
+        agree_err_php(&format!(
+            r#"import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {{
+    Output.printLine("before");
+    string spec = "[" + "{spec}" + "]";
+    Output.printLine(String.format(spec, [1]));
+}}
+"#
+        ));
+    }
+}
+
 /// R9-CJ-1 PARSEINT-INT-MIN: the PHP helper checked for a clamped `(int)` by negating the cast
 /// value and comparing it to the input's digits, and `-PHP_INT_MIN` overflows to a float, so the
 /// most negative `int` (with or without leading zeros) parsed as null on the PHP leg only. One past

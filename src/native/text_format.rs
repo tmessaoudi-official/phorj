@@ -20,6 +20,17 @@ pub(crate) struct FormatDirective {
     pub conv: char,
 }
 
+/// PHP's `sprintf` limit on a width or a precision: anything above it is a ValueError there.
+const FORMAT_NUMBER_MAX: usize = 2_147_483_647;
+
+/// Append one digit to a width or precision, refusing a value above PHP's limit instead of wrapping.
+fn bounded_digit(acc: usize, d: u32, what: &str) -> Result<usize, String> {
+    acc.checked_mul(10)
+        .and_then(|v| v.checked_add(d as usize))
+        .filter(|v| *v <= FORMAT_NUMBER_MAX)
+        .ok_or_else(|| format!("String.format: {what} must be between 0 and {FORMAT_NUMBER_MAX}"))
+}
+
 /// Parse a `%…` directive body (the caller has consumed the `%`, and `%%` is handled separately). The
 /// iterator is advanced past `[flags][width][.precision]conv`. Returns the directive, or an error
 /// string for a dangling `%` or an unsupported shape (precision on `%s`/`%d`, an unknown conversion) —
@@ -73,7 +84,7 @@ pub(crate) fn parse_format_directive(
     let mut width = 0usize;
     while let Some(&c) = chars.peek() {
         if let Some(d) = c.to_digit(10) {
-            width = width * 10 + d as usize;
+            width = bounded_digit(width, d, "width")?;
             chars.next();
         } else {
             break;
@@ -85,7 +96,7 @@ pub(crate) fn parse_format_directive(
         let mut p = 0usize;
         while let Some(&c) = chars.peek() {
             if let Some(d) = c.to_digit(10) {
-                p = p * 10 + d as usize;
+                p = bounded_digit(p, d, "precision")?;
                 chars.next();
             } else {
                 break;
