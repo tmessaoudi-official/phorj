@@ -123,6 +123,15 @@ fn copy_link(from: &Path, to: &Path) -> Result<(), String> {
     } else {
         std::os::windows::fs::symlink_file(&target, to)
     };
+    // A target with no symbolic links (wasm32, the playground) never fetches packages; refuse loudly.
+    #[cfg(not(any(unix, windows)))]
+    let made: std::io::Result<()> = Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        format!(
+            "symbolic links are not supported here ({})",
+            target.display()
+        ),
+    ));
     made.map_err(|e| format!("link {}: {e}", to.display()))
 }
 
