@@ -8,9 +8,14 @@ function bench(int $iters): int {
         "url" => "https://ex.am/ple?q=1",
         "n" => 42,
     ];
+    // Count encodings equal to the same written-out text as jsonopts.phg (a length sum mixed bytes and codepoints).
+    $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+    $expected = '{"path":"/srv/café/données","tags":["naïve","Straße","日本語"],"url":"https://ex.am/ple?q=1","n":42}';
     $acc = 0;
     for ($i = 0; $i < $iters; $i++) {
-        $acc = $acc + strlen(json_encode($doc, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        if (json_encode($doc, $flags) === $expected) {
+            $acc = $acc + 1;
+        }
     }
     return $acc;
 }

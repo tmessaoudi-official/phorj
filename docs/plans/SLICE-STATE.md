@@ -10,7 +10,8 @@
   (DEFECTS-CLOSED, rows dated 2026-12-20); a three-lens panel converged clean through `e7798f22` (round 5 clean on
   code; its docs findings fixed in `1f63c204`), and that range is on `master`. The cloud session closed
   TEXT-HELPERS-SPLIT-WHOLE-TEXT and NUMBER-FORMAT-DIGITS-ARRAY; the class sweep met the security rows
-  ALLOC-ABORT-KILLS-PROCESS and NUMBERFORMAT-HUGE-DECIMALS-ABORT, whose fix shape is PENDING as DEC-778. Next: the P1 queue in order
+  ALLOC-ABORT-KILLS-PROCESS and NUMBERFORMAT-HUGE-DECIMALS-ABORT, whose fix shape is PENDING as DEC-778. It also fixed the `jsonopts` bench pair, whose output-identity break the
+  cloud pre-push found (JSONOPTS-BENCH-COUNTS-UNLIKE-UNITS, DEFECTS-CLOSED). Next: the P1 queue in order
   (AMBIGUOUS-OVERLOAD-NOT-AT-CHECK waits on DEC-705; the P0 waits on its ruling). The 13 DEC-777 performance-loss rows
   are filed (`PERF-LOSS-*`, P2 table; closing one needs a PC measurement). `src/transpile/stmt.rs` is at 499 lines,
   so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade and DEC-778.

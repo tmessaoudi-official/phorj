@@ -22,10 +22,16 @@ function bench(int iters): int {
         ]
     );
     JsonOptions plain = new JsonOptions(escapeUnicode: false, escapeSlashes: false);
+    // Both sides count encodings equal to the same written-out text: one byte compare per iteration on each side,
+    // and a wrong encoding on either side changes the checksum. (`String.length` counts codepoints and PHP's
+    // `strlen` counts bytes, so the length sum this replaced disagreed on non-ASCII text.)
+    string expected = "\{\"path\":\"/srv/café/données\",\"tags\":[\"naïve\",\"Straße\",\"日本語\"],\"url\":\"https://ex.am/ple?q=1\",\"n\":42\}";
     mutable int acc = 0;
     mutable int i = 0;
     while (i < iters) {
-        acc = acc + String.length(Json.stringifyWith(doc, plain));
+        if (Json.stringifyWith(doc, plain) == expected) {
+            acc = acc + 1;
+        }
         i = i + 1;
     }
     return acc;
