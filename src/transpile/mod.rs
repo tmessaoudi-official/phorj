@@ -13,6 +13,7 @@ mod classes;
 mod classes_synth;
 mod collect;
 mod collisions;
+mod ctor_emit;
 pub mod db_php;
 mod decl_order;
 mod driver;
