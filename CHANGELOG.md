@@ -64,6 +64,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   closed.
 - The playground's run and VM panes refuse a program with a foreign `declare` (`E-FOREIGN-RUNTIME`), as `phg run`
   does. Defect PLAYGROUND-FOREIGN-DECLARE-RUNS closed.
+- `phg build --php` no longer overwrites a PHP file it did not generate: a file at a sibling or runtime path without
+  its `@generated` marker is left alone and the build stops with an error. Defect
+  BUILD-PHP-OVERWRITES-HAND-WRITTEN-SIBLING closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.
