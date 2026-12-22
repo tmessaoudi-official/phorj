@@ -129,12 +129,25 @@ pub fn decimal_div(a: &Value, b: &Value, scale: i64, mode: RoundMode) -> Result<
     if bu == 0 {
         return Err(FAULT_DECIMAL_DIV_ZERO.to_string());
     }
-    // The exact quotient is `au·10^(sb + out_scale) / (bu·10^sa)`. Either scaled operand can pass
-    // i128 while the quotient fits (DECIMAL-INTERMEDIATE-OVERFLOW), so the common power of ten is
-    // cancelled first and the rest is done on u128 magnitudes: one side keeps a power of ten.
+    // The exact quotient is `au·10^(sb + out_scale) / (bu·10^sa)`. The common case forms both and
+    // rounds once; only when either passes i128 does the long division run.
     let n_exp = u32::from(sb) + u32::from(out_scale);
-    let common = n_exp.min(u32::from(sa));
-    let (n_exp, d_exp) = (n_exp - common, u32::from(sa) - common);
+    let unscaled = match (pow10_mul(au, n_exp), pow10_mul(bu, u32::from(sa))) {
+        (Ok(n), Ok(d)) => round_div(n, d, mode)?,
+        _ => div_long(au, n_exp, bu, u32::from(sa), mode)?,
+    };
+    Ok(Value::Decimal {
+        unscaled,
+        scale: out_scale,
+    })
+}
+
+/// `round(au·10^n_exp / (bu·10^d_exp))` under `mode`, for when either scaled operand passes i128
+/// while the quotient fits (DECIMAL-INTERMEDIATE-OVERFLOW): the common power of ten is cancelled
+/// and the rest is done on u128 magnitudes, so one side keeps a power of ten. `bu != 0`.
+fn div_long(au: i128, n_exp: u32, bu: i128, d_exp: u32, mode: RoundMode) -> Result<i128, String> {
+    let common = n_exp.min(d_exp);
+    let (n_exp, d_exp) = (n_exp - common, d_exp - common);
     let neg = (au < 0) != (bu < 0);
     let (a_mag, b_mag) = (au.unsigned_abs(), bu.unsigned_abs());
     let (q_mag, half) = if a_mag == 0 {
@@ -167,14 +180,10 @@ pub fn decimal_div(a: &Value, b: &Value, scale: i64, mode: RoundMode) -> Result<
         i128::try_from(q_mag).ok()
     }
     .ok_or_else(|| FAULT_DECIMAL_OVERFLOW.to_string())?;
-    let unscaled = match half {
-        None => q,
-        Some(half) => round_tail(q, neg, half, mode)?,
-    };
-    Ok(Value::Decimal {
-        unscaled,
-        scale: out_scale,
-    })
+    match half {
+        None => Ok(q),
+        Some(half) => round_tail(q, neg, half, mode),
+    }
 }
 
 /// `Decimal.round(d, scale, mode)` (M-NUM S2): re-scale `d` to exactly `scale` fractional digits.
@@ -189,8 +198,13 @@ pub fn decimal_round(d: &Value, scale: i64, mode: RoundMode) -> Result<Value, St
         pow10_mul(du, u32::from(out_scale - sd))?
     } else {
         // Down-scale: divide by 10^(sd - out_scale) with rounding.
-        let divisor = pow10(u32::from(sd - out_scale))?;
-        round_div(du, divisor, mode)?
+        // Past i128 the divisor `10^Δ` (Δ >= 39) is over twice any `du`: the quotient is 0 and the
+        // remainder under half, so only the direction matters (DECIMAL-INTERMEDIATE-OVERFLOW).
+        match pow10(u32::from(sd - out_scale)) {
+            Ok(divisor) => round_div(du, divisor, mode)?,
+            Err(_) if du == 0 => 0,
+            Err(_) => round_tail(0, du < 0, Ordering::Less, mode)?,
+        }
     };
     Ok(Value::Decimal {
         unscaled,
@@ -209,8 +223,10 @@ pub fn decimal_to_int(d: &Value) -> Option<i64> {
         Value::Decimal { unscaled, scale } => (*unscaled, *scale),
         _ => return None,
     };
-    // 10^scale fits i128 for any realistic scale; an absurd scale (>38) overflows pow → None.
-    let divisor = 10i128.checked_pow(u32::from(scale))?;
+    // Past scale 38, `10^scale` outranges every i128, so the integer part is 0.
+    let Some(divisor) = 10i128.checked_pow(u32::from(scale)) else {
+        return Some(0);
+    };
     let int_part = unscaled / divisor; // i128 `/` truncates toward zero
     i64::try_from(int_part).ok()
 }
@@ -224,7 +240,10 @@ pub fn decimal_to_int_exact(d: &Value) -> Option<i64> {
         Value::Decimal { unscaled, scale } => (*unscaled, *scale),
         _ => return None,
     };
-    let divisor = 10i128.checked_pow(u32::from(scale))?;
+    // Past scale 38 only zero is integral (`10^scale` outranges every i128).
+    let Some(divisor) = 10i128.checked_pow(u32::from(scale)) else {
+        return (unscaled == 0).then_some(0);
+    };
     if unscaled % divisor != 0 {
         return None; // non-integral → null (exact-or-null)
     }
@@ -255,3 +274,7 @@ fn pow10_mul(value: i128, exp: u32) -> Result<i128, String> {
 fn scale_u8(scale: i64) -> Result<u8, String> {
     u8::try_from(scale).map_err(|_| FAULT_DECIMAL_SCALE.to_string())
 }
+
+#[cfg(test)]
+#[path = "decimal_round_tests.rs"]
+mod tests;

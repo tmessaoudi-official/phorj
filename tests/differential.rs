@@ -15870,3 +15870,18 @@ fn decimal_remainder_and_divide_survive_an_overflowing_intermediate() {
         "decimal_intermediate_overflow",
     );
 }
+
+/// DECIMAL-INTERMEDIATE-OVERFLOW, the sweep: rounding a scale-39 decimal down to scale 0 and turning
+/// it into an int must not fault or come back null natively (its integer part is 0), zero compares
+/// against it, and a quotient that really passes i128 still faults on every leg.
+#[test]
+fn far_scale_decimals_round_convert_and_still_fault_past_range() {
+    agree_out_php(
+        "import Core.Output;\nimport Core.Decimal;\nimport Core.Decimal.RoundingMode;\nimport Core.Conversion;\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n  decimal tiny = 0.000000000000000000000000000000000000003d;\n  decimal zero = 0d * tiny;\n  Output.printLine(\"{Decimal.round(tiny, 0, new RoundingMode.Up())} {Decimal.round(tiny, 0, new RoundingMode.HalfUp())} {Decimal.round(0d - tiny, 0, new RoundingMode.Floor())} {Decimal.round(zero, 0, new RoundingMode.Up())}\");\n  Output.printLine(\"{Conversion.decimalToInt(tiny) ?? -1} {zero as int ?? -1} {tiny as int ?? -1}\");\n  Output.printLine(\"{0d < tiny} {0d == tiny} {0 < tiny} {tiny > 0} {zero == 0d}\");\n}\n",
+        "1 0 -1 0\n0 0 -1\ntrue false true true true\n",
+        "decimal_far_scale_sweep",
+    );
+    agree_err_php(
+        "import Core.Output;\nimport Core.Decimal;\nimport Core.Decimal.RoundingMode;\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n  decimal big = 100000000000000000000000000000000000000d;\n  Output.printLine(\"{Decimal.divide(big, 0.5d, 0, new RoundingMode.HalfUp())}\");\n}\n",
+    );
+}
