@@ -17,7 +17,7 @@
   (AMBIGUOUS-OVERLOAD-NOT-AT-CHECK waits on DEC-705; the P0 waits on its ruling; URI-AUTHORITY-CONFUSION and
   URI-TWIN-GAPS were skipped in the cloud: their detail is only in the PC's review reports, S01 to S08). The 13 DEC-777 performance-loss rows
   are filed (`PERF-LOSS-*`, P2 table; closing one needs a PC measurement). `src/transpile/stmt.rs` is at 499 lines,
-  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778, DEC-779 and DEC-780.
+  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778 to DEC-781.
   `tests/task_stack_limit.rs` has only run on the PC: a red elsewhere is a finding to report, not to loosen.
 - **State.** The full review of 2026-12-14 ended in an approved plan (DEC-753 to DEC-756). Its cleanup is done: one
   short MASTER-PLAN, this file cut to cursor and queue, 50 plan files archived. The build specs are unfinished:
@@ -222,7 +222,7 @@ P1 (64 open; BUILD-PHP-OVERWRITES-HAND-WRITTEN-SIBLING closed 2026-12-20; PLAYGR
 | STATIC-AND-INSTANCE-FIELD-SAME-NAME | `src/checker/collect/types_decls.rs` | P1 (proposed); the fix waits on DEC-779 (PENDING) | P: PHP refuses the class; review S02. Reproduced 2026-12-20: native prints, PHP dies on the static access. |
 | SERVE-POOL-WORKER-STACK | `src/serve/transport.rs` | P1 (proposed; unprobed) | security: resource exhaustion (process abort); detail withheld until the fix (DEC-645) |
 | DSN-REDACTION-GAPS | `src/ext/` | P1 (proposed) | security: credential exposure in logs (non-default database builds); detail withheld until the fix (DEC-645) |
-| KDF-LENGTH-ZERO-PARITY | `src/ext/hash/mac.rs` | P1 (proposed) | which leg is right is not settled: `pbkdf2`/`hkdf` length 0; review S07 |
+| KDF-LENGTH-ZERO-PARITY | `src/ext/hash/mac.rs` | P1 (proposed); the fix waits on DEC-781 (PENDING) | which leg is right is not settled: `pbkdf2`/`hkdf` length 0; review S07 |
 | PBKDF2-HUGE-LENGTH-ABORT | `src/ext/hash/mac.rs` | P1 (proposed) | security: resource exhaustion (process abort); detail withheld until the fix (DEC-645) |
 | HTTP-CLIENT-CHUNK-OVERFLOW | `src/ext/http_client/protocol.rs` | P1 (proposed) | security: malicious-server crash (non-default http-client); detail withheld until the fix (DEC-645) |
 | HTTP-CLIENT-REQUEST-LINE | `src/ext/http_client/protocol.rs` | P1 (proposed) | security: request smuggling class (non-default http-client); detail withheld until the fix (DEC-645) |
