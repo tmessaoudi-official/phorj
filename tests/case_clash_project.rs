@@ -64,3 +64,58 @@ fn the_same_project_without_the_clash_runs() {
     let unit = loader::load(&entry).expect("project loads");
     assert_eq!(cli::treewalk_program(&unit).expect("runs"), "4\n");
 }
+
+/// Never-false-reject twin: PHP folds case inside one namespace only, so the same pair split
+/// across two packages is two distinct names and must still check and run.
+#[test]
+fn a_case_only_pair_in_two_packages_runs() {
+    let tmp = TempDir::new();
+    let entry = tmp.write(
+        "src/main.phg",
+        "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Output;\nimport Acme.Zoo.countLegs;\nimport Acme.Farm.countlegs;\n#[Entry(kind: EntryKind.Cli)] function main() -> void {\n  Output.printLine(\"{countLegs()} {countlegs()}\");\n}",
+    );
+    tmp.write(
+        "src/Acme/Zoo/legs.phg",
+        "package Acme.Zoo;\npublic function countLegs() -> int { return 4; }",
+    );
+    tmp.write(
+        "src/Acme/Zoo/HttpPen.phg",
+        "package Acme.Zoo;\npublic class HttpPen {}",
+    );
+    tmp.write(
+        "src/Acme/Farm/legs.phg",
+        "package Acme.Farm;\npublic function countlegs() -> int { return 2; }",
+    );
+    tmp.write(
+        "src/Acme/Farm/HTTPPen.phg",
+        "package Acme.Farm;\npublic class HTTPPen {}",
+    );
+    let unit = loader::load(&entry).expect("project loads");
+    assert_eq!(cli::treewalk_program(&unit).expect("runs"), "4 2\n");
+}
+
+/// PHP namespaces fold case too: `Acme.Zoo.legs` and `AcMe.Zoo.legs` are one PHP function, and
+/// the message names both package paths, since their last segments are equal.
+#[test]
+fn package_paths_differing_only_in_case_are_refused_with_both_paths_named() {
+    let tmp = TempDir::new();
+    let entry = tmp.write(
+        "src/main.phg",
+        "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Output;\nimport Acme.Zoo.legs;\nimport AcMe.Zoo.legs as legz;\n#[Entry(kind: EntryKind.Cli)] function main() -> void {\n  Output.printLine(\"{legs()} {legz()}\");\n}",
+    );
+    tmp.write(
+        "src/Acme/Zoo/a.phg",
+        "package Acme.Zoo;\npublic function legs() -> int { return 4; }",
+    );
+    tmp.write(
+        "src/AcMe/Zoo/a.phg",
+        "package AcMe.Zoo;\npublic function legs() -> int { return 2; }",
+    );
+    let unit = loader::load(&entry).expect("project loads");
+    let err = cli::treewalk_program(&unit).expect_err("the check must reject the program");
+    assert!(err.contains(CODE), "expected {CODE}, got: {err}");
+    assert!(
+        err.contains("Acme.Zoo.legs") && err.contains("AcMe.Zoo.legs"),
+        "expected both package paths named, got: {err}"
+    );
+}

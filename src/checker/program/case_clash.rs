@@ -68,9 +68,14 @@ impl Checker {
         let key = name.to_ascii_lowercase();
         match table.get(&key) {
             Some(first) if first != name => {
-                // A package-qualified name (`App\Util\Foo`) is shown by its last segment.
+                // A package-qualified name (`App\Util\Foo`) is shown by its last segment, unless
+                // only the package path differs in case: then the dotted path is shown.
                 let leaf = |n: &str| n.rsplit('\\').next().unwrap_or(n).to_string();
-                let (first, name) = (leaf(first), leaf(name));
+                let (first, name) = if leaf(first) == leaf(name) {
+                    (first.replace('\\', "."), name.replace('\\', "."))
+                } else {
+                    (leaf(first), leaf(name))
+                };
                 self.err_coded(
                     span,
                     format!(
