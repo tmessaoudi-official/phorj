@@ -4513,6 +4513,20 @@ twin, a class's plain field against its trait's hook, is TRAIT-HOOK-OVER-CLASS-F
 multi-parent class naming the trait plain while a parent's arm hooks the field is refused as the DEC-814 shape; a multi-parent class reaching the field
 hooked on one parent and plain through the trait on another is refused as the DEC-814 shape.
 
+## TRAIT-PROMOTED-HOOK — a hook over a trait's promoted constructor parameter is refused at transpile (found 2026-12-21)
+
+`trait U { constructor(public mutable string name) {} }` used by `class Dog { use U; string name { get => "g"; } }`
+runs on the native legs; `phg transpile` refuses it with a clear message, because the promotion declares the
+property inside the PHP trait, where the class's hook cannot meet it. P1 (proposed), fixable without a ruling: the PHP
+trait can take the parameter unpromoted and assign it. Queue row in `docs/plans/SLICE-STATE.md`.
+
+## TRAIT-HOOK-OVER-CLASS-FIELD — a class's own field against a hook from its trait (found 2026-12-21)
+
+`trait V { string name { get => "h"; set(string v) {…} } }` with `class Dog { mutable string name = "d"; use V; }`:
+the native legs run the trait's hook (`set:d h`); PHP 8.6 and 8.5 stop at composition (`Dog and V define the same
+hooked property`). Which side wins is a language decision: PENDING DEC-816 ((a) the trait's hook, (b) the class's
+field, (c) reject at check). P1 (proposed); awaits the ruling, does not block.
+
 ## DUMP-READS-HOOK — `Debug.dump` reads property hooks on PHP only (found 2026-12-21)
 
 `Debug.dump(new Dog("d"))`, where `Dog extends Animal` hooks Animal's `name`, prints `Dog { name: "d" }` (the
