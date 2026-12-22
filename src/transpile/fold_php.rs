@@ -42,7 +42,8 @@ impl Transpiler {
     /// It mirrors the native's frozen-clock NO-OP by reading the SAME `__phorj_now_frozen()`
     /// side-channel the freezable clock uses, so a program under `Time.freeze` behaves identically
     /// on all three legs and a shipped example carrying a sleep stays instant and deterministic.
-    /// `usleep` takes MICROseconds, hence the ×1000.
+    /// `usleep` takes MICROseconds, hence the ×1000, and at most 4294967295 of them, hence the
+    /// one-second slices.
     ///
     /// **Disclosed divergence (Invariant 14).** The native leg returns early when the process is
     /// signalled; PHP cannot poll for SIGINT without `pcntl`, an ini extension the transpile rules
@@ -58,7 +59,10 @@ impl Transpiler {
         self.indent += 1;
         self.line("if ($ms <= 0) { return null; }");
         self.line("if (__phorj_now_frozen() !== null) { return null; }");
-        self.line("usleep($ms * 1000);");
+        // Slices of at most a second: `usleep` refuses more than 4294967295 microseconds.
+        self.line(
+            "while ($ms > 0) { $c = $ms > 1000 ? 1000 : $ms; usleep($c * 1000); $ms -= $c; }",
+        );
         self.line("return null;");
         self.indent -= 1;
         self.line("}");

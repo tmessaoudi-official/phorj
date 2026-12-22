@@ -6,6 +6,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Time.sleep` longer than about 71 minutes works in the transpiled PHP
+
+- PHP's `usleep` refuses more than 4294967295 microseconds, so a longer `Time.sleep` died at once on the PHP leg; the
+  PHP helper now sleeps in one-second slices. Defect SLEEP-USLEEP-OVERFLOW closed.
+
 ### Fixed — `String.format` refuses a width or precision above 2147483647
 
 - A huge width wrapped around silently on the native legs (`%18446744073709551618d` padded to 2); a width or precision
