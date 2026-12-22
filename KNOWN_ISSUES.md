@@ -1084,6 +1084,20 @@ erased generic body (`function lo<T>(List<T> xs): T? { return List.min(xs); }` c
 natively, `10.5` on PHP). A runtime test cannot replace the flag: a decimal and a string are both PHP strings, and a
 `List<string>` of numeric strings must stay byte-ordered.
 
+
+An optional element or key is missed too: the transpiler's kind for `decimal?` is not `decimal`, so
+`List<decimal?> xs = [10.5d, 9.25d, 100d]; List.sort(xs)` is `9.25 10.5 100` natively and `10.5 100 9.25` on PHP,
+and a `minBy` key declared `: decimal?` compares as a string. Setting the flag there alone is not enough: a native
+null compares equal to every value, which `__phorj_dec_cmp` does not reproduce (see LIST-OPTIONAL-SORT-NULL).
+
+## LIST-OPTIONAL-SORT-NULL — sorting a list of optional strings or decimals that holds a `null` is a PHP fatal (found 2026-12-21)
+
+`List<string?> xs = ["b", null, "a"]; List.sort(xs)` runs on the native legs, where a `null` compares equal to every
+value, and stops the PHP leg with `strcmp(): Argument #2 ($string2) must be of type string, null given` (PHP 8.6 and
+8.5). `min`, `max`, `minBy` and `maxBy` share the comparator. An "equal to everything" comparator is not a total order
+either, so the native order of such a list depends on the sort algorithm; where `null` should sort is a question to
+rule before the fix (PENDING as DEC-813).
+
 ## DECIMAL-ORDER — FIXED 2026-12-21 (DEC-631 built)
 
 `9007199254740992.00d < 9007199254740993.00d` was `true` natively and `false` on PHP, which read the two decimal
