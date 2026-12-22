@@ -107,6 +107,43 @@ fn a_link_that_leaves_the_package_is_refused() {
     }
 }
 
+/// Two entries whose names read as one text: the check would look at one of them twice.
+#[test]
+fn a_name_that_reads_like_another_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let odd = |b: &'static [u8]| std::ffi::OsStr::from_bytes(b);
+    let cases: [(&str, &std::ffi::OsStr); 3] = [
+        ("sub/out", odd(b"sub\\out")),
+        ("l\u{fffd}", odd(b"l\xff")),
+        ("sub/deep/x", odd(b"sub\\deep/x")),
+    ];
+    for (plain, like) in cases {
+        for link in [true, false] {
+            let src = tmp("decoy");
+            std::fs::create_dir_all(src.join("sub/deep")).unwrap();
+            std::fs::create_dir_all(src.join(like).parent().unwrap()).unwrap();
+            std::fs::write(src.join("a.phg"), b"x").unwrap();
+            if link {
+                symlink("..", src.join("sub/deep/ok")).unwrap();
+                symlink(".", src.join(plain)).unwrap();
+                symlink("/nowhere", src.join(like)).unwrap();
+            } else {
+                std::fs::write(src.join(plain), b"1").unwrap();
+                std::fs::write(src.join(like), b"2").unwrap();
+            }
+            let e = tree_hash(&src).expect_err("one text, two entries");
+            assert!(e.contains("is not the same on every system"), "{e}");
+            let _ = std::fs::remove_dir_all(&src);
+        }
+    }
+    // A target that is not text cannot be hashed as one.
+    let src = tmp("decoy_target");
+    std::fs::create_dir_all(&src).unwrap();
+    symlink(odd(b"t\xff"), src.join("l")).unwrap();
+    assert!(tree_hash(&src).is_err());
+    let _ = std::fs::remove_dir_all(&src);
+}
+
 #[test]
 fn tree_hash_without_links_is_unchanged() {
     // Pinned on the code before DEC-784, so existing `phorj.lock` pins still verify.

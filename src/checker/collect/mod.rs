@@ -9,6 +9,7 @@ mod class_variant;
 mod conformance;
 mod consts;
 mod dup_ctor;
+mod dup_supertype;
 mod entry;
 mod enums;
 mod erase;

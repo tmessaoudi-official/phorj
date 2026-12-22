@@ -35,11 +35,11 @@ pub fn class_method_origins(program: &Program) -> MemberOrigins {
 
 /// DEC-572 (row 4e): the hook twin of [`class_method_origins`] — for each `(class, <name>$get|$set)` the
 /// class whose hook body runs, inherited PER ACCESSOR as in PHP. A `use`d trait's hook is the using
-/// class's own (where the compiler registers it); an own stored field shadows an inherited hook (PENDING
-/// DEC-582), so an origin with no such hook means "the slot". Kept apart from the method table, which the
+/// class's own (where the compiler registers it); an own stored field shadows an inherited hook until
+/// DEC-852 refuses the shape, so an origin with no such hook means "the slot". Kept apart from the method table, which the
 /// transpiler reads as PHP method names. Two parents bringing a property with different declarations
 /// leave a slot marker (origin = the class itself), so the class and its subclasses keep the pre-DEC-572
-/// behaviour; the collision is listed, unreported (PENDING DEC-584).
+/// behaviour; the collision is listed, unreported (DEC-852 refuses it, not built yet).
 pub fn class_hook_origins(program: &Program) -> MemberOrigins {
     member_origins(program, Members::Hooks)
 }
@@ -100,7 +100,7 @@ fn resolve_all(program: &Program, kind: Members) -> Ctx {
                 for (from, members) in std::iter::once((None, c.members.as_slice())).chain(used) {
                     let mut own = BTreeSet::new();
                     hook_accessors(members, &mut own);
-                    // DEC-582 PENDING: an own stored field shadows an inherited hook of its name.
+                    // An own stored field shadows an inherited hook of its name until DEC-852 is built.
                     for f in own_storage_fields(members) {
                         own.insert(format!("{f}$get"));
                         own.insert(format!("{f}$set"));

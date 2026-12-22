@@ -6,11 +6,10 @@ use super::*;
 impl Checker {
     /// Is `name<cargs>` iterable via the pull protocol? Returns the element type plus the throws the
     /// loop site discharges. Three shapes hit: the `Iterator<E>` interface itself (throws nothing);
-    /// the `ThrowingIterator<E, X>` interface itself (throws `X`, DEC-774 (a)); and a class DIRECTLY
-    /// implementing either (`ClassInfo::iface_args`; the class's own type parameters substitute from
-    /// the instance arguments, and the throws are its own `hasNext`/`next` throws, which conformance
-    /// keeps within the interface's). Inherited-only implements has no recorded arguments: the caller
-    /// falls to the error arm with a targeted hint.
+    /// the `ThrowingIterator<E, X>` interface itself (throws `X`, DEC-774 (a)); and a class
+    /// implementing either, itself or through a parent (`iface_args_of`; the throws are its own
+    /// `hasNext`/`next` throws, which conformance keeps within the interface's). Where nothing says the
+    /// arguments (DEC-856) the caller falls to the error arm with a targeted hint.
     pub(super) fn iterator_elem(&self, name: &str, cargs: &[Ty]) -> Option<(Ty, Vec<Ty>)> {
         if name == "Iterator" && self.interfaces.contains_key("Iterator") {
             return cargs.first().cloned().map(|e| (e, Vec::new()));
@@ -20,12 +19,11 @@ impl Checker {
             return Some((elem, cargs.get(1).cloned().into_iter().collect()));
         }
         let ci = self.classes.get(name)?;
-        let args = ci
-            .iface_args
-            .get("Iterator")
-            .or_else(|| ci.iface_args.get("ThrowingIterator"))?;
+        let args = self
+            .iface_args_of(name, cargs, "Iterator")
+            .or_else(|| self.iface_args_of(name, cargs, "ThrowingIterator"))?;
         let theta = self.class_subst(name, cargs);
-        let elem = crate::checker::common::apply_subst(args.first()?, &theta);
+        let elem = args.first()?.clone();
         let mut throws: Vec<Ty> = Vec::new();
         for m in ["hasNext", "next"] {
             if let Some(sig) = ci.methods.get(m).and_then(|s| s.first()) {

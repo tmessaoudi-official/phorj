@@ -29,6 +29,11 @@ impl Checker {
                     for tp in &c.type_params {
                         self.want_type_case(tp, c.span);
                     }
+                    for r in &c.resolutions {
+                        if let crate::ast::Resolution::Rename { as_name, span, .. } = r {
+                            self.want_name_case(as_name, *span);
+                        }
+                    }
                     for m in &c.members {
                         match m {
                             ClassMember::Field {

@@ -9,7 +9,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 ### Security
 
 - `phg add` and `phg install` refuse a package holding a symbolic link that leads outside it: the lock file pins the
-  link, not what it leads to, so that content could change unnoticed. Defect PM-LINK-PIN-SCOPE closed.
+  link, not what it leads to, so that content could change unnoticed. They refuse a file name that reads like another
+  one (a `\`, or bytes that are not UTF-8) too, which hid such a link. Defects PM-LINK-PIN-SCOPE and
+  PM-LINK-NAME-READS-ALIKE closed.
 - On PHP, `Debug.dump` of an error object printed the state PHP keeps in its base exception: file, line, and the stack
   trace with the arguments of the pending calls. It shows the declared fields only. Defect DUMP-THROWABLE-PHP closed.
 - `Core.HttpClientModule`: a server sending a chunked body or long headers in small pieces could keep the client busy
@@ -20,12 +22,22 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A class that reaches a generic interface through a parent keeps the type arguments given there: it could be used as
   that interface with any others. The checks on a method two interfaces declare put the arguments in too. Defects
   GENERIC-PARENT-INTERFACE-UNCHECKED and INHERITED-INTERFACE-ARGUMENTS-LOST closed.
-- A method taken as a function value from an interface or a generic class keeps its `throws` and its types. Defect
-  METHOD-VALUE-LOSES-THROWS closed.
+- The type arguments a class implements an interface with are compared behind `?`, in a union and in an intersection
+  too: a `Five implements Source<int>` was accepted as a `Source<string>?`, and a call then read an `int` as a string.
+  A generic function takes them from the class (`first(new Five())` for `first<T>(Source<T> s)`), and so does a `for`
+  over a class whose parent is the `Iterator`. Defects INTERFACE-ARGUMENTS-LOST-NESTED, INTERFACE-ARGUMENTS-NOT-INFERRED
+  and FOR-IN-INHERITED-ITERATOR closed.
+- A subclass of a generic class (`class Ints extends Box`) is no `Box<int>`: nothing says what its `T` is, and it passed
+  as every `Box<X>` at once.
+- A type named twice in an `implements` or `extends` list is refused (`E-DUP-SUPERTYPE`), and the name a `rename` gives
+  follows the rule of method names (`E-NAME-CASE`): `rename A.m as __destruct` ran `m` when PHP dropped the object.
+  Defects DUP-SUPERTYPE-PHP and RENAME-NAME-UNCHECKED closed.
+- A function value returned by a method of an interface or of a generic class can be called on the VM; it answered
+  "is not a function". Defect METHOD-VALUE-LOSES-THROWS closed.
 - A lambda may not declare again a name it captures (`E-SHADOW-LOCAL`). Defect CAPTURED-NAME-REDECLARED closed.
 - In the generated PHP a write past the end of a list (`xs[9] = v`) faults, as in Phorj; it added the element. Defect
   LIST-SET-OUT-OF-RANGE-PHP closed.
-- `parent.m()?` is accepted, and `type A = Lib.T;` names a type of another package. Defects PARENT-CALL-PROPAGATE and
+- `parent.m()?` is accepted, and `import Lib.T; type A = T;` names a type of another package. Defects PARENT-CALL-PROPAGATE and
   ALIAS-TO-IMPORTED-TYPE closed.
 - Smaller: completion offers the names a `rename` adds, `Runtime.exit` in a request handler no longer writes an
   internal marker to the server log, and inherited constants resolve in linear time. Defects
@@ -40,7 +52,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — errors
 
-- On PHP two error objects with equal fields compare equal, wherever they were made. Defect THROWABLE-EQUALITY-PHP closed.
+- On PHP two error objects with equal fields compare equal, wherever they were made, unless a class of their type holds
+  a `decimal` (DECIMAL-EQ-PRECISION, open). Defect THROWABLE-EQUALITY-PHP closed.
 - An interface method may only declare `throws` of an `Error` type (`E-THROW-TYPE`). Defect ERROR-HINTS-STALE closed.
 
 ### Fixed — the project's own gates

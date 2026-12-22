@@ -188,14 +188,14 @@ All three rows above now match PHP (`hooked`, `L`, `50`), and so do a child that
 parent's `set`: the native legs used to drop that write too), a three-level chain, a hook from a trait the parent uses,
 an unrelated second parent, compound assignment and a hot loop (`tests/differential.rs::hooks_are_inherited_like_methods`). Not
 covered, and unchanged: a subclass that STORES a field named like its parent's hook keeps reading its field natively
-while PHP runs the inherited hook; whether the field or the hook wins is PENDING as DEC-582 (Invariant 15), pinned on
+while PHP runs the inherited hook; the shape is refused at check once DEC-852 is built (DEC-582), pinned on
 the native legs in the same test. The checker still types a child that redeclares ONE accessor as replacing the whole
 property (`p.label = 3` on such a child is rejected as read-only; PHP accepts it): PENDING as DEC-583. A hooked property
 inherited from two parents (hook + hook, or hook + stored field) type-checks, and until it is ruled the hook is NOT
 inherited, so both native legs keep their pre-fix behaviour: hook + hook faults ``no field `label` on `C` ``, hook + field
 reads the field (`4 4 4`, whichever parent comes first; verified on both orders), while PHP fatals ("Conflict resolution
 between hooked properties is currently not supported"). One declaration reached twice (a diamond, or a trait both parents
-`use`) is not a clash and is inherited. Whether to reject the shape is PENDING as DEC-584,
+`use`) is not a clash and is inherited. The shape is refused at check once DEC-852 is built (DEC-584),
 pinned natively in `hook_from_two_parents_is_pending_dec_584`. Construction-time and `with` setter runs are SET-HOOK-DURING-CONSTRUCTION (row 4f, FIXED 2026-12-07).
 
 ## BARE-NAME-SUBCLASS — FIXED 2026-12-07: a bare name that matches a field only a SUBCLASS stores splits the legs (found 2026-10-26)
@@ -3218,7 +3218,7 @@ type argument (`instanceof Box<int>` ≡ `instanceof Box`). These refinements ar
   are allowed. Until `Any` (DEC-335) gives a checked `as` way in, such a member cannot be used as a number or
   printed (printing is PENDING DEC-773: the legs disagree on a list or a `#[ToString]` payload).
 - **A subclass of a generic class cannot fix its type arguments.** `class IntBox extends Box<int>` is a
-  parse error, and `class IntBox extends Box` keeps `T` unbound, so `parent.constructor(7)` is refused
+  parse error, and `class IntBox extends Box` keeps `T` unbound: it is no `Box<int>` (DEC-856), and `parent.constructor(7)` is refused
   (`argument 1 expects `T``). Extend a non-generic class, or hold a `Box<int>` in a field. A refusal, so a
   missing feature rather than a defect; not scheduled.
 
@@ -4474,7 +4474,7 @@ property`; with the name dedup dropped, it fails with `Cannot redeclare C::$labe
 `B` each declare `label`; an override on one arm of a diamond; two traits' hooks through different parents) still
 fault `no field \`label\` on \`C\`` natively, and PHP now stops on the hook methods' collision (`Trait method
 TB::__phorj_hook_get_label has not been applied … because of collision`) instead of the hooked property conflict
-[Verified: release binary 2026-12-21, PHP 8.6 and 8.5]. That shape is HOOK-MI-COLLISION, PENDING DEC-584 (above):
+[Verified: release binary 2026-12-21, PHP 8.6 and 8.5]. That shape is HOOK-MI-COLLISION (DEC-584, above):
 unchanged by this fix.
 
 **Found closing it, MI-HOOK-OVER-FIELD (P1 proposed; FIXED 2026-12-21, see the paragraph after this one):** a set hook that replaces an ancestor's real field in a

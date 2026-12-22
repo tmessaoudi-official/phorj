@@ -185,14 +185,13 @@ impl Ty {
         }
     }
 
-    /// Like [`Ty::assignable`] but consults a nominal-subtyping oracle for two named types:
-    /// `subtype(a, b)` answers whether the type named `a` is a subtype of the type named `b`
-    /// (a class implementing interface `b`, or an interface extending `b`, transitively). Threading
-    /// the oracle here keeps the optional/function recursion in one chokepoint, so subtyping flows
-    /// through covariant positions (`Dog -> Speaker?` works because `Dog -> Speaker` does). The
-    /// checker passes a closure over its `class_implements`/interface tables; everyone else passes
-    /// `|_, _| false`.
-    pub fn assignable_with(from: &Ty, to: &Ty, subtype: &dyn Fn(&str, &str) -> bool) -> bool {
+    /// Like [`Ty::assignable`] but consults a nominal-subtyping oracle for two named types of
+    /// different heads: `subtype(a, b)` answers whether `a` is a subtype of `b`, type arguments
+    /// included (`Ints -> Producer<int>`), or whether the type parameter `a` is bounded by `b`.
+    /// Threading the oracle here keeps the recursion in one chokepoint, so subtyping flows through
+    /// `?`, unions and intersections alike. The checker passes a closure over its class and interface
+    /// tables; everyone else passes `|_, _| false`.
+    pub fn assignable_with(from: &Ty, to: &Ty, subtype: &dyn Fn(&Ty, &Ty) -> bool) -> bool {
         if *from == Ty::Error || *to == Ty::Error {
             return true;
         }
@@ -264,13 +263,14 @@ impl Ty {
                             .zip(ba)
                             .all(|(fa, ta)| *fa == Ty::Error || *ta == Ty::Error || fa == ta)
                 } else {
-                    subtype(a, b)
+                    subtype(from, to)
                 }
             }
             // A type parameter is opaque inside its generic body: assignable only to the same
-            // parameter (by name), with no coercion to/from any concrete type. Call sites do not
+            // parameter (by name), or to what its bound is (DEC-211). Call sites do not
             // reach here — they unify the parameter away first (M-RT S7).
             (Ty::Param(a), Ty::Param(b)) => a == b,
+            (Ty::Param(_), Ty::Named(..)) => subtype(from, to),
             // `never` is the bottom type: it flows into *any* slot (a value that never exists can
             // vacuously stand for any `T`). Placed late so the Optional/Union/Intersection arms above
             // recurse a `never` into them first (`never -> T?` bottoms out here); nothing is assignable
@@ -514,7 +514,7 @@ mod tests {
         assert!(!Ty::assignable(&abc, &ab)); // {A,B,C} ⊄ {A,B}
                                              // all-members-out: A|B fits a non-union only if every member does — here only via the oracle.
         let speaker = Ty::Named("Speaker".into(), vec![]);
-        let oracle = |x: &str, t: &str| t == "Speaker" && (x == "A" || x == "B");
+        let oracle = |x: &Ty, t: &Ty| *t == speaker && (*x == a || *x == b);
         assert!(Ty::assignable_with(&ab, &speaker, &oracle)); // both implement Speaker
         assert!(!Ty::assignable_with(&ab, &speaker, &|_, _| false)); // without the edge, no
     }
@@ -548,8 +548,8 @@ mod tests {
         let named = Ty::Named("Named".into(), vec![]);
         let dn = Ty::intersection_of(vec![drawable.clone(), named.clone()]);
         // all-members-required-in: a class implementing both is assignable; one is not.
-        let both = |x: &str, t: &str| x == "Dog" && (t == "Drawable" || t == "Named");
-        let one = |x: &str, t: &str| x == "Cat" && t == "Drawable"; // implements only Drawable
+        let both = |x: &Ty, t: &Ty| x.to_string() == "Dog" && (*t == drawable || *t == named);
+        let one = |x: &Ty, t: &Ty| x.to_string() == "Cat" && *t == drawable; // implements only Drawable
         let dog = Ty::Named("Dog".into(), vec![]);
         let cat = Ty::Named("Cat".into(), vec![]);
         assert!(Ty::assignable_with(&dog, &dn, &both)); // Dog: Drawable & Named ✓
@@ -561,7 +561,7 @@ mod tests {
         assert!(!Ty::assignable(&dn, &other)); // A & B -/-> Other
                                                // intersection ⊆ intersection: A & B & C -> A & B (every target member met by some source).
         let c = Ty::Named("C".into(), vec![]);
-        let dnc = Ty::intersection_of(vec![drawable, named, c]);
+        let dnc = Ty::intersection_of(vec![drawable.clone(), named.clone(), c]);
         assert!(Ty::assignable(&dnc, &dn)); // {A,B,C} satisfies {A,B}
         assert!(!Ty::assignable(&dn, &dnc)); // {A,B} cannot satisfy C
     }
@@ -576,10 +576,10 @@ mod tests {
         let i = Ty::Named("I".into(), vec![]);
         let j = Ty::Named("J".into(), vec![]);
         let ij = Ty::intersection_of(vec![i.clone(), j.clone()]);
-        let both_impl = |x: &str, t: &str| (x == "A" || x == "B") && (t == "I" || t == "J");
+        let both_impl = |x: &Ty, t: &Ty| (*x == a || *x == b) && (*t == i || *t == j);
         assert!(Ty::assignable_with(&ab, &ij, &both_impl)); // (A|B) -> (I&J)
                                                             // If only A implements both, the union no longer fits (B fails).
-        let only_a = |x: &str, t: &str| x == "A" && (t == "I" || t == "J");
+        let only_a = |x: &Ty, t: &Ty| *x == a && (*t == i || *t == j);
         assert!(!Ty::assignable_with(&ab, &ij, &only_a));
     }
 

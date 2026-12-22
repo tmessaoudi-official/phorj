@@ -62,6 +62,14 @@ impl Checker {
             (Ty::Named(dn, da), Ty::Named(an, aa)) if dn == an && da.len() == aa.len() => {
                 da.iter().zip(aa).all(|(d, a)| self.unify(d, a, theta))
             }
+            // A class instance where a generic interface is declared: the arguments the class
+            // implements it with (`function first<T>(Source<T> s)` given a `Five implements Source<int>`).
+            (Ty::Named(dn, da), Ty::Named(an, aa))
+                if !da.is_empty() && dn != an && self.is_subtype(an, dn) =>
+            {
+                let have = self.iface_args_of(an, aa, dn).unwrap_or_default();
+                have.len() == da.len() && da.iter().zip(&have).all(|(d, a)| self.unify(d, a, theta))
+            }
             // Same-arity tuples unify element-wise (DEC-288) — a generic `f<A, B>((A, B) p)` binds
             // `A`/`B` from an `(int, string)` argument.
             // DEC-504: labels are PART of the type, so a labelled tuple unifies only with an

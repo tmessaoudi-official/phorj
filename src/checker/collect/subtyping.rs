@@ -140,7 +140,12 @@ impl Checker {
     /// The type arguments class `class<cargs>` implements the generic interface `iface` with, its own
     /// or those of the ancestor that implements it. `None` when nothing says them: `extends` names a
     /// generic parent without arguments, so what reaches `iface` through one is of no known type.
-    fn iface_args_of(&self, class: &str, cargs: &[Ty], iface: &str) -> Option<Vec<Ty>> {
+    pub(in crate::checker) fn iface_args_of(
+        &self,
+        class: &str,
+        cargs: &[Ty],
+        iface: &str,
+    ) -> Option<Vec<Ty>> {
         let ci = self.classes.get(class)?;
         if let Some(args) = ci.iface_args.get(iface) {
             let theta: HashMap<String, Ty> = ci
@@ -194,31 +199,37 @@ impl Checker {
 
     /// Context-aware assignability: [`Ty::assignable`] plus this checker's nominal subtyping.
     pub(in crate::checker) fn ty_assignable(&self, from: &Ty, to: &Ty) -> bool {
+        Ty::assignable_with(from, to, &|a, b| self.named_subtype(a, b))
+    }
+
+    /// The nominal edge [`Ty::assignable_with`] asks for, at any depth of `?`, `|` and `&`.
+    fn named_subtype(&self, from: &Ty, to: &Ty) -> bool {
         // DEC-211: a BOUNDED type parameter is assignable to its bound interface (and anything the
         // bound is assignable to) — so `T` where `T: Comparable` satisfies a `Comparable` parameter.
-        // The same-param `T <: T` case falls through to the structural path below.
         if let Ty::Param(p) = from {
-            if let Some((_, iface)) = self.active_type_param_bounds.iter().find(|(n, _)| n == p) {
-                if self.ty_assignable(&Ty::Named(iface.clone(), Vec::new()), to) {
-                    return true;
-                }
-            }
+            let mut bounds = self.active_type_param_bounds.iter();
+            return bounds
+                .find(|(n, _)| n == p)
+                .is_some_and(|(_, b)| self.ty_assignable(&Ty::Named(b.clone(), Vec::new()), to));
+        }
+        let (Ty::Named(fc, fargs), Ty::Named(tn, targs)) = (from, to) else {
+            return false;
+        };
+        if !self.is_subtype(fc, tn) {
+            return false;
         }
         // DEC-257 generic interfaces: a class instance flowing into a PARAMETERIZED type (`Ints` →
-        // `Producer<int>`) must match the arguments its class implements the interface with: the
-        // name-only `subtype` closure below cannot see them. Invariant per argument (`Ty::Error` is
-        // the wildcard, as for same-head generics).
-        if let (Ty::Named(fc, fargs), Ty::Named(tn, targs)) = (from, to) {
-            if !targs.is_empty() && fc != tn && self.is_subtype(fc, tn) {
-                let have = self.iface_args_of(fc, fargs, tn).unwrap_or_default();
-                return have.len() == targs.len()
-                    && have
-                        .iter()
-                        .zip(targs)
-                        .all(|(h, t)| h == t || *h == Ty::Error || *t == Ty::Error);
-            }
+        // `Producer<int>`) must match the arguments its class implements the interface with. Invariant
+        // per argument (`Ty::Error` is the wildcard, as for same-head generics).
+        if targs.is_empty() || fc == tn {
+            return true;
         }
-        Ty::assignable_with(from, to, &|a, b| self.is_subtype(a, b))
+        let have = self.iface_args_of(fc, fargs, tn).unwrap_or_default();
+        have.len() == targs.len()
+            && have
+                .iter()
+                .zip(targs)
+                .all(|(h, t)| h == t || *h == Ty::Error || *t == Ty::Error)
     }
 
     /// Whether `concrete` satisfies the DEC-211 bound `bound`. An interface bound is nominal

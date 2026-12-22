@@ -64,10 +64,11 @@ pub fn fetch_git(url: &str, git_ref: &str, dest: &Path) -> Result<Fetched, Strin
 /// content-addressing (the `phorj.lock` integrity pin; reuses `bundle::sha256`). A link is never
 /// followed (DEC-784): it enters the stream as its target text behind a length no file can have
 /// (`u64::MAX`), so a tree without links hashes exactly as before. The hash vouches for the tree
-/// alone, so a link that leaves it is refused (DEC-806).
+/// alone, so a link that leaves it is refused (DEC-806), and so is a name or a target this text cannot
+/// tell from another ([`plain_name`]).
 pub fn tree_hash(dir: &Path) -> Result<String, String> {
     let mut files = Vec::new();
-    collect_files(dir, dir, &mut files)?;
+    collect_files(dir, "", &mut files)?;
     files.sort();
     let mut buf: Vec<u8> = Vec::new();
     for (rel, is_link) in &files {
@@ -84,7 +85,10 @@ pub fn tree_hash(dir: &Path) -> Result<String, String> {
                     target.display()
                 ));
             }
-            target.to_string_lossy().into_owned().into_bytes()
+            let Some(text) = target.to_str() else {
+                return Err(unclear_name(&format!("{rel} -> {}", target.display())));
+            };
+            text.as_bytes().to_vec()
         } else {
             std::fs::read(dir.join(rel)).map_err(|e| format!("hash read {rel}: {e}"))?
         };
@@ -164,8 +168,22 @@ fn copy_link(from: &Path, to: &Path) -> Result<(), String> {
     made.map_err(|e| format!("link {}: {e}", to.display()))
 }
 
-/// Every non-VCS entry under `dir` as `(relative path, is a link)`; a link is listed, not entered.
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, bool)>) -> Result<(), String> {
+/// `name` as the hash and the link check may read it: one text for one entry. A name that is not UTF-8,
+/// or holds a `\`, reads like the name of another entry, on this system or another.
+fn plain_name(name: &std::ffi::OsStr) -> Option<&str> {
+    name.to_str().filter(|n| !n.contains('\\'))
+}
+
+fn unclear_name(shown: &str) -> String {
+    format!(
+        "the package holds the name `{shown}`; a name with a `\\` or bytes that are not UTF-8 is not \
+         the same on every system, so the lock file cannot vouch for it"
+    )
+}
+
+/// Every non-VCS entry under `dir` (itself `within/` the package) as `(relative path, is a link)`; a
+/// link is listed, not entered.
+fn collect_files(dir: &Path, within: &str, out: &mut Vec<(String, bool)>) -> Result<(), String> {
     for entry in std::fs::read_dir(dir).map_err(|e| format!("read_dir {}: {e}", dir.display()))? {
         let entry = entry.map_err(|e| format!("dir entry: {e}"))?;
         let path = entry.path();
@@ -175,14 +193,14 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, bool)>) -> Resu
         let kind = entry
             .file_type()
             .map_err(|e| format!("file type {}: {e}", path.display()))?;
+        let name = entry.file_name();
+        let Some(name) = plain_name(&name) else {
+            return Err(unclear_name(&format!("{within}{}", name.to_string_lossy())));
+        };
+        let rel = format!("{within}{name}");
         if kind.is_dir() {
-            collect_files(root, &path, out)?;
+            collect_files(&path, &format!("{rel}/"), out)?;
         } else {
-            let rel = path
-                .strip_prefix(root)
-                .map_err(|e| format!("strip prefix: {e}"))?
-                .to_string_lossy()
-                .replace('\\', "/"); // stable across platforms
             out.push((rel, kind.is_symlink()));
         }
     }

@@ -789,7 +789,8 @@ A class gets a method from its parents (`extends A, B`) and its traits (`use T;`
 - **`exclude P.m;`** leaves `P`'s `m` out.
 
 `E-MI-CLAUSE` refuses a clause whose `P` is no parent or trait of the class or has no `m`, and clauses that together
-leave `m` with no source at all. On PHP the clauses are `insteadof` and `as` for traits, and a forwarding method for a
+leave `m` with no source at all. A type is named once in one `extends` or `implements` list
+(`E-DUP-SUPERTYPE`, DEC-861). On PHP the clauses are `insteadof` and `as` for traits, and a forwarding method for a
 parent class.
 
 ## Shutdown handlers — `Runtime.onShutdown`

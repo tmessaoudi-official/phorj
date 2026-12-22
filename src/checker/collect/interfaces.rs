@@ -176,6 +176,7 @@ impl Checker {
         self.check_error_names(program);
 
         // Class conformance: every interface method (own + inherited) must be provided.
+        self.check_dup_supertypes(program);
         self.check_class_conformance(program);
     }
 }

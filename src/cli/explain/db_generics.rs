@@ -170,6 +170,12 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              (`Core.FileSystemModule` brings `Core.Option`). Rename yours. A library package's types\n\
              live under its own name and do not clash.\n"
         }
+        "E-DUP-SUPERTYPE" => {
+            "E-DUP-SUPERTYPE — a type is named twice in one `implements` or `extends` list.\n\n\
+             `class C implements Source<int>, Source<string>` would have to be two things at once: a\n\
+             class implements an interface once, with one set of type arguments. Name each supertype\n\
+             once. For two sources, write two classes, or two interfaces with methods of their own.\n"
+        }
         "E-DUP-VARIANT" => {
             "E-DUP-VARIANT — an enum declares the same variant name twice.\n\n\
              Each variant of an `enum` must have a distinct name (`enum E { A, A }` is rejected) — a\n\
