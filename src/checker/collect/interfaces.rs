@@ -124,6 +124,7 @@ impl Checker {
                     // deprecation can only live on the implementing method. DEC-417.
                     deprecated: None,
                     private_window: None, // DEC-527: free functions only
+                    decl: None,
                 },
             );
         }
@@ -157,6 +158,7 @@ impl Checker {
 
         // M-RT S6: override must target an `open` ancestor + return-covariance / param-contravariance.
         self.check_method_overrides(program);
+        self.check_member_redeclarations(program);
 
         // M-RT S6b/S6c.1: unresolved cross-parent method / field collisions.
         self.check_resolution_clauses(program);
@@ -167,7 +169,8 @@ impl Checker {
         // concrete-class abstract-unimpl check.
         self.check_abstract_and_traits(program);
 
-        // Interface `extends` must target interfaces; detect cycles.
+        self.check_bound_heirs(program); // DEC-826: `Ordered` has no implementer
+                                         // Interface `extends` must target interfaces; detect cycles.
         self.check_interface_extends(program);
         self.check_interface_redeclarations(program);
         self.check_interface_throw_types(program);

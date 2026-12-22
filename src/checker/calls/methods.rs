@@ -61,10 +61,16 @@ impl Checker {
         // unbounded `T` is left opaque (unchanged). The instantiation site separately guarantees the
         // concrete type argument implements the bound, so this resolution is sound after erasure.
         let base = match &base {
-            Ty::Param(p) => match self.active_type_param_bounds.iter().find(|(n, _)| n == p) {
-                Some((_, iface)) => Ty::Named(iface.clone(), Vec::new()),
-                None => base,
-            },
+            Ty::Param(p) => {
+                let mut bounds = self.active_type_param_bounds.iter();
+                match bounds.find(|(n, _)| n == p).map(|(_, b)| b.clone()) {
+                    Some(iface) => {
+                        self.refuse_hidden_peer(p, &iface, name, span);
+                        Ty::Named(iface, Vec::new())
+                    }
+                    None => base,
+                }
+            }
             _ => base,
         };
         // DEC-208 slice F — SQL-injection compile-time lint (`W-SQL-INJECTION`). Type-directed: fires
@@ -80,7 +86,14 @@ impl Checker {
                 let elem = cargs.first().cloned().unwrap_or(Ty::Error);
                 self.reject_turbofish(tf, name, span);
                 let ret = self
-                    .check_concurrency_method(cls, &elem, name, args, span)
+                    .check_concurrency_method(
+                        cls,
+                        &elem,
+                        cargs.get(1..).unwrap_or_default(),
+                        name,
+                        args,
+                        span,
+                    )
                     .expect("concurrency method dispatch is total");
                 if ret == Ty::Void {
                     return ret; // `c?.send(v);` is a statement, on `null` too
@@ -155,23 +168,12 @@ impl Checker {
         tf: &[Ty],
         span: Span,
     ) -> Ty {
-        let sigs: Option<Vec<MethodSig>> = self
-            .classes
-            .get(cls)
-            .and_then(|i| i.methods.get(name))
-            .map(|v| {
-                v.iter()
-                    .map(|s| {
-                        (
-                            s.params.clone(),
-                            s.ret.clone(),
-                            s.throws.clone(),
-                            s.defaults.clone(),
-                            s.param_names.clone(),
-                        )
-                    })
-                    .collect()
-            });
+        let name = &*self.member_key(MemberKind::Method, cls, name, span);
+        let sigs = if self.classes.contains_key(cls) {
+            self.member_sigs(cls, name, &HashMap::new())
+        } else {
+            None
+        };
         // DEC-208 slice A: ordered type-parameter names of a lone static method signature (for
         // turbofish seeding).
         let (method_tps, mut method_bounds): (Vec<String>, Vec<(String, String)>) = self
@@ -183,7 +185,14 @@ impl Checker {
             .unwrap_or_default();
         // A static of a generic class binds the class's own `T` at the call (no instance carries it),
         // so the class's DEC-211 bounds hold there too.
-        method_bounds.extend(self.type_decl_bounds.get(cls).cloned().unwrap_or_default());
+        // A parameter of the method's own by that name is another one.
+        let owner = self.method_owner(cls, name).unwrap_or(cls);
+        let class_bounds = self.type_decl_bounds.get(owner).into_iter().flatten();
+        method_bounds.extend(
+            class_bounds
+                .filter(|(p, _)| !method_tps.contains(p))
+                .cloned(),
+        );
         let Some(sigs) = sigs else {
             for a in args {
                 self.check_expr(a);
@@ -203,17 +212,9 @@ impl Checker {
                 )),
             );
         }
-        // Statics-B: an overloaded static is dispatched at runtime exactly like an instance overload
-        // (the VM's `method_overloads` table + `dispatch::select_overload`, the same selector the
-        // interpreter's `call_static_method` runs), so `check_method_sigs` handles the multi-sig set
-        // here just as it does for `x.m(args)`. The static/instance-consistency of the overload set is
-        // guaranteed at declaration (`E-OVERLOAD-STATIC-MIX`), so every candidate here is static.
-        // Visibility, mirroring the instance method-call site (Wave 1.1).
-        let v = self
-            .classes
-            .get(cls)
-            .and_then(|i| i.method_vis.get(name).cloned());
-        self.enforce_member_vis(v, name, span, false);
+        self.refuse_trait_static(cls, name, span);
+        // The static/instance-consistency of the set is guaranteed at declaration
+        // (`E-OVERLOAD-STATIC-MIX`), so every candidate here is static.
         self.check_method_sigs(
             name,
             &sigs,

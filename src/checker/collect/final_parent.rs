@@ -49,7 +49,12 @@ impl Checker {
 /// `getMessage` is as fatal there as an own one. An `exclude T.m` does not help: PHP's `use T` imports
 /// every method of `T`, and an exclusion lowers to `insteadof`, which still leaves one source in the class.
 fn final_named_methods(program: &Program, c: &ClassDecl) -> Vec<(String, Span)> {
-    let is_final = |n: &str| FINAL_EXCEPTION_METHODS.contains(&n);
+    // PHP method names ignore letter case.
+    let is_final = |n: &str| {
+        FINAL_EXCEPTION_METHODS
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(n))
+    };
     let mut out = Vec::new();
     for m in &c.members {
         if let ClassMember::Method(f) = m {

@@ -1,6 +1,7 @@
 //! DEC-357: a lambda captures its enclosing locals BY VALUE (`FEATURES.md`), so assigning a captured
 //! local inside the lambda changes only the lambda's copy: the write is lost on every leg. The checker
-//! refuses it. Writing a field of a captured OBJECT stays legal (an object is shared), and so does
+//! refuses it, and so it does an element of a captured list or map and a field of a captured tuple
+//! (DEC-809). Writing a field of a captured OBJECT stays legal (an object is shared), and so does
 //! assigning the lambda's own parameters and locals.
 //!
 //! "Captured" = the variable was DECLARED below the innermost lambda's first scope. Every binding
@@ -18,7 +19,7 @@ impl Checker {
         self.innermost_binding(name).is_some_and(|b| b.home < floor)
     }
 
-    /// Report `E-CAPTURE-WRITE` when the assignment target `name` is a captured local; true if it was.
+    /// Report `E-CAPTURE-WRITE` when `name`, assigned or holding the place written, is a captured local; true if it was.
     pub(super) fn reject_capture_write(&mut self, name: &str, span: Span) -> bool {
         if !self.is_captured_local(name) {
             return false;
@@ -26,7 +27,7 @@ impl Checker {
         self.err_coded(
             span,
             format!(
-                "`{name}` is captured by this lambda as a copy; assigning it here would change only the copy, so the write would be lost"
+                "`{name}` is captured by this lambda as a copy; a write to it here would change only the copy and be lost"
             ),
             "E-CAPTURE-WRITE",
             Some(format!(

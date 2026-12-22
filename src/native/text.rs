@@ -113,11 +113,19 @@ pub(super) fn text_chunk(args: &[Value], _: &mut String) -> Result<Value, String
     }
 }
 
+/// Fault texts the PHP leg raises word for word (`transpile/text_edge_php.rs`, DEC-632).
+const FAULT_SPLIT_ONCE: &str = "String.splitOnce: separator must not be empty";
+pub(super) const FAULT_TRANSLATE: &str =
+    "String.translate: the replacement splits a multibyte character (use ASCII characters)";
+
 pub(super) fn text_split_once(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         // Split on the FIRST occurrence → `[head, tail]`; `[whole]` (1 elem) if `sep` is absent.
-        // Matches PHP `explode($sep, $s, 2)` exactly for a non-empty separator (the only use).
+        // Matches PHP `explode($sep, $s, 2)`, which refuses an empty separator (DEC-632).
         [Value::Str(s), Value::Str(sep)] => {
+            if sep.is_empty() {
+                return Err(FAULT_SPLIT_ONCE.into());
+            }
             let parts: Vec<Value> = match s.split_once(sep.as_str()) {
                 Some((head, tail)) => vec![Value::Str(head.into()), Value::Str(tail.into())],
                 None => vec![Value::Str(s.clone())],
@@ -175,7 +183,7 @@ pub(super) fn text_capitalize_words(args: &[Value], _: &mut String) -> Result<Va
 
 // `translate(string, from, to) -> string` — replace each byte present in `from` with the byte at the
 // same index in `to` (the shorter of from/to bounds the pairing; a from-byte's FIRST pairing wins, like
-// PHP). Byte-for-byte PHP `strtr($s, $from, $to)` (byte-level; ASCII/bytes-scoped).
+// PHP). Byte-for-byte PHP `strtr($s, $from, $to)`; a result that is not text faults on every leg (DEC-632).
 pub(super) fn text_translate(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(s), Value::Str(from), Value::Str(to)] => {
@@ -192,9 +200,11 @@ pub(super) fn text_translate(args: &[Value], _: &mut String) -> Result<Value, St
                 }
             }
             let out: Vec<u8> = s.as_bytes().iter().map(|&b| map[b as usize]).collect();
-            Ok(Value::Str(
-                String::from_utf8_lossy(&out).into_owned().into(),
-            ))
+            // A mapped byte can leave half a character, which PHP keeps as a raw byte and a Phorj
+            // `string` cannot hold.
+            String::from_utf8(out)
+                .map(|s| Value::Str(s.into()))
+                .map_err(|_| FAULT_TRANSLATE.into())
         }
         _ => Err("String.translate expects (string, string, string)".into()),
     }
@@ -255,8 +265,6 @@ pub(super) fn text_ends_with(args: &[Value], _: &mut String) -> Result<Value, St
         _ => Err("String.endsWith expects (string, string)".into()),
     }
 }
-/// DEC-243 — PHP-parity `levenshtein()`: classic Wagner–Fischer on BYTES (PHP's semantics —
-/// byte-oriented, unit costs). Two rows of the DP matrix; O(len(a)*len(b)).
 /// DEC-256 — codepoint count (transpilable tier: PHP leg is PCRE-`/us`).
 pub(super) fn text_codepoint_length(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
@@ -313,74 +321,6 @@ pub(super) fn text_graphemes(args: &[Value], _: &mut String) -> Result<Value, St
     }
 }
 
-pub(super) fn text_levenshtein(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Str(a), Value::Str(b)] => {
-            let (a, b) = (a.as_bytes(), b.as_bytes());
-            let mut prev: Vec<i64> = (0..=b.len() as i64).collect();
-            let mut cur = vec![0i64; b.len() + 1];
-            for (i, &ca) in a.iter().enumerate() {
-                cur[0] = i as i64 + 1;
-                for (j, &cb) in b.iter().enumerate() {
-                    let sub = prev[j] + i64::from(ca != cb);
-                    cur[j + 1] = sub.min(prev[j + 1] + 1).min(cur[j] + 1);
-                }
-                std::mem::swap(&mut prev, &mut cur);
-            }
-            Ok(Value::Int(prev[b.len()]))
-        }
-        _ => Err("String.levenshtein expects (string, string)".into()),
-    }
-}
-
-/// DEC-243 — PHP-parity `similar_text()` count: Oliver's algorithm on BYTES — find the longest
-/// common substring, recurse on both sides, sum the lengths (exactly PHP's php_similar_str).
-fn sim_count(a: &[u8], b: &[u8]) -> i64 {
-    if a.is_empty() || b.is_empty() {
-        return 0;
-    }
-    // Longest common substring positions (first-found on ties, matching PHP's scan order).
-    let (mut pos1, mut pos2, mut max) = (0usize, 0usize, 0usize);
-    for i in 0..a.len() {
-        for j in 0..b.len() {
-            let mut k = 0;
-            while i + k < a.len() && j + k < b.len() && a[i + k] == b[j + k] {
-                k += 1;
-            }
-            if k > max {
-                (pos1, pos2, max) = (i, j, k);
-            }
-        }
-    }
-    if max == 0 {
-        return 0;
-    }
-    max as i64 + sim_count(&a[..pos1], &b[..pos2]) + sim_count(&a[pos1 + max..], &b[pos2 + max..])
-}
-
-pub(super) fn text_similar(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Str(a), Value::Str(b)] => Ok(Value::Int(sim_count(a.as_bytes(), b.as_bytes()))),
-        _ => Err("String.similarText expects (string, string)".into()),
-    }
-}
-
-/// DEC-243 — PHP's by-reference `$percent` twin as an honest VALUE return:
-/// `sim * 200.0 / (len(a)+len(b))`, `0.0` when both are empty (PHP leaves the ref untouched at 0).
-pub(super) fn text_similar_percent(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Str(a), Value::Str(b)] => {
-            let total = (a.len() + b.len()) as f64;
-            if total == 0.0 {
-                return Ok(Value::Float(0.0));
-            }
-            let sim = sim_count(a.as_bytes(), b.as_bytes()) as f64;
-            Ok(Value::Float(sim * 200.0 / total))
-        }
-        _ => Err("String.similarTextPercent expects (string, string)".into()),
-    }
-}
-
 pub(super) fn text_repeat(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         // PHP `str_repeat` requires count >= 0 (a `ValueError` otherwise); a negative count faults
@@ -394,33 +334,36 @@ pub(super) fn text_repeat(args: &[Value], _: &mut String) -> Result<Value, Strin
         _ => Err("String.repeat expects (string, int)".into()),
     }
 }
-/// Shared byte-level pad (PHP `str_pad`): if `s` is already >= `width` bytes (or `pad` is empty), `s`
-/// is returned unchanged; otherwise `pad` is repeated (last copy truncated) to fill the gap, on the
-/// left or right. Byte-based to match PHP (no mbstring); the example domain is ASCII. An empty pad
-/// faults cleanly (PHP `ValueError`); a multibyte pad truncated mid-char yields invalid UTF-8 →
-/// faults rather than panicking (EV-7).
+/// Pads `s` to `width` characters (DEC-775 (2); `__phorj_text_pad` in the generated PHP): unchanged when
+/// it is already that wide, else `pad` repeated, its last copy cut to fit, on the left or the right. An
+/// empty pad faults, as PHP's `str_pad` does.
 pub(super) fn text_pad(s: &str, width: i64, pad: &str, left: bool) -> Result<Value, String> {
-    let cur = s.len();
-    let want = if width < 0 { 0 } else { width as usize };
-    if cur >= want {
+    let missing = width.saturating_sub(super::text_substring::cp_len(s));
+    let Ok(missing @ 1..) = usize::try_from(missing) else {
         return Ok(Value::Str(s.into()));
-    }
+    };
     if pad.is_empty() {
         return Err("String.pad: pad string must not be empty".into());
     }
-    let needed = want - cur;
-    let padding = pad.bytes().cycle().take(needed);
-    let mut out = alloc::vec(want)?;
-    if left {
-        out.extend(padding);
-        out.extend_from_slice(s.as_bytes());
-    } else {
-        out.extend_from_slice(s.as_bytes());
-        out.extend(padding);
+    let count = pad.chars().count();
+    let rest = pad
+        .char_indices()
+        .nth(missing % count)
+        .map_or(0, |(end, _)| end);
+    let whole = missing / count;
+    let fill = alloc::product(pad.len(), whole)?.saturating_add(rest);
+    let mut out = alloc::string(fill.saturating_add(s.len()))?;
+    if !left {
+        out.push_str(s);
     }
-    String::from_utf8(out)
-        .map(|s| Value::Str(s.into()))
-        .map_err(|_| "String.pad: pad split a multibyte character (use an ASCII pad)".into())
+    for _ in 0..whole {
+        out.push_str(pad);
+    }
+    out.push_str(&pad[..rest]);
+    if left {
+        out.push_str(s);
+    }
+    Ok(Value::Str(out.into()))
 }
 pub(super) fn text_pad_left(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {

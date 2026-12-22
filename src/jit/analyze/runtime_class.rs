@@ -21,6 +21,7 @@ pub(in crate::jit) struct Resolved {
 /// the next op in the same block.
 pub(in crate::jit) fn resolve_runtime_class_op(
     program: &BytecodeProgram,
+    func_idx: usize,
     kinds: &[Kind],
     code: &[Op],
     is_leader: &[bool],
@@ -31,6 +32,13 @@ pub(in crate::jit) fn resolve_runtime_class_op(
         Op::SetFieldOrHook(f, h) => (f, h, 1),
         _ => return Ok(None),
     };
+    // In a property's own hook, another object of the class may be `this`: only the run can tell.
+    let running = crate::chunk::hook_property(&program.functions[func_idx].name);
+    if running.is_some() && running == crate::chunk::hook_property(&program.names[hook]) {
+        return Err(JitError::Unsupported(
+            "unboxed: a hook's own property on another name of the object (deferred)".to_string(),
+        ));
+    }
     let receiver = kinds.len().checked_sub(argc + 1).and_then(|i| kinds.get(i));
     let Some(Kind::Inst(c, _)) = receiver else {
         return Err(JitError::Unsupported(format!(

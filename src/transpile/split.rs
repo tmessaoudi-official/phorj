@@ -68,8 +68,11 @@ pub fn emit_split(
     t.composition.static_owners = crate::ast::static_field_owners(program);
     t.seed_init_sets(program);
     t.decomposed = decomposed_classes(program);
+    t.type_leaves = names::type_leaves(program);
     t.seed_hook_traits(program);
+    t.seed_wide_params(program);
     t.collect(program);
+    t.collect_keyed_calls(program);
 
     // Route: TYPE items with an origin file → that file's bucket; everything else (free functions,
     // injected prelude items) → the runtime. BTreeMap: deterministic file order (Invariant 10).

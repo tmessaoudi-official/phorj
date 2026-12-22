@@ -27,6 +27,8 @@ pub type ResolutionsOut = Result<
         (HashMap<usize, String>, HashMap<usize, String>),
         // DEC-504: named-tuple field reads — `t.bp` Member span → the field's position.
         HashMap<usize, usize>,
+        // The uses whose member the checker named, for `apply_member_uses`.
+        crate::checker::MemberUses,
     ),
     Vec<Diagnostic>,
 >;
@@ -52,6 +54,26 @@ pub struct Reified {
     /// `Success` type. Its own map, not `operands`: a synthesized `?` (`desugar_db`) may share its inner
     /// call's span. Same disagreement rule as `pattern_binds`.
     pub propagates: HashMap<usize, Ty>,
+    /// DEC-826: how values compare at each ordering site, read by the PHP leg alone.
+    pub order: super::order_bound::OrderFacts,
+    /// What the keys of a map are at each site that reads or binds them, read by the PHP leg alone.
+    pub keys: super::key_carry::KeyFacts,
+    /// What each `Debug.dump` prints, read by the PHP leg alone.
+    pub dumps: super::dump_shape::DumpFacts,
+    /// What a class that extends a generic one never says, read by the PHP leg alone.
+    pub heirs: super::heir_bounds::HeirFacts,
+    /// A `Call`'s `span.start` -> whether its value is, or may be, the `empty` value. PHP gives such a
+    /// call's result as `null`, so the transpiler puts its own value there ([`HeldEmpty`]).
+    pub empties: HashMap<usize, HeldEmpty>,
+}
+
+/// What a call gives, as far as `empty` goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldEmpty {
+    /// Always `empty`: the call is typed `void` or `empty`.
+    Always,
+    /// Anything else, or visits that disagree.
+    Unknown,
 }
 
 impl Checker {
@@ -240,6 +262,11 @@ pub fn check_resolutions_mode(program: &Program, test_mode: bool) -> Resolutions
             // DEC-504: `t.bp` → position, rewritten to an `Index` by `rewrite_tuple_fields`
             // BEFORE `erase_tuples`, so no backend sees a named field.
             c.tuple_field_indices,
+            crate::checker::MemberUses {
+                names: c.private_uses,
+                in_trait: c.trait_uses,
+                answers: c.answers,
+            },
         ))
     } else {
         Err(c.errors)

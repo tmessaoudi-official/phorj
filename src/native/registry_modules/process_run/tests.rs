@@ -139,7 +139,47 @@ fn a_timeout_does_not_wait_for_a_grandchild_holding_the_pipe() {
     let (end, out) = ended("sh", &["-c", "sleep 40 & echo early; wait"], &o);
     assert!(matches!(end, End::Timeout), "{end:?}");
     assert_eq!(out, "early\n");
+    // DEC-680: the program itself ended, which the report says.
+    let (end, out) = ended("sh", &["-c", "sleep 40 & echo early"], &o);
+    assert!(matches!(end, End::Open), "{end:?}");
+    assert_eq!(out, "early\n");
     assert!(t0.elapsed() < Duration::from_secs(20), "{:?}", t0.elapsed());
+}
+
+/// The reader of a stream something else still holds stops with the call: with no cap it went on
+/// reading into memory for as long as that process wrote. The writer sees the pipe close and ends.
+#[test]
+fn a_reader_stops_when_its_call_is_over() {
+    let dir = std::env::temp_dir().join(format!("phorj-proc-reader-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let mark = dir.join("ended");
+    let o = Opts {
+        timeout_secs: 1,
+        max_output: 0,
+        ..Opts::default()
+    };
+    // The writer gives up by itself after 20 s, so a failing test leaves nothing running.
+    let script = format!(
+        "(trap '' PIPE; i=0; while [ $i -lt 200 ]; do echo x || break; i=$((i+1)); sleep 0.1; done; \
+         echo $i > '{}') 2>/dev/null & sleep 30",
+        mark.display()
+    );
+    let (end, _) = ended("sh", &["-c", &script], &o);
+    assert!(matches!(end, End::Timeout), "{end:?}");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let wrote = loop {
+        match std::fs::read_to_string(&mark) {
+            Ok(s) if s.ends_with('\n') => break Some(s),
+            _ if std::time::Instant::now() > until => break None,
+            _ => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    let wrote = wrote.expect("the pipe stayed open after the call returned");
+    assert!(
+        wrote.trim().parse::<u32>().expect("a count") < 100,
+        "{wrote}"
+    );
 }
 
 /// The cap is inclusive: exactly `max_output` bytes is a result; `0` is no bound.

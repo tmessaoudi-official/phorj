@@ -61,8 +61,7 @@ impl Transpiler {
             let (params, args) = if members.len() > 1 {
                 ("...$args".to_string(), "...$args".to_string())
             } else {
-                let typed = f.params.iter().map(|p| (self.emit_type(&p.ty), &p.name));
-                let typed: Vec<String> = typed.map(|(t, n)| format!("{t} ${n}")).collect();
+                let typed = self.method_params(Some(&origin.0), f);
                 let names: Vec<String> = f.params.iter().map(|p| format!("${}", p.name)).collect();
                 (typed.join(", "), names.join(", "))
             };
@@ -73,7 +72,7 @@ impl Transpiler {
             };
             let is_static = f.modifiers.contains(&Modifier::Static);
             let stat = if is_static { "static " } else { "" };
-            let ret = self.ret_suffix(&f.ret);
+            let ret = self.method_ret(Some(&origin.0), f);
             let give = if matches!(ret.as_str(), ": void" | ": never") {
                 ""
             } else {

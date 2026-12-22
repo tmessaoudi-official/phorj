@@ -374,10 +374,8 @@ pub(crate) fn map_natives() -> Vec<NativeFn> {
 
 // ---- Core.Set -----------------------------------------------------------------------------------
 // Set natives, all generic over the element type. A `Value::Set` is an insertion-ordered, deduped
-// `Rc<Vec<HKey>>` (the Map discipline — risk R1), built only via `value::build_set`. PHP represents a
-// set as a plain deduped list, so `of` erases to `array_values(array_unique($xs, SORT_STRING))`
-// (SORT_STRING matches `HKey` string-distinctness for a homogeneous `Set<T>` — SORT_REGULAR would
-// loosely collapse e.g. "1"/"01"), `contains` to a strict `in_array`, `size` to `count`. Element type
+// `Rc<Vec<HKey>>` (the Map discipline — risk R1), built only via `value::build_set`. The generated PHP
+// has a class for it (`src/transpile/set_php.rs`, DEC-851). Element type
 // is the hashable subset (`int`/`bool`/`string`); a `float`/composite element is `E-MAP-KEY` at the
 // type level, and a stray one faults cleanly at runtime (EV-7).
 

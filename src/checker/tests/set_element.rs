@@ -39,9 +39,8 @@ fn an_inferred_set_of_an_unhashable_kind_is_rejected() {
     let src = "import Core.Set; function main(): void { int n = Set.size(Set.of([1.5d, 1.50d])); }";
     assert!(has_set_element(src), "{:?}", errors_of(src));
     // Through a user generic function whose result is `Set<T>`.
-    let generic = "import Core.Set; \
-                   function mk<T>(List<T> xs): Set<T> { return Set.of(xs); } \
-                   function main(): void { int n = Set.size(mk([1.5, 2.5])); }";
+    let generic = "function mk<T>(List<T> xs): Set<T>? { return null; } \
+                   function main(): void { var s = mk([1.5, 2.5]); }";
     assert!(has_set_element(generic), "{:?}", errors_of(generic));
     // A union element inferred from a typed list.
     let union = "import Core.Set; \
@@ -58,9 +57,8 @@ fn a_set_reached_through_a_pipe_or_a_generic_field_is_rejected() {
     let d = crate::cli::front_end_diagnostics(&prog(pipe));
     assert!(d.iter().any(|d| d.code == Some("E-SET-ELEMENT")), "{d:?}");
     // A field read: `new W(...)` is `W<decimal>`, whose `Set<T>` field reads as `Set<decimal>`.
-    let member = "import Core.Set; \
-                  class W<T> { public Set<T> s; constructor(List<T> xs) { this.s = Set.of(xs); } } \
-                  function main(): void { var w = new W([1.5d]); int n = Set.size(w.s); }";
+    let member = "class W<T> { public Set<T>? s = null; constructor(public List<T> xs) {} } \
+                  function main(): void { var w = new W([1.5d]); var s = w.s; }";
     assert!(has_set_element(member), "{:?}", errors_of(member));
 }
 
@@ -71,10 +69,10 @@ fn a_set_of_int_bool_or_string_and_a_generic_set_check_clean() {
         let e = errors_of(&src);
         assert!(e.is_empty(), "Set<{t}> must check clean, got {e:?}");
     }
-    let generic = "import Core.Set; \
-                   function mk<T>(List<T> xs): Set<T> { return Set.of(xs); } \
-                   function main(): void { int n = Set.size(mk([1, 2, 2])); }";
-    let e = errors_of(generic);
+    let generic = "package Main; import Core.Set; import Core.Bound.Key; \
+                   function mk<T: Key>(List<T> xs): Set<T> { return Set.of(xs); } \
+                   function f(): void { int n = Set.size(mk([1, 2, 2])); }";
+    let e = crate::cli::front_end_diagnostics(&prog(generic));
     assert!(
         e.is_empty(),
         "a generic Set<T> instantiated at int must check clean, got {e:?}"

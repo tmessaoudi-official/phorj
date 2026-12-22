@@ -67,6 +67,27 @@ fn a_compound_assignment_to_a_capture_is_refused() {
 }
 
 #[test]
+fn an_element_of_a_capture_is_not_written() {
+    refused(&main_with(
+        "  mutable List<int> xs = [1, 2]; var f = function(): void { xs[0] = 9; }; f();",
+    ));
+    refused(&main_with(
+        "  mutable List<int> xs = [1, 2]; var f = function(): void { xs[0] += 9; }; f();",
+    ));
+    refused(&main_with(
+        "  mutable Map<string, List<int>> m = [\"a\" => [1]]; var f = function(): void { m[\"a\"][0] = 9; }; f();",
+    ));
+    refused(&main_with(
+        "  mutable (a: int, b: int) t = (a: 1, b: 2); var f = function(): void { t.a = 9; }; f();",
+    ));
+    // Its own list, and one an object holds.
+    accepted(&main_with(
+        "  var f = function(): int { mutable List<int> ys = [1]; ys[0] = 9; return ys[0]; };
+  Output.printLine(\"{f()}\");",
+    ));
+}
+
+#[test]
 fn a_write_nested_in_a_loop_or_branch_is_refused() {
     refused(&main_with(
         "  mutable int n = 0;

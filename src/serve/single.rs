@@ -2,7 +2,8 @@
 //! keep-alive when a timeout is set. Split out of `transport.rs` (Invariant 13) when the idle-wait
 //! of SERVE-IDLE-KEEPALIVE-STARVATION (DEC-641) would have pushed it past the hard cap.
 
-use super::framing::{finish_response, read_http_request, request_wants_keepalive, Framed};
+use super::deadline::read_request;
+use super::framing::{finish_response, request_wants_keepalive, Framed};
 use super::idle::{await_next_request, Next};
 use super::wake::AcceptWaker;
 use super::*;
@@ -108,7 +109,7 @@ impl Transport for TcpTransport {
             if next == Next::Close {
                 self.carry.clear();
             } else {
-                match read_http_request(&mut stream, &mut self.carry) {
+                match read_request(&mut stream, &mut self.carry, self.timeout) {
                     // RFC 9112 §6.3 / §5.1 (panel C10/F4, round-4 F5): a request whose framing cannot be
                     // honoured gets the fixed reject and the connection is CLOSED — its boundary is
                     // unknowable, so it cannot be reused.
@@ -174,7 +175,7 @@ impl Transport for TcpTransport {
                 }
             };
             self.carry.clear();
-            match read_http_request(&mut stream, &mut self.carry) {
+            match read_request(&mut stream, &mut self.carry, self.timeout) {
                 // RFC 9112 §6.3 / §5.1: the fixed reject + close, then accept the next connection.
                 Ok(Framed::Reject(resp)) => {
                     if let Err(e) = stream.write_all(resp).and_then(|()| stream.flush()) {

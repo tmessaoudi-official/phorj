@@ -1,7 +1,7 @@
-//! PHP transpiler — `__phorj_text_reverse` and `__phorj_str_chunk`, gated by `uses_text_reverse` and
-//! `uses_text_chunk`.
+//! PHP transpiler — `__phorj_text_reverse`, `__phorj_str_chunk` and `__phorj_text_pad`, each behind its
+//! gate.
 //!
-//! Both count CODE POINTS, as the native `text_reverse` / `text_chunk` do, without mbstring (absent
+//! All count CODE POINTS, as the native `text_reverse` / `text_chunk` do, without mbstring (absent
 //! under `php -n`). They never hold the whole text as one array entry per codepoint: that exhausted
 //! PHP's 128 MB `memory_limit` at a few million codepoints while the native legs answered
 //! (TEXT-HELPERS-SPLIT-WHOLE-TEXT). `chunk` hands ASCII text to `str_split`, whose rules are the same
@@ -27,6 +27,20 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
             self.line("return implode('', array_reverse($parts));");
+            self.indent -= 1;
+            self.line("}");
+        }
+        // `String.padLeft` / `padRight`: the width counts characters, and so does what is left of the pad.
+        if self.gates.uses_text_pad {
+            self.line("function __phorj_text_pad($s, $w, $p, $left) {");
+            self.indent += 1;
+            self.line("if (!preg_match('/[\\x80-\\xff]/', $s . $p)) { return str_pad($s, $w, $p, $left ? STR_PAD_LEFT : STR_PAD_RIGHT); }");
+            self.line("$n = $w - preg_match_all('/./us', $s);");
+            self.line("if ($n <= 0) { return $s; }");
+            self.line("if ($p === '') { return str_pad('', 1, $p); }");
+            self.line("$cs = preg_split('//u', $p, -1, PREG_SPLIT_NO_EMPTY);");
+            self.line("$fill = str_repeat($p, intdiv($n, count($cs))) . implode('', array_slice($cs, 0, $n % count($cs)));");
+            self.line("return $left ? $fill . $s : $s . $fill;");
             self.indent -= 1;
             self.line("}");
         }

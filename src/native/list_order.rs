@@ -7,33 +7,39 @@
 //! floats stops being total as soon as a NaN is in the list, and that program aborted both native legs
 //! (rc=101). A user comparator, however wrong, must never abort `phg` (the no-crash contract,
 //! `docs/INVARIANTS.md`). For a total comparator a stable sort has exactly one answer, so swapping the
-//! algorithm changes no result; for a non-total one the order is the kernel's own, and how it relates to
-//! PHP's `usort` is SORT-ALGORITHM-PARITY (pending a ruling).
+//! algorithm changes no result; for a non-total one the order is the kernel's own, and the generated PHP
+//! runs the same algorithm (`__phorj_sort_with`, `src/transpile/runtime_php_order.rs`; DEC-603): a change
+//! to [`stable_order`] is made in both.
 
 use super::*;
 use crate::value::Value;
 use std::cmp::Ordering;
 
-/// The SORT comparator: a total order over the scalar element types, matching the PHP `__phorj_sort`
-/// comparator wherever PHP's is itself total: ints/bools numerically (≡ PHP `<=>`), strings by byte
-/// (Rust `String` Ord ≡ PHP `strcmp` — NOT PHP's numeric-string-juggling `<=>`), floats numerically with
-/// decimals by value (scale-insensitive), floats numerically with
-/// `-0.0 == 0.0` as on PHP (R9-AE-8: plain `total_cmp` put every `-0` first). A NaN keeps `total_cmp`'s
-/// place: PHP's `<=>` is not total there, so no sort can match it (SORT-ALGORITHM-PARITY, PENDING
-/// DEC-603), and this one stays total. A homogeneous typed list never mixes arms; a stray mix is equal.
+/// The SORT comparator: a total order over the ordered types (DEC-826), the one `__phorj_order` gives
+/// the PHP sort helpers. Ints and bools numerically, strings and bytes by byte (≡ PHP `strcmp`, not its
+/// numeric-string-juggling `<=>`), decimals by value (`1.5d` and `1.50d` are equal, so a stable sort
+/// keeps their order), floats numerically with `-0.0` equal to `0.0`, tuples position by position. A NaN
+/// of either sign comes after every other float and equals another NaN. The checker admits no other
+/// element or key type, and a list never mixes two kinds, so an unlike pair is `Equal`.
 pub(super) fn natural_cmp(a: &Value, b: &Value) -> Ordering {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => x.cmp(y),
-        // `+ 0.0` turns `-0.0` into `0.0` (IEEE round-to-nearest) and leaves every other value alone, so
-        // the order stays `total_cmp`'s, branch-free; an `x == y` guard instead cost 30% on a float sort.
-        (Value::Float(x), Value::Float(y)) => (x + 0.0).total_cmp(&(y + 0.0)),
+        (Value::Float(x), Value::Float(y)) => {
+            // Branch-free but for the NaN test: `+ 0.0` turns `-0.0` into `0.0` and leaves every other
+            // number alone. `total_cmp` alone would put a NaN whose sign bit is set FIRST.
+            if x.is_nan() | y.is_nan() {
+                x.is_nan().cmp(&y.is_nan())
+            } else {
+                (x + 0.0).total_cmp(&(y + 0.0))
+            }
+        }
         (Value::Str(x), Value::Str(y)) => x.cmp(y),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
-        // By value, scale-insensitive (`1.5d` and `1.50d` are equal, so a stable sort keeps their
-        // order); the PHP helpers take the same `bccomp` path (LIST-DECIMAL-ORDER, DEC-604).
+        (Value::Bytes(x), Value::Bytes(y)) => x.cmp(y),
         (Value::Decimal { .. }, Value::Decimal { .. }) => {
             crate::value::decimal_cmp(a, b).unwrap_or(Ordering::Equal)
         }
+        (Value::List(x), Value::List(y)) => tuple_cmp(x, y, natural_cmp),
         _ => Ordering::Equal,
     }
 }
@@ -44,8 +50,18 @@ pub(super) fn natural_cmp(a: &Value, b: &Value) -> Ordering {
 pub(super) fn fold_cmp(a: &Value, b: &Value) -> Ordering {
     match (a, b) {
         (Value::Float(x), Value::Float(y)) => x.partial_cmp(y).unwrap_or(Ordering::Greater),
+        (Value::List(x), Value::List(y)) => tuple_cmp(x, y, fold_cmp),
         _ => natural_cmp(a, b),
     }
+}
+
+/// Two tuples (a tuple is a list at run time) of one shape: the first position that differs decides.
+fn tuple_cmp(x: &[Value], y: &[Value], cmp: fn(&Value, &Value) -> Ordering) -> Ordering {
+    x.iter()
+        .zip(y)
+        .map(|(a, b)| cmp(a, b))
+        .find(|o| *o != Ordering::Equal)
+        .unwrap_or(Ordering::Equal)
 }
 
 /// `min`/`max` — the `__phorj_min`/`__phorj_max` loop: the first element, replaced only by one STRICTLY
@@ -81,8 +97,7 @@ const RUN: usize = 16;
 ///
 /// It cannot panic or loop whatever `cmp` answers: every loop is bounded by an index, and `cmp` only
 /// ever chooses which of two in-bounds indices moves first, so the result is always a permutation. The
-/// comparator always receives the EARLIER element first, the argument order PHP's `usort` uses (which
-/// pairs it sees still differs from `usort`: SORT-ALGORITHM-PARITY). Sorting indices moves `usize`s,
+/// comparator always receives the EARLIER element first, as with PHP's `usort`. Sorting indices moves `usize`s,
 /// never `Value`s; the caller clones each element once.
 pub(super) fn stable_order(
     xs: &[Value],
@@ -183,8 +198,28 @@ pub(super) fn list_sort_descending(args: &[Value], _: &mut String) -> Result<Val
     }
 }
 
+/// `List.sortBy(List<T>, (T) -> K) -> List<T>` — a new list ordered by each element's key, stable. The
+/// key function runs once per element, in list order, before anything is compared; its fault stops the
+/// sort. The PHP helper `__phorj_sort_by` does the same.
+pub(super) fn list_sort_by(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String> {
+    match args {
+        [Value::List(xs), f] => {
+            let keys = xs
+                .iter()
+                .map(|x| call(f, std::slice::from_ref(x)))
+                .collect::<Result<Vec<_>, _>>()?;
+            let ys = stable_order(&keys, natural_cmp)
+                .into_iter()
+                .map(|i| xs[i].clone())
+                .collect();
+            Ok(Value::List(std::rc::Rc::new(ys)))
+        }
+        _ => Err("List.sortBy expects (List<T>, (T) -> K)".into()),
+    }
+}
+
 /// `List.sortWith(List<T>, (T, T) -> int) -> List<T>` — a new list ordered by the comparator (negative
-/// ⇒ a before b, like PHP `usort`). The comparator runs on the calling backend via the re-entrant
+/// ⇒ a before b). The comparator runs on the calling backend via the re-entrant
 /// invoker; a fault (or a non-int result) is captured and propagated, and the comparator is not called
 /// again after it. A comparator that is not a total order cannot abort the sort ([`stable_order`]).
 pub(super) fn list_sort_with(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String> {

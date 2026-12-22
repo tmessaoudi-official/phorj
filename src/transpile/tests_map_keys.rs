@@ -45,9 +45,9 @@ fn int_keys_keep_the_bare_form() {
     assert!(!out.contains("(string) $k"), "no cast in the loop:\n{out}");
 }
 
-/// MAP-KEY-INT-COERCION-RESIDUAL, pinned as it stands: inside a generic function the key kind is
-/// erased, so the key is not converted (an integer-like string key comes back as an int on PHP). A
-/// fix of the residual changes this test on purpose.
+/// Inside a generic function the transpiler alone cannot tell what a key is: without the checker's
+/// facts (`Reified::default()`) the native's own text stays. With them the caller says it
+/// (`checker::key_witness`, `tests/map_keys_php.rs`).
 #[test]
 fn an_erased_generic_key_keeps_the_bare_form() {
     let out = php(&format!(
@@ -55,10 +55,7 @@ fn an_erased_generic_key_keeps_the_bare_form() {
          function main(): void {{ }}"
     ));
     assert!(out.contains("array_keys($m)"), "keys:\n{out}");
-    assert!(
-        !out.contains("strval"),
-        "an erased K is not converted:\n{out}"
-    );
+    assert!(!out.contains("strval"), "no fact, no conversion:\n{out}");
 }
 
 /// A generic native's map whose key type comes from a lambda: a declared `: string` return binds it,

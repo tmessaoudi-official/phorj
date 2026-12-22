@@ -2,7 +2,7 @@
 //! with a sub-pattern that needs the value (a binding, a literal, a nested pattern), so the two
 //! read-before-set checks count it like a `this.f` read: `E-FIELD-READ-BEFORE-INIT` in a constructor
 //! body (DEC-524), `E-FIELD-INIT-FORWARD-REF` in an initializer. A `_` field step reads nothing on any
-//! leg today; DEC-660 rules that it will read, as every named field does.
+//! leg (DEC-660).
 
 use super::support::*;
 
@@ -22,7 +22,7 @@ fn clean(src: &str) {
     assert!(errors_of(src).is_empty(), "{:?}", errors_of(src));
 }
 
-const MAIN: &str = " function main() -> void {}";
+const MAIN: &str = " function one() -> int { return 1; } function main() -> void {}";
 
 #[test]
 fn a_ctor_match_on_this_binding_an_unset_field_is_a_read() {
@@ -98,7 +98,7 @@ fn an_inherited_initializer_matching_this_on_an_unset_field_is_rejected() {
     // not set yet when C's set runs.
     has(
         &format!(
-            "open class A {{ int a = 1; constructor(int z) {{}} }} \
+            "open class A {{ int a = one(); constructor(int z) {{}} }} \
              open class B extends A {{ int b = 2; constructor() {{ parent.constructor(5); }} }} \
              class C extends B {{ int c = match (this) {{ C {{ a: q }} => q + 10, default => -1 }}; }}{MAIN}"
         ),
@@ -112,7 +112,7 @@ fn an_inherited_initializer_matching_this_on_an_unset_mutable_field_is_rejected(
     // count as one.
     has(
         &format!(
-            "open class A {{ mutable int a = 1; constructor(int z) {{}} }} \
+            "open class A {{ mutable int a = one(); constructor(int z) {{}} }} \
              open class B extends A {{ int b = 2; constructor() {{ parent.constructor(5); }} }} \
              class C extends B {{ int c = match (this) {{ C {{ a: q }} => q + 10, default => -1 }}; }}{MAIN}"
         ),

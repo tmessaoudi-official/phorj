@@ -66,3 +66,22 @@ impl Checker {
             .collect()
     }
 }
+
+/// Convert a native parameter's [`NativeDefault`] literal to the equivalent `Expr` literal, used when
+/// filling an omitted trailing native argument (M4 default parameters). The span is the call site's
+/// (the synthesized literal needs *a* span; it is never re-matched by the call-rewrite pass since its
+/// offset differs from the call key only conceptually — it carries no nested sugar regardless).
+pub(in crate::checker) fn native_default_expr(
+    d: crate::native::NativeDefault,
+    span: Span,
+) -> crate::ast::Expr {
+    use crate::ast::{Expr, StrPart};
+    use crate::native::NativeDefault as D;
+    match d {
+        D::Bool(b) => Expr::Bool(b, span),
+        D::Int(n) => Expr::Int(n, span),
+        D::Float(f) => Expr::Float(f, span),
+        D::Str(s) => Expr::Str(vec![StrPart::Literal(s.to_string())], span),
+        D::Null => Expr::Null(span),
+    }
+}

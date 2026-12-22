@@ -127,6 +127,9 @@ pub struct Interp<'c> {
     /// multi-parent / resolution-clause / renamed call resolves to the *same* body the VM dispatches
     /// to (M-RT S6b). Subsumes the parent-chain walk: `call_method` is now a single table lookup.
     method_origins: std::collections::BTreeMap<(String, String), (String, String)>,
+    /// The keyed calls (DEC-824): `(class, keyed name)` to the class or trait that holds the body, and the
+    /// body. A free function's is in `funcs` under its keyed name.
+    answers: HashMap<(String, String), Rc<(String, FunctionDecl)>>,
     /// DEC-572: inherited property hooks, `class -> property -> (get origin, set origin)` ([`HookOrigins`]).
     hook_origins: construct::HookOrigins,
     /// variant name -> (enum name, arity) — bare-keyed FALLBACK (last declaration wins);
@@ -151,6 +154,8 @@ pub struct Interp<'c> {
     /// (base-first across ancestors, declaration order). Seeded once at load from the shared
     /// [`crate::ast::field_initializers`]; evaluated per-instance in `construct` after promotion.
     field_inits: HashMap<String, Vec<(String, Expr)>>,
+    /// Per class: the constants its objects start from ([`crate::ast::FieldInitPlan::constants`]).
+    field_constants: HashMap<String, Vec<(String, Value)>>,
     /// `(class, static field) → owning class` (plan row 4c item 2): an inherited static names its
     /// owner's one slot. Seeded once at load from the shared [`crate::ast::static_field_owners`].
     static_owners: HashMap<(String, String), String>,
@@ -161,6 +166,9 @@ pub struct Interp<'c> {
     layouts: HashMap<String, std::rc::Rc<crate::value::ClassLayout>>,
     frame: CallScopes,
     this: Option<Value>,
+    /// The property hook whose body runs, with its receiver and the call depth of that body: at that depth
+    /// the property of that object is its stored value, not the hook again (DEC-608).
+    own_hook: Option<(usize, std::rc::Rc<Instance>, String)>,
     /// The **lexical** class of the currently-executing method/constructor body (M-RT super/parent) —
     /// the class that *declares* the running body, used to resolve a `parent` call (which is lexical,
     /// not keyed on the receiver's runtime class). `None` in a free function. Saved/restored by
@@ -278,6 +286,14 @@ fn run_shutdown_handler(interp: &mut Interp, h: Value) -> Result<(), String> {
     }
 }
 
+impl Interp<'_> {
+    /// The end of a run with no scheduler: the error of a spawned call nothing joined is reported now.
+    fn finished(&self) -> Result<(), Diagnostic> {
+        let unjoined = self.coop.borrow_mut().take_unjoined();
+        unjoined.map_or(Ok(()), |report| Err(Diagnostic::runtime(report)))
+    }
+}
+
 fn run_program_main(
     program: &Program,
     debug: Option<crate::debug::DebugSession>,
@@ -289,6 +305,7 @@ fn run_program_main(
         class_implements: std::collections::BTreeMap::new(),
         class_tables: crate::native::ClassTables::default(),
         method_origins: std::collections::BTreeMap::new(),
+        answers: HashMap::new(),
         hook_origins: HashMap::new(),
         variants: HashMap::new(),
         enum_variants: HashMap::new(),
@@ -296,10 +313,12 @@ fn run_program_main(
         statics: Statics::default(),
         consts: HashMap::new(),
         field_inits: HashMap::new(),
+        field_constants: HashMap::new(),
         static_owners: HashMap::new(),
         layouts: HashMap::new(),
         frame: CallScopes::new(),
         this: None,
+        own_hook: None,
         cur_class: None,
         cur_unchecked: false,
         parent_parents: std::collections::BTreeMap::new(),
@@ -357,7 +376,7 @@ fn run_program_main(
     let result = match outcome {
         // `run_call` converts `main`'s `return n` into `Ok(Value::Int(n))` (and a fall-off-the-end
         // `void` `main` into `Ok(Value::Unit)`); `exit_code_of` maps both to the exit status.
-        Ok(v) => Ok(exit_code_of(&v)),
+        Ok(v) => interp.finished().map(|()| exit_code_of(&v)),
         // Defensive: a `Return` that escapes `run_call` uncaught carries the same exit value.
         Err(Signal::Return(v)) => Ok(exit_code_of(&v)),
         // `Runtime.exit(code)` (DEC-238): the clean-exit sentinel is a NORMAL completion carrying
@@ -433,6 +452,7 @@ pub use entry::{call_closure_in, call_named};
 mod call;
 mod helpers;
 mod live;
+mod parent_call;
 use helpers::*;
 mod construct;
 mod expr;

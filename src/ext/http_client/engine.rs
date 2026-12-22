@@ -1,9 +1,8 @@
 //! `Core.HttpClientModule` request engine: TLS-capable exchange, SSRF IP-blocking, redirect following.
 
 use super::guard::{redirect_refusal, refusal, Policy};
-use super::protocol::{
-    classify_io, default_port, parse_url, read_response, resolve_location, RawResponse, Url,
-};
+use super::headers;
+use super::protocol::{classify_io, parse_url, read_response, resolve_location, RawResponse, Url};
 use std::io::Write;
 use std::net::TcpStream;
 use std::sync::Arc;
@@ -13,27 +12,10 @@ fn write_request(
     w: &mut impl Write,
     method: &str,
     url: &Url,
-    headers: &[(String, String)],
+    given: &[(String, String)],
     body: &[u8],
 ) -> Result<(), String> {
-    let mut req = format!("{method} {} HTTP/1.1\r\n", url.target);
-    let has = |name: &str| headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name));
-    if !has("host") {
-        let default = url.port == default_port(url.https);
-        if default {
-            req.push_str(&format!("Host: {}\r\n", url.host));
-        } else {
-            req.push_str(&format!("Host: {}:{}\r\n", url.host, url.port));
-        }
-    }
-    req.push_str("Connection: close\r\nAccept-Encoding: identity\r\n");
-    if (!body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH")) && !has("content-length") {
-        req.push_str(&format!("Content-Length: {}\r\n", body.len()));
-    }
-    for (n, v) in headers {
-        req.push_str(&format!("{n}: {v}\r\n"));
-    }
-    req.push_str("\r\n");
+    let req = headers::head(method, url, given, body.len());
     w.write_all(req.as_bytes())
         .and_then(|()| w.write_all(body))
         .and_then(|()| w.flush())
@@ -121,13 +103,15 @@ pub(crate) fn same_origin(a: &Url, b: &Url) -> bool {
 /// Headers that must be STRIPPED before following a cross-origin redirect (DEC-264): sending them to a
 /// different origin leaks credentials to a host the caller never authorized (the curl CVE-2022-27774
 /// class). `Cookie` and `Authorization` are the obvious ones; `Proxy-Authorization` (proxy creds) and
-/// `WWW-Authenticate` (a challenge echoed back) round out the set. Same-origin hops keep every header.
+/// `WWW-Authenticate` (a challenge echoed back) round out the set. A caller's `Host` names the first
+/// server, so another one gets its own. Same-origin hops keep every header.
 fn is_credential_header(name: &str) -> bool {
-    const SENSITIVE: [&str; 4] = [
+    const SENSITIVE: [&str; 5] = [
         "authorization",
         "cookie",
         "proxy-authorization",
         "www-authenticate",
+        "host",
     ];
     SENSITIVE.iter().any(|s| name.eq_ignore_ascii_case(s))
 }
@@ -161,6 +145,7 @@ pub(crate) fn run_request(
     max_redirects: u32,
     policy: Policy,
 ) -> Result<RawResponse, String> {
+    headers::check(headers, body.len())?;
     let mut url = parse_url(url_str)?;
     let mut method = method.to_string();
     let mut body = body.to_vec();
@@ -199,6 +184,7 @@ pub(crate) fn run_request(
         if resp.status == 303 || (matches!(resp.status, 301 | 302) && method == "POST") {
             method = "GET".into();
             body.clear();
+            headers::without_body(&mut headers);
         }
         hops += 1;
     }

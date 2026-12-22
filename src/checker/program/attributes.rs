@@ -318,6 +318,23 @@ impl Checker {
             }
             let lits: Vec<Option<String>> =
                 attr.args.iter().map(Self::string_literal_value).collect();
+            // DEC-846: a trait has no page of its own, and which class would answer is not ruled.
+            if self
+                .cur_class
+                .as_ref()
+                .is_some_and(|c| self.traits.contains(c))
+            {
+                self.err_coded(
+                    attr.span,
+                    "a `#[Route]` cannot stand in a trait: no page would answer it".to_string(),
+                    "E-ROUTE-IN-TRAIT",
+                    Some(
+                        "put the route on a method of the class, and call the trait's method there"
+                            .into(),
+                    ),
+                );
+                continue;
+            }
             if attr.args.len() != 2 || lits.iter().any(Option::is_none) {
                 self.err_coded(
                     attr.span,

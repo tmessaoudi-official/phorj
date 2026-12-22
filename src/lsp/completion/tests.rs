@@ -124,6 +124,8 @@ fn a_module_path_plus_a_dot_completes_its_member_imports() {
         ),
         // A registry-only module: its members are natives, not injected types.
         ("import Core.Output.", "Core.Output.printLine"),
+        ("import Core.Bound.", "Core.Bound.Ordered"),
+        ("import Core.Bound.", "Core.Bound.Key"),
     ];
     for (src, want) in cases {
         let got = labels(&complete(

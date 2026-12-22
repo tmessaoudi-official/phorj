@@ -36,6 +36,9 @@ impl Vm<'_> {
     /// key `CallMethod` resolves through (a hook is never overloaded). Cached per op site exactly as
     /// `CallMethod` caches its target, keyed on the class-name pointer; `NO_HOOK` caches "this class
     /// has no hook", so a monomorphic site does no lookup and no `String` allocation after its first run.
+    ///
+    /// Inside `name`'s own hook on the same object the property is its stored value (DEC-608). The
+    /// compiler reads `this.<name>` there as a plain field; this answers another name of that object.
     #[inline]
     fn runtime_hook(
         &self,
@@ -44,6 +47,14 @@ impl Vm<'_> {
         (func, fr): (usize, usize),
     ) -> Option<usize> {
         const NO_HOOK: u32 = u32::MAX;
+        if self.own_hooks[func] {
+            let this = &self.stack[self.frames[fr].slot_base];
+            let same = matches!(this, Value::Instance(t) if std::ptr::eq(&**t, inst));
+            let running = crate::chunk::hook_property(&self.program.functions[func].name);
+            if same && running == crate::chunk::hook_property(&self.program.names[hook]) {
+                return None;
+            }
+        }
         let class_ptr: *const u8 = inst.class.as_ptr();
         let cell = &self.method_caches[func][self.frames[fr].ip - 1];
         let (cached_class, cached) = cell.get();
@@ -71,7 +82,7 @@ impl Vm<'_> {
             return Ok(());
         }
         Err(faults::method_arity(
-            &self.program.names[name_idx],
+            crate::ast::split_key(&self.program.names[name_idx]).0,
             want,
             argc,
         ))

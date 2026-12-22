@@ -71,7 +71,16 @@ impl Transpiler {
                 }
                 _ => {}
             }
+            if name == crate::checker::KEY_HELPER {
+                return self.emit_key_call(args);
+            }
+            if name == crate::checker::ORDERED_HELPER {
+                return self.emit_ordered_call(args);
+            }
             let (binds, argv) = self.emit_call_args(args)?;
+            if let Some(f) = self.keyed_free(name) {
+                return Ok(native_order::wrap(&binds, format!("{f}({argv})")));
+            }
             // Enum variant or class construction → `new`; mirrors the evaluator's dispatch. A
             // cross-package class name is mangled (FQN); a variant subclass lives in its enum's
             // namespace, so a cross-package variant is constructed fully-qualified too.
@@ -292,7 +301,8 @@ impl Transpiler {
                     }
                     if !self.is_local(cls) && self.classes.contains(cls) {
                         let (binds, a) = self.emit_call_args(args)?;
-                        let call = format!("{}::{name}({a})", php_type_ref(cls));
+                        let member = self.keyed_member(std::slice::from_ref(cls), name);
+                        let call = format!("{}::{member}({a})", php_type_ref(cls));
                         return Ok(native_order::wrap(&binds, call));
                     }
                 }
@@ -308,8 +318,15 @@ impl Transpiler {
             } else {
                 o
             };
-            let arrow = if *safe { "?->" } else { "->" };
-            return Ok(native_order::wrap(&binds, format!("{o}{arrow}{name}({a})")));
+            let callee = self.keyed_value_call(&o, name, *safe);
+            let call = format!("{callee}({a})");
+            // The null test of an interface-typed `?.` is a conditional: one operand to what encloses it.
+            let call = if callee.starts_with('(') && callee.contains(" === null ? ") {
+                format!("({call})")
+            } else {
+                call
+            };
+            return Ok(native_order::wrap(&binds, call));
         }
         Err("transpile error: bad member call".into())
     }

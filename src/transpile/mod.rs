@@ -17,11 +17,14 @@ mod ctor_emit;
 pub mod db_php;
 mod decl_order;
 mod driver;
+mod empty_value;
 mod enums;
+mod eq_shape;
 mod error_class;
 mod escapes;
 mod expr;
 mod field_inits;
+mod field_vis;
 mod fold_php;
 mod for_stmt;
 mod fs_durable_php;
@@ -39,6 +42,7 @@ mod hook_trait_fields;
 mod init_chain;
 mod interfaces_emit;
 mod json_fault_php;
+mod keyed_calls;
 mod kinds;
 mod kinds_arms;
 mod kinds_calls;
@@ -62,24 +66,32 @@ mod process_php;
 mod program_emit;
 mod runtime_php;
 mod runtime_php_checked;
+mod runtime_php_debug;
 mod runtime_php_eq;
 mod runtime_php_float;
 mod runtime_php_http;
+mod runtime_php_keys;
+mod runtime_php_order;
 mod runtime_php_regex;
+mod runtime_php_regex_repeat;
 mod runtime_php_search;
 mod runtime_tables;
+mod set_php;
 mod shutdown_php;
 pub mod split;
 mod state;
 mod static_init_emit;
 mod stmt;
 mod synth_ctor;
+mod text_edge_php;
 mod text_php;
 mod text_split_php;
 mod time_zone_php;
 mod trait_clauses;
 mod types;
 mod uri_php;
+mod variance;
+mod wide_params;
 mod wordwrap_php;
 
 /// The public transpiler entry point (defined in `driver`) re-exported at `crate::transpile::emit`.
@@ -180,6 +192,12 @@ struct Transpiler {
     /// The checker's proved operand kinds by `span.start` (`kinds_reified`): the fallback of
     /// `expr_kind` for a `Call`/`Member`/`Index` its annotations leave unknown.
     reified_kinds: HashMap<usize, OpKind>,
+    /// Calls that give, or may give, the `empty` value (`empty_value.rs`).
+    held_empties: HashMap<usize, crate::checker::HeldEmpty>,
+    /// The next expression is run for its effect: its value is not used (`empty_value.rs`).
+    effect_only: bool,
+    /// The body being emitted may return `empty`, so a bare `return;` gives it.
+    returns_empty: bool,
     /// The class whose members are being emitted, for `this` operand-kind resolution (T6b). Set
     /// around `emit_class_members`, restored after.
     cur_class: Option<String>,
@@ -201,18 +219,24 @@ struct Transpiler {
     class_parents: HashMap<String, Vec<String>>,
     /// The other types a method result can come from (INTERFACE-RECEIVER): a class's interfaces and
     /// used traits, an interface's parent interfaces. Kept apart from `class_parents`, whose readers
-    /// mean classes only (the reverse index, `==` on decimal fields).
+    /// mean classes only.
     method_supers: HashMap<String, Vec<String>>,
     /// `type -> method name -> declared visibility rank` (0 public, 1 protected, 2 private), for the
     /// keyword a method is emitted with (`method_vis.rs`).
     method_vis: HashMap<String, HashMap<String, u8>>,
-    /// `type -> every class that extends or implements it`: the REVERSE of `class_parents` plus the
-    /// interface edges, so `==` on an interface- or base-typed operand can see its implementers'
-    /// decimal fields (DEC-557).
-    class_subtypes: HashMap<String, Vec<String>>,
+    /// Emission order and method signatures, for the signatures PHP checks (`variance.rs`).
+    variance: variance::Variance,
+    /// `(type, name)` of the methods a type declares more than once: PHP calls their dispatcher.
+    method_sets: HashSet<(String, String)>,
+    /// The calls whose overload the checker chose (`keyed_calls.rs`).
+    keyed: keyed_calls::KeyedCalls,
     /// `(enum, variant) → payload OpKinds` (positional) — a variant-payload match binding
     /// resolves its kind for operand specialization (T6b; DEC-329.3 keying).
     variant_field_kinds: HashMap<(String, String), Vec<OpKind>>,
+    /// The fields that can hold a decimal, for `==` (`eq_shape.rs`).
+    eq_fields: eq_shape::EqFields,
+    /// The fields whose PHP value does not say how `Debug.dump` prints it, as shape text.
+    dump_fields: eq_shape::FieldTable<String>,
     /// `(enum, variant) → payload declared types` (positional), for a generic enum's payload binder.
     variant_field_types: HashMap<(String, String), Vec<Type>>,
     /// `free-function name → return OpKind` (T6c), so a call result (`bulk(x)`, `"{f(x)}"`) resolves
@@ -270,11 +294,15 @@ struct Transpiler {
     /// classes outside the set lower plainly. The multi-parent classes themselves are emitted via
     /// `emit_multi_class`, not listed here.
     decomposed: BTreeSet<String>,
+    /// Every type name of the program (`type_leaves`): a companion must not take one of them.
+    type_leaves: HashSet<String>,
     /// Monotonic counter for the hidden `$__phorj_d{N}` temporary that a let-destructuring spills its
     /// initializer into (Phase 1 slice 5), and the `$__phorj_r{N}` end of a counting `for`. The name never collides with a user local (`$__phorj_` is
     /// not a writable Phorj identifier) and the value is immaterial to stdout, so any deterministic
     /// sequence is byte-identity-safe.
     tmp: usize,
+    /// The method parameters written `mixed` for a supertype's sake (`wide_params.rs`).
+    wide_params: wide_params::WideParams,
     /// `ast::class_method_origins` of the program, filled by the first class that asks
     /// (`method_origins`): working it out per class made the transpile quadratic.
     origins: std::cell::OnceCell<std::rc::Rc<OriginMap>>,

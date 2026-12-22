@@ -98,11 +98,7 @@ fn peek_now(tcp: &TcpStream) -> Option<Next> {
 }
 
 fn raw(stream: &Conn) -> &TcpStream {
-    match stream {
-        Conn::Plain(s) => s,
-        #[cfg(feature = "http-server-tls")]
-        Conn::Tls(s) => &s.sock,
-    }
+    &stream.socket().tcp
 }
 
 /// Whether TLS holds decrypted bytes the last read did not return (records already off the socket).
@@ -164,7 +160,7 @@ mod tests {
         let mut client = TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
         let (server, _) = listener.accept().expect("accept");
         client.write_all(b"G").expect("write");
-        let mut conn = Conn::Plain(server);
+        let mut conn = Conn::Plain(super::super::deadline::Socket::new(server));
         for secs in [i64::MAX as u64, u64::MAX] {
             let next = await_next_request(&mut conn, &[], Duration::from_secs(secs), &mut || false);
             assert_eq!(next, Next::Request, "timeout {secs}s");

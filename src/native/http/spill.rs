@@ -1,105 +1,150 @@
 //! The body spill store (D8c/§7 P1 — bodies above [`super::SPILL_THRESHOLD`] leave the heap).
-//! Phorj only ever sees DETERMINISTIC integer handles (0, 1, 2… per execution) — the temp-file
-//! path never enters a phorj value (Invariant 10: a generated path in a value would break
-//! byte-identity; the PHP twin `__phorj_http_spill` keeps an index-addressed array the same way).
+//! Phorj only ever sees DETERMINISTIC integer handles (0, 1, 2… per execution) — no temp-file
+//! path enters a phorj value (Invariant 10: a generated path in a value would break
+//! byte-identity; the PHP twin `__phorj_http_stash_body` keeps an index-addressed array the same way).
+//!
+//! **A spilled body never outlives its request on the disk.** A client chooses how much it uploads, so
+//! a body left behind lets it fill the server's disk. Each thread keeps its bodies in ONE file whose
+//! name is removed as soon as it is open: the system takes the space back when the file is cut or
+//! closed, however the process ends. [`release`] cuts it when a request ends.
+//!
 //! Thread-local: one request = one worker thread = one heap (the D8a soundness note), so handles
-//! never cross threads. Nothing deletes a spill mid-run: each large upload leaves a file in this
-//! process's spill directory until the OS tmp reaper runs (KNOWN_ISSUES row).
+//! never cross threads. A handle is never given twice on a thread, so a `Request` a handler kept from
+//! an earlier request faults when its body is read; it can never read another request's.
 use std::cell::RefCell;
-use std::io::Write;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+
+struct Span {
+    handle: i64,
+    at: u64,
+    len: u64,
+}
+
+#[derive(Default)]
+struct Store {
+    file: Option<File>,
+    /// Where the next body goes.
+    end: u64,
+    /// How far the file may reach: past `end` once a write failed midway.
+    top: u64,
+    next: i64,
+    held: Vec<Span>,
+    /// How many of `held` the web entry made: they live as long as its handler does.
+    kept: usize,
+}
 
 thread_local! {
-    static SPILLS: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+    static STORE: RefCell<Store> = RefCell::new(Store::default());
 }
 
-/// This process's spill directory: owner-only and created once (`crate::tempdir`), so a spill path is
-/// never a guessable name in the shared temp dir that a planted symlink could redirect (panel
-/// 2026-10-08). Bodies inside it are created with `create_new`, which never follows a link. A
-/// failure is NOT cached: the next spill retries, as the per-file code this replaced did.
-fn spill_dir() -> Result<&'static PathBuf, String> {
-    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    if let Some(dir) = DIR.get() {
-        return Ok(dir);
-    }
-    let fresh = crate::tempdir::private_temp_dir("phorj-spill")
-        .map_err(|e| format!("request body spill failed: {e}"))?;
-    let dir = DIR.get_or_init(|| fresh.clone());
-    if *dir != fresh {
-        // Another worker initialised it first; ours is still empty, and a failed removal leaves
-        // only an empty owner-only directory behind.
-        let _ = std::fs::remove_dir(&fresh);
-    }
-    Ok(dir)
+fn failed(e: impl std::fmt::Display) -> String {
+    format!("request body spill failed: {e}")
 }
 
-/// Write `bytes` to a fresh temp file; return its handle. Failures are runtime faults (an
+/// An open file that has no name. It is made with `create_new` in a fresh owner-only directory
+/// (`crate::tempdir`), so a link planted in the shared temp dir is never followed; both names are gone
+/// before a byte of a body is written.
+fn nameless_file() -> Result<File, String> {
+    let dir = crate::tempdir::private_temp_dir("phorj-spill").map_err(failed)?;
+    let path = dir.join("bodies");
+    let opened = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|f| std::fs::remove_file(&path).map(|()| f));
+    std::fs::remove_dir(&dir).map_err(failed)?;
+    opened.map_err(failed)
+}
+
+impl Store {
+    /// Drop the bodies from the `n`th on, and their bytes on the disk.
+    fn truncate(&mut self, n: usize) -> std::io::Result<()> {
+        self.held.truncate(n);
+        self.end = self.held.last().map_or(0, |s| s.at + s.len);
+        if let (Some(f), true) = (&self.file, self.top > self.end) {
+            f.set_len(self.end)?;
+            self.top = self.end;
+        }
+        Ok(())
+    }
+}
+
+/// Write `bytes` to this thread's file; return their handle. Failures are runtime faults (an
 /// unusable temp dir is an ambient-environment error, not a program bug).
 pub(super) fn store(bytes: &[u8]) -> Result<i64, String> {
-    let dir = spill_dir()?;
-    SPILLS.with(|s| {
-        let mut s = s.borrow_mut();
-        let idx = s.len();
-        // A process-wide sequence, never reused: a name derived from the handle (`{thread}-{idx}`)
-        // made a file left by a failed write block every later spill on that worker (panel
-        // 2026-10-08, round 4). The handle stays the per-thread index.
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = dir.join(format!("body-{seq}"));
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|e| format!("request body spill failed: {e}"))?;
-        if let Err(e) = f.write_all(bytes) {
-            // Don't leave a partial body behind; a failed removal leaves only an unused name.
-            let _ = std::fs::remove_file(&path);
-            return Err(format!("request body spill failed: {e}"));
-        }
-        s.push(path);
-        Ok(i64::try_from(idx).expect("spill count fits i64"))
+    STORE.with(|s| {
+        let s = &mut *s.borrow_mut();
+        let file = match &mut s.file {
+            Some(f) => f,
+            none => none.insert(nameless_file()?),
+        };
+        let len = bytes.len() as u64;
+        s.top = s.top.max(s.end + len);
+        file.seek(SeekFrom::Start(s.end))
+            .and_then(|_| file.write_all(bytes))
+            .map_err(failed)?;
+        let handle = s.next;
+        s.next += 1;
+        s.held.push(Span {
+            handle,
+            at: s.end,
+            len,
+        });
+        s.end += len;
+        Ok(handle)
     })
 }
 
 /// Read a spilled body back by handle.
 pub(super) fn read(handle: i64) -> Result<Vec<u8>, String> {
-    SPILLS.with(|s| {
-        let s = s.borrow();
-        let idx = usize::try_from(handle).map_err(|_| "invalid spill handle".to_string())?;
-        let path = s
-            .get(idx)
-            .ok_or_else(|| "invalid spill handle".to_string())?;
-        std::fs::read(path).map_err(|e| format!("request body spill read failed: {e}"))
+    STORE.with(|s| {
+        let s = &mut *s.borrow_mut();
+        let span = s.held.iter().find(|x| x.handle == handle);
+        let (Some(span), Some(file)) = (span, &mut s.file) else {
+            return Err(
+                "this request body is gone: a large body can only be read while its request is served"
+                    .to_string(),
+            );
+        };
+        let size = usize::try_from(span.len).map_err(|e| e.to_string());
+        let mut out = vec![0; size?];
+        file.seek(SeekFrom::Start(span.at))
+            .and_then(|_| file.read_exact(&mut out))
+            .map_err(|e| format!("request body spill read failed: {e}"))?;
+        Ok(out)
     })
 }
 
-#[cfg(all(test, unix))]
-mod tests {
-    #[test]
-    fn spills_live_in_one_owner_only_directory() {
-        use std::os::unix::fs::PermissionsExt;
-        let a = super::store(b"first").unwrap();
-        let b = super::store(b"second").unwrap();
-        assert_eq!(super::read(a).unwrap(), b"first");
-        assert_eq!(super::read(b).unwrap(), b"second");
-        let dir = super::spill_dir().unwrap();
-        assert_ne!(dir, &std::env::temp_dir(), "not the shared temp dir itself");
-        let mode = std::fs::metadata(dir).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700, "owner-only, got {mode:o}");
-        super::SPILLS
-            .with(|s| assert!(s.borrow().iter().all(|p| p.parent() == Some(dir.as_path()))));
-    }
-    /// Panel 2026-10-08, round 4: names were `{thread}-{idx}` with `create_new`, so a write that failed
-    /// midway left a file at the NEXT spill's name and every later spill on that worker faulted. Names
-    /// now come from a process-wide sequence, so a leftover under the old scheme cannot block a spill
-    /// (a failed write also removes its own file).
-    #[test]
-    fn a_leftover_file_never_blocks_the_next_spill() {
-        let dir = super::spill_dir().unwrap();
-        let idx = super::SPILLS.with(|s| s.borrow().len());
-        let thread = format!("{:?}", std::thread::current().id()).replace(['(', ')'], "");
-        std::fs::write(dir.join(format!("{thread}-{idx}")), b"partial").unwrap();
-        let h = super::store(b"body").expect("a leftover must not block the spill");
-        assert_eq!(super::read(h).unwrap(), b"body");
-    }
+/// The program or the request that ran on this thread has ended: its bodies go.
+pub(crate) fn release() {
+    STORE.with(|s| {
+        let s = &mut *s.borrow_mut();
+        if s.truncate(s.kept).is_err() {
+            // The file could not be cut. Closing it frees the space whatever happened.
+            *s = Store {
+                next: s.next,
+                ..Store::default()
+            };
+        }
+    });
 }
+
+/// The web entry has run: the bodies it made stay for the handler it registered.
+pub(crate) fn keep() {
+    STORE.with(|s| {
+        let s = &mut *s.borrow_mut();
+        s.kept = s.held.len();
+    });
+}
+
+/// A web entry is about to run on this thread: nothing of an earlier one stays.
+pub(crate) fn reset() {
+    STORE.with(|s| s.borrow_mut().kept = 0);
+    release();
+}
+
+#[cfg(test)]
+#[path = "spill_tests.rs"]
+mod tests;

@@ -174,6 +174,7 @@ impl Checker {
                 );
             }
         };
+        let method = &*self.member_key(MemberKind::Method, &cls, method, call_span);
         let members = match self
             .return_overload_methods
             .get(&(cls.clone(), method.to_string()))

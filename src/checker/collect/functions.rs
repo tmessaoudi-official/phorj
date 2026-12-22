@@ -71,7 +71,7 @@ impl Checker {
             defaults,
             ret,
             type_params: f.type_params.clone(),
-            type_param_bounds: f.type_param_bounds.clone(),
+            type_param_bounds: Self::signature_bounds(f),
             throws,
             is_static: false, // free functions are never static
             variadic,
@@ -80,6 +80,7 @@ impl Checker {
             // re-walking the declaration's attributes.
             deprecated: Checker::harvest_deprecation(&f.attrs),
             private_window: f.private_window,
+            decl: (!f.foreign).then(|| (String::new(), f.span.start)),
         };
         let existing = self.funcs.get(&f.name).cloned().unwrap_or_default();
         // DEC-298: a variadic free function must be the SOLE signature of its name — an overloaded
@@ -339,7 +340,7 @@ impl Checker {
             );
         }
         // The PHP-erasure-collision guard: two non-identical parameter lists that collide under PHP
-        // erasure (`string`/`bytes`/`decimal`/`Html`/`Attr` → PHP `string`; `List`/`Map`/`Set` → PHP `array`). The
+        // erasure (`string`/`bytes`/`decimal`/`Html`/`Attr` → PHP `string`; `List`/`Map` → PHP `array`). The
         // transpiler's `instanceof`/`is_*` dispatch can't tell them apart, so an ambiguous call would
         // fault on the Phorj backends but silently take the first PHP branch — reject at declaration.
         let erase_collision = |this: &mut Self| {
@@ -351,7 +352,7 @@ impl Checker {
                     span,
                     format!("overloaded {kind} `{name}` has two declarations indistinguishable in transpiled PHP"),
                     "E-OVERLOAD-ERASE",
-                    Some("`string`, `bytes`, `decimal`, `Html` and `Attr` all become PHP `string`, and `List`/`Map`/`Set` all become PHP `array`; an optional, a union or a type parameter can hold any of them — so the dispatch can't tell these overloads apart: differentiate them by another parameter, or merge them".into()),
+                    Some("`string`, `bytes`, `decimal`, `Html` and `Attr` all become PHP `string`, and `List` and `Map` both become PHP `array`; an optional, a union or a type parameter can hold any of them — so the dispatch can't tell these overloads apart: differentiate them by another parameter, or merge them".into()),
                 );
             }
         };

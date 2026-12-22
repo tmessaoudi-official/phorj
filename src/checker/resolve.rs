@@ -266,6 +266,7 @@ impl Checker {
                 "empty" => self.no_args(name, args, *span, Ty::Empty),
                 "Html" => self.no_args(name, args, *span, Ty::Html),
                 "Attr" => self.no_args(name, args, *span, Ty::Attr),
+                _ if self.is_known_bound(name) => self.bound_as_type(name, *span),
                 "List" => Ty::List(Box::new(self.one_arg(name, args, *span))),
                 "Set" => {
                     let set = Ty::Set(Box::new(self.one_arg(name, args, *span)));

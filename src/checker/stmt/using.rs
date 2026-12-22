@@ -100,7 +100,11 @@ impl Checker {
         let Some(ci) = self.classes.get(cname) else {
             return; // the interface itself, or a type with no recorded class body
         };
-        let Some(sig) = ci.methods.get(CLOSE_METHOD).and_then(|s| s.first()) else {
+        let Some(sig) = ci
+            .methods
+            .get(CLOSE_METHOD)
+            .and_then(|s| super::plain_sig(s))
+        else {
             return; // absent `close` is `require_closable`'s report, not a second one here
         };
         let theta = self.class_subst(cname, cargs);

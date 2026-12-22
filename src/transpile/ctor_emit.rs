@@ -2,6 +2,27 @@
 //! Error subtype, the initializer chain call and the body. Moved out of `classes.rs` by cohesion.
 
 use super::*;
+use crate::ast::source_name;
+
+/// The parameter `s` keeps in the instance when it is what `checker/heir_bounds.rs` adds to a generic
+/// class's constructor: `this.w = w` for a witness `w`. The field initializers and a parent's
+/// constructor may read it, so each constructor assigns these first.
+pub(super) fn witness_kept(s: &Stmt) -> Option<&str> {
+    use crate::checker::{KEY_PREFIX, WITNESS_PREFIX};
+    match s {
+        Stmt::Assign {
+            target: Expr::Member { object, name, .. },
+            ..
+        } if matches!(**object, Expr::This(_))
+            && [KEY_PREFIX, WITNESS_PREFIX]
+                .iter()
+                .any(|w| name.starts_with(w)) =>
+        {
+            Some(name)
+        }
+        _ => None,
+    }
+}
 
 impl Transpiler {
     /// Emit `c`'s constructor member. In trait mode (`as_trait`) only its promoted parameters are
@@ -47,7 +68,7 @@ impl Transpiler {
         let is_cause = |p: &CtorParam| {
             is_error
                 && !vis(&p.modifiers).is_empty()
-                && p.name == "cause"
+                && source_name(&p.name) == "cause"
                 && is_error_marker_type(&p.ty)
         };
         // Fork B: the injected `Secret` class's promoted value param is marked
@@ -61,12 +82,13 @@ impl Transpiler {
                 let v = if unpromoted.contains(&p.name) {
                     String::new()
                 } else {
-                    vis(&p.modifiers)
+                    self.field_vis(&c.name, &p.name, &p.modifiers, false)
                 };
                 // A promoted param whose name collides with an \Exception property is
                 // emitted untyped (PHP rejects a typed redeclaration); a plain param keeps
                 // its type (it is not a property).
-                let untyped = is_error && !v.is_empty() && exception_reserved(&p.name);
+                let untyped =
+                    !v.is_empty() && exception_reserved(&p.name) && self.text_in_error(&c.name);
                 let attr = if is_secret && !v.is_empty() {
                     "#[\\SensitiveParameter] "
                 } else {
@@ -75,7 +97,11 @@ impl Transpiler {
                 if is_cause(p) {
                     format!("{attr}{v} ?\\Throwable ${}", p.name)
                 } else if v.is_empty() {
-                    format!("{attr}{} ${}", self.emit_type(&p.ty), p.name)
+                    // A default is written at each call. The one a witness has is not: a subclass that
+                    // cannot say it leaves it out (`checker/heir_bounds.rs`).
+                    let witness = p.name.starts_with("__phorj_") && p.default.is_some();
+                    let unsaid = if witness { " = false" } else { "" };
+                    format!("{attr}{} ${}{unsaid}", self.emit_type(&p.ty), p.name)
                 } else if untyped {
                     format!("{attr}{} ${}", v, p.name)
                 } else {
@@ -92,16 +118,20 @@ impl Transpiler {
         // `strict_types`); a promoted message of another type is put back after the
         // call, which stores its own `""` there.
         let is_string = |t: &Type| matches!(t, Type::Named { name, .. } if name == "string");
-        let has_message = is_error
-            && params
-                .iter()
-                .any(|p| !vis(&p.modifiers).is_empty() && p.name == "message" && is_string(&p.ty));
-        let has_cause = params.iter().any(is_cause);
-        let parent_args = match (has_message, has_cause) {
-            (true, true) => Some("$message, 0, $cause"),
-            (false, true) => Some("\"\", 0, $cause"),
-            (true, false) => Some("$message"),
-            (false, false) => None,
+        let message = params.iter().find(|p| {
+            is_error
+                && !vis(&p.modifiers).is_empty()
+                && source_name(&p.name) == "message"
+                && is_string(&p.ty)
+        });
+        let message = message.map(|p| format!("${}", p.name));
+        let cause = params.iter().find(|p| is_cause(p)).map(|p| &p.name);
+        let parent_args = match (message, cause) {
+            (message, Some(cause)) => {
+                let message = message.unwrap_or_else(|| "\"\"".into());
+                Some(format!("{message}, 0, ${cause}"))
+            }
+            (message, None) => message,
         };
         // Feature B: the chain's initializers run in the ctor prelude (after promotion + any
         // `parent::__construct`, before the body) through the virtual `__phorj_inits`
@@ -119,6 +149,9 @@ impl Transpiler {
             for p in params {
                 self.declare(&p.name);
                 self.declare_kind(&p.name, kind_of_type(&p.ty)); // UNTYPED-CHECKED-OPERAND
+            }
+            for w in body.iter().filter_map(witness_kept) {
+                self.line(&format!("$this->{w} = ${w};"));
             }
             for n in &unpromoted {
                 self.line(&format!("$this->{n} = ${n};"));
@@ -142,7 +175,7 @@ impl Transpiler {
                 }
             }
             self.emit_inits_call(&c.name);
-            for s in body {
+            for s in body.iter().filter(|s| witness_kept(s).is_none()) {
                 self.emit_stmt(s)?;
             }
             self.pop_scope();

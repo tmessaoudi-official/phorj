@@ -6,14 +6,9 @@
 
 use super::*;
 
-/// A class's or trait's **own** expression field initializers: each `(field_name, init_expr)` for a
-/// plain instance field (non-`static`, non-`const`) carrying an initializer, in declaration order.
-pub fn own_field_initializers(decl: &ClassDecl) -> Vec<(String, Expr)> {
-    own_initializers(&decl.members)
-}
-
-/// [`own_field_initializers`] over a bare member list (a trait's).
-pub fn own_initializers(members: &[ClassMember]) -> Vec<(String, Expr)> {
+/// The expression field initializers a class or trait declares itself: each `(field_name, init_expr)`
+/// for a plain instance field (non-`static`, non-`const`) carrying one, in declaration order.
+fn own_initializers(members: &[ClassMember]) -> Vec<(String, Expr)> {
     members
         .iter()
         .filter_map(|m| match m {
@@ -34,19 +29,43 @@ pub fn own_initializers(members: &[ClassMember]) -> Vec<(String, Expr)> {
 
 /// A class's initializer set: each `use`d trait's own initializers, in `uses` order, then the
 /// class's own — a trait's fields are composed into the class, and `use` comes first in the body.
-/// So a class initializer may read a trait field, never the reverse (a trait cannot name it).
-pub fn own_field_initializers_with_traits(
+/// So a class initializer may read a trait field, never the reverse (a trait cannot name it). Each
+/// with the type that declares it.
+pub(super) fn initializers_with_traits<'p>(
+    program: &'p Program,
+    decl: &'p ClassDecl,
+) -> Vec<(&'p str, String, Expr)> {
+    let mut out = Vec::new();
+    let traits = decl
+        .uses
+        .iter()
+        .filter_map(|u| trait_decl(program, &u.name));
+    let own = std::iter::once((decl.name.as_str(), &decl.members));
+    for (owner, members) in traits.map(|t| (t.name.as_str(), &t.members)).chain(own) {
+        let set = own_initializers(members).into_iter();
+        out.extend(set.map(|(f, e)| (owner, f, e)));
+    }
+    out
+}
+
+/// A class's initializer set but for the constants that apply before any constructor ([`FieldInitPlan`]).
+pub fn computed_initializers(
     program: &Program,
+    plan: &FieldInitPlan,
     decl: &ClassDecl,
 ) -> Vec<(String, Expr)> {
-    let mut out = Vec::new();
-    for u in &decl.uses {
-        if let Some(t) = trait_decl(program, &u.name) {
-            out.extend(own_initializers(&t.members));
-        }
-    }
-    out.extend(own_field_initializers(decl));
-    out
+    initializers_with_traits(program, decl)
+        .into_iter()
+        .filter(|(owner, f, e)| !plan.is_early(owner, f, e))
+        .map(|(_, f, e)| (f, e))
+        .collect()
+}
+
+/// [`computed_initializers`] of a trait's own members.
+pub fn computed_trait_initializers(plan: &FieldInitPlan, t: &TraitDecl) -> Vec<(String, Expr)> {
+    let mut set = own_initializers(&t.members);
+    set.retain(|(f, e)| !plan.is_early(&t.name, f, e));
+    set
 }
 
 /// True when one of the traits `decl` uses declares a constructor — which then becomes the class's
@@ -69,7 +88,8 @@ fn trait_decl<'p>(program: &'p Program, name: &str) -> Option<&'p TraitDecl> {
 }
 
 /// The ordered **expression field initializers** to run when constructing `class` (Feature B), in the
-/// prelude of its constructor plan (after promotion, before any body).
+/// prelude of its constructor plan (after promotion, before any body). The constants of the chain are
+/// not among them: they apply first ([`FieldInitPlan::constants`]).
 ///
 /// Every class's initializers run, base-first down the chain, each class's traits' then its own
 /// (DEC-575). A class whose own constructor forwards with `parent.constructor(…)` stops the walk: its
@@ -81,7 +101,11 @@ fn trait_decl<'p>(program: &'p Program, name: &str) -> Option<&'p TraitDecl> {
 /// earlier one (a later one is `E-FIELD-INIT-FORWARD-REF`). Cycle-safe via one `seen` shared by the whole walk.
 ///
 /// The guards of DEC-674 (a) come first, each set to its starting value ([`ctor_guard_inits`]).
-pub fn field_initializers(program: &Program, class: &str) -> Vec<(String, Expr)> {
+pub fn field_initializers(
+    program: &Program,
+    plan: &FieldInitPlan,
+    class: &str,
+) -> Vec<(String, Expr)> {
     // A guard exists only on a declared class, so the fallback span is never written.
     let span = class_decl(program, class).map_or(
         Span {
@@ -100,7 +124,7 @@ pub fn field_initializers(program: &Program, class: &str) -> Vec<(String, Expr)>
             init_chain_classes(program, class)
                 .iter()
                 .filter_map(|c| class_decl(program, c))
-                .flat_map(|d| own_field_initializers_with_traits(program, d)),
+                .flat_map(|d| computed_initializers(program, plan, d)),
         )
         .collect()
 }

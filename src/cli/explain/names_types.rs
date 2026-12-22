@@ -40,7 +40,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-MAP-KEY — a map's key type is not hashable.\n\n\
              A `Map<K, V>` key must be `int`, `bool`, or `string` (the hashable subset) — a\n\
              `float`, list, instance, or other composite can't be a key. Change the key type, or\n\
-             model the lookup differently (e.g. key by a `string` id).\n"
+             model the lookup differently (e.g. key by a `string` id).\n\n\
+             In generic code, a key built from a type parameter (`[k => v]`, `m[k] = v`, `Map.set`,\n\
+             `List.groupBy`) needs the bound `Key`: `import Core.Bound.Key;` and `<K: Key>`.\n"
         }
         "E-EMPTY-LITERAL" => {
             "E-EMPTY-LITERAL — a bare empty `[]` literal has no element type.\n\n\
@@ -78,7 +80,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `Is` and `Let` (any case) are refused as a class/enum/interface/trait name for a\n\
              different reason: PHP 8.6 deprecates them there, so the transpiled program would print a\n\
              `Deprecated:` line. A FUNCTION named `let`, `is` or `readonly` is not refused:\n\
-             it is renamed in the PHP output (`let_`), like a function named after a PHP builtin.\n"
+             it is renamed in the PHP output (`let_`), like a function named after a PHP builtin.\n\n\
+             A declared name that contains `__phorj` is refused too: the compiler gives such names to\n\
+             what it adds to a program.\n"
         }
         "E-CASE-ONLY-NAME-CLASH" => {
             "E-CASE-ONLY-NAME-CLASH — two declarations differ only in letter case.\n\n\
@@ -87,9 +91,11 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `get` and `gEt` of one class, or two variants `Circle` and `CIRCLE` of one enum would\n\
              transpile to a file PHP refuses to load. The tables compared are the ones PHP keeps: the\n\
              types of a package (classes, enums, interfaces and traits together), its functions, the\n\
-             methods of one type (static and instance together) and the variants of one enum. Fields,\n\
-             constants and variables are case-sensitive in PHP and are not compared. Rename one of\n\
-             the two.\n"
+             methods of one type (static and instance together) and the variants of one enum. The\n\
+             methods of a class include those it inherits, takes from an interface or a trait, or\n\
+             names in a `rename` clause: `gEt` in a subclass of a class with `get` is a second method\n\
+             here and an override in PHP. Fields, constants and variables are case-sensitive in PHP\n\
+             and are not compared. Rename one of the two.\n"
         }
         "E-PKG-PATH" => {
             "E-PKG-PATH — a file's `package` does not match its location.\n\n\
@@ -136,13 +142,31 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              the PHP leg with `Fatal error: Cannot override final method Exception::getMessage()` — the\n\
              byte-identity spine broken at RUNTIME, on one leg only. It is now refused here instead, whether\n\
              the method is the class's own, comes from a `use`d trait (an `exclude` does not help: PHP's\n\
-             `use` still imports it), or is bound by `rename T.m as getMessage`.\n\n\
+             `use` still imports it), or is bound by `rename T.m as getMessage`. PHP method names\n\
+             ignore letter case, so `getmessage` is refused too.\n\n\
              Fix it by renaming yours (`getMessageText`, `describe`, …), or by exposing the value as a\n\
              field — a throwable's message is already carried by its constructor, so `getMessage` is\n\
              usually re-inventing what you already have.\n\n\
              `__construct` and `__toString` are NOT final, so a throwable may still have its own\n\
              constructor and its own `#[ToString]`. A class that does NOT implement `Error` is unaffected:\n\
              it never extends `Exception`, so nothing collides.\n"
+        }
+        "E-ERROR-PARENT" => {
+            "E-ERROR-PARENT — a class that implements `Error` extends a class that does not.\n\n\
+             In the generated PHP an error class extends `Exception`, and a PHP class has one parent,\n\
+             so the other parent would be lost with its fields and methods. Make the parent implement\n\
+             `Error` too, or keep an object of it in a field:\n\n    \
+             open class AppError implements Error { constructor(public string message) {} }\n    \
+             class NotFoundError extends AppError {}\n"
+        }
+        "E-ERROR-FIELD" => {
+            "E-ERROR-FIELD — a field of an error class does not fit the one PHP's `Exception` has.\n\n\
+             In the generated PHP a class that implements `Error` extends `Exception`, which has the\n\
+             fields `message`, `code`, `file` and `line`. A class may declare them again, but PHP\n\
+             refuses a `private` or `static` one, a `file` that is not a `string` and a `line` that is\n\
+             not an `int`. This holds for a field of the class, a constructor parameter that becomes a\n\
+             field, a property hook and a field a trait brings. Change the declaration, or rename the\n\
+             field.\n"
         }
         "E-SHADOW-LOCAL" => {
             "E-SHADOW-LOCAL — a declaration reuses the name of a live local or parameter.\n\n\
@@ -322,6 +346,25 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              This code remains the startup guard for the other way a program can be unservable:\n\
              a well-formed `(): void` entry that simply never calls `Http.serve`.\n"
         }
+        "E-DIRECTION-CONTROL" => {
+            "E-DIRECTION-CONTROL — the source holds a raw Unicode direction control.\n\n\
+             U+202A to U+202E and U+2066 to U+2069 change the order in which text is SHOWN, not the\n\
+             order in which it runs. One of them in a comment or a string can make a line look\n\
+             harmless in an editor or a review and do something else (the Trojan Source attack,\n\
+             CVE-2021-42574), so the whole file is refused, comments included.\n\n\
+             Fix: delete the character. When the program needs it as text, write the escape:\n\n\
+             \x20   string s = \"\\u{202E}\";        // in a string\n\
+             \x20   Html h = html\"&#x202E;\";      // in an `html` template\n"
+        }
+        "W-INVISIBLE-CHARACTER" => {
+            "W-INVISIBLE-CHARACTER — the source holds a character that draws nothing.\n\n\
+             A zero-width space, a joiner, a byte-order mark or a control character is part of the\n\
+             program but nobody reading it can see it: two names or two texts can look the same and\n\
+             differ. The program still runs. One warning is given per line.\n\n\
+             A joiner or a variation selector inside an emoji or a word is not reported.\n\n\
+             Fix: delete the character, or write the escape: `\\u{200B}` in a string,\n\
+             `&#x200B;` in an `html` template.\n"
+        }
         "W-SERVE-CONFIG-OVERRIDDEN" => {
             "W-SERVE-CONFIG-OVERRIDDEN — a `phg serve` flag overrode the program's `ServeConfig`.\n\n\
              Not an error, and not something to fix: it is the ruled precedence being explicit.\n\
@@ -413,7 +456,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-HOOK-DUP" => {
             "E-HOOK-DUP — a property hook collides with another member.\n\n\
              A hook is virtual (it has no storage), so its name must be distinct from every field,\n\
-             static, method, and other hook in the class. Rename the hook or the colliding member.\n"
+             static, method, and other hook in the class. Rename the hook or the colliding member.\n\n\
+             The same holds for a field of the class and a hook it inherits, or a hook of a trait it\n\
+             uses: the field would hide the hook. The other way is fine, a class may declare a hook over\n\
+             a field or a hook it gets from elsewhere.\n"
         }
         _ => return None,
     })

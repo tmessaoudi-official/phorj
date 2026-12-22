@@ -67,7 +67,10 @@ impl<'a> Vm<'a> {
             ip: 0,
             slot_base,
         });
-        self.run_until(0).map_err(|m| self.fault_body(m))?;
+        self.run_until(0).map_err(|m| {
+            self.coop.borrow_mut().throwing = self.pending_throw.clone();
+            self.fault_body(m)
+        })?;
         Ok(std::mem::replace(&mut self.exit_value, Value::Unit))
     }
 

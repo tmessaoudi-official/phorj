@@ -91,21 +91,51 @@ pub(super) fn is_error_marker_type(ty: &Type) -> bool {
     }
 }
 
-/// The PHP name of a multiple-inheritance companion of class `name`: its interface (`prefix` `I`) or its
-/// trait (`T`). The prefix goes on the leaf and the namespace is kept (`Lib\A` ⇒ `\Lib\IA`), so it resolves
-/// from any namespace block like [`php_type_ref`]; a bare name stays bare (`A` ⇒ `IA`), so a single-package
-/// program is byte-identical (MI-CROSS-PACKAGE-TRANSPILE).
-pub(super) fn mi_companion_ref(prefix: &str, name: &str) -> String {
-    let leaf = last_segment(name);
-    php_type_ref(&format!(
-        "{}{prefix}{leaf}",
-        &name[..name.len() - leaf.len()]
-    ))
+impl Transpiler {
+    /// The PHP name of a multiple-inheritance companion of class `name`: its interface (`prefix` `I`) or
+    /// its trait (`T`). The prefix goes on the leaf and the namespace is kept (`Lib\A` ⇒ `\Lib\IA`), so it
+    /// resolves from any namespace block like [`php_type_ref`]; a bare name stays bare (`A` ⇒ `IA`), so a
+    /// single-package program is byte-identical (MI-CROSS-PACKAGE-TRANSPILE).
+    pub(super) fn mi_companion_ref(&self, prefix: &str, name: &str) -> String {
+        let leaf = last_segment(name);
+        php_type_ref(&format!(
+            "{}{}",
+            &name[..name.len() - leaf.len()],
+            self.mi_companion_decl(prefix, name)
+        ))
+    }
+
+    /// The declared name of that companion, written in the class's own namespace block (the leaf only).
+    /// `IF` is a PHP keyword and `IShape` may be a type of the program's own: the companion is then
+    /// `F_I`, which only a case of an enum of the class's own name could take.
+    pub(super) fn mi_companion_decl(&self, prefix: &str, name: &str) -> String {
+        let leaf = last_segment(name);
+        let made = format!("{prefix}{leaf}");
+        if self.type_leaves.contains(&made.to_ascii_lowercase())
+            || crate::checker::is_php_reserved_symbol_name(&made, "class")
+            || crate::php_names::is_php_builtin_class_name(&made)
+        {
+            format!("{leaf}_{prefix}")
+        } else {
+            made
+        }
+    }
 }
 
-/// The declared name of that companion, written in the class's own namespace block (the leaf only).
-pub(super) fn mi_companion_decl(prefix: &str, name: &str) -> String {
-    format!("{prefix}{}", last_segment(name))
+/// The last name segment, lower-cased as PHP compares them, of every type `program` declares.
+pub(super) fn type_leaves(program: &Program) -> HashSet<String> {
+    program
+        .items
+        .iter()
+        .filter_map(|it| match it {
+            Item::Class(c) => Some(&c.name),
+            Item::Enum(e) => Some(&e.name),
+            Item::Interface(i) => Some(&i.name),
+            Item::Trait(t) => Some(&t.name),
+            _ => None,
+        })
+        .map(|n| last_segment(n).to_ascii_lowercase())
+        .collect()
 }
 
 /// A type *reference* in PHP: a mangled (`\`-bearing) cross-package name becomes an absolute FQN

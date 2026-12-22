@@ -84,6 +84,7 @@ impl Transpiler {
         self.emit_class_members(c, &promoted_names, is_error, false)?;
         self.emit_hook_delegates(c, program, false, false)?;
         self.emit_tostring_delegate(c)?; // DEC-331 D9b (magic_php.rs)
+        self.emit_selectors(c, c.extends.first().map(String::as_str));
         self.indent -= 1;
         self.line("}");
         Ok(())
@@ -195,7 +196,7 @@ impl Transpiler {
                     // error). Phorj fields are immutable-by-default and visibility is not enforced
                     // at runtime by the backends, so a field with no explicit visibility (e.g.
                     // `mutable int x;`) emits as `public` — the spine-safe choice (M-mut.6).
-                    let v = vis(modifiers);
+                    let v = self.field_vis(&c.name, name, modifiers, as_trait);
                     let v = if v.is_empty() {
                         "public".to_string()
                     } else {
@@ -216,10 +217,6 @@ impl Transpiler {
                             php_const_name(name)
                         ));
                     } else if modifiers.contains(&Modifier::Static) {
-                        // DEC-574: a decomposed parent's static is ONE slot its multi-parent children
-                        // name as `Parent::$f`, and PHP does not count them as subclasses — so it is
-                        // `public` there; the checker enforces the declared visibility on every leg.
-                        let v = if as_trait { "public".to_string() } else { v };
                         // A `static` field → PHP `public static <type> $name`. A **literal** initializer
                         // round-trips as a PHP default (`= 0;`). A **non-literal** initializer (Feature
                         // B-static) can't be a PHP property default (PHP requires a constant expression),
@@ -240,11 +237,10 @@ impl Transpiler {
                                 self.line(&format!("{v} static {} ${name};", self.emit_type(ty)));
                             }
                         }
-                    } else if is_error && exception_reserved(name) {
-                        // Collides with an inherited \Exception property → emit untyped.
-                        self.line(&format!("{v} ${name};"));
                     } else {
-                        self.line(&format!("{v} {} ${name};", self.emit_type(ty)));
+                        let ty = self.field_type(&c.name, name, ty);
+                        let default = self.field_default(&c.name, name, init)?;
+                        self.line(&format!("{v} {ty}${name}{default};"));
                     }
                 }
                 ClassMember::Constructor {
@@ -263,7 +259,8 @@ impl Transpiler {
                             _ => None,
                         })
                         .collect();
-                    if group.len() > 1 {
+                    // PHP refuses a typed method over an inherited dispatcher `m(...$args)`.
+                    if group.len() > 1 || self.set_above(&c.name, &f.name) {
                         if emitted_method_overloads.insert(f.name.clone()) {
                             self.emit_overload_set(&f.name, &group, true)?;
                         }
@@ -271,9 +268,9 @@ impl Transpiler {
                         self.emit_function(f, true)?;
                     }
                 }
-                // A property hook (M-mut.7b) → a PHP 8.4 property hook. The hook is virtual (no
-                // backing store), so it emits no default; the get expression and set block reference
-                // *other* (real) fields. `public` because Phorj does not enforce field visibility.
+                // A property hook (M-mut.7b) → a PHP 8.4 property hook. It has no
+                // default; PHP keeps a stored value for a hook whose own body names it, as the native
+                // legs do. `public` because Phorj does not enforce field visibility.
                 ClassMember::Hook {
                     ty, name, get, set, ..
                 } if self.composition.hooks_as_methods => {
@@ -282,8 +279,8 @@ impl Transpiler {
                 ClassMember::Hook {
                     ty, name, get, set, ..
                 } => {
-                    let pty = self.emit_type(ty);
-                    self.line(&format!("public {pty} ${name} {{"));
+                    let pty = self.field_type(&c.name, name, ty);
+                    self.line(&format!("public {pty}${name} {{"));
                     self.indent += 1;
                     if let Some(g) = get {
                         let e = self.emit_expr(g)?;
@@ -298,7 +295,7 @@ impl Transpiler {
                         self.line("set => $value;");
                     }
                     if let Some((p, body)) = set {
-                        self.line(&format!("set({pty} ${}) {{", p.name));
+                        self.line(&format!("set({pty}${}) {{", p.name));
                         self.indent += 1;
                         self.push_scope();
                         self.declare(&p.name);

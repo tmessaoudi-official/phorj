@@ -761,6 +761,74 @@ fn idle_cases(workers: usize, serve_on: impl Fn(std::time::Duration) -> std::net
     );
 }
 
+/// DEC-642: the head and the body must arrive within `--timeout` as a whole. A timeout per read let a
+/// client that sends a byte inside each one hold its worker without a bound.
+fn drip_cases(serve_on: impl Fn(std::time::Duration) -> std::net::SocketAddr) {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::time::{Duration, Instant};
+    let whole = b"GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+    let addr = serve_on(Duration::from_secs(2));
+    // The first request of a connection, then one on a connection that already served.
+    for kept in [false, true] {
+        let mut c = TcpStream::connect(addr).expect("connect");
+        c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        if kept {
+            c.write_all(whole).unwrap();
+            assert!(read_one_response(&mut c).ends_with(b"home"));
+        }
+        let start = Instant::now();
+        let mut answer = Vec::new();
+        for byte in b"GET / HTTP/1.1\r\nX-Slow: ".iter().chain([&b'x'; 60]) {
+            if c.write_all(&[*byte]).is_err() {
+                break;
+            }
+            c.set_read_timeout(Some(Duration::from_millis(250)))
+                .unwrap();
+            let mut chunk = [0; 1024];
+            match c.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => answer.extend_from_slice(&chunk[..n]),
+                Err(_) => {}
+            }
+        }
+        let head = String::from_utf8_lossy(&answer).into_owned();
+        assert!(head.starts_with("HTTP/1.1 408 "), "kept={kept}: {head:?}");
+        assert!(start.elapsed() < Duration::from_secs(8), "kept={kept}");
+        // The worker is free again.
+        let mut next = TcpStream::connect(addr).expect("connect");
+        next.set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        next.write_all(whole).unwrap();
+        assert!(read_one_response(&mut next).ends_with(b"home"));
+    }
+}
+
+#[test]
+fn a_request_that_drips_in_is_answered_408() {
+    use phorj::serve::{serve_pool, TcpTransport};
+    use std::net::TcpListener;
+    drip_cases(|timeout| {
+        let prog = program();
+        let mut t = TcpTransport::bind("127.0.0.1:0").expect("bind ephemeral port");
+        t.set_timeout(Some(timeout));
+        let addr = t.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            let _ = serve(&ifac(&prog), &mut t, false);
+        });
+        addr
+    });
+    drip_cases(|timeout| {
+        let prog = program();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            let _ = serve_pool(listener, ifac(&prog), Some(timeout), false, 2);
+        });
+        addr
+    });
+}
+
 #[test]
 fn an_idle_keepalive_connection_yields_to_a_waiting_one_single_worker() {
     use phorj::serve::TcpTransport;

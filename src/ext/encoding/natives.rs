@@ -1,8 +1,8 @@
 //! `Core.Encoding` — base64 and hex codecs (native-stdlib wave, Tier A).
 //!
 //! Pure, deterministic, std-only. Each encoder/decoder is byte-identical to a PHP **core** function
-//! (available under `php -n` — no ini extension needed): `base64_encode` / `base64_decode($s, true)`
-//! (strict) / `bin2hex` / `hex2bin`. Encoders take `bytes` → `string`; decoders take `string` →
+//! (available under `php -n`, no ini extension needed): `base64_encode`, `bin2hex`, `hex2bin`, and
+//! `base64_decode($s, true)` behind a check for the padding and white space it lets through. Encoders take `bytes` → `string`; decoders take `string` →
 //! `bytes?` (`null` on malformed input — the optional absent case, never a fault). Single-sourced
 //! kernels here are mirrored by the `php` emission; the differential's PHP oracle pins the parity.
 
@@ -37,8 +37,9 @@ fn b64_encode(data: &[u8]) -> String {
     out
 }
 
-/// Strict base64 decode — `None` on any character outside the alphabet, misplaced padding, or a bad
-/// length. Mirrors PHP `base64_decode($s, true)` for well-formed/clearly-malformed input.
+/// Strict base64 decode: `None` on any character outside the alphabet, misplaced padding, or a bad
+/// length. PHP's strict `base64_decode` also takes white space and missing padding; the PHP twin
+/// refuses them as this does.
 fn b64_decode_strict(s: &str) -> Option<Vec<u8>> {
     let mut rev = [255u8; 256];
     let mut i = 0;
@@ -170,14 +171,10 @@ pub fn encoding_natives() -> Vec<NativeFn> {
             ret: Ty::Optional(Box::new(Ty::Bytes)),
             pure: true,
             eval: NativeEval::Pure(base64_decode_native),
-            // strict mode (2nd arg true) → false on malformed; map false → null (the `bytes?` absent).
+            // PHP's strict mode still skips white space and takes text with no padding, which the kernel
+            // refuses: the helper refuses them too (DEC-632).
             lift_from: &[],
-            php: |a| {
-                format!(
-                    "(($__b64 = base64_decode({}, true)) === false ? null : $__b64)",
-                    parg(a, 0)
-                )
-            },
+            php: |a| format!("__phorj_base64_decode({})", parg(a, 0)),
         },
         NativeFn {
             module: "Core.Encoding",

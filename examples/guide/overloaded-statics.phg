@@ -1,8 +1,6 @@
 // Overloaded static methods (Statics-B) — a `static` method may be *overloaded*: several static
-// declarations of one name, selected by the argument types at the call site. This is the static
-// companion to instance-method overloading; selection is runtime multiple dispatch, identical on the
-// interpreter and the VM, and the transpiled PHP emits the same `is_*`/`instanceof` dispatcher — so
-// both backends and real PHP all pick the same body.
+// declarations of one name. The checker selects one from the argument types it knows at the call site, as
+// for overloaded functions and methods, so every backend and the transpiled PHP run the same body.
 //
 // (All overloads of one name must agree on `static`-ness — mixing a static and an instance overload
 // is E-OVERLOAD-STATIC-MIX, matching PHP, see the README.)
@@ -16,7 +14,7 @@ import Core.Runtime.EntryKind;
 open class Color {
     constructor(public int r, public int g, public int b) {}
     static function of(int gray): Color {
-        // Three overloaded static factories, distinguished at runtime by arity and parameter type.
+        // Three overloaded static factories, told apart by the number and the types of the arguments.
         return new Color(gray, gray, gray);
     }
     static function of(int r, int g, int b): Color {

@@ -336,6 +336,9 @@ fn main() {
                 exit(1);
             }
         };
+        if !check_json {
+            cli::print_source_warnings(&unit);
+        }
         // run carries an exit code (Batch-1 B): `main`'s `int` return becomes the process exit
         // status. Print stdout, then exit with the code (errors already exit 1 above/below).
         if cmd == "run" {
@@ -379,7 +382,7 @@ fn main() {
         match cmd {
             "check" if check_json => {
                 // JSON diagnostics go to stdout regardless; exit 0 (clean) or 1 (errors present).
-                let (json, had_errors) = cli::check_json_program(&unit.program);
+                let (json, had_errors) = cli::check_json_unit(&unit);
                 cli::write_stdout(&json);
                 exit(i32::from(had_errors));
             }

@@ -104,15 +104,16 @@ impl Transpiler {
         self.indent -= 1;
         self.line("}");
         // Stash contract: -2 over the body cap; -1 inline at/under the spill threshold; else a
-        // sequential handle into the spill array (the PATH never reaches phorj values).
+        // sequential handle into the spill array (no path reaches phorj values).
         self.line("function __phorj_http_stash_body($b) {");
         self.indent += 1;
         self.line("global $__phorj_http_spills;");
         self.line("if (strlen($b) > 8388608) { return -2; }");
         self.line("if (strlen($b) <= 262144) { return -1; }");
-        self.line("$p = tempnam(sys_get_temp_dir(), 'phorj-spill-');");
-        self.line("if ($p === false || file_put_contents($p, $b) === false) { throw new \\Error('request body spill failed'); }");
-        self.line("$__phorj_http_spills[] = $p;");
+        // `tmpfile()`: PHP removes the file itself when the script ends, so no body stays on the disk.
+        self.line("$f = tmpfile();");
+        self.line("if ($f === false || fwrite($f, $b) !== strlen($b)) { throw new \\Error('request body spill failed'); }");
+        self.line("$__phorj_http_spills[] = $f;");
         self.line("return count($__phorj_http_spills) - 1;");
         self.indent -= 1;
         self.line("}");
@@ -120,9 +121,9 @@ impl Transpiler {
         self.indent += 1;
         self.line("global $__phorj_http_spills;");
         self.line(
-            "if (!isset($__phorj_http_spills[$h])) { throw new \\Error('invalid spill handle'); }",
+            "if (!isset($__phorj_http_spills[$h])) { throw new \\Error('this request body is gone: a large body can only be read while its request is served'); }",
         );
-        self.line("$b = file_get_contents($__phorj_http_spills[$h]);");
+        self.line("$b = stream_get_contents($__phorj_http_spills[$h], null, 0);");
         self.line("if ($b === false) { throw new \\Error('request body spill read failed'); }");
         self.line("return $b;");
         self.indent -= 1;
@@ -281,7 +282,12 @@ impl Transpiler {
         self.line("}");
         self.indent -= 1;
         self.line("}");
-        self.line("return new Request($method, __phorj_http_decode_path($path), $query, $headers, $cookies, new ParamBag($formMap), new FileBag($fileItems, $fileFields), $body, new AttrBag([]), (PHP_SAPI === 'cli' ? 0 : (int) ($_SERVER['SERVER_PORT'] ?? 0)), $target, $headerLines, $bodyBytes);");
+        // DEC-690: 0 = unknown, unless the server itself sets the port. PHP's own test server does, and
+        // nginx, whose `fastcgi_params` pass `$server_port`. Apache and Caddy (FrankenPHP) may take
+        // SERVER_PORT from the request's `Host`, and the CLI from the environment.
+        self.line("$own = PHP_SAPI === 'cli-server' || (PHP_SAPI === 'fpm-fcgi' && str_starts_with($_SERVER['SERVER_SOFTWARE'] ?? '', 'nginx/'));");
+        self.line("$port = $own ? (int) ($_SERVER['SERVER_PORT'] ?? 0) : 0;");
+        self.line("return new Request($method, __phorj_http_decode_path($path), $query, $headers, $cookies, new ParamBag($formMap), new FileBag($fileItems, $fileFields), $body, new AttrBag([]), $port, $target, $headerLines, $bodyBytes);");
         self.indent -= 1;
         self.line("}");
     }

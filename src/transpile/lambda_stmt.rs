@@ -22,6 +22,7 @@ impl Transpiler {
     pub(super) fn emit_lambda(
         &mut self,
         params: &[crate::ast::Param],
+        ret: &Option<Type>,
         body: &crate::ast::LambdaBody,
     ) -> Result<String, String> {
         let ps = params
@@ -38,6 +39,7 @@ impl Transpiler {
                     self.declare(&p.name);
                     self.declare_kind(&p.name, kind_of_type(&p.ty));
                 }
+                self.effect_only = true;
                 let body_php = self.emit_expr(e)?;
                 self.pop_scope();
                 // PHP's `echo` is a STATEMENT, so `fn() => echo "x"` does not parse — see
@@ -82,9 +84,11 @@ impl Transpiler {
                     self.declare(&p.name);
                     self.declare_kind(&p.name, kind_of_type(&p.ty));
                 }
+                let outer = self.begin_body(ret);
                 for s in stmts {
                     self.emit_stmt(s)?;
                 }
+                self.end_body(ret, stmts, outer);
                 self.pop_scope();
                 self.indent = saved_indent;
                 let body_php = std::mem::replace(&mut self.out, saved_out);

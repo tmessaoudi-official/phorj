@@ -36,6 +36,15 @@
 > - **DEC-209** — match: bare PascalCase arm rejected (`E-MATCH-BARE-VARIANT`); standalone catch-all
 >   keyword is `default` (not `_`); `_` is an ignore-placeholder only.
 > - **DEC-211** — generic type bounds `T: Interface`/trait (def-site + instantiation, erased).
+> - **DEC-826** — ordered types: `int`, `float`, `string`, `bool`, `decimal`, `bytes` and tuples of them. The
+>   elements of `List.sort`/`sortDescending`/`min`/`max` and the keys of `sortBy`/`minBy`/`maxBy` must be ordered
+>   (`E-NOT-ORDERED`), with one order on every leg; a sort puts every NaN last. The compiler-known bound
+>   `Ordered` (`import Core.Bound.Ordered;`) says it of a type parameter, whose values then take the ordering
+>   operators. It is no type (`E-BOUND-AS-TYPE`) and its function no value (`E-BOUND-FN-VALUE`).
+> - **DEC-691** — the compiler-known bound `Key` (`import Core.Bound.Key;`): met by `int`, `bool` and `string`, asked
+>   wherever a set element or a map key is built from a type parameter (`Set.of`, `Set.add`, `Map.set`,
+>   `List.groupBy`, a map literal, `m[k] = v`). It implies `Ordered`. An override asks no bound its ancestor
+>   does not ask (`E-OVERRIDE-SIG`).
 > - **DEC-212** — `html"…"` generalizes to a tagged-template primitive; `html` becomes a first-party
 >   library keeping the same escaping kernel. No hardcoded domain literals. A tag NAME resolves like a
 >   bare identifier in its own package (scout row 5h1): same-package or imported type, same-package
@@ -188,7 +197,7 @@ choice per the philosophy, `checker/resolve.rs`);
 null safety `T?` + unwrap-before-use; ADT `enum` with payloads + compiler-verified exhaustive
 `match`; `==` value equality / ~~`is` identity~~ **superseded** (DEC-051/DEC-184 — `is` is a shipped TYPE TEST, full synonym of `instanceof`); strict `bool` only (no truthiness); `int` = 64-bit
 signed (+`decimal` for money; sized `i8..u64` deferred to v2); UTF-8 `string`. Collections split the
-PHP `array` wart: `List<T>` / `Map<K,V>` / `Set<T>` (+ tuples, since shipped — DEC-288); a map-literal key and a set element are `int`, `bool` or `string` (`E-MAP-KEY`, `E-SET-ELEMENT`; DEC-606, the generic-body gap DEC-691). OOP: single
+PHP `array` wart: `List<T>` / `Map<K,V>` / `Set<T>` (+ tuples, since shipped — DEC-288); a map-literal key and a set element are `int`, `bool` or `string` (`E-MAP-KEY`, `E-SET-ELEMENT`; DEC-606), or a type parameter bounded `Key` (DEC-691). OOP: single
 inheritance + traits (the safe multiple-inheritance answer, no diamond problem) **superseded on inheritance** (DEC-062 — real multiple `class C extends A, B` shipped; see conflict C-1), method overloading
 by arity+exact type, `constructor(...)` with promotion + visibility, asymmetric visibility,
 statically-typed property accessors, value types, `this` (no `$this`). Errors: exceptions-familiar
@@ -278,7 +287,7 @@ the single-sourced `NativeFn` registry (signature + `eval` + `php` in one entry;
 | E-5 | Architecture | Pluggable traits *where earned* | Tempered in practice: only 4 traits in ~75K LOC, each earning its keep (audit-attested no premature abstraction) |
 | E-6 | Testing | One Phorj test surface; PHPUnit-bridge then native | `phg test` shipped (M-Test) |
 | E-7 | First connector | HTTP server + Postgres | HTTP server shipped (M6 `phg serve`); DB = W3-1 SQL DBAL (designed, dep amendment approved) |
-| E-8 | Concurrency | **Uncolored Go-style `spawn`+channels**, pluggable scheduler, **no async/await coloring** (irreversible — deliberately avoided) | Shipped as cooperative single-threaded green threads (`corosensei`). `spawn` takes any call that returns a value (function, method, closure value, native, `parent` call): receiver and arguments are evaluated at the `spawn`, left to right, and the call runs later. PHP leg excluded under the LADDER rule via **`E-CONCURRENCY-NO-PHP`**, for any use of `spawn`, `Task` or `Channel` (note: some docs cite a nonexistent `E-TRANSPILE-CONCURRENCY` — the real code is `E-CONCURRENCY-NO-PHP`) |
+| E-8 | Concurrency | **Uncolored Go-style `spawn`+channels**, pluggable scheduler, **no async/await coloring** (irreversible — deliberately avoided) | Shipped as cooperative single-threaded green threads (`corosensei`). `spawn` takes any call that returns a value (function, method, closure value, native, `parent` call): receiver and arguments are evaluated at the `spawn`, left to right, and the call runs later. A checked error of the call is thrown by `join`, which must handle it; one nothing joins is reported when the program ends (DEC-862). PHP leg excluded under the LADDER rule via **`E-CONCURRENCY-NO-PHP`**, for any use of `spawn`, `Task` or `Channel` (note: some docs cite a nonexistent `E-TRANSPILE-CONCURRENCY` — the real code is `E-CONCURRENCY-NO-PHP`) |
 
 The founding milestone/ROI table (M2→M8) is retired — numbering drifted (two competing M7/M8
 meanings across docs) and the live plan is `docs/plans/MASTER-PLAN.md` waves 0–6. The founding CLI
@@ -311,7 +320,9 @@ canonical verbs are `format`, `benchmark`, `disassemble`, `tokenize`.
 
 **Types.** `Empty` → lowercase keyword **`empty`** (the holdable unit type; collision-proof because
 user classes are PascalCase; coexists with `void`). New rule: **`void` may NOT appear in a union**
-(uninhabited — `E-VOID-IN-UNION`); **`empty` MAY** (inhabited). Nor may a field, a property hook or a
+(uninhabited — `E-VOID-IN-UNION`); **`empty` MAY** (inhabited). The `empty` value is not `null`: `is
+null`, a `null` arm, `??` and `!` tell them apart on every leg (the generated PHP holds an object of its own
+for it, DEC-801) and `Debug.dump` prints it as `empty`. Nor may a field, a property hook or a
 parameter be typed `void`, directly or through an alias (`E-VOID-CAPTURE`, VOID-TYPED-DECLARATION); a
 lambda parameter, a variadic and `void?` are PENDING (DEC-694). Result variants **`Ok`/`Err` →
 `Success`/`Failure`** (no abbreviation, symmetric; `Error` is reserved as the exception root so it
@@ -350,6 +361,11 @@ Map Set Json Time Http Regex Path Process Random Encoding Hash Url Csv Decimal T
 `ProcessError` when the call does not run to its end: `ProcessTimeoutError` past `timeout`,
 `ProcessOutputLimitError` past `maxOutput`, both holding the `stdout` and `stderr` captured until then, and the
 plain `ProcessError` when the program cannot be started. A non-zero exit is a result, never an error.
+The call waits for the end of the output too, which a process the program started can hold open; the timeout bounds
+that wait, and its error says that the program itself had ended (DEC-680). Once the program has polled
+`Runtime.isShuttingDown()`, a signal ends the wait: the child is killed and `runWith` throws a `ProcessError`, and a
+`FileSystem.withLock` that waits for another process throws a `FileSystemError` (DEC-863; native legs only, PHP has no
+signals without an extension).
 `Process.run(program, arguments)` takes no options, so it faults in these cases.
 `ProcessOptions.stdin` (`bytes?`, DEC-759) is what the child reads on its standard input, then end-of-file; `null`,
 the default, is an empty input, and a child that stops reading early is not an error.
@@ -739,7 +755,9 @@ No runtime concept needed, no new `Op`/`Value`. Low cost, closes the most common
 **Static FIELDS follow the same rule (plan row 4c, 2026-10-26/27; DEC-574 for multiple parents).** `C.f`
 names the ONE slot of the first class that declares `f` in `[C]` then its ancestors depth-first in
 `extends` order (`ast::class_lookup_order`, the order the checker types it in); a redeclaring subclass
-has its own slot, and a trait's static is a per-using-class copy. Computed static initializers run once
+has its own slot, and a trait's static is a per-using-class copy: in the trait's own body `T.s` (a static field, a
+constant or a static method) is the copy of the class the code runs for, PHP's `self::$s`, and anywhere else it is
+`E-TRAIT-STATIC` (DEC-612, built 2026-12-22). Computed static initializers run once
 before `main`, class by class in program order: the class's traits' statics, then its own (DEC-576). Under
 `phg serve`, which runs no `main`, they run in the same order before the web entry and again before every request,
 each on its fresh machine, so a request starts from freshly set statics (once per worker instead is PENDING DEC-695). An initializer
@@ -751,7 +769,8 @@ static error; on the native legs it is a fault, like an index out of range, not 
 (STATIC-INIT-INDIRECT-READ, closed 2026-12-10). Instance
 field initializers run traits' first (forced: a trait initializer cannot name its user's fields), then the class's own, for
 EVERY class of the chain, base-first, in the constructor prelude (after promotion, before any body; DEC-575, built in
-plan row 4h, 2026-11-18). A constructor that forwards with `parent.constructor(…)` initializes its ancestors at the
+plan row 4h, 2026-11-18). A constant value of a field without a hook applies before all of that, for the whole chain, as
+a PHP property default does (DEC-834, built 2026-12-22). A constructor that forwards with `parent.constructor(…)` initializes its ancestors at the
 call instead (DEC-585), when it runs: a subclass's own constructor (or a trait's) replaces it, and then its
 ancestors are initialized in the prelude like any others (FORWARDER-NEVER-RUNS, 2026-12-07), and every class's initializers run at most once per construction, a diamond's shared base included (DEC-674 (a), which superseded DEC-586's once per arm; built 2026-12-19). Constructor bodies still run once per forward. The forward then
 runs the target's constructor plan body by body, each as its own call, as `new` runs it: its own parameters, locals and
@@ -761,14 +780,15 @@ runs the target's constructor plan body by body, each as its own call, as `new` 
 forwarding constructor: an initializer that reads a field not yet set at its point in the chain (below a forward, or
 under a constructor that never forwards over a promoted parent field) faults today on every leg and is ruled a check
 error, `E-INIT-READ-BEFORE-SET` (DEC-587, RULED 2026-11-19, built 2026-12-08). The check covers `this.f` reads; a
-read through a method (`this.getA()`) stays a runtime fault, and after `this` escapes every `mutable` field counts as
-set (DEC-633 RULED (b) 2026-12-22: only the fields the called code can assign will count; to build).
+read through a method (`this.getA()`) stays a runtime fault. A call on `this` and a hook are followed, and count the
+`mutable` fields they assign on every path that comes back (DEC-633); an `open` or overloaded method, `parent.m()`,
+`this` handed on and a lambda that captures it count every `mutable` field.
 
 ### Area B — overloaded static methods — BUILT
 
-The checker already had full overload *resolution* (`check_overload_call`) for instance/free calls;
-the design routes multi-signature static calls through the same machinery, then lowers to the
-**resolved** overload's function. The byte-identity risk B0 flagged ("silently calling one
+One selection serves every call form, free functions, methods and statics (`src/checker/calls/select.rs`,
+design in `docs/specs/build/members-family.md`): the declared types of the arguments choose the overload
+(DEC-824), visibility, `throws` and the result are its own, and every leg runs the **resolved** one. The byte-identity risk B0 flagged ("silently calling one
 overload") is exactly what compile-time resolution removes: the chosen overload is fixed at check
 time, identical on all backends. (Shipped; mixing static and instance overloads of one name is
 rejected.)
@@ -833,13 +853,12 @@ static type:
 - **A property hook** (`T name { get => …; set(T v) { … } }`) is looked up on the runtime class's own members and the
   traits it `use`s, then inherited from its parents like a method, **per accessor** (DEC-572, built 2026-11-17: a child
   that redeclares only `get` keeps its parent's `set`); the stored field is used when no class on the chain has the
-  hook. Ruled and not built yet (`docs/specs/build/members-family.md`): a hooked property inherited from two parents and
-  a subclass's own stored field named like an inherited hook are refused at check time (DEC-584, DEC-582, DEC-852), and a
-  partial redeclaration is typed per accessor (DEC-583). A read through a supertype, an untyped
+  hook. A constant follows the same rules, and a `private(set)` field is not declared again (DEC-888). Refused at check time (DEC-852): a hooked property inherited from two parents, unless the class declares it, and a
+  stored field that takes the name of an inherited hook. A read through a supertype, an untyped
   receiver (an erased generic binder, `null ?? …`) or a trait body's `this` all follow this rule. A hook-only property
-  read on a class without the hook faults `no field`. Open: a hook body that reads or writes its own property
-  (`this.name` inside `name`'s hook) calls the hook again on the native legs, which stop with `stack overflow`, while PHP
-  reads and writes the property's stored value (DEC-608 RULED (a) 2026-12-22, to build; KNOWN_ISSUES HOOK-SELF-ACCESS).
+  read on a class without the hook faults `no field`. Inside `name`'s own hook, `this.name` is the
+  property's stored value (DEC-608), as in PHP; a function the hook calls, another object, and any other hook run the hook.
+  A read before the first write faults on every leg.
 - **A backed enum's `.value`** reads its backing (DEC-302) whatever the receiver's static type, including one the
   compiler cannot type (a `Result` binder, `m ?? …`), and whatever members named `value` the program's classes declare.
 
@@ -1027,11 +1046,11 @@ declared visibility but permits assignment only in the owning class, mapping to 
 **The C#-style combinations `protected internal` and `private protected` were REJECTED** — four clean
 levels, no combinations.
 
-### One item still open
+### Overriding and private members
 
-**P-Q-B-1 — visibility narrowing on an overloaded interface method** is pre-existing and awaits a
-developer ruling; it is not closed by this build. A separate global completeness sweep (DV-5) is a
-research pass, not part of this slice.
+An override is never narrower than what it overrides (`E-OVERRIDE-VISIBILITY`, DEC-819), judged on the
+overload that answers. A private member is invisible to subclasses (DEC-818, DEC-827): a subclass may
+declare the name again, each class runs its own, and `private open` is refused (`E-PRIVATE-OPEN`).
 
 ## `#[Invoke]` and `#[ToString]`
 
@@ -1322,22 +1341,18 @@ entirely to `List<T>` of unequal length.
 **RULED (developer, 2026-09-08): tuples order, lists do not.**
 
 - `(1, 2) <=> (1, 3)` → `-1`. Ordering and `<=>` are available on tuples of equal arity whose
-  **element leaves are `int` or `float`, recursively** — a tuple of tuples of those orders, and
-  nothing else does. On that set the operators transpile to PHP's own `<=>` with **no divergence on
-  any input**.
-- **`decimal` is EXCLUDED from the new surfaces**, by name, pending question **Q-0908-3**. It is not
-  an oversight and not a widening left for later: a decimal's PHP carrier is a numeric *string*,
-  which PHP compares as a float, so the exact i128 `compare_ord` and the PHP leg part company past
-  2⁵³ — `9007199254740993.00 <=> 9007199254740992.00` is `0` in PHP and `1` natively [Verified
-  2026-09-08 on `php-8.5.9`]. **Bare `d1 < d2` already carries that hole** and keeps it (a
-  pre-existing bug, recorded in `KNOWN_ISSUES.md`, NOT an Invariant-14 exception); the new surfaces
-  refuse rather than inherit it. Closing it means a `__phorj_dec_cmp` helper on the PHP leg — an
-  Invariant-16 byte-identity trade, and therefore the developer's to rule.
+  **element leaves are `int`, `float`, `decimal` or a type parameter bounded `Ordered`, recursively** — a
+  tuple of tuples of those orders, and nothing else does. Over `int` and `float` the operators transpile
+  to PHP's own `<=>` with **no divergence on any input**; the other two go through `__phorj_ordered`.
+- **`decimal` orders like the rest** (DEC-811 (a), 2026-12-21): `10d <=> 3.5d` and `(1, 3.5d) < (1, 10d)`
+  compare exactly on every leg. PHP carries a decimal as a numeric *string* and would compare it as a
+  float, so the PHP leg takes `bccomp` there, as `d1 < d2` does (DEC-631). Both sides are decimals: a
+  `decimal`/`int` pair stays with `< > <= >=`.
 - `xs <=> ys` and `xs < ys` on `List<T>` are a **checker error naming this ruling**. A list has no
   static arity, so no ordering can be both lexicographic and byte-identical to PHP's operator.
-- Five diagnostic codes carry the refusals, each with a `phg explain` entry: `E-ORDER-LIST`,
-  `E-ORDER-DECIMAL`, `E-ORDER-OPERANDS`, `E-ORDER-TUPLE-SHAPE`, `E-SPACESHIP-OPERANDS`. One leaf
-  predicate (`checker::expr::ordering::unorderable_leaf`) serves both `<=>` and tuple `< > <= >=`, so
+- Four diagnostic codes carry the refusals, each with a `phg explain` entry: `E-ORDER-LIST`,
+  `E-ORDER-OPERANDS`, `E-ORDER-TUPLE-SHAPE`, `E-SPACESHIP-OPERANDS`. One leaf
+  predicate (`Checker::unorderable_leaf`) serves both `<=>` and tuple `< > <= >=`, so
   the two admit exactly the same operands and cannot drift apart.
 - `phg lift` maps a positional array literal in an ordering-operand position to a **tuple**
   (`[a, b] <=> [c, d]` → `(a, b) <=> (c, d)`). A literal's arity is syntactically present, so this
@@ -1927,8 +1942,9 @@ away: core targets tier-1; anything beyond is tier-3 and must be explicit. In fo
 UTF-8 validity → `preg_match('//u', $s) === 1`, **not** `mb_check_encoding`; string length/slice →
 codepoints through PCRE `/u` (DEC-677, built 2026-12-19: `String.length`, `indexOf`, `lastIndexOf` and
 `substring` share one codepoint index space; `preg_match_all('/./us')` counts, `substring` finds
-its two byte offsets by counting UTF-8 lead bytes in 64 KB chunks; the byte count is `Bytes.length`). Residue PENDING as DEC-775 (what `strlen`/`substr`
-lift to, `padLeft`/`padRight` width, Regex offsets, `charAt`). Case folding beyond ASCII wants mbstring,
+its two byte offsets by counting UTF-8 lead bytes in 64 KB chunks; the byte count is `Bytes.length`).
+`String.levenshtein`, `similarText` and `similarTextPercent` count codepoints too (DEC-847). `padLeft` and `padRight` count characters too
+(DEC-775, built 2026-12-22; the rest of that ruling, what `strlen` and `substr` lift to, Regex offsets and `charAt`, is queued). Case folding beyond ASCII wants mbstring,
 the W4-4 design question (a LADDER-quarantine candidate).
 
 ### The tier-3 mechanism (proposed; for `Core.Image`/intl-class modules later)
@@ -2197,7 +2213,11 @@ per-slice realization notes — the authoritative slice-level record).
   DEC-229; `mariadb://` normalized). All sync (no tokio at the phorj-facing API), spine-quarantined,
   fixture-tested. A new backend = one `DriverConn` impl + one dep admission. Credentials:
   `Connection.withPassword(dsn, Secret<string>)` — plaintext never retained on the handle; every error path
-  prints a redacted DSN (PDO leaks the DSN in exceptions).
+  prints a redacted DSN (PDO leaks the DSN in exceptions). A text meant for a server no driver knows (another
+  scheme, a wrong case, PDO's `pgsql:host=…`, `host=… password=…`) is a `ConnectionError` that does not
+  repeat it; it is never taken for a SQLite file name. The Postgres driver has no TLS yet, so a DSN that
+  carries a password is refused over the network unless it says `sslmode=disable` (DEC-454.7, the
+  fail-closed half; a Unix socket and a DSN without a password connect as before).
 - **Statements & binding**: prepared-first `db.prepare(sql)` → `Statement`; positional `.bind(v)` (`?`)
   and named `.bindNamed("n", v)` (`:name`); typed `IN`-list `.bindList([1,2,3])` auto-expands `IN (?)`
   (PDO can't bind arrays). Compile-time `W-SQL-INJECTION` lint on interpolated SQL (import-gated,
@@ -2475,7 +2495,7 @@ Source: `2026-07-23-rich-request.md`.
 | `files` | `FileBag` | `get(k): UploadedFile?`, `getAll(k)` |
 | `body` | `RequestBody` | `.bytes()`, `.text()`, `.json(): Result<Json, JsonError>` (memoized) |
 | `attributes` | `AttrBag` | `string → string`; the ONE mutable bag — middleware scratch **and** route params (PSR-7 convention) |
-| `localPort` | `int` | the port the request arrived on (DEC-655): under `phg serve` the listener's port, which with `ServeConfig(port: 0)` is the one the OS picked; `0` for a request built off any socket (`Request.fake`, `Request.parse` outside `serve`); inside a served handler `fake`, `parse` and the withers report the serving thread's port. PHP: `$_SERVER['SERVER_PORT']` under a web SAPI, `0` under the CLI (whose `$_SERVER` copies the environment). Off-socket stays `0`, and `withLocalPort(int port)` will set it (DEC-690 RULED (a) 2026-12-22, to build) |
+| `localPort` | `int` | the port the request arrived on (DEC-655), `0` when unknown (DEC-690): under `phg serve` the listener's port, which with `ServeConfig(port: 0)` is the one the OS picked; `0` for `Request.fake`. `withLocalPort(port)` sets it for a test, the other withers keep it. On PHP it is `$_SERVER['SERVER_PORT']` under nginx with php-fpm and under `php -S`, and `0` elsewhere: Apache and Caddy may take that value from the request's `Host` |
 
 Two names in that table were **forced by language rules, not preference**, and are recorded rather
 than silently absorbed: `Body` is built as **`RequestBody`** because a bare `Body` would capture user
@@ -2488,6 +2508,9 @@ Uniform bag API: `.get(k): string?` · `.getOrDefault(k, fallback): string` · `
 coerces. `UploadedFile { name, size: int, contentType: string, bytes(): Bytes }`, with a **256 KiB
 temp-spill threshold** and `ServeConfig.maxBodySize` as the cap.
 
+A spilled body lives as long as its request: its file has no name on the disk, its space is freed when
+the request ends, and reading it later (a `Request` kept in captured state) is a fault, on every leg that
+serves. A body the web entry made itself lasts as long as the handler.
 Uploads spill behind **deterministic integer handles — the temp path never enters a phorj value**,
 which is what keeps Invariant 10 intact. `body.json()` goes through the always-registered
 `Core.Native.Http.jsonParse`, so with the `json` feature off it is a flag-naming fault rather than a
@@ -2712,6 +2735,15 @@ rejection above is therefore about choosing serialize-ONLY, and it still stands.
 
 `withHeader` faults on the first and the third at the call, and `HeaderSafety.isValidName` is false for such
 a name. A `Cookie` name is not a header name: `Content-Length` stays a legal one.
+
+An empty name (`: value`) is the same class: `serialize()` and `withHeader` fault, `isValidName("")` is
+false.
+
+**Cookie attributes (DEC-581).** The `Cookie` constructor also faults on `;`, `,` or a blank (space, tab,
+vertical tab, form feed) in `name`, `value` and `cookiePath`, the set PHP's `setrawcookie` refuses, and on
+a `name` that is empty or holds `=`: a `;` in a value ends it and starts an attribute, so user input could
+set `Domain` or drop `HttpOnly`. The fault names the cookie, never its value. A program encodes such a
+value first; `HeaderSafety.isValidCookieName` / `isValidCookieValue` answer without a fault.
 
 ### Two ruled extras
 

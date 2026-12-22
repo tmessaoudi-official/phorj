@@ -2,14 +2,13 @@
 //!
 //! `examples/guide/string-equality.phg` proves the legs AGREE; it cannot tell which emission path
 //! produced the agreement, and a regression in `emit_eq`'s decision order (or in one arm of
-//! `kind_has_decimal`) hides behind a green example until someone writes the one shape that needs it
+//! `eq_shape.rs`) hides behind a green example until someone writes the one shape that needs it
 //! (the enum-with-a-decimal-payload regression did exactly that). Each case below pins one arm and is
 //! sabotaged: removing the arm reddens it.
 //!
 //! The rule under test: two operands whose kind IS `decimal` (or `decimal?`) compare through the exact
-//! `__phorj_dec_cmp` helper (DEC-631); any other kind that CONTAINS a decimal keeps PHP's loose `==` (a decimal is a PHP string
-//! carrier and Phorj's decimal equality is numeric); a `string`/scalar operand emits `===`; anything the
-//! transpiler cannot pin goes through `__phorj_eq`.
+//! `__phorj_dec_cmp` helper (DEC-631); a `string`/scalar operand emits `===`; anything else goes through
+//! `__phorj_eq`, which is told where the operands hold a decimal (a PHP string, equal by number).
 
 use phorj::cli;
 
@@ -52,13 +51,17 @@ fn cmp_return(php: &str) -> &str {
     line.trim()
 }
 
-fn assert_loose(sig: &str, expr: &str) {
+/// `__phorj_eq` compares the operands, told that they hold decimals at `places` (the argument after
+/// them, empty for none), and `row` is in the table of the fields that hold one.
+fn assert_places(sig: &str, expr: &str, places: &str, row: &str) {
     let php = emit(sig, expr);
     let ret = cmp_return(&php);
+    let args = ret.strip_prefix("return __phorj_eq(").expect(ret);
     assert!(
-        ret.contains(" == ") && !ret.contains("===") && !ret.contains("__phorj_eq"),
-        "`{sig}` / `{expr}` must keep LOOSE == (a decimal is inside); got: {ret}"
+        args.ends_with(&format!("{places});")) && (places.is_empty() || args.contains('[')),
+        "`{sig}` / `{expr}` must say `{places}`; got: {ret}"
     );
+    assert!(php.contains(row), "no row `{row}` for `{sig}`:\n{php}");
 }
 
 /// Two decimals (DEC-631) compare through the exact `bccomp` helper, never a PHP float compare.
@@ -102,10 +105,10 @@ fn scalar_operands_emit_strict_equality() {
 }
 
 #[test]
-fn a_string_operand_is_cast_so_a_php_coerced_map_key_still_equals_its_string() {
+fn a_string_operand_is_compared_as_it_is_for_a_map_key_comes_back_a_string() {
     let php = emit("string a, string b", "a == b");
     assert!(
-        cmp_return(&php).contains("(string)$a === (string)$b"),
+        cmp_return(&php).contains("return $a === $b;"),
         "got: {}",
         cmp_return(&php)
     );
@@ -148,38 +151,63 @@ fn an_optional_decimal_compares_exactly() {
 }
 
 #[test]
-fn a_nullable_class_holding_a_decimal_keeps_loose_equality() {
-    assert_loose("Money? a, Money? b", "a == b");
+fn a_nullable_class_holding_a_decimal_says_where_it_is() {
+    assert_places(
+        "Money? a, Money? b",
+        "a == b",
+        "",
+        "'Money' => ['amount' => 1]",
+    );
 }
 
 #[test]
-fn an_enum_with_a_decimal_payload_keeps_loose_equality() {
-    assert_loose("Price a, Price b", "a == b");
+fn an_enum_with_a_decimal_payload_says_where_it_is() {
+    assert_places(
+        "Price a, Price b",
+        "a == b",
+        "",
+        "'Price_Exact' => ['amount' => 1]",
+    );
 }
 
 #[test]
-fn a_list_of_decimal_bearing_enums_keeps_loose_equality() {
-    assert_loose("List<Price> a, List<Price> b", "a == b");
+fn a_list_of_decimal_bearing_enums_says_where_it_is() {
+    assert_places(
+        "List<Price> a, List<Price> b",
+        "a == b",
+        "",
+        "'Price_Exact' => ['amount' => 1]",
+    );
 }
 
 #[test]
 fn an_interface_typed_operand_sees_its_implementers_decimal_field() {
-    assert_loose("Shape a, Shape b", "a == b");
+    assert_places("Shape a, Shape b", "a == b", "", "'Sq' => ['side' => 1]");
 }
 
 #[test]
 fn a_base_typed_operand_sees_its_subclasses_decimal_field() {
-    assert_loose("Base a, Base b", "a == b");
+    assert_places("Base a, Base b", "a == b", "", "'Sub' => ['v' => 1]");
 }
 
 #[test]
-fn a_generic_instantiated_at_decimal_keeps_loose_equality() {
-    assert_loose("Box<decimal> a, Box<decimal> b", "a == b");
+fn a_generic_instantiated_at_decimal_says_where_it_is() {
+    assert_places(
+        "Box<decimal> a, Box<decimal> b",
+        "a == b",
+        ", ['s' => 1, 'g' => [1]]",
+        "'Box' => ['v' => ['p' => 0]]",
+    );
 }
 
 #[test]
 fn a_directly_constructed_variant_is_typed_as_its_enum() {
-    assert_loose("int x", "new Price.Exact(1.50d) == new Price.Exact(1.5d)");
+    assert_places(
+        "int x",
+        "new Price.Exact(1.50d) == new Price.Exact(1.5d)",
+        "",
+        "'Price_Exact' => ['amount' => 1]",
+    );
 }
 
 #[test]
@@ -230,8 +258,8 @@ fn the_helper_keeps_visited_pairs_until_the_outermost_call_returns() {
 }
 
 #[test]
-fn an_inline_tuple_literal_with_a_decimal_keeps_loose_equality() {
-    assert_loose("int x", "(1, 1.50d) == (1, 1.5d)");
+fn an_inline_tuple_literal_with_a_decimal_says_where_it_is() {
+    assert_places("int x", "(1, 1.50d) == (1, 1.5d)", ", ['t' => [0, 1]]", "");
 }
 
 #[test]
@@ -306,4 +334,92 @@ fn decimal_inequality_and_ordering_compare_exactly() {
     assert_dec_cmp("decimal a, decimal b", "a > b", ">");
     assert_dec_cmp("decimal a, decimal b", "a >= b", ">=");
     assert_dec_cmp("decimal a, int b", "a > b", ">");
+}
+
+/// A list, a map and a tuple of decimals say which positions hold one.
+#[test]
+fn a_container_of_decimals_says_where_they_are() {
+    for (ty, places) in [
+        ("List<decimal>", "['e' => 1]"),
+        ("Map<string, List<decimal?>>", "['e' => ['e' => 1]]"),
+        ("(string, decimal)", "['t' => [0, 1]]"),
+        (
+            "Map<string, Box<decimal>>",
+            "['e' => ['s' => 1, 'g' => [1]]]",
+        ),
+    ] {
+        let sig = format!("{ty} a, {ty} b");
+        assert_places(&sig, "a == b", &format!(", {places}"), "");
+    }
+}
+
+/// A program that compares no decimal gets the helper without them.
+#[test]
+fn a_program_without_a_decimal_gets_the_plain_helper() {
+    let src = "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\n\
+        class Plain { constructor(public string n) {} }\n\
+        #[Entry(kind: EntryKind.Cli)]\nfunction main(): void { Output.printLine(\"{new Plain(\"1\") == new Plain(\"1.0\")}\"); }\n";
+    let php = cli::cmd_transpile(src).expect("transpiles");
+    assert!(php.contains("function __phorj_eq($a, $b) {"), "{php}");
+    assert!(!php.contains("__phorj_dec_cmp"), "{php}");
+}
+
+/// Equality of values that hold decimals: exact at every digit, scale-insensitive, and every other
+/// value beside them compared as itself. The same answers on every leg.
+#[test]
+fn values_that_hold_decimals_are_equal_as_they_are_natively() {
+    let src = r#"package Main;
+import Core.Output; import Core.List; import Core.Map; import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+class Money { constructor(public decimal amount, public string code, public int? n) {} }
+class Box<T> { constructor(public T v, public List<T> all) {} }
+interface Has<T> { function get(): T; }
+class Pair<A, B> implements Has<B> { constructor(public A a, public B b) {} function get(): B { return this.b; } }
+trait Priced { public decimal price = 1.50d; }
+class Item { use Priced; constructor(public string sku) {} }
+enum Price { Exact(decimal amount), Label(string text) }
+function box(decimal v, decimal w): Box<decimal> { return new Box(v, [w]); }
+class Node { public mutable Node? next = null; constructor(public decimal d) {} }
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    decimal a = 1.0000000000000000001d; decimal b = 1.0000000000000000002d;
+    List<decimal> xs = [a, 2.50d]; List<decimal> ys = [b, 2.5d];
+    Output.printLine("list {xs == ys} {xs == [a, 2.5d]} {xs != ys}");
+    Output.printLine("search {List.contains(xs, b)} {List.contains(xs, 2.500d)} {List.unique([a, b, 2.5d, 2.50d]).length()}");
+    Map<string, decimal> m = ["k" => a]; Map<string, decimal> n = ["k" => b];
+    Output.printLine("map {m == n} {m == ["k" => 1.00000000000000000010d]}");
+    Output.printLine("tuple {(a, "1") == (b, "1")} {(a, "1") == (a, "1.0")} {(1.0d, "1") == (1d, "1")}");
+    Money x = new Money(1.50d, "1", null);
+    Output.printLine("class {x == new Money(1.5d, "1", null)} {x == new Money(1.5d, "1.0", null)} {x == new Money(1.5d, "1", 0)} {new Money(a, "", 1) == new Money(b, "", 1)}");
+    Output.printLine("generic {box(a, a) == box(b, a)} {box(1.0d, a) == box(1.00d, b)} {box(1.0d, 2.0d) == box(1.00d, 2d)}");
+    Has<decimal> p = new Pair("x", 1.50d); Has<decimal> q = new Pair("x", 1.5d);
+    Output.printLine("interface {p == q}");
+    Output.printLine("trait {new Item("1") == new Item("1")} {new Item("1") == new Item("1.0")}");
+    Output.printLine("enum {new Price.Exact(1.50d) == new Price.Exact(1.5d)} {new Price.Exact(a) == new Price.Exact(b)} {new Price.Label("1.50") == new Price.Label("1.5")}");
+    Node c = new Node(1.50d); c.next = c; Node d = new Node(1.5d); d.next = d;
+    Output.printLine("cycle {c == d}");
+}
+"#;
+    let want =
+        "list false true true\nsearch false true 3\nmap false true\ntuple false false true\n\
+        class true false false false\ngeneric false false true\ninterface true\ntrait true false\n\
+        enum true false false\ncycle true\n";
+    assert_eq!(cli::cmd_treewalk(src).expect("tree-walker"), want);
+    assert_eq!(cli::cmd_run(src).expect("VM"), want);
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        return;
+    }
+    let php = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".into());
+    let code = cli::cmd_transpile(src).expect("transpiles");
+    let args = ["-d", "display_errors=1", "-r"];
+    let code = code.trim_start_matches("<?php");
+    let out = std::process::Command::new(&php)
+        .args(args)
+        .arg(code)
+        .output();
+    let out = out.expect("a php to run");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        want,
+        "{out:?}\n{code}"
+    );
 }

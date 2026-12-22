@@ -30,14 +30,15 @@ fn keeps(src: &str) {
     assert!(errs.is_empty(), "expected a clean check, got {errs:?}");
 }
 
-const MAIN: &str = " function main(): void {}";
+/// `one()` keeps an initializer from being a constant, which applies before every constructor.
+const MAIN: &str = " function one(): int { return 1; } function main(): void {}";
 
 #[test]
 fn reject_inherited_forwarding_parent_skips_the_grandparent_field() {
     // r1: `C` inherits `B`'s constructor, which forwards to `A`'s; `A`'s fields are set inside
     // that forward, after `C`'s own initializer ran.
     let src = format!(
-        "open class A {{ int a = 1; constructor(int z) {{}} }} \
+        "open class A {{ int a = one(); constructor(int z) {{}} }} \
          open class B extends A {{ int b = 2; constructor() {{ parent.constructor(5); }} }} \
          class C extends B {{ int c = this.a + 10; }}{MAIN}"
     );
@@ -48,7 +49,7 @@ fn reject_inherited_forwarding_parent_skips_the_grandparent_field() {
 fn reject_own_forwarding_constructor() {
     // r2: the same with `C`'s own constructor forwarding.
     let src = format!(
-        "open class A {{ int a = 1; constructor(int z) {{}} }} \
+        "open class A {{ int a = one(); constructor(int z) {{}} }} \
          open class B extends A {{ int b = 2; constructor() {{ parent.constructor(5); }} }} \
          class C extends B {{ int c = this.a + 10; constructor() {{ parent.constructor(); }} }}{MAIN}"
     );
@@ -71,7 +72,7 @@ fn reject_named_ancestor_forward_runs_the_skipped_branch_after() {
     // r4: constructing `F` runs `X`'s initializer, which reads `A`'s `a`, before the named
     // forward `parent(D).constructor()` sets it.
     let src = format!(
-        "open class A {{ int a = 5; }} \
+        "open class A {{ int a = one(); }} \
          open class D extends A {{ constructor() {{ parent.constructor(); }} }} \
          open class X extends A {{ int x = this.a + 100; }} \
          class F extends D, X {{ constructor() {{ parent(D).constructor(); }} }}{MAIN}"
@@ -95,7 +96,7 @@ fn reject_forwarding_class_initializer_read_by_an_inheriting_child() {
     // k13: `B`'s own initializer reads `A`'s field; constructing `C` (which inherits `B`'s
     // forwarding constructor) runs `B`'s initializers before the forward sets `a`.
     let src = format!(
-        "open class A {{ int a = 1; }} \
+        "open class A {{ int a = one(); }} \
          open class B extends A {{ int b = this.a + 1; constructor() {{ parent.constructor(); }} }} \
          class C extends B {{ int c = this.b + this.a; }}{MAIN}"
     );
@@ -188,7 +189,7 @@ fn reject_an_immutable_read_after_an_escape() {
     // e1: `this.helper()` may set only `mutable` fields (an immutable one is assigned only in its
     // own class's constructor, DEC-524), so `this.a` is still unset when `c` reads it.
     let src = format!(
-        "open class A {{ int a = 1; constructor(int z) {{}} }} \
+        "open class A {{ int a = one(); constructor(int z) {{}} }} \
          open class B extends A {{ int b = 2; constructor() {{ parent.constructor(5); }} }} \
          class C extends B {{ int c0 = this.helper(); int c = this.a + 10; \
          function helper(): int {{ return 0; }} }}{MAIN}"
@@ -278,7 +279,7 @@ fn keep_an_escape_in_a_forward_argument() {
 fn reject_a_child_of_an_abstract_class_that_reads_early() {
     // a1: the abstract `K` itself is not judged, but its child `L` inherits the early read.
     let src = format!(
-        "open class A {{ int a = 1; }} \
+        "open class A {{ int a = one(); }} \
          abstract class K extends A {{ int k = this.a + 1; constructor() {{ parent.constructor(); }} }} \
          class L extends K {{ int l = 2; }}{MAIN}"
     );
@@ -288,9 +289,19 @@ fn reject_a_child_of_an_abstract_class_that_reads_early() {
 #[test]
 fn the_error_is_reported_once_per_read() {
     let src = format!(
-        "open class A {{ int a = 1; constructor(int z) {{}} }} \
+        "open class A {{ int a = one(); constructor(int z) {{}} }} \
          open class B extends A {{ int b = 2; constructor() {{ parent.constructor(5); }} }} \
          class C extends B {{ int c = this.a + this.a; }}{MAIN}"
     );
     assert_eq!(codes(&src).len(), 1, "{:?}", errors_of(&src));
+}
+
+#[test]
+fn keep_a_read_of_a_constant_set_before_the_constructors() {
+    // The same shape as `reject_own_forwarding_constructor`: a constant applies first, so `a` is set.
+    keeps(&format!(
+        "open class A {{ int a = 1; constructor(int z) {{}} }} \
+         open class B extends A {{ int b = 2; constructor() {{ parent.constructor(5); }} }} \
+         class C extends B {{ int c = this.a + 10; }}{MAIN}"
+    ));
 }

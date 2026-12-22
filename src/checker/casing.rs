@@ -402,7 +402,7 @@ impl Checker {
     /// the **original source identifier**, so validate only the last `\`-segment — the leaf — which
     /// is byte-for-byte the name the developer wrote.
     pub(super) fn want_name_case(&mut self, name: &str, span: Span) {
-        let leaf = leaf_ident(name);
+        let leaf = crate::ast::source_name(leaf_ident(name));
         if !is_camel(leaf) {
             self.err_coded(
                 span,
@@ -433,6 +433,7 @@ impl Checker {
     /// mangled today — but the leaf-strip keeps this robust if that changes.
     pub(super) fn want_type_case(&mut self, name: &str, span: Span) {
         let leaf = leaf_ident(name);
+        let leaf = crate::ast::trait_copy_source(leaf).map_or(leaf, |(source, _)| source);
         if !is_pascal(leaf) {
             self.err_coded(
                 span,

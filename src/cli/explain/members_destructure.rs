@@ -283,7 +283,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              and reading it faults at runtime (`no field x`). Four ways to satisfy it: assign\n\
              `this.x = …` unconditionally in the constructor (a one-branch `if` is not 'every path'),\n\
              give the field an initializer (`int x = 0;`), make it a promoted ctor param\n\
-             (`constructor(public int x)`), or make it optional (`int? x;` — defaults to `null`).\n"
+             (`constructor(public int x)`), or make it optional (`int? x;` — defaults to `null`).\n\
+             A constructor of an error class also sets the `message`, `code`, `file` and `line` it\n\
+             inherits, by calling `parent.constructor(…)` or by assigning them: PHP's `Exception`\n\
+             gives them an empty value where Phorj would fault.\n"
         }
         "E-FIELD-READ-BEFORE-INIT" => {
             "E-FIELD-READ-BEFORE-INIT — a constructor reads `this.x` before `x` is assigned.\n\n\

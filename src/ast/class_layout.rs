@@ -127,15 +127,98 @@ pub fn class_field_conflicts(program: &Program) -> Vec<(String, String, Span)> {
 ///
 /// "Storage field" = every name that could ever be populated on an instance: an explicit non-`static`
 /// `Field` member, a promoted constructor parameter (`public`/`private`/`protected`), the same from each
-/// `use`d trait, and all of the above inherited transitively through `extends`. Property hooks, `static`
-/// fields, and `const`s are excluded (they are not per-instance storage). The union is intentionally a
+/// `use`d trait, and all of the above inherited transitively through `extends`. A property hook counts when its body
+/// uses its own stored value (DEC-608); any other hook, `static` fields, and `const`s are excluded (they are
+/// not per-instance storage). The union is intentionally a
 /// **superset-or-equal** of what construction populates — an extra never-populated slot is harmless
 /// (stays the `None` sentinel), whereas a missing slot would be fatal, so the walk errs toward
 /// inclusion. Cycle-safe via a visited set (an `extends` cycle is `E-MI-CYCLE` elsewhere).
 pub fn class_field_layout(program: &Program) -> std::collections::BTreeMap<String, Vec<String>> {
-    use std::collections::{BTreeMap, BTreeSet};
     // Own storage field names per class OR trait (shared with `class_hook_origins`).
-    let own_fields = own_storage_fields;
+    gather_members(program, |members| {
+        let mut names = own_storage_fields(members);
+        names.extend(stored_hooks(members));
+        names
+    })
+}
+
+/// Each class's slot layout, as the native legs build it: the fields of [`class_field_layout`], and
+/// which of them a hook of the class or of an ancestor replaces: a `set` hook takes every write and
+/// neither hook uses the stored value. Nothing can read such a slot, so `Debug.dump` and `==` leave it
+/// out, as PHP does (DEC-817). Under a `get` hook alone a write still reaches the slot, which PHP keeps.
+pub fn class_layouts(
+    program: &Program,
+) -> std::collections::HashMap<String, std::rc::Rc<crate::value::ClassLayout>> {
+    let hooks = gather_members(program, |members| {
+        let hooked = |m: &ClassMember| match m {
+            ClassMember::Hook { name, .. } => Some(name.clone()),
+            _ => None,
+        };
+        members.iter().filter_map(hooked).collect()
+    });
+    let bodies = hook_bodies(program);
+    let (origins, _) = class_hook_origins(program);
+    let replaces = |class: &str, f: &str| {
+        let runs = |kind: &str| origins.get(&(class.to_string(), format!("{f}${kind}")));
+        // An accessor in no entry is a stored field's own.
+        let stores = |origin| bodies.get(origin).copied();
+        runs("set").and_then(stores) == Some(false) && runs("get").and_then(stores) != Some(true)
+    };
+    let layout = |(class, names): (String, Vec<String>)| {
+        let hooked: Vec<String> = hooks.get(&class).map_or(Vec::new(), |fs| {
+            fs.iter().filter(|f| replaces(&class, f)).cloned().collect()
+        });
+        let layout = crate::value::ClassLayout::with_hooked(names, &hooked);
+        (class, layout)
+    };
+    class_field_layout(program)
+        .into_iter()
+        .map(layout)
+        .collect()
+}
+
+/// Each `(class, accessor)` a hook declares, and whether its body uses its own stored value: a `use`d
+/// trait's under the using class unless the class declares that hook itself.
+fn hook_bodies(program: &Program) -> std::collections::HashMap<(String, String), bool> {
+    let trait_members = |name: &str| {
+        program.items.iter().find_map(|it| match it {
+            Item::Trait(t) if t.name == name => Some(t.members.as_slice()),
+            _ => None,
+        })
+    };
+    let mut out = std::collections::HashMap::new();
+    for item in &program.items {
+        let Item::Class(c) = item else { continue };
+        let mut declared = std::collections::HashSet::new();
+        let used = c.uses.iter().filter_map(|u| trait_members(&u.name));
+        for members in std::iter::once(c.members.as_slice()).chain(used) {
+            for m in members {
+                let ClassMember::Hook { name, get, set, .. } = m else {
+                    continue;
+                };
+                let has = [("get", get.is_some()), ("set", set.is_some())];
+                if !declared.insert(name) {
+                    continue;
+                }
+                let (get, set) = hook_uses_store(m);
+                for ((kind, here), uses) in has.into_iter().zip([get, set]) {
+                    if here {
+                        out.insert((c.name.clone(), format!("{name}${kind}")), uses);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What `own_fields` finds in each class's members, in those of the traits it uses and in those of its
+/// ancestors, sorted, each name once.
+fn gather_members(
+    program: &Program,
+    own_fields: impl Fn(&[ClassMember]) -> Vec<String>,
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    use std::collections::{BTreeMap, BTreeSet};
     let mut own: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut extends: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut uses: BTreeMap<String, Vec<String>> = BTreeMap::new();

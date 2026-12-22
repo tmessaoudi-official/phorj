@@ -72,6 +72,29 @@ function methodAndClosure(): string {
     return "{m.join()} and {c.join()}";
 }
 
+class StockError implements Error {
+    constructor(public string message) {}
+}
+
+function order(int count): int throws StockError {
+    if (count > 10) {
+        throw new StockError("only 10 left");
+    }
+    return count;
+}
+
+// The checked error of a spawned call is thrown by `join`, so it is handled there.
+function orders(): void {
+    var tasks = [spawn order(3), spawn order(30)];
+    for (Task<int> task in tasks) {
+        try {
+            Output.printLine("ordered {task.join()}");
+        } catch (StockError e) {
+            Output.printLine("refused: {e.message}");
+        }
+    }
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     // 1. spawn + join — start a task, then collect its value.
@@ -90,4 +113,6 @@ function main(): void {
     Output.printLine("interleaved total = {interleave()}");
     // 5. a spawned method and a spawned closure.
     Output.printLine("method and closure: {methodAndClosure()}");
+    // 6. a task that throws.
+    orders();
 }

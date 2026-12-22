@@ -1,6 +1,7 @@
 // A `Map<string, V>` whose keys look like numbers ("1", "-5") hands back `string` keys on every leg.
 // PHP turns such array keys into ints, so the transpiled program turns them back into strings
-// at the three places a key is handed to your code: `keys`, `entries` and the two-binding `for`.
+// at the three places a key is handed to your code: `keys`, `entries` and the two-binding `for`,
+// in a generic function too. Bool keys come back as bools the same way.
 package Main;
 
 import Core.Runtime.Entry;
@@ -13,6 +14,11 @@ import Core.String;
 // A `string` parameter: an int here would be a type error on the PHP leg.
 function describe(string key, int n): string {
     return "{key} ({String.length(key)} chars) = {n}";
+}
+
+// The function never says what `K` is; its caller does.
+function firstKey<K, V>(Map<K, V> m): K {
+    return m.keys()[0];
 }
 
 #[Entry(kind: EntryKind.Cli)]
@@ -36,4 +42,13 @@ function main(): void {
     for (string k in groups.keys()) {
         Output.printLine(describe(k, List.length(groups.get(k) ?? new List<string>())));
     }
+    Output.printLine(describe(firstKey(stock), 0));
+    Map<bool, string> answers = [true => "yes", false => "no"];
+    Output.printLine("{firstKey(answers)}");
+    for (bool k, string v in answers) {
+        Output.printLine("{k} = {v}");
+    }
+    int | string number = 1;
+    int | string text = "1";
+    Output.printLine("{number == text}");
 }

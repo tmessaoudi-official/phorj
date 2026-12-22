@@ -118,6 +118,7 @@ pub fn expand_aliases(program: &Program) -> Program {
             foreign: f.foreign,
             generic_ret_from_param: f.generic_ret_from_param,
             private_window: f.private_window,
+            answers: f.answers.clone(),
             span: f.span,
         }
     }

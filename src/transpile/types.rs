@@ -48,7 +48,7 @@ impl Transpiler {
         if last_segment(name) == "Error" {
             "\\Throwable".to_string()
         } else if self.decomposed.contains(name) {
-            mi_companion_ref("I", name)
+            self.mi_companion_ref("I", name)
         } else {
             php_type_ref(name)
         }
@@ -72,12 +72,12 @@ impl Transpiler {
                 // return position, which is where a `-> never` function uses it.
                 "never" => "never".into(),
                 // The two-type nothing model (S0a). `void` → PHP `: void` (forbids capture, matching
-                // Phorj's uncapturable `void`). `empty` → `mixed` (capturable: a `-> empty` function
-                // returns PHP `null`, which `: mixed` accepts — `: void` would make the result
-                // uncapturable in PHP and break byte-identity for the holdable case).
+                // Phorj's uncapturable `void`). `empty` alone → `mixed`; inside a union it is the class of
+                // the value that stands for it (`empty_value.rs`).
                 "void" => "void".into(),
                 "empty" => "mixed".into(),
-                "List" | "Map" | "Set" => "array".into(),
+                "List" | "Map" => "array".into(),
+                "Set" => format!("{}__PhorjSet", if self.namespaced { "\\" } else { "" }),
                 // enum / class / interface name (FQN if cross-package; `I<name>` if a decomposed
                 // multi-inheritance ancestor — M-RT S6c.3).
                 other => self.type_pos_ref(other),
@@ -123,22 +123,22 @@ impl Transpiler {
     }
 
     /// A PHP union hint for `members`, plus PHP's `null` when `nullable` (a `(A | B)?`). A `null`
-    /// member emits as PHP's own `null`, last. An `empty` member is PHP `null` too (a `-> empty`
-    /// function returns `null`), so in a union that is not nullable it emits as `null`: its
-    /// standalone hint `mixed` is a compile error inside a PHP union (UNION-WITH-EMPTY-PHP-FATAL).
-    /// In a nullable one PHP cannot tell `empty` from `null`, so it keeps `mixed`, a loud PHP error
-    /// rather than a silent merge, until DEC-688 is ruled.
+    /// member emits as PHP's own `null`, last; an `empty` member as its own class, so the two stay apart
+    /// and the hint is one PHP takes (`mixed` is a compile error inside a union).
     fn emit_union(&self, members: &[Type], nullable: bool) -> String {
         let is_named = |m: &Type, n: &str| matches!(m, Type::Named { name, args, .. } if name == n && args.is_empty());
-        let null_member = nullable || members.iter().any(|m| is_named(m, "null"));
         let mut parts: Vec<String> = Vec::new();
         let mut has_null = nullable;
         for m in members {
-            if is_named(m, "null") || (!null_member && is_named(m, "empty")) {
+            if is_named(m, "null") {
                 has_null = true;
                 continue;
             }
-            let p = self.emit_type(m);
+            let p = if is_named(m, "empty") {
+                self.empty_type_php()
+            } else {
+                self.emit_type(m)
+            };
             if !parts.contains(&p) {
                 parts.push(p);
             }
@@ -151,23 +151,16 @@ impl Transpiler {
 
     pub(super) fn ret_hint(&self, ret: &Option<Type>) -> String {
         match ret {
-            // `empty` return → NO PHP return hint (empty string). PHP then accepts a fall-off, a bare
-            // `return;`, or `return null;` — all yielding a capturable `null`, the holdable-nothing
-            // value. (`: mixed` would reject a fall-off — "none returned"; `: null` would reject a
-            // bare `return;`.) `ret_suffix` drops the `:` entirely for this case.
-            Some(Type::Named { name, .. }) if name == "empty" => String::new(),
-            // The same for a union holding `empty` and no `null` (`empty | int`): its body may end
-            // with a bare `return;`, which PHP refuses under any return hint but none. A union that
-            // can also hold `null` keeps its loud hint until DEC-688 is ruled (see `emit_union`).
-            Some(Type::Union(members, _)) if union_holds_empty_not_null(members) => String::new(),
+            // A return type that can hold `empty` has no PHP hint: an override may return `void`, which
+            // PHP accepts over no hint only. `ret_suffix` drops the `:` for it.
+            Some(t) if super::empty_value::holds_empty(t) => String::new(),
             Some(t) => self.emit_type(t),
             None => "void".into(),
         }
     }
 
     /// The PHP return-type suffix for a signature — `": int"`, `": void"`, … — or the empty string
-    /// when there is no hint (an `empty` return, see [`Self::ret_hint`]), so the `:` is dropped and
-    /// PHP infers a capturable `null`.
+    /// when there is no hint (an `empty` return, see [`Self::ret_hint`]), so the `:` is dropped.
     pub(super) fn ret_suffix(&self, ret: &Option<Type>) -> String {
         let hint = self.ret_hint(ret);
         if hint.is_empty() {
@@ -176,11 +169,4 @@ impl Transpiler {
             format!(": {hint}")
         }
     }
-}
-
-/// Whether a union has an `empty` member and no `null` member: the one shape whose `empty` member
-/// emits as PHP `null` (`emit_union`) and whose return position drops its hint (`ret_hint`).
-fn union_holds_empty_not_null(members: &[Type]) -> bool {
-    let is_named = |m: &Type, n: &str| matches!(m, Type::Named { name, args, .. } if name == n && args.is_empty());
-    members.iter().any(|m| is_named(m, "empty")) && !members.iter().any(|m| is_named(m, "null"))
 }

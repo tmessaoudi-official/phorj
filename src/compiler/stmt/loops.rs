@@ -360,7 +360,7 @@ impl Compiler<'_> {
                 match_slot: v_slot,
                 path: Vec::new(),
                 ty: catch_binding_cty(&clause.ty),
-                volatile: false,
+                through_field: false,
             });
             self.finally_stack.push(TryCtx {
                 finally: finally.map(<[Stmt]>::to_vec),

@@ -1,7 +1,6 @@
 //! The multi-driver seam for `Core.Database` (DEC-208 slice I): the scheme-dispatched
 //! [`DriverConn`] trait, the DSN->backend dispatcher ([`open_driver`] + the feature-gated
-//! `open_mysql`/`open_postgres` stubs), and the pure DSN credential helpers (password injection /
-//! redaction / percent-encoding). No backend detail lives here -- each concrete driver
+//! `open_mysql`/`open_postgres` stubs), and the password injection. No backend detail lives here -- each concrete driver
 //! ([`super::sqlite`] / [`super::postgres`] / [`super::mysql`]) implements the trait.
 
 use super::handles::Binds;
@@ -36,8 +35,8 @@ pub(super) trait DriverConn: std::fmt::Debug {
 
 /// Dispatch a DSN onto its backend driver (DEC-208 slice I). `postgres://` / `postgresql://` →
 /// [`super::postgres`] (feature `database-postgres`; a clear feature-gated `ConnectionError` when it is
-/// off — never a fall-through to the SQLite file path); everything else (`sqlite:`, `:memory:`,
-/// `sqlite::memory:`, or a bare path) → [`super::sqlite`], unchanged from the shipped runtime.
+/// off — never a fall-through to the SQLite file path); `sqlite:`, `:memory:`, `sqlite::memory:` or a bare
+/// path → [`super::sqlite`]. A text meant for a server we do not know is refused, never taken for a path.
 pub(super) fn open_driver(dsn: &str) -> Result<Box<dyn DriverConn>, String> {
     if dsn.starts_with("postgres://") || dsn.starts_with("postgresql://") {
         return open_postgres(dsn);
@@ -45,6 +44,7 @@ pub(super) fn open_driver(dsn: &str) -> Result<Box<dyn DriverConn>, String> {
     if dsn.starts_with("mysql://") || dsn.starts_with("mariadb://") {
         return open_mysql(dsn);
     }
+    super::dsn::refuse_foreign(dsn)?;
     super::sqlite::open(dsn)
 }
 
@@ -100,7 +100,7 @@ pub(super) fn inject_pg_password(dsn: &str, pw: &str) -> String {
     let (scheme, rest) = dsn.split_at(idx + 3);
     let auth_end = rest.find(['/', '?']).unwrap_or(rest.len());
     let (authority, tail) = rest.split_at(auth_end);
-    match authority.find('@') {
+    match authority.rfind('@') {
         Some(at) => {
             let userinfo = &authority[..at];
             let hostpart = &authority[at..]; // includes the '@'
@@ -109,54 +109,6 @@ pub(super) fn inject_pg_password(dsn: &str, pw: &str) -> String {
         }
         None => format!("{scheme}:{enc}@{authority}{tail}"),
     }
-}
-
-/// Replace the password component of a DSN with `***`, for use in connect diagnostics. Handles both the
-/// URL form (`postgres://user:PASS@host/db`) and the keyword form (`host=… password=PASS …`,
-/// space-delimited or single-quoted). Defense-in-depth: the password is also never RETAINED on the
-/// handle (it lives only transiently in the `Config` during connect), so this scrubs the one place a
-/// raw DSN could still surface — the connect-time error path.
-#[cfg_attr(
-    not(any(feature = "database-postgres", feature = "database-mysql")),
-    allow(dead_code)
-)]
-pub(super) fn redact_dsn_password(dsn: &str) -> String {
-    // URL form: userinfo password is between the first ':' after "://" and the '@' terminating the
-    // authority (which ends at '@', or at '/'/'?' if there is no '@').
-    if let Some(scheme_end) = dsn.find("://") {
-        let after = &dsn[scheme_end + 3..];
-        let authority_end = after.find(['/', '?']).map_or(after.len(), |i| {
-            i.min(after.find('@').map_or(after.len(), |a| a + 1))
-        });
-        let authority = &after[..after.find('@').unwrap_or(authority_end)];
-        if let Some(colon) = authority.find(':') {
-            let mut out = String::with_capacity(dsn.len());
-            out.push_str(&dsn[..scheme_end + 3]);
-            out.push_str(&authority[..colon]);
-            out.push_str(":***");
-            out.push_str(&after[authority.len()..]);
-            return out;
-        }
-        return dsn.to_string();
-    }
-    // Keyword form: `password=VALUE` up to the next whitespace, or `password='…'` (single-quoted).
-    if let Some(pos) = dsn.find("password=") {
-        let start = pos + "password=".len();
-        let rest = &dsn[start..];
-        let end = if let Some(quoted) = rest.strip_prefix('\'') {
-            // Closing quote at index `i` in `quoted` → past-the-closing-quote index in `rest` is `i + 2`
-            // (the opening quote + the closing quote).
-            quoted.find('\'').map_or(rest.len(), |i| i + 2)
-        } else {
-            rest.find(char::is_whitespace).unwrap_or(rest.len())
-        };
-        let mut out = String::with_capacity(dsn.len());
-        out.push_str(&dsn[..start]);
-        out.push_str("***");
-        out.push_str(&rest[end..]);
-        return out;
-    }
-    dsn.to_string()
 }
 
 /// Percent-encode a string for a DSN userinfo component (RFC 3986 unreserved set kept verbatim).

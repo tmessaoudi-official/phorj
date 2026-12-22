@@ -3,49 +3,6 @@
 use super::*;
 
 impl Checker {
-    /// DEC-241: validate an asymmetric-visibility declaration. The set path must EXIST (`mutable`
-    /// required — an immutable member can never be assigned, so `private(set)` would gate
-    /// nothing), and the set visibility may not be WIDER than the read visibility (no class could
-    /// honor `private protected(set)` reads-narrower-than-writes; PHP rejects it too).
-    fn validate_set_vis(
-        &mut self,
-        modifiers: &[crate::ast::Modifier],
-        sv: MemberVis,
-        name: &str,
-        span: Span,
-    ) {
-        use crate::ast::Modifier;
-        if !modifiers.contains(&Modifier::Mutable) {
-            self.err_coded(
-                span,
-                format!(
-                    "`{name}` declares a set visibility but is immutable — there is no assignment to gate"
-                ),
-                "E-SET-VIS-IMMUTABLE",
-                Some("add `mutable`, or drop the `(set)` modifier".into()),
-            );
-        }
-        let read = MemberVis::of(modifiers);
-        // Wider = the set scope is NOT a subset of the read scope (writes escaping reads). `protected`
-        // (class + subclasses in ANY package) escapes both `private` (class-only) and `internal`
-        // (package-subtree — an out-of-package subclass can't read but a `protected(set)` lets it write).
-        let wider = matches!(
-            (read, sv),
-            (MemberVis::Private, MemberVis::Protected)
-                | (MemberVis::Internal, MemberVis::Protected)
-        );
-        if wider {
-            self.err_coded(
-                span,
-                format!(
-                    "`{name}`'s set visibility is wider than its read visibility — writes cannot be more visible than reads"
-                ),
-                "E-SET-VIS-WIDER",
-                Some("narrow the `(set)` modifier, or widen the read visibility".into()),
-            );
-        }
-    }
-
     pub(in crate::checker) fn collect_class(&mut self, c: &crate::ast::ClassDecl) {
         use crate::ast::ClassMember;
         if is_builtin_type_name(&c.name) {
@@ -328,7 +285,11 @@ impl Checker {
                         })
                         .collect();
                     ctor_defaults = self.collect_param_defaults(&as_params, &ctor);
-                    ctor_param_names = params.iter().map(|p| p.name.clone()).collect(); // DEC-297
+                    // DEC-297, by the name the user wrote
+                    ctor_param_names = params
+                        .iter()
+                        .map(|p| crate::ast::source_name(&p.name).to_string())
+                        .collect();
                     if !class_tp.is_empty() && ctor_defaults.iter().any(Option::is_some) {
                         self.err_coded(
                             *span,
@@ -420,13 +381,14 @@ impl Checker {
                         defaults,
                         ret,
                         type_params: f.type_params.clone(),
-                        type_param_bounds: f.type_param_bounds.clone(),
+                        type_param_bounds: Self::signature_bounds(f),
                         throws,
                         is_static: f.modifiers.contains(&Modifier::Static),
                         variadic: false, // DEC-298: methods don't support variadics in v1 (rejected in check_function)
                         param_names: f.params.iter().map(|p| p.name.clone()).collect(), // DEC-297
                         deprecated: Checker::harvest_deprecation(&f.attrs), // DEC-417
                         private_window: None, // DEC-527: free functions only
+                        decl: (!f.foreign).then(|| (c.name.clone(), f.span.start)),
                     };
                     let existing = methods.get(&f.name).cloned().unwrap_or_default();
                     // M-RT S2.2: INSTANCE methods may return-overload (identical params, distinct

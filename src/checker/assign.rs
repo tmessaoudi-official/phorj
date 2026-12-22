@@ -124,6 +124,9 @@ impl Checker {
                 return;
             }
         };
+        if self.reject_capture_write(&name, span) {
+            return;
+        }
         let mutable = match self.lookup_binding(&name) {
             Some((_, m)) => m,
             None => {
@@ -186,6 +189,8 @@ impl Checker {
             Ty::Map(k, v) => {
                 if !self.ty_assignable(&ity, &k) {
                     self.err(span, format!("map key must be `{k}`, found `{ity}`"));
+                } else if matches!(*k, Ty::Param(_)) && !self.is_key(&k) {
+                    self.refuse_map_key(&k, span);
                 }
                 if !self.ty_assignable(vty, &v) {
                     self.err_coded(
@@ -239,7 +244,8 @@ impl Checker {
         // Snapshot the class's field types (clone to drop the borrow before `err_coded` needs &mut).
         let field_tys = self.classes[&class].fields.clone();
         for ((name, _), vty) in fields.iter().zip(value_tys.iter()) {
-            match field_tys.get(name) {
+            let key = self.member_key(MemberKind::Field, &class, name, span);
+            match field_tys.get(&key) {
                 None => {
                     self.err_coded(
                         Self::expr_span(object),
@@ -252,11 +258,11 @@ impl Checker {
                     // Wave 1.1: `with` lowers to PHP `clone($o, [...])`, which enforces visibility on
                     // the overridden properties — so an out-of-scope override of a `private`/`protected`
                     // field is rejected here too (sibling of the field-write hole).
-                    let v = self.classes[&class].field_vis.get(name).cloned();
+                    let v = self.classes[&class].field_vis.get(&key).cloned();
                     self.enforce_member_vis(v, name, span, true);
                     // DEC-241: a `with { f = … }` override is a WRITE — PHP 8.4's clone-with
                     // enforces `(set)` visibility on overridden properties; mirror it.
-                    let sv = self.classes[&class].set_vis.get(name).cloned();
+                    let sv = self.classes[&class].set_vis.get(&key).cloned();
                     self.enforce_set_vis(sv, name, span);
                     let fty = apply_subst(fty, &theta);
                     if !self.ty_assignable(vty, &fty) {

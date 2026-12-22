@@ -8,26 +8,23 @@
 
 use super::*;
 
-/// The first element type that makes `t` unorderable, or `None` when `t` is orderable. Returns the
-/// offending *leaf* so a diagnostic about `((int, decimal), int)` can name `decimal` instead of
-/// reprinting the whole shape.
-///
-/// The admitted set is `int`, `float`, and tuples of those, recursively. It is deliberately NARROWER
-/// than the scalar rule `< > <= >=` has always used, which also admits `decimal`: a decimal's PHP
-/// carrier is a numeric *string* and PHP compares numeric strings as floats, so the exact i128
-/// `compare_ord` and the PHP leg part company past 2^53 — `9007199254740992.00 < 9007199254740993.00`
-/// is `true` natively and `false` in PHP (measured on php-8.5.9). Bare `d1 < d2` keeps that
-/// pre-existing hole, closed for `< > <= >=` by the `__phorj_dec_cmp` helper (DEC-631, built 2026-12-21).
-/// Whether `<=>` and tuple ordering now accept `decimal` through the same helper is PENDING (DEC-811).
-pub(in crate::checker) fn unorderable_leaf(t: &Ty) -> Option<Ty> {
-    match t {
-        Ty::Int | Ty::Float => None,
-        Ty::Tuple(elems, _) => elems.iter().find_map(unorderable_leaf),
-        other => Some(other.clone()),
-    }
-}
-
 impl Checker {
+    /// The first element type that makes `t` unorderable, or `None` when `t` is orderable. Returns the
+    /// offending *leaf* so a diagnostic about `((int, string), int)` can name `string` instead of
+    /// reprinting the whole shape.
+    ///
+    /// The admitted set is `int`, `float`, `decimal` (DEC-811) and a type parameter bounded `Ordered`
+    /// (DEC-826), and tuples of those, recursively. PHP's own operators would compare two decimals, or
+    /// two strings a parameter stands for, as floats: `record_order_operator` sends those to a helper.
+    pub(in crate::checker) fn unorderable_leaf(&self, t: &Ty) -> Option<Ty> {
+        match t {
+            Ty::Int | Ty::Float | Ty::Decimal => None,
+            Ty::Param(p) if self.param_is_ordered(p) => None,
+            Ty::Tuple(elems, _) => elems.iter().find_map(|e| self.unorderable_leaf(e)),
+            other => Some(other.clone()),
+        }
+    }
+
     /// The DEC-512 refusal, shared by `<=>` and by tuple `< > <= >=` so the two cannot drift. Each
     /// arm names the *ruling* rather than reporting a generic type mismatch — a bare "requires int
     /// or float" would send a reader looking for a missing cast when the real answer is that the
@@ -46,19 +43,12 @@ impl Checker {
                         .into(),
                 ),
             ),
-            Ty::Decimal => self.err_coded(
-                span,
-                format!("`{op}` is not available on `decimal`"),
-                "E-ORDER-DECIMAL",
-                Some(
-                    "`<` `>` `<=` `>=` compare decimals exactly; `<=>` and tuple ordering are not \
-                     yet available on `decimal`. Compare with `<`/`>`, or convert explicitly first."
-                        .into(),
-                ),
-            ),
+            Ty::Param(_) => self.not_ordered(bad, bad, false, span),
             _ => self.err_coded(
                 span,
-                format!("`{op}` requires `int`, `float`, or a tuple of those, found `{bad}`"),
+                format!(
+                    "`{op}` requires `int`, `float`, `decimal`, or a tuple of those, found `{bad}`"
+                ),
                 "E-ORDER-OPERANDS",
                 None,
             ),
@@ -95,9 +85,18 @@ impl Checker {
                     None,
                 );
             }
-            if let Some(bad) = unorderable_leaf(l) {
+            if let Some(bad) = self.unorderable_leaf(l) {
                 return self.order_refusal(span, &bad, op);
             }
+            self.record_order_operator(l, span);
+            return Ty::Bool;
+        }
+        // Two values of one type parameter: ordered when its bound says so.
+        if matches!(l, Ty::Param(_)) && l == r {
+            if self.unorderable_leaf(l).is_some() {
+                return self.order_refusal(span, l, op);
+            }
+            self.record_order_operator(l, span);
             return Ty::Bool;
         }
         // A list reaches the ruling-aware refusal rather than the generic numeric message.
@@ -126,8 +125,7 @@ impl Checker {
     /// `<=>`. Yields an `int` (`-1`/`0`/`1`) rather than a `bool`, which is what makes it a legal
     /// arithmetic operand and so obliges the compiler's `CTy` resolver to type it (Invariant 7).
     ///
-    /// Its operand set is the *narrow* one above — no `decimal` — so a `<=>` never introduces a leg
-    /// divergence, and it always recovers as `Ty::Int` so a refusal reports one error rather than
+    /// Its operand set is the one above, with both sides of ONE type (no `decimal`/`int` mix), and it always recovers as `Ty::Int` so a refusal reports one error rather than
     /// cascading through every enclosing expression.
     pub(in crate::checker) fn check_spaceship(&mut self, l: &Ty, r: &Ty, span: Span) -> Ty {
         if l != r {
@@ -135,10 +133,12 @@ impl Checker {
                 span,
                 format!("`<=>` requires matching operands, found `{l}` and `{r}`"),
                 "E-SPACESHIP-OPERANDS",
-                Some("compare two `int`s, two `float`s, or two tuples of the same shape".into()),
+                Some("compare two `int`s, two `float`s, two `decimal`s, or two tuples of the same shape".into()),
             );
-        } else if let Some(bad) = unorderable_leaf(l) {
+        } else if let Some(bad) = self.unorderable_leaf(l) {
             self.order_refusal(span, &bad, "<=>");
+        } else {
+            self.record_order_operator(l, span);
         }
         Ty::Int
     }

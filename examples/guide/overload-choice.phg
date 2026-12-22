@@ -1,0 +1,72 @@
+// Which method runs: the overload is chosen where the call is written, an override where it runs.
+//
+//   overload — several methods share a name; the DECLARED types of the arguments choose one, before
+//              the program runs
+//   override — a subclass writes its parent's method again; the OBJECT decides, while the program runs
+//   private  — a private member belongs to its class alone: a class and its parent may each have one
+//              of the same name, and each reads its own
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+open class Animal {
+    private string tag = "animal";
+    open function name(): string {
+        return "someone";
+    }
+    function parentTag(): string {
+        return this.tag;
+    }
+}
+
+class Dog extends Animal {
+    private string tag = "dog";
+    open function name(): string {
+        return "Rex";
+    }
+    function ownTag(): string {
+        return this.tag;
+    }
+}
+
+open class Vet {
+    open function greet(Animal a): string {
+        return "hello {a.name()}";
+    }
+    open function greet(Dog d): string {
+        return "good dog {d.name()}";
+    }
+}
+
+class NightVet extends Vet {
+    open function greet(Animal a): string {
+        return "come in, {a.name()}";
+    }
+    open function greet(Dog d): string {
+        return "sleep well, {d.name()}";
+    }
+}
+
+// `a` is declared an Animal, so this call names `greet(Animal)`, whatever the object is.
+function welcome(Vet v, Animal a): string {
+    return v.greet(a);
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Vet day = new Vet();
+    Dog rex = new Dog();
+    // `rex` is declared a Dog here, an Animal inside `welcome`.
+    Output.printLine(day.greet(rex));
+    Output.printLine(welcome(day, rex));
+    // The overload is the same; the object's class answers it.
+    Output.printLine(welcome(new NightVet(), rex));
+    // A checked type counts: inside this `if`, `someone` is a Dog.
+    Animal someone = rex;
+    if (someone instanceof Dog) {
+        Output.printLine(day.greet(someone));
+    }
+    Output.printLine("{rex.ownTag()} {rex.parentTag()}");
+}

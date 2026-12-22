@@ -263,7 +263,7 @@ pub(super) fn is_builtin_type_name(name: &str) -> bool {
 /// is not — guarding both uniformly would over-reject valid code. PHP names are case-insensitive, so
 /// the function/class sets compare case-folded; the contextual-keyword collision (`var` as a type
 /// alias) is exact. Methods are exempt (legal as `->var()`), so this is never consulted for them.
-pub(super) fn is_php_reserved_symbol_name(name: &str, kind: &str) -> bool {
+pub(crate) fn is_php_reserved_symbol_name(name: &str, kind: &str) -> bool {
     // Illegal as a PHP *function* name (and, being keywords/constructs, also as a class name).
     const FN_RESERVED: &[&str] = &[
         "array",
@@ -390,29 +390,14 @@ pub(super) fn prim_pat_ty(name: &str) -> Option<Ty> {
     }
 }
 
-/// The union members a type-pattern / type-test discriminates — for both a bare `Ty::Union` and an
-/// `Optional` wrapping one (`(A | B)?`, the `T?` a `List.first`/`Map.get`/`.last` returns). Threading
-/// through `Optional` keeps the `string`-erasure byte-identity guard (`E-MATCH-ERASED-AMBIG`) from
-/// being bypassed when the union sits behind a `?`: a decimal/bytes/html/attr sibling erases to a PHP
-/// string, so `is_string` in the transpiled leg can't tell it apart from a real `string` (G-1).
-/// Returns `None` for any other scrutinee.
-pub(super) fn union_members_of(scrut: &Ty) -> Option<&[Ty]> {
-    match scrut {
-        Ty::Union(members) => Some(members),
-        Ty::Optional(inner) => match &**inner {
-            Ty::Union(members) => Some(members),
-            _ => None,
-        },
-        _ => None,
+/// Whether PHP cannot say if a value of type `ty` is a `string`: `decimal`, `bytes`, `Html` and `Attr`
+/// are PHP strings, and a type parameter may stand for one (DEC-833). Seen through `?` and unions
+/// (`(string | decimal)?`, the `T?` a `Map.get` returns: G-1).
+pub(super) fn string_test_unclear(ty: &Ty) -> bool {
+    match ty {
+        Ty::Decimal | Ty::Bytes | Ty::Html | Ty::Attr | Ty::Param(_) => true,
+        Ty::Optional(inner) => string_test_unclear(inner),
+        Ty::Union(members) => members.iter().any(string_test_unclear),
+        _ => false,
     }
-}
-
-/// A checker type that erases to a PHP `string` at transpile — so PHP's `is_string()` can't tell it
-/// apart from a real `string`. A `string` type-pattern / `is string` test over a union holding one
-/// of these is ambiguous (`E-MATCH-ERASED-AMBIG`).
-pub(super) fn erases_to_php_string(ty: &Ty) -> bool {
-    matches!(
-        ty,
-        Ty::String | Ty::Decimal | Ty::Bytes | Ty::Html | Ty::Attr
-    )
 }

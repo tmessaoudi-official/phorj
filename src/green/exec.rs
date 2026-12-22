@@ -77,6 +77,18 @@ pub struct Coop {
     pub results: std::collections::HashMap<TaskId, Value>,
     /// Tasks spawned during the current resume, awaiting registration by the loop (spawn order).
     pub spawned: Vec<(TaskId, Box<dyn Task>)>,
+    /// The error the task now ending threw, set by its engine just before it hands back its report.
+    pub throwing: Option<Value>,
+    /// The tasks that ended with an error of their own, in the order they ended.
+    threw: Vec<Threw>,
+}
+
+/// A task that threw: `join` throws `error` again, and one that nothing joined is reported at the end.
+struct Threw {
+    task: TaskId,
+    error: Value,
+    report: String,
+    joined: bool,
 }
 
 impl Default for Coop {
@@ -85,6 +97,8 @@ impl Default for Coop {
             sched: Scheduler::new(),
             results: std::collections::HashMap::new(),
             spawned: Vec::new(),
+            throwing: None,
+            threw: Vec::new(),
         }
     }
 }
@@ -94,16 +108,47 @@ impl Coop {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Record that `task` ended by throwing `error`; `report` is what the program says if nothing joins it.
+    pub fn threw(&mut self, task: TaskId, error: Value, report: String) {
+        self.threw.push(Threw {
+            task,
+            error,
+            report,
+            joined: false,
+        });
+    }
+
+    /// What a `join` of `task` finds: its result, the error to throw again, or `None` while it runs.
+    pub fn outcome(&mut self, task: TaskId) -> Option<Result<Value, Value>> {
+        if let Some(t) = self.threw.iter_mut().find(|t| t.task == task) {
+            t.joined = true;
+            return Some(Err(t.error.clone()));
+        }
+        self.results.get(&task).cloned().map(Ok)
+    }
+
+    /// The report of the first task that threw an error nothing joined. Told once.
+    pub fn take_unjoined(&mut self) -> Option<String> {
+        let mut found = None;
+        for t in self.threw.iter_mut().filter(|t| !t.joined) {
+            t.joined = true;
+            found.get_or_insert_with(|| t.report.clone());
+        }
+        found
+    }
 }
 
 /// Drive every task to completion, returning the merged output (or the first fault). `coop` and the
 /// `tasks` map start seeded with the entry task (`TaskId(0)` = `main`); the loop registers any task
 /// spawned mid-run from `coop.spawned`. Terminates when no task is ready: a clean finish if nothing is
 /// blocked, else a deadlock fault (every task waiting on a `recv`, a `join` or a lock that can never
-/// arrive). A task that waits for another process is not blocked for ever: the loop waits with it.
+/// arrive). A task that waits for another process is not blocked for ever: the loop waits with it. A
+/// spawned task that throws ends alone: its error waits for a `join`, and one nothing joined ends the
+/// program when no task is left to run.
 ///
 /// # Errors
-/// Returns the fault string if any task finishes with `Err`, or `"deadlock: all tasks are blocked"`
+/// Returns the fault string if any task finishes with one, the report of an error nothing joined, or `"deadlock: all tasks are blocked"`
 /// if no task can make progress — paired with the output merged so far (DEC-530: a faulting program
 /// keeps what it printed first).
 pub fn run_loop(
@@ -111,6 +156,7 @@ pub fn run_loop(
     tasks: &mut std::collections::HashMap<TaskId, Box<dyn Task>>,
 ) -> Result<String, (String, String)> {
     let mut out = String::new();
+    let roots: Vec<TaskId> = tasks.keys().copied().collect();
     loop {
         // Register any tasks spawned during the previous resume, in spawn order (the scheduler already
         // enqueued their ids ready when `spawn()` was called).
@@ -130,6 +176,10 @@ pub fn run_loop(
                     coop.borrow_mut().sched.on_wake(task);
                 }
                 continue;
+            }
+            // The error of a task nothing joined comes first: it can be why the others are blocked.
+            if let Some(report) = coop.borrow_mut().take_unjoined() {
+                return Err((report, out));
             }
             // Nothing ready: either everything finished (clean) or everyone is blocked (deadlock).
             if coop.borrow().sched.is_deadlocked() {
@@ -156,13 +206,19 @@ pub fn run_loop(
             }
             Step::Finished(result, frag) => {
                 out.push_str(&frag);
-                // A fault aborts the whole program (task already removed).
-                let value = match result {
-                    Ok(v) => v,
-                    Err(msg) => return Err((msg, out)),
-                };
-                coop.borrow_mut().results.insert(task_id, value);
-                coop.borrow_mut().sched.on_trap(task_id, Trap::Done);
+                let mut coop = coop.borrow_mut();
+                let throwing = coop.throwing.take();
+                match (result, throwing) {
+                    (Ok(value), _) => {
+                        coop.results.insert(task_id, value);
+                    }
+                    (Err(report), Some(error)) if !roots.contains(&task_id) => {
+                        coop.threw(task_id, error, report);
+                    }
+                    // A fault aborts the whole program (task already removed).
+                    (Err(msg), _) => return Err((msg, out)),
+                }
+                coop.sched.on_trap(task_id, Trap::Done);
             }
         }
     }
@@ -197,6 +253,7 @@ pub fn run_end_phase(
             let mut c = coop.borrow_mut();
             c.sched.abandon_all();
             c.spawned.clear();
+            c.take_unjoined();
             c.sched.spawn()
         };
         let mut tasks: std::collections::HashMap<TaskId, Box<dyn Task>> =

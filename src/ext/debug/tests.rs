@@ -15,7 +15,7 @@ fn scalars_ride_the_canonical_kernel_and_strings_quote() {
     assert_eq!(r(&Value::Int(42)), "42");
     assert_eq!(r(&Value::Bool(true)), "true");
     assert_eq!(r(&Value::Null), "null");
-    assert_eq!(r(&Value::Unit), "void");
+    assert_eq!(r(&Value::Unit), "empty");
     assert_eq!(r(&Value::Str("a\"b\\c\nd".into())), "\"a\\\"b\\\\c\\nd\"");
 }
 

@@ -11,10 +11,9 @@ impl Checker {
     /// [`crate::checker::resolve_invoke_tostring`], which rewrites `x(args)` → `x.<method>(args)`),
     /// and returns the chosen method's result type. `E-NOT-CALLABLE` when the type has no `#[Invoke]`
     /// method (or is not a class — an interface/enum receiver is out of scope this slice);
-    /// `E-OVERLOAD-NO-MATCH` when no method's parameters accept the arguments. First match in
-    /// declaration order wins — there is NO runtime re-dispatch (the rewrite names a concrete method),
-    /// so the checker's choice is the uniform semantics across interp/VM/transpile. `#[Invoke]` methods
-    /// carry no default/variadic params (`E-INVOKE-DEFAULTS`), so exact-arity matching is unambiguous.
+    /// `E-OVERLOAD-NO-MATCH` when no method's parameters accept the arguments. The most specific one
+    /// runs, as at any other call. `#[Invoke]` methods carry no default/variadic params
+    /// (`E-INVOKE-DEFAULTS`), so an exact arity match is enough.
     pub(in crate::checker) fn resolve_invoke_call(
         &mut self,
         cls: &str,
@@ -47,59 +46,35 @@ impl Checker {
             );
         }
         let theta = self.class_subst(cls, cargs);
-        // (name, substituted params, substituted ret, substituted throws) per `#[Invoke]` overload.
-        let mut candidates: Vec<(String, Vec<Ty>, Ty, Vec<Ty>)> = Vec::new();
+        // (name, how many share it, its signature) per `#[Invoke]` overload.
+        let mut candidates: Vec<(String, usize, MethodSig)> = Vec::new();
         for name in &invoke_names {
-            if let Some(sigs) = self.classes.get(cls).and_then(|i| i.methods.get(name)) {
-                for s in sigs {
-                    candidates.push((
-                        name.clone(),
-                        s.params.iter().map(|p| apply_subst(p, &theta)).collect(),
-                        apply_subst(&s.ret, &theta),
-                        s.throws.iter().map(|t| apply_subst(t, &theta)).collect(),
-                    ));
-                }
-            }
+            let sigs = self.member_sigs(cls, name, &theta).unwrap_or_default();
+            let n = sigs.len();
+            candidates.extend(sigs.into_iter().map(|s| (name.clone(), n, s)));
         }
-        let mut chosen: Option<usize> = None;
-        for (i, (_, ps, _, _)) in candidates.iter().enumerate() {
-            if ps.len() == arg_tys.len()
-                && ps
-                    .iter()
-                    .zip(&arg_tys)
-                    .all(|(p, a)| self.ty_assignable(a, p))
-            {
-                chosen = Some(i);
-                break;
-            }
+        let sets: Vec<&[Ty]> = candidates
+            .iter()
+            .map(|(_, _, s)| s.params.as_slice())
+            .collect();
+        let none = |got: &str| {
+            (
+                format!("no `#[Invoke]` method of `{cls}` accepts arguments `({got})`"),
+                "a call `x(…)` must match one `#[Invoke]` method's arity and parameter types",
+            )
+        };
+        let Some(i) = self.pick_at_call("<invoke>", &sets, &arg_tys, none, span) else {
+            return Ty::Error;
+        };
+        // The attribute is the way in from outside: the method's own keyword covers calls by name.
+        let (name, among, sig) = &candidates[i];
+        let called = self.chosen_name(name, sig, *among);
+        self.invoke_call_targets
+            .insert(span.start, called.unwrap_or_else(|| name.clone()));
+        for e in &sig.throws {
+            self.route_call_throw(skip_throws, "<invoke>", e, span);
         }
-        match chosen {
-            Some(i) => {
-                let (name, _, ret, throws) = &candidates[i];
-                let (name, ret, throws) = (name.clone(), ret.clone(), throws.clone());
-                self.invoke_call_targets.insert(span.start, name);
-                for e in &throws {
-                    self.route_call_throw(skip_throws, "<invoke>", e, span);
-                }
-                ret
-            }
-            None => {
-                let got = arg_tys
-                    .iter()
-                    .map(std::string::ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                self.err_coded(
-                    span,
-                    format!("no `#[Invoke]` method of `{cls}` accepts arguments `({got})`"),
-                    "E-OVERLOAD-NO-MATCH",
-                    Some(
-                        "a call `x(…)` must match one `#[Invoke]` method's arity and parameter types"
-                            .into(),
-                    ),
-                )
-            }
-        }
+        sig.ret.clone()
     }
 
     /// DEC-331 D9b (spec §2 P2): `Conversion.toString(x)` on a class instance stringifies through the

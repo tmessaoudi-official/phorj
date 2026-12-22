@@ -7,6 +7,7 @@ mod db_generics;
 mod declfile_enums;
 mod imports_casts;
 mod match_overloads;
+mod member_rules;
 mod members_destructure;
 mod names_types;
 mod serve_tls;
@@ -28,6 +29,7 @@ pub fn explain_text(code: &str) -> Option<String> {
         .or_else(|| declfile_enums::text(code))
         .or_else(|| serve_tls::text(code))
         .or_else(|| closures::text(code))
+        .or_else(|| member_rules::text(code))
         .or_else(|| super::explain_invoke::sub_catalog(code))
         .map(str::to_string)
 }

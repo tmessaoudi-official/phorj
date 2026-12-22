@@ -13,7 +13,7 @@ use super::*;
 /// same flag, so one Ctrl-C wakes a sleeping worker AND stops the accept loop.
 #[must_use]
 pub fn install_shutdown_handler() -> Arc<AtomicBool> {
-    crate::shutdown::flag()
+    crate::shutdown::serve_flag()
 }
 
 /// The checker's reified-operand side-table (`expr span → Ty`), threaded into [`compile_with`] so the
@@ -179,7 +179,12 @@ pub(super) fn dev_error_page(diag: &crate::diagnostic::Diagnostic, raw: &[u8]) -
             Some(p) => format!("{}:{}", p.display(), f.line),
             None => format!("line {}", f.line),
         };
-        frames.push_str(&format!("{}{}    {}\n", mark, esc(&f.function), esc(&loc)));
+        frames.push_str(&format!(
+            "{}{}    {}\n",
+            mark,
+            esc(&crate::ast::source_text(&f.function)),
+            esc(&loc)
+        ));
     }
     let body = format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Phorj — runtime fault</title>\

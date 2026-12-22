@@ -266,7 +266,7 @@ pub fn help_for(cmd: &str) -> String {
                     usage:\n  phg serve <file> [--address 127.0.0.1:8080] [--timeout SECONDS] [--workers N] [--tree-walker]\n\n\
                     options:\n  \
                     --address ADDR       host:port to bind (default: the ServeConfig, else 127.0.0.1:8080)\n  \
-                    --timeout SECONDS  per-connection read/write timeout; 0 = none (default: the ServeConfig, else 30)\n  \
+                    --timeout SECONDS  a request must arrive whole within it (else 408); also each write; 0 = none (default: the ServeConfig, else 30)\n  \
                     --workers N        request concurrency; 1 = single-threaded (default: the ServeConfig, else CPU cores)\n  \
                     --tree-walker      run requests on the interpreter oracle, not the (default) VM\n  \
                     --dev              rich HTML error page on an uncaught fault (DEV ONLY; prod = bare 500)\n\n\

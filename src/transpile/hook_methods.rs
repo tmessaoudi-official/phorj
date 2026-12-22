@@ -62,6 +62,24 @@ impl Transpiler {
         get: &Option<Expr>,
         set: &Option<(Param, Vec<Stmt>)>,
     ) -> Result<(), String> {
+        let hook = ClassMember::Hook {
+            ty: ty.clone(),
+            name: name.to_string(),
+            get: get.clone(),
+            set: set.clone(),
+            span: crate::token::Span {
+                start: 0,
+                len: 0,
+                line: 0,
+                col: 0,
+            },
+        };
+        if crate::ast::hook_uses_store(&hook) != (false, false) {
+            return Err(format!(
+                "the hook of `{name}` uses its own stored value and reaches a class through several \
+                 parents or a trait; this combination does not transpile to PHP yet"
+            ));
+        }
         let pty = self.emit_type(ty);
         if let Some(g) = get {
             let e = self.emit_expr(g)?;
@@ -136,16 +154,16 @@ impl Transpiler {
             }
         }
         for r in out {
-            let pty = self.emit_type(&r.ty);
             let name = &r.name;
-            self.line(&format!("public {pty} ${name} {{"));
+            let pty = self.field_type(&c.name, name, &r.ty);
+            self.line(&format!("public {pty}${name} {{"));
             self.indent += 1;
             if r.get {
                 self.line(&format!("get => $this->__phorj_hook_get_{name}();"));
             }
             if let Some(v) = &r.set {
                 self.line(&format!(
-                    "set({pty} ${v}) {{ $this->__phorj_hook_set_{name}(${v}); }}"
+                    "set({pty}${v}) {{ $this->__phorj_hook_set_{name}(${v}); }}"
                 ));
             } else if through_parents && self.reaches_hooked_over(c, program, own, name) {
                 // A get-only hook over a real field stays backed: the constructor still writes it.

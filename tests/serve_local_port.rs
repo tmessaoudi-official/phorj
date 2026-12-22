@@ -179,7 +179,10 @@ import Core.Runtime.Entry;\n\
 import Core.Runtime.EntryKind;\n\
 #[Entry(kind: EntryKind.Cli)]\n\
 function main(): void {\n\
-\x20   Output.printLine(\"{Request.fake(\\\"GET\\\", \\\"/\\\").localPort}\");\n\
+\x20   Request r = Request.fake(\"GET\", \"/\");\n\
+\x20   Request claims = r.withHeader(\"x-a\", \"1\").withLocalPort(8443);\n\
+\x20   Output.printLine(\"{r.localPort} {claims.localPort} {claims.withBody(b\\\"x\\\").withCookie(\\\"k\\\", \\\"v\\\").localPort}\");\n\
+\x20   Output.printLine(\"{claims.withLocalPort(0).localPort} {claims.headers.get(\\\"x-a\\\") ?? \\\"lost\\\"}\");\n\
 }\n";
     let dir = std::env::temp_dir().join(format!("phorj-local-port-cli-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
@@ -212,7 +215,62 @@ function main(): void {\n\
             "{name}: {}",
             String::from_utf8_lossy(&o.stderr)
         );
-        assert_eq!(String::from_utf8_lossy(&o.stdout), "0\n", "{name}");
+        assert_eq!(
+            String::from_utf8_lossy(&o.stdout),
+            "0 8443 8443\n0 1\n",
+            "{name}"
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// DEC-690: the PHP leg names a port only where the server itself sets it. PHP's own test server does,
+/// whatever port the client's `Host` claims.
+#[test]
+fn the_php_leg_reports_the_port_of_the_server_not_of_the_host_header() {
+    const SRC: &str = r#"package Main;
+import Core.Output;
+import Core.Http.Request;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Request? r = Request.parse(b"GET / HTTP/1.1\x0d\x0aHost: evil.example:9\x0d\x0a\x0d\x0a");
+    Output.printLine("{r?.localPort ?? -1} {r?.withHeader("x-a", "1")?.localPort ?? -1}");
+}
+"#;
+    let Some(php) = php_bin() else { return };
+    let dir = std::env::temp_dir().join(format!("phorj-local-port-php-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let code = phorj::cli::cmd_transpile(SRC).expect("transpiles");
+    assert!(
+        code.contains("PHP_SAPI === 'fpm-fcgi' && str_starts_with($_SERVER['SERVER_SOFTWARE'] ?? '', 'nginx/')"),
+        "only nginx's own port is taken from an fpm server"
+    );
+    std::fs::write(dir.join("index.php"), code).expect("write php");
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .and_then(|l| l.local_addr())
+        .expect("a free port")
+        .port();
+    let child = Command::new(php)
+        .args(["-n", "-S", &format!("127.0.0.1:{port}"), "index.php"])
+        .current_dir(&dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn php -S");
+    let _server = Server { child, port, dir };
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let mut c = loop {
+        match TcpStream::connect(("127.0.0.1", port)) {
+            Ok(c) => break c,
+            Err(e) if std::time::Instant::now() > deadline => panic!("php -S: {e}"),
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    };
+    c.write_all(b"GET / HTTP/1.1\r\nHost: evil.example:9\r\nConnection: close\r\n\r\n")
+        .expect("write request");
+    let mut answer = String::new();
+    c.read_to_string(&mut answer).expect("read response");
+    assert!(answer.ends_with(&format!("{port} {port}\n")), "{answer}");
 }

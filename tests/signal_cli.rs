@@ -405,3 +405,70 @@ fn a_program_that_only_sleeps_dies_by_the_first_signal() {
         cleanup(&d);
     }
 }
+
+/// A signal stops `phg serve` from taking requests; the one in progress finishes, the program it runs
+/// included.
+#[test]
+fn a_signal_lets_a_request_in_progress_finish() {
+    use std::io::{Read, Write};
+    own_dispositions_are_default();
+    for (i, leg) in legs().iter().enumerate() {
+        let d = dir(&format!("serve_drain_{i}"));
+        let marker = d.join("ready");
+        let file = d.join("main.phg");
+        let text = format!(
+            "package Main;\nimport Core.File;\nimport Core.Http;\nimport Core.Http.{{Request, Response, ServeConfig}};\n\
+             import Core.Process;\nimport Core.Runtime.{{Entry, EntryKind}};\n\
+             function route(Request r): Response {{\n  if (r.path == \"/\") {{ return Response.text(200, \"up\"); }}\n  \
+             discard File.write(\"{}\", \"x\");\n  \
+             return Response.text(200, Process.run(\"sleep\", [\"1\"]).stdout + \"slept\");\n}}\n\
+             #[Entry(kind: EntryKind.Web)] function web(): void {{ Http.serve(new ServeConfig(), function(Request r) => route(r)); }}\n",
+            marker.display()
+        );
+        std::fs::write(&file, text).unwrap();
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let mut child = Command::new(env!("CARGO_BIN_EXE_phg"))
+            .arg("serve")
+            .args(*leg)
+            .arg(&file)
+            .args(["--address", &format!("127.0.0.1:{port}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let ask = |path: &str| -> std::io::Result<std::net::TcpStream> {
+            let mut s = std::net::TcpStream::connect(("127.0.0.1", port))?;
+            write!(
+                s,
+                "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+            )?;
+            Ok(s)
+        };
+        while ask("/").is_err() {
+            assert!(Instant::now() < deadline, "{leg:?}: serve never listened");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let mut s = ask("/slow").unwrap();
+        while !marker.exists() {
+            assert!(Instant::now() < deadline, "{leg:?}: the request never ran");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let sent = Command::new("sh")
+            .args(["-c", &format!("kill -TERM {}", child.id())])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+        let mut answer = String::new();
+        s.read_to_string(&mut answer).unwrap();
+        assert!(
+            answer.starts_with("HTTP/1.1 200") && answer.ends_with("slept"),
+            "{leg:?}: {answer}"
+        );
+        let _ = child.wait();
+        cleanup(&d);
+    }
+}

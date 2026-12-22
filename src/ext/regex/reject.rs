@@ -10,14 +10,17 @@
 //!   characters), POSIX classes (`[[:alpha:]]` — ASCII to the crate, Unicode under PCRE's UCP), `\v`/`\V`
 //!   (a vertical-tab LITERAL to the crate, a whitespace CLASS under PCRE), `\h`/`\H` (a hex digit to
 //!   `fancy-regex`, horizontal whitespace under PCRE — audit F7, 2026-10-06), the crate-only `\<` `\>`
-//!   `\b{…}` boundaries, the inline `u`/`R` flags, and the PCRE-only constructs neither crate implements
+//!   `\b{…}` boundaries and `\u0041` `\u{41}` `\U00000041` code points, the inline `u`/`R` flags, and the
+//!   PCRE-only constructs neither crate implements
 //!   (`\Q…\E`, `(?#…)`, `(?|…)`, `(?'n'…)`, `(?P=n)`, `(?P>n)`, `(?C…)`, `\X`, `\N`, `\0`, `\e`, `\c`),
 //!   every `\g` form (`\g1`, `\g{1}`: a group call or an error natively, a back-reference under PCRE) and `{,}` (`*` to
 //!   `fancy-regex`, literal text under PCRE), a condition that is no group's number or bracketed name
-//!   (`(?(name)…)` is text to match to `fancy-regex`, a group test under PCRE), `\k<1>`,
+//!   (`(?(name)…)` is text to match to `fancy-regex`, a group test under PCRE) or has more than two branches, `\k<1>`,
 //!   plus the two Oniguruma-isms `fancy-regex` added and PCRE refuses (`\O` since 0.15, `(?~…)` since 0.18),
 //!   and the brace quantifiers PCRE2 10.43 re-read (`{,n}` and spaces inside `{n,m}` — literal text on
 //!   10.42, so the PHP leg's meaning depends on the host's PCRE2 build; DEC-522).
+//!   and the repeats the engines read differently (`repeat.rs`: a quantifier on an anchor, a repeated
+//!   capture that can match nothing).
 //!   Every one of these was accepted by both legs with a DIFFERENT meaning, or faulted natively while
 //!   PHP ran it, with every leg exiting 0 — the Invariant-14 case-3 shape.
 //! * [`linear_unsupported`] — applies to the LINEAR engine only: PCRE's backtracking-only syntax that
@@ -69,6 +72,12 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                 b'Q' | b'E' => return Some("`\\Q…\\E` quoting (PCRE-only)"),
                 b'X' | b'N' | b'e' | b'c' | b'0' => {
                     return Some("a PCRE-only escape (`\\X`, `\\N`, `\\e`, `\\c`, `\\0`)")
+                }
+                b'u' | b'U' => {
+                    return Some(
+                        "a `\\u`/`\\U` code point (PCRE refuses it; write `\\x{…}`, which every engine \
+                         reads alike)",
+                    )
                 }
                 b'O' => {
                     return Some(
@@ -240,7 +249,7 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
         }
         i += 1;
     }
-    None
+    super::repeat::repeat_divergent(pattern)
 }
 
 /// Whether the condition after `(?(` is a group's number, or its name in `<…>` or `'…'`. A look-around

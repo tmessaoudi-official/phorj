@@ -37,6 +37,8 @@ impl Checker {
         // The field must be a `static mutable` of that class.
         if let crate::ast::Expr::Ident(cls, _) = object {
             if self.lookup_binding(cls).is_none() && self.classes.contains_key(cls) {
+                let at = Self::expr_span(target);
+                let name = &*self.member_key(MemberKind::Static, cls, name, at);
                 let info = &self.classes[cls];
                 // A `const` class constant is immutable — reassigning it is always an error (Feature A).
                 if info.consts.contains_key(name) {
@@ -65,6 +67,7 @@ impl Checker {
                         );
                     }
                     Some(fty) => {
+                        self.refuse_trait_static(cls, name, span);
                         // W0-2: a `private`/`protected` static write from outside its scope is
                         // rejected here (E-FIELD-VISIBILITY) — closing the interp ≡ VM ≡ PHP hole (PHP
                         // fatals writing a `private static` from outside).
@@ -109,6 +112,7 @@ impl Checker {
                 return;
             }
         };
+        let name = &*self.member_key(MemberKind::Field, &class, name, Self::expr_span(target));
         // A property hook (M-mut.7b) is resolved before a stored field: `o.name = e` runs its
         // `set`. Writing a hook with no `set` (read-only computed) is `E-HOOK-NO-SET`; otherwise the
         // value must be assignable to the hook's type. A hook is never `mutable`-gated (it has no
@@ -118,7 +122,8 @@ impl Checker {
             .get(&class)
             .and_then(|info| info.hooks.get(name))
         {
-            let (hty, has_set) = (h.ty.clone(), h.has_set);
+            let has_set = h.has_set;
+            let hty = apply_subst(&h.ty, &self.class_subst(&class, &cargs));
             if !has_set {
                 self.err_coded(
                     span,
@@ -240,6 +245,9 @@ impl Checker {
             );
             return false;
         };
+        if self.reject_capture_write(&name, Self::expr_span(place)) {
+            return false;
+        }
         match self.lookup_binding(&name) {
             None => {
                 self.err_coded(

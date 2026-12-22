@@ -295,7 +295,9 @@ class Connection implements Closable {
   // DSN, so a connect error prints the host but never the password (unlike PDO, which leaks the DSN in
   // exceptions). Use for a `postgres://user@host/db` DSN (no inline password); SQLite has no password,
   // so the DSN is passed through unchanged. Example:
-  //   `Connection db = Connection.withPassword("postgres://app@db.host:5432/prod", new Secret(env));`
+  //   `Connection db = Connection.withPassword("postgres://app@db.host:5432/prod?sslmode=disable", new Secret(env));`
+  // The Postgres driver has no TLS yet: a DSN with a password is refused over the network unless it says
+  // `sslmode=disable`, which accepts an unencrypted connection.
   static function withPassword(string dsn, Secret<string> password, Naming naming = new Naming.Exact()): Connection throws DatabaseError {
     return new Connection(NativeDatabase.dsnWithPassword(dsn, password.expose()), naming)?;
   }

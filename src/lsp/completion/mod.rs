@@ -230,7 +230,12 @@ pub(super) fn complete(
                         // type the buffer does not declare. So a project's own `class Response`
                         // shadows the prelude one, exactly as it does for the compiler — the two
                         // lists are never merged.
-                        let mut members = catalog::class_members(p, &ty);
+                        let at = match super::scope::enclosing_item(p, offset) {
+                            Some(crate::ast::Item::Class(c)) => Some(c.name.as_str()),
+                            Some(crate::ast::Item::Trait(t)) => Some(t.name.as_str()),
+                            _ => None,
+                        };
+                        let mut members = catalog::class_members(p, &ty, at);
                         if members.is_empty() {
                             members = super::prelude_catalog::prelude_class_members(&ty);
                         }

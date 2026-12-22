@@ -192,8 +192,8 @@ Measured 2026-12-11 on the release binary: with `workers: 2`, `/hit` answered in
 and `/slow` answered `hits=0`. Sixty concurrent `/hit` on four workers answered exactly `1` to `60`,
 each once. A kept-alive idle connection does not hold a worker (a `/hit` beside one idle connection
 and one `/slow` answered in 10 ms). The bound: N workers all running a blocking handler make the next
-request wait (a client that sends its request slowly holds a worker the same way: SERVE-SLOW-REQUEST-HOLDS-WORKER,
-DEC-642, ruled 2026-12-22, gives the whole request one deadline). `tests/serve_share_nothing.rs` keeps the order (not the timing) on both engines, and
+request wait. A request must arrive whole, body included, within `--timeout` seconds (30 unless set); one that does not
+gets 408 and its connection is closed, so raise it for large uploads over slow lines. `tests/serve_share_nothing.rs` keeps the order (not the timing) on both engines, and
 the one-worker control. `src/main.phg` drives the same store logic over canned requests, so it stays
 byte-identical on both backends and through real PHP.
 

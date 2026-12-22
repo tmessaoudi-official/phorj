@@ -62,7 +62,7 @@ fn math_natives_eval_and_emit() {
     ));
     assert_eq!(
         (registry()[index_of("Core.Math", "round").unwrap()].php)(&["$x".into()]),
-        "(int)round($x)"
+        "__phorj_round($x, 'Math.round')"
     );
 }
 

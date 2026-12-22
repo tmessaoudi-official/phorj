@@ -8,6 +8,34 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Security
 
+- `HttpClient` refuses addresses of its own machine by default, on the first request and on every redirect;
+  `.allowLoopback(true)` permits them (DEC-829). **Breaking.** Defect G4-15 closed.
+- `HttpClient` refuses a header that contradicts the message it sends (`Transfer-Encoding`, a wrong `Content-Length`, a
+  `Connection` other than `close`, a repeated `Host`, a name that is not a token) and writes none twice. A redirect that
+  drops the body drops its headers. Defect HTTP-CLIENT-FIXED-HEADERS-DUPLICATED closed.
+- A database DSN for a server Phorj does not know is refused without repeating it; it was taken for a SQLite file name.
+  Connect errors hide every secret of a DSN. Defect DSN-REDACTION-GAPS closed. A text that reads `user:password@host`
+  without a known scheme is refused the same way (defect DSN-USERINFO-AS-PATH closed).
+- A cookie changed with `with` is checked again when it is written. Defects COOKIE-WITH-UNCHECKED and
+  COOKIE-NAME-OUTSIDE-DEC-581 closed.
+- The Postgres driver refuses to send a password over an unencrypted connection unless the DSN says `sslmode=disable`.
+  **Breaking.** Defect POSTGRES-PLAINTEXT closed; TLS is still to come (POSTGRES-TLS).
+- `phg serve` answers 408 and closes when a request has not arrived whole within `--timeout` (DEC-642). Defect
+  SERVE-SLOW-REQUEST-HOLDS-WORKER closed.
+- `phg serve` leaves no large request body on the disk: each ends with its request, and reading it later is a fault.
+  Defect SERVE-SPILL closed.
+- A handler that recurses too deep under `phg serve --workers N` answers 500; it could end the whole server. Defect
+  SERVE-POOL-WORKER-STACK closed.
+- `Cookie` refuses `;`, `,` and blanks in its name, value and path (DEC-581), and a response header needs a name. Defect
+  QA-N9 closed.
+- On PHP, `req.localPort` is 0 where the server may take the port from the request; `withLocalPort` sets it for a test
+  (DEC-690). Defect SERVER-PORT-TRUST closed.
+- After `Process.runWith` ends a call at its time limit, nothing goes on reading the output of a process the child left
+  behind. Defects PROCESS-TIMEOUT-BYPASS, R9-H-4 and S14-F15 closed.
+- A `Response` whose status is outside 100 to 599 is a fault (DEC-607); it wrote a status line clients reject. Defect
+  SERVE-STATUS-RANGE closed.
+- A signal ends a wait for a child process or for another process's lock, so the shutdown handlers run (DEC-863). Defect
+  BLOCKING-NATIVES-SWALLOW-SIGNAL closed.
 - A `Uri` never turns a path into a host or a scheme. `toString`, `resolve` and the `with…` methods keep a dot segment
   in front of such a path, on every leg. The withers refuse what PHP refuses (a port or user info without a host), and
   `resolve` folds dot segments as PHP does. Defects URI-AUTHORITY-CONFUSION and URI-TWIN-GAPS closed.
@@ -38,8 +66,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `Core.HttpClientModule`: a server sending a chunked body or long headers in small pieces could keep the client busy
   for minutes. Each byte is now looked at once. Defect HTTP-CLIENT-CHUNKED-COST closed.
 
+- A source file with a raw Unicode direction control is refused (`E-DIRECTION-CONTROL`, comments included): the text on
+  the screen could differ from the program that runs (CVE-2021-42574). Any other invisible character is a warning
+  (`W-INVISIBLE-CHARACTER`). The escape `\u{…}` stays legal. Defect RAW-INVISIBLE-IN-SOURCE-UNDIAGNOSED closed.
+
 ### Added — JSON to a class, child processes, file modes, a start function
 
+- **A hook has a stored value (DEC-608).** Inside a property's own hook, `this.name` is the stored value, as in PHP:
+  `string email { get => this.email; set(string v) { this.email = String.trim(v); } }`. It called the hook again until
+  the stack ran out. Defect HOOK-SELF-ACCESS closed.
 - **`Json.parse` says why a text is not JSON (DEC-503).** `Json.parse`, `Json.parseLines` and a request's
   `body.json()` return a `Result<…, JsonError>` instead of a nullable value. The error holds the byte offset, the
   reason and a message with both, the same on every leg. A document that is `null` is no longer mistaken for a
@@ -48,6 +83,19 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   `Json.encode(repo)` a string, written by the compiler from the constructor's public parameters. Unknown keys are
   ignored, an absent key takes the default or `null`, and a wrong type names the field. A type with no settled JSON
   form is refused at check time (`E-JSON-TYPE`).
+- `String.padLeft` and `padRight` count characters, not bytes (DEC-775): `"café".padLeft(6, ".")` is `..café`.
+- **A `Set` is a class in the generated PHP (DEC-851).** `Set.of([1, 2]) == Set.of([2, 1])` is `true` there too, `Debug.dump`
+  shows a set, and a function may be overloaded on `List` and `Set`. PHP code that reads a transpiled set calls its methods
+  (`contains`, `toList()`, `count()`, `foreach`) instead of array functions. Defect SET-EQ-ORDER closed.
+- **`List.sortWith` asks its comparator the same questions in the generated PHP (DEC-603).** A helper runs the native merge
+  sort where `usort` stood, so a comparator that prints, or orders a NaN, gives the same output. Defect
+  SORT-ALGORITHM-PARITY closed.
+- **`join` throws the checked error of its task (DEC-862).** `spawn f()` needs no `try`; `t.join()` does, or a `throws`.
+  An error nothing joins is reported when the program ends. Defect SPAWN-THROWS-UNCATCHABLE closed.
+- `phg check` follows a call on `this` and a hook when it judges what an initializer may read (DEC-633): a `mutable`
+  field such a call does not set on every path is no longer taken as set. Defect INIT-READ-AFTER-ESCAPE closed.
+- In the generated PHP, a `protected` static of a trait that a multi-parent class's parent uses is `public` (DEC-611).
+  Defect DECOMPOSED-PARENT-TRAITS closed.
 - `(spawn f()).join()` keeps its parentheses in `phg format`; without them it is another program.
 - `queryInto<T>`, `streamInto<T>`, `queryMap` and `DependencyInjection.inject<T>` accept a class of a library package.
 - `Hash.hkdf` refuses an empty key on every leg, as PHP does.
@@ -85,6 +133,39 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   before the workers; its value is given to the `Web` entry on every worker. For what must happen once: a token, a
   banner, an emptied folder.
 
+### Added — ordered types, and the bounds `Ordered` and `Key`
+
+- **Ordered types and the bound `Ordered`** (DEC-826, DEC-813, DEC-811). `List.sort`, `sortDescending`, `min`, `max`, `minBy` and
+  `maxBy` take elements or keys of type `int`, `float`, `string`, `bool`, `decimal`, `bytes` or a tuple of them, in one order on every
+  leg; anything else is `E-NOT-ORDERED` (it used to come back unsorted, or stop on PHP). New: `List.sortBy`; `import
+  Core.Bound.Ordered;` for `function larger<T: Ordered>(T a, T b): T`, whose values compare with `<` and `<=>`; `<=>` and tuple
+  ordering accept `decimal`. An override may not add a bound its ancestor lacks (`E-OVERRIDE-SIG`), and `parent.m(x)` binds a
+  generic method's parameter. Example: `examples/guide/ordered.phg`.
+- **The bound `Key`** (DEC-691, DEC-770). `import Core.Bound.Key;` and `function n<T: Key>(List<T> xs): int { return
+  Set.size(Set.of(xs)); }`: generic code that builds a set element or a map key from a type parameter must say so, and callers may pass
+  `int`, `bool` or `string`. Without the bound the body is refused (`E-SET-ELEMENT`, `E-MAP-KEY`); it used to check clean and fault at
+  run time. Example: `examples/guide/key-bound.phg`.
+- The PHP leg orders decimals by value wherever they come from: a key function held in a variable, a list `List.map` built, a generic
+  body. It compared them as strings when the transpiler could not see the type.
+
+### Fixed — map keys and `==` in the generated PHP
+
+- `Debug.dump` prints decimals, bytes, map keys, sets and empty maps in PHP as the other legs do, inside a class or an
+  enum variant too. Inside a generic function the type of a value is still unknown there (DUMP-TYPES-LOST-PHP).
+- A key of a `Map<string, V>` or `Map<bool, V>` read inside a generic function or class keeps its type in the generated
+  PHP, where `"7"` came back as `7` and `true` as `1`. Such a function takes one more PHP parameter, which generated
+  callers fill (DEC-881); a hand-written PHP caller with string keys passes `'s'` there. Defects
+  GENERIC-STRING-KEY-INT-PHP and MAP-KEY-INT-COERCION-RESIDUAL closed.
+- An `int` and a `string` are never equal in the generated PHP, as in the other engines (DEC-672): `10 == "10"` through an
+  `int | string` was true. Defect STRING-EQ-INT-STRING-UNION closed.
+- A class that extends a generic one works in the generated PHP, and transpiling refuses the calls PHP could not answer
+  (DEC-882). A call through it also keeps the parent's type parameter bounds: sorting a list of plain instances through
+  a subclass of `Sorter<T: Ordered>` is now refused. Defects HEIR-OF-GENERIC-PHP and HEIR-SKIPS-BOUND closed.
+
+### Fixed — hooks of generic classes
+
+- A hooked property of type `T` has the type its instance was built with: with `Box<int> b`, `b.value + 1` and `b.value = 3` check.
+
 ### Fixed — tasks, locks and signals
 
 - `spawn` starts a task for every form of call: a method, a static method, an overloaded function, a closure value,
@@ -108,6 +189,30 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   closed.
 
 ### Fixed — natives on every leg
+
+- **`empty` is a value of its own in the generated PHP (DEC-801).** `is null`, a `null` arm, `??` and `!` no longer take it
+  for `null` there, `(empty | string)?` is a type PHP accepts, and `Debug.dump` prints `empty` on every leg.
+- `String.levenshtein`, `similarText` and `similarTextPercent` count characters, not bytes (DEC-847). PHP's byte versions
+  no longer lift to them.
+- `String.splitOnce` with an empty separator, `Math.round` of a value outside `int` and a `String.translate` that would
+  leave half a character fault with one message on every leg; base64 decoding is strict on PHP too (DEC-885).
+- `Regex.compile` and `compileBacktracking` refuse the repeats PCRE reads differently: a quantifier on an anchor or on
+  another quantifier, and an endless repeat of a group that can match nothing and captures.
+- An override whose type names a class declared later loads in PHP, and a constructor parameter that is not a field no
+  longer changes a field's type there.
+- **A generated PHP file loads when an override returns a class declared after it** (DEC-605): that override is written with
+  the return type of the method it overrides, and when a class fills in an interface's type parameter, its method takes `mixed`
+  as the interface does. PHP stopped both files at load.
+- **`Core.Log` works in PHP under a web server** (DEC-851). The helpers used the command line's `STDERR` constant.
+- **A `bool` map key stays a `bool` in PHP.** Its keys came back as ints, so `k == true` was false.
+- **`Debug.dump` leaves out a field that a hook replaces** (DEC-817), as PHP does. The native legs printed the value the parent
+  stored, which nothing can read.
+- **Values that hold decimals are equal on PHP as they are natively.** `==` on a list, map, tuple, class or enum that holds a
+  `decimal`, and `List.contains`, `indexOf` and `unique` over them, compared PHP strings loosely: two values that differ after
+  the fifteenth digit were equal, and so were the strings `"1"` and `"1.0"` beside a decimal. The generated PHP now says where
+  the decimals are and compares each of them exactly, and everything else as itself.
+- **`\u0041`, `\u{41}` and `\U00000041` in a pattern are refused** on every leg: PCRE does not know them, so the PHP file
+  stopped where the native legs matched. Write `\x{41}`.
 
 - `Math.numberFormat` with a huge number of decimals faults with `out of memory` instead of aborting the process.
   Defect NUMBERFORMAT-HUGE-DECIMALS-ABORT closed.
@@ -139,6 +244,45 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `Regex.compileBacktracking` refuses a condition that is not a group's number or bracketed name: `(?(name)a|b)` was
   text to match in `phg run` and a test of the group in PHP, so the two could answer differently with no error. Write
   `(?(<name>)a|b)`. A numbered `\k<1>` is refused too; write `\1`. Defect REGEX-CONDITION-NOT-A-GROUP closed.
+
+### Changed — private members and overloads
+
+- A private member belongs to its class alone. A class and its parent, or two parents, may each have a private field or
+  method of one name, and each runs its own on every leg. Defects PRIVATE-FIELD-REDECLARED and
+  PRIVATE-TRAIT-METHOD-REDECLARED closed.
+- The overload a call runs is chosen by the check, from the declared types of the arguments, for functions and methods
+  alike. A call that two overloads fit equally is refused (`E-OVERLOAD-AMBIGUOUS`) instead of failing at run time, and
+  visibility and `throws` are those of the chosen one. A method a subclass overrides still runs on the object. Defects
+  OVERLOAD-THROWS-ESCAPE and AMBIGUOUS-OVERLOAD-NOT-AT-CHECK closed.
+- Refused at check time: an override narrower than what it overrides (`E-OVERRIDE-VISIBILITY`), a field declared again
+  with another type (`E-FIELD-OVERRIDE`), one name that is static and per object (`E-MEMBER-KIND`), `private open` and
+  `private abstract` in a class (`E-PRIVATE-OPEN`), and a stored field and a property hook of one name in one object.
+  Defects STATIC-AND-INSTANCE-FIELD-SAME-NAME, STATIC-REDECL-TYPE, TRAIT-HOOK-OVER-CLASS-FIELD, HOOK-FIELD-SHADOW,
+  HOOK-MI-COLLISION and MI-HOOK-MIXED-DIAMOND closed.
+- A subclass that redeclares one accessor of a property hook keeps the parent's other accessor.
+- The PHP interface and trait made for a parent class take no name the program or PHP already uses. Defect
+  MI-SYNTH-NAME-COLLIDES closed.
+- Calling an object with several `#[Invoke]` methods runs the most specific one, as every overloaded call does; it ran
+  the first that fits. Defect INVOKE-FIRST-MATCH closed.
+- A trait's static (`T.s`, `T.MAX`, `T.make()`) named in the trait's own body is the copy of the class that uses the
+  trait, on every leg. Anywhere else it is refused (`E-TRAIT-STATIC`): write the class's name. Defect
+  TRAIT-STATIC-BY-TRAIT-NAME closed.
+- The constant field values of a whole class chain apply before any constructor runs, as in PHP. A value a set hook
+  stored while the parent's constructor ran was overwritten. Defect SET-HOOK-LOST-WRITE closed.
+
+### Changed — refused at check time
+
+- Setting an element of a captured list or map inside a lambda (`xs[0] = 9`): it changed the lambda's own copy
+  (`E-CAPTURE-WRITE`). Defect CAPTURE-ELEMENT-WRITE-UNREJECTED closed.
+- `x instanceof string`, and a `string` arm of a `match`, where `x` may be a `decimal`, `bytes`, `Html` or `Attr`, or is
+  of a type parameter: PHP cannot tell them from a string (`E-MATCH-ERASED-AMBIG`). Defect GENERIC-INSTANCEOF-PHP closed.
+- An error class PHP cannot hold: a parent that is not an error class (`E-ERROR-PARENT`), a `message`, `code`, `file` or
+  `line` of another type or kept private (`E-ERROR-FIELD`), and one a constructor leaves unset (`E-FIELD-UNINITIALIZED`). `with` now works on an
+  error object on PHP too. Defects ERROR-NON-THROWABLE-PARENT, ERROR-FIELD-TYPE-CLASH, ERROR-INHERITED-FIELD-UNSET,
+  THROWABLE-MESSAGE-VIA-TRAIT-PHP and THROWABLE-WITH-PHP closed.
+- Two methods of one object whose names differ only in letter case, inherited, renamed and trait methods included; PHP
+  has one method there. Defects CASE-ONLY-OVERRIDE-PHP, CASE-ONLY-CLASH-COMPOSED and FINAL-EXCEPTION-METHOD-CASE closed.
+- `#[Route]` on a trait's method (`E-ROUTE-IN-TRAIT`): it was ignored. Defect ROUTE-IN-TRAIT-IGNORED closed.
 
 ### Fixed — generic interfaces, function values and list writes
 
@@ -181,7 +325,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 ### Fixed — errors
 
 - On PHP two error objects with equal fields compare equal, wherever they were made, unless a class of their type holds
-  a `decimal` (DECIMAL-EQ-PRECISION, open). Defect THROWABLE-EQUALITY-PHP closed.
+  a `decimal` (fixed since: see "values that hold decimals"). Defect THROWABLE-EQUALITY-PHP closed.
 - An interface method may only declare `throws` of an `Error` type (`E-THROW-TYPE`). Defect ERROR-HINTS-STALE closed.
 
 ### Fixed — the project's own gates
@@ -193,6 +337,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Changed — `use`, `rename` and `exclude` clauses
 
+- A trait's method may not call a private or protected method of another object it knows only by the trait bound
+  (`o.tp()` with `X: T`): the generated PHP stopped there (DEC-880). **Breaking.** `this.tp()` is unchanged. Defects
+  ALIAS-LOSES-VISIBILITY and RENAMED-OVERRIDE-NARROWS-PHP closed.
 - `rename P.m as n;` adds the name `n` and keeps `m`, as PHP's `as` does (DEC-823). It used to take `m` away when it
   stood alone, and a class could lose a method its interface promises. Two sources that both bring `m` need
   `use P.m;`, an `exclude`, or an own `m`. The new name keeps the method's visibility and `static`, and subclasses
@@ -300,7 +447,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - On PHP, `Debug.dump` of an object listed only its public properties and read them through their get hooks. It now
   lists every stored field, private and protected included, and runs no hook, as the native legs do. Defect
   DUMP-READS-HOOK closed. Left over: a subclass hook over a field its parent stores dumps the field natively and
-  nothing on PHP (DUMP-HOOK-OVER-PARENT-FIELD, a language question, PENDING).
+  nothing on PHP; since DEC-817 it prints nothing on every leg.
 
 ### Fixed — a hook over a trait's promoted constructor parameter transpiles
 
@@ -336,8 +483,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 - `<`, `<=`, `>`, `>=` with a decimal operand, and `==`/`!=` between two `decimal` or `decimal?` operands, now
   transpile to one `bccomp` helper instead of PHP's float comparison of the two strings, so values above 2^53 or with
-  more than ~15 significant digits compare as they do natively. Defect DECIMAL-ORDER closed; DECIMAL-EQ-PRECISION
-  narrowed to containers and the list searches. The helper's PHP-leg cost is still to be benched.
+  more than ~15 significant digits compare as they do natively. Defect DECIMAL-ORDER closed; containers of decimals and the
+  list searches followed. The helper's PHP-leg cost is still to be benched.
 
 ### Fixed — a class's own hook wins over its trait's hook of the same name
 
@@ -1024,8 +1171,7 @@ VM and the tree-walker while PHP printed `2`. A set holds only `int`, `bool` or 
 so: `E-SET-ELEMENT`, on a written `Set<T>` and on a set type inferred from a call (`Set.of`, a generic function
 returning `Set<T>`). A few programs that ran stop: a set whose element type admits a non-key value that never
 occurs (`Set<int|string>`, `Set.of` over a never-null `List<int?>`, an empty `Set<decimal>`, a set of `Html` or `Attr` values); whether to admit
-them is an open question. A set built from a type parameter inside a generic body is not checked yet
-(SET-ELEMENT-GENERIC in `KNOWN_ISSUES.md`).
+them is an open question.
 
 ### Added — `ServeConfig(port: 0)` and `req.localPort` (DEC-655)
 
@@ -3331,7 +3477,7 @@ Both editor READMEs updated.
   mapping until scout row 5f (see the 2026-09-13 entry above). NaN is pinned in the same change: PHP answers `1` for `NAN <=> 1.0`, `1.0 <=> NAN` and
   `NAN <=> NAN` alike, so `compare_ord`'s `Ok(None)` projects to `1` through the single-sourced
   `value::three_way` rather than through three per-backend copies. **`decimal` is excluded by name**
-  (`E-ORDER-DECIMAL`, pending Q-0908-3): its PHP carrier is a numeric string compared as a float, so
+  (`ORDER-DECIMAL`, pending Q-0908-3): its PHP carrier is a numeric string compared as a float, so
   the legs part company past 2⁵³ — a pre-existing hole in bare `d1 < d2`, now recorded in
   `KNOWN_ISSUES.md § DECIMAL-ORDER`, which the new surfaces refuse to inherit. `List.sortWith`
   stability, which DEC-505 required and nothing pinned, is now pinned by a four-leg comparator sort.
@@ -3342,6 +3488,16 @@ Both editor READMEs updated.
 
 ### Fixed
 
+- A constant declared again keeps its type and visibility, and a class gets it once; a `private(set)` field is not
+  declared again in a subclass. PHP refused such classes at load (DEC-888). **Breaking.** Defects CONST-REDECLARED-PHP
+  and PRIVATE-SET-REDECLARED-PHP closed.
+- A signal to `phg serve` no longer ends a child process or a lock that a request in progress waits for (DEC-889).
+  Defect SERVE-SIGNAL-CUTS-REQUEST closed.
+- The generated PHP agrees with `phg run` for a static initializer that reads a private member, a property whose hook
+  keeps a stored decimal or map, the field initializers of a generic class, and `==` of objects whose hook replaces a
+  parent's field; it is refused where a generic class reads the string keys of its generic parent. Defects
+  STATIC-INIT-PRIVATE-PHP, STORED-HOOK-TYPE-PHP, GENERIC-INITIALIZER-KIND-PHP, EQ-REPLACED-FIELD and
+  GENERIC-HEIR-KEYS-PHP closed.
 - **DEC-516 — the G-8 baseline is docker-measured and re-derivable, and the gate refuses a DEBUG
   php.** `bench/micro-baseline.json` recorded no provenance, so nothing said which php it had been
   compared against — and the answer was the wrong one: it was emitted on a local phpbrew

@@ -28,6 +28,9 @@ pub(super) enum Framed {
 /// colon, a declared body cut short by FIN — §6.3 ¶6 "MUST NOT process").
 pub(super) const REJECT_400: &[u8] =
     b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+/// `408` + close: the request was not whole at its deadline (DEC-642).
+pub(super) const REJECT_408: &[u8] =
+    b"HTTP/1.1 408 Request Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 /// `413` + close: a declared body over the cap in force (`maxBodySize`, default 8 MiB).
 pub(super) const REJECT_413: &[u8] =
     b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -62,7 +65,10 @@ pub(super) fn read_http_request<R: Read>(
         if buf.len() > MAX_REQUEST {
             return Ok(Framed::Request(buf)); // 8 MiB with no terminator → parse → 400 (unchanged)
         }
-        let n = stream.read(&mut chunk)?;
+        let n = match stream.read(&mut chunk) {
+            Err(e) if timed_out(&e) && !buf.is_empty() => return Ok(Framed::Reject(REJECT_408)),
+            n => n?,
+        };
         if n == 0 {
             return Ok(Framed::Request(buf)); // EOF before full headers → partial (parse → 400)
         }
@@ -77,7 +83,10 @@ pub(super) fn read_http_request<R: Read>(
         return Ok(Framed::Reject(REJECT_413));
     };
     while buf.len() < want {
-        let n = stream.read(&mut chunk)?;
+        let n = match stream.read(&mut chunk) {
+            Err(e) if timed_out(&e) => return Ok(Framed::Reject(REJECT_408)),
+            n => n?,
+        };
         if n == 0 {
             // A declared body cut short: §6.3 ¶6 — MUST NOT process it as complete.
             return Ok(Framed::Reject(REJECT_400));
@@ -88,6 +97,14 @@ pub(super) fn read_http_request<R: Read>(
         *carry = buf.split_off(want);
     }
     Ok(Framed::Request(buf))
+}
+
+/// A read that ended at its time limit; the kind differs between systems.
+fn timed_out(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
 }
 
 /// Max requests served on one kept-alive connection before it is closed (EV-7 — bounds a client that

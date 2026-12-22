@@ -249,6 +249,9 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
                 )
             },
         },
+        // The ordering natives (DEC-826: `native::type_bounds` says which type parameter must be ordered)
+        // take one more PHP argument than they have parameters when the checker saw a `decimal` in the
+        // element or key: how the values compare (`checker::order_witness`).
         // `sort(List<T>) -> List<T>` — natural ascending (PHP `sort`, but byte-stable + string-byte
         // order). Gated `__phorj_sort` helper (a `<=>`/`strcmp` type-dispatched `usort` over a copy).
         NativeFn {
@@ -259,7 +262,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(list_sort),
             lift_from: &[],
-            php: |a| format!("__phorj_sort({})", parg(a, 0)),
+            php: |a| format!("__phorj_sort({})", a.join(", ")),
         },
         NativeFn {
             module: "Core.List",
@@ -270,9 +273,23 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             eval: NativeEval::Pure(list_sort_descending),
             // sort-then-reverse (reuses `__phorj_sort`) so equal-element order matches the Rust kernel.
             lift_from: &[],
-            php: |a| format!("array_reverse(__phorj_sort({}))", parg(a, 0)),
+            php: |a| format!("array_reverse(__phorj_sort({}))", a.join(", ")),
         },
-        // `sortWith(List<T>, (T, T) -> int) -> List<T>` — comparator (PHP `usort`), higher-order.
+        // `sortBy(List<T>, (T) -> K) -> List<T>` — stable, by a key computed once per element (DEC-826).
+        NativeFn {
+            module: "Core.List",
+            name: "sortBy",
+            params: vec![
+                list(t()),
+                Ty::Function(vec![t()], Box::new(k()), Vec::new()),
+            ],
+            ret: list(t()),
+            pure: true,
+            eval: NativeEval::HigherOrder(list_sort_by),
+            lift_from: &[],
+            php: |a| format!("__phorj_sort_by({})", a.join(", ")),
+        },
+        // `sortWith(List<T>, (T, T) -> int) -> List<T>` — comparator, higher-order.
         NativeFn {
             module: "Core.List",
             name: "sortWith",
@@ -450,7 +467,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(list_min),
             lift_from: &[],
-            php: |a| format!("__phorj_min({})", parg(a, 0)),
+            php: |a| format!("__phorj_min({})", a.join(", ")),
         },
         NativeFn {
             module: "Core.List",
@@ -460,7 +477,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(list_max),
             lift_from: &[],
-            php: |a| format!("__phorj_max({})", parg(a, 0)),
+            php: |a| format!("__phorj_max({})", a.join(", ")),
         },
         // `find(List<T>, (T) -> bool) -> T?` — the first element satisfying the predicate, or null.
         // `any` / `all` — short-circuiting existential / universal quantifiers. All three
@@ -587,7 +604,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::HigherOrder(list_min_by),
             lift_from: &[],
-            php: |a| format!("__phorj_min_by({}, {})", parg(a, 0), parg(a, 1)),
+            php: |a| format!("__phorj_min_by({})", a.join(", ")),
         },
         NativeFn {
             module: "Core.List",
@@ -600,7 +617,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::HigherOrder(list_max_by),
             lift_from: &[],
-            php: |a| format!("__phorj_max_by({}, {})", parg(a, 0), parg(a, 1)),
+            php: |a| format!("__phorj_max_by({})", a.join(", ")),
         },
     ]
 }
@@ -724,9 +741,8 @@ fn list_none(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String>
 // the insertion-ordered `Value::Map` rep (a `Vec<(HKey, Value)>`, not a `HashMap` — risk R1), so
 // `keys`/`values` are byte-identical with PHP's order-preserving `array_keys`/`array_values`. KEY
 // COERCION (KNOWN_ISSUES, the Maps notes): PHP arrays coerce integer-like string keys and bools to
-// int keys; the transpiler turns a statically `string` key back into a string in `keys`, `entries`
-// and the two-binding `for` (`string_keys_php`, R9-AE-7); where the key kind cannot be resolved the
-// key stays an int (MAP-KEY-INT-COERCION-RESIDUAL). The interp↔VM spine is always identical.
+// int keys; the transpiler turns a `string` or `bool` key back in `keys`, `entries` and the two-binding
+// `for` (`src/transpile/runtime_php_keys.rs`), and a generic body learns the kind from its caller.
 
 #[cfg(test)]
 #[path = "list_tests.rs"]

@@ -9,9 +9,9 @@
 // `empty`, and a caller may bind it. The one widening edge `void <: empty` means a void-returning
 // call also flows into an `empty` slot, so the two-type model stays ergonomic.
 //
-// Both are checker-only distinctions over the same runtime value, so this transpiles 1:1 and runs
-// byte-identically on both backends and real PHP (`void` -> PHP `: void`; `empty` -> a plain
-// capturable value).
+// The empty value is not `null`: an `empty?` can hold either, and `is null`, a `null` arm and `??` tell
+// them apart. PHP has only `null`, so the generated PHP keeps an object of its own for a held `empty`
+// (a `void` function stays a PHP `: void` function).
 package Main;
 
 import Core.Output;
@@ -28,13 +28,23 @@ function note(string msg): void {
 function doNothing(): empty {
 }
 
+// `null` when nothing was tried, the empty value when it was done.
+function attempt(bool tried): empty? {
+    if (!tried) {
+        return null;
+    }
+    return doNothing();
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     note("start");
     // Hold the empty value — the explicit escape from E-VOID-CAPTURE.
     empty a = doNothing();
     // `void <: empty`: a void-returning call also flows into an `empty` binding. The side effect
-    // still happens; the captured empty value is never inspected (there is nothing to inspect).
+    // still happens.
     empty b = note("middle");
+    Output.printLine("{a instanceof null} {a == b}");
+    Output.printLine("{attempt(false) instanceof null} {attempt(true) instanceof null}");
     note("end");
 }

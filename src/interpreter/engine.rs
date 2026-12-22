@@ -17,6 +17,9 @@ impl<'c> Interp<'c> {
                         .entry(f.name.clone())
                         .or_default()
                         .push(f.clone());
+                    for (_, called) in f.answers.iter().filter(|(class, _)| class.is_empty()) {
+                        self.funcs.insert(called.clone(), vec![f.clone()]);
+                    }
                 }
                 Item::Enum(e) => {
                     // DEC-302: record the variant names in declaration order (drives `cases()`), and
@@ -104,6 +107,24 @@ impl<'c> Interp<'c> {
                 Item::Test { .. } => {}
             }
         }
+        for it in &program.items {
+            let (holder, members) = match it {
+                Item::Class(c) => (&c.name, &c.members),
+                Item::Trait(t) => (&t.name, &t.members),
+                _ => continue,
+            };
+            for m in members {
+                let crate::ast::ClassMember::Method(f) = m else {
+                    continue;
+                };
+                if !f.answers.is_empty() {
+                    let body = Rc::new((holder.clone(), f.clone()));
+                    for call in &f.answers {
+                        self.answers.insert(call.clone(), body.clone());
+                    }
+                }
+            }
+        }
         // M-RT S8: seed a `use`d trait's `static` field as a per-using-class copy (PHP `use` semantics)
         // — keyed `(class, field)`, mirroring the compiler's per-using-class slot.
         for it in &program.items {
@@ -145,10 +166,7 @@ impl<'c> Interp<'c> {
         // M-perf S1b: the shared `name → slot` layout per class — same source as the compiler/VM, so
         // both backends allocate slot-aligned instances. Stored as one `Rc` per class, cloned onto
         // every instance of that class in `construct`.
-        self.layouts = crate::ast::class_field_layout(program)
-            .into_iter()
-            .map(|(class, names)| (class, crate::value::ClassLayout::new(names)))
-            .collect();
+        self.layouts = crate::ast::class_layouts(program);
         // The single shared method-dispatch table (M-RT S6b): `call_method` resolves `(class, name)`
         // to its `(declaring_class, method)` — the same table the compiler pre-flattens into the VM's
         // method table, so multi-parent / resolution-clause / renamed dispatch can never diverge. The
@@ -170,12 +188,17 @@ impl<'c> Interp<'c> {
             .into_iter()
             .collect();
         // Expression field initializers (Feature B): the shared ordered list per class.
+        let plan = crate::ast::FieldInitPlan::new(program);
         for it in &program.items {
             if let Item::Class(c) = it {
                 self.field_inits.insert(
                     c.name.clone(),
-                    crate::ast::field_initializers(program, &c.name),
+                    crate::ast::field_initializers(program, &plan, &c.name),
                 );
+                let constants = plan.constants(program, &c.name).into_iter();
+                let constants = constants.filter_map(|(f, e)| Some((f, crate::ast::constant(&e)?)));
+                self.field_constants
+                    .insert(c.name.clone(), constants.collect());
             }
         }
     }

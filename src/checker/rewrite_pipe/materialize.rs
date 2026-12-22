@@ -102,6 +102,11 @@ pub(in crate::checker) fn ty_to_ast_type(t: &Ty, sp: Span) -> Type {
         Ty::Void => named("void", Vec::new()),
         Ty::Empty => named("empty", Vec::new()),
         Ty::Never => named("never", Vec::new()),
+        // The errors after a task's result type have no place in a written `Task<T>` (DEC-862).
+        Ty::Named(n, args) if n == "Task" => named(
+            n,
+            args.iter().take(1).map(|a| ty_to_ast_type(a, sp)).collect(),
+        ),
         Ty::Named(n, args) => named(n, args.iter().map(|a| ty_to_ast_type(a, sp)).collect()),
         Ty::List(el) | Ty::FixedList(el, _) => named("List", vec![ty_to_ast_type(el, sp)]),
         Ty::Map(k, v) => named("Map", vec![ty_to_ast_type(k, sp), ty_to_ast_type(v, sp)]),

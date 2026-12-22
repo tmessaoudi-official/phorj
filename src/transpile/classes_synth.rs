@@ -21,8 +21,11 @@ impl Transpiler {
     ) -> Result<(), String> {
         // interface I<name> [extends I<parent>, …, own interfaces] { method signatures }; the
         // class's own interfaces ride on I<name>, so every class using it keeps them.
-        let mut iparents: Vec<String> =
-            c.extends.iter().map(|p| mi_companion_ref("I", p)).collect();
+        let mut iparents: Vec<String> = c
+            .extends
+            .iter()
+            .map(|p| self.mi_companion_ref("I", p))
+            .collect();
         iparents.extend(own_interfaces(c));
         let iext = if iparents.is_empty() {
             String::new()
@@ -31,23 +34,23 @@ impl Transpiler {
         };
         self.line(&format!(
             "interface {}{} {{",
-            mi_companion_decl("I", &c.name),
+            self.mi_companion_decl("I", &c.name),
             iext
         ));
         self.indent += 1;
         let mut sig_emitted: HashSet<String> = HashSet::new();
         for m in &c.members {
             if let ClassMember::Method(f) = m {
+                // A private method is the class's own: a child may declare the name as it likes.
+                if f.modifiers.contains(&Modifier::Private) {
+                    continue;
+                }
                 // One signature per name (a PHP interface cannot redeclare a name; overload sets in a
                 // decomposed class are rare and resolved by the trait body).
                 if !sig_emitted.insert(f.name.clone()) {
                     continue;
                 }
-                let params: Vec<String> = f
-                    .params
-                    .iter()
-                    .map(|p| format!("{} ${}", self.emit_type(&p.ty), p.name))
-                    .collect();
+                let params = self.method_params(Some(&c.name), f);
                 // A static method stays static in the interface: the trait body defines it `static`,
                 // and PHP rejects a class whose interface declares it non-static (plan row 4c).
                 let stat = if f.modifiers.contains(&Modifier::Static) {
@@ -59,7 +62,7 @@ impl Transpiler {
                     "public {stat}function {}({}){};",
                     f.name,
                     params.join(", "),
-                    self.ret_suffix(&f.ret)
+                    self.method_ret(Some(&c.name), f)
                 ));
             }
         }
@@ -67,7 +70,10 @@ impl Transpiler {
         self.line("}");
 
         // trait T<name> { [use T<parent>, …, <own traits> [{ clauses }];] members }
-        self.line(&format!("trait {} {{", mi_companion_decl("T", &c.name)));
+        self.line(&format!(
+            "trait {} {{",
+            self.mi_companion_decl("T", &c.name)
+        ));
         self.indent += 1;
         // B2: a decomposed ancestor's own `parent.m(…)` calls (to its direct parent) need the same
         // trait-alias lowering — `parent::` is wrong inside a trait body. The alias clauses ride this
@@ -96,12 +102,13 @@ impl Transpiler {
         self.line(&format!(
             "class {}{ext} implements {} {{",
             php_class_name(last_segment(&c.name)),
-            mi_companion_decl("I", &c.name)
+            self.mi_companion_decl("I", &c.name)
         ));
         self.indent += 1;
-        self.line(&format!("use {};", mi_companion_decl("T", &c.name)));
+        self.line(&format!("use {};", self.mi_companion_decl("T", &c.name)));
         self.emit_hook_delegates(c, program, true, true)?;
         self.emit_synth_construct(c, program)?;
+        self.emit_selectors(c, None);
         self.emit_inits_dispatch(&c.name); // its `__phorj_init_<C>` went to `T<C>` (init_chain.rs)
         self.indent -= 1;
         self.line("}");
@@ -118,8 +125,11 @@ impl Transpiler {
         c: &ClassDecl,
         program: &Program,
     ) -> Result<(), String> {
-        let mut iparents: Vec<String> =
-            c.extends.iter().map(|p| mi_companion_ref("I", p)).collect();
+        let mut iparents: Vec<String> = c
+            .extends
+            .iter()
+            .map(|p| self.mi_companion_ref("I", p))
+            .collect();
         iparents.extend(own_interfaces(c));
         let final_kw = if c.open { "" } else { "final " };
         let ext = self.exception_extends(c);
@@ -150,6 +160,7 @@ impl Transpiler {
         {
             self.emit_synth_construct(c, program)?;
         }
+        self.emit_selectors(c, None);
         self.parent_aliases = prev_aliases;
         self.indent -= 1;
         self.line("}");
@@ -161,7 +172,11 @@ impl Transpiler {
     /// block so an `insteadof` may name a parent's trait and an own trait together. Nothing when both
     /// lists are empty (a decomposed root class with no traits).
     fn emit_composed_use(&mut self, c: &ClassDecl, clauses: &[String]) {
-        let mut sources: Vec<String> = c.extends.iter().map(|p| mi_companion_ref("T", p)).collect();
+        let mut sources: Vec<String> = c
+            .extends
+            .iter()
+            .map(|p| self.mi_companion_ref("T", p))
+            .collect();
         sources.extend(c.uses.iter().map(|u| self.type_pos_ref(&u.name)));
         if sources.is_empty() {
             return;
@@ -194,7 +209,9 @@ impl Transpiler {
     ) -> (ParentAliasMap, std::collections::BTreeSet<String>) {
         let mut lookup = std::collections::BTreeMap::new();
         let mut clauses = std::collections::BTreeSet::new();
-        let calls = collect_parent_method_calls(c);
+        let mut calls = collect_parent_method_calls(c);
+        // A keyed call names a member no other class has: no alias is needed (`keyed_calls.rs`).
+        calls.retain(|(_, m)| crate::ast::split_key(m).1.is_none());
         if calls.is_empty() {
             return (lookup, clauses);
         }
@@ -226,7 +243,7 @@ impl Transpiler {
                     .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
                     .collect();
                 let alias = format!("__super_{safe}_{method}");
-                let tdp = mi_companion_ref("T", &dp);
+                let tdp = self.mi_companion_ref("T", &dp);
                 clauses.insert(format!("{tdp}::{method} as private {alias};"));
                 lookup.insert((ancestor, method), alias);
             }

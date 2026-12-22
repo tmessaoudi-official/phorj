@@ -76,7 +76,7 @@ fn reflect_kind(args: &[Value], _: &mut String) -> Result<Value, String> {
             Value::Bool(_) => "bool",
             // A real UTF-8 string and erased `bytes` are both a PHP `string` — coarse kind agrees.
             Value::Str(_) | Value::Bytes(_) => "string",
-            // List/Map/Set all erase to a PHP `array`.
+            // One coarse kind for every collection (a PHP `array`; the PHP helper says so for a `Set` too).
             Value::List(_) | Value::Map(_) | Value::Set(_) => "array",
             // A closure is `is_callable` in PHP; instances and enum variants are plain objects.
             Value::Closure(_) => "callable",

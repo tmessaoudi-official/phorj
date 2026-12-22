@@ -5,6 +5,7 @@ use super::*;
 mod bare_field;
 mod core;
 mod empty_null;
+mod instanceof;
 mod lambda;
 mod literals;
 mod operators;

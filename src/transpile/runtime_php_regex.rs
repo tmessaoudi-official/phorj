@@ -45,6 +45,7 @@ function __phorj_regex_pcre_divergent($p) {
             if ($x === 'h' || $x === 'H') { return 'the `\\h`/`\\H` escape (a hex digit to `fancy-regex`, horizontal whitespace under PCRE)'; }
             if ($x === 'Q' || $x === 'E') { return '`\\Q…\\E` quoting (PCRE-only)'; }
             if (strpos('XNec0', $x) !== false) { return 'a PCRE-only escape (`\\X`, `\\N`, `\\e`, `\\c`, `\\0`)'; }
+            if ($x === 'u' || $x === 'U') { return 'a `\\u`/`\\U` code point (PCRE refuses it; write `\\x{…}`, which every engine reads alike)'; }
             if ($x === 'O') { return 'the `\\O` escape (any character to `fancy-regex`, an unknown escape under PCRE)'; }
             if (!$inClass && ($x === '<' || $x === '>')) { return 'the `\\<`/`\\>` word boundaries (literal `<`/`>` under PCRE)'; }
             if (!$inClass && $x === 'b' && $i + 2 < $n && $b[$i + 2] === '{') { return 'a `\\b{…}` boundary assertion (crate-only)'; }
@@ -105,7 +106,7 @@ function __phorj_regex_pcre_divergent($p) {
         }
         $i++;
     }
-    return null;
+    return __phorj_regex_repeat_divergent($p);
 }
 function __phorj_regex_validated($re) {
     static $seen = [];
@@ -288,7 +289,10 @@ impl Transpiler {
     /// `replaceCallback` (DEC-295) omits non-participating named groups via `PREG_UNMATCHED_AS_NULL`
     /// + a null-filter, exactly like the Rust native.
     pub(super) fn emit_regex_helpers(&mut self) {
-        for l in HELPERS.lines() {
+        for l in HELPERS
+            .lines()
+            .chain(super::runtime_php_regex_repeat::HELPER.lines())
+        {
             self.line(l);
         }
     }

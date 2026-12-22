@@ -1,0 +1,61 @@
+// The bound `<K: Key>`: a type parameter that can be a map key or a set element.
+//
+// A `Map` key and a `Set` element are `int`, `bool` or `string`. Generic code that builds one from a type
+// parameter says so with the bound `Key`, imported like any other name; a caller may then pass only those
+// three. Without the bound, `Set.of(xs)` over a `List<T>` is refused where it is written (`E-SET-ELEMENT`),
+// and `m[k] = v` too (`E-MAP-KEY`). A key type is ordered, so `<` and `List.sort` take a `K` as well.
+package Main;
+
+import Core.Bound.Key;
+import Core.List;
+import Core.Map;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.Set;
+
+// How many different values a list holds.
+function distinct<T: Key>(List<T> xs): int {
+    return Set.size(Set.of(xs));
+}
+
+// How often each value occurs, in first-seen order.
+function tally<K: Key>(List<K> xs): Map<K, int> {
+    mutable Map<K, int> counts = new Map<K, int>();
+    foreach (xs as x) {
+        counts[x] = (Map.get(counts, x) ?? 0) + 1;
+    }
+    return counts;
+}
+
+// The bound goes on a class too.
+class Index<K: Key, V> {
+    constructor(private Map<K, V> rows) {}
+    function put(K key, V row): Index<K, V> {
+        return new Index(Map.set(this.rows, key, row));
+    }
+    function find(K key): V? {
+        return Map.get(this.rows, key);
+    }
+    function firstKey(): K? {
+        return List.min(Map.keys(this.rows));
+    }
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine(
+        "{distinct([3, 1, 3])} {distinct([\"a\", \"b\", \"a\"])} {distinct([true, true])}"
+    );
+    // 2 2 1
+    foreach (tally(["pear", "fig", "pear"]) as fruit => n) {
+        Output.printLine("{fruit} x{n}");
+    }
+    // pear x2
+    // fig x1
+    var index = new Index(["fr" => "France"]).put("de", "Germany").put("it", "Italy");
+    Output.printLine(
+        "{index.find(\"de\") ?? \"?\"} {index.find(\"xx\") ?? \"?\"} {index.firstKey() ?? \"?\"}"
+    );
+}
+// Germany ? de

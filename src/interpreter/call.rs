@@ -378,83 +378,6 @@ impl<'c> Interp<'c> {
         Ok(crate::ast::into_slot_order(args, out)) // DEC-643: run as written, pass by slot
     }
 
-    /// `parent.m(args)` / `parent(A).m(args)` — super/parent dispatch (M-RT super/parent). Resolves the
-    /// concrete `(declaring_class, method)` via the shared `ast::resolve_parent_method` against the
-    /// **lexical** class of the currently-running body (`cur_class`), then runs that method's body
-    /// **non-virtually** on the current receiver (`this`) — so an override calling `parent.m()` reaches
-    /// the version it shadows, not itself. The compiler bakes the same target, so `interp ≡ VM`.
-    pub(super) fn eval_parent_call(
-        &mut self,
-        ancestor: Option<&str>,
-        method: &str,
-        args: Vec<Value>,
-    ) -> R<Value> {
-        let lexical = match &self.cur_class {
-            Some(c) => c.clone(),
-            None => return rt("`parent` used outside a method"),
-        };
-        let recv = match &self.this {
-            Some(v) => v.clone(),
-            None => return rt("`parent` has no receiver"),
-        };
-        // Resolution always succeeds on a checked program (the checker reports every `E-PARENT-*`).
-        let (decl, m) = match crate::ast::resolve_parent_method(
-            &self.parent_parents,
-            &self.parent_mro,
-            &self.method_origins,
-            &lexical,
-            ancestor,
-            method,
-        ) {
-            Ok(t) => t,
-            Err(_) => return rt(format!("cannot resolve `parent.{method}()` in `{lexical}`")),
-        };
-        let candidates: Vec<FunctionDecl> = self
-            .classes
-            .get(&decl)
-            .map(|class| {
-                class
-                    .members
-                    .iter()
-                    .filter_map(|mem| match mem {
-                        ClassMember::Method(f) if f.name == m => Some(f.clone()),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let f = match candidates.len() {
-            0 => return rt(format!("no method `{m}` on `{decl}`")),
-            1 => candidates[0].clone(),
-            _ => {
-                let kinds: Vec<Vec<crate::dispatch::ParamKind>> = candidates
-                    .iter()
-                    .map(|f| {
-                        f.params
-                            .iter()
-                            .map(|p| crate::dispatch::param_kind(&p.ty))
-                            .collect()
-                    })
-                    .collect();
-                match crate::dispatch::select_overload(&kinds, &args, &self.class_implements) {
-                    Ok(i) => candidates[i].clone(),
-                    Err(_) => return rt(format!("ambiguous overloaded call to `{m}`")),
-                }
-            }
-        };
-        let names: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
-        let mname = format!("{decl}::{m}");
-        self.run_call(
-            &mname,
-            &names,
-            &f.body,
-            args,
-            Some(recv),
-            Some(&decl),
-            false,
-        )
-    }
-
     pub(super) fn call_method(&mut self, recv: Value, name: &str, args: Vec<Value>) -> R<Value> {
         // Built-in concurrency handle methods (M6 W4): `Channel<T>` send/recv, `Task<T>` join.
         // Synchronous-degenerate (step 2): recv-on-empty / join-on-incomplete fault — the fault
@@ -498,9 +421,10 @@ impl<'c> Interp<'c> {
                     // already finished it); the cooperative path SUSPENDS (`Trap::Join`) until the
                     // target completes and the scheduler wakes this joiner, then reads its result.
                     "join" => loop {
-                        let result = self.coop.borrow().results.get(id).cloned();
-                        match result {
-                            Some(v) => return Ok(v),
+                        let ended = self.coop.borrow_mut().outcome(*id);
+                        match ended {
+                            Some(Ok(v)) => return Ok(v),
+                            Some(Err(error)) => return Err(Signal::Throw(error)),
                             None => match self.coop_suspend {
                                 Some(s) => {
                                     let frag = self.take_fragment();
@@ -519,6 +443,16 @@ impl<'c> Interp<'c> {
             Value::Instance(inst) => inst,
             other => return rt(format!("cannot call `.{name}()` on {}", other.type_name())),
         };
+        if crate::ast::split_key(name).1.is_some() {
+            let key = (inst.class.to_string(), name.to_string());
+            return match self.answers.get(&key).cloned() {
+                Some(body) => {
+                    let class = inst.class.to_string();
+                    self.run_answer(&body, &class, args, Some(Value::Instance(inst)))
+                }
+                None => rt(format!("no method `{name}` on `{}`", inst.class)),
+            };
+        }
         // M-RT S6/S6b: resolve the method through the shared dispatch table, which maps `(class, name)`
         // to the `(declaring_class, method)` it runs — already accounting for override, multi-parent
         // composition, diamond auto-merge, and `use`/`rename`/`exclude` resolution clauses. The
@@ -612,6 +546,16 @@ impl<'c> Interp<'c> {
         name: &str,
         args: Vec<Value>,
     ) -> R<Value> {
+        if crate::ast::split_key(name).1.is_some() {
+            return match self
+                .answers
+                .get(&(cls.to_string(), name.to_string()))
+                .cloned()
+            {
+                Some(body) => self.run_answer(&body, cls, args, None),
+                None => rt(format!("class `{cls}` has no static method `{name}`")),
+            };
+        }
         let candidates: Vec<FunctionDecl> = {
             let key = (cls.to_string(), name.to_string());
             match self.method_origins.get(&key) {

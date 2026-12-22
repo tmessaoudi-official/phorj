@@ -38,6 +38,7 @@ impl<'c> Interp<'c> {
             class_implements: std::collections::BTreeMap::new(),
             class_tables: crate::native::ClassTables::default(),
             method_origins: std::collections::BTreeMap::new(),
+            answers: HashMap::new(),
             hook_origins: HashMap::new(),
             variants: HashMap::new(),
             enum_variants: HashMap::new(),
@@ -45,10 +46,12 @@ impl<'c> Interp<'c> {
             statics: Statics::default(),
             consts: HashMap::new(),
             field_inits: HashMap::new(),
+            field_constants: HashMap::new(),
             static_owners: HashMap::new(),
             layouts: HashMap::new(),
             frame: CallScopes::new(),
             this: None,
+            own_hook: None,
             cur_class: None,
             cur_unchecked: false,
             parent_parents: std::collections::BTreeMap::new(),
@@ -121,7 +124,11 @@ impl<'c> Interp<'c> {
             for (i, v) in operands.into_iter().enumerate() {
                 task.frame.declare(&crate::ast::spawn_operand(i), v);
             }
-            let result = task_result(task.eval(&call));
+            let ended = task.eval(&call);
+            if let Err(Signal::Throw(v)) = &ended {
+                task.coop.borrow_mut().throwing = Some(v.clone());
+            }
+            let result = task_result(ended);
             (result, std::mem::take(&mut task.out))
         });
         let Ok(coro) = coro else {

@@ -184,9 +184,36 @@ class D { function f(C c): string { return c.am(); } }
     let program = crate::parser::Parser::new(toks)
         .parse_program()
         .expect("parse");
-    let names: Vec<String> = catalog::class_members(&program, "C")
+    let names: Vec<String> = catalog::class_members(&program, "C", None)
         .into_iter()
         .map(|(n, _)| n)
         .collect();
     assert_eq!(names, ["am", "m"]);
+}
+
+#[test]
+fn completion_offers_the_members_the_place_may_use() {
+    let src = "package Main;
+trait T { private int t = 0; }
+open class A { use T; private int a = 1; protected int p = 2; int o = 3;
+  function same(A x): int { return x.a; } }
+class B extends A { private int b = 4; }
+class D {}
+";
+    let toks = crate::tokenizer::lex(src).expect("lex");
+    let program = crate::parser::Parser::new(toks)
+        .parse_program()
+        .expect("parse");
+    for (at, want) in [
+        (Some("A"), &["a", "o", "p", "same", "t"][..]),
+        (Some("B"), &["b", "o", "p", "same"]),
+        (Some("D"), &["o", "same"]),
+        (None, &["o", "same"]),
+    ] {
+        let names: Vec<String> = catalog::class_members(&program, "B", at)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
+        assert_eq!(names, want, "{at:?}");
+    }
 }

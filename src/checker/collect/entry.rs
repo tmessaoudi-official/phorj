@@ -37,13 +37,16 @@ impl Checker {
                 continue;
             }
             let bounds = match item {
-                Item::Class(c) => &c.type_param_bounds[..],
-                Item::Enum(e) => &e.type_param_bounds[..],
-                _ => &[],
+                Item::Class(c) => {
+                    let mut bounds = c.type_param_bounds.clone();
+                    bounds.extend(key_carry::carried(&c.type_params, c.span));
+                    bounds
+                }
+                Item::Enum(e) => e.type_param_bounds.clone(),
+                _ => Vec::new(),
             };
             if !bounds.is_empty() {
-                self.type_decl_bounds
-                    .insert(name.to_string(), bounds.to_vec());
+                self.type_decl_bounds.insert(name.to_string(), bounds);
             }
             match item {
                 Item::Enum(e) => {
@@ -91,6 +94,9 @@ impl Checker {
         // Pre-bind all type names so member/annotation resolution is order-independent (forward +
         // cross-file references). Must run before the per-item collect loop resolves any type.
         self.prebind_types(program);
+        self.collect_order_facts(program);
+        self.collect_key_facts(program);
+        self.collect_dump_facts(program);
         self.check_class_variant_names(program);
         self.json_codecs.note_injected(program);
         // M-RT super/parent: cache the inheritance tables once for `parent`-call resolution (the same

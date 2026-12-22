@@ -48,19 +48,34 @@ pub struct ClassLayout {
     /// slot index → field name, in the deterministic sorted order from `class_field_layout`. Drives
     /// eq/reflect iteration so two instances of one class compare slot-aligned.
     names: Vec<String>,
+    /// Per slot: a hook replaces the field (DEC-817). Empty when none does.
+    hooked: Vec<bool>,
 }
 
 impl ClassLayout {
     /// Build a layout from an **ordered, deduplicated** field-name list (as `class_field_layout`
     /// produces — sorted). The slot of a name is its index in `names`.
     pub fn new(names: Vec<String>) -> Rc<Self> {
+        Self::with_hooked(names, &[])
+    }
+
+    /// [`Self::new`], where a hook replaces each field named in `hooked`.
+    pub fn with_hooked(names: Vec<String>, hooked: &[String]) -> Rc<Self> {
+        let mut replaced: Vec<bool> = names.iter().map(|n| hooked.contains(n)).collect();
+        if !replaced.contains(&true) {
+            replaced = Vec::new();
+        }
         let slots = names
             .iter()
             .cloned()
             .enumerate()
             .map(|(i, n)| (n, i))
             .collect();
-        Rc::new(ClassLayout { slots, names })
+        Rc::new(ClassLayout {
+            slots,
+            names,
+            hooked: replaced,
+        })
     }
 
     /// Build a layout for a **native carrier** (`Regex`, …) from the field names it populates. The
@@ -83,6 +98,17 @@ impl ClassLayout {
     /// The field names in slot order (slot `i` is `names()[i]`).
     pub fn names(&self) -> &[String] {
         &self.names
+    }
+
+    /// The names of the fields a dump shows: those no hook replaces.
+    pub fn shown(&self) -> impl Iterator<Item = &String> {
+        let shown = |i: &usize| !self.is_hooked(*i);
+        (0..self.names.len()).filter(shown).map(|i| &self.names[i])
+    }
+
+    /// Whether a hook replaces the field in slot `i`.
+    pub fn is_hooked(&self, i: usize) -> bool {
+        self.hooked.get(i).is_some_and(|h| *h)
     }
 
     /// The number of slots (declared storage fields).

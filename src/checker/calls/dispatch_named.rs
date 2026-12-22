@@ -24,6 +24,7 @@ impl Checker {
         span: Span,
         ufcs_nav: UfcsNav,
     ) -> Ty {
+        let name = &*self.member_key(MemberKind::Method, &cls, name, span);
         // A class method, or — when `cls` is an interface (M-RT S2) — an interface method
         // from its flattened (own + `extends`) signature set. Interface-typed receivers
         // dispatch polymorphically at runtime through the concrete class, so only the static
@@ -41,52 +42,15 @@ impl Checker {
         if let Some(note) = dep_note {
             self.warn_deprecated_use(&note, name, span);
         }
-        let sigs = self
-            .classes
-            .get(&cls)
-            .and_then(|info| info.methods.get(name))
-            .map(|v| {
-                v.iter()
-                    .map(|s| {
-                        (
-                            s.params.clone(),
-                            s.ret.clone(),
-                            s.throws.clone(),
-                            s.defaults.clone(),
-                            s.param_names.clone(),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .or_else(|| {
-                if self.interfaces.contains_key(&cls) {
-                    // DEC-774 (a): a call through an interface-typed receiver discharges the
-                    // interface's own `throws` (conformance keeps every implementation within it).
-                    let throws = self
-                        .iface_method_sig(&cls, name)
-                        .map(|s| s.throws)
-                        .unwrap_or_default();
-                    self.iface_flat_methods(&cls)
-                        .into_iter()
-                        .find(|(m, _)| m == name)
-                        .map(|(_, sig)| {
-                            let arity = sig.0.len();
-                            // Interface-flattened sigs carry no param names → named args on an
-                            // interface-typed receiver reject cleanly (DEC-297, v1 follow-up).
-                            vec![(sig.0, sig.1, throws, vec![None; arity], Vec::new())]
-                        })
-                } else {
-                    None
-                }
-            });
         // Substitute the *class* type parameters with this instance's type arguments
         // (`Box<int>` ⇒ `{T → int}`), so a method returning/taking `T` is checked at the
         // concrete type (M-RT generics-all). empty for a non-generic class/interface, so this
         // is the identity in the common case. Any *method-level* `<U>` that survives is then
         // inferred from the call's arguments below.
         let theta = self.class_subst(&cls, &cargs);
+        let sigs = self.member_sigs(&cls, name, &theta);
         let ret = match sigs {
-            Some(sigs) => {
+            Some(applied) => {
                 // W0-3: a `static` method reached through an instance value (`a.m()` /
                 // `this.m()`) is rejected — static members are reachable only via the class
                 // name (`ClassName.m()`), mirroring the static-field-via-instance rule. PHP
@@ -122,35 +86,20 @@ impl Checker {
                         Some(format!("add a return-type selector — `<Type>receiver.{name}(…)` — naming which overload's return type you want")),
                     );
                 }
-                // Wave 1.1: a `private`/`protected` method called from outside its scope is
-                // rejected (interface methods have no `method_vis` entry ⇒ public ⇒ no-op).
-                let v = self
-                    .classes
-                    .get(&cls)
-                    .and_then(|i| i.method_vis.get(name).cloned());
-                self.enforce_member_vis(v, name, span, false);
                 // DEC-208 slice A: the method's ordered type-parameter names for turbofish
                 // seeding — a generic method is single-overload (overloaded generics are
                 // rejected at collection), so only a lone signature contributes names.
-                let (method_tps, method_bounds): (Vec<String>, Vec<(String, String)>) = self
+                let (method_tps, mut method_bounds): (Vec<String>, Vec<(String, String)>) = self
                     .classes
                     .get(&cls)
                     .and_then(|i| i.methods.get(name))
                     .filter(|v| v.len() == 1)
                     .map(|v| (v[0].type_params.clone(), v[0].type_param_bounds.clone()))
                     .unwrap_or_default();
-                let applied: Vec<MethodSig> = sigs
-                    .iter()
-                    .map(|(ps, r, th, ds, pn)| {
-                        (
-                            ps.iter().map(|p| apply_subst(p, &theta)).collect(),
-                            apply_subst(r, &theta),
-                            th.iter().map(|t| apply_subst(t, &theta)).collect(),
-                            ds.clone(),
-                            pn.clone(),
-                        )
-                    })
-                    .collect();
+                let heirs = self.heir_bounds(&cls, name);
+                self.enforce_bounds(&heirs, &theta, span);
+                self.record_heir_call(&heirs, &theta, span);
+                method_bounds.extend(heirs);
                 self.check_method_sigs(
                     name,
                     &applied,

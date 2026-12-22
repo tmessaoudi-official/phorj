@@ -370,26 +370,8 @@ impl Checker {
                     // Wave A: a PRIMITIVE type pattern (`int i`, `string s`) over a union member.
                     // Discriminated at runtime by `Value` variant (interpreter + VM `Op::IsInstance`)
                     // and transpiled to `is_int()`/`is_float()`/`is_string()`/`is_bool()`/`is_null()`.
-                    // Byte-identity guard: `string` is ambiguous in the PHP leg if the union also holds
-                    // a type that erases to a PHP `string` (decimal/bytes/html/attr), so reject it —
-                    // interp/VM distinguish them by `Value` variant but the transpiled PHP cannot.
                     if matches!(prim, Ty::String) {
-                        // The union may sit behind an `Optional` (`(string | decimal)?`, e.g. the
-                        // `T?` a `List.first`/`Map.get` returns) — `union_members_of` unwraps it so
-                        // the guard isn't bypassed on that path (byte-identity hole, G-1).
-                        if let Some(members) = union_members_of(scrut) {
-                            if members
-                                .iter()
-                                .any(|m| !matches!(m, Ty::String) && erases_to_php_string(m))
-                            {
-                                self.err_coded(
-                                    *span,
-                                    "type pattern `string` is ambiguous here — the union also holds a type that erases to a PHP string (decimal/bytes/html/attr), so the transpiled PHP can't distinguish them".to_string(),
-                                    "E-MATCH-ERASED-AMBIG",
-                                    Some("split the union or add a `_` arm — interp/VM could tell them apart, but the PHP leg cannot".into()),
-                                );
-                            }
-                        }
+                        self.refuse_unclear_string_test(scrut, "type pattern", *span);
                     }
                     if let Some(name) = binding {
                         self.declare(name, prim, *span);
@@ -468,10 +450,11 @@ impl Checker {
                 // field's declared type (so a nested struct / literal / rename binds at the right
                 // type — the operand-type then flows to the compiler's `CTy` via class_field_ctys).
                 for fp in fields {
+                    let key = self.member_key(MemberKind::Field, type_name, &fp.field, *span);
                     let fty = self
                         .classes
                         .get(type_name)
-                        .and_then(|ci| ci.fields.get(&fp.field).cloned());
+                        .and_then(|ci| ci.fields.get(&key).cloned());
                     match fty {
                         Some(t) => {
                             // Wave 1.1: a struct pattern reads the field (→ PHP `$obj->field`), so an
@@ -479,7 +462,7 @@ impl Checker {
                             let v = self
                                 .classes
                                 .get(type_name)
-                                .and_then(|ci| ci.field_vis.get(&fp.field).cloned());
+                                .and_then(|ci| ci.field_vis.get(&key).cloned());
                             self.enforce_member_vis(v, &fp.field, *span, true);
                             self.check_pattern(&fp.pat, &t);
                         }

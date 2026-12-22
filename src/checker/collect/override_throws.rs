@@ -5,7 +5,7 @@
 use super::*;
 
 impl Checker {
-    /// Whether each overload of `child` declares only exceptions the `parent` overloads it answers
+    /// Whether each overload of `child` declares only exceptions the `parent` overloads it answers best
     /// declare (an exception or one of its subtypes). Reports the first widening per child overload.
     pub(super) fn check_override_throws(
         &mut self,
@@ -20,7 +20,12 @@ impl Checker {
         for c in child {
             let answered: Vec<&FnSig> = parent
                 .iter()
-                .filter(|p| single || self.sig_answers(c, p))
+                .filter(|p| {
+                    single
+                        || self
+                            .best_answer(child, p)
+                            .is_some_and(|b| std::ptr::eq(b, c))
+                })
                 .collect();
             for p in answered {
                 let Some(e) = c

@@ -189,7 +189,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `(?(name)…)` (write `(?(<name>)…)`), a condition with more than two branches,\n\
              `{,}` (write `*`), and\n\
              `{,n}` or spaces inside `{n,m}` (a quantifier only from PCRE2 10.43, literal text before,\n\
-             so PHP's reading depends on its PCRE2 build). Rewrite these portably (an explicit class,\n\
+             so PHP's reading depends on its PCRE2 build), a quantifier on an anchor or on another\n\
+             quantifier (`^*`, `a**`), and a group repeated without a limit that can match nothing\n\
+             and holds a capture or prefers the empty match (`(a?)+`, `(?:a??)+`), whose last turn\n\
+             the engines read differently. Rewrite these portably (an explicit class,\n\
              `\\p{…}`, `(?<n>…)`/`\\k<n>`, `{0,n}` without spaces). Both constructors compile to\n\
              the same `preg_*` under PHP.\n"
         }

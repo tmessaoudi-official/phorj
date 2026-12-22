@@ -455,6 +455,11 @@ pub fn any_expr(program: &Program, pred: &dyn Fn(&Expr) -> bool) -> bool {
     })
 }
 
+/// [`any_expr`] over the members of one class or trait: the same total walk.
+pub fn any_expr_in_members(members: &[ClassMember], pred: &dyn Fn(&Expr) -> bool) -> bool {
+    members.iter().any(|m| member_has(m, pred))
+}
+
 /// [`any_expr`] over one statement list (a constructor body, say): the same total walk.
 pub fn any_expr_in_stmts(stmts: &[Stmt], pred: &dyn Fn(&Expr) -> bool) -> bool {
     in_stmts(stmts, pred)

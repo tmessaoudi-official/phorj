@@ -52,54 +52,52 @@ Every step of section 5 starts by turning the programs it names into failing tes
 | N | two parents each with a private `h()` | refused | each runs its own |
 | O | two parents each with `private mutable int x` | refused | two fields |
 
-## 3. Private members: rename after the check
+## 3. Private members: a private name of their own (as built)
 
-The checker decides which declaration each use means. A pass that runs after it gives a private member an internal name when,
-and only when, its name meets another declaration in one object. The three engines then see distinct names and need no change.
+Before the check, `split_private_names` gives a private member an internal name when, and only when, its name meets another
+declaration in one object. The checker's tables, the three engines and the PHP output then see two names for two members.
 
 - **When**: for each class, collect the declarers of a name over its own members, its traits, and every ancestor with its
   traits. Two or more declarers, at least one private: every private one is renamed. Method names compare without case,
   because PHP does. One chain is not the test: in B and O no chain holds both declarers.
 - **Name**: `<name>__phorj_of_<Holder>`, with `_` and `\` of the holder escaped so that two holders cannot give one name.
-  A member name that contains `__phorj` is refused, since nothing reserves it today.
-- **Traits are copied, not renamed.** When class `K` uses trait `V` and a private member of `K` that `V` declares, requires or
-  mentions is renamed, the pass copies `V` as `V__phorj_in_K`, points `K`'s `use` and clauses at the copy and renames there.
-  A name per trait would rename `V.h` for `M` too, and `M`'s own `h` would no longer replace it (program A).
-  A trait is not a type (`E-USE-AS-TYPE`), so nothing else can name the copy.
-- **Uses**: the checker records, where it checks visibility, the holder of each member read, written or called. The key is
-  the start of the span, the kind of node and the source name. Definitions are renamed by class and name, never by span.
-  Uses that are not a plain `a.b`: the fields of a struct pattern (one span for the whole pattern), `with { x = … }`,
-  `parent.h()`, compound assignment (checked twice), and the constructor parameters dependency injection writes, whose
-  spans are not unique. Two different records for one key stop the compiler.
-- **Promoted parameters**: parameter and field are renamed together, and a body that reads the old name starts with
-  `T x = x__phorj_of_Q;`. A named argument is ordered before this pass. Two parents that promote one private name: a
-  named argument for it is refused, positions work.
+  A member name that contains `__phorj` is refused (`E-RESERVED-NAME`).
+- **Traits are copied, not renamed.** When a private member of a trait is renamed for class `K`, `K` uses a copy of the
+  trait, `V__phorj_in_K`. A name per trait would rename `V.h` for `M` too, and `M`'s own `h` would no longer replace it
+  (program A). Two copies of one trait are one declaration for every clash rule, and the copy a class uses is what it runs.
+- **Uses** whose class the text shows (`this.x`, `Q.x`) are renamed at once. For the others the checker
+  asks `member_key` with the type it finds, records the answer by the start of the use and its name, and
+  `apply_member_uses` renames them when the program has checked.
+- **Which one a use means**: the nearest declaration at or above the static type that the class being checked may see. Its
+  own private one answers on a value of its own type, and on a subclass's unless the subclass shows one. With no visible
+  answer the type's own private one is named, and the visibility check refuses it.
+- **Promoted parameters**: parameter and field are renamed together, with the bare uses of the parameter in the body; a
+  named argument is still written with the source name.
 - **PHP**: a renamed field inside a decomposed trait `T<Class>` is `public`. A renamed method is left out of `I<Class>`.
-- **What a user sees**: one function gives back the source name and the holder. It serves traces, faults, the debugger,
-  `Debug.dump` (native and PHP) and `Reflection`. `Debug.dump` prints a renamed field as `Q.x`, sorted by name, then holder:
-  `R { x: 2, Q.x: 1 }` (DEC-854). `Reflection` prints source names, once each, as now. `==` still compares the field.
+- **What a user sees**: `source_name` and `source_text` give back what was written, for messages, faults, traces, the
+  debugger, `Debug.dump` (native and PHP) and `Reflection`. `Debug.dump` prints a renamed field as `Q.x`, sorted by name,
+  then holder: `R { x: 2, Q.x: 1 }` (DEC-854). `Reflection` prints source names, once each. `==` compares the field.
 
-Rejected: keying every table of the engines by class and name (about forty places, a trait body still needs the copy, PHP
+Rejected: renaming after the check only (the checker's own tables are keyed by name, so one of the two members was already
+lost there); keying every table of the engines by class and name (about forty places, a trait body still needs the copy, PHP
 still needs the rename); PHP's own rule, the running class first (it reads `Q`'s `x` where the checker gave `R`'s).
 
-## 4. Overloads: name the call, not the definition
+## 4. Overloads: name the call, not the definition (as built)
 
 Definitions keep their names, so clauses, `foreach`, `using`, reflection, traces and PHP callers see what they see today.
 
-- **The call** gets a key, made from the written parameter types of the member the checker chose: `m` becomes `m$<key>` in
-  the checked tree. `$` cannot be typed in a name. Only a call whose name is a set at or below the receiver's static type
-  is keyed; other programs do not change.
-- **The definition** lists the keys it answers: its own, and each inherited, interface or trait signature it is the best
-  match for. A class that declares `m` already has to answer every signature of its parents, so a class never mixes
-  answers from two levels.
-- **The engines** get one extra table entry per key, built from `class_method_origins`: `(class, m$key)` runs that body. The
-  call is then an ordinary call and the JIT can compile it.
-- **PHP** keeps the members (`m__ovl_…`) and the dispatcher, and adds one method per key in use,
-  `m__sel_<key>(<the types of the key>)`, which calls the member. A static, `parent.` or private call names the member directly.
-  A call through an interface goes through a helper that uses the selector when the object has one and `m` when a
-  hand-written PHP class implements the interface.
-- A key made from a type parameter carries the type that declares it. One definition with two answers for one key is an
-  error at check time.
+- **One selection** (`checker/calls/select.rs`) serves every call form: the most specific signature the argument types fit.
+  None is `E-OVERLOAD-NO-MATCH`, several without a most specific one `E-OVERLOAD-AMBIGUOUS`, both at check time.
+  Visibility, `throws` and the result are those of the chosen signature.
+- **The call** names it: `m#(<the declared parameter types>)`. `#` cannot stand in a name. Only a call whose name is a set
+  at or below the receiver's static type is keyed; other programs do not change. A call on an interface-typed value carries
+  `@` before the types.
+- **The definition** lists the keys it answers (`FunctionDecl.answers`), its own and each inherited, interface or trait
+  signature it is the best match for, so a call through a parent's type runs the subclass's method that takes the call.
+- **The engines** get one table entry per key. The call is then an ordinary call and the JIT can compile it.
+- **PHP** names the member itself (`m__ovl_…`) when every class answers the key with one declaration. When a subclass
+  answers it with its own, each class that answers it anew has `m__sel_<types>`, which runs its member, and the call names
+  that. An `@` call uses the selector when the object has one and `m` when a hand-written PHP class implements the interface.
 - A set over a method of a foreign PHP class (`declare class`) is refused.
 
 Rejected: renaming the definitions. The clauses name `m`, `using` looks for `close`, the dispatcher groups by name, and a set in

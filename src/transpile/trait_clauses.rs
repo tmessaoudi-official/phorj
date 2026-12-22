@@ -46,7 +46,7 @@ impl Transpiler {
         // A parent is `use`d as its trait `T<P>`, a trait under its own name.
         let src = |n: &str| -> String {
             if c.extends.iter().any(|p| p == n) {
-                mi_companion_ref("T", n)
+                self.mi_companion_ref("T", n)
             } else {
                 self.type_pos_ref(n)
             }
@@ -83,7 +83,12 @@ impl Transpiler {
                     _ => None,
                 })
                 .collect();
-            let winner = used.or_else(|| providing.iter().find(|p| !removed.contains(*p)).cloned());
+            // What the other legs run, or the one source `exclude` leaves.
+            let runs = origins.get(&(c.name.clone(), m.clone()));
+            let truth = entries.iter().find(|(_, o)| Some(o) == runs);
+            let winner = used
+                .or_else(|| truth.map(|(p, _)| p.clone()))
+                .or_else(|| providing.iter().find(|p| !removed.contains(*p)).cloned());
             if let Some(w) = winner {
                 let losers: Vec<String> = providing
                     .iter()

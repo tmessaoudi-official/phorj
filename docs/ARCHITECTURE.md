@@ -135,8 +135,8 @@ leg cannot emit types in source order (`class C extends B` before `B` stops PHP 
   package blocks fails when two packages depend on each other in both directions; item order never does.
 - The overload dispatcher's order uses `instanceof_table`, the table the backends use, with `stable_topo_order` over
   `dominates`: one table for every leg cannot drift.
-- Not covered: an override that narrows its return type to a class declared later, where the classes form a cycle
-  (queue row VARIANCE-FORWARD-CLASS, DEC-605).
+- Not covered: an override reached through a `rename`, or over two unrelated union returns (queue row
+  VARIANCE-THROUGH-RENAME-PHP).
 
 ### `Core.List` sorting: an own merge sort (SORTWITH-PANIC, 2026-12-06)
 
@@ -150,11 +150,24 @@ comparator total, so `Core.List` has its own sort.
   descending, short runs extended to 16 by insertion, an ordered pair of runs not merged. `sort`, `sortDescending`
   and `sortWith` go through it. It is linear on sorted and reversed input.
 - The comparator receives the earlier element first (`cmp(earlier, later) == Greater` swaps), which is `usort`'s
-  argument order. The call sequence equals `usort`'s only for some inputs (queue row SORT-ALGORITHM-PARITY, DEC-603).
-- Two comparators, on purpose. The sort comparator `natural_cmp` stays a total order (`-0.0` equals `0.0`, a NaN keeps
-  `total_cmp`'s place). The folds (`min`, `max`, `minBy`, `maxBy`) use `fold_cmp`, which is PHP's `<=>` (a NaN is
+  argument order. The PHP leg runs the same merge sort for `sortWith`, so the calls come in the same order (DEC-603).
+- Two comparators, on purpose. The sort comparator `natural_cmp` is a total order (`-0.0` equals `0.0`, a NaN of
+  either sign comes last). The folds (`min`, `max`, `minBy`, `maxBy`) use `fold_cmp`, which is PHP's `<=>` (a NaN is
   Greater both ways), because their PHP loop is fixed and `<=>` there is exact on every input.
-- Not covered: the `decimal` arm of the comparators (queue row LIST-DECIMAL-ORDER, DEC-604).
+- The checker admits ordered types only (DEC-826, `checker::order_bound`), so no comparator meets another kind.
+
+### What orders a decimal in PHP: `checker::order_witness` (DEC-826)
+
+PHP carries a decimal as a string, so inside `function larger<T: Ordered>(T a, T b)` nothing tells `"10"` the string
+from `10` the decimal.
+
+- The checker records how the values compare at each ordering site and at each call of a declaration with an
+  `Ordered` parameter (`Reified.order`). The transpiler alone runs a pass that writes the answer as an argument.
+- A program that orders a decimal somewhere gets one more parameter for each `Ordered` one (`$__phorj_ord_T`), and a
+  class keeps the answer in a private field its constructor sets, which `__phorj_own_fields` leaves out of `==` and
+  `Debug.dump`. Any other program gets none of that.
+- One site checked twice with two answers is a transpile error, never a guess. So is a class that inherits its
+  constructor and would need to store the answer.
 
 ### Synthesized multi-parent constructors share one scope (CTOR-PLAN-SHARED-SCOPE, 2026-12-07)
 

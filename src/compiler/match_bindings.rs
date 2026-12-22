@@ -21,18 +21,18 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    /// VM-STRUCT-BIND-LAZY (2026-12-09): load each binding registered since `from` whose path reads
-    /// a `mutable` instance field (`volatile`) into a slot of its own, pushed above the scrutinee, and
-    /// re-point the binding at that slot (empty path). An instance is a shared handle, so
-    /// re-extracting `k` from `Counter { n: k }` at each use saw a mutation made inside the arm or its
-    /// guard; the tree-walker and PHP bind it once. A path through enum payloads and immutable fields
-    /// only stays re-extracted: nothing on it can change. Returns how many slots were pushed (the arm
-    /// collapses them).
+    /// Load each binding registered since `from` whose path reads an instance field (`through_field`)
+    /// into a slot of its own, pushed above the scrutinee, and re-point the binding at that slot (empty
+    /// path). The arm binds the value once, when the pattern has matched and before the guard, as the
+    /// tree-walker and PHP do: re-extracting at each use saw a mutation made inside the arm
+    /// (VM-STRUCT-BIND-LAZY), and a binding the arm never used was never read (DEC-660). A path through
+    /// enum payloads only stays re-extracted: nothing on it can change or be unset. Returns how many
+    /// slots were pushed (the arm collapses them).
     pub(super) fn materialize_field_bindings(&mut self, from: usize, line: u32) -> usize {
         let mut pushed = 0;
         for i in from..self.match_bindings.len() {
             let b = &self.match_bindings[i];
-            if !b.volatile {
+            if !b.through_field {
                 continue;
             }
             let (m_slot, path) = (b.match_slot, b.path.clone());
@@ -97,7 +97,7 @@ impl Compiler<'_> {
         m_slot: usize,
         path: &[PathSeg],
         cur_ty: CTy,
-        volatile: bool,
+        through_field: bool,
         out: &mut Vec<MatchBinding>,
     ) -> Result<(), String> {
         match pat {
@@ -112,7 +112,7 @@ impl Compiler<'_> {
                     known => Some(known),
                 }
                 .unwrap_or(CTy::Other),
-                volatile,
+                through_field,
             }),
             Pattern::Variant {
                 name,
@@ -130,7 +130,7 @@ impl Compiler<'_> {
                     let mut sub = path.to_vec();
                     sub.push(PathSeg::Enum(i));
                     let ty = field_tags.get(i).cloned().unwrap_or(CTy::Other);
-                    self.collect_bindings(fp, m_slot, &sub, ty, volatile, out)?;
+                    self.collect_bindings(fp, m_slot, &sub, ty, through_field, out)?;
                 }
             }
             // S5.2 struct pattern: each field binds (or sub-binds) at `path + Field(field)`. The
@@ -149,19 +149,7 @@ impl Compiler<'_> {
                         .and_then(|m| m.get(&fp.field))
                         .cloned()
                         .unwrap_or(CTy::Other);
-                    // Lazy only for a field this class itself declares immutable; an inherited field
-                    // (not in the class's own table), an unknown class or a body with no table
-                    // (`None`) counts as mutable.
-                    let own = self
-                        .class_field_ctys
-                        .get(type_name)
-                        .is_some_and(|m| m.contains_key(&fp.field));
-                    let mutable = !own
-                        || self
-                            .class_mutable_fields
-                            .and_then(|m| m.get(type_name))
-                            .is_none_or(|f| f.contains(&fp.field));
-                    self.collect_bindings(&fp.pat, m_slot, &sub, ty, volatile || mutable, out)?;
+                    self.collect_bindings(&fp.pat, m_slot, &sub, ty, true, out)?;
                 }
             }
             // M-RT S4 type pattern: bind the matched value (the whole sub-value at `path`) as the
@@ -179,7 +167,7 @@ impl Compiler<'_> {
                 // operand and made `match x { int i => i * 2 }` compile-fail on the VM while the
                 // interpreter/PHP ran it (a shipped interp ≡ VM divergence — the CTy-operand trap).
                 ty: cty_of_type_name(type_name),
-                volatile,
+                through_field,
             }),
             _ => {} // wildcard / literals / `Type _` bind nothing
         }

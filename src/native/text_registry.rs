@@ -213,7 +213,14 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(text_translate),
             lift_from: &["strtr"],
-            php: |a| format!("strtr({}, {}, {})", parg(a, 0), parg(a, 1), parg(a, 2)),
+            php: |a| {
+                format!(
+                    "__phorj_whole_text(strtr({}, {}, {}), '{FAULT_TRANSLATE}')",
+                    parg(a, 0),
+                    parg(a, 1),
+                    parg(a, 2)
+                )
+            },
         },
         // `lines(string) -> List<string>` — split on `\n` (charter §2 subject-first; Tier-1).
         NativeFn {
@@ -233,9 +240,9 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             ret: Ty::List(Box::new(Ty::String)),
             pure: true,
             eval: NativeEval::Pure(text_split_once),
-            // PHP `explode(separator, string, 2)` — separator first; the limit-2 yields [head, tail].
+            // PHP `explode(separator, string, 2)`, with the native fault for an empty separator.
             lift_from: &[],
-            php: |a| format!("explode({}, {}, 2)", parg(a, 1), parg(a, 0)),
+            php: |a| format!("__phorj_split_once({}, {})", parg(a, 0), parg(a, 1)),
         },
         NativeFn {
             module: "Core.String",
@@ -358,46 +365,6 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
         },
         NativeFn {
             module: "Core.String",
-            name: "levenshtein",
-            params: vec![s(), s()],
-            ret: Ty::Int,
-            pure: true,
-            eval: NativeEval::Pure(text_levenshtein),
-            lift_from: &["levenshtein"],
-            php: |a| format!("levenshtein({}, {})", parg(a, 0), parg(a, 1)),
-        },
-        // DEC-243: PHP-parity `similar_text()` count; the by-reference `$percent` twin is the
-        // separate VALUE-returning `similarTextPercent` below (no by-ref params in Phorj).
-        NativeFn {
-            module: "Core.String",
-            name: "similarText",
-            params: vec![s(), s()],
-            ret: Ty::Int,
-            pure: true,
-            eval: NativeEval::Pure(text_similar),
-            lift_from: &["similar_text"],
-            php: |a| format!("similar_text({}, {})", parg(a, 0), parg(a, 1)),
-        },
-        NativeFn {
-            module: "Core.String",
-            name: "similarTextPercent",
-            params: vec![s(), s()],
-            ret: Ty::Float,
-            pure: true,
-            eval: NativeEval::Pure(text_similar_percent),
-            // PHP exposes the percent only via the by-ref third arg — an IIFE keeps this a pure
-            // Tier-1 expression (no gated helper needed; META-7 trade disclosed in the register).
-            lift_from: &[],
-            php: |a| {
-                format!(
-                    "(function($a, $b) {{ $p = 0.0; if ($a !== '' || $b !== '') {{ similar_text($a, $b, $p); }} return $p; }})({}, {})",
-                    parg(a, 0),
-                    parg(a, 1)
-                )
-            },
-        },
-        NativeFn {
-            module: "Core.String",
             name: "repeat",
             params: vec![s(), Ty::Int],
             ret: Ty::String,
@@ -450,7 +417,7 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| format!("__phorj_parse_float({}, {})", parg(a, 0), parg(a, 1)),
         },
-        // `padLeft`/`padRight(string, int, string) -> string` — PHP `str_pad` (byte-based, no mbstring).
+        // `padLeft`/`padRight(string, int, string) -> string` — `width` counts characters (DEC-775).
         NativeFn {
             module: "Core.String",
             name: "padLeft",
@@ -459,14 +426,7 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(text_pad_left),
             lift_from: &[],
-            php: |a| {
-                format!(
-                    "str_pad({}, {}, {}, STR_PAD_LEFT)",
-                    parg(a, 0),
-                    parg(a, 1),
-                    parg(a, 2)
-                )
-            },
+            php: |a| format!("__phorj_text_pad({}, true)", a.join(", ")),
         },
         NativeFn {
             module: "Core.String",
@@ -475,16 +435,8 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             ret: Ty::String,
             pure: true,
             eval: NativeEval::Pure(text_pad_right),
-            // STR_PAD_RIGHT is the default, but pass it explicitly for symmetry/legibility.
             lift_from: &[],
-            php: |a| {
-                format!(
-                    "str_pad({}, {}, {}, STR_PAD_RIGHT)",
-                    parg(a, 0),
-                    parg(a, 1),
-                    parg(a, 2)
-                )
-            },
+            php: |a| format!("__phorj_text_pad({}, false)", a.join(", ")),
         },
         // `indexOf(string, string) -> int?` — codepoint offset (DEC-677), `__phorj_text_index_of`.
         NativeFn {

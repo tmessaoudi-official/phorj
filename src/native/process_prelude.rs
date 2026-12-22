@@ -53,9 +53,9 @@ class ProcessOutcome {
 class Process {
   static function runWith(string program, List<string> args, ProcessOptions options): ProcessResult throws ProcessError {
     ProcessOutcome o = NativeProcess.runWith(program, args, options);
-    if (o.kind == 1) { throw new ProcessError(o.message); }
     if (o.kind == 2) { throw new ProcessTimeoutError(o.message, o.stdout, o.stderr); }
     if (o.kind == 3) { throw new ProcessOutputLimitError(o.message, o.stdout, o.stderr); }
+    if (o.kind != 0) { throw new ProcessError(o.message, o.stdout, o.stderr); }
     return new ProcessResult(o.stdout, o.stderr, o.exitCode);
   }
 }

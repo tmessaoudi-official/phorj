@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 mod concurrency;
 mod expr;
+mod internal_names;
 
 pub(crate) use concurrency::{concurrency_refusal, concurrency_use};
 
@@ -26,6 +27,7 @@ pub(crate) use concurrency::{concurrency_refusal, concurrency_use};
 pub fn enforce_injected_discipline(prog: &Program) -> Vec<Diagnostic> {
     let mut errs = Vec::new();
     Ctx::over(prog, Rule::InjectedImport).walk_items(prog, &mut errs);
+    internal_names::check_program(prog, &mut errs);
     errs
 }
 

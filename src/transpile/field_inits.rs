@@ -13,6 +13,8 @@ pub(super) struct Composition {
     /// Each class's initializer set (its traits' then its own) and each trait's own, for the
     /// `__construct` prelude a class or a trait constructor emits (`ast::field_inits`).
     pub(super) init_sets: HashMap<String, Vec<(String, Expr)>>,
+    /// Which constants are property defaults instead (DEC-834).
+    pub(super) plan: crate::ast::FieldInitPlan,
     /// The user traits: a trait never synthesizes an init-only `__construct` (its user carries them).
     pub(super) trait_names: HashSet<String>,
     /// Every class with no constructor of its own that takes a trait constructor: it never
@@ -33,10 +35,11 @@ impl Transpiler {
     /// Precompute the initializer sets and the trait-constructor route before any class is emitted
     /// (the member emitter has no `program`).
     pub(super) fn seed_init_sets(&mut self, program: &Program) {
+        let plan = crate::ast::FieldInitPlan::new(program);
         for it in &program.items {
             match it {
                 Item::Class(c) => {
-                    let set = crate::ast::own_field_initializers_with_traits(program, c);
+                    let set = crate::ast::computed_initializers(program, &plan, c);
                     let has_ctor = c
                         .members
                         .iter()
@@ -50,13 +53,15 @@ impl Transpiler {
                 }
                 Item::Trait(t) => {
                     self.composition.trait_names.insert(t.name.clone());
-                    self.composition
-                        .init_sets
-                        .insert(t.name.clone(), crate::ast::own_initializers(&t.members));
+                    self.composition.init_sets.insert(
+                        t.name.clone(),
+                        crate::ast::computed_trait_initializers(&plan, t),
+                    );
                 }
                 _ => {}
             }
         }
+        self.composition.plan = plan;
         self.seed_init_chain(program); // DEC-575/585/586 (`init_chain.rs`)
     }
 
@@ -66,7 +71,22 @@ impl Transpiler {
             .init_sets
             .get(&c.name)
             .cloned()
-            .unwrap_or_else(|| crate::ast::own_field_initializers(c))
+            .unwrap_or_default()
+    }
+
+    /// ` = <constant>` of a property whose initializer applies before any constructor, else nothing.
+    pub(super) fn field_default(
+        &mut self,
+        owner: &str,
+        name: &str,
+        init: &Option<Expr>,
+    ) -> Result<String, String> {
+        match init {
+            Some(e) if self.composition.plan.is_early(owner, name, e) => {
+                Ok(format!(" = {}", self.emit_expr(e)?))
+            }
+            _ => Ok(String::new()),
+        }
     }
 }
 

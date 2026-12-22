@@ -2,23 +2,9 @@
 
 use super::*;
 
-/// A resolved method-overload signature for call checking (Batch C): `(params, ret, throws)`, with
-/// the class type-argument substitution already applied. The `throws` set is discharged at the call
-/// site exactly like a free-function call.
-// (params, ret, throws, defaults, param_names) — `param_names` (DEC-297) resolves named method args.
-pub(in crate::checker) type MethodSig = (
-    Vec<Ty>,
-    Ty,
-    Vec<Ty>,
-    Vec<Option<crate::ast::Expr>>,
-    Vec<String>,
-);
-
 impl Checker {
-    /// Resolve a multi-overload free-function call (M-RT). Evaluates the argument types, selects the
-    /// statically-matching overloads (arity + assignability), reports `E-OVERLOAD-NO-MATCH` when none
-    /// match, discharges the union of the matching overloads' checked exceptions, and returns the
-    /// shared return type (all overloads share it by `E-OVERLOAD-RETURN`).
+    /// Resolve a multi-overload free-function call (M-RT): the arguments' types choose one overload
+    /// ([`Self::pick_member`]), whose checked exceptions are discharged here.
     pub(in crate::checker) fn check_overload_call(
         &mut self,
         name: &str,
@@ -28,47 +14,27 @@ impl Checker {
         skip_throws: bool,
     ) -> Ty {
         let arg_tys: Vec<Ty> = args.iter().map(|a| self.check_expr(a)).collect();
-        let matches: Vec<&FnSig> = sigs
-            .iter()
-            .filter(|s| {
-                s.params.len() == arg_tys.len()
-                    && s.params
-                        .iter()
-                        .zip(&arg_tys)
-                        .all(|(p, a)| self.ty_assignable(a, p))
-            })
-            .collect();
-        if matches.is_empty() {
-            let got = arg_tys
-                .iter()
-                .map(|t| t.to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            return self.err_coded(
-                span,
+        let sets: Vec<&[Ty]> = sigs.iter().map(|s| s.params.as_slice()).collect();
+        let none = |got: &str| {
+            (
                 format!("no overload of `{name}` accepts arguments `({got})`"),
-                "E-OVERLOAD-NO-MATCH",
-                Some("the argument types must match one overload's parameter types".into()),
-            );
+                "the argument types must match one overload's parameter types",
+            )
+        };
+        let Some(i) = self.pick_at_call(name, &sets, &arg_tys, none, span) else {
+            return Ty::Error;
+        };
+        for e in &sigs[i].throws {
+            self.route_call_throw(skip_throws, name, e, span);
         }
-        {
-            let mut discharged: Vec<Ty> = Vec::new();
-            for m in &matches {
-                for e in &m.throws {
-                    if !discharged.contains(e) {
-                        discharged.push(e.clone());
-                        self.route_call_throw(skip_throws, name, e, span);
-                    }
-                }
-            }
-        }
-        matches[0].ret.clone()
+        self.choose_function(name, &sigs[i], span);
+        sigs[i].ret.clone()
     }
 
     /// Resolve a *method* call against its overload set `applied` (class type-parameters already
     /// substituted in each `(params, ret)`). One overload → the pre-overloading path, including a
-    /// method-level generic (`check_generic_call`). Multiple → a static match by arity +
-    /// assignability, returning the shared return type (`E-OVERLOAD-RETURN`); none → `E-OVERLOAD-NO-MATCH`.
+    /// method-level generic (`check_generic_call`). Multiple → the arguments' types choose one
+    /// ([`Self::pick_member`]).
     #[allow(clippy::too_many_arguments)]
     pub(in crate::checker) fn check_method_sigs(
         &mut self,
@@ -86,8 +52,17 @@ impl Checker {
         // suppression flag is honored for symmetry, though method-`?` propagation is still the
         // documented `free_call_throws` deferral (a method throw must be caught in a `try`).
         let skip_throws = std::mem::take(&mut self.skip_throws_discharge);
-        if applied.len() == 1 {
-            let (params, ret, throws, defaults, param_names) = &applied[0];
+        if let [sig] = applied {
+            self.enforce_member_vis(sig.vis.clone(), name, span, false);
+            self.choose_method(name, sig, 1, span);
+            let MethodSig {
+                params,
+                ret,
+                throws,
+                defaults,
+                param_names,
+                ..
+            } = sig;
             for e in throws.clone() {
                 self.route_call_throw(skip_throws, name, &e, span);
             }
@@ -236,49 +211,23 @@ impl Checker {
             );
         }
         let arg_tys: Vec<Ty> = args.iter().map(|a| self.check_expr(a)).collect();
-        // Discharge the union of every statically-matching overload's throws — runtime dispatch may
-        // pick any of them (mirrors `check_overload_call`).
-        {
-            let mut discharged: Vec<Ty> = Vec::new();
-            for (params, _, throws, _, _) in applied {
-                let matches = params.len() == arg_tys.len()
-                    && params
-                        .iter()
-                        .zip(&arg_tys)
-                        .all(|(p, a)| self.ty_assignable(a, p));
-                if matches {
-                    for e in throws {
-                        if !discharged.contains(e) {
-                            discharged.push(e.clone());
-                            self.route_call_throw(skip_throws, name, e, span);
-                        }
-                    }
-                }
-            }
+        let sets: Vec<&[Ty]> = applied.iter().map(|s| s.params.as_slice()).collect();
+        let none = |got: &str| {
+            (
+                format!("no overload of method `{name}` accepts arguments `({got})`"),
+                "the argument types must match one overload's parameter types",
+            )
+        };
+        let Some(i) = self.pick_at_call(name, &sets, &arg_tys, none, span) else {
+            return Ty::Error;
+        };
+        let sig = &applied[i];
+        self.enforce_member_vis(sig.vis.clone(), name, span, false);
+        for e in &sig.throws {
+            self.route_call_throw(skip_throws, name, e, span);
         }
-        let matched = applied.iter().find(|(params, _, _, _, _)| {
-            params.len() == arg_tys.len()
-                && params
-                    .iter()
-                    .zip(&arg_tys)
-                    .all(|(p, a)| self.ty_assignable(a, p))
-        });
-        match matched {
-            Some((_, ret, _, _, _)) => ret.clone(),
-            None => {
-                let got = arg_tys
-                    .iter()
-                    .map(|t| t.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                self.err_coded(
-                    span,
-                    format!("no overload of method `{name}` accepts arguments `({got})`"),
-                    "E-OVERLOAD-NO-MATCH",
-                    Some("the argument types must match one overload's parameter types".into()),
-                )
-            }
-        }
+        self.choose_method(name, sig, applied.len(), span);
+        sig.ret.clone()
     }
 
     /// Discharge one checked exception `e` a called function `name` may throw at a *bare* (non-`?`)
@@ -379,6 +328,7 @@ impl Checker {
             return Ty::Error;
         }
         self.enforce_bounds(bounds, &theta, span);
+        self.record_order_call(bounds, &theta, span);
         apply_subst(ret, &theta)
     }
 
@@ -398,6 +348,9 @@ impl Checker {
                 .zip(inst_args.iter().cloned())
                 .collect();
             self.enforce_bounds(&bounds, &bound, span);
+            if self.classes.contains_key(ty) {
+                self.record_order_call(&bounds, &bound, span); // an enum has no code to order with
+            }
         }
     }
 
@@ -412,7 +365,11 @@ impl Checker {
         span: Span,
     ) {
         for (p, iface) in bounds {
+            let iface = heir_bounds::written(iface);
             if let Some(concrete) = theta.get(p) {
+                if self.enforce_known_bound(p, iface, concrete, span) {
+                    continue;
+                }
                 if !self.satisfies_bound(concrete, iface) {
                     let verb = if self.traits.contains(iface) {
                         "use the trait"

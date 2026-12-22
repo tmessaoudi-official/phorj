@@ -1,5 +1,6 @@
 //! Call checking — native calls, argument checking, default-parameter fill.
 
+use super::named_order::native_default_expr;
 use super::*;
 
 /// DEC-297: does this argument list contain any named argument (`name: value`)?
@@ -36,6 +37,16 @@ impl Checker {
                     ..
                 } => {
                     seen_named = true;
+                    // Two parents may each promote a private parameter of one name.
+                    if param_names.iter().filter(|p| *p == name).count() > 1 {
+                        self.err_coded(
+                            *asp,
+                            format!("`{label}` has two parameters named `{name}`"),
+                            "E-NAMED-ARG-UNKNOWN",
+                            Some("give them by position".into()),
+                        );
+                        return None;
+                    }
                     match param_names.iter().position(|p| p == name) {
                         None => {
                             self.err_coded(
@@ -187,7 +198,8 @@ impl Checker {
         if n.params.iter().any(ty_has_param) || ty_has_param(&n.ret) {
             // Natives carry no ordered type-parameter list and take no turbofish (rejected upstream),
             // so type-params + turbofish are empty here — pure argument-driven inference (M-RT S7b).
-            self.check_generic_call(&label, &[], &n.params, &n.ret, &[], &[], args, span)
+            let bounds = Self::native_bounds(n);
+            self.check_generic_call(&label, &[], &n.params, &n.ret, &bounds, &[], args, span)
         } else {
             // M4: a native may declare defaults for trailing params (e.g. `parseFloat(string, bool
             // permissive = false)`). Build the parallel `Option<Expr>` list from `native_defaults` —
@@ -469,24 +481,5 @@ impl Checker {
                 );
             }
         }
-    }
-}
-
-/// Convert a native parameter's [`NativeDefault`] literal to the equivalent `Expr` literal, used when
-/// filling an omitted trailing native argument (M4 default parameters). The span is the call site's
-/// (the synthesized literal needs *a* span; it is never re-matched by the call-rewrite pass since its
-/// offset differs from the call key only conceptually — it carries no nested sugar regardless).
-pub(in crate::checker) fn native_default_expr(
-    d: crate::native::NativeDefault,
-    span: Span,
-) -> crate::ast::Expr {
-    use crate::ast::{Expr, StrPart};
-    use crate::native::NativeDefault as D;
-    match d {
-        D::Bool(b) => Expr::Bool(b, span),
-        D::Int(n) => Expr::Int(n, span),
-        D::Float(f) => Expr::Float(f, span),
-        D::Str(s) => Expr::Str(vec![StrPart::Literal(s.to_string())], span),
-        D::Null => Expr::Null(span),
     }
 }

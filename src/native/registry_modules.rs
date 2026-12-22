@@ -14,6 +14,7 @@ use super::NativeFn;
 pub(super) fn extend_module_natives(registry: &mut Vec<NativeFn>) {
     registry.extend(super::math::math_natives());
     registry.extend(super::text_registry::text_natives());
+    registry.extend(super::text_distance::distance_natives());
     // `Core.String.foldAccents` (DEC-468) — see `registry_modules/fold.rs` for why it is not in
     // `text_registry.rs` with its siblings.
     registry.extend(fold::fold_natives());

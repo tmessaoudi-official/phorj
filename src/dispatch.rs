@@ -187,9 +187,10 @@ fn php_family(k: &ParamKind) -> Option<u8> {
         ParamKind::Float => Some(1),
         ParamKind::Bool => Some(2),
         ParamKind::Str | ParamKind::Bytes | ParamKind::Decimal => Some(3),
-        ParamKind::List | ParamKind::Map | ParamKind::Set => Some(4),
+        ParamKind::List | ParamKind::Map => Some(4),
         ParamKind::Fn => Some(5),
         ParamKind::Null => Some(6),
+        ParamKind::Set => Some(7),
         ParamKind::Named(_) | ParamKind::OneOf(_) | ParamKind::Any => None,
     }
 }

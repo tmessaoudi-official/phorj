@@ -18,7 +18,9 @@ mod named_order;
 mod overloads;
 mod parent;
 mod regex;
+pub(in crate::checker) mod select;
 mod subst;
+mod trait_static;
 mod tuple_field;
 mod ufcs;
 mod unify;
@@ -26,6 +28,6 @@ mod uninferred;
 mod variants;
 mod visibility;
 
-pub(super) use self::overloads::MethodSig;
+pub(in crate::checker) use self::select::{Answers, MethodSig, UsedKeys};
 use self::ufcs::UfcsNav;
 pub(in crate::checker) use self::uninferred::{fill_wildcards, holds_wildcard_arg};

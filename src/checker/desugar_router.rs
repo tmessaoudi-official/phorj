@@ -143,12 +143,8 @@ fn collect_routes(program: &Program) -> Vec<Route> {
                     }
                 }
             }
-            // CD-31: named rather than `_ => {}`, because one of these is an OPEN QUESTION rather
-            // than an obvious no-op. A `#[Route]` static declared in a TRAIT flattens into the using
-            // class, so arguably it should register — it does not today, and this arm preserves that
-            // rather than changing routing behaviour on my own judgement (Invariant 15: a
-            // user-visible behaviour change is the developer's call). Enums, interfaces, tests and
-            // the two leaves genuinely declare no routable handler.
+            // A `#[Route]` in a trait is refused (`E-ROUTE-IN-TRAIT`, DEC-846); the others declare no
+            // routable handler.
             Item::Trait(..)
             | Item::Enum(..)
             | Item::Interface(..)

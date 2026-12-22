@@ -116,6 +116,35 @@ impl Checker {
         );
     }
 
+    /// DEC-818: a trait's private or protected method belongs to each class that uses the trait. The
+    /// trait's own code runs in one of them, so it may not call the one of a peer it knows only by the
+    /// bound (`o.m()` with `X: T`); on `this` it may.
+    pub(in crate::checker) fn refuse_hidden_peer(
+        &mut self,
+        param: &str,
+        bound: &str,
+        name: &str,
+        span: Span,
+    ) {
+        if !self.traits.contains(bound) || self.cur_class.as_deref() != Some(bound) {
+            return; // elsewhere `enforce_member_vis` refuses it
+        }
+        let vis = self.classes.get(bound).and_then(|c| c.method_vis.get(name));
+        let word = match vis.map(|(v, _)| *v) {
+            Some(MemberVis::Private) => "private",
+            Some(MemberVis::Protected) => "protected",
+            Some(MemberVis::Public | MemberVis::Internal) | None => return,
+        };
+        self.err_coded(
+            span,
+            format!("`{name}` is a {word} method of the class `{param}` stands for, which need not be this one"),
+            "E-METHOD-VISIBILITY",
+            Some(format!(
+                "a {word} method of a trait belongs to each class that uses the trait: call it on `this`, or make it public"
+            )),
+        );
+    }
+
     /// Enforce a constructor's visibility at a `new C(...)` site (Soundness Batch A — the 7th
     /// member-visibility access site). A `private` ctor is constructible only inside its declaring
     /// class (`cur_class == owner`); a `protected` ctor inside the declaring class or a subclass. The

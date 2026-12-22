@@ -23,17 +23,25 @@ pub fn emit_with_source(
     reified: &crate::checker::Reified,
 ) -> Result<String, String> {
     collisions::check_variant_collisions(program)?;
+    let program = crate::checker::thread_order_witnesses(program, &reified.order, &reified.heirs)?;
+    let program = crate::checker::thread_key_witnesses(program, &reified.keys, &reified.heirs)?;
+    let program = &*crate::checker::thread_dump_shapes(program, &reified.dumps);
     let mut t = Transpiler::new();
     t.src = src.map(str::to_string);
+    t.gates.uses_dec_cmp = reified.order.orders_a_decimal();
     t.reified_kinds = kinds_reified::reified_kinds(reified);
+    t.held_empties = empty_value::held_empties(reified);
     t.class_implements = crate::ast::instanceof_table(program);
     t.class_tables = crate::native::ClassTables::from_program(program);
     t.consts = crate::ast::class_consts(program).into_keys().collect();
     t.composition.static_owners = crate::ast::static_field_owners(program);
     t.seed_init_sets(program);
     t.decomposed = decomposed_classes(program);
+    t.type_leaves = names::type_leaves(program);
     t.seed_hook_traits(program);
+    t.seed_wide_params(program);
     t.collect(program);
+    t.collect_keyed_calls(program);
     t.emit_program(program)?;
     Ok(t.out)
 }

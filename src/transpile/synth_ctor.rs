@@ -2,6 +2,7 @@
 //! (`ast::ctor_plan`): a decomposed concrete class and a multi-parent subclass, whose fields live in
 //! `use`d traits as plain properties, so promotion cannot be used.
 
+use super::ctor_emit::witness_kept;
 use super::*;
 
 /// The private PHP method holding entry `k`'s body of `class`'s constructor plan (a qualified class
@@ -63,6 +64,11 @@ impl Transpiler {
             params.join(", ")
         ));
         self.indent += 1;
+        for (k, (_, body)) in plan.iter().enumerate() {
+            for w in body.iter().filter_map(witness_kept) {
+                self.line(&format!("$this->{w} = ${};", outer(k, w)));
+            }
+        }
         for (k, (ps, _)) in plan.iter().enumerate() {
             for p in ps.iter().filter(|p| is_promoted(&p.modifiers)) {
                 self.line(&format!("$this->{} = ${};", p.name, outer(k, &p.name)));
@@ -104,7 +110,7 @@ impl Transpiler {
                 self.declare(&p.name);
                 self.declare_kind(&p.name, kind_of_type(&p.ty)); // UNTYPED-CHECKED-OPERAND
             }
-            for s in body.iter() {
+            for s in body.iter().filter(|s| witness_kept(s).is_none()) {
                 self.emit_stmt(s)?;
             }
             self.pop_scope();
@@ -140,6 +146,11 @@ impl Transpiler {
         }
         // The native order (plan row 4c item 4): every promoted param, then the initializer set
         // (`ast::field_initializers`), then the body.
+        for (_, body) in plan {
+            for w in body.iter().filter_map(witness_kept) {
+                self.line(&format!("$this->{w} = ${w};"));
+            }
+        }
         for (ps, _) in plan {
             for p in ps {
                 if is_promoted(&p.modifiers) {
@@ -149,7 +160,7 @@ impl Transpiler {
         }
         self.emit_inits_call(&c.name); // the chain, through `__phorj_inits` (DEC-575)
         for (_, body) in plan {
-            for s in body {
+            for s in body.iter().filter(|s| witness_kept(s).is_none()) {
                 self.emit_stmt(s)?;
             }
         }

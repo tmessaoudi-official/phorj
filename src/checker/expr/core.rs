@@ -35,6 +35,9 @@ impl Checker {
         ) {
             self.record_operand(Self::expr_span(expr).start, &ty);
         }
+        if matches!(expr, crate::ast::Expr::Call { .. }) {
+            self.record_held_empty(Self::expr_span(expr).start, &ty);
+        }
         // SET-ELEMENT-KIND (DEC-606): a call can infer a `Set<decimal>` no one wrote, and a field read
         // of a generic instance can (`W<decimal>`'s `Set<T>` field). A pipe is already a `Call` here
         // (`rewrite_pipe` runs first); every other form takes its type from one of these, or from a
@@ -111,12 +114,16 @@ impl Checker {
                             );
                         }
                         let sig = &sigs[0];
+                        let bounds = sig.type_param_bounds.clone();
                         let param_tys = sig.params.clone();
                         let ret_ty = sig.ret.clone();
                         // DEC-222: a named `throws E` function used as a first-class value carries its
                         // throws obligation into the function type, so calling the value discharges E
                         // exactly like calling the function directly.
                         let throws = sig.throws.clone();
+                        if self.refuse_bounded_fn_value(name, &bounds, *span) {
+                            return Ty::Error;
+                        }
                         return Ty::Function(param_tys, Box::new(ret_ty), throws);
                     }
                     // In a static method there is no instance, so a function of the same name won

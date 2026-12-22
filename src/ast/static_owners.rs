@@ -1,8 +1,8 @@
 //! Static fields, single-sourced for the compiler, the interpreter and the transpiler (plan row 4c,
 //! KNOWN_ISSUES STATIC-COMPOSITION-PARITY): which class's slot `C.field` names (item 2), and which
 //! non-literal initializers run before `main`, in what order (item 1). One answer each, so the three
-//! backends agree on where an inherited static lives and when a side effect happens (KNOWN_ISSUES
-//! STATIC-REDECL-TYPE records the type-changing redeclarations still outside this).
+//! backends agree on where an inherited static lives and when a side effect happens (a redeclaration
+//! that changes the type is refused, `E-FIELD-OVERRIDE`).
 
 use super::{ClassMember, Expr, Item, Modifier, Program};
 use std::collections::{BTreeMap, BTreeSet, HashMap};

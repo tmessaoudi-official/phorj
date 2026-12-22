@@ -927,7 +927,8 @@ pub(super) fn unboxed_analyze(
         let mut ip = l;
         loop {
             depth_at[ip] = Some(kinds.len());
-            let resolved = resolve_runtime_class_op(program, &kinds, code, &is_leader, ip)?;
+            let resolved =
+                resolve_runtime_class_op(program, func_idx, &kinds, code, &is_leader, ip)?;
             match resolved.as_ref().map_or(&code[ip], |r| &r.op) {
                 Op::Const(idx) => {
                     // Kind follows the const's type — MUST mirror build_body: Float for a float const,

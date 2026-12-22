@@ -10,7 +10,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              A `Set<T>` holds only `int`, `bool`, or `string` (the hashable subset, as for a map key,\n\
              `E-MAP-KEY`), whether the type is written (`Set<decimal>`) or inferred from a call\n\
              (`Set.of([1.5d])`, a generic function returning `Set<T>` at `float`). Key the set by an id\n\
-             (`Set<string>`), or keep the values in a `List<T>`.\n"
+             (`Set<string>`), or keep the values in a `List<T>`.\n\n\
+             In generic code, `Set.of` and `Set.add` over a type parameter need the bound `Key`:\n\
+             `import Core.Bound.Key;` and `function n<T: Key>(List<T> xs): int { return Set.size(Set.of(xs)); }`.\n\
+             A caller may then pass `int`, `bool` or `string` and nothing else.\n"
         }
         "E-JSON-DECODE-NO-TYPE" => {
             "E-JSON-DECODE-NO-TYPE — `Json.decode` was not told what to read.\n\n\
@@ -230,7 +233,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
                declare: the caller only knows that declaration, so the error would escape unhandled;\n\
              - when the parent overloads the name, the override answers every one of its overloads,\n\
                because a class that declares the name replaces the whole inherited overload set;\n\
-             - a generic parameter keeps its shape (`m<U>(List<U>)` does not override `m<T>(T)`);\n\
+             - a generic parameter keeps its shape (`m<U>(List<U>)` does not override `m<T>(T)`)\n\
+               and asks no bound the overridden method does not ask;\n\
              - the same holds for a method a class takes from one parent with `use A.m;` while the\n\
                other parent declares `m` too, and for a trait's methods (an `abstract function`, a\n\
                concrete one the class replaces, or one a `use`/`exclude`/`rename` clause hands to\n\

@@ -50,6 +50,36 @@ fn a_generic_method_bound_is_enforced_on_every_call_route() {
     }
 }
 
+/// `parent.m(…)` binds the parent method's own type parameter, and holds it to its bound.
+#[test]
+fn a_parent_call_binds_and_bounds_a_generic_method() {
+    let decls = "open class P { open function f<T: Named>(T a): string { return a.name(); } \
+                   open function id<T>(T a): T { return a; } } ";
+    for (method, code) in [
+        ("function g(): string { return parent.f(new Cat()); }", None),
+        ("function g(): int { return parent.id(3) + 1; }", None),
+        (
+            "function g<U: Named>(U a): U { string s = parent.f(a); return parent.id(a); }",
+            None,
+        ),
+        (
+            "function g(): string { return parent.f(new Dog()); }",
+            Some("E-BOUND-NOT-SATISFIED"),
+        ),
+        (
+            "function g<T>(T a): string { return parent.f(a); }",
+            Some("E-BOUND-NOT-SATISFIED"),
+        ),
+    ] {
+        let errs = errors_of(&format!(
+            "{PRELUDE} {decls} class Q extends P {{ {method} }}"
+        ));
+        let got: Vec<_> = errs.iter().map(|d| d.code).collect();
+        let want: Vec<_> = code.iter().map(|c| Some(*c)).collect();
+        assert_eq!(got, want, "{method}: {errs:?}");
+    }
+}
+
 #[test]
 fn a_conforming_argument_to_a_bounded_generic_method_is_clean_on_every_route() {
     for (route, body) in ROUTES {

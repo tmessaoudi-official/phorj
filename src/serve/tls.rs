@@ -27,6 +27,7 @@
 //! **Not here, deliberately** (spec §1, deferred to a later slice + KNOWN_ISSUES): HTTP→HTTPS
 //! redirect, HSTS, certificate hot-reload, and mTLS. `cert`/`key` paths resolve against the process
 //! working directory, not a site-mode app root.
+use super::deadline::Socket;
 #[cfg(feature = "http-server-tls")]
 use super::pem::pem_blocks;
 use super::ServeCfg;
@@ -244,9 +245,9 @@ fn read(path: &std::path::Path, what: &str) -> Result<String, String> {
 /// so there is exactly one place where a plain socket can be produced, and it is the place that has
 /// already been told whether TLS was requested.
 pub(super) enum Conn {
-    Plain(std::net::TcpStream),
+    Plain(Socket),
     #[cfg(feature = "http-server-tls")]
-    Tls(Box<rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>>),
+    Tls(Box<rustls::StreamOwned<rustls::ServerConnection, Socket>>),
 }
 
 impl Conn {
@@ -263,6 +264,7 @@ impl Conn {
         stream: std::net::TcpStream,
         tls: Option<&TlsServer>,
     ) -> std::io::Result<Self> {
+        let stream = Socket::new(stream);
         match tls {
             None => Ok(Self::Plain(stream)),
             #[cfg(feature = "http-server-tls")]
@@ -277,6 +279,22 @@ impl Conn {
             // promise in a comment.
             #[cfg(not(feature = "http-server-tls"))]
             Some(never) => match *never {},
+        }
+    }
+
+    pub(super) fn socket(&self) -> &Socket {
+        match self {
+            Self::Plain(s) => s,
+            #[cfg(feature = "http-server-tls")]
+            Self::Tls(s) => &s.sock,
+        }
+    }
+
+    pub(super) fn socket_mut(&mut self) -> &mut Socket {
+        match self {
+            Self::Plain(s) => s,
+            #[cfg(feature = "http-server-tls")]
+            Self::Tls(s) => &mut s.sock,
         }
     }
 }

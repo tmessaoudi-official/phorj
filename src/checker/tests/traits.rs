@@ -107,3 +107,18 @@ fn s8_trait_ctor_skips_parent_warns() {
         "got {warns:?}"
     );
 }
+
+/// No page would answer a route in a trait: nothing says which using class it belongs to (DEC-846).
+#[test]
+fn a_route_in_a_trait_is_refused() {
+    let refused = |kind: &str| {
+        let decl = "#[Route(\"GET\", \"/x\")] static function h(int r) -> int { return r; }";
+        errors_of(&format!(
+            "{kind} P {{ {decl} }} function main() -> void {{}}"
+        ))
+        .iter()
+        .any(|e| e.code == Some("E-ROUTE-IN-TRAIT"))
+    };
+    assert!(refused("trait"));
+    assert!(!refused("class"));
+}

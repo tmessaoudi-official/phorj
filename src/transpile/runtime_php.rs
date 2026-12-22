@@ -88,6 +88,8 @@ impl Transpiler {
             // and enum variants ⇒ "object"). Only tier-1 functions, so it is correct under `php -n`.
             self.line("function __phorj_kind($v) {");
             self.indent += 1;
+            self.set_line("if ($v instanceof __PhorjSet) { return \"array\"; }");
+            self.line("if ($v instanceof __PhorjEmpty) { return \"null\"; }");
             self.line("if (is_callable($v)) { return \"callable\"; }");
             self.line("if (is_object($v)) { return \"object\"; }");
             self.line("if (is_array($v)) { return \"array\"; }");
@@ -255,6 +257,7 @@ impl Transpiler {
         self.emit_tz_helpers();
         self.emit_wordwrap_helper();
         self.emit_text_helpers();
+        self.emit_empty_helper();
         self.emit_proc_run_helper();
         self.emit_proc_which_helper();
         self.emit_path_normalize_helper();
@@ -437,19 +440,19 @@ impl Transpiler {
             self.line("}");
         }
         if self.gates.uses_round {
-            // `Convert.round($f) -> int`: round half-away-from-zero (PHP `round()` default ≡ Rust
+            // `Conversion.round($f) -> int` and `Math.round`: round half-away-from-zero (PHP `round()` default ≡ Rust
             // `f.round()`), then range-check the ROUNDED value; FAULT on NaN/±∞/out-of-i64-range.
             // Mirrors the Rust `convert_round`.
-            self.line("function __phorj_round($f) {");
+            self.line("function __phorj_round($f, $who = 'Conversion.round') {");
             self.indent += 1;
             self.line(
-                "if (!is_finite($f)) { throw new \\Error(\"Conversion.round: float is out of int range\"); }",
+                "if (!is_finite($f)) { throw new \\Error(\"$who: float is out of int range\"); }",
             );
             self.line("$r = round($f);");
             self.line(
                 "if ($r >= -9.2233720368547758E18 && $r < 9.2233720368547758E18) { return (int)$r; }",
             );
-            self.line("throw new \\Error(\"Conversion.round: float is out of int range\");");
+            self.line("throw new \\Error(\"$who: float is out of int range\");");
             self.indent -= 1;
             self.line("}");
         }
@@ -558,6 +561,7 @@ impl Transpiler {
             self.line("}");
         }
         self.emit_index_set_helpers(); // `place_set.rs`
+        self.emit_error_with_helper(); // `error_class.rs`
         self.emit_checked_int_helpers(); // `runtime_php_checked.rs` (DEC-255, DEC-560, R9-AE-1)
         if self.gates.uses_verify_password {
             // DEC-561: phorj admits only argon2, so a bcrypt hash (`$2a$`/`$2b$`/`$2x$`/`$2y$`, PHP's
@@ -616,115 +620,7 @@ impl Transpiler {
             self.line("}");
         }
         if self.gates.uses_debug_render {
-            // DEC-238: the PHP TWIN of `ext/debug/natives.rs::render` — must mirror the pinned v1 format
-            // byte-for-byte on the DETECTABLE domain (null/bool/int/float/string/list/map/instance/
-            // enum/closure). ERASED-SHAPE DISCLOSURE (KNOWN_ISSUES): phorj Set/decimal/bytes erase to
-            // PHP array/string/string, so their dumps render as the erased shape on this leg — the
-            // differential catches any example that hits this (loudly), so no divergence can ship
-            // silently. Instance fields are ksort'ed (the ClassLayout sorted order); enum payload
-            // props keep declaration order (positional payloads).
-            // A FUNCTION (not a `const`): helpers are emitted after the `main();` call, and PHP
-            // hoists functions but executes `const` statements positionally — a const here would be
-            // undefined while `main` runs.
-            let rows: Vec<String> = self
-                .debug_enum_rows
-                .iter()
-                .map(|(cls, en, var)| {
-                    format!(
-                        "'{}' => ['{}', '{}']",
-                        super::escapes::php_escape(cls),
-                        super::escapes::php_escape(en),
-                        super::escapes::php_escape(var)
-                    )
-                })
-                .collect();
-            self.line(&format!(
-                "function __phorj_debug_enums() {{ return [{}]; }}",
-                rows.join(", ")
-            ));
-            self.line("function __phorj_debug_quote($s) {");
-            self.indent += 1;
-            self.line("return '\"' . strtr($s, [\"\\\\\" => '\\\\\\\\', '\"' => '\\\\\"', \"\\n\" => '\\\\n', \"\\r\" => '\\\\r', \"\\t\" => '\\\\t']) . '\"';");
-            self.indent -= 1;
-            self.line("}");
-            self.line("function __phorj_debug_wrap($open, $close, $parts, $indent) {");
-            self.indent += 1;
-            self.line("if (count($parts) === 0) { return $open . $close; }");
-            self.line("$spacey = substr($open, -1) === '{';");
-            self.line("$inline = $open . ($spacey ? ' ' : '') . implode(', ', $parts) . ($spacey ? ' ' : '') . $close;");
-            self.line("if (strlen($inline) <= 60 && strpos($inline, \"\\n\") === false) { return $inline; }");
-            self.line(
-                "$pad = str_repeat('    ', $indent + 1); $end = str_repeat('    ', $indent);",
-            );
-            self.line("$body = array_map(function ($p) use ($pad) { return $pad . $p; }, $parts);");
-            self.line(
-                "return $open . \"\\n\" . implode(\"\\n\", $body) . \"\\n\" . $end . $close;",
-            );
-            self.indent -= 1;
-            self.line("}");
-            self.line("function __phorj_debug_render($v, $indent = 0, $seen = []) {");
-            self.indent += 1;
-            self.line("if ($v === null) { return 'null'; }");
-            self.line("if (is_bool($v)) { return $v ? 'true' : 'false'; }");
-            self.line("if (is_int($v) || is_float($v)) { return __phorj_str($v); }");
-            self.line("if (is_string($v)) { return __phorj_debug_quote($v); }");
-            self.line("if (is_array($v)) {");
-            self.indent += 1;
-            self.line("$parts = [];");
-            self.line("if (array_is_list($v)) {");
-            self.indent += 1;
-            self.line(
-                "foreach ($v as $e) { $parts[] = __phorj_debug_render($e, $indent + 1, $seen); }",
-            );
-            self.line("return __phorj_debug_wrap('[', ']', $parts, $indent);");
-            self.indent -= 1;
-            self.line("}");
-            self.line("foreach ($v as $k => $e) { $parts[] = (is_string($k) ? __phorj_debug_quote($k) : (string) $k) . ' => ' . __phorj_debug_render($e, $indent + 1, $seen); }");
-            self.line("return __phorj_debug_wrap('{', '}', $parts, $indent);");
-            self.indent -= 1;
-            self.line("}");
-            self.line("if ($v instanceof \\Closure) { return '<function>'; }");
-            self.line("if (is_object($v)) {");
-            self.indent += 1;
-
-            self.line("if (in_array($v, $seen, true)) { return '*RECURSION*'; }");
-            self.line("$seen[] = $v;");
-            self.line("$cls = get_class($v);");
-            // DEC-263: redact a `Secret<T>` before descending — byte-identical to the Rust surfaces'
-            // `Secret(<redacted>)`. The Rust side keys on the (always-bare) Phorj class name "Secret";
-            // on the PHP leg `get_class` returns the FQN, which is global `Secret` in single-package mode
-            // but `Main\Secret` under multi-package (namespaced) emission — so match the TRAILING segment
-            // (`\Secret`), like the `#[\SensitiveParameter]` attribute keys on the Phorj name. Over-redaction
-            // (any `Ns\Secret`) is security-safe; `MySecret` etc. do not match.
-            self.line(&format!(
-                "if ($cls === 'Secret' || substr($cls, -7) === '\\\\Secret') {{ return '{}'; }}",
-                crate::value::SECRET_REDACTED
-            ));
-            self.line("$enums = __phorj_debug_enums();");
-            self.line("if (isset($enums[$cls])) {");
-            self.indent += 1;
-            self.line("[$en, $var] = $enums[$cls];");
-            self.line("$parts = [];");
-            self.line("foreach (get_object_vars($v) as $p) { $parts[] = __phorj_debug_render($p, $indent + 1, $seen); }");
-            self.line("return count($parts) === 0 ? ($en . '.' . $var) : ($en . '.' . $var . '(' . implode(', ', $parts) . ')');");
-            self.indent -= 1;
-            self.line("}");
-            // A `Main` class is named bare on the Rust legs; namespaced emission puts it in `namespace Main`.
-            self.line("if (str_starts_with($cls, 'Main\\\\') && strpos($cls, '\\\\', 5) === false) { $cls = substr($cls, 5); }");
-            // The native legs dump an object's stored fields: every visibility, a hooked field's
-            // raw storage, no virtual hook. `(array)` gives exactly that in PHP (it runs no get hook
-            // and lists no virtual property); a non-public key is prefixed `\0Class\0` or `\0*\0`.
-            // `__phorj_own_fields` leaves out what PHP and the transpiler add.
-            self.line("$vars = []; foreach (__phorj_own_fields($v) as $k => $p) { $j = strrpos($k, chr(0)); $vars[$j === false ? $k : substr($k, $j + 1)] = $p; } ksort($vars);");
-            self.line("$parts = [];");
-            self.line("foreach ($vars as $k => $p) { $parts[] = $k . ': ' . __phorj_debug_render($p, $indent + 1, $seen); }");
-            self.line("if (count($parts) === 0) { return $cls . ' {}'; }");
-            self.line("return __phorj_debug_wrap($cls . ' {', '}', $parts, $indent);");
-            self.indent -= 1;
-            self.line("}");
-            self.line("return '<' . gettype($v) . '>';");
-            self.indent -= 1;
-            self.line("}");
+            self.emit_debug_helper();
         }
         if self.gates.uses_string_format {
             // `String.format` (W3-5/DEC-199) — PHP mirror of the strict `%`-sprintf renderer
@@ -801,6 +697,19 @@ impl Transpiler {
             self.line("} elseif (strpos('feEgG', $conv) !== false) {");
             self.indent += 1;
             self.line("if (!is_int($v) && !is_float($v)) { throw new \\Error(\"String.format: %$conv expects a number\"); }");
+            // PHP spells an infinity `INF` and drops the sign and the width of a value that is not
+            // finite; the native renderer pads `inf` and `NaN` like any other body.
+            self.line("if (is_float($v) && !is_finite($v)) {");
+            self.indent += 1;
+            self.line(
+                "$f = substr($dir, 1, strspn($dir, '-0+', 1)); $body = is_nan($v) ? 'NaN' : 'inf';",
+            );
+            self.line("$sign = $v < 0 ? '-' : (strpos($f, '+') !== false ? '+' : ''); $zero = strpos($f, '0') !== false;");
+            self.line("$pad = str_repeat($zero ? '0' : ' ', max(0, (int)substr($dir, 1 + strlen($f)) - strlen($sign . $body)));");
+            self.line("$out .= strpos($f, '-') !== false ? $sign . $body . $pad : ($zero ? $sign . $pad . $body : $pad . $sign . $body);");
+            self.line("continue;");
+            self.indent -= 1;
+            self.line("}");
             self.line("$out .= sprintf($dir, (float)$v);");
             self.indent -= 1;
             // Integer-radix conversions (slice 3a): int-or-fault, no precision, delegate the raw directive
@@ -1014,28 +923,10 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
         }
-        if self.gates.uses_list_sort {
-            // Natural ascending over a COPY (Phorj lists are immutable). String by byte (`strcmp`,
-            // ≡ Rust `String` Ord) — PHP's `<=>` would juggle numeric strings; ints/floats/bools via
-            // `<=>` (`natural_cmp`). `usort` is stable on PHP 8.0+, as `stable_order` is.
-            self.line("function __phorj_sort($xs, $dec = false) {");
-            self.indent += 1;
-            self.line("$ys = $xs;");
-            self.line("usort($ys, function($a, $b) use ($dec) { return $dec ? __phorj_dec_cmp($a, $b) : (is_string($a) ? strcmp($a, $b) : ($a <=> $b)); });");
-            self.line("return $ys;");
-            self.indent -= 1;
-            self.line("}");
-        }
-        if self.gates.uses_list_sort_with {
-            // Comparator sort over a COPY; the user closure returns the `<=>`-style int directly.
-            self.line("function __phorj_sort_with($xs, $cmp) {");
-            self.indent += 1;
-            self.line("$ys = $xs;");
-            self.line("usort($ys, $cmp);");
-            self.line("return $ys;");
-            self.indent -= 1;
-            self.line("}");
-        }
+        // `List.sort`/`sortBy`/`min`/`max`/`minBy`/`maxBy` and the ordering operators: one comparison,
+        // `runtime_php_order.rs` (DEC-826).
+        self.emit_order_helpers();
+        self.emit_key_helpers();
         // `List.takeWhile` — the longest PREFIX all satisfying the predicate; stops at the first
         // failing element (≡ the native's `break`), re-indexed sequential.
         if self.gates.uses_list_take_while {
@@ -1076,50 +967,6 @@ impl Transpiler {
         // `List.unique` / `difference` / `intersection` / `indexOf` / `lastIndexOf` and their shared
         // `__phorj_search` (LIST-CONTAINS-INSTANCES): `runtime_php_search.rs`.
         self.emit_search_helpers();
-        // `List.min` / `List.max` — byte-order compare, or `__phorj_dec_cmp` when `$dec` says the list holds decimals (string via `strcmp`, NOT PHP `min`/`max`'s
-        // numeric-string juggling), null for an empty list. Same `cmp` as `__phorj_sort`.
-        if self.gates.uses_list_min {
-            self.line("function __phorj_min($xs, $dec = false) {");
-            self.indent += 1;
-            self.line("if (!count($xs)) { return null; }");
-            self.line("$m = $xs[0];");
-            self.line("foreach ($xs as $x) { if (($dec ? __phorj_dec_cmp($x, $m) : (is_string($x) ? strcmp($x, $m) : ($x <=> $m))) < 0) { $m = $x; } }");
-            self.line("return $m;");
-            self.indent -= 1;
-            self.line("}");
-        }
-        if self.gates.uses_list_max {
-            self.line("function __phorj_max($xs, $dec = false) {");
-            self.indent += 1;
-            self.line("if (!count($xs)) { return null; }");
-            self.line("$m = $xs[0];");
-            self.line("foreach ($xs as $x) { if (($dec ? __phorj_dec_cmp($x, $m) : (is_string($x) ? strcmp($x, $m) : ($x <=> $m))) > 0) { $m = $x; } }");
-            self.line("return $m;");
-            self.indent -= 1;
-            self.line("}");
-        }
-        // `List.minBy` / `List.maxBy` — the ELEMENT whose selector key `$f($x)` is min / max, FIRST-wins
-        // on ties (strict `<`/`>`). The selector fires once per element (a first-seen `$has` flag, never
-        // a primed element-0 double-call) and the key is compared with the same `strcmp`/`<=>` dispatch
-        // as `__phorj_min`/`_max` — byte-identical to the `list_min_by`/`_max_by` fold on both backends.
-        if self.gates.uses_list_min_by {
-            self.line("function __phorj_min_by($xs, $f, $dec = false) {");
-            self.indent += 1;
-            self.line("$best = null; $bk = null; $has = false;");
-            self.line("foreach ($xs as $x) { $k = $f($x); if (!$has || ($dec ? __phorj_dec_cmp($k, $bk) : (is_string($k) ? strcmp($k, $bk) : ($k <=> $bk))) < 0) { $best = $x; $bk = $k; $has = true; } }");
-            self.line("return $best;");
-            self.indent -= 1;
-            self.line("}");
-        }
-        if self.gates.uses_list_max_by {
-            self.line("function __phorj_max_by($xs, $f, $dec = false) {");
-            self.indent += 1;
-            self.line("$best = null; $bk = null; $has = false;");
-            self.line("foreach ($xs as $x) { $k = $f($x); if (!$has || ($dec ? __phorj_dec_cmp($k, $bk) : (is_string($k) ? strcmp($k, $bk) : ($k <=> $bk))) > 0) { $best = $x; $bk = $k; $has = true; } }");
-            self.line("return $best;");
-            self.indent -= 1;
-            self.line("}");
-        }
         // `List.find` / `any` / `all` — SHORT-CIRCUITING (`foreach` + early `return`), so a
         // side-effecting predicate runs on exactly the same prefix as the Rust backends.
         if self.gates.uses_list_find {

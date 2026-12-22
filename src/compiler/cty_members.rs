@@ -114,6 +114,9 @@ impl Compiler<'_> {
     }
 
     fn hook_static(&self, object: &Expr, name: &str, kind: &str) -> Option<String> {
+        if self.own_hook.as_deref() == Some(name) {
+            return None; // the stored value, or an object only the run can tell from `this`
+        }
         let m = format!("{name}${kind}");
         let Ok(CTy::Class(cls)) = self.ctype(object) else {
             return None;
@@ -131,6 +134,10 @@ impl Compiler<'_> {
         name: &str,
         kind: &str,
     ) -> Option<(usize, usize)> {
+        let own = self.own_hook.as_deref() == Some(name);
+        if own && matches!(object, Expr::This(_)) {
+            return None; // the stored value (DEC-608)
+        }
         let m = format!("{name}${kind}");
         let hooked = match self.ctype(object) {
             // Only the classes a value typed `cls` can be: `cls` itself or a descendant (an exact

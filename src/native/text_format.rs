@@ -366,9 +366,8 @@ pub(crate) fn text_format(args: &[Value], _: &mut String) -> Result<Value, Strin
             // mantissa and round-half-to-even (verified vs php-8.5.8), plus an unsigned min-1-digit
             // exponent (`e0`/`e-4`/`e20`); we only re-stamp the exponent SIGN and pick the separator case.
             // Sign is by value (`< 0.0`): `-0.0` is not negative → no sign, matching PHP (which — unlike
-            // `%g` — never signs a `-0.0` here). Non-finite input has no `e` to reformat (Rust prints
-            // `NaN`/`inf`); we pass the body through unchanged (PHP prints `NaN`/`INF` — a pre-existing
-            // `%f`-class divergence, kept out of examples, never a byte-identity claim).
+            // `%g` — never signs a `-0.0` here). Non-finite input has no `e` to reformat: its body is
+            // `NaN` or `inf`, as in every float conversion, and the PHP helper writes the same.
             'e' | 'E' => {
                 let f = match v {
                     Value::Int(n) => *n as f64,
@@ -417,7 +416,8 @@ pub(crate) fn text_format(args: &[Value], _: &mut String) -> Result<Value, Strin
                         ))
                     }
                 };
-                let sign = if f.is_sign_negative() {
+                // A NaN has a sign bit too, and which one depends on how it was made: it is never shown.
+                let sign = if f.is_sign_negative() && !f.is_nan() {
                     "-"
                 } else if d.plus {
                     "+"

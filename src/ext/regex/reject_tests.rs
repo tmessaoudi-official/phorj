@@ -1,3 +1,5 @@
+//! Tests of the reject scans (`reject.rs`).
+
 use super::*;
 
 #[test]
@@ -16,6 +18,8 @@ fn portable_syntax_passes_both_scans() {
         r"(?<y>\d{4})-(?<m>\d{2})",
         r"[+]+",
         r"\+",
+        r"a|b|c",
+        r"(a|b|c)|d",
     ] {
         assert_eq!(pcre_divergent(p), None, "{p}");
         assert_eq!(linear_unsupported(p), None, "{p}");
@@ -56,6 +60,10 @@ fn divergent_syntax_is_named() {
         // fancy-regex 0.15 (`\O`) and 0.18 (`(?~…)`) began accepting these; PCRE still refuses them.
         r"a\Ob",
         r"(?~abc)",
+        r"a\u0041",
+        r"\u{41}",
+        r"\U00000041",
+        r"[\u0041]",
         // PCRE2 10.43 made these quantifiers; 10.42 (CI's ubuntu-24.04) reads them as literal text.
         r"x{,2}y",
         r"x{ 2}y",
@@ -65,6 +73,9 @@ fn divergent_syntax_is_named() {
         r"x{ ,2}y",
         r"\d{ 2}",
         r"a\\{ 2}",
+        // `fancy-regex` takes the rest as one branch, PCRE refuses the pattern.
+        r"^(a)?(?(1)b|c|d)$",
+        r"(a)?(?(1)(b|c)|[|]|\||d)",
         // A quantifier to `fancy-regex`, literal text under PCRE.
         r"x{,}y",
         // PCRE back-references; `fancy-regex` calls the group for the first and refuses the others.
@@ -82,8 +93,22 @@ fn divergent_syntax_is_named() {
 #[test]
 fn brace_forms_every_pcre2_reads_alike_are_not_divergent() {
     for p in [
-        r"x{2}", r"x{2,}", r"x{2,3}", r"x{ }y", r"x{ , }y", r"x{2 3}y", r"[{ 2}]", r"a\{ 2}",
-        r"\p{L}", r"\x{41}", r"\x{ 41}", r"\p{ L}", r"[x{,}]", r"x\{,}y",
+        r"x{2}",
+        r"x{2,}",
+        r"x{2,3}",
+        r"x{ }y",
+        r"x{ , }y",
+        r"x{2 3}y",
+        r"[{ 2}]",
+        r"a\{ 2}",
+        r"(a)?(?(1)(?:b|c|e)|d)|f|g",
+        r"(a)?(?(1)[|]\||d)",
+        r"\p{L}",
+        r"\x{41}",
+        r"\x{ 41}",
+        r"\p{ L}",
+        r"[x{,}]",
+        r"x\{,}y",
     ] {
         assert_eq!(pcre_divergent(p), None, "{p}");
     }

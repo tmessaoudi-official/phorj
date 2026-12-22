@@ -120,6 +120,46 @@ pub fn signalled() -> bool {
     FLAG.get().is_some_and(|f| f.load(Ordering::SeqCst))
 }
 
+/// Set by `phg serve`: a signal there stops new requests, and the ones in progress finish.
+static DRAINS: AtomicBool = AtomicBool::new(false);
+
+/// `serve`'s flag. A wait inside a request no longer ends at a signal: the drain lets it finish.
+#[must_use]
+pub fn serve_flag() -> Arc<AtomicBool> {
+    DRAINS.store(true, Ordering::SeqCst);
+    flag()
+}
+
+/// A native's watch for the signal that ends its wait (DEC-863). Only one that comes while it waits
+/// counts: after a signal the program still cleans up, and that may itself run a program or take a lock.
+/// Under `phg serve` none does.
+pub struct Watch {
+    before: bool,
+}
+
+impl Watch {
+    /// How long a wait that watches may block before it looks.
+    pub const SLICE: std::time::Duration = std::time::Duration::from_millis(50);
+
+    #[must_use]
+    pub fn start() -> Watch {
+        Watch {
+            before: signalled() || DRAINS.load(Ordering::SeqCst),
+        }
+    }
+
+    /// Whether a signal can still end this wait; `false` lets the native block.
+    #[must_use]
+    pub fn needed(&self) -> bool {
+        !self.before && catches_signals()
+    }
+
+    #[must_use]
+    pub fn fired(&self) -> bool {
+        !self.before && signalled()
+    }
+}
+
 thread_local! {
     /// `Runtime.onShutdown` handlers, in REGISTRATION order (DEC-204, shape DEC-497).
     ///

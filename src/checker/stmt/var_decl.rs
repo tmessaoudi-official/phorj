@@ -149,6 +149,7 @@ impl Checker {
             _ => {
                 // Reuse the single resolution from above (non-`Infer` ⇒ `Some`).
                 let declared = declared_once.clone().unwrap_or(Ty::Error);
+                let declared = Self::with_task_errors(declared, &actual);
                 // `[T; N] p = [e0, e1, …]`: a list literal carries a known length, so the
                 // fixed-length is checked *here* (the literal is the one place the length is
                 // statically known) — `List` itself is length-erased, so this is the only

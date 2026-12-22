@@ -137,7 +137,7 @@ impl<R: BufRead, W: Write> DebugFrontend for DapFrontend<R, W> {
                         .map(|(i, f)| {
                             format!(
                                 "{{\"id\":{i},\"name\":\"{}\",\"line\":{},\"column\":1}}",
-                                esc(&f.function),
+                                esc(&crate::ast::source_text(&f.function)),
                                 f.line
                             )
                         })

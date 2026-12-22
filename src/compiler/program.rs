@@ -90,7 +90,7 @@ pub(super) fn compile_program_with(
                 if canonical_json.is_none()
                     && e.injected
                     && e.name.as_str() == "Json"
-                    && is_canonical_json_shape(&e.variants)
+                    && super::variants::is_canonical_json_shape(&e.variants)
                 {
                     canonical_json = Some(enum_descs.len() as u32);
                 }
@@ -181,6 +181,20 @@ pub(super) fn compile_program_with(
         }
     }
 
+    // A call the checker chose an overload for names it (DEC-824): one more entry per keyed name.
+    for (index, f) in order.iter().enumerate() {
+        for (_, called) in f.answers.iter().filter(|(class, _)| class.is_empty()) {
+            let meta = FnMeta {
+                index,
+                ret: f.ret.as_ref().map_or(CTy::Other, resolve_cty),
+                params: f.params.iter().map(|p| resolve_cty(&p.ty)).collect(),
+                overload: None,
+                generic_ret_from_param: f.generic_ret_from_param,
+            };
+            fns.insert(called.clone(), meta);
+        }
+    }
+
     // Class pre-pass (decision P4-2/P4-4/P4-6). Function indices are laid out as
     // `[free fns | constructors | methods]` so free-function indices — and `main` — stay put.
     // `class_descs` lists the promoted fields a `MakeInstance` populates (mirroring the
@@ -197,12 +211,10 @@ pub(super) fn compile_program_with(
     // M-perf S1b: the shared `name → slot` layout for every class, computed once from the AST so the
     // VM (`MakeInstance`) and the interpreter build identical layouts. A class with no storage fields
     // gets an empty layout.
-    let field_layouts = crate::ast::class_field_layout(program);
+    let field_layouts = crate::ast::class_layouts(program);
     // Program-wide field-type table, keyed by class *name* so `ctype` can resolve a field read on
     // any instance (not just `this`) — `obj.field` looks up `class_field_ctys[class_of(obj)][field]`.
     let mut class_field_ctys: HashMap<String, HashMap<String, CTy>> = HashMap::new();
-    let mut class_mutable_fields: HashMap<String, std::collections::HashSet<String>> =
-        HashMap::new();
     let mut names: Vec<String> = Vec::new();
     let mut names_index: HashMap<String, usize> = HashMap::new();
     let mut intern = |name: &str, names: &mut Vec<String>| {
@@ -222,15 +234,11 @@ pub(super) fn compile_program_with(
         let params: &[CtorParam] = &params;
         let mut fields: Vec<String> = Vec::new();
         let mut tags: HashMap<String, CTy> = HashMap::new();
-        let mut muts = std::collections::HashSet::new();
         for p in params {
             if is_promoted(p) {
                 fields.push(p.name.clone());
                 intern(&p.name, &mut names);
                 tags.insert(p.name.clone(), resolve_cty(&p.ty));
-                if p.modifiers.contains(&Modifier::Mutable) {
-                    muts.insert(p.name.clone());
-                }
             }
         }
         for m in &c.members {
@@ -247,12 +255,14 @@ pub(super) fn compile_program_with(
                     if !modifiers.contains(&Modifier::Static) {
                         intern(name, &mut names); // readable, but unpopulated by construction
                         tags.insert(name.clone(), resolve_cty(ty));
-                        if modifiers.contains(&Modifier::Mutable) {
-                            muts.insert(name.clone());
-                        }
                     }
                 }
-                ClassMember::Method(f) => intern(&f.name, &mut names),
+                ClassMember::Method(f) => {
+                    intern(&f.name, &mut names);
+                    for (_, called) in &f.answers {
+                        intern(called, &mut names);
+                    }
+                }
                 ClassMember::Constructor { .. } => {}
                 // A property hook (M-mut.7b) is virtual — no instance field, no field-tag. Its
                 // accessors lower to synthetic methods `<name>$get`/`$set` dispatched via
@@ -281,12 +291,9 @@ pub(super) fn compile_program_with(
         class_descs.push(ClassDesc {
             class: c.name.as_str().into(),
             fields,
-            layout: crate::value::ClassLayout::new(
-                field_layouts.get(&c.name).cloned().unwrap_or_default(),
-            ),
+            layout: field_layouts.get(&c.name).cloned().unwrap_or_default(),
         });
         class_field_ctys.insert(c.name.clone(), tags);
-        class_mutable_fields.insert(c.name.clone(), muts);
     }
     for name in interface_methods {
         intern(name, &mut names);
@@ -384,6 +391,11 @@ pub(super) fn compile_program_with(
                 );
                 if let Some(i) = f.generic_ret_from_param {
                     method_generic_ret_from_param.insert((c.name.clone(), f.name.clone()), i);
+                }
+                for call in &f.answers {
+                    methods.insert(call.clone(), next_idx);
+                    let ret = f.ret.as_ref().map_or(CTy::Other, resolve_cty);
+                    method_rets.insert(call.clone(), ret);
                 }
                 let kinds = f
                     .params
@@ -500,7 +512,6 @@ pub(super) fn compile_program_with(
             base,
         );
         c.class_parents_all = Some(&class_parents); // row 4b class exactness
-        c.class_mutable_fields = Some(&class_mutable_fields); // VM-STRUCT-BIND-LAZY
         for p in &f.params {
             c.add_local(&p.name, resolve_cty(&p.ty));
         }
@@ -540,6 +551,7 @@ pub(super) fn compile_program_with(
         // Drain any lambda sub-functions emitted during this body's compilation.
         lambdas.extend(c.extra_functions);
     }
+    let inits = crate::ast::FieldInitPlan::new(program);
     for (ci, cd) in class_decls.iter().enumerate() {
         let base = next_idx + lambdas.len();
         let (f, extras) = compile_constructor(
@@ -563,8 +575,8 @@ pub(super) fn compile_program_with(
             &methods,
             &method_overloads,
             &class_parents,
-            &class_mutable_fields,
             base,
+            &inits,
         )?;
         functions.push(f);
         lambdas.extend(extras);
@@ -602,7 +614,6 @@ pub(super) fn compile_program_with(
             &methods,
             &method_overloads,
             &class_parents,
-            &class_mutable_fields,
             base,
             prelude,
         )?;
@@ -655,7 +666,6 @@ pub(super) fn compile_program_with(
             idx + 1,
         );
         c.class_parents_all = Some(&class_parents);
-        c.class_mutable_fields = Some(&class_mutable_fields);
         for (slot, init) in &static_runtime_inits {
             c.expr(init)?;
             c.emit(Op::SetStatic(*slot), 0);
@@ -696,25 +706,4 @@ pub(super) fn compile_program_with(
         overloads,
         method_overloads,
     })
-}
-
-/// DEC-333: does this variant list match the canonical injected `Core.Json` shape EXACTLY —
-/// the seven variants in prelude order with their arities? One of the three conjuncts gating
-/// `BytecodeProgram::canonical_json` (alongside `injected` provenance + the `Json` name), so a
-/// user look-alike or a drifted prelude never mis-stamps the fact the JIT trusts for tag mapping.
-fn is_canonical_json_shape(variants: &[crate::ast::EnumVariant]) -> bool {
-    const EXPECT: [(&str, usize); 7] = [
-        ("Null", 0),
-        ("Bool", 1),
-        ("Int", 1),
-        ("Float", 1),
-        ("String", 1),
-        ("Array", 1),
-        ("Object", 1),
-    ];
-    variants.len() == EXPECT.len()
-        && variants
-            .iter()
-            .zip(EXPECT)
-            .all(|(v, (name, arity))| v.name == name && v.fields.len() == arity)
 }

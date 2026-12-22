@@ -9,6 +9,9 @@ use crate::native::NativeFn;
 
 impl Transpiler {
     pub(super) fn mark_native_gates(&mut self, nat: &NativeFn) {
+        if nat.module == "Core.Set" {
+            self.gates.uses_set = true;
+        }
         // `Output.capture` erases to the gated `__phorj_capture` helper (DEC-220-S3).
         if nat.module == "Core.Output" && nat.name == "capture" {
             self.gates.uses_capture = true;
@@ -105,6 +108,7 @@ impl Transpiler {
             match nat.name {
                 "parseInt" => self.gates.uses_text_parse_int = true,
                 "indexOf" => self.gates.uses_text_index_of = true,
+                "padLeft" | "padRight" => self.gates.uses_text_pad = true,
                 "reverse" => self.gates.uses_text_reverse = true,
                 "trim" => self.gates.uses_text_trim = true,
                 "trimStart" => self.gates.uses_text_trim_start = true,
@@ -112,6 +116,10 @@ impl Transpiler {
                 "parseFloat" => self.gates.uses_text_parse_float = true,
                 "chunk" => self.gates.uses_text_chunk = true,
                 "substring" => self.gates.uses_substring = true,
+                "splitOnce" => self.gates.uses_split_once = true,
+                "translate" => self.gates.uses_whole_text = true,
+                "levenshtein" => self.gates.uses_levenshtein = true,
+                "similarText" | "similarTextPercent" => self.gates.uses_similar_text = true,
                 _ => {}
             }
         }
@@ -121,6 +129,7 @@ impl Transpiler {
         if nat.module == "Core.List" {
             match nat.name {
                 "sort" | "sortDescending" => self.gates.uses_list_sort = true,
+                "sortBy" => self.gates.uses_list_sort_by = true,
                 "sortWith" => self.gates.uses_list_sort_with = true,
                 "takeWhile" => self.gates.uses_list_take_while = true,
                 "dropWhile" => self.gates.uses_list_drop_while = true,
@@ -178,6 +187,7 @@ impl Transpiler {
                 "numberFormat" => self.gates.uses_math_number_format = true,
                 "integerPower" => self.gates.uses_checked_pow = true,
                 "pow" => self.gates.uses_float_pow = true,
+                "round" => self.gates.uses_round = true,
                 _ => {}
             }
         }
@@ -281,9 +291,12 @@ impl Transpiler {
             self.gates.uses_fold_accents = true;
         }
         // `Encoding.decode`/`encode` erase to gated `__phorj_cs_*` helpers
-        // (DEC-468/DEC-494); base64/hex map to core PHP and need no gate.
+        // (DEC-468/DEC-494), `base64Decode` to its own; the other codecs are PHP builtins.
         if nat.module == "Core.Encoding" && matches!(nat.name, "decode" | "encode") {
             self.gates.uses_charset = true;
+        }
+        if nat.module == "Core.Encoding" && nat.name == "base64Decode" {
+            self.gates.uses_base64_decode = true;
         }
         // `Decimal.*` erases to gated `__phorj_dec_*` helpers (M-NUM S1/S2).
         if nat.module == "Core.Decimal" {

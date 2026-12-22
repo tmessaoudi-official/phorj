@@ -30,11 +30,13 @@ impl Transpiler {
                 f.name
             ));
         }
-        let params: Vec<String> = f
-            .params
-            .iter()
-            .map(|p| format!("{} ${}", self.emit_type(&p.ty), p.name))
-            .collect();
+        // An overload set's member is never overridden by name, its dispatcher is.
+        let owner = self
+            .cur_class
+            .as_deref()
+            .filter(|_| is_method && name_override.is_none());
+        let params = self.method_params(owner, f);
+        let ret = self.php_method_ret(owner, &f.name, &f.ret);
         // In namespaced mode a top-level function is declared inside its `namespace` block, so emit
         // only its trailing segment (`Acme\Util\compute` ⇒ `compute`). Methods keep their name.
         // DEC-420: a FREE function whose name is a PHP builtin is emitted mangled, in BOTH modes, and
@@ -80,7 +82,7 @@ impl Transpiler {
             static_prefix,
             disp,
             params.join(", "),
-            self.ret_suffix(&f.ret)
+            self.ret_suffix(&ret)
         ));
         self.indent += 1;
         self.push_scope();
@@ -89,9 +91,11 @@ impl Transpiler {
             // T6: a typed param is a known operand kind for native-operator specialization.
             self.declare_kind(&p.name, kind_of_type(&p.ty));
         }
+        let outer = self.begin_body(&ret);
         for s in &f.body {
             self.emit_stmt(s)?;
         }
+        self.end_body(&ret, &f.body, outer);
         self.pop_scope();
         self.indent -= 1;
         self.line("}");
@@ -181,7 +185,7 @@ impl Transpiler {
         // never static.
         let is_static = is_method && ovls[0].modifiers.contains(&Modifier::Static);
         let static_prefix = if is_static { "static " } else { "" };
-        let ret = self.ret_suffix(&ovls[0].ret);
+        let ret = self.method_ret(owner.as_deref(), ovls[0]);
         // The dispatcher takes the widest keyword of its members (`method_vis.rs`).
         let vis_prefix = if is_method {
             ovls.iter()
@@ -225,7 +229,13 @@ impl Transpiler {
             } else {
                 mangled.clone()
             };
-            self.line(&format!("if ({test}) {{ return {target}(...$args); }}"));
+            // PHP refuses `return <expression>` where the declared type is `void`.
+            let run = if ret == ": void" {
+                format!("{target}(...$args); return;")
+            } else {
+                format!("return {target}(...$args);")
+            };
+            self.line(&format!("if ({test}) {{ {run} }}"));
         }
         let any = tests
             .iter()
@@ -261,8 +271,9 @@ impl Transpiler {
             // `bytes` and `decimal` erase to a PHP string, so they share `string`'s test
             // (indistinguishable; `E-OVERLOAD-ERASE` keeps any two of them out of one set).
             ParamKind::Str | ParamKind::Bytes | ParamKind::Decimal => format!("is_string({a})"),
-            // `List`/`Map`/`Set` all erase to a PHP array (indistinguishable).
-            ParamKind::List | ParamKind::Map | ParamKind::Set => format!("is_array({a})"),
+            // `List` and `Map` both erase to a PHP array (indistinguishable); a `Set` is a class.
+            ParamKind::List | ParamKind::Map => format!("is_array({a})"),
+            ParamKind::Set => format!("({a} instanceof \\__PhorjSet)"),
             ParamKind::Fn => format!("({a} instanceof \\Closure)"),
             ParamKind::Named(n) => {
                 // The same PHP type every other type position names: `Error` is `\Throwable`, a class

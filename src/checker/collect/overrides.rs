@@ -25,6 +25,8 @@ impl Checker {
         // backends dispatch through, so the override check sees the exact ancestor a call would (M-RT
         // S6b: multi-parent, not just the first-parent chain).
         let mro = crate::ast::class_mro(program);
+        let mut refused: std::collections::HashSet<(String, String)> =
+            std::collections::HashSet::new();
         for item in &program.items {
             if let Item::Class(c) = item {
                 for m in &c.members {
@@ -56,6 +58,12 @@ impl Checker {
                     for anc in &ancestors {
                         if let Some(&open) = method_open.get(&(anc.clone(), f.name.clone())) {
                             if !open {
+                                // One report per method: a name that is static on one side only has
+                                // its own, below.
+                                if self.method_kinds_differ(&f.name, &c.name, anc) {
+                                    break;
+                                }
+                                refused.insert((c.name.clone(), f.name.clone()));
                                 self.err_coded(
                                     f.span,
                                     format!(
@@ -73,7 +81,7 @@ impl Checker {
                         }
                     }
                 }
-                self.check_resolved_override_sigs(c, &ancestors, &mro);
+                self.check_resolved_override_sigs(c, &ancestors, &mro, &refused);
             }
         }
         self.check_trait_requirement_sigs(program);
@@ -91,6 +99,7 @@ impl Checker {
         c: &crate::ast::ClassDecl,
         ancestors: &[String],
         mro: &std::collections::BTreeMap<String, Vec<String>>,
+        refused: &std::collections::HashSet<(String, String)>,
     ) {
         let declared = |name: &str| {
             c.members.iter().find_map(|m| match m {
@@ -121,14 +130,33 @@ impl Checker {
                     None => Vec::new(),
                 },
             };
+            let at = span.unwrap_or(c.span);
+            let from = self
+                .parent_origins
+                .get(&(c.name.clone(), name.clone()))
+                .cloned();
             for anc in ancestors {
-                if covered.contains(&anc.as_str()) {
-                    continue;
-                }
                 let Some(parent) = self.method_sigs(anc, &name) else {
                     continue;
                 };
-                if !self.check_override_sig(&name, span.unwrap_or(c.span), anc, &child, &parent) {
+                // A private method is not overridden, a member of an overload set included.
+                let shown: Vec<FnSig> = (0..parent.len())
+                    .filter(|&i| self.overload_vis(anc, &name, i) != MemberVis::Private)
+                    .map(|i| parent[i].clone())
+                    .collect();
+                if shown.is_empty() {
+                    continue;
+                }
+                if !covered.contains(&anc.as_str())
+                    && !self.check_override_sig(&name, at, anc, &child, &shown)
+                {
+                    break;
+                }
+                let theirs = self.parent_origins.get(&(anc.clone(), name.clone()));
+                if theirs != from.as_ref()
+                    && !refused.contains(&(c.name.clone(), name.clone()))
+                    && !self.check_override_reach(&name, at, &c.name, anc, &child, &parent)
+                {
                     break;
                 }
             }
@@ -180,6 +208,78 @@ impl Checker {
                 }
             }
         }
+    }
+
+    /// DEC-779 and DEC-819: an override is static when what it overrides is, and everyone who may
+    /// call the overridden method may call it. A private method of `anc` is not overridden.
+    fn check_override_reach(
+        &mut self,
+        name: &str,
+        span: Span,
+        class: &str,
+        anc: &str,
+        child: &[FnSig],
+        parent: &[FnSig],
+    ) -> bool {
+        let seen = parent
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p, self.overload_vis(anc, name, i)))
+            .filter(|(_, v)| *v != MemberVis::Private);
+        for (p, was) in seen.collect::<Vec<_>>() {
+            if self.method_kinds_differ(name, class, anc) {
+                let (here, there) = if self.is_static_method(class, name) {
+                    ("static", "is not")
+                } else {
+                    ("not static", "is")
+                };
+                self.err_coded(
+                    span,
+                    format!("method `{name}` is {here} here, but `{anc}`'s `{name}` {there}"),
+                    "E-MEMBER-KIND",
+                    Some("a name is static or per object, not both; rename one of them".into()),
+                );
+                return false;
+            }
+            let best = self
+                .best_answer(child, p)
+                .and_then(|b| child.iter().position(|c| std::ptr::eq(b, c)));
+            if let Some(i) = best {
+                let now = self.overload_vis(class, name, i);
+                if !self.vis_covers((now, class), (was, anc)) {
+                    self.err_narrower(span, "method", name, (now, was, ""), anc);
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn is_static_method(&self, class: &str, name: &str) -> bool {
+        let info = self.classes.get(class);
+        info.is_some_and(|i| i.static_methods.contains(name))
+    }
+
+    /// Whether `name` is static on one of the two classes only; a private one of `anc` is not seen.
+    fn method_kinds_differ(&self, name: &str, class: &str, anc: &str) -> bool {
+        self.is_static_method(class, name) != self.is_static_method(anc, name)
+            && self.classes.get(anc).is_some_and(|i| {
+                i.method_vis
+                    .get(name)
+                    .is_none_or(|(v, _)| *v != MemberVis::Private)
+            })
+    }
+
+    /// The visibility of overload `i` of `class`'s `name`; the set's own when the table is short.
+    fn overload_vis(&self, class: &str, name: &str, i: usize) -> MemberVis {
+        let Some(info) = self.classes.get(class) else {
+            return MemberVis::Public;
+        };
+        info.method_overload_vis
+            .get(name)
+            .and_then(|v| v.get(i).copied())
+            .or_else(|| info.method_vis.get(name).map(|(v, _)| *v))
+            .unwrap_or(MemberVis::Public)
     }
 
     fn method_sigs(&self, class: &str, name: &str) -> Option<Vec<FnSig>> {

@@ -203,6 +203,12 @@ pub fn compare_ord(a: &Value, b: &Value) -> Result<Option<Ordering>, String> {
         // non-decimal operand, which the checker rules out.
         (Value::Decimal { .. }, Value::Decimal { .. } | Value::Int(_))
         | (Value::Int(_), Value::Decimal { .. }) => Ok(decimal_cmp(a, b)),
+        // Reached only through a type parameter bounded `Ordered` (DEC-826), or a tuple holding one:
+        // `<` on two values written as `string`, `bytes` or `bool` is a check error. By byte, as PHP's
+        // `strcmp`.
+        (Value::Str(x), Value::Str(y)) => Ok(Some(x.cmp(y))),
+        (Value::Bytes(x), Value::Bytes(y)) => Ok(Some(x.cmp(y))),
+        (Value::Bool(x), Value::Bool(y)) => Ok(Some(x.cmp(y))),
         // TUPLES compare lexicographically (DEC-512). A tuple is erased to a plain `Value::List`
         // before every backend (`checker::erase_tuples`) and `Value` has no `Tuple` variant, so this
         // ONE arm serves the interpreter, the VM and the JIT alike — and equal arity is already a

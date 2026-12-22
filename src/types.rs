@@ -1,6 +1,6 @@
 //! Resolved (internal) type representation, distinct from the AST's `Type`.
 
-use std::fmt;
+mod display;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ty {
@@ -250,6 +250,17 @@ impl Ty {
             // first would short-circuit the invariant arg check for the same head — the finding #2
             // type hole (a `Box<string>` flowing into a `Box<int>` slot). A non-generic nominal has
             // empty args on both sides, so the same-head branch reduces to the name check.
+            // A task keeps the errors its call can throw after its result type (DEC-862): it goes where a
+            // task that can throw at least those is expected, never where they would be lost.
+            (Ty::Named(a, aa), Ty::Named(b, ba)) if a == "Task" && b == "Task" => {
+                let ([ta, ea @ ..], [tb, eb @ ..]) = (&aa[..], &ba[..]) else {
+                    return false;
+                };
+                (*ta == Ty::Error || *tb == Ty::Error || ta == tb)
+                    && ea
+                        .iter()
+                        .all(|e| eb.iter().any(|d| Ty::assignable_with(e, d, subtype)))
+            }
             (Ty::Named(a, aa), Ty::Named(b, ba)) => {
                 if a == b {
                     // Invariant per argument, but a `Ty::Error` arg is the wildcard: an enum variant's
@@ -283,93 +294,6 @@ impl Ty {
             // the final `from == to` arm.
             (Ty::Void, Ty::Empty) => true,
             _ => from == to,
-        }
-    }
-}
-
-impl fmt::Display for Ty {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Ty::Int => write!(f, "int"),
-            Ty::Float => write!(f, "float"),
-            Ty::Decimal => write!(f, "decimal"),
-            Ty::Bool => write!(f, "bool"),
-            Ty::String => write!(f, "string"),
-            Ty::Bytes => write!(f, "bytes"),
-            Ty::Html => write!(f, "Html"),
-            Ty::Attr => write!(f, "Attr"),
-            Ty::Void => write!(f, "void"),
-            Ty::Empty => write!(f, "empty"),
-            Ty::Never => write!(f, "never"),
-            Ty::Named(n, args) => {
-                if args.is_empty() {
-                    write!(f, "{n}")
-                } else {
-                    let a = args
-                        .iter()
-                        .map(|a| a.to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    write!(f, "{n}<{a}>")
-                }
-            }
-            Ty::List(e) => write!(f, "List<{e}>"),
-            Ty::FixedList(e, n) => write!(f, "[{e}; {n}]"),
-            Ty::Map(k, v) => write!(f, "Map<{k}, {v}>"),
-            Ty::Set(e) => write!(f, "Set<{e}>"),
-            Ty::Tuple(ts, ls) => {
-                // DEC-504: named and positional tuples render through ONE helper so the two
-                // spellings cannot drift between diagnostics, LSP hover and `phg explain`.
-                crate::ast::render_members(f, ts, ls.as_deref())
-            }
-            // A union inner needs parens — `(A | B)?` — or the rendered form re-reads as
-            // `A | (B?)` (`?` binds to its immediate member in the grammar). DEC-253.
-            // Row 5y: `?` binds tightest — `(int) -> int?` is a function RETURNING `int?`.
-            Ty::Optional(e)
-                if matches!(**e, Ty::Union(_) | Ty::Intersection(_) | Ty::Function(..)) =>
-            {
-                write!(f, "({e})?")
-            }
-            Ty::Optional(e) => write!(f, "{e}?"),
-            Ty::Null => write!(f, "null"),
-            Ty::Param(n) => write!(f, "{n}"),
-            Ty::Union(members) => {
-                let m = members
-                    .iter()
-                    .map(|t| t.to_string())
-                    .collect::<Vec<_>>()
-                    .join(" | ");
-                write!(f, "{m}")
-            }
-            Ty::Intersection(members) => {
-                let m = members
-                    .iter()
-                    .map(|t| t.to_string())
-                    .collect::<Vec<_>>()
-                    .join(" & ");
-                write!(f, "{m}")
-            }
-            Ty::Error => write!(f, "<error>"),
-            Ty::Unknown => write!(f, "unknown"),
-            Ty::Function(params, ret, throws) => {
-                let ps = params
-                    .iter()
-                    .map(|p| p.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                // A non-throwing function prints exactly as before (byte-identity of existing messages);
-                // a throwing one appends ` throws A, B` in the canonical sorted order (DEC-222).
-                if throws.is_empty() {
-                    write!(f, "({ps}) -> {ret}")
-                } else {
-                    let es = throws
-                        .iter()
-                        .map(|e| e.to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    write!(f, "({ps}) -> {ret} throws {es}")
-                }
-            }
         }
     }
 }

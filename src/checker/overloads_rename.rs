@@ -32,8 +32,9 @@ pub fn rename_overload_defs(program: Program, renames: &HashMap<usize, String>) 
     ) {
         for member in members {
             if let ClassMember::Method(f) = member {
-                if let Some(mangled) = renames.get(&f.span.start) {
-                    f.name = mangled.clone();
+                // A trait and its copies share spans, so the suffix is what the map tells.
+                if let Some(at) = renames.get(&f.span.start).and_then(|m| m.rfind("__ret_")) {
+                    f.name.push_str(&renames[&f.span.start][at..]);
                 }
             }
         }

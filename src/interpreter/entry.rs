@@ -33,6 +33,7 @@ fn fresh_interp(program: &Program) -> Result<Interp<'_>, Diagnostic> {
         class_implements: std::collections::BTreeMap::new(),
         class_tables: crate::native::ClassTables::default(),
         method_origins: std::collections::BTreeMap::new(),
+        answers: HashMap::new(),
         hook_origins: HashMap::new(),
         variants: HashMap::new(),
         enum_variants: HashMap::new(),
@@ -40,10 +41,12 @@ fn fresh_interp(program: &Program) -> Result<Interp<'_>, Diagnostic> {
         statics: super::Statics::default(),
         consts: HashMap::new(),
         field_inits: HashMap::new(),
+        field_constants: HashMap::new(),
         static_owners: HashMap::new(),
         layouts: HashMap::new(),
         frame: CallScopes::new(),
         this: None,
+        own_hook: None,
         cur_class: None,
         cur_unchecked: false,
         parent_parents: std::collections::BTreeMap::new(),
@@ -100,7 +103,7 @@ pub fn call_closure_in(
     };
     let mut interp = fresh_interp(program)?;
     match interp.call_closure(cd, args) {
-        Ok(v) => Ok((v, interp.out)),
+        Ok(v) => interp.finished().map(|()| (v, interp.out)),
         Err(Signal::Return(v)) => Ok((v, interp.out)),
         Err(Signal::Runtime(e)) => Err(e.with_frames(interp.snapshot_frames())),
         Err(Signal::Throw(v)) => Err(Diagnostic::runtime(format!(
@@ -155,7 +158,7 @@ pub fn call_named(
         None,
         attrs_unchecked(&f.attrs),
     ) {
-        Ok(v) => Ok((v, interp.out)),
+        Ok(v) => interp.finished().map(|()| (v, interp.out)),
         Err(Signal::Return(v)) => Ok((v, interp.out)),
         // NOTE: the clean-exit sentinel is NOT intercepted here — this is the per-call entry the
         // serve runtime uses, where an `exit` inside a handler surfaces as an error (a 500), never

@@ -1,0 +1,129 @@
+//! `__phorj_debug_render`: `Debug.dump`'s text in the generated PHP (DEC-238), the twin of
+//! `ext/debug/natives.rs::render`, byte for byte.
+//!
+//! A PHP value does not say all of it: a `decimal` and `bytes` are strings, a map with string or bool
+//! keys holds ints, an empty map is an empty list. `$s` says it, the shape of the value's static type
+//! (`checker::DumpShape`): `checker::thread_dump_shapes` hands it to the call, and
+//! `__phorj_debug_fields` has the shapes of the declared fields of each class and enum variant.
+
+use super::*;
+use crate::checker::{interface_names, DumpShape};
+
+const HELPER: &str = r#"function __phorj_debug_quote($s) {
+    return '"' . strtr($s, ["\\" => '\\\\', '"' => '\\"', "\n" => '\\n', "\r" => '\\r', "\t" => '\\t']) . '"';
+}
+function __phorj_debug_text($v, $of) {
+    if ($of === 'd') { return $v; }
+    if ($of !== 'b') { return __phorj_debug_quote($v); }
+    $more = strlen($v) - 32;
+    return 'b"' . bin2hex(substr($v, 0, 32)) . '"' . ($more > 0 ? " (+$more more)" : '');
+}
+function __phorj_debug_key($k, $of) {
+    if ($of === 'b') { return $k ? 'true' : 'false'; }
+    return $of === 's' || is_string($k) ? __phorj_debug_quote((string) $k) : (string) $k;
+}
+function __phorj_debug_wrap($open, $close, $parts, $indent) {
+    if (count($parts) === 0) { return $open . $close; }
+    $spacey = substr($open, -1) === '{';
+    $inline = $open . ($spacey ? ' ' : '') . implode(', ', $parts) . ($spacey ? ' ' : '') . $close;
+    if (strlen($inline) <= 60 && strpos($inline, "\n") === false) { return $inline; }
+    $pad = str_repeat('    ', $indent + 1); $end = str_repeat('    ', $indent);
+    $body = array_map(function ($p) use ($pad) { return $pad . $p; }, $parts);
+    return $open . "\n" . implode("\n", $body) . "\n" . $end . $close;
+}
+function __phorj_debug_bind($s, $args) {
+    if (!is_array($s)) { return $s; }
+    if (isset($s['p'])) { return $args[$s['p']] ?? 0; }
+    foreach ($s as $x => $v) { $s[$x] = __phorj_debug_bind($v, $args); }
+    return $s;
+}
+function __phorj_debug_render($v, $indent = 0, $seen = [], $s = 0) {
+    if ($v === null) { return 'null'; }
+    if ($v instanceof __PhorjEmpty) { return 'empty'; }
+    if (is_bool($v)) { return $v ? 'true' : 'false'; }
+    if (is_int($v) || is_float($v)) { return __phorj_str($v); }
+    if (is_string($v)) { return __phorj_debug_text($v, $s['s'] ?? ''); }
+    if (is_array($v)) {
+        $parts = [];
+        if (!isset($s['m']) && array_is_list($v)) {
+            foreach ($v as $i => $e) { $parts[] = __phorj_debug_render($e, $indent + 1, $seen, $s['t'][$i] ?? $s['e'] ?? 0); }
+            return __phorj_debug_wrap('[', ']', $parts, $indent);
+        }
+        foreach ($v as $k => $e) { $parts[] = __phorj_debug_key($k, $s['m'] ?? '') . ' => ' . __phorj_debug_render($e, $indent + 1, $seen, $s['e'] ?? 0); }
+        return __phorj_debug_wrap('{', '}', $parts, $indent);
+    }
+    if ($v instanceof __PhorjSet) { return __phorj_debug_wrap('Set {', '}', array_map(fn($e) => __phorj_debug_render($e, 0, [], $s['e'] ?? 0), $v->toList()), $indent); }
+    if ($v instanceof \Closure) { return '<function>'; }
+    if (is_object($v)) {
+        if (in_array($v, $seen, true)) { return '*RECURSION*'; }
+        $seen[] = $v;
+        $cls = get_class($v);
+        if ($cls === 'Secret' || substr($cls, -7) === '\\Secret') { return 'SECRET_REDACTED'; }
+        $of = __phorj_debug_bind(__phorj_debug_fields()[$cls] ?? [], $s['g'] ?? []);
+        $enums = __phorj_debug_enums();
+        if (isset($enums[$cls])) {
+            [$en, $var] = $enums[$cls];
+            $parts = [];
+            foreach (get_object_vars($v) as $k => $p) { $parts[] = __phorj_debug_render($p, $indent + 1, $seen, $of[$k] ?? 0); }
+            return count($parts) === 0 ? ($en . '.' . $var) : ($en . '.' . $var . '(' . implode(', ', $parts) . ')');
+        }
+        if (str_starts_with($cls, 'Main\\') && strpos($cls, '\\', 5) === false) { $cls = substr($cls, 5); }
+        $vars = [];
+        foreach (__phorj_own_fields($v) as $k => $p) { $j = strrpos($k, chr(0)); $k = $j === false ? $k : substr($k, $j + 1); $vars[$k] = [$k, $p, $of[$k] ?? 0]; }
+        ksort($vars);
+        $parts = [];
+        foreach ($vars as [$k, $p, $is]) { $parts[] = $k . ': ' . __phorj_debug_render($p, $indent + 1, $seen, $is); }
+        if (count($parts) === 0) { return $cls . ' {}'; }
+        return __phorj_debug_wrap($cls . ' {', '}', $parts, $indent);
+    }
+    return '<' . gettype($v) . '>';
+}"#;
+
+/// In a program where two classes of one instance each have a private field of one name, a field shows
+/// whose it is: `Base.x`.
+const TWO_PRIVATE: (&str, &str) = (
+    "        ksort($vars);\n",
+    "        $shown = [];
+        foreach ($vars as $k => $row) { $by = explode('__phorj_of_', $k); $of = $by[0]; $by = strtr($by[1] ?? '', ['_1' => '_', '_2' => '\\\\']); $row[0] = $by === '' ? $k : $by . '.' . $of; $shown[$of . chr(0) . $by] = $row; }
+        ksort($shown, SORT_STRING); $vars = $shown;\n",
+);
+
+/// The shape text of each field that has one, for `field_rows`.
+pub(super) fn dump_fields(program: &Program) -> eq_shape::FieldTable<String> {
+    let interfaces = interface_names(program);
+    let shape = |ty: &Type| DumpShape::of_type(ty, &interfaces).php();
+    eq_shape::field_table(program, shape, |s| s != "0")
+}
+
+impl Transpiler {
+    /// Emit `__phorj_debug_render` and what it calls (under `uses_debug_render`).
+    pub(super) fn emit_debug_helper(&mut self) {
+        let two = {
+            let mut names = self.class_field_kinds.values().flat_map(HashMap::keys);
+            names.any(|n| crate::ast::private_source(n).is_some())
+        };
+        let mut helper = HELPER.replace("SECRET_REDACTED", crate::value::SECRET_REDACTED);
+        if two {
+            helper = helper.replacen(TWO_PRIVATE.0, TWO_PRIVATE.1, 1);
+        }
+        for l in helper.lines() {
+            if self.gates.uses_set || !l.contains("instanceof __PhorjSet") {
+                self.line(l);
+            }
+        }
+        // Functions, not constants: PHP hoists a function above the `main();` call that comes first.
+        let esc = super::escapes::php_escape;
+        let rows = self.debug_enum_rows.iter();
+        let rows: Vec<String> = rows
+            .map(|(cls, en, var)| format!("'{}' => ['{}', '{}']", esc(cls), esc(en), esc(var)))
+            .collect();
+        self.line(&format!(
+            "function __phorj_debug_enums() {{ return [{}]; }}",
+            rows.join(", ")
+        ));
+        let fields = self.field_rows(&self.dump_fields, String::clone);
+        self.line(&format!(
+            "function __phorj_debug_fields() {{ static $f = [{fields}]; return $f; }}"
+        ));
+    }
+}

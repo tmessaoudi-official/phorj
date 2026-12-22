@@ -56,7 +56,7 @@ fn trait_initializers_run_in_the_using_classs_constructor() {
     // and a user's own constructor overrode it); the using class runs the set, now through its own
     // `__phorj_init_<C>` reached by the prelude's `__phorj_inits()` (DEC-575, row 4h).
     let out = php(
-        "trait T { int k = 9; } trait R { int r = 4; } class U { use T; use R; } \
+        "function n(int v): int { return v; } trait T { int k = n(9); } trait R { int r = n(4); } class U { use T; use R; } \
          class W { use T; int j; constructor(int j0) { this.j = j0; } }",
     );
     let trait_t = out
@@ -72,7 +72,7 @@ fn trait_initializers_run_in_the_using_classs_constructor() {
     );
     assert!(
         out.contains(
-            "function __phorj_init_U(): void {\n        $this->k = 9;\n        $this->r = 4;"
+            "function __phorj_init_U(): void {\n        $this->k = n(9);\n        $this->r = n(4);"
         ) && out.contains("function __construct() {\n        $this->__phorj_inits();"),
         "U's constructor runs both trait sets:\n{out}"
     );
@@ -80,7 +80,7 @@ fn trait_initializers_run_in_the_using_classs_constructor() {
     assert!(
         w.contains(
             "function __construct(int $j0) {\n        $this->__phorj_inits();\n        $this->j = $j0;"
-        ) && w.contains("function __phorj_init_W(): void {\n        $this->k = 9;"),
+        ) && w.contains("function __phorj_init_W(): void {\n        $this->k = n(9);"),
         "W's own constructor runs the trait set first:\n{out}"
     );
 }
@@ -91,7 +91,7 @@ fn a_trait_constructor_user_keeps_it_and_its_prelude_runs_the_users_set() {
     // it); its prelude calls the virtual `__phorj_inits()`, so the user's whole set runs there, more
     // initializers than the trait's own included (row 4h replaced the plan-built route of row 4c).
     let plain = php(
-        "trait T { int k = 9; int m; constructor(int m0) { this.m = m0; } } class U { use T; }",
+        "function n(int v): int { return v; } trait T { int k = n(9); int m; constructor(int m0) { this.m = m0; } } class U { use T; }",
     );
     let u = plain
         .split("class U {")
@@ -105,8 +105,8 @@ fn a_trait_constructor_user_keeps_it_and_its_prelude_runs_the_users_set() {
         "U keeps T's constructor:\n{plain}"
     );
     let more = php(
-        "trait T { int k = 9; int m; constructor(int m0) { this.m = m0; } } trait R { int r = 4; } \
-         class U { use T; use R; int j = 3; }",
+        "function n(int v): int { return v; } trait T { int k = n(9); int m; constructor(int m0) { this.m = m0; } } trait R { int r = n(4); } \
+         class U { use T; use R; int j = n(3); }",
     );
     let u = more.split("final class U {").nth(1).unwrap();
     assert!(
@@ -116,7 +116,7 @@ fn a_trait_constructor_user_keeps_it_and_its_prelude_runs_the_users_set() {
     assert!(
         more.contains("function __construct(int $m0) {\n        $this->__phorj_inits();\n        $this->m = $m0;")
             && u.contains(
-                "function __phorj_init_U(): void {\n        $this->k = 9;\n        $this->r = 4;\n        $this->j = 3;"
+                "function __phorj_init_U(): void {\n        $this->k = n(9);\n        $this->r = n(4);\n        $this->j = n(3);"
             ),
         "{more}"
     );
@@ -129,8 +129,8 @@ fn a_synthesized_constructor_promotes_initializes_then_runs_bodies() {
     // constructor still runs its own initializer. CTOR-PLAN-SHARED-SCOPE: each body with a statement
     // runs as its own private method, after the initializers; an empty body gets no call.
     let out = php(
-        "open class A { mutable int x = 1; constructor(public int a) { this.x = this.a + 10; } } \
-         open class B { int y = 2; constructor(public int b) {} } class M extends A, B {}",
+        "function n(int v): int { return v; } open class A { mutable int x = n(1); constructor(public int a) { this.x = this.a + 10; } } \
+         open class B { int y = n(2); constructor(public int b) {} } class M extends A, B {}",
     );
     let m = out.split("final class M").nth(1).unwrap();
     assert!(
@@ -144,11 +144,11 @@ fn a_synthesized_constructor_promotes_initializes_then_runs_bodies() {
         "{out}"
     );
     let only_init =
-        php("open class A { int x = 1; } open class B { int y = 2; } class M extends A, B {}");
+        php("function n(int v): int { return v; } open class A { int x = n(1); } open class B { int y = n(2); } class M extends A, B {}");
     let a = only_init.split("class A implements IA {").nth(1).unwrap();
     assert!(
         a.contains("public function __construct() {\n        $this->__phorj_inits();")
-            && only_init.contains("function __phorj_init_A(): void {\n        $this->x = 1;"),
+            && only_init.contains("function __phorj_init_A(): void {\n        $this->x = n(1);"),
         "{only_init}"
     );
 }

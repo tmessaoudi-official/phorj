@@ -1,6 +1,8 @@
 //! PHP transpiler — text helpers over whole characters: `__phorj_char_span` (gated by `uses_char_span`)
-//! and `__phorj_utf8_scrub` (gated by `uses_utf8_scrub`).
+//! and `__phorj_utf8_scrub` (gated by `uses_utf8_scrub`); the edge-input helpers it also emits are in
+//! `text_edge_php.rs`.
 
+use super::text_edge_php::*;
 use super::*;
 
 impl Transpiler {
@@ -8,6 +10,11 @@ impl Transpiler {
         for (used, helper) in [
             (self.gates.uses_char_span, CHAR_SPAN),
             (self.gates.uses_utf8_scrub, UTF8_SCRUB),
+            (self.gates.uses_split_once, SPLIT_ONCE),
+            (self.gates.uses_whole_text, WHOLE_TEXT),
+            (self.gates.uses_base64_decode, BASE64_DECODE),
+            (self.gates.uses_levenshtein, LEVENSHTEIN),
+            (self.gates.uses_similar_text, SIMILAR_TEXT),
         ] {
             if used {
                 for line in helper.lines() {

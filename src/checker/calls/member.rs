@@ -59,8 +59,10 @@ impl Checker {
                                 Some(format!("it is readable only {scope}")),
                             );
                         }
+                        self.refuse_trait_static(cls, name, span);
                         return entry.ty;
                     }
+                    let name = &*self.member_key(MemberKind::Static, cls, name, span);
                     return match self.classes[cls].statics.get(name).cloned() {
                         Some(t) => {
                             // W0-2: a `private`/`protected` static read from outside its scope is
@@ -68,6 +70,7 @@ impl Checker {
                             // the instance-field path below — closing the interp ≡ VM ≡ PHP hole.
                             let v = self.classes[cls].static_vis.get(name).cloned();
                             self.enforce_member_vis(v, name, span, true);
+                            self.refuse_trait_static(cls, name, span);
                             t
                         }
                         None => self.err_coded(
@@ -123,9 +126,9 @@ impl Checker {
                 }
             }
             Ty::Named(cls, cargs) => {
+                let name = &*self.member_key(MemberKind::Field, &cls, name, span);
                 // A property hook (M-mut.7b) is resolved before a stored field: `o.name` runs its
-                // `get`. Reading a hook with no `get` (write-only) is `E-HOOK-NO-GET`. A hook is not
-                // generic (`package Main` only), so no substitution applies to its type.
+                // `get`. Reading a hook with no `get` (write-only) is `E-HOOK-NO-GET`.
                 if let Some(h) = self.classes.get(&cls).and_then(|info| info.hooks.get(name)) {
                     let (hty, has_get) = (h.ty.clone(), h.has_get);
                     if !has_get {
@@ -136,6 +139,7 @@ impl Checker {
                             Some("add a `get => …;` clause to read it".into()),
                         );
                     }
+                    let hty = apply_subst(&hty, &self.class_subst(&cls, &cargs));
                     return if safe { Self::opt_wrap(hty) } else { hty };
                 }
                 let found = self
@@ -191,29 +195,30 @@ impl Checker {
             Ty::Intersection(members) => {
                 // Only the lone class member can carry fields (interfaces have none, M-RT S5). Search
                 // for the field on the class member; none → E-INTERSECT-NO-MEMBER.
-                let mut found: Option<(Ty, String)> = None;
+                let mut found: Option<(Ty, String, String)> = None;
                 for m in &members {
                     if let Ty::Named(mn, margs) = m {
+                        let key = self.member_key(MemberKind::Field, mn, name, span);
                         if let Some(t) = self
                             .classes
                             .get(mn)
-                            .and_then(|info| info.fields.get(name).cloned())
+                            .and_then(|info| info.fields.get(&key).cloned())
                         {
-                            found =
-                                Some((apply_subst(&t, &self.class_subst(mn, margs)), mn.clone()));
+                            let t = apply_subst(&t, &self.class_subst(mn, margs));
+                            found = Some((t, mn.clone(), key));
                             break;
                         }
                     }
                 }
                 match found {
-                    Some((t, owner)) => {
+                    Some((t, owner, key)) => {
                         // DEC-251(c): an intersection receiver must NOT bypass field visibility —
                         // enforce private/protected on the owning class, exactly as the `Ty::Named`
                         // path above (else `x.privateField` on an `I & C`-typed `x` slips through).
                         let v = self
                             .classes
                             .get(&owner)
-                            .and_then(|i| i.field_vis.get(name).cloned());
+                            .and_then(|i| i.field_vis.get(&key).cloned());
                         self.enforce_member_vis(v, name, span, true);
                         t
                     }

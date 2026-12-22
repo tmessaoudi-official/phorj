@@ -7,7 +7,7 @@
 //! module or native shows up in completion the moment it is registered, with no LSP edit. Project-source
 //! package discovery (scanning the user's `src/`/`bin/`/`views/`/`vendor/`) is a follow-up increment
 //! wired through `crate::loader`.
-use crate::ast::{class_supertypes, ClassMember, Item, Program, Resolution};
+use crate::ast::{class_supertypes, ClassMember, Item, Modifier, Program, Resolution};
 use crate::native;
 
 /// The completable instance members (methods + fields + property hooks + ctor-promoted params) of a
@@ -16,16 +16,45 @@ use crate::native;
 /// shadows an inherited one). Empty when `class_name` is not a user class/interface/trait in `program`
 /// — a STDLIB class (Date/Instant/Uri/ServeConfig…) is answered by [`prelude_class_members`], which
 /// the caller falls back to precisely when this returns empty. Kind: Method=2, Field/property=5.
-pub(super) fn class_members(program: &Program, class_name: &str) -> Vec<(String, u32)> {
+/// `at` is the class or trait the cursor stands in: a private member is offered in the class that holds
+/// it alone (a trait's, in the classes that use it), a protected one in subclasses too.
+pub(super) fn class_members(
+    program: &Program,
+    class_name: &str,
+    at: Option<&str>,
+) -> Vec<(String, u32)> {
     let supers = class_supertypes(program);
+    let uses = |t: &str| {
+        program.items.iter().any(|it| {
+            matches!(it, Item::Class(c) if Some(c.name.as_str()) == at
+                && c.uses.iter().any(|u| u.name == t))
+        })
+    };
     let mut chain: Vec<&str> = vec![class_name];
     if let Some(anc) = supers.get(class_name) {
         chain.extend(anc.iter().map(String::as_str));
     }
+    // A class holds the members of the traits it uses as its own.
+    let used = |cname: &str| {
+        let class = program.items.iter().find_map(|it| match it {
+            Item::Class(c) if c.name == cname => Some(c),
+            _ => None,
+        });
+        class.map_or(&[][..], |c| c.uses.as_slice())
+    };
+    let chain: Vec<&str> = chain
+        .into_iter()
+        .flat_map(|c| std::iter::once(c).chain(used(c).iter().map(|u| u.name.as_str())))
+        .collect();
     let mut out: Vec<(String, u32)> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for cname in chain {
-        for (name, kind) in decl_members(program, cname) {
+        let own = at == Some(cname) || uses(cname);
+        let below = own
+            || at
+                .and_then(|a| supers.get(a))
+                .is_some_and(|s| s.iter().any(|n| n == cname));
+        for (name, kind) in decl_members(program, cname, (own, below)) {
             if seen.insert(name.clone()) {
                 out.push((name, kind));
             }
@@ -36,12 +65,12 @@ pub(super) fn class_members(program: &Program, class_name: &str) -> Vec<(String,
 }
 
 /// Members of the class / interface / trait named `name` in `program` (own members only — inheritance
-/// is composed by [`class_members`]).
-fn decl_members(program: &Program, name: &str) -> Vec<(String, u32)> {
+/// is composed by [`class_members`]). `sees` says whether the private and the protected ones are seen.
+fn decl_members(program: &Program, name: &str, sees: (bool, bool)) -> Vec<(String, u32)> {
     for it in &program.items {
         match it {
             Item::Class(c) if c.name == name => {
-                let mut out = collect_members(&c.members);
+                let mut out = collect_members(&c.members, sees);
                 // A `rename P.m as n` clause gives the class a method `n`.
                 out.extend(c.resolutions.iter().filter_map(|r| match r {
                     Resolution::Rename { as_name, .. } => Some((as_name.clone(), 2)),
@@ -49,7 +78,7 @@ fn decl_members(program: &Program, name: &str) -> Vec<(String, u32)> {
                 }));
                 return out;
             }
-            Item::Trait(t) if t.name == name => return collect_members(&t.members),
+            Item::Trait(t) if t.name == name => return collect_members(&t.members, sees),
             Item::Interface(i) if i.name == name => {
                 return i.methods.iter().map(|m| (m.name.clone(), 2)).collect();
             }
@@ -62,24 +91,33 @@ fn decl_members(program: &Program, name: &str) -> Vec<(String, u32)> {
 /// (name, CompletionItemKind) for each member. Methods → 2; fields / hooks / ctor-PROMOTED params
 /// (those carrying a visibility modifier, i.e. real instance fields) → 5. Plain ctor params are locals,
 /// not members, so they are skipped.
-fn collect_members(members: &[ClassMember]) -> Vec<(String, u32)> {
+fn collect_members(
+    members: &[ClassMember],
+    (private, protected): (bool, bool),
+) -> Vec<(String, u32)> {
+    let shown = |mods: &[Modifier]| {
+        (private || !mods.contains(&Modifier::Private))
+            && (protected || !mods.contains(&Modifier::Protected))
+    };
     let mut out: Vec<(String, u32)> = Vec::new();
     for m in members {
         match m {
-            ClassMember::Method(f) => out.push((f.name.clone(), 2)),
-            ClassMember::Field { name, .. } | ClassMember::Hook { name, .. } => {
-                out.push((name.clone(), 5))
-            }
+            ClassMember::Method(f) if shown(&f.modifiers) => out.push((f.name.clone(), 2)),
+            ClassMember::Field {
+                name, modifiers, ..
+            } if shown(modifiers) => out.push((name.clone(), 5)),
+            ClassMember::Hook { name, .. } => out.push((name.clone(), 5)),
             ClassMember::Constructor { params, .. } => {
                 for p in params {
                     // A ctor param is a real instance FIELD iff it carries a visibility modifier
                     // (promotion) — single-sourced with the checker/backends. A `mutable`-only or plain
                     // param is a constructor local, not a completable member.
-                    if p.modifiers.iter().any(|m| m.is_member_visibility()) {
+                    if p.modifiers.iter().any(|m| m.is_member_visibility()) && shown(&p.modifiers) {
                         out.push((p.name.clone(), 5));
                     }
                 }
             }
+            ClassMember::Method(_) | ClassMember::Field { .. } => {}
         }
     }
     out

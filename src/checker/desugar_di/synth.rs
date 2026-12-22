@@ -111,6 +111,7 @@ pub(super) fn synth_factory(requested: &str, root: &Built) -> Item {
         foreign: false,
         generic_ret_from_param: None,
         private_window: None,
+        answers: Vec::new(),
         span: sp,
     })
 }

@@ -6,6 +6,7 @@ pub mod engine;
 mod memory;
 pub mod natives;
 pub mod reject;
+mod repeat;
 pub mod replace;
 #[cfg(test)]
 mod tests;

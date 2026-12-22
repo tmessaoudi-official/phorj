@@ -61,6 +61,7 @@ use std::time::Duration;
 /// this period, which made every new connection wait for it (SERVE-ACCEPT-POLL-LATENCY, `wake.rs`).
 const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
+mod deadline;
 mod framing;
 mod handlers;
 mod idle;

@@ -549,6 +549,13 @@ const INITIALIZE_RESULT: &str =
 /// `phg check` does (this buffer, siblings from disk), so neither an import nor a package-mate
 /// squiggles. A `Main` file with only `Core.*` imports keeps the fast text-only path.
 fn diagnostics_for_uri(uri: &str, text: &str) -> Vec<Diagnostic> {
+    let mut found = program_diagnostics(uri, text);
+    // An invisible character is a warning about the text (DEC-684), as `phg check` prints it.
+    found.extend(crate::tokenizer::invisible_warnings(text));
+    found
+}
+
+fn program_diagnostics(uri: &str, text: &str) -> Vec<Diagnostic> {
     let needs_loader = {
         let Ok(tokens) = lex(text) else {
             return diagnostics_for(text); // lex error → the plain path reports it

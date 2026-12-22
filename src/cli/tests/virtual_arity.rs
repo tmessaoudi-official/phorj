@@ -92,10 +92,9 @@ fn a_virtual_call_with_the_wrong_arity_faults_like_the_tree_walker() {
 }
 
 #[test]
-fn an_overloaded_virtual_call_with_the_wrong_arity_matches_no_overload_on_every_leg() {
-    // An overloaded set is never cached and its selector keeps only candidates of the call's
-    // argument count, so a mismatch is "no overload matches" on both legs, never a callee entered
-    // on the caller's stack. `Sub.m(int)` gains a parameter in the checked AST.
+fn an_overloaded_virtual_call_with_the_wrong_arity_faults_on_every_leg() {
+    // The check chose `m(int)`, and `Sub`'s own `m(int)` answers it (DEC-824). `Sub.m(int)` gains a
+    // parameter in the checked AST: the callee is never entered on the caller's stack.
     let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
 import Core.Output;\n\
 open class Base { open function m(int a) -> int { return a; } }\n\
@@ -126,7 +125,7 @@ class Sub extends Base { function m(int a) -> int { return 7; }\n\
     assert_eq!(hit, 1, "the mutation must find `Sub.m(int)`");
     let tree = crate::interpreter::interpret(&prog).unwrap_err().render("");
     assert!(
-        tree.contains("no overload of `m` matches"),
+        tree.contains("expects 2 args, got 1"),
         "tree-walker: {tree}"
     );
     let program = crate::compiler::compile(&prog).unwrap();

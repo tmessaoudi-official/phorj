@@ -2078,3 +2078,44 @@ fn dec351_executemany_still_refuses_a_pre_bound_statement() {
     );
     both(&src, "mixed bind refused\n");
 }
+
+/// A DSN for a server no driver knows was taken for a SQLite file: the error printed it with its password,
+/// or a file named after it appeared in the working directory.
+#[test]
+fn a_dsn_of_another_server_is_refused_without_repeating_it() {
+    for dsn in [
+        "Postgres://u:hunter2@h/db",
+        "sqlserver://u:hunter2@h/db",
+        "pgsql:host=h;password=hunter2",
+        "host=h password=hunter2",
+    ] {
+        let src = format!(
+            r#"package Main;
+import Core.Output;
+import Core.Database.Connection;
+import Core.Database.ConnectionError;
+import Core.Database.DatabaseError;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {{
+    try {{
+        Connection db = new Connection("{dsn}");
+        Output.printLine("opened");
+        db.close();
+    }} catch (ConnectionError e) {{
+        Output.printLine("refused: {{e.message}}");
+    }} catch (DatabaseError e) {{
+        Output.printLine("other: {{e.message}}");
+    }}
+}}"#
+        );
+        let got = [cmd_treewalk(&src), cmd_run(&src)].map(|r| r.expect("a caught error"));
+        // Not reached by a correct driver: a leftover would sit in the repository.
+        let left = std::fs::remove_file(dsn).is_ok();
+        assert!(!left, "{dsn}: a file was made of it");
+        assert_eq!(got[0], got[1], "{dsn}");
+        assert!(got[0].starts_with("refused: "), "{dsn}: {}", got[0]);
+        assert!(!got[0].contains("hunter2"), "{dsn}: {}", got[0]);
+    }
+}

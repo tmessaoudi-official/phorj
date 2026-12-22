@@ -46,8 +46,8 @@ class TooManyRedirectsError extends HttpClientError { constructor(string message
 class InsecureRedirectError extends HttpClientError { constructor(string message) { parent.constructor(message); } }
 class TooLargeError extends HttpClientError { constructor(string message) { parent.constructor(message); } }
 // DEC-270 SSRF guard: the URL resolved to a private/link-local/metadata address the client refuses by
-// default. Pass `.allowPrivateHosts(true)` to permit private ranges deliberately (loopback is allowed
-// unless the client was built with `.allowLoopback(false)`, DEC-745).
+// default (`.allowPrivateHosts(true)` permits them), or an address of this machine
+// (`.allowLoopback(true)` permits it).
 class BlockedAddressError extends HttpClientError { constructor(string message) { parent.constructor(message); } }
 
 // A completed response: status, headers (names lowercased), body as text or bytes. Inert data
@@ -74,18 +74,18 @@ class HttpResponse {
 }
 
 // The client (instance-based, chainable config): 30 s timeout + 5 redirects by default; TLS via
-// bundled Mozilla roots; response size capped (64 MB); header CR/LF injection rejected at the gate;
+// bundled Mozilla roots; response size capped (64 MB); a header that could forge a line or contradict
+// the framing (`Content-Length`, `Transfer-Encoding`, `Connection`) is rejected at the gate;
 // URL userinfo rejected (send credentials in a header). NOT in v1 (documented): HTTP/2, keep-alive
 // pooling, proxies, cookies.
 class HttpClient {
   public mutable int timeoutMs;
   public mutable int maxRedirects;
-  // DEC-270: SSRF guard defaults to ON (false = private/link-local/metadata destinations refused;
-  // loopback is always allowed). Opt in to reach private ranges deliberately (internal APIs, sidecars
-  // beyond loopback) with `.allowPrivateHosts(true)`.
+  // DEC-270: SSRF guard defaults to ON (false = private/link-local/metadata destinations refused).
+  // Opt in to reach private ranges deliberately (internal APIs) with `.allowPrivateHosts(true)`.
   public mutable bool allowPrivate;
-  // DEC-745 (2a): `.allowLoopback(false)` refuses an address on this machine (127.0.0.0/8, `::1`,
-  // `0.0.0.0`, `::`), on the first URL and on every redirect hop.
+  // DEC-678: an address on this machine (127.0.0.0/8, `::1`, `0.0.0.0/8`, `::`) is refused, on the
+  // first URL and on every redirect hop, unless the client was built with `.allowLoopback(true)`.
   public mutable bool loopbackAllowed;
   // DEC-745 (3a): `.allowInsecureRedirects(false)` refuses a redirect to a URL that is not `https`
   // (an InsecureRedirectError, before the target is contacted).
@@ -94,7 +94,7 @@ class HttpClient {
     this.timeoutMs = 30000;
     this.maxRedirects = 5;
     this.allowPrivate = false;
-    this.loopbackAllowed = true;
+    this.loopbackAllowed = false;
     this.insecureRedirectsAllowed = true;
   }
   function timeout(int ms): HttpClient { this.timeoutMs = ms; return this; }

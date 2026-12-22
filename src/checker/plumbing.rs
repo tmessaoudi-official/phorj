@@ -27,6 +27,11 @@ impl Checker {
             sealed_types: std::collections::BTreeSet::new(),
             traits: std::collections::HashSet::new(),
             trait_users: HashMap::new(),
+            private_names: false,
+            private_uses: HashMap::new(),
+            trait_uses: HashSet::new(),
+            used_keys: Default::default(),
+            answers: Default::default(),
             prebound: std::collections::HashSet::new(),
             class_variant_clashes: std::collections::HashSet::new(),
             class_implements: std::collections::BTreeMap::new(),
@@ -161,6 +166,17 @@ impl Checker {
                 format!("cannot use `{actual}` where non-optional `{declared}` is required"),
                 "E-OPT-ASSIGN",
                 Some("unwrap it first with `??`, `?.`, `if (var …)`, or `!`".into()),
+            );
+        } else if let (Ty::Named(a, errors), Ty::Named(d, _)) = (actual, declared) {
+            let hint = (a == "Task" && d == "Task" && errors.len() > 1).then(|| {
+                "a declared `Task<T>` has no place for the errors: `join` it where it was spawned, or \
+                 handle them inside the spawned function"
+                    .to_string()
+            });
+            self.err_hinted(
+                span,
+                format!("expected `{declared}`, found `{actual}`"),
+                hint,
             );
         } else {
             self.err(span, format!("expected `{declared}`, found `{actual}`"));

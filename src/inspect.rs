@@ -87,18 +87,13 @@ fn render_into(value: &Value, caps: &RenderCaps, depth: usize, out: &mut String)
             }
             out.push_str(&inst.class);
             out.push(' ');
-            let names = inst.layout.names();
-            let fields = inst.fields.borrow();
-            // The lowering's initializer guard is not the program's (DEC-674 (a)).
-            let shown: Vec<usize> = (0..names.len())
-                .filter(|&i| !crate::ast::is_hidden_field(&names[i]))
-                .collect();
+            let shown = crate::ast::shown_fields(inst.layout.shown());
             push_seq(out, '{', '}', shown.len(), caps, depth, |k, out| {
-                let i = shown[k];
-                out.push_str(&names[i]);
+                let (name, label) = &shown[k];
+                out.push_str(label);
                 out.push_str(": ");
-                match &fields[i] {
-                    Some(v) => render_into(v, caps, depth + 1, out),
+                match inst.get_field(name) {
+                    Some(v) => render_into(&v, caps, depth + 1, out),
                     None => out.push_str("<unset>"),
                 }
             });

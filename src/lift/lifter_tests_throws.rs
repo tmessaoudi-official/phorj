@@ -212,4 +212,5 @@ fn a_private_method_gives_its_throws_to_no_parent() {
          final class B extends A {{ private function load(): int {{ throw new BadInputException('b'); }} public function other(): int {{ return $this->load(); }} }}"
     ));
     assert_eq!(out.matches("throws BadInputException").count(), 2, "{out}");
+    checks_clean(&out);
 }

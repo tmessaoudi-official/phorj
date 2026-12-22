@@ -279,6 +279,7 @@ impl Transpiler {
                 Some(g) => Some(self.emit_expr(g)?),
                 None => None,
             };
+            self.effect_only = matches!(target, MatchTarget::Discard);
             let body = self.emit_expr(&arm.body)?;
             let yield_s = yield_stmt(&target, &body);
             match guard {

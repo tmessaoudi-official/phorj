@@ -7,6 +7,19 @@
 use super::*;
 use crate::ast::{CatchClause, ClassMember, Expr, Item, LambdaBody, MatchArm, Stmt, StrPart};
 
+/// What a walk does at each node: a closure over expressions, or a type that also takes the statements.
+pub(in crate::checker) trait Visit {
+    fn expr(&mut self, e: &mut Expr);
+    /// Called on each statement after its children.
+    fn stmt(&mut self, _s: &mut Stmt) {}
+}
+
+impl<F: FnMut(&mut Expr)> Visit for F {
+    fn expr(&mut self, e: &mut Expr) {
+        self(e);
+    }
+}
+
 /// Visit every expression of the program bottom-up, applying `f` to each (children first).
 pub(in crate::checker) fn visit_exprs_mut(program: &mut Program, f: &mut impl FnMut(&mut Expr)) {
     visit_exprs_mut_ordered(program, false, f);
@@ -23,7 +36,20 @@ pub(in crate::checker) fn visit_exprs_mut_pre(
     visit_exprs_mut_ordered(program, true, f);
 }
 
-fn visit_exprs_mut_ordered(program: &mut Program, pre: bool, f: &mut impl FnMut(&mut Expr)) {
+/// [`visit_exprs_mut_pre`] over one class's or trait's members.
+pub(in crate::checker) fn visit_members_pre(
+    members: &mut [ClassMember],
+    f: &mut impl FnMut(&mut Expr),
+) {
+    vmembers(members, true, f);
+}
+
+/// [`visit_exprs_mut_pre`] over one block.
+pub(in crate::checker) fn visit_block_pre(stmts: &mut [Stmt], f: &mut impl FnMut(&mut Expr)) {
+    vblock(stmts, true, f);
+}
+
+fn visit_exprs_mut_ordered(program: &mut Program, pre: bool, f: &mut impl Visit) {
     for item in &mut program.items {
         match item {
             Item::Function(func) => vblock(&mut func.body, pre, f),
@@ -45,7 +71,7 @@ fn visit_exprs_mut_ordered(program: &mut Program, pre: bool, f: &mut impl FnMut(
     }
 }
 
-fn vmembers(members: &mut [ClassMember], pre: bool, f: &mut impl FnMut(&mut Expr)) {
+fn vmembers(members: &mut [ClassMember], pre: bool, f: &mut impl Visit) {
     for m in members {
         match m {
             ClassMember::Method(func) => vblock(&mut func.body, pre, f),
@@ -67,13 +93,13 @@ fn vmembers(members: &mut [ClassMember], pre: bool, f: &mut impl FnMut(&mut Expr
     }
 }
 
-fn vblock(stmts: &mut [Stmt], pre: bool, f: &mut impl FnMut(&mut Expr)) {
+pub(in crate::checker) fn vblock(stmts: &mut [Stmt], pre: bool, f: &mut impl Visit) {
     for s in stmts {
         vstmt(s, pre, f);
     }
 }
 
-fn vstmt(s: &mut Stmt, pre: bool, f: &mut impl FnMut(&mut Expr)) {
+fn vstmt(s: &mut Stmt, pre: bool, f: &mut impl Visit) {
     match s {
         Stmt::VarDecl { init, .. } => vexpr(init, pre, f),
         Stmt::Assign { target, value, .. } => {
@@ -157,11 +183,12 @@ fn vstmt(s: &mut Stmt, pre: bool, f: &mut impl FnMut(&mut Expr)) {
         }
         Stmt::Break(_) | Stmt::Continue(_) => {}
     }
+    f.stmt(s);
 }
 
-pub(in crate::checker) fn vexpr(e: &mut Expr, pre: bool, f: &mut impl FnMut(&mut Expr)) {
+pub(in crate::checker) fn vexpr(e: &mut Expr, pre: bool, f: &mut impl Visit) {
     if pre {
-        f(e);
+        f.expr(e);
     }
     match e {
         Expr::Unary { expr, .. } => vexpr(expr, pre, f),
@@ -268,6 +295,6 @@ pub(in crate::checker) fn vexpr(e: &mut Expr, pre: bool, f: &mut impl FnMut(&mut
         crate::expr_leaves!() => {}
     }
     if !pre {
-        f(e);
+        f.expr(e);
     }
 }

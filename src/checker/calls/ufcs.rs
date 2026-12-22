@@ -158,8 +158,9 @@ impl Checker {
                     Some("for a class with a `#[ToString]` method write `Conversion.toString(x)` or `\"{x}\"`; convert each element of a collection; unwrap an optional first".into()),
                 );
             }
+            let bounds = Self::native_bounds(n);
             let ret =
-                self.check_ufcs_call(&label, &n.params, &n.ret, &[], recv_ty, args, call_span);
+                self.check_ufcs_call(&label, &n.params, &n.ret, &bounds, recv_ty, args, call_span);
             return Some(self.finish_ufcs(
                 UfcsSite {
                     span: call_span,
@@ -244,6 +245,7 @@ impl Checker {
                 });
             }
             self.enforce_bounds(bounds, &theta, span);
+            self.record_order_call(bounds, &theta, span);
             apply_subst(ret, &theta)
         } else {
             for (param, arg) in params[1..].iter().zip(args) {

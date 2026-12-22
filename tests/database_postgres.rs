@@ -8,7 +8,7 @@
 //! asserted on BOTH backends (`interp ≡ VM`) — e.g.
 //!
 //! ```text
-//! PHORJ_PG_TEST_DSN='postgres://developer:developer@localhost:42710/testx' \
+//! PHORJ_PG_TEST_DSN='postgres://developer:developer@localhost:42710/testx?sslmode=disable' \
 //!   cargo test --features database-postgres --test db_postgres
 //! ```
 //!
@@ -124,7 +124,7 @@ fn postgres_round_trip_on_both_backends() {
     let Ok(dsn) = std::env::var("PHORJ_PG_TEST_DSN") else {
         eprintln!(
             "db_postgres: SKIP — set PHORJ_PG_TEST_DSN to a live Postgres DSN to run the round-trip \
-             (e.g. postgres://user:pw@host:5432/db). The deterministic driver coverage runs in the \
+             (e.g. postgres://user:pw@host:5432/db?sslmode=disable). The deterministic driver coverage runs in the \
              src/ext/database/postgres.rs unit tests regardless."
         );
         return;

@@ -45,12 +45,12 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              type-tested; match the value's wrapping form, or use a class/interface, instead.\n"
         }
         "E-MATCH-ERASED-AMBIG" => {
-            "E-MATCH-ERASED-AMBIG — a `string` type pattern is ambiguous in this union.\n\n\
-             A `string` arm transpiles to PHP `is_string(...)`. If the union scrutinee ALSO holds a type\n\
-             that erases to a PHP `string` (`decimal`/`bytes`/`html`/`attr`), then `is_string` would\n\
-             match those too — the interpreter and VM distinguish them by runtime representation, but the\n\
-             transpiled PHP cannot, breaking byte-identity. Split the union so the `string` arm is\n\
-             unambiguous, or add a `default` arm and test the other members another way.\n"
+            "E-MATCH-ERASED-AMBIG — a test for `string` is ambiguous here.\n\n\
+             `x is string`, `x instanceof string` and a `string s` match arm ask PHP `is_string(...)`. When\n\
+             the value's type can also be `decimal`, `bytes`, `Html` or `Attr`, which are strings in the\n\
+             generated PHP, or is a type parameter, which can stand for one, PHP cannot tell them apart.\n\
+             Split the type so the test is clear, test the other members another way, or let the caller\n\
+             of a generic function pass what it knows (a `bool`, or a function that gives the text).\n"
         }
         "E-MATCH-GUARD-EXHAUST" => {
             "E-MATCH-GUARD-EXHAUST — a shape is covered only by guarded arms.\n\n\
@@ -207,8 +207,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-OVERLOAD-ERASE — two overloads are indistinguishable in transpiled PHP.\n\n\
              Phorj transpiles to PHP, whose runtime cannot tell some distinct Phorj types apart:\n\
              `string`, `bytes`, `decimal`, `Html` and `Attr` all become PHP `string`, and\n\
-             `List`/`Map`/`Set` all become PHP `array`. So two overloads that differ ONLY in such a\n\
-             position (e.g. `f(string)` vs `f(decimal)`, or `g(List<int>)` vs `g(Set<int>)`) compile\n\
+             `List` and `Map` both become PHP `array`. So two overloads that differ ONLY in such a\n\
+             position (e.g. `f(string)` vs `f(decimal)`, or `g(List<int>)` vs `g(Map<int, int>)`) compile\n\
              to a dispatch the PHP backend can't resolve: the PHP leg would silently take the first\n\
              matching branch. An optional or union parameter is tested on its members, so one holding\n\
              a PHP string (`f(string?)`) collides with `f(decimal)`; a generic class's type parameter\n\
@@ -224,9 +224,18 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-OVERLOAD-NO-MATCH" => {
             "E-OVERLOAD-NO-MATCH — no overload accepts the call's argument types.\n\n\
-             The call's static argument types match no overload's parameter types (by arity or\n\
-             assignability). Check the argument types against the available overloads; an argument\n\
-             whose static type is a supertype of every overload's parameter cannot be dispatched.\n"
+             The call is matched by the declared types of its arguments, and no overload takes that\n\
+             many arguments of those types. An argument whose type is wider than every overload's\n\
+             parameter (an `Animal` where `f(Dog)` and `f(Cat)` exist) has no overload either: test it\n\
+             first (`if (a is Dog) { f(a); }`), or declare an overload for the wider type.\n"
+        }
+        "E-OVERLOAD-AMBIGUOUS" => {
+            "E-OVERLOAD-AMBIGUOUS — two overloads fit the call and neither is the better one.\n\n\
+             The overload is chosen when the program is checked, by the declared types of the\n\
+             arguments: the one whose every parameter is at least as narrow as in the others wins.\n\
+             With `f(Animal, Dog)` beside `f(Dog, Animal)` a call with two dogs has no such winner.\n\
+             Declare the overload that fits exactly (`f(Dog, Dog)`), or give an argument the type of\n\
+             the overload you mean (`Animal a = dog; f(a, dog);`).\n"
         }
         "E-OVERLOAD-FN-VALUE" => {
             "E-OVERLOAD-FN-VALUE — an overloaded function has no single first-class value.\n\n\

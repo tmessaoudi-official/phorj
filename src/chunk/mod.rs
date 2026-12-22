@@ -317,3 +317,11 @@ impl BytecodeProgram {
         faults::static_unset(&slot.class, &slot.field)
     }
 }
+
+/// The property a synthetic hook function (`Class::<name>$get` / `<name>$set`) belongs to.
+pub(crate) fn hook_property(function: &str) -> Option<&str> {
+    let method = function.rsplit("::").next()?;
+    method
+        .strip_suffix("$get")
+        .or_else(|| method.strip_suffix("$set"))
+}

@@ -6,6 +6,28 @@
 use super::*;
 
 impl Unit {
+    /// The warnings the source text itself gives, one per line with an invisible character (DEC-684),
+    /// each with its file in project mode: every loaded file, vendored ones included, in path order.
+    #[must_use]
+    pub fn source_warnings(&self) -> Vec<(Option<&Path>, &str, Diagnostic)> {
+        let mut files: Vec<_> = self
+            .sources
+            .iter()
+            .map(|(p, s)| (Some(p.as_path()), s.as_str()))
+            .collect();
+        files.sort();
+        if files.is_empty() {
+            files.push((None, self.diag_src.as_str()));
+        }
+        files
+            .into_iter()
+            .flat_map(|(p, s)| {
+                let found = crate::tokenizer::invisible_warnings(s);
+                found.into_iter().map(move |d| (p, s, d))
+            })
+            .collect()
+    }
+
     /// Attribute each runtime trace frame to its origin file via [`Unit::fn_files`] (no-op in loose
     /// mode / for backend-synthesized method frames). Returns the source text to render the fault
     /// caret against — the innermost frame's file source in project mode, else `diag_src`.

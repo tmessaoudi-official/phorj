@@ -4,13 +4,13 @@
 use crate::types::Ty;
 
 /// PHP-erasure key of a type: types PHP cannot distinguish at runtime share a key. `string`/`bytes`
-/// both erase to PHP `string`; `List`/`Map`/`Set` all to PHP `array`; an `Optional<T>` keys by its
+/// both erase to PHP `string`; `List` and `Map` to PHP `array` (a `Set` is a class there, DEC-851); an `Optional<T>` keys by its
 /// inner type. Everything else keys by its own `Display` (distinct), so only genuinely PHP-ambiguous
 /// pairs collide. Used by `validate_new_overload` to reject overloads the transpiler can't dispatch.
 pub(in crate::checker) fn php_erasure_key(t: &Ty) -> String {
     match t {
         Ty::String | Ty::Bytes | Ty::Decimal | Ty::Html | Ty::Attr => "php:string".to_string(),
-        Ty::List(_) | Ty::Map(..) | Ty::Set(_) => "php:array".to_string(),
+        Ty::List(_) | Ty::Map(..) => "php:array".to_string(),
         Ty::Optional(inner) => format!("php:?{}", php_erasure_key(inner)),
         other => format!("ty:{other}"),
     }
@@ -39,7 +39,7 @@ fn php_string(t: &Ty) -> bool {
 fn php_array(t: &Ty) -> bool {
     matches!(
         t,
-        Ty::List(_) | Ty::Map(..) | Ty::Set(_) | Ty::FixedList(..) | Ty::Tuple(..)
+        Ty::List(_) | Ty::Map(..) | Ty::FixedList(..) | Ty::Tuple(..)
     )
 }
 
@@ -88,7 +88,8 @@ fn php_test_accepts(a: &Ty, h: &Ty) -> bool {
         Ty::Null => matches!(h, Ty::Null),
         Ty::Int | Ty::Float | Ty::Bool => a == h,
         t if php_string(t) => php_string(h),
-        Ty::List(_) | Ty::Map(..) | Ty::Set(_) => php_array(h),
+        Ty::List(_) | Ty::Map(..) => php_array(h),
+        Ty::Set(_) => matches!(h, Ty::Set(_)),
         Ty::Function(..) => matches!(h, Ty::Function(..)),
         Ty::Named(..) => php_object(h),
         _ => true,
@@ -102,7 +103,7 @@ fn php_test_accepts(a: &Ty, h: &Ty) -> bool {
 fn php_test_wider(a: &Ty, h: &Ty) -> bool {
     let members = dispatch_members(a);
     if matches!(h, Ty::Param(_)) {
-        let tested = |m: &Ty| php_string(m) || matches!(m, Ty::List(_) | Ty::Map(..) | Ty::Set(_));
+        let tested = |m: &Ty| php_string(m) || matches!(m, Ty::List(_) | Ty::Map(..));
         return members.map_or(tested(a), |ms| ms.iter().any(tested));
     }
     if let Some(ms) = members {

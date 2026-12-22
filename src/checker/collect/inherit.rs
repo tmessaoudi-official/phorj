@@ -44,6 +44,13 @@ impl Checker {
                     .entry(t.clone())
                     .or_default()
                     .push(cls.clone());
+                // A copy answers for the trait it was made from.
+                if let Some((source, _)) = crate::ast::trait_copy_source(t) {
+                    self.trait_users
+                        .entry(source.to_string())
+                        .or_default()
+                        .push(cls.clone());
+                }
             }
         }
         for (cls, used) in class_uses {
@@ -62,13 +69,14 @@ impl Checker {
                         }
                     }
                 }
+                // A method is static on the using class when the one it takes is (mirrors `extends`).
                 for (k, v) in &tinfo.methods {
-                    child.methods.entry(k.clone()).or_insert_with(|| v.clone());
-                }
-                // Statics-A (2026-06-28): a trait's `static` method is callable as `Class.m()` on the
-                // using class — propagate its static-method names (mirrors the `extends` path).
-                for sm in &tinfo.static_methods {
-                    child.static_methods.insert(sm.clone());
+                    if !child.methods.contains_key(k) {
+                        child.methods.insert(k.clone(), v.clone());
+                        if tinfo.static_methods.contains(k) {
+                            child.static_methods.insert(k.clone());
+                        }
+                    }
                 }
                 // DEC-331 D9: a trait method carrying `#[Invoke]`/`#[ToString]` flattens its role into
                 // the using class too (a no-op unless the trait declares one). Own roles win.
@@ -253,15 +261,14 @@ impl Checker {
             for (k, v) in &parent_info.consts {
                 child.consts.entry(k.clone()).or_insert_with(|| v.clone());
             }
+            // The class's own method of a name decides whether the name is static, not the parent's.
             for (k, v) in &parent_info.methods {
-                child.methods.entry(k.clone()).or_insert_with(|| v.clone());
-            }
-            // Statics-A (2026-06-28): a `static` method is inherited too — propagate the parent's
-            // static-method *names* so `Child.parentStatic()` passes the `static_methods` gate (the
-            // signature already flattened via `methods` above; the compiler's `class_method_origins`
-            // aliases the dispatch entry, and the interpreter walks ancestors). Mirrors `methods`.
-            for sm in &parent_info.static_methods {
-                child.static_methods.insert(sm.clone());
+                if !child.methods.contains_key(k) {
+                    child.methods.insert(k.clone(), v.clone());
+                    if parent_info.static_methods.contains(k) {
+                        child.static_methods.insert(k.clone());
+                    }
+                }
             }
             // DEC-331 D9: `#[Invoke]`/`#[ToString]` roles inherit with the method (spec §2). A parent's
             // `#[Invoke]` names extend the child's callable set (union, deduped); a child inheriting a
@@ -297,8 +304,11 @@ impl Checker {
                     .entry(k.clone())
                     .or_insert_with(|| v.clone());
             }
+            // DEC-583: a hook the child declares again inherits the accessor it leaves out.
             for (k, v) in &parent_info.hooks {
-                child.hooks.entry(k.clone()).or_insert_with(|| v.clone());
+                let own = child.hooks.entry(k.clone()).or_insert_with(|| v.clone());
+                own.has_get |= v.has_get;
+                own.has_set |= v.has_set;
             }
             // M-RT S6c.2: a class with no own constructor inherits its parents' constructor
             // signature(s) for `ClassName(args)` type-checking — single inheritance takes the one

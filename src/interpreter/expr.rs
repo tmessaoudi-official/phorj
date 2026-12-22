@@ -22,9 +22,19 @@ impl<'c> Interp<'c> {
                 if self.coop_suspend.is_some() {
                     return self.spawn_cooperative(call);
                 }
-                let result = self.eval(call)?;
-                let id = self.coop.borrow_mut().sched.spawn_finished();
-                self.coop.borrow_mut().results.insert(id, result);
+                let ended = self.eval(call);
+                let mut coop = self.coop.borrow_mut();
+                let id = coop.sched.spawn_finished();
+                match ended {
+                    Ok(result) => {
+                        coop.results.insert(id, result);
+                    }
+                    Err(Signal::Throw(v)) => {
+                        let report = format!("uncaught exception `{}`", super::throw_what(&v));
+                        coop.threw(id, v, report);
+                    }
+                    Err(other) => return Err(other),
+                }
                 Ok(Value::Task(id))
             }
             Expr::Null(_) => Ok(Value::Null),
@@ -161,7 +171,9 @@ impl<'c> Interp<'c> {
                             // `get` with `this` bound to the receiver. The checker guarantees a hook
                             // that is read here has a `get` (E-HOOK-NO-GET otherwise).
                             if let Some(get) = self.hook_get(&inst.class, name) {
-                                return self.run_hook_get(Value::Instance(inst), &get);
+                                if !self.in_own_hook(&inst, name) {
+                                    return self.run_own_get(inst, name, &get);
+                                }
                             }
                             // Clone the value out and drop the borrow (handle semantics: the shared
                             // cell stays available for later mutation).

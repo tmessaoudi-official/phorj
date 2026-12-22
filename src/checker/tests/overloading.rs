@@ -63,12 +63,14 @@ fn overload_set_rejects_php_erasure_collisions() {
         e1.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
         "string vs bytes must be E-OVERLOAD-ERASE: {e1:?}"
     );
-    // `List`/`Set` both erase to PHP `array`.
-    let e2 = errors_of("function g(List<int> xs) -> int { return 1; } function g(Set<int> ys) -> int { return 2; }");
+    // `List`/`Map` both erase to PHP `array`; a `Set` is an object there.
+    let e2 = errors_of("function g(List<int> xs) -> int { return 1; } function g(Map<int, int> ys) -> int { return 2; }");
     assert!(
         e2.iter().any(|e| e.code == Some("E-OVERLOAD-ERASE")),
-        "List vs Set must be E-OVERLOAD-ERASE: {e2:?}"
+        "List vs Map must be E-OVERLOAD-ERASE: {e2:?}"
     );
+    let set = errors_of("function g(List<int> xs) -> int { return 1; } function g(Set<int> ys) -> int { return 2; }");
+    assert!(set.is_empty(), "List vs Set: {set:?}");
     // `int` vs `string` ARE distinguishable in PHP (is_int / is_string) — no error.
     let e3 = errors_of(
         "function h(int x) -> int { return 1; } function h(string s) -> int { return 2; }",
@@ -91,7 +93,7 @@ fn overload_set_rejects_php_erasure_collisions() {
         ("bytes", "string?"),
         ("decimal", "string | int"),
         ("Html", "string?"),
-        ("List<int>", "Set<int>?"),
+        ("List<int>", "Map<int, int>?"),
     ] {
         let errs = errors_of(&format!(
             "import Core.Html; function k({a} x) -> int {{ return 1; }} function k({b} y) -> int {{ return 2; }}"

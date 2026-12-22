@@ -260,3 +260,50 @@ import Core.Runtime.Entry; import Core.Runtime.EntryKind;
     }
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// The transpiled PHP logs under a web server too, where PHP defines no `STDERR` constant: a `stdout`
+/// handler writes to the response, as it does under `phg serve`, and the rest to the server's stderr.
+#[test]
+fn the_php_leg_logs_under_a_web_server() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let Some(php) = php_bin() else { return };
+    let src = r#"package Main;
+import Core.Output; import Core.Log; import Core.Log.Level; import Core.Log.LineFormatter;
+import Core.Log.StreamHandler; import Core.Log.ChannelConfig; import Core.Log.LogConfig;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Log.warning("before");
+    Log.configure(new LogConfig([new ChannelConfig("out", [new StreamHandler("stdout", new Level.Debug(), new LineFormatter())])]));
+    Log.channel("out").info("seen");
+    Output.printLine("done");
+}
+"#;
+    let dir = std::env::temp_dir().join(format!("phorj_log_web_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("index.php");
+    std::fs::write(&page, phorj::cli::cmd_transpile(src).expect("transpiles")).unwrap();
+    let mut server = Command::new(php)
+        .args(["-n", "-S", "127.0.0.1:0"])
+        .arg(&page)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("php -S starts");
+    let mut lines = BufReader::new(server.stderr.take().unwrap()).lines();
+    let started = lines.next().expect("a first line").unwrap();
+    let at = started.split("http://").nth(1).expect(&started);
+    let at = at.split(')').next().unwrap().to_string();
+    let mut client = std::net::TcpStream::connect(&at).expect("connects");
+    client.write_all(b"GET / HTTP/1.0\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).unwrap();
+    server.kill().unwrap();
+    let _ = server.wait();
+    let logged: Vec<String> = lines.map_while(Result::ok).collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        answer.ends_with("\r\n\r\n[INFO] out: seen\ndone\n"),
+        "{answer}"
+    );
+    assert!(logged.iter().any(|l| l == "[WARN] before"), "{logged:?}");
+}

@@ -364,7 +364,7 @@ pub(super) fn build_body_unboxed(
         if current.is_none() {
             continue;
         }
-        let resolved = resolve_runtime_class_op(program, &kinds, code, &is_leader, ip)?;
+        let resolved = resolve_runtime_class_op(program, func_idx, &kinds, code, &is_leader, ip)?;
         if resolved.as_ref().is_some_and(|r| r.consumes_next_pop) {
             skip_ip = Some(ip + 1);
         }

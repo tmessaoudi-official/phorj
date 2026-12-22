@@ -89,11 +89,11 @@ another process (PHP caches `realpath` answers; the twin clears that cache first
 - A path holding a NUL byte answers alike on every leg (`FileSystemIoError`, or the `NotFound` an earlier check gives), as for every `FileSystem` verb (FS-NUL-PATH-PHP-FATAL,
   closed 2026-12-20: the PHP leg used to die with an uncaught `ValueError`).
 
-## HTTP-LOOPBACK-OWN-PUBLIC-IP — what `HttpClient.allowLoopback(false)` (G12, DEC-745) does not refuse
+## HTTP-LOOPBACK-OWN-PUBLIC-IP — what `HttpClient` (DEC-829) does not refuse
 
-Disclosed with the option, not a defect. `allowLoopback(false)` refuses an address that is this machine by its kind:
-the loopback range (`127.0.0.0/8`, `::1`, and the IPv4-mapped spellings) and the unspecified address (`0.0.0.0`,
-`::`), on the first request and on every redirect hop (`src/ext/http_client/tests_guard.rs`). It does not list the
+Disclosed, not a defect. Unless it was given `.allowLoopback(true)`, a client refuses an address that is this machine by
+its kind: the loopback range (`127.0.0.0/8`, `::1`, and the spellings that carry one) and the unspecified addresses
+(`0.0.0.0/8`, `::`), on the first request and on every redirect hop (`src/ext/http_client/tests_guard.rs`). It does not list the
 machine's own interfaces, so a request to the machine's own address on a network interface still connects: a private
 one (`10.x`, `192.168.x`, ...) is refused by the SSRF guard unless `allowPrivateHosts(true)` is set; a PUBLIC one is not
 refused. A program that must never reach its own host by any address checks the URL's host itself before the request
@@ -154,21 +154,12 @@ it) decides from its own hooks and keeps the static build. Fix (not done): the u
 word on that store, or the compiler keeps the static build when no class that the receiver's static class covers
 hooks the name. Not measured with `phg benchmark` (Invariant 11): OWED.
 
-## HOOK-SELF-ACCESS — a hook that reads or writes its own property recurses on the native legs; PHP uses the stored value (found 2026-12-07)
+## FIXED — HOOK-SELF-ACCESS — a hook that read or wrote its own property called itself on the native legs (found 2026-12-07, fixed 2026-12-22)
 
-Found building SET-HOOK-DURING-CONSTRUCTION; it predates that fix. Inside a property's own hook, PHP's `$this->name`
-is the property's stored value; on both native legs it calls the hook again, until the depth limit:
-
-| program | tree-walker = VM | PHP 8.6 |
-|---|---|---|
-| `class Dog { string name { get => "<" + this.name + ">"; set(string v) { this.name = v + "!"; } } }`, then `d.name = "x"` and print `d.name` | exit 1, `runtime error: stack overflow` | `<x!>` |
-| `open class Animal { constructor(public mutable string name) {} }` and `class Dog extends Animal` with that hook, then `new Dog("rex")` | exit 1, `stack overflow` (reached at construction since the fix above; before it, only by a later write) | constructs |
-
-[Verified: `target/release/phg` run / `--tree-walker` / transpiled under `php8.6 -n`, 2026-12-07.] The checker accepts
-both programs. A hook will read and write its own stored value, as in PHP
-(DEC-608 RULED (a) 2026-12-22, to build). Grade P1 (proposed): the legs disagree on a checked program; the
-native legs fail cleanly, with no crash. The same overflow's differing frame names between the two native legs are
-TRACE-FRAME-NAMES item (2); under DEC-608 (a) that item disappears with it.
+Inside `name`'s own hook, `this.name` is the property's stored value on every leg, as in PHP (DEC-608). A function the
+hook calls sees the hook again. Such a property has a stored value of its own: reading it before any write faults on
+every leg. **Still open, disclosed:** when such a hook reaches a class through several parents or a trait that a
+multi-parent class uses, `phg transpile` refuses the program and says why; both native legs run it.
 
 ## FIXED — HOOK-INHERITANCE — a subclass does not inherit its parent's property hook on the native legs; PHP does (found 2026-10-26, fixed 2026-11-17)
 
@@ -196,16 +187,10 @@ and the compiler aliases the accessor to the declaring class's compiled hook exa
 All three rows above now match PHP (`hooked`, `L`, `50`), and so do a child that redeclares only `get` (it keeps the
 parent's `set`: the native legs used to drop that write too), a three-level chain, a hook from a trait the parent uses,
 an unrelated second parent, compound assignment and a hot loop (`tests/differential.rs::hooks_are_inherited_like_methods`). Not
-covered, and unchanged: a subclass that STORES a field named like its parent's hook keeps reading its field natively
-while PHP runs the inherited hook; the shape is refused at check once DEC-852 is built (DEC-582), pinned on
-the native legs in the same test. The checker still types a child that redeclares ONE accessor as replacing the whole
-property (`p.label = 3` on such a child is rejected as read-only; PHP accepts it): DEC-583 is ruled (a), not built yet. A hooked property
-inherited from two parents (hook + hook, or hook + stored field) type-checks, and until DEC-852 is built the hook is NOT
-inherited, so both native legs keep their pre-fix behaviour: hook + hook faults ``no field `label` on `C` ``, hook + field
-reads the field (`4 4 4`, whichever parent comes first; verified on both orders), while PHP fatals ("Conflict resolution
-between hooked properties is currently not supported"). One declaration reached twice (a diamond, or a trait both parents
-`use`) is not a clash and is inherited. The shape is refused at check once DEC-852 is built (DEC-584),
-pinned natively in `hook_from_two_parents_is_pending_dec_584`. Construction-time and `with` setter runs are SET-HOOK-DURING-CONSTRUCTION (row 4f, FIXED 2026-12-07).
+covered then, settled 2026-12-22: a subclass that stores a field named like its parent's hook is refused (`E-HOOK-DUP`,
+DEC-852); a child that redeclares ONE accessor keeps the parent's other one (DEC-583); a hooked property inherited from
+two parents is refused unless the class declares it (`E-MI-FIELD-CONFLICT`, DEC-852). One declaration reached twice (a
+diamond, or a trait both parents `use`) is not a clash and is inherited. Construction-time and `with` setter runs are SET-HOOK-DURING-CONSTRUCTION (row 4f, FIXED 2026-12-07).
 
 ## BARE-NAME-SUBCLASS — FIXED 2026-12-07: a bare name that matches a field only a SUBCLASS stores splits the legs (found 2026-10-26)
 
@@ -278,9 +263,8 @@ pins once (DEC-614, ruled by DEC-674 (a)).
 
 Found by row 4b's close panel (rounds 2 and 3, correctness lens); all three predate the row and change no output, fault kind,
 message or exit code — only the frame names in the trace. (1) A fault inside a trait method names the frame `C::f`
-(the using class) on the tree-walker and `T::f` (the trait) on the VM. (2) A get hook that reads itself
-(`get => this.name`) overflows the stack on both legs, with different frame names in the trace; PHP reads the stored
-value there instead, which is HOOK-SELF-ACCESS (DEC-608 RULED (a) 2026-12-22). (3) A fault inside a get
+(the using class) on the tree-walker and `T::f` (the trait) on the VM. (2) Gone since
+2026-12-22: a get hook that reads itself no longer recurses (DEC-608). (3) A fault inside a get
 hook reports the hook's line and a `Sub::name$get` frame on the VM, the caller's line and no hook frame on the
 tree-walker (round 3, correctness lens; the exact-class path too). (4) Since PARENT-CTOR-AS-CALL (2026-12-07), a fault
 inside a forwarded parent constructor shows the lowering's synthesized method as a frame, named `A::__phorj_ctorbody_A`
@@ -319,9 +303,10 @@ initializer chains, the forwards and the ancestors a named forward initializes),
 constructor, a class's own forward, a replaced promoting constructor (inherited or not) and a named-ancestor forward.
 Regressions: `checker::tests::init_read_order` (nine tests rejecting, eleven keeping fourteen shapes, among them the inherited-plan shape,
 the diamond and a forward nested in a branch) and `tests/init_read_order_project.rs` (a parent in another package).
-Not covered: a read through a method (DEC-587's scope); a class with two constructors (refused since 2026-12-21, `E-DUP-CTOR`); and, after `this` escapes (a method call on it, `this` passed on, or a property hook running), a
-`mutable` field the code reached never sets: the check counts every mutable field as set from there (an immutable one is still judged, DEC-524), so `open class A { mutable int m = 1; constructor(int z) {} }`, `open class B extends A { int b = 2; constructor() { parent.constructor(5); } }`, `class C extends B { int c0 = this.helper(); int c = this.m + 10; function helper(): int { return 0; } }` checks clean and
-faults on every leg (INIT-READ-AFTER-ESCAPE, DEC-633 RULED (b) 2026-12-22).
+Not covered: a read through a method (DEC-587's scope); a class with two constructors (refused since 2026-12-21, `E-DUP-CTOR`); and, after code nobody can follow has run, a `mutable` field that code never sets. Since
+2026-12-22 (DEC-633) the check follows a call on `this` and a hook, and counts only what they assign on every path that comes back. An
+`open` or overloaded method, `parent.m()`, `this` handed on and a lambda that captures it still count every mutable field as set (an
+immutable one is judged everywhere, DEC-524).
 
 `open class A { int a = 1; constructor(int z) {} } open class B extends A { int b = 2; constructor() {
 parent.constructor(5); } } class C extends B { int c = this.a + 10; }`, then `new C()`: both native legs fault ``no
@@ -370,56 +355,18 @@ that spliced run to `__phorj_init_A()` (row 4h), but the splice carries no marke
 new `Stmt` variant. Native legs were pinned by `init_chain_private_field_through_forwarding_native_legs` (now `…_forwarding`, on all three legs).
 
 
-## DECOMPOSED-PARENT-TRAITS — a multi-parent parent's own `use T` is dropped in PHP (found 2026-10-27; first half FIXED 2026-12-07, second half DEC-611 RULED (a) 2026-12-22)
+## FIXED — DECOMPOSED-PARENT-TRAITS — a multi-parent parent's own `use T` was dropped in PHP (found 2026-10-27, fixed 2026-12-07 and 2026-12-22)
 
-**First half FIXED 2026-12-07** (plan `docs/archive/plans/2026-12-07-decomposed-parent-traits.plan.md`). A decomposed class's
-`trait T<A>` and a multi-parent class now compose the class's own traits in their one `use` statement, after the parents'
-`T<P>`, and one clause builder (`build_trait_clauses`, `src/transpile/trait_clauses.rs`) writes the `insteadof`/`as`
-lines over parents and traits together, as `class_method_origins` composes them (a trait method winning over a
-parent's, `use A.hi` against an own trait, a `rename` of a trait method). Found probing the fix and fixed with it: a
-multi-parent class that is itself a parent of one (`open class A extends P, Q`, `class M extends A, B`) was emitted as
-a plain multi-parent class, with no `I<A>`/`T<A>` (`Trait "TA" not found`); it is now decomposed. Nineteen shapes agree
-on all three legs and on the PHP 8.5 floor (`a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg`).
-**Still open (second half, DEC-611 RULED (a) 2026-12-22):** the protected trait static below.
+A class with several parents and each of those parents now compose their own traits in the generated PHP (2026-12-07, plan
+`docs/archive/plans/2026-12-07-decomposed-parent-traits.plan.md`). A `protected` static of such a trait is `public` in the
+generated PHP (DEC-611), where the child that names it is no PHP subclass of the parent that owns it; the check still
+enforces `protected` on every Phorj program, so only PHP code calling the generated classes sees the wider visibility.
 
-The original report:
+## FIXED — STATIC-REDECL-TYPE — a static or member redeclared with another type through a trait or an arm split the legs (found 2026-10-27, fixed 2026-12-22)
 
-Found by row 4c's close panel round 2 on frozen `216af26c`; pre-existing in the transpiler (neither row-4c diff touches it),
-made reachable by item 5's checker fix [Inferred]. `trait T { function hi(): string { return "hi"; } static int s = 3; }
-open class A { use T; } open class B {} class M extends A, B {}`, then `new M().hi()` and `M.s`: VM and tree-walker
-`hi 3`; PHP `Call to undefined method M::hi()` [Verified: release `phg` at `216af26c`, PHP 8.3 — the transpiled `trait TA`
-is empty]. `emit_decomposed_class` and `emit_multi_class` (`src/transpile/classes_synth.rs`) never read `c.uses`, so the
-decomposed parent's trait never reaches its `TA`; `class M extends A, B { use T; }` likely drops it too [Inferred].
-Second half (item 6 of STATIC-COMPOSITION-PARITY): DEC-574's forced `public` covers only a decomposed class's OWN
-statics, so a `protected` trait static it owns, named `A::$s` from `M`, fails in PHP (`Cannot access protected
-property A::$s`) once the first half is fixed; PHP cannot widen a trait property's visibility at `use`, so this may need
-a ladder decision (Invariant 14/15). No example or differential case exercises a trait-using decomposed parent, which is
-why CI stayed green. Owner: plan row 4c (close round 3). Probes: the round-2 report's p1/p1b/p3.
-
-## TRAIT-STATIC-BY-TRAIT-NAME — `T.s`, a static named through its trait, splits all three legs (found 2026-12-07)
-
-Found probing DECOMPOSED-PARENT-TRAITS. `trait T { static mutable int s = 0; function bump(): int { T.s = T.s + 1;
-return T.s; } } class U { use T; }`, then `u.bump()` twice and `U.s`: VM `1 2 0` (a slot on the trait, apart from
-`U`'s copy), tree-walker `no static field s on T`, PHP `Undefined variable $T` and a blank line; `T.s` read from `main`
-gives VM `1`, the same tree-walker fault and PHP warning [Verified: release `phg` at 51860809 plus this plan's change,
-PHP 8.6, probes p16/p25/p26]. `phg check` accepts both. PHP deprecates a static accessed on a trait directly (8.6: `Accessing static trait property T::$s is deprecated, it should only be accessed on a class using the trait`), and inside a trait `self::$s` names the using class's copy. Which meaning `T.s` takes (the using class's copy,
-a check error, or one trait-wide slot) is a language decision: PENDING DEC-612. A trait's static methods named the same
-way are not probed [Unverified]. Since STATIC-INIT-INDIRECT-READ (2026-12-10) a trait's slot holds no value until a
-`T.s = …` sets it on the VM when its initializer is computed, so `T.x` read from `main` with `static int x = seed();`
-faults on the VM (``static `T.x` read before it is set``, where it printed `unit`); a literal one still reads its seed
-there. The tree-walker's fault for `T.s` now reads the same words (it read `no static field s on T`), which is
-misleading for a literal static [Verified: release `phg` at 23e84a12, 2026-12-10].
-
-## STATIC-REDECL-TYPE — a static or member redeclared with another type through a trait or an arm splits the legs (found 2026-10-27)
-
-Found by row 4c's close panel; all predate the row and pass `phg check`. (1) A class that redeclares its trait's static
-with another type (`trait T { static int s = 1; } class U { use T; static string s = "abc"; }`): the checker types `U.s`
-as `string`, the VM's trait-copy loop overwrites the class's own slot (`1!`), the tree-walker faults, and PHP should
-reject the composition [Inferred]. (2) Two traits declaring a same-named static of different types: VM `r1`, tree-walker
-a type fault. (3) `use P.m` is not applied when the checker types a call, so `string x = v.f()` holding an `int` runs on
-every leg. (4) A static redeclared in one arm of a diamond transpiles to two traits declaring `$s` with different
-defaults, which PHP rejects as incompatible [Verified: CI run #681 on PHP 8.5, `TR and TBase define the same property ($s) … incompatible`; the diamond case of `static_owner_order_trait_first_inits_and_a_protected_multi_parent_static` is pinned on the native legs only until row 4i rules]. The likely fix is a checker rejection of a type-changing
-redeclaration across a composition (a language decision, Invariant 15). Owner: plan row 4i.
+The check refuses each shape row 4c's close panel found: a class that declares its trait's static again, with another
+type or the same (one declaration, one first value), and two traits that bring one static (`E-FIELD-OVERRIDE`,
+DEC-852). A `use P.m` clause decides the type of the call since the same day.
 
 ## DIAMOND-EXPONENTIAL — stacked diamonds take exponential time to run and transpile (found 2026-10-27)
 
@@ -608,22 +555,6 @@ class or container that mixes a `decimal` with other fields compares the OTHER f
 PHP; found by the round-5 safety lens); (2) a generic instantiation holding a decimal gives its erased-`T` reads the type
 arguments, so `Pair<string, decimal>` reads are loose too; (3) a decimal behind a generic call whose return is NOT the bare parameter — `wrap<T>(T x): List<T>`, `wrapO<T>(T): T?`, `mkBox<T>(T): Box<T>`, and `new Box(1.50d)` with inferred arguments — is invisible to the syntactic typing (the type parameters are erased before the transpiler runs), so `wrap(1.50d)[0] == wrap(1.5d)[0]` is `true` natively and `false` in PHP (found by the round-6 correctness lens).
 
-## STRING-EQ-INT-STRING-UNION — an `int | string` holding `10` and `"10"` compares equal on the PHP leg (found by the round-6 safety lens; DEC-557 trade-off)
-
-`__phorj_eq` compares an int and a string as `(string)$a === (string)$b`, because PHP turns an integer-like string map KEY into an int (`STRING-EQ-MAP-KEY`) and a key read back through an unresolved operand must still equal its string. The same branch also equates a genuine `int` with a genuine `string` reached through `int | string`: `same(int | string a, int | string b)` with `10` and `"10"` is `false` natively and `true` in the transpiled PHP. It is a trade between two rare cases, not a bug in either; PENDING a developer ruling (narrowing the branch re-opens the map-key case). Before DEC-557 the loose `==` gave the same wrong answer. The structural fix is a distinguishable decimal carrier in PHP (a separate
-large slice). The LIFTER half is open: PHP loose `==` still lifts to strict `==` (scout row 4l-b9). RULED 2026-12-10 (DEC-672): not
-an exception: the transpiler will mark map-key values and cast only those, and the helper's int-vs-string branch goes
-strict (queue entry STRING-EQ-INT-STRING-UNION).
-
-## STRING-EQ-MAP-KEY — `==` on a string now survives PHP's integer-key coercion (DEC-557, 2026-10-02)
-
-PHP turns an integer-like string KEY into an int, so a key read back from `Map.keys` or `for (string k in m)` is `int(10)`
-while its static kind is `string` (the older "Map key coercion" caveat, still true for DISPLAY). The loose `10 == "10"` the
-transpiler used to emit hid that for comparisons; the strict `===` DEC-557 emits would have exposed it (the panel measured
-`k == "10"` going `true` → `false` on the PHP leg). A non-literal string operand is therefore cast, `(string)$k === "10"`,
-and the helper compares a string against an int as strings, so key reads compare as they do natively
-(`Map.keys(m) == ["7"]` too, pinned in the example). Display of such a key under PHP is unchanged.
-
 ## PLAYGROUND-EQ-UNGUARDED — no CI check runs `__phorj_eq` through php-wasm (found 2026-10-02 by the DEC-557 panel)
 
 `playground/tests/php-run.test.mjs` runs 8 hand-written emit-shape checks plus one real-transpiler check that needs a `phg`
@@ -643,44 +574,6 @@ call returns, so it is walked once (0.4 s, pinned by the example and `tests/tran
 `Value::eq_val` visited-pair scan is quadratic, so the same chain takes ~40 s natively. Fix shape: an iterative worklist
 in the helper. Not built.
 
-## SET-EQ-ORDER — `Set == Set` is order-sensitive on the PHP leg (found 2026-10-02 by the DEC-557 panel; PRE-EXISTING)
-
-`Value::eq_val` compares two `Set`s by membership (`Set.of([1,2,3]) == Set.of([3,2,1])` is `true` natively). A Phorj
-`Set` erases to a PHP list, and the transpiler has no `Set` operand kind, so `__phorj_eq` cannot tell it from a `List`
-and compares positionally: `false` in the transpiled PHP. The bare loose `==` emitted before DEC-557 had the same defect,
-so this is not a regression, but the helper must not be described as mirroring `eq_val` for Sets. Fix needs a `Set`
-kind in `OpKind` (or a runtime tag on the carrier) — a design question about the PHP carrier, not ruled.
-
-## DECIMAL-EQ-PRECISION — `==` on containers of decimals that differ past ~15 significant digits is `true` on the PHP leg (found 2026-12-07 by the 3C of LIST-CONTAINS-INSTANCES; PRE-EXISTING)
-
-```phorj
-List<decimal> p = [1.0000000000000000001d];
-Output.printLine("{List.contains(p, 1.0000000000000000002d)}");   // false natively, true on PHP 8.6
-```
-
-(The original scalar `a == b` case agrees since 2026-12-21; see the narrowing note below.)
-
-[Verified 2026-12-07 on the release binary and `/usr/bin/php8.6 -n`.] A kind that holds a `decimal` takes PHP's loose
-`==` (DEC-557: it makes `1.50d == 1.5d` true), and PHP compares two numeric strings as FLOATS, so digits past a double's
-precision are lost; the integer part above 2^53 likewise. The same loose comparison now serves the list searches
-(LIST-CONTAINS-INSTANCES), so `List.contains([a], b)` is `true` on PHP as well. That case is NEW in the searches: their
-old strict search compared the two strings byte for byte, right for two decimals of the same scale and wrong for
-`1.50d` against `1.5d`; the change traded the narrow case for the common one, so the Q-0908-3 ruling covers the list
-searches as well as `==`. The twin of DECIMAL-ORDER, whose entry
-had said equality was not affected.
-
-**Narrowed 2026-12-21 (DEC-631 built).** `==`/`!=` between two operands typed `decimal` or `decimal?` now go through
-the `bccomp` helper (see DECIMAL-ORDER) and agree. Still open [Verified 2026-12-21 on the release binary and
-`/usr/bin/php8.6 -n -d extension=bcmath`]: a `List<decimal>`, a class or enum holding a decimal, a tuple, and the list
-searches keep the loose `==`, so `[1.0000000000000000001d] == [1.0000000000000000002d]` and
-`List.contains([1.0000000000000000001d], 1.0000000000000000002d)` are `true` on PHP and `false` natively. Their
-helpers would need to know which leaves are decimals.
-
-## TEXT-PAD-BYTES — `String.padLeft` and `padRight` count bytes (found 2026-12-22; DEC-775 (2) ruled, not built)
-
-`String.padLeft("a", 4, "é")` faults on the native legs (`pad split a multibyte character`) and prints a broken byte on
-PHP. `String.padLeft("café", 6, ".")` gives `.café` on every leg; the ruling says characters, so `..café`.
-
 ## ALLOC-GROWTH-UNCHECKED — memory a program asks for step by step can still end the process (found 2026-12-22)
 
 DEC-778 turns one refused allocation of a native into the fault `out of memory`. A value grown an element at a time, a
@@ -690,24 +583,8 @@ contain it.
 
 ## SIGNAL-WAIT-PHP-LEG — a signal ends a waiting read of stdin on the native legs only (DEC-798)
 
-PHP has no signals without `pcntl`, so the transpiled program dies by the signal instead, as with `Time.sleep`. A wait
-for a child process or for another process's file lock is not ended by the first signal on any leg (DEC-863).
-
-## SERVE-SLOW-REQUEST-HOLDS-WORKER — a request that has started but stalls holds its worker without a bound (found 2026-12-09 fixing SERVE-IDLE-KEEPALIVE-STARVATION)
-
-```bash
-phg serve app.phg --workers 1 --timeout 2
-# a client sends "GET /plaintext HTTP/1.1..." one byte every 1.5 s: each read succeeds within the timeout
-# a second client is still unanswered after 9 s (measured); the only bound is the request cap (maxBodySize, 8 MiB unset)
-```
-
-[Verified 2026-12-09 on the release binary, a socket probe against `bench/http/phorj/serve.phg`.]
-`read_http_request` (`src/serve/framing.rs`) reads the head and body under the socket's per-read timeout only, with
-no deadline for the whole request, so a client that keeps sending a byte inside each timeout holds its worker as
-long as it likes (slowloris). A whole-request deadline or a minimum data rate would bound one connection's hold, but
-N clients reconnecting would still occupy N workers: only a serving model where a stalled connection costs a buffer,
-not a worker (DEC-638, DEC-639 `mio`), removes the exposure. The interim bound is DEC-642 RULED (a) 2026-12-22 (Invariant 15).
-Until then, run `phg serve` behind a reverse proxy that buffers requests (nginx, Caddy) on an untrusted network.
+PHP has no signals without `pcntl`, so the transpiled program dies by the signal instead, as with `Time.sleep`. The
+same holds for a wait for a child process or for another process's file lock (DEC-863).
 
 ## SERVE-BUSY-CONNECTION-HOLDS-WORKER — a busy kept-alive connection holds its worker until the 100-request cap while others wait (found 2026-12-09 certifying SERVE-IDLE-KEEPALIVE-STARVATION)
 
@@ -730,33 +607,6 @@ model): a thread that owns a connection cannot be fair across more connections t
 trades the wait for reconnections. Go's `net/http` also runs one goroutine per connection, but a goroutine waiting on
 a socket holds no OS thread, and FrankenPHP's worker mode hands each request, not each connection, to a PHP worker
 [Unverified: from recall, no source read in this session].
-
-## SERVE-STATUS-RANGE — a `Response` status outside 100..599 goes on the wire as written (found 2026-12-07 by the 3C of SERVE-REASON-PHRASE)
-
-```phorj
-bytes wire = Response.text(1000, "x").serialize();   // "HTTP/1.1 1000 \r\nContent-Length: 1\r\n…"
-```
-
-[Verified 2026-12-07 on the release binary: `1000` and `-5` both serialize, every leg alike.] RFC 9110 section 15
-makes a status code three digits, 100 to 599, so a client rejects that status line (a malformed response, where the
-handler meant something else). Nothing checks the range: not `Response`'s constructor, `text`, `status()`, nor
-`serialize()`. Whether an out-of-range code is a programming error (fault, like DEC-363's header guard: `serve`
-turns it into a 500) or is clamped or left alone is an API decision: DEC-607 RULED (a) 2026-12-22 (Invariant 15). Graded with the
-membership-unconfirmed entries until then.
-
-## SET-ELEMENT-GENERIC — a `Set<T>` built inside a generic body checks clean, then faults natively or splits from PHP (found 2026-12-10 by the 6C of SET-ELEMENT-KIND)
-
-```phorj
-function n<T>(List<T> xs): int { return Set.size(Set.of(xs)); }
-// n([1.5d, 1.50d])                     VM and tree-walker: runtime error "invalid set element: decimal"; PHP: 2
-// List<int|string> ys = [1, "1"]; n(ys)  VM and tree-walker: 2; PHP: 1
-```
-
-[Verified 2026-12-10 on the debug binary of the fix commit.] SET-ELEMENT-KIND's fix (`E-SET-ELEMENT`) judges a set
-type that is written, or inferred at a call, member or pipe. Inside a generic body the element is a type parameter,
-which it lets pass, and a call or construction that instantiates the parameter says nothing about a set built in the
-body (a generic class whose constructor runs `this.s = Set.of(xs)`, built at `decimal`, faults the same way). How the
-checker should see through the type parameter is a language decision: PENDING DEC-691.
 
 ## LIFT-FOREACH-DESTRUCTURE — positional patterns lift (row 5v, 2026-09-26); these are refused by name
 
@@ -1095,45 +945,14 @@ gated behind a NON-default feature:
 
 Re-run `cargo audit` after any `cargo update`; it is not in CI (developer ruling 2026-09-13).
 
-## LIST-DECIMAL-KEY-UNSEEN — decimals the transpiler cannot see sort and fold by string on the PHP leg (found 2026-12-21 closing LIST-DECIMAL-ORDER)
-
-```phorj
-List<string> ws = ["aa", "b", "cccc"];
-var k = function(string w): decimal { return 12.0d - w.length() * 1.5d; };
-Output.printLine(List.minBy(ws, k) ?? "");   // cccc natively, b on PHP 8.6
-```
-
-[Verified 2026-12-21 on the release binary and `/usr/bin/php8.6 -n -d extension=bcmath`.] LIST-DECIMAL-ORDER's fix
-passes the PHP helpers a decimal flag when it can see that the list holds decimals, or that the key (a lambda's
-declared return or body, or a named function's return) is `decimal`. Where it cannot, the helpers compare the decimal
-strings byte by byte, as before: a function value read from a variable (above), a list built by `List.map` (whose
-element kind is not tracked: `List.min(List.map(ws, key))` is `6.0` natively and `10.5` on PHP), and a list inside an
-erased generic body (`function lo<T>(List<T> xs): T? { return List.min(xs); }` called with `[10.5d, 9.25d]`: `9.25`
-natively, `10.5` on PHP). A runtime test cannot replace the flag: a decimal and a string are both PHP strings, and a
-`List<string>` of numeric strings must stay byte-ordered.
-
-
-An optional element or key is missed too: the transpiler's kind for `decimal?` is not `decimal`, so
-`List<decimal?> xs = [10.5d, 9.25d, 100d]; List.sort(xs)` is `9.25 10.5 100` natively and `10.5 100 9.25` on PHP,
-and a `minBy` key declared `: decimal?` compares as a string. Setting the flag there alone is not enough: a native
-null compares equal to every value, which `__phorj_dec_cmp` does not reproduce (see LIST-OPTIONAL-SORT-NULL).
-
-## LIST-OPTIONAL-SORT-NULL — sorting a list of optional strings or decimals that holds a `null` is a PHP fatal (found 2026-12-21)
-
-`List<string?> xs = ["b", null, "a"]; List.sort(xs)` runs on the native legs, where a `null` compares equal to every
-value, and stops the PHP leg with `strcmp(): Argument #2 ($string2) must be of type string, null given` (PHP 8.6 and
-8.5). `min`, `max`, `minBy` and `maxBy` share the comparator. An "equal to everything" comparator is not a total order
-either, so the native order of such a list depends on the sort algorithm; where `null` should sort is a question to
-rule before the fix (PENDING as DEC-813).
-
 ## DECIMAL-ORDER — FIXED 2026-12-21 (DEC-631 built)
 
 `9007199254740992.00d < 9007199254740993.00d` was `true` natively and `false` on PHP, which read the two decimal
 strings as floats. Every `< <= > >=` with a decimal operand, and `== !=` between two operands typed `decimal` or
 `decimal?`, now transpiles to the `__phorj_dec_cmp` helper (`bccomp` at the larger scale; an int operand is cast to a
 string first). Regression `decimal_comparisons_are_exact_on_every_leg` (fields, methods, indexes, sums, optionals,
-an int operand, function parameters); emit shapes in `tests/transpile_eq.rs`. `E-ORDER-DECIMAL` is unchanged: it
-refuses `<=>` and tuple ordering on `decimal`, and lifting it is a language question, not part of this build. The
+an int operand, function parameters); emit shapes in `tests/transpile_eq.rs`. `<=>` and tuple
+ordering accept `decimal` since DEC-811. The
 perf cost of the helper call on the PHP leg is OWED to a PC bench (Invariant 18).
 
 ## SERVE-TLS — inbound TLS v1 is TERMINATING ONLY; four features are ruled-and-deferred (S3.5, 2026-08-29, DEC-331 D7)
@@ -1212,6 +1031,8 @@ written here so the next conformance batch adds them deliberately instead of the
 absorbed. Queue with that batch; do not backfill in isolation.
 
 ## TRANSPILE-NS-REFLECT-TABLES — the two `get_class()`-keyed helper tables are UNGATED on the namespaced path (found 2026-08-23, DEC-455.11)
+
+**FIXED 2026-12-22.** The tables use the name `get_class()` returns in a namespace. The text below is the original report.
 
 **Severity: unknown, and that is the issue.** `__phorj_reflect_of` (`Core.Reflect`) and
 `__phorj_debug_enums` (`Debug.dump` of an enum) look their static tables up by the **string**
@@ -1471,11 +1292,15 @@ wrapping on the lifted expression's SHAPE, not on the PHP argument's — an expr
 yields a string, or one containing a brace, is emitted as a bare argument rather than interpolated.
 Until then a ternary inside `echo` needs a hand edit in the draft.
 
-## LIFT-ARRAY-CALLBACKS — two loud edges of the `usort` / `array_map` lift (noted 2026-09-13, scout row 5f)
+## LIFT-ARRAY-CALLBACKS — edges of the `usort` / `array_map` lift (noted 2026-09-13, scout row 5f)
 
 `usort($xs, $cmp);` lifts to `xs = xs.sortWith(cmp);` and `array_map($f, $xs)` to `xs.map(f)`
-(`src/lift/lifter/array_fns.rs`). Both edges below fail `phg check` loudly. Neither is a silent
-divergence.
+(`src/lift/lifter/array_fns.rs`). The first edge is ruled (DEC-603); the other two fail `phg check` loudly.
+
+- **A comparator that is no total order, or that prints.** `sortWith` is a merge sort on every leg, the generated PHP
+  included; PHP's `usort` is another algorithm. For a comparator that orders its elements consistently both give the
+  one stable answer. For one that does not (`$a <=> $b` over floats with a NaN) the lifted program may order
+  differently, and a comparator with side effects is asked about other pairs.
 
 - **A PARAMETER target.** `usort($words, …)` on a parameter lifts to a reassignment, and a phorj
   parameter is immutable, so the draft reports `E-ASSIGN-IMMUTABLE`. A lifted `$param = …` gets the
@@ -1766,27 +1591,15 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    header name/value (F3 — the rebuild path is no longer an injection primitive via `fake`'s
    target). Locked by `rich_request_multipart_agrees_on_all_legs` — 3-leg parity over the
    well-formed multipart path, the non-UTF-8 reject, AND a > 256 KiB SPILL round-trip (the first
-   PHP-leg exercise of the tempnam/file_put_contents/file_get_contents twin — deterministic because
+   PHP-leg exercise of the `tmpfile` twin — deterministic because
    the temp PATH never surfaces to phorj, only the read-back length does) — plus the extended CRLF
    `agree_err_php`. No differential-coverage gap remains on the slice.
-1. **Spill temp files outlive the process** (each up to `maxBodySize`, 8 MiB unless raised) — on the native legs, spilled bodies (> 256 KiB) are
-   written to one owner-only `phorj-spill-*` directory per process under the OS temp dir (since 2026-10-08; they
-   were `<pid>`-named files in the shared temp dir before), addressed by deterministic in-process handles
-   (never by path, Inv 10). Nothing deletes them, mid-run or at exit (corrected 2026-10-08: this
-   entry used to say process exit cleans up, which it never did); the OS tmp reaper is the only
-   cleanup today, so request bodies stay on disk until it runs. Slice 3's serve loop should clean per-response. The transpiled PHP leg uses
-   `tempnam(sys_get_temp_dir(), 'phorj-spill-')`, which creates each file atomically with mode 0600.
-   **Handles outlive the request on the native legs** (found 2026-10-08, close panel round 5). The spill list is
-   thread-local, and a `phg serve` worker thread serves many requests without clearing it. So the integer handles
-   keep counting across requests, and an earlier request's body stays readable from a later one through a forged
-   `new RequestBody(b"", n)` (the constructor is public). With several workers the same handle names different bodies
-   depending on the worker, while the PHP twin starts at 0 per request. It is not reachable without the app's own
-   code forging a handle. The fix (clear the list per request, or make the handle unforgeable) is queued with plan
-   row 5.
+1. ~~**Spill temp files outlive the process**~~ — **FIXED 2026-12-22**: a spilled body (over 256 KiB) has no name on
+   the disk and ends with its request; reading it later is a fault on every leg.
 2. ~~**`ServeConfig.maxBodySize` is INERT under serve**~~ — **FIXED 2026-12-10**: the configured cap
    reaches the framing (413 above it) and the body stash, both ways (lowered and raised). A raised
-   cap costs what it allows: the framing holds a body up to the cap in memory per worker, and a
-   spilled body up to the cap stays on disk (item 1). The entry as it stood (SERVE-MAX-BODY-SIZE-INERT,
+   cap costs what it allows: the framing holds a body up to the cap in memory per worker.
+   The entry as it stood (SERVE-MAX-BODY-SIZE-INERT,
    queue § C, P1 proposed; re-read 2026-12-09): the setting is range-checked (`src/serve/settings.rs`
    `validate`) and then never passed on: the framing (`src/serve/framing.rs`) caps a request at its
    own hard-coded `MAX_REQUEST` (8 MiB, head+body) and answers **413** above it (the truncation
@@ -1821,7 +1634,7 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    Error`).~~ **FIXED 2026-12-07 (SERVE-REASON-PHRASE):** `Response.reason` names every code of the
    IANA registry by its RFC 9110 name (`HTTP/1.1 302 Found`), and an unregistered code has an empty
    phrase (`HTTP/1.1 299 `); test `response_reason_names_every_registered_status`. A status outside
-   100..599 is still written as given (SERVE-STATUS-RANGE, DEC-607 RULED (a) 2026-12-22).
+   100..599 is a fault (DEC-607).
 4b. ~~**P2 SECURITY-HARDENING — the DEC-316 PM git path carries none of the retired vendor path's
    argument hardening**~~ — **FIXED 2026-07-29 (Q28 / DEC-414).** `src/pm/fetch.rs` now rejects the
    injection shapes before spawning git (`ext::`/`file::` remote helpers case-insensitively, a leading
@@ -2023,6 +1836,8 @@ wants all with a php equivalent); these losses were hidden precisely because the
 
 ## F-029 — namespaced (multi-package) transpile byte-identity gaps (FLAGGED 2026-07-16, DEC-263 build; PRE-EXISTING, not introduced by DEC-263)
 
+**FIXED 2026-12-22.** Both gaps are closed; projects with several packages run in the differential. The text below is the original report.
+
 Surfaced while building DEC-263: two distinct **transpile-leg-only** divergences that break the
 `interp ≡ VM ≡ PHP` spine (Invariant 1) for **multi-package** programs (any file in a non-`Main`
 package — even a single-segment one like `Acme` — produces a `\`-bearing mangled name that flips
@@ -2101,7 +1916,7 @@ is a plaintext/secret leak. Each deserves its own fresh-context slice.
 - **DEC-238 · Core.DebugModule PHP twin SHIPPED — gate lifted, with the ERASED-SHAPE disclosure:** dump
   output is three-backend byte-identical on the detectable domain (scalars/strings/lists/maps/
   instances/enums/closures — conformance-pinned). DISCLOSED divergences on the PHP leg (types that
-  ERASE to indistinguishable PHP shapes): a dumped `Set` renders as its list shape; a dumped
+  ERASE to indistinguishable PHP shapes): a dumped
   `decimal`/`bytes` as its string shape; an int-like STRING map key (`"1"`) as an int key (PHP
   array-key coercion). Any example hitting these fails the differential loudly — nothing ships
   silently. Queued niceties: TTY-colorized rendering; `dd`/`exit` PHP semantics note (exit maps to
@@ -2316,9 +2131,8 @@ not a panic:
   (Statics-A, 2026-06-28): `Child.parentStatic()` resolves the declaring class's body via the shared
   `method_origins` dispatch table, and a `trait`-supplied static is callable on the using class —
   byte-identical interp ≡ VM≡real PHP. **Overloaded static methods now work too** (Statics-B, 2026-06-28):
-  `ClassName.m(args)` over an overloaded `static` selects the matching body at runtime via the VM's
-  `Op::CallStaticOverload` (a dummy receiver below the args + the shared `dispatch::select_overload`),
-  the same selector the interpreter and the transpiled PHP `static` dispatcher use — byte-identical
+  `ClassName.m(args)` over an overloaded `static` runs the body the checker selects from the argument
+  types (DEC-824), the same one on every leg — byte-identical
   interp ≡ VM≡real PHP (`examples/guide/overloaded-statics.phg`). All overloads of one name must agree on
   `static`-ness (`E-OVERLOAD-STATIC-MIX`), matching PHP. **Remaining deferrals** (each rejected cleanly,
   never a runtime divergence): (1) A static method using the **class's own type parameter** (a static on
@@ -2975,14 +2789,12 @@ not a panic:
   nesting, plus nested type patterns in variant payloads `W(Circle c)`). Deferred corners:
   (1) a struct pattern reads instance fields by name, and a field is unset only while a constructor
   runs. Every leg runs a pattern's tests first: a literal or nested sub-pattern over an unset field
-  faults like a direct read, in written order, and a binding the arm uses faults once the whole
-  pattern has matched (so a pattern whose later test fails takes the next arm). `phg check` rejects
+  faults like a direct read, in written order, and a binding faults once the whole pattern
+  has matched, used by the arm or not (so a pattern whose later test fails takes the next arm). `phg check` rejects
   such a read when the pattern is a
   `match (this)` or `var R { … } = this` in the constructor or an initializer (INIT-READ-VIA-STRUCT-PATTERN,
   fixed 2026-12-09: the tree-walker used to treat it as a silent no-match). A `_` step reads nothing on
-  any leg. One asymmetry is left: a binding the arm never uses, or one before a false guard that ignores
-  it, faults on the tree-walker and in PHP but not on the VM, which loads it only when used
-  (STRUCT-PATTERN-UNUSED-BINDING-READ; DEC-660 RULED (a) 2026-12-22, to build). (2) A
+  any leg. (2) A
   refutable nested pattern never discharges its variant/struct's exhaustiveness, even when it is in
   fact total over a concrete payload type (`W(Circle c)` on a `Circle`-typed payload still needs a
   fallback) — the checker doesn't prove payload-subtype totality. A struct pattern counts likewise: `Circle { r: 0 }` discharges `Circle` only with every field a binding or `_`, so `Circle { r: 0 } => …, Square q => …` alone is refused as missing `Circle` (fixed 2026-12-10, STRUCT-PATTERN-REFUTABLE-FIELD-DISCHARGES: it used to check clean and fault `non-exhaustive match` at run time on every leg). (3) Struct patterns on **generic
@@ -3168,7 +2980,7 @@ that does return on every path. The corners below are deferred (each is sound, n
 
 ## Method & function overloading (M-RT) — deferred refinements
 
-Dynamic multiple dispatch over free functions and class methods ships and is byte-identical
+Overloading of free functions and methods, chosen by the check from the declared types, ships and is byte-identical
 `interp ≡ VM ≡ real PHP` (`examples/guide/overloading.phg`). A project overloads as a single file does
 (DEC-670): a library package's set may span its files when every member shares one visibility
 (`examples/project/overloads/`); `Main`'s set stays in the entry file, since `Main` files never merge.
@@ -3204,12 +3016,9 @@ Deliberate deferrals:
 - **Generic overloads** are rejected (`E-OVERLOAD-GENERIC`): a generic declaration must be the sole one
   of its name. A first-class *value* of an overloaded function is also rejected (`E-OVERLOAD-FN-VALUE`)
   — call it directly or wrap the intended overload in a lambda.
-- **Ambiguity is detected at runtime, not compile time.** A cross-cutting multi-argument overload set
-  with no unique most-specific match for some call faults cleanly *when that call runs*
-  (`ambiguous overloaded call to …`) on every leg, the transpiled PHP included since 2026-12-11 (it ran the first matching branch
-  before). DEC-058 rules overloading compile-time unambiguous, so the run-time fault is itself a defect
-  (AMBIGUOUS-OVERLOAD-NOT-AT-CHECK, SLICE-STATE); identical signatures are already rejected at declaration
-  (`E-OVERLOAD-DUPLICATE`).
+- **A PHP caller reaches the dispatcher, not the check.** Phorj code names the overload it calls (DEC-824), and an
+  ambiguous call is refused (`E-OVERLOAD-AMBIGUOUS`). Hand-written PHP that calls an overloaded method of the generated
+  class goes through one method that tests the arguments, and an ambiguous call throws there.
 - **PHP-erasure overload collisions are REJECTED at declaration** (`E-OVERLOAD-ERASE`, 2026-06-27;
   widened 2026-12-11, OPTIONAL-OVERLOAD-PHP-ORDER): a set is refused when the transpiled dispatcher's
   test for one overload (`is_string` for `string`/`bytes`/`decimal`/`Html`/`Attr`, `is_array` for
@@ -3218,8 +3027,7 @@ Deliberate deferrals:
   union holding `Html` or `Attr`) can take a call the engines give to another, e.g.
   `f(decimal, Animal)` beside `f(string?, Dog)`. Any two class types count as overlapping (the hierarchy is not known when the
   rule runs), so `f(decimal, Cat)` beside `f(string?, Dog)` is refused although the classes are
-  unrelated. Differentiate by another parameter or merge them. (The general runtime-ambiguity case
-  for distinguishable multi-arg sets is still a runtime fault — see above.)
+  unrelated. Differentiate by another parameter or merge them.
 - **Overload × intersection types**: the S5 `E-INTERSECT-SIG` agreement check uses the first overload
   as the representative when an intersection member's method is itself overloaded — a full
   overload-aware intersection check is a follow-up.
@@ -3463,8 +3271,9 @@ synchronous lowering).
 - **`spawn` without the scheduler runs the call at once.** `phg run` defers every form of spawned call. `phg test`,
   `phg serve`, `phg benchmark`, `phg debug` and the playground have no scheduler: there the call runs at the `spawn`, so a
   task that waits for a value sent later faults.
-- **A checked error thrown by a task cannot be caught at the `join`.** It ends the program as uncaught
-  (SPAWN-THROWS-UNCATCHABLE).
+- **A written `Task<T>` has no place for errors.** `join` throws the checked error of its task (DEC-862), and a local or
+  a loop variable keeps the errors of the call that made it. A parameter, a return type, a field or a collection written with
+  `Task<T>` does not, so a task that can throw is refused there; whether to give it a spelling is PENDING DEC-874.
 - **A cooperative task fault renders without its stack-trace frames.** The cooperative driver propagates
   a task fault as a bare message (the coroutine boundary doesn't yet thread the interpreter's
   `trace_stack` / the VM's frame attribution out). Fault *kind* + message are byte-identical `interp ≡ VM`;
@@ -3578,28 +3387,17 @@ byte-identical on interp/VM and round-tripped through real PHP. These are delibe
   (`keys(Map<K,V>): List<K>`, `has(Map<K,V>, K): bool`, …), inferred at the call site like a
   generic free function, and erase to `array_keys`/`array_values`/`array_key_exists`/`count`. **Map
   *iteration* and `Set` itself are still pending** (Set construction is the next S7b sub-slice). Key
-  coercion (R9-AE-7, fixed 2026-12-12): PHP stores an integer-like string key (`"1"`, `"-5"`) as an
-  int, so when the key type is known to be `string` the transpiled program turns it back into a
-  string at the three places a key is handed to your code: `Map.keys`, `Map.entries` and the
-  two-binding `for (string k, V v in m)` (`examples/guide/map-number-keys.phg`). **Residual (MAP-KEY-INT-COERCION-RESIDUAL, open):** the key stays an int
-  wherever the transpiler cannot tell the map's key type is `string`. Known shapes: inside a
-  generic function the key type is erased (`function firstKey<K, V>(Map<K, V> m): K { return
-  m.keys()[0]; }`), so such a key still comes back as an int there, and passing it on as a `string` is a
-  `TypeError` under PHP only; the same when a map comes straight from a generic native whose key
-  type only an untyped lambda gives (`List.groupBy(xs, function(string s) => s).keys()`: declare the
-  lambda's `: string` return, or bind the result to a typed local); and `Debug.dump` prints such a key
-  unquoted under PHP (`{ 7 => 1 }`
-  where the native legs print `{ "7" => 1 }`). Bool keys: see below. The interp/VM spine is always byte-identical.
+  kinds: a PHP array stores an integer-like string key (`"1"`, `"-5"`) and a bool key as an int. The transpiled
+  program turns each back where a key is handed to your code: `Map.keys`, `Map.entries` and the two-binding
+  `for (string k, V v in m)`, inside a generic function or class too, where the caller passes what its keys are
+  (DEC-881; `examples/guide/map-number-keys.phg`). One shape has no PHP form: `class Sub extends Cache` does not say
+  what the `K` of `Cache<K>` is, so transpiling refuses `new Sub().ks(["8" => 1])` when `ks` reads the keys, and in the
+  same way a parent that orders its `T: Ordered` values given decimals (DEC-882). Both run natively. **Open (DUMP-TYPES-LOST-PHP):** `Debug.dump` of a
+  value whose type is a type parameter prints such a key bare under PHP (`{ 7 => 1 }` where the native legs print
+  `{ "7" => 1 }`) and a decimal in quotes; a union of `string` with `decimal` or `bytes` prints as the string.
 - **A string-literal index inside a `"{…}"` interpolation nests quotes.** `"{m["k"]}"` ends the
   string early (the shared interpolation rule — see Core.Html). Bind the lookup to a local first:
   `var v = m["k"]; "{v}"`. An `int`/identifier index inside `{…}` is fine.
-- **Bool map keys: PHP coerces `true`/`false` to `1`/`0` as array keys; Phorj keeps them distinct.**
-  A `Map<bool, V>` is byte-identical for value-only access, but any op that RENDERS the *key* diverges
-  under PHP: `Map.entries` (DEC-288) yields `array_keys`-coerced int keys (`1`/`0`) where the Phorj
-  backends keep `true`/`false` — e.g. `for ((k, v) in Map.entries(boolMap))` prints `1=…` under PHP
-  vs `true=…` on interp/VM. This is the same PHP array-key coercion as `Map.keys`/`values`; PHP arrays
-  simply cannot hold a bool key. **Use string/int keys** for byte-identical PHP round-tripping (the
-  `interp ≡ VM` spine is always identical; this is a transpile-leg-only edge on a rare key type).
 
 ## Generic natives (M-RT S7b — `Core.List` / `Core.Map`)
 
@@ -3627,16 +3425,12 @@ caveats (the interp/VM spine is always byte-identical):
   first is returned on all three backends). Inherits min/max's non-scalar-key caveat (`natural_cmp` vs php loose `<=>`;
   use scalar selector keys). **Perf (flip-or-flag): FLAGGED — minBy 0.16× / maxBy 0.17× vs php** (higher-order, the
   sumBy/listfilter class; LOSS-armed, no vertical applies).
-- **`Map.keys`/`values`/`entries` key coercion** — see the *Maps* note above: PHP coerces integer-like
-  string keys and bools to int keys, so use plain string keys for byte-identical PHP round-tripping
-  (`entries` renders the key, so a bool-keyed map diverges on the transpile leg — DEC-288).
 
 `Core.Set` now ships too (M-RT S7b): `of(List<T>): Set<T>` (insertion-ordered dedupe),
 `contains(Set<T>, T): bool`, `size(Set<T>): int`. `Value::Set` is an insertion-ordered
-`Rc<Vec<HKey>>` (the Map discipline, not a `HashSet`), so it round-trips byte-identically as a deduped
-PHP array (`array_values(array_unique($xs, SORT_STRING))` / `in_array(_, _, true)` / `count`).
-Element type is the hashable subset (`int`/`bool`/`string`); homogeneous by typing, so the
-SORT_STRING dedupe matches `HKey` equality. Set union/intersection and iteration are follow-ups.
+`Rc<Vec<HKey>>` (the Map discipline, not a `HashSet`), and the generated PHP
+has a small class for it (`src/transpile/set_php.rs`, DEC-851). Element type is the hashable subset
+(`int`/`bool`/`string`).
 
 Still pending on this path: the higher-order `Core.List` `map`/`filter`/`reduce` (the
 closure-from-native mechanism — `NativeEval::HigherOrder` + a re-entrant VM closure invoker).
@@ -3746,11 +3540,11 @@ are deliberate edges, each either rejected cleanly or kept inside ASCII where th
   nested classes (`[a-z&&[^aeiou]]`, `[[ab]]`), POSIX classes (`[[:alpha:]]` — ASCII natively, Unicode
   under PCRE's UCP; write `\p{…}`), `\v`/`\V`, `\h`/`\H` (a hex digit to `fancy-regex`, horizontal whitespace
   under PCRE — moved here from the linear-only list on 2026-10-06, after `compileBacktracking("a\\h")` was
-  found answering the opposite of PHP; `\u`/`\U` are NOT yet in the scan — `Regex.compile("a\\u0041")` passes `phg check`, matches natively and faults under PCRE: scout plan row 4l-b8b, open), `\<` `\>` `\b{…}`, the inline `u`/`R` flags, and
+  found answering the opposite of PHP), `\u`/`\U` code points (PCRE refuses them; write `\x{…}`), `\<` `\>` `\b{…}`, the inline `u`/`R` flags, and
   `\Q…\E` `(?#…)` `(?|…)` `(?'n'…)` `(?P=n)` `(?P>n)` `(?C…)` `\X` `\N` `\0` `\e` `\c`, plus `\O` and
   `(?~…)` (accepted by `fancy-regex` since 0.15/0.18, refused by PCRE; added 2026-09-13 with the 0.19 upgrade), and the brace quantifiers PCRE2 10.43 re-read (DEC-522, added the same day after CI's PCRE2 10.42 redded master): `{,n}` and spaces or tabs inside `{n,m}` (`x{ 2}`, `x{1 , 2}`) are a quantifier from PCRE2 10.43 and literal text before, so the PHP leg's reading depended on the host's PCRE2 build — PHP 8.3.33 / PCRE2 10.42 prints `0` for `x{,2}y` on `xxy` where PHP 8.5.10 / PCRE2 10.44 prints `1` (both measured). `{ }` holds no digit, is literal under every PCRE2, and stays accepted by `compileBacktracking`; `{,}` is refused since 2026-12-22 (`fancy-regex` reads it as `*`), and so is every `\g` form: a group call leaves what it matched in the group natively and restores the group under PCRE. Refused the same day (DEC-883): a condition that is not a group (`(?(a)b|c)`, `(?(name)…)`), one with more than two branches, and a numbered `\k<1>`. A pattern of `compileBacktracking` whose parts need more than 128 MB compiled, and one of either engine with too many groups for its size (about 850 routes with a group each in one pattern), are refused natively; PHP has other limits and may run them (DEC-884). Spaces inside an ESCAPE's braces (`\x{ 41}`) are not in the scan: the native crates refuse them, so they fall in the dynamic-pattern gap disclosed below. A value built
   directly (`new Regex(p, e)`) is validated at first USE on every leg. **Disclosure (Invariant 14):** the
-  scans are NOT the `regex` crate's grammar. A LITERAL pattern is gated exactly on every leg except for the open `\u`/`\U` gap above (the crate
+  scans are NOT the `regex` crate's grammar. A LITERAL pattern is gated exactly on every leg (the crate
   itself validates it at check time); a DYNAMIC pattern is gated by the ported reject lists, which cover
   the known divergence classes — a further construct the crate refuses and PCRE accepts would still
   fault natively and run under PHP. `compileBacktracking` runs PCRE-class patterns on `fancy-regex`
@@ -4422,7 +4216,7 @@ rule could never have done.
 `tlsMinVersion` had already left this list in S3.5 (`E-SERVE-TLS-MIN-VERSION`), and still resolves
 its floor at the READ site, so a plain-HTTP server is never refused over a field it does not use.
 
-## PLAYGROUND-PHP-WASM — the in-browser PHP leg is PHP 8.4.1 with 32-bit integers, and CLI-only constants are undefined there (2026-09-29)
+## PLAYGROUND-PHP-WASM — the in-browser PHP leg is PHP 8.4.1 with 32-bit integers (2026-09-29)
 
 `php-wasm@0.1.0` reports `PHP_VERSION 8.4.1`, `PHP_INT_SIZE 4`, `PHP_INT_MAX 2147483647` [Verified 2026-09-29, in Node and in
 Chromium], while the transpile floor is PHP 8.5 and phorj's `int` is 64-bit. Of 192 transpilable playground examples, 9 do not
@@ -4431,14 +4225,12 @@ match `phg run` [Verified: sweep 2026-09-29; each cause below read from the pane
   (`Instant::__construct(): Argument #1 ($ms) must be of type int, float given`), `datetimes` (`OverflowException`, now `ArithmeticError`, from
   `__phorj_checked_mul(19675, 86400000)`), `string-format` (`ffffffff` where phg prints `ffffffffffffffff`).
 - **PHP 8.5-only:** `clone-with` (parse error, `clone … with`) and `uri` (`Class "Uri\Rfc3986\Uri" not found`).
-- **`STDERR` undefined:** `logging` and `logging-v2` die with `Undefined constant "STDERR"` — NOT a version or int-width issue.
-  `src/transpile/log_php.rs:105,124` emit `STDOUT`/`STDERR`, which exist only in the command-line PHP runtime, so the same
-  transpiled programs also fail under php-fpm / mod_php. Not disclosed anywhere before this entry; whether to emit
-  `fopen('php://stderr', 'w')` instead is a transpile-design question (Invariant 14/16), left OPEN.
+- `logging` and `logging-v2` died with `Undefined constant "STDERR"`: fixed 2026-12-22 (DEC-851), the generated PHP opens
+  `php://stderr` itself.
 - **`dates`:** differs; the cause was not read [Unverified].
 
 The agreement badge therefore reports "outputs differ" for these. The strict_types fix (`playground/web/php-run.js`) does not
-touch any of it; a php-wasm build on PHP 8.5 with 64-bit ints would clear all but the `STDERR` pair.
+touch any of it; a php-wasm build on PHP 8.5 with 64-bit ints would clear them.
 
 ## LSP-INSTANCE-MEMBER-HOVER — hover and go-to-definition answer `null` on a user instance member (P2, found 2026-11-17)
 
@@ -4496,10 +4288,8 @@ property`; with the name dedup dropped, it fails with `Cannot redeclare C::$labe
 
 **Seen closing it, the open DEC-584 shape:** two DIFFERENT hooks of one name meeting in a multi-parent class (`A` and
 `B` each declare `label`; an override on one arm of a diamond; two traits' hooks through different parents) still
-fault `no field \`label\` on \`C\`` natively, and PHP now stops on the hook methods' collision (`Trait method
-TB::__phorj_hook_get_label has not been applied … because of collision`) instead of the hooked property conflict
-[Verified: release binary 2026-12-21, PHP 8.6 and 8.5]. That shape is HOOK-MI-COLLISION (DEC-584, above):
-unchanged by this fix.
+faulted `no field \`label\` on \`C\`` natively and stopped PHP. The check refuses that shape since 2026-12-22 (HOOK-MI-COLLISION
+closed, DEC-852).
 
 **Found closing it, MI-HOOK-OVER-FIELD (P1 proposed; FIXED 2026-12-21, see the paragraph after this one):** a set hook that replaces an ancestor's real field in a
 decomposed chain (`open class Animal { constructor(public mutable string name, …) }`, `open class Dog extends Animal {
@@ -4517,7 +4307,7 @@ stays backed (`set => $value;`), so the constructor's write still lands. Regress
 and `mic_get_only_hook_over_ancestor_field` cases of `a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg`,
 and `a_field_hooked_on_one_arm_and_plain_on_another_is_refused`. Left out: a multi-parent class reaching the field
 hooked through one parent and plain through another (`class M extends Dog, Cat`, both over `Animal`) reads the plain
-arm natively; the transpiler refuses it rather than emit the hook (PENDING DEC-814; queue row MI-HOOK-MIXED-DIAMOND).
+arm natively; the transpiler refuses it rather than emit the hook (DEC-814; row MI-HOOK-MIXED-DIAMOND, closed 2026-12-22).
 The hook may come from a trait the hooking class uses, and a get-only hook declared in the multi-parent class itself
 stays backed too (`mic_trait_hook_over_ancestor_field`, `mic_inline_get_only_hook_in_composer`).
 
@@ -4534,11 +4324,13 @@ hook override the plain property, and the trait is unchanged. PENDING DEC-815 (r
 `mic_decomposed_class_hooks_its_trait_field` and `mic_trait_field_hooked_on_one_chain_plain_on_another` cases, and
 `a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it`. Left out: a trait's promoted constructor parameter
 hooked inside one composition is taken unpromoted and assigned in the trait's constructor (TRAIT-PROMOTED-HOOK, FIXED 2026-12-21); the reverse
-twin, a class's plain field against its trait's hook, is TRAIT-HOOK-OVER-CLASS-FIELD (open, PENDING DEC-816); a
+twin, a class's plain field against its trait's hook, is TRAIT-HOOK-OVER-CLASS-FIELD (FIXED 2026-12-22, DEC-816); a
 multi-parent class naming the trait plain while a parent's arm hooks the field is refused as the DEC-814 shape; a multi-parent class reaching the field
 hooked on one parent and plain through the trait on another is refused as the DEC-814 shape.
 
 ## TRAIT-HOOK-OVER-CLASS-FIELD — a class's own field against a hook from its trait (found 2026-12-21)
+
+**FIXED 2026-12-22.** Refused at check time (DEC-816). The text below is the original report.
 
 `trait V { string name { get => "h"; set(string v) {…} } }` with `class Dog { mutable string name = "d"; use V; }`:
 the native legs run the trait's hook (`set:d h`); PHP 8.6 and 8.5 stop at composition (`Dog and V define the same
@@ -4547,18 +4339,13 @@ field, (c) reject at check). P1 (proposed); awaits the ruling, does not block.
 
 ## PRIVATE-FIELD-REDECLARED — a subclass's private field shares its parent's slot natively (found 2026-12-21)
 
+**FIXED 2026-12-22.** Each class's private field is its own on every leg. The text below is the original report.
+
 `open class Q { private int x = 1; public function qx(): int { return this.x; } } class R extends Q { private int x = 2; public function rx(): int { return this.x; } }`, then `R r = new R(); Output.printLine("{r.qx()} {r.rx()}");` prints `2 2` on the native legs
 and `1 2` on PHP (8.6 and 8.5): natively the two declarations are one slot, so the parent's method reads the
 child's value; in PHP each class's private property is its own. Whether a redeclared private field is a second
 field is a language question: PENDING DEC-818. Open, P1 proposed, does not block. `Debug.dump` prints `R { x: 2 }` on
 every leg, because PHP lists the child's slot last.
-
-## DUMP-HOOK-OVER-PARENT-FIELD — `Debug.dump` of a subclass hook over a parent field (found 2026-12-21)
-
-`open class Animal { constructor(public mutable string name) {} } class Dog extends Animal { string name { get => "hooked"; set(string v) { } } }`, then `Debug.dump(new Dog("d"))`: the native legs print the parent's
-storage, `Dog { name: "d" }`; PHP prints `Dog {}`, because a PHP hook that never names its own storage makes the
-property virtual and PHP keeps no value for it. `==` and `Reflection.fields` agree on every leg. Which output is right
-is a language question: PENDING DEC-817. The same split holds for every hook PHP declares virtual while the native legs keep a slot (probed 2026-12-21, 8.6 and 8.5): a class hooking a trait's plain field (`trait U { mutable string name = "u"; } class TF { use U; string name { get => "h"; set(string v) { } } }`: `TF { name: <unset> }` natively), a class hooking a trait's promoted constructor parameter (`TP { name: "p" }`), and a multi-parent class hooking a parent's promoted field (`M { name: "q" }`); PHP prints `{}` for all three. Open, P1 proposed, does not block.
 
 ## PARENT-CTOR-DEFAULT-ARGS — `parent.constructor(…)` refuses to omit a defaulted parameter (found 2026-12-07)
 

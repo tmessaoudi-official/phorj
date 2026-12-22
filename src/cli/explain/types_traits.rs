@@ -19,13 +19,36 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              \t• Compare explicitly (length first, then elements) when it is not.\n\
              \t• Sorting a list is unaffected: `List.sort`/`sortWith`/`sortDescending` all work.\n"
         }
-        "E-ORDER-DECIMAL" => {
-            "E-ORDER-DECIMAL — `<=>` (or tuple ordering) was used on a `decimal`.\n\n\
-             `<` `>` `<=` `>=` accept decimals and compare them exactly on every backend, the\n\
-             PHP output included (there through BCMath's `bccomp`, since PHP would otherwise\n\
-             compare the numeric strings as floats). `<=>` and tuple ordering are not yet\n\
-             available on `decimal`.\n\n\
-             For now: compare decimals with `< > <= >=`, or convert explicitly first.\n"
+        "E-NOT-ORDERED" => {
+            "E-NOT-ORDERED — values of a type that has no order were ordered.\n\n\
+             `int`, `float`, `string`, `bool`, `decimal`, `bytes` and tuples of them are ordered:\n\
+             numbers by value, `false` before `true`, strings and bytes byte by byte, a tuple by its\n\
+             first position that differs. `List.sort`, `sortDescending`, `min` and `max` need such\n\
+             elements; `List.sortBy`, `minBy` and `maxBy` need such keys. A list, a map, an object, an\n\
+             enum, a union and an optional have no order.\n\n\
+             Fixes:\n\
+             \t• Order by a key that has one: `List.sortBy(people, function(Person p) => p.name)`.\n\
+             \t• Compare two elements yourself: `List.sortWith`.\n\
+             \t• Drop the nulls of a `List<T?>` first.\n\
+             \t• In generic code, ask for an ordered type: `import Core.Bound.Ordered;` and\n\
+             \t  `function top<T: Ordered>(List<T> xs): T? { return List.max(xs); }`. `<`, `>`, `<=`,\n\
+             \t  `>=` and `<=>` then work on two `T` values too.\n"
+        }
+        "E-BOUND-AS-TYPE" => {
+            "E-BOUND-AS-TYPE — a bound the compiler knows was used as a type.\n\n\
+             `Core.Bound.Ordered` and `Core.Bound.Key` say something of a type parameter and name no\n\
+             values: neither is the type of a variable, a parameter or a field, and no class implements\n\
+             one. A type satisfies `Ordered` by being ordered (see `phg explain E-NOT-ORDERED`), and\n\
+             `Key` by being `int`, `bool` or `string` (see `phg explain E-MAP-KEY`).\n\n\
+             Write `function f<T: Ordered>(T x)` instead of `function f(Ordered x)`.\n"
+        }
+        "E-BOUND-FN-VALUE" => {
+            "E-BOUND-FN-VALUE — a function whose type parameter is bounded `Ordered` or `Key` was\n\
+             used as a value.\n\n\
+             A function type such as `(T, T) => T` has no place for the bound, so the code that calls the\n\
+             value could pass a type that does not meet it.\n\n\
+             Call the function directly, or pass a lambda that calls it with types that are known:\n\
+             `function(int a, int b) => big(a, b)`.\n"
         }
         "E-ORDER-TUPLE-SHAPE" => {
             "E-ORDER-TUPLE-SHAPE — two tuples of different shapes were ordered.\n\n\
@@ -37,8 +60,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-SPACESHIP-OPERANDS" => {
             "E-SPACESHIP-OPERANDS — `<=>` got operands it cannot compare.\n\n\
-             `<=>` yields `-1`, `0` or `1` and accepts two `int`s, two `float`s, or two tuples of\n\
-             the same shape (recursively). Both sides must be the SAME type — there is no implicit\n\
+             `<=>` yields `-1`, `0` or `1` and accepts two `int`s, two `float`s, two `decimal`s, or two\n\
+             tuples of the same shape (recursively). Both sides must be the SAME type — there is no implicit\n\
              widening, so `1 <=> 2.0` is rejected like `1 < 2.0` is.\n\n\
              It is the one comparison operator that produces an `int` rather than a `bool`, which is\n\
              what makes it usable directly as a `List.sortWith` comparator:\n\n\
@@ -47,12 +70,11 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-ORDER-OPERANDS" => {
             "E-ORDER-OPERANDS — an ordering operator got a type that has no order.\n\n\
-             `< > <= >=` and `<=>` accept `int`, `float`, and tuples of those; `< > <= >=`\n\
-             additionally accept `decimal`. Strings, bools, maps, sets, objects and enums have no\n\
-             ordering in Phorj — there is no single defensible answer for them that also survives\n\
-             the PHP leg unchanged.\n\n\
-             Compare an explicit key instead (a field, a length, an ordinal), or sort with\n\
-             `List.sortWith` and a comparator that spells out the ordering you mean.\n"
+             `< > <= >=` and `<=>` accept `int`, `float`, `decimal`, and tuples of those. They do not\n\
+             take strings or bools as written; maps, sets, objects and enums have no order at all.\n\n\
+             Compare an explicit key instead (a field, a length, an ordinal). To sort, `List.sort`\n\
+             and `List.sortBy` do order strings, bools and bytes, and `List.sortWith` takes a\n\
+             comparator that spells out the ordering you mean.\n"
         }
         "E-DECIMAL-FLOAT-MIX" => {
             "E-DECIMAL-FLOAT-MIX — `decimal` and `float` were mixed in one operation.\n\n\
@@ -292,7 +314,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              collision there are no `use`/`rename`/`exclude` clauses — PHP has no `insteadof` for\n\
              properties. Resolve it by redeclaring the field in C (or renaming it in a parent). A\n\
              diamond where both arms reach the *same* declaring field auto-merges and is never a\n\
-             conflict.\n"
+             conflict. Static fields and property hooks follow the same rule.\n"
         }
         "E-ABSTRACT-INSTANTIATE" => {
             "E-ABSTRACT-INSTANTIATE — an abstract class cannot be instantiated.\n\n\

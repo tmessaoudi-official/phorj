@@ -4,8 +4,9 @@
 //! runs, so a generic function's declared return kind is `Other`; DEC-557 needs the CONCRETE kind at the
 //! call site, because a `decimal` hidden behind `Other` would take the string-exact `__phorj_eq`.
 
+use super::eq_shape::EqShape;
 use super::*;
-use crate::ast::Type;
+use crate::ast::{split_key, Type};
 use crate::types::Ty;
 
 /// Peel one optional: `Wrapped([k])` (a `T?`) → `k`. A generic instantiation (head `Class`, then its
@@ -152,10 +153,7 @@ impl Transpiler {
         }
         match member(c) {
             OpKind::Wrapped(v) if v.is_empty() => {
-                if args
-                    .iter()
-                    .any(|a| self.kind_has_decimal(a, &mut Vec::new()))
-                {
+                if args.iter().any(|a| EqShape::of_kind(a).has_decimal()) {
                     OpKind::Wrapped(args.to_vec())
                 } else {
                     OpKind::Other
@@ -177,9 +175,9 @@ impl Transpiler {
             Expr::Ident(name, _) if self.variant_owner.contains_key(name) => {
                 OpKind::Class(self.variant_owner[name].clone())
             }
-            Expr::Ident(name, _) => match self.fn_ret_kinds.get(name) {
+            Expr::Ident(name, _) => match self.fn_ret_kinds.get(split_key(name).0) {
                 Some(OpKind::Other) | None => {
-                    echo(self.fn_echo_param.get(name)).unwrap_or(OpKind::Other)
+                    echo(self.fn_echo_param.get(split_key(name).0)).unwrap_or(OpKind::Other)
                 }
                 Some(k) => k.clone(),
             },
@@ -220,12 +218,14 @@ impl Transpiler {
                         return OpKind::Class(leaf.clone());
                     }
                 }
-                // Otherwise a method call on a value — resolve its receiver's class.
+                // Otherwise a method call on a value — resolve its receiver's class. The overloads of a
+                // set share one return type.
+                let name = split_key(name).0;
                 let recv = self.expr_kind(object);
                 let method = |c: &str| {
                     let k = self.lookup_method_ret_kind(c, name);
                     if matches!(&k, OpKind::Wrapped(v) if v.is_empty()) || k == OpKind::Other {
-                        let key = (c.to_string(), name.clone());
+                        let key = (c.to_string(), name.to_string());
                         echo(self.method_echo_param.get(&key)).unwrap_or(k)
                     } else {
                         k

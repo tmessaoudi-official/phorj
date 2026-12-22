@@ -88,10 +88,10 @@ fn math_try_mul(args: &[Value], _: &mut String) -> Result<Value, String> {
 }
 fn math_round(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        // PHP `round()` defaults to round-half-away-from-zero, matching Rust `f64::round`; the `(int)`
-        // cast then truncates the already-integral result. Saturating `as i64` keeps EV-7 (no panic on
-        // a huge magnitude); examples use small exact-representable values to stay byte-identical.
-        [Value::Float(x)] => Ok(Value::Int(x.round() as i64)),
+        // Half away from zero, as PHP's `round()`; a result with no `int` value faults (DEC-632).
+        [Value::Float(x)] => crate::value::float_to_int(x.round())
+            .map(Value::Int)
+            .ok_or_else(|| "Math.round: float is out of int range".into()),
         _ => Err("Math.round expects (float)".into()),
     }
 }
@@ -517,7 +517,7 @@ pub(crate) fn math_natives() -> Vec<NativeFn> {
             pure: true,
             eval: NativeEval::Pure(math_round),
             lift_from: &[],
-            php: |a| format!("(int)round({})", parg(a, 0)),
+            php: |a| format!("__phorj_round({}, 'Math.round')", parg(a, 0)),
         },
         // --- Float predicates + special values + intdiv (M-NUM S3) ---
         NativeFn {

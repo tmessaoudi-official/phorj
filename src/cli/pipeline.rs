@@ -13,7 +13,7 @@ use super::*;
 pub(super) fn on_deep_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|s| {
         std::thread::Builder::new()
-            .stack_size(256 * 1024 * 1024)
+            .stack_size(crate::limits::DEEP_STACK_BYTES)
             .spawn_scoped(s, f)
             .expect("spawn pipeline worker thread")
             .join()
@@ -177,6 +177,8 @@ fn check_and_expand_reified_mode(
     // DEC-760: the readers and writers behind `Json.decode<T>` / `Json.encode`, added as functions of the
     // program (a no-op unless it calls one), so they are checked and lowered like the rest.
     let routed = super::json_codec::expand_json_codecs(routed, test_mode);
+    // DEC-818/DEC-827: a private name another declaration of the object uses gets its own internal name.
+    let routed = crate::checker::split_private_names(routed);
     let prog = &routed;
     match crate::checker::check_resolutions_mode(prog, test_mode) {
         Ok((
@@ -196,6 +198,7 @@ fn check_and_expand_reified_mode(
             invoke_tostring,
             // DEC-504: `t.bp` Member span → field position, consumed by `rewrite_tuple_fields`.
             tuple_fields,
+            member_uses,
         )) => {
             for w in &warnings {
                 eprintln!("{}", w.render_as(diag_src, "warning")); // DEC-417: was "warning: type error at …"
@@ -260,6 +263,7 @@ fn check_and_expand_reified_mode(
                             // DEC-643: a compound place's parts bound once, typed by the pass above.
                             crate::checker::lower_compound_assigns(
                             crate::checker::inline_parent_ctors(
+                                crate::checker::apply_member_uses(
                                 crate::checker::rename_overload_defs(
                                     crate::checker::rewrite_ufcs(
                                         crate::checker::unwrap_new(crate::checker::erase_generics(
@@ -283,6 +287,8 @@ fn check_and_expand_reified_mode(
                                         &ufcs_resolved,
                                     ),
                                     &overload_renames,
+                                ),
+                                &member_uses,
                                 ),
                             ), &pipe_params),
                             &pipe_params,
@@ -601,6 +607,31 @@ pub fn check_json_program(prog: &Program) -> (String, bool) {
         Ok(warnings) => (crate::diagnostic::diagnostics_json(&[], &warnings), false),
         Err(errs) => (crate::diagnostic::diagnostics_json(&errs, &[]), true),
     })
+}
+
+/// [`check_json_program`] on a loaded [`Unit`](crate::loader::Unit), with the warnings its source text
+/// gives ([`crate::loader::Unit::source_warnings`]) after the checker's.
+pub fn check_json_unit(unit: &crate::loader::Unit) -> (String, bool) {
+    let text: Vec<_> = unit
+        .source_warnings()
+        .into_iter()
+        .map(|(_, _, d)| d)
+        .collect();
+    on_deep_stack(|| match front_end_diagnostics_result(&unit.program) {
+        Ok(mut warnings) => {
+            warnings.extend(text);
+            (crate::diagnostic::diagnostics_json(&[], &warnings), false)
+        }
+        Err(errs) => (crate::diagnostic::diagnostics_json(&errs, &text), true),
+    })
+}
+
+/// Print the warnings a loaded unit's source text gives to stderr, each under its file's path.
+pub fn print_source_warnings(unit: &crate::loader::Unit) {
+    for (path, src, d) in unit.source_warnings() {
+        let at = path.map_or(String::new(), |p| format!("{}: ", p.display()));
+        eprintln!("{at}{}", d.render_as(src, "warning"));
+    }
 }
 
 /// `transpile` on an already-loaded program (emit PHP). Multi-namespace emission for a multi-package

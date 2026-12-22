@@ -348,10 +348,9 @@ impl Transpiler {
             classes.extend(m.keys());
         }
         let php_list = |names: &[String]| -> String {
-            let items: Vec<String> = names
-                .iter()
-                .map(|n| format!("'{}'", php_escape(n)))
-                .collect();
+            // A witness of the emitted class (`checker::key_witness`) is no field of the program's.
+            let said = names.iter().filter(|n| !n.starts_with("__phorj_"));
+            let items: Vec<String> = said.map(|n| format!("'{}'", php_escape(n))).collect();
             format!("[{}]", items.join(", "))
         };
         // Build every entry string up front (immutable borrow of `class_tables`), then emit (which
@@ -411,7 +410,8 @@ impl Transpiler {
         rows.sort();
         self.line("function __phorj_class_name($v) {");
         self.indent += 1;
-        self.line("if (!is_object($v) || $v instanceof \\Closure) { return null; }");
+        self.set_line("if ($v instanceof __PhorjSet) { return null; }");
+        self.line("if (!is_object($v) || $v instanceof \\Closure || $v instanceof __PhorjEmpty) { return null; }");
         self.line("$c = get_class($v);");
         self.line("static $variants = [");
         self.indent += 1;

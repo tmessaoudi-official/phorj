@@ -3,10 +3,11 @@ package Main;
 import Core.Output;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
+import Core.String;
 
 // M-mut.7b — property hooks: a member that looks like a field but runs code on read (`get`) and/or
-// on write (`set`). A hook is *virtual* — it has no storage of its own; its body reads and writes
-// other (stored) fields. `get => expr` is a computed read; `set(T v) { … }` intercepts a write,
+// on write (`set`). `Temp` and `Account` compute theirs from other (stored) fields; `Contact` keeps the
+// value in the property itself. `get => expr` is a computed read; `set(T v) { … }` intercepts a write,
 // binding the assigned value to `v`. A hook may be read-only (get only), write-only (set only), or
 // both. It transpiles 1:1 to a PHP 8.4 property hook.
 class Temp {
@@ -44,6 +45,19 @@ open class Account {
 class Savings extends Account {
 }
 
+// Inside its own hook, `this.email` is the stored value, not the hook again.
+class Contact {
+    string email {
+        get => "<" + this.email + ">";
+        set(string v) {
+            this.email = String.trim(v);
+        }
+    }
+    constructor(string email) {
+        this.email = email;
+    }
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     Temp t = new Temp(100.0);
@@ -67,5 +81,8 @@ function main(): void {
     s.balance = -3;
     // the inherited set hook clamps to 0
     Output.printLine("savings after -3: {s.balance}, empty: {s.isEmpty}");
+    // 0, true
+    Contact c = new Contact("  ada@example.org ");
+    Output.printLine("contact: {c.email}");
 }
-// 0, true
+// <ada@example.org>

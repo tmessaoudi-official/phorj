@@ -125,7 +125,7 @@ impl Transpiler {
                     let s = self.emit_expr(e)?;
                     self.line(&format!("return {s};"));
                 }
-                None => self.line("return;"),
+                None => self.emit_bare_return(),
             },
             Stmt::If {
                 cond,
@@ -275,6 +275,7 @@ impl Transpiler {
                 self.emit_match(scrutinee, arms, MatchTarget::Discard)?;
             }
             Stmt::Expr(e, _) | Stmt::Discard(e, _) => {
+                self.effect_only = true;
                 let s = self.emit_expr(e)?;
                 self.line(&format!("{s};"));
             }
@@ -415,7 +416,10 @@ impl Transpiler {
                 format!("${name} = {e}")
             }
             Stmt::Assign { target, value, .. } => self.assignment(target, value)?,
-            Stmt::Expr(e, _) => self.emit_expr(e)?,
+            Stmt::Expr(e, _) => {
+                self.effect_only = true;
+                self.emit_expr(e)?
+            }
             // A compound step whose place binds parts once (`checker::lower_compound_assigns`): the
             // bindings then the assignment, comma-joined, which PHP runs left to right.
             Stmt::Block(parts, _) => parts

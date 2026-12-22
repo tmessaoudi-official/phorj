@@ -23,13 +23,13 @@ the program runs. The bars and their checkers are in `.claude/rules/north-star.m
 | Goal clause | Standing |
 |---|---|
 | Better syntax | Mostly principled. Debt: pairs of spellings for one job (arrow and colon return types, `for in` and `foreach`, `is` and `instanceof`, `Core.File` and `Core.Fs`, dot and double-colon statics). |
-| Best ideas, in harmony | The ideas are in; harmony is not. Multiple inheritance with traits, hooks and constructor forwarding has no closed semantics (DEC-624). Four error mechanisms. Overloads chosen at run time. |
+| Best ideas, in harmony | The ideas are in; harmony is not. Multiple inheritance with traits, hooks and constructor forwarding has no closed semantics (DEC-624). Four error mechanisms. |
 | Bridge to PHP | Transpile agrees on 261 of 264 corpus programs and refuses Database, serve, HttpClient, Mail and Session, so a web application cannot cross. Lift gives a draft for about half of real files; no real PHP application lifts, checks and runs. |
 | Much faster by default | True only where the JIT engages. Maps and sets are linear scans outside it. Application-shaped benchmarks lose (JSON round trip, query parsing, file lines). |
-| More secure | Open security rows in the queue; the HTTP client's loopback default contradicts DEC-678; no fuzzing. |
+| More secure | Open security rows in the queue; no fuzzing. |
 | More robust | Deep input breaks the no-crash contract; no cycle collector (DEC-205); an element-set on a captured local is lost (DEC-809, ruled 2026-12-21: refuse it; the plain write is refused since then, DEC-357). |
 | More memory efficient | About twice PHP per element; a value is 32 bytes; the axis has no checker. |
-| Problems caught before running | Not yet: overload ambiguity, "no field" and "read before set" are run-time faults; natives fault uncatchably on bad input (DEC-180); `override` is unchecked (DEC-192). |
+| Problems caught before running | Not yet: "no field" and some reads before a value is set are run-time faults; natives fault uncatchably on bad input (DEC-180); `override` is unchecked (DEC-192). |
 
 None of the fifteen north-star axes is met yet (9 partly, 3 not, 3 unmeasured). Parity numbers as
 `scripts/parity-percent.py` printed them on 2026-12-14: parity 71.4 %, raw floor 58.9 %, vision 72.6 %; the script
@@ -126,9 +126,9 @@ PENDING row there. Groups, in the order they are asked:
 - **A. Port blockers.** A process timeout and an output cap as a result, not a fault; child stdin and file modes;
   typed JSON decode and encode; a run-once server value; lock release when a fault unwinds; DEC-752 and the `dom`
   extension as a second named exception.
-- **B. The open P0 rows.** DEC-691 only (it waits on the bound's name, DEC-808); DEC-589, DEC-634, DEC-667, DEC-697, DEC-701 and DEC-702 are fixed (`docs/plans/DEFECTS-CLOSED.md`).
+- **B. The open P0 rows.** None since 2026-12-22 (`docs/plans/DEFECTS-CLOSED.md`).
 - **C. Foundations.** The tier of multiple inheritance (DEC-624); where the typed-program stage sits (DEC-630);
-  overloads at check time; one primary error channel; the loopback default (DEC-678 against DEC-745 and DEC-750);
+  one primary error channel;
   what 1.0 means; version numbering; the end condition of DEC-707.
 - **D. Hygiene.** About 95 decisions a session took alone and never had ratified; 14 Claude decisions (CD rows);
   five helper trades (Invariant 16); 11 rows built while PENDING; the questions that lived only in plan files

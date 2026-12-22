@@ -14,6 +14,8 @@ pub struct Lexer<'a> {
 
 mod escapes;
 mod ident;
+mod invisible;
+pub use invisible::invisible_warnings;
 mod keywords;
 use keywords::keyword;
 pub use keywords::{is_reserved_word, reserved_word, RESERVED_WORDS};
@@ -75,6 +77,7 @@ fn dedent_block(body: &[u8], closing_indent: usize) -> Vec<u8> {
 /// Tokenize `src`. Comments are **discarded** (the parser never sees them). Use
 /// [`lex_with_comments`] when a tool (the formatter `phg format`) needs the trivia.
 pub fn lex(src: &str) -> Result<Vec<Token>, Diagnostic> {
+    invisible::refuse_direction_controls(src)?;
     lex_inner(src, &mut Vec::new())
 }
 
@@ -82,9 +85,16 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diagnostic> {
 /// side-channel — F1). The token stream is identical to [`lex`]'s; comments are collected, not
 /// emitted as tokens, so the parser/AST are unchanged.
 pub fn lex_with_comments(src: &str) -> Result<(Vec<Token>, Vec<Comment>), Diagnostic> {
+    invisible::refuse_direction_controls(src)?;
     let mut comments = Vec::new();
     let tokens = lex_inner(src, &mut comments)?;
     Ok((tokens, comments))
+}
+
+/// Lex the code of an interpolation hole. Its text had the string's escapes resolved, so a direction
+/// control in it was written `\u{…}`: a raw one was refused with the file.
+pub fn lex_hole(src: &str) -> Result<Vec<Token>, Diagnostic> {
+    lex_inner(src, &mut Vec::new())
 }
 
 /// True when only whitespace precedes byte offset `start` on its source line (an "own-line"
@@ -424,6 +434,8 @@ fn lex_inner(src: &str, comments: &mut Vec<Comment>) -> Result<Vec<Token>, Diagn
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod tests_direction;
 #[cfg(test)]
 mod tests_doc_comments;
 #[cfg(test)]

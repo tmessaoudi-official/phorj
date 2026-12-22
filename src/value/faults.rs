@@ -106,7 +106,10 @@ pub fn assert_with(msg: &str) -> String {
 /// render and the interpreter's prefix-less one classify to the same kind by substring.
 #[must_use]
 pub fn no_field(field: &str, class: &str) -> String {
-    format!("{FAULT_NO_FIELD_PREFIX}`{field}` on `{class}`")
+    format!(
+        "{FAULT_NO_FIELD_PREFIX}`{}` on `{class}`",
+        crate::ast::source_name(field)
+    )
 }
 
 /// A method entered with another argument count than it declares. The tree-walker checks it after

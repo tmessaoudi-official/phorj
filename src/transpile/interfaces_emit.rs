@@ -27,16 +27,12 @@ impl Transpiler {
         self.line(&format!("interface {}{} {{", disp, extends));
         self.indent += 1;
         for m in &i.methods {
-            let params: Vec<String> = m
-                .params
-                .iter()
-                .map(|p| format!("{} ${}", self.emit_type(&p.ty), p.name))
-                .collect();
+            let params = self.method_params(Some(&i.name), m);
             self.line(&format!(
                 "public function {}({}){};",
                 m.name,
                 params.join(", "),
-                self.ret_suffix(&m.ret)
+                self.method_ret(Some(&i.name), m)
             ));
         }
         self.indent -= 1;

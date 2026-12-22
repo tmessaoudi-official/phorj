@@ -33,7 +33,7 @@
 use super::start_value::StartValue;
 use super::{compile_with, Diagnostic, Handler, HandlerFactory, Program, Reified, Value, Vm};
 use crate::native::freeze::{self, Pins};
-use crate::native::http::serve_register;
+use crate::native::http::{serve_register, spill};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -102,7 +102,8 @@ struct Registered {
     pins: Pins,
 }
 
-/// Answer one request. What it froze, and a file lock it left by `Runtime.exit`, end with it.
+/// Answer one request. What it froze, a file lock it left by `Runtime.exit`, and the large bodies it
+/// put on the disk end with it.
 fn answer(
     pins: &Pins,
     run: impl FnOnce() -> Result<(Value, String), Diagnostic>,
@@ -124,9 +125,11 @@ fn register(
     why: impl FnOnce() -> String,
 ) -> Result<Registered, Diagnostic> {
     serve_register::reset();
+    spill::reset();
     crate::native::forget_program();
     let ran = run();
     let pins = freeze::current();
+    spill::keep();
     crate::native::forget_program();
     ran?;
     serve_register::take_handler()

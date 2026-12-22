@@ -44,10 +44,10 @@ class HeaderSafety {
     }
     return false;
   }
-  // A header NAME additionally may not contain `:` (it would forge a second header on the line), start
-  // with a space or a tab, or be one the server writes itself: `requireShape`.
+  // A header NAME additionally may not contain `:` (it would forge a second header on the line), be
+  // empty, start with a space or a tab, or be one the server writes itself: `requireShape`.
   static function isValidName(string name): bool {
-    return !HeaderSafety.hasForbidden(name) && !String.contains(name, ":")
+    return name != "" && !HeaderSafety.hasForbidden(name) && !String.contains(name, ":")
       && !HeaderSafety.startsBlank(name) && !HeaderSafety.isFraming(name);
   }
   // A line that starts with a space or a tab continues the previous header for a parser that still
@@ -75,6 +75,7 @@ class HeaderSafety {
     if (!HeaderSafety.isValidValue(value)) { HeaderSafety.reject(name); }
   }
   static function requireShape(string name): void {
+    if (name == "") { NativeHttp.headerFault("a header has an empty name"); }
     if (HeaderSafety.startsBlank(name)) {
       NativeHttp.headerFault("header `{name}` starts with a space or a tab");
     }
@@ -89,6 +90,35 @@ class HeaderSafety {
     if (!HeaderSafety.isValidValue(line)) { HeaderSafety.reject(name); }
     if (name == line) { NativeHttp.headerFault("header line `{line}` has no `:`"); }
     HeaderSafety.requireShape(name);
+  }
+  // What PHP's `setrawcookie` refuses in a cookie's value and path: `;` ends the value and starts an
+  // attribute, `,` separates cookies for old parsers, and a blank ends an unquoted value.
+  static function cookieBreaks(string s): bool {
+    if (HeaderSafety.hasForbidden(s)) { return true; }
+    string vt = Bytes.toString(b"\x0b") ?? "";
+    string ff = Bytes.toString(b"\x0c") ?? "";
+    for (string bad in [";", ",", " ", "\t", vt, ff]) {
+      if (String.contains(s, bad)) { return true; }
+    }
+    return false;
+  }
+  static function isValidCookieName(string name): bool {
+    return name != "" && !String.contains(name, "=") && !HeaderSafety.cookieBreaks(name);
+  }
+  static function isValidCookieValue(string value): bool {
+    return !HeaderSafety.cookieBreaks(value);
+  }
+  // The value itself is not named in the message: it is often a secret.
+  static function requireCookie(string name, string value, string path): void {
+    if (!HeaderSafety.isValidCookieName(name)) {
+      NativeHttp.headerFault("cookie name `{name}` is empty or contains `=`, `;`, `,` or a blank");
+    }
+    if (!HeaderSafety.isValidCookieValue(value)) {
+      NativeHttp.headerFault("the value of cookie `{name}` contains `;`, `,` or a blank: encode it first");
+    }
+    if (HeaderSafety.cookieBreaks(path)) {
+      NativeHttp.headerFault("the path of cookie `{name}` contains `;`, `,` or a blank: encode it first");
+    }
   }
 }
 class Cookie {
@@ -107,6 +137,7 @@ class Cookie {
     HeaderSafety.requireName(name);
     HeaderSafety.requireValue(name, value);
     HeaderSafety.requireValue(name, cookiePath);
+    HeaderSafety.requireCookie(name, value, cookiePath);
   }
   function path(string p): Cookie {
     return new Cookie(this.name, this.value, p, this.isSecure, this.isHttpOnly, this.isPartitioned);
@@ -124,6 +155,8 @@ class Cookie {
   // Partitioned. (SameSite is fixed Lax this slice — a `sameSite(SameSite)` builder joins when
   // a real Strict/None consumer lands; YAGNI over speculative surface.)
   function render(): string {
+    // Again: `with` changes a field without the constructor.
+    HeaderSafety.requireCookie(this.name, this.value, this.cookiePath);
     string base = "{this.name}={this.value}; Path={this.cookiePath}";
     string s1 = if (this.isSecure) { "{base}; Secure" } else { base };
     string s2 = if (this.isHttpOnly) { "{s1}; HttpOnly" } else { s1 };

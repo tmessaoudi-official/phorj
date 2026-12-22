@@ -39,15 +39,8 @@ impl Checker {
             (crate::ast::Expr::Map(pairs, _), Ty::Map(key_ty, val_ty)) => {
                 // Keys must be the hashable subset (`int`/`bool`/`string`) — mirror `check_map`'s
                 // `E-MAP-KEY` guard, which this expected-type path bypasses.
-                if !matches!(&**key_ty, Ty::Int | Ty::Bool | Ty::String | Ty::Error) {
-                    self.err_coded(
-                        Self::expr_span(e),
-                        format!(
-                            "map key type must be `int`, `bool`, or `string`, found `{key_ty}`"
-                        ),
-                        "E-MAP-KEY",
-                        None,
-                    );
+                if !self.is_key(key_ty) {
+                    self.refuse_map_key(key_ty, Self::expr_span(e));
                 }
                 for (k, v) in pairs {
                     let kt = self.check_expr(k);

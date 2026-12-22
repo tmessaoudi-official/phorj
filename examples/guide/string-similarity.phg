@@ -1,6 +1,6 @@
-// `String.levenshtein` + `String.similarText[Percent]` (DEC-243) — PHP-parity string-distance
-// natives, byte-oriented exactly like PHP's `levenshtein()` / `similar_text()` (whose by-reference
-// `$percent` becomes the honest value-returning `similarTextPercent`).
+// `String.levenshtein` and `String.similarText[Percent]`: how far apart two texts are, counted in code
+// points. PHP's `levenshtein()` and `similar_text()` count bytes, so an accented letter weighs two
+// there; its by-reference `$percent` is a returned value here.
 package Main;
 
 import Core.Output;
@@ -16,4 +16,8 @@ function main(): void {
     Output.printLine("{String.similarTextPercent(\"World\", \"Word\")}");
     Output.printLine("{String.similarText(\"\", \"\")}");
     Output.printLine("{String.similarTextPercent(\"\", \"\")}");
+    // One letter changed, whatever its size in bytes.
+    Output.printLine("{String.levenshtein(\"café\", \"cafe\")}");
+    Output.printLine("{String.similarText(\"café\", \"cafe\")}");
+    Output.printLine("{String.similarTextPercent(\"café\", \"cafe\")}");
 }

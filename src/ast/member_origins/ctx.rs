@@ -28,6 +28,11 @@ pub(super) struct Ctx {
     pub(super) via_trait: BTreeMap<(String, String), String>,
 }
 
+/// The trait a copy was made of, or `name` itself.
+fn trait_source(name: &str) -> &str {
+    trait_copy_source(name).map_or(name, |(t, _)| t)
+}
+
 impl Ctx {
     pub(super) fn resolve(&mut self, c: &str) -> BTreeMap<String, (String, String)> {
         if let Some(m) = self.memo.get(c) {
@@ -148,13 +153,25 @@ impl Ctx {
             if map.contains_key(&name) {
                 continue;
             }
+            // Two copies of one trait are one declaration, and the copy this class uses runs.
+            let own = self.uses.get(c);
+            let used = v
+                .iter()
+                .find(|(via, _)| own.is_some_and(|u| u.contains(via)))
+                .map(|(_, o)| o.clone());
+            let sources: BTreeSet<(&str, &str)> = v
+                .iter()
+                .map(|(_, (d, m))| (trait_source(d), m.as_str()))
+                .collect();
+            let several = sources.len() > 1;
             let distinct: BTreeSet<(String, String)> = v.into_iter().map(|(_, o)| o).collect();
             let clash = if self.hooks {
                 clashes.contains(&prop(&name))
             } else {
-                distinct.len() > 1
+                several
             };
-            match distinct.into_iter().next() {
+            let first = distinct.into_iter().next();
+            match used.filter(|_| !several).or(first) {
                 None => {}
                 Some(first) => {
                     if clash {

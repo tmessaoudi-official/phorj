@@ -5,9 +5,8 @@ import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
 // Return-type overloading (M-RT Slice C): several functions may share a name AND parameter signature,
-// differing only in RETURN type. PHP has no overloading and cannot see the caller's expected type at
-// runtime, so — unlike parameter overloading (resolved by the runtime argument types) — return-type
-// overloads are resolved entirely at COMPILE TIME and emitted as distinct PHP functions.
+// differing only in RETURN type. PHP has no overloading and cannot see the caller's expected type.
+// As with parameter overloading, the checker chooses, and each overload is a PHP function of its own.
 //
 // The compiler picks the overload from the type the call must produce. A typed binding or a `return`
 // supplies that context directly (C2), so no annotation is needed there. Where there is no context —

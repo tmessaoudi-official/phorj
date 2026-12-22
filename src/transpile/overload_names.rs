@@ -8,7 +8,29 @@
 //! (OVERLOAD-MEMBER-ORDER); a shared name let `parent::show` re-enter the subclass's member
 //! (PARENT-OVERLOAD-CALL).
 
+use super::Transpiler;
 use crate::ast::{FunctionDecl, Type};
+use std::collections::HashSet;
+
+impl Transpiler {
+    /// Whether a type that `owner` inherits from declares several methods `name`. For a trait,
+    /// the types above the classes that use it count too.
+    pub(super) fn set_above(&self, owner: &str, name: &str) -> bool {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut stack = self.supers_of(owner);
+        stack.extend(self.users_of(owner).iter().flat_map(|u| self.supers_of(u)));
+        while let Some(t) = stack.pop() {
+            if t == owner || !seen.insert(t.clone()) {
+                continue;
+            }
+            if self.method_sets.contains(&(t.clone(), name.to_string())) {
+                return true;
+            }
+            stack.extend(self.supers_of(&t));
+        }
+        false
+    }
+}
 
 /// The PHP names of a set's members, in `ovls` order. Two members whose types differ only where the
 /// slug does not look (a tuple's labels, a function type's `throws`) would share a name, which PHP
@@ -40,7 +62,7 @@ fn ovl_member_name(head: &str, f: &FunctionDecl) -> String {
 }
 
 /// `name` spelled as a PHP identifier fragment.
-fn ident(name: &str) -> String {
+pub(super) fn ident(name: &str) -> String {
     name.chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect()

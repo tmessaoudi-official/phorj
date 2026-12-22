@@ -79,8 +79,7 @@ fn stable_order_is_linear_on_sorted_and_reversed_input() {
             "{shape}: {calls} comparator calls for {n} elements"
         );
     }
-    // An ordered list asks about each adjacent pair exactly once (n - 1 calls). PHP's `usort` does too
-    // up to 16 elements (measured); at 17 it made 30 calls, so this is not a parity claim (DEC-603).
+    // An ordered list asks about each adjacent pair exactly once (n - 1 calls).
     for n in [2, 3, 16, 17, 100] {
         let xs: Vec<Value> = (0..n as i64).map(Value::Int).collect();
         let mut calls = 0usize;
@@ -133,4 +132,50 @@ fn stable_order_survives_a_comparator_that_is_not_a_total_order() {
             );
         }
     }
+}
+
+/// The kinds DEC-826 orders beside numbers, in the sort's order and in the folds'.
+#[test]
+fn the_comparators_order_bytes_bools_and_tuples() {
+    let b = |x: &[u8]| Value::Bytes(x.to_vec().into());
+    let t = |xs: Vec<Value>| Value::List(xs.into());
+    let nan = || Value::Float(f64::NAN);
+    for (lo, hi) in [
+        (b(b"10"), b(b"9")),
+        (b(b""), b(b"\x00")),
+        (b(b"~"), b(b"\xff")),
+        (Value::Bool(false), Value::Bool(true)),
+        (
+            t(vec![Value::Int(1), b(b"z")]),
+            t(vec![Value::Int(2), b(b"a")]),
+        ),
+        (
+            t(vec![Value::Int(1), b(b"a")]),
+            t(vec![Value::Int(1), b(b"b")]),
+        ),
+    ] {
+        for cmp in [natural_cmp, fold_cmp] {
+            assert_eq!(cmp(&lo, &hi), Ordering::Less, "{lo:?} {hi:?}");
+            assert_eq!(cmp(&hi, &lo), Ordering::Greater, "{lo:?} {hi:?}");
+            assert_eq!(cmp(&lo, &lo), Ordering::Equal, "{lo:?}");
+        }
+    }
+    // The sort is total: a NaN of either sign after everything, and equal to another.
+    let minus = Value::Float(-f64::NAN);
+    assert_eq!(
+        natural_cmp(&nan(), &Value::Float(f64::INFINITY)),
+        Ordering::Greater
+    );
+    assert_eq!(
+        natural_cmp(&Value::Float(f64::NEG_INFINITY), &minus),
+        Ordering::Less
+    );
+    assert_eq!(natural_cmp(&minus, &nan()), Ordering::Equal);
+    assert_eq!(
+        natural_cmp(
+            &t(vec![nan(), Value::Int(1)]),
+            &t(vec![minus, Value::Int(2)])
+        ),
+        Ordering::Less
+    );
 }

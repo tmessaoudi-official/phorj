@@ -3,7 +3,7 @@
 //! the multi-package emit, which defines it in a `namespace Main` block and so names every class
 //! fully qualified.
 
-use super::program_emit::class_has_restricted_ctor;
+use super::program_emit::has_restricted_member;
 use super::*;
 
 impl Transpiler {
@@ -28,11 +28,10 @@ impl Transpiler {
                 self.line(&format!(
                     "(\\Closure::bind(static function () {{ {owner}::${field} = {v}; }}, null, {owner}::class))();"
                 ));
-            } else if class_has_restricted_ctor(program, cls) || self.has_restricted_method(cls) {
-                // Run the initializer in the class's own scope so a `private`/`protected` ctor or
-                // method is callable here (the singleton pattern, `static int x = K.seed();`),
-                // matching the Phorj backends, which run a static initializer as in-class (Batch A,
-                // METHOD-VISIBILITY-PHP).
+            } else if self.has_restricted_method(cls) || has_restricted_member(program, cls) {
+                // Run the initializer in the class's own scope so a `private`/`protected` ctor,
+                // method, field or constant is in reach here (the singleton pattern,
+                // `static int x = K.seed();`), as the native legs do.
                 self.line(&format!(
                     "{owner}::${field} = (\\Closure::bind(static fn() => {v}, null, {owner}::class))();"
                 ));

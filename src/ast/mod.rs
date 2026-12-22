@@ -7,16 +7,19 @@ use crate::token::Span;
 
 // AST analyses live in sibling files (M-Decomp W3.3); re-exported so callers keep
 // using `crate::ast::{free_vars, class_implements, ...}` unchanged.
+mod call_key;
 mod class_hierarchy;
 mod class_layout;
 mod compound_place;
 mod ctor_guard;
 mod entry;
+mod field_init_plan;
 mod field_inits;
 mod item_meta;
 mod member_names;
 mod member_origins;
 mod named_order;
+mod private_name;
 #[macro_use]
 mod leaves;
 mod lower_using;
@@ -27,17 +30,20 @@ mod walk;
 #[cfg(test)]
 #[path = "walk_tests.rs"]
 mod walk_tests;
+pub use call_key::*;
 pub use class_hierarchy::*;
 pub use class_layout::*;
 pub use compound_place::*;
 pub use ctor_guard::*;
 pub use entry::*;
+pub use field_init_plan::*;
 pub use field_inits::*;
 pub use item_meta::*;
 pub use lower_using::*;
 pub(crate) use member_names::*;
 pub use member_origins::*;
 pub use named_order::*;
+pub use private_name::*;
 pub use spawn_call::*;
 pub use static_owners::*;
 pub use subexprs::*;

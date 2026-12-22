@@ -38,8 +38,7 @@ fn program(cap: Option<i64>) -> String {
 struct Server {
     child: Child,
     port: u16,
-    /// The program and the server's `TMPDIR`: a body over 256 KiB spills to a file there, and nothing
-    /// deletes spilled bodies (KNOWN_ISSUES), so the test removes the whole directory itself.
+    /// The program and the server's `TMPDIR`: a body over 256 KiB spills to a file there.
     dir: std::path::PathBuf,
 }
 
@@ -184,6 +183,12 @@ fn an_unset_cap_is_the_8_mib_default() {
         (status.as_str(), body.as_str()),
         ("HTTP/1.1 200 OK", "8388608")
     );
+    // The body is over 256 KiB, so it went through a temporary file: none is left behind.
+    let left: Vec<_> = std::fs::read_dir(&s.dir)
+        .expect("the server's TMPDIR")
+        .map(|e| e.expect("entry").file_name())
+        .collect();
+    assert_eq!(left, ["serve.phg"]);
     let status = post_head(&mut connect(&s), 8_388_609);
     assert!(
         status.starts_with("HTTP/1.1 413 "),

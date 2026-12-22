@@ -16,6 +16,7 @@ impl Transpiler {
     }
 
     pub(super) fn emit_expr(&mut self, e: &Expr) -> Result<String, String> {
+        let effect_only = std::mem::take(&mut self.effect_only);
         match e {
             Expr::Int(n, _) => Ok(n.to_string()),
             Expr::Float(x, _) => Ok(format!("{x:?}")), // 12.0 -> "12.0"
@@ -308,7 +309,11 @@ impl Transpiler {
             }
             Expr::Str(parts, _) => self.emit_string(parts),
             Expr::Bytes(b, _) => Ok(format!("\"{}\"", php_escape_bytes(b))),
-            Expr::Call { callee, args, .. } => self.emit_call(callee, args),
+            Expr::Call { callee, args, .. } if effect_only => self.emit_call(callee, args),
+            Expr::Call { callee, args, .. } => {
+                let php = self.emit_call(callee, args)?;
+                Ok(self.call_value(e, php))
+            }
             // `parent.m(args)` / `parent(A).m(args)` — super/parent dispatch (M-RT super/parent).
             // Single inheritance → native PHP: immediate ⇒ `parent::m(args)`, a named ancestor ⇒
             // `A::m(args)` (PHP forwards `$this`; no 8.5 deprecation). Inside an MI class or a decomposed
@@ -323,6 +328,18 @@ impl Transpiler {
                 let mut emitted = Vec::with_capacity(args.len());
                 for a in args {
                     emitted.push(self.emit_expr(a)?);
+                }
+                if crate::ast::split_key(method).1.is_some() {
+                    let cur = self.cur_class.as_ref();
+                    let parents = match ancestor {
+                        Some(a) => vec![a.clone()],
+                        None => cur
+                            .and_then(|c| self.class_parents.get(c))
+                            .cloned()
+                            .unwrap_or_default(),
+                    };
+                    let member = self.keyed_member(&parents, method);
+                    return Ok(format!("self::{member}({})", emitted.join(", ")));
                 }
                 let aliased = self
                     .parent_aliases
@@ -394,8 +411,9 @@ impl Transpiler {
             // overrides, bypasses the constructor and honors `__clone` — exactly the backends'
             // shallow clone-then-override. (Pre-8.5 this needed the `__phorj_clone_with` helper.)
             Expr::CloneWith { object, fields, .. } => {
+                let may_be_error = self.may_be_error(object);
                 let o = self.emit_expr(object)?;
-                if fields.is_empty() {
+                if fields.is_empty() && !may_be_error {
                     return Ok(format!("clone({o})"));
                 }
                 let mut pairs = Vec::with_capacity(fields.len());
@@ -403,7 +421,13 @@ impl Transpiler {
                     let v = self.emit_expr(e)?;
                     pairs.push(format!("'{name}' => {v}"));
                 }
-                Ok(format!("clone({o}, [{}])", pairs.join(", ")))
+                let copy = if may_be_error {
+                    self.gates.uses_error_with = true;
+                    "__phorj_error_with"
+                } else {
+                    "clone"
+                };
+                Ok(format!("{copy}({o}, [{}])", pairs.join(", ")))
             }
             // Expression-position `match` (M11): wrap the SAME if-chain `emit_match` produces in
             // statement position inside an immediately-invoked closure, so both positions share one
@@ -483,7 +507,9 @@ impl Transpiler {
             // `use` clause needed).
             // Statement-body lambda → PHP `function($x) use ($cap, ...) { … }` (by-value capture
             // with an explicit `use` clause listing only captured enclosing locals).
-            Expr::Lambda { params, body, .. } => self.emit_lambda(params, body),
+            Expr::Lambda {
+                params, ret, body, ..
+            } => self.emit_lambda(params, ret, body),
             // `html"…"` literals are erased to `html.concat([…])` kernel calls by
             // `checker::resolve_html` before transpilation; the transpiler never sees one.
             Expr::Html(..) => unreachable!("html literal not resolved before transpilation"),

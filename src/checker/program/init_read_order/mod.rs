@@ -11,20 +11,22 @@
 //! so a read the run might allow is never rejected). A forward nested in a branch may not run: the
 //! replay keeps what it sets, so no read after it is rejected.
 //!
-//! Code that runs with `this` may set any `mutable` field, so from the statement where it runs (before
-//! the forwards inside it, whose arguments run first) every mutable field counts as set. That code is
-//! reached through: a method call on `this` or `parent.m()`; `this` itself passed, stored or returned;
-//! a hooked name read or written, or written by construction through its set hook (DEC-571). Nothing
-//! else reaches it: a lambda in an initializer cannot capture `this` (a check error), a lambda in a
+//! Code that runs with `this` may set a `mutable` field too, from the statement where it runs (before
+//! the forwards inside it, whose arguments run first). A call on `this` and a hook are followed and
+//! count what they set for certain; code nobody can follow counts every mutable field ([`called`],
+//! DEC-633). That code is reached through: a method call on `this` or `parent.m()`; `this` itself
+//! passed, stored or returned; a hooked name read or written, or written by construction through its set
+//! hook (DEC-571). Nothing else reaches it: a lambda in an initializer cannot capture `this` (a check error), a lambda in a
 //! constructor body is walked with its statement (its `this.f` names and calls count there, never later
 //! than a call to it), and `this.m` is never a method value. An immutable field is assigned only in its
 //! own class's constructor (DEC-524, pinned by `an_escape_cannot_set_an_immutable_field`), so a read
 //! of it is still judged. A read inside the called code stays a run-time fault, as DEC-587 scoped it
-//! (`this.f` only); a mutable field that code never sets is DEC-633 (b), to build.
+//! (`this.f` only).
 //!
 //! It runs after the whole program checked clean, on a copy with aliases expanded and the optional
 //! fields' `= null` initializers injected, as the backends see it.
 
+mod called;
 mod replay;
 
 use super::*;
@@ -48,6 +50,8 @@ impl Checker {
             crate::checker::inject_optional_field_defaults(crate::checker::expand_aliases(program));
         mark_ctor_forwards(&mut p);
         let snap = snapshot(&p);
+        let methods = crate::ast::class_method_origins(&p).0;
+        let accessors = crate::ast::class_hook_origins(&p).0;
         let mut reported = BTreeSet::new();
         for item in &p.items {
             let Item::Class(c) = item else { continue };
@@ -61,6 +65,7 @@ impl Checker {
                 continue;
             }
             let mut lin = lineage_fields(&p, &lineage);
+            lin.called = called_code(&p, &c.name, &methods, &accessors);
             // A concrete construction: `this` is exactly `c`, so no subclass pattern can match.
             lin.this_types = self.this_pattern_types(&c.name, false);
             let hits = Sim::new(&snap, &lin).run(&c.name);
@@ -153,6 +158,62 @@ fn ctor_count(program: &Program, class: &str) -> usize {
         .count()
 }
 
+type Origins = std::collections::BTreeMap<(String, String), (String, String)>;
+
+/// The code each method and hook of `class` runs, less what cannot be followed: an `open` or overloaded
+/// method, one with no body here.
+fn called_code(
+    program: &Program,
+    class: &str,
+    methods: &Origins,
+    accessors: &Origins,
+) -> called::Called {
+    use called::Code;
+    let mut out = called::Called::new();
+    for ((c, name), (origin, declared)) in methods {
+        if c != class {
+            continue;
+        }
+        let members = members_with_traits(program, origin);
+        let mut found = members
+            .iter()
+            .flat_map(|ms| ms.iter())
+            .filter_map(|m| match m {
+                ClassMember::Method(f) if f.name == *declared => Some(f),
+                _ => None,
+            });
+        if let (Some(f), None) = (found.next(), found.next()) {
+            if !f.modifiers.contains(&Modifier::Open) && !f.modifiers.contains(&Modifier::Abstract)
+            {
+                out.insert(name.clone(), vec![Code::Body(f.body.clone())]);
+            }
+        }
+    }
+    for ((c, accessor), (origin, _)) in accessors {
+        let (true, Some(name)) = (c == class, crate::chunk::hook_property(accessor)) else {
+            continue;
+        };
+        let members = members_with_traits(program, origin);
+        let hook = members
+            .iter()
+            .flat_map(|ms| ms.iter())
+            .find_map(|m| match m {
+                ClassMember::Hook {
+                    name: n, get, set, ..
+                } if n == name => Some((get, set)),
+                _ => None,
+            });
+        let Some((get, set)) = hook else { continue };
+        let code = if accessor.ends_with("$get") {
+            get.clone().map(Code::Value)
+        } else {
+            set.clone().map(|(_, body)| Code::Body(body))
+        };
+        out.entry(name.to_string()).or_default().extend(code);
+    }
+    out
+}
+
 /// Every instance field of the lineage: declared fields, traits' fields and promoted constructor
 /// parameters, less any name a property hook declares (reading one runs its `get`).
 /// The lineage's stored instance fields, the `mutable` ones among them, and its hooked names.
@@ -194,6 +255,7 @@ fn lineage_fields(program: &Program, lineage: &[String]) -> Lineage {
         fields,
         mutable,
         hooks,
+        called: called::Called::new(),
         this_types: HashSet::new(),
     }
 }

@@ -78,10 +78,10 @@ impl Transpiler {
                                 types.insert(name.clone(), ty.clone());
                             }
                             ClassMember::Constructor { params, .. } => {
-                                // Promoted params (those with a visibility modifier) become fields;
-                                // a non-promoted param is ctor-local and never read as `o.x`, so
-                                // recording it is harmless.
-                                for p in params {
+                                // Promoted params (those with a visibility modifier) become fields. Any
+                                // other param is ctor-local, and may share a field's name with
+                                // another type (`int n; constructor(string n)`).
+                                for p in params.iter().filter(|p| is_promoted(&p.modifiers)) {
                                     fields.insert(p.name.clone(), member_kind(&p.ty));
                                     types.insert(p.name.clone(), p.ty.clone());
                                 }
@@ -159,7 +159,7 @@ impl Transpiler {
                             }
                             // Promoted params become fields of the using class, as for a class.
                             ClassMember::Constructor { params, .. } => {
-                                for p in params {
+                                for p in params.iter().filter(|p| is_promoted(&p.modifiers)) {
                                     fields.insert(p.name.clone(), member_kind(&p.ty));
                                 }
                             }
@@ -173,27 +173,19 @@ impl Transpiler {
                 Item::Test { .. } => {}
             }
         }
-        // DEC-557: the reverse inheritance index (`extends` + every transitively implemented interface).
-        for (child, parents) in self.class_parents.clone() {
-            for p in parents {
-                self.class_subtypes
-                    .entry(p)
-                    .or_default()
-                    .push(child.clone());
-            }
-        }
-        for (cls, ifaces) in crate::ast::class_implements(program) {
-            for i in ifaces {
-                self.class_subtypes.entry(i).or_default().push(cls.clone());
-            }
-        }
+        self.eq_fields = eq_shape::eq_fields(program);
+        self.dump_fields = runtime_php_debug::dump_fields(program);
     }
 
     /// T6c: a class's, interface's or trait's method return kind and type; overloads that differ
     /// collapse to `Other` (kind) and `None` (type, spans included).
     fn record_method_ret(&mut self, owner: &str, f: &FunctionDecl) {
         self.record_method_vis(owner, f);
+        self.record_variance_sig(owner, f);
         let key = (owner.to_string(), f.name.clone());
+        if self.method_ret_types.contains_key(&key) {
+            self.method_sets.insert(key.clone());
+        }
         let rk = f.ret.as_ref().map_or(OpKind::Other, member_kind);
         if let Some(i) = f.generic_ret_from_param {
             self.method_echo_param.insert(key.clone(), i);

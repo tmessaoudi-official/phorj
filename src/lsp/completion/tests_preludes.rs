@@ -94,6 +94,7 @@ fn prelude_instance_members_hide_private_fields_and_static_methods() {
         "body",
         "localPort",
         "withHeader",
+        "withLocalPort",
     ] {
         assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
     }

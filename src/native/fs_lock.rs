@@ -25,6 +25,7 @@
 
 use super::fs_bodies::{classify, one_path};
 use crate::green::wait::{self, RunTask};
+use crate::shutdown::Watch;
 use crate::value::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -123,7 +124,12 @@ thread_local! {
     static NEXT_TICKET: Cell<i64> = const { Cell::new(1) };
     /// The green tasks waiting for each lock, first come first served (DEC-841).
     static LINES: RefCell<Vec<(LockKey, VecDeque<RunTask>)>> = const { RefCell::new(Vec::new()) };
+    /// The green tasks waiting for a lock another process holds, each since when.
+    static WATCHES: RefCell<Vec<(RunTask, Watch)>> = const { RefCell::new(Vec::new()) };
 }
+
+/// How long a wait that watches for a signal sleeps between two tries.
+const RETRY: std::time::Duration = std::time::Duration::from_millis(10);
 
 /// `0` — the `lockTryAcquire` result meaning *the lock is held by someone else*. Not an error: a
 /// failed try is the expected outcome the caller asked about.
@@ -213,6 +219,9 @@ pub(super) fn lock_acquire_inner(args: &[Value]) -> Result<Value, String> {
     let r = acquire(path, me, &mut waits_for);
     if let Some(me) = me {
         leave_lines(me, waits_for.as_ref());
+        if waits_for.is_none() {
+            WATCHES.with_borrow_mut(|w| w.retain(|(t, _)| *t != me));
+        }
     }
     r
 }
@@ -229,7 +238,7 @@ fn acquire(
         if held.is_some() {
             return Err(never_released(path));
         }
-        f.lock().map_err(|e| classify("withLock", path, &e))?;
+        block(&f, path)?;
         return Ok(Value::Int(store(f, key)));
     };
     let mut wait_here = |outside: bool| {
@@ -252,9 +261,43 @@ fn acquire(
     match f.try_lock() {
         Ok(()) => Ok(Value::Int(store(f, key))),
         // Another process, or another thread of this one, holds it.
+        Err(std::fs::TryLockError::WouldBlock) if stopped(me) => Err(asked_to_stop(path)),
         Err(std::fs::TryLockError::WouldBlock) => wait_here(true),
         Err(std::fs::TryLockError::Error(e)) => Err(classify("withLock", path, &e)),
     }
+}
+
+/// Wait on this thread until `f` is locked. A signal ends the wait (DEC-863).
+fn block(f: &File, path: &str) -> Result<(), String> {
+    let watch = Watch::start();
+    while watch.needed() {
+        match f.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(std::fs::TryLockError::WouldBlock) if watch.fired() => {
+                return Err(asked_to_stop(path));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(RETRY),
+            Err(std::fs::TryLockError::Error(e)) => return Err(classify("withLock", path, &e)),
+        }
+    }
+    f.lock().map_err(|e| classify("withLock", path, &e))
+}
+
+/// Whether a signal came since `me` began to wait for another process's lock.
+fn stopped(me: RunTask) -> bool {
+    WATCHES.with_borrow_mut(|w| {
+        w.retain(|(t, _)| t.alive());
+        if !w.iter().any(|(t, _)| *t == me) {
+            w.push((me, Watch::start()));
+        }
+        w.iter().any(|(t, watch)| *t == me && watch.fired())
+    })
+}
+
+fn asked_to_stop(path: &str) -> String {
+    format!(
+        "Core.FileSystemModule.withLock: `{path}`: another process holds the lock, and this program was asked to stop"
+    )
 }
 
 fn never_released(path: &str) -> String {

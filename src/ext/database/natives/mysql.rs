@@ -27,7 +27,8 @@
 //! like Postgres and unlike SQLite); and the query timeout is `max_execution_time` in ms (MySQL,
 //! SELECT-only) with a `max_statement_time` (seconds) MariaDB fallback.
 
-use super::driver::{redact_dsn_password, DriverConn};
+use super::driver::DriverConn;
+use super::dsn::redact_dsn_password;
 use super::handles::Binds;
 use super::mysql_sql::{my_param, my_row_to_map, translate};
 use super::savepoint;

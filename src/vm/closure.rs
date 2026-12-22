@@ -169,6 +169,39 @@ impl<'a> Vm<'a> {
         Ok(self.pop())
     }
 
+    /// `spawn` with no scheduler: run the function at `func_idx` now and register the finished task. An
+    /// error it throws belongs to the task, as with a scheduler: `join` throws it again.
+    pub(super) fn spawn_call_eager(
+        &mut self,
+        func_idx: usize,
+        args: Vec<Value>,
+    ) -> Result<crate::green::sched::TaskId, String> {
+        let (frames, stack) = (self.frames.len(), self.stack.len());
+        let ran = self.call_function_value(func_idx, args);
+        let thrown = match &ran {
+            Err(m) if m == crate::chunk::THROW_SENTINEL => self.pending_throw.clone(),
+            _ => None,
+        };
+        let ended = match (ran, thrown) {
+            (Ok(result), _) => Ok(result),
+            (Err(msg), Some(error)) => Err((error, self.fault_body(msg))),
+            (Err(msg), None) => return Err(msg),
+        };
+        let mut coop = self.coop.borrow_mut();
+        let id = coop.sched.spawn_finished();
+        match ended {
+            Ok(result) => {
+                coop.results.insert(id, result);
+            }
+            Err((error, report)) => {
+                coop.threw(id, error, report);
+                self.frames.truncate(frames);
+                self.stack.truncate(stack);
+            }
+        }
+        Ok(id)
+    }
+
     /// Before a frame of `func_idx` is pushed: a `<spawn>` function's frame does not count against the
     /// call-depth limit, so the call it makes gets the depth a spawned function gets.
     pub(super) fn uncount_spawn_frame(&mut self, func_idx: usize) {

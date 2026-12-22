@@ -123,7 +123,7 @@ fn get_with_content_length_round_trips() {
         &[],
         5000,
         5,
-        Policy::DEFAULT,
+        Policy::LOOPBACK,
     )
     .unwrap();
     assert_eq!(r.status, 200);
@@ -150,7 +150,7 @@ fn chunked_response_round_trips() {
         &[],
         5000,
         5,
-        Policy::DEFAULT,
+        Policy::LOOPBACK,
     )
     .unwrap();
     assert_eq!(r.body, b"Wikipedia");
@@ -172,7 +172,7 @@ fn redirect_is_followed_and_capped() {
         &[],
         5000,
         5,
-        Policy::DEFAULT,
+        Policy::LOOPBACK,
     )
     .unwrap();
     assert_eq!((r.status, r.body.as_slice()), (200, b"dest".as_slice()));
@@ -187,7 +187,7 @@ fn redirect_is_followed_and_capped() {
         &[],
         5000,
         0,
-        Policy::DEFAULT,
+        Policy::LOOPBACK,
     )
     .unwrap_err();
     assert!(e.contains("<<TooManyRedirectsError>>"), "{e}");
@@ -211,7 +211,7 @@ fn post_body_and_303_downgrade_to_get() {
         b"{\"a\":1}",
         5000,
         5,
-        Policy::DEFAULT,
+        Policy::LOOPBACK,
     )
     .unwrap();
     assert_eq!(r.status, 200);
@@ -233,7 +233,7 @@ fn timeout_is_typed() {
         &[],
         60,
         0,
-        Policy::DEFAULT,
+        Policy::LOOPBACK,
     )
     .unwrap_err();
     assert!(e.contains("<<TimeoutError>>"), "{e}");
@@ -348,7 +348,7 @@ fn run_request_strips_credentials_on_cross_origin_redirect_e2e() {
         &[],
         5000,
         5,
-        Policy::DEFAULT,
+        Policy::LOOPBACK,
     )
     .unwrap();
     assert_eq!((r.status, r.body.as_slice()), (200, b"ok".as_slice()));
@@ -378,7 +378,7 @@ fn run_request_strips_credentials_on_cross_origin_redirect_e2e() {
     );
 }
 
-// ── DEC-270: SSRF guard (block private/link-local/metadata, allow loopback) ─────────────────────────
+// ── DEC-270: SSRF guard (block private/link-local/metadata) ─────────────────────────
 
 #[test]
 fn run_request_blocks_metadata_ip_by_default_and_opt_in_bypasses() {

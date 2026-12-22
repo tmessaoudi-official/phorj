@@ -346,9 +346,7 @@ impl<'a> Vm<'a> {
                     self.stack.push(Value::Task(id));
                     return Ok(Flow::Next);
                 }
-                let result = self.call_function_value(func_idx, args)?;
-                let id = self.coop.borrow_mut().sched.spawn_finished();
-                self.coop.borrow_mut().results.insert(id, result);
+                let id = self.spawn_call_eager(func_idx, args)?;
                 self.stack.push(Value::Task(id));
             }
             Op::IterElems => {
@@ -406,12 +404,13 @@ impl<'a> Vm<'a> {
                 // Incomplete task: synchronous faults; cooperative SUSPENDS (`Trap::Join`) until the
                 // target completes and the scheduler wakes this joiner, then reads its result.
                 Value::Task(id) => loop {
-                    let result = self.coop.borrow().results.get(&id).cloned();
-                    match result {
-                        Some(v) => {
+                    let ended = self.coop.borrow_mut().outcome(id);
+                    match ended {
+                        Some(Ok(v)) => {
                             self.stack.push(v);
                             break;
                         }
+                        Some(Err(error)) => return Err(self.raise(error)),
                         None => match self.coop_suspend {
                             Some(s) => {
                                 let frag = self.take_fragment();

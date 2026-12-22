@@ -29,7 +29,7 @@ impl Compiler<'_> {
             self.emit_pattern_test(&arm.pattern, m_slot, &[], &mut skips, line)?;
             let n_before = self.match_bindings.len();
             self.register_bindings(&arm.pattern, m_slot, &[], scrut_cty.clone())?;
-            // VM-STRUCT-BIND-LAZY: a binding read through an instance field is loaded ONCE, here,
+            // A binding read through an instance field is loaded ONCE, here,
             // into its own slot above the scrutinee -> [.., scrutinee, e1 … ek].
             let n_eager = self.materialize_field_bindings(n_before, line);
             // An arm guard runs after binding (its bindings are live); a false guard skips to the

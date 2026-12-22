@@ -63,6 +63,7 @@ impl Checker {
                 // how `examples/interop/exceptions.phg` binds PHP's own `DivisionByZeroError`. Only a
                 // class we EMIT can collide. (Caught by the pre-push gate, not by reasoning.)
                 if throwable && !c.foreign {
+                    self.check_throwable_shape(program, c);
                     self.check_final_parent_method_collisions(program, c);
                 }
             }

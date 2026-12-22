@@ -303,6 +303,11 @@ interface Closable {
 
 // DEC-273 wave 2: the uri prelude source moved to `crate::ext::uri_prelude` (colocation).
 
+/// The compiler-known bounds, `<T: Ordered>` (DEC-826) and `<T: Key>` (DEC-691). Interfaces with no member
+/// and no implementer: the checker decides what satisfies one (`checker::order_bound`,
+/// `checker::set_element`), and none reaches a backend.
+pub(super) const BOUND_PRELUDE: &str = "interface Ordered {}\ninterface Key {}\n";
+
 /// The `Core.Time` value model (M-TIME, `docs/specs/2026-06-28-m-time-design.md`): the pure-Phorj
 /// `Instant`, `Duration`, `Date`, and `DateTime` classes. Because the prelude is run through the same
 /// backends and transpiler as user code, all calendar and formatting math is byte-identical by
@@ -1077,6 +1082,13 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
             "LogConfig",
             "Logger",
         ],
+    },
+    VirtualModule {
+        module: &["Core", "Bound"],
+        qualifier: "Bound",
+        srcs: &[BOUND_PRELUDE],
+        member_gated: true,
+        bare_types: &["Ordered", "Key"],
     },
     // `Core.Native.Log` — the INTERNAL emit kernel the `Core.Log` prelude `Channel` calls.
     VirtualModule {

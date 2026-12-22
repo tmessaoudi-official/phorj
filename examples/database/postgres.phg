@@ -34,7 +34,8 @@ import Core.Runtime.EntryKind;
 function main(): void {
     // Postgres-specific placeholders (`$1,$2`) are handled for you — you still write `?` / `:name`.
     // The dispatch is purely on the scheme: `postgres://` or `postgresql://` → the Postgres driver.
-    string dsn = "postgres://developer@localhost:42710/testx";
+    // The driver has no TLS yet, so a DSN with a password must accept an unencrypted connection in words.
+    string dsn = "postgres://developer@localhost:42710/testx?sslmode=disable";
     // ── Credential safety (slice G) ──────────────────────────────────────────────────────────────
     // The password is a `Core.Secret`, so it never sits in plaintext in your code and — because the
     // driver parses it OUT of the DSN into its config and retains only a REDACTED DSN — it is masked in

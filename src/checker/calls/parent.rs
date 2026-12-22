@@ -50,6 +50,26 @@ impl Checker {
         }
         // Type the arguments, so nested errors surface and the method overload is selected by them.
         let arg_tys: Vec<Ty> = args.iter().map(|a| self.check_expr(a)).collect();
+        // A parent's private method may hold an internal name: find it, so it is refused as private.
+        let sources = match ancestor {
+            Some(a) => vec![a.to_string()],
+            None => self
+                .parent_parents
+                .get(&lexical)
+                .cloned()
+                .unwrap_or_default(),
+        };
+        let method = &*sources
+            .iter()
+            .map(|p| self.member_key(MemberKind::Method, p, method, span))
+            .find(|k| k != method)
+            .filter(|_| {
+                !sources.iter().any(|p| {
+                    self.parent_origins
+                        .contains_key(&(p.clone(), method.to_string()))
+                })
+            })
+            .unwrap_or_else(|| method.to_string());
         let (decl, m) = match crate::ast::resolve_parent_method(
             &self.parent_parents,
             &self.parent_mro,
@@ -98,55 +118,78 @@ impl Checker {
                 .cloned()
                 .unwrap_or_default(),
         };
+        let through: Vec<String> = through
+            .into_iter()
+            .filter(|p| self.parent_origins.get(&(p.clone(), method.to_string())) == Some(&target))
+            .collect();
         let v = through
             .iter()
-            .filter(|p| {
-                self.parent_origins.get(&((*p).clone(), method.to_string())) == Some(&target)
-            })
             .map(|p| (p, method))
             .chain([(&decl, m.as_str())])
             .find_map(|(c, n)| self.classes.get(c)?.method_vis.get(n).cloned());
-        self.enforce_member_vis(v, method, span, false);
-        // Type against the resolved method's signature (the declaring class declares `m`). An overloaded
-        // parent method selects the arm matching the static argument types (like a normal overloaded
-        // call); a single method is the common path.
-        let sigs = match self.classes.get(&decl).and_then(|c| c.methods.get(&m)) {
-            Some(s) => s.clone(),
-            None => {
-                return self.err(
-                    span,
-                    format!("internal: resolved parent method `{decl}.{m}` has no signature"),
-                );
-            }
+        // Type against the resolved method's signature (the declaring class declares `m`); the argument
+        // types choose among an overloaded one's.
+        let Some(sigs) = self
+            .classes
+            .get(&decl)
+            .and_then(|c| c.methods.get(&m))
+            .cloned()
+        else {
+            return self.err(
+                span,
+                format!("internal: resolved parent method `{decl}.{m}` has no signature"),
+            );
         };
-        let matched = sigs.iter().find(|s| {
+        if sigs.len() < 2 {
+            self.enforce_member_vis(v.clone(), method, span, false);
+        }
+        let sets: Vec<&[Ty]> = sigs.iter().map(|s| s.params.as_slice()).collect();
+        let none = |got: &str| {
+            (
+                format!("no overload of `{decl}.{m}` accepts arguments `({got})`"),
+                "the argument types must match the parent method's parameters",
+            )
+        };
+        // A generic parent method (never one of several: `E-OVERLOAD-GENERIC`) binds its parameters here,
+        // as at an ordinary call; without that only a type parameter of the same NAME passed, whatever
+        // its bound.
+        let mut theta = HashMap::new();
+        let fits = |s: &FnSig, theta: &mut HashMap<String, Ty>| {
             s.params.len() == arg_tys.len()
                 && s.params
                     .iter()
                     .zip(&arg_tys)
-                    .all(|(p, a)| self.ty_assignable(a, p))
-        });
-        match matched {
-            Some(sig) => {
-                for e in sig.throws.clone() {
-                    self.route_call_throw(skip, method, &e, span);
-                }
-                sig.ret.clone()
-            }
-            None => {
-                let got = arg_tys
+                    .all(|(p, a)| self.unify(p, a, theta))
+                && s.params
                     .iter()
-                    .map(std::string::ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                self.err_coded(
-                    span,
-                    format!("no overload of `{decl}.{m}` accepts arguments `({got})`"),
-                    "E-OVERLOAD-NO-MATCH",
-                    Some("the argument types must match the parent method's parameters".into()),
-                )
+                    .zip(&arg_tys)
+                    .all(|(p, a)| self.fits_final(p, a, theta))
+        };
+        let picked = match &sigs[..] {
+            [one] if !one.type_params.is_empty() && fits(one, &mut theta) => Some(0),
+            _ => self.pick_at_call(method, &sets, &arg_tys, none, span),
+        };
+        let Some(i) = picked else {
+            return Ty::Error;
+        };
+        let sig = &sigs[i];
+        if sigs.len() > 1 {
+            let own = self
+                .classes
+                .get(&decl)
+                .and_then(|c| c.method_overload_vis.get(&m)?.get(i).copied());
+            let v = v.map(|(set, owner)| (own.unwrap_or(set), owner));
+            self.enforce_member_vis(v, method, span, false);
+            if !self.is_return_overload_method(&decl, &m) {
+                self.choose_parent_method(method, &through, sig, span);
             }
         }
+        for e in &sig.throws {
+            self.route_call_throw(skip, method, e, span);
+        }
+        self.enforce_bounds(&sig.type_param_bounds, &theta, span);
+        self.record_order_call(&sig.type_param_bounds, &theta, span);
+        apply_subst(&sig.ret, &theta)
     }
 
     /// Check a `parent.constructor(args)` forwarding call (B1b). Valid only as a

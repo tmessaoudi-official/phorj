@@ -26,7 +26,7 @@ impl Checker {
         let elem = args.first()?.clone();
         let mut throws: Vec<Ty> = Vec::new();
         for m in ["hasNext", "next"] {
-            if let Some(sig) = ci.methods.get(m).and_then(|s| s.first()) {
+            if let Some(sig) = ci.methods.get(m).and_then(|s| plain_sig(s)) {
                 for t in &sig.throws {
                     let t = crate::checker::common::apply_subst(t, &theta);
                     if !throws.contains(&t) {

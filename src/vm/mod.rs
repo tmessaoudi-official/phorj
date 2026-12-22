@@ -173,6 +173,8 @@ pub struct Vm<'a> {
     /// a raw-pointer compare is an exact, allocation-free monomorphism test. Classes are immutable, so
     /// a filled entry never goes stale. Built empty per run (a fresh `Vm`), so no cross-run leakage.
     field_caches: Vec<Vec<FieldCache>>,
+    /// Per function: whether it is a property hook's body.
+    own_hooks: Vec<bool>,
     /// Per-site monomorphic **inline caches** for `Op::CallMethod` (perf: methodcall micro is
     /// dispatch-bound — measured 2 heap allocs/call go entirely to rebuilding the `(class, method)`
     /// lookup key, atop a hash+`HashMap` probe, per call). Indexed `[func][ip]` exactly like
@@ -261,6 +263,11 @@ impl<'a> Vm<'a> {
             capturing: Vec::new(),
             // One cache cell per op in every function (sparse use — only field sites read it — but a
             // one-time, per-run allocation keyed directly by `ip`, so the hot path is a flat index).
+            own_hooks: program
+                .functions
+                .iter()
+                .map(|f| crate::chunk::hook_property(&f.name).is_some())
+                .collect(),
             field_caches: program
                 .functions
                 .iter()
@@ -478,7 +485,7 @@ impl<'a> Vm<'a> {
                 // `ip` was pre-incremented above; nothing reads it again on this path.
                 self.do_return(Value::Unit);
                 if self.frames.is_empty() {
-                    return Ok(());
+                    return self.finished();
                 }
                 continue;
             }
@@ -490,7 +497,7 @@ impl<'a> Vm<'a> {
             // asymmetry the `agree_err` oracle tolerates: it classifies by fault body, not text.)
             match self.exec_op(op, code.get(ip + 1), fr, func) {
                 Ok(Flow::Next) => {}
-                Ok(Flow::Done) => return Ok(()),
+                Ok(Flow::Done) => return self.finished(),
                 Err(msg) => {
                     // A throw or a fault: unwind to the nearest handler (any handler, floor 0) and
                     // resume at its landing pad. With none left, report it.
@@ -501,6 +508,12 @@ impl<'a> Vm<'a> {
                 }
             }
         }
+    }
+
+    /// The end of a run with no scheduler: the error of a spawned call nothing joined is reported now.
+    fn finished(&self) -> Result<(), Diagnostic> {
+        let unjoined = self.coop.borrow_mut().take_unjoined();
+        unjoined.map_or(Ok(()), |report| Err(Diagnostic::runtime(report)))
     }
 
     /// Unwind the current frame: truncate its locals window and pop it; if a caller remains,

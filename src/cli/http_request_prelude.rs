@@ -144,18 +144,23 @@ class Request {
   }
   // ---- fake + withers (the test-builder surface, §7 P2) ---------------------------------------
   static function fake(string method, string target): Request {
-    return Request.rebuild(method, target, new List<string>(), b"");
+    return Request.rebuild(method, target, new List<string>(), b"", 0);
   }
   function withHeader(string name, string value): Request {
     Request.guardHeaderText(name);
     Request.guardHeaderText(value);
-    return Request.rebuild(this.method, this.rawTarget, List.concat(this.rawHeaderLines, ["{name}: {value}"]), this.rawBody);
+    return Request.rebuild(this.method, this.rawTarget, List.concat(this.rawHeaderLines, ["{name}: {value}"]), this.rawBody, this.localPort);
   }
   function withCookie(string name, string value): Request {
     return this.withHeader("cookie", "{name}={value}");
   }
   function withBody(bytes b): Request {
-    return Request.rebuild(this.method, this.rawTarget, this.rawHeaderLines, b);
+    return Request.rebuild(this.method, this.rawTarget, this.rawHeaderLines, b, this.localPort);
+  }
+  // DEC-690: the port a test's request claims to have arrived on; 0 = unknown.
+  function withLocalPort(int port): Request {
+    if (port < 0 || port > 65535) { panic("a port is a number from 0 to 65535"); }
+    return this with { localPort = port };
   }
   // ---- internals -------------------------------------------------------------------------------
   private static function guardHeaderText(string s): void {
@@ -165,7 +170,7 @@ class Request {
       panic("header names and values must not contain CR or LF");
     }
   }
-  private static function rebuild(string method, string target, List<string> headerLines, bytes body): Request {
+  private static function rebuild(string method, string target, List<string> headerLines, bytes body, int port): Request {
     // The request line is `{method} {target} HTTP/1.1` — a CR/LF in EITHER field is a
     // request-line/header-injection primitive through the rebuild-then-reparse path (a `fake`
     // target smuggled a header past the header-only guard — 6C finding). Guard both fail-loud.
@@ -175,7 +180,7 @@ class Request {
     string joined = String.join(headerLines, nl);
     string head = if (joined == "") { "{method} {target} HTTP/1.1{nl}{nl}" }
       else { "{method} {target} HTTP/1.1{nl}{joined}{nl}{nl}" };
-    if (var req = Request.parse(Bytes.concat(Bytes.fromString(head), body))) { return req; }
+    if (var req = Request.parse(Bytes.concat(Bytes.fromString(head), body))) { return req with { localPort = port }; }
     panic("rebuilt request no longer parses (fake/withHeader/withBody produced a malformed request)");
   }
 }

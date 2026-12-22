@@ -104,7 +104,7 @@ break;
 if ($open === [] && !$st['running']) { $code = $st['exitcode']; break; }
 if ($timeout > 0 && microtime(true) - $start >= $timeout) {
 $kind = 2;
-$message = $who . ": `" . $program . "` exceeded its " . $timeout . "s timeout and was killed";
+$message = $who . ": `" . $program . "` " . ($st['running'] ? "exceeded its " . $timeout . "s timeout and was killed" : "ended, but a process it started kept its output open past the " . $timeout . "s timeout");
 break;
 }
 $r = $open; $w = $in === null ? [] : [$pipes[0]]; $e = null;

@@ -33,7 +33,7 @@ pub(super) fn render(v: &Value, indent: usize, seen: &mut Vec<usize>) -> String 
     match v {
         Value::Str(s) => quote(s.as_str()),
         Value::Null => "null".into(),
-        Value::Unit => "void".into(),
+        Value::Unit => "empty".into(),
         Value::Bytes(b) => {
             let hex: String = b
                 .iter()
@@ -86,15 +86,12 @@ pub(super) fn render(v: &Value, indent: usize, seen: &mut Vec<usize>) -> String 
             }
             seen.push(addr);
             let mut parts = Vec::new();
-            for name in inst.layout.names() {
-                if crate::ast::is_hidden_field(name) {
-                    continue; // the lowering's initializer guard (DEC-674 (a))
-                }
+            for (name, label) in crate::ast::shown_fields(inst.layout.shown()) {
                 let field = match inst.get_field(name) {
                     Some(fv) => render(&fv, indent + 1, seen),
                     None => "<unset>".into(),
                 };
-                parts.push(format!("{name}: {field}"));
+                parts.push(format!("{label}: {field}"));
             }
             seen.pop();
             if parts.is_empty() {
@@ -198,10 +195,13 @@ pub fn debug_natives() -> Vec<NativeFn> {
         eval: NativeEval::Pure(debug_render),
         lift_from: &[],
         php: |a| {
-            format!(
-                "__phorj_debug_render({})",
-                a.first().cloned().unwrap_or_else(|| "null".to_string())
-            )
+            let v = a.first().map_or("null", String::as_str);
+            match a.get(1) {
+                Some(shape) => {
+                    format!("__phorj_debug_render({v}, 0, [], json_decode((string) {shape}, true))")
+                }
+                None => format!("__phorj_debug_render({v})"),
+            }
         },
     }]
 }

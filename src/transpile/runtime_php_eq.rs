@@ -9,27 +9,23 @@
 //! 0. **Both sides typed `decimal` or `decimal?`** → `__phorj_dec_cmp(l, r) === 0` (DEC-631): an exact
 //!    `bccomp`, since loose `==` reads two numeric strings as floats (`emit_dec_cmp`, which also serves
 //!    `< <= > >=` with a decimal operand).
-//! 1. **Any other kind that contains a `decimal`** — at any depth, through an optional, a generic instantiation's
-//!    type arguments, a class/enum's fields or payloads, and every subtype of an interface- or base-typed
-//!    operand (`kind_has_decimal`) — keeps PHP's loose `==`. A decimal is a PHP *string* carrier and
-//!    Phorj's decimal equality is numeric and scale-insensitive (`1.50d == 1.5d`), which loose `==`
-//!    reproduces and a strict compare would break. Residual, disclosed in KNOWN_ISSUES: a value that
-//!    mixes `string` and `decimal` keeps the loose string behaviour.
-//! 2. **Either side a `string`** → PHP `===` / `!==`, with a non-literal operand cast to `(string)`: PHP
-//!    turns an integer-like map KEY into an int while its static kind stays `string`
-//!    (KNOWN_ISSUES STRING-EQ-MAP-KEY).
-//! 3. **Both sides `int`/`float`/`bool`** → `===` / `!==`. Native equality has no cross-type scalar case
+//! 1. **Either side a `string`** → PHP `===` / `!==`. PHP turns an integer-like map KEY into an int, but
+//!    every place that reads one turns it back (`runtime_php_keys.rs`), so `10` is no `"10"` here
+//!    (DEC-672).
+//! 2. **Both sides `int`/`float`/`bool`** → `===` / `!==`. Native equality has no cross-type scalar case
 //!    (`Int(1) == Float(1.0)` is `false`, and a union `int | float` can hold either), so PHP's loose
 //!    `1 == 1.0` / `1 == true` would disagree; `===` keeps NaN unequal and `-0.0 == 0.0` equal.
-//! 4. **Anything else** (`Other` — the bare type parameter of an erased generic body, an unresolved
-//!    call/field/index —, lists, maps, tuples, class/enum instances) → `__phorj_eq`, which mirrors `eq_val`
-//!    structurally: two strings (or a string and an int key) exactly, a `null` only to `null`, a closure
-//!    to nothing (`eq_val` says `false` even for `f == f`), scalars strictly, maps order-independently,
-//!    instances field by field with a cycle guard. It does NOT mirror `eq_val` for a `Set` (a PHP list, so
-//!    membership equality becomes order-sensitive: KNOWN_ISSUES SET-EQ-ORDER). Inside an erased generic
-//!    BODY a `decimal` is indistinguishable from a string, so it compares scale-sensitively on the PHP leg
+//! 3. **Anything else** (lists, maps, tuples, class and enum instances, optionals, and `Other`, the bare
+//!    type parameter of an erased generic body or an unresolved read) → `__phorj_eq`, which mirrors
+//!    `eq_val` structurally: two strings exactly, a `null` only to `null`,
+//!    a closure to nothing (`eq_val` says `false` even for `f == f`), scalars strictly, maps
+//!    order-independently, instances field by field with a cycle guard. It is told where the operands
+//!    hold a `decimal`, a PHP *string* whose equality is numeric (`1.50d == 1.5d`), and compares those
+//!    places with `__phorj_dec_cmp` (`eq_shape.rs`). Inside an erased generic BODY a bare `T` that is a
+//!    `decimal` is indistinguishable from a string, so it compares scale-sensitively on the PHP leg
 //!    (developer ruling DEC-557, 2026-10-02; KNOWN_ISSUES STRING-EQ-DECIMAL-ERASED).
 
+use super::eq_shape::EqShape;
 use super::*;
 
 /// The helper body, emitted through `self.line` at the runtime block's indentation. `$seen` makes the
@@ -42,15 +38,12 @@ const HELPER: &str = r#"function __phorj_eq($a, $b) {
     $depth++;
     try {
         if ($a === null || $b === null) { return $a === $b; }
-        if (is_string($a) || is_string($b)) {
-            if ((is_string($a) || is_int($a)) && (is_string($b) || is_int($b))) { return (string)$a === (string)$b; }
-            return $a === $b;
-        }
+        if (is_string($a) || is_string($b)) { return $a === $b; }
         if ($a instanceof \Closure || $b instanceof \Closure) { return false; }
         if (is_array($a) && is_array($b)) {
             if (count($a) !== count($b)) { return false; }
-            foreach ($a as $k => $v) {
-                if (!array_key_exists($k, $b) || !__phorj_eq($v, $b[$k])) { return false; }
+            foreach ($a as $i => $v) {
+                if (!array_key_exists($i, $b) || !__phorj_eq($v, $b[$i])) { return false; }
             }
             return true;
         }
@@ -67,14 +60,57 @@ const HELPER: &str = r#"function __phorj_eq($a, $b) {
     }
 }"#;
 
+/// What [`HELPER`] becomes in a program that compares a decimal somewhere: `$k` says where they are
+/// (`eq_shape.rs`).
+const DECIMAL_EDITS: [(&str, &str); 4] = [
+    ("__phorj_eq($a, $b) {", "__phorj_eq($a, $b, $k = 0) {"),
+    (
+        "        if (is_string($a) || is_string($b)) { return $a === $b; }\n",
+        "        if (is_string($a) || is_string($b)) {\n            if (($k === 1 || isset($k['s'])) && __phorj_is_dec($a) && __phorj_is_dec($b)) { return __phorj_dec_cmp($a, $b) === 0; }\n            return $a === $b;\n        }\n",
+    ),
+    ("__phorj_eq($v, $b[$i])", "__phorj_eq($v, $b[$i], $k['t'][$i] ?? $k['e'] ?? 0)"),
+    (
+        "return __phorj_eq(__phorj_own_fields($a), __phorj_own_fields($b));",
+        "$fields = __phorj_own_fields($a); return __phorj_eq($fields, __phorj_own_fields($b), __phorj_eq_places($fields, get_class($a), $k));",
+    ),
+];
+
+/// What it becomes in a program that has sets: two are equal when they hold the same elements.
+const SET_EDIT: (&str, &str) = (
+    "        if (is_object($a) && is_object($b)) {\n",
+    "        if ($a instanceof __PhorjSet && $b instanceof __PhorjSet) { return $a->equals($b); }\n        if (is_object($a) && is_object($b)) {\n",
+);
+
+/// `__phorj_eq_places`: where the fields `$o` of a `$class` hold decimals, its type arguments taken
+/// from `$k`, the shape the object is compared with. An interface's arguments say only that some value
+/// of the class's own parameters is a decimal, so each of those is read as one if it looks like one.
+const PLACES: &str = r#"function __phorj_eq_places($o, $class, $k) {
+    $of = __phorj_eq_fields()[$class] ?? [];
+    $t = [];
+    foreach ($of === [] ? [] : $o as $n => $v) {
+        $j = strrpos($n, chr(0));
+        $s = $of[$j === false ? $n : substr($n, $j + 1)] ?? 0;
+        if ($s !== 0) { $t[$n] = __phorj_eq_bind($s, $k); }
+    }
+    return ['t' => $t];
+}
+function __phorj_is_dec($v) { return is_string($v) && preg_match('/^-?\d+(\.\d+)?$/D', $v) === 1; }
+function __phorj_eq_bind($s, $k) {
+    if (!is_array($s)) { return $s; }
+    if (isset($s['p'])) { return isset($k['i']) ? ['s' => 1, 'e' => 1] : ($k['g'][$s['p']] ?? 0); }
+    foreach ($s as $x => $v) { $s[$x] = __phorj_eq_bind($v, $k); }
+    return $s;
+}"#;
+
 /// The fields of `$o` that the source declares, by their `(array)` keys: not the transpiler's
-/// initializer guard, and not what PHP's own `Exception` keeps in a class that implements `Error`
-/// (its trace holds the arguments of every pending call).
+/// initializer guard, not what a type parameter's values are (`checker::order_witness`, `key_witness`), and not
+/// what PHP's own `Exception` keeps in a class that implements `Error` (its trace holds the arguments
+/// of every pending call).
 const OWN_FIELDS: &str = r#"function __phorj_own_fields($o) {
     $own = [];
     foreach ((array)$o as $k => $v) {
         $k = (string)$k;
-        if (str_contains($k, '__phorj_ctorinited_')) { continue; }
+        if (str_contains($k, '__phorj_ctorinited_') || str_contains($k, '__phorj_ord_') || str_contains($k, '__phorj_key_')) { continue; }
         $j = strrpos($k, chr(0));
         if ($j !== false && $o instanceof \Throwable) {
             $by = substr($k, 1, $j - 1);
@@ -99,8 +135,26 @@ const DEC_CMP: &str = r#"function __phorj_dec_cmp($a, $b) {
 impl Transpiler {
     /// Emit the `__phorj_eq` helper (called from `emit_runtime_helpers` under `uses_eq`).
     pub(super) fn emit_eq_helper(&mut self) {
-        for l in HELPER.lines() {
+        let decimals = self.eq_knows_decimals();
+        let mut helper = HELPER.to_string();
+        for (plain, decimal) in DECIMAL_EDITS.iter().filter(|_| decimals) {
+            helper = helper.replacen(plain, decimal, 1);
+        }
+        if self.gates.uses_set {
+            helper = helper.replacen(SET_EDIT.0, SET_EDIT.1, 1);
+        }
+        for l in helper.lines() {
             self.line(l);
+        }
+        if decimals {
+            self.gates.uses_dec_cmp = true;
+            for l in PLACES.lines() {
+                self.line(l);
+            }
+            let rows = self.eq_fields_php();
+            self.line(&format!(
+                "function __phorj_eq_fields() {{ static $f = [{rows}]; return $f; }}"
+            ));
         }
     }
 
@@ -157,54 +211,13 @@ impl Transpiler {
         ))
     }
 
-    /// Does a kind carry a `decimal` anywhere inside it? `seen` guards a self-referential class.
-    pub(super) fn kind_has_decimal(&self, k: &OpKind, seen: &mut Vec<String>) -> bool {
-        match k {
-            OpKind::Decimal => true,
-            OpKind::List(e) => self.kind_has_decimal(e, seen),
-            OpKind::Map(a, b) => self.kind_has_decimal(a, seen) || self.kind_has_decimal(b, seen),
-            OpKind::Tuple(ks) | OpKind::Wrapped(ks) => {
-                ks.iter().any(|k| self.kind_has_decimal(k, seen))
-            }
-            OpKind::Class(name) => {
-                if seen.contains(name) {
-                    return false;
-                }
-                seen.push(name.clone());
-                // An ENUM's payload kinds live in `variant_field_kinds`, not `class_field_kinds`: without
-                // this arm an enum with a `decimal` payload looked decimal-free and took the strict helper.
-                if self.enums.contains(name)
-                    && self.variant_field_kinds.iter().any(|((e, _), ks)| {
-                        e == name && ks.iter().any(|k| self.kind_has_decimal(k, seen))
-                    })
-                {
-                    return true;
-                }
-                // An interface- or base-typed operand can hold ANY subtype, so a decimal in any
-                // implementer or subclass counts (the checker allows `Shape s1 == Shape s2`).
-                if self.class_subtypes.get(name).is_some_and(|subs| {
-                    subs.iter()
-                        .any(|c| self.kind_has_decimal(&OpKind::Class(c.clone()), seen))
-                }) {
-                    return true;
-                }
-                let fields_hold = |owner: &str, seen: &mut Vec<String>| {
-                    self.class_field_kinds
-                        .get(owner)
-                        .is_some_and(|m| m.values().any(|k| self.kind_has_decimal(k, seen)))
-                };
-                // A used trait's fields are the class's own (TRAIT-DECIMAL-EQ). `method_supers` also
-                // lists interfaces, which hold no fields in `class_field_kinds`, so only traits count.
-                let traits = self.method_supers.get(name).into_iter().flatten();
-                let own =
-                    fields_hold(name, seen) || traits.into_iter().any(|t| fields_hold(t, seen));
-                own || self.class_parents.get(name).is_some_and(|ps| {
-                    ps.iter()
-                        .any(|p| self.kind_has_decimal(&OpKind::Class(p.clone()), seen))
-                })
-            }
-            _ => false,
+    /// The argument that tells `__phorj_eq` where the operands hold decimals; none when they hold none.
+    pub(super) fn eq_places_arg(&mut self, places: &EqShape) -> String {
+        if !places.has_decimal() {
+            return String::new();
         }
+        self.gates.uses_eq_shapes = true;
+        format!(", {}", self.eq_shape_php(places))
     }
 
     /// The PHP text for `lhs == rhs` / `lhs != rhs` (`negate`), given the already-emitted operand code.
@@ -218,40 +231,21 @@ impl Transpiler {
     ) -> String {
         let (lk, rk) = (self.expr_kind(lhs), self.expr_kind(rhs));
         let scalar = |k: &OpKind| matches!(k, OpKind::Int | OpKind::Float | OpKind::Bool);
-        let (loose, strict) = if negate { ("!=", "!==") } else { ("==", "===") };
-        let op = if self.kind_has_decimal(&lk, &mut Vec::new())
-            || self.kind_has_decimal(&rk, &mut Vec::new())
-        {
-            Some(loose)
-        } else if lk == OpKind::Str || rk == OpKind::Str || (scalar(&lk) && scalar(&rk)) {
-            Some(strict)
-        } else {
-            None
-        };
+        let places = EqShape::of_kind(&lk).or(EqShape::of_kind(&rk));
+        let op = (lk == OpKind::Str || rk == OpKind::Str || (scalar(&lk) && scalar(&rk)))
+            .then_some(if negate { "!==" } else { "===" });
         let (pl, pr) = (
             Self::paren_if_compound(lhs, l.clone()),
             Self::paren_if_compound(rhs, r.clone()),
         );
-        // PHP arrays turn an integer-like string KEY into an int, so a key read back from
-        // `Map.keys` / a `for (string k in m)` is `int(10)` while its static kind is `string`
-        // (KNOWN_ISSUES "Map key coercion"). The old loose `10 == "10"` hid that; a bare `===` would
-        // expose it. A non-literal string operand is therefore cast, which is free for a real string.
-        let norm = |e: &Expr, code: String| {
-            if op == Some(strict) && !matches!(e, Expr::Str(..)) && self.expr_kind(e) == OpKind::Str
-            {
-                format!("(string){code}")
-            } else {
-                code
-            }
-        };
-        let (pl, pr) = (norm(lhs, pl), norm(rhs, pr));
         match op {
             Some(op) => format!("{pl} {op} {pr}"),
             None => {
                 self.gates.uses_eq = true;
                 let bs = if self.namespaced { "\\" } else { "" };
                 let bang = if negate { "!" } else { "" };
-                format!("{bang}{bs}__phorj_eq({l}, {r})")
+                let k = self.eq_places_arg(&places);
+                format!("{bang}{bs}__phorj_eq({l}, {r}{k})")
             }
         }
     }
@@ -259,10 +253,20 @@ impl Transpiler {
 
 #[cfg(test)]
 mod tests {
+    /// An edit whose text is not there exactly once would leave a decimal compared as a string.
+    #[test]
+    fn every_decimal_edit_applies_once() {
+        for (plain, _) in super::DECIMAL_EDITS.into_iter().chain([super::SET_EDIT]) {
+            assert_eq!(super::HELPER.matches(plain).count(), 1, "{plain}");
+        }
+    }
+
     /// The helper skips the lowering's initializer guard by its prefix (DEC-674 (a)): the literal in
     /// the PHP text must stay `ast::CTOR_GUARD_PREFIX`.
     #[test]
     fn the_fields_helper_skips_the_initializer_guard() {
         assert!(super::OWN_FIELDS.contains(&format!("'{}'", crate::ast::CTOR_GUARD_PREFIX)));
+        assert!(super::OWN_FIELDS.contains(&format!("'{}'", crate::checker::WITNESS_PREFIX)));
+        assert!(super::OWN_FIELDS.contains(&format!("'{}'", crate::checker::KEY_PREFIX)));
     }
 }

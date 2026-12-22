@@ -14,8 +14,8 @@ fn refused(expr: &str, code: &str) {
 
 #[test]
 fn ordering_refuses_what_it_cannot_order() {
-    refused("(1, 1.5d) < (1, 2.5d)", "E-ORDER-DECIMAL");
-    refused("1.5d <=> 2.5d", "E-ORDER-DECIMAL");
+    refused("1.5d <=> 2", "E-SPACESHIP-OPERANDS");
+    refused("(1, 1.5d) < (1, 2)", "E-ORDER-TUPLE-SHAPE");
     refused("(1, \"a\") < (1, \"b\")", "E-ORDER-OPERANDS");
     refused("\"a\" <=> \"b\"", "E-ORDER-OPERANDS");
     refused("(1, 2) < (1, 2.0)", "E-ORDER-TUPLE-SHAPE");
@@ -31,6 +31,8 @@ fn ordering_accepts_numbers_and_tuples_of_them() {
         "1.5d < 2",
         "(1, 2.0) < (1, 3.0)",
         "(1, 2) <=> (2, 1)",
+        "(1, 1.5d) < (1, 2.5d)",
+        "1.5d <=> 2.5d",
     ] {
         let src = format!("function main() -> void {{ var x = {ok}; }}");
         assert!(codes(&src).is_empty(), "{ok}: {:?}", codes(&src));

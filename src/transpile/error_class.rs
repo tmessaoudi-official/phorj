@@ -10,6 +10,21 @@ use std::collections::HashSet;
 
 use super::*;
 
+const ERROR_WITH: &str = r#"function __phorj_error_with($o, $set) {
+    $k = new \ReflectionClass($o);
+    $c = $k->newInstanceWithoutConstructor();
+    $w = [];
+    for (; $k; $k = $k->getParentClass()) {
+        foreach ($k->getProperties() as $p) {
+            if ($p->isStatic() || $p->class !== $k->name) { continue; }
+            $w[$p->name] ??= $p;
+            if (!$p->isVirtual() && $p->isInitialized($o)) { $p->setRawValue($c, $p->getRawValue($o)); }
+        }
+    }
+    foreach ($set as $n => $v) { $w[$n]->setValue($c, $v); }
+    return $c;
+}"#;
+
 impl Transpiler {
     /// Whether `class` reaches the `Error` marker through its parent classes, its interfaces or
     /// their parent interfaces.
@@ -30,6 +45,60 @@ impl Transpiler {
             }
         }
         false
+    }
+
+    /// Whether the text of `owner`, a class or a trait, ends up in a class that extends `\Exception`.
+    pub(super) fn text_in_error(&self, owner: &str) -> bool {
+        self.composition.trait_names.contains(owner)
+            && self
+                .method_supers
+                .iter()
+                .any(|(c, s)| s.iter().any(|t| t == owner) && self.reaches_error(c))
+            || self.reaches_error(owner)
+    }
+
+    /// The declared type of field `name` in `owner`, with the space after it, or nothing where
+    /// `\Exception` declares the field without one: PHP then wants none here.
+    pub(super) fn field_type(&self, owner: &str, name: &str, ty: &Type) -> String {
+        if exception_reserved(name) && self.text_in_error(owner) {
+            String::new()
+        } else {
+            format!("{} ", self.emit_type(ty))
+        }
+    }
+
+    /// The visibility `v` of field `name` in `owner` without its `(set)` part where `\Exception`
+    /// declares the field: PHP wants a type for it, and refuses a narrower one than its own. The
+    /// checker has refused the writes.
+    pub(super) fn error_field_vis(&self, owner: &str, name: &str, v: String) -> String {
+        let declared = matches!(name, "message" | "code" | "file" | "line");
+        match v.split_once(' ') {
+            Some((read, _)) if declared && self.text_in_error(owner) => read.to_string(),
+            _ => v,
+        }
+    }
+
+    /// Whether `e` can hold an object that extends `\Exception`, which PHP does not clone.
+    pub(super) fn may_be_error(&self, e: &Expr) -> bool {
+        match (e, self.operand_kind(e)) {
+            (Expr::This(_), _) if self.cur_class.is_some() => self
+                .cur_class
+                .as_ref()
+                .is_some_and(|c| self.text_in_error(c)),
+            (_, OpKind::Class(c)) if self.classes.contains(&c) => self.reaches_error(&c),
+            _ => self.classes.iter().any(|c| self.reaches_error(c)),
+        }
+    }
+
+    /// `__phorj_error_with($o, $set)`: a copy of `$o` with the fields of `$set` changed. PHP refuses
+    /// `clone` on an exception, so the copy is an object made without its constructor that takes every
+    /// field `$o` has a value for, a parent's private ones included.
+    pub(super) fn emit_error_with_helper(&mut self) {
+        if self.gates.uses_error_with {
+            for l in ERROR_WITH.lines() {
+                self.line(l);
+            }
+        }
     }
 
     /// The `extends` clause of a multi-inheritance class (`emit_multi_class`, and the concrete

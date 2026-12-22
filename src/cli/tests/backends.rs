@@ -152,12 +152,11 @@ fn disasm_dumps_bytecode_with_mnemonics_and_annotations() {
 #[test]
 fn disasm_numbers_overload_sets_the_same_on_every_compile() {
     // DISASSEMBLE-OVERLOAD-ORDER (Invariant 10): overload-set ids came from `HashMap` iteration, so
-    // one program disassembled to a different `CallOverload(set, argc)` listing from one compile to
-    // the next. The example declares three free-function sets (method set ids never appear in a
-    // listing: `compiler::tests_overload_order` pins those).
+    // one program disassembled to a different listing from one compile to the next. The example
+    // declares three free-function sets; a call names the overload the check chose (DEC-824).
     let src = include_str!("../../../examples/guide/overloading.phg");
     let first = cmd_disassemble(src).expect("disasm");
-    assert!(first.contains("CallOverload(0, 1)"), "{first}");
+    assert!(!first.contains("CallOverload"), "{first}");
     for _ in 0..16 {
         assert_eq!(cmd_disassemble(src).expect("disasm"), first);
     }

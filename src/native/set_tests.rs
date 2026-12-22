@@ -46,11 +46,9 @@ fn set_natives_eval_and_emit() {
         let args: Vec<String> = a.iter().map(|s| (*s).to_string()).collect();
         (registry()[index_of("Core.Set", n).unwrap()].php)(&args)
     };
-    assert_eq!(
-        php("of", &["$xs"]),
-        "array_values(array_unique($xs, SORT_STRING))"
-    );
-    assert_eq!(php("contains", &["$s", "$x"]), "in_array($x, $s, true)");
+    assert_eq!(php("of", &["$xs"]), "\\__PhorjSet::of($xs)");
+    assert_eq!(php("contains", &["$s", "$x"]), "$s->contains($x)");
+    assert_eq!(php("contains", &["f($a)", "$x"]), "(f($a))->contains($x)");
     assert_eq!(php("size", &["$s"]), "count($s)");
     assert_eq!(index_of_by_leaf("Set", "of"), index_of("Core.Set", "of"));
     assert_eq!(
@@ -97,18 +95,9 @@ fn set_algebra_union_intersection_difference() {
         let a: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
         (registry()[index_of("Core.Set", n).unwrap()].php)(&a)
     };
-    assert_eq!(
-        php("union", &["$a", "$b"]),
-        "array_values(array_unique(array_merge($a, $b), SORT_STRING))"
-    );
-    assert_eq!(
-        php("intersection", &["$a", "$b"]),
-        "array_values(array_intersect($a, $b))"
-    );
-    assert_eq!(
-        php("difference", &["$a", "$b"]),
-        "array_values(array_diff($a, $b))"
-    );
+    for n in ["union", "intersection", "difference", "isSuperset"] {
+        assert_eq!(php(n, &["$a", "$b"]), format!("$a->{n}($b)"));
+    }
     assert_eq!(
         registry()[index_of("Core.Set", "union").unwrap()].ret,
         Ty::Set(Box::new(Ty::Param("T".into())))

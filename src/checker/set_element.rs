@@ -5,9 +5,13 @@
 //! the VM and the tree-walker stopped with `invalid set element: decimal` while PHP printed `2`.
 //! A `Set<T>` is rejected in the two places one can appear: a written type (`resolve.rs`) and a call
 //! whose inferred result carries one (`Set.of` over a `List<decimal>`, a generic function returning
-//! `Set<T>` at a decimal). A type parameter passes: a generic body is checked at its instantiation.
+//! `Set<T>` at a decimal). A type parameter passes there: a
+//! `Set<T>` handed in holds valid elements already. What BUILDS an element or a key from a `T` needs the
+//! bound `Key` (`<T: Key>`, `import Core.Bound.Key;`, DEC-691): `Set.of`, `Set.add`, `Map.set`,
+//! `List.groupBy`, a map literal and `m[k] = v`.
 
 use super::*;
+use crate::native::bounds::{MAP_KEY, SET_ELEMENT};
 
 /// The first `Set<E>` inside `ty` whose element is not `int`, `bool`, `string`, a type parameter or
 /// an already-reported error.
@@ -53,6 +57,79 @@ pub(super) fn bad_map_key(ty: &Ty) -> Option<&Ty> {
 }
 
 impl Checker {
+    /// Whether a `ty` may be a map key or a set element.
+    pub(super) fn is_key(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Int | Ty::Bool | Ty::String | Ty::Error => true,
+            Ty::Param(p) => self.param_is_key(p),
+            _ => false,
+        }
+    }
+
+    pub(super) fn param_is_key(&self, param: &str) -> bool {
+        self.param_has(param, |b| b == "Key" && self.is_known_bound(b))
+    }
+
+    fn key_hint(ty: &Ty) -> Option<String> {
+        match ty {
+            Ty::Param(p) => Some(format!(
+                "say so in its bound: `<{p}: Key>`, with `import Core.Bound.Key;`"
+            )),
+            _ => None,
+        }
+    }
+
+    /// `E-MAP-KEY`: `ty` where a map key is built.
+    pub(super) fn refuse_map_key(&mut self, ty: &Ty, span: Span) -> Ty {
+        self.err_coded(
+            span,
+            format!("map key type must be `int`, `bool`, or `string`, found `{ty}`"),
+            "E-MAP-KEY",
+            Self::key_hint(ty),
+        )
+    }
+
+    /// The `Key` half of `enforce_known_bound`. `false` when `bound` is no `Key` bound.
+    pub(super) fn enforce_key_bound(
+        &mut self,
+        param: &str,
+        bound: &str,
+        ty: &Ty,
+        span: Span,
+    ) -> bool {
+        let native = bound == SET_ELEMENT || bound == MAP_KEY;
+        if !native && !(bound == "Key" && self.is_known_bound(bound)) {
+            return false;
+        }
+        if self.is_key(ty) || matches!(ty, Ty::Never | Ty::Unknown) {
+            return true;
+        }
+        if !native {
+            let hint = Self::key_hint(ty)
+                .unwrap_or_else(|| "a key is an `int`, a `bool` or a `string`".into());
+            self.err_coded(
+                span,
+                format!(
+                    "type argument `{ty}` for `{param}` does not satisfy the bound `: {bound}`"
+                ),
+                "E-BOUND-NOT-SATISFIED",
+                Some(hint),
+            );
+        } else if !matches!(ty, Ty::Param(_)) {
+            // The type of the call names the set or the map: reported there, once for a line.
+        } else if bound == MAP_KEY {
+            self.refuse_map_key(ty, span);
+        } else {
+            self.err_coded(
+                span,
+                format!("set element type must be `int`, `bool`, or `string`, found `{ty}`"),
+                "E-SET-ELEMENT",
+                Self::key_hint(ty),
+            );
+        }
+        true
+    }
+
     /// Report `E-MAP-KEY` at `span` when `ty` carries a map keyed by an unhashable type; one report per
     /// line, as for `E-SET-ELEMENT`.
     pub(super) fn check_map_key(&mut self, ty: &Ty, span: Span) {

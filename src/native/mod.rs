@@ -20,6 +20,7 @@ use std::sync::OnceLock;
 
 // Per-leaf stdlib modules: each owns its `*_natives()` builder + bodies; `build()` below is the
 // sole ordering coordinator (pinned slots); `Core.Console` stays here (slot 0, inlined).
+pub mod bounds;
 mod bytes;
 mod convert;
 pub(crate) mod error_prelude;
@@ -61,6 +62,7 @@ mod result;
 mod runtime;
 mod set;
 mod text;
+mod text_distance;
 mod text_format;
 mod text_registry;
 mod text_substring;
@@ -78,10 +80,11 @@ pub use input::{set_stdin_disabled, set_stdin_override};
 pub use process::{process_args_value, set_process_args, PHP_PROGRAM_ARGS};
 
 /// Drop what the natives keep on this thread for the program that ran on it before: a frozen clock or
-/// zone, and a file lock it still held (only `Runtime.exit` leaves one). Called where a program starts
-/// and where a `phg serve` request ends.
+/// zone, a file lock it still held (only `Runtime.exit` leaves one), and the large request bodies it
+/// put on the disk. Called where a program starts and where a `phg serve` request ends.
 pub(crate) fn forget_program() {
     freeze::reset();
+    http::spill::release();
     fs_lock::release_all();
 }
 
@@ -249,7 +252,7 @@ impl ClassTables {
                         ClassMember::Method(f)
                             if f.name.starts_with(crate::checker::CTOR_LOWERING_PREFIX) => {}
                         ClassMember::Method(f) => {
-                            methods.insert(f.name.clone());
+                            methods.insert(crate::ast::source_name(&f.name).to_string());
                         }
                         // Its initializer guard is the lowering's too (DEC-674 (a)).
                         ClassMember::Field { name, .. } if crate::ast::is_hidden_field(name) => {}
@@ -261,14 +264,14 @@ impl ClassTables {
                             if !modifiers.contains(&Modifier::Static)
                                 && !modifiers.contains(&Modifier::Const)
                             {
-                                fields.insert(name.clone());
+                                fields.insert(crate::ast::source_name(name).to_string());
                             }
                         }
                         // A constructor-promoted param (one carrying a visibility modifier) is a field.
                         ClassMember::Constructor { params, .. } => {
                             for p in params {
                                 if promoted(&p.modifiers) {
-                                    fields.insert(p.name.clone());
+                                    fields.insert(crate::ast::source_name(&p.name).to_string());
                                 }
                             }
                         }

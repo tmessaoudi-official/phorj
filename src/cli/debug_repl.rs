@@ -33,7 +33,12 @@ impl<R: BufRead, W: Write> ReplFrontend<R, W> {
     fn render_backtrace(&mut self, ctx: &PauseCtx) {
         for (i, f) in ctx.frames.iter().enumerate() {
             let mark = if i == 0 { "→" } else { " " };
-            let _ = writeln!(self.out, "  {mark} {:<18} line {}", f.function, f.line);
+            let _ = writeln!(
+                self.out,
+                "  {mark} {:<18} line {}",
+                crate::ast::source_text(&f.function),
+                f.line
+            );
         }
     }
 }

@@ -416,6 +416,8 @@ fn a_response_line_that_can_shift_the_framing_faults_on_every_leg() {
         ("\\tX: 1", "header `\tX` starts with a space or a tab"),
         ("no colon", "header line `no colon` has no `:`"),
         ("", "header line `` has no `:`"),
+        (": v", "a header has an empty name"),
+        (":", "a header has an empty name"),
         (
             "Content-Length: 99",
             "header `Content-Length` is written by the server",
@@ -444,6 +446,51 @@ fn a_response_line_that_can_shift_the_framing_faults_on_every_leg() {
         "",
         "header `Transfer-Encoding` is written by the server",
     );
+}
+
+#[test]
+fn a_cookie_field_that_can_add_an_attribute_faults_on_every_leg() {
+    let decls = "import Core.Http.Cookie;";
+    let value = "the value of cookie `sid` contains `;`, `,` or a blank";
+    let path = "the path of cookie `sid` contains `;`, `,` or a blank";
+    let name = "is empty or contains `=`, `;`, `,` or a blank";
+    prints(
+        &format!("{decls}\nimport Core.Http.HeaderSafety;"),
+        "Output.printLine(new Cookie(\"a-b\", \"x=y%3B%20\u{e9}\", \"/a=b/\").render());\n\
+         Output.printLine(new Cookie(\"e\", \"\", \"\").render());\n\
+         Output.printLine(\"{HeaderSafety.isValidCookieValue(\"a;b\")} {HeaderSafety.isValidCookieName(\"a=b\")} {HeaderSafety.isValidCookieValue(\"a=b\")}\");",
+        "a-b=x=y%3B%20\u{e9}; Path=/a=b/; Secure; HttpOnly; SameSite=Lax\n\
+         e=; Path=; Secure; HttpOnly; SameSite=Lax\nfalse false true\n",
+    );
+    for bad in [";", ",", " ", "\\t", "\u{b}", "\u{c}"] {
+        for (make, why) in [
+            (format!("\"sid\", \"v{bad}w\""), value),
+            (format!("\"sid\", \"v\", \"/{bad}\""), path),
+            (format!("\"s{bad}\", \"v\""), name),
+        ] {
+            let body =
+                format!("Output.printLine(\"a\");\nOutput.printLine(new Cookie({make}).render());");
+            faults(decls, &body, "a\n", why);
+        }
+    }
+    for (body, why) in [
+        ("new Cookie(\"\", \"v\")", name),
+        ("new Cookie(\"a=b\", \"v\")", name),
+        ("new Cookie(\"sid\", \"v\").path(\"/;x\")", path),
+        // `with` does not run the constructor.
+        (
+            "(new Cookie(\"sid\", \"v\") with { value = \"v; Domain=x\" })",
+            value,
+        ),
+        (
+            "(new Cookie(\"sid\", \"v\") with { cookiePath = \"/;x\" })",
+            path,
+        ),
+        ("(new Cookie(\"sid\", \"v\") with { name = \"a=b\" })", name),
+    ] {
+        let body = format!("Output.printLine({body}.render());");
+        faults(decls, &body, "", why);
+    }
 }
 
 #[test]

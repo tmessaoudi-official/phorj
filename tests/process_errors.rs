@@ -229,3 +229,36 @@ fn a_large_input_echoed_back_does_not_deadlock() {
     );
     agree(&src, "3200000 true\nonce\n", "echo");
 }
+
+/// The deadline holds whatever the child does with it: a process it started keeps the pipes open, it
+/// ignores the polite signal, it closed its output early, or it never reads its input.
+#[cfg(unix)]
+#[test]
+fn nothing_a_child_does_outlasts_its_timeout() {
+    let src = format!(
+        "{HEAD}{}",
+        r#"#[Entry(kind: EntryKind.Cli)] function main(): void {
+    bytes input = Bytes.fromString(String.repeat("x", 1000000));
+    Output.printLine(report("sleep 20 & echo early; wait", new ProcessOptions(timeout: 1)));
+    Output.printLine(report("sleep 20 & echo gone", new ProcessOptions(timeout: 1)));
+    Output.printLine(report("trap '' TERM INT HUP; while :; do sleep 0.1; done", new ProcessOptions(timeout: 1)));
+    Output.printLine(report("exec >&- 2>&-; exec sleep 20", new ProcessOptions(timeout: 1)));
+    Output.printLine(report("exec sleep 20", new ProcessOptions(timeout: 1, stdin: input)));
+}
+"#
+    )
+    .replace("import Core.List;", "import Core.Bytes;\nimport Core.List;\nimport Core.String;");
+    let killed = "Process.runWith: `sh` exceeded its 1s timeout and was killed\n";
+    let open = "Process.runWith: `sh` ended, but a process it started kept its output open past the 1s timeout\n";
+    let t0 = std::time::Instant::now();
+    agree(
+        &src,
+        &format!(
+            "slow [early\n] [] {killed}slow [gone\n] [] {open}{}",
+            format!("slow [] [] {killed}").repeat(3)
+        ),
+        "outlast",
+    );
+    // Five deadlines of one second on three legs; a call that waited for its child would take 20 s.
+    assert!(t0.elapsed().as_secs() < 40, "{:?}", t0.elapsed());
+}

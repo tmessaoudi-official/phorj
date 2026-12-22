@@ -575,7 +575,7 @@ mod tests {
         );
         // Mixed/non-numeric operands are a comparability fault.
         assert!(compare_ord(&Value::Int(1), &Value::Float(1.0)).is_err());
-        assert!(compare_ord(&Value::Bool(true), &Value::Bool(false)).is_err());
+        assert!(compare_ord(&Value::Null, &Value::Null).is_err());
     }
 
     #[test]

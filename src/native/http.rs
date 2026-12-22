@@ -16,7 +16,7 @@ mod multipart;
 mod query;
 mod request;
 pub(crate) mod serve_register;
-mod spill;
+pub(crate) mod spill;
 pub use local_port::{local_port, set_local_port};
 pub(crate) use multipart::parse_multipart;
 pub(crate) use query::{decode_path, parse_query_pairs};

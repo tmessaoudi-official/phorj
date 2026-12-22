@@ -134,12 +134,14 @@ struct MatchBinding {
     match_slot: usize,
     path: Vec<PathSeg>,
     ty: CTy,
-    /// The path reads a `mutable` instance field, so the arm could change the value under it.
-    volatile: bool,
+    /// The path reads an instance field.
+    through_field: bool,
 }
 
 struct Compiler<'a> {
     chunk: Chunk,
+    /// The property whose hook body this is: `this.<it>` is its stored value (DEC-608).
+    own_hook: Option<String>,
     locals: Vec<Local>,
     scope_depth: u32,
     fns: &'a HashMap<String, FnMeta>,
@@ -223,11 +225,6 @@ struct Compiler<'a> {
     /// `parent_parents`). Plan row 4b: a class nobody extends is exact, so `with` and property hooks
     /// on it keep their compile-time path; `None` reads as "not exact" (the runtime-class ops).
     class_parents_all: Option<&'a std::collections::BTreeMap<String, Vec<String>>>,
-    /// The `mutable` instance fields each class declares itself, set in every body (free functions,
-    /// methods, constructors, lambdas). A struct-pattern binding read through one, or through a field
-    /// the class does not declare itself (inherited), is loaded once (VM-STRUCT-BIND-LAZY); `None`
-    /// treats every field as mutable, which is correct, only a few ops slower.
-    class_mutable_fields: Option<&'a HashMap<String, std::collections::HashSet<String>>>,
     /// Active `match`-arm bindings (a stack; innermost shadows). Populated while compiling an arm
     /// body, truncated after.
     match_bindings: Vec<MatchBinding>,

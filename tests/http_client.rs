@@ -56,7 +56,7 @@ import Core.HttpClientModule.HttpResponse;
 import Core.HttpClientModule.HttpClientError;
 #[Entry(kind: EntryKind.Cli)] function main(): void {{
   try {{
-    HttpClient c = new HttpClient();
+    HttpClient c = new HttpClient().allowLoopback(true);
     discard c.timeout(5000);
     HttpResponse r = c.get("http://127.0.0.1:{port}/api");
     Output.printLine("status {{r.status()}}");
@@ -99,7 +99,7 @@ import Core.HttpClientModule.HttpTimeoutError;
 import Core.HttpClientModule.HttpClientError;
 #[Entry(kind: EntryKind.Cli)] function main(): void {{
   try {{
-    HttpClient c = new HttpClient();
+    HttpClient c = new HttpClient().allowLoopback(true);
     HttpResponse r = c.post("http://127.0.0.1:{port}/make", "application/json", "\{{\"a\": 1\}}");
     Output.printLine("created {{r.status()}}");
     discard c.timeout(80);
@@ -134,7 +134,7 @@ import Core.HttpClientModule;
     }
 }
 
-/// DEC-745 (2a) + (3a) on both backends: `.allowLoopback(false)` refuses a loopback URL with a
+/// DEC-678 and DEC-745 (3a) on both backends: a plain client refuses a loopback URL with a
 /// `BlockedAddressError`, and `.allowInsecureRedirects(false)` refuses an `http` redirect with an
 /// `InsecureRedirectError`; neither refused target is contacted (the redirect points at port 1).
 #[test]
@@ -155,12 +155,12 @@ import Core.HttpClientModule.BlockedAddressError;
 import Core.HttpClientModule.InsecureRedirectError;
 #[Entry(kind: EntryKind.Cli)] function main(): void {{
   try {{
-    HttpResponse r = new HttpClient().timeout(2000).allowLoopback(false).get("http://127.0.0.1:{port}/");
+    HttpResponse r = new HttpClient().timeout(2000).get("http://127.0.0.1:{port}/");
     Output.printLine("unexpected status {{r.status()}}");
   }} catch (BlockedAddressError e) {{ Output.printLine("loopback refused"); }}
   catch (HttpClientError e) {{ Output.printLine("wrong error: {{e.message}}"); }}
   try {{
-    HttpResponse r = new HttpClient().timeout(2000).allowInsecureRedirects(false).get("http://127.0.0.1:{port}/");
+    HttpResponse r = new HttpClient().timeout(2000).allowLoopback(true).allowInsecureRedirects(false).get("http://127.0.0.1:{port}/");
     Output.printLine("unexpected status {{r.status()}}");
   }} catch (InsecureRedirectError e) {{ Output.printLine("http redirect refused"); }}
   catch (HttpClientError e) {{ Output.printLine("wrong error: {{e.message}}"); }}

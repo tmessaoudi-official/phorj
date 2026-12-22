@@ -48,6 +48,12 @@ pub const MAX_TYPE_PARTS: usize = 1_000;
 /// and the transpiled `json_decode` agreeing on untrusted input, and bound the parser's recursion.
 pub const MAX_JSON_DEPTH: usize = 512;
 
+/// Native stack of every thread that runs user code or walks a user's AST: the pipeline thread
+/// (`cli::on_deep_stack`) and each `phg serve` pool worker. The depth limits above only fault cleanly
+/// when they are reached before this stack ends, so a thread with the platform's default (2 MB) would
+/// abort the whole process instead. Only the pages a thread touches take memory.
+pub const DEEP_STACK_BYTES: usize = 256 * 1024 * 1024;
+
 /// Bit width of the language's integer scalar (`int` → Rust `i64`, two's-complement). Documented
 /// here as policy; the overflow bound itself is enforced by the checked kernels in `value.rs`
 /// (`int_add`/`int_mul`/… → `FAULT_INT_OVERFLOW`). A future sized-int / bignum surface (M3) is the

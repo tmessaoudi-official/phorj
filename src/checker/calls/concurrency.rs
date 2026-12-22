@@ -6,8 +6,8 @@ impl Checker {
     /// `spawn <call>` — type a green-task spawn (M6 W4 / S4.3). The operand must be a call; its return
     /// type `T` becomes the handle type `Task<T>`. A `void`/`never` call can't be a task payload this
     /// slice (the `join` result would be uncapturable) — `E-SPAWN-VOID`. The result types as
-    /// `Ty::Named("Task", [T])`, the same nominal shape `resolve_type` produces for a `Task<T>`
-    /// annotation, so `Task<int> t = spawn f();` and `var t = spawn f();` both check.
+    /// `Ty::Named("Task", [T, errors…])`: the nominal shape `resolve_type` produces for a `Task<T>`
+    /// annotation, then the errors the call can throw, which `join` throws (DEC-862).
     pub(in crate::checker) fn check_spawn(&mut self, call: &crate::ast::Expr, span: Span) -> Ty {
         if !matches!(
             call,
@@ -21,7 +21,13 @@ impl Checker {
                 Some("`spawn` starts a task from a call; it cannot wrap a plain value".into()),
             );
         }
-        match self.check_expr(call) {
+        // The call throws where the task is joined, not here: collect its errors as `?` does.
+        let outer = std::mem::take(&mut self.propagate_sink);
+        self.skip_throws_discharge = true;
+        let result = self.check_expr(call);
+        self.skip_throws_discharge = false;
+        let errors = std::mem::replace(&mut self.propagate_sink, outer);
+        match result {
             Ty::Error => Ty::Error,
             t @ (Ty::Void | Ty::Never) => self.err_coded(
                 span,
@@ -32,7 +38,28 @@ impl Checker {
                         .into(),
                 ),
             ),
-            t => Ty::Named("Task".into(), vec![t]),
+            t => {
+                let mut args = vec![t];
+                args.extend(errors);
+                Ty::Named("Task".into(), args)
+            }
+        }
+    }
+
+    /// The type a binding declared `declared` takes from `actual`: `Task<int> t = spawn f();` keeps the
+    /// errors `f` throws, which the written type has no place for (DEC-862).
+    pub(in crate::checker) fn with_task_errors(declared: Ty, actual: &Ty) -> Ty {
+        match (declared, actual) {
+            (Ty::Named(n, d), Ty::Named(m, a))
+                if n == "Task" && m == "Task" && d.len() == 1 && a.len() > 1 && d[0] == a[0] =>
+            {
+                actual.clone()
+            }
+            (Ty::List(d), Ty::List(a)) => Ty::List(Box::new(Self::with_task_errors(*d, a))),
+            (Ty::Optional(d), Ty::Optional(a)) => {
+                Ty::Optional(Box::new(Self::with_task_errors(*d, a)))
+            }
+            (declared, _) => declared,
         }
     }
 
@@ -85,16 +112,18 @@ impl Checker {
     }
 
     /// Built-in method dispatch for the concurrency handle types (M6 W4): `Channel<T>` `send`/`recv`,
-    /// `Task<T>` `join`. `cargs[0]` is the element type `T`. Returns `None` if `name` is not a known
+    /// `Task<T>` `join`, which throws the task's `errors`. `elem` is the element type `T`. Returns `None` if `name` is not a known
     /// built-in method, so the caller falls through to ordinary class-method dispatch.
     pub(in crate::checker) fn check_concurrency_method(
         &mut self,
         head: &str,
         elem: &Ty,
+        errors: &[Ty],
         name: &str,
         args: &[crate::ast::Expr],
         span: Span,
     ) -> Option<Ty> {
+        let skip = std::mem::take(&mut self.skip_throws_discharge);
         match (head, name) {
             ("Channel", "send") => {
                 if args.len() != 1 {
@@ -130,6 +159,9 @@ impl Checker {
                         "E-CONCURRENCY-ARITY",
                         None,
                     ));
+                }
+                for e in errors {
+                    self.route_call_throw(skip, "join", e, span);
                 }
                 Some(elem.clone())
             }

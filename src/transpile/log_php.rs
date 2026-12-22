@@ -103,7 +103,10 @@ impl Transpiler {
         self.line("}");
         self.line("function __phorj_log_write($h, $line) {");
         self.indent += 1;
-        self.line("if ($h[0] === 'stream') { fwrite($h[1] === 'stdout' ? STDOUT : STDERR, $line . \"\\n\"); return; }");
+        // The `STDOUT` and `STDERR` constants exist on the command line only, not under php-fpm.
+        self.line("static $err = null;");
+        self.line("if ($h[0] === 'stream' && $h[1] === 'stdout') { echo $line, \"\\n\"; return; }");
+        self.line("if ($h[0] === 'stream') { fwrite($err ??= fopen('php://stderr', 'w'), $line . \"\\n\"); return; }");
         self.line("$path = $h[1];");
         // A path holding a NUL byte: the native legs' open fails and the line is dropped, as for any
         // unwritable log file; PHP's path builtins would throw `ValueError` (FILE-NUL-PATH-PHP-FATAL).
@@ -125,7 +128,7 @@ impl Transpiler {
         self.line("$tag = $tags[$level];");
         self.line("$cfg = $GLOBALS['__phorj_log'] ?? null;");
         self.line("$hs = ($cfg !== null && array_key_exists($chan, $cfg)) ? $cfg[$chan] : null;");
-        self.line("if ($hs === null) { fwrite(STDERR, __phorj_log_fmt($chan, $tag, $msg, 'line') . \"\\n\"); return null; }");
+        self.line("if ($hs === null) { __phorj_log_write(['stream', 'stderr'], __phorj_log_fmt($chan, $tag, $msg, 'line')); return null; }");
         self.line("foreach ($hs as $h) {");
         self.indent += 1;
         self.line("if ($level < $h[2]) { continue; }");

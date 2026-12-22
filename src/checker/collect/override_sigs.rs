@@ -50,6 +50,9 @@ impl Checker {
             if cs.type_params.is_empty() && ps.type_params.is_empty() {
                 return self.check_simple_override(name, span, anc, cs, ps);
             }
+            if !self.check_override_bounds(name, span, anc, cs, ps) {
+                return false;
+            }
         }
         let mut clean = true;
         for p in parent {
@@ -76,6 +79,26 @@ impl Checker {
                 continue;
             }
             if !answering.is_empty() {
+                // DEC-824: one of them must be the one a call through the parent runs.
+                if !ro_child && self.best_answer(child, p).is_none() {
+                    clean = false;
+                    let show = |s: &FnSig| {
+                        let types: Vec<String> = s.params.iter().map(|t| t.to_string()).collect();
+                        format!("{name}({})", types.join(", "))
+                    };
+                    let both: Vec<String> =
+                        answering.iter().map(|c| format!("`{}`", show(c))).collect();
+                    self.err_coded(
+                        span,
+                        format!(
+                            "a call of `{anc}`'s `{}` fits {} here, and none of them is more specific",
+                            show(p),
+                            both.join(" and ")
+                        ),
+                        "E-OVERRIDE-SIG",
+                        Some(format!("add an overload `{}`", show(p))),
+                    );
+                }
                 continue;
             }
             clean = false;
@@ -119,6 +142,21 @@ impl Checker {
                 "declare one `{mname}` for `{iface}`, or give the return-overloaded set another name"
             )),
         );
+    }
+
+    /// The overload of `child` that a call checked against the parent's `p` runs: the most specific
+    /// that answers it. `None` when none does, or when no single one is the most specific.
+    pub(super) fn best_answer<'s>(&self, child: &'s [FnSig], p: &FnSig) -> Option<&'s FnSig> {
+        use crate::checker::calls::select::Pick;
+        let answering: Vec<&FnSig> = child.iter().filter(|c| self.sig_answers(c, p)).collect();
+        if answering.len() < 2 || is_return_overloaded(child) {
+            return answering.first().copied();
+        }
+        let sets: Vec<&[Ty]> = answering.iter().map(|c| c.params.as_slice()).collect();
+        match self.pick_member(&sets, &p.params) {
+            Pick::One(i) => Some(answering[i]),
+            Pick::None | Pick::Tie(_) => None,
+        }
     }
 
     /// Whether child overload `c` accepts every call parent overload `p` accepts: the same arity, and

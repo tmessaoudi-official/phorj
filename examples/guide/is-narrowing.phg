@@ -8,8 +8,8 @@
 // A primitive test lowers to PHP `is_int`/`is_float`/`is_string`/`is_bool`/`is_null`; a class test to
 // `instanceof`. Interpreter, VM, and transpiled PHP dispatch identically, so output is byte-for-byte
 // identical. Discriminable set = int/float/string/bool/null; decimal/bytes/html/attr erase to a PHP
-// string and can't be runtime-tested (`E-MATCH-TYPE-ERASED`), and `is string` over a union that also
-// holds such a sibling is rejected (`E-MATCH-ERASED-AMBIG`) — the same byte-identity rules as `match`.
+// string and can't be runtime-tested (`E-MATCH-TYPE-ERASED`), and `is string` over a type that may hold
+// one of them, a type parameter included, is rejected (`E-MATCH-ERASED-AMBIG`), as in a `match`.
 //
 // Bound (this slice): a PRIMITIVE narrows in the *then-branch* of `if (x is int)`. The complement
 // (the else / the union-minus-tested-type) is NOT narrowed for primitives — reach it with a nested

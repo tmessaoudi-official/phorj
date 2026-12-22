@@ -311,7 +311,7 @@ fn text_breadth_pad_indexof_substring() {
         Value::Str(t) => t,
         other => panic!("non-string {other:?}"),
     };
-    // padLeft / padRight (PHP str_pad): pad to width, repeating+truncating the pad; already-wide → no-op.
+    // padLeft / padRight: pad to width, repeating+truncating the pad; already-wide → no-op.
     assert_eq!(
         str_of(text_pad_left(&[s("7"), Value::Int(3), s("0")], &mut o)),
         "007"
@@ -382,11 +382,11 @@ fn text_breadth_pad_indexof_substring() {
     };
     assert_eq!(
         php("padLeft", &["$s", "$w", "$p"]),
-        "str_pad($s, $w, $p, STR_PAD_LEFT)"
+        "__phorj_text_pad($s, $w, $p, true)"
     );
     assert_eq!(
         php("padRight", &["$s", "$w", "$p"]),
-        "str_pad($s, $w, $p, STR_PAD_RIGHT)"
+        "__phorj_text_pad($s, $w, $p, false)"
     );
     assert_eq!(
         php("indexOf", &["$s", "$n"]),

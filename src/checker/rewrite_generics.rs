@@ -88,6 +88,7 @@ pub fn erase_generics(program: Program) -> Program {
                         // method's own `type_params`, so it never fires for a class-`T` return).
                         generic_ret_from_param: generic_ret_echo_param(&f),
                         private_window: f.private_window,
+                        answers: f.answers.clone(),
                         span: f.span,
                     })
                 }
@@ -175,6 +176,7 @@ pub fn erase_generics(program: Program) -> Program {
                     foreign: f.foreign,
                     generic_ret_from_param,
                     private_window: f.private_window,
+                    answers: f.answers.clone(),
                     span: f.span,
                 })
             }
@@ -289,6 +291,11 @@ pub fn erase_generics(program: Program) -> Program {
             | Item::Interface(..)
             | Item::Test { .. }
             | crate::item_leaves!()) => it,
+        })
+        // A compiler-known bound has done its work (DEC-826): no backend declares it.
+        .filter(|it| {
+            !matches!(it, Item::Interface(i)
+                if i.injected && super::enforce_injected::module_of(&i.name) == Some("Bound"))
         })
         .collect();
     Program {

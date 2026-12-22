@@ -4,11 +4,11 @@ import Core.Output;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
-// M-RT method & function overloading — DYNAMIC multiple dispatch. Several functions (or methods) may
-// share a name with distinct parameter signatures; the RUNTIME types of the arguments select the
-// most-specific matching overload. This is identical on the interpreter, the VM, and the transpiled
-// PHP (one `is_*`/`instanceof` dispatcher), so the program runs byte-identically on all three. All
-// overloads of a name share a return type (the call stays statically typed regardless of which fires).
+// Method & function overloading. Several functions (or methods) may share a name with distinct
+// parameter lists; the DECLARED types of the arguments choose the most specific one that fits, before
+// the program runs. A call two of them fit equally is refused (`E-OVERLOAD-AMBIGUOUS`). All overloads
+// of a name share a return type. Beside overriding: `overload-choice.phg`.
+//
 // Free-function overloads distinguished by parameter type (int / string / bool are runtime-disjoint).
 function describe(int n): string {
     return "int {n}";
@@ -46,8 +46,8 @@ function combine(int a, int b, int c): int {
     return a + b + c;
 }
 
-// Class/interface overloads: a `Circle` value picks `area(Circle)` (most-specific); any other `Shape`
-// falls through to `area(Shape)`. The receiver's runtime type drives the choice, not the static type.
+// Class/interface overloads: an argument declared `Circle` picks `area(Circle)`, the most specific;
+// any other `Shape` falls through to `area(Shape)`.
 interface Shape {
 }
 
@@ -67,7 +67,7 @@ function area(Shape s): int {
     return 0;
 }
 
-// Method overloading: the same dispatch over a class method (the `this` receiver is not part of it).
+// Method overloading: the same choice among the methods of a class.
 class Formatter {
     constructor(public string sep) {}
     function render(int n): string {

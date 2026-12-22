@@ -46,3 +46,24 @@ impl VariantIndex {
         self.owner.contains_key(name)
     }
 }
+
+/// DEC-333: does this variant list match the canonical injected `Core.Json` shape EXACTLY —
+/// the seven variants in prelude order with their arities? One of the three conjuncts gating
+/// `BytecodeProgram::canonical_json` (alongside `injected` provenance + the `Json` name), so a
+/// user look-alike or a drifted prelude never mis-stamps the fact the JIT trusts for tag mapping.
+pub(super) fn is_canonical_json_shape(variants: &[crate::ast::EnumVariant]) -> bool {
+    const EXPECT: [(&str, usize); 7] = [
+        ("Null", 0),
+        ("Bool", 1),
+        ("Int", 1),
+        ("Float", 1),
+        ("String", 1),
+        ("Array", 1),
+        ("Object", 1),
+    ];
+    variants.len() == EXPECT.len()
+        && variants
+            .iter()
+            .zip(EXPECT)
+            .all(|(v, (name, arity))| v.name == name && v.fields.len() == arity)
+}

@@ -309,3 +309,72 @@ class B extends A { use T; use A.die; rename A.die as stop; }",
         "ok",
     );
 }
+
+#[test]
+fn a_trait_may_not_call_a_hidden_method_of_a_peer() {
+    // The method belongs to each class that uses the trait, and `X` may stand for another one.
+    let types = |vis: &str, body: &str| {
+        format!(
+            "trait T {{ {vis} function tp(): int {{ return 7; }} function same<X: T>(X o): int {{ return {body}; }} }}
+class A {{ use T; }}
+class B {{ use T; }}"
+        )
+    };
+    let call = "discard new A().same(new B());";
+    for vis in ["private", "protected"] {
+        let text = format!("`tp` is a {vis} method of the class `X` stands for");
+        refused(&types(vis, "o.tp()"), call, "E-METHOD-VISIBILITY", &text);
+        agrees(&types(vis, "this.tp()"), "{new A().same(new B())}", "7");
+    }
+    agrees(&types("public", "o.tp()"), "{new A().same(new B())}", "7");
+}
+
+#[test]
+fn a_subclass_may_not_hide_a_renamed_method() {
+    for (types, vis) in [
+        ("open class P { open function m(): int { return 1; } } open class Q extends P { rename P.m as n; }", "private"),
+        ("trait T { function m(): int { return 1; } } open class Q { use T; rename T.m as n; }", "private"),
+        ("trait T { open function m(): int { return 1; } } open class Q { use T; rename T.m as n; }", "protected"),
+    ] {
+        let types = format!("{types} class C extends Q {{ {vis} function n(): int {{ return 90; }} }}");
+        let text = format!("method `n` is {vis} here, but `Q` declares it public");
+        refused(&types, "new C();", "E-OVERRIDE-VISIBILITY", &text);
+    }
+}
+
+#[test]
+fn a_new_name_over_a_private_method_of_a_parent_leaves_it_to_the_parent() {
+    let types = "
+open class P { private function k(): int { return 1; } function a(): int { return this.k(); } }
+trait U { function w(): int { return 9; } }
+open class Q extends P { use U; rename U.w as k; }";
+    agrees(types, "{new Q().k()} {new Q().a()}", "9 1");
+}
+
+#[test]
+fn one_method_overriding_a_whole_set_answers_every_call() {
+    let types = "
+open class P { open function m(int a): string { return \"Pi\"; } open function m(string a): string { return \"Ps\"; } }
+open class Q extends P { open function m(int | string a): string { return \"Q\"; } }
+class R extends Q { function m(int | string a): string { return \"R{parent.m(a)}\"; } }
+function f(P p): string { return p.m(1) + p.m(\"s\"); }
+function g(Q p): string { return p.m(1) + p.m(\"s\"); }";
+    let text = "{f(new Q())} {f(new P())} {g(new R())} {f(new R())} {new Q().m(2)}";
+    agrees(types, text, "QQ PiPs RQRQ RQRQ Q");
+}
+
+#[test]
+fn the_source_an_exclude_leaves_is_the_one_every_leg_runs() {
+    let types = "
+open class A { open function m(): int { return 1; } }
+open class B extends A { function m(): int { return 2; } }
+open class M { open function m(): int { return 3; } }
+class C extends B, M { exclude M.m; }
+class D extends M, B { exclude M.m; }
+trait T { function m(): int { return 4; } }
+trait U { function m(): int { return 5; } }
+class E extends M { use T; use U; exclude T.m; exclude M.m; }
+class F extends M { use T; exclude T.m; }";
+    let text = "{new C().m()} {new D().m()} {new E().m()} {new F().m()}";
+    agrees(types, text, "2 2 5 3");
+}

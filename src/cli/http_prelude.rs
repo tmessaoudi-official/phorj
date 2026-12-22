@@ -8,7 +8,14 @@
 /// stdlib behind the static-method API (slice B0). Flows through every backend as ordinary classes.
 pub(crate) const HTTP_PRELUDE: &str = r#"
 class Response {
-  constructor(public int status, public bytes body, public List<string> headerLines) {}
+  constructor(public int status, public bytes body, public List<string> headerLines) {
+    Response.requireStatus(status);
+  }
+  // DEC-607: a client rejects a status line whose code is not three digits, 100 to 599 (RFC 9110
+  // section 15). Checked where the response is built, and in `serialize` for one made by `with`.
+  private static function requireStatus(int code): void {
+    if (code < 100 || code > 599) { panic("an HTTP status is a number from 100 to 599"); }
+  }
   static function text(int status, string body): Response {
     return new Response(status, Bytes.fromString(body), ["Content-Type: text/plain"]);
   }
@@ -133,6 +140,7 @@ class Response {
     string nl = Bytes.toString(b"\x0d\x0a") ?? "";
     string reason = Response.reason(this.status);
     int st = this.status;
+    Response.requireStatus(st);
     string statusLine = "HTTP/1.1 {st} {reason}";
     int bodyLen = Bytes.length(this.body);
     for (string line in this.headerLines) {

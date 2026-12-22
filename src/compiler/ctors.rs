@@ -30,8 +30,8 @@ pub(super) fn compile_constructor<'a>(
     methods: &'a HashMap<(String, String), usize>,
     method_overloads: &'a HashMap<(String, String), usize>,
     parent_parents: &'a std::collections::BTreeMap<String, Vec<String>>,
-    class_mutable_fields: &'a HashMap<String, std::collections::HashSet<String>>,
     base_fn_idx: usize,
+    inits: &crate::ast::FieldInitPlan,
 ) -> Result<(Function, Vec<Function>), String> {
     // M-RT S6c.2: a no-own-ctor class compiles its inherited constructor *plan* — for single
     // inheritance the parent's, for multiple inheritance every parent's, in `extends` order. The
@@ -62,7 +62,6 @@ pub(super) fn compile_constructor<'a>(
     comp.cur_class = Some(c.name.clone()); // `this` resolves to this class (ctype)
     comp.parent_parents = Some(parent_parents); // M-RT super/parent resolution in a ctor body
     comp.class_parents_all = Some(parent_parents); // row 4b class exactness
-    comp.class_mutable_fields = Some(class_mutable_fields); // VM-STRUCT-BIND-LAZY
     for p in &all_params {
         comp.add_local(&p.name, resolve_cty(&p.ty));
     }
@@ -78,6 +77,13 @@ pub(super) fn compile_constructor<'a>(
     comp.emit(Op::MakeInstance(desc_idx), line);
     let inst_slot = comp.add_local("$this", CTy::Other);
     comp.this_slot = Some(inst_slot); // a ctor body may reference `this`
+                                      // DEC-834: the constants of the chain, before anything that can read or write one.
+    for (fname, init) in inits.constants(program, &c.name) {
+        comp.emit(Op::GetLocal(inst_slot), line); // [this]
+        comp.expr(&init)?; // [this, value]
+        let idx = comp.field_name_index(&fname)?;
+        comp.emit(Op::SetField(idx), line);
+    }
 
     // DEC-571 (SET-HOOK-DURING-CONSTRUCTION): a promoted param whose name this class hooks (its own,
     // a `use`d trait's or an inherited hook: `method_rets` aliases them, the table the exact-class
@@ -104,7 +110,7 @@ pub(super) fn compile_constructor<'a>(
     // load the instance, compile the initializer (with `this` live, so it reads an earlier sibling),
     // then `SetField` — or this class's set hook, a construction-time write too (DEC-571). The shared
     // `ast::field_initializers` list keeps all three backends in lockstep.
-    for (fname, init) in crate::ast::field_initializers(program, &c.name) {
+    for (fname, init) in crate::ast::field_initializers(program, inits, &c.name) {
         comp.emit(Op::GetLocal(inst_slot), line); // [this]
         comp.expr(&init)?; // [this, value]
         if let Some(setter) = hooked(&comp, &fname) {
@@ -209,7 +215,6 @@ pub(super) fn compile_method<'a>(
     methods: &'a HashMap<(String, String), usize>,
     method_overloads: &'a HashMap<(String, String), usize>,
     parent_parents: &'a std::collections::BTreeMap<String, Vec<String>>,
-    class_mutable_fields: &'a HashMap<String, std::collections::HashSet<String>>,
     base_fn_idx: usize,
     // Batch-1 D: the non-literal static-init prelude, non-empty only for a class-static `main` entry
     // (emitted before the body, exactly as a top-level `main` does it). `&[]` for every other method.
@@ -237,7 +242,7 @@ pub(super) fn compile_method<'a>(
     comp.cur_class = Some(class_name.to_string()); // `this` resolves to this class (ctype)
     comp.parent_parents = Some(parent_parents); // M-RT super/parent resolution in a method body
     comp.class_parents_all = Some(parent_parents); // row 4b class exactness
-    comp.class_mutable_fields = Some(class_mutable_fields); // VM-STRUCT-BIND-LAZY
+    comp.own_hook = crate::chunk::hook_property(&f.name).map(str::to_string);
     comp.add_local("$this", CTy::Other); // slot 0 = receiver
     for p in &f.params {
         comp.add_local(&p.name, resolve_cty(&p.ty));

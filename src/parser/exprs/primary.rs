@@ -224,7 +224,7 @@ impl Parser {
             match seg {
                 StrSeg::Lit(s) => parts.push(StrPart::Literal(s)),
                 StrSeg::Interp(src, base, line, col) => {
-                    let mut sub_tokens = crate::tokenizer::lex(&src).map_err(|e| {
+                    let mut sub_tokens = crate::tokenizer::lex_hole(&src).map_err(|e| {
                         Diagnostic::new(
                             Stage::Parse,
                             format!("in interpolation: {}", e.message),
@@ -299,7 +299,7 @@ impl Parser {
                             sp.col,
                         ));
                     }
-                    let mut sub_tokens = crate::tokenizer::lex(&inner).map_err(|e| {
+                    let mut sub_tokens = crate::tokenizer::lex_hole(&inner).map_err(|e| {
                         Diagnostic::new(
                             Stage::Parse,
                             format!("in interpolation: {}", e.message),

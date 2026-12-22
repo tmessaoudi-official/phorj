@@ -22,13 +22,15 @@
 //! outside a transaction block (bulk insert opens its own `BEGIN` at depth 0); and rows are read by
 //! declared column type, not by a dynamic storage class.
 
-use super::driver::{redact_dsn_password, DriverConn};
+use super::driver::DriverConn;
+use super::dsn::redact_dsn_password;
 use super::handles::Binds;
 use super::postgres_sql::{
     has_returning_clause, number_qmarks, param_refs, pg_cell, pg_params, pg_row_to_map, translate,
 };
 use super::savepoint;
 use crate::value::Value;
+use postgres::config::{Host, SslMode};
 use postgres::{Config, NoTls};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -95,6 +97,13 @@ pub(super) fn open(dsn: &str) -> Result<Box<dyn DriverConn>, String> {
     let config = Config::from_str(dsn).map_err(|e| {
         format!("<<ConnectionError>>Core.Database: invalid postgres DSN `{redacted}`: {e}")
     })?;
+    if password_would_travel_in_clear(&config) {
+        return Err(format!(
+            "<<ConnectionError>>Core.Database: `{redacted}` carries a password and this driver has no TLS: \
+             nothing was sent. Add `sslmode=disable` to the DSN (`?sslmode=disable`) to accept an \
+             unencrypted connection, or use a Unix socket"
+        ));
+    }
     let client = config.connect(NoTls).map_err(|e| {
         let base = format!("Core.Database: cannot connect to `{redacted}`: {e}");
         match pg_err_kind(&e) {
@@ -106,6 +115,19 @@ pub(super) fn open(dsn: &str) -> Result<Box<dyn DriverConn>, String> {
         client: RefCell::new(client),
         redacted_dsn: redacted,
     }))
+}
+
+/// DEC-454.7: a DSN with a password needs TLS, or the one opt-out `sslmode=disable`. The driver has no
+/// TLS yet, and its default `sslmode=prefer` falls back to a clear connection without a word, so such a
+/// DSN is refused. A Unix socket never leaves the machine.
+fn password_would_travel_in_clear(config: &Config) -> bool {
+    let over_the_network = !config.get_hostaddrs().is_empty()
+        || config.get_hosts().iter().any(|h| match h {
+            Host::Tcp(_) => true,
+            #[cfg(unix)]
+            Host::Unix(_) => false,
+        });
+    config.get_password().is_some() && over_the_network && config.get_ssl_mode() != SslMode::Disable
 }
 
 impl DriverConn for PgConn {
@@ -379,36 +401,40 @@ mod tests {
         assert_eq!(n, 2);
     }
 
-    // ── DSN password redaction (slice G) ────────────────────────────────────────────────────────
+    // ── a password never travels in clear unasked (DEC-454.7) ────────────────────────────────────
 
     #[test]
-    fn redacts_url_form_password() {
-        assert_eq!(
-            redact_dsn_password("postgres://user:s3cr3t@localhost:5432/db"),
-            "postgres://user:***@localhost:5432/db"
-        );
-        // No password in the URL → unchanged.
-        assert_eq!(
-            redact_dsn_password("postgres://user@localhost/db"),
-            "postgres://user@localhost/db"
-        );
-        // Query params after the authority are preserved.
-        assert_eq!(
-            redact_dsn_password("postgresql://u:p@h/db?sslmode=disable"),
-            "postgresql://u:***@h/db?sslmode=disable"
-        );
-    }
-
-    #[test]
-    fn redacts_keyword_form_password() {
-        assert_eq!(
-            redact_dsn_password("host=localhost user=me password=secret dbname=x"),
-            "host=localhost user=me password=*** dbname=x"
-        );
-        assert_eq!(
-            redact_dsn_password("host=h password=trailing"),
-            "host=h password=***"
-        );
+    fn a_password_needs_the_opt_out_while_the_driver_has_no_tls() {
+        // Port 1 on this machine: an accepted DSN fails to connect, a refused one never tries.
+        let refused = |dsn: &str| {
+            let e = open(dsn).expect_err(dsn);
+            assert!(e.starts_with("<<ConnectionError>>"), "{dsn}: {e}");
+            assert!(!e.contains("hunter2"), "{dsn}: {e}");
+            e.contains("nothing was sent")
+        };
+        for dsn in [
+            "postgres://u:hunter2@127.0.0.1:1/db",
+            "postgres://u:hunter2@127.0.0.1:1/db?sslmode=prefer",
+            "postgres://u:hunter2@127.0.0.1:1/db?sslmode=require",
+            "postgres://u@127.0.0.1:1/db?password=hunter2",
+            "postgres://u:hunter2@%2Ftmp,127.0.0.1:1/db",
+        ] {
+            assert!(refused(dsn), "{dsn}");
+        }
+        for dsn in [
+            "postgres://u:hunter2@127.0.0.1:1/db?sslmode=disable",
+            "postgres://u@127.0.0.1:1/db",
+            "postgres://u:hunter2@%2Fphorj-no-such-dir/db",
+        ] {
+            assert!(!refused(dsn), "{dsn}");
+        }
+        let live = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        live.set_nonblocking(true).expect("nonblocking");
+        let port = live.local_addr().expect("addr").port();
+        assert!(refused(&format!(
+            "postgres://u:hunter2@127.0.0.1:{port}/db"
+        )));
+        assert!(live.accept().is_err(), "the server was contacted");
     }
 
     // ── SQLSTATE → taxonomy mapping (pure function over the code string) ─────────────────────────

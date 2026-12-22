@@ -62,17 +62,46 @@ fn main_bootstrap_stmt(t: &mut Transpiler, program: &Program, ns_prefix: &str) -
     }
 }
 
-/// Whether class `cls` declares its own `private`/`protected` constructor (Batch A). A static-field
-/// initializer of such a class (the singleton pattern — `static C inst = new C(...)`) must run in the
-/// class's own scope in PHP, else PHP rejects the construction from the global `__phorj_init_statics`
-/// while the Phorj backends (which treat a static init as in-class) accept it — a byte-identity break.
-pub(super) fn class_has_restricted_ctor(program: &Program, cls: &str) -> bool {
-    program.items.iter().any(|it| {
-        matches!(it, Item::Class(c) if c.name == cls
-            && c.members.iter().any(|m| matches!(m,
-                ClassMember::Constructor { modifiers, .. }
-                    if modifiers.iter().any(|md| matches!(md, Modifier::Private | Modifier::Protected)))))
-    })
+/// Whether `cls`, a class it extends or a trait one of them uses has a `private` or `protected`
+/// constructor, field or constant. A static initializer of such a class (the singleton pattern,
+/// `static C inst = new C(...)`) runs in the class's own scope, as on the native legs: PHP refuses the
+/// access from the global `__phorj_init_statics`.
+pub(super) fn has_restricted_member(program: &Program, cls: &str) -> bool {
+    let hidden = |mods: &[Modifier]| {
+        mods.iter()
+            .any(|m| matches!(m, Modifier::Private | Modifier::Protected))
+    };
+    let restricted = |members: &[ClassMember]| {
+        members.iter().any(|m| match m {
+            ClassMember::Constructor {
+                modifiers, params, ..
+            } => hidden(modifiers) || params.iter().any(|p| hidden(&p.modifiers)),
+            ClassMember::Field { modifiers, .. } => hidden(modifiers),
+            ClassMember::Method(_) | ClassMember::Hook { .. } => false,
+        })
+    };
+    let mut seen: Vec<&str> = Vec::new();
+    let mut stack = vec![cls];
+    while let Some(name) = stack.pop() {
+        if seen.contains(&name) {
+            continue;
+        }
+        seen.push(name);
+        for it in &program.items {
+            match it {
+                Item::Class(c) if c.name == name => {
+                    if restricted(&c.members) {
+                        return true;
+                    }
+                    stack.extend(c.extends.iter().map(String::as_str));
+                    stack.extend(c.uses.iter().map(|u| u.name.as_str()));
+                }
+                Item::Trait(t) if t.name == name && restricted(&t.members) => return true,
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 impl Transpiler {
@@ -113,7 +142,11 @@ impl Transpiler {
         let mut emitted_overloads: HashSet<String> = HashSet::new();
         // CLASS-DECL-ORDER: every type after what it extends, implements or uses (PHP hoists only a
         // type with neither), otherwise source order.
-        for i in super::decl_order::flat_item_order(program) {
+        let order = super::decl_order::flat_item_order(program);
+        let emitted = order.iter().map(|&i| &program.items[i]);
+        let emitted: Vec<&Item> = emitted.filter(|it| self.keeps(it)).collect();
+        self.record_emit_order(emitted.into_iter());
+        for i in order {
             let item = &program.items[i];
             // DEC-320 split emission: a per-file/runtime pass emits only its routed items.
             if !self.keeps(item) {
@@ -160,6 +193,7 @@ impl Transpiler {
         // DEC-320: a split build embeds phorj code in a host PHP app — no bootstrap; the runtime
         // pass still initializes statics AT INCLUDE TIME (composer `files` loads it before any
         // user code, the same before-main point the classic emit guarantees).
+        let before_run = self.out.len();
         if self.split == split::SplitPass::Off
             && crate::ast::entry_for(program, crate::ast::EntryRole::Cli).is_some()
         {
@@ -183,6 +217,7 @@ impl Transpiler {
             self.emit_log_helpers();
             self.emit_fs_helpers();
             self.emit_db_helpers();
+            self.insert_set_class(before_run);
         }
         Ok(())
     }
@@ -282,7 +317,9 @@ impl Transpiler {
         let seq_items: Vec<&Item> = seq.iter().map(|&(_, it)| it).collect();
         let edges = super::decl_order::type_decl_edges(&seq_items);
         let mut runs: Vec<(String, Vec<&Item>)> = Vec::new();
-        for i in super::decl_order::stable_topo_order(seq.len(), &edges, |i| i) {
+        let order = super::decl_order::stable_topo_order(seq.len(), &edges, |i| i);
+        self.record_emit_order(order.iter().map(|&i| seq_items[i]));
+        for i in order {
             let (ns, item) = seq[i];
             match runs.last_mut() {
                 Some((last, run)) if last == ns => run.push(item),
@@ -401,6 +438,7 @@ impl Transpiler {
             split::SplitPass::Runtime => true,
             split::SplitPass::File => false,
         };
+        let before_run = self.out.len();
         if runs_init && !rt_statics.is_empty() {
             self.line("\\Main\\__phorj_init_statics();");
         }
@@ -416,6 +454,7 @@ impl Transpiler {
             self.emit_log_helpers();
             self.emit_fs_helpers();
             self.emit_db_helpers();
+            self.insert_set_class(before_run);
         }
         self.indent -= 1;
         self.line("}");

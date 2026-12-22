@@ -75,14 +75,21 @@ fn factories(src: &str) -> [(&'static str, HandlerFactory); 2] {
     ]
 }
 
+/// A body past the size that stays in memory; `/keep` is sent one.
+const BIG: usize = 300_000;
+
 /// The body one worker answers for each path in turn, `fault` for a request that faulted.
 fn answers(factory: &HandlerFactory, paths: &[&str]) -> Vec<String> {
     let mut handler = factory();
     paths
         .iter()
         .map(|path| {
-            let raw = format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n");
-            match handler(raw.as_bytes()) {
+            let body = if *path == "/keep" { BIG } else { 0 };
+            let mut raw =
+                format!("POST {path} HTTP/1.1\r\nHost: x\r\nContent-Length: {body}\r\n\r\n")
+                    .into_bytes();
+            raw.resize(raw.len() + body, b'A');
+            match handler(&raw) {
                 Ok((Value::Bytes(b), _)) => String::from_utf8_lossy(&b)
                     .split("\r\n\r\n")
                     .nth(1)
@@ -171,4 +178,43 @@ function route(Request req): string {{
         assert_eq!(got, ["held", "fault", "held"], "{leg}");
     }
     let _ = std::fs::remove_file(&lock);
+}
+
+/// A large body lives in a temporary file while its request is served, then its space is freed. Kept in
+/// captured state it used to stay for the life of the server, one file per upload. Read later it is a
+/// fault, never another request's body; one the web entry made stays for every request.
+#[test]
+fn a_large_body_ends_with_its_request() {
+    let src = format!(
+        "{HEAD}import Core.Bytes;
+import Core.String;
+class Box {{ constructor(public mutable Request? r) {{}} }}
+#[Entry(kind: EntryKind.Web)]
+function web(): void {{
+  Request own = Request.fake(\"POST\", \"/\").withBody(Bytes.fromString(String.repeat(\"ab\", {BIG})));
+  Box box = new Box(null);
+  Http.serve(new ServeConfig(), function(Request req): Response {{
+    if (req.path == \"/keep\") {{ box.r = req; return Response.text(200, \"{{Bytes.length(req.body.bytes())}}\"); }}
+    if (req.path == \"/read\") {{
+      if (var r = box.r) {{ return Response.text(200, \"{{Bytes.length(r.body.bytes())}}\"); }}
+      return Response.text(200, \"none\");
+    }}
+    return Response.text(200, \"{{Bytes.length(own.body.bytes())}}\");
+  }});
+}}
+"
+    );
+    let (big, own) = (BIG.to_string(), (2 * BIG).to_string());
+    for (leg, factory) in factories(&src) {
+        for worker in 1..=2 {
+            assert_eq!(
+                answers(
+                    &factory,
+                    &["/", "/read", "/keep", "/", "/read", "/keep", "/"]
+                ),
+                [&own, "none", &big, &own, "fault", &big, &own],
+                "{leg}, worker {worker}"
+            );
+        }
+    }
 }

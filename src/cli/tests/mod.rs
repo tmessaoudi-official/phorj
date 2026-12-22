@@ -16,6 +16,7 @@ mod prelude_spans;
 mod role_mismatch;
 mod source_resolution;
 mod spawn_calls;
+mod spawn_errors;
 mod transpile_lift;
 mod virtual_arity;
 

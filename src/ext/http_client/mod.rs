@@ -4,6 +4,7 @@
 mod chunked;
 mod engine;
 mod guard;
+mod headers;
 pub mod natives;
 mod protocol;
 #[cfg(test)]
@@ -12,5 +13,7 @@ mod tests;
 mod tests_chunked;
 #[cfg(test)]
 mod tests_guard;
+#[cfg(test)]
+mod tests_headers;
 
 pub use natives::http_client_natives;

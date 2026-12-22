@@ -169,6 +169,19 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              receiver yet (there is no controller-instance lifecycle this slice). Mark the handler\n\
              `static function …`, or move it to a free function.\n"
         }
+        "E-ROUTE-IN-TRAIT" => {
+            "E-ROUTE-IN-TRAIT — a `#[Route]` stands on a trait's method.\n\n\
+             A trait is copied into the classes that use it, and nothing says which of them would answer\n\
+             the page, so the route was never registered and the page answered 404. Put the `#[Route]`\n\
+             on a static method of the class, or on a function, and call the trait's method there.\n"
+        }
+        "E-TRAIT-STATIC" => {
+            "E-TRAIT-STATIC — a trait's static is named through the trait from outside it.\n\n\
+             Every class that uses a trait has its own copy of the trait's static fields, constants and\n\
+             static methods, so `Counter.total` says no one value: write `Shop.total`, naming a class\n\
+             that uses `Counter`. Inside the trait's own body `Counter.total` is allowed and means the\n\
+             copy of the class the code runs for (PHP's `self::$total`).\n"
+        }
         "E-ROUTE-HANDLER" => {
             "E-ROUTE-HANDLER — a `#[Route]` handler has the wrong shape.\n\n\
              A routed handler must take exactly one parameter (the `Request`) and declare a return type\n\

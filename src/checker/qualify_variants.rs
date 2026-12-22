@@ -346,7 +346,7 @@ mod tests {
         // map; the two `_`s absorb them so `table` still binds `variant_resolutions`. Adding an
         // element to `ResolutionsOut` without extending this pattern re-binds `table` SILENTLY to
         // the wrong map — it type-errors here today, which is the only reason it was caught.
-        let (.., table, _, _) = crate::checker::check_resolutions(&prog).expect("checks clean");
+        let (.., table, _, _, _) = crate::checker::check_resolutions(&prog).expect("checks clean");
         (prog, table)
     }
 

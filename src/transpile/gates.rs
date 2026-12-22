@@ -20,6 +20,8 @@ pub(in crate::transpile) struct HelperGates {
     pub(in crate::transpile) uses_add: bool,
     /// `__phorj_eq` — `==`/`!=` over operands the transpiler cannot pin to a scalar (DEC-557).
     pub(in crate::transpile) uses_eq: bool,
+    /// Some `==` told `__phorj_eq` where its operands hold decimals (`eq_shape.rs`).
+    pub(in crate::transpile) uses_eq_shapes: bool,
     /// `__phorj_dec_cmp` — an exact `bccomp` of two decimals for `== != < <= > >=` (DEC-631).
     pub(in crate::transpile) uses_dec_cmp: bool,
     pub(in crate::transpile) uses_str: bool,
@@ -37,6 +39,8 @@ pub(in crate::transpile) struct HelperGates {
     /// file (single-evaluates its argument; excludes closures). Same gated-helper rationale as
     /// `uses_reflect_kind`.
     pub(in crate::transpile) uses_reflect_class_name: bool,
+    /// Set when the `empty` value is emitted (`empty_value.rs`).
+    pub(in crate::transpile) uses_empty: bool,
     /// Set when a `Core.Reflection.interfaces`/`parents`/… call is emitted — defines the
     /// `__phorj_reflect_of($v, $kind)` helper + its static table once per file.
     pub(in crate::transpile) uses_reflect_tables: bool,
@@ -79,9 +83,19 @@ pub(in crate::transpile) struct HelperGates {
     /// `null` otherwise — incl. i64 overflow, which PHP's `(int)` cast would silently clamp.
     pub(in crate::transpile) uses_text_parse_int: bool,
     /// Set when `Core.List.sort`/`sortWith` is emitted — the matching `__phorj_sort*` helper, once
-    /// per file; copies before `usort` (immutability); `sort` = a `<=>`/`strcmp` (or, with `$dec`, `__phorj_dec_cmp`) type-dispatched
-    /// comparator (byte order, not PHP numeric-string — Rust's natural order), `sortWith` = closure.
+    /// per file, over a copy (`runtime_php_order.rs`); `sort` compares with `__phorj_order`, `sortWith`
+    /// runs the native merge sort with the closure.
     pub(in crate::transpile) uses_list_sort: bool,
+    /// Set when a `Core.Set` native is emitted: the class a set is (`set_php.rs`), and the branch for one
+    /// in the helpers that read any value.
+    pub(in crate::transpile) uses_set: bool,
+    pub(in crate::transpile) uses_list_sort_by: bool,
+    /// Set when a map's keys are read where only a type parameter says what they are
+    /// (`runtime_php_keys.rs`): one key of a `for`, or all of them.
+    pub(in crate::transpile) uses_map_key: bool,
+    pub(in crate::transpile) uses_map_keys: bool,
+    /// Set when an ordering operator compares decimals in a tuple, or a type parameter's values.
+    pub(in crate::transpile) uses_ordered: bool,
     pub(in crate::transpile) uses_list_sort_with: bool,
     /// Set when `Core.List.takeWhile` / `dropWhile` is emitted — gates the matching
     /// `__phorj_take_while` / `__phorj_drop_while` helper (a `foreach` + early `break`/`continue` that
@@ -126,6 +140,7 @@ pub(in crate::transpile) struct HelperGates {
     /// Set when `Core.Text.indexOf` is emitted — defines `__phorj_text_index_of`, mapping PHP
     /// `strpos`'s `false`-on-miss to `null` (the `int?` return).
     pub(in crate::transpile) uses_text_index_of: bool,
+    pub(in crate::transpile) uses_text_pad: bool,
     /// Set when `Core.String.reverse` is emitted — defines `__phorj_text_reverse`, reversing by
     /// Unicode code point (matching Rust `str::chars().rev()`) instead of PHP `strrev`'s byte
     /// reversal, which mangles multibyte text (UA-1.2).
@@ -176,6 +191,16 @@ pub(in crate::transpile) struct HelperGates {
     /// Set when `String.substringFromAny` or `String.countLeadingIn` is emitted — defines
     /// `__phorj_char_span`, their character set match (PHP's `strpbrk`/`strspn` match bytes).
     pub(in crate::transpile) uses_char_span: bool,
+    /// Set when a call that needs `__phorj_split_once` is emitted (`text_edge_php.rs`).
+    pub(in crate::transpile) uses_split_once: bool,
+    /// Set when a call that needs `__phorj_whole_text` is emitted (`text_edge_php.rs`).
+    pub(in crate::transpile) uses_whole_text: bool,
+    /// Set when a call that needs `__phorj_base64_decode` is emitted (`text_edge_php.rs`).
+    pub(in crate::transpile) uses_base64_decode: bool,
+    /// Set when a call that needs `__phorj_levenshtein` is emitted (`text_edge_php.rs`).
+    pub(in crate::transpile) uses_levenshtein: bool,
+    /// Set when a call that needs `__phorj_similar_text` is emitted (`text_edge_php.rs`).
+    pub(in crate::transpile) uses_similar_text: bool,
     /// Set when a native that reads outside bytes as text is emitted (`Input.readAll`/`readLine`,
     /// `Process.run`) — defines `__phorj_utf8_scrub`, the U+FFFD replacement of `from_utf8_lossy`.
     pub(in crate::transpile) uses_utf8_scrub: bool,
@@ -257,6 +282,9 @@ pub(in crate::transpile) struct HelperGates {
     /// An element of a list was written → `__phorj_list_set`, which refuses an index the list does
     /// not have (`place_set.rs`).
     pub(in crate::transpile) uses_list_set: bool,
+    /// A `with` on an error object, or on one that may be, was emitted → `__phorj_error_with`
+    /// (`error_class.rs`).
+    pub(in crate::transpile) uses_error_with: bool,
     /// An element of a nested list or map was written → `__phorj_set_in` (`place_set.rs`).
     pub(in crate::transpile) uses_set_in: bool,
     /// DEC-255: an int `+`/`-`/`*`/unary-neg was emitted → emit the `__phorj_checked_*` helpers that

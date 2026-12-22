@@ -20,7 +20,7 @@ impl Checker {
             // initializer is checked once, in the trait's scope.
             let (owner, members) = match item {
                 Item::Class(c) => (&c.name, &c.members),
-                Item::Trait(t) => (&t.name, &t.members),
+                Item::Trait(t) if !Self::is_trait_copy(&t.name) => (&t.name, &t.members),
                 _ => continue,
             };
             self.cur_class = Some(owner.clone());

@@ -54,6 +54,10 @@ pub struct FunctionDecl {
     /// it (`E-VIS-PRIVATE` — a bare call is rejected by the loader itself). `None` for every non-private
     /// function and for a single-file program, which has no other file to call it from — never a hole.
     pub private_window: Option<(usize, usize)>,
+    /// The keyed calls this body answers, `(class, keyed name)`; the class is empty for a free function.
+    /// Written after the check (`checker::apply_member_uses`), read by every backend. Empty unless some
+    /// call chose this declaration out of an overload set (DEC-824).
+    pub answers: Vec<(String, String)>,
     pub span: Span,
 }
 
@@ -83,6 +87,7 @@ impl FunctionDecl {
             foreign: false,
             generic_ret_from_param: None,
             private_window: None,
+            answers: Vec::new(),
             span,
         }
     }
@@ -118,6 +123,7 @@ pub fn synth_empty_main() -> Item {
         foreign: false,
         generic_ret_from_param: None,
         private_window: None,
+        answers: Vec::new(),
         span: Span {
             start: 0,
             len: 0,

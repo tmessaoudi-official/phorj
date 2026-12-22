@@ -135,6 +135,18 @@ fn failure(who: &str, program: &str, o: &Opts, end: &End) -> Option<(i64, String
                 o.timeout_secs
             ),
         ),
+        End::Open => (
+            2,
+            format!(
+                "{who}: `{program}` ended, but a process it started kept its output open past the \
+                 {}s timeout",
+                o.timeout_secs
+            ),
+        ),
+        End::Stopped => (
+            4,
+            format!("{who}: `{program}` was killed because this program was asked to stop"),
+        ),
         End::Over(i) => (
             3,
             format!(

@@ -2,24 +2,21 @@
 //!
 //! A `private` or `protected` method keeps that keyword in PHP, so PHP code calling the generated
 //! classes cannot reach what the checker refuses. PHP refuses an override narrower than the method
-//! it overrides (`Access level to Q::w() must be public`), which the checker accepts; such an
-//! override is emitted with the overridden method's wider keyword, so the program still runs.
+//! it overrides (`Access level to Q::w() must be public`), and so does the checker. Some methods are
+//! emitted wider than they declare (below); an override of one takes the same wider keyword.
 //!
 //! A class decomposed for multiple inheritance keeps its methods public: its trait body runs in a
 //! child that does not extend it, so PHP would refuse its private and protected methods there.
-//! So do the traits such a class composes, and every method carrying an attribute. An `open
-//! private` method is emitted `protected`, since PHP's private does not dispatch to an override.
+//! So do the traits such a class composes, and every method carrying an attribute.
 
 use super::*;
 
 /// Rank of a method's declared visibility: 0 public (or unmarked, or `internal`), 1 protected,
 /// 2 private.
 fn rank(mods: &[Modifier]) -> u8 {
-    // An `open private` method dispatches to a child's override on the native legs; PHP binds a
-    // private call to its own class, so it is emitted `protected` (its override follows, below).
-    if mods.contains(&Modifier::Private) && !mods.contains(&Modifier::Open) {
+    if mods.contains(&Modifier::Private) {
         2
-    } else if mods.contains(&Modifier::Private) || mods.contains(&Modifier::Protected) {
+    } else if mods.contains(&Modifier::Protected) {
         1
     } else {
         0
@@ -67,13 +64,13 @@ impl Transpiler {
 
     /// Whether every method of type `t` is emitted public: a class decomposed for multiple
     /// inheritance, or a trait such a class composes (see `method_vis_prefix`).
-    fn owner_emits_public(&self, t: &str) -> bool {
+    pub(super) fn owner_emits_public(&self, t: &str) -> bool {
         self.decomposed.contains(t) || self.composition.hook_traits.contains(t)
     }
 
     /// The keyword (with its trailing space, or empty) for method `f` of the type being emitted:
-    /// its own visibility, widened to that of any same-named method an ancestor declares
-    /// non-private (a private method is not inherited, so it constrains nothing).
+    /// its own visibility, widened to that of any same-named method an ancestor is emitted with
+    /// (a private method is not inherited, so it constrains nothing).
     pub(super) fn method_vis_prefix(&self, f: &FunctionDecl) -> &'static str {
         let mut r = rank(&f.modifiers);
         // A class decomposed for multiple inheritance becomes a trait inside a child that does not
@@ -122,9 +119,8 @@ impl Transpiler {
         }
     }
 
-    /// A type's direct parents, interfaces and used traits.
     /// The keyword for a `rename P.m as alias` clause of class `cls`: `m`'s own (as emitted by
-    /// `P`), widened against any `alias` method `cls`'s ancestors declare non-private, since PHP
+    /// `P`), widened against any `alias` method `cls`'s ancestors are emitted with, since PHP
     /// checks the alias against them. Always explicit, so the alias never inherits a narrower
     /// keyword from the trait.
     pub(super) fn alias_vis(
@@ -166,7 +162,7 @@ impl Transpiler {
     }
 
     /// The types that list `t` among their direct supertypes (for a trait: the classes using it).
-    fn users_of(&self, t: &str) -> Vec<String> {
+    pub(super) fn users_of(&self, t: &str) -> Vec<String> {
         let mut out: Vec<String> = self
             .class_parents
             .keys()
@@ -179,7 +175,8 @@ impl Transpiler {
         out
     }
 
-    fn supers_of(&self, t: &str) -> Vec<String> {
+    /// A type's direct parents, interfaces and used traits.
+    pub(super) fn supers_of(&self, t: &str) -> Vec<String> {
         let parents = self.class_parents.get(t).into_iter().flatten();
         let others = self.method_supers.get(t).into_iter().flatten();
         parents.chain(others).cloned().collect()

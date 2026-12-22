@@ -15,10 +15,9 @@ use crate::ast::Program;
 /// to the **bytecode VM** (faster than the tree-walker — measured ~2.3× lower end-to-end latency on a
 /// representative handler; byte-identical via [`Vm::run_closure_entry`] ≡ `call_closure_in`);
 /// `tree_walker` selects the interpreter oracle (`phg serve --tree-walker`). The single-threaded path
-/// runs on the 256 MB deep-stack worker (native-stack headroom for re-entrant natives / the
-/// interpreter's deep recursion); `--workers N` pool threads are plain `std::thread::spawn` (~8 MB),
-/// not that worker — the VM is iterative so it is far less exposed than the tree-walker was, but a
-/// `--tree-walker` pool worker has less headroom than the single-threaded path (pre-existing).
+/// runs on the 256 MB deep-stack worker, and each `--workers N` pool thread has a stack of the same
+/// size (`limits::DEEP_STACK_BYTES`): the handlers of both must reach the call-depth limit, never the
+/// end of the native stack, which would abort the server.
 pub fn serve_program(
     prog: &Program,
     diag_src: &str,

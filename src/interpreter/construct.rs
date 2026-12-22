@@ -82,6 +82,9 @@ impl<'c> Interp<'c> {
             .cloned()
             .unwrap_or_else(|| crate::value::ClassLayout::new(vec![]));
         let inst = Instance::new(class_name.into(), layout);
+        for (field, v) in self.field_constants.get(class_name).into_iter().flatten() {
+            inst.set_field(field, v.clone());
+        }
         let total: usize = plan.iter().map(|(p, _)| p.len()).sum();
         if plan.is_empty() {
             if !args.is_empty() {
@@ -232,15 +235,29 @@ impl<'c> Interp<'c> {
         })
     }
 
+    /// Whether the running body is `name`'s own hook on this very object, where `name` is the stored value
+    /// (DEC-608). A function the hook calls runs one level deeper and sees the hook again, as in PHP.
+    pub(super) fn in_own_hook(&self, inst: &Rc<Instance>, name: &str) -> bool {
+        self.own_hook.as_ref().is_some_and(|(depth, on, hook)| {
+            *depth == self.depth && Rc::ptr_eq(on, inst) && hook == name
+        })
+    }
+
     /// Run `rc`'s runtime-class set hook for `name` with `v`, if it has one (DEC-571); `Ok(false)` when
-    /// it has none, the caller then writes the slot (or, at construction, already did).
+    /// it has none or its own body writes, the caller then writes the slot (or, at construction,
+    /// already did).
     pub(super) fn run_hook_set(&mut self, rc: &Rc<Instance>, name: &str, v: Value) -> R<bool> {
         let Some((cls, p, body)) = self.hook_set(&rc.class, name) else {
             return Ok(false);
         };
+        if self.in_own_hook(rc, name) {
+            return Ok(false);
+        }
+        let running = Some((self.depth + 1, rc.clone(), name.to_string()));
+        let outer = std::mem::replace(&mut self.own_hook, running);
         // Mirror the VM's synthetic hook-setter name for trace parity.
         let setter = format!("{}::{name}$set", rc.class);
-        self.run_call(
+        let done = self.run_call(
             &setter,
             &[p.name],
             &body,
@@ -248,8 +265,19 @@ impl<'c> Interp<'c> {
             Some(Value::Instance(rc.clone())),
             Some(cls.as_str()),
             false, // a property hook setter is a method — never `#[UncheckedOverflow]`
-        )?;
+        );
+        self.own_hook = outer;
+        done?;
         Ok(true)
+    }
+
+    /// Run the `get` expression of `name`'s hook on `inst`.
+    pub(super) fn run_own_get(&mut self, inst: Rc<Instance>, name: &str, get: &Expr) -> R<Value> {
+        let running = Some((self.depth + 1, inst.clone(), name.to_string()));
+        let outer = std::mem::replace(&mut self.own_hook, running);
+        let value = self.run_hook_get(Value::Instance(inst), get);
+        self.own_hook = outer;
+        value
     }
 
     /// Evaluate a property hook's `get` expression with `this` bound to the receiver, in a fresh

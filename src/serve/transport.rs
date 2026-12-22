@@ -3,7 +3,8 @@
 use super::*;
 // Wire framing lives in the sibling `framing` module (Invariant 13 carve-out, S3.5): same functions,
 // same behaviour, moved so this file could take TLS without growing past its ratchet.
-use super::framing::{finish_response, read_http_request, request_wants_keepalive, Framed};
+use super::deadline::read_request;
+use super::framing::{finish_response, request_wants_keepalive, Framed};
 use super::idle::{await_next_request, Demand, Next};
 use super::wake::AcceptWaker;
 
@@ -158,10 +159,13 @@ pub fn serve_pool_with(
         let rx = Arc::clone(&rx);
         let tls = tls.clone();
         let demand = Arc::clone(&demand);
-        handles.push(std::thread::spawn(move || {
+        // A handler that recurses to the call-depth limit answers a 500 only when the stack holds that
+        // many frames; on the default stack it aborted the process, every other request with it.
+        let worker = std::thread::Builder::new().stack_size(crate::limits::DEEP_STACK_BYTES);
+        handles.push(worker.spawn(move || {
             crate::native::http::set_local_port(port);
             worker_loop(&factory, &rx, &demand, timeout, dev, tls.as_deref());
-        }));
+        })?);
     }
 
     let _ = listener.set_nonblocking(false);
@@ -270,7 +274,7 @@ fn worker_loop(
                         break;
                     }
                 }
-                match read_http_request(&mut stream, &mut carry) {
+                match read_request(&mut stream, &mut carry, timeout) {
                     // Empty buffer = the client closed (EOF before any bytes) — only meaningful on a
                     // kept-alive socket; on a fresh one it flows to `parse_request` → 400 (served == 0).
                     Ok(Framed::Request(raw)) if served > 0 && raw.is_empty() => break,

@@ -1,5 +1,5 @@
-//! DEC-745 (2a) + (3a) — the client's opt-in refusals: an address on this machine
-//! (`.allowLoopback(false)`) and a redirect that is not `https` (`.allowInsecureRedirects(false)`).
+//! What the client refuses: an address on this machine unless `.allowLoopback(true)` (DEC-678,
+//! DEC-829), and with `.allowInsecureRedirects(false)` a redirect that is not `https` (DEC-745).
 //! Each refusal must happen BEFORE the refused target is contacted: the target is a bare listener
 //! with no server thread, and the test asks it afterwards (non-blocking `accept`) whether anyone
 //! connected — a connection the client made sits in its backlog even though nobody served it.
@@ -10,13 +10,9 @@ use super::protocol::parse_url;
 use std::io::{Read as _, Write as _};
 use std::net::{IpAddr, TcpListener};
 
-const NO_LOOPBACK: Policy = Policy {
-    allow_loopback: false,
-    ..Policy::DEFAULT
-};
 const HTTPS_REDIRECTS_ONLY: Policy = Policy {
     allow_insecure_redirects: false,
-    ..Policy::DEFAULT
+    ..Policy::LOOPBACK
 };
 
 /// A listener nobody serves: `connected` says whether a client reached it.
@@ -71,10 +67,12 @@ fn this_machine_is_loopback_and_unspecified_in_every_spelling() {
         "127.0.0.1",
         "127.9.9.9",
         "0.0.0.0",
+        "0.1.2.3",
         "::1",
         "::",
         "::ffff:127.0.0.1",
         "::ffff:0.0.0.0",
+        "::ffff:0:7f00:1",
         "64:ff9b::7f00:1",
         "2002:7f00:1::",
     ] {
@@ -96,19 +94,25 @@ fn this_machine_is_loopback_and_unspecified_in_every_spelling() {
 }
 
 #[test]
-fn a_loopback_url_is_refused_before_connecting_when_loopback_is_disallowed() {
+fn a_loopback_url_is_refused_by_default_before_connecting() {
     let target = Target::on("127.0.0.1");
     let url = format!("http://127.0.0.1:{}/", target.port());
-    let e = get(&url, NO_LOOPBACK).unwrap_err();
+    let e = get(&url, Policy::DEFAULT).unwrap_err();
     assert!(e.starts_with("<<BlockedAddressError>>"), "{e}");
     assert!(e.contains("this machine"), "names why: {e}");
+    assert!(e.contains(".allowLoopback(true)"), "names the way out: {e}");
     assert!(!target.connected(), "the refused target was contacted");
-    // The default still reaches loopback (DEC-270 allows it): same URL, served this time.
+    // The opt-in reaches it: same URL, served this time.
     let port = serve("127.0.0.1", vec![ok_response()]);
     assert_eq!(
-        get(&format!("http://127.0.0.1:{port}/"), Policy::DEFAULT),
+        get(&format!("http://127.0.0.1:{port}/"), Policy::LOOPBACK),
         Ok(200)
     );
+    // It opens this machine only: `0.0.0.0/8` and a private address stay refused.
+    for host in ["0.0.0.0", "0.1.2.3", "10.0.0.5"] {
+        let e = get(&format!("http://{host}:1/"), Policy::LOOPBACK).unwrap_err();
+        assert!(e.starts_with("<<BlockedAddressError>>"), "{host}: {e}");
+    }
 }
 
 #[test]
@@ -117,7 +121,6 @@ fn the_loopback_refusal_holds_when_private_hosts_are_allowed() {
     // refusal is a separate switch and must still refuse both.
     let policy = Policy {
         allow_private: true,
-        allow_loopback: false,
         ..Policy::DEFAULT
     };
     let target = Target::on("127.0.0.1");
@@ -153,7 +156,6 @@ fn a_redirect_to_loopback_is_refused_at_the_hop() {
     let first = serve(&ip, vec![redirect_to(&hop), redirect_to(&hop)]);
     let policy = Policy {
         allow_private: true,
-        allow_loopback: false,
         ..Policy::DEFAULT
     };
     let e = get(&format!("http://{ip}:{first}/"), policy).unwrap_err();
@@ -168,7 +170,7 @@ fn a_redirect_to_loopback_is_refused_at_the_hop() {
     );
     let allowed = Policy {
         allow_private: true,
-        ..Policy::DEFAULT
+        ..Policy::LOOPBACK
     };
     assert_eq!(get(&format!("http://{ip}:{first}/"), allowed), Ok(200));
 }
@@ -181,14 +183,14 @@ fn a_redirect_that_is_not_https_is_refused_before_it_is_followed() {
     let e = get(&format!("http://127.0.0.1:{first}/"), HTTPS_REDIRECTS_ONLY).unwrap_err();
     assert!(e.starts_with("<<InsecureRedirectError>>"), "{e}");
     assert!(!target.connected(), "the insecure hop was contacted");
-    // The default follows it.
+    // Without the option it is followed.
     let served = serve("127.0.0.1", vec![ok_response()]);
     let first = serve(
         "127.0.0.1",
         vec![redirect_to(&format!("http://127.0.0.1:{served}/"))],
     );
     assert_eq!(
-        get(&format!("http://127.0.0.1:{first}/"), Policy::DEFAULT),
+        get(&format!("http://127.0.0.1:{first}/"), Policy::LOOPBACK),
         Ok(200)
     );
 }
@@ -222,7 +224,7 @@ fn redirects_zero_still_reports_too_many_redirects() {
 }
 
 #[test]
-fn is_blocked_ip_blocks_private_link_local_metadata_allows_loopback_and_public() {
+fn is_blocked_ip_blocks_private_link_local_metadata_and_allows_public() {
     use std::net::IpAddr;
     let b = |s: &str| is_blocked_ip(s.parse::<IpAddr>().unwrap());
     // BLOCKED — the SSRF-exfiltration targets:
@@ -236,6 +238,10 @@ fn is_blocked_ip_blocks_private_link_local_metadata_allows_loopback_and_public()
     assert!(b("fc00::1"), "IPv6 ULA");
     assert!(b("fe80::1"), "IPv6 link-local");
     assert!(b("::"), "IPv6 unspecified");
+    assert!(b("0.1.2.3"), "this network 0.0.0.0/8");
+    assert!(b("fec0::1"), "IPv6 site-local");
+    assert!(b("64:ff9b:1::a00:5"), "local-use NAT64 prefix");
+    assert!(b("::ffff:0:a9fe:a9fe"), "IPv4-translated metadata");
     assert!(
         b("::ffff:169.254.169.254"),
         "IPv4-mapped metadata must not slip through"
@@ -258,11 +264,12 @@ fn is_blocked_ip_blocks_private_link_local_metadata_allows_loopback_and_public()
         b("::a9fe:a9fe"),
         "IPv4-compatible embedding 169.254.169.254"
     );
-    // ALLOWED — loopback (legitimate: sidecars, dev) and genuine public addresses:
-    assert!(!b("127.0.0.1"), "loopback allowed");
-    assert!(!b("127.5.5.5"), "loopback /8 allowed");
-    assert!(!b("::1"), "IPv6 loopback allowed");
-    assert!(!b("::ffff:127.0.0.1"), "IPv4-mapped loopback allowed");
+    // NOT THIS GUARD'S — loopback has its own switch (`is_this_machine`):
+    assert!(!b("127.0.0.1"), "loopback");
+    assert!(!b("127.5.5.5"), "loopback /8");
+    assert!(!b("::1"), "IPv6 loopback");
+    assert!(!b("::ffff:127.0.0.1"), "IPv4-mapped loopback");
+    // ALLOWED — genuine public addresses:
     assert!(!b("93.184.216.34"), "public (example.com) allowed");
     assert!(!b("8.8.8.8"), "public allowed");
     assert!(
@@ -279,6 +286,9 @@ fn is_blocked_ip_blocks_private_link_local_metadata_allows_loopback_and_public()
         !b("192.0.2.1"),
         "192.0.2/24 TEST-NET is not the blocked 192.0.0/24"
     );
+    assert!(!b("1.0.0.1"), "1.0/… is public, above 0.0.0.0/8");
+    assert!(!b("::ffff:0:808:808"), "IPv4-translated public 8.8.8.8");
+    assert!(!b("64:ff9b::808:808"), "NAT64 embedding public 8.8.8.8");
     assert!(
         !b("2002:5db8:d822::"),
         "6to4 embedding PUBLIC 93.184.216.34 must stay allowed (not a blanket 2002::/16 block)"

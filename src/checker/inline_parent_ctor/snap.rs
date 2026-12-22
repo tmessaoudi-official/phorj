@@ -3,7 +3,7 @@
 //! walks over them (the constructor plan's owners follow every parent).
 
 use crate::ast::{
-    init_chain_classes, own_field_initializers_with_traits, ClassMember, CtorParam, Expr, Item,
+    computed_initializers, init_chain_classes, ClassMember, CtorParam, Expr, FieldInitPlan, Item,
     Program, Stmt,
 };
 use std::collections::HashMap;
@@ -15,7 +15,10 @@ pub(in crate::checker) struct ClassSnap {
     /// This class's constructor (params, body): its own, else a composed trait's (`ast::ctor_plan`'s
     /// order, M-RT S8), so forwarding into a trait-constructed parent runs that constructor.
     pub(in crate::checker) own_ctor: Option<(Vec<CtorParam>, Vec<Stmt>)>,
-    /// This class's own expression field initializers: its traits', then its own (declaration order).
+    /// The fields set before any constructor runs: the constants of the whole chain (DEC-834).
+    pub(in crate::checker) constants: Vec<String>,
+    /// This class's own expression field initializers: its traits', then its own (declaration order),
+    /// those constants apart.
     pub(in crate::checker) field_inits: Vec<(String, Expr)>,
     /// Whose initializer sets a forwarding call into this class runs, in order: `ast::init_chain_classes`
     /// (its chain, base-first, stopping at a class whose own constructor forwards; DEC-575, DEC-585,
@@ -29,6 +32,7 @@ pub(in crate::checker) type Snap = HashMap<String, ClassSnap>;
 /// conflict while a single class's ctor body is rewritten).
 pub(in crate::checker) fn snapshot(program: &Program) -> Snap {
     let mut snap = Snap::new();
+    let plan = FieldInitPlan::new(program);
     for item in &program.items {
         if let Item::Class(c) = item {
             let ctor_of = |members: &[ClassMember]| {
@@ -53,7 +57,12 @@ pub(in crate::checker) fn snapshot(program: &Program) -> Snap {
                     extends: c.extends.clone(),
                     own_ctor,
                     // The owner's set includes its traits' initializers (plan row 4c item 4).
-                    field_inits: own_field_initializers_with_traits(program, c),
+                    field_inits: computed_initializers(program, &plan, c),
+                    constants: plan
+                        .constants(program, &c.name)
+                        .into_iter()
+                        .map(|(f, _)| f)
+                        .collect(),
                     init_chain: init_chain_classes(program, &c.name),
                 },
             );

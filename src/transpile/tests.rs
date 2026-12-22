@@ -449,7 +449,8 @@ fn truncate_round_out_of_range_php_helper_throws() {
     let r = php("package Main; import Core.Output; import Core.Conversion; function main() -> void { int n = Conversion.round(1.0e30); Output.printLine(\"{n}\"); }");
     assert!(r.contains("function __phorj_round("), "{r}");
     assert!(
-        r.contains("throw new \\Error(\"Conversion.round: float is out of int range\")"),
+        r.contains("$who = 'Conversion.round'")
+            && r.contains("throw new \\Error(\"$who: float is out of int range\")"),
         "round helper must throw on out-of-range: {r}"
     );
 }

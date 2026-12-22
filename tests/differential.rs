@@ -686,6 +686,41 @@ import Core.String;
     );
 }
 
+/// DEC-607: a status outside 100..599 makes a line clients reject, so it is a fault where the response is
+/// built, and in `serialize` for one that never went through the constructor.
+#[test]
+fn a_response_status_no_client_accepts_is_a_fault_on_every_leg() {
+    let program = |body: &str| {
+        format!(
+            r#"import Core.Output;
+import Core.Http;
+import Core.Http.Response;
+import Core.Bytes;
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+    for (int c in [100, 599]) {{ Output.printLine("{{Response.text(c, "x").status}}"); }}
+    Response ok = Response.html("x");
+    {body}
+    Output.printLine("went on");
+}}"#
+        )
+    };
+    for body in [
+        r#"Response r = Response.text(1000, "x");"#,
+        r#"Response r = Response.text(99, "x");"#,
+        "Response r = ok.status(600);",
+        r#"Response r = new Response(-5, b"x", new List<string>());"#,
+        r#"Response r = ok with { status = 1000 }; Output.printLine("{Bytes.length(r.serialize())}");"#,
+    ] {
+        let src = program(body);
+        agree_err_php(&src);
+        let err = cmd_run(&with_pkg(&src)).expect_err(body);
+        assert!(
+            err.contains("an HTTP status is a number from 100 to 599"),
+            "{body}: {err}"
+        );
+    }
+}
+
 /// NULL-SAFE-UNKNOWN-MEMBER: the checker types `x?.name` with an `x` it typed `null` as `null` and
 /// accepts any `name` there (a literal `null`, `(null)`, `null?.a?.b`, an `if` of two nulls), so the
 /// access is dead. The VM compiler looked the name up anyway and stopped with ``compile error: unknown
@@ -789,9 +824,8 @@ function noisy(): int | string { Output.printLine("once"); return 3; }
 
 /// UNION-WITH-EMPTY-PHP-FATAL: a union with an `empty` member emitted the PHP hint `mixed|int`, and
 /// PHP refuses `mixed` inside a union at compile time, so the whole file failed on PHP while the Rust
-/// legs ran. An `empty` value is PHP `null`, so the member now emits as `null` (`int|null`) for a
-/// parameter and a promoted field; a return drops its hint, as a plain `empty` return does, so a bare
-/// `return;` stays valid PHP. A union that also holds `null` (`(empty | string)?`) is DEC-688.
+/// legs ran. The member now emits as the class of the `empty` value (DEC-801); a return drops its hint,
+/// as a plain `empty` return does.
 #[test]
 fn a_union_with_an_empty_member_transpiles_to_a_valid_php_hint() {
     agree_out_php(
@@ -810,28 +844,22 @@ class Box { constructor(public empty | int v) {} }
     );
 }
 
-/// UNION-EMPTY-AND-NULL-PHP-FATAL holds until DEC-688 is ruled: a union that can hold both `empty` and
-/// `null` keeps the PHP hint `mixed`, a loud PHP compile error, because writing `null` for the `empty`
-/// member would silently merge two values the Rust legs keep apart (`nothing() is null` is false there).
+/// UNION-EMPTY-AND-NULL-PHP-FATAL (DEC-801): a union that can hold both `empty` and `null` keeps the
+/// two apart on PHP, where `empty` is an object of its own.
 #[test]
-fn a_nullable_union_with_an_empty_member_keeps_its_loud_php_hint() {
-    let src = with_pkg(
+fn a_union_may_hold_empty_and_null() {
+    agree_out_php(
         r#"import Core.Output;
 function nothing(): empty { }
 function g(int n): (empty | string)? { if (n == 0) { return null; } if (n == 1) { return nothing(); } return "s"; }
 function k(bool c): empty | string | null { if (c) { return nothing(); } return null; }
+function h((empty | string)? x): string { return match (x) { null => "null", string s => s, default => "empty" }; }
 #[Entry(kind: EntryKind.Cli)] function main(): void {
-    Output.printLine("{g(2) is null} {k(false) is null}");
+    Output.printLine("{g(0) is null} {g(1) is null} {g(2) is null} {k(true) is null} {k(false) is null}");
+    Output.printLine("{h(g(0))} {h(g(1))} {h(g(2))}");
 }"#,
-    );
-    let php = cli::cmd_transpile(&src).expect("transpile ok");
-    assert!(
-        php.contains("function g(int $n): mixed|string|null {"),
-        "the optional union must keep `mixed`:\n{php}"
-    );
-    assert!(
-        php.contains("function k(bool $c): mixed|string|null {"),
-        "the union with a `null` member must keep `mixed`:\n{php}"
+        "true false false false true\nnull empty s\n",
+        "union_with_empty_and_null",
     );
 }
 
@@ -1030,102 +1058,50 @@ class Duck extends Swimmer, Flyer {}"#,
     );
 }
 
-/// Until DEC-852 is built (it refuses the shape): a hooked property with two distinct declarations among a class's
-/// parents (hook + hook, or hook + stored field). The checker accepts it and PHP fatals ("Conflict
-/// resolution between hooked properties is currently not supported"). Until it is ruled, the hook is
-/// NOT inherited, so both native legs keep their pre-DEC-572 behaviour whichever parent comes first:
-/// hook + hook faults `no field`, hook + field reads the field. One declaration reached twice (a
-/// trait both parents use) is not a clash and is inherited. Only the native legs are pinned.
+/// A property two parents declare, at least one with a hook, is refused where the parents meet: the
+/// class would have two of it, and PHP cannot compose them. One declaration reached twice (a trait
+/// both parents use, a shared base) is one property and is inherited.
 #[test]
-fn hook_from_two_parents_is_pending_dec_584() {
-    let run = |src: &str, label: &str| {
-        let src = with_pkg(src);
-        let tree = cmd_treewalk(&src);
-        assert_eq!(tree, cmd_run(&src), "interp vs VM for {label}");
-        tree
-    };
-    let main = "#[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(); Output.printLine(\"{c.label}\"); }";
-    let hook_hook = run(
-        &format!("import Core.Output; open class A {{ int label {{ get => 1; }} }} open class B {{ int label {{ get => 2; }} }} class C extends A, B {{}} {main}"),
-        "hook_mi_hook_hook",
-    );
-    assert!(
-        hook_hook
-            .as_ref()
-            .is_err_and(|e| e.contains("no field `label` on `C`")),
-        "hook + hook: {hook_hook:?}"
-    );
-    for (a, b, label) in [
+fn a_property_two_parents_declare_with_a_hook_is_refused() {
+    let get = |n: i32| format!("int label {{ get => {n}; }}");
+    let stored = "constructor(public int label) {}".to_string();
+    let set =
+        "constructor(public mutable int rb) {} int label { set(int v) { this.rb = v * 10; } }"
+            .to_string();
+    for (a, b, rest, label) in [
+        (get(1), get(2), "", "hook + hook"),
+        (get(1), stored.clone(), "", "hook + field"),
+        (stored.clone(), get(1), "", "field + hook"),
+        (get(1), set, "", "get + set"),
         (
-            "int label { get => 1; }",
-            "constructor(public int label) {}",
-            "hook_mi_hook_field",
-        ),
-        (
-            "constructor(public int label) {}",
-            "int label { get => 1; }",
-            "hook_mi_field_hook",
+            format!("use T; {}", get(1)),
+            "use T;".into(),
+            "trait T { int label { get => 7; } }",
+            "own + trait",
         ),
     ] {
-        let out = run(
-            &format!("import Core.Output; open class A {{ {a} }} open class B {{ {b} }} class C extends A, B {{}} \
-                 #[Entry(kind: EntryKind.Cli)] function main(): void {{ C c = new C(4); A x = c; B y = c; \
-                 Output.printLine(\"{{c.label}} {{x.label}} {{y.label}}\"); }}"),
-            label,
-        );
-        assert_eq!(out.as_deref(), Ok("4 4 4\n"), "oracle output for {label}");
+        let src = with_pkg(&format!(
+            "{rest} open class A {{ {a} }} open class B {{ {b} }} open class C extends A, B {{}} \
+             class D extends C {{}} #[Entry(kind: EntryKind.Cli)] function main(): void {{ }}"
+        ));
+        for out in [cmd_run(&src), cmd_treewalk(&src), cli::cmd_transpile(&src)] {
+            let e = out.expect_err(label);
+            assert_eq!(
+                e.matches("[E-MI-FIELD-CONFLICT]").count(),
+                1,
+                "{label}: {e}"
+            );
+        }
     }
-    let shared = run(
-        &format!("import Core.Output; trait T {{ int label {{ get => 7; }} }} open class A {{ use T; }} open class B {{ use T; }} \
-             class C extends A, B {{}} {main}"),
-        "hook_mi_shared_trait",
+    agree_out_php(
+        "import Core.Output; trait T { int label { get => 7; } } open class A { use T; } open class B { use T; } \
+         class C extends A, B {} open class R { int size { get => 6; } } open class E extends R {} \
+         open class F extends R {} class G extends E, F {} \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(); A a = c; G g = new G(); R r = g; \
+         Output.printLine(\"{c.label} {a.label} {g.size} {r.size}\"); }",
+        "7 7 6 6\n",
+        "hook_reached_twice",
     );
-    assert_eq!(
-        shared.as_deref(),
-        Ok("7\n"),
-        "a trait both parents use is one declaration"
-    );
-    // The clash leaves a slot: a subclass adding a third declaration still reads the field.
-    let below = run(
-        "import Core.Output; open class A { int label { get => 1; } } open class B { constructor(public int label) {} } \
-         open class C extends A, B {} open class E { int label { get => 9; } } class D extends C, E {} \
-         #[Entry(kind: EntryKind.Cli)] function main(): void { D d = new D(4); C c = d; \
-         Output.printLine(\"{d.label} {c.label}\"); }",
-        "hook_mi_below_clash",
-    );
-    assert_eq!(below.as_deref(), Ok("4 4\n"), "a clash's subclass");
-    // A class's own hook is its own declaration even when a trait it uses has one too.
-    let own = run(
-        &format!("import Core.Output; trait T {{ int label {{ get => 7; }} }} open class A {{ use T; int label {{ get => 1; }} }} \
-             open class B {{ use T; }} class C extends A, B {{}} {main}"),
-        "hook_mi_own_over_trait",
-    );
-    assert!(
-        own.as_ref()
-            .is_err_and(|e| e.contains("no field `label` on `C`")),
-        "own + trait: {own:?}"
-    );
-    // A getter from one parent and a setter from the other are two declarations of one property.
-    let split = run(
-        "import Core.Output; open class A { constructor(public mutable int ra) {} int label { get => this.ra; } } \
-         open class B { constructor(public mutable int rb) {} int label { set(int v) { this.rb = v * 10; } } } \
-         class C extends A, B {} #[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(2, 3); B b = c; \
-         b.label = 5; Output.printLine(\"{c.rb}\"); }",
-        "hook_mi_get_set_split",
-    );
-    assert_eq!(
-        split.as_deref(),
-        Ok("3\n"),
-        "get from one parent, set from the other"
-    );
-    // A diamond-shared hook is one declaration reached twice: inherited, no clash.
-    let diamond = run(
-        "import Core.Output; open class R { int label { get => 6; } } open class A extends R {} open class B extends R {} \
-         class C extends A, B {} #[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(); R r = c; \
-         Output.printLine(\"{c.label} {r.label}\"); }",
-        "hook_mi_diamond",
-    );
-    assert_eq!(diamond.as_deref(), Ok("6 6\n"), "a diamond-shared hook");
 }
 
 /// M-RT S6c.1 — a diamond-shared field auto-merges (no conflict): `id` reaches `Mid` through both
@@ -3300,7 +3276,7 @@ fn rich_request_multipart_agrees_on_all_legs() {
     );
     agree_out_php(non_utf8, "nonutf8=null\n", "multipart-nonutf8");
     // The SPILL round-trip on the PHP leg (6C round-2): a body above SPILL_THRESHOLD (262144)
-    // takes the tempnam/file_put_contents branch on BOTH legs; reading it back through `body.text()`
+    // takes the temp-file branch on BOTH legs; reading it back through `body.text()`
     // and printing its length is deterministic (the temp PATH never surfaces, Inv 10; the handle is
     // a sequential index). This is the first PHP-leg exercise of `__phorj_http_stash_body`/`read`.
     let spill = concat!(
@@ -3727,10 +3703,10 @@ function main(): void {
     );
 }
 
-/// PARENT-OVERLOAD-CALL's one run-time fault: a parent call that two of the parent's overloads fit
-/// with neither more specific faults as ambiguous on every leg (the VM ran `f(Dog, Animal)`).
+/// A parent call that two of the parent's overloads fit with neither more specific is refused
+/// (DEC-824; it faulted at run time, and before that the VM ran `f(Dog, Animal)`).
 #[test]
-fn an_ambiguous_parent_call_into_an_overload_set_faults_on_every_leg() {
+fn an_ambiguous_parent_call_into_an_overload_set_is_refused() {
     let src = r#"import Core.Output;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
@@ -3746,12 +3722,8 @@ class W extends V {
 }
 #[Entry(kind: EntryKind.Cli)]
 function main(): void { Animal a = new Animal(); Output.printLine(new W().f(a, new Dog())); }"#;
-    agree_err_php(src);
-    let out = cmd_run(&with_pkg(src));
-    assert!(
-        format!("{out:?}").contains("ambiguous overloaded call to `f`"),
-        "the VM must fault as ambiguous: {out:?}"
-    );
+    let err = cli::cmd_check(&with_pkg(src)).expect_err("two overloads fit");
+    assert!(err.contains("E-OVERLOAD-AMBIGUOUS"), "{err}");
 }
 
 /// DEC-667 (a): a generic member read through a narrowing that cannot recover the type arguments is of
@@ -4537,12 +4509,10 @@ fn overloaded_methods_return_type_agree() {
 }
 
 #[test]
-fn ambiguous_overloaded_call_faults_on_both_backends() {
-    // A multi-argument cross-cutting overload set with no unique most-specific match for the call is
-    // a clean runtime fault — and the SAME fault on both backends (byte-identical message → same
-    // classification). `Both` satisfies A and B, so `pick(Both, Both)` matches both overloads and
-    // neither dominates. The transpiled dispatcher faults too (AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST).
-    agree_err_php(
+fn an_ambiguous_overloaded_call_is_refused_by_the_check() {
+    // `Both` satisfies A and B, so `pick(b, b)` fits both overloads and neither is more specific: the
+    // call is chosen when the program is checked, so it is refused there.
+    let src = with_pkg(
         "import Core.Output; \
                interface A {} interface B {} \
                class Both implements A, B { constructor(public int v) {} } \
@@ -4550,6 +4520,8 @@ fn ambiguous_overloaded_call_faults_on_both_backends() {
                function pick(B x, A y)->int { return 2; } \
                #[Entry(kind: EntryKind.Cli)] function main()-> void { Both b=new Both(0); Output.printLine(\"{pick(b, b)}\"); }",
     );
+    let err = cli::cmd_check(&src).expect_err("two overloads fit");
+    assert!(err.contains("E-OVERLOAD-AMBIGUOUS"), "{err}");
 }
 
 #[test]
@@ -5113,11 +5085,14 @@ const TIER1_PHP: &[&str] = &[
     "array_is_list",
     "array_column",
     "array_diff",
+    "array_diff_key",
     "array_fill",
     "array_filter",
     "array_flip",
     "array_intersect",
+    "array_intersect_key",
     "array_key_exists",
+    "array_key_last",
     "array_keys",
     "array_map",
     "array_merge",
@@ -5258,7 +5233,7 @@ const TIER1_PHP: &[&str] = &[
     "strtoupper",
     "substr",
     // core standard (ext/standard, no shared extension): the DEC-331 s2 `__phorj_http_*` helpers —
-    // hexdec for %XX decode, tempnam/sys_get_temp_dir for the body spill store.
+    // hexdec for %XX decode, tmpfile for the body spill store.
     "hexdec",
     "tempnam",
     "sys_get_temp_dir",
@@ -7203,9 +7178,8 @@ fn generic_member_read_takes_its_type_arguments_operator() {
 /// SORTWITH-PANIC (P0, 2026-12-06): `a <=> b` over floats is not a total order once a NaN is in the
 /// list, and std's `sort_by` (Rust ≥ 1.81) may detect that and PANIC — this exact program aborted
 /// both native legs with rc=101 (`user-provided comparison function does not correctly implement a
-/// total order`). A user comparator, however wrong, must never abort `phg`. The ORDER a non-total
-/// comparator produces is not asserted here (it differs from PHP's `usort`: SORT-ALGORITHM-PARITY,
-/// pending a ruling); only that both legs run, agree, and return a permutation of the input.
+/// total order`). A user comparator, however wrong, must never abort `phg`: every leg runs, agrees on the
+/// order (the PHP helper runs the native algorithm, DEC-603), and returns a permutation of the input.
 #[test]
 fn sort_with_a_non_total_comparator_never_aborts() {
     let vals: Vec<String> = (0..60)
@@ -7221,7 +7195,8 @@ fn sort_with_a_non_total_comparator_never_aborts() {
         r#"import Core.Output; import Core.List; import Core.Math; #[Entry(kind: EntryKind.Cli)] function main() -> void {{ var n = Math.nan(); List<float> xs = [{}]; var s = List.sortWith(xs, function(float a, float b): int {{ return a <=> b; }}); foreach (s as x) {{ Output.printLine("{{x}}"); }} }}"#,
         vals.join(", ")
     );
-    agree_ran(&src);
+    let out = cmd_treewalk(&with_pkg(&src)).expect("the sort runs");
+    agree_out_php(&src, &out, "a comparator that is no total order");
     let out = cmd_treewalk(&with_pkg(&src)).expect("the sort runs");
     let mut got: Vec<&str> = out.lines().collect();
     let mut want: Vec<String> = vals
@@ -7239,11 +7214,121 @@ fn sort_with_a_non_total_comparator_never_aborts() {
     assert_eq!(got, want, "the sorted list is a permutation of its input");
 }
 
+/// A set is a class in the generated PHP (DEC-851). As the plain array it was, two sets of one content in
+/// another order were unequal, `Debug.dump` printed a list, and `f(List<int>)` with `f(Set<int>)` was refused.
+#[test]
+fn a_set_is_no_list_on_any_leg() {
+    agree_out_php(
+        r#"import Core.Output; import Core.Set; import Core.List; import Core.Map; import Core.DebugModule.Debug; import Core.Reflection;
+enum Bag { Of(Set<int> items) }
+class Seen { static Set<int> all = Set.of([5, 6]); }
+class Tags { constructor(public Set<string> names, public Set<int>? more) {} }
+function kind(List<int> xs): string { return "list"; }
+function kind(Set<int> xs): string { return "set"; }
+function same<T>(T a, T b): bool { return a == b; }
+function first(Set<string>? s): string { if (s is null) { return "none"; } for (string x in s) { return x; } return "empty"; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Set<int> a = Set.of([1, 2, 3]); Set<int> b = Set.of([3, 1, 2, 3]);
+    Output.printLine("{a == b} {a != b} {a == Set.of([1, 2])} {same(a, b)}");
+    Output.printLine("{List.contains([a], b)} {[a] == [b]} {["k" => a] == ["k" => b]} {new Bag.Of(a) == new Bag.Of(b)}");
+    Output.printLine("{new Tags(Set.of(["x", "y"]), a) == new Tags(Set.of(["y", "x"]), b)}");
+    Output.printLine("{kind([1])} {kind(a)} {Reflection.kind(a)} {Reflection.className(a) ?? "none"} {Reflection.typeName(a)}");
+    Set<string> s = Set.of(["10", "9", "010", "10", ""]);
+    Output.printLine("{s.size()} {s.contains("10")} {s.contains("1")} {s.contains("")} {first(s)} {first(null)}");
+    for (string x in s.add("9").add("é").remove("10")) { Output.print("[{x}]"); }
+    Set<bool> t = Set.of([false, true, false]);
+    Output.printLine(" {t.size()} {t.contains(false)} {t.remove(false).contains(false)}");
+    Set<int> u = b.union(Set.of([9, 1])); Set<int> none = Set.of(new List<int>());
+    for (int x in u) { Output.print("{x} "); }
+    for (int x in u.intersection(Set.of([9, 2, 3]))) { Output.print("i{x} "); }
+    for (int x in u.difference(a)) { Output.print("d{x} "); }
+    Output.printLine("{a.isSubset(u)} {u.isSubset(a)} {u.isSuperset(a)} {none.isEmpty()} {none.isSubset(a)} {none == Set.difference(a, b)}");
+    discard Debug.dump([a, u]);
+    discard Debug.dump(new Tags(s, null));
+    Output.printLine("{u.toList()[3]} {Seen.all == Set.of([6, 5])}");
+}"#,
+        r#"true false false true
+true true true true
+true
+list set array none Set
+4 true false true 10 none
+[9][010][][é] 2 true false
+3 1 2 9 i3 i2 i9 d9 true false true true true true
+[Set { 1, 2, 3 }, Set { 3, 1, 2, 9 }]
+Tags { more: null, names: Set { "10", "9", "010", "" } }
+9 true
+"#,
+        "a_set_is_no_list",
+    );
+}
+
+/// A program that names the type and makes no set emits no class for it.
+#[test]
+fn a_set_type_alone_needs_no_class() {
+    let src = r#"import Core.Output;
+function g(Set<int>? s): string { if (s is null) { return "a"; } return "b"; }
+#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(g(null)); }"#;
+    agree_out_php(src, "a\n", "a_set_type_alone_needs_no_class");
+}
+
+/// `padLeft` and `padRight` count characters (DEC-775): `"café"` is four wide, and a pad is cut between
+/// two of them, where it used to fault.
+#[test]
+fn a_pad_counts_characters() {
+    let src = r#"import Core.Output; import Core.String;
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    for (string s in ["", "7", "café", "日本", "toolong"]) {
+        for (string p in [".", "é", "ab", "→日x"]) {
+            for (int w in [-1, 0, 1, 4, 5, 6, 7, 11]) {
+                Output.printLine("[{s.padLeft(w, p)}] [{s.padRight(w, p)}]");
+            }
+        }
+    }
+    Output.printLine("{"é".padLeft(1, "")}");
+}"#;
+    let out = cmd_treewalk(&with_pkg(src)).expect("runs");
+    assert!(out.contains("[..café] [café..]\n"), "{out}");
+    assert!(out.contains("[→日x日本] [日本→日x]\n"), "{out}");
+    agree_out_php(src, &out, "a_pad_counts_characters");
+    agree_err_php(
+        r#"import Core.Output; import Core.String; #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine("é".padLeft(3, "")); }"#,
+    );
+}
+
+/// A comparator is the program's own code, so which pairs it sees, in which order, is part of the output
+/// (DEC-603). PHP's `usort` asks about others: for `[3, 2, 1]` already.
+#[test]
+fn sort_with_asks_the_same_questions_on_every_leg() {
+    let src = r#"import Core.Output; import Core.List;
+function sorted(string tag, List<int> xs, (int, int) => int cmp): void {
+    List<int> ys = List.sortWith(xs, function(int a, int b): int { Output.print(" {a}:{b}"); return cmp(a, b); });
+    mutable string out = tag; for (int y in ys) { out = out + " {y}"; }
+    Output.printLine(" | {out}");
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    for (int n in [0, 1, 2, 3, 5, 16, 17, 31, 32, 33, 48, 70]) {
+        mutable List<int> ups = new List<int>(); mutable int i = 0;
+        while (i < n) { ups = ups.append(i); i = i + 1; }
+        List<int> down = ups.map(function(int x): int => n - x);
+        List<int> mixed = ups.map(function(int x): int => (x * 37 + 11) % 23);
+        List<int> blocks = ups.map(function(int x): int => (x / 16) * 16 + 15 - x % 16);
+        for ((string tag, List<int> xs) in [("up", ups), ("down", down), ("mixed", mixed), ("blocks", blocks)]) {
+            sorted("{tag} {n}", xs, function(int a, int b): int => a <=> b);
+            sorted("{tag} {n} greater", xs, function(int a, int b): int => 1);
+            sorted("{tag} {n} odd", xs, function(int a, int b): int => (a * 7 + b * 3) % 5 - 2);
+        }
+    }
+}"#;
+    let out = cmd_treewalk(&with_pkg(src)).expect("runs");
+    assert_eq!(out.lines().count(), 144, "{out}");
+    agree_out_php(src, &out, "the comparator's questions");
+}
+
 /// R9-AE-8: the natural float order and the folds follow PHP's `<=>`. Inside a sort `-0.0` and `0.0` are
 /// EQUAL (the stable sort keeps their input order; the native comparator used `total_cmp`, which puts
 /// every `-0` first). `min`/`max`/`minBy`/`maxBy` run the PHP helpers' loop (first element first, replaced
 /// only on a strict `<`/`>`), where a NaN compares Greater both ways: `[NaN, 2, 1].max()` is `2` on PHP,
-/// and was `NaN` natively. NaN inside a sort is SORT-ALGORITHM-PARITY's (DEC-603), not here.
+/// and was `NaN` natively.
 #[test]
 fn float_order_and_folds_follow_php_spaceship() {
     agree_out_php(
@@ -7603,8 +7688,8 @@ class Pt { constructor(public int x) {} }
     for want in [
         "in_array(2, $xs, true)",
         r#"in_array("b", $ss, true)"#,
-        r#"__phorj_search("1.50", $ds, 1)"#,
-        "__phorj_search(new Pt(1), $ps, 2)",
+        r#"__phorj_search("1.50", $ds, 1, 1)"#,
+        "__phorj_search(new Pt(1), $ps, 1)",
         "__phorj_index_of($xs, 2)",
     ] {
         assert!(php.contains(want), "missing `{want}` in:\n{php}");
@@ -9482,13 +9567,62 @@ class E { string name { get => "g"; set(string v) { Output.printLine("set:{v}");
     );
 }
 
+/// A hook that replaces a stored field leaves nothing to dump: PHP keeps no value for it (DEC-817). The
+/// parent's own object still shows its field, and `==` does not change.
+#[test]
+fn debug_dump_leaves_out_a_field_a_hook_replaces() {
+    let src = r#"import Core.Output;
+import Core.DebugModule;
+import Core.DebugModule.Debug;
+open class Animal { constructor(public mutable string name, public int age) {} }
+open class Dog extends Animal { string name { get => "hooked"; set(string v) { } } }
+class Puppy extends Dog { int toys = 2; }
+trait U { mutable string name = "u"; }
+class Tf { use U; string name { get => "h"; set(string v) { } } }
+open class N { int n = 1; }
+class M extends N, Animal { string name { get => "m"; set(string v) { } } }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  discard Debug.dump(new Animal("a", 1));
+  discard Debug.dump(new Dog("d", 2));
+  discard Debug.dump(new Puppy("p", 3));
+  discard Debug.dump(new Tf());
+  discard Debug.dump([new M("q", 4)]);
+  Output.printLine("{new Dog("d", 2).name} {new Dog("d", 2) == new Dog("d", 2)}");
+}"#;
+    agree_out_php(
+        src,
+        "Animal { age: 1, name: \"a\" }\nDog { age: 2 }\nPuppy { age: 3, toys: 2 }\nTf {}\n[M { age: 4, n: 1 }]\nhooked true\n",
+        "debug_dump_hook_over_field",
+    );
+}
+
+/// A hooked property of a generic class has the type the instance was built with, read and written.
+#[test]
+fn a_hook_of_a_generic_class_has_the_type_of_its_instance() {
+    let src = r#"import Core.Output;
+import Core.String;
+open class Box<T> {
+    constructor(private mutable T v, private mutable List<T> all) {}
+    T value { get => this.v; set(T n) { this.v = n; } }
+    List<T> many { get => this.all; }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Box<int> b = new Box(1, [2, 3]);
+    b.value = b.value + 1;
+    Box<string> s = new Box("a", ["z"]);
+    s.value = "{s.value}b";
+    Box<int>? o = b;
+    Output.printLine("{b.value + 1} {b.many[1] + 1} {s.value.length()} {o?.value ?? 0}");
+}"#;
+    agree_out_php(src, "3 4 2 2\n", "generic_hook");
+}
+
 /// METHOD-VISIBILITY-PHP: a `private` or `protected` method keeps that keyword in PHP. Pinned here: the
 /// shapes PHP is stricter about than the checker. A lambda callback and a peer instance reaching a
 /// private method; an overload set; trait-private methods; a hook calling a private method; a
 /// decomposed class (its body runs in a child that does not extend it, so its methods stay public);
-/// overrides narrower than what they override (emitted with the overridden keyword); an `open
-/// private` method and its override (both `protected`: PHP private does not dispatch); a protected
-/// overload set reached from a child; a trait-private method reached on a peer from an MI child.
+/// overrides, one of a method emitted public because it carries an attribute; a protected overload
+/// set reached from a child; a trait-private method reached on a peer from an MI child.
 #[test]
 fn a_method_keeps_its_visibility_and_every_leg_still_runs() {
     let src = r#"import Core.Output;
@@ -9496,7 +9630,7 @@ import Core.List;
 trait T { private function tp(): int { return 7; } protected function tq(): int { return 8; } }
 open class A {
     use T;
-    open private function p(int x): int { return x + 1; }
+    private function p(int x): int { return x + 1; }
     open protected function q(): int { return 2; }
     open public function w(): int { return 9; }
     private static function u(): int { return 5; }
@@ -9512,9 +9646,8 @@ open class A {
 }
 open class B { protected function bq(): int { return 30; } }
 class C extends A, B {
-    private function p(int x): int { return 1000; }
     public function q(): int { return 20; }
-    private function w(): int { return 90; }
+    public function w(): int { return 90; }
     public function s(): int { return this.q() + this.tq() + this.bq() + this.r(); }
 }
 class H { private function k(): string { return "k"; } string name { get => this.k(); } }
@@ -9524,11 +9657,9 @@ open class P {
     public function both(): int { return this.w() + this.v(); }
 }
 class Q extends P {
-    private function w(): int { return 90; }
-    private function v(): int { return 30; }
+    public function w(): int { return 90; }
+    protected function v(): int { return 30; }
 }
-open class X { open private function x(): int { return 1; } function call(): int { return this.x(); } }
-class Y extends X { private function x(): int { return 10; } }
 open class O {
     protected function o(int x): int { return x; }
     protected function o(string s): int { return 100; }
@@ -9540,24 +9671,24 @@ class Iv { #[Invoke] private function go(int x): int { return x * 2; } }
 open class E { use T; function e(): int { return this.tq(); } }
 class F extends E { protected function tq(): int { return 9; } }
 open class Az { open public function z(): int { return 1; } public function cz(): int { return this.z(); } }
-trait Tz { private function z(): int { return 2; } }
+trait Tz { public function z(): int { return 2; } }
 class Cz extends Az { use Tz; use Tz.z; }
 open class Ay { open protected function y(): int { return 1; } public function cy(): int { return this.y(); } }
-trait Ty { private function y(): int { return 3; } }
+trait Ty { protected function y(): int { return 3; } }
 class Cy extends Ay { use Ty; use Ty.y; }
 class Ks { static int x = Ks.seed(); private static function seed(): int { return 6; } }
 open class Sp { #[ToString] open protected function show(): string { return "s"; } }
 class Sc extends Sp { protected function show(): string { return "sc"; } }
 open class Vp { #[Invoke] open protected function go(int x): int { return x; } }
-class Vc extends Vp { private function go(int x): int { return x * 3; } }
+class Vc extends Vp { protected function go(int x): int { return x * 3; } }
 #[Entry(kind: EntryKind.Cli)] function main(): void {
   C c = new C();
   Output.printLine("{c.s()} {c.peer(new A())} {new A().r()} {new H().name} {new Q().both()}");
-  Output.printLine("{c.tpeer(new A())} {new Y().call()} {new O2().use()} {new O2().more()} {new St()} {new Iv()(4)} {new Sc()} {new Vc()(2)} {new F().e()} {Ks.x} {new Cz().cz()} {new Cy().cy()}");
+  Output.printLine("{c.tpeer(new A())} {new O2().use()} {new O2().more()} {new St()} {new Iv()(4)} {new Sc()} {new Vc()(2)} {new F().e()} {Ks.x} {new Cz().cz()} {new Cy().cy()}");
 }"#;
     agree_out_php(
         src,
-        "2173 1 120 k 120\n7 10 101 5 st2 8 sc 6 9 6 2 3\n",
+        "178 1 120 k 120\n7 101 5 st2 8 sc 6 9 6 2 3\n",
         "method_visibility_runs",
     );
 }
@@ -10907,6 +11038,11 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
         // Accepted by fancy-regex since 0.15 / 0.18 (the 2026-09-13 upgrade surfaced them); PCRE refuses.
         r"a\Ob",
         r"(?~abc)",
+        // A code point to the native engines, refused by PCRE.
+        r"a\u0041",
+        r"a\u{41}",
+        r"a\U00000041",
+        r"[\u0041]a",
         // A quantifier from PCRE2 10.43, literal text before — CI's ubuntu-24.04 ships 10.42 (DEC-522).
         r"x{,2}y",
         r"x{ 2}y",
@@ -10925,6 +11061,7 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
         r"^(a)?(?(VERSION>=10.0)b|c)$",
         r"^(?(a)b|c)$",
         r"^(?()b|c)$",
+        r"^(a)?(?(1)b|c|d)$",
         r"^(a)?(?(<1>)b|c)$",
         r"^(a)?(?('-1')b|c)$",
         r"^(a)\k<1>b$",
@@ -13024,12 +13161,12 @@ fn a_subclass_set_hook_runs_at_construction_and_with_on_every_leg() {
             "k c\n",
             "sethook_exact_unhooked_with",
         ),
-        // The promoted parameter's setter runs before the field initializers: the initializer wins.
+        // A constant field value applies before the promoted parameter's setter runs: what it stores stays.
         (
             "open class Animal { constructor(public mutable string name) {} } \
              class Dog extends Animal { mutable string log = \"init\"; string name { get => this.log; set(string v) { this.log = \"set:\" + v; } } } \
              #[Entry(kind: EntryKind.Cli)] function main(): void { Dog d = new Dog(\"d\"); Output.printLine(d.name); }",
-            "init\n",
+            "set:d\n",
             "sethook_before_initializers",
         ),
         // The hook two levels below an explicit `parent.constructor` call.
@@ -13281,22 +13418,15 @@ fn hooks_are_inherited_like_methods() {
         agree_out_php(src, want, label);
     }
 
-    // PENDING (Invariant 15, DEC-582): a subclass that STORES a field named like its parent's hook.
-    // The native legs read the subclass's stored field; PHP runs the inherited hook (`4 4`). The fix
-    // keeps the native behaviour until the developer rules, so only the native legs are pinned.
+    // A subclass cannot store a field where its parent has a hook.
     let shadow = with_pkg(
-        "import Core.Output; open class Dog { int label { get => 4; } } \
-         class Pup extends Dog { constructor(public int label) {} } \
-         #[Entry(kind: EntryKind.Cli)] function main(): void { Pup p = new Pup(7); Dog d = p; \
-         Output.printLine(\"{p.label} {d.label}\"); }",
+        "open class Dog { int label { get => 4; } } class Pup extends Dog { constructor(public int label) {} } \
+         #[Entry(kind: EntryKind.Cli)] function main(): void { }",
     );
-    let tree = cmd_treewalk(&shadow);
-    assert_eq!(
-        tree,
-        cmd_run(&shadow),
-        "interp vs VM for hookinh_field_shadows_hook"
-    );
-    assert_eq!(tree.as_deref(), Ok("7 7\n"), "oracle output");
+    for out in [cmd_run(&shadow), cmd_treewalk(&shadow)] {
+        let e = out.expect_err("refused");
+        assert!(e.contains("[E-HOOK-DUP]"), "{e}");
+    }
 }
 
 /// A backed enum's `.value` stays `EnumValue` when some class has a hook-only `value` property:
@@ -13584,6 +13714,13 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "Output.printLine(\"{new M().hi()} {M.s} {new A().hi()}\");",
             "hi 3 hi\n",
             "dpt_parent_uses_trait",
+        ),
+        (
+            "trait P { protected static int s = 3; } \
+             open class A { use P; static function get(): int { return A.s; } } open class B {} class M extends A, B {} ",
+            "Output.printLine(\"{M.get()}\");",
+            "3\n",
+            "dpt_protected_trait_static",
         ),
         (
             "open class A {} open class B {} class M extends A, B { use T; } ",
@@ -13959,12 +14096,6 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "set:u\nh u\n",
             "mic_leaf_hooks_a_decomposed_ancestors_trait_field",
         ),
-        (
-            "trait U { mutable string name = \"u\"; } trait HN { string name { get => \"g\"; } } class Dog { use U; use HN; } ",
-            "Output.printLine(new Dog().name);",
-            "g\n",
-            "trait_field_under_another_traits_get_only_hook",
-        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(
@@ -13973,35 +14104,6 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             ),
             expected,
             label,
-        );
-    }
-}
-
-/// The shape DECOMPOSED-PARENT-TRAITS's fix left open, pinned on the native legs: a `protected` trait static
-/// owned by a decomposed parent, named from a multi-parent child (PHP `Cannot access protected property A::$s`,
-/// DEC-611). Move it to the three-leg test above once its PHP leg is fixed or ruled.
-#[test]
-fn decomposed_trait_open_shapes_agree_on_the_native_legs() {
-    let cases: &[(&str, &str, &str, &str)] = &[
-        (
-            "trait T { protected static int s = 3; } \
-             open class A { use T; static function get(): int { return A.s; } } open class B {} class M extends A, B {} ",
-            "Output.printLine(\"{M.get()}\");",
-            "3\n",
-            "dpt_open_protected_trait_static",
-        ),
-    ];
-    for (decls, body, expected, label) in cases {
-        let src = with_pkg(&format!(
-            "import Core.Output; {decls}#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}"
-        ));
-        let tree = cmd_treewalk(&src);
-        let vm = cmd_run(&src);
-        assert_eq!(tree, vm, "interp vs VM for {label}");
-        assert_eq!(
-            tree.unwrap_or_else(|e| panic!("{label}: {e}")),
-            *expected,
-            "{label}"
         );
     }
 }
@@ -14731,17 +14833,19 @@ fn trait_and_multi_parent_field_initializers_run_on_every_leg() {
 /// multi-parent parent, used by the child.
 #[test]
 fn static_owner_order_trait_first_inits_and_a_protected_multi_parent_static() {
-    // The diamond owner order (`D.s` is Base's, reached depth-first through `L`, not `R`'s
-    // redeclaration) is pinned on the native legs only: PHP rejects the transpiled composition
-    // (`TR and TBase define the same property ($s) … incompatible`), which is KNOWN_ISSUES
-    // STATIC-REDECL-TYPE (4), owned by plan row 4i. Rejoin the PHP leg when row 4i rules.
-    let diamond = "import Core.Output; open class Base { static mutable int s = 1; } \
-         open class L extends Base {} \
-         open class R extends Base { static mutable string s = \"r\"; } class D extends L, R {} \
-         #[Entry(kind: EntryKind.Cli)] function main(): void { int x = D.s + 1; \
-         Output.printLine(\"{x} {R.s}\"); }";
-    agree(diamond);
-    assert_eq!(cmd_run(&with_pkg(diamond)), Ok("2 r\n".to_string()));
+    // A static declared again with another type, or reaching a class twice, is refused.
+    for (again, code) in [
+        ("string s = \"r\"", "[E-FIELD-OVERRIDE]"),
+        ("int s = 5", "[E-MI-FIELD-CONFLICT]"),
+    ] {
+        let src = with_pkg(&format!(
+            "open class Base {{ static mutable int s = 1; }} open class L extends Base {{}} \
+             open class R extends Base {{ static mutable {again}; }} class D extends L, R {{}} \
+             #[Entry(kind: EntryKind.Cli)] function main(): void {{ }}"
+        ));
+        let e = cmd_run(&src).expect_err("refused");
+        assert!(e.contains(code), "{e}");
+    }
     for (src, expected, tag) in [
         (
             "function k(): int { return 4; } trait T { static int s = k() + 1; } \
@@ -15740,8 +15844,8 @@ function declared(Decl x): int {
 /// silent no-match on the tree-walker (`-1`) while the VM faulted ``no field `x` on `R` `` and PHP
 /// fatals on the uninitialized typed property. Every leg runs a pattern's tests first (a literal or a
 /// nested pattern reads its field in written order, faulting if it is unset) and reads a binding only
-/// once the whole pattern has matched, before the guard; a `_` step reads nothing on any leg (DEC-660
-/// PENDING asks about a binding the arm never uses, which the VM never loads).
+/// once the whole pattern has matched, before the guard, whether the arm or its guard uses it or not
+/// (DEC-660: the VM never loaded an unused one over an immutable field); a `_` step reads nothing.
 #[test]
 fn a_struct_pattern_over_an_unset_field_faults_on_every_leg() {
     let probe_decl = |x_decl: &str, arm: &str| {
@@ -15771,8 +15875,11 @@ class R {{
         probe("R { x: a } when a > 0 => a"),
         // The pattern matched (`y` is 9), so its binding is read before the arm runs.
         probe("R { x: a, y: 9 } => a"),
-        // A `mutable` field's binding is loaded when the arm is taken on the VM (VM-STRUCT-BIND-LAZY).
+        // DEC-660: read when the pattern matches, though nothing uses it.
         probe_decl("mutable int x;", "R { x: a } => 7"),
+        probe("R { x: a } => 7"),
+        probe("R { x: a, y: b } when b > 10 => 7"),
+        probe("R { y: b, x: a } when false => a"),
     ] {
         let arm = &src;
         agree_err_php(&src);
@@ -16118,8 +16225,7 @@ function main(): void {{
         "ADDA\nDAADAA\nk1k2int?string?\nADsDA\n",
         "resolvable overloaded calls",
     );
-    // `g(null)` and `k(5, 5)` are true ambiguities: both overloads fit. (`g(5)` faulted too until
-    // UNION-OVERLOAD-NULL-DISPATCH closed: an optional dispatched as any value.)
+    // `g(null)` and `k(5, 5)` are true ambiguities: both overloads fit. The check refuses them.
     for call in [
         "f(new Dog(), new Dog())",
         "g(null)",
@@ -16135,16 +16241,8 @@ function main(): void {{
   Output.printLine({call});
 }}"
         );
-        agree_err_php(&src);
-        // The PHP fault names the ambiguity, as the native one does (not the no-match fault).
-        if let Some(php) = php_bin_cached() {
-            let php_src = cli::cmd_transpile(&with_pkg(&src)).expect("transpiles");
-            let (_, _, stderr) = run_php_fault(php, &php_src);
-            assert!(
-                stderr.contains("ambiguous overloaded call to"),
-                "PHP fault for {call} is not the ambiguity:\n{stderr}"
-            );
-        }
+        let err = cli::cmd_check(&with_pkg(&src)).expect_err(call);
+        assert!(err.contains("E-OVERLOAD-AMBIGUOUS"), "{call}: {err}");
     }
 }
 
@@ -16408,7 +16506,7 @@ import Core.List;
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
   mutable List<int> xs = [1];
-  var f = function(): int { xs[0] = 2; return 2; };
+  var f = function(): int { mutable List<int> ys = xs; ys[0] = 2; return ys[0]; };
   Output.printLine("{List.contains(xs, f())} {List.length(List.fill(f(), List.length(xs)))}");
 }"#,
         "false 1\n",
@@ -16466,16 +16564,16 @@ open class BaseError implements Error {
   constructor(public string message, public int code) {}
 }
 class SubError extends BaseError {
-  constructor(public string message) {}
+  constructor(public string message, public int code) {}
 }
 class BareError extends BaseError {}
 class CauseError extends BaseError {
-  constructor(public Error? cause) {}
+  constructor(public string message, public int code, public Error? cause) {}
 }
 #[Entry(kind: EntryKind.Cli)] function main(): void {
-  try { throw new SubError("s"); } catch (BaseError e) { Output.printLine("{e.message}"); }
+  try { throw new SubError("s", 1); } catch (BaseError e) { Output.printLine("{e.message}"); }
   try { throw new BareError("b", 2); } catch (BaseError e) { Output.printLine("{e.message} {e.code}"); }
-  try { throw new CauseError(null); } catch (BaseError e) { Output.printLine("cause"); }
+  try { throw new CauseError("c", 3, null); } catch (BaseError e) { Output.printLine("cause"); }
 }"#,
         "s\nb 2\ncause\n",
         "error_subclass_ctor",
@@ -16536,8 +16634,8 @@ fn a_throwable_multi_inheritance_parent_catches_its_child_on_php() {
     agree_out_php(
         r#"import Core.Output;
 open class BaseError implements Error { constructor(public string message) {} public function tag(): string { return "t"; } }
-open class B { public function b(): int { return 2; } }
-class MixError extends BaseError, B { constructor(public string message) {} }
+open class BError implements Error { constructor(public string message) {} public function b(): int { return 2; } }
+class MixError extends BaseError, BError { constructor(public string message) {} }
 #[Entry(kind: EntryKind.Cli)] function main(): void {
   try { throw new MixError("m"); } catch (BaseError e) { Output.printLine("{e.message} {e.tag()}"); }
   try { throw new BaseError("p"); } catch (BaseError e) { Output.printLine("{e.message}"); }
@@ -16555,10 +16653,10 @@ fn error_in_a_type_position_accepts_user_throwables_on_php() {
         r#"import Core.Output;
 class XError implements Error { constructor(public string message) {} }
 open class BaseError implements Error { constructor(public string message, public int code) {} }
-open class A { public function a(): int { return 1; } }
-open class B { public function b(): int { return 2; } }
-class MixError extends BaseError, B { constructor(public string message, public int code) {} }
-class CError extends A, B implements Error { constructor(public string message) {} }
+open class AError implements Error { constructor(public string message) {} public function a(): int { return 1; } }
+open class BError implements Error { constructor(public string message) {} public function b(): int { return 2; } }
+class MixError extends BaseError, BError { constructor(public string message, public int code) {} }
+class CError extends AError, BError { constructor(public string message) {} }
 function kind(Error e): string {
   return match (e) { BaseError x => "base {x.code}", default => "other" };
 }
@@ -16584,8 +16682,8 @@ interface Thing { function n(): int; }
 class XError implements Error, Thing { constructor(public string message) {} public function n(): int { return 1; } }
 class Plain implements Thing { public function n(): int { return 2; } }
 open class BaseError implements Error { constructor(public string message) {} }
-open class B { public function b(): int { return 2; } }
-class MixError extends BaseError, B { constructor(public string message) {} }
+open class BError implements Error { constructor(public string message) {} public function b(): int { return 2; } }
+class MixError extends BaseError, BError { constructor(public string message) {} }
 class CodeError implements Error { public int code = 3; constructor(public string message) {} }
 class Holder { public Error last; public Error? maybe = null; constructor(public Error first, Error l) { this.last = l; } }
 function f(BaseError e): string { return "base"; }
@@ -16767,5 +16865,25 @@ fn an_empty_value_is_not_null_on_any_leg() {
         "import Core.Output;\nfunction side(): empty { Output.printLine(\"side\"); }\nfunction pick(bool b): empty | int { if (b) { return 3; } return side(); }\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    empty e = side();\n    Output.printLine(\"{e is null}\");\n    Output.printLine(\"{side() is null}\");\n    Output.printLine(\"{pick(false) is null} {pick(true) is null}\");\n    int? o = null;\n    Output.printLine(\"{o is null}\");\n}\n",
         "side\nfalse\nside\nfalse\nside\nfalse false\ntrue\n",
         "empty_is_null",
+    );
+}
+
+/// PHP keeps a `bool` map key as an int: every place that hands one to the program gives a `bool` back.
+#[test]
+fn a_bool_map_key_stays_a_bool() {
+    let src = r#"package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output; import Core.Map; import Core.List;
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  Map<bool, int> m = [true => 1, false => 0];
+  for (bool k in m.keys()) { Output.printLine("{k == true}"); }
+  for (bool k, int v in m) { Output.printLine("{k == true} {v}"); }
+  for ((k, v) in Map.entries(m)) { Output.printLine("{k == true} {v}"); }
+  for (bool k in List.groupBy([1, 2], function(int x): bool => x > 1).keys()) { Output.printLine("{k == true}"); }
+}
+"#;
+    agree_out_php(
+        src,
+        "true\nfalse\ntrue 1\nfalse 0\ntrue 1\nfalse 0\nfalse\ntrue\n",
+        "bool map keys",
     );
 }

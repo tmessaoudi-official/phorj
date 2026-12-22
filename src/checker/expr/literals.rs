@@ -354,13 +354,8 @@ impl Checker {
                 val_ty = self.wider_of(val_ty, vt);
             }
         }
-        if !matches!(key_ty, Ty::Int | Ty::Bool | Ty::String | Ty::Error) {
-            return self.err_coded(
-                span,
-                format!("map key type must be `int`, `bool`, or `string`, found `{key_ty}`"),
-                "E-MAP-KEY",
-                None,
-            );
+        if !self.is_key(&key_ty) {
+            return self.refuse_map_key(&key_ty, span);
         }
         Ty::Map(Box::new(key_ty), Box::new(val_ty))
     }

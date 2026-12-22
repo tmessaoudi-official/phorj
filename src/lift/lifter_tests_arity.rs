@@ -75,6 +75,25 @@ fn byte_strlen_and_substr_are_named_not_lifted() {
     }
 }
 
+/// PHP's `levenshtein` and `similar_text` count bytes, the natives of those names code points (DEC-847): they
+/// are named in the note too.
+#[test]
+fn byte_text_distances_are_named_not_lifted() {
+    for name in ["levenshtein", "similar_text"] {
+        let out = lifted(&format!(
+            "<?php\nfunction d(string $a, string $b): int {{ return {name}($a, $b); }}"
+        ));
+        assert!(
+            out.contains(&format!("CANNOT LIFT: PHP function `{name}()`")),
+            "{out}"
+        );
+        assert!(
+            !out.contains(".levenshtein(") && !out.contains(".similarText("),
+            "{out}"
+        );
+    }
+}
+
 #[test]
 fn a_spread_or_named_argument_is_not_the_one_array_form() {
     // A spread is refused by `lift_expr` on any path (the guard's spread half is defense in depth);

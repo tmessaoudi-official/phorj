@@ -158,7 +158,10 @@ impl Diagnostic {
                 Some(p) => format!("{}:{}", p.display(), f.line),
                 None => format!("line {}", f.line),
             };
-            s.push_str(&format!("  {mark}{:<18} {loc}\n", f.function));
+            s.push_str(&format!(
+                "  {mark}{:<18} {loc}\n",
+                crate::ast::source_text(&f.function)
+            ));
         }
         // Trim the trailing newline so the rendered diagnostic has no dangling blank line.
         s.truncate(s.trim_end_matches('\n').len());

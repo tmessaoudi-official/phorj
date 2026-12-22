@@ -20,16 +20,23 @@ mod desugar_db_facts;
 mod desugar_di;
 mod desugar_router;
 mod desugar_variadics;
+mod dump_shape;
 pub(crate) mod enforce_injected;
 mod erase_tuples;
 mod function_imports;
+mod heir_bounds;
 mod inline_parent_ctor;
 mod intrinsic_imports;
 pub(crate) mod json_codec;
+mod key_carry;
+mod key_witness;
 mod lower_compound;
 mod member_vis;
+mod order_bound;
+mod order_witness;
 mod overloads;
 mod overloads_rename;
+mod private_names;
 mod qualify_variants;
 mod resolve_variant_imports;
 mod rewrite_alias;
@@ -48,22 +55,25 @@ pub use self::{desugar_config::desugar_config, desugar_db::desugar_db, desugar_d
 pub use self::{desugar_router::desugar_auto_router, desugar_variadics::desugar_variadic_params};
 pub use self::{erase_tuples::erase_tuples, lower_compound::lower_compound_assigns};
 pub use self::{qualify_variants::qualify_variants, rewrite_alias::expand_aliases};
+pub use self::{rewrite_fills::apply_default_fills, rewrite_generics::erase_generics};
+pub use self::{rewrite_tuple_fields::rewrite_tuple_fields, rewrite_ufcs::rewrite_ufcs};
 pub use collapse_injected::collapse_injected_type_qualifiers;
+pub use dump_shape::{interface_names, thread_dump_shapes, DumpShape};
 pub use enforce_injected::enforce_injected_discipline;
 pub use inline_parent_ctor::{inline_parent_ctors, CTOR_LOWERING_PREFIX};
 pub use intrinsic_imports::resolve_intrinsic_imports;
+pub use key_witness::{thread_key_witnesses, KEY_HELPER, KEY_PREFIX};
 pub(in crate::checker) use member_vis::MemberVis;
+pub use order_witness::{thread_order_witnesses, ORDERED_HELPER, WITNESS_PREFIX};
 pub use overloads_rename::rename_overload_defs;
+use private_names::MemberKind;
+pub use private_names::{apply_member_uses, split_private_names, MemberUses};
 pub use resolve_variant_imports::resolve_variant_imports;
-pub use rewrite_fills::apply_default_fills;
 pub use rewrite_foreach::{lower_foreach_iter, materialize_for_binds, materialize_tuple_binds};
-pub use rewrite_generics::erase_generics;
 pub use rewrite_html::{resolve_html, resolve_html_expr};
 pub use rewrite_invoke_tostring::resolve_invoke_tostring;
 pub use rewrite_new::{inject_optional_field_defaults, unwrap_new};
 pub use rewrite_pipe::{lower_pipes, materialize_inferred_types};
-pub use rewrite_tuple_fields::rewrite_tuple_fields;
-pub use rewrite_ufcs::rewrite_ufcs;
 
 // impl-cluster cohesion split (M-Decomp W2): one `impl Checker` block per cluster
 // file; all share the private struct via `use super::*`.
@@ -85,10 +95,11 @@ mod resolve;
 mod set_element;
 mod stmt;
 mod throws;
-pub use resolutions::{check_resolutions, check_resolutions_mode, Reified};
+pub use resolutions::{check_resolutions, check_resolutions_mode, HeldEmpty, Reified};
 
 // Stateless helpers live in `common`; this glob re-exposes them to `mod.rs`'s own bodies AND
 // (transitively, via each cluster's `use super::*`) to every sibling cluster file.
+pub(crate) use common::is_php_reserved_symbol_name;
 use common::*;
 use common_flow::*;
 
@@ -140,7 +151,13 @@ struct FnSig {
     /// from `FunctionDecl::private_window`. UFCS resolution rejects a call starting outside it
     /// (`E-VIS-PRIVATE`). `None` for methods, natives and every non-private function.
     private_window: Option<(usize, usize)>,
+    /// The declaration a call to this signature runs: the class or trait that holds it (empty for a
+    /// free function) and where it starts. `None` for natives, interface methods and foreign PHP.
+    decl: Option<DeclAt>,
 }
+
+/// The class or trait that holds a declaration, and where the declaration starts.
+type DeclAt = (String, usize);
 
 /// One lexical binding: a parameter or a local. Its declaration SPAN lets DEC-339's `E-SHADOW-LOCAL`
 /// point a secondary note at the binding being collided with, which makes the diagnostic actionable.
@@ -341,6 +358,15 @@ pub struct Checker {
     /// Trait name → the classes that `use` it (row 4b, TRAIT-BARE-NAME): a trait body runs with `this`
     /// = a using class, so a bare name one of them stores as a field is a field read there.
     trait_users: HashMap<String, Vec<String>>,
+    /// Whether the program holds internal private names, and the uses that mean one.
+    private_names: bool,
+    private_uses: HashMap<(usize, String), String>,
+    /// The uses in a trait's own body whose object has the class using the trait for its type
+    /// (`this.x`, or `me.x` after `var me = this;`): each copy of the trait holds its own.
+    trait_uses: HashSet<(usize, String)>,
+    /// The overloads the calls chose: signatures a subclass may answer, and who answers them.
+    used_keys: calls::UsedKeys,
+    answers: calls::Answers,
     /// Type names registered by the name-binding **pre-pass** (`prebind_types`) before any member type
     /// is resolved, so a type reference is **order-independent** — a forward reference (a later type in
     /// the same file) and a cross-file reference (a sibling file merged earlier, after the loader's
@@ -674,6 +700,14 @@ fn run_checker(program: &Program) -> Checker {
 pub(crate) fn run_checker_mode(program: &Program, test_mode: bool) -> Checker {
     let mut c = Checker::new();
     c.test_mode = test_mode;
+    let split;
+    let program = if crate::ast::has_private_names(program) || !private_names::may_split(program) {
+        program
+    } else {
+        split = split_private_names(program.clone());
+        &split
+    };
+    c.private_names = crate::ast::has_private_names(program);
     c.collect(program);
     // M-RT Slice C1: classify return-overload sets (after collection sees every signature, before any
     // body is checked, so call-checking can resolve a `<Type>` selector against the set).
@@ -685,6 +719,10 @@ pub(crate) fn run_checker_mode(program: &Program, test_mode: bool) -> Checker {
     if c.errors.is_empty() {
         c.check_init_read_order(program);
     }
+    if c.errors.is_empty() {
+        c.answer_used_keys();
+    }
+    c.show_source_names();
     c
 }
 
