@@ -6345,6 +6345,44 @@ function main(): void {
     );
 }
 
+/// STRING-DECREMENT-LEADING-ZERO: `String.decrement` follows PHP's `str_decrement`, which refuses a
+/// string longer than one character that starts with `0` ("out of decrement range"). The native
+/// legs accepted `"01"` and returned `"0"`, where PHP faults.
+#[test]
+fn string_decrement_refuses_a_leading_zero_on_every_leg() {
+    for s in ["01", "0a", "00", "09z"] {
+        agree_err_php(&format!(
+            r#"import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {{
+    Output.printLine("before");
+    Output.printLine(String.decrement("{s}"));
+}}
+"#
+        ));
+    }
+    agree_out_php(
+        r#"import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    for (string s in ["a0", "100", "10", "b", "Ba", "z0"]) {
+        Output.printLine("{s} {String.decrement(s)}");
+    }
+}
+"#,
+        "a0 9\n100 99\n10 9\nb a\nBa Az\nz0 y9\n",
+        "string_decrement_refuses_a_leading_zero_on_every_leg",
+    );
+}
+
 /// R9-CJ-1 PARSEINT-INT-MIN: the PHP helper checked for a clamped `(int)` by negating the cast
 /// value and comparing it to the input's digits, and `-PHP_INT_MIN` overflows to a float, so the
 /// most negative `int` (with or without leading zeros) parsed as null on the PHP leg only. One past

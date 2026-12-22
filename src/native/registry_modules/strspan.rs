@@ -78,6 +78,12 @@ pub(crate) fn increment(s: &str) -> Result<String, String> {
 /// error, as PHP's ValueError is — `"a"`, `"A"` and `"0"` have no predecessor.
 pub(crate) fn decrement(s: &str) -> Result<String, String> {
     let mut b = alnum_or_err(s, "decrement")?;
+    // PHP refuses a leading `0` on anything longer than one character ("out of decrement range").
+    if b.len() > 1 && b[0] == b'0' {
+        return Err(format!(
+            "String.decrement: {s:?} is out of range (a leading 0 before other characters)"
+        ));
+    }
     let mut i = b.len();
     let mut borrow = true;
     while borrow && i > 0 {

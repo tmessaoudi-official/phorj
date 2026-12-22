@@ -6,6 +6,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `String.decrement` refuses a leading zero, as PHP does
+
+- `String.decrement("01")` returned `"0"` natively and faulted in the transpiled PHP; it now faults on every leg.
+  Defect STRING-DECREMENT-LEADING-ZERO closed.
+
 ### Fixed — `Input.readLine` reads past a line that is not valid UTF-8
 
 - Piped input stopped at the first line holding invalid UTF-8, as though the input had ended; that line now reads
