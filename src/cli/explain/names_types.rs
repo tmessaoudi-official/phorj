@@ -80,6 +80,17 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `Deprecated:` line. A FUNCTION named `let`, `is` or `readonly` is not refused:\n\
              it is renamed in the PHP output (`let_`), like a function named after a PHP builtin.\n"
         }
+        "E-CASE-ONLY-NAME-CLASH" => {
+            "E-CASE-ONLY-NAME-CLASH — two declarations differ only in letter case.\n\n\
+             Phorj names are case-sensitive, but PHP's class, function and method names are not, so\n\
+             `class Foo` beside `class FOO`, `function fooBar` beside `function foobar`, two methods\n\
+             `get` and `gEt` of one class, or two variants `Circle` and `CIRCLE` of one enum would\n\
+             transpile to a file PHP refuses to load. The tables compared are the ones PHP keeps: the\n\
+             types of a package (classes, enums, interfaces and traits together), its functions, the\n\
+             methods of one type (static and instance together) and the variants of one enum. Fields,\n\
+             constants and variables are case-sensitive in PHP and are not compared. Rename one of\n\
+             the two.\n"
+        }
         "E-PKG-PATH" => {
             "E-PKG-PATH — a file's `package` does not match its location.\n\n\
              In a project, the directory under the source root IS the package (folder = path, Go's\n\

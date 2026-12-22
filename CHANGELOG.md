@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — names that differ only in letter case are refused
+
+Two types of a package, two functions, two methods of one type or two variants of one enum whose names differ only in letter case (`Foo` and `FOO`, `get` and `gEt`) are now refused at check time with `E-CASE-ONLY-NAME-CLASH`. PHP reads such names as one, so the transpiled file failed to load.
+
 ### Fixed — every map key type must be hashable, not only in a literal
 
 A `Map<float, int>` parameter, `new Map<decimal, int>()` or a `List.groupBy` whose selector returns a float, a decimal or an optional is now refused at check time with `E-MAP-KEY`, as a map literal already was. Before, the program faulted on the native legs and ran on with altered keys in the transpiled PHP.
