@@ -6,6 +6,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `lines` keeps a final bare carriage return, like `forEachLine`
+
+- A file ending in `\r` with no `\n` after it gave its last line without the `\r` through `lines` and with it
+  through `forEachLine`; both now keep it, on every leg. Defect LINES-BARE-CR closed.
+
 ### Fixed — overloads taking `Html` or `Attr` are selected; reordered overload sets transpile
 
 - An overload taking `Html` or `Attr` checked clean and was never chosen at run time; it is now selected on every

@@ -106,7 +106,7 @@ pub(super) fn read_lines_chunk_inner(args: &[Value]) -> Result<Value, String> {
 ///
 /// Three rules, matching what the prelude used to do — kept together so the PHP twin has ONE thing to
 /// mirror: split on `\n`; drop the trailing EMPTY element the final terminator produces (otherwise a
-/// file of N lines yields N+1); strip a preceding `\r` so CRLF reads identically to LF.
+/// file of N lines yields N+1); strip a `\r` that precedes a `\n` so CRLF reads identically to LF.
 pub(super) fn split_lines_inner(args: &[Value]) -> Result<Value, String> {
     let chunk = match args {
         [Value::Str(s)] => s.as_str(),
@@ -117,9 +117,24 @@ pub(super) fn split_lines_inner(args: &[Value]) -> Result<Value, String> {
     if parts.last() == Some(&"") {
         parts.pop();
     }
+    // Only a piece a `\n` ended loses its `\r`: a final piece with no terminator keeps it, as
+    // `forEachLine` does (a bare `\r` is data).
+    let ended = if chunk.ends_with('\n') {
+        parts.len()
+    } else {
+        parts.len().saturating_sub(1)
+    };
     let out: Vec<Value> = parts
         .into_iter()
-        .map(|l| Value::Str(l.strip_suffix('\r').unwrap_or(l).into()))
+        .enumerate()
+        .map(|(i, l)| {
+            let l = if i < ended {
+                l.strip_suffix('\r').unwrap_or(l)
+            } else {
+                l
+            };
+            Value::Str(l.into())
+        })
         .collect();
     Ok(Value::List(std::rc::Rc::new(out)))
 }

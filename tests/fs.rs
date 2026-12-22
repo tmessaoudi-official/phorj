@@ -305,6 +305,11 @@ function countOf(Iterator<string> it): int throws FileSystemError {{
     Output.printLine("noeol {{countOf(FileSystem.lines(p))}}");
     FileSystem.writeText(p, "r1\r\nr2\r\n");
     for (string line in FileSystem.lines(p)) {{ Output.printLine("crlf[{{line}}]"); }}
+    // LINES-BARE-CR: a `\r` is stripped only before a `\n`; a final bare `\r` is data, read
+    // alike by `lines` and `forEachLine`.
+    FileSystem.writeText(p, "a\r\nb\r");
+    for (string line in FileSystem.lines(p)) {{ Output.printLine("cr[{{line}}]"); }}
+    FileSystem.forEachLine(p, function(string line): void {{ Output.printLine("each[{{line}}]"); }});
     FileSystem.writeText(p, "");
     Output.printLine("empty {{countOf(FileSystem.lines(p))}}");
     // Spans the native's chunk boundary — the case a small fixture cannot reach.
@@ -314,7 +319,7 @@ function countOf(Iterator<string> it): int throws FileSystemError {{
 }}
 "#
     );
-    let expected = "[alpha]\n[beta]\n[]\n[gamma]\nnoeol 2\ncrlf[r1]\ncrlf[r2]\nempty 0\nbig 3000\n";
+    let expected = "[alpha]\n[beta]\n[]\n[gamma]\nnoeol 2\ncrlf[r1]\ncrlf[r2]\ncr[a]\ncr[b\r]\neach[a]\neach[b\r]\nempty 0\nbig 3000\n";
     both(&prog, expected);
 
     // The PHP leg runs the same shapes through the `fgets` twin (ladder case 1).

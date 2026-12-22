@@ -118,13 +118,14 @@ function __phorj_fs_for_each_line($p, $fn) {
     return [true, null];
 }
 // The chunk-splitter twin. Mirrors `native::fs_lines::split_lines_inner` rule for rule:
-// split on "\n", drop the trailing empty element the final terminator leaves, strip a preceding "\r".
+// split on "\n", drop the trailing empty element the final terminator leaves, strip a "\r" before a "\n".
 function __phorj_fs_split_lines($chunk) {
     $parts = explode("\n", $chunk);
     if (end($parts) === '') { array_pop($parts); }
+    $ended = substr($chunk, -1) === "\n" ? count($parts) : count($parts) - 1;
     $out = [];
-    foreach ($parts as $l) {
-        $out[] = (substr($l, -1) === "\r") ? substr($l, 0, -1) : $l;
+    foreach ($parts as $i => $l) {
+        $out[] = ($i < $ended && substr($l, -1) === "\r") ? substr($l, 0, -1) : $l;
     }
     return $out;
 }
