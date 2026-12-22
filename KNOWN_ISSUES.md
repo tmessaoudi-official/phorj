@@ -4508,17 +4508,10 @@ hook override the plain property, and the trait is unchanged. PENDING DEC-815 (r
 `mic_hook_over_trait_field_of_ancestor`, `trait_field_hooked_by_its_user_beside_plain_users`,
 `mic_decomposed_class_hooks_its_trait_field` and `mic_trait_field_hooked_on_one_chain_plain_on_another` cases, and
 `a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it`. Left out: a trait's promoted constructor parameter
-hooked inside one composition is refused at transpile (TRAIT-PROMOTED-HOOK, fixable without a ruling); the reverse
+hooked inside one composition is taken unpromoted and assigned in the trait's constructor (TRAIT-PROMOTED-HOOK, FIXED 2026-12-21); the reverse
 twin, a class's plain field against its trait's hook, is TRAIT-HOOK-OVER-CLASS-FIELD (open, PENDING DEC-816); a
 multi-parent class naming the trait plain while a parent's arm hooks the field is refused as the DEC-814 shape; a multi-parent class reaching the field
 hooked on one parent and plain through the trait on another is refused as the DEC-814 shape.
-
-## TRAIT-PROMOTED-HOOK — a hook over a trait's promoted constructor parameter is refused at transpile (found 2026-12-21)
-
-`trait U { constructor(public mutable string name) {} }` used by `class Dog { use U; string name { get => "g"; } }`
-runs on the native legs; `phg transpile` refuses it with a clear message, because the promotion declares the
-property inside the PHP trait, where the class's hook cannot meet it. P1 (proposed), fixable without a ruling: the PHP
-trait can take the parameter unpromoted and assign it. Queue row in `docs/plans/SLICE-STATE.md`.
 
 ## TRAIT-HOOK-OVER-CLASS-FIELD — a class's own field against a hook from its trait (found 2026-12-21)
 
@@ -4608,7 +4601,7 @@ PHP does natively, would be a language change and is not needed for the legs to 
 ## Fixed entries moved out (2026-12-10)
 
 These entries were FIXED with no open remainder and moved verbatim to `docs/KNOWN-ISSUES-FIXED.md`; a citation
-"KNOWN_ISSUES <id>" of one of them resolves there: SET-HOOK-DURING-CONSTRUCTION; PARENT-IN-LAMBDA; IFLET-GUARD-EXPONENTIAL; DISASSEMBLE-OVERLOAD-ORDER; NULL-SAFE-UNKNOWN-MEMBER; INIT-CHAIN; TRANSPILE-WITH-CALL; TRAIT-BARE-NAME; SERVE-IDLE-KEEPALIVE-STARVATION; SERVE-ACCEPT-POLL-LATENCY; LIST-CONTAINS-INSTANCES; LIFT-UNICODE-ESCAPE; TEST-RAW-CHECKER; PRELUDE-ALIAS-COLLISION; BENCHMARK-SKIPS-LADDER-GATE; VALIDATION-regex-trailing-newline; the `Process.args()` doc drift; `new Module.Class(...)` skipping defaults and named args; CTOR-PLAN-SHARED-SCOPE; PARENT-CTOR-INTO-MULTI-PARENT; PARENT-CTOR-RETURN-ESCAPES; PARENT-CTOR-SCOPE-LEAK; PARENT-CTOR-PARENT-CALL; MI-CROSS-PACKAGE-TRANSPILE; XPKG-STATIC-NAME.
+"KNOWN_ISSUES <id>" of one of them resolves there: SET-HOOK-DURING-CONSTRUCTION; PARENT-IN-LAMBDA; IFLET-GUARD-EXPONENTIAL; DISASSEMBLE-OVERLOAD-ORDER; NULL-SAFE-UNKNOWN-MEMBER; INIT-CHAIN; TRANSPILE-WITH-CALL; TRAIT-BARE-NAME; SERVE-IDLE-KEEPALIVE-STARVATION; SERVE-ACCEPT-POLL-LATENCY; LIST-CONTAINS-INSTANCES; LIFT-UNICODE-ESCAPE; TEST-RAW-CHECKER; PRELUDE-ALIAS-COLLISION; BENCHMARK-SKIPS-LADDER-GATE; VALIDATION-regex-trailing-newline; the `Process.args()` doc drift; `new Module.Class(...)` skipping defaults and named args; CTOR-PLAN-SHARED-SCOPE; PARENT-CTOR-INTO-MULTI-PARENT; PARENT-CTOR-RETURN-ESCAPES; PARENT-CTOR-SCOPE-LEAK; PARENT-CTOR-PARENT-CALL; MI-CROSS-PACKAGE-TRANSPILE; XPKG-STATIC-NAME; TRAIT-PROMOTED-HOOK (moved 2026-12-21).
 
 ## Performance losses against PHP (DEC-777)
 

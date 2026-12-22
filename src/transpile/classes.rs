@@ -92,7 +92,6 @@ impl Transpiler {
     /// trait mode (`as_trait = true`) — promoted ctor params become plain properties — reusing the
     /// shared `emit_class_members`. A trait is `package Main`-only this slice, so its name is bare.
     pub(super) fn emit_trait(&mut self, t: &crate::ast::TraitDecl) -> Result<(), String> {
-        self.check_trait_promoted_hooked(t)?;
         let mut promoted_names: HashSet<String> = HashSet::new();
         for m in &t.members {
             if let ClassMember::Constructor { params, .. } = m {
@@ -297,10 +296,15 @@ impl Transpiler {
                     // `#[\SensitiveParameter]` so PHP redacts it in stack traces (the `K-secrets-type`
                     // intent). Keyed by class name — every other class is byte-identical to before.
                     let is_secret = c.name == "Secret";
+                    let unpromoted = self.trait_unpromoted(c, params);
                     let ps: Vec<String> = params
                         .iter()
                         .map(|p| {
-                            let v = vis(&p.modifiers);
+                            let v = if unpromoted.contains(&p.name) {
+                                String::new()
+                            } else {
+                                vis(&p.modifiers)
+                            };
                             // A promoted param whose name collides with an \Exception property is
                             // emitted untyped (PHP rejects a typed redeclaration); a plain param keeps
                             // its type (it is not a property).
@@ -346,7 +350,11 @@ impl Transpiler {
                     // `parent::__construct`, before the body) through the virtual `__phorj_inits`
                     // (DEC-575, `init_chain.rs`) — the Rust backends' order.
                     let calls_inits = self.inits_needed(&c.name);
-                    if body.is_empty() && parent_args.is_none() && !calls_inits {
+                    if body.is_empty()
+                        && parent_args.is_none()
+                        && !calls_inits
+                        && unpromoted.is_empty()
+                    {
                         self.line(&format!(
                             "{cvis}function __construct({}) {{}}",
                             ps.join(", ")
@@ -358,6 +366,9 @@ impl Transpiler {
                         for p in params {
                             self.declare(&p.name);
                             self.declare_kind(&p.name, kind_of_type(&p.ty)); // UNTYPED-CHECKED-OPERAND
+                        }
+                        for n in &unpromoted {
+                            self.line(&format!("$this->{n} = ${n};"));
                         }
                         if let Some(args) = parent_args {
                             // Under a throwable Phorj parent, `parent::` is that class's own

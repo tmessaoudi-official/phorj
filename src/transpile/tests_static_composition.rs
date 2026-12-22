@@ -264,15 +264,16 @@ fn a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it() {
         err.contains("hooked through one parent and plain through another"),
         "{err}"
     );
-    // A promoted trait parameter cannot leave the trait: refused.
+    // A promoted trait parameter a user hooks is taken plain and assigned in the trait's
+    // constructor, so the property is declared only by the classes using the trait.
     let promoted = "package Main; trait U { constructor(public mutable string name) {} } \
         class Dog { use U; string name { get => \"h\"; } }";
     let tokens = lex(promoted).expect("lex");
     let prog = Parser::new(tokens).parse_program().expect("parse");
-    let err = emit(&prog, &crate::checker::Reified::default()).expect_err("refused");
+    let php = emit(&prog, &crate::checker::Reified::default()).expect("transpiles");
     assert!(
-        err.contains("trait `U` promotes constructor parameter `name`"),
-        "{err}"
+        php.contains("function __construct(string $name) {\n        $this->name = $name;\n    }"),
+        "{php}"
     );
     // A multi-parent class whose other parent reaches the field plain through the trait: refused.
     let mixed =

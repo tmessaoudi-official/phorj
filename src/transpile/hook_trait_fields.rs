@@ -117,26 +117,19 @@ impl Transpiler {
         Ok(())
     }
 
-    /// Refuses a trait whose promoted constructor parameter some class reaching it hooks: the
-    /// promotion declares the property inside the trait, where the hook cannot meet it.
-    pub(super) fn check_trait_promoted_hooked(
-        &self,
-        t: &crate::ast::TraitDecl,
-    ) -> Result<(), String> {
-        for m in &t.members {
-            if let ClassMember::Constructor { params, .. } = m {
-                for p in params.iter().filter(|p| is_promoted(&p.modifiers)) {
-                    if self.hooked_over(&t.name, &p.name) {
-                        return Err(format!(
-                            "trait `{}` promotes constructor parameter `{}`, which a class using the trait hooks; \
-                             this combination does not transpile to PHP yet",
-                            t.name, p.name
-                        ));
-                    }
-                }
-            }
+    /// A user trait's promoted constructor parameters that a class meeting the trait hooks
+    /// (TRAIT-PROMOTED-HOOK). PHP's promotion would declare the property inside the trait, where
+    /// the hook cannot meet it; the trait's `__construct` takes them as plain parameters and
+    /// assigns them first instead (the assignment runs the class's hook, as on the native legs).
+    pub(super) fn trait_unpromoted(&self, c: &ClassDecl, params: &[CtorParam]) -> Vec<String> {
+        if !self.composition.trait_names.contains(&c.name) {
+            return Vec::new();
         }
-        Ok(())
+        params
+            .iter()
+            .filter(|p| is_promoted(&p.modifiers) && self.hooked_over(&c.name, &p.name))
+            .map(|p| p.name.clone())
+            .collect()
     }
 }
 

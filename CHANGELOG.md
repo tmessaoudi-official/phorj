@@ -6,12 +6,19 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a hook over a trait's promoted constructor parameter transpiles
+
+- `trait U { constructor(public mutable string name) {} }` used by a class that hooks `name` now transpiles: the PHP
+  trait's constructor takes `name` as a plain parameter and assigns it, so the property is declared only by the classes
+  using the trait and the assignment runs the class's hook, as on the native legs. `phg transpile` refused it before.
+  Defect TRAIT-PROMOTED-HOOK closed.
+
 ### Fixed — a hook over an ancestor's field transpiles under multiple inheritance
 
 - A class that hooks a field it gets from a trait now transpiles, with multiple inheritance or without: PHP stopped at
   composition (`Dog and U define the same hooked property`). The field leaves the PHP trait, and every class that uses
-  the trait declares it. A trait's promoted constructor parameter hooked the same way is refused at transpile (a
-  pending question). Defect MI-HOOK-OVER-TRAIT-FIELD closed; TRAIT-PROMOTED-HOOK and TRAIT-HOOK-OVER-CLASS-FIELD (a
+  the trait declares it. A trait's promoted constructor parameter hooked the same way was refused at transpile
+  (fixed since: TRAIT-PROMOTED-HOOK). Defect MI-HOOK-OVER-TRAIT-FIELD closed; TRAIT-PROMOTED-HOOK and TRAIT-HOOK-OVER-CLASS-FIELD (a
   class's plain field against its trait's hook) filed.
 - A class that hooks a field it inherits (`Dog extends Animal` hooking Animal's `name`) now transpiles when it is a
   parent of a multi-parent class: PHP stopped at composition (`Dog and TDog define the same hooked property`). The

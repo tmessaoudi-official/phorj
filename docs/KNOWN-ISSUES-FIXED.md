@@ -665,3 +665,16 @@ accepts more element kinds is a language decision: PENDING DEC-606.
 
 FIXED 2026-12-10 (DEC-606 RULED (a)): the checker rejects a `Set<T>` whose element type is not `int`, `bool` or `string`, whether written (`Set<decimal>`, a parameter of type `Set<Pt>`) or inferred from a call (`Set.of([1.5d])`, a generic function returning `Set<T>` at `float`), with `E-SET-ELEMENT` (`src/checker/set_element.rs`). The program above is now a type error on every leg. Regressions: `src/checker/tests/set_element.rs`. The open remainder, a set built from a type parameter inside a
 generic body, is SET-ELEMENT-GENERIC in `KNOWN_ISSUES.md` (PENDING DEC-691).
+
+## Moved 2026-12-21
+
+### FIXED — TRAIT-PROMOTED-HOOK — a hook over a trait's promoted constructor parameter was refused at transpile (found and fixed 2026-12-21)
+
+`trait U { constructor(public mutable string name) {} }` used by `class Dog { use U; string name { get => "g"; … } }`
+ran on the native legs and was refused by `phg transpile`: the promotion declared the property inside the PHP trait,
+where the class's hook could not meet it. FIXED: the PHP trait's `__construct` takes such a parameter plain and assigns
+it after the other promoted parameters, so only the classes using the trait declare the property and the assignment
+runs the class's hook, in the native legs' order (PHP 8.6 and 8.5). Regressions: the `promoted_trait_param_*` cases of
+`a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg` and
+`a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it`. The reverse shape is TRAIT-HOOK-OVER-CLASS-FIELD
+(open, PENDING DEC-816).
