@@ -223,7 +223,7 @@ P1 (38 open; the performance losses count here since DEC-832; closed rows are in
 | PROCESS-EMPTY-COMMAND-PHP | `src/transpile/process_php.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed): the legs differ | `Process.runWith("", …)` throws a `ProcessError` natively; on PHP an uncaught `ValueError` ends the program |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed) | security: denial of service class; detail withheld until the fix (DEC-645) |
 
-P2 and P3 (188 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P2 and P3 (189 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -410,6 +410,7 @@ P2 and P3 (188 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | PM-PROGRAM-LOOKUP | `src/pm/` (found 2026-12-22 by panel round 13, older) | P3 (proposed) | security: program lookup; detail withheld until the fix (DEC-645) |
 | CREATE-DIR-DRIVE-UNTESTED | `src/transpile/fs_php.rs` `src/transpile/fs_mode_php.rs` (found 2026-12-22 by panel round 13) | P3 (proposed) | nothing runs the PHP leg of `createDir` on a Windows drive that is not there: CI's Windows job has no PHP |
 | NO-BODY-STATUS-SENDS-BODY | `src/cli/http_prelude.rs` (found 2026-12-22 by panel round 14; older) | P2 (proposed) | security: response splitting class, sibling of SERVE-HEAD-SENDS-BODY; detail withheld until the fix (DEC-645) |
+| DIAGNOSTIC-RAW-CONTROL-BYTES | `src/diagnostic.rs` (found 2026-12-22 in the microbench log; older) | P3 (proposed) | the quoted source line is printed with its control characters as they are: a NUL in a string made the microbench log a binary file to `grep`, which then hid its verdicts (`scripts/microbench-leg.sh` reads it as text now) |
 | INVISIBLE-WARNINGS-QUADRATIC | `src/diagnostic.rs` `src/tokenizer/invisible.rs` (found 2026-12-22 by panel round 14) | P2 (proposed) | each warning walks the source from its start to find its line: a file with an invisible character on each of 20,000 lines takes 1.9 s to check, one of 200,000 lines over 40 s |
 | DEEP-INHERITANCE-CHECK-SLOW | `src/checker/collect/` (found 2026-12-22 by panel round 14) | P3 (proposed) | `phg check` of a chain of 200 classes takes 3.6 s where it took 1.0 s before the member rules of 2026-12-22 |
 | LSP-DIRECTION-CONTROL-TWICE | `src/lsp/` (found 2026-12-22 by panel round 14) | P3 (proposed) | the language server reports one raw direction control twice, as `E-DIRECTION-CONTROL` and as `W-INVISIBLE-CHARACTER`; `phg check` prints the error alone |

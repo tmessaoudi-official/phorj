@@ -147,6 +147,10 @@ reset_owed; CLAUDE_CODE_REMOTE=true FAKE_RC=1 FAKE_OUT=$'  FAIL a: WIN->LOSS fli
 check "cloud: a FAIL that is not a flip or a deepening propagates" '[[ $rc == 1 ]] && ! grep -q "^- OPEN " "$O"'
 reset_owed; CLAUDE_CODE_REMOTE=true FAKE_RC=1 FAKE_OUT=$'  FAIL a: WIN->LOSS flip — baseline 2 (WIN) now 0.3\n  FAIL b: an OWED loss DEEPENED — was 0.9, now 0.5' fake; rc=$?
 check "cloud: flips and deepenings only: printed OWED naming both, exit 0" '[[ $rc == 0 ]] && ! grep -q "^- OPEN " "$O" && grep -qE "^microbench-leg: OWED \\(cloud, not recorded.*a b" "$TMP/legout"'
+# A compiler warning quotes its source line, so the log may hold any byte; a NUL made grep call it a binary file.
+printf '#!/usr/bin/env bash\nprintf "warning: \\\\000\\\\n  FAIL b: an OWED loss DEEPENED — was 0.9, now 0.5\\\\n"\nexit 1\n' >"$TMP/nulgate"
+reset_owed; CLAUDE_CODE_REMOTE=true MICROBENCH_GATE_SCRIPT="$TMP/nulgate" leg; rc=$?
+check "cloud: a NUL byte in the log hides no verdict" '[[ $rc == 0 ]] && grep -aqE "^microbench-leg: OWED \\(cloud, not recorded.*b" "$TMP/legout"'
 reset_owed; CLAUDE_CODE_REMOTE=true FAKE_OUT='microbench-gate: PASS (ratchet: no flips, all output-identical)' fake
 check "cloud: the leg lifts the load guard and asks for identity through a source mismatch" 'grep -q "maxload=1000 idonly=1" "$TMP/legout"'
 FAKE_OUT='microbench-gate: PASS (ratchet: no flips, all output-identical)' fake
