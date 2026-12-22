@@ -210,29 +210,48 @@ pub(super) fn list_dir_inner(args: &[Value]) -> Result<Value, String> {
 }
 
 /// `walk` — every FILE under a root, recursive, as `/`-joined paths RELATIVE to the root, sorted.
+/// Walks `dir` in name order. Links are followed, but each real directory is entered once: a
+/// directory whose canonical path was already seen (a loop back to an ancestor, or a second link to
+/// a directory walked before) is skipped and not listed.
+fn walk_into(
+    root: &str,
+    dir: &std::path::Path,
+    rel: &str,
+    seen: &mut std::collections::HashSet<std::path::PathBuf>,
+    out: &mut Vec<String>,
+) -> Result<(), String> {
+    let mut names: Vec<std::ffi::OsString> = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| classify("walk", root, &e))? {
+        names.push(entry.map_err(|e| classify("walk", root, &e))?.file_name());
+    }
+    names.sort();
+    for name in names {
+        let shown = name.to_string_lossy();
+        let child_rel = if rel.is_empty() {
+            shown.into_owned()
+        } else {
+            format!("{rel}/{shown}")
+        };
+        let path = dir.join(&name);
+        if path.is_dir() {
+            let real = std::fs::canonicalize(&path).map_err(|e| classify("walk", root, &e))?;
+            if seen.insert(real) {
+                walk_into(root, &path, &child_rel, seen, out)?;
+            }
+        } else {
+            out.push(child_rel);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn walk_inner(args: &[Value]) -> Result<Value, String> {
     let root = one_path(args, "walk")?;
     let mut out: Vec<String> = Vec::new();
-    let mut stack: Vec<(std::path::PathBuf, String)> =
-        vec![(std::path::PathBuf::from(root), String::new())];
-    while let Some((dir, rel)) = stack.pop() {
-        let rd = std::fs::read_dir(&dir).map_err(|e| classify("walk", root, &e))?;
-        for entry in rd {
-            let entry = entry.map_err(|e| classify("walk", root, &e))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let child_rel = if rel.is_empty() {
-                name.clone()
-            } else {
-                format!("{rel}/{name}")
-            };
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push((path, child_rel));
-            } else {
-                out.push(child_rel);
-            }
-        }
-    }
+    let mut seen = std::collections::HashSet::new();
+    let start = std::path::PathBuf::from(root);
+    seen.insert(std::fs::canonicalize(&start).map_err(|e| classify("walk", root, &e))?);
+    walk_into(root, &start, "", &mut seen, &mut out)?;
     out.sort();
     Ok(Value::List(Rc::new(
         out.into_iter().map(|n| Value::Str(n.into())).collect(),

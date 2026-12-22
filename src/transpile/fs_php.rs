@@ -235,11 +235,16 @@ function __phorj_fs_list_dir($p) {
     sort($names, SORT_STRING);
     return [true, $names];
 }
-function __phorj_fs_walk_into($dir, $rel, &$out) {
-    foreach (array_diff(scandir($dir), ['.', '..']) as $n) {
+function __phorj_fs_walk_into($dir, $rel, &$out, &$seen) {
+    $names = array_values(array_diff(scandir($dir), ['.', '..']));
+    sort($names, SORT_STRING);
+    foreach ($names as $n) {
         $child = $rel === '' ? $n : $rel . '/' . $n;
         $path = $dir . '/' . $n;
-        if (is_dir($path)) { __phorj_fs_walk_into($path, $child, $out); }
+        if (is_dir($path)) {
+            $real = realpath($path);
+            if (!isset($seen[$real])) { $seen[$real] = true; __phorj_fs_walk_into($path, $child, $out, $seen); }
+        }
         else { $out[] = $child; }
     }
 }
@@ -248,7 +253,8 @@ function __phorj_fs_walk($p) {
     if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'walk', $p); }
     if (!is_dir($p)) { return __phorj_fs_err('NotADirectory', 'walk', $p); }
     $out = [];
-    __phorj_fs_walk_into($p, '', $out);
+    $seen = [realpath($p) => true];
+    __phorj_fs_walk_into($p, '', $out, $seen);
     sort($out, SORT_STRING);
     return [true, $out];
 }

@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — directory links no longer make a walk or a package fetch loop
+
+- `FileSystem.walk` still follows symbolic links, but enters each real directory once: a directory that links back to
+  an ancestor, or a second link to a directory already walked, is skipped and not listed. It looped before, on every
+  leg. Defect FS-WALK-NATIVE-WALK closed.
+- `phg add` and `phg install` copy a symbolic link inside a package as a link and hash it by its target, never
+  following it; a package holding a link to an ancestor made them loop. The hash of a package without links is
+  unchanged. Defect PM-COPY-TREE-WALK closed.
+
 ### Fixed — a qualified injected type inside a lambda
 
 `function(Time.Duration d): Time.Duration { … }` was refused as an unknown type, while the same annotation in a statement was accepted. The same held in a field initializer, a property-hook getter, `new List<Time.Duration>()`, an explicit call type argument (`id<Time.Duration>(x)`), a return-overload selector (`<Time.Duration>mk()`) and a tuple-destructure binder (`(Time.Duration a, int b) = …`). All now check and run the same on every leg.

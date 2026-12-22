@@ -61,16 +61,25 @@ pub fn fetch_git(url: &str, git_ref: &str, dest: &Path) -> Result<Fetched, Strin
 }
 
 /// SHA-256 over the tree's sorted `(relative-path, length, bytes)` stream — order-independent and
-/// content-addressing (the `phorj.lock` integrity pin; reuses `bundle::sha256`).
+/// content-addressing (the `phorj.lock` integrity pin; reuses `bundle::sha256`). A link is never
+/// followed (DEC-784): it enters the stream as its target text behind a length no file can have
+/// (`u64::MAX`), so a tree without links hashes exactly as before.
 pub fn tree_hash(dir: &Path) -> Result<String, String> {
     let mut files = Vec::new();
     collect_files(dir, dir, &mut files)?;
     files.sort();
     let mut buf: Vec<u8> = Vec::new();
-    for rel in &files {
+    for (rel, is_link) in &files {
         buf.extend_from_slice(rel.as_bytes());
         buf.push(0);
-        let bytes = std::fs::read(dir.join(rel)).map_err(|e| format!("hash read {rel}: {e}"))?;
+        let bytes = if *is_link {
+            buf.extend_from_slice(&u64::MAX.to_le_bytes());
+            let target =
+                std::fs::read_link(dir.join(rel)).map_err(|e| format!("hash link {rel}: {e}"))?;
+            target.to_string_lossy().into_owned().into_bytes()
+        } else {
+            std::fs::read(dir.join(rel)).map_err(|e| format!("hash read {rel}: {e}"))?
+        };
         buf.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
         buf.extend_from_slice(&bytes);
     }
@@ -88,7 +97,12 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
         }
         let from = entry.path();
         let to = dst.join(&name);
-        if from.is_dir() {
+        let kind = entry
+            .file_type()
+            .map_err(|e| format!("file type {}: {e}", from.display()))?;
+        if kind.is_symlink() {
+            copy_link(&from, &to)?;
+        } else if kind.is_dir() {
             copy_tree(&from, &to)?;
         } else {
             std::fs::copy(&from, &to).map_err(|e| format!("copy {}: {e}", from.display()))?;
@@ -97,14 +111,33 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
+/// Recreate the link `from` at `to` with the same target text, never following it (DEC-784).
+fn copy_link(from: &Path, to: &Path) -> Result<(), String> {
+    let target =
+        std::fs::read_link(from).map_err(|e| format!("read link {}: {e}", from.display()))?;
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&target, to);
+    #[cfg(windows)]
+    let made = if from.is_dir() {
+        std::os::windows::fs::symlink_dir(&target, to)
+    } else {
+        std::os::windows::fs::symlink_file(&target, to)
+    };
+    made.map_err(|e| format!("link {}: {e}", to.display()))
+}
+
+/// Every non-VCS entry under `dir` as `(relative path, is a link)`; a link is listed, not entered.
+fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, bool)>) -> Result<(), String> {
     for entry in std::fs::read_dir(dir).map_err(|e| format!("read_dir {}: {e}", dir.display()))? {
         let entry = entry.map_err(|e| format!("dir entry: {e}"))?;
         let path = entry.path();
         if entry.file_name() == ".git" {
             continue;
         }
-        if path.is_dir() {
+        let kind = entry
+            .file_type()
+            .map_err(|e| format!("file type {}: {e}", path.display()))?;
+        if kind.is_dir() {
             collect_files(root, &path, out)?;
         } else {
             let rel = path
@@ -112,7 +145,7 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), S
                 .map_err(|e| format!("strip prefix: {e}"))?
                 .to_string_lossy()
                 .replace('\\', "/"); // stable across platforms
-            out.push(rel);
+            out.push((rel, kind.is_symlink()));
         }
     }
     Ok(())
@@ -213,6 +246,10 @@ fn capture_git(git: &str, args: &[&str]) -> Result<String, String> {
     }
     String::from_utf8(out.stdout).map_err(|e| format!("git output not utf-8: {e}"))
 }
+
+#[cfg(all(test, unix))]
+#[path = "fetch_link_tests.rs"]
+mod link_tests;
 
 #[cfg(test)]
 mod tests {
