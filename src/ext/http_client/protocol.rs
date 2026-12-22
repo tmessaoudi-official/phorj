@@ -241,7 +241,8 @@ pub(crate) fn decode_chunked(mut buf: &[u8]) -> Result<Vec<u8>, String> {
         if size == 0 {
             return Ok(out); // trailers (if any) dropped
         }
-        if buf.len() < size + 2 {
+        // `size + 2` could overflow for a size near `usize::MAX`; compare without adding.
+        if size > buf.len() || buf.len() - size < 2 {
             return Err(bad());
         }
         out.extend_from_slice(&buf[..size]);

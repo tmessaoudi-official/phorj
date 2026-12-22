@@ -67,6 +67,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `phg build --php` no longer overwrites a PHP file it did not generate: a file at a sibling or runtime path without
   its `@generated` marker is left alone and the build stops with an error. Defect
   BUILD-PHP-OVERWRITES-HAND-WRITTEN-SIBLING closed.
+- Security (non-default `http-client`): a chunked response with a chunk size near the integer maximum no longer
+  crashes the client; it is reported as a malformed chunked body. Defect HTTP-CLIENT-CHUNK-OVERFLOW closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.

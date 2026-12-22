@@ -65,6 +65,15 @@ fn decode_chunked_reassembles_and_rejects_junk() {
     assert!(decode_chunked(b"5\r\nab\r\n").is_err());
 }
 
+#[test]
+fn decode_chunked_refuses_a_size_larger_than_the_body() {
+    // A size the body cannot hold is malformed, whatever its magnitude: an error, never a panic.
+    for size in ["ffffffffffffffff", "fffffffffffffffe", "fffffffffffffffd"] {
+        let raw = format!("{size}\r\nab\r\n0\r\n\r\n");
+        assert!(decode_chunked(raw.as_bytes()).is_err(), "{size}");
+    }
+}
+
 // ── Fixture-server round-trips ───────────────────────────────────────────────────────────────────────
 
 /// Spawn a one-shot (or N-shot) fixture server returning canned raw responses; returns its port.
