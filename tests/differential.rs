@@ -15907,3 +15907,28 @@ fn decimal_results_at_the_i128_bounds_agree_on_php() {
         "decimal_i128_min_quotient_remainder",
     );
 }
+
+/// REFLECT-CLASSNAME-MAIN-NAMESPACE + F-029 item 2: in a multi-package project the transpiled PHP puts
+/// `Main` in `namespace Main`, and `get_class` returns `Main\Local`; the oracle names a `Main` class
+/// bare. `className`, `typeName` and `Debug.dump` of a `Main` class and enum must agree on every leg,
+/// and a library class keeps its qualified name everywhere.
+#[test]
+fn a_main_class_is_named_bare_in_a_multi_package_project() {
+    let entry = write_plain_project(
+        "reflect_main_ns",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Output;\nimport Core.Reflection;\nimport Core.DebugModule;\nimport Core.DebugModule.Debug;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Acme.Geo.Rect;\nclass Local { constructor(public int n) {} }\nenum Tint { Red, Blue }\n#[Entry(kind: EntryKind.Cli)]\nfunction main(): void {\n    Local l = new Local(1);\n    Output.printLine(Reflection.className(l) ?? \"null\");\n    Output.printLine(Reflection.typeName(l));\n    Output.printLine(Reflection.className(new Rect(2)) ?? \"null\");\n    Output.printLine(Reflection.className(new Blue()) ?? \"null\");\n    discard Debug.dump(l);\n    discard Debug.dump(new Red());\n}\n",
+            ),
+            ("Acme/Geo/Rect.phg", "package Acme.Geo;\nclass Rect { constructor(public int w) {} }\n"),
+        ],
+    );
+    let unit = loader::load(&entry).expect("load");
+    let tree = cli::treewalk_program(&unit).expect("tree-walker");
+    project_agrees_php(&entry, &tree, "reflect_main_ns");
+    assert!(
+        tree.starts_with("Local\nLocal\n"),
+        "the oracle names a Main class bare:\n{tree}"
+    );
+}

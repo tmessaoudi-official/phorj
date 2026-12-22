@@ -2014,8 +2014,12 @@ is a plaintext/secret leak. Each deserves its own fresh-context slice.
    Fix direction: render the trailing segment of `get_class` (strip the namespace) uniformly in the
    twin, and/or key the debug tables by FQN. Repro: `Debug.dump` a `Main`-package class or enum in any
    multi-package program.
-   The same root reaches `Reflection.className` and `typeName` (REFLECT-CLASSNAME-MAIN-NAMESPACE, 2026-12-10):
-   a `Main` class prints `Local` on the Rust legs and `Main\Local` on PHP in a multi-package project.
+   The same root reached `Reflection.className` and `typeName` (REFLECT-CLASSNAME-MAIN-NAMESPACE, 2026-12-10):
+   a `Main` class printed `Local` on the Rust legs and `Main\Local` on PHP in a multi-package project.
+   **FIXED 2026-12-21 for classes:** the PHP twins of `className` (and so `typeName`) and of `Debug.dump`'s
+   class rendering drop a leading `Main\` when no further namespace follows, so a `Main` class is named bare
+   on every leg; a library class keeps its qualified name everywhere. A `Main` enum already agreed (its
+   variant table is keyed by the qualified name). Test `a_main_class_is_named_bare_in_a_multi_package_project`.
 
    Sub-note (same family, from the DEC-263 fix): the DEC-263 twin now matches the trailing `\Secret`
    segment, so a *user* class literally named `Secret` in a non-`Main` package (`Acme\Secret`) would be

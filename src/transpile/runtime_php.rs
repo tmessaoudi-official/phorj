@@ -692,6 +692,8 @@ impl Transpiler {
             self.line("return count($parts) === 0 ? ($en . '.' . $var) : ($en . '.' . $var . '(' . implode(', ', $parts) . ')');");
             self.indent -= 1;
             self.line("}");
+            // A `Main` class is named bare on the Rust legs; namespaced emission puts it in `namespace Main`.
+            self.line("if (str_starts_with($cls, 'Main\\\\') && strpos($cls, '\\\\', 5) === false) { $cls = substr($cls, 5); }");
             self.line("$vars = get_object_vars($v); ksort($vars);");
             self.line("$parts = [];");
             self.line("foreach ($vars as $k => $p) { $parts[] = $k . ': ' . __phorj_debug_render($p, $indent + 1, $seen); }");

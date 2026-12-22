@@ -412,7 +412,9 @@ impl Transpiler {
         self.indent -= 1;
         self.line("];");
         self.line("$p = strrpos($c, '\\\\');");
-        self.line("return $variants[$p !== false ? substr($c, $p + 1) : $c] ?? $c;");
+        self.line("if (isset($variants[$p !== false ? substr($c, $p + 1) : $c])) { return $variants[$p !== false ? substr($c, $p + 1) : $c]; }");
+        // A `Main` class is named bare on the Rust legs; namespaced emission puts it in `namespace Main`.
+        self.line("return str_starts_with($c, 'Main\\\\') && strpos($c, '\\\\', 5) === false ? substr($c, 5) : $c;");
         self.indent -= 1;
         self.line("}");
     }
