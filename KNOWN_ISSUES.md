@@ -4520,6 +4520,14 @@ the native legs run the trait's hook (`set:d h`); PHP 8.6 and 8.5 stop at compos
 hooked property`). Which side wins is a language decision: PENDING DEC-816 ((a) the trait's hook, (b) the class's
 field, (c) reject at check). P1 (proposed); awaits the ruling, does not block.
 
+## PRIVATE-FIELD-REDECLARED — a subclass's private field shares its parent's slot natively (found 2026-12-21)
+
+`open class Q { private int x = 1; public function qx(): int { return this.x; } } class R extends Q { private int x = 2; public function rx(): int { return this.x; } }`, then `R r = new R(); Output.printLine("{r.qx()} {r.rx()}");` prints `2 2` on the native legs
+and `1 2` on PHP (8.6 and 8.5): natively the two declarations are one slot, so the parent's method reads the
+child's value; in PHP each class's private property is its own. Whether a redeclared private field is a second
+field is a language question: PENDING DEC-818. Open, P1 proposed, does not block. `Debug.dump` prints `R { x: 2 }` on
+every leg, because PHP lists the child's slot last.
+
 ## DUMP-HOOK-OVER-PARENT-FIELD — `Debug.dump` of a subclass hook over a parent field (found 2026-12-21)
 
 `open class Animal { constructor(public mutable string name) {} } class Dog extends Animal { string name { get => "hooked"; set(string v) { } } }`, then `Debug.dump(new Dog("d"))`: the native legs print the parent's
