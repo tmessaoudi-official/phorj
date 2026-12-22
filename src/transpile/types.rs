@@ -65,6 +65,9 @@ impl Transpiler {
                 // The bottom type → PHP 8.1 native `never` (M-RT totality cluster). Valid only in
                 // return position, which is where a `-> never` function uses it.
                 "never" => "never".into(),
+                // A Phorj `Error` is a PHP `\Exception` (every throwable class extends it), the type a
+                // `catch (Error e)` names too; a bare PHP `Error` would refuse every user throwable.
+                "Error" => "\\Exception".into(),
                 // The two-type nothing model (S0a). `void` → PHP `: void` (forbids capture, matching
                 // Phorj's uncapturable `void`). `empty` → `mixed` (capturable: a `-> empty` function
                 // returns PHP `null`, which `: mixed` accepts — `: void` would make the result

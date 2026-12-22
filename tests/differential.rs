@@ -15719,3 +15719,30 @@ class MixError extends BaseError, B { constructor(public string message) {} }
         "mi_throwable_parent",
     );
 }
+
+/// ERROR-TYPE-POSITION-PHP: `Error` written as a parameter, return or field type names the same
+/// PHP type a `catch (Error e)` does, so a user throwable passes it.
+#[test]
+fn error_in_a_type_position_accepts_user_throwables_on_php() {
+    agree_out_php(
+        r#"import Core.Output;
+class XError implements Error { constructor(public string message) {} }
+open class BaseError implements Error { constructor(public string message, public int code) {} }
+open class A { public function a(): int { return 1; } }
+open class B { public function b(): int { return 2; } }
+class MixError extends BaseError, B { constructor(public string message, public int code) {} }
+class CError extends A, B implements Error { constructor(public string message) {} }
+function kind(Error e): string {
+  return match (e) { BaseError x => "base {x.code}", default => "other" };
+}
+function wrap(Error e): Error { return e; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  Error m = new MixError("m", 7);
+  Output.printLine("{m is BaseError} {kind(m)} {kind(wrap(new XError("x")))} {kind(new CError("c"))}");
+  try { throw new CError("c"); } catch (CError e) { Output.printLine("{e.message} {e.a()}"); }
+  try { throw new MixError("q", 3); } catch (BaseError e) { Output.printLine("{e.message} {e.code}"); }
+}"#,
+        "true base 7 other other\nc 1\nq 3\n",
+        "error_type_position",
+    );
+}
