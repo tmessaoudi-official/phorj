@@ -63,6 +63,13 @@ pub fn enforce_injected_discipline(prog: &Program) -> Vec<Diagnostic> {
                     }
                 }
                 ctx.with_tparams(&c.type_params, || {
+                    ctx.walk_bounds(&c.type_param_bounds, c.span, &mut errs);
+                    for n in c.extends.iter().chain(&c.implements) {
+                        ctx.check_name(n, c.span, &mut errs);
+                    }
+                    for t in c.implements_args.iter().flatten() {
+                        ctx.walk_type(t, &mut errs);
+                    }
                     for m in &c.members {
                         ctx.walk_member(m, &mut errs);
                     }
@@ -79,6 +86,7 @@ pub fn enforce_injected_discipline(prog: &Program) -> Vec<Diagnostic> {
                 }
             }
             Item::Enum(e) => ctx.with_tparams(&e.type_params, || {
+                ctx.walk_bounds(&e.type_param_bounds, e.span, &mut errs);
                 for v in &e.variants {
                     for p in &v.fields {
                         ctx.walk_type(&p.ty, &mut errs);
@@ -116,11 +124,16 @@ impl Ctx {
     /// Flag a bare injected member type name (span points at the use site) unless it is member-imported
     /// or shadowed by a user declaration. Dotted (qualified) names are always fine.
     fn check_name(&self, name: &str, span: Span, errs: &mut Vec<Diagnostic>) {
-        if name.contains('.')
-            || self.user_types.contains(name)
-            || self.imported.contains(name)
-            || self.tparams.borrow().iter().any(|t| t == name)
-        {
+        if self.tparams.borrow().iter().any(|t| t == name) {
+            return;
+        }
+        self.check_class_name(name, span, errs);
+    }
+
+    /// As [`Self::check_name`], for a position that names a CLASS (`new Duration(…)`): a type
+    /// parameter in scope does not make it legal, because construction never names a parameter.
+    pub(super) fn check_class_name(&self, name: &str, span: Span, errs: &mut Vec<Diagnostic>) {
+        if name.contains('.') || self.user_types.contains(name) || self.imported.contains(name) {
             return;
         }
         if let Some(module) = module_of(name) {
@@ -189,7 +202,15 @@ impl Ctx {
         self.with_tparams(&f.type_params, || self.walk_fn_in_scope(f, errs));
     }
 
+    /// A generic bound names an interface (`<T: Labelled>`); the pairs carry no span of their own.
+    fn walk_bounds(&self, bounds: &[(String, String)], span: Span, errs: &mut Vec<Diagnostic>) {
+        for (_, b) in bounds {
+            self.check_name(b, span, errs);
+        }
+    }
+
     fn walk_fn_in_scope(&self, f: &crate::ast::FunctionDecl, errs: &mut Vec<Diagnostic>) {
+        self.walk_bounds(&f.type_param_bounds, f.span, errs);
         // `#[Route]` (and any future attribute naming an injected type) is subject to the same rule.
         for attr in &f.attrs {
             // A compiler-SYNTHESIZED attribute (zero span — synth_empty_main, the test runner's
@@ -216,7 +237,12 @@ impl Ctx {
 
     fn walk_member(&self, m: &ClassMember, errs: &mut Vec<Diagnostic>) {
         match m {
-            ClassMember::Field { ty, .. } => self.walk_type(ty, errs),
+            ClassMember::Field { ty, init, .. } => {
+                self.walk_type(ty, errs);
+                if let Some(i) = init {
+                    self.walk_expr(i, errs);
+                }
+            }
             ClassMember::Constructor {
                 params,
                 throws,

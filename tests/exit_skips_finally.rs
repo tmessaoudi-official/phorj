@@ -135,7 +135,7 @@ fn an_exit_inside_a_finally_ends_the_program_there() {
 fn an_exit_in_a_using_block_does_not_close_the_handle() {
     every_leg(
         "using",
-        "import Core.ClosableModule;\nclass Handle implements Closable {\n    function close(): void { Output.printLine(\"close\"); }\n}\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n    using (Handle h = new Handle()) {\n        Output.printLine(\"body\");\n        Runtime.exit(4);\n    }\n}\n",
+        "import Core.ClosableModule;\nimport Core.ClosableModule.Closable;\nclass Handle implements Closable {\n    function close(): void { Output.printLine(\"close\"); }\n}\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n    using (Handle h = new Handle()) {\n        Output.printLine(\"body\");\n        Runtime.exit(4);\n    }\n}\n",
         "body\n",
         4,
     );

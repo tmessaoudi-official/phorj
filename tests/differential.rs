@@ -14443,6 +14443,7 @@ function f(int n): Result<int, string> {
             r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
 import Core.Result; import Core.ClosableModule;
+import Core.ClosableModule.Closable;
 class Handle implements Closable {
     constructor(public string tag) {}
     function close(): void { Output.printLine("close {this.tag}"); }
@@ -14753,6 +14754,7 @@ class D extends A, B {}
             r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;
 import Core.ClosableModule;
+import Core.ClosableModule.Closable;
 class Handle implements Closable {
     constructor(public string tag) {}
     function close(): void { Output.printLine("close {this.tag}"); }

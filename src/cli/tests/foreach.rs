@@ -37,6 +37,7 @@ fn foreach_over_throwing_iterator_requires_declare_or_catch() {
     // fault is caught by an enclosing try OR declared by the enclosing function.
     let base = r#"import Core.Output;
 import Core.IteratorModule;
+import Core.IteratorModule.Iterator;
 class FeedError implements Error { constructor(public string message) {} }
 class Feed implements Iterator<int> {
     constructor(private mutable int n) {}

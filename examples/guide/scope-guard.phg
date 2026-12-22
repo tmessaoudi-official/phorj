@@ -2,6 +2,7 @@ package Main;
 
 import Core.Output;
 import Core.ClosableModule;
+import Core.ClosableModule.Closable;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 

@@ -11,7 +11,7 @@ impl Ctx {
             Expr::New(inner, span) => {
                 if let Expr::Call { callee, args, .. } = inner.as_ref() {
                     if let Expr::Ident(name, _) = callee.as_ref() {
-                        self.check_name(name, *span, errs);
+                        self.check_class_name(name, *span, errs);
                     }
                     for a in args {
                         self.walk_expr(a, errs);

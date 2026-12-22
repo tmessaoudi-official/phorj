@@ -244,6 +244,69 @@ fn type_parameter_named_like_an_injected_type_is_accepted() {
 }
 
 #[test]
+fn bare_injected_type_in_html_hole_without_import_is_rejected() {
+    // An expression inside an `html` literal hole.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        import Core.Html;\n\
+        function show(Time.Duration d): Html.Html { return html\"<p>{d instanceof Duration}</p>\"; }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_tagged_template_hole_without_import_is_rejected() {
+    // An expression inside a tagged-template hole.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        function tag(List<string> lits, List<bool> holes): int { return List.length(lits); }\n\
+        function show(Time.Duration d): int { return tag\"a{d instanceof Duration}b\"; }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_type_parameter_construction_without_import_is_rejected() {
+    // A type parameter named `Duration` does not make `new Duration(…)` legal: construction names a class.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        function g<Duration>(int x): int { return new Duration(x).toMilliseconds(); }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_field_initializer_without_import_is_rejected() {
+    // A field initializer.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        class C { public static Time.Duration d = new Duration(5); }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_generic_bound_without_import_is_rejected() {
+    // A generic bound.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        function g<T: Duration>(T x): int { return 1; }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_implements_type_argument_without_import_is_rejected() {
+    // An `implements` type argument.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        interface I<T> {}\n\
+        class C implements I<Duration> { constructor() {} }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
 fn di_injectable_attribute_bare_without_import_is_rejected() {
     let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         #[Injectable] class A { constructor() {} }\n\
