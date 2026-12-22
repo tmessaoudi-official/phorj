@@ -299,3 +299,53 @@ fn php8_reserved_keyword_names_are_rejected() {
         );
     }
 }
+
+/// TRANSPILE-PHP-KEYWORD-CLASS-NAME: every PHP keyword that is a parse error as a class name
+/// (probed on PHP 8.6 and 8.5 with `php -l`) is refused, not only the ones phorj met first.
+#[test]
+fn every_php_keyword_is_refused_as_a_type_name() {
+    for w in [
+        "Abstract",
+        "Break",
+        "Catch",
+        "Class",
+        "Const",
+        "Continue",
+        "Do",
+        "Else",
+        "Extends",
+        "Final",
+        "Finally",
+        "For",
+        "Function",
+        "If",
+        "Implements",
+        "Instanceof",
+        "Interface",
+        "New",
+        "Private",
+        "Protected",
+        "Public",
+        "Return",
+        "Static",
+        "Throw",
+        "Trait",
+        "Try",
+        "While",
+        "True",
+        "False",
+        "Null",
+    ] {
+        let src = format!("package Main; class {w} {{}}");
+        let e = errors_of_raw(&src);
+        assert!(
+            e.iter().any(|d| d.code == Some("E-RESERVED-NAME")),
+            "{src} → got {e:?}"
+        );
+    }
+    let e = errors_of_raw("package Main; function final(): int { return 1; }");
+    assert!(
+        e.iter().any(|d| d.code == Some("E-RESERVED-NAME")),
+        "final → got {e:?}"
+    );
+}

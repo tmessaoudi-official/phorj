@@ -6,6 +6,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a type named after a PHP keyword is refused
+
+A class, enum, interface or trait named `Final`, `Try`, `Static`, `Null` or any other PHP keyword (and a function named `final`) is now refused at check time with `E-RESERVED-NAME` instead of transpiling to unparsable PHP.
+
 ### Fixed — `List.groupBy` with a float key faults in transpiled PHP too
 
 A selector returning a float faulted on the native legs, but the transpiled PHP truncated the key to an int and merged groups silently. It now faults on every leg.

@@ -315,13 +315,42 @@ pub(super) fn is_php_reserved_symbol_name(name: &str, kind: &str) -> bool {
         "callable",
         "as",
         "var",
+        // The rest of PHP's keywords: a parse error as a class or function name on 8.5 and 8.6
+        // (`php -l`); most are phorj keywords too, but a capitalised `Final` or `Try` is not.
+        "abstract",
+        "break",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "do",
+        "else",
+        "extends",
+        "final",
+        "finally",
+        "for",
+        "function",
+        "if",
+        "implements",
+        "instanceof",
+        "interface",
+        "new",
+        "private",
+        "protected",
+        "public",
+        "return",
+        "static",
+        "throw",
+        "trait",
+        "try",
+        "while",
     ];
     // Additionally illegal as a PHP *class* name: the type words + `readonly`; and `is`/`let`, which
     // PHP 8.6 deprecates as a class, enum, interface or trait name (DEC-594, probed on 8.6.0
     // 2026-11-23) — rejected, never renamed, since a type's name can surface in output.
     const CLASS_EXTRA: &[&str] = &[
         "readonly", "int", "float", "bool", "string", "void", "iterable", "object", "mixed",
-        "never", "self", "parent", "is", "let",
+        "never", "self", "parent", "is", "let", "true", "false", "null",
     ];
     let lower = name.to_ascii_lowercase();
     match kind {
