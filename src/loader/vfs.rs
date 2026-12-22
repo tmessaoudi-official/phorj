@@ -10,7 +10,7 @@
 
 use crate::bundle::archive::{Archive, Listing};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 /// The directory a replayed archive's paths live under (relative, so it reads the same on every OS
@@ -34,35 +34,13 @@ struct Replay {
 static RECORDING: Mutex<Option<Recording>> = Mutex::new(None);
 static REPLAY: OnceLock<Replay> = OnceLock::new();
 
+#[path = "vfs_keys.rs"]
+mod keys;
+use keys::{key, replay_path};
+
 fn recording() -> std::sync::MutexGuard<'static, Option<Recording>> {
     // A poisoned lock means a panic mid-record; the data is plain maps, still consistent.
     RECORDING.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-/// The archive key of a replay path: its components under [`REPLAY_ROOT`], `/`-joined. `None` for
-/// a path outside that root (an absolute path never names a packed file).
-fn key(path: &Path) -> Option<String> {
-    let mut parts: Vec<&str> = Vec::new();
-    for c in path.components() {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                parts.pop()?;
-            }
-            Component::Normal(s) => parts.push(s.to_str()?),
-            Component::RootDir | Component::Prefix(_) => return None,
-        }
-    }
-    let (first, rest) = parts.split_first()?;
-    (*first == REPLAY_ROOT).then(|| rest.join("/"))
-}
-
-fn replay_path(key: &str) -> PathBuf {
-    if key.is_empty() {
-        PathBuf::from(REPLAY_ROOT)
-    } else {
-        PathBuf::from(format!("{REPLAY_ROOT}/{key}"))
-    }
 }
 
 /// Read a file the program is made of.
@@ -119,11 +97,14 @@ pub(super) fn listing(kind: Listing, dir: &Path) -> Result<Vec<PathBuf>, String>
         return Ok(files.iter().map(|f| replay_path(f)).collect());
     }
     let mut found = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     match kind {
-        Listing::Sources if dir.is_dir() => walk(dir, &mut found, &|p| {
+        Listing::Sources if dir.is_dir() => walk(dir, &mut found, &mut seen, &|p| {
             p.extension().and_then(|s| s.to_str()) == Some("phg") && !super::fs::is_decl_file(p)
         })?,
-        Listing::Decls if dir.is_dir() => walk(dir, &mut found, &super::fs::is_decl_file)?,
+        Listing::Decls if dir.is_dir() => {
+            walk(dir, &mut found, &mut seen, &super::fs::is_decl_file)?
+        }
         Listing::LocalDecls => {
             if let Ok(entries) = std::fs::read_dir(dir) {
                 for e in entries.flatten() {
@@ -144,8 +125,20 @@ pub(super) fn listing(kind: Listing, dir: &Path) -> Result<Vec<PathBuf>, String>
     Ok(found)
 }
 
-/// The recursive `.phg` walk: every file under `dir` that `keep` accepts, in path order.
-fn walk(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> Result<(), String> {
+/// The recursive `.phg` walk: every file under `dir` that `keep` accepts, in path order. Symbolic
+/// links are followed, but each real directory is entered once (`seen` holds canonical paths): a
+/// link back to an ancestor, or many links to one directory, would otherwise never finish.
+fn walk(
+    dir: &Path,
+    out: &mut Vec<PathBuf>,
+    seen: &mut std::collections::HashSet<PathBuf>,
+    keep: &dyn Fn(&Path) -> bool,
+) -> Result<(), String> {
+    let real = std::fs::canonicalize(dir)
+        .map_err(|e| format!("cannot read directory {}: {e}", dir.display()))?;
+    if !seen.insert(real) {
+        return Ok(());
+    }
     let rd = std::fs::read_dir(dir)
         .map_err(|e| format!("cannot read directory {}: {e}", dir.display()))?;
     let mut entries: Vec<PathBuf> = Vec::new();
@@ -156,7 +149,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> Res
     entries.sort();
     for p in entries {
         if p.is_dir() {
-            walk(&p, out, keep)?;
+            walk(&p, out, seen, keep)?;
         } else if keep(&p) {
             out.push(p);
         }
@@ -220,7 +213,7 @@ fn pack(entry: &Path, rec: Recording) -> Result<Archive, String> {
         let mut parts = Vec::new();
         for c in r.components() {
             match c {
-                Component::Normal(s) => parts
+                std::path::Component::Normal(s) => parts
                     .push(s.to_str().ok_or_else(|| {
                         format!("phg build: {} is not a UTF-8 path", p.display())
                     })?),

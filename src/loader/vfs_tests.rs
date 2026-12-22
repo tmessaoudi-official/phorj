@@ -61,3 +61,38 @@ fn the_loader_asks_the_disk_only_through_the_seam() {
         "disk calls outside loader::vfs: {offenders:?}"
     );
 }
+
+/// A source listing enters each real directory once. A directory that links back to an ancestor,
+/// or several links to one directory nested level after level, made the walk loop until the path
+/// grew too long or never finish; the listing must end, in a bounded time, with each file once.
+#[cfg(unix)]
+#[test]
+fn a_listing_enters_each_real_directory_once() {
+    use std::os::unix::fs::symlink;
+    let root = std::env::temp_dir().join(format!("phorj-walk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut d = root.clone();
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("main.phg"), "package Main;\n").unwrap();
+    symlink(&root, d.join("up")).unwrap();
+    for level in 0..20 {
+        let next = d.join(format!("n{level}"));
+        std::fs::create_dir(&next).unwrap();
+        std::fs::write(next.join(format!("F{level}.phg")), "package Main;\n").unwrap();
+        symlink(&next, d.join(format!("a{level}"))).unwrap();
+        symlink(&next, d.join(format!("b{level}"))).unwrap();
+        d = next;
+    }
+    let dir = root.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(listing(Listing::Sources, &dir).map(|v| v.len()));
+    });
+    let got = rx.recv_timeout(std::time::Duration::from_secs(20));
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(
+        got.expect("the listing did not finish within 20 s"),
+        Ok(21),
+        "each of the 21 files once"
+    );
+}

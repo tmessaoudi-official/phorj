@@ -90,6 +90,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `phg lsp` no longer crashes on signature help in a file holding text such as `// voilà` just before a call: the
   callee walk stepped back over single bytes, read the tail byte of `à` as a space and sliced inside the character.
   Defect LSP-SIGHELP-UTF8-PANIC closed.
+- Loading a project no longer hangs on a source tree whose directories link back to an ancestor, or link to
+  one directory many times over: the loader still follows symbolic links, but enters each real directory once.
+  Defect LOADER-SYMLINK-WALK closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.
