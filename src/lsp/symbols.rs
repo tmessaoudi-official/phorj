@@ -116,31 +116,44 @@ pub fn definition_of<'a>(program: &'a Program, name: &str) -> Option<(&'a str, S
 pub fn signature_text(text: &str, span: Span) -> String {
     let mut rest = &text[span.start.min(text.len())..];
     let mut out = String::new();
-    while let Some(c) = rest.chars().next() {
-        let skipped = if rest.starts_with("//") {
-            rest.find('\n').or(Some(rest.len()))
-        } else if rest.starts_with("/*") {
-            rest.find("*/").map(|end| end + 2).or(Some(rest.len()))
-        } else {
-            None
-        };
-        if let Some(end) = skipped {
-            out.push(' ');
-            rest = &rest[end..];
-            continue;
-        }
-        if matches!(c, '{' | ';') || out.len() > 1000 {
+    while !rest.is_empty() {
+        let (piece, after) = first_piece(rest);
+        if rest.starts_with(['{', ';']) || out.len() > 1000 {
             break;
         }
-        let len = if c == '"' {
-            string_len(rest)
-        } else {
-            c.len_utf8()
-        };
-        out.push_str(&rest[..len]);
-        rest = &rest[len..];
+        out.push_str(match piece {
+            Piece::Comment => " ",
+            Piece::Text(s) | Piece::Code(s) => s,
+        });
+        rest = after;
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What a source text starts with: a comment, a string literal, or one character of code.
+pub(super) enum Piece<'a> {
+    Comment,
+    Text(&'a str),
+    Code(&'a str),
+}
+
+/// The first piece of `s`, which is not empty, and what follows it. Lexical: the text need not parse.
+pub(super) fn first_piece(s: &str) -> (Piece<'_>, &str) {
+    if s.starts_with("//") {
+        return (Piece::Comment, &s[s.find('\n').unwrap_or(s.len())..]);
+    }
+    if s.starts_with("/*") {
+        return (
+            Piece::Comment,
+            &s[s.find("*/").map_or(s.len(), |i| i + 2)..],
+        );
+    }
+    if s.starts_with('"') {
+        let (text, after) = s.split_at(string_len(s));
+        return (Piece::Text(text), after);
+    }
+    let (code, after) = s.split_at(s.chars().next().map_or(0, char::len_utf8));
+    (Piece::Code(code), after)
 }
 
 /// The length of the string literal `s` opens with, up to its closing quote or the end of the line.

@@ -52,6 +52,7 @@
 - OPEN dec-cmp-bench since d55bb766 `fix: decimal comparisons are exact on the PHP leg (DEC-631 built)` (2026-12-21, cloud): bench the __phorj_dec_cmp call against the old bare comparison on the PHP leg (Invariant 18, WIN-OR-FLAG)
 - OPEN list-dec-order-bench since a669b179 `fix: a list of decimals sorts and folds by value on every leg (DEC-604` (2026-12-21, cloud): the $dec test added to every PHP sort/min/max helper and the decimal arm of natural_cmp are unmeasured: microbench needs the PC
 - OPEN dependency-update-bench since f5bc18ee `fix: tasks, locks, signals, allocations and URIs; Json classes; every version` (2026-12-22, cloud): every crate, cranelift included, and the toolchain moved to the newest version; the microbench, the macro benches and the binary size need the PC
+- OPEN regex-compile-bench since f1fa26f1 `fix: the findings of review round 12` (2026-12-22, cloud): compile and refusal time of regex patterns, and a program that uses more patterns than the cache keeps: measured only by hand here (large Unicode classes on the linear engine compile about twice as sl
 <!-- /owed-legs -->
 
 ## DEFECT QUEUE (DEC-578) — the ONE list; grades RATIFIED 2026-11-17 (seeded 2026-11-13)
@@ -214,7 +215,7 @@ P0 (3 open in this table, 1 in the queue above: SET-ELEMENT-GENERIC; found by th
 | SORT-UNORDERED-SILENT | `src/native/list_order.rs` (deep review 2026-12-21) | P0 (proposed): wrong output on the default engine; ruled by DEC-826 | `List.sort`, `min`, `max` and the key functions treat tuples, bytes, lists, objects, enums and unions as all equal: `List.sort([(2, "b"), (1, "a")])` prints `2b 1a` natively, `1a 2b` on PHP |
 | PRIVATE-TRAIT-METHOD-REDECLARED | `src/ast/member_origins/` (deep review 2026-12-21, filed as a fault of the PHP side; the native legs are the wrong ones, found 2026-12-22) | P0 (proposed): wrong output on the default engine; ruled by DEC-818, DEC-827 | a private method a class takes from a trait is overridden by a subclass's method of the same name on both native legs, where PHP keeps the class's own |
 
-P1 (60 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (61 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -251,6 +252,7 @@ P1 (60 open; the performance losses count here since DEC-832; closed rows are in
 | PERF-LOSS-STRAPPEND | `bench/micro/strappend.phg` (`bench/micro-baseline.json` `_owed`) | P1 (DEC-832, 2026-12-21: every performance loss is P1): slower than PHP, no output difference | Filed 2026-12-20 under DEC-777 (performance losses are known issues). The microbench gate carries `strappend` as a loss: php/vm ratio 0.486 against release PHP + JIT, measured on the PHP 8.5 baseline; the re-measure on 8.6 is owed on the PC (`scripts/microbench-gate.sh --emit`, quiet box) and may move it. A fix may be written anywhere; the row closes only on a PC measurement with a ratio above 1.0 (DEC-597: a cloud run prints OWED). |
 | PERF-LOSS-THROWEXPR | `bench/micro/throwexpr.phg` (`bench/micro-baseline.json` `_owed`) | P1 (DEC-832, 2026-12-21: every performance loss is P1): slower than PHP, no output difference | Filed 2026-12-20 under DEC-777 (performance losses are known issues). The microbench gate carries `throwexpr` as a loss: php/vm ratio 0.025 against release PHP + JIT, measured on the PHP 8.5 baseline; the re-measure on 8.6 is owed on the PC (`scripts/microbench-gate.sh --emit`, quiet box) and may move it. A fix may be written anywhere; the row closes only on a PC measurement with a ratio above 1.0 (DEC-597: a cloud run prints OWED). |
 | PERF-LOSS-TRIMASCII | `bench/micro/trimascii.phg` (`bench/micro-baseline.json` `_owed`) | P1 (DEC-832, 2026-12-21: every performance loss is P1): slower than PHP, no output difference | Filed 2026-12-20 under DEC-777 (performance losses are known issues). The microbench gate carries `trimascii` as a loss: php/vm ratio 0.059 against release PHP + JIT, measured on the PHP 8.5 baseline; the re-measure on 8.6 is owed on the PC (`scripts/microbench-gate.sh --emit`, quiet box) and may move it. A fix may be written anywhere; the row closes only on a PC measurement with a ratio above 1.0 (DEC-597: a cloud run prints OWED). |
+| PERF-REGEX-LARGE-COMPILE | `src/ext/regex/memory.rs` `src/ext/regex/engine.rs` (found 2026-12-22, from the round-13 fixes) | P1 (proposed; DEC-832) | A pattern above 512 KB compiled is built again to measure it. One far too large is refused after 1.7 s at most over ten shapes, 0.01 s before; one of 100 Unicode classes on the linear engine compiles in 6.9 ms, 3.3 before. Ordinary patterns are unchanged. Idea: count the steps from the parsed pattern instead of building it. Owed leg `regex-compile-bench` |
 | AMBIGUOUS-OVERLOAD-NOT-AT-CHECK | `src/checker/calls/overloads.rs` | P1 (proposed 2026-12-11): a ruling says the program is wrong, every leg agrees on a clean runtime fault | R: DEC-058 rules overloading "compile-time unambiguous", yet a call that two overloads fit with neither more specific (`f(Animal a, Dog d)` + `f(Dog d, Animal a)` called with two `Dog`s, or `k(int a, int? b)` + `k(int? a, int b)` called with `(5, 5)`) checks clean and faults "ambiguous overloaded call" at run time, on every leg since AMBIGUOUS-OVERLOAD-PHP-RUNS-FIRST closed. A static check sees the argument's static type, not its run-time class, so; RULED 2026-12-21 (DEC-705, DEC-824), unblocked: what "unambiguous" covers. |
 | STATIC-AND-INSTANCE-FIELD-SAME-NAME | `src/checker/collect/types_decls.rs` | P1 (proposed); RULED 2026-12-21 (DEC-779), unblocked | P: PHP refuses the class; review S02. Reproduced 2026-12-20: native prints, PHP dies on the static access. |
 | SERVE-POOL-WORKER-STACK | `src/serve/transport.rs` | P1 (proposed; unprobed) | security: resource exhaustion (process abort); detail withheld until the fix (DEC-645) |
@@ -279,7 +281,7 @@ P1 (60 open; the performance losses count here since DEC-832; closed rows are in
 | REGEX-LAST-ITERATION-CAPTURE | `src/ext/regex/` (found 2026-12-22 by the version update) | P1 (proposed): silent wrong output on PHP | `(a?)+` on `aaaa`: group 1 is `a` natively and empty on PHP. Of 60,098 generated patterns 12 give another first match, all mixing `{0}` groups, conditionals or group calls with nested repeats |
 | FS-PATH-PHP-LEG | `src/transpile/fs_php.rs` and its siblings (found 2026-12-22 by panel round 12) | P1 (proposed) | security: path handling on the PHP leg; detail withheld until the fix (DEC-645) |
 
-P2 and P3 (177 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P2 and P3 (179 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -386,7 +388,6 @@ P2 and P3 (177 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | S07-F16 | `src/ext/http_client/protocol.rs` | P2 (proposed) | http-client: a HEAD request, or a 204/304 carrying Content-Length, fails with a protocol error |
 | S07-F17 | `src/ext/http_client/protocol.rs` | P2 (proposed) | security: response framing (http-client); detail withheld until the fix (DEC-645) |
 | S07-F18 | `src/` | P3 (proposed) | security: protocol handling (http-client); detail withheld until the fix (DEC-645) |
-| S07-F22 | `src/ext/regex/engine.rs` | P2 (proposed) | security: unbounded cache (memory growth); detail withheld until the fix (DEC-645) |
 | S07-F23 | `src/ext/debug/natives.rs` | P3 (proposed) | `Debug.dump` of a deep chain is roughly cubic in depth (PHP equally slow) |
 | S07-F24 | `src/ext/json/parser/lazy.rs` | P3 (proposed) | lazy JSON materialisation rescans subtrees (O(n x depth)) |
 | S07-F25 | `src/ext/mail/prelude.rs` | P3 (proposed) | stale docs and a FileTransport name collision |
@@ -460,6 +461,9 @@ P2 and P3 (177 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | RANDOM-SEED-ACROSS-REQUESTS | `src/native/random.rs` (found 2026-12-22 closing FREEZE-LEAKS-ACROSS-SERVE-REQUESTS) | P2 (proposed); PENDING DEC-865 | `Random.seed` in one `phg serve` request sets the seed of every later one, the shape DEC-789 settled for the frozen clock |
 | REGEX-RUNTIME-FORMS-PHP | `src/ext/regex/reject.rs` `src/transpile/runtime_php_regex.rs` (found 2026-12-22 by panel round 12) | P3 (proposed) | a pattern built at run time with `\k{n}`, `(?(?=a)…)` or `(?x)(a)?( ?(1)b\|c)` is refused natively and runs under PHP, and the count of a condition's branches reads the `\|` of a `(?x)` comment: the gap for dynamic patterns that KNOWN_ISSUES discloses |
 | LSP-SIGNATURE-CORNERS | `src/lsp/signature.rs` `src/lsp/symbols.rs` (found 2026-12-22 by panel round 12) | P3 (proposed) | signature help ends the list at a default such as `"a)b,(c"`, cuts a label at a string inside an interpolation, and gives no answer for `Http.Response.text(` |
+| FS-NO-SPACE-ERROR-HANDLER | `src/transpile/fs_php.rs` `src/transpile/fs_durable_php.rs` (found 2026-12-22 fixing CREATE-DIR-ERROR-HANDLER) | P2 (proposed) | beside an error handler of the application, a full disk gives `FileSystemError` on the PHP leg, not `FileSystemNoSpaceError`: the reason is read from `error_get_last()`, which the handler leaves empty. P2, not P1: a full disk, and an error either way |
+| PM-PROGRAM-LOOKUP | `src/pm/` (found 2026-12-22 by panel round 13, older) | P3 (proposed) | security: program lookup; detail withheld until the fix (DEC-645) |
+| CREATE-DIR-DRIVE-UNTESTED | `src/transpile/fs_php.rs` `src/transpile/fs_mode_php.rs` (found 2026-12-22 by panel round 13) | P3 (proposed) | nothing runs the PHP leg of `createDir` on a Windows drive that is not there: CI's Windows job has no PHP |
 
 **Conflicts for the developer** (2026-11-17; the grades above stand as ratified; each conflict stays open until ruled):
 1. Rule 1's letter against an older or agent grade: STACKDEPTH-deep-member-chain (its own P2), R9-B-5 (FIXED 2026-12-08, moot), R9-H-4,

@@ -9,6 +9,7 @@
 //! Nothing here consults imports. That is deliberate and matches `module_members`: a receiver only
 //! resolves to a stdlib type when the buffer DECLARES that type, which in a real program already
 //! required the member import ("nothing in the wind" is enforced by the checker, not by completion).
+use super::symbols::{first_piece, Piece};
 use crate::ast::{ClassMember, Item, Modifier};
 
 /// The PUBLIC static methods of the prelude class named `qualifier`, if some `CORE_MODULES` row
@@ -51,10 +52,14 @@ pub(super) fn prelude_signature(text: &str, callee: &str) -> Option<(String, Opt
 /// Whether an `import Core.…;` of the buffer names `name`. Lexical, since the buffer rarely parses while
 /// a call is being typed.
 fn imports_from_core(text: &str, name: &str) -> bool {
-    // A line that is commented out imports nothing. What `//` cuts from a string is no import either.
-    let lines = text.lines().map(|l| l.split("//").next().unwrap_or(l));
-    let text = lines.collect::<Vec<_>>().join("\n");
-    text.split("import ").skip(1).any(|rest| {
+    // What a comment or a string holds imports nothing.
+    let (mut code, mut rest) = (String::new(), text);
+    while !rest.is_empty() {
+        let (piece, after) = first_piece(rest);
+        code.push_str(if let Piece::Code(s) = piece { s } else { " " });
+        rest = after;
+    }
+    code.split("import ").skip(1).any(|rest| {
         let path = rest.split(';').next().unwrap_or(rest).trim_start();
         let word = |c: char| c.is_alphanumeric() || c == '_';
         path.starts_with("Core.") && path.split(|c| !word(c)).any(|part| part == name)

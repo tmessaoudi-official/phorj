@@ -197,13 +197,17 @@ function __phorj_fs_size($p) {
     if ($s === false) { return __phorj_fs_err('FileSystemIoError', 'size', $p); }
     return [true, $s];
 }
-// Why the last `mkdir` failed, as the native legs name it (PHP gives the system's own words).
-function __phorj_fs_mkdir_kind() {
-    return [
+// `mkdir`: null when it is made, else why not, as the native legs name it. PHP gives the system's own
+// words, and only to the error handler: the one of the application would take them.
+function __phorj_fs_mkdir($d, $mode = 0777) {
+    $why = '';
+    set_error_handler(function ($level, $text) use (&$why) { $why = $text; return true; });
+    try { $made = mkdir($d, $mode); } finally { restore_error_handler(); }
+    return $made ? null : [
         'File exists' => 'AlreadyExists', 'No such file or directory' => 'NotFound',
         'Not a directory' => 'NotADirectory', 'Permission denied' => 'PermissionDenied',
         'Operation not permitted' => 'PermissionDenied', 'No space left on device' => 'NoSpace',
-    ][substr(error_get_last()['message'] ?? '', 9)] ?? 'FileSystemIoError';
+    ][substr($why, 9)] ?? 'FileSystemIoError';
 }
 // `a//b/./` is `a/b`.
 function __phorj_fs_whole($p) {
@@ -212,21 +216,26 @@ function __phorj_fs_whole($p) {
 }
 function __phorj_fs_create_dir($p) {
     if ($e = __phorj_fs_nul('FileSystemIoError', 'createDir', $p)) { return $e; }
+    if (strlen($p) >= PHP_MAXPATHLEN) { return __phorj_fs_err('FileSystemIoError', 'createDir', $p); }
     if ($p === '') { return [false, '<<FileSystemIoError>>Core.FileSystemModule.createDir: ``: the path is empty']; }
     clearstatcache();
     // Up to the first folder that is there or can be made, as `create_dir_all` does. One at a time:
     // `mkdir`'s own recursion drops `a/..` instead of making `a`.
     $missing = [];
-    for ($d = __phorj_fs_whole($p); !@mkdir($d); $d = dirname($d)) {
-        $why = __phorj_fs_mkdir_kind();
+    for ($d = __phorj_fs_whole($p); $why = __phorj_fs_mkdir($d); $d = $up) {
         if (is_dir($d)) { break; }
-        if ($why !== 'NotFound' || dirname($d) === $d) { return __phorj_fs_err($why, 'createDir', $p); }
-        array_unshift($missing, $d);
+        // What is there decides, not the words: they follow the locale.
+        $up = dirname($d);
+        if (file_exists($d)) { $why = $missing === [] ? 'AlreadyExists' : 'NotADirectory'; }
+        elseif (!is_link($d) && !is_dir($up) && $up !== $d && ($why === 'NotFound' || !is_link($up))) {
+            array_unshift($missing, $d);
+            continue;
+        }
+        return __phorj_fs_err($why, 'createDir', $p);
     }
     foreach ($missing as $d) {
-        if (@mkdir($d)) { continue; }
-        $why = __phorj_fs_mkdir_kind();
-        if (!is_dir($d)) { return __phorj_fs_err($why, 'createDir', $p); }
+        $why = __phorj_fs_mkdir($d);
+        if ($why && !is_dir($d)) { return __phorj_fs_err($why, 'createDir', $p); }
     }
     return [true, null];
 }

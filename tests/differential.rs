@@ -5364,6 +5364,8 @@ const TIER1_PHP: &[&str] = &[
     // a full disk read from the failed write's warning (FileSystemNoSpaceError, Zend core) — DEC-742
     "error_clear_last",
     "error_get_last",
+    "set_error_handler",
+    "restore_error_handler",
     // output buffering (Core.Output.capture → __phorj_capture, Zend core) — DEC-220-S3
     "ob_get_clean",
     "ob_start",

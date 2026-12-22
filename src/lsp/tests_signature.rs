@@ -365,9 +365,16 @@ fn a_library_class_answers_only_where_it_is_imported() {
         let out = help_for("", &own, &format!("var c = new {class}("));
         assert!(!out.contains("signatures"), "{class}: {out}");
     }
-    let commented = "// import Core.Http.Request;\nclass Request { constructor(string host) {} }";
-    let out = help_for("", commented, "var c = new Request(");
-    assert!(!out.contains("signatures"), "{out}");
+    for none in [
+        "// import Core.Http.Request;\n",
+        "/* import Core.Http.Request; */",
+        "/** `import Core.Http.Request;` */",
+        "string s = \"import Core.Http.Request;\";",
+    ] {
+        let own = format!("{none}class Request {{ constructor(string host) {{}} }}");
+        let out = help_for("", &own, "var c = new Request(");
+        assert!(!out.contains("signatures"), "{none}: {out}");
+    }
     for call in ["new ServeConfig(", "new Http.ServeConfig("] {
         let import = if call.contains("Http.") {
             ""

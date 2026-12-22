@@ -56,10 +56,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   other legs do. `createDir(path, mode: …)` never takes a wider folder that another process made meanwhile for its own.
 - A fetched package may not name a git address of the form `helper::address`. Defects CREATE-DIR-MODE-RACE,
   PM-GIT-HELPER-ADDRESS, ALIAS-ERRORS-REPEATED and REGEX-PARTS-MEMORY closed.
-- The compiled patterns a program keeps share 1 GB, and the parts of one pattern 512 MB (DEC-884). A regex condition with
+- The compiled patterns a program keeps share 1 GB for each thread (each worker of `phg serve`). A pattern that needs more
+  than 128 MB, or has too many groups for its size (one of about 850 routes with a group each), is refused, `Regex.compile`'s
+  too (DEC-884). A regex condition with
   more than two branches is refused (DEC-883). `FileSystem.createDir` always answers in generated PHP, and names what
-  is in the way as the other legs do. Defects REGEX-CACHE-UNBOUNDED, REGEX-CONDITION-BRANCHES and
-  CREATE-DIR-ENDLESS-PHP closed.
+  is in the way as the other legs do, beside an error handler of the application too. Defects REGEX-CACHE-UNBOUNDED,
+  REGEX-MEMORY-COUNTED-SHORT, REGEX-CACHE-EMPTIED, REGEX-UNEVEN-PARTS-REFUSED, REGEX-REFUSAL-REPEATED, S07-F22,
+  REGEX-CONDITION-BRANCHES, CREATE-DIR-ENDLESS-PHP, CREATE-DIR-ERROR-HANDLER and CREATE-DIR-LONG-PATH-PHP closed.
 - Signature help for a library class shows its parameters without the comments between them, and only
   where the program imports the class.
 - A transpiled program that captures more than 2 MB of output of a child process holds the rest in a temporary file, or in

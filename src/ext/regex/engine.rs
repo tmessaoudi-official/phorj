@@ -19,12 +19,9 @@
 //! every leg (`tests/differential.rs`).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
-use fancy_regex::internal::{analyze, AnalyzeContext, Info};
-use fancy_regex::{Expr, LookAround};
-
+use super::memory::{self, Part, Parts};
 use super::reject::{linear_unsupported, pcre_divergent, RejectKind};
 
 /// A refused pattern: the kind (for the checker's code + hint) and the fault text every leg raises.
@@ -73,69 +70,6 @@ pub const STEP_BUDGET: usize = 1_000_000;
 pub const STEP_BUDGET_FAULT: &str =
     "regex step budget exceeded: the pattern backtracks catastrophically on this subject";
 
-/// The largest program the backtracking engine may compile a pattern into, so a pattern built at run
-/// time cannot exhaust the memory (that aborts the process). At this size the refusal costs about 80 ms
-/// and 50 MB. The parts it hands to the linear engine are not counted here: [`part_limit`].
-const PROGRAM_LIMIT: usize = 500_000;
-
-/// The most memory one part handed to the linear engine may take (that engine's own default), and the
-/// most all parts of a pattern may take together.
-const PART_LIMIT: usize = 10 << 20;
-const PARTS_LIMIT: usize = 512 << 20;
-
-/// The size limit for each part of `pattern` the backtracking engine hands to the linear one, where all
-/// may take `budget` together. With the whole [`PARTS_LIMIT`], up to 51 parts each get a [`PART_LIMIT`].
-fn part_limit(pattern: &str, budget: usize) -> usize {
-    // An error here comes back from the build, which reads the pattern the same way.
-    let Ok(tree) = Expr::parse_tree(pattern) else {
-        return PART_LIMIT;
-    };
-    let count = analyze(&tree, AnalyzeContext::default()).map_or(1, |info| parts(&info, false));
-    (budget / count.max(1)).min(PART_LIMIT)
-}
-
-/// How many parts the backtracking engine makes of `info`. It hands over whole what needs no
-/// backtracking, unless a later piece does (`backed`: a retry of that one must come back into this one
-/// step by step); plain text it keeps.
-fn parts(info: &Info<'_>, backed: bool) -> usize {
-    let whole = |infos: &[Info<'_>]| usize::from(!infos.iter().all(|i| is_text(i.expr)));
-    if !backed && !info.hard {
-        return whole(std::slice::from_ref(info));
-    }
-    let each = |infos: &[Info<'_>], backed| infos.iter().map(|i| parts(i, backed)).sum();
-    match info.expr {
-        Expr::Concat(_) => {
-            let fixed = |i: &&Info<'_>| i.const_size && !i.hard;
-            let before = info.children.iter().take_while(fixed).count();
-            let (before, rest) = info.children.split_at(before);
-            let after = rest.iter().rev();
-            let after = after.take_while(|i| !i.hard && (i.const_size || !backed));
-            let (middle, after) = rest.split_at(rest.len() - after.count());
-            whole(before) + each(middle, true) + whole(after)
-        }
-        Expr::Repeat { .. } => each(&info.children, backed || info.hard),
-        // Each alternative of a look-behind is one of its own.
-        Expr::LookAround(_, LookAround::LookBehind | LookAround::LookBehindNeg) => {
-            let inner = &info.children[0];
-            match inner.expr {
-                Expr::Alt(_) => each(&inner.children, false),
-                _ => parts(inner, false),
-            }
-        }
-        Expr::LookAround(..) | Expr::AtomicGroup(_) => each(&info.children, false),
-        _ if info.children.is_empty() => whole(std::slice::from_ref(info)),
-        _ => each(&info.children, backed),
-    }
-}
-
-fn is_text(e: &Expr) -> bool {
-    match e {
-        Expr::Empty | Expr::Literal { .. } => true,
-        Expr::Concat(es) => es.iter().all(is_text),
-        _ => false,
-    }
-}
-
 /// A compiled pattern on either engine.
 pub enum Compiled {
     Linear(::regex::Regex),
@@ -148,46 +82,117 @@ pub struct Caps {
     pub groups: Vec<Option<(usize, usize)>>,
 }
 
-/// The patterns compiled so far, keyed by (engine, bare pattern): one pattern may legitimately be
-/// compiled on BOTH engines in one program. Pure optimization.
-#[derive(Default)]
-struct Cache {
-    compiled: HashMap<(Engine, String), Rc<Compiled>>,
-    /// The most memory they may take together.
-    bytes: usize,
-    /// How many were compiled for it since the program started.
-    #[cfg(test)]
-    made: usize,
-}
-
-/// The cache is emptied when the patterns in it may take more than this together. Twice what the largest
-/// one counts for: a program that goes back and forth between it and others keeps them all.
-const CACHE_LIMIT: usize = 2 * PARTS_LIMIT;
-
-/// How many patterns the cache holds, the bytes they count for, and how many were ever compiled for it.
-#[cfg(test)]
-pub(super) fn cached() -> (usize, usize, usize) {
-    CACHE.with(|c| {
-        let c = c.borrow();
-        (c.compiled.len(), c.bytes, c.made)
-    })
-}
-
-/// The budgets a pattern is tried with, so that a small one counts as small in the cache.
-const BUDGETS: [usize; 5] = [1 << 20, 16 << 20, 64 << 20, 256 << 20, PARTS_LIMIT];
-
 thread_local! {
-    static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
+    pub(super) static CACHE: RefCell<memory::Cache> = RefCell::default();
 }
 
 /// Validate `pattern` for `engine` WITHOUT compiling into the cache — the checker's compile-time gate
 /// for literal patterns. `Err` carries the kind and the fault text a runtime `compile` would raise.
 pub fn validate(pattern: &str, engine: Engine) -> Result<(), RegexError> {
-    build(pattern, engine, PARTS_LIMIT).map(|_| ())
+    build(pattern, engine, memory::TABLE).map(|_| ())
 }
 
-/// Compile `pattern`, in at most `budget` bytes.
-fn build(pattern: &str, engine: Engine, budget: usize) -> Result<Compiled, RegexError> {
+/// Compile `pattern`, with at most `table` bytes for each table a search fills, and say how much memory
+/// it may take.
+fn build(pattern: &str, engine: Engine, table: usize) -> Result<(Compiled, usize), RegexError> {
+    refuse(pattern, engine)?;
+    let made = match engine {
+        Engine::Linear => linear(pattern, table),
+        Engine::Backtracking => backtracking(pattern, table),
+    };
+    made.and_then(|(re, bytes)| Ok((re, bytes.ok_or(TOO_MANY_GROUPS)?)))
+        .map_err(|message| RegexError {
+            kind: RejectKind::Invalid,
+            message,
+        })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often a pattern was handed to an engine.
+    pub(super) static TRIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+type Made = (Compiled, Option<usize>);
+
+fn linear(pattern: &str, table: usize) -> Result<Made, String> {
+    let mut refused = String::new();
+    for size in memory::SIZES {
+        #[cfg(test)]
+        TRIED.set(TRIED.get() + 1);
+        let mut builder = ::regex::RegexBuilder::new(pattern);
+        match builder.size_limit(size).dfa_size_limit(table).build() {
+            Ok(re) => {
+                let groups = re.captures_len() - 1;
+                let part = Part {
+                    copies: 1,
+                    size: memory::close_size(pattern, size, groups),
+                    groups,
+                };
+                let bytes = memory::memory(&[part], table, pattern.len());
+                return Ok((Compiled::Linear(re), bytes));
+            }
+            Err(e) => {
+                refused = format!("invalid or unsupported regex: {e}");
+                if !matches!(e, ::regex::Error::CompiledTooBig(_)) {
+                    break;
+                }
+            }
+        }
+    }
+    Err(refused)
+}
+
+fn backtracking(pattern: &str, table: usize) -> Result<Made, String> {
+    let parts = Parts::of(pattern);
+    let table = memory::table(parts.count(), table);
+    let build = |most: usize| {
+        #[cfg(test)]
+        TRIED.set(TRIED.get() + 1);
+        fancy_regex::RegexBuilder::new(pattern)
+            .backtrack_limit(STEP_BUDGET)
+            .max_prog_size(memory::PROGRAM_LIMIT)
+            .delegate_size_limit(most)
+            .delegate_dfa_size_limit(table)
+            .build()
+            .map_err(|e| build_err(&e))
+    };
+    let made = |re, parts: Vec<Part>| {
+        let bytes = memory::memory(&parts, table, pattern.len());
+        Ok((Compiled::Backtracking(re), bytes))
+    };
+    // Small first: only the parts of a pattern that needs more are measured.
+    let [small @ .., largest] = memory::SIZES;
+    for size in small {
+        let Some(parts) = parts.all_of(size) else {
+            break;
+        };
+        match build(size) {
+            Ok(re) => match made(re, parts)? {
+                (_, None) => break,
+                made => return Ok(made),
+            },
+            Err((false, text)) => return Err(format!("invalid regex: {text}")),
+            Err((true, _)) => {}
+        }
+    }
+    let Some(parts) = parts.measured() else {
+        return Err(format!("invalid regex: {TOO_LARGE}"));
+    };
+    match build(largest) {
+        Ok(re) => made(re, parts),
+        Err((_, text)) => Err(format!("invalid regex: {text}")),
+    }
+}
+
+const TOO_LARGE: &str =
+    "the pattern expands to too large a program; use fewer groups or smaller repeats";
+
+const TOO_MANY_GROUPS: &str =
+    "invalid regex: the pattern has too many groups for its size; use fewer groups or smaller repeats";
+
+/// The constructs `engine` does not take.
+fn refuse(pattern: &str, engine: Engine) -> Result<(), RegexError> {
     // BOTH engines first: syntax the native engines and PCRE disagree on can be byte-identical on no
     // constructor (round-4 panel R1–R3/R6–R7).
     if let Some(what) = pcre_divergent(pattern) {
@@ -200,84 +205,51 @@ fn build(pattern: &str, engine: Engine, budget: usize) -> Result<Compiled, Regex
             ),
         });
     }
-    match engine {
-        Engine::Linear => {
-            if let Some(what) = linear_unsupported(pattern) {
-                return Err(RegexError {
-                    kind: RejectKind::LinearOnly,
-                    message: format!(
-                        "invalid or unsupported regex: {what} is not supported by the linear engine \
-                         (use `Regex.compileBacktracking` for PCRE-class syntax)"
-                    ),
-                });
-            }
-            ::regex::RegexBuilder::new(pattern)
-                .size_limit(budget.min(PART_LIMIT))
-                .build()
-                .map(Compiled::Linear)
-                .map_err(|e| RegexError {
-                    kind: RejectKind::Invalid,
-                    message: format!("invalid or unsupported regex: {e}"),
-                })
+    if engine == Engine::Linear {
+        if let Some(what) = linear_unsupported(pattern) {
+            return Err(RegexError {
+                kind: RejectKind::LinearOnly,
+                message: format!(
+                    "invalid or unsupported regex: {what} is not supported by the linear engine \
+                     (use `Regex.compileBacktracking` for PCRE-class syntax)"
+                ),
+            });
         }
-        Engine::Backtracking => fancy_regex::RegexBuilder::new(pattern)
-            .backtrack_limit(STEP_BUDGET)
-            .max_prog_size(PROGRAM_LIMIT)
-            .delegate_size_limit(part_limit(pattern, budget))
-            .build()
-            .map(Compiled::Backtracking)
-            .map_err(|e| RegexError {
-                kind: RejectKind::Invalid,
-                message: format!("invalid regex: {}", build_err(&e)),
-            }),
     }
+    Ok(())
 }
 
 /// Compile `pattern` on `engine`, memoized. Returns a clean fault on an invalid/unsupported pattern.
 pub fn compiled(pattern: &str, engine: Engine) -> Result<Rc<Compiled>, String> {
     let key = (engine, pattern.to_string());
-    if let Some(re) = CACHE.with(|c| c.borrow().compiled.get(&key).cloned()) {
+    let (kept, table) = CACHE.with(|c| (c.borrow().get(&key), c.borrow().table()));
+    if let Some(re) = kept {
         return Ok(re);
     }
-    let [small @ .., largest] = &BUDGETS;
-    let within = |bytes: &usize| Some((build(pattern, engine, *bytes).ok()?, *bytes));
-    let (re, bytes) = match small.iter().find_map(within) {
-        Some(found) => found,
-        None => (build(pattern, engine, *largest)?, *largest),
-    };
+    let (re, bytes) = build(pattern, engine, table)?;
     let re = Rc::new(re);
-    CACHE.with(|c| {
-        let mut c = c.borrow_mut();
-        if c.bytes.saturating_add(bytes) > CACHE_LIMIT {
-            c.compiled.clear();
-            c.bytes = 0;
-        }
-        c.bytes += bytes;
-        c.compiled.insert(key, re.clone());
-        #[cfg(test)]
-        {
-            c.made += 1;
-        }
-    });
+    CACHE.with(|c| c.borrow_mut().put(key, re.clone(), bytes));
     Ok(re)
 }
 
-/// The compile error's text. The size refusal gets its own: the crate's names a builder option.
-fn build_err(e: &fancy_regex::Error) -> String {
+/// Whether the pattern is too large, and the compile error's text. The size refusal gets its own: the
+/// crate's names a builder option.
+fn build_err(e: &fancy_regex::Error) -> (bool, String) {
     let too_large = match e {
         fancy_regex::Error::CompileError(c) => match &**c {
-            fancy_regex::CompileError::PatternTooComplex => true,
+            fancy_regex::CompileError::PatternTooComplex
+            | fancy_regex::CompileError::DfaBuildError(..) => true,
             fancy_regex::CompileError::InnerError(part) => part.size_limit().is_some(),
             _ => false,
         },
         _ => false,
     };
-    if too_large {
-        "the pattern expands to too large a program; use fewer groups or smaller repeats"
-            .to_string()
+    let text = if too_large {
+        TOO_LARGE.to_string()
     } else {
         e.to_string()
-    }
+    };
+    (too_large, text)
 }
 
 fn fancy_err(e: fancy_regex::Error) -> String {

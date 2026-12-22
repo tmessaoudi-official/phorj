@@ -3,6 +3,7 @@
 //! Cargo feature.
 
 pub mod engine;
+mod memory;
 pub mod natives;
 pub mod reject;
 pub mod replace;
@@ -12,4 +13,6 @@ mod tests;
 mod captures;
 #[cfg(test)]
 mod tests_captures;
+#[cfg(test)]
+mod tests_memory;
 pub use natives::regex_natives;

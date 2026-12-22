@@ -55,7 +55,12 @@ fn run_php(php: &str, src: &str, tag: &str) -> String {
     let dir = scratch(&format!("{tag}-phpsrc"));
     let file = dir.join("prog.php");
     std::fs::write(&file, cmd_transpile(src).expect("program transpiles")).unwrap();
-    let out = std::process::Command::new(php).arg(&file).output().unwrap();
+    let out = std::process::Command::new(php)
+        // PHP's own default, which a distribution's settings lift.
+        .args(["-d", "memory_limit=128M"])
+        .arg(&file)
+        .output()
+        .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         out.status.success(),
@@ -172,6 +177,12 @@ fn create_dir_walks_the_path_as_written() {
   say("empty", function(): void throws FileSystemError { FileSystem.createDir("")?; });
   say("empty mode", function(): void throws FileSystemError { FileSystem.createDir("", mode: 0o755)?; });
   say("file", function(): void throws FileSystemError { FileSystem.writeText("ROOT/file", "x")?; });
+  mutable string long = "d";
+  while (String.length(long) < 40000) { long = "{long}/{long}"; }
+  for (bool bits in [false, true]) {
+    try { if (bits) { FileSystem.createDir("ROOT/{long}", mode: 0o755); } else { FileSystem.createDir("ROOT/{long}"); } }
+    catch (FileSystemError e) { Output.printLine("long: refused"); }
+  }
   for (string p in ["file", "file/x", "file/x/y"]) {
     try { FileSystem.createDir("ROOT/{p}"); } catch (FileSystemAlreadyExistsError e) { Output.printLine("exists"); }
     catch (FileSystemNotADirectoryError e) { Output.printLine("not a folder"); } catch (FileSystemError e) { Output.printLine("other"); }
@@ -180,7 +191,7 @@ fn create_dir_walks_the_path_as_written() {
          e/./f//g/: done\ne/./f//g/: done\ntrue true\nh/../.: done\nh/../.: done\ntrue true\n\
          empty: Core.FileSystemModule.createDir: ``: the path is empty\n\
          empty mode: Core.FileSystemModule.createDir: ``: the path is empty\n\
-         file: done\nexists\nnot a folder\nnot a folder\n",
+         file: done\nlong: refused\nlong: refused\nexists\nnot a folder\nnot a folder\n",
         |root| {
             for d in ["a/b", "c", "d", "e/f/g", "h"] {
                 assert!(root.join("plain").join(d).is_dir(), "{d}");
@@ -285,4 +296,53 @@ fn create_new_gives_the_file_the_asked_bits() {
             assert_eq!(names, ["b", "n", "t"]);
         },
     );
+}
+
+/// An application's error handler, or the words of another language, change no answer of `createDir`.
+#[test]
+fn create_dir_answers_the_same_beside_an_error_handler() {
+    let Some(php) = php_bin() else { return };
+    let handler = "set_error_handler(function ($n, $m) { if (error_reporting() & $n) { throw new Error($m); } });";
+    let words = ("$why = $text;", "$why = 'mkdir(): autre chose';");
+    for (before, (from, to)) in [("", ("", "")), (handler, ("", "")), ("", words)] {
+        let root = scratch("handler");
+        std::fs::write(root.join("file"), "").unwrap();
+        let body = r#"  for (string p in ["a/b/c", "file", "file/x/y", "/proc/zz/y"]) {
+    string whole = if (p == "/proc/zz/y") { p } else { "ROOT/{p}" };
+    for (bool bits in [false, true]) {
+      try { if (bits) { FileSystem.createDir(whole, mode: 0o755); } else { FileSystem.createDir(whole); } Output.printLine("{p}: done"); }
+      catch (FileSystemAlreadyExistsError e) { Output.printLine("{p}: exists"); }
+      catch (FileSystemNotADirectoryError e) { Output.printLine("{p}: not a folder"); }
+      catch (FileSystemError e) { say(p, function(): void throws FileSystemError { throw e; }); }
+    }
+  }"#;
+        let body = body.replace("ROOT", root.to_str().unwrap());
+        let src =
+            format!("{HEAD}#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{body}\n}}\n");
+        let emitted = cmd_transpile(&src).expect("program transpiles");
+        let file = root.join("prog.php");
+        std::fs::write(root.join("before.php"), format!("<?php {before}")).unwrap();
+        assert!(emitted.contains(from));
+        std::fs::write(&file, emitted.replacen(from, to, 1)).unwrap();
+        let prepend = format!("auto_prepend_file={}", root.join("before.php").display());
+        let out = std::process::Command::new(&php)
+            .args(["-d", &prepend])
+            .arg(&file)
+            .output();
+        let got = String::from_utf8_lossy(&out.unwrap().stdout).into_owned();
+        let native = cmd_run(&src).expect("runs on the VM");
+        assert!(
+            got.starts_with("a/b/c: done\na/b/c: done\nfile: exists\n"),
+            "{got}"
+        );
+        match to {
+            "" => assert_eq!(got, native, "with {before:?}"),
+            // Under `/proc` only the words say why: all but that answer is the same.
+            _ => assert!(
+                got.starts_with(&native[..native.find("/proc").unwrap()]),
+                "{got}"
+            ),
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
