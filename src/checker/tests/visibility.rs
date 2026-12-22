@@ -82,6 +82,22 @@ fn parent_call_to_a_private_method_is_error() {
 }
 
 #[test]
+fn parent_constructor_call_to_a_private_constructor_is_error() {
+    let bad = "open class A { private constructor() {} } \
+               class B extends A { constructor() { parent.constructor(); } } \
+               function main() -> void { var b = new B(); }";
+    let e = errors_of(bad);
+    assert!(
+        e.iter().any(|d| d.code == Some("E-CTOR-VISIBILITY")),
+        "{e:?}"
+    );
+    let ok = "open class A { protected constructor() {} } \
+              class B extends A { constructor() { parent.constructor(); } } \
+              function main() -> void { var b = new B(); }";
+    assert!(errors_of(ok).is_empty(), "{:?}", errors_of(ok));
+}
+
+#[test]
 fn external_public_method_call_is_ok() {
     let src = "class C { function shown() -> int { return 1; } } \
                function main() -> void { var c = new C(); var x = c.shown(); }";

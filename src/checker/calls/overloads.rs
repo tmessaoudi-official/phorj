@@ -234,6 +234,8 @@ impl Checker {
                 a.to_string()
             }
         };
+        // The parent's constructor visibility, as at `new` (PARENT-CTOR-CALL-SKIPS-VISIBILITY).
+        self.enforce_ctor_vis(&target, span);
         // Validate the arguments against the resolved parent's effective constructor parameter types
         // (`info.ctor` — own or inherited). A ctor-less parent has an empty param list, so a zero-arg
         // forward is accepted (and lowers to an empty block); any args then fail the arity check.

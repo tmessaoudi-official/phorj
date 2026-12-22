@@ -10,6 +10,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 A parameter default such as `Color c = new Color.Red()` was refused when `enum Color` came after the function or class. Declaration order no longer matters, and the enum may come from another package (`import Lib.Color;`).
 
+### Fixed — `parent.constructor()` honours a `private` constructor
+
+`parent.constructor()` could run a parent's private constructor; it is now refused with `E-CTOR-VISIBILITY`, as `new` refuses it.
+
 ### Fixed — `parent.m()` honours `private`
 - `parent.m()` from a subclass reached the parent's `private` method `m` and ran it on every leg. It is now `E-METHOD-VISIBILITY`, as `this.m()` already was; a `protected` or public parent method is still callable.
 
