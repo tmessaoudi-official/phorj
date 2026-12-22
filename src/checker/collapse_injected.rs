@@ -14,15 +14,14 @@ use super::*;
 /// fail type resolution exactly as before — this pass never invents a type). The transpiler thus emits
 /// bare PHP (`new Router()`), because by transpile time the qualifier is already gone.
 ///
-/// Modeled deliberately on [`super::expand_aliases`] (same rt/rparam/rstmt/rfunc/rmember walk + Item
-/// assembly) but with two differences: (a) `Item::TypeAlias` is KEPT (this pass runs before `check`,
+/// Modeled deliberately on [`super::expand_aliases`] (same rfunc/rmember + Item assembly) but with two differences: (a) `Item::TypeAlias` is KEPT (this pass runs before `check`,
 /// which still needs the alias declarations), its target type rewritten in place; (b) the `rt` Named
 /// rule collapses registered qualifiers instead of expanding aliases. Statements and expressions go
 /// through the shared generics walk, so a type inside a lambda is collapsed too.
 pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
     use crate::ast::{
-        ClassDecl, ClassMember, CtorParam, EnumDecl, EnumVariant, FunctionDecl, InterfaceDecl,
-        Item, Param, Stmt, Type,
+        ClassDecl, ClassMember, CtorParam, EnumDecl, EnumVariant, Expr, FunctionDecl,
+        InterfaceDecl, Item, Param, Stmt, Type,
     };
 
     /// Is `(qual, member)` a registered injected multi-type module member? Mirrors the preludes in
@@ -91,6 +90,9 @@ pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
             rt(ty)
         }
     }
+    fn rexpr(e: &Expr) -> Expr {
+        walk::rexpr(e, &Collapse)
+    }
     fn rparam(p: &Param) -> Param {
         walk::rparam(p, &Collapse)
     }
@@ -127,7 +129,7 @@ pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
                 modifiers: modifiers.clone(),
                 ty: rt(ty),
                 name: name.clone(),
-                init: init.clone(),
+                init: init.as_ref().map(rexpr),
                 span: *span,
             },
             ClassMember::Constructor {
@@ -144,7 +146,7 @@ pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
                         modifiers: p.modifiers.clone(),
                         ty: rt(&p.ty),
                         name: p.name.clone(),
-                        // A default is a literal (no injected types inside) — carry it verbatim.
+                        // A default is a literal (E-DEFAULT-PARAM-EXPR): no type inside.
                         default: p.default.clone(),
                         span: p.span,
                     })
@@ -164,19 +166,10 @@ pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
             } => ClassMember::Hook {
                 ty: rt(ty),
                 name: name.clone(),
-                get: get.clone(),
-                set: set.as_ref().map(|(p, b)| {
-                    (
-                        Param {
-                            ty: rt(&p.ty),
-                            name: p.name.clone(),
-                            default: p.default.clone(),
-                            variadic: p.variadic,
-                            span: p.span,
-                        },
-                        b.iter().map(rstmt).collect(),
-                    )
-                }),
+                get: get.as_ref().map(rexpr),
+                set: set
+                    .as_ref()
+                    .map(|(p, b)| (rparam(p), b.iter().map(rstmt).collect())),
                 span: *span,
             },
         }

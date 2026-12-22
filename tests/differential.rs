@@ -9118,6 +9118,27 @@ import Core.Time;
     );
 }
 
+#[test]
+fn s1_qualified_injected_type_in_member_expressions_resolves() {
+    // The same collapse in a field initializer, a hook getter and `new List<...>()` type arguments.
+    agree_out_php(
+        r#"import Core.Output; import Core.List; import Core.Time; import Core.Time.Duration;
+class Box {
+  public (Duration) -> int f = function(Time.Duration d): int { return d.toMilliseconds(); };
+  int h { get => (function(Time.Duration d): int { return d.toMilliseconds() + 1; })(Duration.milliseconds(5)); }
+  constructor() {}
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  var b = new Box();
+  var f = b.f;
+  mutable var g = function(): int { var l = new List<Time.Duration>(); return List.length(l); };
+  Output.printLine("{f(Duration.milliseconds(3))} {b.h} {g()}");
+}"#,
+        "3 6 0\n",
+        "s1_qualified_injected_type_in_members",
+    );
+}
+
 // --- Import redesign S2 (stage A): member-imports (import Core.Http.Response etc.) -------------
 // A member-import triggers the injected prelude and binds the leaf type; a type whose prelude
 // self-references its module (Time's Instant.now -> Time.nowMilliseconds) is self-contained. Bare

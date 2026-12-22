@@ -335,7 +335,13 @@ pub(in crate::checker) fn rexpr(e: &Expr, params: &dyn TyMap) -> Expr {
         },
         // Carries no nested expression — the set is single-sourced in `ast::leaves`, so adding an
         // `Expr` variant breaks the build here until someone rules whether it is a leaf (DEC-356).
-        e @ (crate::expr_leaves!() | Expr::NewColl { .. } | Expr::Inject { .. }) => e.clone(),
+        // The type arguments of `new List<T>()` are types too: map them like any annotation.
+        Expr::NewColl { kind, args, span } => Expr::NewColl {
+            kind: *kind,
+            args: args.iter().map(|t| params.ty(t)).collect(),
+            span: *span,
+        },
+        e @ (crate::expr_leaves!() | Expr::Inject { .. }) => e.clone(),
     }
 }
 pub(in crate::checker) fn rstmt(s: &Stmt, params: &dyn TyMap) -> Stmt {

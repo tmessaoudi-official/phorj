@@ -128,6 +128,16 @@ fn di_bare_inject_without_annotation_is_rejected() {
 // --- §7 import discipline: nothing in the wind ---------------------------------------------------
 
 #[test]
+fn bare_injected_type_in_new_collection_args_without_import_is_rejected() {
+    // `new List<Duration>()` names `Duration` as surely as an annotation does: with only
+    // `import Core.Time;` it must be refused like `Duration d = ...` (it was accepted).
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.List;\nimport Core.Output;\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { var l = new List<Duration>(); Output.printLine(\"{List.length(l)}\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
 fn di_injectable_attribute_bare_without_import_is_rejected() {
     let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         #[Injectable] class A { constructor() {} }\n\

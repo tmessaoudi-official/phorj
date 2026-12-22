@@ -7,6 +7,7 @@ import Core.Bytes;
 import Core.String;
 import Core.Http.Request;
 import Core.Http.Response;
+import Core.Http.Route;
 import Core.Http.Router;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;

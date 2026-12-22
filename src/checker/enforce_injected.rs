@@ -395,9 +395,13 @@ impl Ctx {
                 }
             }
             Expr::NamedArg { value, .. } => self.walk_expr(value, errs),
-            // `new List<T>()` — built-in collection kinds; type args are resolved (and injected-import
-            // discipline enforced) during type resolution, not in this expr walk.
-            Expr::NewColl { .. } => {}
+            // `new List<T>()` — the type arguments are annotations like any other: a bare injected
+            // type there needs its import too (type resolution does not check it).
+            Expr::NewColl { args, .. } => {
+                for t in args {
+                    self.walk_type(t, errs);
+                }
+            }
             Expr::Map(pairs, _) => {
                 for (k, v) in pairs {
                     self.walk_expr(k, errs);
