@@ -1805,7 +1805,7 @@ aborts, exactly like `#[Entry(kind: a.a.…)]` does — it is NOT entry-specific
 **Root cause [Verified: reproduced + traced].** Member access is parsed ITERATIVELY (a postfix loop
 in `src/parser/exprs/climb.rs`), so a long chain is built without tripping the parser's
 `MAX_NEST_DEPTH`. Several checker passes then walk expressions with per-segment native recursion and
-NO depth guard — notably `src/checker/enforce_injected.rs` `walk_expr` (the `Expr::Member { object,
+NO depth guard — notably `src/checker/enforce_injected/expr.rs` `walk_expr` (the `Expr::Member { object,
 .. } => self.walk_expr(object)` arm, run first via `src/cli/pipeline.rs` `enforce_injected_discipline`).
 The main checker's `check_expr` DOES guard at `MAX_EXPR_DEPTH` (`src/limits.rs`), but attribute args
 are never `check_expr`'d and `enforce_injected` runs before it, so the guard is bypassed. `limits.rs`

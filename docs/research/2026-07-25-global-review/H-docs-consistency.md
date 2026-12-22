@@ -114,7 +114,7 @@ Two distinct defects, not one:
    today).
 2. **The stated enforcement mechanism is wrong for this path.** §6 says "the whole pipeline runs on
    a 256 MB worker thread". The abort message says **`thread 'main'`** — so
-   `enforce_injected_discipline` (`src/cli/pipeline.rs` → `src/checker/enforce_injected.rs`
+   `enforce_injected_discipline` (`src/cli/pipeline.rs` → `src/checker/enforce_injected/mod.rs`
    `walk_expr`) runs *off* `cli::on_deep_stack`. A reader trusting §6 would conclude this class of
    bug is structurally impossible.
 
@@ -1575,7 +1575,7 @@ Stated so the report is not read as uniformly negative — these held up under a
    breaking DEC-331 entry-point change. [Verified: 12 runs, all exit 0.]
 4. **`KNOWN_ISSUES.md`** — exemplary honesty, and the *source* of H2 rather than its victim. Its
    STACKDEPTH entry (`:158-172`) states severity, a `[Verified: reproduced + traced]` grade, the
-   exact recursion site (`src/checker/enforce_injected.rs` `walk_expr`), why `MAX_EXPR_DEPTH` is
+   exact recursion site (`src/checker/enforce_injected/mod.rs` `walk_expr`), why `MAX_EXPR_DEPTH` is
    bypassed, and an explicit "**NOT a regression**" analysis of the DEC-337 relationship. INVARIANTS
    §6 should simply link to it.
 5. **`docs/DEPRECATION.md`** — 43 lines, self-consistent, and volunteers its own weakness: "The

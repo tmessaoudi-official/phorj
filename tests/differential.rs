@@ -9153,6 +9153,23 @@ function id<T>(T x): T { return x; }
     );
 }
 
+#[test]
+fn s1_qualified_injected_type_in_selector_and_destructure_resolves() {
+    // A return-overload selector `<Time.Duration>mk()` and a tuple-destructure binder type.
+    agree_out_php(
+        r#"import Core.Output; import Core.Time; import Core.Time.Duration;
+function mk(): Duration { return Duration.milliseconds(4); }
+function mk(): int { return 9; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  Duration d = <Time.Duration>mk();
+  (Time.Duration a, int b) = (d, 3);
+  Output.printLine("{a.toMilliseconds() + b}");
+}"#,
+        "7\n",
+        "s1_qualified_injected_type_in_selector_destructure",
+    );
+}
+
 // --- Import redesign S2 (stage A): member-imports (import Core.Http.Response etc.) -------------
 // A member-import triggers the injected prelude and binds the leaf type; a type whose prelude
 // self-references its module (Time's Instant.now -> Time.nowMilliseconds) is self-contained. Bare

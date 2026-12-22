@@ -154,7 +154,7 @@ trait) remains true; the embedded verification command is now false. — **[Veri
    in examples/README + CHANGELOG only; no FEATURES row. **[Verified: src/native/hash.rs, random.rs exist]**
 4. **Import S1/S2 discipline** — member-imports (`import Core.Http.Router;`),
    `E-INJECTED-TYPE-BARE` enforcement, qualified `new Http.Router()` / `#[Http.Route]`
-   (`src/checker/enforce_injected.rs:77 module_of`, `src/checker/collapse_injected.rs`): no
+   (`src/checker/enforce_injected/mod.rs:77 module_of`, `src/checker/collapse_injected.rs`): no
    user-facing doc (FEATURES/STABILITY untouched by the redesign; spec exists at
    `docs/specs/2026-07-03-unified-import-and-injected-type-discipline.md`). **[Verified: files exist]**
 5. **`ctrlc` and `corosensei`** never named in README/FEATURES/VISION/STABILITY;
@@ -309,7 +309,7 @@ KNOWN_ISSUES:678); `fn` (STABILITY:24).
   html ini json list map math path process random reflect regex runtime set test text time url
   validate. Set algebra present (union/intersection/difference/isSubset); P3 additions absent.
   `Bytes.find` (bytes.rs:110) and `Map.has` (map.rs:194) still pre-rename (P2 pending — correct).
-- **Injected-type discipline**: src/checker/enforce_injected.rs (module_of :77),
+- **Injected-type discipline**: src/checker/enforce_injected/mod.rs (module_of :77),
   collapse_injected.rs — S1/S2 enforced in code.
 - **Corpus**: 236 .phg (examples 174, conformance 58, selftest 2, tests 2); `->` only in comments
   (55 files), zero code arrows.

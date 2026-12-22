@@ -149,6 +149,25 @@ fn bare_injected_type_in_call_type_args_without_import_is_rejected() {
 }
 
 #[test]
+fn bare_injected_type_in_tuple_destructure_without_import_is_rejected() {
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.Output;\n\
+        function split(Time.Duration d): void { (Duration a, int b) = (d, 3); }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
+fn bare_injected_type_in_match_type_pattern_without_import_is_rejected() {
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.Output;\n\
+        open class A { constructor() {} }\n\
+        function classify(A a): string { return match (a) { Duration x => \"d\", default => \"o\" }; }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(classify(new A())); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
 fn di_injectable_attribute_bare_without_import_is_rejected() {
     let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         #[Injectable] class A { constructor() {} }\n\

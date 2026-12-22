@@ -321,8 +321,24 @@ impl Ctx {
                 }
             }
             Stmt::Destructure {
-                init, else_block, ..
+                pat,
+                init,
+                else_block,
+                span,
             } => {
+                // The pattern's type names are annotations too: a struct pattern's class and a
+                // tuple binder's explicit type.
+                match pat {
+                    crate::ast::DestructurePat::Struct { type_name, .. } => {
+                        self.check_name(type_name, *span, errs)
+                    }
+                    crate::ast::DestructurePat::Tuple { binders, .. } => {
+                        for t in binders.iter().filter_map(|(t, _, _)| t.as_ref()) {
+                            self.walk_type(t, errs);
+                        }
+                    }
+                    crate::ast::DestructurePat::List { .. } => {}
+                }
                 self.walk_expr(init, errs);
                 if let Some(b) = else_block {
                     self.walk_block(b, errs);

@@ -8,11 +8,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — a qualified injected type inside a lambda
 
-`function(Time.Duration d): Time.Duration { … }` was refused as an unknown type, while the same annotation in a statement was accepted. The same held in a field initializer, a property-hook getter, `new List<Time.Duration>()` and an explicit call type argument (`id<Time.Duration>(x)`). All now check and run the same on every leg.
+`function(Time.Duration d): Time.Duration { … }` was refused as an unknown type, while the same annotation in a statement was accepted. The same held in a field initializer, a property-hook getter, `new List<Time.Duration>()` an explicit call type argument (`id<Time.Duration>(x)`), a return-overload selector (`<Time.Duration>mk()`) and a tuple-destructure binder (`(Time.Duration a, int b) = …`). All now check and run the same on every leg.
 
-### Changed — `new List<Duration>()` and `id<Duration>(x)` need `Duration` imported
+### Changed — a bare injected type needs its import in type arguments and patterns too
 
-A bare injected type in the type arguments of `new List<…>()`, `new Map<…>()` or an explicit call type argument was accepted with only its module imported. It is now refused like any other bare use (`E-INJECTED-TYPE-BARE`). Existing programs must add the member import (`import Core.Time.Duration;`, `import Core.Http.Route;`) or write the qualified name (`Time.Duration`).
+A bare injected type in the type arguments of `new List<…>()`, `new Map<…>()` or a call (`id<Duration>(x)`), in a tuple-destructure binder or in a match type pattern was accepted with only its module imported. It is now refused like any other bare use (`E-INJECTED-TYPE-BARE`). Existing programs must add the member import (`import Core.Time.Duration;`, `import Core.Http.Route;`) or write the qualified name (`Time.Duration`).
 
 ### Fixed — an enum-variant default may name an enum declared later
 

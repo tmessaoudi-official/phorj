@@ -1189,7 +1189,7 @@ returns a new variant unmodified:
 | `src/checker/overloads.rs:585` | `other => other,` |
 
 Plus bare `_ => {}` on `Expr`/`Item` matches at `src/checker/rewrite_pipe/walk.rs:230` and `:32`,
-`src/checker/desugar_router.rs:119`, `src/checker/enforce_injected.rs:41`,
+`src/checker/desugar_router.rs:119`, `src/checker/enforce_injected/mod.rs:41`,
 `src/checker/resolve_variant_imports.rs:101`, and `src/interpreter/stmt.rs:250`.
 
 **The sharpest instance, and the proof this is not theoretical.** `src/ast/walk.rs:748` closes
