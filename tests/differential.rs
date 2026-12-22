@@ -12836,8 +12836,10 @@ fn a_list_of_decimals_orders_by_value_on_every_leg() {
          List<string> ws = [\"aa\", \"b\", \"cccc\"]; List<decimal> xs = [10.5d, 9.25d, 100d]; \
          string lo = List.minBy(ws, key) ?? \"\"; string hi = List.maxBy(ws, key) ?? \"\"; \
          string nr = List.minBy(ws, function(string w) => 12.0d - w.length() * 1.5d) ?? \"\"; \
-         Output.printLine(\"{lo} {hi} {xs.min() ?? 0d} {xs.max() ?? 0d} {xs.sort()[0]} {nr}\"); }",
-        "cccc b 9.25 100 9.25 cccc\n",
+         decimal w = 1.0d; string sh = List.minBy([\"b\", \"aa\"], function(string w) => w) ?? \"\"; \
+         decimal pk = List.minBy(xs, function(decimal p) => p) ?? 0d; \
+         Output.printLine(\"{lo} {hi} {xs.min() ?? 0d} {xs.max() ?? 0d} {xs.sort()[0]} {nr} {sh} {w} {pk}\"); }",
+        "cccc b 9.25 100 9.25 cccc aa 1.0 9.25\n",
         "list_dec_order_ref",
     );
 }

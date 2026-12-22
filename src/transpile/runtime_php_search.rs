@@ -223,11 +223,23 @@ impl Transpiler {
             "minBy" | "maxBy" => match args.get(1) {
                 Some(Expr::Lambda { ret: Some(rt), .. }) => kind_of_type(rt) == OpKind::Decimal,
                 // `function(string w) => expr` declares no return: the body expression's kind.
+                // The lambda's own parameters shadow every outer local while its body is read.
                 Some(Expr::Lambda {
+                    params,
                     ret: None,
                     body: LambdaBody::Expr(e),
                     ..
-                }) => self.expr_kind(e) == OpKind::Decimal,
+                }) => {
+                    self.local_kinds.push(
+                        params
+                            .iter()
+                            .map(|p| (p.name.clone(), kind_of_type(&p.ty)))
+                            .collect(),
+                    );
+                    let k = self.expr_kind(e);
+                    self.local_kinds.pop();
+                    k == OpKind::Decimal
+                }
                 Some(Expr::Ident(name, _)) => {
                     !self.local_kinds.iter().any(|s| s.contains_key(name))
                         && self.fn_ret_kinds.get(name) == Some(&OpKind::Decimal)
