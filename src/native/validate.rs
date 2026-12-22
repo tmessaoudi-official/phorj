@@ -91,7 +91,7 @@ fn is_printable(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| (0x20..=0x7E).contains(&b))
 }
 
-/// `^(?!.*\.\.)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$` (D flag).
+/// `^(?!.*\.\.)[A-Za-z0-9._%+-]+@[A-Za-z0-9-][A-Za-z0-9.-]*\.[A-Za-z]{2,}$` (D flag).
 /// A syntactic e-mail check (not a semantic/deliverability one): a local part, `@`, then a DOTTED
 /// domain whose final label (TLD) is >= 2 ASCII letters — so `user@localhost` is false. Consecutive
 /// dots are rejected anywhere via the `(?!.*\.\.)` negative lookahead → `s.contains("..")` here, so
@@ -318,9 +318,12 @@ pub(crate) fn validate_natives() -> Vec<NativeFn> {
             format!("(preg_match('/^[\\x20-\\x7E]+$/D', {}) === 1)", parg(a, 0))
         }),
         // isEmail — dotted domain + letters-only TLD (>=2); `(?!.*\.\.)` bars consecutive dots.
+        // The domain is one flat class, `[A-Za-z0-9-][A-Za-z0-9.-]*`, not a repeated label group:
+        // with `..` barred they accept the same strings, and a group repeated once per label ran
+        // PCRE's JIT out of stack on a long domain (`preg_match` returned false; ISEMAIL-PCRE-JIT-STACK).
         entry("isEmail", is_email_native, &[], |a| {
             format!(
-                "(preg_match('/^(?!.*\\.\\.)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{{2,}}$/D', {}) === 1)",
+                "(preg_match('/^(?!.*\\.\\.)[A-Za-z0-9._%+-]+@[A-Za-z0-9-][A-Za-z0-9.-]*\\.[A-Za-z]{{2,}}$/D', {}) === 1)",
                 parg(a, 0)
             )
         }),

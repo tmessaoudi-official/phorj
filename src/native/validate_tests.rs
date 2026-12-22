@@ -136,8 +136,8 @@ fn is_printable_matches_php() {
     }
 }
 
-// isEmail — pinned to the emitted `preg_match('/^(?!.*\.\.)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+
-// (\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/D')`. The differential harness proves Rust==PCRE on real php;
+// isEmail — pinned to the emitted `preg_match('/^(?!.*\.\.)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]
+// [A-Za-z0-9.-]*\.[A-Za-z]{2,}$/D')`. The differential harness proves Rust==PCRE on real php;
 // these lock the dev-approved cases + the byte-boundaries most likely to diverge.
 #[test]
 fn is_email_matches_php() {

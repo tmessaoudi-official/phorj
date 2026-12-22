@@ -6,6 +6,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Validation.isEmail` on a long domain in transpiled PHP
+- An address whose domain has many labels (`u@a.a.a…com`, 20 000 labels) is valid on the VM and the tree-walker, and the transpiled PHP said `false`: its regex ran PCRE's JIT out of stack. The PHP twin now uses an equivalent regex with no repeated group, so every leg says `true`.
+
 ### Fixed — `is null` on an `empty` value
 - `x is null` where `x` holds the `empty` value (a function returning `empty`, or an `empty | int`) printed `true` in the transpiled PHP, where `empty` is PHP `null`, and `false` on the VM and the tree-walker. It is now `false` on every leg when the operand's static type can hold `empty` but never `null` (`empty`, `empty | int`, `Foo | empty`); the operand is still evaluated once. Not yet fixed: on a type that can hold both (`empty?`, `empty | null`), a held `empty` still looks like `null` to the PHP leg's `is null`, `null` match arm, `??` and `!`; and `is null` on a type parameter (`function g<T>(T x): bool { return x is null; }` called with an `empty`) still prints `true` on PHP (DEC-801, PENDING).
 

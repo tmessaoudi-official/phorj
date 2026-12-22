@@ -1237,6 +1237,24 @@ fn validation_email_url_byte_identical_across_backends() {
     agree_out_php(&src, &expected, "validation_email_url");
 }
 
+/// ISEMAIL-PCRE-JIT-STACK: the PHP leg's e-mail regex repeated a group per domain label, and PCRE's
+/// JIT ran out of stack on a long domain (`preg_match` returned `false`, so the twin said `false` where
+/// the native kernel said `true`). A domain of 20 000 labels and one of 200 000 hyphenated characters
+/// are valid on every leg, and a long domain with a doubled dot stays invalid.
+#[test]
+fn is_email_on_a_long_domain_agrees_on_every_leg() {
+    agree_out_php(
+        "import Core.Output;\nimport Core.String;\nimport Core.Validation;\n\
+         #[Entry(kind: EntryKind.Cli)] function main() -> void {\n\
+         \x20   string many = \"u@\" + String.repeat(\"a.\", 20000) + \"com\";\n\
+         \x20   string wide = \"u@\" + String.repeat(\"a-\", 100000) + \"a.com\";\n\
+         \x20   string bad = \"u@\" + String.repeat(\"a.\", 20000) + \".com\";\n\
+         \x20   Output.printLine(\"{Validation.isEmail(many)} {Validation.isEmail(wide)} {Validation.isEmail(bad)}\");\n}",
+        "true true false\n",
+        "isEmail long domain",
+    );
+}
+
 /// DEC-297: named arguments on a free function. The checker front-normalizes a mixed positional/named
 /// call into positional order (filling omitted defaults) before any backend, so interp ≡ VM≡php: the
 /// reordered `greet(greeting: "Hey", name: "Cy")` and the default-filled `greet(name: "Ada")` both
