@@ -23,7 +23,7 @@
   (AMBIGUOUS-OVERLOAD-NOT-AT-CHECK waits on DEC-705; the P0 waits on its ruling; URI-AUTHORITY-CONFUSION and
   URI-TWIN-GAPS were skipped in the cloud: their detail is only in the PC's review reports, S01 to S08). The 13 DEC-777 performance-loss rows
   are filed (`PERF-LOSS-*`, P2 table; closing one needs a PC measurement). `src/transpile/stmt.rs` is at 499 lines,
-  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778 to DEC-784.
+  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778 to DEC-785.
   `tests/task_stack_limit.rs` has only run on the PC: a red elsewhere is a finding to report, not to loosen.
 - **State.** The full review of 2026-12-14 ended in an approved plan (DEC-753 to DEC-756). Its cleanup is done: one
   short MASTER-PLAN, this file cut to cursor and queue, 50 plan files archived. The build specs are unfinished:
@@ -233,7 +233,7 @@ P1 (52 open; READLINE-INVALID-UTF8 closed 2026-12-20; LINES-BARE-CR closed 2026-
 | LIFT-FLOAT-STRING-PRECISION | `src/lift/lifter/decls/statements.rs` | P1 (proposed); the fix waits on DEC-782 (PENDING) | L: a lifted float-to-string prints different text (PHP: 14 significant digits; Phorj: the shortest round-trip form); review S11 |
 | PM-COPY-TREE-WALK | `src/pm/fetch.rs` | P1 (proposed) | security: denial of service; detail withheld until the fix (DEC-645); fix waits on DEC-784 |
 | FS-WALK-NATIVE-WALK | `src/native/fs_bodies.rs` | P1 (proposed) | security: denial of service; detail withheld until the fix (DEC-645); fix waits on DEC-783 |
-| LOG-DUPLICATE-CHANNEL | `src/native/log/state.rs` | P1 (proposed) | P: two channels of one name: native uses the first, PHP the last; review S14 |
+| LOG-DUPLICATE-CHANNEL | `src/native/log/state.rs` | P1 (proposed); the fix waits on DEC-785 (PENDING) | P: two channels of one name: native uses the first, PHP the last; review S14 |
 | PROCESS-TIMEOUT-VALUE-OVERFLOW | `src/native/registry_modules/process_run/` | P1 (proposed) | A: a huge `timeout` panics; review S14 — **CLOSED 2026-12-10**: a deadline `Instant` cannot hold is no deadline (`checked_add`, `spawn.rs`); red first (`a_timeout_too_large_for_the_clock_is_no_deadline` panicked at the add), green after; the mutant back to `+` reddens it with the same panic; `timeout: 9223372036854775807` now returns on the VM, the tree-walker and PHP 8.6 alike |
 | STRING-DECREMENT-LEADING-ZERO | `src/native/registry_modules/strspan.rs` | P1 (proposed) | P: `String.decrement` accepts a leading-zero string PHP rejects; review S14 |
 | SUBSTRING-FROM-ANY-NONASCII | `src/native/registry_modules/strspan.rs` | P1 (proposed) | which leg is right is not settled; review S14 |
