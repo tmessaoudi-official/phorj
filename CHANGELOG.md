@@ -80,6 +80,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   PHP read it as a variable and printed nothing. Defect TRANSPILE-DOLLAR-NONASCII closed.
 - The transpiled PHP keeps a literal `{` followed by `$` literal in an interpolating string (`"a\{$5\}"`); the PHP
   file did not parse. Defect TRANSPILE-BRACE-DOLLAR-PARSE-ERROR closed.
+- `Runtime.exit` inside a `try` runs no pending `finally` block on `--tree-walker`, as on the VM and in PHP; the
+  tree-walker ran every one between the exit and `main`. A fault still runs them. Defect EXIT-RUNS-FINALLY closed.
+- A fault that a `finally` block runs after is reported by `--tree-walker` at its own line and stack trace, as on the
+  VM; it was reported at the last line the `finally` ran. Defect TREEWALK-FAULT-LINE-AFTER-FINALLY closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.

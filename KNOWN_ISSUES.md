@@ -2055,7 +2055,7 @@ is a plaintext/secret leak. Each deserves its own fresh-context slice.
   `decimal`/`bytes` as its string shape; an int-like STRING map key (`"1"`) as an int key (PHP
   array-key coercion). Any example hitting these fails the differential loudly — nothing ships
   silently. Queued niceties: TTY-colorized rendering; `dd`/`exit` PHP semantics note (exit maps to
-  PHP exit($code) — finally blocks skipped on both, matching). **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** not matching: the tree-walker runs `finally` on `Runtime.exit` and on a fault, the VM and PHP skip it (EXIT-RUNS-FINALLY).
+  PHP exit($code) — finally blocks skipped on both, matching). **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** not matching: the tree-walker runs `finally` on `Runtime.exit` and on a fault, the VM and PHP skip it (EXIT-RUNS-FINALLY). **Fixed 2026-12-20:** every leg skips `finally` on `Runtime.exit`; on a fault cleanup runs (DEC-762), which the VM does not do yet.
 - **DEC-233 · Core.SessionModule SHIPPED** (TOP-20 #3; secure-by-default cookies; fixation defense;
   worker-shared store). QUEUED: (a) SessionStore contract + swappable backends (file/external —
   layered-openness v2); (b) cookie-attribute config (incl. `; Secure` auto-when-TLS); (c) the

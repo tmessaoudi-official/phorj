@@ -1395,7 +1395,9 @@ nothing before this section was written.
 `2026-07-30-using-scope-guard.md`.
 
 `using (T h = expr) { … }` closes `h` at **every** exit path from the block — normal fall-through,
-`return`, `break`/`continue` out of the block, and a throw. It was deliberately built BEFORE
+`return`, `break`/`continue` out of the block, and a throw. `Runtime.exit` (and `Debug.dd`, which calls it) is not
+an exit from the block: it ends the program at once and runs no pending `close()` or `finally`, as PHP's `exit()`
+does (DEC-238; every leg since 2026-12-20, EXIT-RUNS-FINALLY). It was deliberately built BEFORE
 `FileSystem.lines` (DEC-347) and `withLock` (DEC-348) so those landed on a real release guarantee
 instead of the hand-rolled `try`/`finally` every open slice was using.
 

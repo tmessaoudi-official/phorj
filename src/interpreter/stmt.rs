@@ -252,8 +252,9 @@ impl<'c> Interp<'c> {
             // The body runs; a `Throw` it raises is matched against the catch clauses in order (a
             // catch whose type — or any union member — is the value's class or a supertype). A
             // `Runtime` fault (panic/index-OOB) is NOT a `Throw`, so it passes straight through every
-            // catch. `finally` runs on *every* exit edge (normal, caught, re-thrown, or a
-            // return/break/continue escaping the body) and its own signal, if any, takes precedence.
+            // catch. `finally` runs on every exit edge (normal, caught, re-thrown, a fault, or a
+            // return/break/continue escaping the body) and its own signal, if any, takes precedence;
+            // `Runtime.exit` is not an edge: it ends the program and runs no `finally`.
             Stmt::Try {
                 body,
                 catches,
@@ -274,10 +275,26 @@ impl<'c> Interp<'c> {
                     // Ok, a fault, or a return/break/continue all flow to `finally` unchanged.
                     other => other,
                 };
+                // `Runtime.exit` ends the program at once and runs no pending `finally`, as PHP's
+                // `exit()` does (DEC-238; EXIT-RUNS-FINALLY). A fault is not an exit: cleanup
+                // still runs on a fault (DEC-762).
+                if let Err(Signal::Runtime(d)) = &outcome {
+                    if crate::chunk::exit_sentinel_code(&d.message).is_some() {
+                        return outcome;
+                    }
+                }
                 if let Some(fb) = finally_block {
+                    // A fault's or an uncaught throw's line and trace are read from the live
+                    // trace stack when it is reported, and the `finally` moves it: keep the
+                    // frames it left (TREEWALK-FAULT-LINE-AFTER-FINALLY).
+                    let at_fault = matches!(outcome, Err(Signal::Runtime(_) | Signal::Throw(_)))
+                        .then(|| self.trace_stack.clone());
                     // A `finally` that itself diverges (return/throw/break/continue/fault) overrides
                     // the body/catch outcome; a normal `finally` lets `outcome` propagate.
                     self.exec_scoped(fb)?;
+                    if let Some(frames) = at_fault {
+                        self.trace_stack = frames;
+                    }
                 }
                 outcome
             }
