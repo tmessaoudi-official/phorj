@@ -689,3 +689,14 @@ FIXED: the PHP dump reads the stored properties through `(array)`, so no get hoo
 listed, and it keeps private and protected fields (unmangling their names), which `get_object_vars` dropped from
 outside the class. Regression `debug_dump_prints_stored_fields_of_every_visibility`. Left over:
 DUMP-HOOK-OVER-PARENT-FIELD (PENDING DEC-817).
+
+### FIXED — TRAIT-RENAME-NATIVE — a `rename` after a `use` or `exclude` clause made no alias natively (found and fixed 2026-12-21)
+
+`trait Tr1 { function tr(): int { return 4; } } trait Tr2 { function tr(): int { return 5; } } class Zd { use Tr1; use Tr2; use Tr1.tr; rename Tr2.tr as tr2; }`, then `Output.printLine("{new Zd().tr2()}");` checked clean, then failed on
+the VM and the tree-walker (`no method `tr2` on `Zd``), while PHP printed `5`; the same held after an `exclude` and in
+a class with several parents. A rename now takes its source from before the clauses ran (they still apply in source
+order), so every leg prints `5` (regression `a_trait_rename_after_a_use_clause_still_aliases_on_every_leg`). A rename
+onto a name the class inherits (DEC-821's example) now has its alias, which collides with the inherited method: every
+leg refuses it with `E-MI-CONFLICT`, as for such a rename with no `use` before it, where PHP lets the alias override.
+Whether it should override is PENDING DEC-821, a language question, not a disagreement between the legs.
+

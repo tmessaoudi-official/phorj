@@ -6,6 +6,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a renamed method keeps its alias after a `use` or `exclude` clause
+
+- `class Zd { use Tr1; use Tr2; use Tr1.tr; rename Tr2.tr as tr2; }` checked clean, then `tr2()` failed with
+  `no method` on `phg run` and `--tree-walker` while PHP ran it; the same held after an `exclude`, and in a class
+  with several parents. A `rename` now takes its source from before any clause ran, so the alias exists on every
+  leg. A rename onto a name a `use` clause already settled is still refused as a conflict, as PHP refuses it. A rename onto a name the class inherits now has its alias too, which collides with the inherited
+  method: every leg refuses it with `E-MI-CONFLICT` (PHP lets the alias override; which is right is still open).
+
 ### Fixed — private and protected methods keep their visibility in PHP
 
 - `phg transpile` emitted every method without a visibility keyword, so PHP code calling the generated classes could

@@ -435,3 +435,36 @@ fn overriding_a_final_method_of_the_second_parent_errors() {
         "got {errs:?}"
     );
 }
+
+/// A `rename` onto a name a `use` clause already settled stays a conflict: the alias is a second
+/// source for that name (PHP refuses the class with a collision fatal), and taking the rename's
+/// source from before the clauses ran must not let the `use` drop the alias silently.
+#[test]
+fn a_rename_onto_a_name_a_use_clause_settled_is_a_conflict() {
+    let errs = errors_of(
+        "trait A { function x(): int { return 1; } } \
+         trait B { function m(): int { return 2; } function x(): int { return 3; } } \
+         class C { use A; use B; use A.x; rename B.m as x; }",
+    );
+    assert!(
+        errs.iter().any(|e| e.code == Some("E-MI-CONFLICT")),
+        "got {errs:?}"
+    );
+}
+
+/// Today's answer while DEC-821 is PENDING: a trait method renamed onto a name the class inherits
+/// collides with the inherited method, also after a `use` clause (PHP lets the alias override). A
+/// ruling for overriding changes this test on purpose.
+#[test]
+fn a_rename_onto_an_inherited_name_is_a_conflict_while_dec_821_is_pending() {
+    let errs = errors_of(
+        "trait T { private function tp(): int { return 7; } } \
+         trait T2 { private function tp(): int { return 9; } } \
+         open class Z { open public function w(): int { return 1; } } \
+         class Zc extends Z { use T; use T2; use T.tp; rename T2.tp as w; }",
+    );
+    assert!(
+        errs.iter().any(|e| e.code == Some("E-MI-CONFLICT")),
+        "got {errs:?}"
+    );
+}

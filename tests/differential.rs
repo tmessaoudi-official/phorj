@@ -906,6 +906,29 @@ class Duck extends Swimmer, Flyer {
     );
 }
 
+/// A `rename` aliases its source even when a `use` or `exclude` clause written BEFORE it already
+/// dropped that source for the original name, for an own trait and a parent alike: every leg prints `4 5` (the rename was dropped on
+/// the VM and the tree-walker, so `tr2()` faulted there while PHP printed 5).
+#[test]
+fn a_trait_rename_after_a_use_clause_still_aliases_on_every_leg() {
+    agree_out_php(
+        r#"import Core.Output;
+trait Tr1 { function tr(): int { return 4; } }
+trait Tr2 { function tr(): int { return 5; } }
+class Zd { use Tr1; use Tr2; use Tr1.tr; rename Tr2.tr as tr2; }
+class Ze { use Tr1; use Tr2; exclude Tr2.tr; rename Tr2.tr as tr2; }
+open class Swimmer { open function move(): string { return "swims"; } }
+open class Flyer { open function move(): string { return "flies"; } }
+class D extends Swimmer, Flyer { use Swimmer.move; rename Flyer.move as glide; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    D d = new D();
+    Output.printLine("{new Zd().tr()} {new Zd().tr2()} {new Ze().tr()} {new Ze().tr2()} {d.move()} {d.glide()}");
+}"#,
+        "4 5 4 5 swims flies\n",
+        "trait rename after use",
+    );
+}
+
 /// M-RT S6b.2 — `rename P.m as n` keeps both colliding methods: the renamed one under the new name,
 /// the other under the original. `rename Flyer.move as glide` leaves `move` resolved to Swimmer (the
 /// only remaining source) and binds `glide` to Flyer's `move`. Both calls dispatch identically.

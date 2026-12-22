@@ -4520,12 +4520,17 @@ the native legs run the trait's hook (`set:d h`); PHP 8.6 and 8.5 stop at compos
 hooked property`). Which side wins is a language decision: PENDING DEC-816 ((a) the trait's hook, (b) the class's
 field, (c) reject at check). P1 (proposed); awaits the ruling, does not block.
 
-## TRAIT-RENAME-NATIVE — a `rename` of a class's own trait method makes no alias natively (found 2026-12-21)
+## TRAIT-RENAME-PHP-ALIAS — a `rename` moves a method natively and aliases it in PHP (found 2026-12-21)
 
-`trait Tr1 { function tr(): int { return 4; } } trait Tr2 { function tr(): int { return 5; } } class Zd { use Tr1; use Tr2; use Tr1.tr; rename Tr2.tr as tr2; }`, then `Output.printLine("{new Zd().tr2()}");` checks clean, then fails on
-the VM and the tree-walker (`no method `tr2` on `Zd``), while PHP prints `5` (8.6 and 8.5). Renamed onto a name the
-class inherits (`rename T2.tp as w` over a parent's public `w`), PHP's alias overrides the parent's method and the
-native legs keep the parent's: `9` against `1`. Which is right for that case is PENDING DEC-821. Open, P1 proposed.
+With `trait A { function m(): string { return "A"; } } trait B { function m(): string { return "B"; } }`: natively a
+`rename A.m as n` takes A's `m` off the name `m`, while the generated PHP writes a bare alias (`A::m as public n;`),
+which keeps `m`, and no `insteadof`. `class C { use A; use B; rename A.m as m2; rename B.m as m; }` prints `BA` on the
+native legs and is a PHP collision fatal (8.6 and 8.5). `use A; use B; exclude A.m; rename A.m as x; rename B.m as y;`
+checks clean, then `c.m()` faults with `no method` natively, and PHP fatals on the collision. `use A; use B; use A.m;
+rename A.m as z;` checks clean, then `c.m()` faults natively while PHP prints `AA`; which is right is PENDING DEC-822.
+Silent on PHP: `open class Base { open public function m(): string { return "base"; } } class C extends Base { use A;
+rename A.m as x; }` prints `baseA` natively and `AA` on PHP, where the alias keeps `A::m` over `Base::m`.
+Open, P1 proposed.
 
 ## PRIVATE-FIELD-REDECLARED — a subclass's private field shares its parent's slot natively (found 2026-12-21)
 
@@ -4616,7 +4621,7 @@ PHP does natively, would be a language change and is not needed for the legs to 
 ## Fixed entries moved out (2026-12-10)
 
 These entries were FIXED with no open remainder and moved verbatim to `docs/KNOWN-ISSUES-FIXED.md`; a citation
-"KNOWN_ISSUES <id>" of one of them resolves there: SET-HOOK-DURING-CONSTRUCTION; PARENT-IN-LAMBDA; IFLET-GUARD-EXPONENTIAL; DISASSEMBLE-OVERLOAD-ORDER; NULL-SAFE-UNKNOWN-MEMBER; INIT-CHAIN; TRANSPILE-WITH-CALL; TRAIT-BARE-NAME; SERVE-IDLE-KEEPALIVE-STARVATION; SERVE-ACCEPT-POLL-LATENCY; LIST-CONTAINS-INSTANCES; LIFT-UNICODE-ESCAPE; TEST-RAW-CHECKER; PRELUDE-ALIAS-COLLISION; BENCHMARK-SKIPS-LADDER-GATE; VALIDATION-regex-trailing-newline; the `Process.args()` doc drift; `new Module.Class(...)` skipping defaults and named args; CTOR-PLAN-SHARED-SCOPE; PARENT-CTOR-INTO-MULTI-PARENT; PARENT-CTOR-RETURN-ESCAPES; PARENT-CTOR-SCOPE-LEAK; PARENT-CTOR-PARENT-CALL; MI-CROSS-PACKAGE-TRANSPILE; XPKG-STATIC-NAME; TRAIT-PROMOTED-HOOK (moved 2026-12-21); DUMP-READS-HOOK (moved 2026-12-21).
+"KNOWN_ISSUES <id>" of one of them resolves there: SET-HOOK-DURING-CONSTRUCTION; PARENT-IN-LAMBDA; IFLET-GUARD-EXPONENTIAL; DISASSEMBLE-OVERLOAD-ORDER; NULL-SAFE-UNKNOWN-MEMBER; INIT-CHAIN; TRANSPILE-WITH-CALL; TRAIT-BARE-NAME; SERVE-IDLE-KEEPALIVE-STARVATION; SERVE-ACCEPT-POLL-LATENCY; LIST-CONTAINS-INSTANCES; LIFT-UNICODE-ESCAPE; TEST-RAW-CHECKER; PRELUDE-ALIAS-COLLISION; BENCHMARK-SKIPS-LADDER-GATE; VALIDATION-regex-trailing-newline; the `Process.args()` doc drift; `new Module.Class(...)` skipping defaults and named args; CTOR-PLAN-SHARED-SCOPE; PARENT-CTOR-INTO-MULTI-PARENT; PARENT-CTOR-RETURN-ESCAPES; PARENT-CTOR-SCOPE-LEAK; PARENT-CTOR-PARENT-CALL; MI-CROSS-PACKAGE-TRANSPILE; XPKG-STATIC-NAME; TRAIT-PROMOTED-HOOK (moved 2026-12-21); DUMP-READS-HOOK (moved 2026-12-21); TRAIT-RENAME-NATIVE (moved 2026-12-21).
 
 ## Performance losses against PHP (DEC-777)
 

@@ -112,7 +112,10 @@ fn member_origins(program: &Program, kind: Members) -> MemberOrigins {
                         .push((t.clone(), (t.clone(), name)));
                 }
             }
-            // Apply resolution clauses in source order.
+            // Apply resolution clauses in source order. A `rename` takes its source from the sources as
+            // they were before any clause ran, so a `use P.m`/`exclude P.m` written before it cannot hide
+            // the method it aliases.
+            let before = contrib.clone();
             for r in self.resolutions.get(c).cloned().unwrap_or_default() {
                 match r {
                     Resolution::Use { parent, method, .. } => {
@@ -131,15 +134,13 @@ fn member_origins(program: &Program, kind: Members) -> MemberOrigins {
                         as_name,
                         ..
                     } => {
-                        let moved: Vec<(String, (String, String))> =
-                            if let Some(v) = contrib.get_mut(&method) {
-                                let (keep, take): (Vec<_>, Vec<_>) =
-                                    v.drain(..).partition(|(pn, _)| pn != &parent);
-                                *v = keep;
-                                take
-                            } else {
-                                Vec::new()
-                            };
+                        if let Some(v) = contrib.get_mut(&method) {
+                            v.retain(|(pn, _)| pn != &parent);
+                        }
+                        let moved: Vec<(String, (String, String))> = before
+                            .get(&method)
+                            .map(|v| v.iter().filter(|(pn, _)| pn == &parent).cloned().collect())
+                            .unwrap_or_default();
                         if !moved.is_empty() {
                             contrib.entry(as_name).or_default().extend(moved);
                         }

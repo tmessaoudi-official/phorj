@@ -233,7 +233,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              method of the same name Phorj will not silently pick one. Resolve it in C's body with a\n\
              clause: `use P.m` (pick parent P's `m`), `rename P.m as n` (keep both under a new name),\n\
              `exclude P.m` (drop one), or override by declaring `function m(…)` in C. A diamond where\n\
-             both arms reach the *same* declaring method auto-merges and is never a conflict.\n"
+             both arms reach the *same* declaring method auto-merges and is never a conflict.\n\n\
+             A trait counts as a parent here, and so does the alias a `rename P.m as n` clause makes: an\n\
+             alias onto a name C already gets elsewhere (one a `use` clause settled, or a method C\n\
+             inherits) is a second source for that name, and the same error.\n"
         }
         "E-USE-UNKNOWN" => {
             "E-USE-UNKNOWN — a `use` clause names something that is not a declared trait.\n\n\
