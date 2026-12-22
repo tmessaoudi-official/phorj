@@ -347,6 +347,16 @@ fn bare_injected_type_in_enum_generic_bound_without_import_is_rejected() {
 }
 
 #[test]
+fn bare_injected_type_in_class_extends_name_without_import_is_rejected() {
+    // A class's `extends` name.
+    let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Time;\nimport Core.Output;\n\
+        open class C extends Duration { }\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }\n";
+    let e = expand(src).unwrap_err();
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
+#[test]
 fn di_injectable_attribute_bare_without_import_is_rejected() {
     let src = "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         #[Injectable] class A { constructor() {} }\n\
