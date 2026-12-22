@@ -15824,3 +15824,26 @@ fn a_multi_package_project_runs_its_static_initializers_on_php() {
     );
     project_agrees_php(&entry, "21 xy 42 2 5\n", "xpkg_statics");
 }
+
+/// XPKG-STATIC-INIT-NEW-REFUSED: a static initializer in a package other than `Main` names its
+/// own class, a sibling, a same-package function and a third package, and runs on every leg.
+#[test]
+fn static_initializers_outside_main_resolve_their_names() {
+    let entry = write_plain_project(
+        "xpkg_static_names",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Output;\nimport Acme.Cfg.Settings;\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n  Output.printLine(\"{Settings.one().n} {Settings.item.v} {Settings.made} {Settings.base} {Settings.seen()} {Settings.ext}\");\n}\n",
+            ),
+            (
+                "Acme/Cfg/Settings.phg",
+                "package Acme.Cfg;\nimport Acme.Lib.Ext;\npublic class Settings {\n  private static Settings inst = new Settings(5);\n  public static Item item = new Item(4);\n  public static int made = Settings.make();\n  public static int base = baseValue() + 1;\n  private static int hidden = 1 + 1;\n  public static int ext = Ext.seven() * 2;\n  private constructor(public int n) {}\n  public static function one(): Settings { return Settings.inst; }\n  public static function make(): int { return new Item(3).v; }\n  public static function seen(): int { return Settings.hidden; }\n}\n",
+            ),
+            ("Acme/Cfg/Item.phg", "package Acme.Cfg;\npublic class Item { constructor(public int v) {} }\n"),
+            ("Acme/Cfg/base.phg", "package Acme.Cfg;\nfunction baseValue(): int { return 10; }\n"),
+            ("Acme/Lib/Ext.phg", "package Acme.Lib;\npublic class Ext { public static function seven(): int { return 7; } }\n"),
+        ],
+    );
+    project_agrees_php(&entry, "5 4 3 11 2 14\n", "xpkg_static_names");
+}

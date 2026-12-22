@@ -228,8 +228,13 @@ pub(super) fn resolve_members(members: &mut [ClassMember], ctx: &ResolveCtx) {
                 let b = std::mem::take(body);
                 *body = resolve_block(b, ctx);
             }
-            ClassMember::Field { ty, .. } => {
+            // A field initializer (instance or static) names types, statics and functions like a
+            // method body does, so it is resolved the same way (XPKG-STATIC-INIT-NEW-REFUSED).
+            ClassMember::Field { ty, init, .. } => {
                 *ty = resolve_type(ty, ctx);
+                if let Some(e) = init.take() {
+                    *init = Some(resolve_expr(e, ctx));
+                }
             }
             // A property hook (M-mut.7b) carries a type plus a `get` expression and/or a
             // `set` block — each of which may name cross-package types or call cross-package

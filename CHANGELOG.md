@@ -8,6 +8,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — static initializers in multi-package projects on the PHP leg
 - A project with more than one package now runs its computed static field initializers before `main` in the transpiled PHP; reading one no longer fails.
+- A field initializer in a package other than `Main` may name its own class, another class, a function of its package or an imported class; it was refused before.
 
 ### Fixed — multiple inheritance on the PHP leg
 - A class with several parents, or one used as a parent of such a class, keeps its own `implements` list in the transpiled PHP; a throwable one now extends `\Exception`, and `catch` of it also catches its multi-parent children.
