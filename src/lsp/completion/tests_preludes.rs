@@ -332,3 +332,17 @@ fn the_g12_client_options_surface_on_a_typed_receiver() {
         assert!(got.iter().any(|l| l == want), "want c.{want} in {got:?}");
     }
 }
+
+#[test]
+fn a_throwing_iterator_receiver_completes_to_its_interface_methods() {
+    // `ThrowingIterator<T, E>` is a prelude INTERFACE (`Core.IteratorModule`): a receiver of that
+    // declared type, as `FileSystem.lines` returns, offers `hasNext` and `next`.
+    let src = "package Main;\n\
+               import Core.FileSystem;\n\
+               import Core.IteratorModule.ThrowingIterator;\n\
+               function main(): void {\n  ThrowingIterator<string, FileSystemError> it = FileSystem.lines(\"x\");\n  it.\n}\n";
+    let got = labels_after(src, "  it.");
+    for want in ["hasNext", "next"] {
+        assert!(got.iter().any(|l| l == want), "want {want} in {got:?}");
+    }
+}
