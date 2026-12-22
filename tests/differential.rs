@@ -12808,6 +12808,44 @@ fn a_subclass_set_hook_runs_at_construction_and_with_on_every_leg() {
 /// a second parent, compound assignment, and a hot loop. Before the fix the native legs read the
 /// stored field (`p p p`), faulted `no field label on Puppy`, or silently dropped a write that PHP
 /// sends through the inherited setter. Every expected string is PHP's.
+/// OWN-TRAIT-HOOK-SPLIT: a class's own hook wins over the hook of the same name its `use`d trait declares, as an
+/// own method wins over a trait's (the oracle's rule). The VM registered the trait's last, so it ran the trait's;
+/// PHP refused the composition. Getter and setter, and a plain class beside a multi-parent one.
+#[test]
+fn a_class_hook_wins_over_its_traits_hook_on_every_leg() {
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "trait T { int label { get => 7; } } class A { use T; int label { get => 1; } } ",
+            "Output.printLine(\"{new A().label}\");",
+            "1\n",
+            "othook_get",
+        ),
+        (
+            "trait T { mutable int store = 0; int v { get => this.store + 100; set(int x) { this.store = x + 100; } } } \
+             class A { use T; int v { get => this.store; set(int x) { this.store = x; } } } ",
+            "A a = new A(); a.v = 5; Output.printLine(\"{a.v} {a.store} {a.v + 1}\");",
+            "5 5 6\n",
+            "othook_get_set",
+        ),
+        (
+            "trait T { int label { get => 7; } } open class A { use T; int label { get => 1; } } open class B {} \
+             class C extends A, B {} class P { use T; } ",
+            "Output.printLine(\"{new C().label} {new A().label} {new P().label}\");",
+            "1 1 7\n",
+            "othook_through_a_parent",
+        ),
+    ];
+    for (decls, body, expected, label) in cases {
+        agree_out_php(
+            &format!(
+                "import Core.Output; {decls}#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}"
+            ),
+            expected,
+            label,
+        );
+    }
+}
+
 #[test]
 fn hooks_are_inherited_like_methods() {
     let cases: &[(&str, &str, &str)] = &[

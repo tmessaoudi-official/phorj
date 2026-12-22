@@ -18,12 +18,21 @@ struct Reached {
 }
 
 impl Transpiler {
-    /// The user traits whose hooks lower to methods: those a decomposed or multi-parent class `use`s.
+    /// The user traits whose hooks lower to methods: those a decomposed or multi-parent class `use`s,
+    /// and those whose hook a using class declares itself (its own wins, as an own method does; PHP
+    /// refuses a class property beside a trait's hooked one of the same name).
     pub(super) fn seed_hook_traits(&mut self, program: &Program) {
         for it in &program.items {
             if let Item::Class(c) = it {
-                if c.extends.len() >= 2 || self.decomposed.contains(&c.name) {
-                    for u in &c.uses {
+                let composed = c.extends.len() >= 2 || self.decomposed.contains(&c.name);
+                for u in &c.uses {
+                    let overridden = find_trait(program, &u.name).is_some_and(|t| {
+                        t.members.iter().any(|m| {
+                            matches!(m, ClassMember::Hook { name, .. }
+                                if c.members.iter().any(|o| matches!(o, ClassMember::Hook { name: n, .. } if n == name)))
+                        })
+                    });
+                    if composed || overridden {
                         self.composition.hook_traits.insert(u.name.clone());
                     }
                 }

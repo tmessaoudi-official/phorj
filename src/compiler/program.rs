@@ -314,11 +314,18 @@ pub(super) fn compile_program_with(
         // Own hooks plus (M-RT S8 T4) each `use`d trait's hooks, all registered under THIS class's `ci`
         // so `c.hookName` dispatches to `(this class, name$get/$set)`. A hook body accesses fields by
         // name, so a trait hook body is class-agnostic and safe to register under the using class.
+        // The class's own hook of a name wins over its trait's, as an own method does (the oracle).
+        let own_hook = |n: &str| {
+            c.members
+                .iter()
+                .any(|m| matches!(m, ClassMember::Hook { name, .. } if name == n))
+        };
         let from_traits = c
             .uses
             .iter()
             .filter_map(|u| class_decls.iter().find(|d| d.name == u.name))
-            .flat_map(|t| t.members.iter());
+            .flat_map(|t| t.members.iter())
+            .filter(|m| !matches!(m, ClassMember::Hook { name, .. } if own_hook(name)));
         for m in c.members.iter().chain(from_traits) {
             if let ClassMember::Hook {
                 ty,

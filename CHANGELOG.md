@@ -6,6 +6,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a class's own hook wins over its trait's hook of the same name
+
+- With `class A { use T; int label { get => 1; } }` and the same hook in `T`, the VM ran the trait's hook and PHP
+  refused the class; both now run the class's own, as the tree-walker does and as an own method wins over a trait's.
+  Defect OWN-TRAIT-HOOK-SPLIT closed.
+
 ### Fixed — a hooked property reached through two parents runs on the PHP leg
 
 - A hook from a trait two parents `use`, or on a diamond's shared base, stopped the transpiled PHP at class composition

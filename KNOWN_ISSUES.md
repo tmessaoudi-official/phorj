@@ -4535,6 +4535,15 @@ class, which the hook-origin change does not reach; the pre-fix binary was not r
 Queued as OWN-TRAIT-HOOK-SPLIT (P1 proposed). Whether to reject the shape as PHP does is an Invariant-15 question;
 making the VM agree with the oracle is not (Invariant 2).
 
+**FIXED 2026-12-21 (closed):** the cause was as stated [Verified: `src/compiler/program.rs` registered the own hook
+and then the trait's under the same `(class, name$get)` key, so the trait's won]. The VM now skips a trait hook whose
+name the class declares itself, and the transpiler lowers such a trait's hooks to methods (`hook_methods.rs`, the
+MI-TRANSPILE-COMPOSITION lowering), so the class's own property stands alone in PHP. Every leg prints the oracle's
+`1`, with getter and setter, through a multi-parent child, and beside a plain user of the same trait (PHP 8.6 and 8.5;
+regression `a_class_hook_wins_over_its_traits_hook_on_every_leg`). Sabotage: the VM filter off prints `7` on the VM;
+the transpiler seeding off stops PHP with `A and T define the same hooked property`. Rejecting the shape instead, as
+PHP does natively, would be a language change and is not needed for the legs to agree.
+
 ## Fixed entries moved out (2026-12-10)
 
 These entries were FIXED with no open remainder and moved verbatim to `docs/KNOWN-ISSUES-FIXED.md`; a citation
