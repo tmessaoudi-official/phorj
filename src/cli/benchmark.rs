@@ -258,6 +258,7 @@ pub(super) fn bench_report_opts(
             super::ladder::reject_native_only_transpile(&super::lex_parse(src)?)?;
         }
         let (prog, reified) = parse_checked_reified(src)?;
+        super::pipeline::foreign_runtime_gate(&prog)?;
         let program = compile_with(&prog, &reified).map_err(|e| e.to_string())?;
 
         // Cold memory probe — measured *first*, before the parity gate and timing loops warm the

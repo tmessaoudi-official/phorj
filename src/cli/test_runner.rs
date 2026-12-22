@@ -112,7 +112,10 @@ fn run_file(file: &Path, out: &mut String, outcomes: &mut Vec<Outcome>) {
     // finding is CLOSED (CD-31): the walks carry explicit `Item::Test` arms. It returns the EXPANDED program; the runner deliberately keeps using
     // `unit.program` below, because lowering test bodies into synthetic mains is its own concern and
     // each lowered body goes through the ordinary compile path afterwards.
-    if let Err(rendered) = crate::cli::check_and_expand_tests(&unit.program, &unit.diag_src) {
+    // A foreign `declare` cannot run on the Rust backends: refuse it here, as `phg run` does.
+    let checked = crate::cli::check_and_expand_tests(&unit.program, &unit.diag_src)
+        .and_then(|p| super::pipeline::foreign_runtime_gate(&p));
+    if let Err(rendered) = checked {
         out.push_str(&format!("{fname} :: <check> ... FAILED\n"));
         outcomes.push(Outcome {
             file: fname,

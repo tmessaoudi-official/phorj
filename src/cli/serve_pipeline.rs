@@ -121,6 +121,7 @@ pub(crate) fn prepare_serve(
     crate::cli::role_mismatch::guard(prog, crate::ast::EntryRole::Web)?;
     // Reified side-table is threaded into the VM compile (Invariant 6); the interp path ignores it.
     let (checked, reified) = check_and_expand_reified(prog, diag_src)?;
+    super::pipeline::foreign_runtime_gate(&checked)?;
     let checked = std::sync::Arc::new(checked);
     // `render`, not `to_string`: Display drops the code that `--help` sends the reader to explain.
     let factory = if tree_walker {

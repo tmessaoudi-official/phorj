@@ -294,3 +294,19 @@ fn a_test_that_exits_non_zero_fails() {
     assert!(report.contains("exit code 3"), "{report}");
     assert!(report.contains("after ... ok"), "{report}");
 }
+
+#[test]
+fn a_test_file_with_a_foreign_declare_is_refused() {
+    // A foreign `declare` has no PHP runtime behind it on the Rust backends; `phg run` refuses the
+    // program, and `phg test` must too rather than run the call to a wrong value.
+    let d = TempDir::new("foreign");
+    d.write(
+        "foreign_test.phg",
+        "package Main;\nimport Core.Test;\n\
+         declare function strtoupper(string s): string;\n\
+         test \"upper\" { Test.assertTrue(strtoupper(\"a\") == \"A\"); }\n",
+    );
+    let (report, code) = cli::cmd_test(&[d.path().display().to_string()]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("E-FOREIGN-RUNTIME"), "{report}");
+}

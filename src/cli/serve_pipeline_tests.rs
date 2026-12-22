@@ -173,3 +173,28 @@ fn serve_preamble_disables_stdin_which_is_why_the_role_guard_must_run_first() {
         "and a serve with no --dev is Release, not the Dev a `phg run` would have left set"
     );
 }
+
+#[test]
+fn a_web_program_with_a_foreign_declare_is_refused() {
+    let src = "package Main;\n\
+         import Core.Http;\n\
+         import Core.Http.Request;\n\
+         import Core.Http.Response;\n\
+         import Core.Http.ServeConfig;\n\
+         import Core.Runtime.Entry;\n\
+         import Core.Runtime.EntryKind;\n\
+         declare function strtoupper(string s): string;\n\
+         #[Entry(kind: EntryKind.Web)]\n\
+         function web(): void {\n\
+         \x20 Http.serve(new ServeConfig(port: 8080, workers: 1), function(Request req): Response {\n\
+         \x20   return Response.text(200, strtoupper(\"ok\"));\n\
+         \x20 });\n\
+         }\n";
+    let prog = crate::cli::parse_program(src).expect("the fixture parses");
+    for tree_walker in [false, true] {
+        let err = prepare_serve(&prog, "", &ServeFlags::default(), tree_walker)
+            .err()
+            .expect("a foreign declare is refused");
+        assert!(err.contains("E-FOREIGN-RUNTIME"), "{err}");
+    }
+}

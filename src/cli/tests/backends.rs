@@ -185,3 +185,12 @@ function main(): void { Output.printLine("hi"); }"#))
     .expect("bench");
     assert!(out.starts_with("phg benchmark — median of 101"), "{out}");
 }
+
+#[test]
+fn bench_refuses_a_foreign_declare() {
+    let err = cmd_benchmark(&wp(r#"import Core.Output;
+declare function strtoupper(string s): string;
+function main(): void { Output.printLine(strtoupper("hi")); }"#))
+    .unwrap_err();
+    assert!(err.contains("E-FOREIGN-RUNTIME"), "{err}");
+}

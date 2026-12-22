@@ -59,6 +59,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   instead of aborting the runner. Defect TEST-RUNNER-NOT-ON-DEEP-STACK closed.
 - `phg test` reports a test that ends with a non-zero `Runtime.exit` (or `Debug.dd`) as failed, with its exit code;
   it reported it as passed. Defect TEST-RUNTIME-EXIT-REPORTED-AS-PASS closed.
+- `phg serve`, `phg test` and `phg benchmark` refuse a program with a foreign `declare` (`E-FOREIGN-RUNTIME`), as
+  `phg run` does; they ran the foreign call to a wrong value. Defect FOREIGN-DECLARE-RUNS-SILENTLY-UNDER-SERVE-AND-TEST
+  closed.
 - The `jsonopts` microbench compared a codepoint count on the Phorj side with a byte count on the PHP side, so
   the microbench gate reported an output-identity break on correct output. Both sides now count encodings equal
   to the same written-out JSON text.
