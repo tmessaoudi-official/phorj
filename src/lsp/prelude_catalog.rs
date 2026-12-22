@@ -34,13 +34,31 @@ pub(super) fn prelude_class_statics(qualifier: &str) -> Vec<String> {
 }
 
 /// The declaration of the public static method `callee` names (`Process.runWith`), or of the constructor
-/// of the prelude class it names, as written in the prelude, with its doc comment. The compiler does not
-/// say which class an instance call's receiver has here, so those have no answer.
-pub(super) fn prelude_signature(callee: &str) -> Option<(String, Option<String>)> {
-    let (class, method) = match callee.split_once('.') {
-        Some((class, method)) => (class, Some(method)),
+/// of the prelude class it names (`Request`, `Http.Request`), as written in the prelude, with its doc
+/// comment. Only where `text` imports the name: without that it is the program's own, or a mistake. The
+/// compiler does not say which class an instance call's receiver has here, so those have no answer.
+pub(super) fn prelude_signature(text: &str, callee: &str) -> Option<(String, Option<String>)> {
+    let (first, rest) = match callee.split_once('.') {
+        Some((first, rest)) => (first, Some(rest)),
         None => (callee, None),
     };
+    if !imports_from_core(text, first) {
+        return None;
+    }
+    declared_as(first, rest).or_else(|| declared_as(rest?, None))
+}
+
+/// Whether an `import Core.…;` of the buffer names `name`. Lexical, since the buffer rarely parses while
+/// a call is being typed.
+fn imports_from_core(text: &str, name: &str) -> bool {
+    text.split("import ").skip(1).any(|rest| {
+        let path = rest.split(';').next().unwrap_or(rest).trim_start();
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        path.starts_with("Core.") && path.split(|c| !word(c)).any(|part| part == name)
+    })
+}
+
+fn declared_as(class: &str, method: Option<&str>) -> Option<(String, Option<String>)> {
     let mut out = None;
     each_prelude_decl(class, |it, text| {
         let Item::Class(c) = it else { return };

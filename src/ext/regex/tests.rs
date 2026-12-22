@@ -174,6 +174,16 @@ fn a_pattern_too_large_to_compile_is_refused() {
         "{}",
         err.message
     );
+    // Many parts, each within the linear engine's own limit.
+    let parts: String = (0..900)
+        .map(|k| format!(r"(?=((?:\w\d|\pL\w){{60}}{k}))\1"))
+        .collect();
+    let err = validate(&parts, Engine::Backtracking).expect_err("parts");
+    assert!(
+        err.message.contains("too large a program"),
+        "{}",
+        err.message
+    );
     // Large counted repeats stay accepted.
     for pat in [
         r"^(?:(?=a)a){1000}$",

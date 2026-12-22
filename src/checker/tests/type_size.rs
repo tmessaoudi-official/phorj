@@ -48,19 +48,22 @@ fn a_type_that_doubles_at_each_step_is_refused() {
     }
 }
 
-/// An alias whose type is wrong but not too large is expanded once in each type that uses it.
+/// An alias whose type is wrong but not too large reports its errors once, however often it is used.
 #[test]
 fn a_chain_of_wrong_aliases_is_expanded_once() {
     let aliases: String = (1..60)
         .map(|i| format!("type A{i} = A{0} | (A{0} | bool); ", i - 1))
         .collect();
-    let src = format!("type A0 = int | string; {aliases} function g(A59 x): void {{ }}");
+    let uses: String = (0..60)
+        .map(|i| format!("function g{i}(A59 x): void {{ }} "))
+        .collect();
+    let src = format!("type A0 = int | string; {aliases} {uses}");
     let found = codes(&src);
     assert!(
         found.iter().all(|c| *c == Some("E-UNION-MEMBER")),
         "{found:?}"
     );
-    assert!(found.len() < 1000, "{}", found.len());
+    assert!(!found.is_empty() && found.len() < 500, "{}", found.len());
 }
 
 #[test]

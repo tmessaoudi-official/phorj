@@ -52,10 +52,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `queryInto<T>` and `DependencyInjection.inject<T>` accept a class of a library package.
 - `Hash.hkdf` refuses an empty key on every leg, as PHP does.
 - A call that fixes `T` to a wider type takes a fresh `new Result.Success(x)` of a narrower one again.
-- A transpiled program that captures a large output of a child process holds it in a temporary stream: near the 64 MiB
-  default of `maxOutput` it could pass PHP's own memory limit. Defect PROCESS-OUTPUT-PHP-MEMORY closed.
+- `FileSystem.createDir("")` is refused (DEC-876), and in the generated PHP `createDir("a/../b")` makes `a` too, as the
+  other legs do. `createDir(path, mode: …)` never takes a wider folder that another process made meanwhile for its own.
+- A fetched package may not name a git address of the form `helper::address`. Defects CREATE-DIR-MODE-RACE,
+  PM-GIT-HELPER-ADDRESS, ALIAS-ERRORS-REPEATED and REGEX-PARTS-MEMORY closed.
+- Signature help for a library class shows its parameters without the comments between them, and only
+  where the program imports the class.
+- A transpiled program that captures more than 2 MB of output of a child process holds the rest in a temporary file, or in
+  memory where none can be made: near the 64 MiB
+  default of `maxOutput` it could pass PHP's own memory limit. Output that is not valid UTF-8 is still copied once and
+  can pass it. Defect PROCESS-OUTPUT-PHP-MEMORY closed.
 - **New library types take their names.** A program that imports `Core.Json`, `Core.Http` or `Core.Toml` can no longer
-  declare its own `Result` (nor `JsonError` with the first two), and one that imports `Core.Process` no `Process`: the
+  declare its own `Result` (nor `JsonError`), and one that imports `Core.Process` no `Process`: the
   library now declares them, so the program is refused with `E-DUP-TYPE` (DEC-686). `import Core.Process.runWith;` is
   gone: `runWith` is a method, `Process.runWith(…)`.
 - **A failed child process is a typed error (DEC-758).** `Process.runWith` throws `ProcessTimeoutError`,
@@ -121,6 +129,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   missing group and on case-insensitive back-references of another byte length. `{,}` and every `\g` form are refused by
   both constructors: PHP reads them differently. Write a called group's pattern again. A pattern that calls its own groups many times is a fault, where it
   ended the process.
+- `Regex.compileBacktracking` refuses a condition that is not a group's number or bracketed name: `(?(name)a|b)` was
+  text to match in `phg run` and a test of the group in PHP, so the two could answer differently with no error. Write
+  `(?(<name>)a|b)`. A numbered `\k<1>` is refused too; write `\1`. Defect REGEX-CONDITION-NOT-A-GROUP closed.
 
 ### Fixed — generic interfaces, function values and list writes
 
@@ -465,7 +476,7 @@ A class, interface, enum or trait named like a class PHP always defines (for exa
 - PHP's `usleep` refuses more than 4294967295 microseconds, so a longer `Time.sleep` died at once on the PHP leg; the
   PHP helper now sleeps in one-second slices. Defect SLEEP-USLEEP-OVERFLOW closed.
 
-### Fixed — `String.format` refuses a width or precision above 2147483647
+### Fixed — `String.format` refuses a width or precision above 2147483646
 
 - A huge width wrapped around silently on the native legs (`%18446744073709551618d` padded to 2); a width or precision
   above PHP's limit is now refused on every leg, at check time for a literal spec. Defect FORMAT-WIDTH-WRAP closed.

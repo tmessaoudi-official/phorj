@@ -161,3 +161,36 @@ fn a_library_class_can_be_hydrated_and_injected() {
     );
     assert_eq!(run(&entry).expect("checks and runs"), "7\n5\n");
 }
+
+/// `Acme.Repo` and a class `AcmeRepo` are two classes, and so are the functions built for them.
+#[test]
+fn a_library_class_and_a_class_of_its_joined_name_are_two() {
+    let tmp = TempDir::new();
+    let entry = tmp.write(
+        "src/main.phg",
+        &format!(
+            "{HEAD}import Core.Database;\nimport Core.Database.Connection;\nimport Core.Database.DatabaseError;\n\
+             import Core.DependencyInjection;\nimport Core.DependencyInjection.Injectable;\nimport Acme.Repo;\nimport Acme.Row;\n\
+             #[Injectable] class AcmeRepo {{ constructor() {{}} function n(): int {{ return 2; }} }}\n\
+             class AcmeRow {{ constructor(public int a) {{}} }}\n\
+             #[Entry(kind: EntryKind.Cli)] function main(): void {{\n\
+               Repo a = DependencyInjection.inject<Repo>();\n  AcmeRepo b = DependencyInjection.inject<AcmeRepo>();\n\
+               Output.printLine(\"{{a.n()}} {{b.n()}}\");\n\
+               try {{\n    Connection db = new Connection(\"sqlite::memory:\");\n\
+                 List<Row> xs = db.prepare(\"SELECT 4 AS n\").queryInto<Row>();\n\
+                 List<AcmeRow> ys = db.prepare(\"SELECT 5 AS a\").queryInto<AcmeRow>();\n\
+                 Output.printLine(\"{{xs[0].n}} {{ys[0].a}}\");\n\
+               }} catch (DatabaseError e) {{ Output.printLine(e.message); }}\n}}\n"
+        ),
+    );
+    tmp.write(
+        "src/Acme/Repo.phg",
+        "package Acme;\nimport Core.DependencyInjection;\nimport Core.DependencyInjection.Injectable;\n\
+         #[Injectable] class Repo { constructor() {} function n(): int { return 1; } }\n",
+    );
+    tmp.write(
+        "src/Acme/Row.phg",
+        "package Acme;\nclass Row { constructor(public int n) {} }\n",
+    );
+    assert_eq!(run(&entry).expect("checks and runs"), "1 2\n4 5\n");
+}

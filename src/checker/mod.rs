@@ -465,6 +465,9 @@ pub struct Checker {
     /// What each alias stands for, kept while one use is expanded: an alias of aliases names each of
     /// them many times over.
     expanded_aliases: HashMap<String, Ty>,
+    /// The aliases whose expansion reported an error, with what they stand for: a second use would
+    /// report every error of the chain again.
+    reported_aliases: HashMap<String, Ty>,
     /// Alias names already reported as part of a cycle (W0-4). Dedupes the collect-time graph walk
     /// against the resolve-time use-site detection so one cycle yields exactly one `E-ALIAS-CYCLE`.
     alias_cycle_reported: std::collections::HashSet<String>,

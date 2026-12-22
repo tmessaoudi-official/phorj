@@ -6,10 +6,20 @@ use super::*;
 // A camelCase synthetic factory name (free functions are `E-NAME-CASE`-checked, so the `__phorj_`
 // transpile-helper convention can't be used here). Type names are PascalCase, so `phorjInject<Type>` is
 // camelCase. Collision with a hand-written `phorjInject…` function is astronomically unlikely and
-// disclosed (KNOWN_ISSUES); a dedicated reserved-prefix check is a later refinement. A class of a library
-// package is named with its package (`Acme\Model\Repo`): the separators go.
+// disclosed (KNOWN_ISSUES); a dedicated reserved-prefix check is a later refinement.
 pub(super) fn factory_name(t: &str) -> String {
-    format!("phorjInject{}", t.replace('\\', ""))
+    format!("phorjInject{}", name_part(t))
+}
+
+/// A class name as part of a synthetic name. A class of a library package carries its package
+/// (`Acme\Repo`), and `\` is no letter: each part is then written behind its length (`4Acme4Repo`),
+/// which no class can be called, so it never meets a class `AcmeRepo`.
+pub(in crate::checker) fn name_part(class: &str) -> String {
+    if !class.contains('\\') {
+        return class.to_string();
+    }
+    let parts = class.split('\\');
+    parts.map(|p| format!("{}{p}", p.len())).collect()
 }
 
 pub(super) fn di_span() -> Span {
@@ -28,7 +38,7 @@ pub(super) fn err(message: String, span: Span) -> Diagnostic {
 /// A local-variable name for a class instance inside a factory body (unique per class → sharing).
 /// Class names are PascalCase, so `di<Class>` is camelCase (locals are convention-checked too).
 pub(super) fn inst_var(class: &str) -> String {
-    format!("di{}", class.replace('\\', ""))
+    format!("di{}", name_part(class))
 }
 
 /// Build `function phorjInject<T>(): T { var di<K> = <construct>; …; return <root>; }` by LET-FLOATING

@@ -42,6 +42,9 @@ needs no network):
 - `{ "git": …, "ref": … }` → a **git** repo at a tag/branch/commit.
 - `{ "path": … }` → a **local** directory (dev dependency).
 
+A package that was fetched may depend on a folder inside itself, on the registry and on a remote git repository. One
+that names a folder outside itself, or a git repository on your machine, is refused: only your own manifest may do that.
+
 `"edition"` (DEC-321) names the language edition the package is written for — `"2026"` is the only
 live edition, and an absent field means exactly that, so every pre-edition manifest stays valid. The
 field is validated (an unknown edition is a clean error naming what this toolchain knows) and

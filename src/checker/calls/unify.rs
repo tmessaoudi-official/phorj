@@ -156,21 +156,45 @@ impl Checker {
     /// `got`, the settled `actual`, with the arguments of a value fresh from an enum constructor widened to
     /// what `want` asks: `new Result.Success(4)` has no error type yet, so nothing says it is a `Result<int, …>`
     /// rather than a `Result<int?, …>`, and a payload is only read. Not where a payload could be handed a
-    /// value of the wider type (a function's parameter, an object's field).
+    /// value of the wider type (a function's parameter, an object's field). The fresh value may sit in a
+    /// list, a map, a tuple or another payload: all of them are values too.
     fn widen_open(&self, actual: &Ty, got: Ty, want: &Ty) -> Ty {
+        let all = |open: &[Ty], got: Vec<Ty>, want: &[Ty]| -> Vec<Ty> {
+            let parts = open.iter().zip(got).zip(want);
+            parts.map(|((a, g), w)| self.widen_open(a, g, w)).collect()
+        };
         match (actual, got, want) {
             (Ty::Named(n, open), Ty::Named(_, args), Ty::Named(m, wanted))
-                if n == m && args.len() == wanted.len() && open.contains(&Ty::Error) =>
+                if n == m && args.len() == wanted.len() && open.len() == wanted.len() =>
             {
-                let args = args.into_iter().zip(wanted).enumerate();
-                let args = args.map(|(i, (g, w))| {
-                    if self.payloads_only_read(n, i) && self.ty_assignable(&g, w) {
+                let fresh = open.contains(&Ty::Error);
+                let args = open.iter().zip(args).zip(wanted).enumerate();
+                let args = args.map(|(i, ((a, g), w))| {
+                    if !self.payloads_only_read(n, i) {
+                        return g;
+                    }
+                    let g = self.widen_open(a, g, w);
+                    if fresh && self.ty_assignable(&g, w) {
                         w.clone()
                     } else {
                         g
                     }
                 });
                 Ty::Named(n.clone(), args.collect())
+            }
+            (Ty::List(a), Ty::List(g), Ty::List(w)) => {
+                Ty::List(Box::new(self.widen_open(a, *g, w)))
+            }
+            (Ty::FixedList(a, _), Ty::FixedList(g, n), Ty::List(w) | Ty::FixedList(w, _)) => {
+                Ty::FixedList(Box::new(self.widen_open(a, *g, w)), n)
+            }
+            (Ty::Map(_, a), Ty::Map(k, g), Ty::Map(_, w)) => {
+                Ty::Map(k, Box::new(self.widen_open(a, *g, w)))
+            }
+            (Ty::Tuple(a, _), Ty::Tuple(g, names), Ty::Tuple(w, _))
+                if a.len() == g.len() && g.len() == w.len() =>
+            {
+                Ty::Tuple(all(a, g, w), names)
             }
             (Ty::Optional(a), Ty::Optional(g), Ty::Optional(w)) => {
                 Ty::Optional(Box::new(self.widen_open(a, *g, w)))
@@ -183,23 +207,34 @@ impl Checker {
         }
     }
 
-    /// Whether `name` is an enum whose payloads hold its type parameter `i` as a value only.
+    /// Whether `name` is an enum whose payloads hold its type parameter `i` as a value only. A payload of
+    /// the enum itself may take the parameter in its own place `i` alone: in another one it means what that
+    /// parameter means (`enum R<T, E> { B(Box<E> b), Rec(R<E, T> r) }` reaches a `Box<T>` through `Rec`).
     fn payloads_only_read(&self, name: &str, i: usize) -> bool {
-        fn free(t: &Ty, name: &str, gone: &HashMap<String, Ty>) -> bool {
-            let all = |ts: &[Ty]| ts.iter().all(|t| free(t, name, gone));
+        fn free(t: &Ty, me: (&str, usize), gone: &HashMap<String, Ty>) -> bool {
+            let absent = |t: &Ty| apply_subst(t, gone) == *t;
             match t {
                 Ty::Param(_) => true,
-                Ty::Optional(t) | Ty::List(t) | Ty::Set(t) => free(t, name, gone),
-                Ty::Map(k, v) => free(k, name, gone) && free(v, name, gone),
-                Ty::Tuple(ts, _) | Ty::Union(ts) => all(ts),
-                Ty::Named(n, ts) if n == name => all(ts),
-                t => apply_subst(t, gone) == *t,
+                Ty::Optional(t) | Ty::List(t) | Ty::FixedList(t, _) | Ty::Set(t) => {
+                    free(t, me, gone)
+                }
+                Ty::Map(k, v) => free(k, me, gone) && free(v, me, gone),
+                Ty::Tuple(ts, _) | Ty::Union(ts) => ts.iter().all(|t| free(t, me, gone)),
+                Ty::Named(n, ts) if n == me.0 => ts.iter().enumerate().all(|(at, t)| {
+                    if at == me.1 {
+                        free(t, me, gone)
+                    } else {
+                        absent(t)
+                    }
+                }),
+                t => absent(t),
             }
         }
         self.enums.get(name).is_some_and(|e| {
             e.type_params.get(i).is_some_and(|p| {
                 let gone = HashMap::from([(p.clone(), Ty::Error)]);
-                e.variants.values().flatten().all(|t| free(t, name, &gone))
+                let mut payloads = e.variants.values().flatten();
+                payloads.all(|t| free(t, (name, i), &gone))
             })
         })
     }

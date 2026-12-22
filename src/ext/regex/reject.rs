@@ -12,8 +12,9 @@
 //!   `fancy-regex`, horizontal whitespace under PCRE — audit F7, 2026-10-06), the crate-only `\<` `\>`
 //!   `\b{…}` boundaries, the inline `u`/`R` flags, and the PCRE-only constructs neither crate implements
 //!   (`\Q…\E`, `(?#…)`, `(?|…)`, `(?'n'…)`, `(?P=n)`, `(?P>n)`, `(?C…)`, `\X`, `\N`, `\0`, `\e`, `\c`),
-//!   `\g1`/`\g{1}` (a group call or an error natively, a back-reference under PCRE) and `{,}` (`*` to
-//!   `fancy-regex`, literal text under PCRE),
+//!   every `\g` form (`\g1`, `\g{1}`: a group call or an error natively, a back-reference under PCRE) and `{,}` (`*` to
+//!   `fancy-regex`, literal text under PCRE), a condition that is no group's number or bracketed name
+//!   (`(?(name)…)` is text to match to `fancy-regex`, a group test under PCRE), `\k<1>`,
 //!   plus the two Oniguruma-isms `fancy-regex` added and PCRE refuses (`\O` since 0.15, `(?~…)` since 0.18),
 //!   and the brace quantifiers PCRE2 10.43 re-read (`{,n}` and spaces inside `{n,m}` — literal text on
 //!   10.42, so the PHP leg's meaning depends on the host's PCRE2 build; DEC-522).
@@ -82,6 +83,13 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                     return Some(
                         "a `\\g` group call or back-reference (the engines read it differently; write the \
                          group's pattern again, or `\\1`/`\\k<name>` for what it matched)",
+                    )
+                }
+                b'k' if matches!(b.get(i + 2), Some(b'<' | b'\''))
+                    && matches!(b.get(i + 3), Some(b'0'..=b'9' | b'-' | b'+')) =>
+                {
+                    return Some(
+                        "a numbered `\\k<1>` back-reference (`\\k` takes a name under PCRE; write `\\1`)",
                     )
                 }
                 _ => {}
@@ -157,6 +165,13 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
                     names.push(&b[s..e]);
                 }
                 match (b.get(i + 2), b.get(i + 3)) {
+                    (Some(b'('), _) if !names_a_group(&b[i + 3..]) => {
+                        return Some(
+                            "a condition that is not a group, as in `(?(name)…)` (text to match for the \
+                             native engines; PCRE reads a group's name, or refuses it; write \
+                             `(?(1)…)` or `(?(<name>)…)`)",
+                        )
+                    }
                     (Some(b'#'), _) => return Some("a `(?#…)` comment (PCRE-only)"),
                     (Some(b'|'), _) => return Some("a `(?|…)` branch-reset group (PCRE-only)"),
                     (Some(b'\''), _) => return Some("a `(?'name'…)` group (PCRE-only spelling)"),
@@ -208,6 +223,15 @@ pub fn pcre_divergent(pattern: &str) -> Option<&'static str> {
         i += 1;
     }
     None
+}
+
+/// Whether the condition after `(?(` is a group's number, or its name in `<…>` or `'…'`. A look-around
+/// passes too: the native engine refuses that one itself.
+fn names_a_group(condition: &[u8]) -> bool {
+    match (condition.first(), condition.get(1)) {
+        (Some(b'<' | b'\''), next) => !matches!(next, Some(b'0'..=b'9' | b'-' | b'+')),
+        (first, _) => matches!(first, None | Some(b'0'..=b'9' | b'-' | b'+' | b'?')),
+    }
 }
 
 /// Whether the text after a top-level `{` is a counted repetition only from PCRE2 10.43 on (DEC-522):

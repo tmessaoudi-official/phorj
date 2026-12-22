@@ -154,7 +154,7 @@ fn a_computed_float_precision_above_53_faults_on_every_leg() {
          0.10000000000000000555111512312578270211815834045410156\n\
          ab\n",
     );
-    for (conv, n) in [("f", "54"), ("e", "65536"), ("G", "2147483647")] {
+    for (conv, n) in [("f", "54"), ("e", "65536"), ("G", "2147483646")] {
         faults(
             decls,
             &format!(
@@ -164,14 +164,19 @@ fn a_computed_float_precision_above_53_faults_on_every_leg() {
             &format!("String.format: precision on `%{conv}` must be at most 53, found {n}"),
         );
     }
-    for (spec, what) in [("%.99999999999f", "precision"), ("%99999999999d", "width")] {
+    for (spec, what) in [
+        ("%.99999999999f", "precision"),
+        ("%.2147483647f", "precision"),
+        ("%99999999999d", "width"),
+        ("%2147483647d", "width"),
+    ] {
         faults(
             "import Core.String;\nfunction spec(string s): string { return s; }",
             &format!(
                 "Output.printLine(\"a\");\nOutput.printLine(String.format(spec(\"{spec}\"), [1]));"
             ),
             "a\n",
-            &format!("String.format: {what} must be between 0 and 2147483647"),
+            &format!("String.format: {what} must be between 0 and 2147483646"),
         );
     }
 }

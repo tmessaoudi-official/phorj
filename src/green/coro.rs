@@ -38,7 +38,7 @@ pub const TASK_STACK: usize = 256 * 1024 * 1024;
 /// (`ulimit -v`, strict overcommit) can refuse that reservation after a few dozen tasks; it then returns
 /// `Err` with [`crate::value::faults::FAULT_TASK_STACK`], a runtime fault on every engine, where
 /// `Coroutine::new` panicked. It never takes a smaller stack: a task on one would crash on a recursion
-/// the depth limit allows (how large the stack should be is PENDING as DEC-776).
+/// the depth limit allows (how large the stack should be: DEC-776).
 pub fn task_coroutine(
     body: impl FnOnce(&TaskYielder, ()) -> (Result<Value, String>, String) + 'static,
 ) -> Result<TaskCoroutine, String> {

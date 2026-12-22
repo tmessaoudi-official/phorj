@@ -47,7 +47,7 @@ bright line holds: *if it's `Core.`, the core team shipped it; anything else is 
 `phg update`, `phg remove` — the only network-capable commands besides `phg build --target`'s verified stub download (`run`/`check`/`transpile` stay offline).
 A dependency is declared in a composer.json-style **`phorj.json`** and comes from one of three sources —
 a **registry** semver constraint (`"^1.2"`), a **git** repo (`{ "git": url, "ref": tag }`), or a local
-**path** (`{ "path": dir }`) — all materialized into `vendor/<Publisher>/<Name>/` and pinned by a tree
+**path** (`{ "path": dir }`; in a fetched package, only a folder inside it) — all materialized into `vendor/<Publisher>/<Name>/` and pinned by a tree
 SHA-256 in **`phorj.lock`**. The next `phg install` reproduces the lock: a git or registry dependency
 whose tag moved, or whose locked version left the index, is refused until `phg update`.
 The central registry is a lightweight name→git-URL index (`PHORJ_REGISTRY`), so every fetch is a `git`

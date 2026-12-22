@@ -99,6 +99,14 @@ one (`10.x`, `192.168.x`, ...) is refused by the SSRF guard unless `allowPrivate
 refused. A program that must never reach its own host by any address checks the URL's host itself before the request
 (for example, refuse every IP literal).
 
+## PROCESS-CHILD-SIGPIPE-PHP — a child of the transpiled PHP program ignores a closed pipe (found 2026-12-22)
+
+The PHP command line ignores SIGPIPE, and a program it starts inherits that. A pipeline whose reader stops early
+(`Process.runWith("sh", ["-c", "yes | head -1"], …)`) then writes `Broken pipe` to `stderr` on the PHP leg, and its first
+program ends with an error status; under `phg run` the signal ends it silently. Only PHP's `pcntl` extension can restore
+the signal, and generated PHP never depends on an extension that a default PHP lacks. A program that compares `stderr`
+should not start such a pipeline in the transpiled form.
+
 ## NONUTF8-PROCESS-INPUT — the native and PHP legs disagree on a non-UTF-8 argument or environment variable (found 2026-11-20)
 
 The native legs (`run`, `--no-jit`, `--tree-walker`, a built binary) refuse a non-UTF-8 command-line argument before the
@@ -156,8 +164,8 @@ is the property's stored value; on both native legs it calls the hook again, unt
 | `open class Animal { constructor(public mutable string name) {} }` and `class Dog extends Animal` with that hook, then `new Dog("rex")` | exit 1, `stack overflow` (reached at construction since the fix above; before it, only by a later write) | constructs |
 
 [Verified: `target/release/phg` run / `--tree-walker` / transpiled under `php8.6 -n`, 2026-12-07.] The checker accepts
-both programs. Whether a hook reads its own backing store, as in PHP, or the self-access is rejected at check time is a
-language question, PENDING as DEC-608 (Invariant 15). Grade P1 (proposed): the legs disagree on a checked program; the
+both programs. A hook will read and write its own stored value, as in PHP
+(DEC-608 RULED (a) 2026-12-22, to build). Grade P1 (proposed): the legs disagree on a checked program; the
 native legs fail cleanly, with no crash. The same overflow's differing frame names between the two native legs are
 TRACE-FRAME-NAMES item (2); under DEC-608 (a) that item disappears with it.
 
@@ -2972,7 +2980,7 @@ not a panic:
   fixed 2026-12-09: the tree-walker used to treat it as a silent no-match). A `_` step reads nothing on
   any leg. One asymmetry is left: a binding the arm never uses, or one before a false guard that ignores
   it, faults on the tree-walker and in PHP but not on the VM, which loads it only when used
-  (STRUCT-PATTERN-UNUSED-BINDING-READ, waiting on DEC-660). (2) A
+  (STRUCT-PATTERN-UNUSED-BINDING-READ; DEC-660 RULED (a) 2026-12-22, to build). (2) A
   refutable nested pattern never discharges its variant/struct's exhaustiveness, even when it is in
   fact total over a concrete payload type (`W(Circle c)` on a `Circle`-typed payload still needs a
   fallback) — the checker doesn't prove payload-subtype totality. A struct pattern counts likewise: `Circle { r: 0 }` discharges `Circle` only with every field a binding or `_`, so `Circle { r: 0 } => …, Square q => …` alone is refused as missing `Circle` (fixed 2026-12-10, STRUCT-PATTERN-REFUTABLE-FIELD-DISCHARGES: it used to check clean and fault `non-exhaustive match` at run time on every leg). (3) Struct patterns on **generic

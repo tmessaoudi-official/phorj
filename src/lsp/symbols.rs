@@ -110,23 +110,52 @@ pub fn definition_of<'a>(program: &'a Program, name: &str) -> Option<(&'a str, S
     None
 }
 
-/// Render the one-line signature of a declaration by slicing the source from the decl's start to the
-/// first `{` (body open) or `;` (type alias) — exactly the user's written signature.
+/// The one-line signature of a declaration as the user wrote it: the source from its start to the first
+/// `{` (body open) or `;` outside a string or a comment, without its comments. Capped, so a buffer that
+/// is not finished yet cannot show the rest of the file.
 pub fn signature_text(text: &str, span: Span) -> String {
-    // The decl's `span` covers only its keyword/name, so scan forward from its start to the body open
-    // `{` (or `;` for a type alias / expression-body fn) — that delimiter always appears within a
-    // short distance for these item kinds. Char-safe and defensively capped so a malformed buffer
-    // can't slice the whole file or a non-char boundary.
-    let start = span.start.min(text.len());
-    let rest = &text[start..];
-    let mut cut = rest.len();
-    for (i, c) in rest.char_indices() {
-        if c == '{' || c == ';' || i > 500 {
-            cut = i;
+    let mut rest = &text[span.start.min(text.len())..];
+    let mut out = String::new();
+    while let Some(c) = rest.chars().next() {
+        let skipped = if rest.starts_with("//") {
+            rest.find('\n').or(Some(rest.len()))
+        } else if rest.starts_with("/*") {
+            rest.find("*/").map(|end| end + 2).or(Some(rest.len()))
+        } else {
+            None
+        };
+        if let Some(end) = skipped {
+            out.push(' ');
+            rest = &rest[end..];
+            continue;
+        }
+        if matches!(c, '{' | ';') || out.len() > 1000 {
             break;
         }
+        let len = if c == '"' {
+            string_len(rest)
+        } else {
+            c.len_utf8()
+        };
+        out.push_str(&rest[..len]);
+        rest = &rest[len..];
     }
-    rest[..cut].split_whitespace().collect::<Vec<_>>().join(" ")
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The length of the string literal `s` opens with, up to its closing quote or the end of the line.
+fn string_len(s: &str) -> usize {
+    let mut escaped = false;
+    for (i, c) in s.char_indices().skip(1) {
+        match c {
+            '\n' => return i,
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => return i + 1,
+            _ => {}
+        }
+    }
+    s.len()
 }
 
 /// Every top-level declaration as `(name, CompletionItemKind, is_deprecated)` for completion. Imports

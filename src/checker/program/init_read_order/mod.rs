@@ -20,7 +20,7 @@
 //! than a call to it), and `this.m` is never a method value. An immutable field is assigned only in its
 //! own class's constructor (DEC-524, pinned by `an_escape_cannot_set_an_immutable_field`), so a read
 //! of it is still judged. A read inside the called code stays a run-time fault, as DEC-587 scoped it
-//! (`this.f` only); a mutable field that code never sets is PENDING DEC-633.
+//! (`this.f` only); a mutable field that code never sets is DEC-633 (b), to build.
 //!
 //! It runs after the whole program checked clean, on a copy with aliases expanded and the optional
 //! fields' `= null` initializers injected, as the backends see it.

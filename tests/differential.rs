@@ -5262,6 +5262,7 @@ const TIER1_PHP: &[&str] = &[
     "hexdec",
     "tempnam",
     "sys_get_temp_dir",
+    "tmpfile",
     "substr_count",
     "trim",
     "ucfirst",
@@ -6560,7 +6561,7 @@ function main(): void {
     );
 }
 
-/// FORMAT-WIDTH-WRAP: a width or precision too large for PHP's `sprintf` (above 2147483647) is a
+/// FORMAT-WIDTH-WRAP: a width or precision too large for PHP's `sprintf` (above 2147483646) is a
 /// fault on every leg. The native parser multiplied without a check, so a huge width wrapped
 /// silently (`%18446744073709551618d` padded to 2) where PHP throws a ValueError.
 #[test]
@@ -7240,7 +7241,7 @@ fn sort_with_a_non_total_comparator_never_aborts() {
 /// EQUAL (the stable sort keeps their input order; the native comparator used `total_cmp`, which puts
 /// every `-0` first). `min`/`max`/`minBy`/`maxBy` run the PHP helpers' loop (first element first, replaced
 /// only on a strict `<`/`>`), where a NaN compares Greater both ways: `[NaN, 2, 1].max()` is `2` on PHP,
-/// and was `NaN` natively. NaN inside a sort is SORT-ALGORITHM-PARITY's (PENDING DEC-603), not here.
+/// and was `NaN` natively. NaN inside a sort is SORT-ALGORITHM-PARITY's (DEC-603), not here.
 #[test]
 fn float_order_and_folds_follow_php_spaceship() {
     agree_out_php(
@@ -10916,6 +10917,16 @@ fn pcre_divergent_syntax_is_rejected_on_both_engines_on_every_leg() {
         r"(a|b)\g{1}",
         // Group calls: `fancy-regex` keeps what the call matched as the group's text, PCRE restores it.
         r"(a|b)\g<1>",
+        r"^(?<n>a)?(?(n)b|c)$",
+        r"^(a)?(?(R)b|c)$",
+        r"^(?(DEFINE)(?<n>a))b$",
+        r"^(a)?(?(VERSION>=10.0)b|c)$",
+        r"^(?(a)b|c)$",
+        r"^(?()b|c)$",
+        r"^(a)?(?(<1>)b|c)$",
+        r"^(a)?(?('-1')b|c)$",
+        r"^(a)\k<1>b$",
+        r"^(a)\k'-1'b$",
         r"(a|b)\g'1'",
         r"[a\g]",
     ];
@@ -13941,7 +13952,7 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
 
 /// The shape DECOMPOSED-PARENT-TRAITS's fix left open, pinned on the native legs: a `protected` trait static
 /// owned by a decomposed parent, named from a multi-parent child (PHP `Cannot access protected property A::$s`,
-/// PENDING DEC-611). Move it to the three-leg test above once its PHP leg is fixed or ruled.
+/// DEC-611). Move it to the three-leg test above once its PHP leg is fixed or ruled.
 #[test]
 fn decomposed_trait_open_shapes_agree_on_the_native_legs() {
     let cases: &[(&str, &str, &str, &str)] = &[

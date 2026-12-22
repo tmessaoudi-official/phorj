@@ -12,7 +12,7 @@ use super::*;
 /// The fields a `match (this)` reads through its arms' struct patterns, each with the span of the
 /// pattern that names it (INIT-READ-VIA-STRUCT-PATTERN, 2026-12-09). A field step whose sub-pattern
 /// needs the value (a binding, a literal, a nested pattern) reads it on every leg; a `_` step reads
-/// nothing on any leg (whether it should is DEC-660, PENDING). Only top-level struct patterns read
+/// nothing on any leg (it will: DEC-660). Only top-level struct patterns read
 /// `this`, and only those whose class `this` can be (`this_types`, from
 /// [`Checker::this_pattern_types`]): an arm on an unrelated class never matches, so it reads nothing.
 pub(in crate::checker) fn this_pattern_reads<'a>(

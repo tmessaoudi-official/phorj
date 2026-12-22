@@ -198,14 +198,16 @@ fn stays_inside(root: &Path, from_dir: &Path, dep: &Dependency) -> Result<(), St
 }
 
 /// Whether git reads `url` as another machine's: a network scheme, or `host:path` with no `/` before
-/// the `:`. Everything else it takes as a path (one letter before the `:` is a Windows drive).
-fn is_remote(url: &str) -> bool {
+/// the `:`. Everything else it takes as a path (one letter before the `:` is a Windows drive), or, for
+/// `word::address`, as a helper program of this machine to run.
+pub(super) fn is_remote(url: &str) -> bool {
     if let Some((scheme, _)) = url.split_once("://") {
         let scheme = scheme.to_ascii_lowercase();
         return ["https", "http", "ssh", "git", "git+ssh", "ssh+git"].contains(&scheme.as_str());
     }
-    url.split_once(':')
-        .is_some_and(|(host, _)| host.len() > 1 && !host.contains(['/', '\\']))
+    url.split_once(':').is_some_and(|(host, path)| {
+        host.len() > 1 && !host.contains(['/', '\\']) && !path.starts_with(':')
+    })
 }
 
 /// Staging dir for `Publisher/Name` under `stage` (mirrors the eventual `vendor/` layout).
@@ -279,6 +281,9 @@ mod tests {
             "C:\\a",
             "C:/a",
             "odd://a",
+            "odd::/srv/a",
+            "odd::https://example.test/a",
+            "fd::3",
         ] {
             assert!(!is_remote(url), "{url}");
         }

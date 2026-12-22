@@ -74,12 +74,12 @@ fn a_format_width_past_the_limit_is_refused() {
     refuses(
         "format-width",
         &["Core.String"],
-        &format!("string s = String.format(\"%2147483647d\", [1]); {len}"),
+        &format!("string s = String.format(\"%2147483646d\", [1]); {len}"),
     );
     refuses(
         "format-left",
         &["Core.String"],
-        &format!("string s = String.format(\"%-2147483647s\", [\"é\"]); {len}"),
+        &format!("string s = String.format(\"%-2147483646s\", [\"é\"]); {len}"),
     );
     // Each directive fits; the text built from all of them does not.
     refuses(

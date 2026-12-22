@@ -435,4 +435,5 @@ mod synth;
 mod walk;
 mod walker;
 
+pub(in crate::checker) use self::synth::name_part;
 use self::synth::*;

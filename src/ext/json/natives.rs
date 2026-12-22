@@ -261,6 +261,7 @@ pub(crate) fn json_parse_result(b: &[u8]) -> Result<Value, String> {
 
 /// The parsed node itself, or `None` when `s` is malformed: the JIT's entry, which carries a `Json` as
 /// a register pair with its own tag for "absent".
+#[cfg(any(feature = "jit", test))]
 pub(crate) fn json_parse_str(s: &str) -> Option<Value> {
     lazy_root(&s.into())
 }

@@ -82,8 +82,17 @@ pub(super) fn fs_create_dir_mode(args: &[Value], _: &mut String) -> Result<Value
     ))
 }
 
+/// An empty path names no folder to make.
+pub(super) fn named(op: &str, p: &str) -> Result<(), String> {
+    if p.is_empty() {
+        return Err(marker("FileSystemIoError", op, p, "the path is empty"));
+    }
+    Ok(())
+}
+
 fn create_dir(p: &str, mode: u32) -> Result<Value, String> {
     const OP: &str = "createDir";
+    named(OP, p)?;
     if Path::new(p).is_dir() {
         return keep(p, mode);
     }
@@ -104,11 +113,12 @@ fn create_dir(p: &str, mode: u32) -> Result<Value, String> {
         }
         missing.push(dir);
     }
-    let mut made = true;
+    // Nothing left to make: another process made the folder since the first look.
+    let mut made = false;
     for dir in missing.iter().rev() {
         made = make(dir, mode).map_err(|e| classify(OP, p, &e))?;
     }
-    // Another process made the folder since the look above: its bits are not ours.
+    // A folder another process made has its bits, not ours.
     if made {
         Ok(Value::Null)
     } else {
@@ -150,12 +160,15 @@ fn wider_than(p: &str, mode: u32) -> std::io::Result<Option<u32>> {
 
 /// Whether the folder was made; `false` when one is there already.
 fn make(dir: &Path, mode: u32) -> std::io::Result<bool> {
-    let mut b = std::fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let b = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut b = std::fs::DirBuilder::new();
         b.mode(mode);
-    }
+        b
+    };
+    #[cfg(not(unix))]
+    let b = std::fs::DirBuilder::new();
     // `a/..` names a folder that exists once `a` does.
     match b.create(dir) {
         Err(e) if !(e.kind() == std::io::ErrorKind::AlreadyExists && dir.is_dir()) => {
@@ -170,3 +183,7 @@ fn make(dir: &Path, mode: u32) -> std::io::Result<bool> {
     }
     Ok(true)
 }
+
+#[cfg(all(test, unix))]
+#[path = "fs_mode_tests.rs"]
+mod tests;

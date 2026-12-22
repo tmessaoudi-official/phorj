@@ -25,6 +25,7 @@ fn site() -> (PathBuf, PathBuf) {
 
 /// A file OUTSIDE the docroot in a directory with no dot component anywhere in its path, so only the
 /// containment guard can refuse a symlink to it (a dot in the path would trip the dot guard first).
+#[cfg(unix)]
 fn outside_file() -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -59,7 +59,7 @@ phg run   ≡   phg run --tree-walker   ≡   the transpiled PHP under a real ph
 command); `--tree-walker` is the interpreter, which is the **reference oracle**: the ruling or
 the spec decides, and the interpreter breaks ties (Invariant 2). There are THREE disclosed exceptions
 (project `CLAUDE.md`, Invariant 1): concurrency, whose PHP leg is excluded by a hard
-`E-CONCURRENCY-NO-PHP` error, resource limits (memory, stack depth, PHP's nesting limits; DEC-842), and `Time.sleep` under a signal (DEC-487/DEC-497 — only the native
+`E-CONCURRENCY-NO-PHP` error, resource limits (memory, stack depth, PHP's nesting limits; DEC-842), and a wait under a signal (`Time.sleep`: DEC-487/DEC-497; a read of stdin: DEC-798 — only the native
 legs' early wake on SIGINT has no PHP counterpart). None is a silent downgrade (Invariant 14, the
 LADDER RULE).
 

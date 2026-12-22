@@ -27,7 +27,7 @@ the program runs. The bars and their checkers are in `.claude/rules/north-star.m
 | Bridge to PHP | Transpile agrees on 261 of 264 corpus programs and refuses Database, serve, HttpClient, Mail and Session, so a web application cannot cross. Lift gives a draft for about half of real files; no real PHP application lifts, checks and runs. |
 | Much faster by default | True only where the JIT engages. Maps and sets are linear scans outside it. Application-shaped benchmarks lose (JSON round trip, query parsing, file lines). |
 | More secure | Open security rows in the queue; the HTTP client's loopback default contradicts DEC-678; no fuzzing. |
-| More robust | Deep input breaks the no-crash contract; no cycle collector (DEC-205); an element-set on a captured local is lost (DEC-809 PENDING; the plain write is refused since 2026-12-21, DEC-357). |
+| More robust | Deep input breaks the no-crash contract; no cycle collector (DEC-205); an element-set on a captured local is lost (DEC-809, ruled 2026-12-21: refuse it; the plain write is refused since then, DEC-357). |
 | More memory efficient | About twice PHP per element; a value is 32 bytes; the axis has no checker. |
 | Problems caught before running | Not yet: overload ambiguity, "no field" and "read before set" are run-time faults; natives fault uncatchably on bad input (DEC-180); `override` is unchecked (DEC-192). |
 

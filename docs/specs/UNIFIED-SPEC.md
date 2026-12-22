@@ -762,7 +762,7 @@ forwarding constructor: an initializer that reads a field not yet set at its poi
 under a constructor that never forwards over a promoted parent field) faults today on every leg and is ruled a check
 error, `E-INIT-READ-BEFORE-SET` (DEC-587, RULED 2026-11-19, built 2026-12-08). The check covers `this.f` reads; a
 read through a method (`this.getA()`) stays a runtime fault, and after `this` escapes every `mutable` field counts as
-set (whether to judge further is PENDING DEC-633).
+set (DEC-633 RULED (b) 2026-12-22: only the fields the called code can assign will count; to build).
 
 ### Area B — overloaded static methods — BUILT
 
@@ -839,7 +839,7 @@ static type:
   receiver (an erased generic binder, `null ?? …`) or a trait body's `this` all follow this rule. A hook-only property
   read on a class without the hook faults `no field`. Open: a hook body that reads or writes its own property
   (`this.name` inside `name`'s hook) calls the hook again on the native legs, which stop with `stack overflow`, while PHP
-  reads and writes the property's stored value (PENDING DEC-608, KNOWN_ISSUES HOOK-SELF-ACCESS).
+  reads and writes the property's stored value (DEC-608 RULED (a) 2026-12-22, to build; KNOWN_ISSUES HOOK-SELF-ACCESS).
 - **A backed enum's `.value`** reads its backing (DEC-302) whatever the receiver's static type, including one the
   compiler cannot type (a `Result` binder, `m ?? …`), and whatever members named `value` the program's classes declare.
 
@@ -2475,7 +2475,7 @@ Source: `2026-07-23-rich-request.md`.
 | `files` | `FileBag` | `get(k): UploadedFile?`, `getAll(k)` |
 | `body` | `RequestBody` | `.bytes()`, `.text()`, `.json(): Result<Json, JsonError>` (memoized) |
 | `attributes` | `AttrBag` | `string → string`; the ONE mutable bag — middleware scratch **and** route params (PSR-7 convention) |
-| `localPort` | `int` | the port the request arrived on (DEC-655): under `phg serve` the listener's port, which with `ServeConfig(port: 0)` is the one the OS picked; `0` for a request built off any socket (`Request.fake`, `Request.parse` outside `serve`); inside a served handler `fake`, `parse` and the withers report the serving thread's port. PHP: `$_SERVER['SERVER_PORT']` under a web SAPI, `0` under the CLI (whose `$_SERVER` copies the environment). Whether off-socket stays `0` and whether a wither sets it: PENDING DEC-690 |
+| `localPort` | `int` | the port the request arrived on (DEC-655): under `phg serve` the listener's port, which with `ServeConfig(port: 0)` is the one the OS picked; `0` for a request built off any socket (`Request.fake`, `Request.parse` outside `serve`); inside a served handler `fake`, `parse` and the withers report the serving thread's port. PHP: `$_SERVER['SERVER_PORT']` under a web SAPI, `0` under the CLI (whose `$_SERVER` copies the environment). Off-socket stays `0`, and `withLocalPort(int port)` will set it (DEC-690 RULED (a) 2026-12-22, to build) |
 
 Two names in that table were **forced by language rules, not preference**, and are recorded rather
 than silently absorbed: `Body` is built as **`RequestBody`** because a bare `Body` would capture user

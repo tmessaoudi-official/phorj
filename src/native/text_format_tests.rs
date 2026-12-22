@@ -270,7 +270,7 @@ fn a_float_precision_above_53_is_refused() {
     };
     for conv in ['f', 'e', 'E', 'g', 'G'] {
         assert!(fmt(&format!("%.53{conv}"), Value::Float(0.1)).is_ok());
-        for prec in ["54", "60", "65536", "2147483647"] {
+        for prec in ["54", "60", "65536", "2147483646"] {
             assert_eq!(
                 fmt(&format!("%.{prec}{conv}"), Value::Float(0.1)).unwrap_err(),
                 format!("String.format: precision on `%{conv}` must be at most 53, found {prec}")

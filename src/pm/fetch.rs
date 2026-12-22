@@ -4,6 +4,7 @@
 //! (`pm::registry`) then come through [`fetch_git`], so there are only two real fetch mechanisms.
 
 use crate::bundle::sha256::sha256_hex;
+use crate::pm::resolve::is_remote;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -270,7 +271,18 @@ fn run_git(git: &str, args: &[&str], dest: &Path, is_clone: bool) -> Result<(), 
     cmd.args(GIT_HARDENING_ARGS);
     cmd.args(args);
     if is_clone {
-        cmd.arg(dest_str(dest)?);
+        // Git takes `host:path` as a folder where one of that name is in its start folder, so a remote
+        // address is cloned from the staging folder, which holds packages only.
+        let parent = dest.parent().filter(|p| p.is_dir());
+        let absolute = parent.and_then(|p| p.canonicalize().ok());
+        match (absolute, dest.file_name(), args.last()) {
+            (Some(parent), Some(name), Some(url)) if is_remote(url) => {
+                cmd.arg(dest_str(&parent.join(name))?).current_dir(parent);
+            }
+            _ => {
+                cmd.arg(dest_str(dest)?);
+            }
+        }
     }
     let out = cmd
         .output()

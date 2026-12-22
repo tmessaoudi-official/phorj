@@ -72,8 +72,39 @@ pub const STEP_BUDGET_FAULT: &str =
 
 /// The largest program the backtracking engine may compile a pattern into, so a pattern built at run
 /// time cannot exhaust the memory (that aborts the process). At this size the refusal costs about 80 ms
-/// and 50 MB.
+/// and 50 MB. The parts it hands to the linear engine are not counted here: [`part_limit`].
 const PROGRAM_LIMIT: usize = 500_000;
+
+/// The most memory one part handed to the linear engine may take (that engine's own default), and the
+/// most all parts of a pattern may take together.
+const PART_LIMIT: usize = 10 << 20;
+const PARTS_LIMIT: usize = 512 << 20;
+
+/// The size limit for each part of `pattern` the backtracking engine hands to the linear one. Only
+/// PCRE-class syntax splits a pattern into parts, and every part then lies next to one of these, a
+/// group or a `|`; an escape is counted as one although most are not.
+fn part_limit(pattern: &str) -> usize {
+    let b = pattern.as_bytes();
+    let at = |i: usize| b.get(i).copied().unwrap_or(0);
+    let mut parts = 1;
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => {
+                parts += usize::from(matches!(
+                    at(i + 1),
+                    b'1'..=b'9' | b'k' | b'G' | b'K' | b'R' | b'Z' | b'b' | b'B'
+                ));
+                i += 1;
+            }
+            b'(' | b'|' => parts += 1,
+            b'*' | b'+' | b'?' | b'}' if at(i + 1) == b'+' => parts += 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    (PARTS_LIMIT / parts).min(PART_LIMIT)
+}
 
 /// A compiled pattern on either engine.
 pub enum Compiled {
@@ -133,6 +164,7 @@ fn build(pattern: &str, engine: Engine) -> Result<Compiled, RegexError> {
         Engine::Backtracking => fancy_regex::RegexBuilder::new(pattern)
             .backtrack_limit(STEP_BUDGET)
             .max_prog_size(PROGRAM_LIMIT)
+            .delegate_size_limit(part_limit(pattern))
             .build()
             .map(Compiled::Backtracking)
             .map_err(|e| RegexError {
@@ -155,14 +187,19 @@ pub fn compiled(pattern: &str, engine: Engine) -> Result<Rc<Compiled>, String> {
 
 /// The compile error's text. The size refusal gets its own: the crate's names a builder option.
 fn build_err(e: &fancy_regex::Error) -> String {
-    match e {
-        fancy_regex::Error::CompileError(c)
-            if matches!(**c, fancy_regex::CompileError::PatternTooComplex) =>
-        {
-            "the pattern expands to too large a program; it calls its own groups too many times"
-                .to_string()
-        }
-        other => other.to_string(),
+    let too_large = match e {
+        fancy_regex::Error::CompileError(c) => match &**c {
+            fancy_regex::CompileError::PatternTooComplex => true,
+            fancy_regex::CompileError::InnerError(part) => part.size_limit().is_some(),
+            _ => false,
+        },
+        _ => false,
+    };
+    if too_large {
+        "the pattern expands to too large a program; use fewer groups or smaller repeats"
+            .to_string()
+    } else {
+        e.to_string()
     }
 }
 

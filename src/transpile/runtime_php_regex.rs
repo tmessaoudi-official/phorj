@@ -49,6 +49,7 @@ function __phorj_regex_pcre_divergent($p) {
             if (!$inClass && ($x === '<' || $x === '>')) { return 'the `\\<`/`\\>` word boundaries (literal `<`/`>` under PCRE)'; }
             if (!$inClass && $x === 'b' && $i + 2 < $n && $b[$i + 2] === '{') { return 'a `\\b{…}` boundary assertion (crate-only)'; }
             if ($x === 'g') { return 'a `\\g` group call or back-reference (the engines read it differently; write the group\'s pattern again, or `\\1`/`\\k<name>` for what it matched)'; }
+            if ($x === 'k' && preg_match('/\A[<\'][0-9+-]/', substr($b, $i + 2, 2)) === 1) { return 'a numbered `\\k<1>` back-reference (`\\k` takes a name under PCRE; write `\\1`)'; }
             if (strpos('xopPk', $x) !== false && $i + 2 < $n && $b[$i + 2] === '{') {
                 $close = strpos($b, '}', $i + 2);
                 if ($close !== false) { $i = $close + 1; continue; }
@@ -76,6 +77,7 @@ function __phorj_regex_pcre_divergent($p) {
                 if (isset($names[$name])) { return 'a group name used twice (PCRE refuses a duplicate name; give each group its own name)'; }
                 $names[$name] = true;
             }
+            if ($y === '(' && $z !== '' && preg_match('/\A(?:[0-9+?-]|[<\'](?![0-9+-]))/', substr($b, $i + 3, 2)) !== 1) { return 'a condition that is not a group, as in `(?(name)…)` (text to match for the native engines; PCRE reads a group\'s name, or refuses it; write `(?(1)…)` or `(?(<name>)…)`)'; }
             if ($y === '#') { return 'a `(?#…)` comment (PCRE-only)'; }
             if ($y === '|') { return 'a `(?|…)` branch-reset group (PCRE-only)'; }
             if ($y === "'") { return 'a `(?\'name\'…)` group (PCRE-only spelling)'; }

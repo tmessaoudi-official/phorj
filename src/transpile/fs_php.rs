@@ -199,9 +199,17 @@ function __phorj_fs_size($p) {
 }
 function __phorj_fs_create_dir($p) {
     if ($e = __phorj_fs_nul('FileSystemIoError', 'createDir', $p)) { return $e; }
-    if (is_dir($p)) { return [true, null]; }
-    if (file_exists($p)) { return __phorj_fs_err('AlreadyExists', 'createDir', $p); }
-    if (@mkdir($p, 0777, true) === false) { return __phorj_fs_err('FileSystemIoError', 'createDir', $p); }
+    if ($p === '') { return [false, '<<FileSystemIoError>>Core.FileSystemModule.createDir: ``: the path is empty']; }
+    $missing = [];
+    for ($d = $p; !is_dir($d); $d = dirname($d)) {
+        if (file_exists($d) || is_link($d)) { return __phorj_fs_err($missing === [] ? 'AlreadyExists' : 'NotADirectory', 'createDir', $p); }
+        array_unshift($missing, $d);
+    }
+    // One at a time: `mkdir`'s own recursion drops `a/..` instead of making `a`.
+    foreach ($missing as $d) {
+        if (@mkdir($d) || is_dir($d)) { continue; }
+        return __phorj_fs_err(is_writable(dirname($d)) ? 'FileSystemIoError' : 'PermissionDenied', 'createDir', $p);
+    }
     return [true, null];
 }
 function __phorj_fs_remove_dir($p) {

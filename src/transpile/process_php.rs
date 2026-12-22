@@ -74,14 +74,15 @@ if ($proc === false) { return [1, $who . ": cannot start `" . $program . "`", ''
 $in = $o === null ? null : $o->stdin; $sent = 0;
 if ($in === null || $in === '') { fclose($pipes[0]); $in = null; } else { stream_set_blocking($pipes[0], false); }
 // The output waits in a temporary stream: a string that grows is copied, and two copies pass PHP's memory limit.
-$got = [fopen('php://temp', 'w+'), fopen('php://temp', 'w+')]; $size = [0, 0]; $open = [$pipes[1], $pipes[2]]; $over = null; $start = microtime(true);
+$store = @tmpfile() === false ? 'php://memory' : 'php://temp';
+$got = [fopen($store, 'w+'), fopen($store, 'w+')]; $size = [0, 0]; $open = [$pipes[1], $pipes[2]]; $over = null; $start = microtime(true);
 stream_set_blocking($open[0], false);
 stream_set_blocking($open[1], false);
 $read = function () use ($got, $who, &$size, &$open, &$over, $maxOutput) {
 foreach ($open as $i => $p) {
 $room = $maxOutput > 0 ? $maxOutput - $size[$i] : null;
 if ($room !== 0) {
-$n = stream_copy_to_stream($p, $got[$i], $room);
+$n = @stream_copy_to_stream($p, $got[$i], $room);
 if ($n === false) { throw new \Error($who . ": cannot store the output of the program"); }
 $size[$i] += $n;
 }

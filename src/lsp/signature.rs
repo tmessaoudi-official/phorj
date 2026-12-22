@@ -199,6 +199,8 @@ pub(super) fn split_params(signature: &str) -> Vec<String> {
     while i < b.len() {
         match b[i] {
             b'(' | b'[' | b'<' => depth += 1,
+            // The arrow of a function type closes nothing.
+            b'>' if matches!(b[i - 1], b'=' | b'-') => {}
             b')' | b']' | b'>' => {
                 depth -= 1;
                 if depth == 0 {
@@ -297,7 +299,7 @@ impl Server {
                 symbols::signature_text(&other, span),
                 crate::doc_comment::doc_markdown_before(&other, span.start),
             )
-        } else if let Some(found) = super::prelude_catalog::prelude_signature(&site.callee) {
+        } else if let Some(found) = super::prelude_catalog::prelude_signature(text, &site.callee) {
             found
         } else {
             return null;

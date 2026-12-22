@@ -16,17 +16,19 @@ function __phorj_fs_set_mode($p, $mode) {
 function __phorj_fs_create_dir_mode($p, $mode) {
     if ($e = __phorj_fs_bad_mode('createDir', $p, $mode)) { return $e; }
     if ($e = __phorj_fs_nul('FileSystemIoError', 'createDir', $p)) { return $e; }
+    if ($p === '') { return [false, '<<FileSystemIoError>>Core.FileSystemModule.createDir: ``: the path is empty']; }
     clearstatcache();
     $unix = DIRECTORY_SEPARATOR === '/';
-    if (is_dir($p)) {
-        $has = fileperms($p) & 07777;
-        if ($unix && ($has & 0777 & ~$mode) !== 0) { return __phorj_fs_err('AlreadyExists', 'createDir', $p); }
-        return [true, null];
-    }
     $missing = [];
     for ($d = $p; $d !== '' && !is_dir($d); $d = dirname($d)) {
         if (file_exists($d)) { return __phorj_fs_err($missing === [] ? 'AlreadyExists' : 'NotADirectory', 'createDir', $p); }
         array_unshift($missing, $d);
+    }
+    if ($missing === []) {
+        clearstatcache();
+        $has = fileperms($p) & 07777;
+        if ($unix && ($has & 0777 & ~$mode) !== 0) { return __phorj_fs_err('AlreadyExists', 'createDir', $p); }
+        return [true, null];
     }
     foreach ($missing as $d) {
         if (@mkdir($d, $mode)) {

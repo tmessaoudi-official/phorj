@@ -187,7 +187,9 @@ fn signature_help_on_a_prelude_class_reads_its_declaration() {
         let col = line.chars().count() as u32;
         s.handle(&did_open(
             "file:///x.phg",
-            &format!("package Main;\nimport Core.Process;\n{line}"),
+            &format!(
+                "package Main;\nimport Core.Process; import Core.Process.ProcessOptions;\n{line}"
+            ),
         ));
         let body = &s.handle(&req_at("signatureHelp", 2, col))[0];
         if label.is_empty() {
@@ -309,4 +311,67 @@ fn type_arguments_are_stepped_over() {
     }
     let t = "x = function(int a): int => (";
     assert_eq!(site(t, t.len()), None);
+}
+
+/// The label of the signature help at the end of `call`, typed in a program with these `imports`.
+fn help_for(imports: &str, decls: &str, call: &str) -> String {
+    let mut s = Server::default();
+    let last = format!("function main(): void {{ {call}");
+    s.handle(&did_open(
+        "file:///x.phg",
+        &format!("package Main;\n{imports}\n{decls}\n{last}"),
+    ));
+    let line = 3 + decls.matches('\n').count() as u32;
+    let mut out = s.handle(&req_at("signatureHelp", line, last.len() as u32));
+    out.remove(0)
+}
+
+#[test]
+fn a_signature_shows_no_comment_and_every_parameter() {
+    let out = help_for(
+        "import Core.Process; import Core.Process.ProcessOptions;",
+        "",
+        "var o = new ProcessOptions(",
+    );
+    assert!(
+        out.contains(
+            "\"label\":\"constructor( public int timeout = 0, public string? cwd = null, "
+        ),
+        "{out}"
+    );
+    assert!(
+        !out.contains("//") && out.contains("public bytes? stdin = null"),
+        "{out}"
+    );
+    assert_eq!(out.matches("\"label\":\"public ").count(), 5, "{out}");
+    // The user's own declaration: a `;` or `{` in a comment or a string ends nothing, and the arrow of a
+    // function type closes no bracket.
+    let out = help_for(
+        "",
+        "function f(int a, // one; {two}\n  /* ; */ string s = \"{x};\", (int) => int g, int z): void {}",
+        "f(",
+    );
+    assert!(
+        out.contains("function f(int a, string s = \\\"{x};\\\", (int) => int g, int z): void"),
+        "{out}"
+    );
+    assert!(out.contains("{\"label\":\"int z\"}"), "{out}");
+}
+
+#[test]
+fn a_library_class_answers_only_where_it_is_imported() {
+    for class in ["Connection", "Request", "Router", "Uri", "ServeConfig"] {
+        let own = format!("class {class} {{ constructor(string host, int port) {{}} }}");
+        let out = help_for("", &own, &format!("var c = new {class}("));
+        assert!(!out.contains("signatures"), "{class}: {out}");
+    }
+    for call in ["new ServeConfig(", "new Http.ServeConfig("] {
+        let import = if call.contains("Http.") {
+            ""
+        } else {
+            ".ServeConfig"
+        };
+        let out = help_for(&format!("import Core.Http{import};"), "", call);
+        assert!(out.contains("constructor("), "{call}: {out}");
+    }
 }

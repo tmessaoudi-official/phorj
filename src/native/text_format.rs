@@ -20,8 +20,8 @@ pub(crate) struct FormatDirective {
     pub conv: char,
 }
 
-/// PHP's `sprintf` limit on a width or a precision: anything above it is a ValueError there.
-const FORMAT_NUMBER_MAX: usize = 2_147_483_647;
+/// The most PHP's `sprintf` takes as a width or a precision: its own check names 2147483647, and refuses it.
+const FORMAT_NUMBER_MAX: usize = 2_147_483_646;
 
 /// The most digits a float conversion takes: PHP's `sprintf` prints no more than this, with a notice, so
 /// a larger precision is refused instead of cut (DEC-787).

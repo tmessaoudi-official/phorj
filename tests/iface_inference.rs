@@ -239,7 +239,8 @@ class Dog extends Animal { function name(): string { return \"dog\"; } function 
 class Cat extends Animal { function name(): string { return \"cat\"; } }
 function okOr<T, E>(T d, Res<T, E> r): T { return match (r) { Res.Ok(v) => v, Res.Bad(e) => d }; }
 function showRes<E>(Res<Animal, E> r): string { return match (r) { Res.Ok(v) => v.name(), Res.Bad(e) => \"bad\" }; }
-function act<T, E>(T t, Act<T, E> a): string { return match (a) { Act.Do(f) => f(t), Act.Bad(e) => \"bad\" }; }";
+function first<T>((T, int) r): T { (T x, int n) = r; return x; }
+function act<T, E>(T t, Act<T, E> a): string { return match (a) { Act.Do(run) => run(t), Act.Bad(e) => \"bad\" }; }";
     agrees(
         "fresh_optional",
         decl,
@@ -256,6 +257,57 @@ function act<T, E>(T t, Act<T, E> a): string { return match (a) { Act.Do(f) => f
         "fresh_taking",
         decl,
         "Animal c = new Cat(); Output.printLine(act(c, new Act.Do(function(Dog d) => d.bark())));",
+        "expects",
+    );
+    // Inside a value too: a list, a map, a tuple, another payload.
+    for (name, param, arg, read) in [
+        (
+            "fresh_in_a_list",
+            "List<Res<T, E>> r",
+            "[new Res.Ok(4)]",
+            "r[0]",
+        ),
+        (
+            "fresh_in_a_map",
+            "Map<string, Res<T, E>> r",
+            "[\"k\" => new Res.Ok(4)]",
+            "r[\"k\"]",
+        ),
+        (
+            "fresh_in_a_tuple",
+            "(Res<T, E>, int) r",
+            "(new Res.Ok(4), 1)",
+            "first(r)",
+        ),
+        (
+            "fresh_in_a_payload",
+            "Res<Res<T, E>, E> r",
+            "new Res.Ok(new Res.Ok(4))",
+            "match (r) { Res.Ok(v) => v, Res.Bad(e) => new Res.Bad(e) }",
+        ),
+    ] {
+        agrees(
+            name,
+            &format!("{decl}\nfunction f<T, E>(T d, {param}): T {{ return okOr(d, {read}); }}"),
+            &format!(
+                "int? base = null; int? a = f(base, {arg}); Output.printLine(\"{{a ?? 0}}\");"
+            ),
+            "4\n",
+        );
+    }
+    // A payload that is the enum with its arguments swapped reaches the box through the other one.
+    refused(
+        "fresh_swapped",
+        &format!(
+            "{decl}
+class Box<T> {{ constructor(public mutable T v) {{}} }}
+enum R<T, E> {{ S(T v), B(Box<E> b), Rec(R<E, T> r) }}
+function put<E>(R<Animal, E> r): string {{
+    return match (r) {{ R.Rec(q) => match (q) {{ R.B(b) => set(b), default => \"\" }}, default => \"\" }};
+}}
+function set(Box<Animal> b): string {{ b.v = new Cat(); return \"set\"; }}"
+        ),
+        "Box<Dog> d = new Box(new Dog()); Output.printLine(put(new R.Rec(new R.B(d)))); Output.printLine(d.v.bark());",
         "expects",
     );
     // A value with a declared type is not fresh: its arguments stay exact.

@@ -16,6 +16,7 @@ import Core.FileSystemModule.FileSystem;
 import Core.FileSystemModule.FileSystemError;
 import Core.FileSystemModule.FileSystemNotFoundError;
 import Core.FileSystemModule.FileSystemAlreadyExistsError;
+import Core.FileSystemModule.FileSystemNotADirectoryError;
 function say(string label, () => void throws FileSystemError act): void {
     try { act(); Output.printLine("{label}: done"); }
     catch (FileSystemNotFoundError e) { Output.printLine("{label}: not found"); }
@@ -154,6 +155,38 @@ fn create_dir_measures_a_folder_that_appears_meanwhile() {
   } catch (FileSystemError e) { Output.printLine("unexpected: {e.message}"); }"#,
         "refused\ntrue true\n",
         |root| assert_eq!(mode(&root.join("dot/a")), 0o700),
+    );
+}
+
+/// `a/..` makes `a`, an empty path makes nothing, and a file in the way is named, with and without `mode:`.
+#[test]
+fn create_dir_walks_the_path_as_written() {
+    every_leg(
+        "walk",
+        r#"  for (string p in ["a/b/..", "c/../d", "e/./f//g/", "h/../."]) {
+    say(p, function(): void throws FileSystemError { FileSystem.createDir("ROOT/plain/{p}")?; });
+    say(p, function(): void throws FileSystemError { FileSystem.createDir("ROOT/mode/{p}", mode: 0o755)?; });
+    try { Output.printLine("{FileSystem.isDir("ROOT/plain/{p}")} {FileSystem.isDir("ROOT/mode/{p}")}"); }
+    catch (FileSystemError e) { Output.printLine("{e.message}"); }
+  }
+  say("empty", function(): void throws FileSystemError { FileSystem.createDir("")?; });
+  say("empty mode", function(): void throws FileSystemError { FileSystem.createDir("", mode: 0o755)?; });
+  say("file", function(): void throws FileSystemError { FileSystem.writeText("ROOT/file", "x")?; });
+  for (string p in ["file", "file/x", "file/x/y"]) {
+    try { FileSystem.createDir("ROOT/{p}"); } catch (FileSystemAlreadyExistsError e) { Output.printLine("exists"); }
+    catch (FileSystemNotADirectoryError e) { Output.printLine("not a folder"); } catch (FileSystemError e) { Output.printLine("other"); }
+  }"#,
+        "a/b/..: done\na/b/..: done\ntrue true\nc/../d: done\nc/../d: done\ntrue true\n\
+         e/./f//g/: done\ne/./f//g/: done\ntrue true\nh/../.: done\nh/../.: done\ntrue true\n\
+         empty: Core.FileSystemModule.createDir: ``: the path is empty\n\
+         empty mode: Core.FileSystemModule.createDir: ``: the path is empty\n\
+         file: done\nexists\nnot a folder\nnot a folder\n",
+        |root| {
+            for d in ["a/b", "c", "d", "e/f/g", "h"] {
+                assert!(root.join("plain").join(d).is_dir(), "{d}");
+                assert!(root.join("mode").join(d).is_dir(), "{d}");
+            }
+        },
     );
 }
 

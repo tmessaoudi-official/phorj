@@ -426,3 +426,42 @@ fn a_fetched_package_takes_no_repository_of_this_machine() {
         assert!(!app.join("vendor/Acme").exists(), "{url}: vendored");
     }
 }
+
+/// Git reads `xx:y` as a folder when its start folder holds one of that name, so a remote address in a
+/// fetched package is cloned from elsewhere.
+#[test]
+fn a_remote_address_is_never_read_from_the_project_folder() {
+    if !git_available() {
+        eprintln!("SKIP tests/pm.rs: git not on PATH");
+        return;
+    }
+    let ws = workspace("shadowed_remote");
+    let repo = publish_git_package(
+        &ws,
+        &[
+            ("greet.phg", "package Acme.Greet;\n"),
+            (
+                "phorj.json",
+                "{\"name\":\"Acme/Greet\",\"require\":{\"Acme/Evil\":{\"git\":\"nohost.invalid:y\",\"ref\":\"v1.0.0\"}}}",
+            ),
+        ],
+    );
+    let app = ws.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let private = publish_git_package(&ws.join("p"), &[("S.phg", "package Acme.Evil;\n")]);
+    std::fs::rename(private, app.join("nohost.invalid:y")).unwrap();
+    let manifest = format!(
+        "{{\"name\":\"Acme/App\",\"require\":{{\"Acme/Greet\":{{\"git\":\"{}\",\"ref\":\"v1.0.0\"}}}}}}",
+        repo.display()
+    );
+    std::fs::write(app.join("phorj.json"), manifest).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_phg"))
+        .arg("install")
+        .current_dir(&app)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{err}");
+    assert!(err.contains("git clone failed"), "{err}");
+    assert!(!app.join("vendor/Acme/Evil").exists());
+}
