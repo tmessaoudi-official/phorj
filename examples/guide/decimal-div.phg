@@ -1,7 +1,7 @@
 // Decimal division + rounding — explicit scale and rounding mode, no silent precision loss.
 //
-// `decimal` has no `/` operator (bare `a / b` is a compile error, E-DECIMAL-DIV): division is not
-// exact, so the scale and rounding rule must be named. `Decimal.divide(a, b, scale, mode)` rounds the
+// Bare `a / b` is exact or faults (`1d / 3d` has no finite decimal); when a quotient must be
+// rounded, the scale and rounding rule are named. `Decimal.divide(a, b, scale, mode)` rounds the
 // quotient; `Decimal.round(d, scale, mode)` re-scales an existing decimal. `mode` is a `RoundingMode`
 // — a seven-variant enum injected when you import `Core.Decimal`.
 package Main;

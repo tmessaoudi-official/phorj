@@ -2558,16 +2558,16 @@ not a panic:
   (`tests/differential.rs::php_n_args`) and CI installs it (`setup-php` `extensions: bcmath`). This is
   the one deliberate exception to the "transpiled output uses only `-n`-available core" rule.
 
-- **Decimal division + rounding (M-NUM S2) — shipped corners + deferrals.** `Decimal.div`/`Decimal.round`
+- **Decimal division + rounding (M-NUM S2) — shipped corners + deferrals.** `Decimal.divide`/`Decimal.round`
   ship with the full seven-mode `RoundingMode` enum (injected on `import Core.Decimal`), single-sourced
   in `value::round_div` and mirrored by BCMath. Deferrals/corners: (1) **The fault cases are not runnable
   examples** — a zero divisor (`"decimal division by zero"`), a negative `scale`
-  (`"decimal scale out of range"`), and an intermediate i128 overflow (`"decimal overflow"`) are clean
+  (`"decimal scale out of range"`), and a result past the i128 range (`"decimal overflow"`; an intermediate that overflows no longer faults when the result fits) are clean
   faults, byte-identical on interp/VM (FaultKind parity) and the emitted PHP helper `throw`s the same
   body; but because every shipped example must produce identical *Ok* output, the faults are exercised by
   the kernel + native unit tests (`value::decimal_div_by_zero_is_a_clean_fault`, …) and the differential
-  `agree_err` cases, not the example set. (2) **No default-scale division** — `Decimal.div` always takes
-  an explicit `scale` (the whole point: no silent precision choice); there is no `Decimal.div(a, b)`
+  `agree_err` cases, not the example set. (2) **No default-scale division** — `Decimal.divide` always takes
+  an explicit `scale` (the whole point: no silent precision choice); there is no `Decimal.divide(a, b)`
   overload. (3) **Decimal modulo SHIPPED** (2026-06-27) — `decimal %` is the exact remainder operator
   (`Op::RemD`); the result keeps `max(operand scales)` and a zero divisor faults `"decimal modulo by
   zero"`. (4) **A `scale` past 255** (`u8::MAX`) faults `"decimal scale out of range"` —

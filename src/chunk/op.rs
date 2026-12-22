@@ -53,7 +53,7 @@ pub enum Op {
     RemD,
     // Exact-or-fault `decimal` division (bare `/`, 2026-06-27): pops two values, pushes the exact
     // quotient (`value::decimal_div_exact`, minimal scale) or faults — non-terminating
-    // (`"decimal division is not exact"`), zero divisor, or i128/scale overflow. `Decimal.div`
+    // (`"decimal division is not exact"`), zero divisor, or i128/scale overflow. `Decimal.divide`
     // (rounded) stays a native call.
     DivD,
     // Bitwise ops on `int` operands (primitives P2; the checker guarantees int operands). Shifts

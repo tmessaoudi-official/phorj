@@ -66,7 +66,7 @@ impl Checker {
             // `decimal` arithmetic. All of `+ - * / %` over decimals yield `decimal`; `decimal ⊕ int`
             // (either order) widens the int and stays `decimal` — the one ergonomic coercion (qty
             // math). `/` is *exact-or-fault* at runtime (a non-terminating quotient like `1d/3d`
-            // faults; use `Decimal.div(a, b, scale, mode)` for a rounded one) and `%` is the exact
+            // faults; use `Decimal.divide(a, b, scale, mode)` for a rounded one) and `%` is the exact
             // remainder — both type as `decimal` here. A `decimal ⊕ float` mix is the bug this
             // primitive prevents (`E-DECIMAL-FLOAT-MIX`). Checked before the int/float arm so a decimal
             // operand never reaches the matching-int-or-float test.

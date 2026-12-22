@@ -19,11 +19,11 @@
   SERVE-STATIC-INIT-SKIPPED as a duplicate of SERVE-COMPUTED-STATICS-UNSET (ASSUMED (review): S09's detail is on the
   PC only; confirm there), closed EXIT-RUNS-FINALLY (exit only; the fault side is R9-K6, DEC-762) with
   TREEWALK-FAULT-LINE-AFTER-FINALLY (P2, found and closed), filed VM-UNCAUGHT-THROW-LINE-AT-TRY (P2), recorded LIFT-FLOAT-STRING-PRECISION as waiting on DEC-782, and
-  closed LIFT-COMPOUND-TARGET-TWICE, LSP-SIGHELP-UTF8-PANIC, LOADER-SYMLINK-WALK, DECIMAL-NONCANONICAL-ON-PHP and FILE-MUTATION-FAULT-SILENT-ON-PHP (already fixed); KDF-LENGTH-ZERO-PARITY waits on DEC-781. Next: the P1 queue in order
+  closed LIFT-COMPOUND-TARGET-TWICE, LSP-SIGHELP-UTF8-PANIC, LOADER-SYMLINK-WALK, DECIMAL-NONCANONICAL-ON-PHP and FILE-MUTATION-FAULT-SILENT-ON-PHP (already fixed); KDF-LENGTH-ZERO-PARITY waits on DEC-781. On 2026-12-21 it closed TRANSPILE-XPKG-STATIC-INIT-NEVER-RUN (with XPKG-STATIC-INIT-NEW-REFUSED), DECIMAL-CMP-ALIGN-OVERFLOW and DECIMAL-INTERMEDIATE-OVERFLOW; the batch panel found and closed DECIMAL-PHP-BOUND-TYPO and DECIMAL-MIN-EXACT-RESULT-FAULT, and the sweep filed XPKG-STATIC-ORDER-UNREACHABLE (P2, DEC-795). Integer `MIN % -1` faults on every leg although its remainder is 0: the legs agree, so it is a question for the developer, not filed. The branch's commits after `0957c57e` are NOT pushed: the push waits on DEC-783/784 and on the developer's decision on the loader-walk wording of an unpushed commit message. Next: the P1 queue in order
   (AMBIGUOUS-OVERLOAD-NOT-AT-CHECK waits on DEC-705; the P0 waits on its ruling; URI-AUTHORITY-CONFUSION and
   URI-TWIN-GAPS were skipped in the cloud: their detail is only in the PC's review reports, S01 to S08). The 13 DEC-777 performance-loss rows
   are filed (`PERF-LOSS-*`, P2 table; closing one needs a PC measurement). `src/transpile/stmt.rs` is at 499 lines,
-  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778 to DEC-794.
+  so the next change to it splits it first. PENDING for the developer: DEC-771 to DEC-776, DEC-777's grade, DEC-778 to DEC-795.
   `tests/task_stack_limit.rs` has only run on the PC: a red elsewhere is a finding to report, not to loosen.
 - **State.** The full review of 2026-12-14 ended in an approved plan (DEC-753 to DEC-756). Its cleanup is done: one
   short MASTER-PLAN, this file cut to cursor and queue, 50 plan files archived. The build specs are unfinished:
