@@ -223,7 +223,7 @@ P1 (64 open; BUILD-PHP-OVERWRITES-HAND-WRITTEN-SIBLING closed 2026-12-20; PLAYGR
 | SERVE-POOL-WORKER-STACK | `src/serve/transport.rs` | P1 (proposed; unprobed) | security: resource exhaustion (process abort); detail withheld until the fix (DEC-645) |
 | DSN-REDACTION-GAPS | `src/ext/` | P1 (proposed) | security: credential exposure in logs (non-default database builds); detail withheld until the fix (DEC-645) |
 | KDF-LENGTH-ZERO-PARITY | `src/ext/hash/mac.rs` | P1 (proposed); the fix waits on DEC-781 (PENDING) | which leg is right is not settled: `pbkdf2`/`hkdf` length 0; review S07 |
-| PBKDF2-HUGE-LENGTH-ABORT | `src/ext/hash/mac.rs` | P1 (proposed) | security: resource exhaustion (process abort); detail withheld until the fix (DEC-645) |
+| PBKDF2-HUGE-LENGTH-ABORT | `src/ext/hash/mac.rs` | P1 (proposed) | security: resource exhaustion (process abort); detail withheld until the fix (DEC-645); fix shape PENDING as DEC-778 |
 | HTTP-CLIENT-CHUNK-OVERFLOW | `src/ext/http_client/protocol.rs` | P1 (proposed) | security: malicious-server crash (non-default http-client); detail withheld until the fix (DEC-645) |
 | HTTP-CLIENT-REQUEST-LINE | `src/ext/http_client/protocol.rs` | P1 (proposed) | security: request smuggling class (non-default http-client); detail withheld until the fix (DEC-645) |
 | JSON-NUL-KEY-PHP-NULL | `src/transpile/runtime_tables.rs` | P1 (proposed) | P: `Json.parse` of a NUL-leading key returns null on PHP; review S07 |
