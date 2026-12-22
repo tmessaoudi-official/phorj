@@ -8,7 +8,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — an enum-variant default may name an enum declared later
 
-A parameter default such as `Color c = new Color.Red()` was refused when `enum Color` came after the function or class. Declaration order no longer matters.
+A parameter default such as `Color c = new Color.Red()` was refused when `enum Color` came after the function or class. Declaration order no longer matters, and the enum may come from another package (`import Lib.Color;`).
 
 ### Fixed — `parent.m()` honours `private`
 - `parent.m()` from a subclass reached the parent's `private` method `m` and ran it on every leg. It is now `E-METHOD-VISIBILITY`, as `this.m()` already was; a `protected` or public parent method is still callable.

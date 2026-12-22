@@ -112,6 +112,7 @@ pub(super) fn resolve_item(item: Item, ctx: &ResolveCtx) -> Item {
             resolve_bounds(&mut f.type_param_bounds, ctx);
             for p in &mut f.params {
                 p.ty = resolve_type(&p.ty, ctx);
+                p.default = p.default.take().map(|d| Box::new(resolve_expr(*d, ctx)));
             }
             f.ret = f.ret.as_ref().map(|r| resolve_type(r, ctx));
             // Row 4j0: a thrown type mangles like every other type the declaration names — lambdas
@@ -161,6 +162,7 @@ pub(super) fn resolve_item(item: Item, ctx: &ResolveCtx) -> Item {
             for v in &mut e.variants {
                 for p in &mut v.fields {
                     p.ty = resolve_type(&p.ty, ctx);
+                    p.default = p.default.take().map(|d| Box::new(resolve_expr(*d, ctx)));
                 }
             }
             Item::Enum(e)
@@ -175,6 +177,7 @@ pub(super) fn resolve_item(item: Item, ctx: &ResolveCtx) -> Item {
             for m in &mut i.methods {
                 for p in &mut m.params {
                     p.ty = resolve_type(&p.ty, ctx);
+                    p.default = p.default.take().map(|d| Box::new(resolve_expr(*d, ctx)));
                 }
                 m.ret = m.ret.as_ref().map(|r| resolve_type(r, ctx));
             }
@@ -209,6 +212,7 @@ pub(super) fn resolve_members(members: &mut [ClassMember], ctx: &ResolveCtx) {
                 resolve_bounds(&mut f.type_param_bounds, ctx);
                 for p in &mut f.params {
                     p.ty = resolve_type(&p.ty, ctx);
+                    p.default = p.default.take().map(|d| Box::new(resolve_expr(*d, ctx)));
                 }
                 f.ret = f.ret.as_ref().map(|r| resolve_type(r, ctx));
                 f.throws = f.throws.iter().map(|t| resolve_type(t, ctx)).collect(); // row 4j0
@@ -223,6 +227,7 @@ pub(super) fn resolve_members(members: &mut [ClassMember], ctx: &ResolveCtx) {
             } => {
                 for p in params.iter_mut() {
                     p.ty = resolve_type(&p.ty, ctx);
+                    p.default = p.default.take().map(|d| Box::new(resolve_expr(*d, ctx)));
                 }
                 *throws = throws.iter().map(|t| resolve_type(t, ctx)).collect(); // row 4j0
                 let b = std::mem::take(body);
@@ -438,6 +443,7 @@ pub(super) fn resolve_expr(expr: Expr, ctx: &ResolveCtx) -> Expr {
                 .into_iter()
                 .map(|mut p| {
                     p.ty = resolve_type(&p.ty, ctx);
+                    p.default = p.default.take().map(|d| Box::new(resolve_expr(*d, ctx)));
                     p
                 })
                 .collect(),

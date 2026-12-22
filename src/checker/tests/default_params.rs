@@ -234,3 +234,18 @@ fn method_variant_default_may_name_an_enum_declared_later() {
                function main() -> void { int a = new K().f(); }";
     assert!(errors_of(src).is_empty(), "got {:?}", errors_of(src));
 }
+
+#[test]
+fn payload_variant_default_of_a_later_enum_is_still_refused() {
+    for d in ["new E.V()", "new E.V(1)"] {
+        let src = format!(
+            "function f(E e = {d}) -> int {{ return 1; }} enum E {{ V(int x) }} \
+             function main() -> void {{ int a = f(); }}"
+        );
+        let e = errors_of(&src);
+        assert!(
+            e.iter().any(|x| x.code == Some("E-DEFAULT-PARAM-EXPR")),
+            "{d}: got {e:?}"
+        );
+    }
+}
