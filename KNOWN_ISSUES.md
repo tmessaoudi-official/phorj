@@ -4520,12 +4520,12 @@ the native legs run the trait's hook (`set:d h`); PHP 8.6 and 8.5 stop at compos
 hooked property`). Which side wins is a language decision: PENDING DEC-816 ((a) the trait's hook, (b) the class's
 field, (c) reject at check). P1 (proposed); awaits the ruling, does not block.
 
-## DUMP-READS-HOOK — `Debug.dump` reads property hooks on PHP only (found 2026-12-21)
+## DUMP-HOOK-OVER-PARENT-FIELD — `Debug.dump` of a subclass hook over a parent field (found 2026-12-21)
 
-`Debug.dump(new Dog("d"))`, where `Dog extends Animal` hooks Animal's `name`, prints `Dog { name: "d" }` (the
-storage) on the native legs and `Dog { name: "hooked" }` on PHP; a class with a get-only virtual hook beside a plain
-field prints `H { raw: "r" }` natively and `H { name: "hk", raw: "r" }` on PHP (8.6 and 8.5). The interpreter is the
-oracle, so the PHP dump is the one to change. Open, P1 proposed.
+`open class Animal { constructor(public mutable string name) {} } class Dog extends Animal { string name { get => "hooked"; set(string v) { } } }`, then `Debug.dump(new Dog("d"))`: the native legs print the parent's
+storage, `Dog { name: "d" }`; PHP prints `Dog {}`, because a PHP hook that never names its own storage makes the
+property virtual and PHP keeps no value for it. `==` and `Reflection.fields` agree on every leg. Which output is right
+is a language question: PENDING DEC-817. The same split holds for every hook PHP declares virtual while the native legs keep a slot (probed 2026-12-21, 8.6 and 8.5): a class hooking a trait's plain field (`trait U { mutable string name = "u"; } class TF { use U; string name { get => "h"; set(string v) { } } }`: `TF { name: <unset> }` natively), a class hooking a trait's promoted constructor parameter (`TP { name: "p" }`), and a multi-parent class hooking a parent's promoted field (`M { name: "q" }`); PHP prints `{}` for all three. Open, P1 proposed, does not block.
 
 ## PARENT-CTOR-DEFAULT-ARGS — `parent.constructor(…)` refuses to omit a defaulted parameter (found 2026-12-07)
 
@@ -4601,7 +4601,7 @@ PHP does natively, would be a language change and is not needed for the legs to 
 ## Fixed entries moved out (2026-12-10)
 
 These entries were FIXED with no open remainder and moved verbatim to `docs/KNOWN-ISSUES-FIXED.md`; a citation
-"KNOWN_ISSUES <id>" of one of them resolves there: SET-HOOK-DURING-CONSTRUCTION; PARENT-IN-LAMBDA; IFLET-GUARD-EXPONENTIAL; DISASSEMBLE-OVERLOAD-ORDER; NULL-SAFE-UNKNOWN-MEMBER; INIT-CHAIN; TRANSPILE-WITH-CALL; TRAIT-BARE-NAME; SERVE-IDLE-KEEPALIVE-STARVATION; SERVE-ACCEPT-POLL-LATENCY; LIST-CONTAINS-INSTANCES; LIFT-UNICODE-ESCAPE; TEST-RAW-CHECKER; PRELUDE-ALIAS-COLLISION; BENCHMARK-SKIPS-LADDER-GATE; VALIDATION-regex-trailing-newline; the `Process.args()` doc drift; `new Module.Class(...)` skipping defaults and named args; CTOR-PLAN-SHARED-SCOPE; PARENT-CTOR-INTO-MULTI-PARENT; PARENT-CTOR-RETURN-ESCAPES; PARENT-CTOR-SCOPE-LEAK; PARENT-CTOR-PARENT-CALL; MI-CROSS-PACKAGE-TRANSPILE; XPKG-STATIC-NAME; TRAIT-PROMOTED-HOOK (moved 2026-12-21).
+"KNOWN_ISSUES <id>" of one of them resolves there: SET-HOOK-DURING-CONSTRUCTION; PARENT-IN-LAMBDA; IFLET-GUARD-EXPONENTIAL; DISASSEMBLE-OVERLOAD-ORDER; NULL-SAFE-UNKNOWN-MEMBER; INIT-CHAIN; TRANSPILE-WITH-CALL; TRAIT-BARE-NAME; SERVE-IDLE-KEEPALIVE-STARVATION; SERVE-ACCEPT-POLL-LATENCY; LIST-CONTAINS-INSTANCES; LIFT-UNICODE-ESCAPE; TEST-RAW-CHECKER; PRELUDE-ALIAS-COLLISION; BENCHMARK-SKIPS-LADDER-GATE; VALIDATION-regex-trailing-newline; the `Process.args()` doc drift; `new Module.Class(...)` skipping defaults and named args; CTOR-PLAN-SHARED-SCOPE; PARENT-CTOR-INTO-MULTI-PARENT; PARENT-CTOR-RETURN-ESCAPES; PARENT-CTOR-SCOPE-LEAK; PARENT-CTOR-PARENT-CALL; MI-CROSS-PACKAGE-TRANSPILE; XPKG-STATIC-NAME; TRAIT-PROMOTED-HOOK (moved 2026-12-21); DUMP-READS-HOOK (moved 2026-12-21).
 
 ## Performance losses against PHP (DEC-777)
 

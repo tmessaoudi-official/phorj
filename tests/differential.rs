@@ -9374,6 +9374,39 @@ class P { constructor(public int x, public int y) {} }
     );
 }
 
+/// DUMP-READS-HOOK: `Debug.dump` prints an object's stored fields on every leg: private and
+/// protected ones too (the PHP leg listed public ones only), no virtual hook (PHP read every hook),
+/// and a field's stored value, never a get hook's result.
+#[test]
+fn debug_dump_prints_stored_fields_of_every_visibility() {
+    let src = r#"import Core.Output;
+import Core.DebugModule;
+import Core.DebugModule.Debug;
+class P { private int a = 1; int b = 2; protected int c = 3; function get(): int { return this.a + this.c; } }
+open class Q { private int z = 9; }
+class R extends Q { int y = 8; }
+class H { mutable string raw = "r"; string name { get => "hk"; } }
+class D { mutable string name = "init"; string name2 { get => this.name; } }
+class E { string name { get => "g"; set(string v) { Output.printLine("set:{v}"); } } }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  discard Debug.dump(new P());
+  discard Debug.dump(new R());
+  discard Debug.dump(new H());
+  D d = new D();
+  d.name = "e";
+  discard Debug.dump(d);
+  E e = new E();
+  e.name = "x";
+  discard Debug.dump(e);
+  Output.printLine("{new P().get()} {e.name}");
+}"#;
+    agree_out_php(
+        src,
+        "P { a: 1, b: 2, c: 3 }\nR { y: 8, z: 9 }\nH { raw: \"r\" }\nD { name: \"e\" }\nset:x\nE {}\n4 g\n",
+        "debug_dump_stored_fields",
+    );
+}
+
 /// `?` is DUCK-TYPED (any Result-shaped enum) — with BOTH a user Result-shaped enum and the
 /// injected `Core.Result` in scope, the `Failure` test must stay a variant-NAME test
 /// (`Op::MatchTagName`), never the (ty, variant) `MatchTag` against whichever descriptor the bare

@@ -6,6 +6,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — `Debug.dump` prints the same fields on PHP
+
+- On PHP, `Debug.dump` of an object listed only its public properties and read them through their get hooks. It now
+  lists every stored field, private and protected included, and runs no hook, as the native legs do. Defect
+  DUMP-READS-HOOK closed. Left over: a subclass hook over a field its parent stores dumps the field natively and
+  nothing on PHP (DUMP-HOOK-OVER-PARENT-FIELD, a language question, PENDING).
+
 ### Fixed — a hook over a trait's promoted constructor parameter transpiles
 
 - `trait U { constructor(public mutable string name) {} }` used by a class that hooks `name` now transpiles: the PHP
@@ -26,7 +33,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   field hooked through one parent and plain through another is refused at transpile (which should win is a pending
   question). The same holds for a hook brought by a trait, and for a get-only hook declared in the multi-parent
   class itself. Defect MI-HOOK-OVER-FIELD closed. Found on the way: `Debug.dump` reads property hooks on PHP only
-  (DUMP-READS-HOOK, open); a field a decomposed class gets from a user trait still stops PHP when hooked below
+  (DUMP-READS-HOOK, since fixed); a field a decomposed class gets from a user trait still stops PHP when hooked below
   (MI-HOOK-OVER-TRAIT-FIELD, open).
 
 ### Fixed — a list of decimals sorts and folds by value

@@ -697,7 +697,11 @@ impl Transpiler {
             self.line("}");
             // A `Main` class is named bare on the Rust legs; namespaced emission puts it in `namespace Main`.
             self.line("if (str_starts_with($cls, 'Main\\\\') && strpos($cls, '\\\\', 5) === false) { $cls = substr($cls, 5); }");
-            self.line("$vars = get_object_vars($v); ksort($vars);");
+            // The native legs dump an object's stored fields: every visibility, a hooked field's
+            // raw storage, no virtual hook. `(array)` gives exactly that in PHP (it runs no get hook
+            // and lists no virtual property); a non-public key is prefixed `\0Class\0` or `\0*\0`.
+            // The generated initializer guard is skipped, as `__phorj_eq` skips it.
+            self.line("$vars = []; foreach ((array) $v as $k => $p) { $k = (string) $k; if (str_contains($k, '__phorj_ctorinited_')) { continue; } $j = strrpos($k, chr(0)); $vars[$j === false ? $k : substr($k, $j + 1)] = $p; } ksort($vars);");
             self.line("$parts = [];");
             self.line("foreach ($vars as $k => $p) { $parts[] = $k . ': ' . __phorj_debug_render($p, $indent + 1, $seen); }");
             self.line("if (count($parts) === 0) { return $cls . ' {}'; }");

@@ -678,3 +678,14 @@ runs the class's hook, in the native legs' order (PHP 8.6 and 8.5). Regressions:
 `a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg` and
 `a_hooked_trait_field_leaves_the_trait_and_every_user_declares_it`. The reverse shape is TRAIT-HOOK-OVER-CLASS-FIELD
 (open, PENDING DEC-816).
+
+### FIXED — DUMP-READS-HOOK — `Debug.dump` read property hooks on PHP only (found and fixed 2026-12-21)
+
+`Debug.dump(new Dog("d"))`, where `Dog extends Animal` hooks Animal's `name`, prints `Dog { name: "d" }` (the
+storage) on the native legs and `Dog { name: "hooked" }` on PHP; a class with a get-only virtual hook beside a plain
+field prints `H { raw: "r" }` natively and `H { name: "hk", raw: "r" }` on PHP (8.6 and 8.5). The interpreter is the
+oracle, so the PHP dump is the one to change.
+FIXED: the PHP dump reads the stored properties through `(array)`, so no get hook runs and no virtual property is
+listed, and it keeps private and protected fields (unmangling their names), which `get_object_vars` dropped from
+outside the class. Regression `debug_dump_prints_stored_fields_of_every_visibility`. Left over:
+DUMP-HOOK-OVER-PARENT-FIELD (PENDING DEC-817).
