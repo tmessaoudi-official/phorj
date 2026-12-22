@@ -21,6 +21,8 @@ pub(super) struct Composition {
     /// The user traits a decomposed or multi-parent class composes: their hooks lower to methods
     /// (`hook_methods.rs`), since PHP refuses one hooked property reached through two traits.
     pub(super) hook_traits: HashSet<String>,
+    /// A decomposed class's fields some descendant hooks: declared by composers, not `T<name>`.
+    pub(super) hooked_over: HashMap<String, Vec<(String, Type)>>,
     /// Set while a trait body in that set (or a decomposed `T<name>`) is emitted.
     pub(super) hooks_as_methods: bool,
 }

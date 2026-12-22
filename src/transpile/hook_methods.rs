@@ -38,6 +38,7 @@ impl Transpiler {
                 }
             }
         }
+        self.seed_hooked_over_fields(program);
     }
 
     /// Whether a user trait's body is emitted with method hooks.
@@ -96,7 +97,7 @@ impl Transpiler {
         program: &Program,
         own: bool,
         through_parents: bool,
-    ) {
+    ) -> Result<(), String> {
         let mut seen: HashSet<String> = HashSet::new();
         let mut out: Vec<Reached> = Vec::new();
         if !own {
@@ -146,10 +147,17 @@ impl Transpiler {
                 self.line(&format!(
                     "set({pty} ${v}) {{ $this->__phorj_hook_set_{name}(${v}); }}"
                 ));
+            } else if through_parents && self.reaches_hooked_over(c, program, own, name) {
+                // A get-only hook over a real field stays backed: the constructor still writes it.
+                self.line("set => $value;");
             }
             self.indent -= 1;
             self.line("}");
         }
+        if through_parents {
+            self.emit_hooked_over_fields(c, program, own, &seen)?;
+        }
+        Ok(())
     }
 }
 
@@ -171,7 +179,7 @@ fn push_hooks(members: &[ClassMember], seen: &mut HashSet<String>, out: &mut Vec
     }
 }
 
-fn find_class<'a>(program: &'a Program, name: &str) -> Option<&'a ClassDecl> {
+pub(super) fn find_class<'a>(program: &'a Program, name: &str) -> Option<&'a ClassDecl> {
     program.items.iter().find_map(|it| match it {
         Item::Class(c) if c.name == name => Some(c),
         _ => None,

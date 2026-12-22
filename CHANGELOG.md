@@ -6,6 +6,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Fixed — a hook over an ancestor's field transpiles under multiple inheritance
+
+- A class that hooks a field it inherits (`Dog extends Animal` hooking Animal's `name`) now transpiles when it is a
+  parent of a multi-parent class: PHP stopped at composition (`Dog and TDog define the same hooked property`). The
+  field moves out of the ancestor's PHP trait into each class that composes it. A multi-parent class reaching the
+  field hooked through one parent and plain through another is refused at transpile (which should win is a pending
+  question). Defect MI-HOOK-OVER-FIELD closed. Found on the way: `Debug.dump` reads property hooks on PHP only
+  (DUMP-READS-HOOK, open).
+
 ### Fixed — a list of decimals sorts and folds by value
 
 - `List.sort`, `sortDescending`, `min`, `max` over `List<decimal>`, and `minBy`/`maxBy` with a `decimal` key, now

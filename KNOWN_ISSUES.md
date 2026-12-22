@@ -4476,7 +4476,7 @@ TB::__phorj_hook_get_label has not been applied … because of collision`) inste
 [Verified: release binary 2026-12-21, PHP 8.6 and 8.5]. That shape is HOOK-MI-COLLISION, PENDING DEC-584 (above):
 unchanged by this fix.
 
-**Found closing it, MI-HOOK-OVER-FIELD (P1 proposed):** a set hook that replaces an ancestor's real field in a
+**Found closing it, MI-HOOK-OVER-FIELD (P1 proposed; FIXED 2026-12-21, see the paragraph after this one):** a set hook that replaces an ancestor's real field in a
 decomposed chain (`open class Animal { constructor(public mutable string name, …) }`, `open class Dog extends Animal {
 string name { get => "hooked"; set(string v) { … } } }`, `open class B {}`, `class M extends Dog, B {}`) runs on the
 native legs (`set:m body hooked 1`) and stops PHP at composition: `TAnimal`'s plain `$name` and the hooked `$name`
@@ -4485,6 +4485,21 @@ and 8.5]. It predates the fix: a hand-written copy of the pre-fix shape (`trait 
 $name { get … set … } }`) stops PHP the same way (`TDog and TAnimal define the same hooked property`) [Inferred: hand
 reconstruction, the pre-fix binary not run]. The single-arm override (`R` hook, `A extends R` overrides, `B`
 unrelated) runs on every leg.
+
+**MI-HOOK-OVER-FIELD FIXED (2026-12-21).** A field some descendant hooks leaves the decomposed ancestor's trait, and
+each concrete class composing that trait declares it plain unless it declares the hook itself; a get-only hook there
+stays backed (`set => $value;`), so the constructor's write still lands. Regressions: the `mic_hook_over_ancestor_*`
+and `mic_get_only_hook_over_ancestor_field` cases of `a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg`,
+and `a_field_hooked_on_one_arm_and_plain_on_another_is_refused`. Left out: a multi-parent class reaching the field
+hooked through one parent and plain through another (`class M extends Dog, Cat`, both over `Animal`) reads the plain
+arm natively; the transpiler refuses it rather than emit the hook (PENDING DEC-814).
+
+## DUMP-READS-HOOK — `Debug.dump` reads property hooks on PHP only (found 2026-12-21)
+
+`Debug.dump(new Dog("d"))`, where `Dog extends Animal` hooks Animal's `name`, prints `Dog { name: "d" }` (the
+storage) on the native legs and `Dog { name: "hooked" }` on PHP; a class with a get-only virtual hook beside a plain
+field prints `H { raw: "r" }` natively and `H { name: "hk", raw: "r" }` on PHP (8.6 and 8.5). The interpreter is the
+oracle, so the PHP dump is the one to change. Open, P1 proposed.
 
 ## PARENT-CTOR-DEFAULT-ARGS — `parent.constructor(…)` refuses to omit a defaulted parameter (found 2026-12-07)
 

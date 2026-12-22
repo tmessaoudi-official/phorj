@@ -80,7 +80,7 @@ impl Transpiler {
             }
         }
         self.emit_class_members(c, &promoted_names, is_error, false)?;
-        self.emit_hook_delegates(c, program, false, false);
+        self.emit_hook_delegates(c, program, false, false)?;
         self.emit_tostring_delegate(c)?; // DEC-331 D9b (magic_php.rs)
         self.indent -= 1;
         self.line("}");
@@ -183,7 +183,8 @@ impl Transpiler {
                 } => {
                     // A field that is ALSO a promoted ctor param is declared by the
                     // promotion — emitting it again is a PHP "redeclare" fatal.
-                    if promoted_names.contains(name) {
+                    if promoted_names.contains(name) || as_trait && self.hooked_over(&c.name, name)
+                    {
                         continue;
                     }
                     // A typed PHP property requires a visibility keyword (`int $x;` is a syntax
@@ -262,6 +263,9 @@ impl Transpiler {
                     // concrete class / multi-parent subclass via `emit_synth_construct`.
                     if as_trait {
                         for p in params {
+                            if self.hooked_over(&c.name, &p.name) {
+                                continue;
+                            }
                             if is_promoted(&p.modifiers) && is_error && exception_reserved(&p.name)
                             {
                                 self.line(&format!("public ${};", p.name));

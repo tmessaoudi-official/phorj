@@ -171,3 +171,36 @@ fn a_decomposed_parents_protected_static_is_public_and_restricted_inits_run_in_s
         "{init}"
     );
 }
+
+/// MI-HOOK-OVER-FIELD: a multi-parent class that reaches a field hooked through one parent and plain
+/// through another is refused (the native legs read the plain arm's storage; one PHP property cannot).
+#[test]
+fn a_field_hooked_on_one_arm_and_plain_on_another_is_refused() {
+    let src = "package Main; open class Animal { constructor(public mutable string name) {} } \
+        open class Dog extends Animal { string name { get => \"h\"; set(string v) { } } } \
+        open class Cat extends Animal {} class M extends Dog, Cat {}";
+    let tokens = lex(src).expect("lex");
+    let prog = Parser::new(tokens).parse_program().expect("parse");
+    let err = emit(&prog, &crate::checker::Reified::default()).expect_err("refused");
+    assert!(
+        err.contains("reaches field `name` hooked through one parent and plain through another"),
+        "{err}"
+    );
+    // One arm only: it transpiles.
+    let ok = src
+        .replace("class M extends Dog, Cat", "class M extends Dog, Other")
+        .replace("open class Cat extends Animal {}", "open class Other {}");
+    let out = php(&ok);
+    assert!(out.contains("public string $name {"), "{out}");
+    // The plain field leaves `TAnimal` and the non-hooking composer declares it (else a dynamic property).
+    assert!(
+        !out.contains("trait TAnimal {\n    public string $name;"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "class Animal implements IAnimal {\n    use TAnimal;\n    public string $name;"
+        ),
+        "{out}"
+    );
+}

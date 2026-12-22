@@ -13520,6 +13520,35 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "9 7 7\n",
             "mic_own_hook_overrides_and_plain_user",
         ),
+        // MI-HOOK-OVER-FIELD: a hook over an ancestor's real field, reached through a decomposed parent. PHP
+        // refuses a plain and a hooked property of one name meeting in a composition, so the plain one
+        // leaves the ancestor's trait and each composer that does not hook it declares it.
+        (
+            "open class Animal { constructor(public mutable string name, public mutable int n) { Output.printLine(\"body\"); } \
+             function who(): string { return this.name; } } \
+             open class Dog extends Animal { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+             open class B {} class M extends Dog, B {} ",
+            "M m = new M(\"m\", 1); Output.printLine(\"{m.name} {m.n}\"); Dog d = new Dog(\"d\", 2); Output.printLine(\"{d.name}\"); \
+             M e = m with { n = 5 }; Output.printLine(\"{e.name} {e.n}\"); \
+             Animal a = new Animal(\"a\", 3); Output.printLine(\"{a.who()} {d.who()} {m.who()} {a.name}\");",
+            "set:m\nbody\nhooked 1\nset:d\nbody\nhooked\nhooked 5\nbody\na hooked hooked a\n",
+            "mic_hook_over_ancestor_promoted_field",
+        ),
+        (
+            "open class Animal { mutable string name = \"init\"; function who(): string { return this.name; } } \
+             open class Dog extends Animal { string name { get => \"hooked\"; set(string v) { Output.printLine(\"set:{v}\"); } } } \
+             open class B {} class M extends Dog, B {} ",
+            "Animal a = new Animal(); M m = new M(); m.name = \"z\"; Output.printLine(\"{a.who()} {m.who()}\");",
+            "set:init\nset:z\ninit hooked\n",
+            "mic_hook_over_ancestor_plain_field",
+        ),
+        (
+            "open class Animal { constructor(public mutable string name) {} } \
+             open class Dog extends Animal { string name { get => \"g\"; } } open class B {} class M extends Dog, B {} ",
+            "M m = new M(\"m\"); Output.printLine(\"{m.name} {new Dog(\"d\").name}\");",
+            "g g\n",
+            "mic_get_only_hook_over_ancestor_field",
+        ),
     ];
     for (decls, body, expected, label) in cases {
         agree_out_php(
