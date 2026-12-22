@@ -41,7 +41,12 @@ impl Transpiler {
     /// and single `extends <name>` keep the concrete class (they use `php_type_ref` directly). S6 is
     /// namespaced like any type reference (`mi_companion_ref`, MI-CROSS-PACKAGE-TRANSPILE).
     pub(super) fn type_pos_ref(&self, name: &str) -> String {
-        if self.decomposed.contains(name) {
+        // A Phorj `Error` is a PHP `\Exception` (every throwable class extends it): every type
+        // position, `is`, `match` arm, `as` and catch names that, never PHP's own `Error`, which no
+        // user throwable satisfies.
+        if last_segment(name) == "Error" {
+            "\\Exception".to_string()
+        } else if self.decomposed.contains(name) {
             mi_companion_ref("I", name)
         } else {
             php_type_ref(name)
@@ -65,9 +70,6 @@ impl Transpiler {
                 // The bottom type → PHP 8.1 native `never` (M-RT totality cluster). Valid only in
                 // return position, which is where a `-> never` function uses it.
                 "never" => "never".into(),
-                // A Phorj `Error` is a PHP `\Exception` (every throwable class extends it), the type a
-                // `catch (Error e)` names too; a bare PHP `Error` would refuse every user throwable.
-                "Error" => "\\Exception".into(),
                 // The two-type nothing model (S0a). `void` → PHP `: void` (forbids capture, matching
                 // Phorj's uncapturable `void`). `empty` → `mixed` (capturable: a `-> empty` function
                 // returns PHP `null`, which `: mixed` accepts — `: void` would make the result

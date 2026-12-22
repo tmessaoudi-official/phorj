@@ -242,13 +242,9 @@ impl Transpiler {
             ParamKind::List | ParamKind::Map | ParamKind::Set => format!("is_array({a})"),
             ParamKind::Fn => format!("({a} instanceof \\Closure)"),
             ParamKind::Named(n) => {
-                // The built-in `Error` marker is a PHP `\Throwable`; a class/interface/enum uses
-                // its (possibly cross-package FQN) name.
-                let ty = if last_segment(n) == "Error" {
-                    "\\Throwable".to_string()
-                } else {
-                    php_type_ref(n)
-                };
+                // The same PHP type every other type position names: `Error` is `\Exception`, a class
+                // decomposed for multiple inheritance is its companion interface.
+                let ty = self.type_pos_ref(n);
                 format!("({a} instanceof {ty})")
             }
             ParamKind::Null => format!("is_null({a})"),

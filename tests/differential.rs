@@ -15746,3 +15746,32 @@ function wrap(Error e): Error { return e; }
         "error_type_position",
     );
 }
+
+/// ERROR-TYPE-POSITION-PHP: `is Error`, a `match` arm on `Error`, an overload taking a class
+/// decomposed for multiple inheritance, and `Error`-typed fields all name the same PHP type.
+#[test]
+fn error_type_tests_fields_and_overloads_agree_on_php() {
+    agree_out_php(
+        r#"import Core.Output;
+interface Thing { function n(): int; }
+class XError implements Error, Thing { constructor(public string message) {} public function n(): int { return 1; } }
+class Plain implements Thing { public function n(): int { return 2; } }
+open class BaseError implements Error { constructor(public string message) {} }
+open class B { public function b(): int { return 2; } }
+class MixError extends BaseError, B { constructor(public string message) {} }
+class CodeError implements Error { public int code = 3; constructor(public string message) {} }
+class Holder { public Error last; public Error? maybe = null; constructor(public Error first, Error l) { this.last = l; } }
+function f(BaseError e): string { return "base"; }
+function f(int i): string { return "int"; }
+function k(Thing t): string { return match (t) { Error e => "err", default => "no" }; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  Thing a = new XError("x"); Thing p = new Plain();
+  Output.printLine("{a is Error} {p is Error} {k(a)} {k(p)} {f(new MixError("m"))} {f(3)}");
+  Holder h = new Holder(new XError("a"), new XError("b"));
+  Output.printLine("{h.first is XError} {h.maybe is null}");
+  try { throw new CodeError("c"); } catch (CodeError e) { Output.printLine("{e.message} {e.code}"); }
+}"#,
+        "true false err no base int\ntrue true\nc 3\n",
+        "error_type_tests",
+    );
+}
