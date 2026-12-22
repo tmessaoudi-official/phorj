@@ -11,7 +11,7 @@ pub(super) type ParentAliasMap = std::collections::BTreeMap<(Option<String>, Str
 /// init_expr)` in the shared backend order. These can't be PHP property defaults (PHP requires a constant
 /// expression), so they are set once by a generated `__phorj_init_statics()` called before `main()`.
 /// A literal static stays a plain PHP `static $x = <lit>;` default and is absent here.
-fn runtime_static_inits(program: &Program) -> Vec<(String, String, &Expr)> {
+pub(super) fn runtime_static_inits(program: &Program) -> Vec<(String, String, &Expr)> {
     // Plan row 4c item 1: the shared order every backend runs — a trait's static is set once per using
     // class (`U::$s = …`), the trait itself declaring it uninitialised.
     crate::ast::static_runtime_inits(program)
@@ -66,7 +66,7 @@ fn main_bootstrap_stmt(program: &Program, ns_prefix: &str) -> String {
 /// initializer of such a class (the singleton pattern — `static C inst = new C(...)`) must run in the
 /// class's own scope in PHP, else PHP rejects the construction from the global `__phorj_init_statics`
 /// while the Phorj backends (which treat a static init as in-class) accept it — a byte-identity break.
-fn class_has_restricted_ctor(program: &Program, cls: &str) -> bool {
+pub(super) fn class_has_restricted_ctor(program: &Program, cls: &str) -> bool {
     program.items.iter().any(|it| {
         matches!(it, Item::Class(c) if c.name == cls
             && c.members.iter().any(|m| matches!(m,
@@ -172,28 +172,7 @@ impl Transpiler {
             self.line("__phorj_init_statics();");
         }
         if self.split != split::SplitPass::File && !rt_statics.is_empty() {
-            self.line("function __phorj_init_statics() {");
-            self.indent += 1;
-            for (cls, field, e) in &rt_statics {
-                let v = self.emit_expr(e)?;
-                if super::field_inits::static_is_restricted(program, cls, field) {
-                    // A non-public static is not assignable from this global function: run the whole
-                    // assignment in the class's scope (row 4c close panel, safety F6).
-                    self.line(&format!(
-                        "(\\Closure::bind(static function () {{ {cls}::${field} = {v}; }}, null, {cls}::class))();"
-                    ));
-                } else if class_has_restricted_ctor(program, cls) {
-                    // Run the initializer in the class's own scope so a `private`/`protected` ctor is
-                    // callable here (the singleton pattern), matching the Phorj backends (Batch A).
-                    self.line(&format!(
-                        "{cls}::${field} = (\\Closure::bind(static fn() => {v}, null, {cls}::class))();"
-                    ));
-                } else {
-                    self.line(&format!("{cls}::${field} = {v};"));
-                }
-            }
-            self.indent -= 1;
-            self.line("}");
+            self.emit_init_statics_fn(program, &rt_statics, false)?;
         }
         // The runtime helpers, each defined once when used. PHP hoists top-level function
         // declarations, so emitting them after `main();` is still callable from any body.
@@ -375,6 +354,17 @@ impl Transpiler {
             self.indent -= 1;
             self.line("}");
         }
+        // TRANSPILE-XPKG-STATIC-INIT-NEVER-RUN: the runtime static initializers, as the flat path
+        // runs them, defined in their own `namespace Main` block so every class name is qualified.
+        let rt_statics = runtime_static_inits(program);
+        if self.split != split::SplitPass::File && !rt_statics.is_empty() {
+            self.line("namespace Main {");
+            self.current_ns = Some("Main".to_string());
+            self.indent += 1;
+            self.emit_init_statics_fn(program, &rt_statics, true)?;
+            self.indent -= 1;
+            self.line("}");
+        }
         self.line("namespace {");
         self.indent += 1;
         // DEC-455.11: the `__phorj_*` runtime helpers below live in the GLOBAL namespace, but the
@@ -402,6 +392,16 @@ impl Transpiler {
                     self.line(&format!("use \\Main\\{name};"));
                 }
             }
+        }
+        let runs_init = match self.split {
+            split::SplitPass::Off => {
+                crate::ast::entry_for(program, crate::ast::EntryRole::Cli).is_some()
+            }
+            split::SplitPass::Runtime => true,
+            split::SplitPass::File => false,
+        };
+        if runs_init && !rt_statics.is_empty() {
+            self.line("\\Main\\__phorj_init_statics();");
         }
         if self.split == split::SplitPass::Off
             && crate::ast::entry_for(program, crate::ast::EntryRole::Cli).is_some()

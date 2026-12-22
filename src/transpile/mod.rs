@@ -58,6 +58,7 @@ mod runtime_php_search;
 mod runtime_tables;
 pub mod split;
 mod state;
+mod static_init_emit;
 mod stmt;
 mod synth_ctor;
 mod text_split_php;

@@ -15803,3 +15803,24 @@ function main(): void {
         "PHP leg for:\n{php_src}"
     );
 }
+
+/// TRANSPILE-XPKG-STATIC-INIT-NEVER-RUN: a multi-package project runs its non-literal static
+/// initializers before `main` on PHP too, in every package, including a non-public static and a
+/// singleton behind a private constructor.
+#[test]
+fn a_multi_package_project_runs_its_static_initializers_on_php() {
+    let entry = write_plain_project(
+        "xpkg_statics",
+        &[
+            (
+                "main.phg",
+                "package Main;\nimport Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Core.Output;\nimport Acme.Cfg.Settings;\nclass Local { public static int twice = 2 * 21; private static int hidden = 1 + 1; private static Local inst = new Local(5); private constructor(public int n) {} public static function seen(): int { return Local.hidden; } public static function one(): Local { return Local.inst; } }\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n  Output.printLine(\"{Settings.limit} {Settings.label} {Local.twice} {Local.seen()} {Local.one().n}\");\n}\n",
+            ),
+            (
+                "Acme/Cfg/Settings.phg",
+                "package Acme.Cfg;\npublic class Settings {\n  public static int limit = 3 * 7;\n  public static string label = \"x\" + \"y\";\n}\n",
+            ),
+        ],
+    );
+    project_agrees_php(&entry, "21 xy 42 2 5\n", "xpkg_statics");
+}
