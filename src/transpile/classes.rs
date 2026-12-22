@@ -311,10 +311,15 @@ impl Transpiler {
                     // promoted, `$cause` as the 3rd `$previous` arg (so `getPrevious()` reports the
                     // cause chain idiomatically — interop + the 2c bridge). `$code` is 0 (Phorj has no
                     // exception-code surface). Either, both, or neither may be present.
+                    // Only a `string` message is fed (`\Exception`'s parameter is a string under
+                    // `strict_types`); a promoted message of another type is put back after the
+                    // call, which stores its own `""` there.
+                    let is_string =
+                        |t: &Type| matches!(t, Type::Named { name, .. } if name == "string");
                     let has_message = is_error
-                        && params
-                            .iter()
-                            .any(|p| !vis(&p.modifiers).is_empty() && p.name == "message");
+                        && params.iter().any(|p| {
+                            !vis(&p.modifiers).is_empty() && p.name == "message" && is_string(&p.ty)
+                        });
                     let has_cause = params.iter().any(is_cause);
                     let parent_args = match (has_message, has_cause) {
                         (true, true) => Some("$message, 0, $cause"),
@@ -350,6 +355,15 @@ impl Transpiler {
                                 "parent"
                             };
                             self.line(&format!("{target}::__construct({args});"));
+                            let other_message = is_error
+                                && params.iter().any(|p| {
+                                    !vis(&p.modifiers).is_empty()
+                                        && p.name == "message"
+                                        && !is_string(&p.ty)
+                                });
+                            if other_message {
+                                self.line("$this->message = $message;");
+                            }
                         }
                         self.emit_inits_call(&c.name);
                         for s in body {

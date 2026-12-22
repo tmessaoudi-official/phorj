@@ -15654,3 +15654,25 @@ class CauseError extends BaseError {
         "error_subclass_ctor",
     );
 }
+
+/// A throwable class whose `message` is not a `string` keeps its own value: `\Exception`'s
+/// constructor takes a string, so it is fed only a `string` message, and a cause goes by the
+/// named `previous:` argument so it never overwrites the field.
+#[test]
+fn a_non_string_error_message_runs_on_php() {
+    agree_out_php(
+        r#"import Core.Output;
+class NumError implements Error {
+  constructor(public int message) {}
+}
+class NumCauseError implements Error {
+  constructor(public int message, public Error? cause) {}
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+  try { throw new NumError(5); } catch (NumError e) { Output.printLine("{e.message + 1}"); }
+  try { throw new NumCauseError(8, null); } catch (NumCauseError e) { Output.printLine("{e.message + 1}"); }
+}"#,
+        "6\n9\n",
+        "error_non_string_message",
+    );
+}
