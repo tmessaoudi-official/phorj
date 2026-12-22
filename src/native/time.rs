@@ -76,8 +76,10 @@ fn time_unfreeze(args: &[Value], _: &mut String) -> Result<Value, String> {
 ///   deterministic; a `sleep` that really slept would make every example carrying one slow AND
 ///   wall-clock dependent, which is exactly what the frozen clock removes. A frozen program's
 ///   `sleep` therefore costs nothing on all three legs, and the PHP emission mirrors the check.
-/// * **It is SIGINT-interruptible**, by polling [`crate::shutdown::signalled`] in short slices
-///   rather than one long `sleep`. A `--watch` loop is the reason DEC-487 exists, and a watch loop
+/// * **It is SIGINT-interruptible once the program has installed the handler** (it polled
+///   `Runtime.isShuttingDown()`, or it serves; DEC-663 Q1 (c): the sleep itself does not install,
+///   so a program that only sleeps dies on the first signal), by polling
+///   [`crate::shutdown::signalled`] in short slices rather than one long `sleep`. A `--watch` loop is the reason DEC-487 exists, and a watch loop
 ///   you cannot Ctrl-C is worse than no sleep at all.
 /// * **A non-positive duration returns immediately** rather than faulting — `Duration.minus` can
 ///   produce a negative, and "sleep until T" where T has passed is a no-op, not an error.
@@ -97,7 +99,8 @@ fn time_sleep(args: &[Value], _: &mut String) -> Result<Value, String> {
     if ms <= 0 || FROZEN.read().unwrap_or_else(|e| e.into_inner()).is_some() {
         return Ok(Value::Unit);
     }
-    crate::shutdown::install();
+    // Not a checkpoint (DEC-663 Q1 (c)): only `Runtime.isShuttingDown()` and `serve` install the
+    // handler. The poll below still wakes the sleep early once one of them has.
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
     // 50 ms is the responsiveness/overhead trade: a Ctrl-C is noticed within one slice, and a
     // one-hour sleep costs 72 000 relaxed atomic loads, which is nothing.

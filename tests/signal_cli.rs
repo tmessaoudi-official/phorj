@@ -3,10 +3,11 @@
 //! `Runtime.isShuttingDown()` (DEC-498), so the program returns and its `Runtime.onShutdown` handlers
 //! run. Before, only `phg serve` installed the handler, so Ctrl-C killed every `phg run` program cold.
 //!
-//! The handler is installed by the first checkpoint (`Time.sleep` that sleeps, `isShuttingDown`,
-//! serve); a program that never reaches one keeps the default disposition, and a checkpoint leaves a
+//! The handler is installed by the first checkpoint (`isShuttingDown` or serve; since DEC-663 Q1 (c)
+//! a `Time.sleep` is not one, it only wakes early once installed); a program that never reaches one
+//! keeps the default disposition, and a checkpoint leaves a
 //! signal the parent ignored ignored. Once installed, a first signal sets the flag; a second within a
-//! second is the same request, a later one exits 130 (DEC-663, PENDING: the built option).
+//! second is the same request, a later one exits 130 (DEC-663 Q1).
 //!
 //! Each case runs the shipped binary on both engines and sends SIGINT with the shell's `kill`
 //! builtin, after the program has written a marker file: every program installs the handler BEFORE
@@ -147,7 +148,8 @@ fn cleanup(d: &Path) {
     let _ = std::fs::remove_dir_all(d);
 }
 
-/// A signal wakes a long `Time.sleep`; `main` returns and the handlers run (DEC-487, DEC-497).
+/// Once the program has polled, a signal wakes a long `Time.sleep`; `main` returns and the handlers run
+/// (DEC-487, DEC-497, DEC-663 Q1 (c)).
 #[test]
 fn a_signal_wakes_a_sleep_and_the_handlers_run() {
     for leg in legs() {
@@ -155,7 +157,7 @@ fn a_signal_wakes_a_sleep_and_the_handlers_run() {
             "woken",
             leg,
             TIME,
-            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");",
+            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");",
         );
         let t = Instant::now();
         sigint(&child);
@@ -236,7 +238,7 @@ fn a_signal_during_work_makes_the_next_sleep_return_at_once() {
             "held",
             leg,
             TIME,
-            "    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    while (!File.exists(\"{go}\")) { }\n    Time.sleep(Duration.seconds(120));\n    if (Runtime.isShuttingDown()) { Output.printLine(\"stopping\"); }",
+            "    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    while (!File.exists(\"{go}\")) { }\n    Time.sleep(Duration.seconds(120));\n    if (Runtime.isShuttingDown()) { Output.printLine(\"stopping\"); }",
         );
         sigint(&child);
         std::fs::write(d.join("go"), "x").expect("go file");
@@ -255,8 +257,8 @@ fn a_checkpoint_keeps_an_inherited_ignore() {
         let (child, d) = launch(
             "ignored",
             leg,
-            TIME,
-            "    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    while (!File.exists(\"{go}\")) { }\n    if (Runtime.isShuttingDown()) { Output.printLine(\"caught\"); } else { Output.printLine(\"ignored\"); }",
+            "",
+            "    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    while (!File.exists(\"{go}\")) { }\n    if (Runtime.isShuttingDown()) { Output.printLine(\"caught\"); } else { Output.printLine(\"ignored\"); }",
             "INT",
         );
         sigint(&child);
@@ -281,7 +283,7 @@ fn a_nohup_program_keeps_hangup_ignored_and_dies_on_term() {
             "nohup",
             leg,
             TIME,
-            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");",
+            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");",
             "HUP",
         );
         shell(&format!("kill -HUP {}", child.id()));
@@ -312,7 +314,7 @@ fn an_inherited_sigint_ignore_leaves_sigterm_killing() {
             "intterm",
             leg,
             TIME,
-            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");",
+            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");",
             "INT",
         );
         shell(&format!("kill -TERM {}", child.id()));
@@ -358,8 +360,8 @@ fn a_second_signal_exits_130_when_the_program_stopped_checking() {
         let (child, d) = start(
             "second",
             leg,
-            TIME,
-            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    mutable int n = 0;\n    while (n >= 0) { n = n + 0; }",
+            "",
+            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    mutable int n = 0;\n    while (n >= 0) { n = n + 0; }",
         );
         let mut child = child;
         sigint(&child);
@@ -373,6 +375,30 @@ fn a_second_signal_exits_130_when_the_program_stopped_checking() {
         assert_eq!(
             st.code(),
             Some(130),
+            "{leg:?} status {st:?}\nstderr:\n{err}"
+        );
+        assert_eq!(out, "", "{leg:?} stdout");
+        cleanup(&d);
+    }
+}
+
+/// DEC-663 Q1 (c): `Time.sleep` is not a checkpoint. A program that only sleeps keeps the default
+/// disposition, so one signal kills it by that signal and no handler runs; a sleeper that never
+/// polls can no longer be left spinning on a held flag.
+#[test]
+fn a_program_that_only_sleeps_dies_by_the_first_signal() {
+    for leg in legs() {
+        let (child, d) = start(
+            "sleeper",
+            leg,
+            TIME,
+            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    while (true) { Time.sleep(Duration.seconds(60)); }",
+        );
+        shell(&format!("kill -TERM {}", child.id()));
+        let (out, err, st) = finish(child, 20, "sleeper");
+        assert_eq!(
+            st.signal(),
+            Some(15),
             "{leg:?} status {st:?}\nstderr:\n{err}"
         );
         assert_eq!(out, "", "{leg:?} stdout");

@@ -6,6 +6,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — a signal kills a program that only sleeps
+- `Time.sleep` no longer installs the signal handler; only `Runtime.isShuttingDown()` and `phg serve` do. A program that sleeps but never polls `isShuttingDown()` now dies by the first Ctrl-C or SIGTERM, as it did before 2026-12-09, instead of surviving it and spinning with every later sleep returning at once. A program that polls keeps the graceful stop: its sleep wakes early and its `Runtime.onShutdown` handlers run.
+
 ### Fixed — program output is written as it is printed
 - `phg run` and a built program write each finished line to stdout as it is printed, and everything printed before a read from stdin, so a prompt appears before the program waits for its answer and a program that is killed keeps the lines it already printed. `Output.capture` still captures.
 

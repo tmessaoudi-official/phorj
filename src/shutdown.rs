@@ -43,8 +43,8 @@ pub fn flag() -> Arc<AtomicBool> {
     Arc::clone(the_flag())
 }
 
-/// Install the handler from a cooperative checkpoint (DEC-497): a `Time.sleep` that really sleeps
-/// or `Runtime.isShuttingDown` (DEC-498). A program that never reaches one keeps the default
+/// Install the handler from the cooperative checkpoint, `Runtime.isShuttingDown` (DEC-498); since
+/// DEC-663 Q1 (c) a `Time.sleep` no longer installs, it only wakes early once this has run. A program that never reaches one keeps the default
 /// disposition, so a signal kills it as it always did; and a signal the parent chose to ignore stays
 /// ignored, because `phg run` never caught one before.
 pub fn install() {
@@ -74,7 +74,7 @@ fn install_with(overwrite: bool) {
     {
         // `ctrlc` runs this on EVERY signal and never restores the default disposition, so a later
         // signal must end the process itself, or a program that stopped checking the flag could not
-        // be stopped (DEC-663, PENDING: 130 = 128 + SIGINT, for every signal `ctrlc` catches).
+        // be stopped (DEC-663 Q1: 130 = 128 + SIGINT, for every signal `ctrlc` catches).
         let mut first: Option<std::time::Instant> = None;
         let handler = move || match first {
             None => {

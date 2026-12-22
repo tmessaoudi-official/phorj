@@ -9,11 +9,11 @@ package Main;
 // writing to.
 //
 // **The cooperative half.** A signal does not run handlers by itself: a phorj closure cannot run
-// inside a signal handler. What a signal does is wake `Time.sleep` early and flip
-// `Runtime.isShuttingDown()`, so a loop can notice and return — and then the handlers run on the way
-// out. The first checkpoint (a `Time.sleep` that sleeps, or `isShuttingDown()`) installs the
-// signal handler. A program that never reaches one still hard-kills on Ctrl-C; one that did and then
-// stopped checking ignores the first Ctrl-C and exits 130 on the second (DEC-663, PENDING). If the
+// inside a signal handler. What a signal does is flip `Runtime.isShuttingDown()` and wake
+// `Time.sleep` early, so a loop can notice and return — and then the handlers run on the way out.
+// The first `isShuttingDown()` call installs the signal handler (a `Time.sleep` does not, DEC-663).
+// A program that never polls still hard-kills on Ctrl-C, even while it sleeps; one that polled and
+// then stopped checking ignores the first Ctrl-C and exits 130 on the second (DEC-663). If the
 // parent ignored one of SIGINT, SIGTERM, SIGHUP (`nohup`, a script's `&`), nothing is installed and
 // the others still hard-kill (INHERITED-IGNORE-DROPS-GRACEFUL-STOP, DEC-663). The
 // guarantee is cooperative, not pre-emptive, and that is stated rather than implied.

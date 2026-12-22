@@ -12,13 +12,13 @@ package Main;
 //    though it asks to sleep for an hour.
 // 2. **A non-positive duration returns immediately.** `Duration.minus` can go negative, and
 //    "sleep until T" where T has already passed is a no-op, not an error.
-// 3. **It is interruptible.** On the native backends a Ctrl-C wakes a sleeping program within about
-//    50ms instead of after the full duration. That half is native-only: the transpiled PHP cannot
+// 3. **It is interruptible.** On the native backends, once the program has polled
+//    `Runtime.isShuttingDown()`, a Ctrl-C wakes a sleeping program within about 50ms instead of
+//    after the full duration; a program that never polls is killed by it, as before (DEC-663). That half is native-only: the transpiled PHP cannot
 //    poll for signals without the `pcntl` ini extension, which the transpile rules forbid, so an
 //    unfrozen sleep on the PHP leg always runs to completion. It is stated here rather than left to
 //    be discovered. The wake is sticky: after a signal every later `Time.sleep` returns at once, so
-//    a loop that sleeps must also check `Runtime.isShuttingDown()`, or it spins until a second
-//    signal ends it (DEC-663, PENDING).
+//    a polling loop should leave once `Runtime.isShuttingDown()` turns true.
 import Core.Output;
 import Core.Time;
 import Core.Time.Duration;
