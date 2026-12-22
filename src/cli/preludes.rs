@@ -297,15 +297,9 @@ class PriorityQueue<T> {
 /// while the MESSAGES stay twin-identical). Getters are the NORMALIZED view (lowercased
 /// scheme/host, dot-segments removed, unreserved percent-escapes decoded); the `raw*` family
 /// returns the form as written.
-/// `Core.IteratorModule` (DEC-257) — the pull-iteration protocol interface. Implementors become
-/// foreach-able (the checker desugars `for … in it` to a hasNext/next while-pull); the contract
-/// for `next()` past exhaustion is a fault ("iterator exhausted") — foreach never triggers it.
-pub(super) const ITERATOR_PRELUDE: &str = r#"
-interface Iterator<T> {
-    function hasNext(): bool;
-    function next(): T;
-}
-"#;
+#[path = "preludes_iterator.rs"]
+mod iterator_prelude;
+pub(super) use iterator_prelude::ITERATOR_PRELUDE;
 
 /// `Core.ClosableModule` (DEC-364) — the release protocol behind `using (T h = …) { … }`. An
 /// implementor becomes usable as a scope guard: the checker requires this interface before it will
@@ -845,7 +839,7 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
         qualifier: "IteratorModule",
         srcs: &[ITERATOR_PRELUDE],
         member_gated: true,
-        bare_types: &["Iterator"],
+        bare_types: &["Iterator", "ThrowingIterator"],
     },
     // `Core.Mail` (DEC-223) — the native-mailer prelude (twin of `Core.Database`). MUST precede `Core.Secret`
     // (its `import Core.Secret` transitively injects it — the same forward-fold rule as Connection→Secret) and

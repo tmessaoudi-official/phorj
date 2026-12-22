@@ -380,7 +380,7 @@ impl Checker {
                     other => {
                         let hint = if matches!(&other, Ty::Named(n, _)
                             if self.class_implements.get(n.as_str())
-                                .is_some_and(|is| is.iter().any(|i| i == "Iterator")))
+                                .is_some_and(|is| is.iter().any(|i| i == "Iterator" || i == "ThrowingIterator")))
                         {
                             // Implements Iterator only via a parent — the generic arguments are
                             // not recorded for inherited implements (documented deferral).
@@ -412,35 +412,6 @@ impl Checker {
             self.loop_depth -= 1;
             self.pop_scope();
         }
-    }
-
-    /// DEC-257: is `name<cargs>` iterable via the `Core.IteratorModule` pull protocol? Returns the
-    /// element type plus the union of the CONCRETE `hasNext`/`next` throws (to discharge at the
-    /// loop site). Two shapes hit: the injected `Iterator<E>` interface itself (throws empty —
-    /// interface-method throws are an existing documented deferral), and a class DIRECTLY
-    /// implementing it (`ClassInfo::iface_args`; the class's own type parameters substitute from
-    /// the instance arguments). Inherited-only implements has no recorded arguments — the caller
-    /// falls to the error arm with a targeted hint.
-    fn iterator_elem(&self, name: &str, cargs: &[Ty]) -> Option<(Ty, Vec<Ty>)> {
-        if name == "Iterator" && self.interfaces.contains_key("Iterator") {
-            return cargs.first().cloned().map(|e| (e, Vec::new()));
-        }
-        let ci = self.classes.get(name)?;
-        let args = ci.iface_args.get("Iterator")?;
-        let theta = self.class_subst(name, cargs);
-        let elem = crate::checker::common::apply_subst(args.first()?, &theta);
-        let mut throws: Vec<Ty> = Vec::new();
-        for m in ["hasNext", "next"] {
-            if let Some(sig) = ci.methods.get(m).and_then(|s| s.first()) {
-                for t in &sig.throws {
-                    let t = crate::checker::common::apply_subst(t, &theta);
-                    if !throws.contains(&t) {
-                        throws.push(t);
-                    }
-                }
-            }
-        }
-        Some((elem, throws))
     }
 
     /// Resolve a loop-variable annotation against the element type it iterates. An inferred binding

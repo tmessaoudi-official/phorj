@@ -101,11 +101,12 @@ fn a_break_inside_try_is_bound_to_the_enclosing_loop() {
 
 #[test]
 fn a_throwing_close_must_be_caught_or_declared() {
-    // Interface conformance compares parameters and the return type but NOT `throws`, so an
-    // implementor may add them — and the synthesized release call must then be discharged like any
-    // other throwing call.
-    let closable_throws = "interface Closable { function close(): void; } \
-         class IoFailureError implements Error { constructor(public string message) {} } \
+    // An interface method may declare `throws` (DEC-774 (a)), so a `close()` that throws is legal
+    // when its interface says so — and the synthesized release call must then be discharged like any
+    // other throwing call. (An implementation that ADDS a `throws` is `E-OVERRIDE-SIG`, tests/iface_throws.rs.)
+    let closable_throws =
+        "class IoFailureError implements Error { constructor(public string message) {} } \
+         interface Closable { function close(): void throws IoFailureError; } \
          class Handle implements Closable { \
              function close(): void throws IoFailureError { throw new IoFailureError(\"x\"); } }";
     let undeclared = format!(
@@ -115,6 +116,10 @@ fn a_throwing_close_must_be_caught_or_declared() {
     assert!(
         bad.iter().any(|e| e.code == Some("E-USING-CLOSE-THROWS")),
         "{bad:?}"
+    );
+    assert!(
+        !bad.iter().any(|e| e.code == Some("E-OVERRIDE-SIG")),
+        "the interface declares the throws, so the implementation conforms: {bad:?}"
     );
     // Declaring it on the enclosing function discharges it...
     let declared = format!(

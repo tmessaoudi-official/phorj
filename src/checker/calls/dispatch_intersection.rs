@@ -57,12 +57,17 @@ impl Checker {
                     })
                     .or_else(|| {
                         if self.interfaces.contains_key(mn) {
+                            // DEC-774 (a): the interface's own `throws` is discharged here too.
+                            let throws = self
+                                .iface_method_sig(mn, name)
+                                .map(|s| s.throws)
+                                .unwrap_or_default();
                             self.iface_flat_methods(mn)
                                 .into_iter()
                                 .find(|(mm, _)| mm == name)
                                 .map(|(_, sig)| {
                                     let arity = sig.0.len();
-                                    vec![(sig.0, sig.1, Vec::new(), vec![None; arity], Vec::new())]
+                                    vec![(sig.0, sig.1, throws, vec![None; arity], Vec::new())]
                                 })
                         } else {
                             None

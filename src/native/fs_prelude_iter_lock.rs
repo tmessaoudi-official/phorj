@@ -9,7 +9,7 @@ pub(crate) const FS_PRELUDE_ITER_LOCK: &str = r#"
 // mid-iteration (the file is deleted, permissions change), and the alternative — swallowing it and
 // reporting exhaustion — would turn a truncated read into a silently short loop. DEC-257 already
 // requires a `foreach` over a throwing iterator to catch or declare, so the cost lands where it should.
-class FileLines implements Iterator<string> {
+class FileLines implements ThrowingIterator<string, FileSystemError> {
   // `buffer`/`index` hold the lines decoded from the current chunk; `exhausted` latches at EOF so a
   // repeated `hasNext()` after the end does not keep re-reading the file.
   // `count` CACHES `List.length(buffer)`. Not a micro-optimisation for its own sake: `List.length` is a

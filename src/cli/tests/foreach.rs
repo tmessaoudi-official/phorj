@@ -37,9 +37,9 @@ fn foreach_over_throwing_iterator_requires_declare_or_catch() {
     // fault is caught by an enclosing try OR declared by the enclosing function.
     let base = r#"import Core.Output;
 import Core.IteratorModule;
-import Core.IteratorModule.Iterator;
+import Core.IteratorModule.ThrowingIterator;
 class FeedError implements Error { constructor(public string message) {} }
-class Feed implements Iterator<int> {
+class Feed implements ThrowingIterator<int, FeedError> {
     constructor(private mutable int n) {}
     function hasNext(): bool { return this.n > 0; }
     function next(): int throws FeedError { this.n = this.n - 1; return this.n + 1; }
@@ -59,6 +59,15 @@ class Feed implements Iterator<int> {
     let expected = "2\n1\n";
     assert_eq!(cmd_run(&good).unwrap(), expected);
     assert_eq!(cmd_treewalk(&good).unwrap(), expected);
+    // DEC-774 (a): the same class declared as a plain `Iterator<int>` widens the interface's throws
+    // and is refused at the class, so no `Iterator`-typed value can hide `FeedError`.
+    let widened = wp(&format!(
+        "{}function main(): void {{ }}",
+        base.replace("ThrowingIterator<int, FeedError>", "Iterator<int>")
+            .replace("ThrowingIterator;", "Iterator;")
+    ));
+    let err = cmd_run(&widened).unwrap_err();
+    assert!(err.contains("E-OVERRIDE-SIG"), "{err}");
 }
 
 #[test]

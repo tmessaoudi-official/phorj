@@ -5,12 +5,13 @@ import Core.FileSystemModule;
 import Core.FileSystemModule.FileSystem;
 import Core.FileSystemModule.FileSystemError;
 import Core.IteratorModule;
-import Core.IteratorModule.Iterator;
+import Core.IteratorModule.ThrowingIterator;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
-// Streaming line reads (DEC-347) — `FileSystem.lines(path)` is an `Iterator<string>`, so it is
-// foreach-able and reads O(chunk) memory instead of slurping the whole file.
+// Streaming line reads (DEC-347) — `FileSystem.lines(path)` is a
+// `ThrowingIterator<string, FileSystemError>` (a read can fail mid-file, DEC-774), so it is
+// foreach-able, the loop catching or declaring `FileSystemError`, and reads O(chunk) memory instead of slurping the whole file.
 //
 // Why it exists: `readText` on an 88 MB file costs ~200 MB of RSS, because the entire contents plus the
 // split result are live at once. MEASURED on an 84.7 MB file (1.2 M lines): this iterator peaks at
@@ -39,9 +40,9 @@ import Core.Runtime.EntryKind;
 // all three legs print identically.
 /// Counts the lines of a file without ever holding more than one chunk in memory.
 ///
-/// Takes an `Iterator<string>` rather than a path, so it works over ANY iterator — the streaming read
-/// is just one supplier.
-function countLines(Iterator<string> lines): int throws FileSystemError {
+/// Takes a `ThrowingIterator` rather than a path, so it works over ANY iterator that can fail with a
+/// `FileSystemError` — the streaming read is just one supplier.
+function countLines(ThrowingIterator<string, FileSystemError> lines): int throws FileSystemError {
     mutable int n = 0;
     for (string line in lines) {
         n = n + 1;
@@ -58,7 +59,7 @@ function demo(string path): int throws FileSystemError {
     for (string line in FileSystem.lines(path)) {
         Output.printLine("[{line}]");
     }
-    // 2. An `Iterator<string>` is an ordinary value — it flows into any function taking one.
+    // 2. The iterator is an ordinary value — it flows into any function taking one.
     Output.printLine("count: {countLines(FileSystem.lines(path))?}");
     // 3. A file with no trailing newline yields its last line all the same.
     FileSystem.writeText(path, "one\ntwo")?;

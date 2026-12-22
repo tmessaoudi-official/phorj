@@ -1,0 +1,219 @@
+//! DEC-774 (a), the interface half of OVERRIDE-WIDENS-THROWS (DEC-701 (a)). An interface method may
+//! declare `throws`; a call through the interface must catch or declare it; an implementation may
+//! not throw more than its interface declares. `Iterator<T>` throws nothing, so a source whose reads
+//! can fail (`FileSystem.lines`) is a `ThrowingIterator<T, E>`, and a `for` over it must catch `E`.
+
+use phorj::cli::{cmd_check, cmd_run, cmd_transpile, cmd_treewalk};
+
+const HEAD: &str = "package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+class BadError implements Error { constructor(public string message) {} }
+";
+
+fn refused(body: &str, code: &str, needle: &str) {
+    let src = format!("{HEAD}{body}");
+    let err = cmd_check(&src).expect_err("the program must be refused");
+    assert!(err.contains(code), "expected {code}: {err}");
+    assert!(err.contains(needle), "expected `{needle}`: {err}");
+}
+
+#[test]
+fn an_implementation_may_not_widen_its_interface_throws() {
+    refused(
+        "interface Getter { function get(): int; }
+class G implements Getter { function get(): int throws BadError { throw new BadError(\"boom\"); } }
+#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }
+",
+        "E-OVERRIDE-SIG",
+        "a call through `Getter` would not account for it",
+    );
+}
+
+#[test]
+fn a_widening_through_a_parent_interface_is_refused_too() {
+    refused(
+        "interface Base { function get(): int; }
+interface Child extends Base { function other(): int; }
+class G implements Child {
+  function get(): int throws BadError { throw new BadError(\"boom\"); }
+  function other(): int { return 1; }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }
+",
+        "E-OVERRIDE-SIG",
+        "`get`",
+    );
+}
+
+#[test]
+fn a_call_through_an_interface_must_handle_its_throws() {
+    let decl = "interface TGetter { function get(): int throws BadError; }
+class H implements TGetter { function get(): int throws BadError { throw new BadError(\"h\"); } }
+";
+    refused(
+        &format!(
+            "{decl}function useIt(TGetter g): int {{ return g.get(); }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"x\"); }}
+"
+        ),
+        "E-CALL-UNHANDLED",
+        "BadError",
+    );
+    // Through a bound type parameter and an intersection, the same.
+    refused(
+        &format!(
+            "{decl}function useIt<T: TGetter>(T g): int {{ return g.get(); }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"x\"); }}
+"
+        ),
+        "E-CALL-UNHANDLED",
+        "BadError",
+    );
+    refused(
+        &format!(
+            "{decl}interface Named {{ function name(): string; }}
+function useIt(TGetter & Named g): int {{ return g.get(); }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"x\"); }}
+"
+        ),
+        "E-CALL-UNHANDLED",
+        "BadError",
+    );
+    // Caught, it runs on both backends and the catch is reached.
+    let src = format!(
+        "{HEAD}{decl}function useIt(TGetter g): int throws BadError {{ return g.get()?; }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  try {{ Output.printLine(\"{{useIt(new H())}}\"); }} catch (BadError e) {{ Output.printLine(\"caught {{e.message}}\"); }}
+}}
+"
+    );
+    assert_eq!(cmd_treewalk(&src).unwrap(), "caught h\n");
+    assert_eq!(cmd_run(&src).unwrap(), "caught h\n");
+}
+
+const FS: &str = "import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.IteratorModule;
+";
+
+#[test]
+fn file_lines_are_a_throwing_iterator_not_an_iterator() {
+    refused(
+        &format!(
+            "{FS}import Core.IteratorModule.Iterator;
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  try {{ Iterator<string> it = FileSystem.lines(\"/etc/hostname\"); }} catch (FileSystemError e) {{ }}
+}}
+"
+        ),
+        "expected `Iterator<string>`",
+        "ThrowingIterator<string, FileSystemError>",
+    );
+    refused(
+        &format!(
+            "{FS}import Core.IteratorModule.ThrowingIterator;
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  ThrowingIterator<string, FileSystemError> it = FileSystem.lines(\"/etc/hostname\");
+  Output.printLine(it.next());
+}}
+"
+        ),
+        "E-CALL-UNHANDLED",
+        "FileSystemError",
+    );
+    refused(
+        &format!(
+            "{FS}import Core.IteratorModule.ThrowingIterator;
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  ThrowingIterator<string, FileSystemError> it = FileSystem.lines(\"/etc/hostname\");
+  for (string l in it) {{ Output.printLine(l); }}
+}}
+"
+        ),
+        "E-CALL-UNHANDLED",
+        "iterating this value can throw `FileSystemError`",
+    );
+}
+
+#[test]
+fn a_caught_loop_over_a_throwing_iterator_agrees_on_every_leg() {
+    let dir = std::env::temp_dir().join(format!("phorj-iface-throws-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("in.txt");
+    std::fs::write(&file, "one\ntwo\n").unwrap();
+    let src = format!(
+        "{HEAD}{FS}import Core.IteratorModule.ThrowingIterator;
+function countLines(ThrowingIterator<string, FileSystemError> it): int throws FileSystemError {{
+  mutable int n = 0;
+  for (string l in it) {{ Output.printLine(l); n = n + 1; }}
+  return n;
+}}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+  try {{
+    Output.printLine(\"{{countLines(FileSystem.lines(\"{0}\"))}}\");
+    discard countLines(FileSystem.lines(\"{0}.absent\"));
+  }} catch (FileSystemError e) {{ Output.printLine(\"caught\"); }}
+}}
+",
+        file.display()
+    );
+    let expected = "one\ntwo\n2\ncaught\n";
+    assert_eq!(cmd_treewalk(&src).unwrap(), expected, "interpreter");
+    assert_eq!(cmd_run(&src).unwrap(), expected, "VM");
+    let php = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".into());
+    let have_php = std::env::var("PHORJ_SKIP_PHP").as_deref() != Ok("1")
+        && std::process::Command::new(&php)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+    if !have_php {
+        assert!(
+            std::env::var("PHORJ_REQUIRE_PHP").as_deref() != Ok("1"),
+            "php required but not found"
+        );
+    } else {
+        let code = cmd_transpile(&src).expect("transpiles");
+        let php_file = dir.join("prog.php");
+        std::fs::write(&php_file, code).unwrap();
+        let out = std::process::Command::new(&php)
+            .arg(&php_file)
+            .output()
+            .expect("php runs");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            expected,
+            "php; stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_close_that_widens_closable_is_refused() {
+    refused(
+        "interface Closable { function close(): void; }
+class Handle implements Closable { function close(): void throws BadError { throw new BadError(\"x\"); } }
+#[Entry(kind: EntryKind.Cli)] function main(): void { using (Handle h = new Handle()) { Output.printLine(\"in\"); } }
+",
+        "E-OVERRIDE-SIG",
+        "a call through `Closable` would not account for it",
+    );
+}
+
+#[test]
+fn a_call_through_a_generic_interface_names_the_bound_error() {
+    // `E` is substituted with the receiver's type arguments: the diagnostic names `BadError`, not `E`.
+    refused(
+        "interface Src<T, E> { function pull(): T throws E; }
+class OtherError implements Error { constructor(public string message) {} }
+function f(Src<int, BadError> s): int throws OtherError { return s.pull(); }
+#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"x\"); }
+",
+        "E-CALL-UNHANDLED",
+        "can throw `BadError`",
+    );
+}

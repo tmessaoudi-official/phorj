@@ -6,6 +6,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ## [Unreleased]
 
+### Changed — interface methods may declare `throws`; `ThrowingIterator<T, E>` (breaking)
+
+- An interface method may declare `throws`. A call through an interface-typed value (a named receiver, a bound
+  type parameter or an intersection) must catch or declare what it throws, and an implementation that throws more
+  than its interface is refused (`E-OVERRIDE-SIG`). Before, a checked error escaped uncaught through an
+  interface call, a `using` or a `for` loop on every leg. Defect OVERRIDE-WIDENS-THROWS closed (DEC-774, DEC-807).
+- `Core.IteratorModule` adds `ThrowingIterator<T, E>`, whose `hasNext`/`next` declare `throws E`; `Iterator<T>`
+  throws nothing. `FileSystem.lines` now returns `ThrowingIterator<string, FileSystemError>`, and the database
+  `stream()`/`streamInto<T>()` return `ThrowingIterator<Row, DatabaseError>` / `ThrowingIterator<T, DatabaseError>`:
+  code typing them as `Iterator<…>` must change. New example `examples/guide/throwing-iterators.phg`.
+- The examples type-check test now walks every directory of `examples/`, not only the top level.
+
 ### Fixed — directory links no longer make a walk or a package fetch loop
 
 - `FileSystem.walk` still follows symbolic links, but enters each real directory once: a directory that links back to

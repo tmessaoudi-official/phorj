@@ -288,10 +288,10 @@ import Core.FileSystemModule;
 import Core.FileSystemModule.FileSystem;
 import Core.FileSystemModule.FileSystemError;
 import Core.IteratorModule;
-import Core.IteratorModule.Iterator;
+import Core.IteratorModule.ThrowingIterator;
 // NOT named `count`: that collides with PHP's builtin and transpiles to `Cannot redeclare function
 // count()`. Hit for real while writing this test — see KNOWN_ISSUES "PHP builtin FUNCTION names".
-function countOf(Iterator<string> it): int throws FileSystemError {{
+function countOf(ThrowingIterator<string, FileSystemError> it): int throws FileSystemError {{
   mutable int n = 0;
   for (string line in it) {{ n = n + 1; }}
   return n;

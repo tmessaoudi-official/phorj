@@ -4,6 +4,7 @@ use super::*;
 
 mod core;
 mod flow;
+mod iter_elem;
 pub(super) mod jumps;
 mod literals;
 mod narrow;

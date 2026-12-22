@@ -210,9 +210,9 @@ class Statement {
     return match (NativeDatabase.query(this.raw)) { DatabaseResult.Ok(rows) => Statement.wrapRows(rows), DatabaseResult.Err(e) => DatabaseError.fail(e)? };
   }
   // Streaming (DEC-208 item H, DEC-257 reshape): run the query and deliver rows ONE AT A TIME via
-  // the `Iterator<Row>` pull protocol (`hasNext()`/`next()` — foreach-able) instead of
+  // the `ThrowingIterator<Row, DatabaseError>` pull protocol (`hasNext()`/`next()` — foreach-able) instead of
   // materializing a `List<Row>` in user code. The typed form `stmt.streamInto<T>()` (desugar_db)
-  // wraps this in a `DatabaseStream<T>` (an `Iterator<T>`) that hydrates each row only when pulled —
+  // wraps this in a `DatabaseStream<T>` (a `ThrowingIterator<T, DatabaseError>`) that hydrates each row only when pulled —
   // early exit skips the remaining rows' hydration entirely.
   function stream(): RowStream throws DatabaseError {
     return match (NativeDatabase.stream(this.raw)) { DatabaseResult.Ok(h) => new RowStream(h), DatabaseResult.Err(e) => DatabaseError.fail(e)? };
@@ -230,11 +230,11 @@ class Statement {
 }
 
 // A row-at-a-time result cursor (DEC-208 item H, RESHAPED by DEC-257) — the untyped streaming
-// surface, an `Iterator<Row>`: `for (Row r in stmt.stream()) { … }` just works. `hasNext()` pulls
+// surface, a `ThrowingIterator<Row, DatabaseError>`: `for (Row r in stmt.stream()) { … }` just works. `hasNext()` pulls
 // one row ahead and caches it (so it carries the `throws` — the pull is where the driver can
 // fail); `next()` hands over the cached row, or FAULTS "iterator exhausted" past the end (the
 // DEC-257 misuse contract — foreach never triggers it).
-class RowStream implements Iterator<Row> {
+class RowStream implements ThrowingIterator<Row, DatabaseError> {
   constructor(private DatabaseHandle raw) {}
   private mutable Row? ahead;
   function hasNext(): bool throws DatabaseError {
@@ -260,11 +260,11 @@ class RowStream implements Iterator<Row> {
 
 // The TYPED streaming surface (DEC-208 item H, RESHAPED by DEC-257): a lazy, hydrate-on-pull
 // stream of `T` built by the `stmt.streamInto<T>()` desugar (which supplies the per-class
-// hydration closure) — an `Iterator<T>`: `for (User u in stmt.streamInto<User>()) { … }` just
+// hydration closure) — a `ThrowingIterator<T, DatabaseError>`: `for (User u in stmt.streamInto<User>()) { … }` just
 // works. Laziness is EXACT: `hasNext()` only asks the underlying cursor to pull a raw row ahead;
 // hydration happens solely in `next()` — rows never pulled via `next()` are never hydrated.
 // Past the end, `next()` FAULTS "iterator exhausted" (the DEC-257 misuse contract).
-class DatabaseStream<T> implements Iterator<T> {
+class DatabaseStream<T> implements ThrowingIterator<T, DatabaseError> {
   constructor(private RowStream rows, private (Row) => T throws DatabaseError hydrate) {}
   function hasNext(): bool throws DatabaseError {
     bool has = this.rows.hasNext()?;

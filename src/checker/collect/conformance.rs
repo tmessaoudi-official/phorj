@@ -141,6 +141,14 @@ impl Checker {
                         }
                     }
                     for (mname, sig) in &required {
+                        let have_sigs = self
+                            .classes
+                            .get(&c.name)
+                            .and_then(|ci| ci.methods.get(mname))
+                            .cloned();
+                        if let Some(have_sigs) = have_sigs {
+                            self.check_iface_throws(iface, mname, &have_sigs, &theta, c.span);
+                        }
                         match self
                             .classes
                             .get(&c.name)

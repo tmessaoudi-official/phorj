@@ -111,9 +111,9 @@ impl Checker {
                     ret,
                     type_params: Vec::new(),
                     type_param_bounds: Vec::new(),
-                    // Interface-method throws are not enforced through dynamic dispatch this slice
-                    // (a documented deferral); keep the set empty so no call site mis-discharges.
-                    throws: Vec::new(),
+                    // DEC-774 (a): an interface method may declare `throws`; a call through the
+                    // interface discharges it, and an implementation may not widen it.
+                    throws: m.throws.iter().map(|t| self.resolve_type(t)).collect(),
                     is_static: false,
                     variadic: false, // DEC-298: interface methods don't support variadics in v1
                     param_names: m.params.iter().map(|p| p.name.clone()).collect(), // DEC-297

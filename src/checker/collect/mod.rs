@@ -13,6 +13,7 @@ mod enums;
 mod erase;
 mod final_parent;
 mod functions;
+mod iface_throws;
 mod inherit;
 mod interfaces;
 mod override_sigs;

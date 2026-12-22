@@ -1,0 +1,50 @@
+// Core.IteratorModule (DEC-774): a source whose reads can FAIL implements `ThrowingIterator<T, E>`,
+// not `Iterator<T>`. `Iterator`'s `hasNext`/`next` throw nothing, and an implementation may not throw
+// more than the interface it implements declares (`E-OVERRIDE-SIG`), so a checked error can never hide
+// behind an `Iterator`-typed value. A `for` over a `ThrowingIterator`, or a call through one, must
+// catch or declare `E` (`E-CALL-UNHANDLED`). `FileSystem.lines` and the database streams are this kind.
+package Main;
+
+import Core.IteratorModule;
+import Core.IteratorModule.ThrowingIterator;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class ReadError implements Error {
+    constructor(public string message) {}
+}
+
+/// Yields 1, 2, 3, ... up to `last`, and fails on `badAt` (the stand-in for a read that breaks).
+class Numbers implements ThrowingIterator<int, ReadError> {
+    constructor(private int last, private int badAt, private mutable int at) {}
+    function hasNext(): bool {
+        return this.at < this.last;
+    }
+    function next(): int throws ReadError {
+        this.at = this.at + 1;
+        if (this.at == this.badAt) {
+            throw new ReadError("cannot read entry {this.at}");
+        }
+        return this.at;
+    }
+}
+
+/// Takes the interface, so any failing source of ints works; the loop declares what it may throw.
+function sum(ThrowingIterator<int, ReadError> it): int throws ReadError {
+    mutable int total = 0;
+    for (int n in it) {
+        total = total + n;
+    }
+    return total;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    try {
+        Output.printLine("sum {sum(new Numbers(3, 0, 0))}");
+        Output.printLine("sum {sum(new Numbers(3, 2, 0))}");
+    } catch (ReadError e) {
+        Output.printLine("caught: {e.message}");
+    }
+}

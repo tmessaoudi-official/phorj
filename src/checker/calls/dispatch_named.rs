@@ -60,9 +60,12 @@ impl Checker {
             })
             .or_else(|| {
                 if self.interfaces.contains_key(&cls) {
-                    // Interface-method `throws` via an interface-typed receiver is a
-                    // documented follow-up (the flattened form drops `throws`); the concrete
-                    // implementer's class-method call still discharges. Emit no throws here.
+                    // DEC-774 (a): a call through an interface-typed receiver discharges the
+                    // interface's own `throws` (conformance keeps every implementation within it).
+                    let throws = self
+                        .iface_method_sig(&cls, name)
+                        .map(|s| s.throws)
+                        .unwrap_or_default();
                     self.iface_flat_methods(&cls)
                         .into_iter()
                         .find(|(m, _)| m == name)
@@ -70,7 +73,7 @@ impl Checker {
                             let arity = sig.0.len();
                             // Interface-flattened sigs carry no param names → named args on an
                             // interface-typed receiver reject cleanly (DEC-297, v1 follow-up).
-                            vec![(sig.0, sig.1, Vec::new(), vec![None; arity], Vec::new())]
+                            vec![(sig.0, sig.1, throws, vec![None; arity], Vec::new())]
                         })
                 } else {
                     None

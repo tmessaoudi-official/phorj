@@ -131,7 +131,7 @@ class FileSystem {
   //
   // Line terminators are STRIPPED from what the iterator yields (`\n`, and a preceding `\r` so CRLF
   // files read the same as LF ones) — the terminator is a delimiter, not data.
-  static function lines(string path): Iterator<string> {
+  static function lines(string path): ThrowingIterator<string, FileSystemError> {
     return new FileLines(path, 0, new List<string>(), 0, 0, false);
   }
   // DEC-422(a) — the FAST path for the common case: read every line, do something with each.
