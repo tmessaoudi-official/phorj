@@ -35,11 +35,11 @@ reviewers on a frozen commit; fixes; push; CI read to the end.
 <!-- progress-block v1 -->
 | # | Step | Size | State | Evidence | Files |
 |---|------|------|-------|----------|-------|
-| 1 | Batch: paths and own names | L | done | 7a2b650e `fix: every file verb gives one answer on every leg, and a self-copy keeps its file` | src/native/fs_bodies.rs src/transpile/fs_php.rs |
-| 2 | Batch: importer and limits | L | done | 21031f17 (`fix: what the review of the importer batch found`) | src/pm/save.rs src/lift/project/tree.rs |
-| 3 | Batch: speed | L | done | 55d50b00 (`perf: collections change where they are, hot loops run as native code, deep values are safe`) | src/value/free.rs src/jit/loops.rs |
+| 1 | Batch: paths and own names | L | done | 33c29660 `fix: every file verb gives one answer on every leg, and a self-copy keeps its file` | src/native/fs_bodies.rs src/transpile/fs_php.rs |
+| 2 | Batch: importer and limits | L | done | 34020fb3 (`fix: what the review of the importer batch found`) | src/pm/save.rs src/lift/project/tree.rs |
+| 3 | Batch: speed | L | done | df2225fd (`perf: collections change where they are, hot loops run as native code, deep values are safe`) | src/value/free.rs src/jit/loops.rs |
 | 4 | Triage of the queue and of KNOWN_ISSUES | M | todo | - | - |
-| 5 | Groups of about ten rows until only the three end states are left | L | doing | 6caa3fe7 (`fix: nine defects: renamed methods load in PHP, a caught error can be thrown on, signals one at a time`) | src/checker/heir_bounds.rs src/transpile/process_php.rs |
+| 5 | Groups of about ten rows until only the three end states are left | L | doing | f74b8376 (`fix: nine defects: renamed methods load in PHP, a caught error can be thrown on, signals one at a time`) | src/checker/heir_bounds.rs src/transpile/process_php.rs |
 | 6 | Hunt rounds until one finds nothing new | L | todo | - | - |
 <!-- /progress-block -->
 ### Blocked
