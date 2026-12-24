@@ -18,6 +18,12 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: Runner of the macOS job (GitHub ran short of arm64 ones in 2026-12)
+        type: choice
+        options: [macos-latest, macos-26-intel]
+        default: macos-latest
 
 permissions:
   contents: write # upload assets onto the release
@@ -40,7 +46,7 @@ jobs:
           - os: windows-latest
             name: phg-windows-x86_64
             targets: [x86_64-pc-windows-msvc]
-          - os: macos-latest
+          - os: ${{ inputs.macos_runner || 'macos-latest' }}
             name: phg-macos
             targets: [x86_64-apple-darwin, aarch64-apple-darwin]
     steps:
@@ -75,6 +81,8 @@ jobs:
             mkdir staging
             cp "target/$target/release/phg" staging/
             strip staging/phg || true
+            # macOS kills an arm64 program whose signature is missing or broken, and strip rewrites the file.
+            [[ "$target" != aarch64-apple-darwin ]] || codesign --verify --verbose staging/phg
             cp LICENSE-MIT LICENSE-APACHE README.md staging/
             tar -czf "$asset.tar.gz" -C staging .
             ls -l "$asset.tar.gz"

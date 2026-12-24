@@ -42,8 +42,15 @@ def expr(s, row):  # the three expression forms the build steps use
         if j := re.fullmatch(r"matrix\.(\w+)", e): return str(row[j[1]])
         raise ValueError("expression this test does not model: " + e)
     return re.sub(r"\$\{\{(.*?)\}\}", sub, s)
-mac = [r for r in rows if r["os"].startswith("macos")]
+# The macOS runner is an input of a manual start; a push and a published release have no inputs and take the default.
+on = wf.get("on") or wf.get(True)
+choice = ((on["workflow_dispatch"] or {}).get("inputs") or {}).get("macos_runner") or {}
+pick = re.compile(r"\$\{\{ inputs\.macos_runner \|\| '([\w.-]+)' \}\}")
+mac = [r for r in rows if pick.fullmatch(r["os"]) or r["os"].startswith("macos")]
 check(len(mac) == 1, f"release.yml asks for one macOS runner (has {len(mac)})")
+check(choice.get("options") == ["macos-latest", "macos-26-intel"], f"a manual start chooses the macOS runner ({choice.get('options')})")
+default = pick.fullmatch(mac[0]["os"])
+check(bool(default) and default[1] == choice.get("default") == "macos-latest", "a push builds on macos-latest")
 made = set()
 for row in rows:
     if row["os"].startswith("windows"):
@@ -51,12 +58,17 @@ for row in rows:
         continue
     with tempfile.TemporaryDirectory() as d:
         tool(d, "strip", "#!/bin/sh\n")
+        tool(d, "codesign", f'#!/bin/sh\ngrep -h . staging/phg >>"{d}/calls"\nexit 0\n')
         for t in re.findall(r"--target (\S+)", expr(step(build, "Build phg")["run"], row)):
             os.makedirs(f"{d}/target/{t}/release")
             open(f"{d}/target/{t}/release/phg", "w").write(t)
         for f in ("LICENSE-MIT", "LICENSE-APACHE", "README.md"): open(f"{d}/{f}", "w").write(f)
         p = bash(["-c", expr(step(build, "Package (Unix)")["run"], row)], d)
         check(p.returncode == 0, f"the package step works for {row['name']} {p.stderr.strip()[-200:]}")
+        if row in mac:
+            check("aarch64-apple-darwin" in calls(d), "the arm64 macOS binary's signature is checked after strip")
+            tool(d, "codesign", "#!/bin/sh\nexit 1\n")
+            check(bash(["-c", expr(step(build, "Package (Unix)")["run"], row)], d).returncode != 0, "an arm64 macOS binary with a broken signature stops the build")
         for a in sorted(x for x in os.listdir(d) if x.endswith(".tar.gz")):
             made.add(a)
             held = subprocess.run(["tar", "xzOf", a, "./phg"], cwd=d, capture_output=True, text=True).stdout

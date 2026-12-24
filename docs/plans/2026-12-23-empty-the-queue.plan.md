@@ -9,6 +9,7 @@ DEFECT QUEUE of `docs/plans/SLICE-STATE.md`.
 - [2026-12-23 22:59] AGREED: DEC-857, 864, 865, 868, 869, 874, 877, 878, 887 as recommended (developer, 2026-12-23: accept all nine if they are all recommended)
 - [2026-12-24 17:22] ASSUMED (review): The release workflow builds both macOS archives in one job, and publish-dev checks the four archives before it deletes the old dev release — because GitHub gave no macOS runner to one of the two jobs in 4 of the 6 failed runs since 2026-12-14; advisor() agreed. Alternatives: an automatic re-run of jobs that got no runner, an Intel runner label for x86_64, publishing without macOS (changes DEC-323)
 - [2026-12-24 18:24] AGREED: A release run that failed only because GitHub gave a job no runner is re-run automatically, at most twice, on the newest master commit only (scripts/release-retry.sh, release-retry.yml); dev is never replaced by an older commit (developer, 2026-12-24: Automatic re-run)
+- [2026-12-24 19:47] AGREED: Test release on GitHub's Intel macOS runner (macos-26-intel) by a manual start, and switch the macOS job to it if it gets a runner and both archives check out (developer, 2026-12-24: Test the Intel runner)
 
 ## Goal
 

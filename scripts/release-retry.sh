@@ -6,9 +6,9 @@
 # release run from 2026-12-14 to 2026-12-24 was one of these. Such a job is `cancelled` with runner id 0 and no step.
 # Anything else (a failed step, a job stopped while it ran, a run cancelled by hand) is not re-run.
 #
-# It waits for each re-run and decides again itself: GitHub does not say whether a re-run made with the workflow's own
-# token triggers `workflow_run` again. If it does, the second copy finds nothing to do, because the state is read
-# from the API each time. Tests: scripts/test-release-ci.sh.
+# It waits for each re-run and decides again itself. The end of a re-run also triggers `workflow_run` again (seen on
+# run 51635356503, 2026-12-24; GitHub's docs do not say it): that copy waits in the run's concurrency group and then
+# finds nothing to do, because the state is read from the API each time. Tests: scripts/test-release-ci.sh.
 set -euo pipefail
 
 run="${1:?usage: release-retry.sh <run-id>}"
