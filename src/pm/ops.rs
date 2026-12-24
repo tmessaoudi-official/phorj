@@ -8,7 +8,7 @@ use crate::pm::manifest::{validate_pkg_name, Manifest, SourceSpec};
 use crate::pm::manifest_edit;
 use crate::pm::resolve::resolve;
 use crate::pm::save;
-use crate::pm::vendor::{build_lock, materialize, verify};
+use crate::pm::vendor::{build_lock, clear, materialize, verify};
 use crate::pm::{LockFile, LOCK_FILE, MANIFEST_FILE};
 use std::path::Path;
 
@@ -114,9 +114,7 @@ pub fn remove(root: &Path, name: &str) -> Result<InstallReport, String> {
         return Err(format!("`{name}` is not a dependency in {MANIFEST_FILE}"));
     }
     let report = install_edited(root, &doc)?;
-    if let Some((publisher, pkg)) = name.split_once('/') {
-        let _ = std::fs::remove_dir_all(root.join("vendor").join(publisher).join(pkg));
-    }
+    clear(&root.join("vendor"), name)?;
     Ok(report)
 }
 

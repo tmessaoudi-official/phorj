@@ -12,6 +12,10 @@
 
 use std::fmt;
 
+mod visible;
+use visible::shown;
+pub(crate) use visible::visible;
+
 use crate::token::Span;
 
 /// Which pipeline stage produced a [`Diagnostic`]. Drives the rendered prefix
@@ -192,23 +196,39 @@ impl Diagnostic {
     /// [`Self::render`] with an explicit severity word, so the WARNING channel does not print the word
     /// "error" (DEC-417). Same body — the caret/hint/code layout is written once.
     pub fn render_as(&self, src: &str, severity: &str) -> String {
+        let line = (self.line as usize).checked_sub(1);
+        self.render_at(line.and_then(|n| src.lines().nth(n)), severity)
+    }
+
+    /// Each of `found` as [`Self::render_as`] shows it. The lines of `src` are looked up once: a warning on
+    /// every line would read the whole text for each.
+    pub fn render_all(found: &[Diagnostic], src: &str, severity: &str) -> Vec<String> {
+        let lines: Vec<&str> = match found {
+            [] => Vec::new(),
+            _ => src.lines().collect(),
+        };
+        let line = |d: &Diagnostic| Some(*lines.get((d.line as usize).checked_sub(1)?)?);
+        let shown = found.iter().map(|d| d.render_at(line(d), severity));
+        shown.collect()
+    }
+
+    fn render_at(&self, line_text: Option<&str>, severity: &str) -> String {
         let mut s = self.headline(severity);
-        if self.line > 0 {
-            if let Some(line_text) = src.lines().nth((self.line - 1) as usize) {
+        if let Some(line_text) = line_text {
+            s.push('\n');
+            s.push_str(&visible(line_text));
+            if self.col > 0 {
                 s.push('\n');
-                s.push_str(line_text);
-                if self.col > 0 {
-                    s.push('\n');
-                    // Indent the caret to the column, preserving tabs so it lines up regardless of
-                    // the terminal's tab width.
-                    let pad: String = line_text
-                        .chars()
-                        .take((self.col - 1) as usize)
-                        .map(|c| if c == '\t' { '\t' } else { ' ' })
-                        .collect();
-                    s.push_str(&pad);
-                    s.push('^');
+                // Indent the caret to the column, which counts bytes, preserving tabs so it lines up
+                // regardless of the terminal's tab width.
+                let before = |(at, _): &(usize, char)| at + 1 < self.col as usize;
+                for (_, c) in line_text.char_indices().take_while(before) {
+                    match shown(c) {
+                        Some(escape) => s.extend(escape.chars().map(|_| ' ')),
+                        None => s.push(if c == '\t' { '\t' } else { ' ' }),
+                    }
                 }
+                s.push('^');
             }
         }
         if let Some(code) = self.code {
@@ -279,14 +299,19 @@ impl Diagnostic {
     /// and runs fine (DEC-417).
     fn headline(&self, severity: &str) -> String {
         let stage = self.stage.label();
+        // The message of a fault may hold the program's own text, which is written as PHP writes it.
+        let message = match self.stage {
+            Stage::Runtime => std::borrow::Cow::Borrowed(self.message.as_str()),
+            _ => visible(&self.message),
+        };
         if self.line == 0 {
-            format!("{stage} {severity}: {}", self.message)
+            format!("{stage} {severity}: {message}")
         } else if self.col == 0 {
-            format!("{stage} {severity} at {}: {}", self.line, self.message)
+            format!("{stage} {severity} at {}: {message}", self.line)
         } else {
             format!(
-                "{stage} {severity} at {}:{}: {}",
-                self.line, self.col, self.message
+                "{stage} {severity} at {}:{}: {message}",
+                self.line, self.col
             )
         }
     }

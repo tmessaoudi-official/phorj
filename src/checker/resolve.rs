@@ -364,7 +364,10 @@ impl Checker {
                         let reported = self.errors.len();
                         let aliased = self.aliases.get(other).cloned().expect("alias present");
                         self.alias_stack.push(other.to_string());
+                        // Its target is not written where a type parameter is in scope.
+                        let params = std::mem::take(&mut self.active_type_params);
                         let ty = self.resolve_type(&aliased);
+                        self.active_type_params = params;
                         self.alias_stack.pop();
                         let ty = self.within_type_size(ty, *span);
                         if ty == Ty::Error {

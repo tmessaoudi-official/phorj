@@ -6,7 +6,7 @@
 
 use super::engine::run_request;
 use super::guard::{is_blocked_ip, is_this_machine, redirect_refusal, Policy};
-use super::protocol::parse_url;
+use super::url::parse_url;
 use std::io::{Read as _, Write as _};
 use std::net::{IpAddr, TcpListener};
 

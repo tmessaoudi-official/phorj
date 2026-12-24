@@ -3,7 +3,8 @@
 use super::deadline::Deadline;
 use super::guard::{redirect_refusal, refusal, Policy};
 use super::headers;
-use super::protocol::{classify_io, parse_url, read_response, resolve_location, RawResponse, Url};
+use super::protocol::{classify_io, read_response, RawResponse};
+use super::url::{parse_url, resolve_location, Url};
 use std::io::Write;
 use std::sync::Arc;
 

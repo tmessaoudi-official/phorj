@@ -60,6 +60,7 @@ impl<W: Write> Writer<W> {
     /// `"null"`). `success` is always `true` in this v1.
     fn response(&mut self, request_seq: i64, command: &str, body: &str) {
         let seq = self.next_seq();
+        let command = esc(command); // the client's own words
         self.send(&format!(
             "{{\"seq\":{seq},\"type\":\"response\",\"request_seq\":{request_seq},\"success\":true,\"command\":\"{command}\",\"body\":{body}}}"
         ));
@@ -334,6 +335,23 @@ mod tests {
         assert!(s.contains("\"request_seq\":3"), "{s}");
         assert!(s.contains("\"command\":\"initialize\""), "{s}");
         assert!(s.contains("\"success\":true"), "{s}");
+    }
+
+    /// The command comes from the client: what it holds stays inside its string.
+    #[test]
+    fn a_command_cannot_add_fields_to_its_answer() {
+        let mut buf = Vec::new();
+        let mut w = Writer {
+            out: &mut buf,
+            seq: 0,
+        };
+        let command = "x\",\"success\":false,\"y\":\"\n";
+        w.response(1, command, "{}");
+        let sent = String::from_utf8(buf).unwrap();
+        let body = sent.split_once("\r\n\r\n").unwrap().1;
+        let json = Json::parse(body).unwrap();
+        assert_eq!(json.get("command").and_then(Json::as_str), Some(command));
+        assert_eq!(body.matches("\"success\"").count(), 1, "{body}");
     }
 
     #[test]

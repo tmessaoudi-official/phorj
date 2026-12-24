@@ -35,7 +35,7 @@ impl Ctx {
     fn see(
         &self,
         name: &str,
-        literal_write: Option<php::PhpExpr>,
+        (literal_write, kind): (Option<php::PhpExpr>, Option<Kind>),
         (is_write, reads): (bool, bool),
         sightings: &mut Sightings,
         order: &mut Vec<String>,
@@ -49,6 +49,7 @@ impl Ctx {
         }
         entry.push(Sighting {
             literal_write,
+            kind,
             is_write,
             reads,
             joined: false,
@@ -65,6 +66,7 @@ impl Ctx {
             {
                 seen.push(Sighting {
                     literal_write: None,
+                    kind: None,
                     is_write: true,
                     reads: false,
                     joined: true,
@@ -90,15 +92,34 @@ fn is_literal_true(cond: &php::PhpExpr) -> bool {
     matches!(cond, php::PhpExpr::Bool(true))
 }
 
-/// A right-hand side that can be re-evaluated at the top of the function with no observable
-/// difference: a plain literal. Anything else (a call, `new`, a concat, another variable) either has
-/// side effects or depends on state that does not exist yet at the hoist point.
+/// A value for the declaration at the top of the function, of the type the right-hand side has: a plain literal,
+/// or `""` for a text put together at run time (each way to a read writes the variable first). Anything else (a
+/// call, `new`, another variable) has a type nothing here says.
 fn literal_rhs(e: &php::PhpExpr) -> Option<php::PhpExpr> {
     // A `@var` above the assignment (row 5d) wraps the literal; a scalar literal carries no shape, so
     // the hoisted declaration loses nothing by taking the bare value. The hoist path never calls
     // `declare_local_type`, so a SHAPED value must never become hoistable here.
     if let php::PhpExpr::Declared { value, .. } = e {
         return literal_rhs(value);
+    }
+    if let php::PhpExpr::Unary {
+        op: php::PhpUnOp::Neg,
+        expr,
+    } = e
+    {
+        let number = matches!(**expr, php::PhpExpr::Int(_) | php::PhpExpr::Float(_));
+        return number.then(|| e.clone());
+    }
+    let text = matches!(
+        e,
+        php::PhpExpr::Interp(_)
+            | php::PhpExpr::Binary {
+                op: php::PhpBinOp::Concat,
+                ..
+            }
+    );
+    if text {
+        return Some(php::PhpExpr::Str(String::new()));
     }
     matches!(
         e,
@@ -108,6 +129,20 @@ fn literal_rhs(e: &php::PhpExpr) -> Option<php::PhpExpr> {
             | php::PhpExpr::Bool(_)
     )
     .then(|| e.clone())
+}
+
+fn kind_of(e: &php::PhpExpr) -> Option<Kind> {
+    use php::{PhpBinOp as B, PhpExpr as E, PhpUnOp as U};
+    Some(match e {
+        E::Declared { value, .. } => return kind_of(value),
+        E::Unary { op: U::Neg, expr } => return kind_of(expr),
+        E::Int(_) => Kind::Int,
+        E::Float(_) | E::Binary { op: B::Div, .. } => Kind::Float,
+        E::Str(_) | E::Interp(_) | E::Binary { op: B::Concat, .. } => Kind::Text,
+        E::Bool(_) => Kind::Bool,
+        E::Null => Kind::Null,
+        _ => return None,
+    })
 }
 
 fn walk_block(
@@ -232,7 +267,8 @@ fn walk_expr(e: &php::PhpExpr, ctx: &mut Ctx, sightings: &mut Sightings, order: 
         E::Assign { target, value } => {
             walk_expr(value, ctx, sightings, order);
             if let E::Var(name) = target.as_ref() {
-                ctx.see(name, literal_rhs(value), (true, false), sightings, order);
+                let written = (literal_rhs(value), kind_of(value));
+                ctx.see(name, written, (true, false), sightings, order);
             } else {
                 walk_expr(target, ctx, sightings, order);
             }
@@ -242,19 +278,19 @@ fn walk_expr(e: &php::PhpExpr, ctx: &mut Ctx, sightings: &mut Sightings, order: 
         E::CompoundAssign { target, value, .. } => {
             walk_expr(value, ctx, sightings, order);
             if let E::Var(name) = target.as_ref() {
-                ctx.see(name, None, (true, true), sightings, order);
+                ctx.see(name, (None, None), (true, true), sightings, order);
             } else {
                 walk_expr(target, ctx, sightings, order);
             }
         }
         E::IncDec { target, .. } => {
             if let E::Var(name) = target.as_ref() {
-                ctx.see(name, None, (true, true), sightings, order);
+                ctx.see(name, (None, None), (true, true), sightings, order);
             } else {
                 walk_expr(target, ctx, sightings, order);
             }
         }
-        E::Var(name) => ctx.see(name, None, (false, true), sightings, order),
+        E::Var(name) => ctx.see(name, (None, None), (false, true), sightings, order),
         // A named argument is a wrapper: its VALUE is an ordinary expression and can read a variable
         // (`f(limit: $n)`), so the walk must descend. Named args only reach a function BODY once the
         // expression parser admits them (attribute arg lists are outside every body) — recursing now
@@ -273,18 +309,19 @@ fn walk_expr(e: &php::PhpExpr, ctx: &mut Ctx, sightings: &mut Sightings, order: 
         E::Destructure { binders, value } => {
             walk_expr(value, ctx, sightings, order);
             for b in binders {
-                ctx.see(b, None, (true, false), sightings, order);
+                ctx.see(b, (None, None), (true, false), sightings, order);
             }
         }
         // A block closure's variables are its own, planned when it is lifted; one it reads before any write
         // of its own is captured, so that is a read here.
         E::BlockClosure { params, body, .. } => {
             let names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
-            let inner = sightings_in(body, &names);
-            for name in inner.1.iter().filter(|n| !inner.0[*n][0].is_write) {
-                ctx.see(name, None, (false, true), sightings, order);
+            // One walk: closures nest, and a second one here would double the work at each level.
+            let (inner, seen, blocked) = sightings_in(body, &names);
+            for name in seen.iter().filter(|n| !inner[*n][0].is_write) {
+                ctx.see(name, (None, None), (false, true), sightings, order);
             }
-            ctx.blocked.extend(plan(body, &names).blocked);
+            ctx.blocked.extend(planned(&inner, seen, blocked).blocked);
         }
         E::Int(_)
         | E::Float(_)

@@ -10,6 +10,7 @@ import Core.Output;
 import Acme.Geometry.Shape;
 import Acme.Geometry.Rect;
 import Acme.Geometry.Paint;
+import Acme.Geometry.Sizes;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 
@@ -21,6 +22,15 @@ function describe(Shape s): int {
 // Matched over an imported ENUM (bare variant call form, both to construct and in patterns).
 function paintName(Paint p): string {
     return match (p) { Red() => "red", Green() => "green", Blue() => "blue" };
+}
+
+// Typed by an imported ALIAS, a second name for `List<int>`.
+function total(Sizes sizes): int {
+    mutable var sum = 0;
+    for (int s in sizes) {
+        sum = sum + s;
+    }
+    return sum;
 }
 
 #[Entry(kind: EntryKind.Cli)]
@@ -37,4 +47,5 @@ function main(): void {
     Paint p = new Green();
     // construct an imported enum's variant
     Output.printLine("paint: {paintName(p)}");
+    Output.printLine("total: {total([a, 5])}");
 }

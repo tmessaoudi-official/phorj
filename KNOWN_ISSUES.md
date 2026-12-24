@@ -372,7 +372,8 @@ DEC-852). A `use P.m` clause decides the type of the call since the same day.
 
 Forty stacked diamonds without a constructor now take 0.1 s on every leg (they hung). What stays is the rule itself: a
 class of several parents and no constructor of its own runs every parent's, and a shared base's constructor runs once for
-each way up, so every diamond doubles the constructors that run. Past 500,000 the program is refused (`E-INHERIT-SIZE`).
+each way up, so every diamond doubles the constructors that run. What they add up to, bodies and parameters included, is
+bounded: past it the program is refused (`E-INHERIT-SIZE`) before any of it is written out.
 Constructors that each call `parent.constructor(…)` double the same way, at run time.
 
 ## FIXED — VM-WITH-STATIC-CLASS — on the VM, `with` and property-hook reads are decided at COMPILE time from the receiver's compiler type (found 2026-10-08, fixed 2026-10-26)
@@ -707,20 +708,6 @@ completion after `K::` (the server's trigger characters are `.` and `[`, and `.`
 a class declared in ANOTHER file (the lookup reads the current document's program), and user enum
 variants, which are written bare (`Defend()`) and so have no `Enum.Variant` form to resolve.
 `src/lsp/tests_class_members.rs` pins it — six tests, six sabotages.
-
-## FIXED — LIFT-TERNARY-IN-CONCAT — a PHP ternary inside a `.` concatenation lifted to a draft that does not lex (found 2026-09-24, fixed 2026-12-24)
-
-Fixed with LIFT-ECHO-TERNARY, same test. What it was:
-
-```php
-function f(bool $b): string { return "a:" . ($b ? "yes" : "no"); }
-```
-
-lifts to `return "a:{if (b) { "yes" } else { "no" }}";` — the `if` expression lands inside a string
-interpolation, whose `}` then closes the hole early: `lex error … unexpected '}' in string`. Three scout
-drafts hit it (`Car/VehicleFormatter`, `Core/Notify/NtfyChannel`, `Adapters/Http/RobotsResolver`). It predates
-DEC-531 (same result with no reserved word involved). Workaround: assign the ternary to a local first. Not yet
-ruled or queued.
 
 ## PERF-COALESCE-OPTIONAL-JIT — any `??` on an optional keeps its function off the JIT (found 2026-09-24 by scout row 5l)
 
@@ -1230,41 +1217,6 @@ mismatch at the first arithmetic use rather than the lifter guessing a lenient p
 not mistaken for a lifter bug. `(bool)` on a string follows PHP's truthiness through
 `Conversion.asBool` and is exact.
 
-## FIXED — LIFT-ECHO-TERNARY — a ternary in an `echo` argument lifted to a draft that does not lex (found 2026-09-07, fixed 2026-12-24)
-
-The printer escapes what a hole holds, so an `if` or a string in it lexes. Test
-`a_choice_inside_a_text_lifts` in `tests/lift_samples.rs`. What it was:
-
-```php
-echo $l->isBlocked() ? "blocked\n" : "allowed\n";
-```
-lifts to
-```phorj
-Output.print("{if (l.isBlocked()) { "blocked\n" } else { "allowed\n" }}");
-```
-which fails at the LEXER: `unexpected '}' in string (no matching '{')`. The draft does not merely
-mis-say something — it does not tokenise.
-
-**Cause**: Lane L's echo rule wraps a non-string, non-bare-variable argument in ONE interpolation so
-it stringifies. A PHP ternary lifts to a phorj `if`-expression, and an `if`-expression is not a valid
-interpolation body — the inner `"` and `}` close the string early. The rule is right for the
-arguments it was written for (`echo $n;`, `echo $o->count();`) and wrong for any argument whose
-lifted form contains a brace or a quote.
-
-**Found by RUNNING an example, not by reading one** — `examples/lift/enums.php` used the ternary and
-its lifted pair was accepted by the lift, by `phg check`'s file read and by the formatter's pair
-test, because none of those three runs the program. `tests/differential.rs` is what caught it, and
-only because the example carries an `#[Entry]`. That is the general lesson and it is the second time
-this week: a lift example without an entry is a lift example that is never executed.
-
-**Scope**: any `echo <expr>` whose lifted form is not a plain value. A ternary is the common case;
-a `match` expression would be the same shape.
-
-**The fix worth building** (Lane L, not taken here to keep the enum change reviewable): decide the
-wrapping on the lifted expression's SHAPE, not on the PHP argument's — an expression that already
-yields a string, or one containing a brace, is emitted as a bare argument rather than interpolated.
-Until then a ternary inside `echo` needs a hand edit in the draft.
-
 ## LIFT-ARRAY-CALLBACKS — edges of the `usort` / `array_map` lift (noted 2026-09-13, scout row 5f)
 
 `usort($xs, $cmp);` lifts to `xs = xs.sortWith(cmp);` and `array_map($f, $xs)` to `xs.map(f)`
@@ -1288,7 +1240,8 @@ Until then a ternary inside `echo` needs a hand edit in the draft.
 
 For a function or method of the project whose declared return is not `void`, and for `new`, the lift writes
 `discard` (tests `a_dropped_result_is_dropped_by_name`, `a_file_is_lifted_knowing_its_siblings`). A mapped PHP
-built-in whose result is dropped still fails `phg check` with `E-UNUSED-VALUE`. The note as written:
+built-in whose result is dropped still fails `phg check` with `E-UNUSED-VALUE`, and so does a call that is the step of
+a `for`, where Phorj has no `discard`: move it to the end of the body. The note as written:
 
 PHP discards a statement's value silently, so `$logger->info('x');` and `$t->add(3);` are ordinary
 statements. phorj requires the result of a non-`void` call to be used: the lifted `t.add(3);` is
@@ -1576,14 +1529,7 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
 2. ~~**`ServeConfig.maxBodySize` is INERT under serve**~~ — **FIXED 2026-12-10**: the configured cap
    reaches the framing (413 above it) and the body stash, both ways (lowered and raised). A raised
    cap costs what it allows: the framing holds a body up to the cap in memory per worker.
-   The entry as it stood (SERVE-MAX-BODY-SIZE-INERT,
-   queue § C, P1 proposed; re-read 2026-12-09): the setting is range-checked (`src/serve/settings.rs`
-   `validate`) and then never passed on: the framing (`src/serve/framing.rs`) caps a request at its
-   own hard-coded `MAX_REQUEST` (8 MiB, head+body) and answers **413** above it (the truncation
-   described here before was fixed: a declared body over the cap is no longer served). So a program
-   that LOWERS the cap, e.g. to 64 KiB, still accepts bodies up to 8 MiB. The eager
-   oversize→null→400 branch of `Request.parse` is still reachable only via `Request.fake`/direct
-   `Request.parse`. The fix passes the configured cap to the framing, so the 413 fires at it.
+   A file under `public/` is read whole too, one copy for each request being answered.
 3. **Superglobal lift mappings deferred** — the lifter recognizes no `$_GET`/`$_POST`/`$_FILES`/
    `getallheaders()` today (verified), so spec §4's "where already recognized" is vacuously
    satisfied. A faithful mapping needs an ambient→parameter transform (the enclosing function must
@@ -2637,8 +2583,8 @@ not a panic:
 
 - **Declaration visibility** (`public`/`internal`/`private`) ships for top-level declarations, but a
   few related cases are deliberately deferred: a visibility keyword **on a `type` alias**
-  (`private type X = …` is a parse error — aliases are file-local and erased, so they cannot re-export
-  a type across files anyway); and a visibility keyword on an `import` re-export. **Member-level**
+  (`private type X = …` is a parse error — an alias is public: another package names it with
+  `import Pkg.Alias;`, DEC-899); and a visibility keyword on an `import` re-export. **Member-level**
   `Modifier` visibility (`private`/`protected` on instance fields, promoted ctor params, and methods)
   is now **checker-enforced** (Wave 1.1, `E-FIELD-VISIBILITY`/`E-METHOD-VISIBILITY`): an out-of-scope
   read/write/call is rejected up front so `interp ≡ VM ≡ transpiled PHP` all agree. Remaining

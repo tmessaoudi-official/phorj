@@ -1,126 +1,6 @@
-//! `Core.HttpClientModule` wire protocol: absolute-URL parsing and HTTP/1.1 response reading.
+//! `Core.HttpClientModule` wire protocol: HTTP/1.1 response reading.
 
 use std::io::Read;
-
-// ── URL parsing (std-only, the subset a client needs) ────────────────────────────────────────────────
-
-/// A parsed absolute http(s) URL: scheme, host, port, path+query (the request target).
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Url {
-    pub https: bool,
-    pub host: String,
-    pub port: u16,
-    pub target: String,
-}
-
-/// Parse an absolute `http://`/`https://` URL. Rejects other schemes, userinfo (credential
-/// smuggling — pass credentials via headers, never the URL), and empty hosts — each a clean
-/// `<<InvalidUrlError>>`. IPv6 literals in brackets are supported.
-pub(crate) fn parse_url(url: &str) -> Result<Url, String> {
-    // `escape_debug`: a refused URL may hold the very control characters it was refused for.
-    let bad = |m: &str| {
-        format!(
-            "<<InvalidUrlError>>Core.HttpClientModule: {m}: `{}`",
-            url.escape_debug()
-        )
-    };
-    if splits_a_line(url) {
-        return Err(bad(
-            "a URL may not contain a control character, a space or DEL",
-        ));
-    }
-    let (https, rest) = if let Some(r) = url.strip_prefix("https://") {
-        (true, r)
-    } else if let Some(r) = url.strip_prefix("http://") {
-        (false, r)
-    } else {
-        return Err(bad("only http:// and https:// URLs are supported"));
-    };
-    let (authority, target) = match rest.find(['/', '?']) {
-        Some(i) if rest.as_bytes()[i] == b'?' => (&rest[..i], format!("/{}", &rest[i..])),
-        Some(i) => (&rest[..i], rest[i..].to_string()),
-        None => (rest, "/".to_string()),
-    };
-    if authority.contains('@') {
-        return Err(bad(
-            "URL userinfo (user:pass@) is not accepted — send credentials in a header",
-        ));
-    }
-    let (host, port) = if let Some(h) = authority.strip_prefix('[') {
-        // IPv6 literal: [::1]:8080
-        let end = h.find(']').ok_or_else(|| bad("unclosed IPv6 literal"))?;
-        let host = &h[..end];
-        let port = match h[end + 1..].strip_prefix(':') {
-            Some(p) => p.parse::<u16>().map_err(|_| bad("invalid port"))?,
-            None if h[end + 1..].is_empty() => default_port(https),
-            _ => return Err(bad("junk after IPv6 literal")),
-        };
-        (host.to_string(), port)
-    } else {
-        match authority.rsplit_once(':') {
-            Some((h, p)) => (
-                h.to_string(),
-                p.parse::<u16>().map_err(|_| bad("invalid port"))?,
-            ),
-            None => (authority.to_string(), default_port(https)),
-        }
-    };
-    if host.is_empty() {
-        return Err(bad("empty host"));
-    }
-    Ok(Url {
-        https,
-        host,
-        port,
-        target,
-    })
-}
-
-/// Whether `s` holds a byte that would end or split a request line or header written from it: an
-/// ASCII control character, a space or DEL. A URL carries none of these unencoded (RFC 3986).
-fn splits_a_line(s: &str) -> bool {
-    s.bytes().any(|b| b <= b' ' || b == 0x7f)
-}
-
-pub(super) fn default_port(https: bool) -> u16 {
-    if https {
-        443
-    } else {
-        80
-    }
-}
-
-/// Resolve a redirect `Location` against the current URL: absolute stands alone; `//host/path`
-/// keeps the scheme, `/path` the origin; a relative path resolves against the current target's directory.
-pub(crate) fn resolve_location(cur: &Url, location: &str) -> Result<Url, String> {
-    if location.starts_with("http://") || location.starts_with("https://") {
-        return parse_url(location);
-    }
-    if splits_a_line(location) {
-        return Err(format!(
-            "<<InvalidUrlError>>Core.HttpClientModule: a redirect location may not contain a control \
-             character, a space or DEL: `{}`",
-            location.escape_debug()
-        ));
-    }
-    if location.starts_with("//") {
-        let scheme = if cur.https { "https" } else { "http" };
-        return parse_url(&format!("{scheme}:{location}"));
-    }
-    let mut next = cur.clone();
-    if let Some(abs) = location.strip_prefix('/') {
-        next.target = format!("/{abs}");
-    } else {
-        let base = match cur.target.rfind('/') {
-            Some(i) => &cur.target[..=i],
-            None => "/",
-        };
-        next.target = format!("{base}{location}");
-    }
-    Ok(next)
-}
-
-// ── Response reading (Content-Length + chunked) ──────────────────────────────────────────────────────
 
 /// Response size cap: 64 MB — a DoS bound (PHP's curl has none by default; ours is explicit).
 pub(super) const MAX_RESPONSE: usize = 64 * 1024 * 1024;
@@ -162,24 +42,104 @@ fn read_head(r: &mut impl Read, buf: &mut Vec<u8>, room: &mut usize) -> Result<H
         buf.extend_from_slice(&chunk[..n]);
     };
     *room = room.checked_sub(head_end + 4).ok_or_else(headers_err)?;
-    let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+    let head = parse_head(&String::from_utf8_lossy(&buf[..head_end]))?;
+    buf.drain(..head_end + 4);
+    Ok(head)
+}
+
+/// The status and headers a head states. What is read here decides where the body ends and what the
+/// program is told, so a head another reader could take differently is refused: a line break or a NUL
+/// inside a line, a line that is no header, a name with a blank in it.
+fn parse_head(head: &str) -> Result<Head, String> {
+    let bad = |what: &str, line: &str| {
+        Err(format!(
+            "<<ProtocolError>>Core.HttpClientModule: malformed {what} `{}`",
+            line.escape_debug()
+        ))
+    };
     let mut lines = head.split("\r\n");
     let status_line = lines.next().unwrap_or_default();
-    let status: u16 = status_line
-        .split_whitespace()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| {
-            format!("<<ProtocolError>>Core.HttpClientModule: malformed status line `{status_line}`")
-        })?;
-    let mut headers = Vec::new();
+    let Some(status) = status_of(status_line) else {
+        return bad("status line", status_line);
+    };
+    let mut headers: Vec<(String, String)> = Vec::new();
     for line in lines {
-        if let Some((n, v)) = line.split_once(':') {
-            headers.push((n.trim().to_ascii_lowercase(), v.trim().to_string()));
+        if line.contains(['\r', '\n', '\0']) {
+            return bad("header line", line);
+        }
+        if line.starts_with([' ', '\t']) {
+            // A line that starts with a blank goes on with the value before it (RFC 9112, 5.2).
+            let Some((_, value)) = headers.last_mut() else {
+                return bad("header line", line);
+            };
+            value.push(' ');
+            value.push_str(line.trim());
+            continue;
+        }
+        match line.split_once(':') {
+            Some((name, value)) if crate::native::http::is_token(name) => {
+                headers.push((name.to_ascii_lowercase(), value.trim().to_string()));
+            }
+            _ => return bad("header line", line),
         }
     }
-    buf.drain(..head_end + 4);
     Ok((status, headers))
+}
+
+/// The status a `HTTP/1.x 200 reason` line states, three digits.
+fn status_of(line: &str) -> Option<u16> {
+    let mut words = line.strip_prefix("HTTP/1.")?.splitn(3, ' ');
+    let minor = words.next()?;
+    let status = words.next()?;
+    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(minor, 1) || !digits(status, 3) || line.contains(['\r', '\n', '\0']) {
+        return None;
+    }
+    status.parse().ok().filter(|s| *s >= 100)
+}
+
+/// How the end of a body is known.
+#[derive(Debug, PartialEq)]
+enum Framing {
+    Length(usize),
+    Chunked,
+    /// By the close of the connection.
+    Close,
+}
+
+/// How `headers` frame the body (RFC 9112, 6.3). A coding the client did not ask for cannot be undone,
+/// and lengths that disagree leave no end to trust.
+fn framing(headers: &[(String, String)]) -> Result<Framing, String> {
+    let bad = |m: &str| Err(format!("<<ProtocolError>>Core.HttpClientModule: {m}"));
+    let words = |name: &'static str| {
+        headers
+            .iter()
+            .filter(move |(n, _)| n == name)
+            .flat_map(|(_, v)| v.split(','))
+            .map(str::trim)
+    };
+    let codings: Vec<&str> = words("transfer-encoding")
+        .filter(|c| !c.is_empty() && !c.eq_ignore_ascii_case("identity"))
+        .collect();
+    match codings[..] {
+        [] => {}
+        [one] if one.eq_ignore_ascii_case("chunked") => return Ok(Framing::Chunked),
+        _ => return bad("unsupported Transfer-Encoding"),
+    }
+    let mut lengths = words("content-length");
+    let Some(first) = lengths.next() else {
+        return Ok(Framing::Close);
+    };
+    if lengths.any(|l| l != first) {
+        return bad("the Content-Length headers disagree");
+    }
+    if first.is_empty() || !first.bytes().all(|b| b.is_ascii_digit()) {
+        return bad("malformed Content-Length");
+    }
+    match first.parse() {
+        Ok(len) if len <= MAX_RESPONSE => Ok(Framing::Length(len)),
+        _ => Err(size_err()),
+    }
 }
 
 /// Read the response to a `method` request from `r`: the interim answers (100, 103) are passed over,
@@ -204,56 +164,43 @@ pub(crate) fn read_response(r: &mut impl Read, method: &str) -> Result<RawRespon
             body: Vec::new(),
         });
     }
-    let header = |name: &str| {
-        headers
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v.as_str())
-    };
-    let chunked = header("transfer-encoding")
-        .map(|v| v.to_ascii_lowercase().contains("chunked"))
-        .unwrap_or(false);
-    if chunked {
-        body = super::chunked::read_chunked(r, body)?;
-    } else if let Some(len) = header("content-length") {
-        let len: usize = len.parse().map_err(|_| {
-            "<<ProtocolError>>Core.HttpClientModule: malformed Content-Length".to_string()
-        })?;
-        if len > MAX_RESPONSE {
-            return Err(size_err());
-        }
-        while body.len() < len {
-            let n = r.read(&mut chunk).map_err(io)?;
-            if n == 0 {
-                return Err(
-                    "<<ProtocolError>>Core.HttpClientModule: connection closed mid-body".into(),
-                );
+    match framing(&headers)? {
+        Framing::Chunked => body = super::chunked::read_chunked(r, body)?,
+        Framing::Length(len) => {
+            while body.len() < len {
+                let n = r.read(&mut chunk).map_err(io)?;
+                if n == 0 {
+                    return Err(cut_short());
+                }
+                body.extend_from_slice(&chunk[..n]);
             }
-            body.extend_from_slice(&chunk[..n]);
+            body.truncate(len);
         }
-        body.truncate(len);
-    } else {
-        // No length, not chunked: read to close (HTTP/1.0-style).
-        loop {
+        Framing::Close => loop {
             if body.len() > MAX_RESPONSE {
                 return Err(size_err());
             }
             let n = match r.read(&mut chunk) {
-                Ok(n) => n,
-                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => 0,
-                Err(e) => return Err(io(e)),
+                // TLS says when the server closed the connection itself; without that word, someone
+                // else may have cut it, and the body with it.
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Err(cut_short()),
+                n => n.map_err(io)?,
             };
             if n == 0 {
                 break;
             }
             body.extend_from_slice(&chunk[..n]);
-        }
+        },
     }
     Ok(RawResponse {
         status,
         headers,
         body,
     })
+}
+
+fn cut_short() -> String {
+    "<<ProtocolError>>Core.HttpClientModule: connection closed mid-body".into()
 }
 
 fn headers_err() -> String {
@@ -271,4 +218,90 @@ pub(super) fn classify_io(e: &std::io::Error) -> String {
         _ => "ConnectionFailedError",
     };
     format!("<<{kind}>>Core.HttpClientModule: {e}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> Result<RawResponse, String> {
+        read_response(&mut std::io::Cursor::new(text.as_bytes().to_vec()), "GET")
+    }
+
+    /// Each head leaves two readers free to disagree on where the answer ends or what it says.
+    #[test]
+    fn a_reply_that_can_be_read_two_ways_is_refused() {
+        for head in [
+            "Content-Length: 2\r\nContent-Length: 5",
+            "Content-Length: 2, 5",
+            "Content-Length: +2",
+            "Content-Length: ",
+            "Content-Length : 2",
+            "Transfer-Encoding: xchunked",
+            "Transfer-Encoding: gzip, chunked",
+            "Transfer-Encoding: chunked, chunked",
+            "X: a\nSet-Cookie: b",
+            "X: a\rSet-Cookie: b",
+            "X: a\0b",
+            "no colon here",
+            " starts with a blank",
+            ": no name",
+        ] {
+            let got = read(&format!("HTTP/1.1 200 OK\r\n{head}\r\n\r\nabcde"));
+            let err = got.expect_err(head);
+            assert!(err.contains("<<ProtocolError>>"), "{head:?}: {err}");
+            assert!(!err.contains(['\r', '\n', '\0']), "{head:?}: {err:?}");
+        }
+        for line in [
+            "HTTP/2 200 OK",
+            "HTTP/1.1 +20 OK",
+            "HTTP/1.1 20 OK",
+            "HTTP/1.1 2000 OK",
+            "HTTP/1.1  200 OK",
+            "HTTP/1.1 099 OK",
+            "HTTP/1.10 200 OK",
+            "FTP/1.1 200 OK",
+            "HTTP/1.1 200 a\nX: b",
+            "",
+        ] {
+            let got = read(&format!("{line}\r\nContent-Length: 0\r\n\r\n"));
+            assert!(got.is_err(), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn what_servers_do_write_is_read() {
+        for (head, body) in [
+            ("Content-Length: 2\r\nContent-Length: 2", "ab"),
+            ("Content-Length: 2, 2", "ab"),
+            ("Transfer-Encoding: identity\r\nContent-Length: 2", "ab"),
+            ("X: 1", "abcde"),
+        ] {
+            let r = read(&format!("HTTP/1.1 200 OK\r\n{head}\r\n\r\nabcde")).unwrap();
+            assert_eq!(r.body, body.as_bytes(), "{head:?}");
+        }
+        let r = read(
+            "HTTP/1.0 404\r\nX: a\r\n  b\r\nTransfer-Encoding: Chunked\r\n\r\n1\r\nz\r\n0\r\n\r\n",
+        );
+        let r = r.unwrap();
+        assert_eq!((r.status, r.body), (404, b"z".to_vec()));
+        assert_eq!(r.headers[0], ("x".to_string(), "a b".to_string()));
+    }
+
+    /// The end of a body without a length is the server's own close, which TLS vouches for.
+    #[test]
+    fn a_body_cut_without_a_close_is_an_error() {
+        struct Cut(std::io::Cursor<Vec<u8>>);
+        impl Read for Cut {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                match self.0.read(buf)? {
+                    0 => Err(std::io::ErrorKind::UnexpectedEof.into()),
+                    n => Ok(n),
+                }
+            }
+        }
+        let text = b"HTTP/1.1 200 OK\r\n\r\npart".to_vec();
+        let got = read_response(&mut Cut(std::io::Cursor::new(text)), "GET");
+        assert!(got.unwrap_err().contains("closed mid-body"));
+    }
 }

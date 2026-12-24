@@ -11,7 +11,7 @@ mod const_rules;
 mod consts;
 mod dup_ctor;
 mod dup_supertype;
-mod entry;
+pub(in crate::checker) mod entry;
 mod enums;
 mod erase;
 mod error_message;

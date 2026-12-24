@@ -62,3 +62,18 @@ pub(super) fn random() -> Option<u64> {
 pub(super) fn set_random(state: u64) {
     PINS.with_borrow_mut(|p| p.random = Some(state));
 }
+
+#[cfg(test)]
+impl Pins {
+    pub fn is_set(&self) -> bool {
+        self.clock.is_some()
+    }
+}
+
+#[cfg(test)]
+pub fn fixed_clock(ms: i64) -> Pins {
+    Pins {
+        clock: Some(ms),
+        ..Pins::default()
+    }
+}

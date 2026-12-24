@@ -21,6 +21,7 @@
 | PHP 8.6 features not in the gap matrix | partial application, readonly defaults, `#[\Override]` on constants, URI builders, the stream-error and polling APIs | docs | `docs/archive/plans/2026-11-23-php86-floor-and-bridge.plan.md` |
 | Forward probe | run the suite on PHP 8.7 once an official image exists | external | same file |
 | DEC-517 fixtures | conformance fixtures for the ordering refusals (decimal, operands, tuple shape, spaceship operands): no test under `tests/` names them | build (tests only) | `docs/archive/plans/2026-09-07-scout-forcing-function.plan.md` row 11 |
+| Lists of members | `const A = 1, B = 2;` and `public int $a = 1, $b = 2;` in a class are refused by `phg lift` (found 2026-12-24) | build | `src/lift/parser/` |
 
 ## 2. Owed measurements (need the PC on a quiet box)
 
@@ -60,7 +61,7 @@
 | Edition 2024 | ruled as its own slice; measured cost 199 files reformatted, 7 file splits, 55 sites | build, after the port | `docs/archive/plans/2026-09-13-dependency-upgrade.plan.md` row 11 |
 | Deep-review synthesis | the scorecard and a public summary of the 2026-12-09 review | docs | `docs/archive/plans/2026-12-09-deep-review.plan.md` |
 | KNOWN_ISSUES and CHANGELOG | split history out of both files; bring `docs/ARCHITECTURE.md` up to the code | docs; needs a ruling on the split | `docs/archive/plans/2026-12-08-known-issues-shrink.plan.md` steps 4 to 7; `docs/archive/plans/2026-12-08-launch-review.plan.md` T4 |
-| Stale-entry re-probes | NARROWED-REASSIGN, LIFT-TERNARY-IN-CONCAT, R9-H-5 and the P3 tail of ground-prep row 9 were never re-read against the grading rubric | probes | `docs/archive/plans/2026-11-17-defect-grading.plan.md` (Needs research) |
+| Stale-entry re-probes | NARROWED-REASSIGN, R9-H-5 and the P3 tail of ground-prep row 9 were never re-read against the grading rubric | probes | `docs/archive/plans/2026-11-17-defect-grading.plan.md` (Needs research) |
 | The 84 spec cross-check findings | found by ground-prep and kept only in a git-ignored folder: triage before they are lost | triage | `docs/archive/plans/2026-11-14-ground-prep.plan.md` |
 | Stdlib steps from the parity plan | HTTP client cookies and redirects, the crypto step (JWT, wanted by M3), money, Intl; `Core.Xml` and Net/Mime/Imap are parked | build; several need rulings | `docs/archive/plans/2026-09-02-php-parity-readiness.plan.md` steps 13 to 18 |
 | First stable pre-release | needs no open P0 or P1; the tag is the developer's instruction | ruling | `docs/archive/plans/2026-11-23-php86-floor-and-bridge.plan.md` step 4 |

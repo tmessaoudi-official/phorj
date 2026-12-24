@@ -53,7 +53,7 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
             // by-value `use (…)` list asks for — so the list is dropped at the parser and the
             // captured names simply stay in scope here. A by-REFERENCE capture never reaches this
             // point: it is refused by name (DEC-506).
-            let mut declared: HashSet<String> = HashSet::new();
+            let mut declared = Locals::default();
             let lifted_params = lift_params(params)?;
             for p in &lifted_params {
                 declared.insert(p.name.clone());
@@ -334,28 +334,26 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
         {
             lift_expr(super::callables::from_callable_arg(class, name, args).expect("guarded"))?
         }
-        php::PhpExpr::StaticCall { class, name, args } => Expr::Call {
-            // DEC-509: a STATIC method the enum declares was lowered to a free function, so the call
-            // site is a plain call. `Tenure::from(…)`/`cases()`/`tryFrom(…)` are the backed-enum
-            // BUILTINS — not declared by the enum, so they keep naming it. Found by RUNNING the
-            // example: the draft lifted, checked, then died on a name that did not exist.
-            callee: if super::enums::is_lowered_method(class, name) {
-                Box::new(Expr::Ident(name.clone(), SP))
-            } else {
-                Box::new(static_member(class, name))
-            },
-            args: lift_exprs(args)?,
-            type_args: Vec::new(),
-            span: SP,
-        },
+        php::PhpExpr::StaticCall { class, name, args } => {
+            if let Some(call) = super::class_calls::on_this_object(class, name, args)? {
+                return Ok(call);
+            }
+            Expr::Call {
+                // DEC-509: a method the enum declares was lowered to a free function; the builtins
+                // (`from`, `cases`, `tryFrom`) keep naming the enum.
+                callee: Box::new(if super::enums::is_lowered_method(class, name) {
+                    Expr::Ident(name.clone(), SP)
+                } else {
+                    static_member(&super::class_calls::holder(class), name)
+                }),
+                args: lift_exprs(args)?,
+                type_args: Vec::new(),
+                span: SP,
+            }
+        }
         php::PhpExpr::ClassConst { class, name } | php::PhpExpr::StaticProp { class, name } => {
-            // `Tenure::PLAI` is an enum CASE; `Limits::MAX` is a class constant. PHP spells them
-            // identically, so the enum registry is what tells them apart (lane L1). A payload-less
-            // variant is CONSTRUCTED — `new Tenure.PLAI()` — because construction is mandatory in
-            // phorj (Invariant 12); emitting `Tenure::PLAI` produced a draft that lifted and then
-            // failed `phg check` with `E-UNKNOWN-IDENT`. It is QUALIFIED by its enum, as a pattern
-            // is: a bare `new X()` is `E-VARIANT-AMBIGUOUS` when two enums declare `X`, and the
-            // qualified form is valid either way.
+            // PHP writes an enum's case and a class's constant alike. A case is made with `new`, and named
+            // with its enum: two enums may each have an `X`.
             if super::enums::is_enum(class) {
                 Expr::New(
                     Box::new(Expr::Call {
@@ -376,7 +374,7 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
                     SP,
                 )
             } else {
-                static_member(class, name)
+                static_member(&super::class_calls::holder(class), name)
             }
         }
         php::PhpExpr::Index { base, index } => {

@@ -1,6 +1,9 @@
 //! Unit tests for the `Core.Native.Http` wire natives (DEC-331 slice 2) — decode edge cases,
 //! multipart acceptance (small / spill / over-cap / malformed), and the spill store.
-use super::{parse_multipart, parse_query_pairs, MULTIPART_MAX_PARTS, SPILL_THRESHOLD};
+use super::{
+    parse_multipart, parse_query_pairs, part_value, MAX_FIELDS, MULTIPART_MAX_PARTS,
+    SPILL_THRESHOLD,
+};
 use crate::value::Value;
 use std::time::{Duration, Instant};
 
@@ -66,6 +69,7 @@ const SMALL: &[u8] = b"--B\r\ncontent-disposition: form-data; name=\"note\"\r\n\
 #[test]
 fn multipart_small_inline_parts() {
     let parts = parse_multipart(SMALL, "B").expect("well-formed");
+    let parts: Vec<Value> = parts.into_iter().map(part_value).collect();
     assert_eq!(parts.len(), 2);
     assert_eq!(text(&field(&parts[0], "name")), "note");
     assert_eq!(text(&field(&parts[0], "fileName")), "");
@@ -271,4 +275,30 @@ fn a_query_of_many_keys_is_read_in_linear_time() {
     );
     assert_eq!(pairs.len(), 200_000);
     assert_eq!(pairs[7], ("key7".into(), vec!["v".into(), "w".into()]));
+}
+
+/// Whether `Request.parse` takes `head` and `body`.
+fn parses(head: &str, body: &str) -> bool {
+    let raw = format!("{head}\r\n\r\n{body}").into_bytes();
+    let got = super::native_parse_request(&[Value::Bytes(raw.into())], &mut String::new());
+    !matches!(got.unwrap(), Value::Null)
+}
+
+/// The number of pairs a request brings is bounded, wherever it brings them.
+#[test]
+fn a_request_of_too_many_pairs_is_malformed() {
+    const FORM: &str = "Content-Type: application/x-www-form-urlencoded";
+    for (n, want) in [(MAX_FIELDS, true), (MAX_FIELDS + 1, false)] {
+        let (query, cookies) = ("&a".repeat(n), ";a".repeat(n));
+        let get = |more: &str| format!("GET / HTTP/1.1\r\nHost: x{more}");
+        assert_eq!(parses(&format!("GET /?{query} HTTP/1.1"), ""), want);
+        assert_eq!(parses(&get(&format!("\r\nCookie: {cookies}")), ""), want);
+        assert_eq!(parses(&get(&"\r\nA: b".repeat(n - 1)), ""), want);
+        assert_eq!(parses(&format!("POST / HTTP/1.1\r\n{FORM}"), &query), want);
+        // Text that is not a form is no list of pairs.
+        assert!(parses(
+            "POST / HTTP/1.1\r\nContent-Type: text/plain",
+            &query
+        ));
+    }
 }

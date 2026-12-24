@@ -10,7 +10,7 @@ impl Lifter {
         f: &php::PhpFunction,
     ) -> Result<FunctionDecl, String> {
         let _decl = super::super::throws::enter_decl(Some(&f.name)); // row 4j2(b)
-        let mut declared = HashSet::new();
+        let mut declared = Locals::default();
         let params = lift_params(&f.params)?;
         // DEC-504: the signature is what tells the BODY that `$row['bp']` is a field read. Set
         // before the body is lifted, and function-scoped — `$row` here is not `$row` next door.
@@ -184,7 +184,7 @@ impl Lifter {
         // Row 4j2(b): a constructor or magic method cannot declare `throws`; an ordinary method opens
         // its own declaration below.
         let _no_decl = super::super::throws::enter_decl(None);
-        let mut declared = HashSet::new();
+        let mut declared = Locals::default();
         // `__construct` → a Phorj `constructor` (with promotion), not an ordinary method.
         if m.name == "__construct" {
             let params = lift_ctor_params(&m.params, readonly_class)?;

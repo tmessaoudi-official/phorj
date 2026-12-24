@@ -64,6 +64,7 @@ const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 mod deadline;
 mod framing;
 mod handlers;
+mod head;
 mod idle;
 #[cfg(feature = "http-server-tls")]
 mod pem;

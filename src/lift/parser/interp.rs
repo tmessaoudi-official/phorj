@@ -5,10 +5,11 @@
 use super::*;
 use crate::lift::escapes::{decode_escape, finish, push_char};
 use crate::lift::words::{name_part, name_start, variable};
+use crate::limits::MAX_NESTED_STRINGS;
 
 /// Parse the raw (undecoded) body of an interpolating double-quoted string into literal runs and
-/// embedded access-chain expressions.
-pub(super) fn parse_interp(raw: &str) -> Result<Vec<PhpStrPart>, String> {
+/// embedded access-chain expressions. `outer` strings stand around it.
+pub(super) fn parse_interp(raw: &str, outer: usize) -> Result<Vec<PhpStrPart>, String> {
     let chars: Vec<char> = raw.chars().collect();
     let mut parts: Vec<PhpStrPart> = Vec::new();
     let mut lit: Vec<u8> = Vec::new();
@@ -32,7 +33,10 @@ pub(super) fn parse_interp(raw: &str) -> Result<Vec<PhpStrPart>, String> {
         if c == '{' && chars.get(i + 1) == Some(&'$') {
             flush_lit(&mut lit, &mut parts)?;
             let (inner, consumed) = scan_braced(&chars[i..])?;
-            parts.push(PhpStrPart::Expr(Box::new(parse_interp_chain(&inner)?)));
+            parts.push(PhpStrPart::Expr(Box::new(parse_interp_chain(
+                &inner,
+                outer + 1,
+            )?)));
             i += consumed;
             continue;
         }
@@ -100,11 +104,16 @@ pub(in crate::lift) fn scan_braced(chars: &[char]) -> Result<(String, usize), St
 
 /// Parse a complex-form inner (`$o->total`, `$a[$k]`, `$o->label()`) as a `$`-rooted access chain.
 /// Reuses the real PHP postfix parser, then rejects anything that isn't a pure chain (a leftover
-/// operator token means a top-level operator was present).
-pub(super) fn parse_interp_chain(inner: &str) -> Result<PhpExpr, String> {
+/// operator token means a top-level operator was present). `strings` is how many strings it stands in: each
+/// one reads all the text inside it again, and the printer refuses the same depth.
+fn parse_interp_chain(inner: &str, strings: usize) -> Result<PhpExpr, String> {
+    if strings > MAX_NESTED_STRINGS {
+        return Err(too_many_strings());
+    }
     let toks = lex_php(&format!("<?php {inner}"))?;
     // An expression fragment declares nothing, so it carries no PHPDoc.
     let mut p = PParser::new(toks, std::collections::HashMap::new());
+    p.strings = strings;
     p.eat(&PTok::OpenTag);
     let e = p.parse_postfix()?;
     if !matches!(p.peek(), PTok::Eof) {
@@ -120,6 +129,14 @@ pub(super) fn parse_interp_chain(inner: &str) -> Result<PhpExpr, String> {
         ));
     }
     Ok(e)
+}
+
+/// What the importer says of strings nested past [`MAX_NESTED_STRINGS`].
+pub(in crate::lift) fn too_many_strings() -> String {
+    format!(
+        "lift: strings nested more than {MAX_NESTED_STRINGS} deep inside one another cannot be \
+         written as a draft; assign the inner ones to variables first"
+    )
 }
 
 /// Parse a simple-form interpolation starting at `chars[0] == '$'`: a variable, then at most ONE

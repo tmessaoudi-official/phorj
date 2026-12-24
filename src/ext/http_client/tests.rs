@@ -6,7 +6,7 @@
 use super::engine::{headers_for_hop, run_request, same_origin};
 use super::guard::Policy;
 use super::natives::*;
-use super::protocol::{parse_url, resolve_location};
+use super::url::{parse_url, resolve_location};
 use crate::value::Value;
 use std::io::{Read as _, Write as _};
 use std::rc::Rc;

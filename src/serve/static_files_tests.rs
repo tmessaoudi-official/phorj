@@ -118,3 +118,46 @@ fn a_directory_leaves_its_own_path_to_the_program() {
     assert_eq!(get(&root, "/shop/none.txt"), None);
     let _ = std::fs::remove_dir_all(base.parent().unwrap());
 }
+
+/// The status of `GET /a.txt` with the headers `more`.
+fn asked_again(root: &Path, more: &str) -> u16 {
+    let raw = format!("GET /a.txt HTTP/1.1\r\nHost: x\r\n{more}\r\n");
+    let resp = try_static(root, raw.as_bytes()).unwrap();
+    String::from_utf8_lossy(&resp[9..12]).parse().unwrap()
+}
+
+#[test]
+fn a_held_copy_is_judged_by_its_tag_and_only_then_by_its_date() {
+    let (base, public) = site();
+    let (root, _entry) = resolve_site_dir(&base).unwrap();
+    let text = get(&root, "/a.txt").unwrap().1;
+    let value = |name: &str| {
+        let line = text.split("\r\n").find_map(|l| l.strip_prefix(name));
+        line.unwrap().to_string()
+    };
+    let (tag, date) = (value("ETag: "), value("Last-Modified: "));
+    let since = format!("If-Modified-Since: {date}\r\n");
+    for (more, want) in [
+        (format!("If-None-Match: {tag}\r\n"), 304),
+        (format!("If-None-Match: \"x\", W/{tag}\r\n"), 304),
+        ("If-None-Match: *\r\n".to_string(), 304),
+        (since.clone(), 304),
+        (format!("If-None-Match: \"x\"\r\n{since}"), 200),
+        (String::new(), 200),
+    ] {
+        assert_eq!(asked_again(&root, &more), want, "{more:?}");
+    }
+    // Written again with as many bytes: the tag of the old copy no longer holds, within a second too.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(public.join("a.txt"), "olleh").unwrap();
+    let held = format!("If-None-Match: {tag}\r\n{since}");
+    assert_eq!(asked_again(&root, &held), 200);
+    // `HEAD` states the length of a body it does not carry.
+    let head = try_static(&root, b"HEAD /a.txt HTTP/1.1\r\n\r\n").unwrap();
+    let head = String::from_utf8(head).unwrap();
+    assert!(
+        head.contains("Content-Length: 5\r\n") && head.ends_with("nosniff\r\n\r\n"),
+        "{head}"
+    );
+    let _ = std::fs::remove_dir_all(base.parent().unwrap());
+}

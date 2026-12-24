@@ -100,7 +100,13 @@ pub fn serve<T: Transport>(
 /// The answer to `HEAD` ends with its headers, whatever wrote it (RFC 9110, 9.3.2): the client reads no
 /// body, so one it was sent would be taken for the next answer on the connection.
 pub(super) fn respond_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<u8> {
-    let mut answer = answer_once(handler, raw, dev);
+    // A panic in the engine is this request's failure, not the server's: the client is told, and the next
+    // request gets a machine of its own.
+    let caught = std::panic::AssertUnwindSafe(|| answer_once(handler, raw, dev));
+    let mut answer = std::panic::catch_unwind(caught).unwrap_or_else(|_| {
+        eprintln!("serve: request failed: an internal error of phg (above)");
+        http_500()
+    });
     if raw.starts_with(b"HEAD ") {
         let end = answer.windows(4).position(|w| w == b"\r\n\r\n");
         answer.truncate(end.map_or(answer.len(), |i| i + 4));
@@ -232,4 +238,26 @@ fn http_500() -> Vec<u8> {
         .into_iter()
         .chain(body.iter().copied())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a panic leaves the client: an answer, and a server that takes the next request.
+    #[test]
+    fn a_panic_is_answered_500_and_the_next_request_is_served() {
+        let mut calls = 0;
+        let mut handler: Handler = Box::new(move |_| {
+            calls += 1;
+            assert!(calls != 1, "a defect of the engine");
+            Ok((
+                Value::Bytes(std::rc::Rc::new(b"fine".to_vec())),
+                String::new(),
+            ))
+        });
+        let first = respond_once(&mut handler, b"GET / HTTP/1.1\r\n\r\n", false);
+        assert!(first.starts_with(b"HTTP/1.1 500 "));
+        assert!(respond_once(&mut handler, b"GET / HTTP/1.1\r\n\r\n", false) == b"fine");
+    }
 }

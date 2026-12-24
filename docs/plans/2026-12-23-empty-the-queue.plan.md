@@ -50,3 +50,24 @@ reviewers on a frozen commit; fixes; push; CI read to the end.
   271b7af9 "chore: memory home-coming, 1 file(s) from a cloud session" in `claude-code-setup`, still answered by its
   id on 2026-12-23.
 ### Known issues
+- The review round of the last group (parent calls and the `throws` analysis of the importer, aliases, the limits, the web
+  server's request head, the HTTP client) was not run: the developer stopped the session.
+
+## Next (written 2026-12-24)
+
+1. The review round above, on the landed commit, with the three reviewers.
+2. The group about imports: ATTRIBUTE-IGNORES-IMPORTS, USER-ATTRIBUTE-NO-IMPORT, IMPORT-SHADOW-CROSSES-PACKAGES,
+   FN-IMPORT-PROGRAM-WIDE, IMPORT-ALIAS-CAPTURES-NAME, INJECTED-IMPORT-PER-FILE, STATIC-RECEIVER-SKIPS-INJECTED-IMPORT,
+   PRELUDE-HELPER-CLASS-REACHABLE, ALIAS-INJECTED-CORE-TYPE, XPKG-STATIC-ORDER-UNREACHABLE (DEC-795),
+   ALIAS-NAME-TARGETS-REFUSED and PARENT-CTOR-DEFAULT-ARGS. S13-N1, LOADER-FIELD-INIT-UNRESOLVED,
+   STATIC-INIT-PACKAGE-SCOPE and XPKG-TYPE-PATTERN ran right when probed on 2026-12-24: close them with a test each.
+   - `src/loader/assemble.rs` already gives each file a window of offsets. Keep the windows in `Program`, so that the
+     offset of a call, and of an import, tells its file; offsets past `INJECTED_SPAN_BASE` are the preludes'.
+   - The checker looks an import up in the file of the call, and is the only one to decide what a name means. It writes
+     the full module path (`Core.List`) into the call, which no alias can take, and `native::index_of_qualified` and the
+     transpiler read that path first. It is recorded by offset and applied in the `rewrite_ufcs` walk.
+   - The passes that read imports for the whole program judge each file: `enforce_injected`, `intrinsic_imports`,
+     `resolve_variant_imports`, `function_imports`, `program/imports.rs`, `plumbing.rs`, the desugarings of DI, the
+     router, the database and JSON, `cli/preludes.rs`, the lints and the LSP. Code a desugaring writes with a user's
+     offset must not depend on what that file imports.
+3. FUNCTION-NAMED-USE-PHP, then the P2 and P3 rows in groups of about ten.

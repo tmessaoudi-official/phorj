@@ -1,4 +1,4 @@
-type error at 3:1: type alias cycle: B → A
+type error at 3:1: type alias cycle: A → B → A
 type A = B;
 ^
   [E-ALIAS-CYCLE]

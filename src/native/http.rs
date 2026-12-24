@@ -18,8 +18,8 @@ mod request;
 pub(crate) mod serve_register;
 pub(crate) mod spill;
 pub use local_port::{local_port, set_local_port};
-pub(crate) use multipart::parse_multipart;
-pub(crate) use query::{decode_path, parse_query_pairs};
+use multipart::{parse_multipart, part_value};
+pub(crate) use query::{decode_path, is_token, parse_query_pairs};
 use request::native_parse_request;
 
 /// The request-body cap when `ServeConfig.maxBodySize` is unset (D4), and outside `phg serve`.
@@ -45,6 +45,10 @@ pub const SPILL_THRESHOLD: usize = 262_144;
 /// Multipart part-count cap (PHP `max_input_vars`-shaped; recorded build decision — over-cap bodies
 /// are DELIBERATELY classified malformed). Becomes a DEC-334 runtime-knob catalog row.
 pub const MULTIPART_MAX_PARTS: usize = 1024;
+/// The most separators a query string, an urlencoded form or the cookies of one request may hold, and
+/// the most header lines: more is malformed. A pair costs the program a hundred times the two bytes it
+/// takes on the wire. The PHP twin counts the same way.
+pub(super) const MAX_FIELDS: usize = 10_000;
 /// Canonical fault strings (spec §5, fixed at build; Invariant 4 single-sourcing). Runtime-reachable
 /// only from slice 3's LAZY access path — slice 2's eager parse returns null (→ the bridge's 400);
 /// pinned by a test meanwhile so they cannot drift before their consumer lands.
@@ -96,7 +100,7 @@ fn native_parse_multipart(args: &[Value], _: &mut String) -> Result<Value, Strin
     match args {
         [Value::Bytes(body), Value::Str(boundary)] => {
             Ok(match parse_multipart(body, boundary.as_str()) {
-                Some(parts) => Value::List(Rc::new(parts)),
+                Some(parts) => Value::List(Rc::new(parts.into_iter().map(part_value).collect())),
                 None => Value::Null,
             })
         }

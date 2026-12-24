@@ -571,7 +571,11 @@ impl Transpiler {
             self.line("function __phorj_verify_password($pw, $hash) {");
             self.indent += 1;
             self.line("if (preg_match('/^\\$2[abxy]\\$/', $hash) === 1) { throw new \\Error('Cryptography.verifyPassword: unsupported hash algorithm (bcrypt) — only argon2 hashes verify'); }");
-            self.line("return password_verify($pw, $hash);");
+            // The hash states its own cost: the limits are `MAX_MEMORY_KIB` and `MAX_WORK_KIB` in
+            // src/ext/cryptography/natives.rs. More than ten digits is no number either side reads.
+            self.line("if (preg_match('/^\\$argon2id?\\$(?:v=\\d+\\$)?m=(\\d{1,10}),t=(\\d{1,10}),/', $hash, $m) === 1 && max($m[1], $m[2]) <= 4294967295 && ($m[1] > 2097152 || $m[1] * $m[2] > 4194304)) { throw new \\Error('Cryptography.verifyPassword: the hash asks for too much memory or too many passes'); }");
+            // `password_verify` also takes every `crypt()` hash, which no other leg can.
+            self.line("return str_starts_with($hash, '$argon2') && password_verify($pw, $hash);");
             self.indent -= 1;
             self.line("}");
         }

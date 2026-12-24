@@ -2,7 +2,7 @@
 //! connects. DEC-270's SSRF guard (private, link-local, metadata) and the refusal of this machine
 //! (loopback and `0.0.0.0/8`, DEC-678, DEC-829), both on by default, plus the redirect policy.
 
-use super::protocol::Url;
+use super::url::Url;
 
 /// What one client allows: the three switches the `HttpClient` prelude carries into every request.
 #[derive(Clone, Copy, Debug)]

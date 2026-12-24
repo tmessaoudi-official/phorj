@@ -192,7 +192,7 @@ pub fn lift_files(prog: &php::PhpProgram, split: bool) -> Result<LiftedFiles, St
     // and the draft failed to check with `E-SHADOW-LOCAL`. A function body always threaded one set,
     // which is why the bug was invisible anywhere but at file scope — where PHP scripts do most of
     // their assigning.
-    let mut top_declared = HashSet::new();
+    let mut top_declared = Locals::default();
     let mut top_stmts = statements::hoisted(&top_php, &mut top_declared)?;
     let mut top_shapes = super::shapes::ClosureScope::default();
     let mut has_main = false;

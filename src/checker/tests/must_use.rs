@@ -17,6 +17,35 @@ fn discard_exempts_a_non_void_call() {
     assert!(errs.is_empty(), "got {errs:?}");
 }
 
+/// Whatever the statement starts with: the hint of `E-UNUSED-VALUE` says to write `discard` before it.
+#[test]
+fn discard_drops_any_value() {
+    for value in [
+        "this.f()",
+        "match (1) { default => 2 }",
+        "function(): int => 1",
+        "~1",
+        "1 + 2",
+        "1.5",
+        "1.5d",
+        "\"a\"",
+        "b\"a\"",
+        "true",
+        "false && true",
+        "null",
+    ] {
+        let class = |s: &str| {
+            format!("class A {{ function f(): int {{ return 1; }} function g(): void {{ {s}; }} }} function main(): void {{ new A().g(); }}")
+        };
+        let errs = errors_of(&class(&format!("discard {value}")));
+        assert!(errs.is_empty(), "{value}: {errs:?}");
+        assert_eq!(errors_of(&class(value)).len(), 1, "{value}");
+    }
+    let named =
+        "function main(): void { mutable int discard = 3; discard = discard - 1; discard += 1; }";
+    assert!(errors_of(named).is_empty());
+}
+
 #[test]
 fn void_call_needs_no_discard() {
     let errs = errors_of("function noop(): void {} function main(): void { noop(); }");

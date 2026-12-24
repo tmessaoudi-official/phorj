@@ -163,8 +163,8 @@ fn hover_on_a_local_written_over_lines_shows_it_whole() {
         "int n = f( 1, 2 )"
     );
     assert_eq!(
-        show("string s = \"a; b) { c\\\"\"; int k"),
-        "string s = \"a; b) { c\\\"\""
+        show("string s = \"a; b) \\{ c\\\"\"; int k"),
+        "string s = \"a; b) \\{ c\\\"\""
     );
     assert_eq!(show("int n, int m) {"), "int n");
     assert_eq!(show("int n = 1\nint m = 2"), "int n = 1");
@@ -172,6 +172,23 @@ fn hover_on_a_local_written_over_lines_shows_it_whole() {
         show("var f = function(int n) { return n; };"),
         "var f = function(int n) …"
     );
+    for whole in [
+        "Map<string, int> s = [\n  \"a\" => 1,\n  \"b\" => 2\n]",
+        "bool s = g(1 > 0, \"z\")",
+        "bool s = 1 < 2",
+        "Map<string, List<int>> s = f()",
+        "List<string> s = [\"a\"]\n  .reverse()\n  .reverse()",
+        "string s =\n  f(\"a\")",
+        "string s = \"x {f(\"a; b\")} y\"",
+        "string s = f( /* (note; here */ \"b\")",
+        "(string, int) s = (\"a\", 1)",
+    ] {
+        let one_line = whole.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(show(&format!("{whole};\nint k = 1;")), one_line);
+        assert_eq!(show(&format!("{whole}\nint k = 1;")), one_line);
+        assert_eq!(show(&format!("{whole}, int k) {{")), one_line);
+    }
+    assert_eq!(show("int n = f(\"\n int k = 1;"), "int n = f(\"");
     let long = format!("var s = \"{}\";", "x".repeat(400));
     let said = show(&long);
     assert!(said.ends_with("x …") && said.len() < 220, "{said}");

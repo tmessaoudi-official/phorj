@@ -46,7 +46,7 @@ pub(in crate::lift) fn reset_captures() {
 /// (row 4l-b2): the statement with that test replaced, and the declaration to put in front of it.
 pub(in crate::lift) fn hoist(
     s: &php::PhpStmt,
-    declared: &mut std::collections::HashSet<String>,
+    declared: &mut crate::lift::lifter::Locals,
 ) -> Option<Result<(Stmt, php::PhpStmt), String>> {
     match_all::hoist(s, declared).or_else(|| captures::hoist(s, declared))
 }

@@ -38,8 +38,7 @@ thread_local! {
         std::cell::RefCell::new(HashMap::new());
 }
 
-/// The name of the class being lifted, or `""` outside one (row 4l-a reads `self::X` with it).
-#[cfg(feature = "regex")]
+/// The name of the class being lifted, or `""` outside one (row 4l-a reads `self::X` with it, `class_calls` the forms of a call).
 pub(in crate::lift::lifter) fn current_class() -> String {
     CLASS.with(|m| m.borrow().name.clone())
 }

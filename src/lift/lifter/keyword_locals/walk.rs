@@ -5,6 +5,7 @@
 //! `ClosureIn`/`ClosureOut` (row 4q). A `foreach`/`catch`/destructure binder is a DECLARATION in
 //! phorj, not an assignment, so it stays `Site::Var` (`binders.rs` has made it one).
 
+use super::super::project_names::named_argument;
 use super::{Site, Sites};
 use crate::lift::ast as php;
 
@@ -114,14 +115,13 @@ fn walk_stmt(s: &mut php::PhpStmt, f: &mut Sites) {
     }
 }
 
-/// Call arguments: a named argument follows its parameter's renaming, except on `new` (see the
-/// module doc — a reserved-word constructor parameter can only be a promoted field).
-fn walk_args(args: &mut [php::PhpExpr], is_new: bool, f: &mut Sites) {
+/// Call arguments: a named argument follows its parameter's renaming. `key` says what is called, as
+/// `project_names::named_argument` wants it.
+fn walk_args(args: &mut [php::PhpExpr], key: &str, f: &mut Sites) {
     for a in args {
         if let php::PhpExpr::NamedArg { name, value } = a {
-            if !is_new {
-                f(name, Site::NamedArg);
-            }
+            let site = Site::NamedArg(named_argument(key, name));
+            f(name, site);
             walk_expr(value, f);
         } else {
             walk_expr(a, f);
@@ -205,28 +205,37 @@ pub(super) fn walk_expr(e: &mut php::PhpExpr, f: &mut Sites) {
         }
         E::Call { callee, args } => {
             walk_expr(callee, f);
+            let key = match callee.as_ref() {
+                E::Name(n) => leaf(n).to_string(),
+                _ => String::new(),
+            };
             // Row 4q: a by-reference builtin lowered to a reassignment WRITES its first argument.
             let writes_first = matches!(callee.as_ref(),
                 E::Name(n) if crate::lift::lifter::array_fns::REASSIGNING_BUILTINS.contains(&n.as_str()));
             match args.split_first_mut() {
                 Some((first, rest)) if writes_first && matches!(first, E::Var(_)) => {
                     walk_target(first, f);
-                    walk_args(rest, false, f);
+                    walk_args(rest, &key, f);
                 }
-                _ => walk_args(args, false, f),
+                _ => walk_args(args, &key, f),
             }
         }
-        E::MethodCall { recv, args, .. } => {
+        E::MethodCall {
+            recv, name, args, ..
+        } => {
             walk_expr(recv, f);
-            walk_args(args, false, f);
+            walk_args(args, &format!(".{name}"), f);
         }
         E::Member { recv, .. } => walk_expr(recv, f),
-        E::StaticCall { args, .. } => walk_args(args, false, f),
+        E::StaticCall { name, args, .. } => walk_args(args, &format!(".{name}"), f),
         E::Index { base, index } => {
             walk_expr(base, f);
             walk_expr(index, f);
         }
-        E::New { args, .. } => walk_args(args, true, f),
+        E::New { class, args, .. } => {
+            let key = format!("{}.__construct", leaf(class));
+            walk_args(args, &key, f);
+        }
         E::Match { subject, arms } => {
             walk_expr(subject, f);
             for a in arms {
@@ -239,6 +248,11 @@ pub(super) fn walk_expr(e: &mut php::PhpExpr, f: &mut Sites) {
             }
         }
     }
+}
+
+/// The last part of a name.
+fn leaf(name: &str) -> &str {
+    name.rsplit('\\').next().unwrap_or(name)
 }
 
 /// An assignment target: the variable at its ROOT is written (`$x`, `$x[…]`, `$x[]`, nested), row 4q.

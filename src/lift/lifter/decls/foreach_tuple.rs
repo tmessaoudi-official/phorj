@@ -36,7 +36,7 @@ impl Lifter {
         array: &php::PhpExpr,
         binders: &[String],
         body: &[php::PhpStmt],
-        declared: &mut HashSet<String>,
+        declared: &mut Locals,
     ) -> Result<Vec<Stmt>, String> {
         // A list the shape registry knows holds NAMED tuples (DEC-515): PHP's `[$a, $b]` reads keys
         // 0 and 1, which a keyed element does not have (null + a warning), while phorj's positional
@@ -53,9 +53,12 @@ impl Lifter {
         let iter = lift_expr(array)?;
         let tmp = next_binder();
         let scope = super::super::enter_binder(&iter, array, &tmp);
-        let mut inner = declared.clone();
-        inner.extend(binders.iter().cloned());
-        let lifted = self.lift_block(body, &mut inner);
+        let start = declared.begin();
+        for b in binders {
+            declared.insert(b.clone());
+        }
+        let lifted = self.lift_block(body, declared);
+        declared.end(start);
         super::super::leave_binder(scope);
         let mut body = lifted?;
         body.insert(

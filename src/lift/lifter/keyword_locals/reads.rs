@@ -60,7 +60,7 @@ pub(super) fn writes(body: &[php::PhpStmt], name: &str) -> bool {
         Site::ClosureIn => depth += 1,
         Site::ClosureOut => depth -= 1,
         Site::Write => found |= depth == 0 && n == name,
-        Site::Var | Site::NamedArg => {}
+        Site::Var | Site::NamedArg(_) => {}
     });
     found
 }

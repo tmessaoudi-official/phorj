@@ -35,8 +35,8 @@ seconds — that's the sampling cost, not the program's runtime.
 `phg benchmark --vs-php <file>` adds a head-to-head against the **PHP backend**: it transpiles the
 program to PHP, runs it once to **gate output identity** (a transpile divergence aborts the
 comparison — it's a bug report, not a timing result), then median-times `php <file>` the same way.
-The report gains a `vs PHP` section naming the faster of the Phorj VM and PHP. Requires `php` on
-PATH; absent it, the section is a graceful skip note.
+The report gains a `vs PHP` section naming the faster of the Phorj VM and PHP. The PHP it runs is the one
+`PHORJ_PHP` names, else `php` on PATH; without either, the section says so and is skipped.
 
 A representative run on this workload (`fib(18)` + 1000-instance allocation):
 

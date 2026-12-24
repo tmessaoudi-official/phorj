@@ -20,5 +20,8 @@ mod tests_guard;
 mod tests_headers;
 #[cfg(test)]
 mod tests_redirect;
+#[cfg(test)]
+mod tests_url;
+mod url;
 
 pub use natives::http_client_natives;

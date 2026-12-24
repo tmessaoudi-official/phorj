@@ -15,7 +15,7 @@ use crate::native::*;
 use crate::types::Ty;
 use crate::value::Value;
 use argon2::password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier};
-use argon2::Argon2;
+use argon2::{Argon2, Params};
 
 /// `Crypto.hashPassword(string) -> string` — Argon2id over a fresh random salt; returns the standard
 /// PHC string. Non-deterministic (`pure: false`). PHP: `password_hash($pw, PASSWORD_ARGON2ID)`.
@@ -44,6 +44,44 @@ fn is_bcrypt_hash(hash: &str) -> bool {
         && b[3] == b'$'
 }
 
+/// The argon2 hash `hash` as PHP's `password_verify` takes it: `argon2i` or `argon2id`, a version (1.0 when
+/// it states none), then `m`, `t` and `p` in this order and nothing else. `None` for any other text.
+fn as_php_reads_it(hash: &str) -> Option<String> {
+    let words: Vec<&str> = hash.split('$').collect();
+    let (algorithm, version, costs, salt, digest) = match words[..] {
+        ["", a, v, c, s, d] => (a, v, c, s, d),
+        ["", a, c, s, d] => (a, "v=16", c, s, d),
+        _ => return None,
+    };
+    let mut costs_left = costs.split(',');
+    let in_order = ["m=", "t=", "p="]
+        .iter()
+        .all(|name| costs_left.next().is_some_and(|c| c.starts_with(name)));
+    (matches!(algorithm, "argon2i" | "argon2id") && in_order && costs_left.next().is_none())
+        .then(|| format!("${algorithm}${version}${costs}${salt}${digest}"))
+}
+
+/// The most memory (KiB) a hash may ask for, and the most memory times passes: the largest settings RFC
+/// 9106 and libsodium recommend, and then some. The hash states its own cost, so one from elsewhere
+/// could ask for terabytes and years. The PHP twin holds the same two numbers.
+const MAX_MEMORY_KIB: u64 = 2_097_152;
+const MAX_WORK_KIB: u64 = 4_194_304;
+
+/// Refuse a hash that costs too much to check, or more memory than there is.
+fn admit_cost(params: &Params) -> Result<(), String> {
+    let memory = u64::from(params.m_cost());
+    if memory > MAX_MEMORY_KIB || memory * u64::from(params.t_cost()) > MAX_WORK_KIB {
+        return Err(
+            "Cryptography.verifyPassword: the hash asks for too much memory or too many passes"
+                .into(),
+        );
+    }
+    if !crate::value::alloc::fits(memory as usize * 1024) {
+        return Err(crate::value::faults::FAULT_OUT_OF_MEMORY.into());
+    }
+    Ok(())
+}
+
 /// `Crypto.verifyPassword(string password, string hash) -> bool` — constant-time verify against a PHC
 /// hash. A malformed hash string is `false` (mirrors PHP `password_verify`); a bcrypt hash FAULTS (DEC-561).
 /// Deterministic. PHP: `password_verify($pw, $hash)`.
@@ -58,10 +96,14 @@ pub(super) fn crypto_verify_password(args: &[Value], _: &mut String) -> Result<V
                         .into(),
                 );
             }
-            let parsed = match PasswordHash::new(hash) {
-                Ok(p) => p,
-                Err(_) => return Ok(Value::Bool(false)),
+            let written = as_php_reads_it(hash);
+            let parsed = match written.as_deref().map(PasswordHash::new) {
+                Some(Ok(p)) => p,
+                _ => return Ok(Value::Bool(false)),
             };
+            if let Ok(params) = Params::try_from(&parsed) {
+                admit_cost(&params)?;
+            }
             Ok(Value::Bool(
                 Argon2::default()
                     .verify_password(pw.as_bytes(), &parsed)
@@ -141,5 +183,42 @@ mod tests {
         };
         assert!(matches!(verify("secret", &h), Ok(Value::Bool(true))));
         assert!(matches!(verify("wrong", &h), Ok(Value::Bool(false))));
+    }
+
+    /// The cost is checked before any of it is paid.
+    #[test]
+    fn a_hash_that_asks_for_too_much_faults() {
+        let hash = |m: u64, t: u64| {
+            format!("$argon2id$v=19$m={m},t={t},p=1$c29tZXNhbHQ$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+        };
+        for (m, t) in [
+            (MAX_MEMORY_KIB + 1, 1),
+            (MAX_MEMORY_KIB, 3),
+            (u64::from(u32::MAX), 1),
+            (8, MAX_WORK_KIB / 8 + 1),
+            (65_536, u64::from(u32::MAX)),
+        ] {
+            let e = verify("x", &hash(m, t)).expect_err(&hash(m, t));
+            assert!(e.contains("too much memory or too many passes"), "{e}");
+        }
+        for (m, t) in [(8, 1), (19_456, 2), (u64::MAX, 1)] {
+            assert!(
+                matches!(verify("x", &hash(m, t)), Ok(Value::Bool(false))),
+                "{m} {t}"
+            );
+        }
+    }
+
+    /// A hash of the first argon2 version states none.
+    #[test]
+    fn a_hash_without_a_version_is_of_the_first_one() {
+        use argon2::{Algorithm, Version};
+        let params = Params::new(64, 1, 1, None).unwrap();
+        let first = Argon2::new(Algorithm::Argon2id, Version::V0x10, params);
+        let hash = first.hash_password(b"password").unwrap().to_string();
+        assert!(hash.contains("$v=16$"), "{hash}");
+        let bare = hash.replace("$v=16", "");
+        assert!(matches!(verify("password", &hash), Ok(Value::Bool(true))));
+        assert!(matches!(verify("password", &bare), Ok(Value::Bool(true))));
     }
 }

@@ -6,7 +6,8 @@
 //! So a caller's framing header is refused unless it says what the client says, and no header the client
 //! writes is ever written twice.
 
-use super::protocol::{default_port, Url};
+use super::url::{default_port, Url};
+use crate::native::http::is_token;
 
 /// Written by the client; a caller's own copy has passed [`check`] and is not written again.
 const FRAMING: [&str; 2] = ["content-length", "connection"];
@@ -21,13 +22,6 @@ const OF_THE_BODY: [&str; 5] = [
 
 fn is(name: &str, of: &[&str]) -> bool {
     of.iter().any(|s| name.eq_ignore_ascii_case(s))
-}
-
-/// Whether `n` is a header name (an RFC 9110 `token`): no blank, no control character, no separator.
-fn is_token(n: &str) -> bool {
-    !n.is_empty()
-        && n.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
 
 /// Refuse the header set of a request with a body of `body_len` bytes when a line of it could forge

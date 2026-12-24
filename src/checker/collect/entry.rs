@@ -210,53 +210,69 @@ impl Checker {
     /// deduped against the resolve-time use-site path through `alias_cycle_reported`.
     pub(in crate::checker) fn check_alias_cycles(&mut self, program: &Program) {
         use crate::ast::Item;
+        // Each alias in the order it is declared, for where a cycle starts and is reported.
+        let mut order: HashMap<&str, (usize, Span)> = HashMap::new();
         for item in &program.items {
-            let Item::TypeAlias { name, span, .. } = item else {
-                continue;
-            };
-            if self.alias_cycle_reported.contains(name) {
-                continue;
-            }
-            // DFS from `name` over alias→alias edges; a return to `name` is a cycle. `path` is the
-            // route back to `name` when found, so the message can name the whole loop.
-            let mut path: Vec<String> = Vec::new();
-            let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-            if self.alias_reaches_self(name, name, &mut path, &mut seen) {
-                let mut cycle = path;
-                cycle.push(name.clone());
-                self.report_alias_cycle(&cycle, *span);
+            if let Item::TypeAlias { name, span, .. } = item {
+                let next = order.len();
+                order.entry(name).or_insert((next, *span));
             }
         }
-    }
-
-    /// DFS helper for [`Self::check_alias_cycles`]: does following alias edges from `current` lead back
-    /// to `target`? `path` accumulates the alias names walked (for the diagnostic); `seen` bounds the
-    /// walk on any (possibly unrelated) sub-cycle so it always terminates.
-    pub(in crate::checker) fn alias_reaches_self(
-        &self,
-        target: &str,
-        current: &str,
-        path: &mut Vec<String>,
-        seen: &mut std::collections::HashSet<String>,
-    ) -> bool {
-        let Some(ty) = self.aliases.get(current) else {
-            return false;
+        let mut starts: Vec<(&str, usize)> = order.iter().map(|(n, (at, _))| (*n, *at)).collect();
+        starts.sort_by_key(|(_, at)| *at);
+        let refs = |name: &str| {
+            let mut out = Vec::new();
+            if let Some(ty) = self.aliases.get(name) {
+                collect_alias_refs(ty, &self.aliases, &mut out);
+            }
+            out.reverse();
+            out
         };
-        let mut refs: Vec<String> = Vec::new();
-        collect_alias_refs(ty, &self.aliases, &mut refs);
-        for r in refs {
-            if r == target {
-                return true;
+        // One walk over the whole graph: an alias is `done` once everything it leads to has been seen, and
+        // meeting one of the `path` closes a cycle.
+        let mut done: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut cycles: Vec<Vec<String>> = Vec::new();
+        for (name, _) in starts {
+            let mut path: Vec<(String, Vec<String>)> = vec![(name.to_string(), refs(name))];
+            let mut on_path: HashMap<String, usize> = HashMap::from([(name.to_string(), 0)]);
+            if done.contains(name) {
+                continue;
             }
-            if seen.insert(r.clone()) {
-                path.push(r.clone());
-                if self.alias_reaches_self(target, &r, path, seen) {
-                    return true;
+            while let Some((_, open)) = path.last_mut() {
+                let Some(next) = open.pop() else {
+                    if let Some((finished, _)) = path.pop() {
+                        on_path.remove(&finished);
+                        done.insert(finished);
+                    }
+                    continue;
+                };
+                if let Some(from) = on_path.get(&next) {
+                    cycles.push(path[*from..].iter().map(|(n, _)| n.clone()).collect());
+                } else if !done.contains(&next) {
+                    on_path.insert(next.clone(), path.len());
+                    let of_next = refs(&next);
+                    path.push((next, of_next));
                 }
-                path.pop();
             }
         }
-        false
+        // Each cycle from its first alias, the first cycle first.
+        let place = |n: &String| order.get(n.as_str()).map_or(usize::MAX, |(at, _)| *at);
+        for cycle in &mut cycles {
+            let first = (0..cycle.len()).min_by_key(|i| place(&cycle[*i]));
+            cycle.rotate_left(first.unwrap_or(0));
+        }
+        cycles.sort_by_key(|c| place(&c[0]));
+        let spans: Vec<Option<Span>> = cycles
+            .iter()
+            .map(|c| order.get(c[0].as_str()).map(|(_, span)| *span))
+            .collect();
+        for (mut cycle, span) in cycles.into_iter().zip(spans) {
+            let first = cycle[0].clone();
+            cycle.push(first);
+            if let Some(span) = span {
+                self.report_alias_cycle(&cycle, span);
+            }
+        }
     }
 
     /// Emit one `E-ALIAS-CYCLE` for a detected cycle, deduped: if any name in the cycle was already

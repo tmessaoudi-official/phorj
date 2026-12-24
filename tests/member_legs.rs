@@ -182,3 +182,24 @@ class C<K> extends P {
         "true\n",
     );
 }
+
+/// A type parameter hides an alias of its name, and an alias names what it names at the top of the file.
+#[test]
+fn a_type_parameter_hides_an_alias_of_its_name() {
+    let decl = "type T = int; type U = T; type E = int; type Row = int;
+function id<T>(T x): T { T y = x; return y; }
+function both<T>(T x, U n): string { return \"{n + 1}\"; }
+class Bag<T> { constructor(private T v) {} function get(): T { return this.v; } function also<E>(E e, T v): E { return e; } }
+enum Res<E> { Ok(E e), None }
+interface Src<Row> { function next(): Row; }
+class A implements Src<string> { constructor() {} function next(): string { return \"r\"; } }
+function plain(T n): int { return n + 1; }";
+    agrees(
+        "hidden_alias",
+        decl,
+        "Bag<string> b = new Bag(\"q\"); Res<string> r = new Res.Ok(\"o\");
+         string s = match (r) { Res.Ok(e) => e, Res.None() => \"n\" };
+         Output.printLine(\"{id(\"a\")}{both(\"b\", 1)}{b.get()}{b.also(\"m\", \"z\")}{s}{new A().next()}{plain(4)}\");",
+        "a2qmor5\n",
+    );
+}

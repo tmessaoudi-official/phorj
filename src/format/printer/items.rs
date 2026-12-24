@@ -203,6 +203,9 @@ impl Printer<'_> {
                 let args: Result<Vec<_>, _> = attr.args.iter().map(|a| self.expr(a)).collect();
                 self.line(&format!("#[{}({})]", attr.name, args?.join(", ")));
             }
+            if let Some(next) = self.braces.after_attribute(attr.span.start) {
+                self.flush_comments_before(next);
+            }
         }
         Ok(())
     }

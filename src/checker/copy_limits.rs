@@ -13,13 +13,24 @@ struct Source<'a> {
     from: Vec<&'a str>,
     /// How many of `from` are parents, the first ones.
     parents: usize,
-    /// The parameters of the constructor it declares, at least one.
+    /// The size of the constructor it declares (`constructor_size`).
     constructor: Option<usize>,
     span: Span,
 }
 
-/// How many constructor parameters creating a `name` runs through: those of the constructor it has or
-/// takes from a trait, else those of every parent, a shared one once for each way up (`ast::ctor_plan`).
+/// The parameters of a constructor and the expressions of its body: every class with none of its own is
+/// compiled with a copy.
+fn constructor_size(params: &[crate::ast::CtorParam], body: &[crate::ast::Stmt]) -> usize {
+    let exprs = std::cell::Cell::new(0usize);
+    crate::ast::any_expr_in_stmts(body, &|_| {
+        exprs.set(exprs.get() + 1);
+        false
+    });
+    params.len().max(1).saturating_add(exprs.get())
+}
+
+/// How much constructor creating a `name` runs through: the one it has or takes from a trait, else those of
+/// every parent, a shared one once for each way up (`ast::ctor_plan`).
 fn constructed<'a>(
     name: &'a str,
     types: &HashMap<&'a str, &Source<'a>>,
@@ -57,7 +68,7 @@ fn sources(program: &Program) -> Vec<(&str, Source<'_>)> {
     };
     let constructor = |members: &[ClassMember]| {
         members.iter().find_map(|m| match m {
-            ClassMember::Constructor { params, .. } => Some(params.len().max(1)),
+            ClassMember::Constructor { params, body, .. } => Some(constructor_size(params, body)),
             _ => None,
         })
     };
@@ -112,45 +123,40 @@ fn sources(program: &Program) -> Vec<(&str, Source<'_>)> {
     out
 }
 
-impl Checker {
-    /// Whether the types of the program take more members from others than the limit, each counted once
-    /// for every type that takes it. Reported here: nothing after it may run, since the first tables the
-    /// checker builds are already that large.
-    pub(in crate::checker) fn inherits_too_much(&mut self, program: &Program) -> bool {
-        let types = sources(program);
-        let by_name: HashMap<&str, &Source> = types.iter().map(|(n, s)| (*n, s)).collect();
-        let mut total = 0usize;
-        let mut known = HashMap::new();
-        for (name, source) in &types {
-            if source.parents > 1 {
-                total = total.saturating_add(constructed(name, &by_name, &mut known));
-            }
-            let mut seen: HashSet<&str> = HashSet::new();
-            let mut next: Vec<&str> = source.from.clone();
-            while let Some(name) = next.pop() {
-                let Some(from) = by_name.get(name).filter(|_| seen.insert(name)) else {
-                    continue;
-                };
+/// The error of a program whose types take more members from others than the limit, each counted once for
+/// every type that takes it. No pass that lists what a class inherits may run before this one.
+pub(crate) fn inheritance_error(program: &Program) -> Option<crate::diagnostic::Diagnostic> {
+    let types = sources(program);
+    let by_name: HashMap<&str, &Source> = types.iter().map(|(n, s)| (*n, s)).collect();
+    let mut total = 0usize;
+    let mut known = HashMap::new();
+    for (name, source) in &types {
+        if source.constructor.is_none() {
+            total = total.saturating_add(constructed(name, &by_name, &mut known));
+        }
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut next: Vec<&str> = source.from.clone();
+        while total <= MAX_INHERITED_MEMBERS {
+            let Some(name) = next.pop() else { break };
+            if let Some(from) = by_name.get(name).filter(|_| seen.insert(name)) {
                 total = total.saturating_add(from.members);
-                if total > MAX_INHERITED_MEMBERS {
-                    self.err_coded(
-                        source.span,
-                        "the types of this program inherit too many members",
-                        "E-INHERIT-SIZE",
-                        Some(format!(
-                            "every type holds what its parents and traits declare, and together they may \
-                             hold {MAX_INHERITED_MEMBERS} members; hold the large class in a field instead \
-                             of extending it"
-                        )),
-                    );
-                    return true;
-                }
                 next.extend(&from.from);
             }
         }
-        false
+        if total > MAX_INHERITED_MEMBERS {
+            let hint = format!(
+                "every type holds what its parents and traits declare, and together they may hold \
+                 {MAX_INHERITED_MEMBERS} members; hold the large class in a field instead of extending it"
+            );
+            let message = "the types of this program inherit too many members";
+            let at = crate::diagnostic::Diagnostic::at(Stage::Type, source.span, message);
+            return Some(at.with_code("E-INHERIT-SIZE").with_hint(hint));
+        }
     }
+    None
+}
 
+impl Checker {
     /// The defaults a call at `span` leaves out, one copy each, or `None` past the limit, after one error.
     pub(in crate::checker) fn filled<'a>(
         &mut self,

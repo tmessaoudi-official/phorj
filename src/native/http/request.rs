@@ -15,8 +15,9 @@
 //!
 //! `null` (→ `Value::Null`) = malformed/oversize (the eager D8a contract — NEVER a fault, so the
 //! serve bridge 400s it); a spill-store IO failure is the sole genuine `Err` (an ambient error).
+use super::multipart::Part;
 use super::query::{decode_path, parse_query_pairs, FirstWins};
-use super::{pairs_to_map, parse_multipart, stash_decision};
+use super::{pairs_to_map, parse_multipart, stash_decision, MAX_FIELDS};
 use crate::value::{ClassLayout, Instance, Value};
 use std::rc::Rc;
 
@@ -77,26 +78,9 @@ fn inline_bytes(handle: i64, bytes: &[u8]) -> Value {
     }))
 }
 
-/// Read a `Value::Str` field of a hand-built `MultipartPart` (always present — parse_multipart set it).
-fn part_str(part: &Value, field: &str) -> String {
-    match part {
-        Value::Instance(i) => match i.get_field(field) {
-            Some(Value::Str(s)) => s.to_string(),
-            _ => String::new(),
-        },
-        _ => String::new(),
-    }
-}
-
-/// Read the `content` `Value::Bytes` field of a hand-built `MultipartPart`.
-fn part_content(part: &Value) -> Vec<u8> {
-    match part {
-        Value::Instance(i) => match i.get_field("content") {
-            Some(Value::Bytes(b)) => b.as_ref().clone(),
-            _ => Vec::new(),
-        },
-        _ => Vec::new(),
-    }
+/// Whether `s` holds more pairs than a request may ([`MAX_FIELDS`]).
+fn too_many(s: &str, separator: char) -> bool {
+    s.matches(separator).count() > MAX_FIELDS
 }
 
 /// `Request.headerPairs` — lowercased-key bag over the header lines (first-wins order, values trimmed).
@@ -133,14 +117,11 @@ fn cookie_pairs(header_map: &[(String, Vec<String>)]) -> Vec<(String, Vec<String
 }
 
 /// `Request.multipartFields` — non-file parts fold into the form bag (values verbatim, NOT urlencoded).
-fn multipart_fields(parts: &[Value]) -> Vec<(String, Vec<String>)> {
+fn multipart_fields(parts: &[Part]) -> Vec<(String, Vec<String>)> {
     let mut out = FirstWins::default();
-    for p in parts {
-        if part_str(p, "fileName").is_empty() {
-            let content = part_content(p);
-            let val = std::str::from_utf8(&content).unwrap_or("").to_string();
-            out.push(part_str(p, "name"), val);
-        }
+    for p in parts.iter().filter(|p| p.file_name.is_empty()) {
+        let val = std::str::from_utf8(p.content).unwrap_or("");
+        out.push(p.name.clone(), val.to_string());
     }
     out.into_pairs()
 }
@@ -209,6 +190,9 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
     );
 
     let header_lines: Vec<&str> = lines.collect();
+    if header_lines.len() > MAX_FIELDS {
+        return Ok(Value::Null);
+    }
     let header_map = header_pairs(&header_lines);
     let headers = inst(
         "HeaderBag",
@@ -220,6 +204,13 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
         Some(q) => (&target[..q], &target[q + 1..]),
         None => (target, ""),
     };
+    let mut cookie_lines = header_map.iter().filter(|(k, _)| k == "cookie");
+    let cookie_text = cookie_lines
+        .next()
+        .map_or(String::new(), |(_, v)| v.join(";"));
+    if too_many(query_string, '&') || too_many(&cookie_text, ';') {
+        return Ok(Value::Null);
+    }
     let query = inst(
         "ParamBag",
         vec![("data", pairs_to_map(parse_query_pairs(query_string)))],
@@ -240,7 +231,11 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
     let mut file_items: Vec<Value> = Vec::new();
     let mut file_fields: Vec<Value> = Vec::new();
     if is_media_type(content_type, "application/x-www-form-urlencoded") {
-        form_map = parse_query_pairs(std::str::from_utf8(body_bytes).unwrap_or(""));
+        let form = std::str::from_utf8(body_bytes).unwrap_or("");
+        if too_many(form, '&') {
+            return Ok(Value::Null);
+        }
+        form_map = parse_query_pairs(form);
     }
     if is_media_type(content_type, "multipart/form-data") && !body_bytes.is_empty() {
         let boundary = boundary_of(content_type);
@@ -250,27 +245,22 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
         match parse_multipart(body_bytes, &boundary) {
             Some(parts) => {
                 form_map = multipart_fields(&parts);
-                for p in &parts {
-                    let file_name = part_str(p, "fileName");
-                    if file_name.is_empty() {
-                        continue;
-                    }
-                    let content = part_content(p);
-                    let fh = stash_decision(&content)?;
+                for p in parts.into_iter().filter(|p| !p.file_name.is_empty()) {
+                    let fh = stash_decision(p.content)?;
                     if fh == -2 {
                         return Ok(Value::Null);
                     }
                     file_items.push(inst(
                         "UploadedFile",
                         vec![
-                            ("name", Value::Str(file_name.into())),
-                            ("size", Value::Int(content.len() as i64)),
-                            ("contentType", Value::Str(part_str(p, "contentType").into())),
-                            ("inline", inline_bytes(fh, &content)),
+                            ("name", Value::Str(p.file_name.into())),
+                            ("size", Value::Int(p.content.len() as i64)),
+                            ("contentType", Value::Str(p.content_type.into())),
+                            ("inline", inline_bytes(fh, p.content)),
                             ("spillHandle", Value::Int(fh)),
                         ],
                     ));
-                    file_fields.push(Value::Str(part_str(p, "name").into()));
+                    file_fields.push(Value::Str(p.name.into()));
                 }
             }
             None => return Ok(Value::Null),
@@ -311,7 +301,6 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
             ("localPort", Value::Int(i64::from(super::local_port()))),
             ("rawTarget", Value::Str(target.into())),
             ("rawHeaderLines", Value::List(Rc::new(raw_header_lines))),
-            ("rawBody", Value::Bytes(Rc::new(body_bytes.to_vec()))),
         ],
     ))
 }

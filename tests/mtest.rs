@@ -351,3 +351,16 @@ fn a_file_with_a_function_called_main_is_tested() {
     assert!(report.contains("1 passed, 1 failed"), "{report}");
     assert!(!report.contains("the test()"), "{report}");
 }
+
+/// The entry of the file is a function like any other for its tests.
+#[test]
+fn a_test_may_call_the_entry() {
+    let d = TempDir::new("entry");
+    let file = "package Main;\nimport Core.Output; import Core.Test; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
+                #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"m\"); }\n\
+                function other(): int { main(); return 3; }\n\
+                test \"x\" { main(); Test.assertEquals(other(), 3); }\n";
+    let file = d.write("a_test.phg", file);
+    let (report, code) = cli::cmd_test(&[file.display().to_string()]);
+    assert_eq!(code, 0, "{report}");
+}

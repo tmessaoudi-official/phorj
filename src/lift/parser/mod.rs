@@ -42,6 +42,8 @@ struct PParser {
     pos: usize,
     /// How deep the PHP nests at the cursor, bounded by `crate::limits` (`depth.rs`).
     nesting: Nesting,
+    /// How many strings with holes stand around the text being read.
+    strings: usize,
     /// PHPDoc by the token index it precedes (DEC-419) — read at item boundaries only.
     docs: std::collections::HashMap<usize, String>,
     /// `use`s implied by root-qualified inline names (`\A\B\C::m()`, a `\A\B` type) — Lane R-3;
@@ -78,6 +80,7 @@ impl PParser {
             toks,
             pos: 0,
             nesting: Nesting::default(),
+            strings: 0,
             docs,
             implicit_uses: Vec::new(),
             aliases: Vec::new(),

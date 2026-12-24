@@ -700,3 +700,53 @@ onto a name the class inherits (DEC-821's example) now has its alias, which coll
 leg refuses it with `E-MI-CONFLICT`, as for such a rename with no `use` before it, where PHP lets the alias override.
 Whether it should override is PENDING DEC-821, a language question, not a disagreement between the legs.
 
+## Moved 2026-12-24
+
+### FIXED — LIFT-TERNARY-IN-CONCAT — a PHP ternary inside a `.` concatenation lifted to a draft that does not lex (found 2026-09-24, fixed 2026-12-24)
+
+Fixed with LIFT-ECHO-TERNARY, same test. What it was:
+
+```php
+function f(bool $b): string { return "a:" . ($b ? "yes" : "no"); }
+```
+
+lifts to `return "a:{if (b) { "yes" } else { "no" }}";` — the `if` expression lands inside a string
+interpolation, whose `}` then closes the hole early: `lex error … unexpected '}' in string`. Three scout
+drafts hit it (`Car/VehicleFormatter`, `Core/Notify/NtfyChannel`, `Adapters/Http/RobotsResolver`). It predates
+DEC-531 (same result with no reserved word involved). Workaround: assign the ternary to a local first. Not yet
+ruled or queued.
+
+### FIXED — LIFT-ECHO-TERNARY — a ternary in an `echo` argument lifted to a draft that does not lex (found 2026-09-07, fixed 2026-12-24)
+
+The printer escapes what a hole holds, so an `if` or a string in it lexes. Test
+`a_choice_inside_a_text_lifts` in `tests/lift_samples.rs`. What it was:
+
+```php
+echo $l->isBlocked() ? "blocked\n" : "allowed\n";
+```
+lifts to
+```phorj
+Output.print("{if (l.isBlocked()) { "blocked\n" } else { "allowed\n" }}");
+```
+which fails at the LEXER: `unexpected '}' in string (no matching '{')`. The draft does not merely
+mis-say something — it does not tokenise.
+
+**Cause**: Lane L's echo rule wraps a non-string, non-bare-variable argument in ONE interpolation so
+it stringifies. A PHP ternary lifts to a phorj `if`-expression, and an `if`-expression is not a valid
+interpolation body — the inner `"` and `}` close the string early. The rule is right for the
+arguments it was written for (`echo $n;`, `echo $o->count();`) and wrong for any argument whose
+lifted form contains a brace or a quote.
+
+**Found by RUNNING an example, not by reading one** — `examples/lift/enums.php` used the ternary and
+its lifted pair was accepted by the lift, by `phg check`'s file read and by the formatter's pair
+test, because none of those three runs the program. `tests/differential.rs` is what caught it, and
+only because the example carries an `#[Entry]`. That is the general lesson and it is the second time
+this week: a lift example without an entry is a lift example that is never executed.
+
+**Scope**: any `echo <expr>` whose lifted form is not a plain value. A ternary is the common case;
+a `match` expression would be the same shape.
+
+**The fix worth building** (Lane L, not taken here to keep the enum change reviewable): decide the
+wrapping on the lifted expression's SHAPE, not on the PHP argument's — an expression that already
+yields a string, or one containing a brace, is emitted as a bare argument rather than interpolated.
+Until then a ternary inside `echo` needs a hand edit in the draft.

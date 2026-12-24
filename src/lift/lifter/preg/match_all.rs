@@ -211,7 +211,7 @@ fn take(e: &mut php::PhpExpr) -> Option<Result<Site, String>> {
 /// the hoisted `List<RegexMatch>` declaration (or assignment) to put in front of it.
 pub(in crate::lift) fn hoist(
     s: &php::PhpStmt,
-    declared: &mut std::collections::HashSet<String>,
+    declared: &mut crate::lift::lifter::Locals,
 ) -> Option<Result<(Stmt, php::PhpStmt), String>> {
     let mut s = s.clone();
     let site = match &mut s {
@@ -285,7 +285,7 @@ pub(super) const REPEATED_GROUP: &str =
     phorj's engines as its last NON-empty iteration, so the captured text differs; make the group \
     consume";
 
-fn declare(site: Site, declared: &mut std::collections::HashSet<String>) -> Result<Stmt, String> {
+fn declare(site: Site, declared: &mut crate::lift::lifter::Locals) -> Result<Stmt, String> {
     let t = translate(&pattern_text(&site.pat)?)?;
     all_matches_faithful(&t)?;
     let engine = if t.backtracking {

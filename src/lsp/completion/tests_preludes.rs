@@ -101,7 +101,6 @@ fn prelude_instance_members_hide_private_fields_and_static_methods() {
     for hidden in [
         "rawTarget",
         "rawHeaderLines",
-        "rawBody",
         "parse",
         "fake",
         "guardHeaderText",

@@ -152,7 +152,7 @@ fn take_site(e: &mut php::PhpExpr) -> Option<Site> {
 /// and the hoisted `RegexMatch?` declaration (or assignment) to put in front of it.
 pub(in crate::lift) fn hoist(
     s: &php::PhpStmt,
-    declared: &mut std::collections::HashSet<String>,
+    declared: &mut crate::lift::lifter::Locals,
 ) -> Option<Result<(Stmt, php::PhpStmt), String>> {
     let mut s = s.clone();
     let site = match &mut s {
@@ -163,7 +163,7 @@ pub(in crate::lift) fn hoist(
     Some(declare(site, declared).map(|decl| (decl, s)))
 }
 
-fn declare(site: Site, declared: &mut std::collections::HashSet<String>) -> Result<Stmt, String> {
+fn declare(site: Site, declared: &mut crate::lift::lifter::Locals) -> Result<Stmt, String> {
     let t = translate(&pattern_text(&site.pat)?)?;
     let engine = if t.backtracking {
         Engine::Backtracking

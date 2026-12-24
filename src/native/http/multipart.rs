@@ -30,15 +30,16 @@ fn find_from(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         .map(|p| p + from)
 }
 
-/// One parsed part, pre-carrier.
-struct Part {
-    name: String,
-    file_name: String,
-    content_type: String,
-    content: Vec<u8>,
+/// One parsed part; its content is where the body holds it.
+pub(super) struct Part<'b> {
+    pub(super) name: String,
+    pub(super) file_name: String,
+    pub(super) content_type: String,
+    pub(super) content: &'b [u8],
 }
 
-fn part_value(p: Part) -> Value {
+/// The phorj carrier of a part (`Core.Native.Http.parseMultipart`).
+pub(super) fn part_value(p: Part) -> Value {
     let inst = Instance::new(
         "MultipartPart".into(),
         crate::value::ClassLayout::from_sorted_names(&[
@@ -48,7 +49,7 @@ fn part_value(p: Part) -> Value {
             "name",
         ]),
     );
-    inst.set_field("content", Value::Bytes(Rc::new(p.content)));
+    inst.set_field("content", Value::Bytes(Rc::new(p.content.to_vec())));
     inst.set_field("contentType", Value::Str(p.content_type.into()));
     inst.set_field("fileName", Value::Str(p.file_name.into()));
     inst.set_field("name", Value::Str(p.name.into()));
@@ -105,7 +106,7 @@ fn parse_part_head(head: &str) -> Option<(String, String, String)> {
 }
 
 /// Split `body` on `boundary`. `None` = malformed per the module rules.
-pub(crate) fn parse_multipart(body: &[u8], boundary: &str) -> Option<Vec<Value>> {
+pub(super) fn parse_multipart<'b>(body: &'b [u8], boundary: &str) -> Option<Vec<Part<'b>>> {
     if boundary.is_empty() {
         return None;
     }
@@ -114,7 +115,7 @@ pub(crate) fn parse_multipart(body: &[u8], boundary: &str) -> Option<Vec<Value>>
     if !body.starts_with(open.as_bytes()) {
         return None;
     }
-    let mut parts: Vec<Value> = Vec::new();
+    let mut parts: Vec<Part> = Vec::new();
     // Cursor sits just past a delimiter (the opening one, then each `\r\n--boundary`).
     let mut cur = open.len();
     loop {
@@ -131,12 +132,12 @@ pub(crate) fn parse_multipart(body: &[u8], boundary: &str) -> Option<Vec<Value>>
         let content_end = find_from(body, delim.as_bytes(), content_start)?;
         let head = std::str::from_utf8(&body[head_start..head_end]).ok()?;
         let (name, file_name, content_type) = parse_part_head(head)?;
-        parts.push(part_value(Part {
+        parts.push(Part {
             name,
             file_name,
             content_type,
-            content: body[content_start..content_end].to_vec(),
-        }));
+            content: &body[content_start..content_end],
+        });
         if parts.len() > super::MULTIPART_MAX_PARTS {
             return None; // recorded cap: over-cap is DELIBERATELY classified malformed
         }

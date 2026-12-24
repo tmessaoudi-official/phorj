@@ -103,15 +103,20 @@ struct Registered {
 }
 
 /// Answer one request. What it froze, a file lock it left by `Runtime.exit`, and the large bodies it
-/// put on the disk end with it.
+/// put on the disk end with it, also when it ends in a panic.
 fn answer(
     pins: &Pins,
     run: impl FnOnce() -> Result<(Value, String), Diagnostic>,
 ) -> Result<(Value, String), Diagnostic> {
+    struct Forget;
+    impl Drop for Forget {
+        fn drop(&mut self) {
+            crate::native::forget_program();
+        }
+    }
     freeze::restore(pins.clone());
-    let r = run();
-    crate::native::forget_program();
-    r
+    let _forget = Forget;
+    run()
 }
 
 /// Take what the web entry `run` registers on THIS thread; `why` is the message when it registers
@@ -251,4 +256,32 @@ pub fn web_vm_factory(
         };
         handler
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a request pinned ends with it, whether it returns or panics.
+    #[test]
+    fn a_request_leaves_nothing_pinned() {
+        let mine = || crate::native::freeze::current().is_set();
+        let pin = || {
+            let clock = crate::native::freeze::fixed_clock(5);
+            crate::native::freeze::restore(clock);
+            assert!(mine());
+        };
+        let done = answer(&Pins::default(), || {
+            pin();
+            Ok((Value::Unit, String::new()))
+        });
+        assert!(done.is_ok() && !mine());
+        let fell = std::panic::catch_unwind(|| {
+            answer(&Pins::default(), || {
+                pin();
+                panic!("in the handler")
+            })
+        });
+        assert!(fell.is_err() && !mine());
+    }
 }

@@ -73,7 +73,7 @@ Phorj is a language toolchain, so the relevant attack surface is **untrusted inp
   resilient — a per-connection read
   or send error, a request fault (→ 500), or a slow/idle client (bounded by `--timeout`, default 30s)
   never ends the server; only a persistently failing listener does. **Bind `127.0.0.1` (the default)
-  on untrusted networks** and keep `--timeout` set. Note: the request body is capped (8 MiB) but the
+  on untrusted networks** and keep `--timeout` set. Note: the request body is capped (`maxBodySize`, 8 MiB by default), its head at 1 MiB, but the
   `Core.File` natives a handler may call do **no path sandboxing** — a served program that opens
   caller-influenced paths can read/write any file the server process can. Treat a `phg serve` program
   as you would any unsandboxed web app.

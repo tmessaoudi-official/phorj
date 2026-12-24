@@ -198,16 +198,30 @@ impl Parser {
     }
 
     /// `discard` is a contextual statement keyword (M-must-use): it opens `discard <expr>;` only when
-    /// it leads a statement *and* the next token begins a discardable expression — an identifier (a
-    /// call / method-call / qualified call), `new`, or `<` (a return-overload selector `discard
-    /// <Type>f(…)`, Slice C1). Every real discard target starts one of those ways, and the gate never
-    /// misfires on `discard` used as a value: `discard = e`, `discard.f`, `discard(…)`, `discard[i]`
-    /// all have a different follower and fall through to the expression path.
+    /// it leads a statement *and* the next token begins an expression and cannot go on with a value of
+    /// that name: `discard = e`, `discard.f`, `discard(…)`, `discard[i]`, `discard - 1`, `discard!` all
+    /// fall through to the expression path. `<` opens a return-overload selector (`discard <Type>f(…)`,
+    /// Slice C1).
     fn at_discard(&self) -> bool {
         self.at_kw("discard")
             && matches!(
                 self.peek2(),
-                TokenKind::Ident(_) | TokenKind::New | TokenKind::Lt
+                TokenKind::Ident(_)
+                    | TokenKind::New
+                    | TokenKind::Lt
+                    | TokenKind::This
+                    | TokenKind::Match
+                    | TokenKind::Function
+                    | TokenKind::Tilde
+                    | TokenKind::Int(_)
+                    | TokenKind::Float(_)
+                    | TokenKind::Decimal(..)
+                    | TokenKind::Str(_)
+                    | TokenKind::Bytes(_)
+                    | TokenKind::TaggedTemplate(..)
+                    | TokenKind::True
+                    | TokenKind::False
+                    | TokenKind::Null
             )
     }
 

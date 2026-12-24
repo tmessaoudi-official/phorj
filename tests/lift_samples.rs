@@ -283,6 +283,105 @@ fn a_variable_named_like_a_function_is_renamed() {
     );
 }
 
+/// A named argument is called what its parameter is called where that is declared, not where it is passed.
+#[test]
+fn a_named_argument_follows_the_parameter_it_names() {
+    agrees(
+        "named_follow",
+        "<?php\nfunction total(): int { return 1; }\n\
+         enum Kind { case A; public function label(): string { return describe(kind: $this); } }\n\
+         function describe(Kind $kind): string { return $kind === Kind::A ? 'A' : '?'; }\n\
+         class Cart { private int $sum; public function __construct(int $total) { $this->sum = $total; }\n\
+         public function add(int $total): int { return $this->sum + $total; } }\n\
+         class Till { public function __construct(private int $total, public readonly string $describe = 'd') { $this->total += 1; }\n\
+         public function open(): int { return $this->total; } }\n\
+         class Slot extends Till { public function __construct(int $n) { parent::__construct($n, 's'); } }\n\
+         enum Tone { case B; public function show(): string { return paint(tone: 3); } }\n\
+         function paint(int $tone): string { return \"k$tone\"; }\n\
+         function typed(int $type): int { return $type; }\n\
+         class Tag { public function __construct(public string $type) {} }\n\
+         class Plain { public int $n; public function __construct(int $type) { $this->n = $type; } }\n\
+         echo Kind::A->label(), (new Cart(total: 4))->add(total: 5), total();\n\
+         $t = new Till(total: 6); echo $t->open(), $t->describe, (new Slot(7))->open();\n\
+         echo typed(type: 8), (new Tag(type: 'g'))->type, (new Plain(type: 9))->n;\n\
+         $main = Tone::B->show(); echo $main;\n",
+        "A917d88g9k3",
+    );
+    let refused = lift_source(
+        "<?php\nclass A { public function f(int $type): int { return $type; } }\n\
+         class B { public function __construct(public int $type) {} }\n\
+         enum E { case X; public function f(E $e): int { return 1; } }\n\
+         class C { public function f(int $e): int { return $e; } }\n\
+         function g(C $c): int { return $c->f(e: 1); }\n",
+    );
+    assert!(refused.unwrap_err().contains("names the argument `e:`"));
+}
+
+/// PHP reads the names of its functions, `enum` and a constant's type in any case.
+#[test]
+fn names_php_reads_in_any_case_are_settled() {
+    agrees(
+        "any_case",
+        "<?php\nENUM K { case A; }\nclass T { const INT N = 2; const string DEFAULT = 'd'; const string LIST = 'l'; public int $v; public function __Construct(int $v) { $this->v = $v; }\n\
+         public function __TOSTRING(): string { return 't' . $this->v; } }\n\
+         function twice(int $n): int { return $n * 2; }\n\
+         $k = K::A;\necho COUNT([1, 2]), StrToUpper('abc'), TWICE(T::N), $k === K::A ? 'y' : 'n', new T(5), T::DEFAULT, T::LIST;\n",
+        "2ABC4yt5dl",
+    );
+    for (name, php) in [
+        (
+            "été",
+            "<?php\nfunction été(): int { return 1; }\necho été();\n",
+        ),
+        ("Été", "<?php\nclass Été {}\n"),
+        ("É", "<?php\nclass E { const É = 1; }\n"),
+        ("$é", "<?php\nclass E { public int $é = 1; }\n"),
+    ] {
+        let said = lift_source(php).unwrap_err();
+        assert!(
+            said.contains(&format!("`{name}`: a phorj name holds ASCII")),
+            "{said}"
+        );
+    }
+}
+
+/// What each way through a branch writes seeds the declaration, whatever its form; a value of the turn before is named.
+#[test]
+fn a_branch_value_seeds_its_declaration_in_every_form() {
+    agrees(
+        "seeds",
+        "<?php\nfunction n(int $n): int { if ($n > 1) { $x = -1; } else { $x = -2; } return $x; }\n\
+         function s(int $n): string { if ($n > 1) { $x = \"n$n\"; } else { $x = 'k' . $n; } return $x; }\n\
+         function f(int $n): float { if ($n > 1) { $x = -1.5; } else { $x = 2.5; } return $x; }\n\
+         echo n(1), n(2), s(1), s(2), f(1), f(2);\n",
+        "-2-1k1n22.5-1.5",
+    );
+    let draft = lift_source(
+        "<?php\nfunction g(): void { foreach ([1, 2] as $i) { if ($i > 1) { echo $x; } $x = $i; } }\n",
+    )
+    .unwrap();
+    assert!(
+        draft.contains("CANNOT LIFT") && draft.contains("`$x` in `g()`"),
+        "{draft}"
+    );
+    for arms in [
+        "$x = 1; } else { $x = 2.5;",
+        "$x = 'x'; } else { $x = null;",
+        "$x = 0; } else { $x = $n / 2;",
+        "$x = 'a'; } else { $x = 'b'; } echo $x; if ($n) { $x = 5;",
+        "$x += 1; echo $x; } else { $x = 10;",
+    ] {
+        let draft = lift_source(&format!(
+            "<?php\nfunction g(int $n): void {{ foreach ([1, 2] as $i) {{ if ($i > $n) {{ {arms} }} echo $x; }} }}\n"
+        ))
+        .unwrap();
+        assert!(
+            draft.contains("CANNOT LIFT") && draft.contains("`$x` in `g()`"),
+            "{arms}: {draft}"
+        );
+    }
+}
+
 /// A result nobody uses is dropped by name where the project says there is one.
 #[test]
 fn a_dropped_result_is_dropped_by_name() {
@@ -292,10 +391,11 @@ fn a_dropped_result_is_dropped_by_name() {
          public function log(): void { echo $this->n; } public static function mk(): T { return new T(); } }\n\
          function bump(int $x): int { echo $x; return $x + 1; }\n\
          $t = new T(); $t->add(3); $t->add(1)->log(); $t->log(); bump(4); T::mk(); new T();\n\
-         $n = 2; $n > 1 ? bump(5) : $t->log();\n",
-        "4445",
+         $n = 2; $n > 1 ? bump(5) : $t->log(); $n > 1 && bump(6) > 1; match ($n) { 2 => bump(7), default => bump(8) };\n\
+         $f = function (): int { echo 9; return 1; }; $f();\n",
+        "4445679",
     );
-    assert_eq!(draft.matches("discard ").count(), 5, "{draft}");
+    assert_eq!(draft.matches("discard ").count(), 8, "{draft}");
 }
 
 /// Two arms that write a variable are two blocks, so what is read after them is named.

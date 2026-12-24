@@ -203,6 +203,10 @@ impl PParser {
         };
         if named(slot, &["array"]) {
             let t = self.parse_doc_type(doc_ty)?;
+            if matches!(&t, PhpType::Named(n) if n == "list") {
+                // It says no more than `array`.
+                return Ok(());
+            }
             if !is_array(&t) {
                 return Err(self.err(&format!(
                     "the docblock type `{doc_ty}` does not describe the declared `array`"

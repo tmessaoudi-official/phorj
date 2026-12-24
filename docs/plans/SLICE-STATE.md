@@ -6,12 +6,11 @@
 > cursor, the owed gate legs, and the defect queue. Earlier cursors (2026-08-23 to 2026-12-14) are in
 > `docs/archive/plans/SLICE-STATE-ARCHIVE.md`; rows that archived plans left open are in `docs/plans/BACKLOG.md`.
 
-- **Resume here (2026-12-23, cloud session).** The developer's order: land the three saved batches, then every known
-  issue, with the certification rounds and the performance work, before any new feature. The run and its steps:
-  `docs/plans/2026-12-23-empty-the-queue.plan.md`. The batches were written on 2026-12-22 without a full gate; they
-  are landed one at a time, each with its gate, one panel round and a push: *paths and own names* (in),
-  *importer and limits* (in), *speed* (in). Beside them, groups of rows close one after another (the last rows of
-  `docs/plans/DEFECTS-CLOSED.md`).
+- **Resume here (2026-12-24, the cloud session was stopped by the developer).** The order stands: every known issue,
+  with the certification rounds and the performance work, before any new feature. The run, its steps and the design of
+  the next group (imports judged file by file) are in `docs/plans/2026-12-23-empty-the-queue.plan.md`, section "Next".
+  The three batches of 2026-12-22 are in, and groups of rows close one after another (the last rows of
+  `docs/plans/DEFECTS-CLOSED.md`). The group landed last has had no review round of its own yet: run it first.
   Assumed and waiting for review: DEC-852 to DEC-856, DEC-858 to DEC-861, DEC-866, DEC-867, DEC-870 to DEC-873, DEC-875,
   DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-893, DEC-896. Ruled on 2026-12-23, as proposed: built are DEC-857, DEC-864,
   DEC-865, DEC-877, DEC-878 and DEC-887; DEC-869 and DEC-874 add surface and wait for the queue to be empty.
@@ -133,7 +132,7 @@
 |---|---|---|---|
 | DEP-ADVISORIES | KNOWN_ISSUES | P1 | by rule 1's letter (a security exposure). One advisory matters: `rsa` (a timing side channel), reached only through the non-default `mail` DKIM signer, with no patched release; `async-std` is never compiled. Conflicts, item 5. |
 
-**D. Membership unconfirmed (15)** — the grade says whether it is a defect under rule 1, and at what grade.
+**D. Membership unconfirmed (14)** — the grade says whether it is a defect under rule 1, and at what grade.
 
 | Entry | Where | Grade | Open point |
 |---|---|---|---|
@@ -143,7 +142,6 @@
 | PARENT-CTOR-DEFAULT-ARGS | KNOWN_ISSUES PARENT-CTOR-DEFAULT-ARGS (found 2026-12-07 planning PARENT-CTOR-AS-CALL) | P2 (proposed): a valid program is refused, no output differs | `parent.constructor(1)` into `constructor(int x, int y = 4)` is refused (`expects 2 argument(s), found 1`) where `new A(1)` runs | whether a refused valid program is a rule-1 defect or a missing feature |
 | XPKG-TYPE-PATTERN | KNOWN_ISSUES XPKG-TYPE-PATTERN (found 2026-12-07 probing MI-CROSS-PACKAGE-TRANSPILE) | P2 (proposed): a valid program is refused, no output differs | `match (x) { K k => … }` with `K` imported from another package is E-MATCH-TYPE on every leg, where `x instanceof K` runs | whether a refused valid program is a rule-1 defect or a missing feature **2026-12-09 deep review (S13):** the loader never rewrites a match-arm type pattern to its package either (LOADER-PATTERN-UNRESOLVED), same class. |
 | STATIC-INIT-PACKAGE-SCOPE | KNOWN_ISSUES STATIC-INIT-PACKAGE-SCOPE (found 2026-12-08 certifying XPKG-STATIC-NAME) | P2 (proposed): a valid program is refused, no output differs | in a static field initializer, a class of another package (and, in a non-`Main` package, any class) cannot be named (widened 2026-12-10: `import Lib.A;` then `static int y = A.x;` in `Main` is E-UNKNOWN-IDENT where `main()` reads `A.x`). In a class of a non-`Main` package, a static field initializer cannot name a class: `public static int seed = A.base() + 1;` inside `A` is E-UNKNOWN-IDENT `A`, `= new Box(4)` with `import Lib.Box;` is `unknown function Box`, on every leg; the same class in `Main` runs (`4 8`) | whether a refused valid program is a rule-1 defect or a missing feature |
-| FORMAT-RAW-CONTROL-CHARS | found 2026-11-23 (release binary of `bfb42c08`) | P3 (proposed 2026-11-23): no output or exit difference, no security exposure | `phg format` rewrites a `\u{…}` escape of a control or invisible character into the raw character: `"\u{0}\u{1B}\u{7F}\u{200B}x"` becomes a literal NUL, ESC, DEL and zero-width space, and `"\u{C}page\u{C}"` a literal form feed (`\t`, `\n`, `\r` stay escaped). The formatted program checks and prints the same bytes, but the source file becomes `data` to `file(1)` and the characters are invisible in an editor, so an example that trims a form feed cannot be kept format-idempotent (hit adding one to `examples/guide/trim-ascii.phg`) |
 | QA-N3 LSP-HOVER-COMPLETION-GAPS | ground-prep row 8 (QA sweep, N-3); partly KNOWN_ISSUES § LSP-PRELUDE-DEFINITION (the native-hover part) | P2: mostly missing LSP surface (Invariant 17); the constructor signature-help answer is wrong, still not program output | missing surface or wrong output: Invariant 17's 100 % rule is a completeness bar, rule 1 counts wrong behaviour. New part: hover null on an instance field and an imported enum variant; completion empty after a `var`-inferred local and after an imported enum (`editors/vscode/README.md` says `myVar.` lists members); signature help on `new Rect(` shows the class, not the constructor. Record only (ruled 2026-11-16) |
 | QA-N8 HELP-AND-PACKAGING-DRIFT | ground-prep row 8 (QA sweep, N-8) | P2 (`phg extensions --help` exits 2; `phg add Acme/Greet@` is accepted), the rest P3 | help text and packaging, not program output: `phg extensions --help` exits 2; `phg serve --help` says `Connection: close` though the server keeps connections alive; `phg test --help` says "the current directory's `tests/`" but runs the enclosing project's; stale `.vsix` files beside a 0.7.0 `package.json` (MASTER-PLAN queues a rebuild); `phg parse` takes 64 s on a 500-term chain; lifter refusals print Rust debug text; `phg add Acme/Greet@` is accepted; the LSP `serverInfo` has no version; `phg --help` lists none of the four package-manager verbs `add`/`install`/`update`/`remove` (each has its own `--help`, exit 0; found 2026-12-05 preparing the launch README). Record only (ruled 2026-11-16) |
 | PKG-VERBS-HELP | KNOWN_ISSUES ("`phg --help` omits the four package-manager verbs", graded P1 there, open since 2026-07-25) | P2: a help listing, no program output; its KNOWN_ISSUES heading still says P1 (Conflicts, item 1) | missed by the 2026-11-13 seeding (in neither the tables nor the exclusions); found again by the 2026-11-16 QA sweep. A help listing, not wrong output: P1 under the old scale, likely not under rule 1 |
@@ -170,7 +168,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (26 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (28 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -200,8 +198,10 @@ P1 (26 open; the performance losses count here since DEC-832; closed rows are in
 | MYSQL-TRANSPORT | `src/ext/database/natives/` | P1 (proposed) | security: cleartext transport (non-default database-mysql); no ruling covers it; detail withheld until the fix (DEC-645) |
 | ALLOC-GROWTH-UNCHECKED | `src/value/` `src/native/` (found 2026-12-22 closing ALLOC-ABORT-KILLS-PROCESS) | P1 (proposed); security, process abort; DEC-778 | rest of ALLOC-ABORT-KILLS-PROCESS: serializers over shared nodes, copies of an already large input, and growth one element at a time |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed); PENDING DEC-894 | security: denial of service class; detail withheld until the fix (DEC-645) |
+| IMPORT-ALIAS-CAPTURES-NAME | `src/checker/calls/core.rs` `src/checker/calls/ufcs.rs` `src/native/mod.rs` (found 2026-12-24) | P1 (proposed): a program that checks faults, and its PHP is wrong | `import Core.String.reverse;` beside `import Core.List as String;`: `reverse("xyz")` checks, then calls `List.reverse` on every leg. The rewrite of a bare import and of a method-position call writes the last part of the module name, which an alias may have taken. The same when two files give one alias to two `Core` modules. Fixed with FN-IMPORT-PROGRAM-WIDE |
+| FUNCTION-NAMED-USE-PHP | `src/transpile/` (found 2026-12-24) | P1 (proposed): the generated PHP does not load | a function called `use` runs on both native legs and is a parse error in the generated PHP; probe the other words PHP reserves for functions with it |
 
-P2 and P3 (128 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P2 and P3 (113 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -255,7 +255,6 @@ P2 and P3 (128 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | S04-N1 | `src/` | P3 (proposed) | P3 notes (no separate block) |
 | EXPLAIN-CATALOG-TEACHES-REJECTED-CODE | `src/` | P3 (proposed) | several `phg explain` entries recommend code the compiler rejects |
 | S06-S19-F5 | `src/doc_comment.rs` | P3 (proposed) | (P3) `doc_markdown_before` takes the NEAREST `/*` before the `*/` as the comment's opener: a doc comment whose body contains `/*` (a glob su |
-| S06-S19-F6 | `src/dap.rs` | P3 (proposed) | security: response injection in the local debug adapter; detail withheld until the fix (DEC-645) |
 | S06-S19-F7 | `src/debug.rs` | P3 (proposed) | (P3) Debugger breakpoints are line numbers only (no file), and `setBreakpoints` sent while paused is acknowledged with a `null` body and ign |
 | S06-S19-F8 | `src/vm/mod.rs` | P3 (proposed) | (P3) Inline-cache keys are raw `Rc` addresses, and native-built instances get a FRESH `Rc<str>` class name and `Rc<ClassLayout>` per instanc |
 | S06-S19-F9 | `src/vm/exec.rs` | P3 (proposed) | (P3) `Op::CallValue` clones the closure's whole capture `Vec` on every call |
@@ -269,8 +268,6 @@ P2 and P3 (128 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | S07-F9 | `src/ext/database/prelude.rs` | P3 (proposed) | stale and contradictory comments in the database prelude |
 | S07-F10 | `src/` | P3 (proposed) | MySQL BINARY_FLAG on `_bin` collations may map text columns to bytes |
 | S07-F13 | `src/ext/hash/mac.rs` | P3 (proposed) | PBKDF2 recomputes the HMAC key pads on every iteration |
-| S07-F17 | `src/ext/http_client/protocol.rs` | P2 (proposed) | security: response framing (http-client); detail withheld until the fix (DEC-645) |
-| S07-F18 | `src/` | P3 (proposed) | security: protocol handling (http-client); detail withheld until the fix (DEC-645) |
 | S07-F23 | `src/ext/debug/natives.rs` | P3 (proposed) | `Debug.dump` of a deep chain is roughly cubic in depth (PHP equally slow) |
 | S07-F24 | `src/ext/json/parser/lazy.rs` | P3 (proposed) | lazy JSON materialisation rescans subtrees (O(n x depth)) |
 | S07-F25 | `src/ext/mail/prelude.rs` | P3 (proposed) | stale docs and a FileTransport name collision |
@@ -288,7 +285,6 @@ P2 and P3 (128 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | LSP-UTF16-COLUMNS | `src/lsp/symbols.rs` | P3 (proposed) | positions count Unicode scalars, LSP clients count UTF-16 units by default |
 | LSP-PER-KEYSTROKE-WORK | `src/lsp/mod.rs` | P3 (proposed) | the LSP re-reads and re-parses the workspace on every request |
 | S13-N2 | `src/lsp/keywords.rs` | P3 (proposed) | Minor notes (P3, no repro needed) |
-| S14-F5 | `src/native/http/request.rs` | P2 (proposed) | security: memory growth on large request bodies; detail withheld until the fix (DEC-645) |
 | S14-F7 | `src/native/http/serve_register.rs` | P3 (proposed) | a stale module doc comment in `serve_register.rs` |
 | S14-F11 | `src/native/log/state.rs` | P2 (proposed) | `RotatingFileHandler` with a huge `keep` loops `keep` times per rotation (a hang on both legs) |
 | PROCESS-CHILD-SIGPIPE-PHP | `src/transpile/process_php.rs` | P2 (proposed: wrong `stderr`, found by panel round 11, older) | The PHP CLI ignores SIGPIPE and its children inherit that, so `sh -c 'yes \| head -1'` writes `Broken pipe` to `stderr` on the PHP leg and nothing natively. Only `pcntl`, a forbidden extension, can undo it (Invariant 14). Needs a ruling: disclose it, or start the child through `env --default-signal=PIPE` where the system has it. Disclosed in KNOWN_ISSUES meanwhile |
@@ -299,19 +295,10 @@ P2 and P3 (128 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | GENERIC-ENUM-DEFAULT | `src/checker/collect/functions.rs` | P3 (proposed) | `Opt<int> o = new Opt.None2()` as a parameter default is refused with a hint that recommends that very form, when the enum is generic |
 | S15-N1 | `src/parser/patterns.rs` | P3 (proposed) | Smaller notes (P3, not separate findings) |
 | SERVE-SIGNALS-CANNOT-STOP-A-STUCK-HANDLER | `src/shutdown.rs` | P2 (proposed) | a doc claim that a second Ctrl-C hard-kills a stuck handler is false |
-| S16-N1 | `src/serve/static_files.rs` | P3 (proposed) | security: static file serving (minor items); detail withheld until the fix (DEC-645) |
 | S17-F12 | `src/tokenizer/mod.rs` | P3 (proposed) | Tokenizer: small robustness and diagnostic notes (P3, batched) |
 | FAULT-RATCHET-SINGLE-QUOTE-BLIND | `src/value/faults.rs` | P3 (proposed) | the DEC-361 "no backend re-inlines a fault body" ratchet cannot see the PHP runtime's copies |
 | S18-F7 | `src/transpile/split.rs` | P3 (proposed) | split.rs `fqn` closure carries a redundant `"Main" =>` arm |
-| G4-6 | `src/serve/framing.rs` | P2 (proposed) | security: request framing; detail withheld until the fix (DEC-645) |
-| G4-7 | `src/native/fs_bodies.rs` | P2 (proposed) | security: filesystem walk hang; detail withheld until the fix (DEC-645) |
-| G4-8 | `src/value/` | P2 (proposed) | security: hash-flooding class (map/set build); detail withheld until the fix (DEC-645) |
-| G4-9 | `src/serve/` | P2 (proposed) | security: error handling (missing 500); detail withheld until the fix (DEC-645) |
-| G4-10 | `src/pm/` | P2 (proposed) | security: package integrity (symlinks); detail withheld until the fix (DEC-645) |
 | G4-11 | `Cargo.lock` | P3 (proposed) | security: dependency advisories (non-default features); detail withheld until the fix (DEC-645) |
-| G4-12 | `src/serve/framing.rs` | P3 (proposed) | security: request-line validation; detail withheld until the fix (DEC-645) |
-| G4-13 | `src/ext/http_client/` | P3 (proposed) | security: argument injection class; detail withheld until the fix (DEC-645) |
-| G4-14 | `src/ext/cryptography/natives.rs` | P3 (proposed) | security: resource exhaustion (hash cost parameters); detail withheld until the fix (DEC-645) |
 | CORE-FILE-REMOVE | `src/native/`, `examples/` | P2 (proposed): the uncatchable fault is disclosed; `Core.Fs` does the job | DEC-679 RULED (a) 2026-12-10: remove `Core.File`; examples and the lifter move to `Core.Fs` |
 | TRANSPILE-ELSEIF-NESTED-OUTPUT | `src/transpile/` | P3 (proposed) | some conditional chains transpile to PHP far larger than their source |
 | ALIAS-INJECTED-CORE-TYPE | `src/loader/` (found 2026-12-22 building DEC-826) | P2 (proposed) | `import Core.Mutable as Box;` does not work for a type a `Core` module injects: unknown type `Box`. |
@@ -323,16 +310,14 @@ P2 and P3 (128 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | REGEX-RUNTIME-FORMS-PHP | `src/ext/regex/reject.rs` `src/transpile/runtime_php_regex.rs` (found 2026-12-22 by panel round 12) | P3 (proposed) | a pattern built at run time with `\k{n}`, `(?(?=a)…)` or `(?x)(a)?( ?(1)b\|c)` is refused natively and runs under PHP, and the count of a condition's branches reads the `\|` of a `(?x)` comment: the gap for dynamic patterns that KNOWN_ISSUES discloses |
 | LSP-SIGNATURE-CORNERS | `src/lsp/signature.rs` `src/lsp/symbols.rs` (found 2026-12-22 by panel round 12) | P3 (proposed) | signature help ends the list at a default such as `"a)b,(c"`, cuts a label at a string inside an interpolation, and gives no answer for `Http.Response.text(` |
 | CREATE-DIR-DRIVE-UNTESTED | `src/transpile/fs_php.rs` `src/transpile/fs_mode_php.rs` (found 2026-12-22 by panel round 13) | P3 (proposed) | nothing runs the PHP leg of `createDir` on a Windows drive that is not there: CI's Windows job has no PHP |
-| DIAGNOSTIC-RAW-CONTROL-BYTES | `src/diagnostic.rs` (found 2026-12-22 in the microbench log; older) | P3 (proposed) | the quoted source line is printed with its control characters as they are: a NUL in a string made the microbench log a binary file to `grep`, which then hid its verdicts (`scripts/microbench-leg.sh` reads it as text now) |
-| INVISIBLE-WARNINGS-QUADRATIC | `src/diagnostic.rs` `src/tokenizer/invisible.rs` (found 2026-12-22 by panel round 14) | P2 (proposed) | each warning walks the source from its start to find its line: a file with an invisible character on each of 20,000 lines takes 1.9 s to check, one of 200,000 lines over 40 s |
 | DEEP-INHERITANCE-CHECK-SLOW | `src/checker/collect/` (found 2026-12-22 by panel round 14) | P3 (proposed) | `phg check` of a chain of 200 classes takes 3.6 s where it took 1.0 s before the member rules of 2026-12-22; `phg lift` of a chain of 1000 exception classes is slow the same way (`exceptions_cover.rs`) |
 | LSP-DIRECTION-CONTROL-TWICE | `src/lsp/` (found 2026-12-22 by panel round 14) | P3 (proposed) | the language server reports one raw direction control twice, as `E-DIRECTION-CONTROL` and as `W-INVISIBLE-CHARACTER`; `phg check` prints the error alone |
 | OVERLOAD-OP-UNUSED | `src/vm/exec.rs` `src/compiler/` (found 2026-12-22) | P3 (proposed) | since overloads are chosen at check time (DEC-824) nothing seems to emit `Op::CallOverload` and `Op::CallStaticOverload`; confirm and remove them from the VM, the validator and the stack-effect table |
 | MUTANTS-WITHOUT-A-TEST | `src/checker/` `src/transpile/` `src/serve/` `src/shutdown.rs` (found 2026-12-22) | P3 (proposed) | conditions no test holds, found by breaking each on purpose: `calls/unify.rs` (`unify` against `unify_taken`), `private_names/apply.rs` (`own(object)`), `key_witness.rs` (family overrides, the two short cuts), `heir_bounds.rs` (a constructor inherited from a parent or a trait), `key_carry.rs` (the join of two answers), `runtime_php_keys.rs` (bool keys; the leading backslash), `serve/deadline.rs` (the read timeout), `shutdown.rs` (`Watch.before`), `order_witness.rs` (a parameter not threaded), `dump_shape.rs` (a list in a union) |
-| LIFT-TREE-CHANGES | `src/lift/project/tree.rs` (found 2026-12-23 by a review round) | P3 (proposed; security) | detail withheld (DEC-645) |
 | MANIFEST-INVALID-IGNORED | `src/loader/` `src/cli/` (found 2026-12-23 by a review round) | P2 (proposed): no output differs | DEC-845 is half built: `add`, `remove` and `install` refuse a `phorj.json` that is not valid, `run`, `check`, `build`, `transpile` and `test` go on without it |
 | LIFT-QUOTIENT-TEXT | `src/lift/lifter/scalar_text/` (found 2026-12-23 by a review round) | P2 (proposed): the draft names it in a note | `echo $a / $b` of two ints whose quotient is exact and has 15 digits or more: PHP writes the int whole, the draft a float with 14 digits (DEC-782) |
 | EXPRESSION-LINE-IN-TREE-WALKER | `src/interpreter/stmt.rs` (found 2026-12-24 by a review round; older) | P3 (proposed): the line in a fault's text only | a fault in an expression written over two lines is reported at the statement's first line by the tree-walker and at the operator's line by the VM: `n = n` newline `+ 1;` |
+| TRACE-LAMBDA-FRAME | `src/vm/` `src/interpreter/` (found 2026-12-24 by a review round; older) | P3 (proposed): the frames under a fault only | the trace of a fault inside a lambda has a `<lambda@N>` frame on the VM and none in the tree-walker |
 
 **Conflicts for the developer** (2026-11-17; the grades above stand as ratified; each conflict stays open until ruled):
 1. Rule 1's letter against an older or agent grade: STACKDEPTH-deep-member-chain (its own P2; closed 2026-12-23, moot), R9-B-5 (FIXED 2026-12-08, moot), R9-H-4,
@@ -382,6 +367,6 @@ stale facts (inspect E-1, sleuth CJ-11 and CJ-9), CI and gate holes (inspect F-1
 refusals of PHP features (missing features, MASTER-PLAN W4-7), LSP surface gaps (Invariant 17 completeness, gaps N3-N8),
 the owed axes and every /forge design finding stay in the gitignored row 9 report. Not swept at this pass: row 9's P3
 tail (about 41 sleuth and 38 inspect items) against rule 1's letter, from which only R9-CJ-3 was lifted; the `KNOWN_ISSUES.md` headings, which
-were not reconciled against the queue (at least NARROWED-REASSIGN and LIFT-TERNARY-IN-CONCAT are in neither the queue nor
+were not reconciled against the queue (at least NARROWED-REASSIGN is in neither the queue nor
 an exclusion), nor the numbered items inside larger sections (two were found and added: SERVE-REASON-PHRASE,
 SERVE-SPILL); and the five seeding exclusions above, which were not re-read.

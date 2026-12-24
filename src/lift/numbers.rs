@@ -71,13 +71,22 @@ fn whole(digits: &str, radix: u32) -> Result<PTok, String> {
         let d = d.ok_or_else(|| format!("bad int `{digits}`"))?;
         v = v * f64::from(radix) + f64::from(d);
     }
-    Ok(PTok::Float(v))
+    Ok(PTok::Float(finite(v, digits)?))
 }
 
 fn float(text: &str) -> Result<f64, String> {
-    match text.parse::<f64>() {
-        Ok(v) if v.is_finite() => Ok(v),
-        Ok(_) => Err(format!("`{text}` is INF in PHP, which has no literal here")),
-        Err(_) => Err(format!("bad float `{text}`")),
+    let v = text.parse::<f64>();
+    finite(v.map_err(|_| format!("bad float `{text}`"))?, text)
+}
+
+fn finite(v: f64, text: &str) -> Result<f64, String> {
+    if v.is_finite() {
+        return Ok(v);
     }
+    // The whole of a literal that long says nothing more.
+    let start: String = text.chars().take(20).collect();
+    let more = if start.len() < text.len() { "…" } else { "" };
+    Err(format!(
+        "`{start}{more}` is INF in PHP, which has no literal here"
+    ))
 }

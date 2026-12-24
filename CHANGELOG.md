@@ -43,13 +43,38 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   several parents that picks one of two overrides. Defects OVERRIDE-RETURN-PHP-FORMS and OVERRIDE-WALK-EXPONENTIAL
   closed.
 - Many diamonds of classes stacked on one another are checked, run and transpiled at once; before, forty never ended.
-  When their shared constructor would run too often the program is refused (`E-INHERIT-SIZE`). Defect
-  DIAMOND-EXPONENTIAL closed.
+  When what their constructors run adds up to too much the program is refused (`E-INHERIT-SIZE`). Defects
+  DIAMOND-EXPONENTIAL and INHERIT-SIZE-SECOND-ROUND closed.
+- `discard` takes any value: `discard this.f();` was an error. Defect DISCARD-REFUSES-THIS closed.
+- An error message shows a control or invisible character as `\u{…}`, and its caret stands under the right character
+  after a letter such as `é`. A cycle of type aliases is named once, from its first alias. Long chains of aliases, long
+  chains of copies and files with many warnings check quickly. Defects DIAGNOSTIC-RAW-CONTROL-BYTES,
+  INVISIBLE-WARNINGS-QUADRATIC, ALIAS-CHAIN-QUADRATIC, JIT-COPY-CHAIN-CUBIC, FORMAT-BRACES-QUADRATIC and
+  FORMAT-RAW-CONTROL-CHARS closed.
+- `phg lift` writes `parent::__construct(…)`, `parent::NAME`, `Ancestor::m()` and `self::m()` in their phorj forms, which
+  the drafts did not check with. A long line of classes, nested closures and nested strings lift quickly or are refused.
+  Defects LIFT-PARENT-CALLS, LIFT-THROWS-CUBIC, LIFT-NESTED-CLOSURES, LIFT-NESTED-HOLES, LIFT-LOCALS-QUADRATIC and
+  LIFT-LITERAL-INF closed.
+- `phg serve` refuses a request whose head can be read in two ways (400), one that names no `Host` in HTTP/1.1 (400),
+  another major version (505), and a head over 1 MiB or 1,000 lines (431). A request with more than 10,000 pairs in its
+  query, cookies or form does not parse (DEC-897). A failure inside `phg` answers 500 and the server goes on. Large
+  bodies take less memory. Static files: `If-None-Match` decides before `If-Modified-Since`, and `HEAD` reads no file.
+  Defects G4-6, G4-9, G4-12, S14-F5 and S16-N1 closed.
+- `HttpClient` refuses a reply that can be read in two ways and a body that was cut short, takes only plain host names
+  and ports, and resolves redirects as RFC 3986 says. Defects S07-F17, S07-F18 and G4-13 closed.
+- A map or set stays fast whoever picks its keys. Defect G4-8 closed.
+- `Cryptography.verifyPassword` faults on a hash that asks for more than 2 GiB, or for more than 4 GiB times passes, and
+  the generated PHP takes the same texts for a hash as `phg run` (DEC-898). Defects G4-14 and PASSWORD-HASH-SHAPES-PHP
+  closed.
+- `phg install` and `phg remove` refuse a `vendor` folder that is a link out of the project, `phg lift` judges a file
+  after opening it, and the debug adapter escapes what the client sends. Defects G4-7, G4-10, LIFT-TREE-CHANGES and
+  S06-S19-F6 closed.
 - `phg serve`: the answer to `HEAD`, and one with status 204, 304 or below 200, ends with its headers; the path of a
   folder under `public/` goes to the program; a form is read whatever the case of its `Content-Type`. Defects
   SERVE-HEAD-SENDS-BODY, NO-BODY-STATUS-SENDS-BODY, STATIC-DIRECTORY-SHADOWS-PROGRAM and S14-F6 closed.
 - `phg test` tests a file that has a function called `main`, and one test that breaks `phg` no longer loses the report
-  of the others. Defects TEST-RUNNER-HELPER-NAMED-MAIN and TEST-RUNNER-PANIC-LOSES-WHOLE-REPORT closed.
+  of the others. A test may call the entry of its file. Defects TEST-RUNNER-HELPER-NAMED-MAIN,
+  TEST-RUNNER-PANIC-LOSES-WHOLE-REPORT and TEST-CALLS-ENTRY closed.
 - `phg benchmark --vs-php` times the PHP named by `PHORJ_PHP` and says which build, OPcache, JIT and `php.ini` it ran
   with. Defect BENCHMARK-VS-PHP-USES-PATH-PHP closed.
 - `phg build --php` finds classes outside the entry file's folder, and `phg install` takes a package that holds a folder
@@ -61,7 +86,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   that returns or throws) is declared before the branches, one that each block writes for itself in each block, and a
   bare block is the code around it. Numbers lift in every PHP form, `TRUE`, `NULL` and types in any case, strings inside
   the holes of strings, private constructors, `.=`, aliased enums and classes, and a file that calls its own `main()`.
-  A result the program drops is written `discard`. A variable called like a function of its package is renamed. A
+  A result the program drops is written `discard`. A variable called like a function of its package is renamed, with the
+  named arguments that mean it. The names of functions are read in any case; one outside ASCII is refused by name. A
   docblock no longer replaces `array` by a type that is not an array. Defects S11-N1 to S11-N8, S12-F3 to S12-F8,
   LIFT-NUMBER-LITERAL-FORMS, LIFT-NONASCII-VARIABLE-START, LIFT-EXAMPLES-PHP-UNRUN, LIFT-ALIASED-ENUM-CASE and
   LIFT-CASE-CLASS-ACROSS-FILES closed.
@@ -87,6 +113,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `phg format` leaves comments where they were written: at the end of a line, last in a block, and in an indented block
   comment. `1_000.5` keeps its separators. Defects FORMAT-TRAILING-BLOCK-COMMENT, FORMAT-BLOCK-COMMENT-REINDENT and
   FORMAT-LAMBDA-LOOP-DROPS-VALUE-BINDING closed.
+- A type parameter hides a type alias, a class or an import of its name: the generated PHP of `type T = int;` beside
+  `function id<T>(T x)` asked for an `int`. Defect ALIAS-REPLACES-TYPE-PARAMETER closed.
 - A type alias can be imported from another package, and two packages may give one name to an alias and a class.
   `x(a)` finds a generic `#[Invoke]` method beside others. Defects LOADER-ALIAS-EXPORT and INVOKE-GENERIC-BESIDE-OTHERS
   closed.

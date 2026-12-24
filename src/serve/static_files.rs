@@ -12,6 +12,7 @@
 //! Deliberately OUT (later, on demand): Range requests, compression, Cache-Control config,
 //! custom error pages, TLS — the correctness + security core only.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -75,12 +76,26 @@ fn http_date(t: SystemTime) -> String {
     format!("{weekday}, {d:02} {month} {y} {hh:02}:{mm:02}:{ss:02} GMT")
 }
 
-/// The header value of `name` in a raw request head (case-insensitive name match), if present.
-fn header_value<'a>(head: &'a str, name: &str) -> Option<&'a str> {
-    head.lines().skip(1).find_map(|l| {
-        let (k, v) = l.split_once(':')?;
-        k.trim().eq_ignore_ascii_case(name).then(|| v.trim())
-    })
+/// The values of the header `name` in a raw request head (case-insensitive name match).
+fn header_values<'a>(head: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
+    let headers = head.split("\r\n").skip(1).filter_map(|l| l.split_once(':'));
+    headers
+        .filter(move |(k, _)| k.trim().eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.trim())
+}
+
+/// Whether the copy the client holds is still the file: its `If-None-Match` lists the file's `etag`, or,
+/// when it sent none, its `If-Modified-Since` repeats the date (RFC 9110, 13.2.2: a tag that no longer
+/// matches settles it, whatever the date says).
+fn is_unchanged(head: &str, etag: &str, last_modified: &str) -> bool {
+    let mut tags = header_values(head, "If-None-Match").peekable();
+    if tags.peek().is_some() {
+        return tags
+            .flat_map(|v| v.split(','))
+            .map(str::trim)
+            .any(|t| t == "*" || t.strip_prefix("W/").unwrap_or(t) == etag);
+    }
+    header_values(head, "If-Modified-Since").any(|v| v == last_modified)
 }
 
 /// Try to serve `raw` (one framed HTTP request) statically from `docroot`. `Some(response bytes)`
@@ -108,6 +123,11 @@ pub fn try_static(docroot: &Path, raw: &[u8]) -> Option<Vec<u8>> {
     let rel = path.trim_start_matches('/');
     if rel.is_empty() {
         return None; // `/` is the program's front page
+    }
+    // Windows reads a `\` as a separator and `name:stream` as the bytes of `name`, which none of the
+    // checks on names below would see.
+    if cfg!(windows) && rel.contains(['\\', ':']) {
+        return None;
     }
     // Guard: dot-files/dot-dirs are invisible; `.phg` source is NEVER served (the entry executes,
     // everything else 404s so the response never leaks whether source exists).
@@ -153,7 +173,8 @@ pub fn try_static(docroot: &Path, raw: &[u8]) -> Option<Vec<u8>> {
     {
         return Some(plain_response(404, "not found"));
     }
-    let meta = std::fs::metadata(&real).ok()?;
+    let mut file = std::fs::File::open(&real).ok()?;
+    let meta = file.metadata().ok()?; // of the file that is read, should the name change hands now
     let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
     let last_modified = http_date(modified);
     let etag = format!(
@@ -161,30 +182,30 @@ pub fn try_static(docroot: &Path, raw: &[u8]) -> Option<Vec<u8>> {
         meta.len(),
         modified
             .duration_since(SystemTime::UNIX_EPOCH)
-            .map(|d| d.as_secs())
+            .map(|d| d.as_nanos())
             .unwrap_or(0)
     );
-    // Conditional caching: ETag first (RFC 7232 precedence), else the exact Last-Modified echo.
-    let unchanged = header_value(head, "If-None-Match").is_some_and(|v| v == etag)
-        || header_value(head, "If-Modified-Since").is_some_and(|v| v == last_modified);
-    if unchanged {
+    if is_unchanged(head, &etag, &last_modified) {
         return Some(
             format!(
-                "HTTP/1.1 304 Not Modified\r\nETag: {etag}\r\nLast-Modified: {last_modified}\r\nContent-Length: 0\r\n\r\n"
+                "HTTP/1.1 304 Not Modified\r\nETag: {etag}\r\nLast-Modified: {last_modified}\r\n\r\n"
             )
             .into_bytes(),
         );
     }
-    let body = std::fs::read(&real).ok()?;
+    let mut body = Vec::new();
+    let length = if method == "HEAD" {
+        meta.len()
+    } else {
+        file.read_to_end(&mut body).ok()? as u64
+    };
+    // `nosniff`: a browser takes the type as stated, and never runs what was served as an image or text.
     let mut resp = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nETag: {etag}\r\nLast-Modified: {last_modified}\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {length}\r\nETag: {etag}\r\nLast-Modified: {last_modified}\r\nX-Content-Type-Options: nosniff\r\n\r\n",
         mime_of(&real),
-        body.len()
     )
     .into_bytes();
-    if method != "HEAD" {
-        resp.extend_from_slice(&body);
-    }
+    resp.append(&mut body);
     Some(resp)
 }
 

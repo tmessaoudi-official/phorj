@@ -6,12 +6,22 @@
 //! lookup and insert were linear scans). A map of a few entries has no table: comparing them is
 //! faster. The table is built by the first lookup or insert that needs it, so a map that is only
 //! walked never pays for one.
+//!
+//! The table's hash is fast and known to all, so whoever picks the keys can pick keys that all land in
+//! one place, and each lookup would walk past every one of them. A walk longer than [`CROWDED`] moves
+//! the map to a second table, whose hash is keyed with a secret of this process.
 
 use super::HKey;
 use std::cell::OnceCell;
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::sync::OnceLock;
 
 /// Up to this many entries a lookup compares them one by one.
 const SCAN_LIMIT: usize = 8;
+
+/// The longest walk in the plain table. At its load of 3/4, keys nobody picked for it stay under half of
+/// this in a map of tens of millions.
+const CROWDED: usize = 1024;
 
 /// See the module docs. `V = ()` is the set's table ([`ValueSet`]).
 #[derive(Clone)]
@@ -21,6 +31,8 @@ pub struct ValueMap<V> {
     /// Entries that are not holes.
     live: usize,
     index: OnceCell<Index>,
+    /// In use, once built, instead of `index`: see the module docs.
+    keyed: OnceCell<Box<Index>>,
 }
 
 /// Open addressing with linear probing. A cell is `hash << 32 | position + 1`, 0 when empty. A removed
@@ -29,7 +41,12 @@ pub struct ValueMap<V> {
 struct Index {
     cells: Vec<u64>,
     used: usize,
+    /// The longest walk an entry took to its cell.
+    longest: usize,
 }
+
+/// A walk went past [`CROWDED`] cells.
+struct Crowded;
 
 impl Index {
     /// A table with room for `n` entries at a load of at most 3/4.
@@ -37,6 +54,7 @@ impl Index {
         Index {
             cells: vec![0; (n * 2).next_power_of_two().max(4 * SCAN_LIMIT)],
             used: 0,
+            longest: 0,
         }
     }
 
@@ -54,28 +72,38 @@ impl Index {
     fn place(&mut self, cell: u64) {
         let mask = self.cells.len() - 1;
         let mut i = (cell >> 32) as usize & mask;
+        let mut walk = 0;
         while self.cells[i] != 0 {
             i = (i + 1) & mask;
+            walk += 1;
         }
+        self.longest = self.longest.max(walk);
         self.cells[i] = cell;
         self.used += 1;
     }
 
-    /// The first position with this hash whose entry `is_it` accepts.
-    fn find(&self, hash: u32, is_it: impl Fn(usize) -> bool) -> Option<usize> {
+    /// The first position with this hash whose entry `is_it` accepts, if a walk of `limit` cells tells.
+    #[inline]
+    fn find(
+        &self,
+        hash: u32,
+        limit: usize,
+        is_it: impl Fn(usize) -> bool,
+    ) -> Result<Option<usize>, Crowded> {
         let mask = self.cells.len() - 1;
         let mut i = hash as usize & mask;
-        loop {
+        for _ in 0..limit {
             let cell = self.cells[i];
             if cell == 0 {
-                return None;
+                return Ok(None);
             }
             let position = (cell as u32 - 1) as usize;
             if (cell >> 32) as u32 == hash && is_it(position) {
-                return Some(position);
+                return Ok(Some(position));
             }
             i = (i + 1) & mask;
         }
+        Err(Crowded)
     }
 }
 
@@ -89,6 +117,18 @@ impl HKey {
             HKey::Str(s) => s.cached_hash().wrapping_mul(GOLDEN),
         };
         (h >> 32) as u32
+    }
+
+    /// 32 bits that nobody outside this process can foretell.
+    fn keyed_hash32(&self) -> u32 {
+        static SECRET: OnceLock<RandomState> = OnceLock::new();
+        let mut h = SECRET.get_or_init(RandomState::new).build_hasher();
+        match self {
+            HKey::Int(n) => h.write_i64(*n),
+            HKey::Bool(b) => h.write_u8(u8::from(*b)),
+            HKey::Str(s) => h.write(s.as_str().as_bytes()),
+        }
+        (h.finish() >> 32) as u32
     }
 }
 
@@ -104,6 +144,7 @@ impl<V> ValueMap<V> {
             slots: Vec::with_capacity(n),
             live: 0,
             index: OnceCell::new(),
+            keyed: OnceCell::new(),
         }
     }
 
@@ -133,19 +174,33 @@ impl<V> ValueMap<V> {
         if self.slots.len() <= SCAN_LIMIT {
             return (0..self.slots.len()).find(|i| is_it(*i));
         }
-        self.index().find(key.hash32(), is_it)
-    }
-
-    fn index(&self) -> &Index {
-        self.index.get_or_init(|| {
-            let mut index = Index::for_entries(self.slots.len());
-            for (i, slot) in self.slots.iter().enumerate() {
-                if let Some((k, _)) = slot {
-                    index.add(k.hash32(), i);
+        if self.keyed.get().is_none() {
+            let plain = self.index.get_or_init(|| self.table(HKey::hash32, CROWDED));
+            if plain.longest <= CROWDED {
+                if let Ok(found) = plain.find(key.hash32(), CROWDED, is_it) {
+                    return found;
                 }
             }
-            index
-        })
+        }
+        let keyed = || Box::new(self.table(HKey::keyed_hash32, usize::MAX));
+        let keyed = self.keyed.get_or_init(keyed);
+        keyed
+            .find(key.keyed_hash32(), usize::MAX, is_it)
+            .unwrap_or_default()
+    }
+
+    /// The table of the entries under `hash`, left half done when a walk in it goes past `limit`.
+    fn table(&self, hash: fn(&HKey) -> u32, limit: usize) -> Index {
+        let mut index = Index::for_entries(self.slots.len());
+        for (i, slot) in self.slots.iter().enumerate() {
+            if let Some((k, _)) = slot {
+                index.add(hash(k), i);
+            }
+            if index.longest > limit {
+                break;
+            }
+        }
+        index
     }
 
     pub fn get(&self, key: &HKey) -> Option<&V> {
@@ -169,7 +224,9 @@ impl<V> ValueMap<V> {
             *held = v;
             return false;
         }
-        if let Some(index) = self.index.get_mut() {
+        if let Some(keyed) = self.keyed.get_mut() {
+            keyed.add(key.keyed_hash32(), self.slots.len());
+        } else if let Some(index) = self.index.get_mut() {
             index.add(key.hash32(), self.slots.len());
         }
         self.slots.push(Some((key, v)));
@@ -186,6 +243,7 @@ impl<V> ValueMap<V> {
         if self.slots.len() - self.live > self.live + SCAN_LIMIT {
             self.slots.retain(Option::is_some);
             self.index.take(); // positions moved
+            self.keyed.take();
         }
         Some(v)
     }
@@ -198,6 +256,7 @@ impl<V> From<Vec<(HKey, V)>> for ValueMap<V> {
             live: entries.len(),
             slots: entries.into_iter().map(Some).collect(),
             index: OnceCell::new(),
+            keyed: OnceCell::new(),
         }
     }
 }
@@ -389,5 +448,48 @@ mod tests {
             );
         }
         assert_eq!(map.iter().next().map(|(_, v)| *v), Some(9_980));
+    }
+
+    /// Keys picked to land in one place cost no more than any others, however the map got them. Without
+    /// the second table this test runs for minutes.
+    #[test]
+    fn keys_picked_to_collide_are_told_apart_quickly() {
+        // `k * INVERSE` has the plain hash `k >> 32`, which is 0 for all of them.
+        const INVERSE: u64 = 0xF1DE_83E1_9937_733D;
+        let picked = |k: u64| HKey::Int((k + 1).wrapping_mul(INVERSE) as i64);
+        assert!((0..1000).all(|k| picked(k).hash32() == 0));
+        let n = 200_000;
+        let mut one_by_one: ValueMap<u64> = ValueMap::default();
+        for k in 0..n {
+            assert!(one_by_one.insert(picked(k), k));
+        }
+        assert!(one_by_one.keyed.get().is_some());
+        let at_once = ValueMap::from((0..n).map(|k| (picked(k), k)).collect::<Vec<_>>());
+        // The plain table is given up on, not filled.
+        assert!(at_once.contains_key(&picked(0)));
+        let plain = at_once.index.get().map(|i| i.used);
+        assert!(plain.is_some_and(|used| used < 3 * CROWDED), "{plain:?}");
+        for mut map in [one_by_one.clone(), one_by_one, at_once] {
+            for k in (0..n).rev() {
+                assert_eq!(map.get(&picked(k)), Some(&k));
+            }
+            assert_eq!(map.get(&picked(n)), None);
+            for k in 0..n {
+                assert_eq!(map.remove(&picked(k)), Some(k));
+            }
+            assert!(map.is_empty() && !map.contains_key(&picked(0)));
+        }
+    }
+
+    /// Keys nobody picked stay in the plain table.
+    #[test]
+    fn ordinary_keys_never_crowd_the_plain_table() {
+        let text = |k: i64| HKey::Str(crate::phstr::PhStr::new(&format!("user:{k}")));
+        let kinds: [&dyn Fn(i64) -> HKey; 3] = [&HKey::Int, &|k| HKey::Int(k * 4096), &text];
+        for key in kinds {
+            let map: ValueMap<()> = (0..300_000).map(|k| (key(k), ())).collect();
+            assert!(map.keyed.get().is_none());
+            assert!(map.index.get().is_some_and(|i| i.longest < CROWDED / 2));
+        }
     }
 }

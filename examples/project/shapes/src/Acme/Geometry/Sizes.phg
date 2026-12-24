@@ -1,0 +1,4 @@
+package Acme.Geometry;
+
+// A type alias. Another package names it with `import Acme.Geometry.Sizes;`; the PHP output holds no trace of it.
+type Sizes = List<int>;

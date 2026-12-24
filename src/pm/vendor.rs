@@ -13,14 +13,43 @@ use std::path::Path;
 /// copy). The staged trees have already had `.git` stripped and been integrity-hashed by `pm::fetch`.
 pub fn materialize(resolved: &[Resolved], vendor_dir: &Path) -> Result<(), String> {
     for r in resolved {
+        clear(vendor_dir, &r.locked.name)?;
         let dst = pkg_dir(vendor_dir, &r.locked.name)?;
-        let _ = std::fs::remove_dir_all(&dst);
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("vendor mkdir: {e}"))?;
         }
         copy_tree(&r.dir, &dst)?;
     }
     Ok(())
+}
+
+/// Remove the vendored copy of `name`, if there is one. `vendor` and the publisher's folder in it may be
+/// links, as any file a project came with: one that leads out of the project is refused, or a package's
+/// files would be removed from, and then written into, a directory of someone else's.
+pub fn clear(vendor_dir: &Path, name: &str) -> Result<(), String> {
+    let dst = pkg_dir(vendor_dir, name)?;
+    let project = vendor_dir.parent().unwrap_or(vendor_dir);
+    let real = |p: &Path| p.canonicalize().ok();
+    for folder in [vendor_dir, dst.parent().unwrap_or(vendor_dir)] {
+        let is_link = folder.symlink_metadata().is_ok_and(|m| m.is_symlink());
+        let inside = || {
+            let (project, folder) = (real(project)?, real(folder)?);
+            Some(folder != project && folder.starts_with(project))
+        };
+        if is_link && !inside().unwrap_or(false) {
+            return Err(format!(
+                "`{}` is a link that leads out of the project, so nothing was written there: remove the \
+                 link first",
+                folder.display()
+            ));
+        }
+    }
+    match std::fs::remove_dir_all(&dst) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("cannot replace `{}`: {e}", dst.display()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The lock record for a completed resolution.
@@ -122,6 +151,44 @@ mod tests {
         std::fs::remove_dir_all(vendor.join("Acme/B")).unwrap();
         assert!(verify(&vendor, &lock).unwrap_err().contains("not vendored"));
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_vendor_folder_is_followed_only_inside_the_project() {
+        use std::os::unix::fs::symlink;
+        let base = tmp("linked");
+        let project = base.join("project");
+        for keep in ["other/Acme/B", "project/deps/Acme/B"] {
+            write_pkg(&base.join(keep), "Acme.B", None);
+        }
+        let kept = base.join("other/Acme/B/mod.phg");
+        for (link, to) in [
+            ("vendor", "../other"),
+            ("vendor", ".."),
+            ("vendor", "."),
+            ("vendor", "nowhere"),
+            ("vendor/Acme", "../../other/Acme"),
+        ] {
+            if link != "vendor" {
+                std::fs::create_dir_all(project.join("vendor")).unwrap();
+            }
+            symlink(to, project.join(link)).unwrap();
+            let err = clear(&project.join("vendor"), "Acme/B").expect_err(to);
+            assert!(err.contains("leads out of the project"), "{to}: {err}");
+            assert!(kept.exists(), "{to}");
+            std::fs::remove_file(project.join(link)).unwrap();
+        }
+        std::fs::remove_dir(project.join("vendor")).unwrap();
+        // A link to a folder of the project is the project's own arrangement, and a package's own folder
+        // that is a link is replaced, not entered.
+        symlink("deps", project.join("vendor")).unwrap();
+        clear(&project.join("vendor"), "Acme/B").unwrap();
+        assert!(!project.join("deps/Acme/B").exists());
+        symlink("../../../other/Acme/B", project.join("deps/Acme/B")).unwrap();
+        clear(&project.join("vendor"), "Acme/B").unwrap();
+        assert!(kept.exists() && project.join("deps/Acme/B").symlink_metadata().is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

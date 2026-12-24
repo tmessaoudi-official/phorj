@@ -17,7 +17,7 @@ impl Lifter {
         if m.name != "__toString" {
             return None;
         }
-        let mut declared = HashSet::new();
+        let mut declared = Locals::default();
         let params = match lift_params(&m.params) {
             Ok(p) => p,
             Err(e) => return Some(Err(e)),

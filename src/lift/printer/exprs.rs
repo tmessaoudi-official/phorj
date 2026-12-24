@@ -128,8 +128,6 @@ impl Printer {
             Expr::OverloadSelect { ty: t, call, .. } => {
                 Ok(format!("<{}>{}", ty(t)?, self.expr(call)?))
             }
-            // Likewise a `parent`/super call (M-RT super/parent) — the lifter never emits one, but the
-            // exhaustive printer renders it.
             Expr::ParentCall {
                 ancestor,
                 method,
@@ -255,10 +253,7 @@ impl Printer {
 
     pub(super) fn str_lit(&self, parts: &[StrPart]) -> Result<String, String> {
         if self.holes.get() > MAX_NESTED_STRINGS {
-            return Err(format!(
-                "lift: strings nested more than {MAX_NESTED_STRINGS} deep inside one another \
-                 cannot be written as a draft; assign the inner ones to variables first"
-            ));
+            return Err(crate::lift::parser::interp::too_many_strings());
         }
         let mut s = String::from("\"");
         for part in parts {

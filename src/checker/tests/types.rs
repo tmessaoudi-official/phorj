@@ -72,6 +72,45 @@ fn unused_self_referential_alias_is_an_error() {
     );
 }
 
+/// Each cycle is told once, from its first alias, wherever the walk came in.
+#[test]
+fn every_alias_cycle_is_told_from_its_first_alias() {
+    let said = |types: &str| -> Vec<String> {
+        let errs = errors_of(&format!("{types} function main(): void {{}}"));
+        let cycles = errs.iter().filter(|e| e.code == Some("E-ALIAS-CYCLE"));
+        cycles.map(|e| format!("{}@{}", e.message, e.col)).collect()
+    };
+    // `Z` leads into the second cycle by its last alias.
+    let two = "type Z = List<D>; type A = B; type B = A; type C = List<D>; type D = (int, C);";
+    assert_eq!(
+        said(two),
+        [
+            "type alias cycle: A → B → A@33",
+            "type alias cycle: C → D → C@57"
+        ]
+    );
+    let own = "type A = List<A>; type B = (A, B);";
+    assert_eq!(
+        said(own),
+        ["type alias cycle: A → A@15", "type alias cycle: B → B@33"]
+    );
+    // Many ways down to the same alias are no cycle, and a long chain is read once.
+    let shared = "type A = int; type B = (A, A); type C = (B, A, B); type D = (C, B) | A;";
+    assert!(said(shared).is_empty());
+    let link = |i: usize| format!("type T{i} = T{}; ", i + 1);
+    let chain: String = (0..5_000).map(link).collect();
+    let whole = format!("{chain} type T5000 = int;");
+    assert!(said(&whole).is_empty());
+    // One is followed when it is used: one that doubles forty times is a type nobody writes out.
+    let twice = |i: usize| format!("type D{i} = (D{}, D{}); ", i - 1, i - 1);
+    let doubles: String = (1..41).map(twice).collect();
+    let head = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output;";
+    let main =
+        "#[Entry(kind: EntryKind.Cli)] function main(): void { T0 x = 1; Output.print(\"{x}\"); }";
+    let src = format!("{head} {whole} type D0 = int; {doubles} {main}");
+    assert_eq!(crate::cli::cmd_run(&src), Ok("1".to_string()));
+}
+
 #[test]
 fn non_cyclic_unused_alias_is_ok() {
     // Guard: an ordinary unused alias chain that bottoms out is fine — the walk must not false-positive.

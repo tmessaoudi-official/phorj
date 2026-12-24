@@ -12,9 +12,10 @@ use crate::types::Ty;
 // Self-contained post-check AST-rewrite passes (M-Decomp W1.3): each is a pure `Program -> Program`
 // expansion run before the backends (alias expansion, generic erasure, `html"…"` hole resolution).
 // Re-exported so callers keep using `checker::expand_aliases` etc.
+mod alias_ends;
 mod capture_write;
 mod collapse_injected;
-mod copy_limits;
+pub(crate) mod copy_limits;
 mod desugar_config;
 mod desugar_db;
 mod desugar_db_facts;
@@ -691,9 +692,6 @@ pub struct Checker {
 mod placeholder;
 mod plumbing;
 
-/// Type-check `program`. On success returns the collected non-fatal warnings (the warning channel,
-/// M3 S2.5) — possibly empty; on failure returns the errors. Warnings never gate the build: the CLI
-/// renders them to stderr and proceeds.
 /// Run the checker over a program and return the populated `Checker` (errors, warnings, and the
 /// `html"…"` desugarings collected along the way). The single shared entry behind both [`check`]
 /// (gate only) and [`check_resolutions`] (gate + html replacements for the backend pipeline).
@@ -714,17 +712,17 @@ pub(crate) fn run_checker_mode(program: &Program, test_mode: bool) -> Checker {
         &split
     };
     c.private_names = crate::ast::has_private_names(program);
-    if c.inherits_too_much(program) {
+    if let Some(e) = copy_limits::inheritance_error(program) {
+        c.errors.push(e);
         c.show_source_names();
         return c;
     }
     c.collect(program);
-    // M-RT Slice C1: the return-overload sets, once every signature is known and before any body.
+    // The return-overload sets, once every signature is known and before any body.
     c.finalize_overloads();
-    // M-RT S2.2: classify return-overload *method* sets too (same timing/discipline as free fns).
     c.finalize_method_overloads();
     c.check_program(program);
-    // INIT-READ-BEFORE-SET (DEC-587): replays each construction, so it runs on a clean program only.
+    // DEC-587: it replays each construction, so it runs on a clean program only.
     if c.errors.is_empty() {
         c.check_init_read_order(program);
     }

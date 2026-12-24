@@ -298,7 +298,7 @@ impl PParser {
             PTok::InterpStr(raw) => {
                 let raw = raw.clone();
                 self.advance();
-                Ok(PhpExpr::Interp(parse_interp(&raw)?))
+                Ok(PhpExpr::Interp(parse_interp(&raw, self.strings)?))
             }
             PTok::Var(name) => {
                 self.advance();

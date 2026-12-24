@@ -73,8 +73,17 @@ fn what_types_take_from_others_is_bounded() {
             })
         )
     };
+    // A class with one parent runs all that parent runs, body included.
+    let heirs_of = |top: usize| many(200, |i| format!("class K{i} extends J{top} {{}}\n"));
+    let below = format!("{}{}", diamonds("constructor(int a) {}", 13), heirs_of(13));
+    let long = format!(
+        "constructor() {{ mutable int x = 0; {} }}",
+        "x = x + 1; ".repeat(2_000)
+    );
     for decls in [
         diamonds("constructor() {}", 40),
+        below,
+        diamonds(&long, 9),
         by_class(2_000, 2_000),
         by_constructor,
         by_trait,
@@ -99,6 +108,13 @@ fn what_types_take_from_others_is_bounded() {
         assert!(phorj::cli::cmd_transpile(&src).is_ok());
     }
     assert!(phorj::cli::cmd_explain("E-INHERIT-SIZE").is_ok());
+    // The passes before the checker list the constructors too.
+    let wired = format!(
+        "import Core.DependencyInjection.Injectable;\nimport Core.DependencyInjection.inject;\n\
+         #[Injectable] class D {{ constructor() {{}} }}\n{}#[Injectable] class T extends J40 {{}}\n",
+        diamonds("constructor(D d) {}", 40)
+    );
+    refused(&program(&wired, "discard inject<T>();"), "E-INHERIT-SIZE");
 }
 
 #[test]

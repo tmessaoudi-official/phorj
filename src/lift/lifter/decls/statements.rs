@@ -8,7 +8,7 @@ impl Lifter {
     pub(in crate::lift::lifter) fn lift_block(
         &mut self,
         stmts: &[php::PhpStmt],
-        declared: &mut HashSet<String>,
+        declared: &mut Locals,
     ) -> Result<Vec<Stmt>, String> {
         let mut out = Vec::new();
         for s in stmts {
@@ -21,9 +21,12 @@ impl Lifter {
     fn lift_nested(
         &mut self,
         stmts: &[php::PhpStmt],
-        declared: &HashSet<String>,
+        declared: &mut Locals,
     ) -> Result<Vec<Stmt>, String> {
-        self.lift_block(stmts, &mut declared.clone())
+        let start = declared.begin();
+        let out = self.lift_block(stmts, declared);
+        declared.end(start);
+        out
     }
 
     /// The body of a function: what PHP's function-wide scope asks to declare first (`hoist`), then its
@@ -31,7 +34,7 @@ impl Lifter {
     pub(in crate::lift::lifter) fn lift_body(
         &mut self,
         stmts: &[php::PhpStmt],
-        declared: &mut HashSet<String>,
+        declared: &mut Locals,
     ) -> Result<Vec<Stmt>, String> {
         let mut out = hoisted(stmts, declared)?;
         out.extend(self.lift_block(stmts, declared)?);
@@ -41,7 +44,7 @@ impl Lifter {
     pub(in crate::lift::lifter) fn lift_stmt(
         &mut self,
         s: &php::PhpStmt,
-        declared: &mut HashSet<String>,
+        declared: &mut Locals,
     ) -> Result<Vec<Stmt>, String> {
         // Row 4l-b2 (DEC-554): a captures `preg_match` hoists its `RegexMatch?` in front.
         #[cfg(feature = "regex")]
@@ -112,7 +115,7 @@ impl Lifter {
                 body,
             } => {
                 // What the first clause declares ends with the loop.
-                let declared = &mut declared.clone();
+                let start = declared.begin();
                 let init = match init {
                     Some(e) => Some(Box::new(self.lift_for_clause(e, declared)?)),
                     None => None,
@@ -121,11 +124,13 @@ impl Lifter {
                     Some(e) => Some(Box::new(self.lift_for_clause(e, declared)?)),
                     None => None,
                 };
+                let body = self.lift_block(body, declared)?;
+                declared.end(start);
                 vec![Stmt::CFor {
                     init,
                     cond: cond.as_ref().map(lift_expr).transpose()?,
                     step,
-                    body: self.lift_block(body, declared)?,
+                    body,
                     span: SP,
                 }]
             }
@@ -188,13 +193,15 @@ impl Lifter {
                     // name, so an unused one is synthesised — `_` is not a legal ident here, and
                     // inventing a name is visible in the draft, which a lift is meant to be.
                     let name = c.var.clone().unwrap_or_else(|| "ignored".to_string());
-                    let mut inner = declared.clone();
-                    inner.insert(name.clone());
+                    let start = declared.begin();
+                    declared.insert(name.clone());
                     let _caught = super::super::throws::enter_catch(&name); // row 4j3
+                    let body = self.lift_block(&c.body, declared)?;
+                    declared.end(start);
                     lifted_catches.push(crate::ast::CatchClause {
                         ty,
                         name,
-                        body: self.lift_block(&c.body, &mut inner)?,
+                        body,
                         span: SP,
                     });
                 }
@@ -230,7 +237,7 @@ impl Lifter {
     pub(in crate::lift::lifter) fn lift_expr_stmt(
         &mut self,
         e: &php::PhpExpr,
-        declared: &mut HashSet<String>,
+        declared: &mut Locals,
     ) -> Result<Vec<Stmt>, String> {
         // twes row T1: a ternary whose value is discarded is an `if` statement (`ternary_stmt.rs`).
         if let php::PhpExpr::Ternary {
@@ -252,7 +259,7 @@ impl Lifter {
     pub(in crate::lift::lifter) fn lift_assign_like(
         &mut self,
         e: &php::PhpExpr,
-        declared: &mut HashSet<String>,
+        declared: &mut Locals,
     ) -> Result<Stmt, String> {
         match e {
             // DEC-510: `[$a, $b] = pair();` → `var (a, b) = pair();`. Every binder is DECLARED by the
@@ -357,7 +364,7 @@ impl Lifter {
     pub(in crate::lift::lifter) fn lift_for_clause(
         &mut self,
         e: &php::PhpExpr,
-        declared: &mut HashSet<String>,
+        declared: &mut Locals,
     ) -> Result<Stmt, String> {
         self.lift_assign_like(e, declared)
     }
@@ -366,11 +373,8 @@ impl Lifter {
 /// The declarations `hoist` puts at the top of a body, each of them added to `declared` (which holds the
 /// parameters): that is what makes every assignment further in lift as a plain one, never a second
 /// declaration (`E-SHADOW-LOCAL`).
-pub(super) fn hoisted(
-    stmts: &[php::PhpStmt],
-    declared: &mut HashSet<String>,
-) -> Result<Vec<Stmt>, String> {
-    let params: Vec<String> = declared.iter().cloned().collect();
+pub(super) fn hoisted(stmts: &[php::PhpStmt], declared: &mut Locals) -> Result<Vec<Stmt>, String> {
+    let params = declared.names().to_vec();
     let mut out = Vec::new();
     for (name, lit) in &super::hoist::plan(stmts, &params).hoists {
         declared.insert(name.clone());

@@ -89,6 +89,46 @@ fn strings_nested_too_deep_in_one_another_are_refused() {
     }
 }
 
+/// PHP's own form, `"{$a["{$a[…]}"]}"`: each string reads the text inside it again, so the depth is judged on the
+/// way in, not once the whole tree is held.
+#[test]
+fn strings_nested_in_holes_are_refused_before_they_are_read() {
+    let nested = |n: usize| {
+        let open = "{$a[\"".repeat(n);
+        format!(
+            "<?php\n$a = ['x' => 'y'];\n$z = \"{open}x{}\";\n",
+            "\"]}".repeat(n)
+        )
+    };
+    assert!(lift_source(&nested(7)).is_ok());
+    for n in [9, 20, 20_000] {
+        let e = lift_source(&nested(n)).unwrap_err();
+        assert!(e.contains("strings nested more than 8 deep"), "{n}: {e}");
+    }
+}
+
+/// The variables of each closure are read once, however deep it stands: read twice, this doubled per level.
+#[test]
+fn closures_nested_in_one_another_lift() {
+    let src = format!(
+        "<?php function f(): int {{ {}$x = 1; return $x;{} return 1; }}",
+        "$g = function(): int { ".repeat(60),
+        " }; return 1;".repeat(60)
+    );
+    assert_eq!(lift_source(&src).unwrap().matches("function").count(), 61);
+}
+
+/// PHP reads a literal too long for a float as INF, whatever its base.
+#[test]
+fn a_literal_past_every_float_is_refused_in_each_base() {
+    for (start, digit) in [("", "9"), ("0x", "F"), ("0", "7"), ("0b", "1")] {
+        let e = lift_source(&format!("<?php $z = {start}{};\n", digit.repeat(2_000)));
+        let e = e.unwrap_err();
+        assert!(e.contains("is INF in PHP") && e.len() < 120, "{start}: {e}");
+    }
+    assert!(lift_source("<?php $z = 0xFFFFFFFFFFFFFFFFFF;\n").is_ok());
+}
+
 /// Many backslashes in one string are no nesting.
 #[test]
 fn a_string_of_backslashes_inside_a_hole_is_not_nested() {

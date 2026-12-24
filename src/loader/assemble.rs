@@ -217,6 +217,7 @@ pub(super) fn assemble(
             prov_types: &prov_types,
             prov_fns: &prov_fns,
             violations: RefCell::new(Vec::new()),
+            type_params: RefCell::new(Vec::new()),
         };
         for item in prog.items {
             merged_items.push(resolve_item(item, &ctx));

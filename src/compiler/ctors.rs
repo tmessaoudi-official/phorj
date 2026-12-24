@@ -129,17 +129,15 @@ pub(super) fn compile_constructor<'a>(
     // locals, as the interpreter's separate call does. Every other local of the shared frame
     // (another entry's parameter, an earlier body's local) is hidden under a name no identifier
     // can spell while the body compiles, so a same-named parameter or local never resolves to it.
-    let names: Vec<String> = comp.locals.iter().map(|l| l.name.clone()).collect();
+    let hide = |l: &mut Local| l.name.push('#');
+    let nparams = all_params.len();
+    comp.locals[..nparams].iter_mut().for_each(hide);
     let mut first = 0;
     for (k, (params, body)) in plan.iter().enumerate() {
         let own = first..first + params.len();
         first = own.end;
-        for (slot, l) in comp.locals.iter_mut().enumerate() {
-            if own.contains(&slot) {
-                l.name.clone_from(&names[slot]); // hidden by an earlier entry's pass
-            } else if slot != inst_slot && !l.name.ends_with('#') {
-                l.name.push('#');
-            }
+        for l in &mut comp.locals[own.clone()] {
+            l.name.pop();
         }
         // A body that another entry's body follows is its own scope: its locals are popped at its
         // end, so the next body finds the stack it was compiled for whether this one fell through
@@ -168,9 +166,7 @@ pub(super) fn compile_constructor<'a>(
         for j in jumps {
             comp.patch_jump(j); // past the scope exit: a `return` already popped to `base`
         }
-    }
-    for (l, name) in comp.locals.iter_mut().zip(names) {
-        l.name = name;
+        comp.locals[own].iter_mut().for_each(hide);
     }
     // Epilogue: load and return the constructed instance (a ctor body cannot change the result).
     comp.emit(Op::GetLocal(inst_slot), line);

@@ -19,7 +19,7 @@ impl Lifter {
         cond: &php::PhpExpr,
         then: &php::PhpExpr,
         els: &php::PhpExpr,
-        declared: &mut HashSet<String>,
+        declared: &mut Locals,
     ) -> Result<Vec<Stmt>, String> {
         let as_if = php::PhpStmt::If {
             cond: cond.clone(),

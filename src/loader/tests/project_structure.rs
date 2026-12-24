@@ -225,6 +225,17 @@ fn an_alias_belongs_to_its_package() {
         ),
         Ok(())
     );
+    // A type parameter hides an alias or a class of its name.
+    let bag = "type T = int; function f(): T { return k(new Bag(\"q\").get(), 1).length(); }
+        private class Bag<T> { constructor(private T v) {} function get(): T { return this.v; } }
+        private function k<U>(U u, T n): U { return u; }";
+    let bag = &format!("import Core.String; {bag}");
+    assert_eq!(project("", bag, ""), Ok(()));
+    let bag = &bag
+        .replace("type T = int;", "")
+        .replace("(): T { return k", "(): int { return k")
+        .replace("T n)", "int n)");
+    assert_eq!(project("", &bag.replace('T', "Foo"), class), Ok(()));
     let twice = project("", uses, class).unwrap_err();
     assert!(twice.contains("E-DUP-DEF"), "{twice}");
     let clash = project(&format!("import Acme.Text.Foo; {class}"), uses, "").unwrap_err();

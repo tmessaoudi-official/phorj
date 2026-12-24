@@ -46,7 +46,16 @@ pub(super) struct Borrows {
     now: Vec<Cell>,
     at_block: BTreeMap<usize, Vec<Cell>>,
     ends: Vec<(End, Vec<Cell>)>,
+    /// How many cells `ends` and `at_block` hold; past [`MAX_KEPT`] nothing more is kept.
+    kept: usize,
 }
+
+/// The most cells one function's walk may keep. Each call keeps those alive around it, so a body of
+/// thousands of copies and calls would keep the product.
+const MAX_KEPT: usize = 2_000_000;
+
+/// The most owners the check of one function may visit, for the same reason.
+const MAX_VISITS: usize = 5_000_000;
 
 /// The op that pushes a function's parameters, for their cells.
 const ENTRY: usize = usize::MAX;
@@ -108,6 +117,7 @@ impl Borrows {
             let thrown = self.cell(target, d);
             cells.push(thrown);
         }
+        self.kept += cells.len();
         let there = self
             .at_block
             .entry(target)
@@ -218,8 +228,13 @@ impl Borrows {
     }
 
     fn end(&mut self, end: End, kinds: &[Kind]) {
+        if self.kept > MAX_KEPT {
+            return;
+        }
         let live = (0..kinds.len()).filter(|&d| is_borrow(&kinds[d]));
-        self.ends.push((end, live.map(|d| self.now[d]).collect()));
+        let live: Vec<Cell> = live.map(|d| self.now[d]).collect();
+        self.kept += live.len();
+        self.ends.push((end, live));
     }
 
     /// The value of `slot` is freed, moved or written, with `kinds` on the stack.
@@ -242,11 +257,12 @@ impl Borrows {
         self.end(End::Field(class, field), kinds);
     }
 
-    /// Everything `cell` may borrow from, through other borrowed locals too.
-    fn all(&self, cell: Cell) -> BTreeSet<Owner> {
+    /// Everything one of `cells` may borrow from, through other borrowed locals too. `visits` counts the work.
+    fn all(&self, cells: impl Iterator<Item = Cell>, visits: &mut usize) -> BTreeSet<Owner> {
         let mut seen = BTreeSet::new();
-        let mut todo = vec![cell];
-        while let Some(c) = todo.pop() {
+        let mut todo: Vec<Cell> = cells.collect();
+        while let Some(c) = todo.pop().filter(|_| *visits <= MAX_VISITS) {
+            *visits += 1 + self.owners_of(c).len();
             for o in self.owners_of(c) {
                 let o = match o {
                     Owner::Cell(c) => Owner::Cell(self.find(*c)),
@@ -264,19 +280,23 @@ impl Borrows {
 
     /// Declines the function when a value may end while something still borrows it.
     pub(super) fn check(&self, program: &BytecodeProgram) -> Result<(), JitError> {
+        let too_large = || JitError::Unsupported("unboxed: too many copies to follow".to_string());
+        if self.kept > MAX_KEPT {
+            return Err(too_large());
+        }
+        let mut visits = 0;
         for (end, live) in &self.ends {
+            let cells = live.iter().map(|c| self.find(*c));
             let hurt = match end {
                 End::InPlace => true,
                 End::Cell(cell) => {
                     let cell = self.find(*cell);
-                    let of = |c: &Cell| self.all(*c).contains(&Owner::Cell(cell));
-                    live.iter().any(|c| self.find(*c) != cell && of(c))
+                    let others = cells.filter(|c| *c != cell);
+                    self.all(others, &mut visits).contains(&Owner::Cell(cell))
                 }
-                End::Field(c, f) => live
-                    .iter()
-                    .any(|&cell| self.all(cell).contains(&Owner::Field(*c, *f))),
+                End::Field(c, f) => self.all(cells, &mut visits).contains(&Owner::Field(*c, *f)),
                 End::Call(op) => {
-                    let of: BTreeSet<Owner> = live.iter().flat_map(|&c| self.all(c)).collect();
+                    let of = self.all(cells, &mut visits);
                     let fields = of.iter().filter_map(|o| match o {
                         Owner::Field(c, f) => Some(program.class_descs[*c].fields[*f].as_str()),
                         Owner::Cell(_) => None,
@@ -284,6 +304,9 @@ impl Borrows {
                     borrows_calls::may_write(program, op, &fields.collect())
                 }
             };
+            if visits > MAX_VISITS {
+                return Err(too_large());
+            }
             if hurt {
                 return Err(JitError::Unsupported(
                     "unboxed: a value ends while a copy of it is in use".to_string(),

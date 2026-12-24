@@ -6,6 +6,8 @@ use super::*;
 /// The `{ … }` pairs of a source text, in the order they open.
 pub(super) struct Braces {
     pairs: Vec<Pair>,
+    /// Each attribute: where it starts, and where what stands after its `]` starts.
+    attributes: Vec<(usize, usize)>,
     /// Everything before this offset is printed.
     printed_to: usize,
 }
@@ -13,6 +15,8 @@ pub(super) struct Braces {
 struct Pair {
     open: usize,
     close: usize,
+    /// The pair around it.
+    around: Option<usize>,
     /// Nothing but comments inside.
     empty: bool,
 }
@@ -39,14 +43,19 @@ impl Braces {
     pub(super) fn of(src: &str) -> Self {
         let mut pairs: Vec<Pair> = Vec::new();
         let mut open: Vec<usize> = Vec::new();
+        let mut attributes: Vec<(usize, usize)> = Vec::new();
+        // The brackets that are open, and the attribute each opens.
+        let mut brackets: Vec<Option<usize>> = Vec::new();
         let tokens = crate::tokenizer::lex(src).unwrap_or_default();
         for (i, t) in tokens.iter().enumerate() {
             match t.kind {
                 TokenKind::LBrace => {
+                    let around = open.last().copied();
                     open.push(pairs.len());
                     pairs.push(Pair {
                         open: t.span.start,
                         close: usize::MAX,
+                        around,
                         empty: matches!(tokens.get(i + 1), Some(n) if n.kind == TokenKind::RBrace),
                     });
                 }
@@ -55,31 +64,51 @@ impl Braces {
                         pairs[p].close = t.span.start;
                     }
                 }
+                TokenKind::HashBracket => {
+                    brackets.push(Some(attributes.len()));
+                    attributes.push((t.span.start, t.span.start));
+                }
+                TokenKind::LBracket => brackets.push(None),
+                TokenKind::RBracket => {
+                    if let (Some(Some(a)), Some(n)) = (brackets.pop(), tokens.get(i + 1)) {
+                        attributes[a].1 = n.span.start;
+                    }
+                }
                 _ => {}
             }
         }
         Self {
             pairs,
+            attributes,
             printed_to: 0,
         }
     }
 
+    /// Where what the attribute at `at` stands above starts.
+    pub(super) fn after_attribute(&self, at: usize) -> Option<usize> {
+        let next = self.attributes.partition_point(|(start, _)| *start <= at);
+        self.attributes[..next].last().map(|(_, after)| *after)
+    }
+
     /// A place inside the first block that opens after `at`.
     pub(super) fn first_after(&self, at: usize) -> Option<usize> {
-        let first = self.pairs.iter().find(|p| p.open >= at);
+        let first = self.pairs.get(self.pairs.partition_point(|p| p.open < at));
         first.filter(|p| !p.empty).map(|p| p.open + 1)
     }
 
     /// Where the block around the statement at `last` closes; for a block with nothing in it, the next
     /// such block not printed yet.
     fn close_of(&self, last: Option<usize>) -> Option<usize> {
+        // The last pair that opens before `at` holds it, or one around that pair does.
         let around = |at: usize| {
-            let holds = |p: &&Pair| p.open < at && at < p.close;
-            self.pairs.iter().rev().find(holds)
+            let before = self.pairs.partition_point(|p| p.open < at).checked_sub(1);
+            let outward = |i: &usize| self.pairs[*i].around;
+            let mut pairs = std::iter::successors(before, outward).map(|i| &self.pairs[i]);
+            pairs.find(|p| at < p.close)
         };
         let next_empty = || {
-            let unprinted = |p: &&Pair| p.empty && p.open >= self.printed_to;
-            self.pairs.iter().find(unprinted)
+            let unprinted = self.pairs.partition_point(|p| p.open < self.printed_to);
+            self.pairs[unprinted..].iter().find(|p| p.empty)
         };
         last.map_or_else(next_empty, around).map(|p| p.close)
     }

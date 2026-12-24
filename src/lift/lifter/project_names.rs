@@ -1,6 +1,7 @@
 //! What the files of a project declare, by name: the calls whose result must be used, the functions and the
 //! classes. A directory lift gathers every file before it lifts one; a single file sees its own.
 
+use super::class_calls::Kin;
 use super::*;
 use std::collections::BTreeSet;
 
@@ -12,6 +13,57 @@ pub(in crate::lift) struct Names {
     classes: BTreeSet<(Vec<String>, String)>,
     /// The functions of the draft, those an enum's methods become included, with their namespace.
     functions: BTreeSet<(Vec<String>, String)>,
+    /// What can be called with a named argument.
+    callables: BTreeSet<Callable>,
+    kin: Kin,
+}
+
+/// A function, a method or a constructor, and the names of its parameters.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Callable {
+    /// In small letters: `name` for a function, `.name` for a method, `Class.__construct` for a constructor.
+    key: String,
+    namespace: Vec<String>,
+    /// Inside the method of an enum, the name of the value it is called on.
+    receiver: Option<String>,
+    /// Each parameter, and whether it is a promoted one.
+    params: Vec<(String, bool)>,
+}
+
+impl Callable {
+    fn new(prog: &php::PhpProgram, key: String, params: &[php::PhpParam]) -> Callable {
+        let named = params
+            .iter()
+            .map(|p| (p.name.clone(), p.promotion.is_some()));
+        Callable {
+            key: key.to_lowercase(),
+            namespace: prog.namespace.clone(),
+            receiver: None,
+            params: named.collect(),
+        }
+    }
+
+    fn method(prog: &php::PhpProgram, class: &str, m: &php::PhpMethod) -> Callable {
+        let of = if m.name.eq_ignore_ascii_case("__construct") {
+            class
+        } else {
+            ""
+        };
+        Callable::new(prog, format!("{of}.{}", m.name), &m.params)
+    }
+}
+
+/// What a named argument becomes in the draft.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Named {
+    /// Its parameter keeps its name.
+    Kept,
+    /// Its parameter is renamed.
+    Renamed,
+    /// What is called is not known: the word alone decides.
+    Unknown,
+    /// Several declarations have the name that is called, and only some rename the parameter.
+    Either,
 }
 
 thread_local! {
@@ -19,11 +71,15 @@ thread_local! {
         returning: BTreeSet::new(),
         classes: BTreeSet::new(),
         functions: BTreeSet::new(),
+        callables: BTreeSet::new(),
+        kin: Kin::new(),
     }) };
     static CURRENT: std::cell::RefCell<Names> = const { std::cell::RefCell::new(Names {
         returning: BTreeSet::new(),
         classes: BTreeSet::new(),
         functions: BTreeSet::new(),
+        callables: BTreeSet::new(),
+        kin: Kin::new(),
     }) };
 }
 
@@ -44,21 +100,37 @@ impl Names {
                     }
                     out.functions
                         .insert((prog.namespace.clone(), f.name.clone()));
+                    out.callables
+                        .insert(Callable::new(prog, f.name.clone(), &f.params));
                 }
                 php::PhpItem::Class(c) => {
                     out.classes.insert((prog.namespace.clone(), c.name.clone()));
-                    methods.extend(c.members.iter().filter_map(|m| match m {
+                    out.kin.add(c);
+                    let own = c.members.iter().filter_map(|m| match m {
                         php::PhpMember::Method(m) => Some(m),
                         php::PhpMember::Prop { .. } | php::PhpMember::Const { .. } => None,
-                    }));
+                    });
+                    out.callables
+                        .extend(own.clone().map(|m| Callable::method(prog, &c.name, m)));
+                    methods.extend(own);
                 }
                 php::PhpItem::Enum(e) => {
                     let lowered = e.methods.iter();
                     out.functions
                         .extend(lowered.map(|m| (prog.namespace.clone(), m.name.clone())));
                     methods.extend(&e.methods);
+                    let receiver = Some(enums::receiver_name(&e.name));
+                    out.callables.extend(e.methods.iter().map(|m| Callable {
+                        receiver: receiver.clone(),
+                        ..Callable::method(prog, &e.name, m)
+                    }));
                 }
-                php::PhpItem::Interface(i) => methods.extend(&i.methods),
+                php::PhpItem::Interface(i) => {
+                    methods.extend(&i.methods);
+                    let named = i.methods.iter();
+                    out.callables
+                        .extend(named.map(|m| Callable::method(prog, &i.name, m)));
+                }
                 php::PhpItem::Stmt(_) => {}
             }
         }
@@ -71,6 +143,8 @@ impl Names {
         self.returning.extend(other.returning);
         self.classes.extend(other.classes);
         self.functions.extend(other.functions);
+        self.callables.extend(other.callables);
+        self.kin.extend(other.kin);
     }
 }
 
@@ -82,7 +156,12 @@ pub(in crate::lift) fn set_project_names(names: Names) {
 pub(super) fn begin_file(prog: &php::PhpProgram) {
     let mut all = PROJECT.with(|p| p.borrow().clone());
     all.extend(Names::of(prog));
+    all.kin.settle();
     CURRENT.with(|c| *c.borrow_mut() = all);
+}
+
+pub(super) fn with_kin<T>(ask: impl FnOnce(&Kin) -> T) -> T {
+    CURRENT.with(|c| ask(&c.borrow().kin))
 }
 
 pub(super) fn is_class(namespace: &[String], name: &str) -> bool {
@@ -101,6 +180,40 @@ pub(super) fn functions_of(namespace: &[String]) -> BTreeSet<String> {
     })
 }
 
+/// What the argument `name:` becomes in a call of `key` (see [`Callable`]), whose parameter `rename` renames by
+/// the names taken where it is declared.
+pub(super) fn named_argument(key: &str, name: &str) -> Named {
+    let key = key.to_lowercase();
+    CURRENT.with(|c| {
+        let c = c.borrow();
+        let answers = |pick: &dyn Fn(&str) -> bool| -> BTreeSet<bool> {
+            let called = c.callables.iter().filter(|f| pick(&f.key));
+            called
+                .filter_map(|f| {
+                    let (_, promoted) = f.params.iter().find(|(p, _)| p == name)?;
+                    let function = (f.namespace.clone(), name.to_string());
+                    Some(
+                        c.functions.contains(&function)
+                            || f.receiver.as_deref() == Some(name)
+                            || (crate::tokenizer::is_reserved_word(name) && !promoted),
+                    )
+                })
+                .collect()
+        };
+        let mut found = answers(&|k| k == key);
+        // A constructor a class inherits, or one called through `parent`.
+        if found.is_empty() && key.ends_with(".__construct") {
+            found = answers(&|k| k.ends_with(".__construct"));
+        }
+        match (found.contains(&true), found.contains(&false)) {
+            (true, true) => Named::Either,
+            (true, false) => Named::Renamed,
+            (false, true) => Named::Kept,
+            (false, false) => Named::Unknown,
+        }
+    })
+}
+
 /// A call written for what it does, whose result phorj wants used or named as dropped (`E-UNUSED-VALUE`).
 /// `discard` is legal on a `void` call too, so a name one class returns something from is enough.
 pub(super) fn drops_a_result(e: &php::PhpExpr) -> bool {
@@ -108,8 +221,14 @@ pub(super) fn drops_a_result(e: &php::PhpExpr) -> bool {
         php::PhpExpr::New { .. } => return true,
         php::PhpExpr::Call { callee, .. } => match &**callee {
             php::PhpExpr::Name(n) => n.clone(),
-            _ => return false,
+            // What a closure returns is not looked for.
+            _ => return true,
         },
+        php::PhpExpr::Binary {
+            op: php::PhpBinOp::And | php::PhpBinOp::Or,
+            ..
+        } => return true,
+        php::PhpExpr::Match { arms, .. } => return arms.iter().any(|a| drops_a_result(&a.body)),
         php::PhpExpr::MethodCall { name, .. } | php::PhpExpr::StaticCall { name, .. } => {
             format!(".{name}")
         }

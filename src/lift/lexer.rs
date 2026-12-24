@@ -436,7 +436,7 @@ pub fn lex_php_with_docs(
         i += 1;
     }
     push(&mut out, PTok::Eof, line);
-    settle_case(&mut out);
+    settle_case(&mut out)?;
     Ok((out, docs))
 }
 

@@ -250,22 +250,22 @@ fn fault_foreign_bodies(program: &mut Program) {
 }
 
 /// Build a runnable program from `program` with the test body as `main`: keep every item except the
-/// `test` blocks and any existing top-level `main` (the synthetic one is the entry), then append a
-/// `function main(): void { body }`. The result has no `test` items, so the normal (non-test-mode)
+/// `test` blocks, then append a `function main(): void { body }`. An entry of the program is a function like
+/// any other here, which a test may call. The result has no `test` items, so the normal (non-test-mode)
 /// pipeline processes it like any program.
 fn synthesize_main(program: &Program, body: &[Stmt], span: Span) -> Program {
     let mut items: Vec<Item> = program
         .items
         .iter()
-        .filter(|i| {
-            // DEC-191: strip any #[Entry]-attributed top-level function (entries are attribute-
-            // declared) so the synthetic test entry below is the program's ONLY CLI entry.
-            !matches!(i, Item::Test { .. })
-                && !matches!(i, Item::Function(f)
-                    if f.attrs.iter().any(crate::ast::is_entry_attr))
-        })
+        .filter(|i| !matches!(i, Item::Test { .. }))
         .cloned()
         .collect();
+    for i in &mut items {
+        // DEC-191: entries are attribute-declared; the one below is the program's only one.
+        if let Item::Function(f) = i {
+            f.attrs.retain(|a| !crate::ast::is_entry_attr(a));
+        }
+    }
     // An ordinary function of the file may be called `main`; no program can write the other name.
     let taken = |i: &Item| matches!(i, Item::Function(f) if f.name == "main");
     let name = if items.iter().any(taken) {

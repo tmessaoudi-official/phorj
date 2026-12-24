@@ -40,7 +40,7 @@ of the "today" column, see [`examples/`](examples/README.md); for the forward pl
 | The bound `Key` | ✅ | DEC-691, DEC-770. `import Core.Bound.Key;` lets generic code build a set element or a map key from a type parameter: `Set.of`, `Set.add`, `Map.set`, `List.groupBy`, `[k => v]` and `m[k] = v` over a `T` need `<T: Key>` (else `E-SET-ELEMENT`, `E-MAP-KEY`), and a caller may pass `int`, `bool` or `string` (else `E-BOUND-NOT-SATISFIED`). A `Set<T>` or `Map<T, V>` that is only passed on needs no bound. `Key` implies `Ordered`. Example: `examples/guide/key-bound.phg` |
 | Checked arithmetic | ✅ | int overflow & div-by-zero → clean runtime error, never a panic |
 | Local type inference: `var x = …;` | ✅ | inferred from the initializer; still fully static + immutable |
-| Type aliases: `type Name = T;` | ✅ | compile-time only, erased in the PHP output |
+| Type aliases: `type Name = T;` | ✅ | compile-time only, erased in the PHP output; another package names one with `import Pkg.Name;` |
 | Indexing `xs[i]` | ✅ | bounds-checked; out-of-range → clean runtime fault, never a panic |
 | Integer ranges `a..b` / `a..=b` | ✅ | `for (int i in 0..n)` counts and holds no list, whatever its width (a PHP `for` in the output); used as a value, a range is a `List<int>` of fewer than 10,000,000 values |
 | Expression `if` | ✅ | `var x = if (c) { 1 } else { 2 };` (value position; `else` required) |

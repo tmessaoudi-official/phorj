@@ -245,6 +245,10 @@ fn ancestry(class: &'static str) -> impl Iterator<Item = &'static str> {
     })
 }
 
+pub(super) fn is_builtin(class: &str) -> bool {
+    builtin(class).is_some()
+}
+
 fn is_a(class: &str, ancestor: &str) -> bool {
     builtin(class).is_some_and(|c| ancestry(c).any(|a| a == ancestor))
 }

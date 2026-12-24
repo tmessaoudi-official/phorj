@@ -117,6 +117,10 @@ NOT through this precedence rule: TLS has no CLI flag, so there is nothing to re
 `maxBodySize` has no flag either; it is the request-body cap (a larger body gets `413 Content Too
 Large`, default 8 MiB, lowered or raised by the program). `serverName` has no consumer yet.
 
+What a request may be before the program sees it (DEC-897): its head is written as RFC 9112 says, with one `Host` in
+HTTP/1.1, or it is `400 Bad Request`; it takes at most 1 MiB and 1,000 lines, or it is `431`; and `Request.parse` gives
+`null`, which is a `400` too, for more than 10,000 pairs in the query, the cookies or the form.
+
 **Backend:** the registered handler runs on the **bytecode VM by default** — byte-identical to the interpreter
 (`Vm::run_entry` ≡ `call_named`, asserted in `tests/serve.rs`) and materially faster per request
 (measured ~2.3× lower end-to-end latency than the tree-walker on a representative handler; the pure

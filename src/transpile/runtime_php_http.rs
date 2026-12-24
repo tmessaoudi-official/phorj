@@ -252,17 +252,22 @@ impl Transpiler {
         );
         self.line("$body = new RequestBody($stash >= 0 ? '' : $bodyBytes, $stash);");
         self.line("$headerLines = array_slice($lines, 1);");
+        // The caps are `MAX_FIELDS` in src/native/http.rs, counted the same way.
+        self.line("if (count($headerLines) > 10000) { return null; }");
         self.line("$headerMap = __phorj_http_header_pairs($headerLines);");
         self.line("$headers = new HeaderBag($headerMap);");
         self.line("$path = $target; $queryString = ''; $qpos = strpos($target, '?');");
         self.line("if ($qpos !== false) { $path = substr($target, 0, $qpos); $queryString = substr($target, $qpos + 1); }");
+        self.line("if (substr_count($queryString, '&') > 10000 || substr_count(implode(';', $headerMap['cookie'] ?? []), ';') > 10000) { return null; }");
         self.line("$query = new ParamBag(__phorj_http_parse_query($queryString));");
         self.line("$cookies = new ParamBag(__phorj_http_cookie_pairs($headerMap));");
         self.line("$contentType = $headerMap['content-type'][0] ?? '';");
         self.line("$formMap = []; $fileItems = []; $fileFields = [];");
         self.line("if (stripos($contentType, 'application/x-www-form-urlencoded') === 0) {");
         self.indent += 1;
-        self.line("$formMap = __phorj_http_parse_query(preg_match('//u', $bodyBytes) === 1 ? $bodyBytes : '');");
+        self.line("$form = preg_match('//u', $bodyBytes) === 1 ? $bodyBytes : '';");
+        self.line("if (substr_count($form, '&') > 10000) { return null; }");
+        self.line("$formMap = __phorj_http_parse_query($form);");
         self.indent -= 1;
         self.line("}");
         self.line(
@@ -287,7 +292,7 @@ impl Transpiler {
         // SERVER_PORT from the request's `Host`, and the CLI from the environment.
         self.line("$own = PHP_SAPI === 'cli-server' || (PHP_SAPI === 'fpm-fcgi' && str_starts_with($_SERVER['SERVER_SOFTWARE'] ?? '', 'nginx/'));");
         self.line("$port = $own ? (int) ($_SERVER['SERVER_PORT'] ?? 0) : 0;");
-        self.line("return new Request($method, __phorj_http_decode_path($path), $query, $headers, $cookies, new ParamBag($formMap), new FileBag($fileItems, $fileFields), $body, new AttrBag([]), $port, $target, $headerLines, $bodyBytes);");
+        self.line("return new Request($method, __phorj_http_decode_path($path), $query, $headers, $cookies, new ParamBag($formMap), new FileBag($fileItems, $fileFields), $body, new AttrBag([]), $port, $target, $headerLines);");
         self.indent -= 1;
         self.line("}");
     }

@@ -89,7 +89,8 @@ pub fn cli_lift_directory(args: &[String]) -> Result<String, CliError> {
     }
     // `-o` is REQUIRED: a directory lift writes a whole tree, so where it lands is never implied.
     let out = out.ok_or(CliError::Usage)?;
-    lift_directory(&root, std::path::Path::new(&out), vendor).map_err(CliError::Failed)
+    lift_directory(&root, std::path::Path::new(&out), vendor)
+        .map_err(|e| CliError::Failed(crate::diagnostic::visible(&e).into_owned()))
 }
 
 /// One file that could not be lifted, and why.
@@ -177,7 +178,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         let role = if composer.is_dev_path(&tree, &path) {
             classify::Role::Test
         } else {
-            classify::classify(&std::fs::read_to_string(&path).unwrap_or_default())
+            classify::classify(&tree.text(&path).unwrap_or_default())
         };
         match role {
             classify::Role::Code => files.push(path),
@@ -231,7 +232,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     let mut project_names = crate::lift::lifter::ProjectNames::default();
     let mut parsed = Vec::new();
     for path in &files {
-        let Ok(src) = std::fs::read_to_string(path) else {
+        let Ok(src) = tree.text(path) else {
             continue;
         };
         let Ok((toks, docs)) = crate::lift::lexer::lex_php_with_docs(&src) else {
@@ -292,13 +293,10 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
 
     for path in &files {
         let rel = relative(root, path);
-        let src = match std::fs::read_to_string(path) {
+        let src = match tree.text(path) {
             Ok(s) => s,
-            Err(e) => {
-                failures.push(Failure {
-                    rel,
-                    reason: format!("cannot read the file: {e}"),
-                });
+            Err(reason) => {
+                failures.push(Failure { rel, reason });
                 continue;
             }
         };

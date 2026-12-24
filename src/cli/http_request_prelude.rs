@@ -125,8 +125,7 @@ class Request {
     public AttrBag attributes,
     public int localPort,
     private string rawTarget,
-    private List<string> rawHeaderLines,
-    private bytes rawBody
+    private List<string> rawHeaderLines
   ) {}
   // Route-param sugar over the attributes bag (Router.handle writes them there).
   function param(string name): string? { return this.attributes.get(name); }
@@ -149,7 +148,7 @@ class Request {
   function withHeader(string name, string value): Request {
     Request.guardHeaderText(name);
     Request.guardHeaderText(value);
-    return Request.rebuild(this.method, this.rawTarget, List.concat(this.rawHeaderLines, ["{name}: {value}"]), this.rawBody, this.localPort);
+    return Request.rebuild(this.method, this.rawTarget, List.concat(this.rawHeaderLines, ["{name}: {value}"]), this.body.bytes(), this.localPort);
   }
   function withCookie(string name, string value): Request {
     return this.withHeader("cookie", "{name}={value}");

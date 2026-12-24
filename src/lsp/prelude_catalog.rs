@@ -103,7 +103,7 @@ fn declared_as(class: &str, method: Option<&str>) -> Option<(String, Option<Stri
 /// (D4's own §1 surface writes the latter) — so the LEAF is what names the class.
 ///
 /// Filters, both load-bearing on `Request`: `private`/`protected` members are internals (its wire
-/// fields `rawTarget`/`rawHeaderLines`/`rawBody` are private PROMOTED ctor params, i.e. real members
+/// fields `rawTarget`/`rawHeaderLines` are private PROMOTED ctor params, i.e. real members
 /// a naive walk would offer), and `static` methods are not instance surface (`req.parse(…)` is not a
 /// call anyone can write). Same reasoning [`prelude_class_statics`] applies in the other direction.
 ///

@@ -48,8 +48,7 @@ pub fn parse_program(src: &str) -> Result<Program, String> {
 
 /// Render a pre-check pass's diagnostics into the pipeline's one-per-line error string.
 fn render_all(ds: &[crate::diagnostic::Diagnostic], diag_src: &str) -> String {
-    let lines: Vec<String> = ds.iter().map(|e| e.render(diag_src)).collect();
-    lines.join("\n")
+    crate::diagnostic::Diagnostic::render_all(ds, diag_src, "error").join("\n")
 }
 
 pub fn check_and_expand(prog: &Program, diag_src: &str) -> Result<Program, String> {
@@ -114,11 +113,7 @@ fn check_and_expand_reified_mode(
     // (`Router`, `Duration`, …) or `#[Route]` used without a member-import is `E-INJECTED-TYPE-BARE`.
     let injected_violations = crate::checker::enforce_injected_discipline(prog);
     if !injected_violations.is_empty() {
-        let lines: Vec<String> = injected_violations
-            .iter()
-            .map(|e| e.render(diag_src))
-            .collect();
-        return Err(lines.join("\n"));
+        return Err(render_all(&injected_violations, diag_src));
     }
     // DEC-196 Q3: fault-intrinsic import discipline (`Core.Assert`/`Core.Abort`). On the RAW program
     // (bare-vs-qualified still distinguishable): validate that every intrinsic call is covered by the
@@ -128,8 +123,7 @@ fn check_and_expand_reified_mode(
     let intrinsic_rewritten = match crate::checker::resolve_intrinsic_imports(prog.clone()) {
         Ok(p) => p,
         Err(ds) => {
-            let lines: Vec<String> = ds.iter().map(|e| e.render(diag_src)).collect();
-            return Err(lines.join("\n"));
+            return Err(render_all(&ds, diag_src));
         }
     };
     let prog = &intrinsic_rewritten;
@@ -148,6 +142,10 @@ fn check_and_expand_reified_mode(
     let clashes = super::injected_clash::injected_type_clashes(&injected);
     if !clashes.is_empty() {
         return Err(render_all(&clashes, diag_src));
+    }
+    // The passes below list what a class inherits, so its size is judged before them.
+    if let Some(e) = crate::checker::copy_limits::inheritance_error(&injected) {
+        return Err(e.render(diag_src));
     }
     // M6 W2: lower `Http.autoRouter()` into explicit `Router` construction from the `#[Route]`-
     // annotated handlers — BEFORE the checker, so the generated registration type-checks like
@@ -206,8 +204,9 @@ fn check_and_expand_reified_mode(
             tuple_fields,
             member_uses,
         )) => {
-            for w in &warnings {
-                eprintln!("{}", w.render_as(diag_src, "warning")); // DEC-417: was "warning: type error at …"
+            // DEC-417: was "warning: type error at …"
+            for w in crate::diagnostic::Diagnostic::render_all(&warnings, diag_src, "warning") {
+                eprintln!("{w}");
             }
             // Row 4j1: a UFCS replacement is a CHECK-TIME clone spliced after `resolve_html` has run
             // over the main tree, so it gets the same resolution first — a throws-mode `?` in a
@@ -315,10 +314,7 @@ fn check_and_expand_reified_mode(
                 reified,
             ))
         }
-        Err(errs) => {
-            let lines: Vec<String> = errs.iter().map(|e| e.render(diag_src)).collect();
-            Err(lines.join("\n"))
-        }
+        Err(errs) => Err(render_all(&errs, diag_src)),
     }
 }
 
@@ -359,6 +355,9 @@ pub fn front_end_diagnostics_result(
     let clashes = super::injected_clash::injected_type_clashes(&injected);
     if !clashes.is_empty() {
         return Err(clashes);
+    }
+    if let Some(e) = crate::checker::copy_limits::inheritance_error(&injected) {
+        return Err(vec![e]);
     }
     let routed = crate::checker::desugar_auto_router(injected.into_owned());
     let routed = crate::checker::collapse_injected_type_qualifiers(routed);
@@ -621,7 +620,7 @@ pub fn check_json_unit(unit: &crate::loader::Unit) -> (String, bool) {
     let text: Vec<_> = unit
         .source_warnings()
         .into_iter()
-        .map(|(_, _, d)| d)
+        .flat_map(|(_, _, found)| found)
         .collect();
     on_deep_stack(|| match front_end_diagnostics_result(&unit.program) {
         Ok(mut warnings) => {
@@ -634,9 +633,11 @@ pub fn check_json_unit(unit: &crate::loader::Unit) -> (String, bool) {
 
 /// Print the warnings a loaded unit's source text gives to stderr, each under its file's path.
 pub fn print_source_warnings(unit: &crate::loader::Unit) {
-    for (path, src, d) in unit.source_warnings() {
+    for (path, src, found) in unit.source_warnings() {
         let at = path.map_or(String::new(), |p| format!("{}: ", p.display()));
-        eprintln!("{at}{}", d.render_as(src, "warning"));
+        for w in crate::diagnostic::Diagnostic::render_all(&found, src, "warning") {
+            eprintln!("{at}{w}");
+        }
     }
 }
 
@@ -696,7 +697,9 @@ pub fn cmd_tokenize(src: &str) -> Result<String, String> {
 /// visible in the file itself. Anything outside the Tier-1 lift subset is a clear `lift …` error
 /// (never a silent guess). No `on_deep_stack`: the lift parser has its own depth guard.
 pub fn cmd_lift(src: &str) -> Result<String, String> {
-    let phorj = crate::lift::lifter::lift_source(src)?;
+    // An error quotes the file, whose names and texts may hold anything.
+    let shown = |e: String| crate::diagnostic::visible(&e).into_owned();
+    let phorj = crate::lift::lifter::lift_source(src).map_err(shown)?;
     let draft = format!("{}\n{phorj}", crate::lift::LIFT_BANNER);
     // A lifted draft IS phorj source, so it leaves the tool in the formatter's canonical form — the
     // exact bytes `phg format` would write. Without this the lifter's printer shape was whatever the

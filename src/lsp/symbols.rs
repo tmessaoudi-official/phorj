@@ -332,6 +332,8 @@ fn selection_range(text: &str, anchor: usize, name: &str) -> String {
     range_obj(sl, sc, el, ec)
 }
 
+pub use super::symbols_local::local_signature_text;
+
 /// An LSP `Range` JSON object from 0-based start/end `(line, character)` pairs.
 fn range_obj(sl: u32, sc: u32, el: u32, ec: u32) -> String {
     format!(
@@ -351,53 +353,4 @@ fn json_escape(s: &str) -> String {
         }
     }
     out
-}
-
-/// Render a *local* binding's one-line text by slicing from its span to the first statement/clause
-/// delimiter (`;`, `,`, `)`, `{`, or a newline) — so a `var x = expr;` hover shows `var x = expr` and a
-/// parameter `int n` hover shows `int n`. Char-safe, capped at 200 bytes.
-pub fn local_signature_text(text: &str, span: Span) -> String {
-    let start = span.start.min(text.len());
-    let rest = &text[start..];
-    // The cut is DEPTH-AWARE: a `,` or `)` ends the signature only at nesting depth zero. Cutting
-    // on the first one unconditionally truncated every type that CONTAINS a comma — a named tuple
-    // showed as `(source: string`, the positional `(int, string)` of DEC-288 as `(int`, and
-    // `Map<string, int>` as `Map<string` — an unbalanced type, shown to the reader as their own.
-    // `;` ends it at any depth, and a newline outside brackets. A string is passed over whole. A text
-    // over 200 bytes, or one that opens a block, ends in `…`.
-    let mut cut = rest.len();
-    let mut more = false;
-    let mut depth = 0i32;
-    let mut quoted = false;
-    let mut chars = rest.char_indices();
-    while let Some((i, c)) = chars.next() {
-        if i > 200 || (c == '{' && !quoted) {
-            (cut, more) = (i, true);
-            break;
-        }
-        if quoted {
-            match c {
-                '\\' => _ = chars.next(),
-                '"' => quoted = false,
-                _ => {}
-            }
-            continue;
-        }
-        if c == ';' || (depth == 0 && matches!(c, ',' | ')' | '\n')) {
-            cut = i;
-            break;
-        }
-        match c {
-            '"' => quoted = true,
-            '(' | '[' | '<' => depth += 1,
-            ')' | ']' | '>' if depth > 0 => depth -= 1,
-            _ => {}
-        }
-    }
-    let text = rest[..cut].split_whitespace().collect::<Vec<_>>().join(" ");
-    if more {
-        format!("{text} …")
-    } else {
-        text
-    }
 }

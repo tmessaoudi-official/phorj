@@ -40,7 +40,7 @@
 //! each way to the read writes it first.
 
 use super::super::super::ast as php;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 mod definite;
 mod walk;
@@ -60,6 +60,8 @@ pub(in crate::lift) struct HoistPlan {
 struct Sighting {
     /// A write whose right-hand side is a literal (the only kind that can be hoisted).
     literal_write: Option<php::PhpExpr>,
+    /// What the written value is seen to be.
+    kind: Option<Kind>,
     /// True when this sighting is a write of any shape.
     is_write: bool,
     /// True when it takes the value the variable holds: a read, or a write such as `$x .= …`.
@@ -70,8 +72,21 @@ struct Sighting {
     path: Vec<Block>,
 }
 
+/// The type a right-hand side shows by itself.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Int,
+    Float,
+    Text,
+    Bool,
+    Null,
+}
+
 /// A block, and whether it always runs once the one around it does.
 type Block = (usize, bool);
+
+/// The function's own body among the numbers of its blocks.
+const BODY: usize = usize::MAX;
 
 /// Plan the hoists for `body`, given the names already bound as parameters.
 ///
@@ -80,26 +95,43 @@ type Block = (usize, bool);
 /// would emit a second declaration — `E-SHADOW-LOCAL`, the very error DEC-397 says the lifter must not
 /// produce.
 pub(in crate::lift) fn plan(body: &[php::PhpStmt], params: &[String]) -> HoistPlan {
-    let (sightings, order, mut blocked) = sightings_in(body, params);
+    let (sightings, order, blocked) = sightings_in(body, params);
+    planned(&sightings, order, blocked)
+}
+
+/// [`plan`] from what the walk of the body found: the names in `order`, and what closures inside block.
+fn planned(sightings: &Sightings, order: Vec<String>, mut blocked: Vec<String>) -> HoistPlan {
     let mut hoists = Vec::new();
     for name in order {
         let seen = &sightings[&name];
         let first = &seen[0];
-        // Only a variable whose FIRST sighting is a write needs anything: if a READ comes first, PHP is
-        // reading an unassigned variable and no phorj shape reproduces that.
+        // A read before every write: PHP reads an unassigned variable, or, in a loop, what the turn before wrote.
+        // No phorj shape reproduces the first, and nothing here tells them apart.
         if !first.is_write {
+            if seen.iter().any(|s| s.is_write) {
+                blocked.push(name);
+            }
             continue;
         }
         match (
             reach(seen),
             seen.iter().find_map(|s| s.literal_write.as_ref()),
         ) {
-            (Reach::Function { .. }, Some(lit)) => hoists.push((name, lit.clone())),
+            // One declaration has one type.
+            (Reach::Function { .. }, Some(lit)) if one_type(seen) => {
+                hoists.push((name, lit.clone()));
+            }
             (Reach::Blocks | Reach::Function { read: false }, _) => {}
             _ => blocked.push(name),
         }
     }
     HoistPlan { hoists, blocked }
+}
+
+fn one_type(seen: &[Sighting]) -> bool {
+    let mut kinds = seen.iter().filter_map(|s| s.kind);
+    let first = kinds.next();
+    kinds.all(|k| Some(k) == first)
 }
 
 /// How far a variable's writes reach the places that read it.
@@ -114,24 +146,25 @@ enum Reach {
 }
 
 fn reach(seen: &[Sighting]) -> Reach {
-    let (mut homes, mut joined): (Vec<&[Block]>, Vec<&[Block]>) = (Vec::new(), Vec::new());
+    // A block's number names the way to it. `homes` holds the blocks that write the variable first,
+    // `runs` and `joined` the outermost block each write runs in whenever that block does.
+    let [mut homes, mut runs, mut joined] = [const { BTreeSet::new() }; 3];
     let (mut outside, mut read) = (false, false);
-    for (i, s) in seen.iter().enumerate() {
+    for s in seen {
+        let around = || std::iter::once(BODY).chain(s.path.iter().map(|(b, _)| *b));
+        let always_in = s.path.iter().rfind(|(_, always)| !always);
+        let always_in = always_in.map_or(BODY, |(b, _)| *b);
         if s.joined {
-            joined.push(&s.path);
+            joined.insert(always_in);
             continue;
         }
-        if homes.iter().any(|h| s.path.starts_with(h)) {
+        if around().any(|b| homes.contains(&b)) {
             continue;
         }
         // Whether one of the writes always runs before control gets here.
-        let runs_before = |h: &&[Block]| {
-            let shared = h.iter().zip(&s.path).take_while(|(a, b)| a == b).count();
-            h[shared..].iter().all(|(_, always)| *always)
-        };
-        let after_a_block = homes.iter().any(runs_before);
-        let after_a_write = after_a_block || joined.iter().any(runs_before);
-        if s.reads && i > 0 {
+        let after_a_block = around().any(|b| runs.contains(&b));
+        let after_a_write = after_a_block || around().any(|b| joined.contains(&b));
+        if s.reads {
             if !after_a_write {
                 return Reach::Beyond;
             }
@@ -139,7 +172,8 @@ fn reach(seen: &[Sighting]) -> Reach {
         }
         // A plain write after an `if` that wrote it too begins another variable.
         outside |= after_a_block || (after_a_write && s.reads);
-        homes.push(&s.path);
+        homes.insert(around().last().unwrap_or(BODY));
+        runs.insert(always_in);
     }
     match outside {
         true => Reach::Function { read },

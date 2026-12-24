@@ -3,7 +3,7 @@
 use super::engine::run_request;
 use super::guard::Policy;
 use super::headers::{check, head};
-use super::protocol::parse_url;
+use super::url::parse_url;
 use std::io::{Read as _, Write as _};
 use std::sync::mpsc;
 

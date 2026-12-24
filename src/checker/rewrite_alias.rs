@@ -1,85 +1,22 @@
+use super::alias_ends::Aliases;
 use super::*;
 
 /// Expand every `type` alias into its underlying type and drop the alias declarations, so the
 /// interpreter, compiler, and transpiler all see alias-free types (aliases are pure front-end
-/// sugar). Runs *after* [`check`] succeeds — which has already rejected cycles and built-in
-/// shadowing — so counting the aliases followed is enough of a guard against a residual
-/// self-reference, and the resolver can be a simple "look the name up, recurse" walk. Statements and expressions share
-/// `erase_generics`' total walk, so a type inside an expression is expanded like any other.
+/// sugar). Runs *after* [`check`] succeeds, which has rejected cycles, built-in shadowing and types too large to
+/// write out. Statements and expressions share `erase_generics`' total walk, so a type inside an expression is
+/// expanded like any other.
 pub fn expand_aliases(program: &Program) -> Program {
     use super::rewrite_generics::walk::{self, TyMap};
     use crate::ast::{
         ClassDecl, ClassMember, CtorParam, EnumDecl, EnumVariant, Expr, FunctionDecl,
         InterfaceDecl, Item, Param, Stmt, Type,
     };
-    type Aliases = HashMap<String, Type>;
+    let aliases = Aliases::of(program);
 
-    let mut aliases: Aliases = HashMap::new();
-    for item in &program.items {
-        if let Item::TypeAlias { name, ty, .. } = item {
-            aliases.insert(name.clone(), ty.clone());
-        }
-    }
-
-    fn rt(ty: &Type, a: &Aliases, hops: usize) -> Type {
-        // `hops` counts the aliases followed: more than there are is a cycle, which check() refused.
-        if hops > a.len() {
-            return ty.clone();
-        }
-        match ty {
-            Type::Named { name, args, span } => {
-                if let Some(target) = a.get(name) {
-                    rt(target, a, hops + 1)
-                } else {
-                    Type::Named {
-                        name: name.clone(),
-                        args: args.iter().map(|x| rt(x, a, hops)).collect(),
-                        span: *span,
-                    }
-                }
-            }
-            Type::Optional { inner, span } => Type::Optional {
-                inner: Box::new(rt(inner, a, hops)),
-                span: *span,
-            },
-            Type::Function {
-                params,
-                ret,
-                throws,
-                span,
-            } => Type::Function {
-                params: params.iter().map(|p| rt(p, a, hops)).collect(),
-                ret: Box::new(rt(ret, a, hops)),
-                // DEC-222: dealias the throws types too (an alias used as a thrown type dealiases here).
-                throws: throws.iter().map(|t| rt(t, a, hops)).collect(),
-                span: *span,
-            },
-            // A union expands each member (an alias used as a member dealiases here), M-RT S4.
-            Type::Union(members, span) => {
-                Type::Union(members.iter().map(|m| rt(m, a, hops)).collect(), *span)
-            }
-            Type::Tuple(members, labels, span) => Type::Tuple(
-                members.iter().map(|m| rt(m, a, hops)).collect(),
-                labels.clone(),
-                *span,
-            ),
-            // An intersection expands each member likewise (M-RT S5).
-            Type::Intersection(members, span) => {
-                Type::Intersection(members.iter().map(|m| rt(m, a, hops)).collect(), *span)
-            }
-            // `[T; N]`: dealias the element (`[MyAlias; 2]` expands its element here).
-            Type::FixedList { elem, len, span } => Type::FixedList {
-                elem: Box::new(rt(elem, a, hops)),
-                len: *len,
-                span: *span,
-            },
-            Type::Infer(s) => Type::Infer(*s),
-            Type::Erased(s, i) => Type::Erased(*s, *i),
-        }
-    }
     fn rparam(p: &Param, a: &Aliases) -> Param {
         Param {
-            ty: rt(&p.ty, a, 0),
+            ty: a.expand(&p.ty),
             name: p.name.clone(),
             // A default is a literal — no alias-bearing types inside — so carry it verbatim.
             default: p.default.clone(),
@@ -94,7 +31,7 @@ pub fn expand_aliases(program: &Program) -> Program {
     struct Dealias<'a>(&'a Aliases);
     impl TyMap for Dealias<'_> {
         fn ty(&self, ty: &Type) -> Type {
-            rt(ty, self.0, 0)
+            self.0.expand(ty)
         }
     }
     fn rstmt(s: &Stmt, a: &Aliases) -> Stmt {
@@ -104,6 +41,7 @@ pub fn expand_aliases(program: &Program) -> Program {
         walk::rexpr(e, &Dealias(a))
     }
     fn rfunc(f: &FunctionDecl, a: &Aliases) -> FunctionDecl {
+        let a = &*a.without(&f.type_params);
         FunctionDecl {
             modifiers: f.modifiers.clone(),
             attrs: f.attrs.clone(),
@@ -112,8 +50,8 @@ pub fn expand_aliases(program: &Program) -> Program {
             type_params: f.type_params.clone(),
             type_param_bounds: f.type_param_bounds.clone(),
             params: f.params.iter().map(|p| rparam(p, a)).collect(),
-            ret: f.ret.as_ref().map(|t| rt(t, a, 0)),
-            throws: f.throws.iter().map(|t| rt(t, a, 0)).collect(),
+            ret: f.ret.as_ref().map(|t| a.expand(t)),
+            throws: f.throws.iter().map(|t| a.expand(t)).collect(),
             body: f.body.iter().map(|s| rstmt(s, a)).collect(),
             foreign: f.foreign,
             generic_ret_from_param: f.generic_ret_from_param,
@@ -132,7 +70,7 @@ pub fn expand_aliases(program: &Program) -> Program {
                 span,
             } => ClassMember::Field {
                 modifiers: modifiers.clone(),
-                ty: rt(ty, a, 0),
+                ty: a.expand(ty),
                 name: name.clone(),
                 // A field initializer may hold a lambda (`static (Num) -> Num f = function(Num n) …`).
                 init: init.as_ref().map(|e| rexpr(e, a)),
@@ -150,7 +88,7 @@ pub fn expand_aliases(program: &Program) -> Program {
                     .iter()
                     .map(|p| CtorParam {
                         modifiers: p.modifiers.clone(),
-                        ty: rt(&p.ty, a, 0),
+                        ty: a.expand(&p.ty),
                         name: p.name.clone(),
                         // A default is a literal (no alias can appear inside) — carry it verbatim.
                         default: p.default.clone(),
@@ -158,7 +96,7 @@ pub fn expand_aliases(program: &Program) -> Program {
                     })
                     .collect(),
                 // A ctor's `throws` type may name a type alias — rewrite it like the fn path (line ~207).
-                throws: throws.iter().map(|t| rt(t, a, 0)).collect(),
+                throws: throws.iter().map(|t| a.expand(t)).collect(),
                 body: body.iter().map(|s| rstmt(s, a)).collect(),
                 span: *span,
             },
@@ -172,13 +110,13 @@ pub fn expand_aliases(program: &Program) -> Program {
                 set,
                 span,
             } => ClassMember::Hook {
-                ty: rt(ty, a, 0),
+                ty: a.expand(ty),
                 name: name.clone(),
                 get: get.as_ref().map(|e| rexpr(e, a)),
                 set: set.as_ref().map(|(p, b)| {
                     (
                         Param {
-                            ty: rt(&p.ty, a, 0),
+                            ty: a.expand(&p.ty),
                             name: p.name.clone(),
                             default: p.default.clone(),
                             variadic: p.variadic,
@@ -199,64 +137,73 @@ pub fn expand_aliases(program: &Program) -> Program {
             Item::TypeAlias { .. } => None,
             Item::Import { .. } => Some(item.clone()),
             Item::Function(f) => Some(Item::Function(rfunc(f, &aliases))),
-            Item::Class(c) => Some(Item::Class(ClassDecl {
-                vis: c.vis,
-                attrs: c.attrs.clone(),
-                name: c.name.clone(),
-                type_params: c.type_params.clone(),
-                type_param_bounds: c.type_param_bounds.clone(),
-                extends: c.extends.clone(),
-                implements: c.implements.clone(),
-                implements_args: c
-                    .implements_args
-                    .iter()
-                    .map(|a| a.iter().map(|t| rt(t, &aliases, 0)).collect())
-                    .collect(),
-                open: c.open,
-                is_abstract: c.is_abstract,
-                sealed: c.sealed,
-                resolutions: c.resolutions.clone(),
-                uses: c.uses.clone(),
-                members: c.members.iter().map(|m| rmember(m, &aliases)).collect(),
-                foreign: c.foreign,
-                ctor_forwards: c.ctor_forwards,
-                span: c.span,
-            })),
+            Item::Class(c) => {
+                let aliases = aliases.without(&c.type_params);
+                Some(Item::Class(ClassDecl {
+                    vis: c.vis,
+                    attrs: c.attrs.clone(),
+                    name: c.name.clone(),
+                    type_params: c.type_params.clone(),
+                    type_param_bounds: c.type_param_bounds.clone(),
+                    extends: c.extends.clone(),
+                    implements: c.implements.clone(),
+                    implements_args: c
+                        .implements_args
+                        .iter()
+                        .map(|a| a.iter().map(|t| aliases.expand(t)).collect())
+                        .collect(),
+                    open: c.open,
+                    is_abstract: c.is_abstract,
+                    sealed: c.sealed,
+                    resolutions: c.resolutions.clone(),
+                    uses: c.uses.clone(),
+                    members: c.members.iter().map(|m| rmember(m, &aliases)).collect(),
+                    foreign: c.foreign,
+                    ctor_forwards: c.ctor_forwards,
+                    span: c.span,
+                }))
+            }
             // M-RT S8: a trait's member type annotations are alias-rewritten exactly like a class's.
             Item::Trait(t) => Some(Item::Trait(crate::ast::TraitDecl {
                 name: t.name.clone(),
                 members: t.members.iter().map(|m| rmember(m, &aliases)).collect(),
                 span: t.span,
             })),
-            Item::Interface(i) => Some(Item::Interface(InterfaceDecl {
-                vis: i.vis,
-                name: i.name.clone(),
-                type_params: i.type_params.clone(),
-                extends: i.extends.clone(),
-                methods: i.methods.iter().map(|m| rfunc(m, &aliases)).collect(),
-                sealed: i.sealed,
-                injected: i.injected,
-                span: i.span,
-            })),
-            Item::Enum(e) => Some(Item::Enum(EnumDecl {
-                vis: e.vis,
-                name: e.name.clone(),
-                type_params: e.type_params.clone(),
-                type_param_bounds: e.type_param_bounds.clone(),
-                backing_type: e.backing_type.clone(),
-                variants: e
-                    .variants
-                    .iter()
-                    .map(|v| EnumVariant {
-                        name: v.name.clone(),
-                        fields: v.fields.iter().map(|p| rparam(p, &aliases)).collect(),
-                        backing_value: v.backing_value.clone(),
-                        span: v.span,
-                    })
-                    .collect(),
-                injected: e.injected,
-                span: e.span,
-            })),
+            Item::Interface(i) => {
+                let aliases = aliases.without(&i.type_params);
+                Some(Item::Interface(InterfaceDecl {
+                    vis: i.vis,
+                    name: i.name.clone(),
+                    type_params: i.type_params.clone(),
+                    extends: i.extends.clone(),
+                    methods: i.methods.iter().map(|m| rfunc(m, &aliases)).collect(),
+                    sealed: i.sealed,
+                    injected: i.injected,
+                    span: i.span,
+                }))
+            }
+            Item::Enum(e) => {
+                let aliases = aliases.without(&e.type_params);
+                Some(Item::Enum(EnumDecl {
+                    vis: e.vis,
+                    name: e.name.clone(),
+                    type_params: e.type_params.clone(),
+                    type_param_bounds: e.type_param_bounds.clone(),
+                    backing_type: e.backing_type.clone(),
+                    variants: e
+                        .variants
+                        .iter()
+                        .map(|v| EnumVariant {
+                            name: v.name.clone(),
+                            fields: v.fields.iter().map(|p| rparam(p, &aliases)).collect(),
+                            backing_value: v.backing_value.clone(),
+                            span: v.span,
+                        })
+                        .collect(),
+                    injected: e.injected,
+                    span: e.span,
+                }))
+            }
             // M-Test: a `test` body may use a `type` alias, so its statements are alias-rewritten like
             // a function body — keeping test bodies alias-free for the `phg test` runner (M-Test T3).
             Item::Test { name, body, span } => Some(Item::Test {

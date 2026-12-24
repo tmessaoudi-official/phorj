@@ -97,3 +97,11 @@ pub(crate) fn parse_query_pairs(s: &str) -> Vec<(String, Vec<String>)> {
     }
     pairs.into_pairs()
 }
+
+/// Whether `n` is a method or a header name (an RFC 9110 `token`): no blank, no control character, no
+/// separator.
+pub(crate) fn is_token(n: &str) -> bool {
+    !n.is_empty()
+        && n.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}

@@ -96,7 +96,7 @@ fn every_admitted_crate_is_named_in_features_md() {
 }
 
 /// A table runs to the next header, so a crate written under the Linux-only one is missing everywhere else:
-/// the Windows build lost thirteen that way (2026-12-24), and no Linux gate can see it.
+/// the Windows build lost eleven that way (2026-12-24), and no Linux gate can see it.
 #[test]
 fn the_linux_only_table_holds_one_crate() {
     let cargo = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))

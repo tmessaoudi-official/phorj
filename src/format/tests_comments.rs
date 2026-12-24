@@ -16,6 +16,31 @@ fn a_comment_beside_a_statement_stays_beside_it() {
 }
 
 #[test]
+fn a_comment_beside_or_under_an_attribute_stays_there() {
+    let src = "package Main;
+
+// first
+#[Tag([1, 2])] // beside
+// between
+#[Entry(kind: EntryKind.Cli)] /* one */
+// under
+function main(): void {
+    // in
+    g();
+}
+
+#[Attribute] // a
+class Tag {
+    #[Other] // m
+    // n
+    function f(): void {
+    }
+}
+";
+    assert_eq!(fmt(src), src);
+}
+
+#[test]
 fn a_comment_at_the_end_of_a_block_stays_inside() {
     keeps("    g();\n    // last\n    /* very last */\n");
     keeps("    if (true) {\n        g();\n        // last\n    } else if (false) {\n        // only\n    } else {\n        // else\n    }\n");

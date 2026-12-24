@@ -14,7 +14,18 @@ function pick(): string {
     return chosen;
 }
 
+function sign(int n): string {
+    mutable var said = "below";
+    if (n < 0) {
+        said = "below";
+    } else {
+        said = "at {n}";
+    }
+    return said;
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     Output.print("{pick()}\n");
+    Output.print("{sign(-1)} {sign(2)}\n");
 }

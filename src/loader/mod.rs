@@ -36,8 +36,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::ast::{
-    ClassMember, Expr, Item, LambdaBody, MatchArm, Param, Program, Resolution, Stmt, StrPart, Type,
-    Visibility,
+    ClassMember, Expr, FunctionDecl, Item, LambdaBody, MatchArm, Param, Program, Resolution, Stmt,
+    StrPart, Type, Visibility,
 };
 use crate::diagnostic::Diagnostic;
 use crate::parser::Parser;
@@ -55,6 +55,7 @@ mod import_hygiene;
 mod imports;
 mod own_attributes;
 mod resolve;
+mod resolve_items;
 mod resolve_patterns;
 mod resolve_stmts;
 mod span_windows;
@@ -74,6 +75,7 @@ use fs::*;
 use import_hygiene::*;
 use imports::*;
 use resolve::*;
+use resolve_items::*;
 use span_windows::*;
 use visibility::*;
 
@@ -201,6 +203,8 @@ struct ResolveCtx<'a> {
     /// Visibility violations collected while resolving this file's references (the `resolve_*` chain
     /// is infallible, so violations are buffered here and surfaced after the file is resolved).
     violations: RefCell<Vec<String>>,
+    /// The type parameters of the declarations around what is resolved: each hides a type of its name.
+    type_params: RefCell<Vec<String>>,
 }
 
 #[cfg(test)]

@@ -298,3 +298,36 @@ fn float_arithmetic_on_an_unproven_operand_falls_back() {
     let src = format!("{HEAD}{body}\n#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"{{f(1.5)}} {{f(1.5)}} {{f(1.5)}}\"); }}");
     agree(&src, Ok("3 3 3"));
 }
+
+/// What each copy may borrow from was worked out again for every copy alive at every call: a cube, so this
+/// 100 KB program ran for hours before its first line. Past a bound the function stays on the VM.
+#[test]
+fn a_long_chain_of_copies_is_judged_in_time() {
+    let chain = |n: usize| {
+        let link = |i: usize| format!("string v{i} = v{}; k = k + g(v{i}); ", i - 1);
+        let links: String = (1..n).map(link).collect();
+        let f = format!(
+            "function g(string s): int {{ return String.length(s); }}\n\
+             function f(int n): int {{ mutable int k = 0; mutable string a = \"a\" + \"b\"; \
+             for (int i in 0..n) {{ string v0 = a; {links} }} return k; }}"
+        );
+        program(&f, "f(1)")
+    };
+    agree_jitted(&chain(100), "f", Ok("198"));
+    agree_within(120, chain(3_000), Ok("5998"));
+    // Past what the check keeps, the function is declined by name: a check cut short proves nothing.
+    let link = |i: usize| {
+        let (a, b) = (i - 1, i.saturating_sub(2));
+        format!("string v{i} = if (k > {i}) {{ v{a} }} else {{ v{b} }}; k = k + g(v{i}); ")
+    };
+    let links: String = (1..1_300).map(link).collect();
+    let f = format!(
+        "function g(string s): int {{ return String.length(s); }}\n\
+         function f(int n): int {{ mutable int k = 0; mutable string a = \"a\" + \"b\"; \
+         for (int i in 0..n) {{ string v0 = a; {links} }} return k; }}"
+    );
+    let program = super::compile_source(&program(&f, "f(1)"));
+    let judged = crate::jit::Compiled::compile_unboxed(&program, super::func_index(&program, "f"));
+    let why = format!("{:?}", judged.err());
+    assert!(why.contains("too many copies to follow"), "{why}");
+}

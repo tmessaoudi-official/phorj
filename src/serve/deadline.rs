@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn a_request_that_drips_in_is_answered_408_at_the_deadline() {
         let head = vec![b"G".as_slice(); 30];
-        let mut body = vec![b"POST / HTTP/1.1\r\nContent-Length: 30\r\n\r\n".as_slice()];
+        let mut body = vec![b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 30\r\n\r\n".as_slice()];
         body.extend(vec![b"x".as_slice(); 29]);
         for (name, parts) in [("head", head), ("body", body)] {
             let (framed, took) = drip(parts);
@@ -108,8 +108,8 @@ mod tests {
 
     #[test]
     fn a_whole_request_inside_the_deadline_is_read_and_silence_is_an_error() {
-        let (framed, _) = drip(vec![b"GET / HT", b"TP/1.1\r\n", b"\r\n"]);
-        assert!(matches!(framed, Ok(Framed::Request(raw)) if raw == b"GET / HTTP/1.1\r\n\r\n"));
+        let (framed, _) = drip(vec![b"GET / HT", b"TP/1.0\r\n", b"\r\n"]);
+        assert!(matches!(framed, Ok(Framed::Request(raw)) if raw == b"GET / HTTP/1.0\r\n\r\n"));
         assert!(
             drip(vec![]).0.is_err(),
             "nothing arrived: closed in silence"

@@ -16,9 +16,11 @@
 //! * a promoted reserved-word parameter READ in its constructor body — the body would need a local
 //!   phorj cannot name; `$this->type` reads the same value.
 //!
-//! Named arguments follow their parameter: on `new X(…)` they name a constructor parameter, which
-//! for a reserved word can only be a promoted one (a plain one is refused above), so they keep the
-//! name; on any other call they get the `Value` suffix. A mismatch fails `phg check` loudly, never silently.
+//! A promoted parameter named like a function is a field and a parameter in one, of which only the parameter must
+//! change its name: it is written as the two it is (`split_promoted`).
+//!
+//! Named arguments follow their parameter: what is called is looked up by name among all the project declares
+//! (`project_names::named_argument`), and a name some of its declarations rename and others do not is refused.
 //!
 //! The walks are total over the PHP AST (Invariant 3's rule applied here: no `_` arm), so a new
 //! variant cannot be skipped without a compile error.
@@ -37,16 +39,17 @@ mod binders;
 mod copies;
 mod reads;
 mod walk;
+use super::project_names::Named;
 use walk::{walk_params, walk_stmts};
 
-/// What a visited name is: a variable (renamed through the scope's map) or a named argument of a
-/// non-`new` call (renamed by the word alone — its parameter's scope is not this one).
+/// What a visited name is: a variable (renamed through the scope's map) or a named argument, with what the
+/// declaration that is called makes of it.
 #[derive(Clone, Copy, PartialEq)]
 enum Site {
     Var,
     /// A variable being assigned — a reassigned PARAMETER is copied (row 4q, DEC-548).
     Write,
-    NamedArg,
+    NamedArg(Named),
     /// A closure body starts / ends (the name is a placeholder): its writes are its own locals'.
     ClosureIn,
     ClosureOut,
@@ -71,7 +74,15 @@ impl Taken {
 /// A copy of `prog` with every local and parameter whose name is taken renamed.
 pub(in crate::lift) fn rename(prog: &php::PhpProgram) -> Result<php::PhpProgram, String> {
     let mut prog = prog.clone();
-    let taken = Taken(super::project_names::functions_of(&prog.namespace));
+    let mut taken = Taken(super::project_names::functions_of(&prog.namespace));
+    // The draft's own `main` holds the statements of the file.
+    if prog
+        .items
+        .iter()
+        .any(|i| matches!(i, php::PhpItem::Stmt(_)))
+    {
+        taken.0.insert("main".to_string());
+    }
     let mut top: Vec<&mut php::PhpStmt> = Vec::new();
     for item in &mut prog.items {
         match item {
@@ -80,6 +91,7 @@ pub(in crate::lift) fn rename(prog: &php::PhpProgram) -> Result<php::PhpProgram,
             }
             php::PhpItem::Class(c) => {
                 let class = c.name.clone();
+                split_promoted(c, &taken);
                 for m in &mut c.members {
                     match m {
                         php::PhpMember::Method(m) => method(&class, m, &taken)?,
@@ -111,6 +123,50 @@ pub(in crate::lift) fn rename(prog: &php::PhpProgram) -> Result<php::PhpProgram,
         *slot = new;
     }
     Ok(prog)
+}
+
+/// `private int $total` in a constructor, where `total` is a function: the field `total`, set from a parameter that
+/// is renamed like any other.
+fn split_promoted(c: &mut php::PhpClass, taken: &Taken) {
+    let constructor = c.members.iter().position(
+        |m| matches!(m, php::PhpMember::Method(m) if m.name.eq_ignore_ascii_case("__construct")),
+    );
+    let Some(at) = constructor else { return };
+    let mut fields = Vec::new();
+    if let php::PhpMember::Method(m) = &mut c.members[at] {
+        let Some(body) = &mut m.body else { return };
+        for p in m
+            .params
+            .iter_mut()
+            .rev()
+            .filter(|p| taken.0.contains(&p.name))
+        {
+            let Some(vis) = p.promotion.take() else {
+                continue;
+            };
+            fields.push(php::PhpMember::Prop {
+                vis,
+                set_vis: None,
+                is_static: false,
+                is_readonly: p.is_readonly,
+                ty: p.ty.clone(),
+                name: p.name.clone(),
+                default: None,
+            });
+            let this = php::PhpExpr::Var("this".to_string());
+            let set = php::PhpExpr::Assign {
+                target: Box::new(php::PhpExpr::Member {
+                    recv: Box::new(this),
+                    name: p.name.clone(),
+                    nullsafe: false,
+                }),
+                value: Box::new(php::PhpExpr::Var(p.name.clone())),
+            };
+            body.insert(0, php::PhpStmt::Expr(set));
+        }
+    }
+    fields.reverse();
+    c.members.splice(at..at, fields);
 }
 
 fn method(class: &str, m: &mut php::PhpMethod, taken: &Taken) -> Result<(), String> {
@@ -167,17 +223,21 @@ fn scope(
         }
         map.insert(n.clone(), to);
     }
+    let mut either = None;
     let mut apply = |n: &mut String, site: Site| match site {
         Site::Var | Site::Write => {
             if let Some(to) = map.get(n.as_str()) {
                 *n = to.clone();
             }
         }
-        Site::NamedArg => {
+        Site::NamedArg(Named::Kept) => {}
+        Site::NamedArg(Named::Renamed) => n.push_str(SUFFIX),
+        Site::NamedArg(Named::Unknown) => {
             if taken.has(n) {
                 n.push_str(SUFFIX);
             }
         }
+        Site::NamedArg(Named::Either) => either = Some(n.clone()),
         Site::ClosureIn | Site::ClosureOut => {}
     };
     for p in params.iter_mut().filter(|p| !promoted.contains(&p.name)) {
@@ -185,6 +245,12 @@ fn scope(
     }
     walk_params(params, &mut apply);
     walk_stmts(body, &mut apply);
+    if let Some(n) = either {
+        return Err(format!(
+            "lift: `{fname}` names the argument `{n}:` in a call that several declarations of the project answer to, and \
+             `${n}` is renamed in some of them only (it is a phorj reserved word, or a function there) — pass it by position"
+        ));
+    }
     copy_reassigned(params, &[], body);
     Ok(())
 }
@@ -220,7 +286,7 @@ fn copy_reassigned(params: &[php::PhpParam], captured: &[String], body: &mut Vec
         Site::Var | Site::Write => {
             seen.insert(n.clone());
         }
-        Site::NamedArg => {}
+        Site::NamedArg(_) => {}
     });
     let copies = copies::plan(&names, &written, &seen);
     if copies.is_empty() {

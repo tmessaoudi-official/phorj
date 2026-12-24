@@ -87,53 +87,33 @@ impl Analysis {
             }
             throws.insert(key.clone(), own);
         }
-        // A method may throw no more than the interface or parent method it answers, so each of those
-        // declares what any answer throws. `answers`: (a supertype's method, the method answering it).
-        let mut answers: Vec<(Key, Key)> = Vec::new();
-        for class in f.supers.keys() {
-            for sup in supertypes(f, class) {
-                for key in f.decls.keys().filter(|k| !f.private.contains(k)) {
-                    let Key::Method(owner, m) = key else { continue };
-                    if *owner != sup {
-                        continue;
-                    }
-                    match decl(&Key::Method(class.clone(), m.clone())) {
-                        Some(k) if k != *key && !f.private.contains(&k) => {
-                            answers.push((key.clone(), k));
-                        }
-                        _ => {}
-                    }
+        // Who throws what `key` throws: the methods it answers (they declare what any answer throws), and its
+        // callers, but for what a `catch` around the call takes.
+        let mut users: HashMap<&Key, Vec<(&Key, Option<&Catches>)>> = HashMap::new();
+        for (asked, answer) in answers(f) {
+            users.entry(answer).or_default().push((asked, None));
+        }
+        for (key, s) in &f.decls {
+            for (callee, at) in &s.calls {
+                let callee = decl(callee).and_then(|k| f.decls.get_key_value(&k));
+                if let Some((callee, _)) = callee {
+                    users.entry(callee).or_default().push((key, Some(at)));
                 }
             }
         }
-        // Close over the call graph. Each round only ADDS names drawn from a finite set, so it ends.
-        loop {
-            let mut changed = false;
-            for (asked, answer) in &answers {
-                let more: Vec<String> =
-                    throws[answer].difference(&throws[asked]).cloned().collect();
-                changed |= !more.is_empty();
-                throws.get_mut(asked).expect("seeded").extend(more);
-            }
-            for (key, s) in &f.decls {
-                let mut add = Vec::new();
-                for (callee, at) in &s.calls {
-                    let Some(callee) = decl(callee) else {
-                        continue;
-                    };
-                    for t in &throws[&callee] {
-                        if !covered(&f.parents, t, at) && !throws[key].contains(t) {
-                            add.push(t.clone());
-                        }
-                    }
+        // Each name reaches each declaration once.
+        let mut open: Vec<(&Key, String)> = Vec::new();
+        for key in f.decls.keys() {
+            open.extend(throws[key].iter().map(|t| (key, t.clone())));
+        }
+        while let Some((key, t)) = open.pop() {
+            for (user, at) in users.get(key).into_iter().flatten() {
+                if at.is_some_and(|at| covered(&f.parents, &t, at)) {
+                    continue;
                 }
-                if !add.is_empty() {
-                    changed = true;
-                    throws.get_mut(key).expect("seeded").extend(add);
+                if throws.get_mut(*user).expect("seeded").insert(t.clone()) {
+                    open.push((user, t.clone()));
                 }
-            }
-            if !changed {
-                break;
             }
         }
         Analysis {
@@ -158,14 +138,57 @@ impl Analysis {
     }
 }
 
+/// Every (method of a supertype, method answering it): a class's own method answers the nearest one above it, and
+/// that one those further up; for an interface's method, whatever the class has, inherited or not.
+fn answers(f: &Facts) -> Vec<(&Key, &Key)> {
+    let mut methods: HashMap<&str, Vec<(&str, &Key)>> = HashMap::new();
+    for key in f.decls.keys() {
+        if let Key::Method(owner, m) = key {
+            methods.entry(owner).or_default().push((m, key));
+        }
+    }
+    let of = |class: &str| methods.get(class).map_or(&[][..], Vec::as_slice);
+    let mut out = Vec::new();
+    for class in f.supers.keys() {
+        // The first declaration of each name, and the first above that is not private.
+        let mut nearest: HashMap<&str, &Key> = of(class).iter().copied().collect();
+        let mut above: HashMap<&str, &Key> = HashMap::new();
+        let mut line = std::collections::HashSet::from([class.as_str()]);
+        let mut at = class;
+        while let Some(parent) = f.parents.get(at).filter(|p| line.insert(p)) {
+            for (m, key) in of(parent) {
+                nearest.entry(m).or_insert(key);
+                if !f.private.contains(*key) {
+                    above.entry(m).or_insert(key);
+                }
+            }
+            at = parent;
+        }
+        let own = of(class).iter().filter(|(_, k)| !f.private.contains(*k));
+        out.extend(own.filter_map(|(m, k)| Some((*above.get(m)?, *k))));
+        for sup in supertypes(f, class) {
+            if line.contains(sup) {
+                continue;
+            }
+            for (m, asked) in of(sup).iter().filter(|(_, k)| !f.private.contains(*k)) {
+                match nearest.get(m) {
+                    Some(k) if k != asked && !f.private.contains(*k) => out.push((*asked, *k)),
+                    _ => {}
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Every type `class` extends or implements, at any distance.
-fn supertypes(f: &Facts, class: &str) -> BTreeSet<String> {
+fn supertypes<'a>(f: &'a Facts, class: &'a str) -> BTreeSet<&'a str> {
     let mut out = BTreeSet::new();
-    let mut stack = vec![class.to_string()];
+    let mut stack = vec![class];
     while let Some(t) = stack.pop() {
-        for s in f.supers.get(&t).into_iter().flatten() {
-            if out.insert(s.clone()) {
-                stack.push(s.clone());
+        for s in f.supers.get(t).into_iter().flatten() {
+            if out.insert(s.as_str()) {
+                stack.push(s);
             }
         }
     }

@@ -16,6 +16,9 @@ use crate::ast::{
 use crate::token::Span;
 use std::collections::HashSet;
 
+mod locals;
+use locals::Locals;
+
 /// A zero span for synthesized nodes. The lift output is re-parsed (which re-derives real spans), and
 /// the printer ignores spans, so a dummy is sound here.
 const SP: Span = Span {
@@ -31,6 +34,7 @@ mod arity_fns;
 mod array_fns;
 mod attrs;
 mod callables;
+mod class_calls;
 mod compound;
 mod const_infer;
 mod decls;
@@ -78,11 +82,9 @@ use mappings::*;
 use matches::*;
 pub(super) use project_names::{set_project_names, Names as ProjectNames};
 pub(super) use scalar_text::{set_project_declared, Declared};
-#[cfg(feature = "regex")]
-use shapes::current_class;
 use shapes::{
-    begin_file_fns, declare_returned_builders, enter_binder, enter_class_props, is_tuple_field,
-    leave_binder, set_tuple_fields,
+    begin_file_fns, current_class, declare_returned_builders, enter_binder, enter_class_props,
+    is_tuple_field, leave_binder, set_tuple_fields,
 };
 pub(super) use throws::{
     project_facts_of as throws_facts_of, set_project as set_project_throws, Facts as ThrowsFacts,
