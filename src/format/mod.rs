@@ -13,6 +13,8 @@ pub(crate) mod printer;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_comments;
+#[cfg(test)]
 mod tests_compound;
 #[cfg(test)]
 mod tests_ctor_visibility;

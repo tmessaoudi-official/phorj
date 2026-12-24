@@ -349,6 +349,35 @@ impl Token {
             }
         }
     }
+
+    /// Move this token, lexed on its own from line 1, column 1, to where its source starts, with the
+    /// places of the holes inside it: their tokens are lexed later, from there.
+    pub fn move_to(&mut self, start: usize, line: u32, col: u32) {
+        self.shift_start(start);
+        (self.span.line, self.span.col) = placed(self.span.line, self.span.col, line, col);
+        if let TokenKind::Str(segs) = &mut self.kind {
+            for seg in segs {
+                if let StrSeg::Interp(_, _, l, c) = seg {
+                    (*l, *c) = placed(*l, *c, line, col);
+                }
+            }
+        }
+        if let TokenKind::TaggedTemplate(_, _, holes) = &mut self.kind {
+            for h in holes {
+                (h.line, h.col) = placed(h.line, h.col, line, col);
+            }
+        }
+    }
+}
+
+/// The place in the file of `line`, `col` of a text that starts at `at_line`, `at_col`.
+pub fn placed(line: u32, col: u32, at_line: u32, at_col: u32) -> (u32, u32) {
+    let col = if line == 1 {
+        col + at_col.saturating_sub(1)
+    } else {
+        col
+    };
+    (line + at_line.saturating_sub(1), col)
 }
 
 #[cfg(test)]

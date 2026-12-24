@@ -117,8 +117,7 @@ function main(): void {
     Output.print(" ");
     Output.print("{ledger.rentBp()}");
     Output.print("\n");
-    foreach (byTenure(true) as tenure => row) {
-        // lift: key/value types inferred — spell them out for an explicit header
+    foreach (byTenure(true) as tenure => row) { // lift: key/value types inferred — spell them out for an explicit header
         Output.print("{tenure}");
         Output.print("=");
         Output.print("{row.bp}");

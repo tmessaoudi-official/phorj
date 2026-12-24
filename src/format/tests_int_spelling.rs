@@ -18,3 +18,18 @@ fn an_integer_keeps_its_written_base() {
     }
     assert_idempotent(src);
 }
+
+#[test]
+fn a_float_and_a_decimal_keep_their_separators() {
+    let src = "package Main;\nfunction f(): void {\n    float a = 1_000.5;\n    float b = 1.50e3 - 2.0;\n    decimal c = 1_000.50d;\n    string s = \"{1_0.5}\";\n}\n";
+    let out = fmt(src);
+    for want in [
+        "a = 1_000.5;",
+        "b = 1.50e3 - 2.0;",
+        "c = 1_000.50d;",
+        "{1_0.5}",
+    ] {
+        assert!(out.contains(want), "lost `{want}`:\n{out}");
+    }
+    assert_idempotent(src);
+}

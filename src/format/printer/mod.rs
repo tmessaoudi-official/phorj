@@ -21,7 +21,7 @@ use crate::ast::{
     EnumDecl, Expr, FieldPat, FunctionDecl, Item, LambdaBody, Modifier, Param, Pattern, Program,
     Resolution, Stmt, StrPart, Type, UnaryOp,
 };
-use crate::token::{Comment, Span, TokenKind};
+use crate::token::{Comment, CommentKind, Span, TokenKind};
 
 /// Format a whole program (already parsed) to canonical `.phg` source, interleaving `comments`
 /// (from [`crate::tokenizer::lex_with_comments`]) by source position. `Err` only for an AST a parsed
@@ -32,6 +32,8 @@ pub fn format_program(p: &Program, comments: &[Comment], src: &str) -> Result<St
         indent: 0,
         comments,
         next_comment: 0,
+        braces: comments::Braces::of(src),
+        line_comment_end: None,
         src,
     };
     pr.program(p)?;
@@ -45,22 +47,26 @@ struct Printer<'a> {
     /// Captured comments in source order (F1 side-channel); `next_comment` is the cursor.
     comments: &'a [Comment],
     next_comment: usize,
+    braces: comments::Braces,
+    /// Where the text printed so far ends in a `//` comment.
+    line_comment_end: Option<usize>,
     /// The text the program was parsed from: an integer keeps the base it was written in.
     src: &'a str,
 }
 
 impl Printer<'_> {
-    /// An integer as written (`0o600`, `1_000`), read back from the source. The text is used only when
-    /// it lexes to this very value, so a span that points elsewhere prints the plain number.
-    fn int_text(&self, n: i64, sp: Span) -> String {
+    /// A number as written (`0o600`, `1_000.50d`), read back from the source. The text is used only when
+    /// it lexes to this very `number`, so a span that points elsewhere prints `plain`.
+    fn number_text(&self, number: TokenKind, sp: Span, plain: String) -> String {
         let written = self.src.get(sp.start..sp.start.saturating_add(sp.len));
         written
             .filter(|w| {
-                w.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                w.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'+' | b'-'))
                     && crate::tokenizer::lex(w)
-                        .is_ok_and(|t| t.first().is_some_and(|t| t.kind == TokenKind::Int(n)))
+                        .is_ok_and(|t| t.len() == 2 && t.first().is_some_and(|t| t.kind == number))
             })
-            .map_or_else(|| n.to_string(), str::to_string)
+            .map_or(plain, str::to_string)
     }
 
     fn line(&mut self, s: &str) {
@@ -70,43 +76,10 @@ impl Printer<'_> {
         self.out.push_str(s);
         self.out.push('\n');
     }
-
-    /// F2b: flush every own-line comment whose source position precedes byte offset `before`, each on
-    /// its own indented line, ahead of the node about to be printed. (A trailing comment on the same
-    /// line as preceding code is handled separately.) Comment text is emitted verbatim (no reflow).
-    /// Whether an own-line comment is still pending before source offset `before` (used to keep a
-    /// commented import from being tightly grouped with the previous import).
-    fn has_comment_before(&self, before: usize) -> bool {
-        self.next_comment < self.comments.len()
-            && self.comments[self.next_comment].span.start < before
-    }
-
-    fn flush_comments_before(&mut self, before: usize) {
-        while self.next_comment < self.comments.len()
-            && self.comments[self.next_comment].span.start < before
-        {
-            let c = self.comments[self.next_comment].clone();
-            self.next_comment += 1;
-            for cl in c.text.lines() {
-                self.line(cl);
-            }
-        }
-    }
-
-    /// Emit any comments that appear after the last printed node (trailing block/footer comments).
-    fn flush_remaining_comments(&mut self) {
-        let n = self.comments.len();
-        while self.next_comment < n {
-            let c = self.comments[self.next_comment].clone();
-            self.next_comment += 1;
-            for cl in c.text.lines() {
-                self.line(cl);
-            }
-        }
-    }
 }
 
 pub(crate) mod atoms;
+mod comments;
 mod compound;
 pub(crate) mod escape;
 mod exprs;

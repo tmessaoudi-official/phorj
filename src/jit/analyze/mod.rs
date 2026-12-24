@@ -663,18 +663,26 @@ pub(super) fn single_use_params(func: &crate::chunk::Function) -> Vec<bool> {
 /// L2a: is the operand at `ip` a MOVABLE dying-local element for the str accumulator arm?
 /// True when `ip-1` is `GetLocal(v)` of a NON-PARAM local read exactly once and never
 /// rewritten (the qualify-loop `q` shape: declared afresh per iteration, read only as the
-/// append element, its cell scope-popped before the back edge). The arm then treats the
-/// borrowed word as CONSUMED and voids slot `v` — the later `Pop` pops an `Unknown` cell
+/// append element, its cell scope-popped before the back edge) that OWNS its word: a copy
+/// (`string t = a;`) has none to give. The arm then treats the borrowed word as CONSUMED and voids slot `v` — the later `Pop` pops an `Unknown` cell
 /// (no release), and any shape that instead carries the voided slot to a merge declines at
 /// `join_kind(Unknown, ⊥) = None` (fail closed — this is deliberately SITE-LOCAL so the
 /// blanket-widening regression cannot recur: no other consumer's kind stream changes).
 /// Returns the source slot.
-pub(super) fn movable_dying_elem(func: &crate::chunk::Function, ip: usize) -> Option<usize> {
+pub(super) fn movable_dying_elem(
+    func: &crate::chunk::Function,
+    ip: usize,
+    kinds: &[Kind],
+) -> Option<usize> {
     let code = &func.chunk.code;
     let Some(Op::GetLocal(v)) = ip.checked_sub(1).and_then(|p| code.get(p)) else {
         return None;
     };
-    if *v < func.arity {
+    let owns = matches!(
+        kinds.get(*v),
+        Some(Kind::Str(Own::Owned | Own::ConstBorrow))
+    );
+    if *v < func.arity || !owns {
         return None; // params take the standard single-use path
     }
     let reach = reachable(code);
@@ -859,12 +867,10 @@ pub(super) fn unboxed_analyze(
     // normalized to `Owned`) + the statically-resolved `CallMethod` sites discovered
     // (`(target fn, receiver class)`) — the fixpoint's discovery feed.
     let mut ret_kind: Option<Kind> = None;
-    // A `PushHandler` hit before the graph's thrown class was known — the walk CONTINUES
-    // (its discoveries must land this round or the fixpoint deadlocks) and the held error
-    // fires at the end instead.
+    // A `PushHandler` hit before the graph's thrown class was known — the walk CONTINUES (or the
+    // fixpoint deadlocks) and the held error fires at the end instead.
     let mut pad_deferred = false;
-    // Single-use param moves (see `single_use_params`): a unique read of an Owned-handle
-    // param TRANSFERS ownership and kills the slot.
+    // A unique read of an Owned-handle param TRANSFERS ownership and kills the slot.
     let single_use = single_use_params(&program.functions[func_idx]);
     let mut borrows = borrows::Borrows::default();
     // Operand-stack depth BEFORE each reachable op (accumulator_site's positional input).
@@ -883,11 +889,13 @@ pub(super) fn unboxed_analyze(
     let mut work = vec![0usize];
 
     // Record/assert an edge carrying `out` into leader `target`.
-    let propagate = |leader_state: &mut LeaderStates,
+    let propagate = |borrows: &mut borrows::Borrows,
+                     leader_state: &mut LeaderStates,
                      work: &mut Vec<usize>,
                      target: usize,
                      out: &[Kind]|
      -> Result<(), JitError> {
+        borrows.leave_to(target, out.len());
         match &leader_state[target] {
             None => {
                 leader_state[target] = Some(out.to_vec());
@@ -927,6 +935,7 @@ pub(super) fn unboxed_analyze(
         let mut kinds = leader_state[l]
             .clone()
             .expect("a queued leader always has a recorded state");
+        borrows.enter(l, kinds.len());
         let mut ip = l;
         loop {
             depth_at[ip] = Some(kinds.len());
@@ -1192,7 +1201,8 @@ pub(super) fn unboxed_analyze(
                             kinds.last(),
                             Some(Kind::Str(Own::Owned) | Kind::Str(Own::ConstBorrow))
                         ) || (matches!(kinds.last(), Some(Kind::Str(Own::Borrowed)))
-                            && movable_dying_elem(&program.functions[func_idx], ip).is_some()))
+                            && movable_dying_elem(&program.functions[func_idx], ip, &kinds)
+                                .is_some()))
                         && matches!(
                             kinds.get(kinds.len().wrapping_sub(2)),
                             Some(Kind::StrList(_))
@@ -1225,7 +1235,7 @@ pub(super) fn unboxed_analyze(
                     // record consumes the word, so VOID the source slot — its later Pop
                     // pops Unknown (no release, no double free with the record).
                     if matches!(elem, Some(Kind::Str(Own::Borrowed))) {
-                        let v = movable_dying_elem(&program.functions[func_idx], ip)
+                        let v = movable_dying_elem(&program.functions[func_idx], ip, &kinds)
                             .expect("guard proved movable elem");
                         if let Some(cell) = kinds.get_mut(v) {
                             *cell = Kind::Unknown;
@@ -1747,7 +1757,7 @@ pub(super) fn unboxed_analyze(
                         Some(c) => {
                             let mut pad = kinds.clone();
                             pad.push(Kind::Inst(c, Own::Owned));
-                            propagate(&mut leader_state, &mut work, *t, &pad)?;
+                            propagate(&mut borrows, &mut leader_state, &mut work, *t, &pad)?;
                         }
                         // Not yet known — DEFER (don't fail here): keep walking the try
                         // body so its call sigs / method discoveries land THIS round. The
@@ -2008,6 +2018,9 @@ pub(super) fn unboxed_analyze(
                             ) {
                                 Some(out) => {
                                     field = Some((c, j));
+                                    if take_from_husk {
+                                        borrows.field_ends(c, j, &kinds);
+                                    }
                                     kinds.push(out)
                                 }
                                 None => {
@@ -2163,13 +2176,13 @@ pub(super) fn unboxed_analyze(
                     kinds.push(info.ret_of(target));
                 }
                 Op::Jump(t) => {
-                    propagate(&mut leader_state, &mut work, *t, &kinds)?;
+                    propagate(&mut borrows, &mut leader_state, &mut work, *t, &kinds)?;
                     break;
                 }
                 Op::JumpIfFalse(t) => {
                     kinds.pop(); // the bool condition
-                    propagate(&mut leader_state, &mut work, *t, &kinds)?;
-                    propagate(&mut leader_state, &mut work, ip + 1, &kinds)?;
+                    propagate(&mut borrows, &mut leader_state, &mut work, *t, &kinds)?;
+                    propagate(&mut borrows, &mut leader_state, &mut work, ip + 1, &kinds)?;
                     break;
                 }
                 Op::Return => {
@@ -2286,8 +2299,7 @@ pub(super) fn unboxed_analyze(
                 }
             }
             let ran = resolved.as_ref().map_or(&code[at], |r| &r.op);
-            borrows.call(ran, &kinds);
-            borrows.after(ran, before, &kinds, field);
+            borrows.ran(ran, at, before, &kinds, field);
             if resolved.is_some_and(|r| r.consumes_next_pop) {
                 ip += 1; // the write's Pop is consumed with its SetField — the emit mirrors with skip_ip
             }
@@ -2297,7 +2309,7 @@ pub(super) fn unboxed_analyze(
                 break;
             }
             if is_leader[next] {
-                propagate(&mut leader_state, &mut work, next, &kinds)?;
+                propagate(&mut borrows, &mut leader_state, &mut work, next, &kinds)?;
                 break;
             }
             ip = next;

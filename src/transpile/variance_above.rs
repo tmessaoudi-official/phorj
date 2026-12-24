@@ -37,6 +37,14 @@ impl Transpiler {
     fn settle_rets(&self) {
         self.variance.rets.borrow_mut().clear();
         let mut all: Vec<&Method> = self.variance.sigs.keys().collect();
+        *self.variance.beside.borrow_mut() = all
+            .iter()
+            .flat_map(|m| {
+                let at = self.variance.pos.get(&m.0).copied();
+                let pairs = self.checked_pairs(&m.0, &m.1).into_iter();
+                pairs.filter_map(move |(site, up)| (at != Some(site)).then_some(up))
+            })
+            .collect();
         all.sort_by_key(|m| (self.variance.pos.get(&m.0), *m));
         let settle = |m: &Method| {
             let said = self.fitting_ret(&m.0, &m.1, &self.variance.sigs[m].0);
@@ -52,7 +60,8 @@ impl Transpiler {
         });
         all.retain(|m| {
             let ret = &self.variance.sigs[*m].0;
-            ret.as_ref().is_some_and(|t| self.names_later(&m.0, t))
+            let later = |t: &Type| self.names_later(&m.0, t);
+            ret.as_ref().is_some_and(later) || self.variance.beside.borrow().contains(*m)
         });
         // Each round only widens, so it ends; the bound is for a set of types that say otherwise.
         for _ in 0..=all.len() {
@@ -76,10 +85,11 @@ impl Transpiler {
         let at = self.variance.pos.get(owner).copied();
         let later =
             |t: &Type| at.is_some_and(|at| names_of(t).iter().any(|n| self.is_later(n, at)));
-        let Some(ty) = ret.clone().filter(later) else {
+        let own = (owner.to_string(), name.to_string());
+        let beside = self.variance.beside.borrow().contains(&own);
+        let Some(ty) = ret.clone().filter(|t| later(t) || beside) else {
             return ret;
         };
-        let own = (owner.to_string(), name.to_string());
         let seen = |t: &Type| self.emit_type(t) != "mixed";
         let mut wider: Vec<Type> = Vec::new();
         for (class, called) in self.overriders(&own) {

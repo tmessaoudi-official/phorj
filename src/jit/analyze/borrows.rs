@@ -3,18 +3,21 @@
 //! same holds for a string read out of an object's field. The VM copies on write; the compiled code does
 //! not, so a function where it could matter stays on the VM.
 //!
-//! What a cell may borrow from is gathered per stack depth over the whole walk and never forgotten; the
-//! places that end a value are kept with the cells alive there, and judged once the walk is done. A
-//! depth used for two things in turn can so decline a function that is sound, never the reverse.
+//! A cell is what one op pushed at one depth; where two paths meet, the cells they left at a depth are
+//! one. What a cell may borrow from is gathered over the whole walk and never forgotten; the places that
+//! end a value are kept with the cells alive there, and judged once the walk is done. A local set twice
+//! can so decline a function that is sound, never the reverse.
 
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A cell's number.
+type Cell = usize;
 
 /// What a borrowed word belongs to.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Owner {
-    /// The local at this depth.
-    Slot(usize),
+    Cell(Cell),
     /// A field of an instance: `(class, field)`.
     Field(usize, usize),
 }
@@ -23,7 +26,7 @@ enum Owner {
 #[derive(Clone)]
 enum End {
     /// Of the local's own value.
-    Slot(usize),
+    Cell(Cell),
     /// Of what a local holds and only borrowed.
     InPlace,
     Field(usize, usize),
@@ -34,9 +37,19 @@ enum End {
 /// The borrows of one analyze walk.
 #[derive(Default)]
 pub(super) struct Borrows {
+    /// The op and the depth a cell was pushed at, to its number.
+    numbers: BTreeMap<(usize, usize), Cell>,
+    /// Each cell to the one it is the same as.
+    same: Vec<Cell>,
     owners: Vec<BTreeSet<Owner>>,
-    ends: Vec<(End, Vec<usize>)>,
+    /// The cells on the stack now, and those on it at each block's start.
+    now: Vec<Cell>,
+    at_block: BTreeMap<usize, Vec<Cell>>,
+    ends: Vec<(End, Vec<Cell>)>,
 }
+
+/// The op that pushes a function's parameters, for their cells.
+const ENTRY: usize = usize::MAX;
 
 /// Does a cell of this kind read storage it does not own?
 fn is_borrow(k: &Kind) -> bool {
@@ -61,33 +74,113 @@ fn is_borrow(k: &Kind) -> bool {
 }
 
 impl Borrows {
-    fn at(&mut self, depth: usize) -> &mut BTreeSet<Owner> {
-        if self.owners.len() <= depth {
-            self.owners.resize(depth + 1, BTreeSet::new());
+    fn cell(&mut self, op: usize, depth: usize) -> Cell {
+        let next = self.same.len();
+        let cell = *self.numbers.entry((op, depth)).or_insert(next);
+        if cell == next {
+            self.same.push(next);
+            self.owners.push(BTreeSet::new());
         }
-        &mut self.owners[depth]
+        cell
     }
 
-    /// `op` ran with `before` cells on the stack and left `kinds`: what it pushed borrows from what it
-    /// took. `field` is the field a `GetField` read.
-    pub(super) fn after(
+    fn find(&self, mut cell: Cell) -> Cell {
+        while self.same[cell] != cell {
+            cell = self.same[cell];
+        }
+        cell
+    }
+
+    /// The walk goes on at the start of the block `leader`, with `depth` cells on the stack.
+    pub(super) fn enter(&mut self, leader: usize, depth: usize) {
+        self.now = match self.at_block.get(&leader) {
+            Some(cells) => cells.clone(),
+            None => (0..depth).map(|d| self.cell(ENTRY, d)).collect(),
+        };
+    }
+
+    /// The block `target` may follow, with `depth` cells on the stack: those here now, and for a handler
+    /// the thrown value.
+    pub(super) fn leave_to(&mut self, target: usize, depth: usize) {
+        let mut cells = self.now.clone();
+        cells.truncate(depth);
+        for d in cells.len()..depth {
+            let thrown = self.cell(target, d);
+            cells.push(thrown);
+        }
+        let there = self
+            .at_block
+            .entry(target)
+            .or_insert_with(|| cells.clone())
+            .clone();
+        for (a, b) in there.into_iter().zip(cells) {
+            let (a, b) = (self.find(a), self.find(b));
+            if a != b {
+                self.same[b] = a;
+                let owners = std::mem::take(&mut self.owners[b]);
+                self.owners[a].extend(owners);
+            }
+        }
+    }
+
+    fn owners_of(&self, cell: Cell) -> &BTreeSet<Owner> {
+        &self.owners[self.find(cell)]
+    }
+
+    fn add_owners(&mut self, cell: Cell, owners: impl IntoIterator<Item = Owner>) {
+        let cell = self.find(cell);
+        self.owners[cell].extend(owners);
+    }
+
+    /// The op at `ip` ran with `before` cells on the stack and left `kinds`: what it pushed borrows from
+    /// what it took. `field` is the field a `GetField` read.
+    pub(super) fn ran(
         &mut self,
         op: &Op,
+        ip: usize,
         before: usize,
         kinds: &[Kind],
         field: Option<(usize, usize)>,
     ) {
+        let calls = borrows_calls::runs_code(op);
+        // What a call took is in use while it runs; its result, if any, takes the first one's place.
+        let taken = self.now[kinds.len().saturating_sub(1).min(before)..before].to_vec();
+        self.pushed(op, ip, before, kinds, field);
+        if calls {
+            self.end(End::Call(op.clone()), kinds);
+            if let Some((_, live)) = self.ends.last_mut() {
+                live.extend(taken);
+            }
+        }
+    }
+
+    fn pushed(
+        &mut self,
+        op: &Op,
+        ip: usize,
+        before: usize,
+        kinds: &[Kind],
+        field: Option<(usize, usize)>,
+    ) {
+        if let Op::SetLocal(slot) = op {
+            let stored = self.owners_of(self.now[before - 1]).clone();
+            self.add_owners(self.now[*slot], stored);
+        }
         let Some(top) = kinds.len().checked_sub(1) else {
+            self.now.clear();
             return;
         };
         if let Op::GetLocal(slot) = op {
+            let (of, copy) = (self.now[*slot], self.cell(ip, top));
+            self.now.truncate(top);
+            self.now.push(copy);
             if is_borrow(&kinds[top]) {
-                self.at(top).insert(Owner::Slot(*slot));
+                self.add_owners(copy, [Owner::Cell(of)]);
             }
             return;
         }
         // The rest push one cell at most, but for `IterElems`, whose first cell walks the list.
-        let pushed = if matches!(op, Op::IterElems) && kinds[top] == Kind::IterPtr {
+        let first = if matches!(op, Op::IterElems) && kinds[top] == Kind::IterPtr {
             top - 1
         } else {
             top
@@ -103,25 +196,35 @@ impl Borrows {
                 | Op::PushHandler(_)
                 | Op::PopHandler
         );
-        if pushes && is_borrow(&kinds[pushed]) {
-            let taken: Vec<Owner> = (pushed..before.max(pushed))
-                .flat_map(|d| self.at(d).iter().copied().collect::<Vec<_>>())
-                .collect();
-            self.at(pushed).extend(taken);
+        if !pushes {
+            self.now.truncate(kinds.len());
+            return;
         }
-        if let Some((class, field)) = field {
-            self.at(top).insert(Owner::Field(class, field));
+        let mut owners = BTreeSet::new();
+        for cell in &self.now[first.min(before)..before] {
+            owners.extend(self.owners_of(*cell).iter().copied());
+        }
+        self.now.truncate(first);
+        for d in self.now.len()..kinds.len() {
+            let cell = self.cell(ip, d);
+            self.now.push(cell);
+        }
+        if is_borrow(&kinds[first]) {
+            self.add_owners(self.now[first], owners);
+        }
+        if let Some((class, field)) = field.filter(|_| is_borrow(&kinds[top])) {
+            self.add_owners(self.now[top], [Owner::Field(class, field)]);
         }
     }
 
     fn end(&mut self, end: End, kinds: &[Kind]) {
         let live = (0..kinds.len()).filter(|&d| is_borrow(&kinds[d]));
-        self.ends.push((end, live.collect()));
+        self.ends.push((end, live.map(|d| self.now[d]).collect()));
     }
 
     /// The value of `slot` is freed, moved or written, with `kinds` on the stack.
     pub(super) fn slot_ends(&mut self, slot: usize, kinds: &[Kind]) {
-        self.end(End::Slot(slot), kinds);
+        self.end(End::Cell(self.now[slot]), kinds);
     }
 
     /// `slot = …` stores a value over one of kind `kinds[slot]`; `in_place`: the value is made in the old
@@ -134,27 +237,24 @@ impl Borrows {
         }
     }
 
-    /// A field that holds a handle is set.
+    /// A field that holds a handle is set, or its value is taken out.
     pub(super) fn field_ends(&mut self, class: usize, field: usize, kinds: &[Kind]) {
         self.end(End::Field(class, field), kinds);
     }
 
-    /// `op` ran; it is a call or runs no code of the program.
-    pub(super) fn call(&mut self, op: &Op, kinds: &[Kind]) {
-        if borrows_calls::runs_code(op) {
-            self.end(End::Call(op.clone()), kinds);
-        }
-    }
-
-    /// Everything the cell at `depth` may borrow from, through other borrowed locals too.
-    fn all(&self, depth: usize) -> BTreeSet<Owner> {
+    /// Everything `cell` may borrow from, through other borrowed locals too.
+    fn all(&self, cell: Cell) -> BTreeSet<Owner> {
         let mut seen = BTreeSet::new();
-        let mut todo = vec![depth];
-        while let Some(d) = todo.pop() {
-            for o in self.owners.get(d).into_iter().flatten() {
-                if seen.insert(*o) {
-                    if let Owner::Slot(s) = o {
-                        todo.push(*s);
+        let mut todo = vec![cell];
+        while let Some(c) = todo.pop() {
+            for o in self.owners_of(c) {
+                let o = match o {
+                    Owner::Cell(c) => Owner::Cell(self.find(*c)),
+                    field => *field,
+                };
+                if seen.insert(o) {
+                    if let Owner::Cell(c) = o {
+                        todo.push(c);
                     }
                 }
             }
@@ -167,17 +267,19 @@ impl Borrows {
         for (end, live) in &self.ends {
             let hurt = match end {
                 End::InPlace => true,
-                End::Slot(slot) => live
-                    .iter()
-                    .any(|d| d != slot && self.all(*d).contains(&Owner::Slot(*slot))),
+                End::Cell(cell) => {
+                    let cell = self.find(*cell);
+                    let of = |c: &Cell| self.all(*c).contains(&Owner::Cell(cell));
+                    live.iter().any(|c| self.find(*c) != cell && of(c))
+                }
                 End::Field(c, f) => live
                     .iter()
-                    .any(|&d| self.all(d).contains(&Owner::Field(*c, *f))),
+                    .any(|&cell| self.all(cell).contains(&Owner::Field(*c, *f))),
                 End::Call(op) => {
-                    let of: BTreeSet<Owner> = live.iter().flat_map(|&d| self.all(d)).collect();
+                    let of: BTreeSet<Owner> = live.iter().flat_map(|&c| self.all(c)).collect();
                     let fields = of.iter().filter_map(|o| match o {
                         Owner::Field(c, f) => Some(program.class_descs[*c].fields[*f].as_str()),
-                        Owner::Slot(_) => None,
+                        Owner::Cell(_) => None,
                     });
                     borrows_calls::may_write(program, op, &fields.collect())
                 }

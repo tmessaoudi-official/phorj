@@ -154,3 +154,69 @@ class D extends B {}";
         "true true\n",
     );
 }
+
+#[test]
+fn a_return_that_fits_two_overridden_ones_at_once() {
+    // `C::m` has to say `Shape & A`: `A` alone does not fit `A::m`.
+    let types = "open class A { open function m(): Shape { return new D(); } }
+open class P { open function m(): A { return new A(); } }
+open class C extends A, P { open function m(): D { return new D(); } }
+open class D extends C implements Shape { }
+interface Shape {}";
+    runs(
+        types,
+        "A a = new C(); Shape s = a.m(); Output.printLine(\"{s is D}\");",
+        "true\n",
+    );
+}
+
+#[test]
+fn a_diamond_that_picks_the_lower_override() {
+    // `D` runs `C.n`, so `B.n` is compared with `A.n` alone.
+    let types = "open class A { open function n(): A { return new C(); } }
+open class B extends A { open function n(): B { return new C(); } }
+open class C extends B { open function n(): C { return new C(); } }";
+    let runs_picked = |types: &str| {
+        for pick in ["exclude B.n;", "use C.n;"] {
+            runs(
+                &format!("{types}\nopen class D extends C, B {{ {pick} }}"),
+                "A a = new D(); Output.printLine(\"{a.n() is C}\");",
+                "true\n",
+            );
+        }
+    };
+    runs_picked(types);
+    runs_picked(&types.replace("n(): B", "n(): C"));
+}
+
+#[test]
+fn a_diamond_that_picks_the_higher_override() {
+    // `D` runs `B.n`, which PHP compares with `C.n` as well: all three say what `A.n` says.
+    let types = "open class A { open function n(): A { return this; } }
+open class B extends A { open function n(): C { return new C(); } }
+open class C extends B { open function n(): C { return new C(); } }
+open class D extends B, C { use B.n; }";
+    runs(
+        types,
+        "A a = new D(); C c = new D().n(); Output.printLine(\"{a.n() is C} {c.n() is C}\");",
+        "true true\n",
+    );
+}
+
+#[test]
+fn a_deep_diamond_of_interfaces_is_written_at_once() {
+    // Each layer doubles the ways up: walked one by one, they never end.
+    let mut types = String::from("interface T0 { function m(): int; }\n");
+    for i in 1..=40 {
+        let up = i - 1;
+        types += &format!(
+            "interface X{i} extends T{up} {{}}\ninterface Y{i} extends T{up} {{}}\ninterface T{i} extends X{i}, Y{i} {{}}\n"
+        );
+    }
+    types += "class C implements T40 { function m(): int { return 7; } }";
+    runs(
+        &types,
+        "T0 t = new C(); Output.printLine(\"{t.m()}\");",
+        "7\n",
+    );
+}

@@ -2,6 +2,7 @@
 //! Invariant 13). `x(args)` on a class-typed receiver resolves against the class's `#[Invoke]`
 //! overload set and records the chosen method for `resolve_invoke_tostring` to rewrite.
 
+use super::select::Pick;
 use super::*;
 
 impl Checker {
@@ -27,8 +28,9 @@ impl Checker {
             .get(cls)
             .map(|i| i.invoke_methods.clone())
             .unwrap_or_default();
-        if let [only] = invoke_names.as_slice() {
-            if let Some(t) = self.generic_invoke(cls, only, cargs, args, span, skip_throws) {
+        let generic = self.generic_invoke_name(cls, &invoke_names, args.len());
+        if let Some((name, true)) = &generic {
+            if let Some(t) = self.generic_invoke(cls, name, cargs, args, span, skip_throws) {
                 return t;
             }
         }
@@ -62,6 +64,14 @@ impl Checker {
             .iter()
             .map(|(_, _, s)| s.params.as_slice())
             .collect();
+        // A method that names its types is more specific than a generic one, which takes the rest.
+        if let Some((name, _)) = &generic {
+            if matches!(self.pick_member(&sets, &arg_tys), Pick::None) {
+                if let Some(t) = self.generic_invoke(cls, name, cargs, args, span, skip_throws) {
+                    return t;
+                }
+            }
+        }
         let none = |got: &str| {
             (
                 format!("no `#[Invoke]` method of `{cls}` accepts arguments `({got})`"),
@@ -82,8 +92,33 @@ impl Checker {
         sig.ret.clone()
     }
 
-    /// `x(args)` where the class's one `#[Invoke]` method is generic: its type parameters come from the
-    /// arguments and its bounds hold, as at `x.name(args)`.
+    /// The one generic `#[Invoke]` method that takes `count` arguments, and whether it is the only method
+    /// that does.
+    fn generic_invoke_name(
+        &self,
+        cls: &str,
+        names: &[String],
+        count: usize,
+    ) -> Option<(String, bool)> {
+        let methods = &self.classes.get(cls)?.methods;
+        let takes = |n: &&String| {
+            let decls = methods.get(*n).into_iter().flatten();
+            decls.clone().any(|d| d.params.len() == count)
+        };
+        let among: Vec<&String> = names.iter().filter(takes).collect();
+        let is_generic = |n: &&&String| match methods.get(**n).map(Vec::as_slice) {
+            Some([only]) => !only.type_params.is_empty(),
+            _ => false,
+        };
+        let generic: Vec<&&String> = among.iter().filter(is_generic).collect();
+        match generic.as_slice() {
+            [one] => Some(((***one).clone(), among.len() == 1)),
+            _ => None,
+        }
+    }
+
+    /// `x(args)` on the generic `#[Invoke]` method `name`: its type parameters come from the arguments
+    /// and its bounds hold, as at `x.name(args)`.
     fn generic_invoke(
         &mut self,
         cls: &str,

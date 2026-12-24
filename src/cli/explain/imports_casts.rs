@@ -164,10 +164,11 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              entry). Fix the dependency to use a dotted package, or remove the stray `main` File.\n"
         }
         "E-DUP-DEF" => {
-            "E-DUP-DEF — two functions share a name within one package.\n\n\
-             After the project + its vendored dependencies are merged, every function is keyed by\n\
-             `(package, name)` and must be unique. Two files declaring the same `package` cannot both\n\
-             define a function of the same name — rename one, or move it to a different package.\n\n\
+            "E-DUP-DEF — two definitions share a name within one package.\n\n\
+             After the project + its vendored dependencies are merged, every function and every type\n\
+             (a `type` alias too) is keyed by `(package, name)` and must be unique. Two files declaring\n\
+             the same `package` cannot both define the name — rename one, or move it to a different\n\
+             package.\n\n\
              Same-named functions of one package are an overload set instead (as in one file) when they\n\
              share a visibility; a `private` set must stay in one file. A `package Main` file never\n\
              merges with its siblings, so `Main`'s overloads live in the entry file.\n"
@@ -181,11 +182,11 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `Html.raw(…)`.\n"
         }
         "E-UNKNOWN-TAG" => {
-            "E-UNKNOWN-TAG — a tagged-template literal `tag\"…\"` used a tag that has no desugar.\n\n\
-             The tagged-template syntax (any identifier immediately followed by `\"`, e.g. `sql\"…\"`)\n\
-             is generalized, but only `html\"…\"` currently has an implementation. Every other tag is a\n\
-             scaffold placeholder: the general two-mode (protocol / function) desugar is not yet added.\n\
-             Use `html\"…\"`, or a plain string, until the tag you want is implemented.\n\n\
+            "E-UNKNOWN-TAG — a tagged-template literal `tag\"…\"` used a tag that is not in scope.\n\n\
+             `tag\"a {x} b\"` calls the function `tag` with the texts and the values between them, as\n\
+             two lists: `function tag(List<string> texts, List<int> values): string`. A type with the\n\
+             static methods `raw`, `text` and `concat` is a tag too. Declare or import one.\n\
+             `html\"…\"` is built in (`import Core.Html;`).\n\n\
              A function-mode tag in a library package resolves from that package and its imports only:\n\
              a library does not see `Main`'s functions, so a `Main` function of the tag's name does not count.\n"
         }

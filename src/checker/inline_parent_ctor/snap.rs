@@ -6,7 +6,7 @@ use crate::ast::{
     computed_initializers, init_chain_classes, ClassMember, CtorParam, Expr, FieldInitPlan, Item,
     Program, Stmt,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Read-only per-class facts the inline needs while ctor bodies are mutated in place.
 pub(in crate::checker) struct ClassSnap {
@@ -142,14 +142,28 @@ pub(in crate::checker) fn ancestors(class: &str, snap: &Snap) -> Vec<String> {
 /// exists on the way. A single-parent chain gives the nearest class with a constructor, the one PHP's
 /// inherited `__construct` would invoke.
 pub(in crate::checker) fn plan_owners(target: &str, snap: &Snap) -> Vec<String> {
-    let Some(c) = snap.get(target) else {
-        return Vec::new();
-    };
-    if c.own_ctor.is_some() {
-        return vec![target.to_string()];
+    // `none`: the classes known to run no constructor, walked once.
+    fn walk<'s>(
+        class: &'s str,
+        snap: &'s Snap,
+        none: &mut HashSet<&'s str>,
+        out: &mut Vec<String>,
+    ) {
+        let Some(c) = snap.get(class).filter(|_| !none.contains(class)) else {
+            return;
+        };
+        if c.own_ctor.is_some() {
+            return out.push(class.to_string());
+        }
+        let before = out.len();
+        for p in &c.extends {
+            walk(p, snap, none, out);
+        }
+        if out.len() == before {
+            none.insert(class);
+        }
     }
-    c.extends
-        .iter()
-        .flat_map(|p| plan_owners(p, snap))
-        .collect()
+    let mut out = Vec::new();
+    walk(target, snap, &mut HashSet::new(), &mut out);
+    out
 }

@@ -11,8 +11,7 @@ class Accents {
     private const Map<string, string> UPPER = ["À" => "A", "é" => "E"];
     public static function show(): string {
         mutable var out = "";
-        foreach (Map.union(Accents::LOWER, Accents::UPPER) as k => v) {
-            // lift: key/value types inferred — spell them out for an explicit header
+        foreach (Map.union(Accents::LOWER, Accents::UPPER) as k => v) { // lift: key/value types inferred — spell them out for an explicit header
             out = out + "{k}->{v} ";
         }
         return out;

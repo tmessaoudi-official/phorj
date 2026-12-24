@@ -368,11 +368,12 @@ The check refuses each shape row 4c's close panel found: a class that declares i
 type or the same (one declaration, one first value), and two traits that bring one static (`E-FIELD-OVERRIDE`,
 DEC-852). A `use P.m` clause decides the type of the call since the same day.
 
-## DIAMOND-EXPONENTIAL — stacked diamonds take exponential time to run and transpile (found 2026-10-27)
+## FIXED — DIAMOND-EXPONENTIAL — stacked diamonds took exponential time to check, run and transpile (found 2026-10-27, fixed 2026-12-24)
 
-Found by row 4c's close panel (safety lens); mostly pre-existing. Eighteen stacked diamonds run in ~11.8 s and transpile
-in ~10.1 s (`phg check` 0.03 s), ~10 s even with no initializers; `ast::field_initializers` walks parents the same 2^n
-way. Never a crash. Owner: plan row 9.
+Forty stacked diamonds without a constructor now take 0.1 s on every leg (they hung). What stays is the rule itself: a
+class of several parents and no constructor of its own runs every parent's, and a shared base's constructor runs once for
+each way up, so every diamond doubles the constructors that run. Past 500,000 the program is refused (`E-INHERIT-SIZE`).
+Constructors that each call `parent.constructor(…)` double the same way, at run time.
 
 ## FIXED — VM-WITH-STATIC-CLASS — on the VM, `with` and property-hook reads are decided at COMPILE time from the receiver's compiler type (found 2026-10-08, fixed 2026-10-26)
 
@@ -955,19 +956,6 @@ Two more limits worth knowing, both stated in `src/serve/tls.rs` rather than dis
 Not deferred and not owed: the refusals. A half-configured, unruled-floor, unbuildable or unreadable
 TLS setup is a startup error (`E-SERVE-TLS-{INCOMPLETE,MIN-VERSION,DISABLED,CERT}`), never a server
 that quietly answers in the clear.
-
-## LOADER-ALIAS-EXPORT — a `public type` alias in a library package cannot be imported (P2, 2026-09-02)
-
-The loader's index of a package (`src/loader/assemble.rs`) registers functions, classes, enums, interfaces and traits,
-not type aliases, so a library package that declares `public type Boxes = List<Box>;` exports nothing under that name:
-
-```console
-$ phg run main.phg          # main.phg: `import Lib.Boxes;`  Lib/Boxes.phg: `public type Boxes = List<Box>;`
-main.phg: package `Lib` exports no member `Boxes` — no such function, type, or sub-module [E-IMPORT-UNKNOWN]
-```
-
-The other half is fixed since 2026-12-22: an alias in `package Main` may name an imported type
-(`import Lib.Box; type Boxes = List<Box>;`), which was refused as an unknown type.
 
 ## DOCS-STALE-SPEC-PATHS — 35 references still point at spec files archived in July (found 2026-09-02, PRE-EXISTING)
 
@@ -3770,11 +3758,11 @@ are byte-identical by construction — the helper throws the same string on both
 
 - **`phg format` — v1 limitations (M-fmt).** The formatter is *tidy + comment-safe*, not yet opinionated.
   (1) **No line-wrapping / width reflow** — a long line stays long; canonical indentation, spacing,
-  and blank-line collapse only. (2) **Comment reattachment is position-based**, not a full lossless
-  CST: an own-line comment formats above the following declaration/statement, but a **trailing
-  same-line comment** (`x = 1; // note`) reattaches as a *leading* comment of the next node, and a
-  comment **above the `package` line** moves just below it. Comments are never lost, and the result is
-  idempotent — just occasionally relocated. (3) A **statement-body lambda** (`function(x): T { … }`) is
+  and blank-line collapse only. (2) **Comments are placed by position**, not by a full lossless
+  CST: a comment on its own line stays above what follows it, one at the end of a line stays there, and the
+  last comment of a block stays in the block. A comment **inside an expression** moves to the end of its line,
+  one right after a hook's `{` to the hook's first line, and one **above the `package` line** just below it.
+  Comments are never lost, and the result is idempotent. (3) A **statement-body lambda** (`function(x): T { … }`) is
   rendered on a single line (a lambda is an expression; no reflow yet). All three are additive
   follow-ups; the hard guarantee — formatting never changes program meaning (`parse(fmt(x))`
   preserved) — holds today, gated by a dogfood test over the whole example corpus.
@@ -4026,19 +4014,14 @@ So each test pins its own site. A first draft of the template-hole mutation (`sh
 not compile under `deny(warnings)`, because it left `body_start` and `at` unused, so it tested
 nothing. The `* 0` form keeps both used.
 
-**Not changed:** a tagged-template hole's diagnostics still report the literal's own `line`/`col` rather
-than the hole's.
+The lines and columns of a tagged template's holes followed on 2026-12-24 (HTML-INTERP-LINE-RESET), those of a
+literal inside a hole with them.
 
 **Covered by construction, not by a pinned test:**
 - An `html"…"` hole in a NON-ENTRY file: the literal's `sp.start` is already rebased before
   `split_interpolation` computes the hole base.
 - A text-block `"""…"""` interpolation in a non-entry file: the lexer adds the block's `start`, and
   `shift_start` then adds the window base.
-
-**Uncertified:** LSP features that map a cursor to a token inside an `html"…"` hole. Those tokens
-moved from offset 0 to an approximate in-literal offset, and their `line`/`col` are unchanged.
-Before the fix the offsets were already wrong, so this is not a regression. It has not been probed
-on a running server.
 
 ## FIXED — `default_fills` was keyed by a per-file byte offset: two files could COLLIDE and silently swap call arguments (P0, 2026-08-06 → fixed 2026-09-02)
 

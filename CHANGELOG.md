@@ -34,12 +34,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `String.translate` pairs characters, not bytes (DEC-864), and the last pair of a repeated character counts. Defects
   TRANSLATE-MAPS-BYTES and TRANSLATE-REPEATED-LETTER closed.
 - In native code a copy of a string, a list or a map keeps its value whatever happens to the original. Defect
-  JIT-COPY-FOLLOWS-ORIGINAL closed. On the VM `with` keeps every field of the object it copies. Defect
+  JIT-COPY-FOLLOWS-ORIGINAL, JIT-MOVES-WHAT-IT-DOES-NOT-OWN and JIT-BORROW-CHECK-TOO-WIDE closed. On the VM `with` keeps every field of the object it copies. Defect
   WITH-DROPS-INITIALISED-FIELD closed.
 - The generated PHP loads for an override that returns fewer of the types its ancestor names, for a class whose
   ancestors declare one method with different returns, and for an override that a parent and an interface both check
   against a class declared later. Defects NULLABLE-UNION-NARROWED-PHP, DIAMOND-NARROWED-RETURN-PHP and
-  INTERFACE-NAMES-LATER-CLASS-PHP closed.
+  INTERFACE-NAMES-LATER-CLASS-PHP closed. The same for a return type that is an intersection, and for a class of
+  several parents that picks one of two overrides. Defects OVERRIDE-RETURN-PHP-FORMS and OVERRIDE-WALK-EXPONENTIAL
+  closed.
+- Many diamonds of classes stacked on one another are checked, run and transpiled at once; before, forty never ended.
+  When their shared constructor would run too often the program is refused (`E-INHERIT-SIZE`). Defect
+  DIAMOND-EXPONENTIAL closed.
 - `rename A.m as n;` no longer counts as an `n` of the parents for the `use` and `exclude` beside it: two methods left
   under one name are `E-MI-CONFLICT` (DEC-896).
 - Programs that were refused and now run: `x.f()` where `f` has defaults, a generic `#[Invoke]` method, a `[T; N]` where
@@ -56,7 +61,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - Errors name the right place: an unknown function of an imported module, a repeated property, a hole of a template, and
   an exception that passed a `finally`. Imports are applied inside `html"…"`. Defects UNKNOWN-NATIVE-BLAMES-MODULE,
   NATIVE-UNKNOWN-MEMBER-BLAMES-MODULE, HOOK-DUP-SPAN, HTML-INTERP-LINE-RESET, VM-UNCAUGHT-THROW-LINE-AT-TRY,
-  ROUTER-WALK-SKIPS-HTML-PARTS, INTRINSIC-IMPORT-WALK-HOLES and VARIANT-IMPORT-SKIPS-HTML closed.
+  ROUTER-WALK-SKIPS-HTML-PARTS, INTRINSIC-IMPORT-WALK-HOLES, VARIANT-IMPORT-SKIPS-HTML and HOLE-IN-HOLE-PLACE closed.
+- `phg format` leaves comments where they were written: at the end of a line, last in a block, and in an indented block
+  comment. `1_000.5` keeps its separators. Defects FORMAT-TRAILING-BLOCK-COMMENT, FORMAT-BLOCK-COMMENT-REINDENT and
+  FORMAT-LAMBDA-LOOP-DROPS-VALUE-BINDING closed.
+- A type alias can be imported from another package, and two packages may give one name to an alias and a class.
+  `x(a)` finds a generic `#[Invoke]` method beside others. Defects LOADER-ALIAS-EXPORT and INVOKE-GENERIC-BESIDE-OTHERS
+  closed.
 - `throw e` of a caught `Error` throws what its `try` can throw, so a function can log an error and throw it on by
   declaring those types (DEC-887); of a caught `A | B`, each of the two. Defect LIFT-RETHROW-ERROR closed.
 - A negative `timeout` or `maxOutput` of `Process.runWith` is a fault (DEC-878). **Breaking.** Defect

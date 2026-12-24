@@ -121,7 +121,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-INHERIT-SIZE — the types of a program inherit too many members.\n\n\
              A class holds every field, method and constructor parameter of its parents and traits, and an\n\
              interface every method of the ones it extends. A class of 1,000 methods with 1,000 heirs is a\n\
-             million methods. The types of one program may take 500,000 members from others. Hold the\n\
+             million methods. A class of several parents and no constructor runs every parent's, a shared\n\
+             one once for each way up, so stacked diamonds double them. The types of one program may\n\
+             take 500,000 members from others. Hold the\n\
              large class in a field instead of extending it, or split it.\n"
         }
         "E-DEFAULT-SIZE" => {

@@ -10,6 +10,9 @@ const HEAD: &str = "package Main;\nimport Core.Output;\nimport Core.Runtime.Entr
     class P { constructor(public mutable string s) {} \
     function put(int i): int { this.s = \"put {i} into the field of the object\"; return i; } \
     function far(int i): int { return this.near(i) + 0; } function near(int i): int { return this.put(i); } }\n\
+    class Q { constructor(public string s) {} \
+    function held(): string { string t = this.s; int k = String.length(this.s) + size(this.s); string o = \"o{k}\"; return t + o; } }\n\
+    function size(string s): int { return String.length(s); }\n\
     #[Entry(kind: EntryKind.Cli)]\n";
 
 /// The output every engine agrees on, and whether native code ran.
@@ -31,7 +34,7 @@ fn agreed(src: &str) -> (String, bool) {
 
 /// The imports are used once each, so a body may leave any of them out.
 const USES: &str =
-    "discard List.length([1]); discard Map.size([1 => 1]); discard String.length(\"\");";
+    "discard List.length([1]); discard Map.size([1 => 1]); discard String.length(\"\"); discard new Q(\"q\").held();";
 
 #[test]
 fn a_copy_keeps_its_value() {
@@ -106,6 +109,32 @@ fn a_copy_keeps_its_value() {
              for (int i in 0..n) { string t = p.s; p = new P(\"n{i}\"); string o = \"o{i}\"; out = out + t + o; } return out;",
             "abo0n0o1n1o2",
         ),
+        (
+            "a copy that is appended to a list",
+            "mutable List<string> out = new List<string>(); mutable string a = \"a\" + \"b\"; \
+             for (int i in 0..n) { string t = a; out = List.append(out, t); a = \"n{i}\"; } \
+             return out[0] + out[1] + out[2];",
+            "abn0n1",
+        ),
+        (
+            "a copy of a string that stays, appended to a list that goes",
+            "string a = \"a{n}\"; mutable List<string> out = new List<string>(); \
+             for (int i in 0..n) { string t = a; out = List.append(out, t); } out = new List<string>(); \
+             string o = \"o{n}\"; string p = \"p{n}\"; return a + o + p;",
+            "a3o3p3",
+        ),
+        (
+            "a copy of a field, appended to a list",
+            "P p = new P(\"a{n}\"); mutable List<string> out = new List<string>(); \
+             for (int i in 0..n) { string t = p.s; out = List.append(out, t); p.s = \"n{i}\"; } \
+             return out[0] + out[1] + out[2];",
+            "a3n0n1",
+        ),
+        (
+            "a copy of a field whose value a call takes",
+            "return new Q(\"a{n}\").held() + new Q(\"b{n}\").held();",
+            "a3o4b3o4",
+        ),
     ] {
         let body = body.replace(
             "String.length(t) + \" \" + String.length(o) + \" \"",
@@ -118,6 +147,22 @@ fn a_copy_keeps_its_value() {
         let (out, _) = agreed(&src);
         assert_eq!(out, format!("{want}\n").repeat(3), "{what}");
     }
+}
+
+/// A copy of `a` in one block and a read of `out` in the next stand at the same place of the stack: what
+/// one borrows says nothing of the other.
+#[test]
+fn a_copy_in_one_block_does_not_keep_the_next_off_native_code() {
+    let src = format!(
+        "{HEAD}function main(): void {{ {USES} for (int r in 0..3) {{ Output.printLine(\"{{f(3)}}\"); }} }}\n\
+         function f(int n): int {{ mutable string a = \"a\" + \"1\"; mutable string out = \"o\"; \
+         for (int i in 0..n) {{ string t = a; out = out + t; }} for (int i in 0..n) {{ out = out + a; }} \
+         return String.length(out); }}\n"
+    );
+    assert_eq!(agreed(&src).0, "13\n13\n13\n");
+    let program = super::super::compile_source(&src);
+    let f = super::super::func_index(&program, "f");
+    assert!(crate::jit::Compiled::compile_unboxed(&program, f).is_ok());
 }
 
 /// One statement of a generated loop body; `n` numbers what it declares. The loop of `main` has strings

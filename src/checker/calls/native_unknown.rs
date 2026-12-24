@@ -25,6 +25,12 @@ impl Checker {
             .map(|n| n.name.to_string())
             .collect();
         if names.is_empty() {
+            // A package of the program: its functions carry its name.
+            let package = format!("{}\\", module.replace('.', "\\"));
+            let own = self.funcs.keys().filter_map(|k| k.strip_prefix(&package));
+            names.extend(own.filter(|n| !n.contains('\\')).map(str::to_string));
+        }
+        if names.is_empty() {
             return None;
         }
         names.sort();

@@ -61,7 +61,20 @@ fn what_types_take_from_others_is_bounded() {
             i + 1
         ))
     );
+    // Every diamond doubles the times the first constructor runs.
+    let diamonds = |first: &str, n: usize| {
+        format!(
+            "open class J0 {{ {first} }}\n{}",
+            many(n, |i| {
+                format!(
+                "open class X{i} extends J{i} {{}}\nopen class Y{i} extends J{i} {{}}\nopen class J{} extends X{i}, Y{i} {{}}\n",
+                i + 1
+            )
+            })
+        )
+    };
     for decls in [
+        diamonds("constructor() {}", 40),
         by_class(2_000, 2_000),
         by_constructor,
         by_trait,
@@ -75,6 +88,16 @@ fn what_types_take_from_others_is_bounded() {
         "Output.printLine(\"{new B7().m99()}\");",
     );
     assert_eq!(cmd_run(&src).unwrap(), "1\nok\n");
+    for (first, n) in [
+        ("function m(): int { return 1; }", 40),
+        ("constructor() {} function m(): int { return 1; }", 10),
+    ] {
+        let use_it = format!("Output.printLine(\"{{new J{n}().m()}}\");");
+        let src = program(&diamonds(first, n), &use_it);
+        assert_eq!(cmd_run(&src).unwrap(), "1\nok\n");
+        assert_eq!(phorj::cli::cmd_treewalk(&src).unwrap(), "1\nok\n");
+        assert!(phorj::cli::cmd_transpile(&src).is_ok());
+    }
     assert!(phorj::cli::cmd_explain("E-INHERIT-SIZE").is_ok());
 }
 

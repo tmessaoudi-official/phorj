@@ -22,7 +22,7 @@ pub(super) fn names_of(t: &Type) -> Vec<&str> {
 }
 
 /// The ways a value can be of type `t`, each the names it has to be of all at once.
-fn alternatives(t: &Type) -> Vec<Vec<&str>> {
+pub(super) fn alternatives(t: &Type) -> Vec<Vec<&str>> {
     match t {
         Type::Union(ms, _) => ms.iter().flat_map(alternatives).collect(),
         Type::Optional { inner, .. } if matches!(**inner, Type::Union(..)) => alternatives(inner),
@@ -56,25 +56,31 @@ impl Transpiler {
 
     /// Whether every value of `sub` is one of `sup`, for the shapes an override's return can take.
     pub(super) fn type_fits(&self, sub: &Type, sup: &Type) -> bool {
-        let (subs, sups) = (names_of(sub), names_of(sup));
+        let (subs, sups) = (alternatives(sub), alternatives(sup));
         let nullable = |t: &Type| matches!(t, Type::Optional { .. });
-        let fits = |a: &&str| sups.iter().any(|b| a == b || self.is_below(a, b));
-        (!nullable(sub) || nullable(sup) || sups.contains(&"null"))
+        let fits = |way: &Vec<&str>| sups.iter().any(|up| self.way_fits(way, up));
+        (!nullable(sub) || nullable(sup) || names_of(sup).contains(&"null"))
             && !subs.is_empty()
             && subs.iter().all(fits)
     }
 
+    /// Whether what is of all the names `way` is of all the names `up`.
+    fn way_fits(&self, way: &[&str], up: &[&str]) -> bool {
+        up.iter()
+            .all(|p| way.iter().any(|n| n == p || self.is_below(n, p)))
+    }
+
     /// A type that covers `own` and that PHP sees to fit every one of `wider` without a lookup: for each
-    /// name of `own`, what each of them has for it, met. `L` over `X | K` and `Y | K`, with `L` below `K`,
+    /// member of `own`, what each of them has for it, met. `L` over `X | K` and `Y | K`, with `L` below `K`,
     /// is `K`; below `X` and `Y`, it is `X & Y`.
     pub(super) fn meet(&self, own: &Type, wider: &[Type]) -> Option<Type> {
         let mut terms: Vec<Vec<&str>> = Vec::new();
-        for n in names_of(own) {
+        for own_way in alternatives(own) {
             let mut term: Vec<&str> = Vec::new();
             for w in wider {
                 let ways = alternatives(w);
-                let holds = |way: &&Vec<&str>| way.iter().all(|p| *p == n || self.is_below(n, p));
-                let exact = ways.iter().find(|way| way.as_slice() == [n]);
+                let holds = |way: &&Vec<&str>| self.way_fits(&own_way, way);
+                let exact = ways.iter().find(|way| **way == own_way);
                 for p in exact.or_else(|| ways.iter().find(holds))? {
                     if !term.contains(p) {
                         term.push(p);

@@ -198,3 +198,35 @@ fn vendored_package_main_is_inert() {
     let u = load(&entry).expect("the stray vendored Main file is inert");
     assert_eq!(u.program.package, ["Main"]);
 }
+
+/// An alias is a type of its package: it clashes with a class of that package, not with one of another,
+/// and is imported like one.
+#[test]
+fn an_alias_belongs_to_its_package() {
+    let project = |main: &str, a: &str, b: &str| {
+        let tmp = TempDir::new();
+        let entry = tmp.write(
+            "src/main.phg",
+            &format!("package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\nimport Acme.Text; {main}\n#[Entry(kind: EntryKind.Cli)] function main(): void {{ int n = Text.f(); }}"),
+        );
+        tmp.write("src/Acme/Text/a.phg", &format!("package Acme.Text;\n{a}"));
+        tmp.write("src/Acme/Text/Foo.phg", &format!("package Acme.Text;\n{b}"));
+        let unit = load(&entry)?;
+        crate::cli::check_and_expand(&unit.program, &unit.diag_src).map(drop)
+    };
+    let uses = "type Foo = int; function f(): Foo { return 1; }";
+    let class = "class Foo { constructor() {} }";
+    assert_eq!(project(class, uses, ""), Ok(()));
+    assert_eq!(
+        project(
+            "import Acme.Text.Foo as Num; function g(): Num { return 2; }",
+            uses,
+            ""
+        ),
+        Ok(())
+    );
+    let twice = project("", uses, class).unwrap_err();
+    assert!(twice.contains("E-DUP-DEF"), "{twice}");
+    let clash = project(&format!("import Acme.Text.Foo; {class}"), uses, "").unwrap_err();
+    assert!(clash.contains("E-IMPORT-SHADOW"), "{clash}");
+}

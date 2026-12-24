@@ -815,7 +815,7 @@ pub(super) fn build_body_unboxed(
                         kinds.last(),
                         Some(Kind::Str(Own::Owned) | Kind::Str(Own::ConstBorrow))
                     ) || (matches!(kinds.last(), Some(Kind::Str(Own::Borrowed)))
-                        && movable_dying_elem(func, ip).is_some()))
+                        && movable_dying_elem(func, ip, &kinds).is_some()))
                     && matches!(
                         kinds.get(kinds.len().wrapping_sub(2)),
                         Some(Kind::StrList(_))
@@ -838,7 +838,7 @@ pub(super) fn build_body_unboxed(
                 // Dying-local elem: the record consumes the word — VOID the source slot
                 // (mirrors the analyze arm; its later Pop pops Unknown, no release).
                 if vk == Kind::Str(Own::Borrowed) {
-                    let v = movable_dying_elem(func, ip).ok_or_else(|| {
+                    let v = movable_dying_elem(func, ip, &kinds).ok_or_else(|| {
                         JitError::Codegen(
                             "unboxed: borrowed str-acc elem not movable past analyze".to_string(),
                         )

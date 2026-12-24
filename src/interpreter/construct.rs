@@ -1,6 +1,7 @@
 //! Tree-walking interpreter — construct (M-Decomp W4). See mod.rs for the struct + core + entry points.
 
 use super::*;
+use std::collections::HashSet;
 
 /// DEC-572 (plan row 4e): `class -> property -> (get origin, set origin)` for every INHERITED hook
 /// accessor — the class whose hook body runs, from the shared `ast::class_hook_origins`. A class's
@@ -30,6 +31,18 @@ impl<'c> Interp<'c> {
     /// parent's plan concatenated in `extends` order. Empty when no own/inherited ctor applies. Each
     /// `(params, body)` is cloned so `construct` can run it with the instance live.
     pub(super) fn ctor_plan(&self, class_name: &str) -> Vec<(Vec<CtorParam>, Vec<Stmt>)> {
+        self.ctor_plan_above(class_name, &mut HashSet::new())
+    }
+
+    /// `none` holds the classes known to run no constructor, walked once.
+    fn ctor_plan_above(
+        &self,
+        class_name: &str,
+        none: &mut HashSet<String>,
+    ) -> Vec<(Vec<CtorParam>, Vec<Stmt>)> {
+        if none.contains(class_name) {
+            return Vec::new();
+        }
         let Some(class) = self.classes.get(class_name) else {
             return Vec::new();
         };
@@ -54,12 +67,14 @@ impl<'c> Interp<'c> {
         }) {
             return vec![tc];
         }
-        let parents = class.extends.clone();
-        match parents.len() {
-            0 => Vec::new(),
-            1 => self.ctor_plan(&parents[0]),
-            _ => parents.iter().flat_map(|p| self.ctor_plan(p)).collect(),
+        let mut plan = Vec::new();
+        for p in &class.extends {
+            plan.extend(self.ctor_plan_above(p, none));
         }
+        if plan.is_empty() {
+            none.insert(class_name.to_string());
+        }
+        plan
     }
 
     /// Construct a class instance. Applies constructor *promotion* at runtime

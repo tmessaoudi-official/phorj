@@ -1,6 +1,7 @@
 //! Printer — top-level items: program walk, interfaces/traits/functions/classes/enums,
 //! signatures, params.
 
+use super::comments::{member_start, resolution_start};
 use super::*;
 
 /// Render a class's `implements` list with per-name type arguments (DEC-257 generic
@@ -127,10 +128,11 @@ impl Printer<'_> {
         self.line(&format!("{header} {{"));
         self.indent += 1;
         for m in &i.methods {
+            self.flush_comments_before(m.span.start);
             // An interface method is a bodyless signature terminated by `;`.
             self.line(&format!("{};", self.fn_signature(m)?));
         }
-        self.indent -= 1;
+        self.end_block(i.methods.last().map(|m| m.span.start));
         self.line("}");
         Ok(())
     }
@@ -141,7 +143,7 @@ impl Printer<'_> {
         for m in &t.members {
             self.member(m)?;
         }
-        self.indent -= 1;
+        self.end_block(t.members.last().map(member_start));
         self.line("}");
         Ok(())
     }
@@ -219,11 +221,7 @@ impl Printer<'_> {
             return Ok(());
         }
         self.line(&format!("{sig} {{"));
-        self.indent += 1;
-        for s in &f.body {
-            self.stmt(s)?;
-        }
-        self.indent -= 1;
+        self.body(&f.body)?;
         self.line("}");
         Ok(())
     }
@@ -270,15 +268,20 @@ impl Printer<'_> {
         self.indent += 1;
         // Trait composition (`use T;`) and multi-inheritance resolution clauses precede the members.
         for u in &c.uses {
+            self.flush_comments_before(u.span.start);
             self.line(&format!("use {};", u.name));
         }
         for r in &c.resolutions {
+            self.flush_comments_before(resolution_start(r));
             self.line(&resolution_str(r));
         }
         for m in &c.members {
             self.member(m)?;
         }
-        self.indent -= 1;
+        let members = c.members.iter().map(member_start);
+        let clauses = c.resolutions.iter().map(resolution_start);
+        let uses = c.uses.iter().map(|u| u.span.start);
+        self.end_block(members.chain(clauses).chain(uses).max());
         self.line("}");
         Ok(())
     }
@@ -300,6 +303,7 @@ impl Printer<'_> {
         self.line(&header);
         self.indent += 1;
         for m in &c.members {
+            self.flush_comments_before(member_start(m));
             match m {
                 ClassMember::Constructor {
                     modifiers,
@@ -330,21 +334,13 @@ impl Printer<'_> {
                 ClassMember::Hook { .. } => {}
             }
         }
-        self.indent -= 1;
+        self.end_block(c.members.last().map(member_start));
         self.line("}");
         Ok(())
     }
 
     pub(super) fn member(&mut self, m: &ClassMember) -> Result<(), String> {
-        // FORMAT-DROPS-CTOR-VISIBILITY: an own-line comment above a member is printed above it, not at
-        // the next statement (inside the following method's body).
-        let start = match m {
-            ClassMember::Field { span, .. }
-            | ClassMember::Constructor { span, .. }
-            | ClassMember::Hook { span, .. } => span.start,
-            ClassMember::Method(f) => f.span.start,
-        };
-        self.flush_comments_before(start);
+        self.flush_comments_before(member_start(m));
         match m {
             ClassMember::Field {
                 modifiers,
@@ -373,15 +369,11 @@ impl Printer<'_> {
                 let mods = modifiers_str(modifiers);
                 let ps = self.ctor_params(params)?;
                 let th = Self::throws_clause(throws)?;
-                if body.is_empty() {
+                if body.is_empty() && !self.commented_block(None) {
                     self.line(&format!("{mods}constructor({ps}){th} {{}}"));
                 } else {
                     self.line(&format!("{mods}constructor({ps}){th} {{"));
-                    self.indent += 1;
-                    for s in body {
-                        self.stmt(s)?;
-                    }
-                    self.indent -= 1;
+                    self.body(body)?;
                     self.line("}");
                 }
                 Ok(())
@@ -392,7 +384,7 @@ impl Printer<'_> {
                 name,
                 get,
                 set,
-                ..
+                span,
             } => {
                 self.line(&format!("{} {name} {{", ty(t)?));
                 self.indent += 1;
@@ -401,15 +393,12 @@ impl Printer<'_> {
                     self.line(&s);
                 }
                 if let Some((param, body)) = set {
+                    self.flush_comments_before(param.span.start);
                     self.line(&format!("set({} {}) {{", ty(&param.ty)?, param.name));
-                    self.indent += 1;
-                    for s in body {
-                        self.stmt(s)?;
-                    }
-                    self.indent -= 1;
+                    self.body(body)?;
                     self.line("}");
                 }
-                self.indent -= 1;
+                self.end_block(self.braces.first_after(span.start));
                 self.line("}");
                 Ok(())
             }
@@ -442,12 +431,21 @@ impl Printer<'_> {
                 None => variants.push(base),
             }
         }
-        self.line(&format!(
-            "{}enum {}{generics}{backing} {{ {} }}",
-            vis_str(e.vis),
-            e.name,
-            variants.join(", ")
-        ));
+        let head = format!("{}enum {}{generics}{backing} {{", vis_str(e.vis), e.name);
+        let inside = e.variants.last().map(|v| v.span.start);
+        if !self.commented_block(inside) {
+            self.line(&format!("{head} {} }}", variants.join(", ")));
+            return Ok(());
+        }
+        self.line(&head);
+        self.indent += 1;
+        for (i, (v, text)) in e.variants.iter().zip(&variants).enumerate() {
+            self.flush_comments_before(v.span.start);
+            let comma = if i + 1 < variants.len() { "," } else { "" };
+            self.line(&format!("{text}{comma}"));
+        }
+        self.end_block(inside);
+        self.line("}");
         Ok(())
     }
 

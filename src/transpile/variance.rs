@@ -9,7 +9,7 @@
 //! signature the program wrote.
 
 use super::empty_value::{holds_empty, is_named};
-use super::variance_types::names_of;
+use super::variance_types::{alternatives, names_of};
 use super::*;
 use crate::token::Span;
 use std::cell::{Cell, RefCell};
@@ -47,6 +47,9 @@ pub(super) struct Variance {
     /// What each method returns in PHP (`settle_rets`), and whether that is worked out.
     pub(super) rets: RefCell<HashMap<Method, Option<Type>>>,
     pub(super) settled: Cell<bool>,
+    /// The methods a class compares with one it inherits instead: `C.n` where `D extends B, C` says
+    /// `use B.n;`, with `C` below `B`.
+    pub(super) beside: RefCell<HashSet<Method>>,
 }
 
 impl Transpiler {
@@ -116,16 +119,18 @@ impl Transpiler {
     }
 
     /// Whether PHP, declaring the type at place `at`, needs a class it has not declared yet to see
-    /// that `sub` fits `sup`. A name written on both sides fits without a lookup.
+    /// that `sub` fits `sup`. A name written on both sides fits without a lookup, and one of an
+    /// intersection is enough: `X & Y` fits `Y` whatever `X` is.
     pub(super) fn check_needs_later_type(&self, sub: &Type, sup: &Type, at: usize) -> bool {
         let wide = self.emit_type(sup);
         if wide == "mixed" || wide == self.emit_type(sub) {
             return false;
         }
-        let known = names_of(sup);
-        let subs = names_of(sub);
-        let mut unknown = subs.iter().filter(|n| !known.contains(n));
-        unknown.any(|n| self.is_later(n, at))
+        let known = alternatives(sup);
+        let written = |way: &Vec<&str>| known.iter().any(|up| up.iter().all(|p| way.contains(p)));
+        let subs = alternatives(sub);
+        let mut unknown = subs.iter().filter(|way| !written(way));
+        unknown.any(|way| way.iter().any(|n| self.is_later(n, at)))
     }
 
     pub(super) fn declares_method(&self, t: &str, name: &str) -> bool {
@@ -139,8 +144,16 @@ impl Transpiler {
         let mut out = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         let mut stack = vec![owner.to_string()];
+        let own = (owner.to_string(), name.to_string());
+        let own = self.variance.renamed.get(&own).cloned().unwrap_or(own);
         while let Some(t) = stack.pop() {
             if !seen.insert(t.clone()) {
+                continue;
+            }
+            // A class that runs another method of the name compares that one.
+            let origins = self.origins.get();
+            let runs = origins.and_then(|o| o.get(&(t.clone(), name.to_string())));
+            if t != owner && runs.is_some_and(|m| *m != own) {
                 continue;
             }
             let from_other_trait = |s: &String| {
@@ -175,6 +188,7 @@ impl Transpiler {
         name: &str,
         owner: &str,
         top: bool,
+        seen: &mut HashSet<String>,
         out: &mut Vec<String>,
     ) {
         for s in self.supers_of(t) {
@@ -186,8 +200,8 @@ impl Transpiler {
                 if !private && !out.contains(&s) {
                     out.push(s);
                 }
-            } else {
-                self.overridden_owners(&s, name, owner, false, out);
+            } else if seen.insert(s.clone()) {
+                self.overridden_owners(&s, name, owner, false, seen, out);
             }
         }
     }
@@ -219,6 +233,7 @@ impl Transpiler {
         }
         let mut needed = false;
         let mut wider: Vec<Type> = Vec::new();
+        let mut sites: Vec<usize> = Vec::new();
         for (site, up) in self.checked_pairs(owner, name) {
             let over = self.said_ret(&up);
             let Some(over) = over.filter(|o| self.emit_type(o) != "mixed") else {
@@ -226,11 +241,24 @@ impl Transpiler {
             };
             needed = needed || self.check_needs_later_type(ty, &over, site);
             wider.push(over);
+            sites.push(site);
         }
         if !needed {
             return own;
         }
-        self.narrowest(ty, &wider).or(own)
+        let known = |t: &&Type| {
+            let mut all = wider.iter().zip(&sites);
+            all.all(|(over, &site)| !self.check_needs_later_type(t, over, site))
+        };
+        // The narrowest may name a type PHP cannot compare with the others either.
+        let least = self.narrowest(ty, &wider);
+        if least.as_ref().filter(known).is_none() {
+            let known: Vec<Type> = wider.iter().filter(known).cloned().collect();
+            if !known.is_empty() {
+                return self.narrowest(ty, &known).or(least).or(own);
+            }
+        }
+        least.or(own)
     }
 
     /// The type parameter `i` of the method `name` carries in PHP.
@@ -301,7 +329,8 @@ impl Transpiler {
                     continue;
                 };
                 let mut above = Vec::new();
-                self.overridden_owners(&site, called, class, true, &mut above);
+                let mut seen = HashSet::new();
+                self.overridden_owners(&site, called, class, true, &mut seen, &mut above);
                 for s in above {
                     let key = (s, called.clone());
                     let up = self.variance.renamed.get(&key).cloned().unwrap_or(key);

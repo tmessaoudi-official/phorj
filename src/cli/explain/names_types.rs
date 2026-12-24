@@ -18,7 +18,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-UNKNOWN-TYPE — a type name was used that is not defined.\n\n\
              Built-in types are `int`, `float`, `bool`, `string`, `List<T>`, `Map<K,V>`, `Set<T>`.\n\
              User types come from `class`, `enum`, and `type` alias declarations. Check the\n\
-             spelling and that the declaration is present.\n"
+             spelling and that the declaration is present. The bound of a type parameter\n\
+             (`class Box<T: Named>`) has to name an interface, a class or an enum: `T: int` and a\n\
+             bound that is an alias are reported here too.\n"
         }
         "E-INFER-NULL" => {
             "E-INFER-NULL — `var` cannot infer a type from `null` alone.\n\n\

@@ -23,15 +23,24 @@ impl Printer<'_> {
             return Ok(d);
         }
         match e {
-            Expr::Int(n, sp) => Ok(doc::text(self.int_text(*n, *sp))),
-            Expr::Float(f, _) => Ok(doc::text(format!("{f:?}"))),
-            // A `decimal` literal prints back as its rendered value + the `d` suffix (M-NUM S1) — the
-            // round-trip-faithful surface form (`19.99d`).
+            Expr::Int(n, sp) => Ok(doc::text(self.number_text(
+                TokenKind::Int(*n),
+                *sp,
+                n.to_string(),
+            ))),
+            Expr::Float(f, sp) => Ok(doc::text(self.number_text(
+                TokenKind::Float(*f),
+                *sp,
+                format!("{f:?}"),
+            ))),
             Expr::Decimal {
-                unscaled, scale, ..
-            } => Ok(doc::text(format!(
-                "{}d",
-                crate::value::fmt_decimal(*unscaled, *scale)
+                unscaled,
+                scale,
+                span,
+            } => Ok(doc::text(self.number_text(
+                TokenKind::Decimal(*unscaled, *scale),
+                *span,
+                format!("{}d", crate::value::fmt_decimal(*unscaled, *scale)),
             ))),
             Expr::Bool(b, _) => Ok(doc::text(b.to_string())),
             Expr::Null(_) => Ok(doc::text("null")),
@@ -616,7 +625,7 @@ impl Printer<'_> {
         match p {
             Pattern::Wildcard(_) => Ok("_".to_string()),
             Pattern::Binding { name, .. } => Ok(name.clone()),
-            Pattern::Int(n, sp) => Ok(self.int_text(*n, *sp)),
+            Pattern::Int(n, sp) => Ok(self.number_text(TokenKind::Int(*n), *sp, n.to_string())),
             Pattern::Float(f, _) => Ok(format!("{f:?}")),
             Pattern::Decimal {
                 unscaled, scale, ..

@@ -94,7 +94,9 @@ pub(super) fn assemble(
                 // modifier — always public reuse). Register it so a cross-package type import +
                 // `use T;` can resolve and mangle it to its FQN, exactly like a class/interface.
                 Item::Trait(t) => (&t.name, true, crate::ast::Visibility::Public),
-                _ => continue,
+                // An alias takes no visibility modifier either.
+                Item::TypeAlias { name, .. } => (name, true, crate::ast::Visibility::Public),
+                Item::Import { .. } | Item::Test { .. } => continue,
             };
             let key = (pkg.clone(), name.clone());
             // PROJECT-FN-OVERLOAD-DUP-DEF (DEC-670 (a)): a second free function of one name joins the

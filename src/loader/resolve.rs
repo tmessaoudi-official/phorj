@@ -207,10 +207,9 @@ pub(super) fn resolve_item(item: Item, ctx: &ResolveCtx) -> Item {
             body: resolve_block(body, ctx),
             span,
         },
-        // An alias names its target as any annotation does. Its own name is not indexed by Pass 1
-        // (KNOWN_ISSUES §LOADER-ALIAS-EXPORT), so it stays bare and is used in its own file.
+        // An alias names its target as any annotation does.
         Item::TypeAlias { name, ty, span } => Item::TypeAlias {
-            name,
+            name: mangle(&ctx.package, &name),
             ty: resolve_type(&ty, ctx),
             span,
         },

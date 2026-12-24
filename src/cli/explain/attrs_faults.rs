@@ -129,7 +129,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-ATTR-TARGET" => {
             "E-ATTR-TARGET — an attribute is attached to an unsupported target.\n\n\
              A `#[…]` attribute may sit above a top-level `function` or `class` — and\n\
-             a `#[Route]` above a static method. Attributes on an enum, interface, trait, or import are\n\
+             a `#[Route]` above a static method. Attributes on an enum, interface, trait, import or `test` are\n\
              rejected at parse stage (their target slices are not built yet). A class attribute now\n\
              PARSES, but no attribute *targets* a class yet, so it is rejected at check stage until\n\
              user-declarable attributes land.\n"

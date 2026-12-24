@@ -145,3 +145,18 @@ fn intrinsic_free_program_is_unaffected() {
         "a program that uses no intrinsic must be unaffected"
     );
 }
+
+/// The walk reaches a field's initializer and the holes of both kinds of template.
+#[test]
+fn an_intrinsic_is_found_wherever_an_expression_stands() {
+    let tag = "function tag(List<string> texts, List<int> values): string { return \"\"; } ";
+    for body in [
+        "class C { int n = panic(\"m\"); constructor() {} } function main(): void {}",
+        "function main(): void { Html.Html h = html\"<p>{todo()}</p>\"; }",
+        "function main(): void { string s = tag\"a{todo()}b\"; }",
+    ] {
+        let src = format!("package Main; import Core.Html; {tag}{body}");
+        let err = expand(&src).expect_err("a bare intrinsic with no import");
+        assert!(err.contains("E-UNIMPORTED"), "{body}: {err}");
+    }
+}

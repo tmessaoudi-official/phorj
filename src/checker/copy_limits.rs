@@ -11,7 +11,39 @@ use std::collections::{HashMap, HashSet};
 struct Source<'a> {
     members: usize,
     from: Vec<&'a str>,
+    /// How many of `from` are parents, the first ones.
+    parents: usize,
+    /// The parameters of the constructor it declares, at least one.
+    constructor: Option<usize>,
     span: Span,
+}
+
+/// How many constructor parameters creating a `name` runs through: those of the constructor it has or
+/// takes from a trait, else those of every parent, a shared one once for each way up (`ast::ctor_plan`).
+fn constructed<'a>(
+    name: &'a str,
+    types: &HashMap<&'a str, &Source<'a>>,
+    known: &mut HashMap<&'a str, usize>,
+) -> usize {
+    if let Some(n) = known.get(name) {
+        return *n;
+    }
+    // A cycle is refused later; here it ends.
+    known.insert(name, 0);
+    let Some(source) = types.get(name) else {
+        return 0;
+    };
+    let (parents, traits) = source.from.split_at(source.parents);
+    let of_trait = |t: &&str| types.get(t).and_then(|s| s.constructor);
+    let own = source
+        .constructor
+        .or_else(|| traits.iter().find_map(of_trait));
+    let n = own.unwrap_or_else(|| {
+        let up = parents.iter().map(|p| constructed(p, types, known));
+        up.fold(0, usize::saturating_add)
+    });
+    known.insert(name, n);
+    n
 }
 
 /// Every class, trait and interface of the program, in order.
@@ -22,6 +54,12 @@ fn sources(program: &Program) -> Vec<(&str, Source<'_>)> {
             _ => 1,
         };
         members.iter().map(one).sum::<usize>().max(1)
+    };
+    let constructor = |members: &[ClassMember]| {
+        members.iter().find_map(|m| match m {
+            ClassMember::Constructor { params, .. } => Some(params.len().max(1)),
+            _ => None,
+        })
     };
     let mut out = Vec::new();
     for item in &program.items {
@@ -35,6 +73,8 @@ fn sources(program: &Program) -> Vec<(&str, Source<'_>)> {
                     Source {
                         members,
                         from,
+                        parents: c.extends.len(),
+                        constructor: constructor(&c.members),
                         span: c.span,
                     },
                 )
@@ -46,6 +86,8 @@ fn sources(program: &Program) -> Vec<(&str, Source<'_>)> {
                     Source {
                         members: size(&t.members),
                         from,
+                        parents: 0,
+                        constructor: constructor(&t.members),
                         span: t.span,
                     },
                 )
@@ -57,6 +99,8 @@ fn sources(program: &Program) -> Vec<(&str, Source<'_>)> {
                     Source {
                         members: i.methods.len().max(1),
                         from,
+                        parents: 0,
+                        constructor: None,
                         span: i.span,
                     },
                 )
@@ -76,14 +120,18 @@ impl Checker {
         let types = sources(program);
         let by_name: HashMap<&str, &Source> = types.iter().map(|(n, s)| (*n, s)).collect();
         let mut total = 0usize;
-        for (_, source) in &types {
+        let mut known = HashMap::new();
+        for (name, source) in &types {
+            if source.parents > 1 {
+                total = total.saturating_add(constructed(name, &by_name, &mut known));
+            }
             let mut seen: HashSet<&str> = HashSet::new();
             let mut next: Vec<&str> = source.from.clone();
             while let Some(name) = next.pop() {
                 let Some(from) = by_name.get(name).filter(|_| seen.insert(name)) else {
                     continue;
                 };
-                total += from.members;
+                total = total.saturating_add(from.members);
                 if total > MAX_INHERITED_MEMBERS {
                     self.err_coded(
                         source.span,

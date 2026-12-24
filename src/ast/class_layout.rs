@@ -1,6 +1,7 @@
 //! Class analyses — layout: field conflicts, field layout, consts, initializers.
 
 use super::*;
+use std::collections::HashSet;
 
 /// M-RT S6c — instance-field collision detection, the field analog of [`class_method_origins`].
 /// Returns every `(class, field, class_span)` where a class inherits a same-named instance field from
@@ -289,6 +290,19 @@ fn gather_members(
 /// arg slice). A child that declares its *own* ctor under inheritance returns just its own — initializing
 /// inherited state then needs the deferred `super`-replacement (KNOWN_ISSUES).
 pub fn ctor_plan(program: &Program, class: &str) -> Vec<(Vec<CtorParam>, Vec<Stmt>)> {
+    ctor_plan_above(program, class, &mut HashSet::new())
+}
+
+/// [`ctor_plan`]; `none` holds the classes known to run no constructor, so stacked diamonds of them are
+/// walked once.
+fn ctor_plan_above(
+    program: &Program,
+    class: &str,
+    none: &mut HashSet<String>,
+) -> Vec<(Vec<CtorParam>, Vec<Stmt>)> {
+    if none.contains(class) {
+        return Vec::new();
+    }
     let Some(decl) = program.items.iter().find_map(|it| match it {
         Item::Class(c) if c.name == class => Some(c),
         _ => None,
@@ -318,13 +332,12 @@ pub fn ctor_plan(program: &Program, class: &str) -> Vec<(Vec<CtorParam>, Vec<Stm
     }) {
         return vec![tc];
     }
-    match decl.extends.len() {
-        0 => Vec::new(),
-        1 => ctor_plan(program, &decl.extends[0]),
-        _ => decl
-            .extends
-            .iter()
-            .flat_map(|p| ctor_plan(program, p))
-            .collect(),
+    let mut plan = Vec::new();
+    for p in &decl.extends {
+        plan.extend(ctor_plan_above(program, p, none));
     }
+    if plan.is_empty() {
+        none.insert(class.to_string());
+    }
+    plan
 }

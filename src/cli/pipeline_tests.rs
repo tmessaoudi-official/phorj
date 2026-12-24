@@ -360,3 +360,22 @@ fn a_diagnostic_inside_an_interpolation_names_the_real_line_and_column() {
         "expected the real position 4:24, got:\n{err}"
     );
 }
+
+/// A literal inside a hole has holes of its own: they are placed from the file, not from the outer hole.
+#[test]
+fn a_hole_inside_a_hole_knows_its_place() {
+    let at = |body: &str| {
+        let src = format!("package Main;\nimport Core.Output;\nimport Core.Html;\nfunction main() -> void {{\n{body}\n}}\n");
+        let found = lex_parse(&src).and_then(|p| check_and_expand(&p, &src).map(drop));
+        let err = found.expect_err("refused");
+        let place = err.split(" at ").nth(1).unwrap_or(&err);
+        place.split(": ").next().unwrap_or(place).to_string()
+    };
+    assert_eq!(at("  Output.printLine(\"p {\"q {nope}\"}\");"), "5:28");
+    assert_eq!(
+        at("  Output.printLine(\"p {Html.render(html\"<p>{nope}</p>\")}\");"),
+        "5:45"
+    );
+    assert_eq!(at("  string s = \"a\n   {\"q {nope}\"}\";"), "6:9");
+    assert_eq!(at("  string s = \"a\n   {1 $ 2}\";"), "6:7");
+}

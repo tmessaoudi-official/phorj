@@ -11,9 +11,6 @@ pub(crate) fn explicit_tuple_pat(p: &DestructurePat) -> bool {
 
 impl Printer<'_> {
     pub(super) fn stmt(&mut self, s: &Stmt) -> Result<(), String> {
-        // Flush any comments that appear before this statement in source (own-line placement). v1
-        // reattaches to the nearest statement boundary — a trailing same-line comment becomes a
-        // leading comment of the next node (documented limitation; comments are never lost).
         self.flush_comments_before(stmt_start(s));
         match s {
             Stmt::VarDecl {
@@ -75,11 +72,7 @@ impl Printer<'_> {
             } => {
                 if *post_cond {
                     self.line("do {");
-                    self.indent += 1;
-                    for st in body {
-                        self.stmt(st)?;
-                    }
-                    self.indent -= 1;
+                    self.body(body)?;
                     self.line(&format!("}} while ({});", self.expr(cond)?));
                 } else {
                     self.block_stmt(&format!("while ({})", self.expr(cond)?), body)?;
@@ -180,11 +173,7 @@ impl Printer<'_> {
                     }
                     Some(eb) => {
                         self.line(&format!("{head} else {{"));
-                        self.indent += 1;
-                        for s in eb {
-                            self.stmt(s)?;
-                        }
-                        self.indent -= 1;
+                        self.body(eb)?;
                         self.line("}");
                         Ok(())
                     }
@@ -200,27 +189,15 @@ impl Printer<'_> {
         finally_block: Option<&[Stmt]>,
     ) -> Result<(), String> {
         self.line("try {");
-        self.indent += 1;
-        for s in body {
-            self.stmt(s)?;
-        }
-        self.indent -= 1;
+        self.body(body)?;
         for c in catches {
             self.line(&format!("}} catch ({} {}) {{", ty(&c.ty)?, c.name));
-            self.indent += 1;
-            for s in &c.body {
-                self.stmt(s)?;
-            }
-            self.indent -= 1;
+            self.body(&c.body)?;
         }
         match finally_block {
             Some(fb) => {
                 self.line("} finally {");
-                self.indent += 1;
-                for s in fb {
-                    self.stmt(s)?;
-                }
-                self.indent -= 1;
+                self.body(fb)?;
                 self.line("}");
             }
             None => self.line("}"),
@@ -271,11 +248,7 @@ impl Printer<'_> {
         } else {
             self.line(&format!("{head} {{"));
         }
-        self.indent += 1;
-        for s in body {
-            self.stmt(s)?;
-        }
-        self.indent -= 1;
+        self.body(body)?;
         self.line("}");
         Ok(())
     }
@@ -306,11 +279,7 @@ impl Printer<'_> {
     ) -> Result<(), String> {
         let cond_s = self.if_head(cond, bind, guard)?;
         self.line(&format!("if ({cond_s}) {{"));
-        self.indent += 1;
-        for s in then_block {
-            self.stmt(s)?;
-        }
-        self.indent -= 1;
+        self.body(then_block)?;
         match else_block {
             None => self.line("}"),
             // `else if` chain: an else-block holding exactly one `If` renders as `} else if (...) {`.
@@ -326,21 +295,13 @@ impl Printer<'_> {
             ) => {
                 let cond_s = self.if_head(cond, bind.as_deref(), guard.as_ref())?;
                 self.line(&format!("}} else if ({cond_s}) {{"));
-                self.indent += 1;
-                for s in then_block {
-                    self.stmt(s)?;
-                }
-                self.indent -= 1;
+                self.body(then_block)?;
                 // Recurse for any further chained else.
                 return self.close_else(else_block.as_deref());
             }
             Some(body) => {
                 self.line("} else {");
-                self.indent += 1;
-                for s in body {
-                    self.stmt(s)?;
-                }
-                self.indent -= 1;
+                self.body(body)?;
                 self.line("}");
             }
         }
@@ -363,20 +324,12 @@ impl Printer<'_> {
             ) => {
                 let cond_s = self.if_head(cond, bind.as_deref(), guard.as_ref())?;
                 self.line(&format!("}} else if ({cond_s}) {{"));
-                self.indent += 1;
-                for s in then_block {
-                    self.stmt(s)?;
-                }
-                self.indent -= 1;
+                self.body(then_block)?;
                 return self.close_else(else_block.as_deref());
             }
             Some(body) => {
                 self.line("} else {");
-                self.indent += 1;
-                for s in body {
-                    self.stmt(s)?;
-                }
-                self.indent -= 1;
+                self.body(body)?;
                 self.line("}");
             }
         }

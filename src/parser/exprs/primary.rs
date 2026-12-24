@@ -2,15 +2,24 @@
 
 use super::*;
 
-/// Moves the tokens of a hole, lexed on their own from line 1, column 1, to where its source starts.
-fn rebase(tokens: &mut [crate::token::Token], start: usize, line: u32, col: u32) {
-    for t in tokens {
-        t.shift_start(start);
-        if t.span.line == 1 {
-            t.span.col += col.saturating_sub(1);
-        }
-        t.span.line += line.saturating_sub(1);
-    }
+/// The tokens of the hole `src`, which starts at `start`, on `line`, `col` of the file.
+fn hole_tokens(
+    src: &str,
+    start: usize,
+    line: u32,
+    col: u32,
+) -> Result<Vec<crate::token::Token>, Diagnostic> {
+    let mut tokens = crate::tokenizer::lex_hole(src).map_err(|e| {
+        let (line, col) = crate::token::placed(e.line, e.col, line, col);
+        Diagnostic::new(
+            Stage::Parse,
+            format!("in interpolation: {}", e.message),
+            line,
+            col,
+        )
+    })?;
+    tokens.iter_mut().for_each(|t| t.move_to(start, line, col));
+    Ok(tokens)
 }
 
 impl Parser {
@@ -72,7 +81,7 @@ impl Parser {
             }
             TokenKind::Str(segs) => {
                 self.advance();
-                let parts = self.segments_to_parts(segs, sp)?;
+                let parts = self.segments_to_parts(segs)?;
                 Ok(Expr::Str(parts, sp))
             }
             TokenKind::Bytes(b) => {
@@ -226,7 +235,6 @@ impl Parser {
     pub(in crate::parser) fn segments_to_parts(
         &mut self,
         segs: Vec<crate::token::StrSeg>,
-        sp: Span,
     ) -> Result<Vec<StrPart>, Diagnostic> {
         use crate::token::StrSeg;
         let mut parts = Vec::new();
@@ -234,14 +242,6 @@ impl Parser {
             match seg {
                 StrSeg::Lit(s) => parts.push(StrPart::Literal(s)),
                 StrSeg::Interp(src, base, line, col) => {
-                    let mut sub_tokens = crate::tokenizer::lex_hole(&src).map_err(|e| {
-                        Diagnostic::new(
-                            Stage::Parse,
-                            format!("in interpolation: {}", e.message),
-                            sp.line,
-                            sp.col,
-                        )
-                    })?;
                     // The sub-tokenizer restarts at offset 0, line 1, col 1; re-base every token to its
                     // absolute position in the original source: `start` so interpolated expressions carry
                     // globally-unique offsets (a span-keyed rewrite like UFCS keys on `start`), and
@@ -249,7 +249,7 @@ impl Parser {
                     // (before 2026-09-02 they kept the sub-tokenizer's values and reported line 1 —
                     // INTERP-LINE-RESET / W0-5). A sub-token on the interpolation's first line shifts by
                     // its column; later lines already carry their own column.
-                    rebase(&mut sub_tokens, base, line, col);
+                    let sub_tokens = hole_tokens(&src, base, line, col)?;
                     parts.push(StrPart::Expr(Box::new(self.parse_hole(sub_tokens)?)));
                 }
             }
@@ -297,17 +297,9 @@ impl Parser {
                             sp.col,
                         ));
                     }
-                    let mut sub_tokens = crate::tokenizer::lex_hole(&inner).map_err(|e| {
-                        Diagnostic::new(
-                            Stage::Parse,
-                            format!("in interpolation: {}", e.message),
-                            sp.line,
-                            sp.col,
-                        )
-                    })?;
-                    let place = holes.iter().find(|h| h.at == at);
-                    let h = place.expect("the tokenizer recorded every `{` of the body");
-                    rebase(&mut sub_tokens, h.start, h.line, h.col);
+                    let place = holes.binary_search_by_key(&at, |h| h.at);
+                    let h = &holes[place.expect("the tokenizer recorded every `{` of the body")];
+                    let sub_tokens = hole_tokens(&inner, h.start, h.line, h.col)?;
                     parts.push(StrPart::Expr(Box::new(self.parse_hole(sub_tokens)?)));
                 }
                 '}' => {

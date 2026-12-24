@@ -174,3 +174,34 @@ function g(int n): void throws XError {
         assert!(vm.contains(line), "{vm}");
     }
 }
+
+/// A generic `#[Invoke]` method beside others takes the arguments none of them does.
+#[test]
+fn a_generic_invoke_method_stands_beside_others() {
+    agrees(
+        &program(
+            &[],
+            "interface Named { function name(): string; }
+class P implements Named { constructor() {} function name(): string { return \"p\"; } }
+class F { constructor() {} #[Invoke] function any<T>(T t): string { return \"any\"; } #[Invoke] function two(int a, int b): string { return \"two\"; } }
+class G { constructor() {} #[Invoke] function named<T: Named>(T t): string { return t.name(); } #[Invoke] function one(int a): string { return \"int\"; } }",
+            "F f = new F(); G g = new G(); Output.printLine(f(3) + f(3, 4) + f(\"x\") + g(3) + g(new P()));",
+        ),
+        "anytwoanyintp\n",
+    );
+}
+
+/// A route table and an imported variant are found in the hole of a template too.
+#[test]
+fn a_hole_of_a_template_is_walked_like_any_expression() {
+    agrees(
+        &program(
+            &["Core.Html", "Core.Http", "Core.Http.Request", "Core.Http.Response", "Core.Option", "Core.Option.Some"],
+            "#[Http.Route(\"GET\", \"/\")] function home(Request q): Response { return Response.text(200, \"home\"); }
+function status(Http.Router r): int { if (var q = Request.parse(b\"GET / HTTP/1.1\\x0d\\x0aHost: x\\x0d\\x0a\\x0d\\x0a\")) { return r.handle(q).status; } return 0; }
+function show(Option<int> o): string { return match (o) { Some(n) => \"some {n}\", Option.None() => \"none\" }; }",
+            "Output.printLine(Html.render(html\"<p>{status(Http.autoRouter())} {show(new Some(3))}</p>\"));",
+        ),
+        "<p>200 some 3</p>\n",
+    );
+}

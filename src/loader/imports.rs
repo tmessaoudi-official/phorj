@@ -210,7 +210,8 @@ pub(super) fn build_type_imports(
             Item::Enum(e) => Some(e.name.as_str()),
             Item::Interface(i) => Some(i.name.as_str()),
             Item::Trait(t) => Some(t.name.as_str()),
-            _ => None,
+            Item::TypeAlias { name, .. } => Some(name.as_str()),
+            Item::Function(_) | Item::Import { .. } | Item::Test { .. } => None,
         })
         .collect();
     let mut map: HashMap<String, String> = HashMap::new();
