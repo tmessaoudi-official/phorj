@@ -258,6 +258,7 @@ impl Transpiler {
         self.emit_wordwrap_helper();
         self.emit_text_helpers();
         self.emit_empty_helper();
+        self.emit_const_helpers();
         self.emit_proc_run_helper();
         self.emit_proc_which_helper();
         self.emit_path_normalize_helper();

@@ -214,7 +214,9 @@ impl Checker {
                             self.variant_resolutions.insert(start, enum_name);
                         }
                     }
-                    match literal_ty(e).or_else(|| self.variant_default_ty(e)) {
+                    let ty = literal_ty(e).or_else(|| self.variant_default_ty(e));
+                    let refused = ty.is_none();
+                    match ty {
                         None => {
                             self.err_coded(
                                 Self::expr_span(e),
@@ -242,7 +244,11 @@ impl Checker {
                             }
                         }
                     }
-                    out.push(Some((**e).clone()));
+                    // A refused one is not kept: it may be of any size, and every call would copy it.
+                    out.push(Some(match refused {
+                        true => crate::ast::Expr::Null(Self::expr_span(e)),
+                        false => (**e).clone(),
+                    }));
                 }
             }
         }

@@ -192,6 +192,9 @@ impl Checker {
                 || (!self.errors.is_empty() && ats.iter().any(ty_has_error));
             let inst_args = self.class_inst_args(name, &type_params, &theta, failed, span);
             self.enforce_type_bounds(name, &type_params, &inst_args, span);
+            if self.classes.get(name).is_some_and(|c| !c.has_ctor) {
+                self.record_ancestors(name, &theta, span);
+            }
             return Some(Ty::Named(name.to_string(), inst_args));
         }
         None

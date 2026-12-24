@@ -17,6 +17,7 @@ pub fn print_program_with_docs(
     let mut pr = Printer {
         out: String::new(),
         indent: 0,
+        holes: Default::default(),
         docs: docs.clone(),
     };
     pr.program(p)?;
@@ -26,6 +27,8 @@ pub fn print_program_with_docs(
 pub(crate) struct Printer {
     pub(super) out: String,
     pub(super) indent: usize,
+    /// How many string holes stand around what is being printed.
+    pub(super) holes: std::cell::Cell<usize>,
     /// Declaration name → doc body (DEC-419). Empty for every caller that has no PHP source behind it.
     pub(super) docs: std::collections::BTreeMap<String, String>,
 }

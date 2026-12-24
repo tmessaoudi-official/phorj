@@ -293,3 +293,74 @@ fn nothing_a_child_does_outlasts_its_timeout() {
     // Five deadlines of one second on three legs; a call that waited for its child would take 20 s.
     assert!(t0.elapsed().as_secs() < 40, "{:?}", t0.elapsed());
 }
+
+/// PHP leaves out a variable without a value and takes a whole-number name for no name: its text would then set
+/// a variable of its own choice.
+#[test]
+fn a_variable_reaches_the_child_under_its_name() {
+    let src = format!(
+        "{HEAD}{}",
+        r#"function start(Map<string, string> env): void {
+    try {
+        var r = Process.runWith("env", new List<string>(), new ProcessOptions(env: env));
+        for (string line in r.stdout.split("\n")) { if (line.contains("KK")) { Output.printLine(line); } }
+    } catch (ProcessError e) { Output.printLine(e.message); }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    start(["1" => "KK_X=yes"]);
+    start(["KK_F" => "f g", "KK_G" => ""]);
+    start(["-1" => "KK", "KK_E" => ""]);
+}
+"#
+    )
+    .replacen("package Main;\n", "package Main;\nimport Core.String;\n", 1);
+    agree(&src, "1=KK_X=yes\nKK_F=f g\nKK_G=\n-1=KK\nKK_E=\n", "names");
+}
+
+/// The child's own PATH finds the program, under the name it was started with; what the system cannot start is
+/// the same error. PHP's own PATH stays as it is.
+#[cfg(unix)]
+#[test]
+fn the_childs_path_finds_its_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("phorj_child_path_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, text, mode) in [
+        ("hit", "#!/bin/sh\necho \"$1 $PATH\"\n", 0o755),
+        ("h=t", "#!/bin/sh\necho \"eq $1\"\n", 0o755),
+        ("-dash", "#!/bin/sh\necho \"dash $1\"\n", 0o755),
+        ("bad", "#!/no/such/interpreter\n", 0o755),
+        ("plain", "#!/bin/sh\n", 0o644),
+    ] {
+        let p = dir.join(name);
+        std::fs::write(&p, text).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let d = dir.to_str().unwrap();
+    let src = format!(
+        "{HEAD}{}",
+        r#"function start(string program, string path, string more): void {
+    try {
+        var r = Process.runWith(program, ["a b"], new ProcessOptions(env: ["PATH" => path, "PHORJ_M" => more]));
+        Output.print("{r.exitCode} {r.stdout}");
+    } catch (ProcessError e) { Output.printLine(e.message); }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    for (string more in ["", "m"]) {
+        start("hit", "DIR", more); start("h=t", "/no:DIR:/bin", more); start("-dash", "DIR", more);
+        start("bad", "DIR", more); start("plain", "DIR", more); start("hit", "/bin", more);
+        start("DIR/hit", "/bin", more); start("hit", "", more);
+    }
+    start("true", "/bin:/usr/bin", "");
+}
+"#
+        .replace("DIR", d)
+    );
+    let once = format!(
+        "0 a b {d}\n0 eq a b\n0 dash a b\nProcess.runWith: cannot start `bad`\n\
+         Process.runWith: cannot start `plain`\nProcess.runWith: cannot start `hit`\n0 a b /bin\n\
+         Process.runWith: cannot start `hit`\n"
+    );
+    agree(&src, &format!("{once}{once}0 "), "childpath");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -11,7 +11,7 @@
 //! A call run as a statement is left as it is, so ordinary `void` code shows no trace of this.
 
 use super::*;
-use crate::checker::{HeldEmpty, Reified, VoidCallback};
+use crate::checker::{HeldEmpty, Reified};
 
 /// The class and the one instance of it. A class without a parent is declared before the file runs, so
 /// `main` may use it above its text.
@@ -21,9 +21,14 @@ static $empty = null;
 return $empty ??= new __PhorjEmpty();
 }";
 
-/// A function value whose calls give the `empty` value.
-const GIVES_EMPTY: &str = "function __phorj_gives_empty($f) {
-return $f === null ? null : static function (...$a) use ($f) { $f(...$a); return __phorj_empty(); };
+/// `$f`, whose functions at the places `$in` names return nothing, with ones there that give the `empty`
+/// value.
+const GIVES_EMPTY: &str = "function __phorj_gives_empty($f, $in = true) {
+if ($f === null) { return null; }
+if ($in === true) { return static function (...$a) use ($f) { $f(...$a); return __phorj_empty(); }; }
+if (isset($in['result'])) { return static fn(...$a) => __phorj_gives_empty($f(...$a), $in['result']); }
+foreach ($f as $k => $v) { $at = $in['each'] ?? $in[$k] ?? null; if ($at !== null) { $f[$k] = __phorj_gives_empty($v, $at); } }
+return $f;
 }";
 
 /// The calls whose value the checker proved to be, or maybe be, `empty`.
@@ -137,23 +142,28 @@ impl Transpiler {
         if self.void_callbacks.is_empty() {
             return Ok(php);
         }
-        let key = (
-            crate::checker::Checker::expr_span(e).start,
-            std::mem::discriminant(e),
-        );
+        let key = crate::checker::expr_key(e);
         match self.void_callbacks.get(&key) {
             None => Ok(php),
-            Some(VoidCallback::Itself) => {
+            Some(place) => {
+                let Some(at) = place.php() else {
+                    return Err(
+                        "transpile error: a function that returns nothing is given inside an instance, \
+                         where its result is kept, and PHP has no value for nothing: declare it to \
+                         return `empty`"
+                            .into(),
+                    );
+                };
                 self.gates.uses_empty = true;
                 self.gates.uses_gives_empty = true;
                 let bs = if self.namespaced { "\\" } else { "" };
-                Ok(format!("{bs}__phorj_gives_empty({php})"))
+                let at = if at == "true" {
+                    String::new()
+                } else {
+                    format!(", {at}")
+                };
+                Ok(format!("{bs}__phorj_gives_empty({php}{at})"))
             }
-            Some(VoidCallback::Inside) => Err(
-                "transpile error: a function that returns nothing is given, inside another value, where \
-                 its result is kept, and PHP has no value for nothing: declare it to return `empty`"
-                    .into(),
-            ),
         }
     }
 

@@ -158,10 +158,43 @@ fn a_safe_call_of_a_void_method() {
     );
 }
 
+/// The same function inside a list, a map, a tuple, a result, and on its way through a parent or a field.
 #[test]
-fn a_void_function_inside_a_value_is_refused() {
-    let types = "function all<T>(List<() => T> fs): List<T> { return List.map(fs, function(() => T f): T { return f(); }); }";
-    let main = "var r = all([function(): void { }]); Output.printLine(\"{List.length(r)}\");";
+fn a_void_function_inside_a_value() {
+    let types = "function v0(): void { Output.printLine(\"v0\"); }
+function all<T>(List<() => T> fs): List<T> { return List.map(fs, function(() => T f): T { return f(); }); }
+function byName<T>(Map<string, () => T> fs): List<T> { return [fs[\"a\"]()]; }
+function second<T>((int, () => T) t): List<T> { var (n, f) = t; discard n; return [f()]; }
+function made<T>(() => () => T g): List<T> { return [g()()]; }
+function gives(): () => void { return v0; }
+function same<T>(T t): T { return t; }
+class A { constructor() {} function m(int n): void { } }
+open class P<T> { public mutable (() => T)? held = null; constructor() {} open function go<U>(() => U f): List<U> { return [f()]; }
+  function kept(): List<T> { var f = this.held; if (f is null) { return new List<T>(); } return [f()]; } }
+class C extends P { constructor() { parent.constructor(); } function up(): int { return List.length(parent.go(v0)); } }
+class N<T> { constructor(public int n) {} function ks(): int { return this.n; } }";
+    let main = "discard Debug.dump(all([v0, v0])); discard Debug.dump(byName([\"a\" => v0])); \
+                discard Debug.dump(second((1, v0))); discard Debug.dump(made(gives)); \
+                discard Debug.dump(all([same(v0)])); Output.printLine(\"{new C().up()}\"); \
+                P<void> p = new P(); p.held = v0; discard Debug.dump(p.kept()); \
+                A? a = new A(); A? z = null; \
+                discard Debug.dump(List.map([1], function(int n) => a?.m(n))); \
+                discard Debug.dump(List.map([1], function(int n) => z?.m(n)));";
+    agrees(
+        &program(
+            &["Core.List", "Core.DebugModule", "Core.DebugModule.Debug"],
+            types,
+            main,
+        ),
+        "v0\nv0\n[empty, empty]\nv0\n[empty]\nv0\n[empty]\nv0\n[empty]\nv0\n[empty]\nv0\n1\nv0\n[empty]\n[empty]\n[null]\n",
+    );
+}
+
+#[test]
+fn a_void_function_inside_an_instance_is_refused() {
+    let types = "class Box<T> { constructor(public T f) {} }\n\
+                 function un<T>(Box<() => T> b): List<T> { var g = b.f; return [g()]; }";
+    let main = "var b = new Box(function(): void { }); Output.printLine(\"{List.length(un(b))}\");";
     crate::refused(
         &program(&["Core.List"], types, main),
         "declare it to return `empty`",

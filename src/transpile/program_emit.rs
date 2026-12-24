@@ -203,9 +203,7 @@ impl Transpiler {
             let stmt = main_bootstrap_stmt(self, program, "");
             self.line(&stmt);
         }
-        if self.split == split::SplitPass::Runtime && !rt_statics.is_empty() {
-            self.line("__phorj_init_statics();");
-        }
+        self.inits_statics = !rt_statics.is_empty();
         if self.split != split::SplitPass::File && !rt_statics.is_empty() {
             self.emit_init_statics_fn(program, &rt_statics, false)?;
         }
@@ -431,20 +429,14 @@ impl Transpiler {
                 }
             }
         }
-        let runs_init = match self.split {
-            split::SplitPass::Off => {
-                crate::ast::entry_for(program, crate::ast::EntryRole::Cli).is_some()
-            }
-            split::SplitPass::Runtime => true,
-            split::SplitPass::File => false,
-        };
         let before_run = self.out.len();
-        if runs_init && !rt_statics.is_empty() {
-            self.line("\\Main\\__phorj_init_statics();");
-        }
+        self.inits_statics = !rt_statics.is_empty();
         if self.split == split::SplitPass::Off
             && crate::ast::entry_for(program, crate::ast::EntryRole::Cli).is_some()
         {
+            if !rt_statics.is_empty() {
+                self.line("\\Main\\__phorj_init_statics();");
+            }
             let stmt = main_bootstrap_stmt(self, program, "\\Main\\");
             self.line(&stmt);
         }

@@ -200,7 +200,7 @@ pub struct Interp<'c> {
     trace_stack: Vec<crate::diagnostic::Frame>,
     /// Live call-frame depth, checked against [`crate::limits::MAX_CALL_DEPTH`] in `run_call`.
     /// Converts unbounded recursion into a clean `"stack overflow"` fault instead of a native
-    /// stack abort — and uses the *same* limit as the VM, keeping the backends parity-identical.
+    /// stack abort — and uses the *same* limit as the VM. `stack_floor` may stop a run earlier.
     depth: usize,
     /// How low the native stack may grow ([`crate::limits::stack_floor`]); each statement and expression
     /// checks it, because the nesting inside every live call counts too.
@@ -449,6 +449,7 @@ mod construct;
 mod expr;
 mod expr_leaves;
 mod for_loop;
+mod guarded;
 mod stmt;
 mod variants;
 

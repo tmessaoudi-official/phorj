@@ -8,6 +8,7 @@ impl Compiler<'_> {
         // height equals the live-locals count. Anchoring here keeps `match`'s scrutinee slot exact
         // regardless of any height drift in preceding dead-code-after-`return`.
         self.height = self.locals.len();
+        Self::within_size(self.chunk.code.len() + self.extra_ops)?;
         match s {
             // DEC-364 `using` — compile THE shared lowering (`ast::lower_using`); see the
             // interpreter's arm. Nothing here is VM-specific, which is the point.

@@ -490,6 +490,7 @@ pub(super) fn compile_program_with(
     // when an earlier function defines a lambda). Each function's lambdas are numbered from
     // `next_idx + lambdas.len()` and accumulated here; appended to `functions` once all are compiled.
     let mut lambdas: Vec<Function> = Vec::new();
+    let mut written = 0;
     for f in &order {
         // This function's lambda sub-functions are numbered starting at `next_idx + lambdas.len()`
         // — the start of its slice of the trailing lambda block.
@@ -550,6 +551,8 @@ pub(super) fn compile_program_with(
             param_scalars: f.params.iter().map(|p| decl_scalar(&p.ty)).collect(),
             chunk: c.chunk,
         });
+        written += functions.last().map_or(0, |f| f.chunk.code.len()) + c.extra_ops;
+        Compiler::within_size(written)?;
         // Drain any lambda sub-functions emitted during this body's compilation.
         lambdas.extend(c.extra_functions);
     }
@@ -580,6 +583,8 @@ pub(super) fn compile_program_with(
             base,
             &inits,
         )?;
+        written += Compiler::ops(&f, &extras);
+        Compiler::within_size(written)?;
         functions.push(f);
         lambdas.extend(extras);
     }
@@ -619,6 +624,8 @@ pub(super) fn compile_program_with(
             base,
             prelude,
         )?;
+        written += Compiler::ops(&func, &extras);
+        Compiler::within_size(written)?;
         functions.push(func);
         lambdas.extend(extras);
     }

@@ -53,8 +53,21 @@ pub const MAX_ELSE_IF_CHAIN: usize = 2_000;
 pub const MAX_OR_PATTERN_COPIES: usize = 250_000;
 
 /// Cap on the tokens the compiler may copy for the `finally` blocks of one file: each way out of a `try`
-/// (its end, a `catch`, a `return`, a `break`) runs its own copy, and nested ones multiply.
+/// (its end, a `catch`, a `return`, a `break`) runs its own copy, and nested ones multiply. A file may copy 32 more for each token it holds.
 pub const MAX_FINALLY_COPIES: usize = 1_000_000;
+
+/// Cap on the members the types of a program take from their parents and traits, each counted once for
+/// every type that takes it: a class of 4,000 methods with 4,000 heirs is a 250 KB file and 16 million
+/// methods.
+pub const MAX_INHERITED_MEMBERS: usize = 500_000;
+
+/// Cap on what the calls of a program copy of the defaults they leave out: one for each, and one more
+/// for every 16 bytes of its text.
+pub const MAX_DEFAULT_COPIES: usize = 1_000_000;
+
+/// Cap on the instructions of one compiled program. The compiler writes a `finally` once per way out of
+/// its `try`, a pop per local at each `break`, and an inherited constructor once per class.
+pub const MAX_PROGRAM_OPS: usize = 10_000_000;
 
 /// How deep `phg lift` writes one string inside a hole of another: the escapes double per level.
 pub const MAX_NESTED_STRINGS: usize = 8;
@@ -115,6 +128,9 @@ mod tests {
         assert_eq!(MAX_ELSE_IF_CHAIN, 2_000);
         assert_eq!(MAX_OR_PATTERN_COPIES, 250_000);
         assert_eq!(MAX_FINALLY_COPIES, 1_000_000);
+        assert_eq!(MAX_INHERITED_MEMBERS, 500_000);
+        assert_eq!(MAX_DEFAULT_COPIES, 1_000_000);
+        assert_eq!(MAX_PROGRAM_OPS, 10_000_000);
         assert_eq!(MAX_NESTED_STRINGS, 8);
         assert_eq!(MAX_JSON_DEPTH, 512);
         assert_eq!(MAX_TYPE_PARTS, 1_000);

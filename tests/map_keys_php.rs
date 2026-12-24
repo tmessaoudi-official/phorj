@@ -292,3 +292,36 @@ class C<K> extends P { constructor(Map<K, int> m) { parent.constructor(m); } fun
         &["<true>"],
     );
 }
+
+/// The same class read through what it inherits: a constructor, a hook, a method called as `obj.m()`. It is
+/// refused only when a key is read there and may be a string or a bool.
+#[test]
+fn what_an_heir_inherits_reads_the_keys_too() {
+    let parent = "open class P<K> { public mutable int c = 0; protected mutable Map<K, int> m;
+  constructor(Map<K, int> a) { this.m = a; for (K k in Map.keys(a)) { this.c = this.c + 1; flag(Map.has(a, k)); } }
+  open function n(): int { return Map.size(this.m); }
+  int h { get => List.length(Map.keys(this.m)); } }
+";
+    let refused = |heir: &str, body: &str| {
+        let src = program(&format!("{parent}{heir}"), body);
+        cmd_run(&src).expect("the native legs run it");
+        let why = cmd_transpile(&src).expect_err(body);
+        assert!(why.contains("does not say what its `K` is"), "{why}");
+    };
+    let own = "class C<K> extends P { constructor(Map<K, int> a) { parent.constructor(a); } }";
+    let none = "class C<K> extends P { }";
+    refused(own, "var c = new C([\"1\" => 1]); show(\"{c.c}\");");
+    refused(none, "var c = new C([\"1\" => 1]); show(\"{c.c}\");");
+    refused(none, "var c = new C([true => 1]); show(\"{c.c}\");");
+    agree(
+        &format!("{parent}{own}"),
+        "var c = new C([1 => 1]); show(\"{c.c} {c.n()} {c.h}\");",
+        &["<true>", "[1 1 1]"],
+    );
+    // The keys the parent itself is made with are its own business.
+    agree(
+        &format!("{parent}{own}"),
+        "var p = new P([\"1\" => 1]); show(\"{p.c} {p.h}\"); show(\"{new C([1 => 1]).c}\");",
+        &["<true>", "[1 1]", "<true>", "[1]"],
+    );
+}

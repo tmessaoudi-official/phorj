@@ -19,6 +19,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - What nested `finally` blocks copy is bounded (`E-FINALLY-SIZE`), the tree-walker checks the stack it has left, and
   `phg lift` refuses strings nested more than 8 deep in one another (DEC-891). Defects COMPILE-SIZE,
   TREE-WALKER-STACK, LIFT-DRAFT-SIZE and OR-PATTERN-BOUND-UNIT closed.
+- What a program makes the compiler copy is bounded: the members its types inherit (`E-INHERIT-SIZE`), the defaults its
+  calls leave out (`E-DEFAULT-SIZE`) and the size of the compiled program (DEC-892). Defects COPIES-MULTIPLY and
+  LIVE-GUARDS-COST closed.
 - What the alternatives of `a | b => body` copy is counted, and a
   file that copies too much is refused (`E-OR-PATTERN-SIZE`, DEC-886). Defect ORPATTERN-NESTED-EXPONENTIAL closed.
 - Nesting is bounded in both parsers, every verb runs on the large stack, and a `Content-Length` is never an allocation
@@ -248,13 +251,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `phg build --php` keeps what the checker proves about types, as `phg transpile` does: map keys, the order of decimals,
   dumps. Defect SPLIT-BUILD-LOSES-TYPES closed.
 - `HttpClient` reads past an interim answer (100, 103) and waits for no body where there is none. Defect
-  HTTP-CLIENT-INTERIM-RESPONSE closed.
+  HTTP-CLIENT-INTERIM-RESPONSE closed. A 303 keeps a HEAD a HEAD. Defect HTTP-REDIRECT-303-HEAD closed.
 - In the generated PHP: an empty program name throws a `ProcessError`, and a program is looked up on the `PATH` given to
   the child; the result of a `void` function is the `empty` value where a type parameter keeps it; a class with several
   parents may say a constant again; `parent.m()` that would list wrong map keys is refused. Defects
   PROCESS-EMPTY-COMMAND-PHP, PROCESS-CHILD-PATH-PHP, EMPTY-THROUGH-TYPE-PARAMETER-PHP, CONST-MULTI-PARENT-PHP and
   PARENT-CALL-KEYS-PHP closed.
-- A class reads the `private` and `protected` constants of its own trait. Defect TRAIT-CONST-VISIBILITY closed.
+- A class reads the `private` and `protected` constants of its own trait. Defect TRAIT-CONST-VISIBILITY closed. So does a
+  trait that no class uses. Defect TRAIT-CONST-UNUSED-TRAIT closed.
+- In the generated PHP: every variable given to a child process reaches it, under its name; an heir of a generic class
+  whose inherited constructor or hook would read wrong map keys is refused; the files of `phg build --php` load in an
+  order that suits computed statics and classes with several parents. Defects PROCESS-ENV-PHP, INHERITED-READS-KEYS-PHP
+  and SPLIT-BUILD-LOAD-ORDER closed.
 - **`empty` is a value of its own in the generated PHP (DEC-801).** `is null`, a `null` arm, `??` and `!` no longer take it
   for `null` there, `(empty | string)?` is a type PHP accepts, and `Debug.dump` prints `empty` on every leg.
 - `String.levenshtein`, `similarText` and `similarTextPercent` count characters, not bytes (DEC-847). PHP's byte versions

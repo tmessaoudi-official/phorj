@@ -254,6 +254,12 @@ impl Printer {
     }
 
     pub(super) fn str_lit(&self, parts: &[StrPart]) -> Result<String, String> {
+        if self.holes.get() > MAX_NESTED_STRINGS {
+            return Err(format!(
+                "lift: strings nested more than {MAX_NESTED_STRINGS} deep inside one another \
+                 cannot be written as a draft; assign the inner ones to variables first"
+            ));
+        }
         let mut s = String::from("\"");
         for part in parts {
             match part {
@@ -266,13 +272,10 @@ impl Printer {
                 // Each level escapes the one inside it again, so the text doubles per level: past
                 // `MAX_NESTED_STRINGS` the draft is unreadable and soon exhausts memory.
                 StrPart::Expr(e) => {
-                    let hole = crate::format::printer::atoms::escape_interp(&self.expr(e)?);
-                    if hole.contains(&"\\".repeat(1 << MAX_NESTED_STRINGS)) {
-                        return Err(format!(
-                            "strings nested more than {MAX_NESTED_STRINGS} deep inside one another \
-                             cannot be written as a draft; assign the inner ones to variables first"
-                        ));
-                    }
+                    self.holes.set(self.holes.get() + 1);
+                    let inner = self.expr(e);
+                    self.holes.set(self.holes.get() - 1);
+                    let hole = crate::format::printer::atoms::escape_interp(&inner?);
                     s.push_str(&format!("{{{hole}}}"));
                 }
             }

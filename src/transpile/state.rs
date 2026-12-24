@@ -20,6 +20,8 @@ impl Transpiler {
             enums: HashSet::new(),
             keep: None,
             split: split::SplitPass::Off,
+            inits_statics: false,
+            long_consts: Vec::new(),
             variant_owner: HashMap::new(),
             variant_fields: HashMap::new(),
             src: None,

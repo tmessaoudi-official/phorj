@@ -6,7 +6,7 @@ use super::*;
 /// `void` method is a `void?`).
 fn drops_nothing(t: &Ty) -> bool {
     match t {
-        Ty::Optional(t) => matches!(**t, Ty::Void | Ty::Empty),
+        Ty::Optional(t) => matches!(**t, Ty::Void),
         t => matches!(t, Ty::Void | Ty::Empty | Ty::Error | Ty::Never),
     }
 }

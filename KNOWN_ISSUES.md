@@ -3339,7 +3339,8 @@ byte-identical on interp/VM and round-tripped through real PHP. These are delibe
   program turns each back where a key is handed to your code: `Map.keys`, `Map.entries` and the two-binding
   `for (string k, V v in m)`, inside a generic function or class too, where the caller passes what its keys are
   (DEC-881; `examples/guide/map-number-keys.phg`). One shape has no PHP form: `class Sub extends Cache` does not say
-  what the `K` of `Cache<K>` is, so transpiling refuses `new Sub().ks(["8" => 1])` when `ks` reads the keys, and in the
+  what the `K` of `Cache<K>` is, so transpiling refuses `new Sub().ks(["8" => 1])` when `ks` reads the keys (or when a constructor or a hook of
+  `Cache` does), and in the
   same way a parent that orders its `T: Ordered` values given decimals (DEC-882). Both run natively. **Open (DUMP-TYPES-LOST-PHP):** `Debug.dump` of a
   value whose type is a type parameter prints such a key bare under PHP (`{ 7 => 1 }` where the native legs print
   `{ "7" => 1 }`) and a decimal in quotes; a union of `string` with `decimal` or `bytes` prints as the string.

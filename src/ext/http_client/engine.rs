@@ -181,7 +181,10 @@ pub(crate) fn run_request(
         }
         headers = headers_for_hop(&url, &next, &headers);
         url = next;
-        if resp.status == 303 || (matches!(resp.status, 301 | 302) && method == "POST") {
+        // The answer to a HEAD has no body, so a 303 changes nothing there.
+        if (resp.status == 303 && method != "HEAD")
+            || (matches!(resp.status, 301 | 302) && method == "POST")
+        {
             method = "GET".into();
             body.clear();
             headers::without_body(&mut headers);

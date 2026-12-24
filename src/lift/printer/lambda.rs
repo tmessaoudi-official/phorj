@@ -33,6 +33,7 @@ impl Printer {
                 let mut sub = Printer {
                     out: String::new(),
                     indent: self.indent + 1,
+                    holes: self.holes.clone(),
                     docs: Default::default(),
                 };
                 for s in stmts {

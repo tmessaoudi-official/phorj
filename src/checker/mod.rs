@@ -14,6 +14,7 @@ use crate::types::Ty;
 // Re-exported so callers keep using `checker::expand_aliases` etc.
 mod capture_write;
 mod collapse_injected;
+mod copy_limits;
 mod desugar_config;
 mod desugar_db;
 mod desugar_db_facts;
@@ -25,6 +26,7 @@ pub(crate) mod enforce_injected;
 mod erase_tuples;
 mod function_imports;
 mod heir_bounds;
+mod heir_reach;
 mod inline_parent_ctor;
 mod intrinsic_imports;
 pub(crate) mod json_codec;
@@ -96,7 +98,7 @@ mod set_element;
 mod stmt;
 mod throws;
 pub use resolutions::{
-    check_resolutions, check_resolutions_mode, ExprKey, HeldEmpty, Reified, VoidCallback,
+    check_resolutions, check_resolutions_mode, expr_key, ExprKey, HeldEmpty, Reified, VoidCallback,
 };
 
 // Stateless helpers live in `common`; this glob re-exposes them to `mod.rs`'s own bodies AND
@@ -422,8 +424,6 @@ pub struct Checker {
     /// One-shot flag set by a throws-mode `?` so the immediately-wrapped throwing call skips its own
     /// call-site discharge check (the `?` propagates instead). Consumed (taken) by the call.
     skip_throws_discharge: bool,
-    /// The arguments being checked go to a method of a class one of whose type arguments is `void`.
-    void_type_args: bool,
     /// Throws collected from the `?`-operand's OUTERMOST call while `skip_throws_discharge` was
     /// honored (free fns AND methods — the method half closed the documented `free_call_throws`
     /// deferral). Read + validated by [`Checker::try_throws_propagate`]; empty ⇒ the call throws
@@ -587,6 +587,8 @@ pub struct Checker {
     /// sees a plain `f([a,b,c])` call with a `List<T>` param. Distinct from `pending_fill` (which
     /// APPENDS defaults) — variadic REPLACES the trailing args.
     pending_variadic: Option<usize>,
+    /// What the calls copied of the defaults they leave out ([`Self::filled`]).
+    default_copies: usize,
     /// DEC-297: set by a call checker (`set_pending_named`) after `normalize_named_args` resolves a
     /// mixed named/positional call to its full argument list. `record_pending_fill` (post-resolution,
     /// with the callee in hand) records it as a REPLACE fill in `default_fills`: an ordinary positional
@@ -712,9 +714,12 @@ pub(crate) fn run_checker_mode(program: &Program, test_mode: bool) -> Checker {
         &split
     };
     c.private_names = crate::ast::has_private_names(program);
+    if c.inherits_too_much(program) {
+        c.show_source_names();
+        return c;
+    }
     c.collect(program);
-    // M-RT Slice C1: classify return-overload sets (after collection sees every signature, before any
-    // body is checked, so call-checking can resolve a `<Type>` selector against the set).
+    // M-RT Slice C1: the return-overload sets, once every signature is known and before any body.
     c.finalize_overloads();
     // M-RT S2.2: classify return-overload *method* sets too (same timing/discipline as free fns).
     c.finalize_method_overloads();

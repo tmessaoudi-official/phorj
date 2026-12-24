@@ -39,7 +39,10 @@ impl Transpiler {
                     self.declare(&p.name);
                     self.declare_kind(&p.name, kind_of_type(&p.ty));
                 }
-                self.effect_only = true;
+                // What an arrow gives is a value; only a call of a `void` function, whose arrow returns
+                // nothing itself, may stay as it is.
+                let safe = matches!(&**e, Expr::Call { span, .. } if self.safe_voids.contains(&span.start));
+                self.effect_only = !safe;
                 let body_php = self.emit_expr(e)?;
                 self.pop_scope();
                 // PHP's `echo` is a STATEMENT, so `fn() => echo "x"` does not parse — see

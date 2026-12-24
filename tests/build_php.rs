@@ -263,3 +263,54 @@ fn an_unreadable_target_is_reported_not_overwritten() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("cannot read"), "{err}");
 }
+
+/// The runtime gives the computed statics their values once every class can be loaded, and the classmap names
+/// each PHP form of a class: one with several heirs' parents is an interface and a trait too.
+#[test]
+fn split_build_loads_what_a_static_and_a_composed_class_need() {
+    let Some(php) = php_bin() else { return };
+    let dir = std::env::temp_dir().join(format!("phorj_build_php_order_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src/Acme/Kit")).unwrap();
+    for (file, text) in [
+        (
+            "src/Acme/Kit/Left.phg",
+            "package Acme.Kit;\npublic open class Left { constructor() {} public open function l(): int { return 1; } }\n",
+        ),
+        (
+            "src/Acme/Kit/Right.phg",
+            "package Acme.Kit;\npublic open class Right { constructor() {} public open function r(): int { return 2; } }\n",
+        ),
+        (
+            "src/Acme/Kit/Both.phg",
+            "package Acme.Kit;\npublic class Both extends Left, Right { constructor() {} public function b(): int { return this.l() + this.r(); } }\n",
+        ),
+        (
+            "src/Acme/Kit/Start.phg",
+            "package Acme.Kit;\npublic class Start { public static int at = new Both().b(); constructor() {} }\n",
+        ),
+        (
+            "src/main.phg",
+            "package Main;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\nimport Core.Output;\n\
+             import Acme.Kit.Both;\nimport Acme.Kit.Start;\n\
+             #[Entry(kind: EntryKind.Cli)]\nfunction main(): void { Output.printLine(\"{Start.at} {new Both().b()}\"); }\n",
+        ),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    build_php(&dir.join("src/main.phg"));
+    let host = dir.join("host.php");
+    std::fs::write(
+        &host,
+        "<?php\nrequire __DIR__ . '/src/_phorj/runtime.php';\n\\Main\\main();\n",
+    )
+    .unwrap();
+    let out = Command::new(&php).arg(&host).output().expect("spawn php");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "3 3\n",
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

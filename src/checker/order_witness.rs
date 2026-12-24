@@ -12,6 +12,7 @@
 //! that orders no decimal gets none of that. The native legs need nothing: a decimal is a value kind.
 
 use super::heir_bounds::{keep_in_fields, untold, HeirFacts};
+use super::heir_reach::{each_body, Reach};
 use super::order_bound::{OrderFacts, OrderShape};
 use super::rewrite_pipe::walk::{vblock, vexpr};
 use crate::ast::{
@@ -19,6 +20,7 @@ use crate::ast::{
 };
 use crate::token::Span;
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 /// The parameter or field that says how a type parameter's values compare: this and its name.
 pub const WITNESS_PREFIX: &str = "__phorj_ord_";
@@ -82,13 +84,20 @@ pub fn thread_order_witnesses<'a>(
         );
     }
     let threaded = facts.orders_a_decimal();
-    for ((_, p), shape) in &heirs.order {
+    let needs = class_needs(program, facts, heirs);
+    let asks = |site: usize, p: &str| {
+        let (reach, needs) = &needs;
+        reach.runs(site, |name| {
+            needs.contains(&(p.to_string(), name.to_string()))
+        })
+    };
+    for ((at, p), shape) in &heirs.order {
         let same = match shape {
             OrderShape::Unknown | OrderShape::Plain => true,
             OrderShape::Param(_) => !threaded,
             OrderShape::Decimal | OrderShape::Tuple(_) | OrderShape::Conflict => false,
         };
-        if !same {
+        if !same && asks(*at, p) {
             return Err(untold(p, "PHP cannot tell a decimal from a string"));
         }
     }
@@ -116,6 +125,51 @@ pub fn thread_order_witnesses<'a>(
         }
     }
     Ok(Cow::Owned(out))
+}
+
+/// The bodies that ask how a type parameter of their class compares: the parameter, the body's name.
+fn class_needs(
+    program: &Program,
+    facts: &OrderFacts,
+    heirs: &HeirFacts,
+) -> (Reach, HashSet<(String, String)>) {
+    fn params(s: &OrderShape, own: &[String], add: &mut impl FnMut(&str)) {
+        match s {
+            OrderShape::Param(p) if !own.contains(p) => add(p),
+            OrderShape::Tuple(parts) => parts.iter().for_each(|s| params(s, own, add)),
+            _ => {}
+        }
+    }
+    let mut needs = HashSet::new();
+    if heirs.order.is_empty() {
+        return (Reach::default(), needs);
+    }
+    let mut program = program.clone();
+    let sites = heirs.order.keys().map(|(at, _)| *at).collect();
+    let reach = Reach::of(&mut program, &sites, &heirs.forwards);
+    each_body(&mut program, &mut |at, body| {
+        let own = at.function.and_then(|d| facts.functions.get(&d));
+        let own = own.map_or(&[][..], Vec::as_slice);
+        let mut add = |p: &str| {
+            needs.insert((p.to_string(), at.name.to_string()));
+        };
+        body.walk(&mut |e: &mut Expr| match e {
+            Expr::Binary { span, .. } => {
+                let shape = facts.operators.get(&span.start);
+                shape.into_iter().for_each(|s| params(s, own, &mut add));
+            }
+            Expr::Call { span, .. } | Expr::ParentCall { span, .. } => {
+                let native = facts.natives.get(&span.start).into_iter();
+                let calls = facts.calls.get(&span.start).into_iter().flatten();
+                native.chain(calls).for_each(|s| params(s, own, &mut add));
+                let here = (span.start, String::new())..(span.start + 1, String::new());
+                let heirs = heirs.order.range(here);
+                heirs.for_each(|(_, s)| params(s, own, &mut add));
+            }
+            _ => {}
+        });
+    });
+    (reach, needs)
 }
 
 fn is_ctor(m: &ClassMember) -> bool {

@@ -151,6 +151,8 @@ struct Compiler<'a> {
     /// Lambda sub-functions accumulated while compiling this function's body. Drained into the
     /// program's top-level `functions` array after the enclosing function is compiled.
     extra_functions: Vec<Function>,
+    /// Instructions in `extra_functions`.
+    extra_ops: usize,
     /// The table index of the *first* function in `extra_functions` (= `program.functions.len()`
     /// at the time this compiler was created). Lambda indices are `>= base_fn_idx`.
     base_fn_idx: usize,

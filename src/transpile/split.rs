@@ -11,9 +11,9 @@
 //!     no origin file for);
 //!   * every FREE FUNCTION (PHP autoloads classes, never functions — composer's `files` entry
 //!     loads the runtime eagerly, so cross-file function calls always resolve);
-//!   * the `__phorj_init_statics()` runtime-static initializer, CALLED at include time (composer
-//!     loads `files` entries at autoload init — the same before-any-user-code point the
-//!     whole-program transpile guarantees).
+//!   * the `__phorj_init_statics()` runtime-static initializer, CALLED at include time, once the classmap
+//!     autoloader is registered (composer loads `files` entries at autoload init — the same
+//!     before-any-user-code point the whole-program transpile guarantees).
 //!
 //! The `#[Entry]` bootstrap is NOT emitted — a split build embeds phorj code in a host PHP app,
 //! which owns the request lifecycle; `\Main\main()` stays a plain callable.
@@ -37,6 +37,9 @@ pub struct PhpSplit {
     /// registers its own `spl_autoload_register` map and the host needs NOTHING beyond the one
     /// composer `files` entry.
     pub classmap: Vec<(String, PathBuf)>,
+    /// The call that gives the computed statics their values, when the program has any. The caller writes
+    /// it after the autoloader: an initializer may name any class.
+    pub init: Option<&'static str>,
 }
 
 /// Which slice of the program an emission pass produces (Off = the classic whole-program emit).
@@ -152,6 +155,12 @@ pub fn emit_split(
                 fqn(name, super::php_class_name(super::last_segment(name))),
                 file.clone(),
             ));
+            // A parent of a class with several parents is also an interface and a trait.
+            if t.decomposed.contains(name) {
+                for form in ["I", "T"] {
+                    classmap.push((fqn(name, t.mi_companion_decl(form, name)), file.clone()));
+                }
+            }
         }
     }
     classmap.sort();
@@ -160,6 +169,11 @@ pub fn emit_split(
         runtime,
         namespaced,
         classmap,
+        init: match (t.inits_statics, namespaced) {
+            (false, _) => None,
+            (true, false) => Some("__phorj_init_statics();\n"),
+            (true, true) => Some("\\Main\\__phorj_init_statics();\n"),
+        },
     })
 }
 

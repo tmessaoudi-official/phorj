@@ -153,6 +153,14 @@ fn nested_finally_blocks_are_bounded_by_what_they_copy() {
         "g(); ".repeat(200)
     );
     main(&own).unwrap();
+    // Nor is the `?` of a type.
+    main(&own.replace("h(function(): void { return; }); ", "int? x = 1; ")).unwrap();
+    // Blocks beside each other grow with the file and do not multiply.
+    let one = format!(
+        "try {{ g(); }} catch (E e) {{ g(); }} finally {{ {} }} ",
+        "g(); ".repeat(30)
+    );
+    main(&one.repeat(6_000)).unwrap();
     let inner = format!("(function(): int {{ {} return 1; }})()", nested(24));
     let hole = format!("h(\"{{{}}}\");", inner.replace('}', "\\}"));
     for body in [nested(24), nested(400), exits, hole] {

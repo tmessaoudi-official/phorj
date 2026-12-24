@@ -88,3 +88,13 @@ fn strings_nested_too_deep_in_one_another_are_refused() {
         assert!(e.contains("strings nested more than 8 deep"), "{n}: {e}");
     }
 }
+
+/// Many backslashes in one string are no nesting.
+#[test]
+fn a_string_of_backslashes_inside_a_hole_is_not_nested() {
+    lifts_and_checks(&format!(
+        "<?php function g(string $s): string {{ return $s; }}
+         function f(string $a): string {{ return 'x' . g('{}') . $a; }}",
+        "\\\\".repeat(300)
+    ));
+}

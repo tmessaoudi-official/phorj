@@ -20,7 +20,7 @@ pub(in crate::checker) struct MethodSig {
     /// The type the signature was found on.
     pub(super) on: String,
     /// The signature as declared.
-    pub(super) declared: Vec<Ty>,
+    pub(in crate::checker) declared: Vec<Ty>,
     decl: Option<DeclAt>,
     is_static: bool,
     generic: bool,

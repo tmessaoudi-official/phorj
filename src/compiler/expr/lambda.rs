@@ -176,6 +176,7 @@ impl Compiler<'_> {
     pub(in crate::compiler) fn add_function(&mut self, f: Function, nested: Vec<Function>) {
         for f in std::iter::once(f).chain(nested) {
             self.lambda_n_captures.push(f.n_captures);
+            self.extra_ops += f.chunk.code.len();
             self.extra_functions.push(f);
         }
     }

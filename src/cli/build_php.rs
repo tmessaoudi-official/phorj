@@ -76,7 +76,8 @@ pub fn cmd_build_php(entry: &Path, unit: &crate::loader::Unit) -> Result<String,
     }
     let register = format!(
         "spl_autoload_register(function ($c) {{\n    static $m = [\n{map_rows}    ];\n    \
-         if (isset($m[$c])) {{ require __DIR__ . $m[$c]; }}\n}});\n"
+         if (isset($m[$c])) {{ require __DIR__ . $m[$c]; }}\n}});\n{}",
+        split.init.unwrap_or_default()
     );
     // Brace-namespace output forbids top-level code outside `namespace {}` — wrap accordingly.
     let autoloader = if split.namespaced {

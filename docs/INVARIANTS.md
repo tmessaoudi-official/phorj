@@ -59,6 +59,8 @@ cannot find a difference nobody wrote down. The test a row names shows its nativ
 | A wait under a signal | A signal ends a waiting read of stdin on the native legs; PHP dies by the signal | DEC-798 | `tests/signal_read.rs::a_signal_ends_a_waiting_read_and_the_handlers_run` |
 | A wait under a signal | The same for a wait for a child process or for another process's file lock | DEC-863 | `tests/signal_wait.rs::a_signal_ends_the_wait_for_a_child` |
 | Resource limits | Calls nest 4096 deep, then `stack overflow`; PHP has no such count and goes on until its memory or stack limit | DEC-842 | `tests/byte_identity_exceptions.rs::a_call_deeper_than_the_limit_faults_natively_only` |
+| Resource limits | The nesting inside every live call counts on the stack of the tree-walker, so it may stop with `stack overflow` before 4096 calls where the VM goes on | DEC-891 | `tests/deep_inputs.rs::a_deep_call_inside_deep_nesting_faults_in_the_tree_walker` |
+| Resource limits | A program that compiles to more than 10,000,000 instructions is refused by `phg run`; the tree-walker and PHP compile none | DEC-892 | `tests/copy_limits.rs::the_instructions_of_a_program_are_bounded` |
 | Resource limits | `==` on a chain of tens of thousands of instances takes more than PHP's default 128 MB there | DEC-842 | `tests/byte_identity_exceptions.rs::a_very_long_chain_is_compared_natively_only` |
 | Resource limits | Memory: the native legs ask the machine, PHP stops at its `memory_limit` | DEC-842 | `tests/alloc_limit.rs::a_native_sized_by_a_number_past_the_limit_is_refused` |
 | Resource limits | A regex too large for the native engines is refused there; PCRE takes it or has limits of its own | DEC-884 | `src/ext/regex/tests_memory.rs::a_pattern_too_large_to_compile_is_refused` |
@@ -154,11 +156,15 @@ goes in the no-index arm. Either way the compiler now refuses to build until you
 ## T-6. No crash on input (EV-7)
 Malformed or adversarial `.phg` must exit 1 with a clean `Diagnostic`, **never** SIGABRT/panic.
 - The whole pipeline runs on a 256 MB worker thread (`cli::on_deep_stack`) so the *explicit* depth
-  limits — not Rust's ambient stack — bound recursion.
+  limits — not Rust's ambient stack — bound recursion. The tree-walker is the one that also looks at the stack it
+  has left (`stack_floor`): the nesting inside every live call counts there (DEC-891).
 - Limits are centralised in `src/limits.rs`: `MAX_CALL_DEPTH`, `MAX_NEST_DEPTH` (parser recursion),
   `MAX_EXPR_DEPTH` (expression chains such as `a.b.c`, refused by the parser and again by the checker),
-  `MAX_TYPE_PARTS` (checker), `MAX_ELSE_IF_CHAIN`, `MAX_OR_PATTERN_COPIES`. Both backends share
-  `MAX_CALL_DEPTH` — a single limit, no divergence band.
+  `MAX_TYPE_PARTS` (checker), `MAX_ELSE_IF_CHAIN`, `MAX_NESTED_STRINGS` (a lifted draft). Both backends share
+  `MAX_CALL_DEPTH`.
+- What the compiler writes more than once is bounded too, because two such copies multiply: `MAX_OR_PATTERN_COPIES`,
+  `MAX_FINALLY_COPIES`, `MAX_INHERITED_MEMBERS`, `MAX_DEFAULT_COPIES`, and `MAX_PROGRAM_OPS` for what they make
+  together. A new pass that copies a part of the program per use counts what it copies, and before it copies.
 - A new construct that recurses in the parser goes through `Parser::nested`, and one that wraps what is
   already read through `Parser::link` (`src/parser/depth.rs`; the PHP parser of the lifter has the same two,
   `src/lift/parser/depth.rs`). A tree without a bound overflows the stack in a later walker, `Drop` included.

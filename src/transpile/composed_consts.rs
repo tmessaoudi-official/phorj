@@ -6,6 +6,9 @@
 
 use super::*;
 
+/// A literal longer than this is written once, however often it is read.
+const LONG_CONST: usize = 80;
+
 /// A constant of some class ([`crate::ast::class_const_decls`]).
 pub(super) struct ClassConst {
     modifiers: Vec<Modifier>,
@@ -56,7 +59,8 @@ impl Transpiler {
         let hidden = ["private", "protected"].contains(&vis(&k.modifiers).as_str());
         if hidden && self.leaves_consts(cls) {
             if let Some(init) = k.init.clone() {
-                return Ok(Some(format!("({})", self.emit_expr(&init)?)));
+                let text = self.emit_expr(&init)?;
+                return Ok(Some(self.written_const(text)));
             }
         }
         Ok(Some(format!(
@@ -64,6 +68,28 @@ impl Transpiler {
             php_type_ref(cls),
             php_const_name(name)
         )))
+    }
+
+    /// The value `text` of a constant out of reach, at one use of it.
+    fn written_const(&mut self, text: String) -> String {
+        if text.len() <= LONG_CONST {
+            return format!("({text})");
+        }
+        let known = self.long_consts.iter().position(|t| *t == text);
+        let at = known.unwrap_or_else(|| {
+            self.long_consts.push(text);
+            self.long_consts.len() - 1
+        });
+        format!("__phorj_const_{at}()")
+    }
+
+    /// The functions the long constants are read through.
+    pub(super) fn emit_const_helpers(&mut self) {
+        for (at, text) in std::mem::take(&mut self.long_consts).iter().enumerate() {
+            self.line(&format!(
+                "function __phorj_const_{at}() {{ return {text}; }}"
+            ));
+        }
     }
 
     /// The constants of `c` no PHP parent or trait gives it: for a class with several parents or one that

@@ -75,6 +75,11 @@ impl<'a> Consts<'a> {
 /// `(class, NAME)` to the constant's text: a class's own constants and those it gets through `extends` and
 /// from `use`d traits. Its own text wins, then its traits', then its parents'.
 pub fn class_const_decls(program: &Program) -> BTreeMap<(String, String), ConstDecl<'_>> {
+    const_decls(program, false)
+}
+
+/// [`class_const_decls`]; `traits`: those of each trait too, under the trait's own name.
+fn const_decls(program: &Program, traits: bool) -> BTreeMap<(String, String), ConstDecl<'_>> {
     let mut consts = Consts {
         own: BTreeMap::new(),
         above: BTreeMap::new(),
@@ -96,10 +101,13 @@ pub fn class_const_decls(program: &Program) -> BTreeMap<(String, String), ConstD
     }
     let mut out = BTreeMap::new();
     for item in &program.items {
-        if let Item::Class(c) = item {
-            for (name, k) in consts.flatten(&c.name, &mut BTreeSet::new()) {
-                out.insert((c.name.clone(), name.to_string()), k);
-            }
+        let of = match item {
+            Item::Class(c) => &c.name,
+            Item::Trait(t) if traits => &t.name,
+            _ => continue,
+        };
+        for (name, k) in consts.flatten(of, &mut BTreeSet::new()) {
+            out.insert((of.clone(), name.to_string()), k);
         }
     }
     out
@@ -119,7 +127,8 @@ pub fn class_consts(program: &Program) -> BTreeMap<(String, String), (crate::val
             .and_then(crate::value::const_value)
             .unwrap_or(crate::value::Value::Unit)
     };
-    class_const_decls(program)
+    // The methods of a trait no class uses are compiled too, and they may read its constants.
+    const_decls(program, true)
         .into_iter()
         .map(|(key, k)| (key, (value(&k), k.ty.clone())))
         .collect()

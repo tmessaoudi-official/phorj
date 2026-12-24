@@ -35,7 +35,7 @@ impl Copies {
                 .sum(),
             TokenKind::Bytes(b) => b.len() / 16,
             TokenKind::TaggedTemplate(_, body) => body.len() / 16,
-            TokenKind::Return | TokenKind::Break | TokenKind::Continue | TokenKind::Question => {
+            TokenKind::Return | TokenKind::Break | TokenKind::Continue => {
                 self.exits += 1;
                 0
             }
@@ -45,6 +45,11 @@ impl Copies {
 }
 
 impl Parser {
+    /// A postfix `?` leaves its function, as a `return` does; the `?` of a type is no way out.
+    pub(super) fn count_propagate(&mut self) {
+        self.copies.exits += 1;
+    }
+
     /// Run `f` one nesting level deeper. `what` names the construct in the refusal.
     pub(super) fn nested<T>(
         &mut self,
@@ -160,7 +165,8 @@ impl Parser {
         let ways = (1 + 2 * catches).saturating_add(block.exits - start.exits);
         let size = self.copies_since(block, ways);
         self.copies.finallys = self.copies.finallys.saturating_add(size);
-        if self.copies.finallys > MAX_FINALLY_COPIES {
+        // A long file may copy more: blocks beside each other grow with its length and do not multiply.
+        if self.copies.finallys > MAX_FINALLY_COPIES.saturating_add(self.pos.saturating_mul(32)) {
             return Err(self
                 .error_msg("the `finally` blocks of this file copy too much code")
                 .with_code("E-FINALLY-SIZE")

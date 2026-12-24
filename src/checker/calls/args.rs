@@ -102,8 +102,8 @@ impl Checker {
         for (i, slot) in slots.into_iter().enumerate() {
             match slot {
                 Some(e) => out.push(e),
-                None => match defaults.get(i).and_then(|d| d.clone()) {
-                    Some(def) => out.push(def),
+                None => match defaults.get(i).and_then(Option::as_ref) {
+                    Some(def) => out.extend(self.filled(std::iter::once(def), span)?),
                     None => {
                         self.err_coded(
                             span,
@@ -264,11 +264,7 @@ impl Checker {
             if let Some(t) = self.thread_literal_expected(arg, expected) {
                 return t;
             }
-            let at = self.check_expr_against(arg, expected);
-            if self.void_type_args {
-                self.record_void_callback(arg, expected, &at);
-            }
-            return at;
+            return self.check_expr_against(arg, expected);
         }
         let at = self.check_expr(arg);
         self.record_void_callback(arg, expected, &at);
@@ -445,11 +441,7 @@ impl Checker {
         }
         // Record the trailing defaults to append (only when some were omitted).
         if args.len() < params.len() {
-            let fill: Vec<crate::ast::Expr> = defaults[args.len()..]
-                .iter()
-                .map(|d| d.clone().expect("trailing params are defaulted"))
-                .collect();
-            self.pending_fill = Some(fill);
+            self.pending_fill = self.filled(defaults[args.len()..].iter().flatten(), span);
         }
     }
 

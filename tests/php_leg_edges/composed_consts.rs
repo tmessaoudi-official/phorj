@@ -98,3 +98,31 @@ class Plain { use Tr; constructor() {} function z(): int { return Plain.X + Plai
         "-1 -1 -1 4 9 9 7 9 7 -1\n",
     );
 }
+
+/// The value of a hidden constant is written where it is read; a long one once, in a function of its own.
+#[test]
+fn a_long_constant_is_written_once() {
+    let types = format!(
+        r#"open class P {{ protected const string L = "{}"; public string own = P.L; constructor() {{}} open function p(): int {{ return String.length(P.L + P.L); }} }}
+open class Q {{ constructor() {{}} open function q(): int {{ return 1; }} }}
+class C extends P, Q {{ constructor() {{}} function c(): int {{ return String.length(C.L); }} }}"#,
+        "long ".repeat(400)
+    );
+    let main = r#"var c = new C(); Output.printLine("{c.p()} {c.c()} {String.length(c.own)} {new P().p()}");"#;
+    let src = crate::program(&["Core.String"], &types, main);
+    crate::agrees(&src, "4000 2000 2000 4000\n");
+    let php = phorj::cli::cmd_transpile(&src).expect("transpiles");
+    // Its declaration in the class that has it, and the one copy its trait reads.
+    assert!(
+        php.matches(&"long ".repeat(400)).count() <= 3,
+        "{}",
+        php.len()
+    );
+}
+
+/// The VM compiles the methods of a trait no class uses.
+#[test]
+fn a_trait_nothing_uses_reads_its_constant() {
+    let types = r#"trait T { private const string X = "q"; protected const int N = 2; function t(): string { return T.X; } function n(): int { return T.N + 1; } }"#;
+    check(types, r#"Output.printLine("ok");"#, "ok\n");
+}

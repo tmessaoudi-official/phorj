@@ -10,9 +10,10 @@
   issue, with the certification rounds and the performance work, before any new feature. The run and its steps:
   `docs/plans/2026-12-23-empty-the-queue.plan.md`. The batches were written on 2026-12-22 without a full gate; they
   are landed one at a time, each with its gate, one panel round and a push: *paths and own names* (in),
-  *importer and limits* (in), *speed* (next).
+  *importer and limits* (in), *speed* (next). Beside them, a first group of rows closed on 2026-12-23 (the last rows of
+  `docs/plans/DEFECTS-CLOSED.md`); the other groups follow the speed batch.
   Assumed and waiting for review: DEC-852 to DEC-856, DEC-858 to DEC-861, DEC-866, DEC-867, DEC-870 to DEC-873, DEC-875,
-  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-891. Waiting for a ruling: DEC-857, DEC-864, DEC-865, DEC-868, DEC-869,
+  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-892. Waiting for a ruling: DEC-857, DEC-864, DEC-865, DEC-868, DEC-869,
   DEC-874, DEC-877, DEC-878, DEC-887.
 - **Order (DEC-830).** (1) the P0 rows and the regressions; (2) the ruled rows on the port's path:
   DEC-503, DEC-758 to DEC-761 and DEC-763 (all built 2026-12-22); (3) security, wrong output on the default engine, crashes, the PHP side. One
@@ -170,7 +171,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (27 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (28 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -200,6 +201,7 @@ P1 (27 open; the performance losses count here since DEC-832; closed rows are in
 | INHERITED-IGNORE-DROPS-GRACEFUL-STOP | `src/shutdown.rs` | P1 (proposed: the shutdown handlers DEC-497 promises do not run under the commonest supervisor shape); DEC-663 Q2 RULED (e) 2026-12-10: per-signal install via `signal-hook`; how to detect an inherited ignore is DEC-799, ruled 2026-12-21 (2026-12-21) — awaits a ruling | found 2026-12-10 by the 6C advisor review of the SIGNAL-HANDLER follow-up, then probed. A checkpoint installs with `ctrlc::try_set_handler`, which checks SIGINT, SIGTERM and SIGHUP together and rolls all three back on the first one the parent set to anything but the default (ctrlc 3.5.3, its unix `init_os_handler`). So `nohup phg run …` (SIGHUP ignored) dies cold on SIGTERM (status -15) and on SIGINT (-2), with no handler run, and a script's `phg run … &` (SIGINT ignored) dies cold on SIGTERM; with nothing ignored both stop gracefully (probed with a python launcher and `sh -c "trap '' <sig>; exec …"`). Same as before 2026-12-09, so not a regression of a release; silent. A per-signal install needs `signal-hook` (a dependency ruling) or an `unsafe` `sigaction` island; overwriting, as the 2026-12-09 build did and `serve` still does, defeats `nohup`. DEC-663 options (e) and (f). Test: `tests/signal_cli.rs` pins today's behaviour (`a_nohup_program_keeps_hangup_ignored_and_dies_on_term`) |
 | ALLOC-GROWTH-UNCHECKED | `src/value/` `src/native/` (found 2026-12-22 closing ALLOC-ABORT-KILLS-PROCESS) | P1 (proposed); security, process abort; DEC-778 | rest of ALLOC-ABORT-KILLS-PROCESS: serializers over shared nodes, copies of an already large input, and growth one element at a time |
 | VARIANCE-THROUGH-RENAME-PHP | `src/transpile/variance.rs` (found 2026-12-22 closing VARIANCE-FORWARD-CLASS) | P1 (proposed): the PHP file does not load | an override reached through `rename P.m as n`, or over two unrelated union returns, keeps its own types where PHP needs the overridden ones |
+| HTTP-CLIENT-DEADLINE | `src/ext/http_client/engine.rs` (found 2026-12-23 by a review round; older) | P1 (proposed; security) | detail withheld until the fix (DEC-645) |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed) | security: denial of service class; detail withheld until the fix (DEC-645) |
 
 P2 and P3 (189 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):

@@ -242,6 +242,7 @@ impl Parser {
                 // into `QuestionQuestion`/`QuestionDot`, so a lone `Question` here is unambiguous.
                 TokenKind::Question => {
                     self.advance();
+                    self.count_propagate();
                     self.link()?;
                     e = Expr::Propagate {
                         inner: Box::new(e),

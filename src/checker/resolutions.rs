@@ -73,26 +73,8 @@ pub struct Reified {
     pub void_callbacks: HashMap<ExprKey, VoidCallback>,
 }
 
-/// An expression by where it starts and which form it is: `f` and `f.g` start at one place.
-pub type ExprKey = (usize, std::mem::Discriminant<crate::ast::Expr>);
-
-/// Where in an argument the function value stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VoidCallback {
-    /// It is the argument.
-    Itself,
-    /// It is part of it (`List<() => T>`), where PHP cannot be handed another one.
-    Inside,
-}
-
-/// What a call gives, as far as `empty` goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeldEmpty {
-    /// Always `empty`: the call is typed `void` or `empty`.
-    Always,
-    /// Anything else, or visits that disagree.
-    Unknown,
-}
+mod empties;
+pub use empties::{expr_key, ExprKey, HeldEmpty, VoidCallback};
 
 impl Checker {
     /// Declare a `match` pattern binding and record its type for the VM compiler ([`Reified`]).

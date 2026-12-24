@@ -243,8 +243,11 @@ impl Checker {
         };
         // Snapshot the class's field types (clone to drop the borrow before `err_coded` needs &mut).
         let field_tys = self.classes[&class].fields.clone();
-        for ((name, _), vty) in fields.iter().zip(value_tys.iter()) {
+        for ((name, value), vty) in fields.iter().zip(value_tys.iter()) {
             let key = self.member_key(MemberKind::Field, &class, name, span);
+            if let Some(fty) = field_tys.get(&key) {
+                self.record_void_callback(value, fty, vty);
+            }
             match field_tys.get(&key) {
                 None => {
                     self.err_coded(

@@ -63,7 +63,7 @@ impl Checker {
                     &sig.params,
                     &sig.ret,
                     &sig.type_param_bounds,
-                    recv_ty,
+                    (object, recv_ty),
                     args,
                     call_span,
                 );
@@ -159,8 +159,15 @@ impl Checker {
                 );
             }
             let bounds = Self::native_bounds(n);
-            let ret =
-                self.check_ufcs_call(&label, &n.params, &n.ret, &bounds, recv_ty, args, call_span);
+            let ret = self.check_ufcs_call(
+                &label,
+                &n.params,
+                &n.ret,
+                &bounds,
+                (object, recv_ty),
+                args,
+                call_span,
+            );
             return Some(self.finish_ufcs(
                 UfcsSite {
                     span: call_span,
@@ -210,10 +217,11 @@ impl Checker {
         params: &[Ty],
         ret: &Ty,
         bounds: &[(String, String)],
-        recv_ty: &Ty,
+        (recv, recv_ty): (&crate::ast::Expr, &Ty),
         args: &[crate::ast::Expr],
         span: Span,
     ) -> Ty {
+        self.record_void_callback(recv, &params[0], recv_ty);
         if params.iter().any(ty_has_param) || ty_has_param(ret) {
             let mut theta: HashMap<String, Ty> = HashMap::new();
             // Seed θ from the receiver (the first parameter), then each remaining argument.

@@ -114,8 +114,21 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              Every way out of a `try` runs its `finally`: the end of the block, each `catch`, each\n\
              `return`, `break`, `continue` and `?`. The compiler writes the `finally` once for each.\n\
              A `try` with a `finally` inside another `finally` is copied with it, so nested ones\n\
-             multiply. A file may copy 1,000,000 tokens this way. Move the inner `try` into a\n\
-             function and call it from the `finally`.\n"
+             multiply. A file may copy 1,000,000 tokens this way, and 32 more for each token\n\
+             it holds. Move the inner `try` into a function and call it from the `finally`.\n"
+        }
+        "E-INHERIT-SIZE" => {
+            "E-INHERIT-SIZE — the types of a program inherit too many members.\n\n\
+             A class holds every field, method and constructor parameter of its parents and traits, and an\n\
+             interface every method of the ones it extends. A class of 1,000 methods with 1,000 heirs is a\n\
+             million methods. The types of one program may take 500,000 members from others. Hold the\n\
+             large class in a field instead of extending it, or split it.\n"
+        }
+        "E-DEFAULT-SIZE" => {
+            "E-DEFAULT-SIZE — the calls of a program copy too many default values.\n\n\
+             A call that leaves out a parameter gets its own copy of the default. Every copy counts one,\n\
+             and one more for each 16 bytes of its text; the calls of one program may copy 1,000,000. Put a\n\
+             long text in a constant, or give many parameters as one object.\n"
         }
         "E-GUARD-TYPE" => {
             "E-GUARD-TYPE — a match arm guard is not boolean.\n\n\

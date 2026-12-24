@@ -100,8 +100,9 @@ impl Checker {
                 self.enforce_bounds(&heirs, &theta, span);
                 self.record_heir_call(&heirs, &theta, span);
                 method_bounds.extend(heirs);
-                let nothing = cargs.iter().any(|t| matches!(t, Ty::Void));
-                let outer = std::mem::replace(&mut self.void_type_args, nothing);
+                if cargs.iter().any(|t| matches!(t, Ty::Void)) {
+                    self.record_void_class_args(&applied, args);
+                }
                 let ret = self.check_method_sigs(
                     name,
                     &applied,
@@ -112,7 +113,6 @@ impl Checker {
                     tf,
                     span,
                 );
-                self.void_type_args = outer;
                 if safe {
                     self.record_safe_void(&ret, span);
                 }

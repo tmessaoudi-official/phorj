@@ -173,6 +173,9 @@ impl Checker {
             return Ty::Error;
         };
         let sig = &sigs[i];
+        for ((arg, param), at) in args.iter().zip(&sig.params).zip(&arg_tys) {
+            self.record_void_callback(arg, param, at);
+        }
         if sigs.len() > 1 {
             let own = self
                 .classes
@@ -294,6 +297,9 @@ impl Checker {
             .map(|i| i.ctor.clone())
             .unwrap_or_default();
         self.check_args(&target, &parent_ctor, args, span);
+        self.reified_operands.heirs.forwards.insert(span.start);
+        self.record_parent_call(&target, "", &HashMap::new(), span);
+        self.record_ancestors(&target, &HashMap::new(), span);
         Ty::Empty
     }
 }

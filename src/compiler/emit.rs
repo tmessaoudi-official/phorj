@@ -33,6 +33,7 @@ impl<'a> Compiler<'a> {
             fns,
             arities,
             extra_functions: Vec::new(),
+            extra_ops: 0,
             base_fn_idx,
             lambda_n_captures: Vec::new(),
             variants,
@@ -62,6 +63,27 @@ impl<'a> Compiler<'a> {
             loop_frames: Vec::new(),
             finally_stack: Vec::new(),
         }
+    }
+
+    /// Refuse a program past [`MAX_PROGRAM_OPS`]: a `finally`, a constructor or the pops of a `break` are
+    /// written once per use, so the code can be far larger than its text. `ops` are the ones written.
+    pub(in crate::compiler) fn within_size(ops: usize) -> Result<(), String> {
+        if ops > crate::limits::MAX_PROGRAM_OPS {
+            return Err(format!(
+                "the program compiles to more than {} instructions; move repeated `finally` or `using` \
+                 blocks into functions",
+                crate::limits::MAX_PROGRAM_OPS
+            ));
+        }
+        Ok(())
+    }
+
+    /// The instructions of `f` and the functions made inside it.
+    pub(in crate::compiler) fn ops(f: &Function, inside: &[Function]) -> usize {
+        std::iter::once(f)
+            .chain(inside)
+            .map(|f| f.chunk.code.len())
+            .sum()
     }
 
     pub(in crate::compiler) fn emit(&mut self, op: Op, line: u32) {

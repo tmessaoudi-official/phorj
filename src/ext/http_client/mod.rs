@@ -15,5 +15,7 @@ mod tests_chunked;
 mod tests_guard;
 #[cfg(test)]
 mod tests_headers;
+#[cfg(test)]
+mod tests_redirect;
 
 pub use natives::http_client_natives;

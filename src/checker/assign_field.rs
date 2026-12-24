@@ -123,7 +123,11 @@ impl Checker {
             .and_then(|info| info.hooks.get(name))
         {
             let has_set = h.has_set;
-            let hty = apply_subst(&h.ty, &self.class_subst(&class, &cargs));
+            let theta = self.class_subst(&class, &cargs);
+            let raw = h.ty.clone();
+            let hty = apply_subst(&raw, &theta);
+            self.record_ancestors(&class, &theta, Self::expr_span(target));
+            self.record_void_callback(value, &raw, vty);
             if !has_set {
                 self.err_coded(
                     span,
@@ -150,6 +154,7 @@ impl Checker {
                 // DEC-241: the WRITE additionally honors an asymmetric `(set)` visibility.
                 let sv = self.classes[&class].set_vis.get(name).cloned();
                 self.enforce_set_vis(sv, name, span);
+                self.record_void_callback(value, &t, vty);
                 apply_subst(&t, &self.class_subst(&class, &cargs))
             }
             None => {

@@ -66,15 +66,12 @@ $env = $o === null ? null : $o->env;
 $maxOutput = max(0, $o === null ? __DEFAULT_MAX_OUTPUT__ : $o->maxOutput);
 $cmd = array_merge([$program], $args);
 $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-$envArg = $env === null ? null : array_merge(getenv(), $env);
 // What the native legs cannot start, and PHP throws at, takes or passes on in another form: no program,
 // a variable without a name, a NUL byte in the program, an argument, the folder or the environment.
 $bad = $program === '' || isset($env['']) || str_contains(implode('', $cmd) . ($cwd ?? '') . ($env === null ? '' : implode('', array_keys($env)) . implode('', $env)), "\0");
-// The native legs look for the program on the PATH the child gets, PHP on its own.
-$path = $env['PATH'] ?? null; $own = getenv('PATH');
-if ($path !== null && !$bad) { putenv('PATH=' . $path); }
-$proc = $bad ? false : @proc_open($cmd, $desc, $pipes, $cwd, $envArg);
-if ($path !== null && !$bad) { putenv($own === false ? 'PATH' : 'PATH=' . $own); }
+$envArg = null;
+if ($env !== null && !$bad) { [$cmd, $envArg] = __phorj_proc_env($cmd, $cwd, $env + getenv(), isset($env['PATH'])); }
+$proc = $cmd === null || $bad ? false : @proc_open($cmd, $desc, $pipes, $cwd, $envArg);
 if ($proc === false) { return [1, $who . ": cannot start `" . $program . "`", '', '', -1]; }
 $in = $o === null ? null : $o->stdin; $sent = 0;
 if ($in === null || $in === '') { fclose($pipes[0]); $in = null; } else { stream_set_blocking($pipes[0], false); }
@@ -128,7 +125,34 @@ for ($n = 0; $n < 10 && $open !== []; $n++) { usleep(20000); $read(); }
 }
 fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
 rewind($got[0]); rewind($got[1]);
+// `env` could not start the program, whose own message names it: a file with an interpreter that is not there.
+if ($cmd[0] === '/usr/bin/env' && ($code === 126 || $code === 127) && $size[0] === 0) {
+$why = (string)fgets($got[1]);
+if (str_starts_with($why, '/usr/bin/env: ') && str_contains($why, $program)) { return [1, $who . ": cannot start `" . $program . "`", '', '', -1]; }
+rewind($got[1]);
+}
 return [$kind, $message, __phorj_utf8_scrub(stream_get_contents($got[0])), __phorj_utf8_scrub(stream_get_contents($got[1])), $code];
+}
+function __phorj_proc_env($cmd, $cwd, $env, $ownPath) {
+// PHP finds the program on its own PATH, not on the child's, leaves out a variable without a value, and
+// takes a whole-number name for no name. `env` runs in the child and does all three. PHP's own environment
+// stays as it is: other requests of a threaded server share it.
+$set = [];
+foreach ($env as $k => $v) { if (is_int($k) || $v === '') { $set[] = $k . '=' . $v; unset($env[$k]); } }
+$named = str_contains($cmd[0], '/');
+if (DIRECTORY_SEPARATOR !== '/' || ($set === [] && ($named || !$ownPath))) { return [$cmd, $env]; }
+$path = in_array('PATH=', $set, true) ? '' : ($env['PATH'] ?? '/bin:/usr/bin');
+$found = false;
+clearstatcache();
+foreach ($named ? [''] : explode(':', $path) as $dir) {
+$at = $named ? $cmd[0] : ($dir === '' ? '.' : $dir) . '/' . $cmd[0];
+if ($at[0] !== '/') { $at = ($cwd ?? '.') . '/' . $at; }
+if (is_file($at) && is_executable($at)) { $found = true; break; }
+}
+if (!$found) { return [null, null]; }
+// `env` reads a word with a `=` as a variable, so a shell starts a program of such a name.
+if (str_contains($cmd[0], '=')) { array_unshift($cmd, '/bin/sh', '-c', 'exec "$0" "$@"'); }
+return [array_merge(['/usr/bin/env', '--'], $set, $cmd), $env];
 }
 function __phorj_proc_result($o) {
 if ($o[0] !== 0) { throw new \Error($o[1]); }

@@ -163,6 +163,10 @@ struct Transpiler {
     keep: Option<HashSet<String>>,
     /// DEC-320: the running split pass (gates bootstrap / statics / trailing helpers).
     split: split::SplitPass,
+    /// Whether the program has computed statics (`__phorj_init_statics`).
+    inits_statics: bool,
+    /// The long constants written out of their class, as PHP text: `__phorj_const_<index>()` gives each.
+    long_consts: Vec<String>,
     /// DEC-329.3: bare variant → declaring enum (last wins) — FALLBACK only (`qualify_variants`).
     variant_owner: HashMap<String, String>,
     /// DEC-302: declared enum names — routes `Enum.cases()`/`from(x)`/`tryFrom(x)` to a PHP static

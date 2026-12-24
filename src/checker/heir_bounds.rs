@@ -10,7 +10,7 @@ use super::key_carry::{self, CarryId, KeyShape};
 use super::order_bound::{self, OrderShape};
 use super::*;
 use crate::ast::{ClassDecl, ClassMember, CtorParam, Expr, MemberSep, Modifier, Stmt, Type};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// The bound of a parent's type parameter at a call through a class that extends it.
 const HEIR: &str = "of a parent: ";
@@ -26,6 +26,8 @@ pub(super) fn written(bound: &str) -> &str {
 pub struct HeirFacts {
     pub order: BTreeMap<(usize, String), OrderShape>,
     pub keys: BTreeMap<(usize, CarryId), KeyShape>,
+    /// The `parent.constructor(…)` calls: the constructor stands in their place by the time this is read.
+    pub forwards: HashSet<usize>,
 }
 
 /// The refusal: PHP would have to be told in the constructor call what `param` is.
@@ -83,6 +85,16 @@ impl Checker {
                 .or_insert_with(|| Ty::Param(p.clone()));
         }
         self.record_heir_call(&bounds, &bound, span);
+    }
+
+    /// Record what stands at `span` in code of, or outside, `cls`: an access to a hook, or a call of a
+    /// constructor, that some ancestor of `cls` may have declared.
+    pub(super) fn record_ancestors(&mut self, cls: &str, theta: &HashMap<String, Ty>, span: Span) {
+        for up in self.parent_mro.get(cls).cloned().unwrap_or_default() {
+            if up != cls && self.type_decl_bounds.contains_key(&up) {
+                self.record_parent_call(&up, "", theta, span);
+            }
+        }
     }
 
     /// Record what the call at `span` binds the taken-over type parameters among `bounds` to.

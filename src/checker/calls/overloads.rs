@@ -94,12 +94,12 @@ impl Checker {
                     && args.len() >= defaults.iter().take_while(|d| d.is_none()).count()
                     && defaults[args.len()..].iter().all(Option::is_some);
                 if fillable {
+                    let Some(fill) = self.filled(defaults[args.len()..].iter().flatten(), span)
+                    else {
+                        return ret.clone();
+                    };
                     let mut full: Vec<crate::ast::Expr> = args.to_vec();
-                    full.extend(
-                        defaults[args.len()..]
-                            .iter()
-                            .map(|d| d.clone().expect("all Some")),
-                    );
+                    full.extend(fill.iter().cloned());
                     let ret_ty = self.check_generic_call(
                         name,
                         type_params,
@@ -112,12 +112,7 @@ impl Checker {
                     );
                     match callee {
                         Some(c) => {
-                            self.pending_fill = Some(
-                                defaults[args.len()..]
-                                    .iter()
-                                    .map(|d| d.clone().expect("all Some"))
-                                    .collect(),
-                            );
+                            self.pending_fill = Some(fill);
                             self.record_pending_fill(c, args, span);
                         }
                         None => {

@@ -322,7 +322,10 @@ canonical verbs are `format`, `benchmark`, `disassemble`, `tokenize`.
 user classes are PascalCase; coexists with `void`). New rule: **`void` may NOT appear in a union**
 (uninhabited — `E-VOID-IN-UNION`); **`empty` MAY** (inhabited). The `empty` value is not `null`: `is
 null`, a `null` arm, `??` and `!` tell them apart on every leg (the generated PHP holds an object of its own
-for it, DEC-801) and `Debug.dump` prints it as `empty`. Nor may a field, a property hook or a
+for it, DEC-801) and `Debug.dump` prints it as `empty`. A `void` function whose result a type parameter keeps
+gives it too; the one place PHP has no form for is such a function inside an instance (`new Box(function(): void {
+})` handed to code that calls the function and keeps the result), which `phg transpile` refuses: declare the
+function to return `empty`. Nor may a field, a property hook or a
 parameter be typed `void`, directly or through an alias (`E-VOID-CAPTURE`, VOID-TYPED-DECLARATION); a
 lambda parameter, a variadic and `void?` are PENDING (DEC-694). Result variants **`Ok`/`Err` →
 `Success`/`Failure`** (no abbreviation, symmetric; `Error` is reserved as the exception root so it

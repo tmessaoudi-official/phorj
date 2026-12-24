@@ -10,8 +10,9 @@
 //! a program without either is emitted as before.
 
 use super::heir_bounds::{keep_in_fields, untold, HeirFacts};
+use super::heir_reach::{Body, Reach};
 use super::key_carry::{CarryId, KeyFacts, KeyShape};
-use super::rewrite_pipe::walk::{vblock, vexpr, Visit};
+use super::rewrite_pipe::walk::Visit;
 use crate::ast::{
     ClassMember, Expr, FunctionDecl, Item, MemberSep, Param, Program, Stmt, StrPart, Type,
 };
@@ -59,22 +60,35 @@ pub fn thread_key_witnesses<'a>(
     let mut needs = Needs::default();
     let cast = heirs.keys.iter().filter(|(_, s)| casts(s));
     needs.cast.extend(cast.map(|((_, id), _)| id.clone()));
-    each_body(&mut out, facts, &mut |scope, body| {
+    let sites = heirs.keys.keys().map(|(at, _)| *at).collect();
+    let mut known = HashMap::new();
+    let mut reach = Reach::of(&mut out, &sites, &heirs.forwards);
+    each_body(&mut out, facts, &mut |scope, body, name| {
         body.walk(&mut Reader {
             facts,
             heirs,
             scope,
+            name,
+            reach: &mut reach,
+            known: &mut known,
             needs: &mut needs,
         });
     });
     let needed = needs.solve(facts)?;
-    for ((_, id), shape) in &heirs.keys {
+    let asks = |name: &str, id: &CarryId| {
+        reach.needs.iter().any(|(own, body, passed)| {
+            own == id && body == name && passed.as_ref().is_none_or(|p| needed.contains(p))
+        })
+    };
+    for ((at, id), shape) in &heirs.keys {
         let same = matches!(shape, KeyShape::Unknown | KeyShape::Same);
-        if !same && needed.contains(id) {
+        let told = known.get(&(*at, id.clone()));
+        let same = same || told.is_some_and(|own| !needs.may_cast(own, facts));
+        if !same && needed.contains(id) && reach.runs(*at, |name| asks(name, id)) {
             return Err(untold(&id.1, "PHP does not keep the kind of a map's key"));
         }
     }
-    each_body(&mut out, facts, &mut |scope, body| {
+    each_body(&mut out, facts, &mut |scope, body, _| {
         body.walk(&mut Writer {
             facts,
             scope,
@@ -128,76 +142,17 @@ impl Scope<'_> {
     }
 }
 
-enum Body<'a> {
-    Block(&'a mut [Stmt]),
-    Expr(&'a mut Expr),
-}
-
-impl Body<'_> {
-    fn walk(self, v: &mut impl Visit) {
-        match self {
-            Body::Block(b) => vblock(b, false, v),
-            Body::Expr(e) => vexpr(e, false, v),
-        }
-    }
-}
-
 /// Hand each piece of code to `f`, with the type parameters it can name.
-fn each_body(program: &mut Program, facts: &KeyFacts, f: &mut impl FnMut(Scope, Body)) {
-    let own = |d: &FunctionDecl| -> &[CarryId] {
-        facts
-            .functions
-            .get(&d.span.start)
-            .map_or(&[], Vec::as_slice)
-    };
-    let members =
-        |members: &mut [ClassMember], class: &[CarryId], f: &mut dyn FnMut(Scope, Body)| {
-            for m in members {
-                let scope = Scope { own: &[], class };
-                match m {
-                    ClassMember::Method(d) => {
-                        let own = own(d);
-                        f(Scope { own, class }, Body::Block(&mut d.body));
-                    }
-                    ClassMember::Constructor { body, .. } => f(scope, Body::Block(body)),
-                    ClassMember::Field { init, .. } => {
-                        if let Some(e) = init {
-                            f(scope, Body::Expr(e));
-                        }
-                    }
-                    ClassMember::Hook { get, set, .. } => {
-                        if let Some(g) = get {
-                            f(scope, Body::Expr(g));
-                        }
-                        if let Some((_, body)) = set {
-                            f(scope, Body::Block(body));
-                        }
-                    }
-                }
-            }
+fn each_body(program: &mut Program, facts: &KeyFacts, f: &mut impl FnMut(Scope, Body, &str)) {
+    super::heir_reach::each_body(program, &mut |at, body| {
+        let own = at.function.and_then(|d| facts.functions.get(&d));
+        let class = at.class.and_then(|c| facts.classes.get(c));
+        let scope = Scope {
+            own: own.map_or(&[], Vec::as_slice),
+            class: class.map_or(&[], Vec::as_slice),
         };
-    for item in &mut program.items {
-        match item {
-            Item::Function(d) => {
-                let own = own(d);
-                f(Scope { own, class: &[] }, Body::Block(&mut d.body));
-            }
-            Item::Class(c) => {
-                let class = facts.classes.get(&c.name).map_or(&[][..], Vec::as_slice);
-                members(&mut c.members, class, f);
-            }
-            Item::Trait(t) => members(&mut t.members, &[], f),
-            Item::Test { body, .. } => {
-                let none = Scope {
-                    own: &[],
-                    class: &[],
-                };
-                f(none, Body::Block(body));
-            }
-            Item::Enum(_) | Item::Interface(_) => {}
-            crate::item_leaves!() => {}
-        }
-    }
+        f(scope, body, at.name);
+    });
 }
 
 /// Which type parameters a key read depends on.
@@ -218,10 +173,28 @@ const SPLIT: &str =
                      keys are in PHP cannot be chosen";
 
 impl Needs {
+    /// Whether some call may bind `id` to `string` or `bool`, itself or through its caller's.
+    fn may_cast(&self, id: &CarryId, facts: &KeyFacts) -> bool {
+        let mut seen = HashSet::new();
+        let mut open = vec![id];
+        while let Some(id) = open.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if self.cast.contains(id) || self.split.contains(id) {
+                return true;
+            }
+            open.extend(self.from.get(id).into_iter().flatten());
+            let family = facts.families.values().find(|f| f.contains(id));
+            open.extend(family.into_iter().flatten());
+        }
+        false
+    }
+
     /// The parameters to thread: none when no key that reaches a read is a string or a bool.
-    fn solve(self, facts: &KeyFacts) -> Result<HashSet<CarryId>, String> {
+    fn solve(&self, facts: &KeyFacts) -> Result<HashSet<CarryId>, String> {
         let mut needed = HashSet::new();
-        let mut open = self.read;
+        let mut open = self.read.clone();
         while let Some(id) = open.pop() {
             if !needed.insert(id.clone()) {
                 continue;
@@ -244,6 +217,10 @@ struct Reader<'a> {
     facts: &'a KeyFacts,
     heirs: &'a HeirFacts,
     scope: Scope<'a>,
+    name: &'a str,
+    reach: &'a mut Reach,
+    /// What a call through an heir binds a type parameter to, where that is one of the caller's own.
+    known: &'a mut HashMap<(usize, CarryId), CarryId>,
     needs: &'a mut Needs,
 }
 
@@ -251,7 +228,11 @@ impl Reader<'_> {
     fn read(&mut self, span: Span) {
         match self.facts.reads.get(&span.start) {
             Some(KeyShape::Param(p)) => match self.scope.find(p) {
-                Some(id) => self.needs.read.push(id.clone()),
+                Some(id) => {
+                    self.needs.read.push(id.clone());
+                    let need = (id.clone(), self.name.to_string(), None);
+                    self.reach.needs.push(need);
+                }
                 None => self.needs.lost = true,
             },
             Some(KeyShape::Conflict) => self.needs.lost = true,
@@ -275,6 +256,8 @@ impl Visit for Reader<'_> {
                     if let Some(id) = self.scope.find(p) {
                         let from = self.needs.from.entry(callee.clone());
                         from.or_default().push(id.clone());
+                        let need = (id.clone(), self.name.to_string(), Some(callee.clone()));
+                        self.reach.needs.push(need);
                     }
                 }
                 KeyShape::Conflict => {
@@ -289,6 +272,9 @@ impl Visit for Reader<'_> {
             if let Some(own) = self.scope.find(p).filter(|_| *at == span.start) {
                 let from = self.needs.from.entry(id.clone());
                 from.or_default().push(own.clone());
+                self.known.insert((*at, id.clone()), own.clone());
+                let need = (own.clone(), self.name.to_string(), Some(id.clone()));
+                self.reach.needs.push(need);
             }
         }
     }

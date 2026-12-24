@@ -46,7 +46,26 @@ pub const CLOSABLE_INTERFACE: &str = "Closable";
 /// [`Stmt::Using`] is consumed, so a future field addition breaks this function too.
 #[must_use]
 pub fn lower_using(ty: &Type, name: &str, init: &Expr, body: &[Stmt], span: Span) -> Stmt {
-    let decl = Stmt::VarDecl {
+    let guard = using_guard(ty, name, init, span);
+    let guarded = Stmt::Try {
+        body: body.to_vec(),
+        catches: Vec::new(),
+        finally_block: Some(guard.release),
+        span,
+    };
+    Stmt::Block(vec![guard.acquire, guarded], span)
+}
+
+/// What stands around the body of a `using`: the declaration before the `try`, and its `finally`.
+pub struct UsingGuard {
+    pub acquire: Stmt,
+    pub release: Vec<Stmt>,
+}
+
+/// The parts of [`lower_using`] around the body, for the leg that runs the body in place.
+#[must_use]
+pub fn using_guard(ty: &Type, name: &str, init: &Expr, span: Span) -> UsingGuard {
+    let acquire = Stmt::VarDecl {
         ty: ty.clone(),
         name: name.to_string(),
         init: init.clone(),
@@ -55,7 +74,7 @@ pub fn lower_using(ty: &Type, name: &str, init: &Expr, body: &[Stmt], span: Span
         mutable: false,
         span,
     };
-    let close_call = Stmt::Expr(
+    let release = vec![Stmt::Expr(
         Expr::Call {
             callee: Box::new(Expr::Member {
                 object: Box::new(Expr::Ident(name.to_string(), span)),
@@ -71,12 +90,6 @@ pub fn lower_using(ty: &Type, name: &str, init: &Expr, body: &[Stmt], span: Span
             span,
         },
         span,
-    );
-    let guarded = Stmt::Try {
-        body: body.to_vec(),
-        catches: Vec::new(),
-        finally_block: Some(vec![close_call]),
-        span,
-    };
-    Stmt::Block(vec![decl, guarded], span)
+    )];
+    UsingGuard { acquire, release }
 }

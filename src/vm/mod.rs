@@ -533,7 +533,10 @@ impl<'a> Vm<'a> {
         // outlive its frame — but a future codegen path must never leave a dangling handler that a
         // later `Throw` could wrongly catch). M-faults 2b.
         let depth = self.frames.len();
-        self.handlers.retain(|h| h.frame_depth <= depth);
+        // They sit on top: a deeper frame's handlers were installed after a shallower one's.
+        while self.handlers.last().is_some_and(|h| h.frame_depth > depth) {
+            self.handlers.pop();
+        }
         if !self.frames.is_empty() {
             self.stack.push(rv);
         }

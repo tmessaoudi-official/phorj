@@ -141,7 +141,9 @@ impl Checker {
                             Some("add a `get => …;` clause to read it".into()),
                         );
                     }
-                    let hty = apply_subst(&hty, &self.class_subst(&cls, &cargs));
+                    let theta = self.class_subst(&cls, &cargs);
+                    let hty = apply_subst(&hty, &theta);
+                    self.record_ancestors(&cls, &theta, span);
                     return if safe { Self::opt_wrap(hty) } else { hty };
                 }
                 let found = self

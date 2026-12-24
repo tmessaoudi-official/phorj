@@ -33,30 +33,35 @@ fn empty_never_null(t: &Ty) -> bool {
 }
 
 /// Where in a value of type `at`, given for `param`, a function that returns nothing stands for one whose
-/// result is a type parameter's. `bound`: a type parameter of the receiver's class already stands for
-/// `void` in `param`.
-fn void_callback(param: &Ty, at: &Ty, bound: bool) -> Option<VoidCallback> {
-    let inside = |ps: &[Ty], ats: &[Ty]| {
-        let mut pairs = ps.iter().zip(ats);
-        pairs
-            .any(|(p, a)| void_callback(p, a, bound).is_some())
-            .then_some(VoidCallback::Inside)
-    };
+/// result is a type parameter's.
+fn void_callback(param: &Ty, at: &Ty) -> Option<VoidCallback> {
+    let each = |p: &Ty, a: &Ty| void_callback(p, a).map(|s| VoidCallback::Each(Box::new(s)));
     match (param, at) {
-        (Ty::Optional(p), Ty::Optional(a)) => void_callback(p, a, bound),
-        (Ty::Optional(p), a) => void_callback(p, a, bound),
+        (Ty::Optional(p), Ty::Optional(a)) => void_callback(p, a),
+        (Ty::Optional(p), a) => void_callback(p, a),
         (Ty::Function(_, p, _), Ty::Function(_, a, _)) => {
             if matches!(**a, Ty::Void) {
-                (bound || ty_has_param(p)).then_some(VoidCallback::Itself)
+                ty_has_param(p).then_some(VoidCallback::Itself)
             } else {
-                inside(std::slice::from_ref(p), std::slice::from_ref(a))
+                void_callback(p, a).map(|s| VoidCallback::Result(Box::new(s)))
             }
         }
-        (Ty::List(p) | Ty::FixedList(p, _), Ty::List(a) | Ty::FixedList(a, _))
-        | (Ty::Set(p), Ty::Set(a)) => inside(std::slice::from_ref(p), std::slice::from_ref(a)),
-        (Ty::Map(_, p), Ty::Map(_, a)) => inside(std::slice::from_ref(p), std::slice::from_ref(a)),
-        (Ty::Tuple(ps, _), Ty::Tuple(ats, _)) => inside(ps, ats),
-        (Ty::Named(m, ps), Ty::Named(n, ats)) if m == n => inside(ps, ats),
+        (Ty::List(p) | Ty::FixedList(p, _), Ty::List(a) | Ty::FixedList(a, _)) => each(p, a),
+        (Ty::Map(_, p), Ty::Map(_, a)) => each(p, a),
+        (Ty::Tuple(ps, _), Ty::Tuple(ats, _)) => {
+            let parts: Vec<_> = ps
+                .iter()
+                .zip(ats)
+                .map(|(p, a)| void_callback(p, a))
+                .collect();
+            let some = parts.iter().any(Option::is_some);
+            some.then_some(VoidCallback::Parts(parts))
+        }
+        (Ty::Named(m, ps), Ty::Named(n, ats)) if m == n => {
+            let mut pairs = ps.iter().zip(ats);
+            let some = pairs.any(|(p, a)| void_callback(p, a).is_some());
+            some.then_some(VoidCallback::Inside)
+        }
         _ => None,
     }
 }
@@ -89,9 +94,34 @@ impl Checker {
         param: &Ty,
         at: &Ty,
     ) {
-        if let Some(place) = void_callback(param, at, self.void_type_args) {
-            let key = (Self::expr_span(arg).start, std::mem::discriminant(arg));
+        if let Some(place) = void_callback(param, at) {
+            let key = crate::checker::resolutions::expr_key(arg);
             self.reified_operands.void_callbacks.insert(key, place);
+        }
+    }
+
+    /// Record the arguments that, for a receiver whose class has `void` for a type parameter, stand for
+    /// functions that return one: the signatures as written say where.
+    pub(in crate::checker) fn record_void_class_args(
+        &mut self,
+        sigs: &[crate::checker::calls::MethodSig],
+        args: &[crate::ast::Expr],
+    ) {
+        for sig in sigs {
+            for (i, arg) in args.iter().enumerate() {
+                let (i, arg) = match arg {
+                    crate::ast::Expr::NamedArg { name, value, .. } => {
+                        let Some(i) = sig.param_names.iter().position(|n| n == name) else {
+                            continue;
+                        };
+                        (i, &**value)
+                    }
+                    arg => (i, arg),
+                };
+                if let (Some(raw), Some(at)) = (sig.declared.get(i), sig.params.get(i)) {
+                    self.record_void_callback(arg, raw, at);
+                }
+            }
         }
     }
 
