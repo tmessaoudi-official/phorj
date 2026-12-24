@@ -191,9 +191,9 @@ impl Parser {
                     Vec::new()
                 };
                 let body = if self.eat(&TokenKind::FatArrow) {
-                    LambdaBody::Expr(Box::new(self.parse_throwable_expr()?))
+                    LambdaBody::Expr(Box::new(self.own_exits(Self::parse_throwable_expr)?))
                 } else if self.check(&TokenKind::LBrace) {
-                    LambdaBody::Block(self.parse_block()?)
+                    LambdaBody::Block(self.own_exits(Self::parse_block)?)
                 } else {
                     return Err(self.error("'=>' (expression body) or '{' (statement body)"));
                 };
@@ -382,7 +382,7 @@ impl Parser {
                         .with_hint("use literals/variants without binders, or split into separate arms if you need to bind"));
                     }
                 }
-                self.count_copies(mark, alts.len() - 1)?;
+                self.count_alternatives(mark, alts.len() - 1)?;
                 for pat in alts {
                     arms.push(MatchArm {
                         pattern: pat,

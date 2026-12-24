@@ -109,6 +109,14 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              (two alternatives, twenty matches deep, is a million copies). A file may copy 250,000\n\
              tokens this way. Move the inner match into a function and call it from the arm.\n"
         }
+        "E-FINALLY-SIZE" => {
+            "E-FINALLY-SIZE — the `finally` blocks of a file copy too much code.\n\n\
+             Every way out of a `try` runs its `finally`: the end of the block, each `catch`, each\n\
+             `return`, `break`, `continue` and `?`. The compiler writes the `finally` once for each.\n\
+             A `try` with a `finally` inside another `finally` is copied with it, so nested ones\n\
+             multiply. A file may copy 1,000,000 tokens this way. Move the inner `try` into a\n\
+             function and call it from the `finally`.\n"
+        }
         "E-GUARD-TYPE" => {
             "E-GUARD-TYPE — a match arm guard is not boolean.\n\n\
              The condition after `when` in a match arm (`pat when <cond> => …`) is a boolean test,\n\

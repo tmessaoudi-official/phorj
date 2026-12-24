@@ -271,3 +271,24 @@ class Best<T: Ordered> {
         &["[7]", "<true>", "[m]", "[a]"],
     );
 }
+
+/// `parent.m()` inside a class whose own type parameter reaches the parent's: the emitted method has no way
+/// to be told what the key is, so the program is refused, not run with the wrong keys.
+#[test]
+fn a_parent_call_that_reads_keys_of_a_type_parameter_is_refused_on_php() {
+    let decls = "open class P<K> { constructor(protected Map<K, int> m) {} open function ks(): List<K> { return Map.keys(this.m); } }
+class C<K> extends P { constructor(Map<K, int> m) { parent.constructor(m); } function two(): List<K> { return parent.ks(); } }";
+    let src = program(
+        decls,
+        "    C<string> c = new C([\"1\" => 1]); show(c.two()[0]);",
+    );
+    assert_eq!(cmd_run(&src).unwrap(), "[1]\n");
+    let why = cmd_transpile(&src).unwrap_err();
+    assert!(why.contains("does not say what its `K` is"), "{why}");
+    agree(
+        "open class P<K> { constructor(protected Map<K, int> m) {} open function ks(): List<K> { return Map.keys(this.m); } }
+class C<K> extends P { constructor(Map<K, int> m) { parent.constructor(m); } function ks(): List<K> { return parent.ks(); } }",
+        "    C<int> c = new C([1 => 1]); flag(c.ks()[0] == 1);",
+        &["<true>"],
+    );
+}

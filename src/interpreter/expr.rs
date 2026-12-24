@@ -4,6 +4,7 @@ use super::*;
 
 impl<'c> Interp<'c> {
     pub(super) fn eval(&mut self, e: &Expr) -> R<Value> {
+        self.stack_room()?;
         match e {
             Expr::Int(n, _) => Ok(Value::Int(*n)),
             Expr::Float(x, _) => Ok(Value::Float(*x)),

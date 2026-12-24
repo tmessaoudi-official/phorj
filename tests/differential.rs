@@ -5220,6 +5220,7 @@ const TIER1_PHP: &[&str] = &[
     "str_decrement",
     // DEC-472 `__phorj_proc_run`. All ext/standard, always compiled in — no ini extension.
     "proc_open",
+    "putenv",
     "proc_get_status",
     "proc_terminate",
     "proc_close",

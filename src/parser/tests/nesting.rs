@@ -114,10 +114,52 @@ fn nested_or_patterns_are_bounded_by_what_they_copy() {
         vec!["1"; 300].join(" | "),
         "1 + ".repeat(500)
     );
-    for body in [nested(40), hole, lambda, wide] {
+    // One long literal, copied by many alternatives.
+    let long = format!(
+        "match (x) {{ {} => \"{}\", default => \"\" }}",
+        vec!["1"; 300].join(" | "),
+        "a".repeat(40_000)
+    );
+    for body in [nested(40), hole, lambda, wide, long] {
         let e = parse(&format!("var q = {body};")).unwrap_err();
         assert!(e.contains("copy too much code"), "{e}");
     }
+}
+
+/// Each way out of a `try` runs its own copy of the `finally` (COMPILE-SIZE).
+#[test]
+fn nested_finally_blocks_are_bounded_by_what_they_copy() {
+    let nested = |n: usize| {
+        format!(
+            "{}g();{}",
+            "try { g(); } finally { ".repeat(n),
+            " }".repeat(n)
+        )
+    };
+    let main = |body: &str| {
+        let src = format!("package Main;\nfunction main(): void {{ {body} }}");
+        Parser::new(lex(&src).unwrap()).parse_program()
+    };
+    main(&nested(10)).unwrap();
+    let exits = format!(
+        "try {{ {} }} finally {{ {} }}",
+        "if (b) { return; } ".repeat(2_000),
+        "g(); ".repeat(200)
+    );
+    // The ways out of a function inside the `try` are not its own.
+    let own = format!(
+        "try {{ {} }} finally {{ {} }}",
+        "h(function(): void { return; }); ".repeat(2_000),
+        "g(); ".repeat(200)
+    );
+    main(&own).unwrap();
+    let inner = format!("(function(): int {{ {} return 1; }})()", nested(24));
+    let hole = format!("h(\"{{{}}}\");", inner.replace('}', "\\}"));
+    for body in [nested(24), nested(400), exits, hole] {
+        let e = main(&body).unwrap_err();
+        assert_eq!(e.code, Some("E-FINALLY-SIZE"), "{e:?}");
+    }
+    assert!(crate::cli::cmd_explain("E-FINALLY-SIZE").is_ok());
 }
 
 #[test]

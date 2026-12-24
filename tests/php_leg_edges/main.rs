@@ -4,6 +4,7 @@
 use phorj::cli::{cmd_run, cmd_transpile, cmd_treewalk};
 use std::process::Command;
 
+mod composed_consts;
 mod constructor_fields;
 mod empty_value;
 mod natives;
@@ -64,4 +65,12 @@ fn faults(src: &str, fault: &str) {
     if let Some((out, err, ok)) = php_run(&cmd_transpile(src).expect("transpiles")) {
         assert!(!ok && err.contains(fault), "PHP: {out}{err}\n{src}");
     }
+}
+
+/// PHP cannot carry the program, so writing it is refused with `why`; the native legs run it.
+fn refused(src: &str, why: &str) {
+    cmd_treewalk(src).expect("tree-walker");
+    cmd_run(src).expect("VM");
+    let e = cmd_transpile(src).expect_err("refused");
+    assert!(e.contains(why), "{e}");
 }

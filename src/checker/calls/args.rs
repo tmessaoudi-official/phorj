@@ -264,9 +264,15 @@ impl Checker {
             if let Some(t) = self.thread_literal_expected(arg, expected) {
                 return t;
             }
-            return self.check_expr_against(arg, expected);
+            let at = self.check_expr_against(arg, expected);
+            if self.void_type_args {
+                self.record_void_callback(arg, expected, &at);
+            }
+            return at;
         }
-        self.check_expr(arg)
+        let at = self.check_expr(arg);
+        self.record_void_callback(arg, expected, &at);
+        at
     }
 
     /// M4 default parameters: consume a `pending_fill` (set by `check_named_call`/`check_native_call`

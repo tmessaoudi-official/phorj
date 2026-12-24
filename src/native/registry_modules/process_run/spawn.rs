@@ -108,6 +108,11 @@ pub(super) fn spawn_and_wait(
     args: &[String],
     o: &Opts,
 ) -> Result<(End, [Vec<u8>; 2]), String> {
+    // The system would take it, and give the child a variable no program can name.
+    if o.env.iter().any(|(name, _)| name.is_empty()) {
+        let why = "an environment variable without a name".to_string();
+        return Ok((End::NoStart(why), Default::default()));
+    }
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(if o.stdin.is_some() {

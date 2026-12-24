@@ -202,6 +202,9 @@ pub struct Interp<'c> {
     /// Converts unbounded recursion into a clean `"stack overflow"` fault instead of a native
     /// stack abort — and uses the *same* limit as the VM, keeping the backends parity-identical.
     depth: usize,
+    /// How low the native stack may grow ([`crate::limits::stack_floor`]); each statement and expression
+    /// checks it, because the nesting inside every live call counts too.
+    stack_floor: usize,
     /// Carries a thrown value across a higher-order-native call boundary (M-faults 2b). When a
     /// closure passed to `List.map`/etc. throws, the invoker stows the value here and returns
     /// [`THROW_SENTINEL`]; the `CallNative` site rebuilds the `Throw` from it. `None` otherwise.
@@ -328,6 +331,7 @@ fn run_program_main(
         capturing: Vec::new(),
         trace_stack: Vec::new(),
         depth: 0,
+        stack_floor: crate::limits::stack_floor(),
         pending_throw: None,
         coop: std::rc::Rc::new(std::cell::RefCell::new(crate::green::exec::Coop::new())),
         coop_suspend: None,

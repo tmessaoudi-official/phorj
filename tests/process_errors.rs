@@ -117,6 +117,37 @@ fn a_program_that_cannot_start_is_the_base_error() {
     );
 }
 
+/// PHP throws at an empty program name, and passes a variable without a name on as its value alone.
+#[test]
+fn what_no_system_starts_is_the_base_error() {
+    let src = format!(
+        "{HEAD}{}",
+        r#"function start(string program, ProcessOptions o): void {
+    try {
+        var r = Process.runWith(program, ["-c", "echo \"[$A]\""], o);
+        Output.printLine("{r.exitCode} {r.stdout}");
+    } catch (ProcessError e) { Output.printLine(e.message); }
+}
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    start("", new ProcessOptions());
+    start(" ", new ProcessOptions());
+    start("sh", new ProcessOptions(cwd: ""));
+    start("sh", new ProcessOptions(env: ["" => "x"]));
+    start("sh", new ProcessOptions(env: ["PATH" => "/nope"]));
+    start("sh", new ProcessOptions(cwd: "/usr", env: ["PATH" => "/nope:bin"]));
+    start("sh", new ProcessOptions(env: ["A" => ""]));
+}
+"#
+    );
+    agree(
+        &src,
+        "Process.runWith: cannot start ``\nProcess.runWith: cannot start ` `\n\
+         Process.runWith: cannot start `sh`\nProcess.runWith: cannot start `sh`\n\
+         Process.runWith: cannot start `sh`\n0 []\n\n0 []\n\n",
+        "nosystem",
+    );
+}
+
 /// The capture can stop in the middle of a character, and a child may print any bytes: `stdout` is a
 /// `string`, so what is not UTF-8 becomes U+FFFD, the same number of them on every leg.
 #[test]

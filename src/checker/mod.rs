@@ -95,7 +95,9 @@ mod resolve;
 mod set_element;
 mod stmt;
 mod throws;
-pub use resolutions::{check_resolutions, check_resolutions_mode, HeldEmpty, Reified};
+pub use resolutions::{
+    check_resolutions, check_resolutions_mode, ExprKey, HeldEmpty, Reified, VoidCallback,
+};
 
 // Stateless helpers live in `common`; this glob re-exposes them to `mod.rs`'s own bodies AND
 // (transitively, via each cluster's `use super::*`) to every sibling cluster file.
@@ -420,6 +422,8 @@ pub struct Checker {
     /// One-shot flag set by a throws-mode `?` so the immediately-wrapped throwing call skips its own
     /// call-site discharge check (the `?` propagates instead). Consumed (taken) by the call.
     skip_throws_discharge: bool,
+    /// The arguments being checked go to a method of a class one of whose type arguments is `void`.
+    void_type_args: bool,
     /// Throws collected from the `?`-operand's OUTERMOST call while `skip_throws_discharge` was
     /// honored (free fns AND methods — the method half closed the documented `free_call_throws`
     /// deferral). Read + validated by [`Checker::try_throws_propagate`]; empty ⇒ the call throws

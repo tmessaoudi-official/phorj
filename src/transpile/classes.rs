@@ -81,6 +81,7 @@ impl Transpiler {
         }
         self.emit_trait_dropped_fields(c, program)?;
         self.emit_parent_forwards(c, program);
+        self.emit_composed_consts(c, false)?;
         self.emit_class_members(c, &promoted_names, is_error, false)?;
         self.emit_hook_delegates(c, program, false, false)?;
         self.emit_tostring_delegate(c)?; // DEC-331 D9b (magic_php.rs)
@@ -203,19 +204,11 @@ impl Transpiler {
                         v
                     };
                     if modifiers.contains(&Modifier::Const) {
-                        // A `const` class constant (Feature A) → a PHP **typed class constant**
-                        // `[vis] const TYPE NAME = <literal>;` (PHP 8.3+; floor 8.5 ✓). Accessed
-                        // `Class::NAME` (no `$`), distinct from a static field's `Class::$name`. The
-                        // initializer is a checker-validated literal, so it round-trips byte-identically.
-                        let init_php = match init {
-                            Some(e) => self.emit_expr(e)?,
-                            None => "null".to_string(),
-                        };
-                        self.line(&format!(
-                            "{v} const {} {} = {init_php};",
-                            self.emit_type(ty),
-                            php_const_name(name)
-                        ));
+                        // Accessed `Class::NAME` (no `$`), distinct from a static field's `Class::$name`.
+                        // The initializer is a checker-validated literal.
+                        if !as_trait && !self.composition.hook_traits.contains(&c.name) {
+                            self.const_line(&vis(modifiers), ty, name, init.as_ref())?;
+                        }
                     } else if modifiers.contains(&Modifier::Static) {
                         // A `static` field → PHP `public static <type> $name`. A **literal** initializer
                         // round-trips as a PHP default (`= 0;`). A **non-literal** initializer (Feature

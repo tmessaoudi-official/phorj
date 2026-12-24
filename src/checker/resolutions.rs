@@ -65,6 +65,24 @@ pub struct Reified {
     /// A `Call`'s `span.start` -> whether its value is, or may be, the `empty` value. PHP gives such a
     /// call's result as `null`, so the transpiler puts its own value there ([`HeldEmpty`]).
     pub empties: HashMap<usize, HeldEmpty>,
+    /// The `span.start` of a `?.` call whose method or function is `void`: `null` when the receiver is,
+    /// else the `empty` value.
+    pub safe_voids: HashSet<usize>,
+    /// The function values that return nothing where a type parameter takes what they return, so PHP must
+    /// be handed one that returns the `empty` value.
+    pub void_callbacks: HashMap<ExprKey, VoidCallback>,
+}
+
+/// An expression by where it starts and which form it is: `f` and `f.g` start at one place.
+pub type ExprKey = (usize, std::mem::Discriminant<crate::ast::Expr>);
+
+/// Where in an argument the function value stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoidCallback {
+    /// It is the argument.
+    Itself,
+    /// It is part of it (`List<() => T>`), where PHP cannot be handed another one.
+    Inside,
 }
 
 /// What a call gives, as far as `empty` goes.

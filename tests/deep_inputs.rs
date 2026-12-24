@@ -301,16 +301,77 @@ fn the_language_server_reads_deep_sources_and_answers_the_next_request() {
     }
 }
 
-#[test]
-fn the_debug_adapter_runs_an_ordinary_recursion_and_refuses_a_deep_source() {
-    let session = framed(&[
+/// A debug session that runs the program to its end.
+fn session() -> String {
+    framed(&[
         "{\"seq\":1,\"type\":\"request\",\"command\":\"initialize\"}".into(),
         "{\"seq\":2,\"type\":\"request\",\"command\":\"launch\"}".into(),
         "{\"seq\":3,\"type\":\"request\",\"command\":\"configurationDone\"}".into(),
         // The session stops at the first statement; let it go on.
         "{\"seq\":4,\"type\":\"request\",\"command\":\"continue\",\"arguments\":{\"threadId\":1}}"
             .into(),
-    ]);
+    ])
+}
+
+/// A deep recursion through deep nesting: each stays under its own limit, and their product does not fit
+/// the tree-walker's stack (TREE-WALKER-STACK). It faults as a call past the depth limit does.
+#[test]
+fn a_deep_call_inside_deep_nesting_faults_in_the_tree_walker() {
+    let down = |inner: &str| {
+        program(
+            &format!(
+                "function down(int n): int {{ if (n == 0) {{ return 0; }} {inner} return 0; }}"
+            ),
+            "Output.printLine(\"deep {down(4000)}\");",
+        )
+    };
+    let call = "return down(n - 1);";
+    let shapes = [
+        (
+            "else if",
+            format!(
+                "if (n < 0) {{ return 1; }} {} else {{ {call} }}",
+                "else if (n < 0) { return 1; } ".repeat(1_500)
+            ),
+        ),
+        ("nested if", n_of(400, "if (n > 0) { ", call, " }")),
+        (
+            "long sum",
+            format!("return down(n - 1){};", " + 1".repeat(5_000)),
+        ),
+        (
+            "lambda",
+            format!(
+                "var f = function(int m): int => {}; return f(n - 1);",
+                n_of(400, "(", "down(m)", " + 0)")
+            ),
+        ),
+        (
+            "task",
+            format!(
+                "if (n == 4000) {{ var t = spawn down(3999); return t.join(); }} {}",
+                n_of(400, "if (n > 0) { ", call, " }")
+            ),
+        ),
+    ];
+    for (what, inner) in shapes {
+        let file = TempFile::new(&format!("tw_{}.phg", what.replace(' ', "_")), &down(&inner));
+        let path = file.0.to_str().unwrap();
+        let out = phg(&["run", "--tree-walker", path], "");
+        let text = ends(&out, 1, what);
+        assert!(text.contains("stack overflow"), "{what}: {text}");
+        let out = phg(&["debug", "--dap", path], &session());
+        assert!(out.status.code().is_some(), "{what}: {}", out.status);
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("stack overflow"),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn the_debug_adapter_runs_an_ordinary_recursion_and_refuses_a_deep_source() {
+    let session = session();
     let down = program(
         "function down(int n): int { if (n == 0) { return 0; } return 1 + down(n - 1); }",
         "Output.printLine(\"deep {down(3000)}\");",

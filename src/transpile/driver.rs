@@ -22,18 +22,35 @@ pub fn emit_with_source(
     src: Option<&str>,
     reified: &crate::checker::Reified,
 ) -> Result<String, String> {
-    collisions::check_variant_collisions(program)?;
-    let program = crate::checker::thread_order_witnesses(program, &reified.order, &reified.heirs)?;
-    let program = crate::checker::thread_key_witnesses(program, &reified.keys, &reified.heirs)?;
-    let program = &*crate::checker::thread_dump_shapes(program, &reified.dumps);
-    let mut t = Transpiler::new();
+    let program = &*threaded(program, reified)?;
+    let mut t = seeded(program, reified);
     t.src = src.map(str::to_string);
+    t.emit_program(program)?;
+    Ok(t.out)
+}
+
+/// `program` with the witnesses the checker found threaded into it.
+pub(super) fn threaded<'a>(
+    program: &'a Program,
+    reified: &crate::checker::Reified,
+) -> Result<std::borrow::Cow<'a, Program>, String> {
+    collisions::check_variant_collisions(program)?;
+    let ordered = crate::checker::thread_order_witnesses(program, &reified.order, &reified.heirs)?;
+    let keyed = crate::checker::thread_key_witnesses(ordered, &reified.keys, &reified.heirs)?;
+    Ok(crate::checker::thread_dump_shapes(keyed, &reified.dumps))
+}
+
+/// A transpiler that knows `program`, whether it writes one file or several.
+pub(super) fn seeded(program: &Program, reified: &crate::checker::Reified) -> Transpiler {
+    let mut t = Transpiler::new();
     t.gates.uses_dec_cmp = reified.order.orders_a_decimal();
     t.reified_kinds = kinds_reified::reified_kinds(reified);
     t.held_empties = empty_value::held_empties(reified);
+    t.safe_voids.clone_from(&reified.safe_voids);
+    t.void_callbacks.clone_from(&reified.void_callbacks);
     t.class_implements = crate::ast::instanceof_table(program);
     t.class_tables = crate::native::ClassTables::from_program(program);
-    t.consts = crate::ast::class_consts(program).into_keys().collect();
+    t.seed_consts(program);
     t.composition.static_owners = crate::ast::static_field_owners(program);
     t.seed_init_sets(program);
     t.decomposed = decomposed_classes(program);
@@ -42,8 +59,7 @@ pub fn emit_with_source(
     t.seed_wide_params(program);
     t.collect(program);
     t.collect_keyed_calls(program);
-    t.emit_program(program)?;
-    Ok(t.out)
+    t
 }
 
 /// The set of classes that must lower to the interface+trait decomposition (M-RT S6b): every

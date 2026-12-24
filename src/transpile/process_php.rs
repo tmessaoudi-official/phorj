@@ -67,9 +67,14 @@ $maxOutput = max(0, $o === null ? __DEFAULT_MAX_OUTPUT__ : $o->maxOutput);
 $cmd = array_merge([$program], $args);
 $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
 $envArg = $env === null ? null : array_merge(getenv(), $env);
-// A NUL byte in the program, an argument, the folder or the environment: the native legs cannot start it.
-$nul = str_contains(implode('', $cmd) . ($cwd ?? '') . ($env === null ? '' : implode('', array_keys($env)) . implode('', $env)), "\0");
-$proc = $nul ? false : @proc_open($cmd, $desc, $pipes, $cwd, $envArg);
+// What the native legs cannot start, and PHP throws at, takes or passes on in another form: no program,
+// a variable without a name, a NUL byte in the program, an argument, the folder or the environment.
+$bad = $program === '' || isset($env['']) || str_contains(implode('', $cmd) . ($cwd ?? '') . ($env === null ? '' : implode('', array_keys($env)) . implode('', $env)), "\0");
+// The native legs look for the program on the PATH the child gets, PHP on its own.
+$path = $env['PATH'] ?? null; $own = getenv('PATH');
+if ($path !== null && !$bad) { putenv('PATH=' . $path); }
+$proc = $bad ? false : @proc_open($cmd, $desc, $pipes, $cwd, $envArg);
+if ($path !== null && !$bad) { putenv($own === false ? 'PATH' : 'PATH=' . $own); }
 if ($proc === false) { return [1, $who . ": cannot start `" . $program . "`", '', '', -1]; }
 $in = $o === null ? null : $o->stdin; $sent = 0;
 if ($in === null || $in === '') { fclose($pipes[0]); $in = null; } else { stream_set_blocking($pipes[0], false); }

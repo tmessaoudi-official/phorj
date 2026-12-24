@@ -13,6 +13,7 @@ mod classes;
 mod classes_synth;
 mod collect;
 mod collisions;
+mod composed_consts;
 mod ctor_emit;
 pub mod db_php;
 mod decl_order;
@@ -99,7 +100,6 @@ mod wordwrap_php;
 pub use driver::{emit, emit_with_source};
 // `decomposed_classes` (in `driver`) is also called from `split.rs`; re-glob it so that module's
 // `use super::*` keeps reaching it.
-use self::driver::decomposed_classes;
 use self::escapes::*;
 use self::kinds::*;
 use self::modifiers::*;
@@ -151,11 +151,9 @@ struct Transpiler {
     /// definition (PHP already has it). Instance method/field access (`$o->m`, `$o->f`) needs no name.
     foreign_classes: HashSet<String>,
     classes: HashSet<String>,
-    /// `(class, NAME)` pairs that name a `const` class constant (Feature A), inheritance/traits already
-    /// flattened (the shared [`crate::ast::class_consts`] table). A `ClassName.NAME` access whose pair
-    /// is in this set emits as `ClassName::NAME` (no `$`) — checked before the static-field `::$name`
-    /// path. PHP resolves an inherited `Sub::MAX` itself, so only the keys are needed.
-    consts: HashSet<(String, String)>,
+    /// `(class, NAME)` to the constant it is (Feature A), inherited ones included. A `ClassName.NAME` in
+    /// this table emits as `ClassName::NAME` (no `$`), checked before the static-field `::$name` path.
+    consts: std::collections::BTreeMap<(String, String), composed_consts::ClassConst>,
     /// Statics and field initializers composed across inheritance and traits (row 4c; `field_inits.rs`).
     composition: field_inits::Composition,
     /// The initializer-chain tables (DEC-575/585/586, `init_chain.rs`).
@@ -195,6 +193,10 @@ struct Transpiler {
     reified_kinds: HashMap<usize, OpKind>,
     /// Calls that give, or may give, the `empty` value (`empty_value.rs`).
     held_empties: HashMap<usize, crate::checker::HeldEmpty>,
+    /// See [`crate::checker::Reified::safe_voids`].
+    safe_voids: HashSet<usize>,
+    /// See [`crate::checker::Reified::void_callbacks`].
+    void_callbacks: HashMap<crate::checker::ExprKey, crate::checker::VoidCallback>,
     /// The next expression is run for its effect: its value is not used (`empty_value.rs`).
     effect_only: bool,
     /// The body being emitted may return `empty`, so a bare `return;` gives it.

@@ -33,6 +33,46 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+/// What the checker proved about types reaches the split output as it reaches `phg transpile`: a key that is
+/// a string, a decimal that is ordered, the types of a dump.
+#[test]
+fn split_build_knows_the_types_the_checker_proved() {
+    let Some(php) = php_bin() else { return };
+    let dir = std::env::temp_dir().join(format!("phorj_build_php_types_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let entry = dir.join("main.phg");
+    let text = r#"package Main;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.List;
+import Core.Map;
+import Core.DebugModule;
+import Core.DebugModule.Debug;
+function keys<K>(Map<K, int> m): List<K> { return Map.keys(m); }
+class Box { constructor(private Map<string, int> m) {} function first(): bool { return keys(this.m)[0] == "1"; } }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine("{new Box(["1" => 1]).first()} {keys(["1" => 1])[0] == "1"}");
+    for (decimal d in List.sort([10.5d, 9.25d])) { Output.printLine("{d}"); }
+    discard Debug.dump(["1" => 1]);
+}
+"#;
+    std::fs::write(&entry, text).unwrap();
+    build_php(&entry);
+    let host = dir.join("host.php");
+    let code = "<?php\nrequire __DIR__ . '/_phorj/runtime.php';\nmain();\n";
+    std::fs::write(&host, code).unwrap();
+    let host_out = Command::new(&php).arg(&host).output().unwrap();
+    let run_out = Command::new(BIN).arg("run").arg(&entry).output().unwrap();
+    assert!(run_out.status.success(), "{run_out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&host_out.stdout),
+        String::from_utf8_lossy(&run_out.stdout),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn build_php(entry: &Path) -> String {
     let out = Command::new(BIN)
         .args(["build", entry.to_str().unwrap(), "--php"])

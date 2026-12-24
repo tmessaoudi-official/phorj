@@ -56,6 +56,7 @@ fn fresh_interp(program: &Program) -> Result<Interp<'_>, Diagnostic> {
         capturing: Vec::new(),
         trace_stack: Vec::new(),
         depth: 0,
+        stack_floor: crate::limits::stack_floor(),
         pending_throw: None,
         coop: std::rc::Rc::new(std::cell::RefCell::new(crate::green::exec::Coop::new())),
         coop_suspend: None,

@@ -4,12 +4,14 @@
 //! The generated PHP therefore holds one shared `__PhorjEmpty` object for it:
 //!
 //! - a function declared to return `empty` returns it, at its end and at a bare `return;`;
-//! - a `void` or `empty` call whose result is used gives it, whatever the PHP call returned.
+//! - a `void` or `empty` call whose result is used gives it, whatever the PHP call returned;
+//! - a `void` function handed to code that keeps what it returns (`List.map`, a generic function) is wrapped
+//!   in one that returns it.
 //!
 //! A call run as a statement is left as it is, so ordinary `void` code shows no trace of this.
 
 use super::*;
-use crate::checker::{HeldEmpty, Reified};
+use crate::checker::{HeldEmpty, Reified, VoidCallback};
 
 /// The class and the one instance of it. A class without a parent is declared before the file runs, so
 /// `main` may use it above its text.
@@ -17,6 +19,11 @@ const EMPTY: &str = "final class __PhorjEmpty { }
 function __phorj_empty() {
 static $empty = null;
 return $empty ??= new __PhorjEmpty();
+}";
+
+/// A function value whose calls give the `empty` value.
+const GIVES_EMPTY: &str = "function __phorj_gives_empty($f) {
+return $f === null ? null : static function (...$a) use ($f) { $f(...$a); return __phorj_empty(); };
 }";
 
 /// The calls whose value the checker proved to be, or maybe be, `empty`.
@@ -79,6 +86,77 @@ impl Transpiler {
         }
     }
 
+    pub(super) fn emit_expr(&mut self, e: &Expr) -> Result<String, String> {
+        let php = self.emit_bare_expr(e)?;
+        self.void_callback(e, php)
+    }
+
+    /// `a?.m(…)` of a `void` method, as a value: `null` without a receiver, else the `empty` value.
+    pub(super) fn safe_void_call(&mut self, e: &Expr) -> Result<Option<String>, String> {
+        let Expr::Call {
+            callee, args, span, ..
+        } = e
+        else {
+            return Ok(None);
+        };
+        if !self.safe_voids.contains(&span.start) {
+            return Ok(None);
+        }
+        let Expr::Member {
+            object,
+            name,
+            safe: true,
+            sep,
+            span: at,
+        } = &**callee
+        else {
+            // The call of a free function inside the null test it was written as.
+            let php = self.emit_call(callee, args)?;
+            return Ok(Some(format!("[{php}, {}][1]", self.empty_php())));
+        };
+        let receiver = self.emit_receiver(object)?;
+        self.tmp += 1;
+        let held = format!("__phorj_a{}", self.tmp);
+        let callee = Expr::Member {
+            object: Box::new(Expr::Ident(held.clone(), *at)),
+            name: name.clone(),
+            safe: false,
+            sep: *sep,
+            span: *at,
+        };
+        let php = self.emit_call(&callee, args)?;
+        let empty = self.empty_php();
+        Ok(Some(format!(
+            "((${held} = {receiver}) === null ? null : [{php}, {empty}][1])"
+        )))
+    }
+
+    /// `php`, what `e` emits: a function value that returns nothing, given where its result is kept, is
+    /// wrapped in one that returns the `empty` value.
+    pub(super) fn void_callback(&mut self, e: &Expr, php: String) -> Result<String, String> {
+        if self.void_callbacks.is_empty() {
+            return Ok(php);
+        }
+        let key = (
+            crate::checker::Checker::expr_span(e).start,
+            std::mem::discriminant(e),
+        );
+        match self.void_callbacks.get(&key) {
+            None => Ok(php),
+            Some(VoidCallback::Itself) => {
+                self.gates.uses_empty = true;
+                self.gates.uses_gives_empty = true;
+                let bs = if self.namespaced { "\\" } else { "" };
+                Ok(format!("{bs}__phorj_gives_empty({php})"))
+            }
+            Some(VoidCallback::Inside) => Err(
+                "transpile error: a function that returns nothing is given, inside another value, where \
+                 its result is kept, and PHP has no value for nothing: declare it to return `empty`"
+                    .into(),
+            ),
+        }
+    }
+
     /// Enter a body whose declared return type is `ret`: what a bare `return;` in it means. Gives the
     /// value to hand to [`Self::end_body`].
     pub(super) fn begin_body(&mut self, ret: &Option<Type>) -> bool {
@@ -110,7 +188,12 @@ impl Transpiler {
 
     pub(super) fn emit_empty_helper(&mut self) {
         if self.gates.uses_empty {
-            for line in EMPTY.lines() {
+            let wrap = if self.gates.uses_gives_empty {
+                GIVES_EMPTY
+            } else {
+                ""
+            };
+            for line in EMPTY.lines().chain(wrap.lines()) {
                 self.line(line);
             }
         }

@@ -100,7 +100,9 @@ impl Checker {
                 self.enforce_bounds(&heirs, &theta, span);
                 self.record_heir_call(&heirs, &theta, span);
                 method_bounds.extend(heirs);
-                self.check_method_sigs(
+                let nothing = cargs.iter().any(|t| matches!(t, Ty::Void));
+                let outer = std::mem::replace(&mut self.void_type_args, nothing);
+                let ret = self.check_method_sigs(
                     name,
                     &applied,
                     &method_tps,
@@ -109,7 +111,12 @@ impl Checker {
                     args,
                     tf,
                     span,
-                )
+                );
+                self.void_type_args = outer;
+                if safe {
+                    self.record_safe_void(&ret, span);
+                }
+                ret
             }
             None => {
                 // UFCS fallback (Slice 6): `inst.f(args)` with no method `f` may be the free

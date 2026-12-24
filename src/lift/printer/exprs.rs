@@ -1,6 +1,7 @@
 //! Lift printer — expressions + leaf renderers.
 
 use super::*;
+use crate::limits::MAX_NESTED_STRINGS;
 
 impl Printer {
     /// A statement rendered inline with no indent or trailing `;` — for the clauses of a C-style `for`.
@@ -262,10 +263,18 @@ impl Printer {
                 // Row 4b: a hole's printed form is escaped exactly as `phg format` escapes it — an
                 // if-/match-expression lifted from a ternary carries block braces, and the lexer
                 // closes a hole at the first unescaped `}`.
-                StrPart::Expr(e) => s.push_str(&format!(
-                    "{{{}}}",
-                    crate::format::printer::atoms::escape_interp(&self.expr(e)?)
-                )),
+                // Each level escapes the one inside it again, so the text doubles per level: past
+                // `MAX_NESTED_STRINGS` the draft is unreadable and soon exhausts memory.
+                StrPart::Expr(e) => {
+                    let hole = crate::format::printer::atoms::escape_interp(&self.expr(e)?);
+                    if hole.contains(&"\\".repeat(1 << MAX_NESTED_STRINGS)) {
+                        return Err(format!(
+                            "strings nested more than {MAX_NESTED_STRINGS} deep inside one another \
+                             cannot be written as a draft; assign the inner ones to variables first"
+                        ));
+                    }
+                    s.push_str(&format!("{{{hole}}}"));
+                }
             }
         }
         s.push('"');

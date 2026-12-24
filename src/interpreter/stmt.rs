@@ -3,7 +3,17 @@
 use super::*;
 
 impl<'c> Interp<'c> {
+    /// Fault as a call past the depth limit does when the native stack is nearly used up.
+    #[inline(always)]
+    pub(super) fn stack_room(&self) -> R<()> {
+        if crate::limits::stack_address() < self.stack_floor {
+            return rt(crate::value::faults::FAULT_STACK_OVERFLOW);
+        }
+        Ok(())
+    }
+
     pub(super) fn exec_stmt(&mut self, s: &Stmt) -> R<()> {
+        self.stack_room()?;
         // Track the current source line on the active trace frame, so a fault reports the right line
         // (and a non-top frame reports its call-site line — the call statement currently executing).
         let line = stmt_line(s);

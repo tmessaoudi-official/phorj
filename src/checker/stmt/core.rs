@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Whether a result of type `t` may be dropped without a word: there is nothing in it (`a?.m()` of a
+/// `void` method is a `void?`).
+fn drops_nothing(t: &Ty) -> bool {
+    match t {
+        Ty::Optional(t) => matches!(**t, Ty::Void | Ty::Empty),
+        t => matches!(t, Ty::Void | Ty::Empty | Ty::Error | Ty::Never),
+    }
+}
+
 impl Checker {
     pub(in crate::checker) fn stmt_span(s: &crate::ast::Stmt) -> Span {
         use crate::ast::Stmt;
@@ -204,7 +213,7 @@ impl Checker {
                 // dropped silently — forbid it (`E-UNUSED-VALUE`). `discard <expr>;` is the escape hatch.
                 let t = self.check_expr(e);
                 self.parent_ctor_ok = false;
-                if !matches!(t, Ty::Void | Ty::Empty | Ty::Error | Ty::Never) {
+                if !drops_nothing(&t) {
                     self.err_coded(
                         Self::expr_span(e),
                         format!("unused `{t}` value"),

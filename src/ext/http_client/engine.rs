@@ -78,7 +78,7 @@ fn exchange(
             .map_err(|e| format!("<<TlsError>>Core.HttpClientModule: {e}"))?;
         let mut tls = rustls::StreamOwned::new(conn, stream);
         write_request(&mut tls, method, url, headers, body)?;
-        read_response(&mut tls).map_err(|e| {
+        read_response(&mut tls, method).map_err(|e| {
             // rustls surfaces handshake failures on first I/O — retag them as TLS.
             if e.contains("Connection") && e.contains("Alert") {
                 e.replace("<<ConnectionFailedError>>", "<<TlsError>>")
@@ -89,7 +89,7 @@ fn exchange(
     } else {
         let mut stream = stream;
         write_request(&mut stream, method, url, headers, body)?;
-        read_response(&mut stream)
+        read_response(&mut stream, method)
     }
 }
 

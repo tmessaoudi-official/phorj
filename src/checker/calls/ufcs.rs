@@ -332,6 +332,7 @@ impl Checker {
         };
         self.ufcs_resolutions.insert(call_span.start, repl);
         if matches!(nav, UfcsNav::SafeNullable | UfcsNav::SafeNonNull) {
+            self.record_safe_void(&ret, call_span);
             Self::opt_wrap(ret)
         } else {
             ret

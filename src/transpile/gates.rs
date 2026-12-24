@@ -41,6 +41,8 @@ pub(in crate::transpile) struct HelperGates {
     pub(in crate::transpile) uses_reflect_class_name: bool,
     /// Set when the `empty` value is emitted (`empty_value.rs`).
     pub(in crate::transpile) uses_empty: bool,
+    /// A `void` function is given where its result is kept (`empty_value.rs`).
+    pub(in crate::transpile) uses_gives_empty: bool,
     /// Set when a `Core.Reflection.interfaces`/`parents`/… call is emitted — defines the
     /// `__phorj_reflect_of($v, $kind)` helper + its static table once per file.
     pub(in crate::transpile) uses_reflect_tables: bool,

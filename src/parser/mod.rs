@@ -39,9 +39,8 @@ pub struct Parser {
     pos: usize,
     /// How deep the program nests at the cursor, bounded by `crate::limits` (`depth.rs`).
     nesting: Nesting,
-    /// Tokens copied by or-pattern expansion, and tokens read by interpolation parsers (`depth.rs`).
-    copied: usize,
-    hole_tokens: usize,
+    /// What was read and copied so far (`depth.rs`).
+    copies: depth::Copies,
     /// Restriction flag suppressing the `as`-cast fold at the *top level* of a `foreach` iterable
     /// (M4 casting). `as` is contextual — both the `foreach (EXPR as NAME)` separator and the cast
     /// operator — so while reading the iterable we must not let `parse_binary` greedily consume the
@@ -82,8 +81,7 @@ impl Parser {
             tokens,
             pos: 0,
             nesting: Nesting::default(),
-            copied: 0,
-            hole_tokens: 0,
+            copies: depth::Copies::default(),
             no_as_cast: false,
             pending_items: Vec::new(),
             pipe_rhs: false,
@@ -119,6 +117,7 @@ impl Parser {
         if self.pos < self.tokens.len() - 1 {
             self.pos += 1;
         }
+        self.copies.read(&tok.kind);
         tok
     }
 

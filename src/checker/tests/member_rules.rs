@@ -312,6 +312,14 @@ fn a_constant_keeps_its_type_and_visibility() {
         "trait T { const int X = 4; } trait U { const int X = 5; } class C { use T; use U; }",
     );
     accepted("trait T { const int X = 4; } class C { use T; const int X = 4; }");
+    // What a trait keeps to itself is the class's own once it is used, as for its fields.
+    accepted(
+        "trait T { private const int X = 4; } class C { use T; function x(): int { return C.X; } }",
+    );
+    refused(
+        "E-CONST-VISIBILITY",
+        "trait T { private const int X = 4; } open class C { use T; } class D extends C { function x(): int { return C.X; } }",
+    );
     accepted(
         "open class P { public const int X = 4; } class C extends P { public const int X = 5; }",
     );

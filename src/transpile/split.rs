@@ -59,20 +59,10 @@ pub(super) enum SplitPass {
 pub fn emit_split(
     program: &Program,
     item_files: &HashMap<String, PathBuf>,
+    reified: &crate::checker::Reified,
 ) -> Result<PhpSplit, String> {
-    collisions::check_variant_collisions(program)?;
-    let mut t = Transpiler::new();
-    t.class_implements = crate::ast::instanceof_table(program);
-    t.class_tables = crate::native::ClassTables::from_program(program);
-    t.consts = crate::ast::class_consts(program).into_keys().collect();
-    t.composition.static_owners = crate::ast::static_field_owners(program);
-    t.seed_init_sets(program);
-    t.decomposed = decomposed_classes(program);
-    t.type_leaves = names::type_leaves(program);
-    t.seed_hook_traits(program);
-    t.seed_wide_params(program);
-    t.collect(program);
-    t.collect_keyed_calls(program);
+    let program = &*driver::threaded(program, reified)?;
+    let mut t = driver::seeded(program, reified);
 
     // Route: TYPE items with an origin file → that file's bucket; everything else (free functions,
     // injected prelude items) → the runtime. BTreeMap: deterministic file order (Invariant 10).

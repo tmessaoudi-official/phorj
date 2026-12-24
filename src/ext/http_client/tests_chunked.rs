@@ -55,7 +55,7 @@ fn a_chunked_body_with_trailers_is_read_however_it_is_cut() {
             left: raw.as_bytes(),
             step,
         };
-        let got = read_response(&mut r).unwrap_or_else(|e| panic!("step {step}: {e}"));
+        let got = read_response(&mut r, "GET").unwrap_or_else(|e| panic!("step {step}: {e}"));
         assert_eq!(got.body, b"Wiki0\r\n\r\nab", "step {step}");
     }
 }
@@ -74,7 +74,10 @@ fn a_response_cut_small_costs_no_more_than_its_size() {
         left: raw.as_bytes(),
         step: 4096,
     };
-    assert_eq!(read_response(&mut r).expect("reads").body.len(), 2_000_000);
+    assert_eq!(
+        read_response(&mut r, "GET").expect("reads").body.len(),
+        2_000_000
+    );
     let long = "y".repeat(900_000);
     let raw = format!(
         "HTTP/1.1 200 OK\r\nX: {long}\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nT: 1\r\n\r\n"
@@ -83,7 +86,7 @@ fn a_response_cut_small_costs_no_more_than_its_size() {
         left: raw.as_bytes(),
         step: 1,
     };
-    assert!(read_response(&mut r).expect("reads").body.is_empty());
+    assert!(read_response(&mut r, "GET").expect("reads").body.is_empty());
     assert!(t.elapsed().as_secs() < 20, "took {:?}", t.elapsed());
 }
 
@@ -103,4 +106,49 @@ fn a_chunked_body_is_bounded_and_strict() {
         format!("T: {}\r\n", "v".repeat(10_000)).repeat(200)
     );
     fails(&trailers, "malformed");
+}
+
+// ── Answers that are not the answer, and answers with no body ────────────────────────────────────────
+
+fn read(method: &str, raw: &str, step: usize) -> Result<(u16, String), String> {
+    let mut r = Dribble {
+        left: raw.as_bytes(),
+        step,
+    };
+    let got = read_response(&mut r, method)?;
+    Ok((got.status, String::from_utf8(got.body).expect("text")))
+}
+
+#[test]
+fn an_interim_answer_is_passed_over() {
+    let raw = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </a>\r\nContent-Length: 9\r\n\r\n\
+               HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi";
+    for step in [1, 7, 4096] {
+        assert_eq!(read("GET", raw, step).expect("reads"), (200, "hi".into()));
+    }
+    // A server that sends nothing else is an error, and one that never stops is refused.
+    assert!(read("GET", "HTTP/1.1 100 Continue\r\n\r\n", 4096).is_err());
+    let endless = "HTTP/1.1 100 Continue\r\n\r\n".repeat(50_000);
+    let e = read("GET", &endless, 4096).unwrap_err();
+    assert!(e.contains("headers exceed"), "{e}");
+}
+
+/// The headers may name the length a body would have; none follows, and waiting for it would time out.
+#[test]
+fn an_answer_without_a_body_is_read_as_one() {
+    let sized = |status: &str| format!("HTTP/1.1 {status}\r\nContent-Length: 5\r\n\r\n");
+    let chunked = |status: &str| format!("HTTP/1.1 {status}\r\nTransfer-Encoding: chunked\r\n\r\n");
+    for raw in [sized("200 OK"), chunked("200 OK"), sized("404 Not Found")] {
+        assert_eq!(read("HEAD", &raw, 4096).expect("reads").1, "");
+        assert!(read("GET", &raw, 4096).is_err(), "{raw}");
+    }
+    for status in [
+        "204 No Content",
+        "304 Not Modified",
+        "101 Switching Protocols",
+    ] {
+        for raw in [sized(status), chunked(status)] {
+            assert_eq!(read("GET", &raw, 4096).expect("reads").1, "", "{raw}");
+        }
+    }
 }

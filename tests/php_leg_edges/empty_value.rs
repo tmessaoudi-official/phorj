@@ -117,3 +117,53 @@ fn a_void_call_as_a_statement_leaves_no_trace_in_php() {
         "{php}"
     );
 }
+
+/// A `void` function given where a type parameter takes its result (EMPTY-THROUGH-TYPE-PARAMETER-PHP).
+#[test]
+fn a_void_function_whose_result_is_kept() {
+    let types = format!(
+        "{TYPES}\nfunction v(int n): void {{ }}\nfunction app<T>(() => T f): List<T> {{ return [f()]; }}\n\
+         function appo<T>((() => T)? f): List<T> {{ if (f is null) {{ return new List<T>(); }} return [f()]; }}\n\
+         class Box<T> {{ constructor(public int n) {{}} function add(() => T g): List<T> {{ return [g()]; }} }}"
+    );
+    let main = "discard Debug.dump(List.map([1, 2], function(int n): void { })); discard Debug.dump([1].map(v)); \
+                var f = function(int n): void { }; discard Debug.dump(List.map([1], f)); \
+                discard Debug.dump(List.map([1], function(int n) => v(n))); \
+                discard Debug.dump(app(function(): void { })); discard Debug.dump(appo(function(): void { }));";
+    agrees(
+        &program(
+            &["Core.List", "Core.DebugModule", "Core.DebugModule.Debug"],
+            &types,
+            main,
+        ),
+        "[empty, empty]\n[empty]\n[empty]\n[empty]\n[empty]\n[empty]\n",
+    );
+}
+
+#[test]
+fn a_safe_call_of_a_void_method() {
+    let types = "class A { constructor(public int n) {} function m(int a, int b): void { Output.print(\"{this.n}:{a}{b};\"); } \
+                 function s(): A? { return this; } }\n\
+                 function make(string s, A? a): A? { Output.print(s); return a; }\n\
+                 function num(int x): int { Output.print(\"n{x}\"); return x; }\nfunction va(A a): void { }";
+    let main = "empty? e = make(\"A\", new A(4))?.m(num(1), num(2)); empty? g = make(\"B\", null)?.m(num(1), num(2)); \
+                Output.printLine(\"{e is null} {g is null}\"); \
+                A? a = new A(1); A? z = null; empty? c = a?.s()?.m(1, 2); empty? d = z?.s()?.m(1, 2); \
+                Output.printLine(\"{c is null} {d is null}\"); \
+                empty? u = a?.va(); empty? w = z?.va(); Output.printLine(\"{u is null} {w is null}\"); \
+                a?.m(5, 6); z?.m(5, 6);";
+    agrees(
+        &program(&[], types, main),
+        "An1n24:12;Bfalse true\n1:12;false true\nfalse true\n1:56;",
+    );
+}
+
+#[test]
+fn a_void_function_inside_a_value_is_refused() {
+    let types = "function all<T>(List<() => T> fs): List<T> { return List.map(fs, function(() => T f): T { return f(); }); }";
+    let main = "var r = all([function(): void { }]); Output.printLine(\"{List.length(r)}\");";
+    crate::refused(
+        &program(&["Core.List"], types, main),
+        "declare it to return `empty`",
+    );
+}

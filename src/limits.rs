@@ -52,6 +52,13 @@ pub const MAX_ELSE_IF_CHAIN: usize = 2_000;
 /// without a cap a short file grows a tree that exhausts memory. Real programs copy a few thousand.
 pub const MAX_OR_PATTERN_COPIES: usize = 250_000;
 
+/// Cap on the tokens the compiler may copy for the `finally` blocks of one file: each way out of a `try`
+/// (its end, a `catch`, a `return`, a `break`) runs its own copy, and nested ones multiply.
+pub const MAX_FINALLY_COPIES: usize = 1_000_000;
+
+/// How deep `phg lift` writes one string inside a hole of another: the escapes double per level.
+pub const MAX_NESTED_STRINGS: usize = 8;
+
 /// Nesting limit of `Json.parse`, matching PHP's `json_decode` default `$depth = 512`. PHP counts the
 /// innermost value's level too, so at most `MAX_JSON_DEPTH - 1` = 511 nested arrays/objects decode and
 /// 512 return `null` (measured on php-8.5.11, audit 2026-10-07 A3). Equal limits keep the native legs
@@ -63,6 +70,26 @@ pub const MAX_JSON_DEPTH: usize = 512;
 /// when they are reached before this stack ends, so a thread with the platform's default (2 MB) would
 /// abort the whole process instead. Only the pages a thread touches take memory.
 pub const DEEP_STACK_BYTES: usize = 256 * 1024 * 1024;
+
+/// What the tree-walker leaves free below its last step: one step's own frames, and a native's.
+const STACK_RESERVE: usize = 16 * 1024 * 1024;
+
+/// Where the stack stands: the address of a local of this call.
+#[inline(always)]
+pub fn stack_address() -> usize {
+    let here = 0u8;
+    std::ptr::from_ref(std::hint::black_box(&here)).addr()
+}
+
+/// The lowest address the tree-walker may reach on a [`DEEP_STACK_BYTES`] stack that has just been
+/// entered. [`MAX_CALL_DEPTH`] and [`MAX_NEST_DEPTH`] each hold alone, but a deep call inside deep nesting
+/// needs their product, which no stack holds. 0 (no check) on wasm, which has one small stack.
+pub fn stack_floor() -> usize {
+    if cfg!(target_family = "wasm") {
+        return 0;
+    }
+    stack_address().saturating_sub(DEEP_STACK_BYTES - STACK_RESERVE)
+}
 
 /// Bit width of the language's integer scalar (`int` → Rust `i64`, two's-complement). Documented
 /// here as policy; the overflow bound itself is enforced by the checked kernels in `value.rs`
@@ -87,6 +114,8 @@ mod tests {
         assert_eq!(MAX_EXPR_DEPTH, 10_000);
         assert_eq!(MAX_ELSE_IF_CHAIN, 2_000);
         assert_eq!(MAX_OR_PATTERN_COPIES, 250_000);
+        assert_eq!(MAX_FINALLY_COPIES, 1_000_000);
+        assert_eq!(MAX_NESTED_STRINGS, 8);
         assert_eq!(MAX_JSON_DEPTH, 512);
         assert_eq!(MAX_TYPE_PARTS, 1_000);
         assert_eq!(INT_BITS, 64);

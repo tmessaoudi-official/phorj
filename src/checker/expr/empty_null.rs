@@ -7,7 +7,7 @@
 //! and the result is `false` everywhere (Invariant 2: the oracle is right).
 
 use super::*;
-use crate::checker::HeldEmpty;
+use crate::checker::{HeldEmpty, VoidCallback};
 use crate::types::Ty;
 
 /// Holds `empty`, and nothing that could be `null` at run time.
@@ -32,6 +32,35 @@ fn empty_never_null(t: &Ty) -> bool {
     }
 }
 
+/// Where in a value of type `at`, given for `param`, a function that returns nothing stands for one whose
+/// result is a type parameter's. `bound`: a type parameter of the receiver's class already stands for
+/// `void` in `param`.
+fn void_callback(param: &Ty, at: &Ty, bound: bool) -> Option<VoidCallback> {
+    let inside = |ps: &[Ty], ats: &[Ty]| {
+        let mut pairs = ps.iter().zip(ats);
+        pairs
+            .any(|(p, a)| void_callback(p, a, bound).is_some())
+            .then_some(VoidCallback::Inside)
+    };
+    match (param, at) {
+        (Ty::Optional(p), Ty::Optional(a)) => void_callback(p, a, bound),
+        (Ty::Optional(p), a) => void_callback(p, a, bound),
+        (Ty::Function(_, p, _), Ty::Function(_, a, _)) => {
+            if matches!(**a, Ty::Void) {
+                (bound || ty_has_param(p)).then_some(VoidCallback::Itself)
+            } else {
+                inside(std::slice::from_ref(p), std::slice::from_ref(a))
+            }
+        }
+        (Ty::List(p) | Ty::FixedList(p, _), Ty::List(a) | Ty::FixedList(a, _))
+        | (Ty::Set(p), Ty::Set(a)) => inside(std::slice::from_ref(p), std::slice::from_ref(a)),
+        (Ty::Map(_, p), Ty::Map(_, a)) => inside(std::slice::from_ref(p), std::slice::from_ref(a)),
+        (Ty::Tuple(ps, _), Ty::Tuple(ats, _)) => inside(ps, ats),
+        (Ty::Named(m, ps), Ty::Named(n, ats)) if m == n => inside(ps, ats),
+        _ => None,
+    }
+}
+
 impl Checker {
     /// Record what the call at `start` gives, for the transpiler ([`crate::checker::Reified::empties`]).
     pub(in crate::checker) fn record_held_empty(&mut self, start: usize, ty: &Ty) {
@@ -42,6 +71,27 @@ impl Checker {
         let slot = self.reified_operands.empties.entry(start).or_insert(held);
         if *slot != held {
             *slot = HeldEmpty::Unknown;
+        }
+    }
+
+    /// Record that the call at `span` is a `?.` one of something that returns `ret`.
+    pub(in crate::checker) fn record_safe_void(&mut self, ret: &Ty, span: Span) {
+        if matches!(ret, Ty::Void) {
+            self.reified_operands.safe_voids.insert(span.start);
+        }
+    }
+
+    /// Record a function value that returns nothing, given as `arg` where `param` takes what it returns
+    /// as a value of a type parameter.
+    pub(in crate::checker) fn record_void_callback(
+        &mut self,
+        arg: &crate::ast::Expr,
+        param: &Ty,
+        at: &Ty,
+    ) {
+        if let Some(place) = void_callback(param, at, self.void_type_args) {
+            let key = (Self::expr_span(arg).start, std::mem::discriminant(arg));
+            self.reified_operands.void_callbacks.insert(key, place);
         }
     }
 

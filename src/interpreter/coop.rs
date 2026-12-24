@@ -61,6 +61,7 @@ impl<'c> Interp<'c> {
             capturing: Vec::new(),
             trace_stack: Vec::new(),
             depth: 0,
+            stack_floor: crate::limits::stack_floor(),
             pending_throw: None,
             coop,
             coop_suspend: Some(suspend),

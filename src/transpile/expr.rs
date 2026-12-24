@@ -15,7 +15,7 @@ impl Transpiler {
         })
     }
 
-    pub(super) fn emit_expr(&mut self, e: &Expr) -> Result<String, String> {
+    pub(super) fn emit_bare_expr(&mut self, e: &Expr) -> Result<String, String> {
         let effect_only = std::mem::take(&mut self.effect_only);
         match e {
             Expr::Int(n, _) => Ok(n.to_string()),
@@ -311,6 +311,9 @@ impl Transpiler {
             Expr::Bytes(b, _) => Ok(format!("\"{}\"", php_escape_bytes(b))),
             Expr::Call { callee, args, .. } if effect_only => self.emit_call(callee, args),
             Expr::Call { callee, args, .. } => {
+                if let Some(php) = self.safe_void_call(e)? {
+                    return Ok(php);
+                }
                 let php = self.emit_call(callee, args)?;
                 Ok(self.call_value(e, php))
             }
@@ -373,7 +376,7 @@ impl Transpiler {
                 // A `const` class constant `ClassName.NAME` → PHP `ClassName::NAME` (Feature A),
                 // checked before the static-field `::$name` path.
                 if !*safe {
-                    if let Some(s) = self.const_ref(object, name) {
+                    if let Some(s) = self.const_ref(object, name)? {
                         return Ok(s);
                     }
                     // Static read `ClassName.field` → PHP `ClassName::$field` (M-mut.7).

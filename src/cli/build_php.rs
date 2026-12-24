@@ -23,7 +23,8 @@ const GENERATED_MARKER: &str =
 pub fn cmd_build_php(entry: &Path, unit: &crate::loader::Unit) -> Result<String, String> {
     let split = on_deep_stack(|| {
         super::ladder::reject_native_only_transpile(&unit.program)?;
-        let checked = super::pipeline::check_and_expand(&unit.program, &unit.diag_src)?;
+        let (checked, reified) =
+            super::pipeline::check_and_expand_reified(&unit.program, &unit.diag_src)?;
         // A single-file (loose) load carries no attribution map — every user item then belongs to
         // the entry file itself (its sibling), and only helpers/preludes go to the runtime.
         let item_files = if unit.item_files.is_empty() {
@@ -43,7 +44,7 @@ pub fn cmd_build_php(entry: &Path, unit: &crate::loader::Unit) -> Result<String,
         } else {
             unit.item_files.clone()
         };
-        crate::transpile::split::emit_split(&checked, &item_files)
+        crate::transpile::split::emit_split(&checked, &item_files, &reified)
     })?;
     // Every target with its body, siblings first and the runtime last. All are checked before any is
     // written, so a refusal leaves the tree as it was.

@@ -69,3 +69,22 @@ fn the_lifted_holes_are_what_phg_format_prints() {
         "\n--- lift ---\n{out}\n--- format ---\n{formatted}"
     );
 }
+
+/// Each string inside a hole of another doubles its escapes, so a short file drafted gigabytes
+/// (LIFT-DRAFT-SIZE).
+#[test]
+fn strings_nested_too_deep_in_one_another_are_refused() {
+    let nested = |n: usize| {
+        format!(
+            "<?php function g(string $s): string {{ return $s; }}
+             function f(string $a): string {{ return {}$a{}; }}",
+            "'x' . g(".repeat(n),
+            " . 'x')".repeat(n)
+        )
+    };
+    lifts_and_checks(&nested(8));
+    for n in [10, 40, 100] {
+        let e = lift_source(&nested(n)).unwrap_err().to_string();
+        assert!(e.contains("strings nested more than 8 deep"), "{n}: {e}");
+    }
+}

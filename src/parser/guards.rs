@@ -58,6 +58,7 @@ impl Parser {
     pub(super) fn parse_try(&mut self) -> Result<Stmt, Diagnostic> {
         let sp = self.peek_span();
         self.expect(&TokenKind::Try, "'try'")?;
+        let start = self.copy_mark();
         let body = self.parse_block()?;
         let mut catches = Vec::new();
         while self.check(&TokenKind::Catch) {
@@ -76,7 +77,10 @@ impl Parser {
             });
         }
         let finally_block = if self.eat(&TokenKind::Finally) {
-            Some(self.parse_block()?)
+            let mark = self.copy_mark();
+            let block = self.parse_block()?;
+            self.count_finally(start, mark, catches.len())?;
+            Some(block)
         } else {
             None
         };

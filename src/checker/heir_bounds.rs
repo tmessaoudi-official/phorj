@@ -49,6 +49,11 @@ impl Checker {
         let Some(owner) = self.method_owner(cls, name).filter(|o| *o != cls) else {
             return Vec::new();
         };
+        self.bounds_of_owner(owner, cls, name)
+    }
+
+    /// The bounds `owner` gives its own type parameters, but for those the method `name` of `cls` declares.
+    fn bounds_of_owner(&self, owner: &str, cls: &str, name: &str) -> Vec<(String, String)> {
         let bounds = self.type_decl_bounds.get(owner).into_iter().flatten();
         let sigs = self.classes.get(cls).and_then(|c| c.methods.get(name));
         let own = |p: &String| {
@@ -59,6 +64,25 @@ impl Checker {
             .filter(|(p, _)| !own(p))
             .map(|(p, b)| (p.clone(), format!("{HEIR}{b}")))
             .collect()
+    }
+
+    /// Record `parent.name(…)`, which runs the method of `owner`. Its signature stands as `owner` wrote it,
+    /// so a type parameter of `owner` that no argument binds means the caller's one of that name.
+    pub(super) fn record_parent_call(
+        &mut self,
+        owner: &str,
+        name: &str,
+        theta: &HashMap<String, Ty>,
+        span: Span,
+    ) {
+        let bounds = self.bounds_of_owner(owner, owner, name);
+        let mut bound: HashMap<String, Ty> = theta.clone();
+        for (p, _) in &bounds {
+            bound
+                .entry(p.clone())
+                .or_insert_with(|| Ty::Param(p.clone()));
+        }
+        self.record_heir_call(&bounds, &bound, span);
     }
 
     /// Record what the call at `span` binds the taken-over type parameters among `bounds` to.

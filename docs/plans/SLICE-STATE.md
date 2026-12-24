@@ -12,7 +12,7 @@
   are landed one at a time, each with its gate, one panel round and a push: *paths and own names* (in),
   *importer and limits* (in), *speed* (next).
   Assumed and waiting for review: DEC-852 to DEC-856, DEC-858 to DEC-861, DEC-866, DEC-867, DEC-870 to DEC-873, DEC-875,
-  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-890. Waiting for a ruling: DEC-857, DEC-864, DEC-865, DEC-868, DEC-869,
+  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-891. Waiting for a ruling: DEC-857, DEC-864, DEC-865, DEC-868, DEC-869,
   DEC-874, DEC-877, DEC-878, DEC-887.
 - **Order (DEC-830).** (1) the P0 rows and the regressions; (2) the ruled rows on the port's path:
   DEC-503, DEC-758 to DEC-761 and DEC-763 (all built 2026-12-22); (3) security, wrong output on the default engine, crashes, the PHP side. One
@@ -170,13 +170,10 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (35 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (27 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
-| COMPILE-SIZE | `src/compiler/stmt/loops.rs` (found 2026-12-23 by a review round) | P1 (proposed; security) | detail withheld (DEC-645) |
-| TREE-WALKER-STACK | `src/limits.rs` `src/interpreter/` (found 2026-12-23 by a review round) | P1 (proposed; security) | detail withheld (DEC-645); `--tree-walker` and `phg debug --dap` only |
-| LIFT-DRAFT-SIZE | `src/format/printer/exprs.rs` `src/lift/` (found 2026-12-23 by a review round) | P1 (proposed; security) | detail withheld (DEC-645) |
 | PERF-NO-JIT-ON-WINDOWS | `src/jit/mod.rs` `src/jit/compile/` (2026-12-21, what is left of JIT-WINDOWS-ABI) | P1 (DEC-832) | native code is switched off on Windows, so the default engine is the bytecode VM there. The generated code passes and returns values by the x86-64 System V rules, which 64-bit Windows does not use; the fix gives each helper call the platform's own convention and needs a Windows run of the JIT suite |
 | PERF-LIST-APPEND-QUADRATIC | `src/native/` (deep review 2026-12-21) | P1 (DEC-832) | `List.append` in a loop: 0.56, 2.06, 9.1 s at 10k, 20k, 40k; the bench stops at 256 elements |
 | PERF-MAP-INSERT-QUADRATIC | `src/value/` (deep review 2026-12-21) | P1 (DEC-832) | `Map` insert: 0.36, 1.3, 6.0 s at 10k, 20k, 40k; PHP 0.02 s; the bench uses 8 keys |
@@ -202,15 +199,10 @@ P1 (35 open; the performance losses count here since DEC-832; closed rows are in
 | MYSQL-TRANSPORT | `src/ext/database/natives/` | P1 (proposed) | security: cleartext transport (non-default database-mysql); no ruling covers it; detail withheld until the fix (DEC-645) |
 | INHERITED-IGNORE-DROPS-GRACEFUL-STOP | `src/shutdown.rs` | P1 (proposed: the shutdown handlers DEC-497 promises do not run under the commonest supervisor shape); DEC-663 Q2 RULED (e) 2026-12-10: per-signal install via `signal-hook`; how to detect an inherited ignore is DEC-799, ruled 2026-12-21 (2026-12-21) — awaits a ruling | found 2026-12-10 by the 6C advisor review of the SIGNAL-HANDLER follow-up, then probed. A checkpoint installs with `ctrlc::try_set_handler`, which checks SIGINT, SIGTERM and SIGHUP together and rolls all three back on the first one the parent set to anything but the default (ctrlc 3.5.3, its unix `init_os_handler`). So `nohup phg run …` (SIGHUP ignored) dies cold on SIGTERM (status -15) and on SIGINT (-2), with no handler run, and a script's `phg run … &` (SIGINT ignored) dies cold on SIGTERM; with nothing ignored both stop gracefully (probed with a python launcher and `sh -c "trap '' <sig>; exec …"`). Same as before 2026-12-09, so not a regression of a release; silent. A per-signal install needs `signal-hook` (a dependency ruling) or an `unsafe` `sigaction` island; overwriting, as the 2026-12-09 build did and `serve` still does, defeats `nohup`. DEC-663 options (e) and (f). Test: `tests/signal_cli.rs` pins today's behaviour (`a_nohup_program_keeps_hangup_ignored_and_dies_on_term`) |
 | ALLOC-GROWTH-UNCHECKED | `src/value/` `src/native/` (found 2026-12-22 closing ALLOC-ABORT-KILLS-PROCESS) | P1 (proposed); security, process abort; DEC-778 | rest of ALLOC-ABORT-KILLS-PROCESS: serializers over shared nodes, copies of an already large input, and growth one element at a time |
-| EMPTY-THROUGH-TYPE-PARAMETER-PHP | `src/transpile/empty_value.rs` (found 2026-12-22 closing EMPTY-VALUE-OBSERVED-AS-NULL-ON-PHP) | P1 (proposed): wrong output on PHP | the result of a `void` function value that reaches a type parameter (`List.map(xs, function(int x): void { })`), and `a?.m()` of a `void` method held as `empty?`, are still `null` on PHP |
 | VARIANCE-THROUGH-RENAME-PHP | `src/transpile/variance.rs` (found 2026-12-22 closing VARIANCE-FORWARD-CLASS) | P1 (proposed): the PHP file does not load | an override reached through `rename P.m as n`, or over two unrelated union returns, keeps its own types where PHP needs the overridden ones |
-| CONST-MULTI-PARENT-PHP | `src/transpile/classes_synth.rs` (found 2026-12-22 closing CONST-REDECLARED-PHP) | P1 (proposed): the PHP file does not load | a class with several parents that declares a constant one of them has, with another value (`class C extends P, Q { public const int X = 6; }`), or a parent of such a class that does so: PHP gets the parent's constant through a trait and refuses a second value |
-| PARENT-CALL-KEYS-PHP | `src/checker/key_witness.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed): wrong output on PHP | in `class C<K> extends P`, an override that calls `parent.ks()`, where `P` lists the keys of its map: string keys arrive as ints and `transpile` does not refuse it (sibling of GENERIC-HEIR-KEYS-PHP) |
-| HTTP-CLIENT-INTERIM-RESPONSE | `src/ext/http_client/protocol.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed): wrong result on the default engine | `HttpClient` returns an interim answer (100, 103) as the response; the real one after it is lost |
-| PROCESS-EMPTY-COMMAND-PHP | `src/transpile/process_php.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed): the legs differ | `Process.runWith("", …)` throws a `ProcessError` natively; on PHP an uncaught `ValueError` ends the program |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed) | security: denial of service class; detail withheld until the fix (DEC-645) |
 
-P2 and P3 (190 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P2 and P3 (189 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -401,7 +393,6 @@ P2 and P3 (190 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | OVERLOAD-OP-UNUSED | `src/vm/exec.rs` `src/compiler/` (found 2026-12-22) | P3 (proposed) | since overloads are chosen at check time (DEC-824) nothing seems to emit `Op::CallOverload` and `Op::CallStaticOverload`; confirm and remove them from the VM, the validator and the stack-effect table |
 | MUTANTS-WITHOUT-A-TEST | `src/checker/` `src/transpile/` `src/serve/` `src/shutdown.rs` (found 2026-12-22) | P3 (proposed) | conditions no test holds, found by breaking each on purpose: `calls/unify.rs` (`unify` against `unify_taken`), `private_names/apply.rs` (`own(object)`), `key_witness.rs` (family overrides, the two short cuts), `heir_bounds.rs` (a constructor inherited from a parent or a trait), `key_carry.rs` (the join of two answers), `runtime_php_keys.rs` (bool keys; the leading backslash), `serve/deadline.rs` (the read timeout), `shutdown.rs` (`Watch.before`), `order_witness.rs` (a parameter not threaded), `dump_shape.rs` (a list in a union) |
 | LIFT-TREE-CHANGES | `src/lift/project/tree.rs` (found 2026-12-23 by a review round) | P3 (proposed; security) | detail withheld (DEC-645) |
-| OR-PATTERN-BOUND-UNIT | `src/parser/depth.rs` (found 2026-12-23 by a review round) | P2 (proposed; security) | detail withheld (DEC-645) |
 | MANIFEST-INVALID-IGNORED | `src/loader/` `src/cli/` (found 2026-12-23 by a review round) | P2 (proposed): no output differs | DEC-845 is half built: `add`, `remove` and `install` refuse a `phorj.json` that is not valid, `run`, `check`, `build`, `transpile` and `test` go on without it |
 | LIFT-QUOTIENT-TEXT | `src/lift/lifter/scalar_text/` (found 2026-12-23 by a review round) | P2 (proposed): the draft names it in a note | `echo $a / $b` of two ints whose quotient is exact and has 15 digits or more: PHP writes the int whole, the draft a float with 14 digits (DEC-782) |
 

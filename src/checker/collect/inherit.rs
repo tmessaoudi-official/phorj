@@ -142,9 +142,13 @@ impl Checker {
                         }
                     }
                 }
-                // Feature A: a `use`d trait's constants flatten into the using class (own wins).
+                // Feature A: a `use`d trait's constants flatten into the using class (own wins),
+                // re-owned as its fields are.
                 for (k, v) in &tinfo.consts {
-                    child.consts.entry(k.clone()).or_insert_with(|| v.clone());
+                    child.consts.entry(k.clone()).or_insert_with(|| ConstEntry {
+                        owner: cls.clone(),
+                        ..v.clone()
+                    });
                 }
                 // M-RT S8 (T4): a `use`d trait's property hooks flatten into the using class so
                 // `c.hookName` resolves (the backends dispatch the synthetic `$get`/`$set` methods).

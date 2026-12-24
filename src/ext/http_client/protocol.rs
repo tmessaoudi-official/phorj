@@ -133,12 +133,15 @@ pub(crate) struct RawResponse {
     pub body: Vec<u8>,
 }
 
-/// Read one HTTP/1.1 response from `r` (headers, then a `Content-Length`, chunked, or
-/// read-to-close body). TimeoutError/size violations are clean errors.
-pub(crate) fn read_response(r: &mut impl Read) -> Result<RawResponse, String> {
-    let io = |e: std::io::Error| classify_io(&e);
-    // Read until the header terminator.
-    let mut buf: Vec<u8> = Vec::with_capacity(2048);
+/// A response's status and headers.
+type Head = (u16, Vec<(String, String)>);
+
+/// The most bytes the headers of one answer may take, those of its interim answers included.
+const MAX_HEADERS: usize = 1024 * 1024;
+
+/// Read one head from `r` into `buf`, which may hold the start of it, and take it out of `buf`: what
+/// is left there belongs to the body, or to the next head. `room` is what the headers may still take.
+fn read_head(r: &mut impl Read, buf: &mut Vec<u8>, room: &mut usize) -> Result<Head, String> {
     let mut chunk = [0u8; 4096];
     let mut seen = 0; // bytes already searched
     let head_end = loop {
@@ -146,12 +149,10 @@ pub(crate) fn read_response(r: &mut impl Read) -> Result<RawResponse, String> {
             break seen + i;
         }
         seen = buf.len().saturating_sub(3); // the terminator may be cut by the read
-        if buf.len() > 1024 * 1024 {
-            return Err(
-                "<<ProtocolError>>Core.HttpClientModule: response headers exceed 1 MB".into(),
-            );
+        if buf.len() > *room {
+            return Err(headers_err());
         }
-        let n = r.read(&mut chunk).map_err(io)?;
+        let n = r.read(&mut chunk).map_err(|e| classify_io(&e))?;
         if n == 0 {
             return Err(
                 "<<ConnectionFailedError>>Core.HttpClientModule: connection closed before headers completed"
@@ -160,6 +161,7 @@ pub(crate) fn read_response(r: &mut impl Read) -> Result<RawResponse, String> {
         }
         buf.extend_from_slice(&chunk[..n]);
     };
+    *room = room.checked_sub(head_end + 4).ok_or_else(headers_err)?;
     let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
     let mut lines = head.split("\r\n");
     let status_line = lines.next().unwrap_or_default();
@@ -176,7 +178,32 @@ pub(crate) fn read_response(r: &mut impl Read) -> Result<RawResponse, String> {
             headers.push((n.trim().to_ascii_lowercase(), v.trim().to_string()));
         }
     }
-    let mut body: Vec<u8> = buf[head_end + 4..].to_vec();
+    buf.drain(..head_end + 4);
+    Ok((status, headers))
+}
+
+/// Read the response to a `method` request from `r`: the interim answers (100, 103) are passed over,
+/// then come the headers and the body - by `Content-Length`, chunked, or up to the close. An answer to
+/// `HEAD`, a 101, a 204 and a 304 have no body, whatever their headers say (RFC 9112, 6.3).
+/// TimeoutError/size violations are clean errors.
+pub(crate) fn read_response(r: &mut impl Read, method: &str) -> Result<RawResponse, String> {
+    let io = |e: std::io::Error| classify_io(&e);
+    let mut chunk = [0u8; 4096];
+    let mut body: Vec<u8> = Vec::with_capacity(2048);
+    let mut room = MAX_HEADERS;
+    let (status, headers) = loop {
+        let head = read_head(r, &mut body, &mut room)?;
+        if !(100..200).contains(&head.0) || head.0 == 101 {
+            break head;
+        }
+    };
+    if method == "HEAD" || matches!(status, 101 | 204 | 304) {
+        return Ok(RawResponse {
+            status,
+            headers,
+            body: Vec::new(),
+        });
+    }
     let header = |name: &str| {
         headers
             .iter()
@@ -227,6 +254,10 @@ pub(crate) fn read_response(r: &mut impl Read) -> Result<RawResponse, String> {
         headers,
         body,
     })
+}
+
+fn headers_err() -> String {
+    "<<ProtocolError>>Core.HttpClientModule: response headers exceed 1 MB".into()
 }
 
 pub(super) fn size_err() -> String {

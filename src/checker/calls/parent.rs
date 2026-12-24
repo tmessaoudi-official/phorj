@@ -189,6 +189,7 @@ impl Checker {
         }
         self.enforce_bounds(&sig.type_param_bounds, &theta, span);
         self.record_order_call(&sig.type_param_bounds, &theta, span);
+        self.record_parent_call(&decl, &m, &theta, span);
         apply_subst(&sig.ret, &theta)
     }
 

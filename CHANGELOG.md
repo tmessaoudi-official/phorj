@@ -16,10 +16,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   PM-PROGRAM-LOOKUP closed.
 - `phg lift` on a directory reads only that directory. Files outside it, and entries that are not regular files, are
   reported, not read. Defect LIFT-PROJECT-READS-OUTSIDE-ROOT closed.
+- What nested `finally` blocks copy is bounded (`E-FINALLY-SIZE`), the tree-walker checks the stack it has left, and
+  `phg lift` refuses strings nested more than 8 deep in one another (DEC-891). Defects COMPILE-SIZE,
+  TREE-WALKER-STACK, LIFT-DRAFT-SIZE and OR-PATTERN-BOUND-UNIT closed.
 - What the alternatives of `a | b => body` copy is counted, and a
   file that copies too much is refused (`E-OR-PATTERN-SIZE`, DEC-886). Defect ORPATTERN-NESTED-EXPONENTIAL closed.
 - Nesting is bounded in both parsers, every verb runs on the large stack, and a `Content-Length` is never an allocation
-  size (DEC-886). What is left: TREE-WALKER-STACK and COMPILE-SIZE. Defects DEEP-INPUT-CRASHES,
+  size (DEC-886). Defects DEEP-INPUT-CRASHES,
   STACKDEPTH-deep-member-chain and LIFT-DEEP-CHAIN closed.
 - `HttpClient` refuses addresses of its own machine by default, on the first request and on every redirect;
   `.allowLoopback(true)` permits them (DEC-829). **Breaking.** Defect G4-15 closed.
@@ -242,6 +245,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — natives on every leg
 
+- `phg build --php` keeps what the checker proves about types, as `phg transpile` does: map keys, the order of decimals,
+  dumps. Defect SPLIT-BUILD-LOSES-TYPES closed.
+- `HttpClient` reads past an interim answer (100, 103) and waits for no body where there is none. Defect
+  HTTP-CLIENT-INTERIM-RESPONSE closed.
+- In the generated PHP: an empty program name throws a `ProcessError`, and a program is looked up on the `PATH` given to
+  the child; the result of a `void` function is the `empty` value where a type parameter keeps it; a class with several
+  parents may say a constant again; `parent.m()` that would list wrong map keys is refused. Defects
+  PROCESS-EMPTY-COMMAND-PHP, PROCESS-CHILD-PATH-PHP, EMPTY-THROUGH-TYPE-PARAMETER-PHP, CONST-MULTI-PARENT-PHP and
+  PARENT-CALL-KEYS-PHP closed.
+- A class reads the `private` and `protected` constants of its own trait. Defect TRAIT-CONST-VISIBILITY closed.
 - **`empty` is a value of its own in the generated PHP (DEC-801).** `is null`, a `null` arm, `??` and `!` no longer take it
   for `null` there, `(empty | string)?` is a type PHP accepts, and `Debug.dump` prints `empty` on every leg.
 - `String.levenshtein`, `similarText` and `similarTextPercent` count characters, not bytes (DEC-847). PHP's byte versions
