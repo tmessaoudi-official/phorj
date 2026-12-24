@@ -8,7 +8,7 @@
 #[path = "facts_exprs.rs"]
 mod exprs;
 
-use super::{leaf, type_name, Key};
+use super::{catch_names, leaf, type_name, Key};
 use crate::lift::ast as php;
 use std::collections::HashMap;
 
@@ -99,6 +99,12 @@ impl Facts {
 /// constructor cannot, and a magic method lifts to an attribute-marked member the lift leaves alone.
 pub(super) fn can_declare(name: &str) -> bool {
     name != "main" && !name.starts_with("__")
+}
+
+/// [`facts_of`] one file of a directory lift, whose exception classes are already known.
+pub(in crate::lift) fn project_facts_of(prog: &php::PhpProgram) -> Facts {
+    crate::lift::lifter::exceptions_cover::begin_file(prog);
+    facts_of(prog)
 }
 
 pub(in crate::lift) fn facts_of(prog: &php::PhpProgram) -> Facts {
@@ -247,16 +253,12 @@ impl<'a> Walk<'a> {
                 finally_block,
             } => {
                 // The try's catches cover its BODY only — not the catch bodies, not the finally.
-                self.catches.push(
-                    catches
-                        .iter()
-                        .flat_map(|c| c.types.iter().map(|t| type_name(t)))
-                        .collect(),
-                );
+                self.catches
+                    .push(catches.iter().flat_map(|c| catch_names(&c.types)).collect());
                 self.block(body);
                 self.catches.pop();
                 for c in catches {
-                    let types: Vec<String> = c.types.iter().map(|t| type_name(t)).collect();
+                    let types = catch_names(&c.types);
                     let bound = c.var.clone().map(|v| self.vars.push((v, types)));
                     self.block(&c.body);
                     if bound.is_some() {

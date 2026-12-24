@@ -23,6 +23,8 @@ mod tests_int_spelling;
 #[cfg(test)]
 mod tests_invisible;
 #[cfg(test)]
+mod tests_loops;
+#[cfg(test)]
 mod tests_optional_types;
 #[cfg(test)]
 mod tests_propagate_receiver;

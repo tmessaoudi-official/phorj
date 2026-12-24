@@ -154,7 +154,7 @@ fn task_result(ended: R<Value>) -> Result<Value, String> {
         Ok(v) => Ok(v),
         Err(Signal::Return(v)) => Ok(v),
         Err(Signal::Runtime(d)) => Err(d.message),
-        Err(Signal::Throw(v)) => Err(format!("uncaught exception `{}`", throw_what(&v))),
+        Err(Signal::Throw(v)) => Err(crate::value::faults::uncaught(&v)),
         Err(Signal::Break | Signal::Continue) => {
             Err("internal error: loop control escaped a task".to_string())
         }
@@ -212,7 +212,7 @@ pub fn run_cooperative_interp(
         if let Err(sig) = task.eval_static_inits(&prog0, &call_name) {
             let msg = match sig {
                 Signal::Runtime(d) => d.message,
-                Signal::Throw(v) => format!("uncaught exception `{}`", throw_what(&v)),
+                Signal::Throw(v) => crate::value::faults::uncaught(&v),
                 _ => "internal error: control escaped a static initializer".to_string(),
             };
             return (Err(msg), std::mem::take(&mut task.out));

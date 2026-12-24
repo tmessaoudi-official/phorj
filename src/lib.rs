@@ -32,6 +32,7 @@ pub mod ext;
 // `__phorj_fold_accents` helper so the two legs cannot drift.
 pub mod fold_accents;
 pub mod format;
+pub(crate) mod framing;
 pub mod green;
 pub mod inspect;
 pub mod interpreter;
@@ -45,6 +46,7 @@ pub mod loader;
 pub mod lsp;
 pub mod mem;
 pub mod native;
+pub(crate) mod nesting;
 pub mod parser;
 pub mod php_names;
 pub mod phstr;

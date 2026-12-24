@@ -149,9 +149,9 @@ impl Compiler<'_> {
             {
                 self.hooked_at_or_below(&cls, &m)
             }
-            // A trait (`this` in a trait body): any using class, or a subclass of one, may be the
-            // receiver. An enum or other non-class type has no hook to find.
-            Ok(CTy::Class(cls)) => self.classes.contains_key(&cls) && self.any_class_has(&m),
+            // A trait (`this` in a trait body) or an interface (`message` of an `Error`): any class
+            // may be the receiver. A backed enum's `value` is no field and has no hook.
+            Ok(CTy::Class(cls)) => self.enum_backing_cty(&cls).is_none() && self.any_class_has(&m),
             _ => self.any_class_has(&m),
         };
         if !hooked {

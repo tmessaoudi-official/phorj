@@ -216,8 +216,27 @@ had an `Error` marker interface and user-declared errors and nothing in between.
 
 The set is **flat**: none of the six extends another. PHP's `Throwable`/`Error`/`Exception` split was
 deliberately not mirrored — it would import a much-criticised hierarchy into a language that does not
-have one, and decide phorj's error model as a side effect of a lift feature. Flat also means `catch`
-needs no subclass matching: a clause catches exactly the type it names.
+have one, and decide phorj's error model as a side effect of a lift feature.
+
+**A `catch` takes what PHP's clause takes.** PHP catches by ancestry, so a clause that names a parent
+class lifts to the union of the types its subclasses lift onto, and the root of the tree to `Error`,
+which takes every error:
+
+| PHP clause | phorj clause |
+|---|---|
+| `catch (\Exception $e)`, `catch (\Throwable $e)` | `catch (Error e)` |
+| `catch (\RuntimeException $e)` | `catch (RuntimeError \| InvalidValueError \| MathError e)` |
+| `catch (\LogicException $e)` | `catch (LogicError \| InvalidValueError e)` |
+| `catch (\InvalidArgumentException $e)` | `catch (InvalidValueError e)` |
+
+A type is left out of a union when only an exception PHP would *not* catch there leads to it in this
+program. `$e->getMessage()` reads `e.message` on all of them: every error has a `message`.
+
+Two things cannot be said in phorj, and the draft opens with a `// CANNOT LIFT:` note for each: two
+clauses whose classes become one type (`catch (InvalidArgumentException)` next to
+`catch (OutOfRangeException)`: both are `InvalidValueError`, so the first takes both), and a clause for
+faults PHP raises by itself (`DivisionByZeroError`, `TypeError`, `Error`, `Throwable`): phorj stops the
+program there and runs no `catch`.
 
 Three names avoid a collision rather than reading oddly by choice. `ArithmeticError`, `TypeError` and
 `ValueError` are real PHP **builtin classes**, so `E-RESERVED-NAME` rejects them — transpiling
@@ -882,6 +901,31 @@ in the output, and the DEC-505 differential test pins it on all three legs.
 The sort copies its parameter into a local first. A phorj parameter is immutable, so
 `usort($words, …)` on the parameter itself lifts to a reassignment that `phg check` rejects
 (`E-ASSIGN-IMMUTABLE`). That is the same result any lifted `$param = …` gets.
+
+## Floats and bools as text — `scalar-text.php` / `scalar-text.phg`
+
+PHP writes a float with 14 significant digits (`echo 0.1 + 0.2` is `0.3`) and a bool as `1` or nothing. phorj
+writes the float in full (`0.30000000000000004`) and the bool as `true` or `false`. The lift writes PHP's text
+out wherever PHP converts:
+
+| PHP | lifted to |
+|---|---|
+| `echo $x`, `"$x"`, `'a' . $x`, `$s .= $x`, `(string) $x`, `sprintf('%s', $x)` with a float `$x` | `String.format("%.14G", [x])` in that place |
+| the same with a bool | `if (x) { "1" } else { "" }` |
+| `implode(',', $xs)` of floats or bools | `xs` mapped to that text first |
+| `echo true`, `'' . false`, `echo null` | `"1"`, nothing, nothing |
+
+The type is read from what the program declares (parameters, properties, returns, docblocks), its literals and its
+operators. Where nothing says it (an untyped parameter, a variable that holds a float here and a string there), the
+value stays as it is and the first line of the draft names it in a `// verify:` note.
+
+## Loop and `catch` variables — `loop-variables.php` / `loop-variables.phg`
+
+In PHP a `foreach` or `catch` variable is a local of the whole function: it may repeat a parameter, the body may assign
+it, and it keeps its last value after the loop. In phorj it is a new, read-only name inside its block. So a variable that
+only repeats a live name is renamed in its block (`$x` becomes `xItem`, a caught `$e` becomes `eCaught`), and one that is
+assigned in the block or read after it is stored on the block's first line: `foreach (xs as xItem) { x = xItem; … }`. A
+variable that is neither keeps its name, as in two loops in a row over `$x`.
 
 ## Real-code shapes in one file — `real-shapes.php` / `real-shapes.phg` (Lane R, 2026-09-05)
 

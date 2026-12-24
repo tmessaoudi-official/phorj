@@ -20,7 +20,7 @@ impl PParser {
             // parsed as an array literal (or as a call to `list`) by the time we get here.
             if let Some(binders) = destructure_binders(&lhs)? {
                 self.advance();
-                let value = self.parse_assign()?;
+                let value = self.nested("expression", Self::parse_assign)?;
                 return Ok(PhpExpr::Destructure {
                     binders,
                     value: Box::new(value),
@@ -30,7 +30,7 @@ impl PParser {
                 return Err(self.err("invalid assignment target"));
             }
             self.advance();
-            let value = self.parse_assign()?;
+            let value = self.nested("expression", Self::parse_assign)?;
             return Ok(PhpExpr::Assign {
                 target: Box::new(lhs),
                 value: Box::new(value),
@@ -41,7 +41,7 @@ impl PParser {
                 return Err(self.err("invalid assignment target"));
             }
             self.advance();
-            let value = self.parse_assign()?;
+            let value = self.nested("expression", Self::parse_assign)?;
             return Ok(PhpExpr::CompoundAssign {
                 target: Box::new(lhs),
                 op,
@@ -58,10 +58,10 @@ impl PParser {
             let then = if self.at(&PTok::Colon) {
                 None
             } else {
-                Some(Box::new(self.parse_assign()?))
+                Some(Box::new(self.nested("expression", Self::parse_assign)?))
             };
             self.expect(&PTok::Colon, "`:` in ternary")?;
-            let els = self.parse_assign()?;
+            let els = self.nested("expression", Self::parse_assign)?;
             return Ok(PhpExpr::Ternary {
                 cond: Box::new(cond),
                 then,
@@ -75,7 +75,7 @@ impl PParser {
     pub(super) fn parse_coalesce(&mut self) -> Result<PhpExpr, String> {
         let left = self.parse_binary(0)?;
         if self.eat(&PTok::Coalesce) {
-            let right = self.parse_coalesce()?;
+            let right = self.nested("expression", Self::parse_coalesce)?;
             return Ok(PhpExpr::Binary {
                 op: PhpBinOp::Coalesce,
                 left: Box::new(left),
@@ -87,6 +87,10 @@ impl PParser {
 
     /// Precedence-climbing over the left-associative binary operators (PHP-8 table — see [`infix_op`]).
     pub(super) fn parse_binary(&mut self, min_bp: u8) -> Result<PhpExpr, String> {
+        self.chain(|p| p.parse_binary_chain(min_bp))
+    }
+
+    fn parse_binary_chain(&mut self, min_bp: u8) -> Result<PhpExpr, String> {
         let mut left = self.parse_unary()?;
         while let Some((bp, op)) = infix_op(self.peek()) {
             if bp < min_bp {
@@ -94,6 +98,7 @@ impl PParser {
             }
             self.advance();
             let right = self.parse_binary(bp + 1)?;
+            self.link()?;
             left = PhpExpr::Binary {
                 op,
                 left: Box::new(left),
@@ -104,13 +109,7 @@ impl PParser {
     }
 
     pub(super) fn parse_unary(&mut self) -> Result<PhpExpr, String> {
-        self.depth += 1;
-        if self.depth > MAX_NEST_DEPTH {
-            return Err(self.err("expression nests too deeply"));
-        }
-        let e = self.parse_unary_inner()?;
-        self.depth -= 1;
-        Ok(e)
+        self.nested("expression", Self::parse_unary_inner)
     }
 
     pub(super) fn parse_unary_inner(&mut self) -> Result<PhpExpr, String> {
@@ -150,8 +149,15 @@ impl PParser {
     }
 
     pub(super) fn parse_postfix(&mut self) -> Result<PhpExpr, String> {
+        self.chain(Self::parse_postfix_chain)
+    }
+
+    fn parse_postfix_chain(&mut self) -> Result<PhpExpr, String> {
         let mut e = self.parse_primary()?;
         loop {
+            // Every step below wraps `e`, the one that ends the loop excepted; one level too many is
+            // counted there, which only makes the bound stricter by one.
+            self.link()?;
             if self.at(&PTok::LParen) {
                 // Row 4f: `name(...)` is a first-class callable of a named function. Any other
                 // callee reaches `parse_arg`, which refuses it by name.

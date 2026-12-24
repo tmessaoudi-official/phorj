@@ -34,8 +34,8 @@ reviewers on a frozen commit; fixes; push; CI read to the end.
 <!-- progress-block v1 -->
 | # | Step | Size | State | Evidence | Files |
 |---|------|------|-------|----------|-------|
-| 1 | Batch: paths and own names | L | doing | - | - |
-| 2 | Batch: importer and limits | L | todo | - | - |
+| 1 | Batch: paths and own names | L | done | 7a2b650e `fix: every file verb gives one answer on every leg, and a self-copy keeps its file` | src/native/fs_bodies.rs src/transpile/fs_php.rs |
+| 2 | Batch: importer and limits | L | doing | - | - |
 | 3 | Batch: speed | L | todo | - | - |
 | 4 | Triage of the queue and of KNOWN_ISSUES | M | todo | - | - |
 | 5 | Groups of about ten rows until only the three end states are left | L | todo | - | - |

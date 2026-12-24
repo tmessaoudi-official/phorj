@@ -6,8 +6,8 @@
 //!
 //! Single-threaded by construction: the adapter owns the streams (shared via `Rc<RefCell<…>>` between
 //! the request loop and the pause frontend) and runs the interpreter inline, so no value crosses a
-//! thread boundary (the `Rc`-heap `Value` isn't `Send`). Deep recursion in a *debugged* program runs
-//! on the default stack rather than the 256 MB worker — acceptable for interactive debugging.
+//! thread boundary (the `Rc`-heap `Value` isn't `Send`). `phg` runs every command on its 256 MB stack
+//! (`cli::with_deep_stack`), so a deep recursion in a *debugged* program ends as it does under `run`.
 //!
 //! **Scope (v1):** `initialize`, `launch`, `setBreakpoints`, `configurationDone`, `threads`,
 //! `stackTrace`, `scopes`, `variables`, `continue`, `next`, `stepIn`, `stepOut`, `disconnect`; emits
@@ -74,26 +74,16 @@ impl<W: Write> Writer<W> {
     }
 }
 
-/// Read one `Content-Length`-framed message body, or `None` at EOF (mirrors the LSP transport).
+/// The next request's body, or `None` when there is none to serve: the input ended, or a message
+/// cannot be read — said on stderr, because the protocol's stdout has no request to answer.
 fn read_message(reader: &mut impl BufRead) -> Option<String> {
-    let mut content_length: Option<usize> = None;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            return None; // EOF
-        }
-        let trimmed = line.trim_end();
-        if trimmed.is_empty() {
-            break; // end of headers
-        }
-        if let Some(v) = trimmed.strip_prefix("Content-Length:") {
-            content_length = v.trim().parse().ok();
+    match crate::framing::read_message(reader) {
+        Ok(message) => message,
+        Err(e) => {
+            eprintln!("debug adapter: {e}");
+            None
         }
     }
-    let len = content_length?;
-    let mut buf = vec![0u8; len];
-    std::io::Read::read_exact(reader, &mut buf).ok()?;
-    Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
 /// The pause frontend: on each interpreter pause it emits a `stopped` event, then services inspection

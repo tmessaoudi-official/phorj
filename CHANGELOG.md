@@ -14,6 +14,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   FS-PATH-PHP-LEG closed.
 - `phg add` and `phg install` never run a `git` found inside a fetched package through a relative `PATH` entry. Defect
   PM-PROGRAM-LOOKUP closed.
+- `phg lift` on a directory reads only that directory. Files outside it, and entries that are not regular files, are
+  reported, not read. Defect LIFT-PROJECT-READS-OUTSIDE-ROOT closed.
+- Nested or-patterns can no longer make the compiler hang: what the alternatives of `a | b => body` copy is counted, and a
+  file that copies too much is refused (`E-OR-PATTERN-SIZE`, DEC-886). Defect ORPATTERN-NESTED-EXPONENTIAL closed.
+- Deep input is refused, never a crash (`check`, `run`, `format`, `lift`, `lsp`, `debug --dap`): nesting is bounded in both
+  parsers and a `Content-Length` is never an allocation size (DEC-886). Defects DEEP-INPUT-CRASHES,
+  STACKDEPTH-deep-member-chain and LIFT-DEEP-CHAIN closed.
 - `HttpClient` refuses addresses of its own machine by default, on the first request and on every redirect;
   `.allowLoopback(true)` permits them (DEC-829). **Breaking.** Defect G4-15 closed.
 - `HttpClient` refuses a header that contradicts the message it sends (`Transfer-Encoding`, a wrong `Content-Length`, a
@@ -75,6 +82,21 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A source file with a raw Unicode direction control is refused (`E-DIRECTION-CONTROL`, comments included): the text on
   the screen could differ from the program that runs (CVE-2021-42574). Any other invisible character is a warning
   (`W-INVISIBLE-CHARACTER`). The escape `\u{…}` stays legal. Defect RAW-INVISIBLE-IN-SOURCE-UNDIAGNOSED closed.
+
+### Changed — errors and the lifter
+
+- **Every error has a message (DEC-828). Breaking.** A class that implements `Error` needs a public `string message`
+  (`E-ERROR-MESSAGE`), `e.message` works on any `Error`, and an uncaught error prints it.
+- `phg lift` turns `catch (\Exception $e)` into `catch (Error e)` and a parent class into the union it covers, and says
+  CANNOT LIFT where the two languages would pick another clause.
+- A lifted program writes floats and bools as PHP does (DEC-782): 14 significant digits, and `1` or nothing. A
+  `// verify:` note names the values whose type the source does not show.
+- A PHP `foreach` or `catch` variable that repeats a parameter, is assigned in its block or is read after it gets a binder
+  of its own; the draft failed with `E-SHADOW-LOCAL`.
+- `phg lift` maps `strspn` only for an ASCII set written as a literal: for any other PHP counts bytes, Phorj characters.
+- `for` takes any element type: `for ((int) => int f in fs)` and `for ((string, int) p in pairs)` parse.
+- `phg format` no longer drops the value of a map loop inside a lambda.
+- `phg add` and `phg remove` keep every key of `phorj.json` (DEC-845), and never write over a manifest they cannot read.
 
 ### Added — JSON to a class, child processes, file modes, a start function
 

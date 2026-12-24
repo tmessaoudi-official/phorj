@@ -295,6 +295,8 @@ pub(super) fn compile_program_with(
         });
         class_field_ctys.insert(c.name.clone(), tags);
     }
+    // `e.message` on a value known only as an `Error` reads by name, also where no class is one.
+    intern("message", &mut names);
     for name in interface_methods {
         intern(name, &mut names);
     }

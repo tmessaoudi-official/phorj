@@ -55,6 +55,8 @@ mod lifter_tests_arity;
 #[cfg(test)]
 mod lifter_tests_attrs;
 #[cfg(test)]
+mod lifter_tests_binders;
+#[cfg(test)]
 mod lifter_tests_callable;
 #[cfg(test)]
 mod lifter_tests_closures;

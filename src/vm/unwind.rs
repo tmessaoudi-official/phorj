@@ -23,15 +23,6 @@ pub(super) struct PendingFault {
     frames: Vec<crate::diagnostic::Frame>,
 }
 
-/// Display name of a thrown value for an uncaught-exception message — its class for an instance,
-/// else its type name (M-faults 2b; mirrors the interpreter's `throw_what` for trace parity).
-fn throw_display(v: &Value) -> String {
-    match v {
-        Value::Instance(inst) => inst.class.to_string(),
-        other => other.type_name().to_string(),
-    }
-}
-
 impl Vm<'_> {
     /// Unwind the error `msg` to the topmost handler owned by the current run loop (one whose
     /// `frame_depth` is above `floor`: `0` for the main loop, `target_depth` for a re-entrant
@@ -107,11 +98,10 @@ impl Vm<'_> {
     /// gives its own message back, anything else is `msg` itself.
     pub(super) fn fault_body(&mut self, msg: String) -> String {
         if msg == THROW_SENTINEL {
-            let what = self
-                .pending_throw
-                .take()
-                .map_or_else(|| "?".to_string(), |v| throw_display(&v));
-            return format!("uncaught exception `{what}`");
+            return self.pending_throw.take().map_or_else(
+                || "uncaught exception".into(),
+                |v| crate::value::faults::uncaught(&v),
+            );
         }
         match self.pending_fault.take() {
             Some(f) if msg == FAULT_SENTINEL => f.msg,

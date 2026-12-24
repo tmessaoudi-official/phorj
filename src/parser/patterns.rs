@@ -5,6 +5,10 @@ use super::*;
 impl Parser {
     /// Parse a single pattern (used in `match` arms).
     pub fn parse_pattern(&mut self) -> Result<Pattern, Diagnostic> {
+        self.nested("pattern", Self::parse_pattern_inner)
+    }
+
+    fn parse_pattern_inner(&mut self) -> Result<Pattern, Diagnostic> {
         let sp = self.peek_span();
         match self.peek().clone() {
             TokenKind::Int(n) => {

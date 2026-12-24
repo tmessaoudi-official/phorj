@@ -13,7 +13,7 @@
 //! correctly. A single [`visit_exception_sites`] makes that class of mistake unrepresentable: a new
 //! statement form is handled once, for every question at once.
 
-use super::exceptions_exprs::visit_expr;
+use super::exceptions_exprs::{visit_expr, visit_thrown};
 use std::collections::BTreeSet;
 
 thread_local! {
@@ -41,6 +41,17 @@ pub(in crate::lift) fn class_names_of(prog: &php::PhpProgram) -> BTreeSet<String
 }
 use super::mappings::strip_root_ns;
 use crate::lift::ast as php;
+
+/// How a program names an exception class.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Site {
+    /// `new X(…)`
+    Made,
+    /// `class Y extends X`
+    Base,
+    /// `catch (X $e)`
+    Caught,
+}
 
 /// The phorj type name for a PHP exception class: the DEC-421 mapping when one exists, else the
 /// class's own name with PHP's root marker stripped (`\RuntimeException` and `RuntimeException`
@@ -83,7 +94,7 @@ pub(in crate::lift) fn mapped_error_types(prog: &php::PhpProgram) -> Vec<String>
 /// Run `pick` over every exception class name in `prog`, keeping the `Some` answers sorted + deduped.
 fn collect(prog: &php::PhpProgram, pick: impl Fn(&str) -> Option<String>) -> Vec<String> {
     let mut out: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    visit_exception_sites(prog, &mut |class| {
+    visit_exception_sites(prog, &mut |class, _| {
         if let Some(v) = pick(class) {
             out.insert(v);
         }
@@ -97,7 +108,7 @@ fn collect(prog: &php::PhpProgram, pick: impl Fn(&str) -> Option<String>) -> Vec
 /// Both positions matter and for the same reason: whichever one the draft prints has to resolve. A
 /// program that only THROWS a builtin would otherwise emit the mapped name with nothing importing it
 /// (`E-INJECTED-TYPE-BARE`), which is how the throw arm came to be added at all.
-fn visit_exception_sites(prog: &php::PhpProgram, f: &mut impl FnMut(&str)) {
+pub(super) fn visit_exception_sites(prog: &php::PhpProgram, f: &mut impl FnMut(&str, Site)) {
     for it in &prog.items {
         match it {
             php::PhpItem::Function(fun) => visit_body(&fun.body, f),
@@ -108,7 +119,7 @@ fn visit_exception_sites(prog: &php::PhpProgram, f: &mut impl FnMut(&str)) {
                 if let Some(base) = c.extends.as_deref().filter(|b| {
                     crate::native::error_prelude::phorj_error_for_php_exception(b).is_some()
                 }) {
-                    f(base);
+                    f(base, Site::Base);
                 }
                 for m in &c.members {
                     // An ABSTRACT/interface method has no body — nothing to scan, not an error.
@@ -139,7 +150,7 @@ fn visit_exception_sites(prog: &php::PhpProgram, f: &mut impl FnMut(&str)) {
 /// Recurse through every nested body — an unmapped catch inside a loop inside an `if` is exactly the
 /// one a shallow scan would miss. Exhaustive over `PhpStmt` (Invariant 3): a new statement form that
 /// can hold a body extends this arm list in the same change, never a `_`.
-pub(super) fn visit_body(body: &[php::PhpStmt], f: &mut impl FnMut(&str)) {
+pub(super) fn visit_body(body: &[php::PhpStmt], f: &mut impl FnMut(&str, Site)) {
     for s in body {
         match s {
             php::PhpStmt::Try {
@@ -150,7 +161,7 @@ pub(super) fn visit_body(body: &[php::PhpStmt], f: &mut impl FnMut(&str)) {
                 visit_body(body, f);
                 for c in catches {
                     for t in &c.types {
-                        f(t);
+                        f(t, Site::Caught);
                     }
                     visit_body(&c.body, f);
                 }
@@ -176,12 +187,7 @@ pub(super) fn visit_body(body: &[php::PhpStmt], f: &mut impl FnMut(&str)) {
             }
             // `throw new X(…)` names a type the draft will print. A rethrow (`throw $e`) names none —
             // its type comes from the enclosing catch, which this walk has already seen.
-            php::PhpStmt::Throw(e) => {
-                if let php::PhpExpr::New { class, .. } = e {
-                    f(class);
-                }
-                visit_expr(e, f);
-            }
+            php::PhpStmt::Throw(e) => visit_thrown(e, f),
             // Every expression a statement holds is walked too: a PHP 8 throw-EXPRESSION (DEC-532)
             // names its class inside one (`return $v ?? throw new \RuntimeException(…)`).
             php::PhpStmt::While { cond, body } => {
@@ -222,7 +228,7 @@ pub(super) fn visit_body(body: &[php::PhpStmt], f: &mut impl FnMut(&str)) {
 
 #[cfg(test)]
 #[path = "exceptions_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 #[path = "exceptions_extends_tests.rs"]

@@ -115,7 +115,7 @@ fn an_exit_in_a_try_body_skips_its_finally() {
 fn an_exit_in_a_catch_and_deep_in_a_call_skips_every_pending_finally() {
     every_leg(
         "nested",
-        "class OopsError implements Error {}\nfunction leave(): void {\n    try { Runtime.exit(5); } finally { Output.printLine(\"inner\"); }\n}\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n    try {\n        try {\n            throw new OopsError();\n        } catch (OopsError e) {\n            Output.printLine(\"caught\");\n            leave();\n        } finally {\n            Output.printLine(\"middle\");\n        }\n    } finally {\n        Output.printLine(\"outer\");\n    }\n}\n",
+        "class OopsError implements Error { public string message = \"\"; }\nfunction leave(): void {\n    try { Runtime.exit(5); } finally { Output.printLine(\"inner\"); }\n}\n#[Entry(kind: EntryKind.Cli)] function main(): void {\n    try {\n        try {\n            throw new OopsError();\n        } catch (OopsError e) {\n            Output.printLine(\"caught\");\n            leave();\n        } finally {\n            Output.printLine(\"middle\");\n        }\n    } finally {\n        Output.printLine(\"outer\");\n    }\n}\n",
         "caught\n",
         5,
     );
@@ -174,7 +174,7 @@ fn the_tree_walker_still_runs_finally_on_a_fault() {
 #[test]
 fn an_uncaught_throw_keeps_its_line_after_a_finally() {
     let src = format!(
-        "{HEAD}class XError implements Error {{}}\n#[Entry(kind: EntryKind.Cli)] function main(): void throws XError {{\n    try {{\n        throw new XError();\n    }} finally {{\n        Output.printLine(\"f1\");\n        Output.printLine(\"f2\");\n    }}\n}}\n"
+        "{HEAD}class XError implements Error {{ public string message = \"\"; }}\n#[Entry(kind: EntryKind.Cli)] function main(): void throws XError {{\n    try {{\n        throw new XError();\n    }} finally {{\n        Output.printLine(\"f1\");\n        Output.printLine(\"f2\");\n    }}\n}}\n"
     );
     let failure = phorj::cli::cmd_treewalk_exit(&src).expect_err("uncaught");
     assert_eq!(failure.stdout, "f1\nf2\n");

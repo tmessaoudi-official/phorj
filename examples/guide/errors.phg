@@ -110,4 +110,10 @@ function main(): void {
     } catch (TooLargeError e) {
         Output.printLine("caller caught: {e.message}");
     }
+    // Every error has a `string message`, so a clause that takes them all can print it.
+    try {
+        Output.printLine("validate(300) = {validate(300)}");
+    } catch (Error e) {
+        Output.printLine("any error: {e.message}");
+    }
 }

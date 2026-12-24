@@ -59,6 +59,10 @@ impl Parser {
 
     /// Parse a primary, then apply any chain of postfix operators.
     pub(in crate::parser) fn parse_postfix(&mut self) -> Result<Expr, Diagnostic> {
+        self.chain(Self::parse_postfix_chain)
+    }
+
+    fn parse_postfix_chain(&mut self) -> Result<Expr, Diagnostic> {
         // Feature C: `new <Name>(<args>)` — the mandatory construction keyword. Parse exactly the
         // construction call (a primary callee + its argument list) and wrap it in `Expr::New`; the
         // postfix loop below then applies any `.`/`[]`/`!`/`?`/`with` to the constructed value (so
@@ -115,6 +119,7 @@ impl Parser {
                     let name = self.expect_ident(
                         "a variant name after `.`/`::` in a qualified constructor (`new Enum.Variant(…)`)",
                     )?;
+                    self.link()?;
                     callee = Expr::Member {
                         object: Box::new(callee),
                         name,
@@ -187,6 +192,7 @@ impl Parser {
                         e = self.parse_inject_turbofish(true, sp)?;
                         continue;
                     }
+                    self.link()?;
                     e = Expr::Member {
                         object: Box::new(e),
                         name,
@@ -199,6 +205,7 @@ impl Parser {
                     self.advance();
                     let args = self.parse_arg_list()?;
                     self.expect(&TokenKind::RParen, "')' to close arguments")?;
+                    self.link()?;
                     e = Expr::Call {
                         callee: Box::new(e),
                         args,
@@ -213,6 +220,7 @@ impl Parser {
                     self.advance();
                     let index = self.parse_expr()?;
                     self.expect(&TokenKind::RBracket, "']' to close index")?;
+                    self.link()?;
                     e = Expr::Index {
                         object: Box::new(e),
                         index: Box::new(index),
@@ -224,6 +232,7 @@ impl Parser {
                 // `!=` lexes as a single `NotEq`, so there is no ambiguity.
                 TokenKind::Bang => {
                     self.advance();
+                    self.link()?;
                     e = Expr::Force {
                         inner: Box::new(e),
                         span: sp,
@@ -233,6 +242,7 @@ impl Parser {
                 // into `QuestionQuestion`/`QuestionDot`, so a lone `Question` here is unambiguous.
                 TokenKind::Question => {
                     self.advance();
+                    self.link()?;
                     e = Expr::Propagate {
                         inner: Box::new(e),
                         span: sp,
@@ -254,6 +264,7 @@ impl Parser {
                         }
                     }
                     self.expect(&TokenKind::RBrace, "'}' to close `with { … }`")?;
+                    self.link()?;
                     e = Expr::CloneWith {
                         object: Box::new(e),
                         fields,

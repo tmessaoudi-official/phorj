@@ -126,3 +126,20 @@ fn a_callback_less_filter_and_a_pairs_strtr_are_refused_by_name() {
         "{e}"
     );
 }
+
+/// PHP counts bytes, phorj characters: the same number only for an ASCII set the source spells out.
+#[test]
+fn strspn_lifts_only_for_a_set_written_in_ascii() {
+    let out = lifted(r#"<?php function f(string $s): int { return strspn($s, "0-9"); }"#);
+    assert!(out.contains(r#"s.countLeadingIn("0-9")"#), "{out}");
+    for call in [
+        "strspn($s, \"é\")",
+        "strspn($s, $set)",
+        "strspn($s, \"a\", 1)",
+    ] {
+        let e = refused(&format!(
+            "<?php function f(string $s, string $set): int {{ return {call}; }}"
+        ));
+        assert!(e.contains("`strspn` counts bytes"), "{call}: {e}");
+    }
+}

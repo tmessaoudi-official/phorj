@@ -762,3 +762,134 @@ fn a_mapped_error_reaching_a_file_only_by_propagation_is_imported() {
     phorj::cli::check_and_expand(&unit.program, &unit.diag_src)
         .expect("the lifted project type-checks");
 }
+
+/// A tree beside the project holding one PHP class, and the project's own `src/In.php`.
+fn project_with_a_neighbour(label: &str) -> Tmp {
+    let t = Tmp::new(label);
+    t.write("app/src/In.php", "<?php\nclass In {}\n");
+    t.write("beside/Out.php", "<?php\nclass OutMarker {}\n");
+    t
+}
+
+/// Lift `<t>/app`; the drafts it wrote (all text, concatenated) and its LIFT-REPORT.md.
+fn lift_app(t: &Tmp) -> (String, String) {
+    let out = t.path("out");
+    lift_directory(&t.path("app"), &out, VendorMode::Report).expect("lifts");
+    let mut drafts = String::new();
+    let mut dirs = vec![out.join("src")];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d).expect("read_dir") {
+            let p = e.expect("entry").path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else {
+                drafts.push_str(&read(&p));
+            }
+        }
+    }
+    (drafts, read(&out.join("LIFT-REPORT.md")))
+}
+
+/// Every key of `composer.json` that holds a path, relative with `..` and absolute.
+#[test]
+fn a_composer_path_that_leads_out_of_the_project_is_reported_not_read() {
+    for (key, absolute) in [
+        ("psr-4", false),
+        ("psr-4", true),
+        ("classmap", false),
+        ("classmap", true),
+        ("files", true),
+        ("bin", false),
+    ] {
+        let t = project_with_a_neighbour("outside");
+        let target = if absolute {
+            t.path("beside")
+        } else {
+            PathBuf::from("../beside")
+        };
+        let target = if matches!(key, "files" | "bin") {
+            target.join("Out.php")
+        } else {
+            target
+        };
+        let target = target.to_string_lossy().replace('\\', "/");
+        let json = match key {
+            "psr-4" => format!(r#"{{"autoload":{{"psr-4":{{"A\\":"src/","B\\":"{target}"}}}}}}"#),
+            "bin" => format!(r#"{{"autoload":{{"classmap":["src"]}},"bin":["{target}"]}}"#),
+            _ => format!(r#"{{"autoload":{{"psr-4":{{"A\\":"src/"}},"{key}":["{target}"]}}}}"#),
+        };
+        t.write("app/composer.json", &json);
+        let (drafts, report) = lift_app(&t);
+        assert!(drafts.contains("class In"), "{key}: {drafts}");
+        assert!(!drafts.contains("OutMarker"), "{key}: read it: {drafts}");
+        assert!(report.contains("**1 of 2**"), "{key}: {report}");
+        assert!(
+            report.contains("leads outside the project directory"),
+            "{key}: {report}"
+        );
+    }
+}
+
+/// A path with `..` that stays inside is an ordinary path, and names one directory once.
+#[test]
+fn a_composer_path_that_comes_back_into_the_project_is_lifted_once() {
+    let t = project_with_a_neighbour("back_inside");
+    t.write(
+        "app/composer.json",
+        r#"{"autoload":{"psr-4":{"A\\":"src/"},"classmap":["../app/src","lib/../src/In.php"]}}"#,
+    );
+    t.write("app/lib/Lib.php", "<?php\nclass Lib {}\n");
+    let (drafts, report) = lift_app(&t);
+    assert_eq!(drafts.matches("class In").count(), 1, "{drafts}");
+    assert!(report.contains("**2 of 2**"), "{report}");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_link_that_leads_out_of_the_project_is_reported_not_read() {
+    use std::os::unix::fs::symlink;
+    let t = project_with_a_neighbour("outside_link");
+    symlink(t.path("beside/Out.php"), t.path("app/src/Linked.php")).expect("symlink");
+    symlink(t.path("beside/Out.php"), t.path("app/tool")).expect("symlink");
+    symlink("In.php", t.path("app/src/Same.php")).expect("symlink");
+    // composer's own files are held to the same rule: this one would name every file of the neighbour.
+    t.write(
+        "beside/installed.json",
+        r#"[{"name":"leak/ed","autoload":{"psr-4":{"X\\":"s"}}}]"#,
+    );
+    std::fs::create_dir_all(t.path("app/vendor/composer")).expect("mkdir");
+    symlink(
+        t.path("beside/installed.json"),
+        t.path("app/vendor/composer/installed.json"),
+    )
+    .expect("symlink");
+    t.write("app/src/Uses.php", "<?php\nuse X\\Y;\nclass Uses {}\n");
+    let (drafts, report) = lift_app(&t);
+    assert!(drafts.contains("class In"), "{drafts}");
+    assert!(!drafts.contains("OutMarker"), "read it: {drafts}");
+    assert!(report.contains("`src/Linked.php`"), "{report}");
+    assert!(report.contains("`tool`"), "{report}");
+    assert!(!report.contains("`src/Same.php`"), "{report}");
+    let vendor = read(&t.path("out/VENDOR-REPORT.md"));
+    assert!(
+        vendor.contains("X\\Y") && !vendor.contains("leak/ed"),
+        "{vendor}"
+    );
+}
+
+/// Opening a pipe blocks until somebody writes to it: only regular files are opened.
+#[test]
+#[cfg(unix)]
+fn a_pipe_in_the_tree_does_not_stop_the_lift() {
+    let t = project_with_a_neighbour("pipe");
+    std::fs::create_dir_all(t.path("app/vendor/composer")).expect("mkdir");
+    let made = std::process::Command::new("mkfifo")
+        .arg(t.path("app/src/pipe"))
+        .arg(t.path("app/src/Pipe.php"))
+        .arg(t.path("app/vendor/composer/installed.json"))
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success());
+    let (drafts, _) = lift_app(&t);
+    assert!(drafts.contains("class In"), "{drafts}");
+}

@@ -5,6 +5,8 @@ import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 import Core.Output;
 import Core.ErrorModule;
+import Core.ErrorModule.InvalidValueError;
+import Core.ErrorModule.MathError;
 import Core.ErrorModule.RuntimeError;
 import Core.String;
 
@@ -35,7 +37,7 @@ class Report {
     public open function safe(string s): string {
         try {
             return this.line(s);
-        } catch (RuntimeError e) {
+        } catch (RuntimeError | InvalidValueError | MathError e) {
             return "skipped";
         }
     }

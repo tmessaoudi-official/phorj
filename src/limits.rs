@@ -23,24 +23,34 @@ pub const MAX_CALL_DEPTH: usize = 4096;
 /// Cap on expression-nesting depth in the recursive-descent parser. Past it, the parser returns a
 /// clean `Diagnostic` instead of overflowing the native stack (SIGABRT) — measured: nested parens
 /// abort the parser around ~1750 levels on the default 12.2 MB stack. The parser runs on the
-/// *main* thread (unlike the interpreter's 256 MB worker), so this limit is its own, far below
-/// that ceiling; real source never nests beyond a few dozen. Every nesting vector (parens, unary
-/// chains, index/list/arg re-entry) routes through `parse_unary` exactly once per level, so a
-/// single counter there bounds all of them.
+/// caller's thread (a 2 MB test thread, wasm), so this limit is its own, far below that ceiling; real
+/// source never nests beyond a few dozen. Expressions, statements, types and patterns share the one
+/// counter (`crate::nesting`), so mixing them cannot nest deeper than one of them alone.
 pub const MAX_NEST_DEPTH: usize = 512;
 
-/// Cap on expression-tree depth walked by the checker's `check_expr`. [`MAX_NEST_DEPTH`] bounds
+/// Cap on expression-tree depth, enforced by the parser (`crate::nesting`, so that `phg format` and
+/// `phg lift` are bounded too) and again by the checker's `check_expr`. [`MAX_NEST_DEPTH`] bounds
 /// *nesting* (parens, unary chains), but a long left-associative chain like `1+1+…` is built
 /// *iteratively* and so escapes that limit — yet still produces a deeply left-leaning AST that
-/// every recursive walker (checker, interpreter, compiler) descends. The checker is the gate both
-/// backends share, so bounding depth here faults such input cleanly (identically on interp/VM)
-/// instead of letting a downstream walker overflow its stack. Measured: a chain overflows the
+/// every recursive walker (checker, interpreter, compiler, printer, `Drop`) descends. Bounding it
+/// faults such input cleanly (identically on interp/VM) instead of letting a walker overflow its
+/// stack. Measured: a chain overflows the
 /// 256 MB pipeline thread around ~50–100k terms, so this sits well below with margin.
 pub const MAX_EXPR_DEPTH: usize = 10_000;
 
 /// Cap on the parts of one checked type. A type can double at each line of a program, so without a cap
 /// a few dozen lines take all memory; written types have a few dozen parts.
 pub const MAX_TYPE_PARTS: usize = 1_000;
+
+/// Cap on the `else if` links above any one point of a program. A chain is written flat but stored
+/// nested (each `else if` is the sole statement of the `else` before it), so every walker recurses once
+/// per link. Measured 2026-12-22: a chain of 9,000 overflowed the parser on the main thread's 8 MB.
+pub const MAX_ELSE_IF_CHAIN: usize = 2_000;
+
+/// Cap on the tokens the parser may copy while it expands or-patterns (`1 | 2 => body` becomes one arm
+/// per alternative, each with its own copy of the body). The copies of nested matches multiply, so
+/// without a cap a short file grows a tree that exhausts memory. Real programs copy a few thousand.
+pub const MAX_OR_PATTERN_COPIES: usize = 250_000;
 
 /// Nesting limit of `Json.parse`, matching PHP's `json_decode` default `$depth = 512`. PHP counts the
 /// innermost value's level too, so at most `MAX_JSON_DEPTH - 1` = 511 nested arrays/objects decode and
@@ -75,6 +85,8 @@ mod tests {
         assert_eq!(MAX_CALL_DEPTH, 4096);
         assert_eq!(MAX_NEST_DEPTH, 512);
         assert_eq!(MAX_EXPR_DEPTH, 10_000);
+        assert_eq!(MAX_ELSE_IF_CHAIN, 2_000);
+        assert_eq!(MAX_OR_PATTERN_COPIES, 250_000);
         assert_eq!(MAX_JSON_DEPTH, 512);
         assert_eq!(MAX_TYPE_PARTS, 1_000);
         assert_eq!(INT_BITS, 64);

@@ -19,7 +19,13 @@ fn usage_exit() -> ! {
     exit(2)
 }
 
+/// Everything runs on the 256 MB stack the depth limits are sized for (`src/limits.rs`): loading,
+/// formatting, lifting, the language server and the debugger recurse along a program just as `run` does.
 fn main() {
+    cli::with_deep_stack(dispatch);
+}
+
+fn dispatch() {
     // Self-executing artifact: if this binary carries an embedded program, run or serve it (as its
     // container says, DEC-653) before any CLI parsing. No payload -> fall through to the dispatcher.
     if let Some(embedded) = phorj::bundle::embedded_program() {

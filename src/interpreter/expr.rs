@@ -30,7 +30,7 @@ impl<'c> Interp<'c> {
                         coop.results.insert(id, result);
                     }
                     Err(Signal::Throw(v)) => {
-                        let report = format!("uncaught exception `{}`", super::throw_what(&v));
+                        let report = crate::value::faults::uncaught(&v);
                         coop.threw(id, v, report);
                     }
                     Err(other) => return Err(other),

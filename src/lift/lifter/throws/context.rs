@@ -2,7 +2,7 @@
 //! declaration gets its `throws` and a call that must propagate is spelled `call?`. Scoped by guards
 //! ([`Scope`]) that restore on drop, so an early `?` return in the lifter cannot leak a context.
 
-use super::{covered, facts, facts_of, leaf, type_name, Analysis, Catches, Facts, Key};
+use super::{catch_names, covered, facts, facts_of, leaf, Analysis, Catches, Facts, Key};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -102,7 +102,7 @@ pub(in crate::lift) fn enter_decl(name: Option<&str>) -> Scope {
 
 /// Lifting a `try` body: its catch types cover the calls inside it.
 pub(in crate::lift) fn enter_try(types: &[String]) -> Scope {
-    scope(|c| c.catches.push(types.iter().map(|t| type_name(t)).collect()))
+    scope(|c| c.catches.push(catch_names(types)))
 }
 
 /// Lifting a `catch` body that binds `var` (row 4j3).
@@ -138,7 +138,12 @@ pub(in crate::lift) fn clause() -> Vec<crate::ast::Type> {
         let (Some(a), Some(k)) = (&c.analysis, &c.decl) else {
             return Vec::new();
         };
-        let names: Vec<String> = a.throws.get(k).into_iter().flatten().cloned().collect();
+        let mut names: Vec<String> = a.throws.get(k).into_iter().flatten().cloned().collect();
+        // A caught `Error` thrown on: the one name says all the others, and the checker refuses it.
+        if names.iter().any(|n| n == "Error") {
+            names = vec!["Error".to_string()];
+            crate::lift::lifter::exceptions_cover::note_rethrown(&k.name());
+        }
         c.named.extend(names.iter().cloned());
         names
             .into_iter()
@@ -149,6 +154,11 @@ pub(in crate::lift) fn clause() -> Vec<crate::ast::Type> {
             })
             .collect()
     })
+}
+
+/// Types a `catch` clause of the draft names: each needs its import, as a `throws` type does.
+pub(in crate::lift) fn note_types(names: &[String]) {
+    CTX.with(|c| c.borrow_mut().named.extend(names.iter().cloned()));
 }
 
 /// Whether the call `e` throws something no enclosing catch covers, inside a declaration that can
@@ -244,9 +254,7 @@ pub(in crate::lift) fn named_error_types() -> Vec<String> {
         c.borrow()
             .named
             .iter()
-            .filter(|n| {
-                crate::native::error_prelude::ERROR_PRELUDE.contains(&format!("class {n} "))
-            })
+            .filter(|n| crate::native::error_prelude::is_standard_error(n))
             .cloned()
             .collect()
     })

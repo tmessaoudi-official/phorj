@@ -17,8 +17,14 @@ pub(super) fn on_deep_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
             .spawn_scoped(s, f)
             .expect("spawn pipeline worker thread")
             .join()
-            .expect("pipeline worker thread panicked")
+            // The worker already printed its panic; pass it on instead of adding a second one.
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
+}
+
+/// [`on_deep_stack`] for the `phg` binary's `main`.
+pub fn with_deep_stack(f: impl FnOnce() + Send) {
+    on_deep_stack(f);
 }
 
 /// lex + parse, rendering the stage error to a single line. Every stage now returns a unified

@@ -5,6 +5,7 @@ import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 import Core.Output;
 import Core.List;
+import Core.String;
 
 /**
  * @return array{int, string}
@@ -99,9 +100,9 @@ function main(): void {
     Output.print("{label}");
     Output.print("\n");
     var (x, y) = origin();
-    Output.print("{x}");
+    Output.print(String.format("%.14G", [x]));
     Output.print(" ");
-    Output.print("{y}");
+    Output.print(String.format("%.14G", [y]));
     Output.print("\n");
     if (maybePair(false) instanceof null) {
         Output.print("none\n");

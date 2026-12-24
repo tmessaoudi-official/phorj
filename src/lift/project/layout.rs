@@ -140,11 +140,12 @@ fn package_of(phg: &str) -> Option<&str> {
 
 /// A minimal `phorj.json`. The name comes from `composer.json`'s own if it is a legal phorj package name,
 /// else from the directory — a lifted project should not fail to load on its manifest.
-pub(super) fn manifest_json(root: &Path) -> String {
-    let name = composer_name(root)
+pub(super) fn manifest_json(tree: &super::tree::Tree) -> String {
+    let name = composer_name(tree)
         .filter(|n| crate::pm::manifest::validate_pkg_name(n).is_ok())
         .or_else(|| {
-            root.file_name()
+            tree.root
+                .file_name()
                 .and_then(|n| n.to_str())
                 .map(str::to_string)
                 .filter(|n| crate::pm::manifest::validate_pkg_name(n).is_ok())
@@ -156,8 +157,8 @@ pub(super) fn manifest_json(root: &Path) -> String {
 
 /// composer's package name with its `vendor/` prefix dropped (`acme/blog` → `blog`), since a phorj package
 /// name is a single segment.
-fn composer_name(root: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(root.join("composer.json")).ok()?;
+fn composer_name(tree: &super::tree::Tree) -> Option<String> {
+    let text = tree.read("composer.json")?;
     let j = crate::pm::json::Json::parse(&text).ok()?;
     let full = j.get("name")?.as_str()?;
     Some(full.rsplit('/').next().unwrap_or(full).to_string())

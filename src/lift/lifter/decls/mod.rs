@@ -52,13 +52,16 @@ fn lift_source_split(
             )
         })
         .collect();
+    notes.push_str(&super::exceptions_cover::take_notes());
+    notes.push_str(&super::scalar_text::take_note());
     // DEC-397: a variable whose first assignment sits in a CONDITIONAL block, and which is read outside
     // it, cannot be hoisted soundly — PHP reads an unassigned variable as null (plus a warning) and
     // phorj has no way to express that without a type the lifter cannot infer. Hoisting a literal anyway
     // would make the draft COMPILE and be WRONG, so the name is reported instead. The draft still fails
     // `phg check`, which is in-contract for a `// lifted (verify)` draft — what is not acceptable is
     // failing it silently.
-    notes.push_str(&hoist_notes(&prog));
+    // Asked of the program as it was lifted, whose loop variables may have become locals.
+    notes.push_str(&hoist_notes(&super::keyword_locals::rename(&prog)?));
     // LIFT-ATTR: an attribute whose class is not in this file (every framework attribute) is emitted with
     // its identity intact and named here, so the draft says why `phg check` will flag it.
     notes.push_str(&super::attrs::unresolved_attribute_notes(&prog));
@@ -143,7 +146,9 @@ pub fn lift(prog: &php::PhpProgram) -> Result<Program, String> {
 pub fn lift_files(prog: &php::PhpProgram, split: bool) -> Result<LiftedFiles, String> {
     // DEC-531: rename reserved-word locals and parameters first, so no stage below sees one.
     let renamed = super::keyword_locals::rename(prog)?;
-    let prog = &renamed;
+    // PHP's text of a float and a bool is not phorj's (DEC-782).
+    let prog = &super::scalar_text::convert(&renamed);
+    super::exceptions_cover::begin_file(prog); // before `throws`, which asks what a `catch` takes
     super::throws::begin_file(prog); // row 4j2(b)
                                      // DEC-312: reset the per-lift native-module recorder (never leak across runs on this thread).
     let _ = super::drain_native_modules();

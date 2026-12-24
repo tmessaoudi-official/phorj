@@ -102,6 +102,13 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              (`Some(n)`, `Circle c`, a struct-field binder). Concrete patterns and `_` *sub*-patterns\n\
              are fine (`Some(_) | None()`). If you need to bind, write separate arms instead.\n"
         }
+        "E-OR-PATTERN-SIZE" => {
+            "E-OR-PATTERN-SIZE — the or-patterns of a file copy too much code.\n\n\
+             Every alternative of an or-pattern gets its own copy of the arm: `1 | 2 | 3 => body` is\n\
+             three arms. A match inside such a body is copied with it, so nested or-patterns multiply\n\
+             (two alternatives, twenty matches deep, is a million copies). A file may copy 250,000\n\
+             tokens this way. Move the inner match into a function and call it from the arm.\n"
+        }
         "E-GUARD-TYPE" => {
             "E-GUARD-TYPE — a match arm guard is not boolean.\n\n\
              The condition after `when` in a match arm (`pat when <cond> => …`) is a boolean test,\n\

@@ -155,6 +155,7 @@ impl Lifter {
                 catches,
                 finally_block,
             } => {
+                super::super::exceptions_cover::note_try(catches);
                 let mut lifted_catches: Vec<crate::ast::CatchClause> = Vec::new();
                 for c in catches {
                     // A union catch keeps every member: `catch (A | B $e)` is `catch (A | B e)`, not a
@@ -336,20 +337,22 @@ impl Lifter {
 
 /// The phorj `Type` for a PHP catch clause's type list.
 ///
-/// A PHP builtin exception maps to phorj's standard taxonomy (DEC-421 —
-/// `\RuntimeException` → `RuntimeError`), which is what makes a lifted error path actually TYPE-CHECK
-/// rather than merely parse. An unmapped class keeps its own name with the root `\` stripped, and the
+/// A PHP builtin exception maps to phorj's standard taxonomy (DEC-421), a parent class to the union of
+/// the types below it and `\Exception` to `Error` (`exceptions_cover.rs`), which is what makes a lifted
+/// error path actually TYPE-CHECK rather than merely parse. An unmapped class keeps its own name with the root `\` stripped, and the
 /// caller marks it with a `// CANNOT LIFT:` note — a framework exception is left visibly for the human
 /// instead of being coerced into the nearest phorj type.
 ///
 /// A union of two or more becomes a phorj union, so `catch (A | B $e)` does not silently narrow.
 fn lift_catch_type(types: &[String]) -> Type {
     let named = |t: &String| Type::Named {
-        name: super::super::exceptions::phorj_error_name(t),
+        name: t.clone(),
         args: Vec::new(),
         span: SP,
     };
-    match types {
+    let types = super::super::exceptions_cover::clause_types(types);
+    super::super::throws::note_types(&types);
+    match types.as_slice() {
         [one] => named(one),
         many => Type::Union(many.iter().map(named).collect(), SP),
     }
@@ -359,9 +362,9 @@ fn lift_catch_type(types: &[String]) -> Type {
 /// `Output.print` takes a `string` — so `echo half($n);` used to lift to `Output.print(half(n))`, a
 /// type error. The lifter tracks no types, and does not need to here: an INTERPOLATION accepts every
 /// printable scalar, so in echo position the whole argument becomes one — a `.`-concat chain is
-/// flattened into its parts (string literals inline, everything else as `{expr}`), an int/bool literal
-/// becomes the text PHP would print (`true` → `1`, `false` → nothing), and a string literal or an
-/// existing interpolation is kept exactly as written.
+/// flattened into its parts (string literals inline, everything else as `{expr}`), an int literal
+/// becomes the text PHP would print (a float, a bool and `null` became theirs before, `scalar_text`),
+/// and a string literal or an existing interpolation is kept exactly as written.
 ///
 /// Lane L1c (2026-09-07) dropped the BARE-VARIABLE carve-out. `echo $x;` used to stay
 /// `Output.print(x)` on the grounds that a string variable is the common case — but that is a GUESS
@@ -393,8 +396,6 @@ fn echo_arg(e: &php::PhpExpr) -> Result<Expr, String> {
                 parts(right, out)?;
             }
             php::PhpExpr::Int(i) => out.push(StrPart::Literal(i.to_string())),
-            php::PhpExpr::Bool(true) => out.push(StrPart::Literal("1".into())),
-            php::PhpExpr::Bool(false) | php::PhpExpr::Null => {}
             other => out.push(StrPart::Expr(Box::new(lift_expr(other)?))),
         }
         Ok(())
@@ -402,7 +403,15 @@ fn echo_arg(e: &php::PhpExpr) -> Result<Expr, String> {
     // Kept as written: a string literal or an interpolation (`echo "hi";` stays
     // `Output.print("hi")`) — both are already strings, so wrapping them would only add noise.
     // EVERYTHING else, a bare variable included, is flattened into ONE interpolation.
-    if matches!(e, php::PhpExpr::Str(_) | php::PhpExpr::Interp(_)) {
+    // So is `sprintf`'s result.
+    let is_string = match e {
+        php::PhpExpr::Str(_) | php::PhpExpr::Interp(_) => true,
+        php::PhpExpr::Call { callee, .. } => {
+            matches!(&**callee, php::PhpExpr::Name(n) if n == "sprintf")
+        }
+        _ => false,
+    };
+    if is_string {
         return lift_expr(e);
     }
     let mut out = Vec::new();

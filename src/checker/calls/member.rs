@@ -109,6 +109,8 @@ impl Checker {
             };
         }
         let field_ty = match base {
+            // What every error has, on a value known only as an error (`catch (Error e)`, a union).
+            ref t if name == "message" && self.is_some_error(t) => Ty::String,
             // DEC-302 backed enum: `s.value` reads the variant's scalar backing (→ the backing Ty).
             // A `.value` on a plain (non-backed) enum is `E-ENUM-NOT-BACKED`; any other field on an
             // enum value has no storage.

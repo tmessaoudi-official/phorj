@@ -10,7 +10,8 @@
 //! split was considered and REJECTED: mirroring it would make the lifter trivial, but it would import a
 //! much-criticised hierarchy into a language that deliberately does not have one — deciding phorj's
 //! error model as a side effect of a lift feature. Flat also means `catch` needs no subclass matching,
-//! which is the subtlety a hierarchy would have added. The naming matches how phorj already prefixes
+//! which is the subtlety a hierarchy would have added (the lifter pays it once instead: it turns a PHP
+//! parent class into the union it covers, `lift/lifter/exceptions_cover.rs`). The naming matches how phorj already prefixes
 //! taxonomies (`FileSystemNotFoundError` and friends).
 //!
 //! **Three names avoid a PHP builtin CLASS, and that is why they read as they do.** `ArithmeticError`,
@@ -53,6 +54,11 @@ open class IoError implements Error {
   constructor(public string message) {}
 }
 "#;
+
+/// Whether `name` is one of the six types.
+pub(crate) fn is_standard_error(name: &str) -> bool {
+    ERROR_PRELUDE.contains(&format!("class {name} "))
+}
 
 /// The phorj error type a PHP builtin exception class lifts to, or `None` when there is no honest
 /// mapping (DEC-421).

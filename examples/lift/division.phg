@@ -4,6 +4,7 @@ package Main;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 import Core.Output;
+import Core.String;
 
 open class Classification {
     constructor(private mutable int confidenceBp) {}
@@ -25,16 +26,16 @@ function halvedTwice(int n): float {
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     mutable var c = new Classification(8750);
-    Output.print("{c.confidence()}");
+    Output.print(String.format("%.14G", [c.confidence()]));
     Output.print("\n");
-    Output.print("{ratio(7, 2)}");
+    Output.print(String.format("%.14G", [ratio(7, 2)]));
     Output.print(" ");
-    Output.print("{ratio(-7, 2)}");
+    Output.print(String.format("%.14G", [ratio(-7, 2)]));
     Output.print(" ");
-    Output.print("{ratio(6, 3)}");
+    Output.print(String.format("%.14G", [ratio(6, 3)]));
     Output.print(" ");
-    Output.print("{ratio(1, 4)}");
+    Output.print(String.format("%.14G", [ratio(1, 4)]));
     Output.print("\n");
-    Output.print("{halvedTwice(10)}");
+    Output.print(String.format("%.14G", [halvedTwice(10)]));
     Output.print("\n");
 }

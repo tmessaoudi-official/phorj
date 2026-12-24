@@ -5,6 +5,8 @@ import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 import Core.Output;
 import Core.ErrorModule;
+import Core.ErrorModule.InvalidValueError;
+import Core.ErrorModule.MathError;
 import Core.ErrorModule.RuntimeError;
 
 class QuotaExceededException extends RuntimeError {
@@ -22,7 +24,7 @@ function main(): void {
     }
     try {
         throw new QuotaExceededException("again");
-    } catch (RuntimeError e) {
+    } catch (RuntimeError | InvalidValueError | MathError e) {
         Output.print(" | caught by its base");
         Output.print("\n");
     }

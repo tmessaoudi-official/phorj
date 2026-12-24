@@ -23,14 +23,18 @@
 //! variant cannot be skipped without a compile error.
 //!
 //! The same pass then copies every parameter the body REASSIGNS into a mutable local (row 4q,
-//! DEC-548 — see `copies`), after the rename, so a reserved-word parameter copies as `typeValueLocal`.
+//! DEC-548 — see `copies`), after the rename, so a reserved-word parameter copies as `typeValueLocal`,
+//! and makes a `foreach` or `catch` variable that repeats or outlives another a name of its own
+//! (`binders`), before the copies, which see what the block then assigns.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::lift::ast as php;
 use crate::tokenizer::is_reserved_word;
 
+mod binders;
 mod copies;
+mod reads;
 mod walk;
 use walk::{walk_params, walk_stmts};
 
@@ -184,6 +188,7 @@ fn copy_reassigned(params: &[php::PhpParam], captured: &[String], body: &mut Vec
         .map(|p| p.name.clone())
         .chain(captured.iter().cloned())
         .collect();
+    binders::separate(&names, body);
     let (mut seen, mut written): (BTreeSet<String>, _) =
         (names.iter().cloned().collect(), BTreeSet::new());
     // A write inside a closure is to the closure's own local — PHP captures by value.

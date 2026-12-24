@@ -451,28 +451,6 @@ identical; `property-hooks.phg` and `traits.phg` differ only in name-pool indice
 for the stored-field fallback), and the third is the new example. `overloading.phg` can also differ between any two
 runs (DISASSEMBLE-OVERLOAD-ORDER), which is not this change.
 
-## DEEP-INPUT-CRASHES — some inputs still abort a `phg` process instead of failing cleanly (found 2026-10-08)
-
-Found by the P0 slice's close panel (rounds 3 and 4, safety lens). All predate the 2026-10-07 batch, and the 2026-10-06
-release binary behaves the same. The common cause is a command that runs the pipeline on the main thread's stack instead
-of the 256 MB thread (`on_deep_stack`) that `phg check`/`run`/`transpile`/`disassemble` and plain `phg debug` use. All
-are queued with plan row 5 (A5, the editor-tooling no-crash work):
-- **`phg debug --dap` aborts on an ordinary recursion.** `src/limits.rs` promises that exceeding `MAX_CALL_DEPTH` (4096)
-  is a clean `stack overflow` runtime error. But `run_dap` (`src/main.rs`) runs the interpreter inline on the main
-  thread, so a plain `down(3000)` recursion, which `phg run --tree-walker` finishes, aborts under DAP (`down(500)` is
-  fine).
-- **`phg format` and `phg format --check` abort on deep source.** A 9,999-term `1+1+…+1` chain checks, runs and
-  transpiles clean, but both formatter commands overflow the stack (exit 134). `phg debug --dap` does the same.
-- **`phg lsp` checks on the main thread's stack.** `MAX_EXPR_DEPTH` (10,000) is sized for the 256 MB pipeline thread
-  that `phg check` uses. `int x = 1+1+…+1;` with 9,999 terms checks clean under `phg check`, but `phg lsp` on `didOpen`
-  aborts with a stack overflow (exit 134). That breaks `phg check` ≡ LSP (DEC-252) and `src/limits.rs`'s "faults
-  cleanly".
-- **Dropping a very deep syntax tree overflows the stack.** `phg check` on a 200,000-term chain aborts while FREEING the
-  AST, in `drop_glue<Expr>`, on the main thread. The depth cap protects the walkers, not `Drop`.
-- **`Content-Length` is trusted.** `phg lsp` (`src/lsp/mod.rs`) and `phg debug --dap` (`src/dap.rs`) allocate
-  `vec![0u8; len]` from the header. `Content-Length: 18446744073709551615` panics with "capacity overflow", and
-  `9223372036854775807` aborts on a failed allocation. This is row 5's planned `Content-Length` cap.
-
 ## STATIC-COMPOSITION-PARITY — static/trait/multi-parent shapes that pass `phg check` and split the legs (found 2026-10-08; all five items FIXED 2026-10-26/27, row 4c)
 
 The correctness pass on the round-5 re-check fix found the first four while probing static contexts; row 4c found
@@ -1643,36 +1621,6 @@ best-practice/craftsmanship findings the alignment audit surfaced (coverage gaps
    the guard neutered. Residual (not a regression, recorded for a future hardening pass): the helper
    check is a DENYLIST — an allowlist of `https`/`ssh`/`git`/`file` transports plus bare paths would be
    stronger still.
-
-## STACKDEPTH-deep-member-chain — pathological deep left-associative expressions SIGABRT the checker (PRE-EXISTING, surfaced 2026-07-25 DEC-337 review)
-
-**Severity: P2 — pathological adversarial input only; no real program hits it.** A deeply nested
-left-associative expression — a member chain `a.a.a.…` (~50–100k+ segments), and the same shape in
-any position — overflows the native stack and aborts (`SIGABRT`, `thread 'main' has overflowed its
-stack`) during `phg check`/`run`. Reproduced: `discard a.a.…(200k).a;` in an ordinary function body
-aborts, exactly like `#[Entry(kind: a.a.…)]` does — it is NOT entry-specific.
-
-**Root cause [Verified: reproduced + traced].** Member access is parsed ITERATIVELY (a postfix loop
-in `src/parser/exprs/climb.rs`), so a long chain is built without tripping the parser's
-`MAX_NEST_DEPTH`. Several checker passes then walk expressions with per-segment native recursion and
-NO depth guard — notably `src/checker/enforce_injected/expr.rs` `walk_expr` (the `Expr::Member { object,
-.. } => self.walk_expr(object)` arm, run first via `src/cli/pipeline.rs` `enforce_injected_discipline`).
-The main checker's `check_expr` DOES guard at `MAX_EXPR_DEPTH` (`src/limits.rs`), but attribute args
-are never `check_expr`'d and `enforce_injected` runs before it, so the guard is bypassed. `limits.rs`
-already documents this left-associative-chain class as a known limitation.
-
-**DEC-337 relationship (NOT a regression).** DEC-337 made the entry `kind:` an injected member
-expression, so `#[Entry(kind: EntryKind.Cli)]` now flows through these walkers like any member
-expression — at the SAME depth threshold as ordinary code, no entry-specific lower bound. The DEC-337
-commit additionally made `flatten_dotted_path` (`src/ast/entry.rs`, the `kind:` reader) iterative,
-removing one such recursion on that path; the general `enforce_injected`/expr-walker recursion is
-pre-existing and unchanged.
-
-**Fix (deferred — general robustness slice, not DEC-337).** Add a shared depth guard to (or make
-iterative) the checker's expression walkers (`enforce_injected::walk_expr` first; audit
-`qualify_variants`, `rewrite_html`, `collect`, and the recursive `Drop` of the deep AST), bailing
-with a clean diagnostic at a bound consistent with `MAX_EXPR_DEPTH` instead of overflowing. Tracked;
-awaiting prioritisation.
 
 ## F-032 — overloaded interface-method visibility not checked at declaration — **FIXED 2026-07-30 (DEC-379)**
 

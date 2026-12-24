@@ -3,18 +3,13 @@
 //! new \RuntimeException(…)` — where a statement-only walk never looks, so the mapped `RuntimeError`
 //! was printed with no import. Exhaustive over `PhpExpr` (Invariant 3): no `_` arm.
 
-use super::exceptions::visit_body;
+use super::exceptions::{visit_body, Site};
 use crate::lift::ast as php;
 
-pub(super) fn visit_expr(e: &php::PhpExpr, f: &mut impl FnMut(&str)) {
+pub(super) fn visit_expr(e: &php::PhpExpr, f: &mut impl FnMut(&str, Site)) {
     use php::PhpExpr as E;
     match e {
-        E::Throw(inner) => {
-            if let E::New { class, .. } = &**inner {
-                f(class);
-            }
-            visit_expr(inner, f);
-        }
+        E::Throw(inner) => visit_thrown(inner, f),
         E::BlockClosure { body, .. } => visit_body(body, f),
         E::Closure { body, .. } => visit_expr(body, f),
         E::Interp(parts) => {
@@ -64,7 +59,15 @@ pub(super) fn visit_expr(e: &php::PhpExpr, f: &mut impl FnMut(&str)) {
             visit_all(args, f);
         }
         E::Member { recv, .. } => visit_expr(recv, f),
-        E::StaticCall { args, .. } | E::New { args, .. } => visit_all(args, f),
+        // An exception made here and thrown elsewhere (`return new \RuntimeException(…)`) is printed as
+        // its phorj type like a thrown one. Any other class is the program's own business.
+        E::New { class, args } => {
+            if crate::native::error_prelude::phorj_error_for_php_exception(class).is_some() {
+                f(class, Site::Made);
+            }
+            visit_all(args, f);
+        }
+        E::StaticCall { args, .. } => visit_all(args, f),
         E::Index { base, index } => {
             visit_expr(base, f);
             visit_expr(index, f);
@@ -92,7 +95,15 @@ pub(super) fn visit_expr(e: &php::PhpExpr, f: &mut impl FnMut(&str)) {
     }
 }
 
-fn visit_all(es: &[php::PhpExpr], f: &mut impl FnMut(&str)) {
+/// The operand of a `throw`: whatever class it makes is an exception, known or not.
+pub(super) fn visit_thrown(e: &php::PhpExpr, f: &mut impl FnMut(&str, Site)) {
+    if let php::PhpExpr::New { class, .. } = e {
+        f(class, Site::Made);
+    }
+    visit_expr(e, f);
+}
+
+fn visit_all(es: &[php::PhpExpr], f: &mut impl FnMut(&str, Site)) {
     for e in es {
         visit_expr(e, f);
     }

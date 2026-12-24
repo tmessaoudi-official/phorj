@@ -111,6 +111,7 @@ mod compound;
 pub(crate) mod escape;
 mod exprs;
 mod items;
+mod loops;
 mod stmts;
 mod stmts_inline;
 

@@ -76,7 +76,7 @@ fn a_field_of_exception_comes_from_anywhere() {
         "class AError implements Error { constructor(private mutable string m) {}
            string message { get => \"<{this.m}>\"; set(string v) { this.m = v; } } }
          trait H { int code { get => 7; } string file { get => \"f\"; } }
-         class BError implements Error { use H; }",
+         class BError implements Error { public string message = \"\"; use H; }",
         "try { throw new AError(\"a\"); } catch (AError e) { e.message = \"b\"; Output.printLine(e.message); }
          try { throw new BError(); } catch (BError e) { Output.printLine(\"{e.code} {e.file}\"); }",
         "<b>\n7 f\n",
@@ -103,16 +103,22 @@ fn a_field_that_does_not_fit_exception_is_refused() {
         "int file { get => 1; }",
         "public string? file;",
     ] {
-        let own = format!("class AError implements Error {{ {member} }}");
+        let text = if member.contains(" message") {
+            ""
+        } else {
+            "public string message = \"\";"
+        };
+        let own = format!("class AError implements Error {{ {member} {text} }}");
         assert_eq!(codes(&own), ["E-ERROR-FIELD"], "{own}");
-        let through = format!("trait T {{ {member} }} class AError implements Error {{ use T; }}");
+        let through =
+            format!("trait T {{ {member} }} class AError implements Error {{ use T; {text} }}");
         assert_eq!(codes(&through), ["E-ERROR-FIELD"], "{through}");
         let plain = format!("class A {{ {member} }}");
         assert!(codes(&plain).is_empty(), "{plain}: {:?}", codes(&plain));
     }
     // `previous` and `trace` are `Exception`'s own.
     prints(
-        "class AError implements Error { constructor(private int previous, public string trace) {}
+        "class AError implements Error { public string message = \"\"; constructor(private int previous, public string trace) {}
            function p(): int { return this.previous; } }",
         "try { throw new AError(1, \"t\"); } catch (AError e) { Output.printLine(\"{e.p()} {e.trace}\"); }",
         "1 t\n",
@@ -123,13 +129,13 @@ fn a_field_that_does_not_fit_exception_is_refused() {
 fn an_error_class_has_error_classes_as_parents() {
     let plain = "open class Base {} ";
     for t in [
-        "class AError extends Base implements Error {}",
-        "interface App extends Error {} class AError extends Base implements App {}",
-        "open class MError implements Error {} class AError extends MError, Base {}",
+        "class AError extends Base implements Error { public string message = \"\"; }",
+        "interface App extends Error {} class AError extends Base implements App { public string message = \"\"; }",
+        "open class MError implements Error { public string message = \"\"; } class AError extends MError, Base {}",
     ] {
         assert_eq!(codes(&format!("{plain}{t}")), ["E-ERROR-PARENT"], "{t}");
     }
-    let fits = "interface App extends Error {} open class MError implements App {}
+    let fits = "interface App extends Error {} open class MError implements App { public string message = \"\"; }
                 class AError extends MError {} class BError extends MError implements Error {}";
     assert!(codes(fits).is_empty(), "{:?}", codes(fits));
 }
@@ -209,7 +215,7 @@ fn a_method_name_differs_by_more_than_case_over_the_whole_class() {
         assert_eq!(codes(t), clash, "{t}");
     }
     assert_eq!(
-        codes("class AError implements Error { function getmessage(): string { return \"\"; } }"),
+        codes("class AError implements Error { public string message = \"\"; function getmessage(): string { return \"\"; } }"),
         ["E-FINAL-PARENT-METHOD"]
     );
     // A parent's private method, its own or its trait's, is not the subclass's.
@@ -220,4 +226,78 @@ fn a_method_name_differs_by_more_than_case_over_the_whole_class() {
         "var q = new Q(); Output.printLine(\"{q.g()} {q.gEt()} {q.p()} {q.pUt()}\");",
         "1 2 5 6\n",
     );
+}
+
+/// Every error has a text, so a value known only as an `Error` has it too: `Error` itself, an
+/// interface below it, a union, a parameter; the text read is the object's own.
+#[test]
+fn a_value_known_only_as_an_error_has_a_message() {
+    prints(
+        "interface AppError extends Error {}
+         class OneError implements AppError { constructor(public string message) {} }
+         class TwoError implements Error { constructor(private int n) {} string message { get => \"two {this.n}\"; } }
+         class SixError implements Error { public string message = \"six\"; }
+         abstract class BaseError implements Error {}
+         class SubError extends BaseError { public string message = \"sub\"; }
+         function text(Error e): string { return \"[\" + e.message + \"]\"; }
+         function fail(int n): void throws OneError | TwoError | SubError | SixError {
+             if (n == 1) { throw new OneError(\"one\"); }
+             if (n == 2) { throw new TwoError(2); }
+             if (n == 3) { throw new SubError(); }
+             throw new SixError();
+         }",
+        "for (int n in 1..=4) { try { fail(n); } catch (Error e) { Output.printLine(text(e) + e.message); } }
+         try { throw new OneError(\"u\"); } catch (OneError | SixError e) { Output.printLine(e.message + \"!\"); }
+         AppError a = new OneError(\"i\"); Error? none = null;
+         Output.printLine(\"{a.message} {none?.message ?? \"-\"}\");",
+        "[one]one\n[two 2]two 2\n[sub]sub\n[six]six\nu!\ni -\n",
+    );
+    // No class of this program is an error.
+    prints(
+        "function text(Error e): string { return e.message; }",
+        "Output.printLine(\"ok\");",
+        "ok\n",
+    );
+}
+
+#[test]
+fn an_error_class_without_a_public_string_message_is_refused() {
+    for t in [
+        "class AError implements Error {}",
+        "class AError implements Error { function message(): string { return \"\"; } }",
+        "class AError implements Error { constructor(public int message) {} }",
+        "class AError implements Error { constructor(protected string message) {} }",
+        "class AError implements Error { constructor(string message) {} }",
+        "interface App extends Error {} class AError implements App {}",
+        "abstract class BaseError implements Error {} class AError extends BaseError {}",
+    ] {
+        assert_eq!(codes(t), ["E-ERROR-MESSAGE"], "{t}");
+    }
+}
+
+#[test]
+fn an_error_nobody_caught_prints_its_message() {
+    let src = format!(
+        "{HEAD}class PortError implements Error {{ constructor(public string message) {{}} }}
+         #[Entry(kind: EntryKind.Cli)] function main(): void throws PortError {{ throw new PortError(\"port 80 is taken\"); }}"
+    );
+    for (leg, ran) in [("VM", cmd_run(&src)), ("tree-walker", cmd_treewalk(&src))] {
+        let e = ran.expect_err(leg);
+        assert!(
+            e.contains("uncaught exception `PortError`: port 80 is taken"),
+            "{leg}: {e}"
+        );
+    }
+}
+
+/// A class PHP made, which the program only declares: its field is not readable, its method is.
+#[test]
+fn the_message_of_a_declared_php_error_is_read_through_its_method() {
+    let src = program(
+        "declare function intdiv(int a, int b): int;
+         declare class DivisionByZeroError implements Error { function getMessage(): string; }",
+        "try { Output.printLine(\"{intdiv(1, 0)}\"); } catch (DivisionByZeroError | Error e) { Output.printLine(e.message); }",
+    );
+    let code = cmd_transpile(&src).expect("transpiles");
+    assert!(code.contains("$e->getMessage()"), "{code}");
 }

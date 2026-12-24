@@ -1,4 +1,4 @@
-//! Row 4i — `sprintf` with a LITERAL format of `%s` / `%%` directives only.
+//! Row 4i — `sprintf` with a LITERAL format of `%s` / `%%` directives only, and `%.14G` alone.
 //!
 //! `%s` formats its argument with PHP's string conversion — the same conversion `.` applies — so
 //! `sprintf('%s de « %s »', $a, $b)` IS `$a . ' de « ' . $b . ' »'`, which DEC-511 already lifts to an
@@ -86,6 +86,25 @@ pub(super) fn lift_sprintf(
                 .into(),
         ));
     };
+    // A float as PHP writes it (`scalar_text`): the one directive phorj's `String.format` shares.
+    if let (true, [value]) = (fmt == super::scalar_text::PHP_FLOAT_FORMAT, values) {
+        record_native_module("Core.String");
+        return Some(lift_expr(value).map(|value| Expr::Call {
+            callee: Box::new(Expr::Member {
+                object: Box::new(Expr::Ident("String".into(), SP)),
+                name: "format".into(),
+                safe: false,
+                sep: crate::ast::MemberSep::Dot,
+                span: SP,
+            }),
+            args: vec![
+                Expr::Str(vec![StrPart::Literal(fmt)], SP),
+                Expr::List(vec![value], SP),
+            ],
+            type_args: Vec::new(),
+            span: SP,
+        }));
+    }
     Some((|| {
         let (runs, holes) = pieces(&fmt)?;
         if holes != values.len() {

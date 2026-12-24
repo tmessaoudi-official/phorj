@@ -281,7 +281,7 @@ fn run_shutdown_handler(interp: &mut Interp, h: Value) -> Result<(), String> {
     match interp.call_closure(cd, vec![]) {
         Ok(_) | Err(Signal::Return(_)) => Ok(()),
         Err(Signal::Runtime(e)) => Err(e.message),
-        Err(Signal::Throw(v)) => Err(format!("uncaught exception `{}`", throw_what(&v))),
+        Err(Signal::Throw(v)) => Err(crate::value::faults::uncaught(&v)),
         Err(Signal::Break | Signal::Continue) => Err("internal error: loop control escaped".into()),
     }
 }
@@ -388,11 +388,8 @@ fn run_program_main(
         Err(Signal::Runtime(e)) => Err(e.with_frames(interp.snapshot_frames())),
         // An exception that escapes `main` uncaught (defensive — the checker's `E-UNCAUGHT-THROW`
         // guarantees `main` handles every throw, so this is unreachable for a checked program).
-        Err(Signal::Throw(v)) => Err(Diagnostic::runtime(format!(
-            "uncaught exception `{}`",
-            throw_what(&v)
-        ))
-        .with_frames(interp.snapshot_frames())),
+        Err(Signal::Throw(v)) => Err(Diagnostic::runtime(crate::value::faults::uncaught(&v))
+            .with_frames(interp.snapshot_frames())),
         // Checker-unreachable: `break`/`continue` are rejected outside a loop and caught by their
         // enclosing loop, so they never escape `main`'s body. Defensive (EV-7 parity).
         Err(Signal::Break | Signal::Continue) => {
@@ -423,15 +420,6 @@ fn exit_code_of(v: &Value) -> i64 {
     match v {
         Value::Int(n) => *n,
         _ => 0,
-    }
-}
-
-/// The display name of a thrown value for an uncaught-exception message — its class for an
-/// instance, else its type name (M-faults 2b).
-fn throw_what(v: &Value) -> String {
-    match v {
-        Value::Instance(inst) => inst.class.to_string(),
-        other => other.type_name().to_string(),
     }
 }
 

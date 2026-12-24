@@ -444,7 +444,8 @@ impl PParser {
     /// One type: a name, a `\`-rooted path, or `?T`.
     pub(super) fn parse_type_member(&mut self) -> Result<PhpType, String> {
         if self.eat(&PTok::Question) {
-            return Ok(PhpType::Nullable(Box::new(self.parse_type_member()?)));
+            let inner = self.nested("type", Self::parse_type_member)?;
+            return Ok(PhpType::Nullable(Box::new(inner)));
         }
         if self.at(&PTok::Backslash) {
             return self.parse_root_qualified_type();

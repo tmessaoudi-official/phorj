@@ -14,6 +14,7 @@ mod dup_supertype;
 mod entry;
 mod enums;
 mod erase;
+mod error_message;
 mod final_parent;
 mod functions;
 mod iface_throws;

@@ -22,7 +22,8 @@ import Core.Runtime.EntryKind;
 //
 // The set is FLAT — none of the six extends another. PHP's `Throwable`/`Error`/`Exception` split was
 // deliberately not mirrored, so `catch` needs no subclass matching: a clause catches exactly the type
-// it names, which is the subtlety a hierarchy would have added.
+// it names, which is the subtlety a hierarchy would have added. (`catch (Error e)` takes them all; a PHP
+// clause that names a parent class lifts to the union of the types below it.)
 //
 // The mapping is SEMANTIC, not hierarchical. PHP files `InvalidArgumentException` under
 // `LogicException`, but what it reports is a bad argument VALUE — so it lands on `InvalidValueError`.

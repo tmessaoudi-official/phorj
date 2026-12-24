@@ -339,22 +339,29 @@ fn a_bad_role_value_is_a_usage_error() {
 }
 
 /// Deciding the role parses the program; that parse runs on the deep stack like the build's own, so
-/// a nesting the build handles does not abort `phg build` first (2,000 nested `if` blocks did).
+/// a nesting the build handles does not abort `phg build` first (2,000 nested `if` blocks did); past the
+/// limit it is refused like any bad program.
 #[test]
 fn deciding_the_role_does_not_abort_on_deep_nesting() {
     let s = Scratch::new("deep");
-    let n = 2000;
-    let body = format!("{}{}", "if (true) {".repeat(n), "}".repeat(n));
     let file = s.0.join("app.phg");
-    std::fs::write(
-        &file,
-        format!(
-            "package Main;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\n\
-             #[Entry(kind: EntryKind.Cli)]\nfunction main(): void {{ {body} }}\n"
-        ),
-    )
-    .expect("write program");
-    let o = build(&file, &s.out(), &[]);
-    assert!(o.status.code().is_some(), "killed by a signal: {o:?}");
-    assert_built(&o);
+    let build_nested = |n: usize| {
+        let body = format!("{}{}", "if (true) {".repeat(n), "}".repeat(n));
+        std::fs::write(
+            &file,
+            format!(
+                "package Main;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\n\
+                 #[Entry(kind: EntryKind.Cli)]\nfunction main(): void {{ {body} }}\n"
+            ),
+        )
+        .expect("write program");
+        build(&file, &s.out(), &[])
+    };
+    let o = build_nested(2000);
+    assert_eq!(o.status.code(), Some(1), "{o:?}");
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("nests too deeply"),
+        "{o:?}"
+    );
+    assert_built(&build_nested(phorj::limits::MAX_NEST_DEPTH - 12));
 }

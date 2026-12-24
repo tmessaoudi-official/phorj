@@ -64,7 +64,7 @@ use crate::json::Json;
 use crate::parser::Parser;
 use crate::tokenizer::lex;
 use std::collections::HashMap;
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 
 pub(crate) use rpc::uri_to_path;
 use rpc::{doc_uri, error_response, escape, num, response};
@@ -655,7 +655,7 @@ pub fn run() -> io::Result<i32> {
     let stdout = io::stdout();
     let mut server = Server::default();
     loop {
-        let Some(body) = read_message(&mut reader)? else {
+        let Some(body) = crate::framing::read_message(&mut reader)? else {
             // EOF without `exit` — treat as a (non-clean) stop.
             return Ok(1);
         };
@@ -670,30 +670,6 @@ pub fn run() -> io::Result<i32> {
         }
         // A body that fails to parse is ignored (a robust server tolerates garbage frames).
     }
-}
-
-/// Read one `Content-Length`-framed message body, or `None` at EOF.
-fn read_message(reader: &mut impl BufRead) -> io::Result<Option<String>> {
-    let mut length: Option<usize> = None;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
-            return Ok(None); // EOF
-        }
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() {
-            break; // end of headers
-        }
-        if let Some(v) = trimmed.strip_prefix("Content-Length:") {
-            length = v.trim().parse::<usize>().ok();
-        }
-    }
-    let Some(len) = length else {
-        return Ok(Some(String::new())); // no length ⇒ empty body, ignored upstream
-    };
-    let mut buf = vec![0u8; len];
-    reader.read_exact(&mut buf)?;
-    Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
 }
 
 /// Write one `Content-Length`-framed message body to stdout, flushing.

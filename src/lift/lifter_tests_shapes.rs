@@ -361,7 +361,7 @@ fn a_binder_shape_does_not_leak_past_the_loop() {
         "<?php\n/**\n * @param list<array{bp: int}> $rows\n * @param array{x: int} $row\n */\nfunction f(array $rows, array $row): int { $n = 0; foreach ($rows as $row) { $n = $row['bp']; } return $row['bp']; }",
     );
     assert!(
-        out.contains("row[\"bp\"]"),
+        out.contains("return rowLocal[\"bp\"];"),
         "the binder's shape leaked past the loop: {out}"
     );
 }

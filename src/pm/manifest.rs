@@ -48,7 +48,7 @@ pub struct Manifest {
 
 impl Manifest {
     /// Parse a `phorj.json` document. Validates each dependency name and source shape; unknown top-level
-    /// keys are ignored (forward-compat), unknown source keys are an error (typo protection).
+    /// keys are ignored here and kept by an edit (`manifest_edit`, DEC-845), unknown source keys are an error (typo protection).
     pub fn parse(src: &str) -> Result<Manifest, String> {
         let j = Json::parse(src).map_err(|e| format!("phorj.json: {e}"))?;
         if j.as_obj().is_none() {
@@ -101,33 +101,6 @@ impl Manifest {
             require,
         })
     }
-
-    /// Serialize back to a `phorj.json` (used by `phg add`/`remove` to rewrite the manifest). Preserves
-    /// the canonical key order (name, version, description, edition, require) and sorts `require` by
-    /// name for a stable diff.
-    pub fn to_pretty(&self) -> String {
-        let mut top: Vec<(String, Json)> = Vec::new();
-        if let Some(n) = &self.name {
-            top.push(("name".into(), Json::Str(n.clone())));
-        }
-        if let Some(v) = &self.version {
-            top.push(("version".into(), Json::Str(v.to_string())));
-        }
-        if let Some(d) = &self.description {
-            top.push(("description".into(), Json::Str(d.clone())));
-        }
-        if let Some(e) = &self.edition {
-            top.push(("edition".into(), Json::Str(e.clone())));
-        }
-        let mut deps = self.require.clone();
-        deps.sort_by(|a, b| a.name.cmp(&b.name));
-        let req: Vec<(String, Json)> = deps
-            .iter()
-            .map(|d| (d.name.clone(), source_to_json(&d.source)))
-            .collect();
-        top.push(("require".into(), Json::Obj(req)));
-        Json::Obj(top).to_pretty()
-    }
 }
 
 fn parse_source(dep: &str, spec: &Json) -> Result<SourceSpec, String> {
@@ -156,26 +129,6 @@ fn parse_source(dep: &str, spec: &Json) -> Result<SourceSpec, String> {
         _ => Err(format!(
             "require `{dep}`: source must be a version string or an object"
         )),
-    }
-}
-
-fn source_to_json(s: &SourceSpec) -> Json {
-    match s {
-        SourceSpec::Registry(req) => Json::Str(req_to_string(req)),
-        SourceSpec::Git { url, git_ref } => Json::Obj(vec![
-            ("git".into(), Json::Str(url.clone())),
-            ("ref".into(), Json::Str(git_ref.clone())),
-        ]),
-        SourceSpec::Path(p) => Json::Obj(vec![("path".into(), Json::Str(p.clone()))]),
-    }
-}
-
-fn req_to_string(req: &VersionReq) -> String {
-    match req {
-        VersionReq::Any => "*".to_string(),
-        VersionReq::Exact(v) => v.to_string(),
-        VersionReq::Caret(v) => format!("^{v}"),
-        VersionReq::Tilde(v, _) => format!("~{v}"),
     }
 }
 
@@ -246,18 +199,6 @@ mod tests {
     }
 
     #[test]
-    fn roundtrips_and_sorts_require() {
-        let m =
-            Manifest::parse(r#"{"name":"Acme/App","require":{"Zed/Z":"1.0.0","Acme/A":"^1.0"}}"#)
-                .unwrap();
-        let out = m.to_pretty();
-        let m2 = Manifest::parse(&out).unwrap();
-        assert_eq!(m2.require.len(), 2);
-        // require serialized in sorted order
-        assert!(out.find("Acme/A").unwrap() < out.find("Zed/Z").unwrap());
-    }
-
-    #[test]
     fn rejects_bad_names_and_sources() {
         assert!(Manifest::parse(r#"{"require":{"bad":"1.0"}}"#).is_err()); // not Publisher/Name
         assert!(Manifest::parse(r#"{"require":{"acme/x":"1.0"}}"#).is_err()); // lowercase publisher
@@ -275,14 +216,9 @@ mod tests {
     }
 
     #[test]
-    fn edition_parses_roundtrips_and_rejects_unknown() {
+    fn edition_parses_and_rejects_unknown() {
         let m = Manifest::parse(r#"{"name":"Acme/App","edition":"2026"}"#).unwrap();
         assert_eq!(m.edition.as_deref(), Some("2026"));
-        let out = m.to_pretty();
-        assert_eq!(
-            Manifest::parse(&out).unwrap().edition.as_deref(),
-            Some("2026")
-        );
         let err = Manifest::parse(r#"{"edition":"2031"}"#).unwrap_err();
         assert!(
             err.contains("unknown edition `2031`") && err.contains("2026"),

@@ -30,6 +30,16 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              the same value. Only the class that declares a `private(set)` field may write it, so no\n\
              subclass declares that field again; `protected(set)` allows it.\n"
         }
+        "E-ERROR-MESSAGE" => {
+            "E-ERROR-MESSAGE — an error class has no public `string message`.\n\n\
+             \x20 class PortTakenError implements Error {}\n\n\
+             Every error says what happened, so code that catches an `Error` can print `e.message`\n\
+             without knowing which one it got, and an error nobody catches prints it. Give the class\n\
+             one, or inherit it from a parent class:\n\n\
+             \x20 class PortTakenError implements Error { constructor(public string message) {} }\n\n\
+             A field with a value (`public string message = \"the port is taken\";`), a trait's field and\n\
+             a property hook with a `get` do as well. An abstract class may leave it to its subclasses.\n"
+        }
         "E-MEMBER-KIND" => {
             "E-MEMBER-KIND — one name is both static and per object.\n\n\
              \x20 class Box { static mutable int x = 1; constructor(public int x) {} }\n\n\

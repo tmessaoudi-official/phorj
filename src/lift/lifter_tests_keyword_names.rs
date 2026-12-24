@@ -54,7 +54,7 @@ fn keyword_locals_binders_and_parameters_get_a_value_suffix() {
         ("var newValue", "a local"),
         ("foreach (xs as classValue => typeValue)", "foreach binders"),
         ("{typeValue}", "an interpolated variable"),
-        ("catch (RuntimeError throwValue)", "a catch variable"),
+        ("catch (Error throwValue)", "a catch variable"),
     ] {
         assert!(out.contains(want), "{why}: `{want}` missing in\n{out}");
     }

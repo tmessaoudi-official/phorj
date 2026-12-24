@@ -1,9 +1,9 @@
 package Main;
 
-class BadInputError implements Error { }
+class BadInputError implements Error { constructor(public string message) {} }
 
 function risky(): int throws BadInputError {
-    throw new BadInputError();
+    throw new BadInputError("no");
 }
 
 function main(): void {

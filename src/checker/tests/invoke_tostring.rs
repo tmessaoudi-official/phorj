@@ -58,7 +58,7 @@ fn tostring_wrong_signature_is_rejected() {
 #[test]
 fn tostring_with_a_throws_clause_is_rejected() {
     let errs = errors_of(
-        "class BadError implements Error { function message(): string { return \"no\"; } } \
+        "class BadError implements Error { public string message = \"no\"; } \
          class C { #[ToString] function t(): string throws BadError { throw new BadError(); } }",
     );
     assert!(has(&errs, "E-TOSTRING-SIGNATURE"), "{errs:?}");

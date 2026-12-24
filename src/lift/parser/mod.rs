@@ -2,7 +2,7 @@
 //! turning the [`super::lexer`] token stream into a [`super::ast::PhpProgram`].
 //!
 //! Mirrors the house parser style (`src/parser/`): cursor helpers, precedence climbing via
-//! [`infix_op`], a `depth` guard against [`MAX_NEST_DEPTH`] (the input is untrusted PHP). Errors are
+//! [`infix_op`], the shared nesting limits (`depth.rs`; the input is untrusted PHP). Errors are
 //! line-numbered `lift parse error:` strings, like the lexer — and anything outside Tier-1 is
 //! rejected *loudly* rather than represented and guessed at (the never-guess contract).
 //!
@@ -15,7 +15,7 @@ use super::ast::{
     PhpParam, PhpProgram, PhpStmt, PhpStrPart, PhpType, PhpUnOp, PhpUse, PhpVisibility,
 };
 use super::lexer::{lex_php, PTok, PTokenSpanned};
-use crate::limits::MAX_NEST_DEPTH;
+use crate::nesting::Nesting;
 use selfref::resolve_self;
 
 /// Keywords that exist in PHP but are outside the Tier-1 subset. Encountered in statement-leading
@@ -40,9 +40,8 @@ const CAST_TYPES: &[&str] = &[
 struct PParser {
     toks: Vec<PTokenSpanned>,
     pos: usize,
-    /// Live expression-nesting depth, checked in [`PParser::parse_unary`] (every operand passes
-    /// through it once per level) to bound recursion on pathologically nested input.
-    depth: usize,
+    /// How deep the PHP nests at the cursor, bounded by `crate::limits` (`depth.rs`).
+    nesting: Nesting,
     /// PHPDoc by the token index it precedes (DEC-419) — read at item boundaries only.
     docs: std::collections::HashMap<usize, String>,
     /// `use`s implied by root-qualified inline names (`\A\B\C::m()`, a `\A\B` type) — Lane R-3;
@@ -76,7 +75,7 @@ impl PParser {
         PParser {
             toks,
             pos: 0,
-            depth: 0,
+            nesting: Nesting::default(),
             docs,
             implicit_uses: Vec::new(),
             current_class: None,
@@ -118,6 +117,7 @@ pub fn parse_php_with_docs(
 mod attrs;
 mod closures;
 mod construct;
+mod depth;
 mod doc_callable;
 mod doc_shape;
 mod doc_types;

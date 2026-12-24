@@ -91,8 +91,10 @@ impl Parser {
     /// binding power is >= `min_bp`. All our binary operators are left-associative,
     /// so the right operand is parsed with `bp + 1`.
     pub(in crate::parser) fn parse_binary(&mut self, min_bp: u8) -> Result<Expr, Diagnostic> {
-        let lhs = self.parse_unary()?;
-        self.parse_binary_from(lhs, min_bp)
+        self.chain(|p| {
+            let lhs = p.parse_unary()?;
+            p.parse_binary_from(lhs, min_bp)
+        })
     }
 
     /// The fold half of [`Self::parse_binary`], entered with a pre-parsed left operand — used by the
@@ -123,6 +125,7 @@ impl Parser {
                     }
                     _ => return Err(self.error("a class name or primitive after `instanceof`")),
                 };
+                self.link()?;
                 lhs = Expr::InstanceOf {
                     value: Box::new(lhs),
                     type_name,
@@ -153,6 +156,7 @@ impl Parser {
                     }
                     _ => return Err(self.error("a type name after `is`")),
                 };
+                self.link()?;
                 lhs = Expr::InstanceOf {
                     value: Box::new(lhs),
                     type_name,
@@ -178,6 +182,7 @@ impl Parser {
                     }
                     _ => return Err(self.error("a class or interface name after `as`")),
                 };
+                self.link()?;
                 lhs = Expr::Cast {
                     value: Box::new(lhs),
                     type_name,
@@ -196,6 +201,7 @@ impl Parser {
                 self.advance(); // first `>`
                 self.advance(); // second `>`
                 let rhs = self.parse_binary(11 + 1)?;
+                self.link()?;
                 lhs = Expr::Binary {
                     op: BinaryOp::Shr,
                     lhs: Box::new(lhs),
@@ -222,13 +228,15 @@ impl Parser {
             // DEC-239: a pipe RHS parses through `parse_pipe_rhs` (exprs/pipe.rs) — it enables the
             // `%` placeholder, recognizes the contextual pipe lambda `(v => …)`, and validates the
             // placeholder shape before returning.
-            let rhs = if matches!(op, BinaryOp::Pipe) {
-                self.parse_pipe_rhs(right_bp)?
-            } else if matches!(op, BinaryOp::Coalesce) && self.check(&TokenKind::Throw) {
-                self.parse_throwable_expr()? // DEC-532: `a ?? throw e`
-            } else {
-                self.parse_binary(right_bp)?
-            };
+            // One nesting level: a right operand can itself end in this operator (`2 ** 2 ** …`,
+            // `a ?? throw b ?? throw …`), which recurses here with no `parse_unary` left open.
+            let rhs = self.nested("expression", |p| match op {
+                BinaryOp::Pipe => p.parse_pipe_rhs(right_bp),
+                // DEC-532: `a ?? throw e`
+                BinaryOp::Coalesce if p.check(&TokenKind::Throw) => p.parse_throwable_expr(),
+                _ => p.parse_binary(right_bp),
+            })?;
+            self.link()?;
             lhs = if matches!(op, BinaryOp::Pipe) {
                 // `lhs |> rhs` — kept as a real `Expr::Pipe` node so the formatter round-trips
                 // the surface syntax; `checker::lower_pipes` expands it to `rhs(lhs)` before the
@@ -256,21 +264,12 @@ impl Parser {
     ///
     /// Every nesting vector — parens (`parse_primary` → `parse_expr`), unary chains (self-recursion
     /// here), and index/list/arg re-entry — routes through this function exactly once per level, so
-    /// the depth guard here bounds all of them with a single counter. Past [`MAX_NEST_DEPTH`] it
-    /// faults cleanly rather than overflowing the native stack. `depth` is balanced on both the `Ok`
-    /// and `Err` paths (the result is captured before the decrement); the over-limit path aborts the
-    /// whole parse, so leaving `depth` incremented there is harmless.
+    /// the guard here bounds all of them (`crate::nesting`).
     pub(in crate::parser) fn parse_unary(&mut self) -> Result<Expr, Diagnostic> {
-        self.depth += 1;
-        if self.depth > MAX_NEST_DEPTH {
-            let sp = self.peek_span();
-            return Err(Diagnostic::new(
-                Stage::Parse,
-                format!("expression nests too deeply (limit {MAX_NEST_DEPTH})"),
-                sp.line,
-                sp.col,
-            ));
-        }
+        self.nested("expression", Self::parse_unary_inner)
+    }
+
+    fn parse_unary_inner(&mut self) -> Result<Expr, Diagnostic> {
         let sp = self.peek_span();
         // Return-type overload selector `<Type>f(args)` (M-RT Slice C1). A leading `<` cannot begin an
         // operand anywhere else (`<` is infix-only — less-than / generic args), so it is unambiguously a
@@ -281,7 +280,6 @@ impl Parser {
             let ty = self.parse_type()?;
             self.expect(&TokenKind::Gt, "'>' to close an overload selector `<Type>`")?;
             let call = self.parse_postfix()?;
-            self.depth -= 1;
             return Ok(Expr::OverloadSelect {
                 ty,
                 call: Box::new(call),
@@ -294,7 +292,6 @@ impl Parser {
         if self.at_spawn() {
             self.advance(); // consume `spawn`
             let call = self.parse_postfix()?;
-            self.depth -= 1;
             return Ok(Expr::Spawn {
                 call: Box::new(call),
                 span: sp,
@@ -306,7 +303,7 @@ impl Parser {
             TokenKind::Tilde => Some(UnaryOp::BitNot),
             _ => None,
         };
-        let result = if let Some(op) = op {
+        if let Some(op) = op {
             self.advance();
             // DEC-647: `**` binds tighter than unary minus (as PHP and Python), so a power tail is
             // folded onto the operand before it is negated: `-x ** 2` is `-(x ** 2)`. At `POW_BP`
@@ -316,6 +313,7 @@ impl Parser {
                     UnaryOp::Neg => self.parse_binary_from(e, POW_BP),
                     _ => Ok(e),
                 })
+                .and_then(|e| self.link().map(|()| e))
                 .map(|expr| Expr::Unary {
                     op,
                     expr: Box::new(expr),
@@ -323,9 +321,7 @@ impl Parser {
                 })
         } else {
             self.parse_postfix()
-        };
-        self.depth -= 1;
-        result
+        }
     }
 
     /// Parse the explicit-turbofish tail of a DI composition root — the `<T>()` after a `inject` /

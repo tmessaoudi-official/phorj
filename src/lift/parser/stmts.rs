@@ -4,6 +4,10 @@ use super::*;
 
 impl PParser {
     pub(super) fn parse_stmt(&mut self) -> Result<PhpStmt, String> {
+        self.nested("statement", Self::parse_stmt_inner)
+    }
+
+    fn parse_stmt_inner(&mut self) -> Result<PhpStmt, String> {
         // DEC-539: a static LOCAL (`static $n = 0;`) persists across calls, and phorj has none —
         // named, with its two rewrites. `static::m()` and `static fn` are not matched: their next
         // token is `::` or an identifier, not a variable. A static PROPERTY is a class member and
@@ -143,6 +147,7 @@ impl PParser {
                 self.expect(&PTok::LParen, "`(`")?;
                 let c = self.parse_expr()?;
                 self.expect(&PTok::RParen, "`)`")?;
+                self.else_if()?;
                 elifs.push((c, self.parse_body()?));
             } else if self.is_kw("else") {
                 self.advance();
@@ -152,6 +157,7 @@ impl PParser {
                     self.expect(&PTok::LParen, "`(`")?;
                     let c = self.parse_expr()?;
                     self.expect(&PTok::RParen, "`)`")?;
+                    self.else_if()?;
                     elifs.push((c, self.parse_body()?));
                 } else {
                     els = Some(self.parse_body()?);
@@ -161,6 +167,7 @@ impl PParser {
                 break;
             }
         }
+        self.leave_else_ifs(elifs.len());
         Ok(PhpStmt::If {
             cond,
             then,

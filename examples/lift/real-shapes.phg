@@ -62,7 +62,7 @@ function main(): void {
     Output.print("{r.score(words)}\n");
     Output.print("{richest(words)}\n");
     Output.print("{r.score(words).integerDivide(2)}\n");
-    Output.print("{(r.score(words) as float) / 2.0}\n");
+    Output.print("{String.format(\"%.14G\", [(r.score(words) as float) / 2.0])}\n");
     Output.print("{Ranking::NAME} 1000\n");
     Output.print("{r.summary(words)[\"total\"]}\n");
     mutable var t = new Tally();

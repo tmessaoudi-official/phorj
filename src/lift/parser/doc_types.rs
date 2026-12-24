@@ -92,9 +92,25 @@ impl PParser {
     }
 
     pub(super) fn doc_type(&mut self, c: &mut Cursor) -> Result<PhpType, String> {
+        self.nested("docblock type", |p| p.doc_type_inner(c))
+    }
+
+    /// The `[]` suffixes of a type, each one a level of `list<…>` around it.
+    fn doc_list_suffixes(&mut self, c: &mut Cursor, t: PhpType) -> Result<PhpType, String> {
+        if !c.eat_str("[]") {
+            return Ok(t);
+        }
+        let t = PhpType::Generic {
+            name: "list".into(),
+            args: vec![t],
+        };
+        self.nested("docblock type", |p| p.doc_list_suffixes(c, t))
+    }
+
+    fn doc_type_inner(&mut self, c: &mut Cursor) -> Result<PhpType, String> {
         let mut nullable = c.eat('?');
         // `(T)` groups — how a docblock makes a callable nullable: `(callable(A): R)|null` (row 4e).
-        let mut t = if c.eat('(') {
+        let t = if c.eat('(') {
             let inner = self.doc_type(c)?;
             if !c.eat(')') {
                 return Err(self.err(&format!("`)` in the docblock type `{}`", c.s)));
@@ -103,12 +119,7 @@ impl PParser {
         } else {
             self.doc_atom(c)?
         };
-        while c.eat_str("[]") {
-            t = PhpType::Generic {
-                name: "list".into(),
-                args: vec![t],
-            };
-        }
+        let t = self.doc_list_suffixes(c, t)?;
         while c.eat('|') {
             let alt = c.ident();
             if alt != "null" {

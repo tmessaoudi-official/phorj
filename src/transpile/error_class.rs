@@ -78,6 +78,18 @@ impl Transpiler {
         }
     }
 
+    /// Whether `e` can hold an error object of a PHP class the program only declares.
+    pub(super) fn may_be_foreign_error(&self, e: &Expr) -> bool {
+        let of_the_program = match (e, self.operand_kind(e)) {
+            (Expr::This(_), _) => true,
+            (_, OpKind::Class(c)) => {
+                self.classes.contains(&c) && !self.foreign_classes.contains(&c)
+            }
+            _ => false,
+        };
+        !of_the_program && self.foreign_classes.iter().any(|c| self.reaches_error(c))
+    }
+
     /// Whether `e` can hold an object that extends `\Exception`, which PHP does not clone.
     pub(super) fn may_be_error(&self, e: &Expr) -> bool {
         match (e, self.operand_kind(e)) {

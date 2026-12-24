@@ -155,9 +155,15 @@ goes in the no-index arm. Either way the compiler now refuses to build until you
 Malformed or adversarial `.phg` must exit 1 with a clean `Diagnostic`, **never** SIGABRT/panic.
 - The whole pipeline runs on a 256 MB worker thread (`cli::on_deep_stack`) so the *explicit* depth
   limits — not Rust's ambient stack — bound recursion.
-- Limits are centralised in `src/limits.rs`: `MAX_CALL_DEPTH`, `MAX_NEST_DEPTH` (parser),
-  `MAX_EXPR_DEPTH` and `MAX_TYPE_PARTS` (checker). Both backends share `MAX_CALL_DEPTH` — a single
-  limit, no divergence band.
+- Limits are centralised in `src/limits.rs`: `MAX_CALL_DEPTH`, `MAX_NEST_DEPTH` (parser recursion),
+  `MAX_EXPR_DEPTH` (expression chains such as `a.b.c`, refused by the parser and again by the checker),
+  `MAX_TYPE_PARTS` (checker), `MAX_ELSE_IF_CHAIN`, `MAX_OR_PATTERN_COPIES`. Both backends share
+  `MAX_CALL_DEPTH` — a single limit, no divergence band.
+- A new construct that recurses in the parser goes through `Parser::nested`, and one that wraps what is
+  already read through `Parser::link` (`src/parser/depth.rs`; the PHP parser of the lifter has the same two,
+  `src/lift/parser/depth.rs`). A tree without a bound overflows the stack in a later walker, `Drop` included.
+- A length another program sends (`Content-Length` of `phg lsp` and `phg debug --dap`) is never an allocation
+  size: `src/framing.rs`.
 - `BytecodeProgram::validate` turns would-be out-of-range panics into clean errors before the VM
   runs a single op.
 

@@ -19,7 +19,7 @@ pub(super) fn parse(src: &str) -> crate::lift::ast::PhpProgram {
 /// `phg check` on a phorj source, through the SAME pipeline the CLI uses — prelude injection
 /// included, which is the whole point here: the six error types only exist once `Core.ErrorModule`
 /// has been injected.
-pub(super) fn check(phg: &str) -> Result<(), String> {
+pub(in crate::lift::lifter) fn check(phg: &str) -> Result<(), String> {
     let prog = crate::cli::parse_program(phg).map_err(|e| format!("parse: {e}"))?;
     crate::cli::check_and_expand(&prog, phg).map(|_| ())
 }
@@ -80,7 +80,7 @@ fn a_lifted_catch_of_a_php_builtin_type_checks_with_no_hand_edits() {
     )
     .expect("lift");
     assert!(
-        phg.contains("catch (RuntimeError e)"),
+        phg.contains("catch (RuntimeError | InvalidValueError | MathError e)"),
         "the builtin was not mapped: {phg}"
     );
     // The member import is what makes the mapped name resolve — without it the draft would die on
@@ -157,8 +157,14 @@ fn try_catch_finally_lifts_and_the_draft_type_checks() {
     // The root-namespace marker is gone — phorj has no `\Type` spelling, and the mapped name has no
     // namespace to strip in the first place. (Checked on the class name specifically: the draft
     // legitimately contains a `\` inside the `"cleanup\n"` literal.)
+    // (The note above the draft quotes the PHP clause: phorj catches no fault of its own.)
+    let (note, code) = phg.split_once("package Main;").expect("a draft");
     assert!(
-        !phg.contains("DivisionByZeroError"),
+        note.starts_with("// CANNOT LIFT: `catch (DivisionByZeroError)`"),
+        "{note}"
+    );
+    assert!(
+        !code.contains("DivisionByZeroError"),
         "the unmapped PHP name leaked:\n{phg}"
     );
     check(&phg).expect("the lifted draft must type-check");
@@ -176,7 +182,7 @@ fn a_union_catch_survives_the_lift_with_both_members_mapped() {
     )
     .expect("the fixture lifts");
     assert!(
-        phg.contains("catch (MathError | RuntimeError e)"),
+        phg.contains("catch (MathError | RuntimeError | InvalidValueError e)"),
         "the union was not preserved or not mapped:\n{phg}"
     );
     // BOTH members need their member import, not just the first.

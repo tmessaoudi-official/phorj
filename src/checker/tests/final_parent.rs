@@ -21,7 +21,7 @@ fn final_errs(src: &str) -> Vec<String> {
 /// A throwable class (the name must end in `Error`/`Exception` — `E-ERROR-NAME`) defining `method`.
 fn throwable_with(method: &str) -> String {
     format!(
-        "class CustomError implements Error {{ constructor(public string reason) {{}} \
+        "class CustomError implements Error {{ public string message = \"\"; constructor(public string reason) {{}} \
          function {method}(): string {{ return this.reason; }} }} \
          function main() -> void {{ }}"
     )
@@ -72,7 +72,7 @@ fn the_diagnostic_explains_the_php_reason_and_offers_a_rename() {
 fn a_non_final_exception_method_is_still_allowed() {
     // `__construct` and `__toString` are NOT final on Exception, so a throwable may still carry its own
     // constructor and stringification. Over-rejecting here would make `Error` subclasses unusable.
-    let src = "class CustomError implements Error { constructor(public string reason) {} \
+    let src = "class CustomError implements Error { public string message = \"\"; constructor(public string reason) {} \
                function describe(): string { return this.reason; } } \
                function main() -> void { }";
     assert!(
@@ -119,7 +119,7 @@ fn a_final_exception_method_composed_from_a_trait_is_rejected() {
     // The method arrives through `use`, not as the class's own member: PHP still refuses the class
     // (`Cannot override final method Exception::getMessage()`), so the check must see composed members.
     let src = "trait Msg { function getMessage(): string { return \"t\"; } } \
-               class CustomError implements Error { use Msg; } \
+               class CustomError implements Error { public string message = \"\"; use Msg; } \
                function main() -> void { }";
     assert!(
         !final_errs(src).is_empty(),
@@ -133,7 +133,7 @@ fn a_trait_method_renamed_to_a_final_exception_method_is_rejected() {
     // `rename P.m as getMessage` binds a trait method under the final name on the PHP leg.
     let src = "trait Msg { function text(): string { return \"m\"; } } \
                trait Other { function text(): string { return \"o\"; } } \
-               class CustomError implements Error { use Msg; use Other; use Other.text; \
+               class CustomError implements Error { public string message = \"\"; use Msg; use Other; use Other.text; \
                rename Msg.text as getMessage; } \
                function main() -> void { }";
     assert!(
@@ -146,7 +146,7 @@ fn a_trait_method_renamed_to_a_final_exception_method_is_rejected() {
 #[test]
 fn a_trait_without_a_final_name_is_still_allowed() {
     let src = "trait Msg { function describe(): string { return \"t\"; } } \
-               class CustomError implements Error { use Msg; } \
+               class CustomError implements Error { public string message = \"\"; use Msg; } \
                function main() -> void { }";
     assert!(
         final_errs(src).is_empty(),
@@ -161,7 +161,7 @@ fn excluding_the_trait_method_does_not_lift_the_rejection() {
     // the last source. The PHP file stays fatal, so the check must not trust the exclusion.
     let src = "trait Msg { function getMessage(): string { return \"m\"; } \
                function text(): string { return \"t\"; } } \
-               class CustomError implements Error { use Msg; exclude Msg.getMessage; } \
+               class CustomError implements Error { public string message = \"\"; use Msg; exclude Msg.getMessage; } \
                function main() -> void { }";
     assert!(
         !final_errs(src).is_empty(),

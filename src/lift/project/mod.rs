@@ -36,6 +36,8 @@ mod classify;
 mod discover;
 mod layout;
 mod report;
+mod tree;
+mod vendor;
 mod walk;
 
 /// What to do about composer dependencies (DEC-439).
@@ -143,8 +145,9 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         ));
     }
 
-    let composer = discover::Composer::read(root)?;
-    let mut files = discover::app_php_files(root, &composer)?;
+    let tree = tree::Tree::open(root)?;
+    let composer = discover::Composer::read(&tree)?;
+    let mut files = discover::app_php_files(&tree, &composer)?;
     // Every PHP file in the TREE — by CONTENT rather than extension, so `bin/console` and Laravel's
     // `artisan` are seen at all — then CLASSIFIED rather than ignored or guessed at by path (DEC-439
     // part 2). A file that declares types is the app's own code however composer maps it (Doctrine's
@@ -155,13 +158,13 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     // silent-omission failure this lifter exists to avoid. [Verified on a Symfony-shaped fixture: 8 PHP
     // files present, 4 examined.]
     let mut glue: Vec<Glue> = Vec::new();
-    let mut candidates = discover::all_php_files(root)?;
+    let mut candidates = discover::all_php_files(&tree)?;
     // A declared executable is classified even when the content sniff cannot see it — a script written with
     // PHP's short tags has no `<?php` to find, and composer already told us the file exists.
     for rel in &composer.bin {
-        let p = root.join(rel);
-        if p.is_file() && !candidates.contains(&p) {
-            candidates.push(p);
+        match tree.declared(rel) {
+            Some(p) if p.is_file() && !candidates.contains(&p) => candidates.push(p),
+            _ => {}
         }
     }
     candidates.sort();
@@ -171,7 +174,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         }
         // Composer's own `autoload-dev` declaration wins over content (DEC-439 part 3): a PHPUnit class
         // DECLARES a class, so content alone would call it application code and lift it.
-        let role = if composer.is_dev_path(root, &path) {
+        let role = if composer.is_dev_path(&tree, &path) {
             classify::Role::Test
         } else {
             classify::classify(&std::fs::read_to_string(&path).unwrap_or_default())
@@ -185,18 +188,23 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         }
     }
     files.sort();
+    let mut failures: Vec<Failure> = outside_failures(&tree);
     glue.sort_by(|a, b| a.rel.cmp(&b.rel));
     if files.is_empty() {
         // Two different empty results, and reporting them the same way would be a lie: a tree with no PHP
         // at all is a wrong argument, while a tree whose PHP is ALL bootstrap and configuration is a real
         // PHP app that simply has no own-code to lift — the developer needs to know which one they hit.
         if glue.is_empty() {
-            return Err(format!(
+            let mut why = format!(
                 "lift: no `.php` files found under `{}` (searched {} autoload root(s); `vendor/` is never \
                  walked)",
                 root.display(),
                 composer.psr4.len() + composer.classmap.len() + composer.files.len()
-            ));
+            );
+            for f in &failures {
+                why.push_str(&format!("\n  `{}`: {}", f.rel, f.reason));
+            }
+            return Err(why);
         }
         return Err(format!(
             "lift: found {} PHP file(s) under `{}`, but not one of them is application code to lift — each \
@@ -218,6 +226,9 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
                                                                  // Row 4j2(b): what each function and method throws is decided over the WHOLE tree — a call's
                                                                  // callee is usually in a sibling file.
     let mut project_throws = crate::lift::lifter::ThrowsFacts::default();
+    let mut project_exceptions = crate::lift::lifter::Exceptions::default();
+    let mut project_declared = crate::lift::lifter::Declared::default();
+    let mut parsed = Vec::new();
     for path in &files {
         let Ok(src) = std::fs::read_to_string(path) else {
             continue;
@@ -228,9 +239,19 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         if let Ok(prog) = crate::lift::parser::parse_php_with_docs(toks, docs) {
             project_enums.extend(crate::lift::lifter::enum_names_of(&prog));
             project_classes.extend(crate::lift::lifter::class_names_of(&prog));
-            project_throws.extend(crate::lift::lifter::throws_facts_of(&prog));
+            project_exceptions.extend(crate::lift::lifter::exceptions_of(&prog));
+            project_declared.extend(crate::lift::lifter::Declared::of(&prog));
+            parsed.push(prog);
         }
     }
+    // What a `catch` takes depends on the exception classes of the whole tree, and what escapes a
+    // function on what a `catch` takes.
+    crate::lift::lifter::set_project_exceptions(project_exceptions);
+    crate::lift::lifter::set_project_declared(project_declared);
+    for prog in &parsed {
+        project_throws.extend(crate::lift::lifter::throws_facts_of(prog));
+    }
+    drop(parsed);
     crate::lift::lifter::set_project_enum_names(project_enums);
     crate::lift::lifter::set_project_class_names(project_classes);
     crate::lift::lifter::set_project_throws(Some(project_throws));
@@ -240,12 +261,14 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     impl Drop for ClearThrows {
         fn drop(&mut self) {
             crate::lift::lifter::set_project_throws(None);
+            crate::lift::lifter::set_project_exceptions(Default::default());
+            crate::lift::lifter::set_project_declared(Default::default());
         }
     }
     let _clear_throws = ClearThrows;
 
     let mut lifted = 0usize;
-    let mut failures: Vec<Failure> = Vec::new();
+    let total = files.len() + failures.len();
     // Every class/function the lift DECLARED, so a reference to one is not reported as vendor. Needed
     // because a project with no `composer.json` has no PSR-4 prefixes to test against.
     let mut declared: Vec<String> = Vec::new();
@@ -279,7 +302,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         // `scan_vendor`, because a Tier-2 construct anywhere in the file fails the whole PARSE, not just
         // the lift. [Verified on a fixture: `use Doctrine\ORM\EntityManager;` in a file containing a
         // `switch` was missing from the report until the fallback existed.]
-        scan_vendor(&src, &composer, &mut vendor_refs, &mut declared);
+        vendor::scan_vendor(&src, &composer, &mut vendor_refs, &mut declared);
         match crate::lift::lifter::lift_source_files(&src) {
             Ok((phg, companions)) => {
                 // A draft the lifter gave an `#[Entry]` to came from PHP with top-level code (or a
@@ -338,14 +361,14 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
 
     write_file(
         out.join("phorj.json").as_path(),
-        &layout::manifest_json(root),
+        &layout::manifest_json(&tree),
     )?;
     write_file(
         out.join("LIFT-REPORT.md").as_path(),
         &report::lift_report(
             root,
             &report::Outcome {
-                total: files.len(),
+                total,
                 lifted,
                 failures: &failures,
                 entry: entry_taken.as_deref(),
@@ -363,7 +386,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     Ok(report::summary(
         out,
         &report::Counts {
-            total: files.len(),
+            total,
             lifted,
             failed: failures.len(),
             vendor: vendor_refs.len(),
@@ -374,107 +397,17 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     ))
 }
 
-/// Collect this file's VENDOR references (and the symbols it declares).
-///
-/// Deliberately driven by the PHP `use` list and attribute names rather than by type analysis: a `use` IS
-/// the file's own statement of what it depends on, so the answer is exact and needs no resolution of
-/// expression types. A reference count is accumulated per FQN so the report can rank the worklist.
-fn scan_vendor(
-    src: &str,
-    composer: &discover::Composer,
-    out: &mut Vec<VendorRef>,
-    declared: &mut Vec<String>,
-) {
-    let Ok((toks, docs)) = crate::lift::lexer::lex_php_with_docs(src) else {
-        return;
-    };
-    let uses = match crate::lift::parser::parse_php_with_docs(toks.clone(), docs) {
-        Ok(prog) => {
-            let ns = prog.namespace.join("\\");
-            for item in &prog.items {
-                if let Some(name) = crate::lift::ast::php_item_name(item) {
-                    declared.push(if ns.is_empty() {
-                        name.to_string()
-                    } else {
-                        format!("{ns}\\{name}")
-                    });
-                }
-            }
-            prog.uses.iter().map(|u| u.path.join("\\")).collect()
-        }
-        // The file is outside the Tier-1 subset — but its DEPENDENCIES are still knowable, and this is the
-        // case where knowing them matters most. Read the file-level `use` block off the token stream.
-        Err(_) => file_level_uses(&toks),
-    };
-    for fqn in uses {
-        // An app-namespace `use` is a sibling reference — exactly what the directory lift fixes.
-        if composer.is_app_namespace(&fqn) {
-            continue;
-        }
-        match out.iter_mut().find(|v| v.fqn == fqn) {
-            Some(v) => v.refs += 1,
-            None => out.push(VendorRef {
-                package: composer.package_of(&fqn).map(str::to_string),
-                fqn,
-                refs: 1,
-            }),
-        }
-    }
-}
-
-/// The `use A\B\C;` paths in a file's FILE-LEVEL import block, read straight off the tokens so a file the
-/// parser rejects still reports its dependencies.
-///
-/// Scanning STOPS at the first `class`/`interface`/`trait`/`enum`/`function` keyword, which is what keeps a
-/// class-body `use SomeTrait;` (trait composition — a different meaning of the same keyword) out of the
-/// import list. PSR-12 puts every import above the first declaration, so nothing real is missed.
-fn file_level_uses(toks: &[crate::lift::lexer::PTokenSpanned]) -> Vec<String> {
-    use crate::lift::lexer::PTok;
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < toks.len() {
-        match &toks[i].tok {
-            PTok::Ident(k)
-                if matches!(
-                    k.as_str(),
-                    "class" | "interface" | "trait" | "enum" | "function"
-                ) =>
-            {
-                break;
-            }
-            PTok::Ident(k) if k == "use" => {
-                i += 1;
-                // `use function f;` / `use const K;` import a symbol, not a type — not a class dependency.
-                if matches!(&toks[i].tok, PTok::Ident(k) if k == "function" || k == "const") {
-                    while i < toks.len() && !matches!(toks[i].tok, PTok::Semi) {
-                        i += 1;
-                    }
-                    continue;
-                }
-                let mut segs: Vec<String> = Vec::new();
-                while i < toks.len() {
-                    match &toks[i].tok {
-                        PTok::Ident(seg) if seg == "as" => {
-                            // The alias is a local name, not part of the path.
-                            while i < toks.len() && !matches!(toks[i].tok, PTok::Semi) {
-                                i += 1;
-                            }
-                            break;
-                        }
-                        PTok::Ident(seg) => segs.push(seg.clone()),
-                        PTok::Backslash => {}
-                        _ => break,
-                    }
-                    i += 1;
-                }
-                if !segs.is_empty() {
-                    out.push(segs.join("\\"));
-                }
-            }
-            _ => i += 1,
-        }
-    }
-    out
+/// The paths the project names outside its own directory: each is reported as a file not lifted.
+fn outside_failures(tree: &tree::Tree) -> Vec<Failure> {
+    tree.outside()
+        .iter()
+        .map(|path| Failure {
+            rel: relative(&tree.root, path),
+            reason: "leads outside the project directory, so it was not read — copy it into the \
+                     project, or lift the directory that holds both"
+                .to_string(),
+        })
+        .collect()
 }
 
 fn relative(root: &Path, path: &Path) -> String {

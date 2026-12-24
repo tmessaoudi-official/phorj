@@ -11,6 +11,7 @@
 //! When a project has no `composer.json` the whole tree is treated as app code minus the always-excluded
 //! directories — the same answer a developer would give by hand for a plain PHP folder.
 
+use super::tree::Tree;
 use crate::pm::json::Json;
 use std::path::{Path, PathBuf};
 
@@ -62,10 +63,9 @@ pub(super) struct Composer {
 impl Composer {
     /// Read `<root>/composer.json` (absent = an empty map, not an error — a plain PHP folder is a valid
     /// input) plus `<root>/vendor/composer/installed.json` when it exists.
-    pub(super) fn read(root: &Path) -> Result<Composer, String> {
+    pub(super) fn read(tree: &Tree) -> Result<Composer, String> {
         let mut out = Composer::default();
-        let path = root.join("composer.json");
-        if let Ok(text) = std::fs::read_to_string(&path) {
+        if let Some(text) = tree.read("composer.json") {
             let j = Json::parse(&text).map_err(|e| format!("composer.json: {e}"))?;
             for key in ["autoload", "autoload-dev"] {
                 let Some(section) = j.get(key) else { continue };
@@ -124,7 +124,7 @@ impl Composer {
             list.sort();
             list.dedup();
         }
-        out.installed_psr4 = read_installed(root)?;
+        out.installed_psr4 = read_installed(tree)?;
         Ok(out)
     }
 
@@ -156,11 +156,8 @@ impl Composer {
     ///
     /// Checked before content classification, and it has to be: a PHPUnit class declares a class, so content
     /// alone calls it application code and lifts it.
-    pub(super) fn is_dev_path(&self, root: &Path, path: &Path) -> bool {
-        self.dev_paths.iter().any(|rel| {
-            let declared = root.join(rel);
-            path == declared || path.starts_with(&declared)
-        })
+    pub(super) fn is_dev_path(&self, tree: &Tree, path: &Path) -> bool {
+        self.dev_paths.iter().any(|rel| tree.is_within(path, rel))
     }
 }
 
@@ -205,9 +202,8 @@ fn collect_paths(node: Option<&Json>, out: &mut Vec<String>) {
 /// `vendor/composer/installed.json` → (namespace prefix, package name), so a vendor symbol can be
 /// attributed to the package that ships it. Absent or unparseable = an empty map: attribution degrades to
 /// the namespace root, which is a weaker report but never a wrong one.
-fn read_installed(root: &Path) -> Result<Vec<(String, String)>, String> {
-    let path = root.join("vendor/composer/installed.json");
-    let Ok(text) = std::fs::read_to_string(&path) else {
+fn read_installed(tree: &Tree) -> Result<Vec<(String, String)>, String> {
+    let Some(text) = tree.read("vendor/composer/installed.json") else {
         return Ok(Vec::new());
     };
     let j = Json::parse(&text).map_err(|e| format!("vendor/composer/installed.json: {e}"))?;
@@ -240,7 +236,7 @@ fn read_installed(root: &Path) -> Result<Vec<(String, String)>, String> {
 ///
 /// With PSR-4 prefixes the walk is restricted to their directories; without, the whole tree minus
 /// the never-walked set (`super::walk`). Either way `vendor/` is never entered.
-pub(super) fn app_php_files(root: &Path, composer: &Composer) -> Result<Vec<PathBuf>, String> {
+pub(super) fn app_php_files(tree: &Tree, composer: &Composer) -> Result<Vec<PathBuf>, String> {
     let mut roots: Vec<PathBuf> = Vec::new();
     let mut direct: Vec<PathBuf> = Vec::new();
     // Every part of composer's AUTOLOAD surface, not just `psr-4`: a `classmap` entry may be a directory OR
@@ -254,8 +250,10 @@ pub(super) fn app_php_files(root: &Path, composer: &Composer) -> Result<Vec<Path
         .chain(composer.classmap.iter().map(String::as_str))
         .chain(composer.files.iter().map(String::as_str));
     for rel in declared {
-        let p = root.join(rel);
-        if super::walk::is_real_dir(&p) {
+        let Some(p) = tree.declared(rel) else {
+            continue;
+        };
+        if p.is_dir() {
             if !roots.contains(&p) {
                 roots.push(p);
             }
@@ -264,11 +262,11 @@ pub(super) fn app_php_files(root: &Path, composer: &Composer) -> Result<Vec<Path
         }
     }
     if roots.is_empty() && direct.is_empty() {
-        roots.push(root.to_path_buf());
+        roots.push(tree.root.clone());
     }
     let mut out = direct;
     for r in &roots {
-        super::walk::walk(r, &mut out, 0)?;
+        super::walk::walk(tree, r, &mut out, 0)?;
     }
     out.sort();
     out.dedup();
@@ -282,9 +280,9 @@ pub(super) fn app_php_files(root: &Path, composer: &Composer) -> Result<Vec<Path
 /// extension filter cannot: `bin/console` and Laravel's `artisan` have no extension at all. A PHP file
 /// starts with `<?php`, optionally after a `#!` line, so reading the first bytes is an exact test rather
 /// than a guess.
-pub(super) fn all_php_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+pub(super) fn all_php_files(tree: &Tree) -> Result<Vec<PathBuf>, String> {
     let mut candidates = Vec::new();
-    super::walk::walk_any(root, &mut candidates, 0)?;
+    super::walk::walk_any(tree, &tree.root, &mut candidates, 0)?;
     let mut out: Vec<PathBuf> = candidates
         .into_iter()
         .filter(|p| super::walk::is_php_file(p))

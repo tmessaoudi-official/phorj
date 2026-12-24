@@ -11,7 +11,8 @@
 //! What cannot be declared stays LOUD rather than guessed: a lambda, a constructor and `main` cannot
 //! carry `throws`, a call through a value cannot be resolved, and a throw whose type the source does
 //! not say (`throw $this->error()`) adds nothing — each leaves the checker's own diagnostic in place.
-//! Coverage is judged in PHORJ names, as the checker will: `catch (\RuntimeException)` covers a user
+//! Coverage is judged in PHORJ names, as the checker will (`exceptions_cover.rs` says which names a PHP
+//! clause lifts to): `catch (\RuntimeException)` covers a user
 //! class extending it, because both lift onto `RuntimeError`.
 
 mod context;
@@ -19,10 +20,11 @@ mod facts;
 
 pub(in crate::lift) use context::{
     begin_file, clause, enter_catch, enter_class, enter_decl, enter_try, named_error_types,
-    named_homes, set_project,
+    named_homes, note_types, set_project,
 };
 pub(in crate::lift::lifter) use context::{caught_message, lift_site};
-pub(in crate::lift) use facts::{facts_of, Facts};
+use facts::facts_of;
+pub(in crate::lift) use facts::{project_facts_of, Facts};
 use facts::{Catches, Thrown};
 use std::collections::{BTreeSet, HashMap};
 
@@ -33,6 +35,16 @@ pub(in crate::lift) enum Key {
     Method(String, String),
 }
 
+impl Key {
+    /// `f`, or `C.m`.
+    fn name(&self) -> String {
+        match self {
+            Key::Function(f) => f.clone(),
+            Key::Method(c, m) => format!("{c}.{m}"),
+        }
+    }
+}
+
 fn leaf(name: &str) -> &str {
     name.rsplit('\\').next().unwrap_or(name)
 }
@@ -40,6 +52,14 @@ fn leaf(name: &str) -> &str {
 /// A PHP class name as the phorj type the lift will print (the DEC-421 mapping, else its leaf).
 fn type_name(php: &str) -> String {
     leaf(&super::exceptions::phorj_error_name(php)).to_string()
+}
+
+/// The phorj types a PHP `catch` clause takes, by leaf name.
+fn catch_names(types: &[String]) -> Vec<String> {
+    super::exceptions_cover::clause_types(types)
+        .iter()
+        .map(|t| leaf(t).to_string())
+        .collect()
 }
 
 pub(in crate::lift) struct Analysis {
@@ -175,7 +195,8 @@ fn covered(parents: &HashMap<String, String>, t: &str, at: &Catches) -> bool {
         let Some(c) = cur else {
             return false;
         };
-        if at.iter().flatten().any(|x| *x == c) {
+        // `Error` takes every error.
+        if at.iter().flatten().any(|x| *x == c || x == "Error") {
             return true;
         }
         cur = parents.get(&c).cloned();

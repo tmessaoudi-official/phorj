@@ -383,6 +383,10 @@ impl Transpiler {
                 }
                 let o = self.emit_receiver(object)?;
                 let arrow = if *safe { "?->" } else { "->" };
+                // A value known only as an error may be one PHP made, whose field nobody can read.
+                if name == "message" && self.may_be_foreign_error(object) {
+                    return Ok(format!("{o}{arrow}getMessage()"));
+                }
                 Ok(format!("{o}{arrow}{name}"))
             }
             // `inner!` → PHP 8.0's null-coalescing throw expression: `($v ?? throw new …)`. `??`

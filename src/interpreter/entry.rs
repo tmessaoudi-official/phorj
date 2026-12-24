@@ -9,7 +9,7 @@
 //! interpreter would silently change per-request semantics on a leg the byte-identity differential
 //! cannot see.
 
-use super::{attrs_unchecked, throw_what, CallScopes, Diagnostic, Interp, Program, Signal, Value};
+use super::{attrs_unchecked, CallScopes, Diagnostic, Interp, Program, Signal, Value};
 use std::collections::HashMap;
 
 /// Build a fresh [`Interp`] over `program`, collected, its computed statics set, and ready to call
@@ -66,10 +66,8 @@ fn fresh_interp(program: &Program) -> Result<Interp<'_>, Diagnostic> {
     if let Err(sig) = interp.eval_static_inits(program, "<static-init>") {
         return Err(match sig {
             Signal::Runtime(e) => e.with_frames(interp.snapshot_frames()),
-            Signal::Throw(v) => {
-                Diagnostic::runtime(format!("uncaught exception `{}`", throw_what(&v)))
-                    .with_frames(interp.snapshot_frames())
-            }
+            Signal::Throw(v) => Diagnostic::runtime(crate::value::faults::uncaught(&v))
+                .with_frames(interp.snapshot_frames()),
             _ => Diagnostic::runtime("internal error: control escaped a static initializer"),
         });
     }
@@ -106,11 +104,8 @@ pub fn call_closure_in(
         Ok(v) => interp.finished().map(|()| (v, interp.out)),
         Err(Signal::Return(v)) => Ok((v, interp.out)),
         Err(Signal::Runtime(e)) => Err(e.with_frames(interp.snapshot_frames())),
-        Err(Signal::Throw(v)) => Err(Diagnostic::runtime(format!(
-            "uncaught exception `{}`",
-            throw_what(&v)
-        ))
-        .with_frames(interp.snapshot_frames())),
+        Err(Signal::Throw(v)) => Err(Diagnostic::runtime(crate::value::faults::uncaught(&v))
+            .with_frames(interp.snapshot_frames())),
         Err(Signal::Break | Signal::Continue) => {
             Err(Diagnostic::runtime("internal error: loop control escaped"))
         }
@@ -164,11 +159,8 @@ pub fn call_named(
         // serve runtime uses, where an `exit` inside a handler surfaces as an error (a 500), never
         // a silent worker death. Whole-program exit is intercepted in `run_program_main`.
         Err(Signal::Runtime(e)) => Err(e.with_frames(interp.snapshot_frames())),
-        Err(Signal::Throw(v)) => Err(Diagnostic::runtime(format!(
-            "uncaught exception `{}`",
-            throw_what(&v)
-        ))
-        .with_frames(interp.snapshot_frames())),
+        Err(Signal::Throw(v)) => Err(Diagnostic::runtime(crate::value::faults::uncaught(&v))
+            .with_frames(interp.snapshot_frames())),
         Err(Signal::Break | Signal::Continue) => {
             Err(Diagnostic::runtime("internal error: loop control escaped"))
         }

@@ -3,7 +3,9 @@
 //! offline (Invariant 10). Each resolves from `phorj.json`, materializes `vendor/`, and writes the
 //! reproducible `phorj.lock`.
 
-use crate::pm::manifest::{validate_pkg_name, Dependency, Manifest, SourceSpec};
+use crate::pm::json::Json;
+use crate::pm::manifest::{validate_pkg_name, Manifest, SourceSpec};
+use crate::pm::manifest_edit;
 use crate::pm::resolve::resolve;
 use crate::pm::vendor::{build_lock, materialize, verify};
 use crate::pm::{LockFile, LOCK_FILE, MANIFEST_FILE};
@@ -75,39 +77,27 @@ fn vendor_from(
 }
 
 /// Add (or replace) a dependency in `phorj.json`, then install. Creates a minimal manifest if none
-/// exists so `phg add` works in a fresh project.
+/// exists so `phg add` works in a fresh project. One that exists but cannot be read is an error, never
+/// "no manifest": treating it as absent would write a new file over it.
 pub fn add(root: &Path, name: &str, source: SourceSpec) -> Result<InstallReport, String> {
     validate_pkg_name(name)?;
-    let mut manifest = match std::fs::read_to_string(root.join(MANIFEST_FILE)) {
-        Ok(txt) => Manifest::parse(&txt)?,
-        Err(_) => Manifest {
-            name: None,
-            version: None,
-            description: None,
-            // A FRESH manifest is stamped with the current edition (DEC-321); existing
-            // pre-edition manifests are never rewritten to add it.
-            edition: Some(crate::pm::manifest::KNOWN_EDITIONS[0].to_string()),
-            require: Vec::new(),
-        },
+    let mut doc = match std::fs::read_to_string(root.join(MANIFEST_FILE)) {
+        Ok(txt) => parse_checked(&txt)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => manifest_edit::fresh(),
+        Err(e) => return Err(format!("cannot read {MANIFEST_FILE}: {e}")),
     };
-    manifest.require.retain(|d| d.name != name);
-    manifest.require.push(Dependency {
-        name: name.to_string(),
-        source,
-    });
-    write_manifest(root, &manifest)?;
+    manifest_edit::set_dependency(&mut doc, name, &source)?;
+    write_manifest(root, &doc)?;
     install(root)
 }
 
 /// Remove a dependency from `phorj.json`, drop its vendored tree, then re-resolve.
 pub fn remove(root: &Path, name: &str) -> Result<InstallReport, String> {
-    let mut manifest = read_manifest(root)?;
-    let before = manifest.require.len();
-    manifest.require.retain(|d| d.name != name);
-    if manifest.require.len() == before {
+    let mut doc = parse_checked(&read_manifest_text(root)?)?;
+    if !manifest_edit::remove_dependency(&mut doc, name)? {
         return Err(format!("`{name}` is not a dependency in {MANIFEST_FILE}"));
     }
-    write_manifest(root, &manifest)?;
+    write_manifest(root, &doc)?;
     if let Some((publisher, pkg)) = name.split_once('/') {
         let _ = std::fs::remove_dir_all(root.join("vendor").join(publisher).join(pkg));
     }
@@ -123,13 +113,22 @@ pub fn verify_locked(root: &Path) -> Result<(), String> {
 }
 
 fn read_manifest(root: &Path) -> Result<Manifest, String> {
-    let txt = std::fs::read_to_string(root.join(MANIFEST_FILE))
-        .map_err(|e| format!("no {MANIFEST_FILE} in {}: {e}", root.display()))?;
-    Manifest::parse(&txt)
+    Manifest::parse(&read_manifest_text(root)?)
 }
 
-fn write_manifest(root: &Path, m: &Manifest) -> Result<(), String> {
-    std::fs::write(root.join(MANIFEST_FILE), m.to_pretty())
+fn read_manifest_text(root: &Path) -> Result<String, String> {
+    std::fs::read_to_string(root.join(MANIFEST_FILE))
+        .map_err(|e| format!("no {MANIFEST_FILE} in {}: {e}", root.display()))
+}
+
+/// The document an edit works on, once the manifest it holds is known to be valid.
+fn parse_checked(txt: &str) -> Result<Json, String> {
+    Manifest::parse(txt)?;
+    Json::parse(txt).map_err(|e| format!("{MANIFEST_FILE}: {e}"))
+}
+
+fn write_manifest(root: &Path, doc: &Json) -> Result<(), String> {
+    std::fs::write(root.join(MANIFEST_FILE), doc.to_pretty())
         .map_err(|e| format!("cannot write {MANIFEST_FILE}: {e}"))
 }
 
@@ -184,6 +183,37 @@ mod tests {
         // removing a non-dependency errors
         assert!(remove(&root, "No/Such").is_err());
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn add_and_remove_keep_the_keys_they_do_not_know() {
+        let root = tmp("keys");
+        std::fs::create_dir_all(root.join("libs/Util")).unwrap();
+        std::fs::write(root.join("libs/Util/mod.phg"), b"package Acme.Util;").unwrap();
+        let text = r#"{"name":"Acme/App","serve":{"port":8080},"require":{},"x-tool":[1]}"#;
+        std::fs::write(root.join(MANIFEST_FILE), text).unwrap();
+        let on_disk =
+            || Json::parse(&std::fs::read_to_string(root.join(MANIFEST_FILE)).unwrap()).unwrap();
+        add(&root, "Acme/Util", SourceSpec::Path("libs/Util".into())).unwrap();
+        let doc = on_disk();
+        assert_eq!(doc.get("serve"), Json::parse(text).unwrap().get("serve"));
+        assert!(doc.get("x-tool").is_some());
+        remove(&root, "Acme/Util").unwrap();
+        assert_eq!(on_disk(), Json::parse(text).unwrap());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn add_never_writes_over_a_manifest_it_cannot_read() {
+        let root = tmp("unreadable");
+        std::fs::create_dir_all(&root).unwrap();
+        // Not UTF-8: the read fails, and the file must still hold these bytes afterwards.
+        let bytes = b"{\"name\":\"Acme/App\",\"note\":\"\xff\"}";
+        std::fs::write(root.join(MANIFEST_FILE), bytes).unwrap();
+        let err = add(&root, "Acme/Util", SourceSpec::Path("u".into())).unwrap_err();
+        assert!(err.contains("cannot read phorj.json"), "{err}");
+        assert_eq!(std::fs::read(root.join(MANIFEST_FILE)).unwrap(), bytes);
         let _ = std::fs::remove_dir_all(&root);
     }
 

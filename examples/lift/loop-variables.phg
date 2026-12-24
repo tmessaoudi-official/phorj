@@ -1,0 +1,65 @@
+// lifted (verify) — a best-effort PHP->Phorj draft; review before trusting it.
+package Main;
+
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.ErrorModule;
+import Core.ErrorModule.InvalidValueError;
+import Core.String;
+
+/**
+ * `$item` is the parameter, reused by the loop and read after it.
+ *
+ * @param list<string> $words
+ */
+function last(string item, List<string> words): string {
+    mutable var itemLocal = item;
+    foreach (words as itemItem) {
+        itemLocal = itemItem;
+        Output.print("{itemLocal}");
+        Output.print(" ");
+    }
+    return itemLocal;
+}
+
+/**
+ * The body assigns the loop's variable.
+ *
+ * @param list<string> $words
+ */
+function trimmed(List<string> words): string {
+    mutable var out = "";
+    foreach (words as w) {
+        mutable var wLocal = w;
+        wLocal = wLocal.trimAscii();
+        out = out + "<{wLocal}>";
+    }
+    return out;
+}
+
+/**
+ * The caught error reuses a parameter's name.
+ */
+function attempt(int e): string {
+    try {
+        if (e > 1) {
+            throw new InvalidValueError("too big");
+        }
+        return "fine";
+    } catch (InvalidValueError eCaught) {
+        return eCaught.message;
+    }
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.print("{last(\"none\", [\"x\", \"y\"])}");
+    Output.print("\n");
+    Output.print("{trimmed([\" a\", \"b \"])}");
+    Output.print("\n");
+    Output.print("{attempt(1)}");
+    Output.print(" ");
+    Output.print("{attempt(2)}");
+    Output.print("\n");
+}

@@ -296,21 +296,19 @@ fn set_default(items: &mut [Item], function: &str, param: usize, value: Expr) {
         Item::Function(f) if f.name == function => Some(&mut f.body),
         _ => None,
     });
-    let call = body.and_then(|b| match b.last_mut() {
+    let arm = body.and_then(|b| match b.last_mut() {
         Some(Stmt::Return {
             value: Some(Expr::New(inner, _)),
             ..
-        }) => Some(&mut **inner),
+        }) => match &mut **inner {
+            Expr::Call { args, .. } => match args.get_mut(param) {
+                Some(Expr::Match { arms, .. }) => arms.first_mut(),
+                _ => None,
+            },
+            _ => None,
+        },
         _ => None,
     });
-    let written = match call {
-        Some(Expr::Call { args, .. }) => args.get_mut(param),
-        _ => None,
-    };
-    let arm = match written {
-        Some(Expr::Match { arms, .. }) => arms.first_mut(),
-        _ => None,
-    };
     match arm {
         Some(arm) => arm.body = value,
         None => unreachable!("the reader `{function}` has no arm for parameter {param}"),

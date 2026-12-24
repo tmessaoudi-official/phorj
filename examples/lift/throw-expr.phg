@@ -7,13 +7,14 @@ import Core.Output;
 import Core.ErrorModule;
 import Core.ErrorModule.InvalidValueError;
 import Core.ErrorModule.LogicError;
+import Core.ErrorModule.MathError;
 import Core.ErrorModule.RuntimeError;
 import Core.Math;
 
 function setting(string? value): string {
     try {
         return value ?? throw new RuntimeError("missing");
-    } catch (RuntimeError e) {
+    } catch (RuntimeError | MathError e) {
         return "default";
     }
 }
@@ -33,7 +34,7 @@ function weekday(int day): string {
             2 => "Tuesday",
             default => throw new LogicError("none")
         };
-    } catch (LogicError e) {
+    } catch (LogicError | InvalidValueError e) {
         return "?";
     }
 }

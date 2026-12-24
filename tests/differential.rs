@@ -12635,7 +12635,7 @@ fn a_fault_is_not_caught_on_any_leg() {
     }
     // Control: an error the program throws is still caught on every leg.
     agree_out_php(
-        "import Core.Output; class BoomError implements Error { } #[Entry(kind: EntryKind.Cli)] function main(): void { \
+        "import Core.Output; class BoomError implements Error { public string message = \"\"; } #[Entry(kind: EntryKind.Cli)] function main(): void { \
          Output.printLine(\"before\"); try { throw new BoomError(); } catch (Error e) { Output.printLine(\"caught\"); } \
          Output.printLine(\"went on\"); }",
         "before\ncaught\nwent on\n",
@@ -15952,7 +15952,7 @@ import Core.Output;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
 enum Level { Low, High }
-class FaultError implements Error { constructor(public string msg) {} }
+class FaultError implements Error { constructor(public string message) {} }
 class Box { constructor(public int n) {} }
 function twice(int v): int { return v * 2; }
 function level(int v): Level { if (v > 10) { return new Level.High(); } return new Level.Low(); }
@@ -15985,7 +15985,7 @@ function main(): void {
             Output.printLine("else");
         }
     } catch (FaultError e) {
-        Output.printLine("caught {e.msg}");
+        Output.printLine("caught {e.message}");
     }
     Output.printLine("outer {outer + 1}");
 }
@@ -16577,28 +16577,6 @@ class CauseError extends BaseError {
 }"#,
         "s\nb 2\ncause\n",
         "error_subclass_ctor",
-    );
-}
-
-/// A throwable class whose `message` is not a `string` keeps its own value: `\Exception`'s
-/// constructor takes a string, so it is fed only a `string` message, and a cause goes by the
-/// named `previous:` argument so it never overwrites the field.
-#[test]
-fn a_non_string_error_message_runs_on_php() {
-    agree_out_php(
-        r#"import Core.Output;
-class NumError implements Error {
-  constructor(public int message) {}
-}
-class NumCauseError implements Error {
-  constructor(public int message, public Error? cause) {}
-}
-#[Entry(kind: EntryKind.Cli)] function main(): void {
-  try { throw new NumError(5); } catch (NumError e) { Output.printLine("{e.message + 1}"); }
-  try { throw new NumCauseError(8, null); } catch (NumCauseError e) { Output.printLine("{e.message + 1}"); }
-}"#,
-        "6\n9\n",
-        "error_non_string_message",
     );
 }
 

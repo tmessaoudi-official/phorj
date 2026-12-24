@@ -4,10 +4,9 @@
 
 use super::support::*;
 
-const ERRS: &str =
-    "open class BadError implements Error { function message(): string { return \"bad\"; } } \
+const ERRS: &str = "open class BadError implements Error { public string message = \"bad\"; } \
     class SubError extends BadError { } \
-    class OtherError implements Error { function message(): string { return \"other\"; } } ";
+    class OtherError implements Error { public string message = \"other\"; } ";
 
 fn widens(src: &str) -> bool {
     errors_of(&format!("{ERRS}{src}"))

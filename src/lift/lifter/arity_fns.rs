@@ -16,6 +16,8 @@
 //! * `array_filter($xs)` and the two-argument `strtr($s, $pairs)` — refused by name: the first keeps the
 //!   PHP-TRUTHY values, which depends on the element type; the second replaces substrings
 //!   longest-first, which no phorj native does yet (row 4i).
+//! * `strspn($s, $chars)` — PHP counts bytes, `String.countLeadingIn` characters. The two numbers are the
+//!   same when `$chars` is an ASCII literal, which keeps the registry lift; any other set is refused.
 //!
 //! [`handles`] is the single source for "this builtin's native depends on its arity" — row 4f2's
 //! first-class-callable lift consults it rather than keeping a second list.
@@ -23,7 +25,10 @@ use super::*;
 
 /// The PHP builtins whose phorj native is chosen by arity. Row 4f2 refuses their `f(...)` by name.
 pub(super) fn handles(name: &str) -> bool {
-    matches!(name, "min" | "max" | "mb_substr" | "array_filter" | "strtr")
+    matches!(
+        name,
+        "min" | "max" | "mb_substr" | "array_filter" | "strtr" | "strspn"
+    )
 }
 
 pub(super) fn member_call(object: Expr, name: &str, args: Vec<Expr>) -> Expr {
@@ -88,6 +93,13 @@ pub(super) fn lift_by_arity(
             "lift: the two-argument `strtr($s, $pairs)` replaces substrings longest-first, and no phorj \
              native does that yet (row 4i) — the three-argument `strtr($s, $from, $to)` lifts to \
              `String.translate`"
+                .into(),
+        )),
+        ("strspn", [_, php::PhpExpr::Str(chars)]) if chars.is_ascii() => None,
+        ("strspn", _) => Some(Err(
+            "lift: `strspn` counts bytes and `String.countLeadingIn` counts characters, so the two numbers \
+             agree only for a set written as an ASCII string literal, e.g. `strspn($s, \"0123456789\")`; \
+             write the set out, or count in a loop"
                 .into(),
         )),
         _ => None,

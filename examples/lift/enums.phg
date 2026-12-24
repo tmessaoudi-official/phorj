@@ -25,11 +25,11 @@ function main(): void {
     mutable var l = new Listing("T3 Cergy", new Tenure.PLAI());
     Output.print("{l.title}");
     Output.print("\n");
-    Output.print("{l.isBlocked()}");
+    Output.print("{if (l.isBlocked()) { \"1\" \} else { \"\" \}}");
     Output.print("\n");
-    Output.print("{l.tenure.isExcluded()}");
+    Output.print("{if (l.tenure.isExcluded()) { \"1\" \} else { \"\" \}}");
     Output.print("\n");
-    Output.print("{new Tenure.LLI().isExcluded()}");
+    Output.print("{if (new Tenure.LLI().isExcluded()) { \"1\" \} else { \"\" \}}");
     Output.print("\n");
     Output.print("{fallback().value}");
     Output.print("\n");

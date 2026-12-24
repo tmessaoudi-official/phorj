@@ -4,7 +4,7 @@
 use super::support::*;
 
 const BASE: &str = "open class Base { public int x = 5; } \
-    class OopsError implements Error { function message(): string { return \"oops\"; } } ";
+    class OopsError implements Error { public string message = \"oops\"; } ";
 
 fn refused(ctor: &str) -> bool {
     errors_of(&format!("{BASE}class D extends Base {{ {ctor} }}"))

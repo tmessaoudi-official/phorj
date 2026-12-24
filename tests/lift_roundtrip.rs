@@ -602,6 +602,73 @@ $g = new Guard();
 try { echo classify('a'); echo '|'; echo $g->run('b'); echo '|'; echo $g->safe(''); echo '|'; echo $g->run(''); }
 catch (BadInputException $e) { echo '|caught:' . $e->getMessage(); }"#,
         ),
+        // PHP's text of a float (14 digits) and of a bool (`1` or nothing), in every place it makes one.
+        (
+            "float_and_bool_text",
+            r#"<?php
+final class Shop {
+    public float $rate = 0.1;
+    public function __construct(private float $price) {}
+    public function total(float $n): float { return $this->price * $n * (1.0 + $this->rate); }
+    public function free(): bool { return $this->price < 0.5; }
+}
+/**
+ * @param list<float> $xs
+ * @param list<bool> $bs
+ */
+function show(array $xs, array $bs, ?float $m): string {
+    $s = '';
+    foreach ($xs as $x) { $s .= $x; $s .= ' ' . -$x . " $x "; }
+    foreach ($bs as $b) { $s .= "[$b]" . !$b; }
+    return $s . implode(',', $xs) . implode(',', $bs) . ($m === null ? 'none' : $m);
+}
+$shop = new Shop(0.7);
+echo $shop->total(3.0), ' ', $shop->rate * 3.0, ' <', $shop->free(), '> <', 1 < 2, ">\n";
+echo show([0.1 + 0.2, 100000000000000000000.0, 0.00000015, 123456789012345678.0, 7.0], [true, false], 2 / 3), "\n";
+echo (string) (1 / 3), sprintf(' %s %s ', 0.1 + 0.7, 2 > 1), true, false, 1.0, "\n";
+"#,
+        ),
+        // A `foreach` or `catch` variable is a local of the whole function in PHP.
+        (
+            "loop_variables_outlive_the_loop",
+            r#"<?php
+/** @param list<int> $xs */
+function last(int $x, array $xs): int { foreach ($xs as $x) { } return $x; }
+/** @param array<string, int> $m */
+function pairs(string $k, array $m): string {
+    $out = $k;
+    foreach ($m as $k => $v) { $v = $v * 2; $out .= $k . $v; }
+    return $out . $k;
+}
+function caught(int $e): string {
+    try { if ($e > 1) { throw new \InvalidArgumentException('big'); } return 'ok'; }
+    catch (\InvalidArgumentException $e) { return $e->getMessage(); }
+}
+/** @var list<int> $none */
+$none = [];
+echo last(9, [1, 2]), last(9, $none), ' ', pairs('z', ['a' => 1, 'b' => 2]), ' ', caught(1), caught(2), "\n";
+"#,
+        ),
+        // A clause that names a parent class takes what PHP's takes, and the message is the error's own.
+        (
+            "catch_by_ancestry",
+            r#"<?php
+final class QuotaException extends \OutOfBoundsException {}
+function fail(int $n): string {
+    if ($n === 1) { throw new \OutOfRangeException('range'); }
+    if ($n === 2) { throw new QuotaException('quota'); }
+    if ($n === 3) { throw new \UnderflowException('under'); }
+    if ($n === 4) { throw new \LogicException('logic'); }
+    return 'none';
+}
+function arm(int $n): string {
+    try { return fail($n); }
+    catch (\RuntimeException $e) { return 'run:' . $e->getMessage(); }
+    catch (\Exception $e) { return 'any:' . $e->getMessage(); }
+}
+function all(int $n): string { try { return fail($n); } catch (\Exception $e) { return $e->getMessage(); } }
+foreach ([0, 2, 3, 4] as $n) { echo arm($n), '|', all($n), "\n"; }"#,
+        ),
         // Row 4p: a binder over a DECLARED property reads its shape's fields, and a keyed literal
         // written into a returned builder local becomes the declared tuple. The run proves the
         // tuple writes and field reads print what PHP's arrays printed.

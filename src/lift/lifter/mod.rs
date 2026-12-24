@@ -37,6 +37,7 @@ mod decls;
 mod division;
 mod enums;
 mod exceptions;
+mod exceptions_cover;
 mod exceptions_exprs;
 mod exprs;
 mod identity;
@@ -57,6 +58,7 @@ mod unmapped_builtins_tests;
 #[cfg(feature = "regex")]
 mod preg;
 mod reordered;
+mod scalar_text;
 mod shapes;
 mod spread;
 mod sprintf;
@@ -68,10 +70,12 @@ pub use decls::*;
 use division::float_division;
 pub(super) use enums::{enum_names_of, set_project_enum_names, EnumSymbols};
 pub(super) use exceptions::{class_names_of, set_project_class_names};
+pub(super) use exceptions_cover::{exceptions_of, set_project_exceptions, Exceptions};
 use exprs::*;
 use leaves::*;
 use mappings::*;
 use matches::*;
+pub(super) use scalar_text::{set_project_declared, Declared};
 #[cfg(feature = "regex")]
 use shapes::current_class;
 use shapes::{
@@ -79,7 +83,7 @@ use shapes::{
     leave_binder, set_tuple_fields,
 };
 pub(super) use throws::{
-    facts_of as throws_facts_of, set_project as set_project_throws, Facts as ThrowsFacts,
+    project_facts_of as throws_facts_of, set_project as set_project_throws, Facts as ThrowsFacts,
 };
 
 // DEC-312: the Core modules referenced by builtin→native resolutions during one lift, drained into

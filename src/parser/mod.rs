@@ -6,7 +6,7 @@ use crate::ast::{
     Type, UnaryOp, Visibility,
 };
 use crate::diagnostic::{Diagnostic, Stage};
-use crate::limits::MAX_NEST_DEPTH;
+use crate::nesting::{Nesting, TooDeep};
 use crate::token::{Span, Token, TokenKind};
 
 /// Set the declaration-level visibility on a freshly parsed top-level item. Only the four declaration
@@ -37,10 +37,11 @@ fn stamp_visibility(item: Item, vis: Visibility) -> Item {
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
-    /// Live expression-nesting depth, checked against [`MAX_NEST_DEPTH`] in `parse_unary` — the
-    /// one function every nesting vector (parens, unary chains, index/list/arg re-entry) passes
-    /// through exactly once per level.
-    depth: usize,
+    /// How deep the program nests at the cursor, bounded by `crate::limits` (`depth.rs`).
+    nesting: Nesting,
+    /// Tokens copied by or-pattern expansion, and tokens read by interpolation parsers (`depth.rs`).
+    copied: usize,
+    hole_tokens: usize,
     /// Restriction flag suppressing the `as`-cast fold at the *top level* of a `foreach` iterable
     /// (M4 casting). `as` is contextual — both the `foreach (EXPR as NAME)` separator and the cast
     /// operator — so while reading the iterable we must not let `parse_binary` greedily consume the
@@ -63,12 +64,14 @@ pub struct Parser {
 }
 
 // impl-cluster cohesion split (M-Decomp W3.1): one `impl Parser` block per cluster file.
+mod depth;
 mod exprs;
 mod guards;
 mod items;
 mod member_names;
 mod patterns;
 mod stmts;
+mod stmts_loops;
 mod tuple_labels;
 mod types;
 
@@ -78,7 +81,9 @@ impl Parser {
         Parser {
             tokens,
             pos: 0,
-            depth: 0,
+            nesting: Nesting::default(),
+            copied: 0,
+            hole_tokens: 0,
             no_as_cast: false,
             pending_items: Vec::new(),
             pipe_rhs: false,

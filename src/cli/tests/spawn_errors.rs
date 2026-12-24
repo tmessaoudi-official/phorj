@@ -94,7 +94,7 @@ fn an_eager_spawn_keeps_the_error_for_the_join() {
         (body, Ok("bad 1\nafter\nb1\n")),
         (
             "discard spawn bad(1); Output.printLine(\"end\");",
-            Err("uncaught exception `BadError`"),
+            Err("uncaught exception `BadError`: b1"),
         ),
     ] {
         let program = crate::cli::parse_checked_program(&source("", body)).expect("checks");

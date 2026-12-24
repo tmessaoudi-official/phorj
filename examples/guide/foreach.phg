@@ -46,4 +46,13 @@ function main(): void {
     foreach (scores as string who => pts) {
         Output.printLine("mixed: {who}/{pts + 1}");
     }
+    // Any type may stand before the binder, a function type or a tuple type included.
+    List<(int) => int> steps = [function(int n) => n + 1, function(int n) => n * 10];
+    for ((int) => int step in steps) {
+        Output.printLine("step: {step(4)}");
+    }
+    for ((string, int) pair in [("ada", 3), ("bob", 5)]) {
+        var (who, points) = pair;
+        Output.printLine("pair: {who}={points}");
+    }
 }

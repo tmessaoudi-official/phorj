@@ -99,15 +99,12 @@ impl Printer<'_> {
             Stmt::For {
                 ty: t,
                 name,
+                val,
                 iter,
                 body,
                 ..
             } => {
-                let head = if matches!(t, Type::Infer(_)) {
-                    format!("foreach ({} as {name})", self.expr(iter)?)
-                } else {
-                    format!("for ({} {name} in {})", ty(t)?, self.expr(iter)?)
-                };
+                let (head, body) = self.for_head(t, name, val.as_ref(), iter, body)?;
                 Ok(format!("{head} {{ {} }}", self.inline_block(body)?))
             }
             Stmt::CFor {

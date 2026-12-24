@@ -3,7 +3,8 @@
 //!
 //! Off the byte-identity spine (pure tooling — no transpile/lift). Third-party packages are userland
 //! `.phg` source (DEC-315); this fetches + pins them. Design (dev-ruled, DEC-316):
-//! - **Manifest** `phorj.json` — composer.json-style ([`manifest`]).
+//! - **Manifest** `phorj.json` — composer.json-style ([`manifest`]; `add` and `remove` edit it in
+//!   place, [`manifest_edit`]).
 //! - **Three source kinds** unified so the compiler stays std-only (no `serde_json`/`flate2`): every
 //!   fetch is a `git` checkout or a filesystem copy, and the central **registry is a name→git-URL
 //!   index**. Registry (semver) / git (url+ref) / path (local) all land in `vendor/` ([`fetch`],
@@ -18,6 +19,7 @@ pub mod fetch;
 pub mod json;
 pub mod lockfile;
 pub mod manifest;
+pub mod manifest_edit;
 pub mod ops;
 pub(crate) mod pin;
 pub mod registry;

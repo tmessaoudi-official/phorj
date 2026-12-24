@@ -1,0 +1,51 @@
+// lifted (verify) — a best-effort PHP->Phorj draft; review before trusting it.
+package Main;
+
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.List;
+import Core.String;
+
+/**
+ * The declared `float` is seen through a local, an operator and a call.
+ */
+function vat(float net, float rate): string {
+    mutable var tax = net * rate;
+    return "tax {String.format(\"%.14G\", [tax])}, total {String.format(\"%.14G\", [net + tax])}";
+}
+
+function mean(int sum, int n): float {
+    return (sum as float) / (n as float);
+}
+
+/**
+ * @param list<float> $xs
+ */
+function row(List<float> xs): string {
+    return xs.map(function(float part): string => String.format("%.14G", [part])).join(" ");
+}
+
+function flags(int n): string {
+    return "even={if (n % 2 == 0) { \"1\" \} else { \"\" \}} big={if (n > 10) { \"1\" \} else { \"\" \}}";
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.print("{vat(0.1, 0.2)}");
+    Output.print("\n");
+    Output.print(String.format("%.14G", [mean(10, 3)]));
+    Output.print(" ");
+    Output.print(String.format("%.14G", [mean(4, 2)]));
+    Output.print("\n");
+    Output.print("{row([0.1 + 0.2, 1.5, 100000.0])}");
+    Output.print("\n");
+    Output.print("{flags(4)}");
+    Output.print("\n");
+    Output.print("{flags(11)}");
+    Output.print("\n");
+    Output.print(
+        "{String.format(\"%.14G\", [1.0 / 3.0])} of {if (List.contains([1, 2], 2)) { \"1\" \} else { \"\" \}}"
+    );
+    Output.print("\n");
+}

@@ -2002,6 +2002,15 @@ Both checked tiers are typed + checker-enforced + `?`-composable; `throws` erase
 backends (front-end-only ⇒ byte-identity-safe, no new `Op`). `try/catch` handles the `throws`
 surface and the imported-PHP interop bridge.
 
+**What `Error` carries (DEC-828, 2026-12-21).** A class that implements `Error` has a public `string message`,
+its own or inherited (`E-ERROR-MESSAGE` otherwise; an abstract class is asked through its subclasses). So
+`e.message` reads on a value known only as an `Error` or as a union of errors, and an error nobody caught prints
+it on every leg: ``uncaught exception `ConfigError`: port 80 is taken``. On the PHP leg the field is `Exception`'s
+own `message`; a value that may be a PHP error (`declare`d code) is read through `getMessage()`. The lifter turns
+`catch (\Exception $e)` into `catch (Error e)` and a PHP parent class into the union of the types its subclasses lift
+to; where the two languages would pick different clauses, or the clause waits for a fault phorj does not let a
+program catch, the draft says CANNOT LIFT.
+
 **Throw-expressions (DEC-532, 2026-09-24; scout row 5l).** `throw e` is also an EXPRESSION, of type
 `never`, in exactly four positions — where abandoning the value is the point: the right operand of
 `??` (`s ?? throw new MissingError("key")`), an arm of an `if` expression (phorj has no `?:`; this is

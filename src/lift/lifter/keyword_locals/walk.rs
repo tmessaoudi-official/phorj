@@ -3,7 +3,7 @@
 //! binders, closure parameters — reaches the visitor; no `_` arm, so a new AST variant cannot be
 //! skipped silently. An ASSIGNMENT's root variable reports `Site::Write`, and a closure body is bracketed by
 //! `ClosureIn`/`ClosureOut` (row 4q). A `foreach`/`catch`/destructure binder is a DECLARATION in
-//! phorj, not an assignment, so it stays `Site::Var`.
+//! phorj, not an assignment, so it stays `Site::Var` (`binders.rs` has made it one).
 
 use super::{Site, Sites};
 use crate::lift::ast as php;
@@ -129,7 +129,7 @@ fn walk_args(args: &mut [php::PhpExpr], is_new: bool, f: &mut Sites) {
     }
 }
 
-fn walk_expr(e: &mut php::PhpExpr, f: &mut Sites) {
+pub(super) fn walk_expr(e: &mut php::PhpExpr, f: &mut Sites) {
     use php::PhpExpr as E;
     match e {
         E::Int(_)

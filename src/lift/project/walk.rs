@@ -5,6 +5,8 @@
 //! different failure modes — a wrong answer there mis-scopes the lift, a wrong answer here fails to
 //! terminate.
 
+use super::tree::Tree;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Directories never walked, whatever `composer.json` says. `vendor/` is the important one: lifting a
@@ -38,12 +40,20 @@ pub(super) fn is_php_file(path: &Path) -> bool {
 
 /// Does this file open with `<?php` (allowing a leading `#!` shebang line)? Reads a small prefix only.
 fn starts_with_php_open_tag(path: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(path) else {
+    let mut head = Vec::new();
+    let Ok(file) = std::fs::File::open(path) else {
         return false;
     };
-    let head = &bytes[..bytes.len().min(256)];
-    let Ok(text) = std::str::from_utf8(head) else {
+    if file.take(256).read_to_end(&mut head).is_err() {
         return false;
+    }
+    let text = match std::str::from_utf8(&head) {
+        Ok(text) => text,
+        // The prefix may end inside a character; anything else that is not UTF-8 is not source text.
+        Err(e) if e.error_len().is_none() => {
+            std::str::from_utf8(&head[..e.valid_up_to()]).unwrap_or_default()
+        }
+        Err(_) => return false,
     };
     // A shebang may precede the open tag (`#!/usr/bin/env php`), so look within the prefix rather than
     // requiring the very first bytes.
@@ -51,7 +61,12 @@ fn starts_with_php_open_tag(path: &Path) -> bool {
 }
 
 /// Like [`walk`] but collects EVERY file, not just `.php` ones — the caller decides PHP-ness by content.
-pub(super) fn walk_any(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> Result<(), String> {
+pub(super) fn walk_any(
+    tree: &Tree,
+    dir: &Path,
+    out: &mut Vec<PathBuf>,
+    depth: usize,
+) -> Result<(), String> {
     if depth > MAX_WALK_DEPTH {
         return Ok(());
     }
@@ -72,9 +87,9 @@ pub(super) fn walk_any(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> Resu
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| NEVER_WALK.contains(&n));
             if !skip {
-                walk_any(&path, out, depth + 1)?;
+                walk_any(tree, &path, out, depth + 1)?;
             }
-        } else if !path.is_dir() {
+        } else if !path.is_dir() && tree.may_read(&path) {
             // A symlink TO a directory lands here and is correctly not collected as a file.
             out.push(path);
         }
@@ -82,7 +97,12 @@ pub(super) fn walk_any(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> Resu
     Ok(())
 }
 
-pub(super) fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> Result<(), String> {
+pub(super) fn walk(
+    tree: &Tree,
+    dir: &Path,
+    out: &mut Vec<PathBuf>,
+    depth: usize,
+) -> Result<(), String> {
     if depth > MAX_WALK_DEPTH {
         return Ok(());
     }
@@ -105,9 +125,9 @@ pub(super) fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> Result<(
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| NEVER_WALK.contains(&n));
             if !skip {
-                walk(&path, out, depth + 1)?;
+                walk(tree, &path, out, depth + 1)?;
             }
-        } else if !path.is_dir() && is_php_file(&path) {
+        } else if !path.is_dir() && tree.may_read(&path) && is_php_file(&path) {
             out.push(path);
         }
     }

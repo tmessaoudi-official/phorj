@@ -11,6 +11,10 @@ impl Parser {
     /// (M-RT S4). A single atom is returned unchanged (so a non-union program's AST is byte-identical);
     /// `?` binds to its immediate member (`A | B?` ≡ `A | (B?)`).
     pub fn parse_type(&mut self) -> Result<Type, Diagnostic> {
+        self.nested("type", Self::parse_type_union)
+    }
+
+    fn parse_type_union(&mut self) -> Result<Type, Diagnostic> {
         let sp = self.peek_span();
         let first = self.parse_type_intersection()?;
         if !self.check(&TokenKind::Bar) {
@@ -78,18 +82,12 @@ impl Parser {
                 &TokenKind::RBracket,
                 "']' to close a fixed-length list type `[T; N]`",
             )?;
-            let mut t = Type::FixedList {
+            let t = Type::FixedList {
                 elem,
                 len,
                 span: sp,
             };
-            while self.eat(&TokenKind::Question) {
-                t = Type::Optional {
-                    inner: Box::new(t),
-                    span: sp,
-                };
-            }
-            return Ok(t);
+            return self.wrap_optionals(t, sp);
         }
         // A leading `(` is either a function-type parameter list (`(int, string) -> bool`) or a
         // **grouped** type (`(T)` ≡ `T`) — disambiguated by whether a `->` follows the `)`. The
@@ -107,7 +105,7 @@ impl Parser {
                 // `return` directly, skipping the trailing-`?` loop at the end of this function, so
                 // `(bp: int, source: string)?` was a PARSE ERROR while `(int, string)?` — which
                 // falls through to that loop — parsed. Both now go through `wrap_optionals`.
-                return Ok(self.wrap_optionals(t, sp));
+                return self.wrap_optionals(t, sp);
             }
             let mut params = Vec::new();
             if !self.check(&TokenKind::RParen) {
@@ -121,7 +119,7 @@ impl Parser {
                 "')' to close a function-type parameter list or a grouped type",
             )?;
             // A-1: function types use `=>` (`(int) => bool`); `->` stays as a silent transition alias.
-            let mut t = if self.eat(&TokenKind::FatArrow) || self.eat(&TokenKind::Arrow) {
+            let t = if self.eat(&TokenKind::FatArrow) || self.eat(&TokenKind::Arrow) {
                 // `( … ) => R [throws E]` — a function type with the parsed parameter list. DEC-222:
                 // an optional `throws` clause after the return type declares the callable's checked
                 // exceptions (`(int) => string throws MyError`); absent ⇒ empty. `throws` binds to the
@@ -152,13 +150,7 @@ impl Parser {
                     _ => Type::Tuple(params, None, sp),
                 }
             };
-            while self.eat(&TokenKind::Question) {
-                t = Type::Optional {
-                    inner: Box::new(t),
-                    span: sp,
-                };
-            }
-            return Ok(t);
+            return self.wrap_optionals(t, sp);
         }
         let mut name = match self.peek().clone() {
             TokenKind::Ident(n) => {
@@ -201,26 +193,27 @@ impl Parser {
             args,
             span: sp,
         };
-        Ok(self.wrap_optionals(t, sp))
+        self.wrap_optionals(t, sp)
     }
 
     /// Wrap `t` in one `Type::Optional` per trailing `?` token.
     ///
-    /// The loop is not stacking support: `??` lexes as a single `QuestionQuestion` (null-coalesce),
-    /// so `T??` does not reach here as two `?` tokens and is not a doubly-optional type. It stays a
-    /// loop only because that costs nothing and keeps the shape obvious.
+    /// Not stacking support: `??` lexes as a single `QuestionQuestion` (null-coalesce), so `T??` does
+    /// not reach here as two `?` tokens and is not a doubly-optional type. Only `T? ?` does; each such
+    /// `?` is a nesting level, so a run of them is bounded like any other type.
     ///
     /// Shared by every type-atom exit rather than inlined at each, so a form that returns early
     /// cannot silently lose the postfix — which is exactly how `(bp: int, source: string)?` came to
     /// be a parse error while `(int, string)?` parsed.
-    fn wrap_optionals(&mut self, mut t: Type, sp: Span) -> Type {
-        while self.eat(&TokenKind::Question) {
-            t = Type::Optional {
-                inner: Box::new(t),
-                span: sp,
-            };
+    fn wrap_optionals(&mut self, t: Type, sp: Span) -> Result<Type, Diagnostic> {
+        if !self.eat(&TokenKind::Question) {
+            return Ok(t);
         }
-        t
+        let t = Type::Optional {
+            inner: Box::new(t),
+            span: sp,
+        };
+        self.nested("type", |p| p.wrap_optionals(t, sp))
     }
 
     /// Optional generic parameter list `<T, U>` immediately after a function name (M-RT S7).

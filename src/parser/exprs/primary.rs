@@ -214,7 +214,7 @@ impl Parser {
     /// source that is re-lexed + parsed here. An all-empty input yields a single empty literal. This
     /// is the `Str` path; `html"…"` still uses [`Self::split_interpolation`] on its flat body.
     pub(in crate::parser) fn segments_to_parts(
-        &self,
+        &mut self,
         segs: Vec<crate::token::StrSeg>,
         sp: Span,
     ) -> Result<Vec<StrPart>, Diagnostic> {
@@ -246,10 +246,7 @@ impl Parser {
                         }
                         t.span.line += line.saturating_sub(1);
                     }
-                    let mut sub = Parser::new(sub_tokens);
-                    let e = sub.parse_expr()?;
-                    sub.expect(&TokenKind::Eof, "end of interpolation expression")?;
-                    parts.push(StrPart::Expr(Box::new(e)));
+                    parts.push(StrPart::Expr(Box::new(self.parse_hole(sub_tokens)?)));
                 }
             }
         }
@@ -267,7 +264,7 @@ impl Parser {
     /// inside the literal's own source bytes and differs per hole, which is what span-keyed rewrites
     /// need (KNOWN_ISSUES §interpolation-spans: holes used to all start at offset 0).
     pub(in crate::parser) fn split_interpolation(
-        &self,
+        &mut self,
         body: &str,
         sp: Span,
         body_start: usize,
@@ -310,10 +307,7 @@ impl Parser {
                     for t in &mut sub_tokens {
                         t.shift_start(body_start + at + 1);
                     }
-                    let mut sub = Parser::new(sub_tokens);
-                    let e = sub.parse_expr()?;
-                    sub.expect(&TokenKind::Eof, "end of interpolation expression")?;
-                    parts.push(StrPart::Expr(Box::new(e)));
+                    parts.push(StrPart::Expr(Box::new(self.parse_hole(sub_tokens)?)));
                 }
                 '}' => {
                     return Err(Diagnostic::new(
@@ -351,6 +345,7 @@ impl Parser {
             while self.eat(&TokenKind::Bar) {
                 alts.push(self.parse_pattern()?);
             }
+            let mark = self.copy_mark();
             // Optional arm guard: a contextual `when <cond>` between the pattern and `=>`.
             // `when` is recognized only here (and in if/while-let) — a normal identifier elsewhere.
             let guard = if matches!(self.peek(), TokenKind::Ident(k) if k.as_str() == "when") {
@@ -387,6 +382,7 @@ impl Parser {
                         .with_hint("use literals/variants without binders, or split into separate arms if you need to bind"));
                     }
                 }
+                self.count_copies(mark, alts.len() - 1)?;
                 for pat in alts {
                     arms.push(MatchArm {
                         pattern: pat,

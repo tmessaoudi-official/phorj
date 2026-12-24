@@ -25,6 +25,17 @@ pub use super::arith::{
     FAULT_MOD_ZERO, FAULT_NEGATIVE_EXPONENT, FAULT_NEGATIVE_SHIFT,
 };
 
+/// An error nobody caught: the class of the thrown value, and its message where it holds one.
+pub fn uncaught(thrown: &super::Value) -> String {
+    let super::Value::Instance(inst) = thrown else {
+        return format!("uncaught exception `{}`", thrown.type_name());
+    };
+    match inst.get_field("message") {
+        Some(super::Value::Str(text)) => format!("uncaught exception `{}`: {text}", inst.class),
+        _ => format!("uncaught exception `{}`", inst.class),
+    }
+}
+
 /// Call depth exceeded `limits::MAX_CALL_DEPTH`. Raised at five VM call sites and mirrored by the JIT's
 /// own depth guard, which keeps the fault at the VM's exact threshold — so the body must be one string.
 pub const FAULT_STACK_OVERFLOW: &str = "stack overflow";
