@@ -180,14 +180,6 @@ webpki-roots = { version = "1.0.12", optional = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 corosensei = { version = "0.3", optional = true }
 
-# SEVENTEENTH external dependency (DEC-663 Q2, DEC-877, admitted by the developer). `ctrlc` installs its
-# handler for SIGINT, SIGTERM and SIGHUP together or not at all, so under `nohup` (SIGHUP ignored) a
-# SIGTERM killed a program without running its shutdown handlers. This installs one signal at a time, with
-# no `unsafe` in phorj; its registry was in the tree already, under `postgres`. Linux only: which signals
-# the parent ignored is read from `/proc`. Elsewhere `ctrlc` does it.
-[target.'cfg(target_os = "linux")'.dependencies]
-signal-hook = { version = "0.4", optional = true, default-features = false, features = ["iterator"] }
-
 # ELEVENTH external-dependency domain (native mailer, DEC-223 developer-ruled 2026-07-15). `lettre`
 # under a minimal feature set: blocking SMTP (NO tokio at the API), rustls TLS, RFC-correct MIME
 # builder, DKIM, sendmail pipe. Its `unsafe`/async internals stay inside the dependency (the
@@ -254,6 +246,15 @@ html5ever = { version = "0.40", optional = true }
 # unsafe-free. Feature-gated off for the playground. A narrowly-scoped 3rd domain (OS-signal handling)
 # in docs/specs/UNIFIED-SPEC.md#external-dependency-policy — NOT a general-purpose/convenience precedent.
 ctrlc = { version = "3", optional = true, features = ["termination"] }
+
+# SEVENTEENTH external dependency (DEC-663 Q2, DEC-877, admitted by the developer). `ctrlc` installs its
+# handler for SIGINT, SIGTERM and SIGHUP together or not at all, so under `nohup` (SIGHUP ignored) a
+# SIGTERM killed a program without running its shutdown handlers. This installs one signal at a time, with
+# no `unsafe` in phorj; its registry was in the tree already, under `postgres`. Linux only: which signals
+# the parent ignored is read from `/proc`. Elsewhere `ctrlc` does it.
+# The LAST table of dependencies: whatever is written under it is Linux only too.
+[target.'cfg(target_os = "linux")'.dependencies]
+signal-hook = { version = "0.4", optional = true, default-features = false, features = ["iterator"] }
 
 # Quality gate (M2 P3.5 Wave 0, Task 0.5): clippy-clean and warning-free become a *compile* gate,
 # not just a CI nicety. Solo dev controls the toolchain, so the known fragility of denying warnings

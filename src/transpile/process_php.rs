@@ -129,9 +129,10 @@ for ($n = 0; $n < 10 && $open !== []; $n++) { usleep(20000); $read(); }
 fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
 rewind($got[0]); rewind($got[1]);
 // `env` could not start the program, whose own message names it: a file with an interpreter that is not there.
+// The message starts with the path `env` was started by, or with `env` alone (coreutils 9.7).
 if ($cmd[0] === '/usr/bin/env' && ($code === 126 || $code === 127) && $size[0] === 0) {
 $why = (string)fgets($got[1]);
-if (str_starts_with($why, '/usr/bin/env: ') && str_contains($why, $program)) { return [1, $who . ": cannot start `" . $program . "`", '', '', -1]; }
+if (preg_match('~^(/usr/bin/)?env: ~', $why) === 1 && str_contains($why, $program)) { return [1, $who . ": cannot start `" . $program . "`", '', '', -1]; }
 rewind($got[1]);
 }
 return [$kind, $message, __phorj_utf8_scrub(stream_get_contents($got[0])), __phorj_utf8_scrub(stream_get_contents($got[1])), $code];
