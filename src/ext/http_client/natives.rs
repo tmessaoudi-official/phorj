@@ -9,7 +9,7 @@
 //!
 //! Scope (v1, honest): HTTP/1.1 over http/https · request bodies · custom headers · redirect
 //! following (≤ limit, GET/HEAD semantics preserved, 303 → GET) · `Content-Length` AND chunked
-//! response bodies · connect+read timeouts · response size cap (64 MB) · `Accept-Encoding:
+//! response bodies · one timeout for the whole exchange · response size cap (64 MB) · `Accept-Encoding:
 //! identity` (no compression — honest, no silent gunzip). NOT in v1 (documented): HTTP/2,
 //! keep-alive pooling, proxies, cookies (userland or a later slice).
 

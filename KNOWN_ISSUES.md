@@ -3221,7 +3221,7 @@ synchronous lowering).
   task that waits for a value sent later faults.
 - **A written `Task<T>` has no place for errors.** `join` throws the checked error of its task (DEC-862), and a local or
   a loop variable keeps the errors of the call that made it. A parameter, a return type, a field or a collection written with
-  `Task<T>` does not, so a task that can throw is refused there; whether to give it a spelling is PENDING DEC-874.
+  `Task<T>` does not, so a task that can throw is refused there; its spelling is ruled, `Task<int throws BadError>` (DEC-874), to build.
 - **A cooperative task fault renders without its stack-trace frames.** The cooperative driver propagates
   a task fault as a bare message (the coroutine boundary doesn't yet thread the interpreter's
   `trace_stack` / the VM's frame attribution out). Fault *kind* + message are byte-identical `interp ≡ VM`;

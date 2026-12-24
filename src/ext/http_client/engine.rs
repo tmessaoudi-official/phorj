@@ -1,12 +1,11 @@
 //! `Core.HttpClientModule` request engine: TLS-capable exchange, SSRF IP-blocking, redirect following.
 
+use super::deadline::Deadline;
 use super::guard::{redirect_refusal, refusal, Policy};
 use super::headers;
 use super::protocol::{classify_io, parse_url, read_response, resolve_location, RawResponse, Url};
 use std::io::Write;
-use std::net::TcpStream;
 use std::sync::Arc;
-use std::time::Duration;
 
 fn write_request(
     w: &mut impl Write,
@@ -29,10 +28,9 @@ fn exchange(
     method: &str,
     headers: &[(String, String)],
     body: &[u8],
-    timeout_ms: u64,
+    end: Deadline,
     policy: Policy,
 ) -> Result<RawResponse, String> {
-    let timeout = Duration::from_millis(timeout_ms.max(1));
     let addr = format!("{}:{}", url.host, url.port);
     // DNS-PIN + SSRF guard (DEC-270): resolve ONCE, and connect to THAT resolved IP — never re-resolve
     // (defeats DNS-rebinding, where a second lookup swaps in a private address). The chosen address is
@@ -51,13 +49,7 @@ fn exchange(
     if let Some(refused) = refusal(sock_addrs.ip(), &addr, policy) {
         return Err(refused);
     }
-    let stream = TcpStream::connect_timeout(&sock_addrs, timeout).map_err(|e| classify_io(&e))?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|e| classify_io(&e))?;
-    stream
-        .set_write_timeout(Some(timeout))
-        .map_err(|e| classify_io(&e))?;
+    let stream = end.connect(&sock_addrs).map_err(|e| classify_io(&e))?;
     if url.https {
         let root_store = rustls::RootCertStore {
             roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
@@ -135,7 +127,8 @@ pub(super) fn headers_for_hop(
 
 /// The full request: redirects (301/302/303/307/308) followed up to `max_redirects`; a 303 (and,
 /// per the historical browser contract, 301/302 on POST) downgrades to GET with an empty body.
-/// Credentials are stripped on any cross-origin / downgrading hop (DEC-264).
+/// Credentials are stripped on any cross-origin / downgrading hop (DEC-264). `timeout_ms` bounds the
+/// connections, what is sent and what is received, redirects included (DEC-893).
 pub(crate) fn run_request(
     method: &str,
     url_str: &str,
@@ -146,6 +139,7 @@ pub(crate) fn run_request(
     policy: Policy,
 ) -> Result<RawResponse, String> {
     headers::check(headers, body.len())?;
+    let end = Deadline::after(timeout_ms);
     let mut url = parse_url(url_str)?;
     let mut method = method.to_string();
     let mut body = body.to_vec();
@@ -154,7 +148,7 @@ pub(crate) fn run_request(
     let mut headers = headers.to_vec();
     let mut hops = 0u32;
     loop {
-        let resp = exchange(&url, &method, &headers, &body, timeout_ms, policy)?;
+        let resp = exchange(&url, &method, &headers, &body, end, policy)?;
         let redirect = matches!(resp.status, 301 | 302 | 303 | 307 | 308);
         if !redirect {
             return Ok(resp);

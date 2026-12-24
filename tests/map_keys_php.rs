@@ -303,7 +303,11 @@ fn what_an_heir_inherits_reads_the_keys_too() {
   int h { get => List.length(Map.keys(this.m)); } }
 ";
     let refused = |heir: &str, body: &str| {
-        let src = program(&format!("{parent}{heir}"), body);
+        let types = match heir.contains("extends P") {
+            true => format!("{parent}{heir}"),
+            false => heir.to_string(),
+        };
+        let src = program(&types, body);
         cmd_run(&src).expect("the native legs run it");
         let why = cmd_transpile(&src).expect_err(body);
         assert!(why.contains("does not say what its `K` is"), "{why}");
@@ -317,6 +321,29 @@ fn what_an_heir_inherits_reads_the_keys_too() {
         &format!("{parent}{own}"),
         "var c = new C([1 => 1]); show(\"{c.c} {c.n()} {c.h}\");",
         &["<true>", "[1 1 1]"],
+    );
+    // A hook alone: read, and written to.
+    let read = "open class G<K> { constructor(protected Map<K, int> m) {} List<K> ks { get => Map.keys(this.m); } }\nclass H<K> extends G { }";
+    let written = "open class G<K> { public mutable int n = 0; constructor() {}
+  Map<K, int> all { set(Map<K, int> v) { for (K k in Map.keys(v)) { if (k is int) { this.n = this.n + 1; } } } } }
+class H<K> extends G { constructor(public K z) { parent.constructor(); } }";
+    refused(
+        read,
+        "for (string k in new H([\"1\" => 1]).ks) { show(k); }",
+    );
+    refused(
+        written,
+        "var h = new H(\"a\"); h.all = [\"1\" => 1]; show(\"{h.n}\");",
+    );
+    agree(
+        read,
+        "for (int k in new H([1 => 1]).ks) { show(\"{k}\"); }",
+        &["[1]"],
+    );
+    agree(
+        written,
+        "var h = new H(5); h.all = [1 => 1]; show(\"{h.n}\");",
+        &["[1]"],
     );
     // The keys the parent itself is made with are its own business.
     agree(

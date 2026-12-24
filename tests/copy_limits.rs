@@ -175,3 +175,19 @@ fn many_live_guards_in_a_deep_recursion() {
     assert_eq!(cmd_treewalk(&shallow).unwrap(), "ok\n");
     assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }
+
+/// A `try` ends with the call it stands in, however the call returns.
+#[test]
+fn a_guard_ends_with_its_call() {
+    let decls = "import Core.List;
+class BoomError implements Error { constructor(public string message) {} }
+function boom(): int throws BoomError { throw new BoomError(\"late\"); }
+function f(bool b): int { try { if (b) { return 1; } return boom(); } catch (BoomError e) { Output.printLine(\"callee\"); } return 3; }
+function g(): int throws BoomError { discard f(true); discard List.map([1, 2], function(int n) => f(true)); return boom()?; }";
+    let src = program(
+        decls,
+        "try { discard g(); } catch (BoomError e) { Output.printLine(\"caller {e.message}\"); }",
+    );
+    assert_eq!(cmd_run(&src).unwrap(), "caller late\nok\n");
+    assert_eq!(cmd_treewalk(&src).unwrap(), "caller late\nok\n");
+}

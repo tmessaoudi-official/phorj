@@ -114,10 +114,16 @@ impl Checker {
             .unwrap_or_default();
         names.sort();
         for name in names {
+            let span = declared(&name);
+            // What an only parent hands down as it is was compared with every other ancestor there.
+            if let (None, [up]) = (span, c.extends.as_slice()) {
+                if self.same_entry(&c.name, up, &name) {
+                    continue;
+                }
+            }
             let Some(child) = self.method_sigs(&c.name, &name) else {
                 continue;
             };
-            let span = declared(&name);
             let covered: Vec<&str> = match span {
                 Some(_) => Vec::new(),
                 None => match ancestors.iter().find(|a| {
@@ -280,6 +286,16 @@ impl Checker {
             .and_then(|v| v.get(i).copied())
             .or_else(|| info.method_vis.get(name).map(|(v, _)| *v))
             .unwrap_or(MemberVis::Public)
+    }
+
+    /// Whether both classes' `name` is one method, with the same signatures.
+    fn same_entry(&self, class: &str, up: &str, name: &str) -> bool {
+        let sigs = |c: &str| self.classes.get(c).and_then(|ci| ci.methods.get(name));
+        let from = |c: &str| self.parent_origins.get(&(c.to_string(), name.to_string()));
+        sigs(class)
+            .zip(sigs(up))
+            .is_some_and(|(a, b)| same_sigs(a, b))
+            && from(class) == from(up)
     }
 
     fn method_sigs(&self, class: &str, name: &str) -> Option<Vec<FnSig>> {

@@ -2,6 +2,7 @@
 //! Registry row: `ext::registry::EXTENSIONS`; build inclusion = its Cargo feature.
 
 mod chunked;
+mod deadline;
 mod engine;
 mod guard;
 mod headers;
@@ -11,6 +12,8 @@ mod protocol;
 mod tests;
 #[cfg(test)]
 mod tests_chunked;
+#[cfg(test)]
+mod tests_deadline;
 #[cfg(test)]
 mod tests_guard;
 #[cfg(test)]

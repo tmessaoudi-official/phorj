@@ -22,6 +22,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - What a program makes the compiler copy is bounded: the members its types inherit (`E-INHERIT-SIZE`), the defaults its
   calls leave out (`E-DEFAULT-SIZE`) and the size of the compiled program (DEC-892). Defects COPIES-MULTIPLY and
   LIVE-GUARDS-COST closed.
+- `phg check` on a long chain of classes is much faster (400 classes: 19 s to 1.2 s). Defect
+  CHECK-LONG-INHERITANCE-SLOW closed.
+- The timeout of `HttpClient` bounds the whole exchange, redirects included (DEC-893): a download that takes longer than
+  30 s needs `.timeout(ms)`. Defect HTTP-CLIENT-DEADLINE closed.
 - What the alternatives of `a | b => body` copy is counted, and a
   file that copies too much is refused (`E-OR-PATTERN-SIZE`, DEC-886). Defect ORPATTERN-NESTED-EXPONENTIAL closed.
 - Nesting is bounded in both parsers, every verb runs on the large stack, and a `Content-Length` is never an allocation

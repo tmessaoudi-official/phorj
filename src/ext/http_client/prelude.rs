@@ -73,7 +73,8 @@ class HttpResponse {
   }
 }
 
-// The client (instance-based, chainable config): 30 s timeout + 5 redirects by default; TLS via
+// The client (instance-based, chainable config): 30 s for the whole exchange and 5
+// redirects by default; TLS via
 // bundled Mozilla roots; response size capped (64 MB); a header that could forge a line or contradict
 // the framing (`Content-Length`, `Transfer-Encoding`, `Connection`) is rejected at the gate;
 // URL userinfo rejected (send credentials in a header). NOT in v1 (documented): HTTP/2, keep-alive
