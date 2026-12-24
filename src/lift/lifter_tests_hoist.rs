@@ -99,16 +99,19 @@ fn a_block_local_variable_is_left_alone() {
 }
 
 #[test]
-fn a_non_literal_first_assignment_is_refused() {
+fn a_non_literal_first_assignment_stays_where_it_is() {
     // Hoisting `$b = g();` would move a CALL out of its branch — a side effect relocated, which
-    // Invariant 14 forbids as a silent downgrade. Refused with the reason instead.
-    let out = lift(
-        "<?php\nfunction g(): int { return 3; }\nfunction f(): int { if (true) { $b = g(); } $b = 7; return $b; }\n",
-    );
-    assert!(
-        declared_inside(&out, "if (true) {", "b"),
-        "a non-literal first assignment must stay in place:\n{out}"
-    );
+    // Invariant 14 forbids as a silent downgrade. The call stays, and the variable starts as a literal it is
+    // given further on; where there is none, the draft names it.
+    let php = |rest: &str| {
+        format!("<?php\nfunction g(): int {{ return 3; }}\nfunction f(): int {{ if (true) {{ $b = g(); }} {rest}return $b; }}\n")
+    };
+    let out = lift(&php("$b = 7; "));
+    assert!(out.contains("if (true) {\n        b = g();"), "{out}");
+    assert_eq!(out.matches("mutable var b").count(), 1, "{out}");
+    assert!(!out.contains("CANNOT LIFT"), "{out}");
+    let out = lift(&php(""));
+    assert!(declared_inside(&out, "if (true) {", "b"), "{out}");
     assert!(
         out.contains("// CANNOT LIFT:") && out.contains("`$b` in `f()`"),
         "{out}"

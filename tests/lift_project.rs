@@ -992,3 +992,35 @@ fn find_drafts(dir: &Path, name: &str, out: &mut Vec<PathBuf>) {
         }
     }
 }
+
+/// DEC-737: a case and a class of one namespace share no name, whichever files they are in; the same name in
+/// another namespace is free. A result a sibling file returns is dropped by name.
+#[test]
+fn a_file_is_lifted_knowing_its_siblings() {
+    let t = Tmp::new("siblings");
+    t.write(
+        "composer.json",
+        r#"{ "name": "acme/blog", "autoload": { "psr-4": { "Acme\\Blog\\": "src/" } } }"#,
+    );
+    let enum_in = |ns: &str| {
+        format!("<?php\nnamespace Acme\\Blog\\{ns};\nenum Kind {{ case Post; case Page; }}\n")
+    };
+    t.write("src/A/Kind.php", &enum_in("A"));
+    t.write("src/B/Kind.php", &enum_in("B"));
+    t.write(
+        "src/A/Post.php",
+        "<?php\nnamespace Acme\\Blog\\A;\nfinal class Post { public function save(): bool { return true; } }\n",
+    );
+    t.write(
+        "src/B/Use.php",
+        "<?php\nnamespace Acme\\Blog\\B;\nuse Acme\\Blog\\A\\Post;\nfinal class Saver { public function run(Post $p): void { $p->save(); } }\n",
+    );
+    let out = t.path("out");
+    lift_directory(&t.0, &out, VendorMode::Report).expect("the directory lifts");
+    let report = read(&out.join("LIFT-REPORT.md"));
+    assert!(report.contains("has a case `Post`"), "{report}");
+    assert!(!out.join("src/Acme/Blog/A/Kind.phg").exists());
+    assert!(out.join("src/Acme/Blog/B/Kind.phg").exists());
+    let user = read(&out.join("src/Acme/Blog/B/Use.phg"));
+    assert!(user.contains("discard p.save();"), "{user}");
+}

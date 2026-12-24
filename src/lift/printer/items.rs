@@ -152,12 +152,18 @@ impl Printer {
                 }
                 Ok(())
             }
-            ClassMember::Constructor { params, body, .. } => {
+            ClassMember::Constructor {
+                modifiers,
+                params,
+                body,
+                ..
+            } => {
                 let ps = self.ctor_params(params)?;
+                let mods = modifiers_str(modifiers);
                 if body.is_empty() {
-                    self.line(&format!("constructor({ps}) {{}}"));
+                    self.line(&format!("{mods}constructor({ps}) {{}}"));
                 } else {
-                    self.line(&format!("constructor({ps}) {{"));
+                    self.line(&format!("{mods}constructor({ps}) {{"));
                     self.indent += 1;
                     for s in body {
                         self.stmt(s)?;

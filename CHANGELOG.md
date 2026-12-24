@@ -57,6 +57,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - The language server works in a folder whose name has a space or an accent, and shows a declaration of several lines
   whole. The programs in `--help` run as printed. Defects LSP-URI-NOT-DECODED, LSP-HOVER-LOCAL-CUT-AT-NEWLINE,
   HELP-EXAMPLES-DO-NOT-RUN, COMPILE-ERROR-DUMPS-AST and S07-F16 closed.
+- `phg lift` reads much more of everyday PHP. A variable that every branch gives a value (`if`/`else`, `try`, or a branch
+  that returns or throws) is declared before the branches, one that each block writes for itself in each block, and a
+  bare block is the code around it. Numbers lift in every PHP form, `TRUE`, `NULL` and types in any case, strings inside
+  the holes of strings, private constructors, `.=`, aliased enums and classes, and a file that calls its own `main()`.
+  A result the program drops is written `discard`. A variable called like a function of its package is renamed. A
+  docblock no longer replaces `array` by a type that is not an array. Defects S11-N1 to S11-N8, S12-F3 to S12-F8,
+  LIFT-NUMBER-LITERAL-FORMS, LIFT-NONASCII-VARIABLE-START, LIFT-EXAMPLES-PHP-UNRUN, LIFT-ALIASED-ENUM-CASE and
+  LIFT-CASE-CLASS-ACROSS-FILES closed.
+- The Windows and macOS builds have their crates back, which a table of `Cargo.toml` had made Linux only, and
+  `Process.runWith` in the generated PHP reports a program that cannot start under a newer `env` too.
 - `rename A.m as n;` no longer counts as an `n` of the parents for the `use` and `exclude` beside it: two methods left
   under one name are `E-MI-CONFLICT` (DEC-896).
 - Programs that were refused and now run: `x.f()` where `f` has defaults, a generic `#[Invoke]` method, a `[T; N]` where

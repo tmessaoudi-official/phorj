@@ -57,6 +57,7 @@ mod unmapped_builtins_tests;
 // the unresolved call it always was, and `phg check` names it.
 #[cfg(feature = "regex")]
 mod preg;
+mod project_names;
 mod reordered;
 mod scalar_text;
 mod shapes;
@@ -75,6 +76,7 @@ use exprs::*;
 use leaves::*;
 use mappings::*;
 use matches::*;
+pub(super) use project_names::{set_project_names, Names as ProjectNames};
 pub(super) use scalar_text::{set_project_declared, Declared};
 #[cfg(feature = "regex")]
 use shapes::current_class;

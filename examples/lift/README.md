@@ -37,22 +37,26 @@ emits clean Phorj, it doesn't mirror PHP's quirks). PHP interpolation maps strai
 
 ```phorj
 package Main;
+
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
 import Core.Output;
 
-function greet(string name) -> string {
+function greet(string name): string {
     return "Hello, {name}!";
 }
 
 open class Counter {
     constructor(public mutable int start) {}
-    public open function next() -> int {
+    public open function next(): int {
         return this.start + 1;
     }
 }
 
-function main() -> void {
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
     mutable var c = new Counter(41);
-    Output.print("{greet("Phorj")}");
+    Output.print("{greet(\"Phorj\")}");
     Output.print(" Counter starts at {c.start}, next is {c.next()}.");
 }
 ```
@@ -179,9 +183,12 @@ making that trade silently.
 
 | PHP | Phorj |
 |---|---|
-| top-level statements | a synthesized `function main()` (the runnable entry) |
+| top-level statements | a synthesized `function main()` (the runnable entry); a file that only calls its own `main();` keeps that one |
 | the whole file | `namespace a\b;` → `package A.B;` (PascalCase-ized); no namespace → `package Main;` |
 | `$x = e` | `mutable var x = e;` (PHP locals are freely reassignable) |
+| `$t->add(3);` where `add` returns something | `discard t.add(3);`; the lifter knows it for the functions and methods of the project |
+| `0x1F`, `0b101`, `0o17`, `1.5E-3`, `.5` | the number they stand for |
+| `TRUE`, `NULL`, `Function`, `INT` | the word in lower case, as PHP reads it in any case; `var $x` is a public property |
 | `.` string concat / `===` / `!==` | `+` / `==` / `!=` (Phorj is typed) |
 | `echo e;` | `Output.print(e);` (+ an automatic `import Core.Output;`) |
 | `__construct` + promoted params | a `constructor` with promoted (mutable) fields |
@@ -295,10 +302,9 @@ private static field, or drop the memo when the value it caches is pure. A stati
 `static fn` closure are different constructs and are unaffected.
 
 Interpolation is lifted only within PHP's *actual* grammar — a `$`-rooted access chain (`$x`,
-`$o->p`, `$a[$k]`, `$o->m()`). The forms PHP itself rejects or that coerce silently are refused
-loudly: a top-level operator inside `{$…}` (a PHP parse error too), the removed `${…}`
-variable-variable form, and a simple-syntax bareword subscript `"$a[key]"` (whose key silently
-becomes the string `'key'` — use the explicit `"{$a['key']}"` form).
+`$o->p`, `$a[$k]`, `$o->m()`). A bare name in the short form is a string key, as PHP reads it:
+`"$a[key]"` is `$a['key']`. The forms PHP itself rejects are refused loudly: a top-level operator
+inside `{$…}`, and the removed `${…}` variable-variable form.
 
 ## Enums — cases, `self`, and methods (DEC-509, 2026-09-07)
 
@@ -351,12 +357,10 @@ function isExcluded(Tenure tenure): bool { return match (tenure) { PLAI() => tru
 `$t->isExcluded()` in PHP reads as `t.isExcluded()` in the draft and resolves through UFCS to that
 function. A **static** enum method has no `$this`, so it lowers with no receiver parameter at all.
 
-Two refusals guard the lowering, because the lifter never invents a name:
-
-- two enums in one file declaring the same method name would emit two free functions of one name —
-  refused, naming the method;
-- a method that already has a parameter called `tenure` (the receiver name for `enum Tenure`) —
-  refused, naming the parameter.
+Two enums in one file declaring the same method name would emit two free functions of one name, so that is
+refused, naming the method. A variable of the method called `tenure` (the receiver name for `enum Tenure`) is
+renamed `tenureValue`, and so is any variable named like a function of its package, which phorj refuses
+(`E-SHADOW-FN`).
 
 **Outside `package Main`, the functions get their own file (DEC-526, scout row 5i).** A public enum
 and public free functions cannot share a file in any package but `Main` (`E-FILE-MIXED-PUBLIC`), so
@@ -568,17 +572,19 @@ Refused loudly, with the position named:
 `hoist.php` / `hoist.phg`. PHP has FUNCTION scope; phorj has BLOCK scope. A variable first assigned
 inside a block was declared inside it, so every later use failed.
 
-**Hoisted** when the first assignment is a literal in a block that ALWAYS executes — the function body,
-a bare `{ … }`, or `if (true)` with no `elseif`/`else`.
+**Hoisted** when every way to the read assigns the variable and one of the assignments is a literal: the first
+clause of a `for`, both branches of an `if`/`else`, a `try` whose handlers assign it or leave (`return`, `throw`,
+`break`, `continue`). The literal only gives the declaration its type; each way writes the variable before it is read.
+A bare `{ … }` has no scope in PHP, so its statements are written in the code around it.
 
 **Refused, with a `// CANNOT LIFT:` note naming the variable**, in every other case:
 
 | Shape | Why not |
 |---|---|
-| first assignment in a CONDITIONAL block, read outside | PHP reads the unassigned variable as null; hoisting a literal changes the answer. `if ($c) { $b = 5; } return $b + 0;` prints `0` in PHP for `$c = false`, and `5` hoisted |
-| non-literal right-hand side | hoisting `$b = g();` moves a CALL out of its branch — a relocated side effect |
+| assigned on some ways to the read only | PHP reads the unassigned variable as null; hoisting a literal changes the answer. `if ($c) { $b = 5; } return $b + 0;` prints `0` in PHP for `$c = false`, and `5` hoisted |
+| no literal among the values the variable is given | nothing says what the declaration starts as, and hoisting `$b = g();` moves a CALL out of its branch — a relocated side effect |
 | a read precedes the first assignment | that read is of an unassigned variable in PHP |
-| `while` / `for` / `foreach` / `try` / `catch` / `finally` body | a loop may run zero times; a `try` body may throw part-way |
+| only in the body of a `while`, `for` or `foreach`, or of a `try` with a handler that goes on without it | a loop may run zero times; a `try` body may throw part-way |
 
 **Never touched:** a parameter (already declared — a second declaration is `E-SHADOW-LOCAL`, which
 DEC-397 explicitly forbids the lifter from emitting), a `foreach`/`catch` binding (the construct declares

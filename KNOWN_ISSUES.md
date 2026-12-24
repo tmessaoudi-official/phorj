@@ -708,7 +708,9 @@ a class declared in ANOTHER file (the lookup reads the current document's progra
 variants, which are written bare (`Defend()`) and so have no `Enum.Variant` form to resolve.
 `src/lsp/tests_class_members.rs` pins it — six tests, six sabotages.
 
-## LIFT-TERNARY-IN-CONCAT — a PHP ternary inside a `.` concatenation lifts to a draft that does not lex (found 2026-09-24 by scout row 5k)
+## FIXED — LIFT-TERNARY-IN-CONCAT — a PHP ternary inside a `.` concatenation lifted to a draft that does not lex (found 2026-09-24, fixed 2026-12-24)
+
+Fixed with LIFT-ECHO-TERNARY, same test. What it was:
 
 ```php
 function f(bool $b): string { return "a:" . ($b ? "yes" : "no"); }
@@ -1228,7 +1230,10 @@ mismatch at the first arithmetic use rather than the lifter guessing a lenient p
 not mistaken for a lifter bug. `(bool)` on a string follows PHP's truthiness through
 `Conversion.asBool` and is exact.
 
-## LIFT-ECHO-TERNARY — a ternary in an `echo` argument lifts to an `if` inside a string interpolation, which does not lex (P1, found 2026-09-07)
+## FIXED — LIFT-ECHO-TERNARY — a ternary in an `echo` argument lifted to a draft that does not lex (found 2026-09-07, fixed 2026-12-24)
+
+The printer escapes what a hole holds, so an `if` or a string in it lexes. Test
+`a_choice_inside_a_text_lifts` in `tests/lift_samples.rs`. What it was:
 
 ```php
 echo $l->isBlocked() ? "blocked\n" : "allowed\n";
@@ -1279,7 +1284,11 @@ Until then a ternary inside `echo` needs a hand edit in the draft.
   `import Core.Map` makes it check and run, and `Map.map` keeps the keys, as PHP does
   [Verified 2026-09-13 on the release binary].
 
-## LIFT-DISCARD — a call written for its side effect lifts fine, then fails `phg check` (noted 2026-09-05)
+## LIFT-DISCARD — a PHP built-in called for its side effect lifts, then fails `phg check` (noted 2026-09-05, narrowed 2026-12-24)
+
+For a function or method of the project whose declared return is not `void`, and for `new`, the lift writes
+`discard` (tests `a_dropped_result_is_dropped_by_name`, `a_file_is_lifted_knowing_its_siblings`). A mapped PHP
+built-in whose result is dropped still fails `phg check` with `E-UNUSED-VALUE`. The note as written:
 
 PHP discards a statement's value silently, so `$logger->info('x');` and `$t->add(3);` are ordinary
 statements. phorj requires the result of a non-`void` call to be used: the lifted `t.add(3);` is

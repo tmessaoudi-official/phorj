@@ -39,3 +39,5 @@ function main(): void {
         echo "half($n) = ", halfOrZero($n), "\n";
     }
 }
+
+main();

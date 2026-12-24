@@ -50,3 +50,4 @@ function main(): void
     echo Tenure::fallback()->value, "\n";
 }
 
+main();

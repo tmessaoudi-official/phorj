@@ -150,8 +150,12 @@ impl Printer {
                 Ok(())
             }
             Stmt::Block(stmts, _) => self.block_stmt("", stmts),
-            Stmt::Expr(e, _) | Stmt::Discard(e, _) => {
+            Stmt::Expr(e, _) => {
                 self.line(&format!("{};", self.expr(e)?));
+                Ok(())
+            }
+            Stmt::Discard(e, _) => {
+                self.line(&format!("discard {};", self.expr(e)?));
                 Ok(())
             }
             // LIFT-TRY (2026-07-31): `try`/`catch`/`finally` is now IN the subset.

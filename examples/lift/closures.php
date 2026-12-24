@@ -32,3 +32,5 @@ function main(): void
     $shift = function (int $x) use ($offset): int { return $x + $offset; };
     echo $shift(5), "\n";
 }
+
+main();

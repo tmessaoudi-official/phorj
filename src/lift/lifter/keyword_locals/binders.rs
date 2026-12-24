@@ -18,6 +18,7 @@ use super::reads::{jumps, names, read_next, writes, Rest};
 use super::walk::walk_stmts;
 use super::Site;
 use crate::lift::ast as php;
+use crate::lift::lifter::decls::hoist;
 use php::PhpStmt as S;
 use std::collections::BTreeSet;
 
@@ -31,10 +32,13 @@ enum Change {
     Store,
 }
 
-/// Separate the binders of one function body. `live` holds its parameters and captures.
+/// Separate the binders of one function body. `live` holds its parameters and captures; a name the function
+/// declares at its top (`hoist`) is live in all of it too.
 pub(super) fn separate(live: &[String], body: &mut Vec<php::PhpStmt>) {
+    let hoists = hoist::plan(body, live).hoists;
+    let at_the_top = hoists.into_iter().map(|(name, _)| name).collect();
     let mut plan = Plan {
-        live: vec![live.iter().cloned().collect()],
+        live: vec![live.iter().cloned().collect(), at_the_top],
         changes: Vec::new(),
         left: Vec::new(),
     };

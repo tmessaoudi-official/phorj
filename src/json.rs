@@ -195,6 +195,9 @@ impl ParseState<'_> {
                                 return None;
                             }
                             let lo = self.hex4()?;
+                            if !(0xDC00..=0xDFFF).contains(&lo) {
+                                return None;
+                            }
                             let c = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
                             s.push(char::from_u32(c)?);
                         } else {
@@ -271,6 +274,23 @@ impl ParseState<'_> {
 #[cfg(test)]
 mod tests {
     use super::Json;
+
+    /// A high half takes a low half after it and nothing else.
+    #[test]
+    fn a_surrogate_pair_is_two_halves() {
+        assert_eq!(
+            Json::parse(r#""\ud83d\ude00""#),
+            Some(Json::Str("\u{1F600}".into()))
+        );
+        for text in [
+            r#""\ud83d\u0041""#,
+            r#""\ud83d\ud83d""#,
+            r#""\ud83dA""#,
+            r#""\ude00""#,
+        ] {
+            assert_eq!(Json::parse(text), None, "{text}");
+        }
+    }
 
     /// Panel 2026-10-08 (safety, round 2): `phg lsp` and `phg debug --dap` feed editor bodies to this
     /// recursive parser, and 2,000,000 `[` overflowed its stack — an abort behind "never panics".

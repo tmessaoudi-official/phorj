@@ -50,32 +50,34 @@ pub(in crate::lift) fn set_project_enum_names(names: EnumSymbols) {
 
 /// Begin one file: the visible set is the project baseline plus this file's own enums. Called at the
 /// top of every `lift`, so no run can inherit a previous file's private names.
-pub(in crate::lift) fn begin_file(own: EnumSymbols) {
+pub(in crate::lift) fn begin_file(prog: &php::PhpProgram) {
     let mut names = ENUM_BASELINE.with(|e| e.borrow().clone());
-    names.extend(own);
+    names.extend(enum_names_of(prog));
+    // `use App\Tenure as T;` makes `T::PLAI` a case of `Tenure`.
+    for u in &prog.uses {
+        let (Some(alias), Some(name)) = (&u.alias, u.path.last()) else {
+            continue;
+        };
+        if let Some(methods) = names.get(name).cloned() {
+            names.insert(alias.clone(), methods);
+        }
+    }
     ENUM_NAMES.with(|e| *e.borrow_mut() = names);
 }
 
 /// DEC-737 (i): a class and an enum variant of one package may not share a name, and the lifter
-/// never renames one of them itself (DEC-166). A PHP case named like a class OF THE SAME FILE is
-/// refused here, naming both, instead of drafting a file that `phg check` rejects at the enum. A
-/// class declared in another file of a directory lift still reaches the checker's own error.
+/// never renames one of them itself (DEC-166). A PHP case named like a class of its namespace, in this file
+/// or another of the project, is refused here, naming both, instead of drafting a file that `phg check`
+/// rejects at the enum.
 pub(in crate::lift) fn refuse_case_named_like_a_class(
     prog: &php::PhpProgram,
 ) -> Result<(), String> {
-    let classes: HashSet<&str> = prog
-        .items
-        .iter()
-        .filter_map(|it| match it {
-            php::PhpItem::Class(c) => Some(c.name.as_str()),
-            _ => None,
-        })
-        .collect();
+    let class = |name: &str| super::project_names::is_class(&prog.namespace, name);
     for it in &prog.items {
         let php::PhpItem::Enum(e) = it else { continue };
-        if let Some(c) = e.cases.iter().find(|c| classes.contains(c.name.as_str())) {
+        if let Some(c) = e.cases.iter().find(|c| class(&c.name)) {
             return Err(format!(
-                "lift: enum `{}` has a case `{}` and the file declares a class `{}`; phorj refuses a \
+                "lift: enum `{}` has a case `{}` and its namespace a class `{}`; phorj refuses a \
                  class and an enum variant of one name in one package (`E-VARIANT-AMBIGUOUS`). \
                  Rename the case or the class in the PHP and re-run.",
                 e.name, c.name, c.name
@@ -138,8 +140,8 @@ fn with_receiver<T>(name: &str, f: impl FnOnce() -> T) -> T {
 }
 
 /// `Tenure` → `tenure`. Deterministic and readable; a name is never invented beyond lowering the
-/// first character, and a clash with a real parameter is REFUSED rather than worked around.
-fn receiver_name(enum_name: &str) -> String {
+/// first character; a variable of the method that has it is renamed (`keyword_locals`).
+pub(super) fn receiver_name(enum_name: &str) -> String {
     let mut cs = enum_name.chars();
     match cs.next() {
         Some(c) => c.to_lowercase().collect::<String>() + cs.as_str(),
@@ -180,13 +182,6 @@ pub(super) fn lower_methods(
         let recv = receiver_name(&e.name);
         let mut params = Vec::new();
         if !m.is_static {
-            if m.params.iter().any(|p| p.name == recv) {
-                return Err(format!(
-                    "lift: enum `{}` method `{}` already has a parameter named `{}`, which is the \
-                     receiver name the lowering needs. Rename that parameter in the PHP.",
-                    e.name, m.name, recv
-                ));
-            }
             params.push(php::PhpParam {
                 ty: Some(php::PhpType::Named(e.name.clone())),
                 name: recv.clone(),

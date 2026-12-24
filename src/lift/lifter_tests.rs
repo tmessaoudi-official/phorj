@@ -128,10 +128,14 @@ fn refuses_operator_in_interpolation() {
 }
 
 #[test]
-fn refuses_bareword_simple_subscript() {
-    // C-1: `"$a[key]"` coerces `key` to the string `'key'` — surprising. Reject; nudge to `{$a['key']}`.
-    let e = lift_err(r#"<?php function f(Map $a): string { return "$a[key]"; }"#);
-    assert!(e.contains("bareword subscript"), "{e}");
+fn a_name_in_a_simple_subscript_is_a_string_key() {
+    // PHP reads `"$a[key]"` as `$a['key']`, always.
+    let out = lift(
+        r#"<?php /** @param array<string, string> $a */ function f(array $a): string { return "$a[key]"; }"#,
+    );
+    assert!(out.contains(r#"a[\"key\"]"#), "{out}");
+    let e = lift_err(r#"<?php $a = [1]; echo "$a['k']";"#);
+    assert!(e.contains("is no subscript inside a string"), "{e}");
 }
 
 #[test]
@@ -252,13 +256,6 @@ fn lifts_backed_enum() {
 #[test]
 fn refuses_tier2_constructs() {
     for (php, frag) in [
-        // DEC-509 (2026-09-07) replaced the old "enum has methods" refusal: an enum method now
-        // LOWERS to a free function reachable by UFCS, so this row pins what still refuses — a
-        // method whose lowering would need a name the lifter is not allowed to invent.
-        (
-            "<?php enum E { case A; public function f(E $e): int { return 1; } }",
-            "receiver name",
-        ),
         ("<?php function f(array $xs): void {}", "`array` type"),
         (
             "<?php function f(array $m): void { foreach ($m as $k => $v) {} }",

@@ -53,15 +53,9 @@ impl Lifter {
         let iter = lift_expr(array)?;
         let tmp = next_binder();
         let scope = super::super::enter_binder(&iter, array, &tmp);
-        let added: Vec<String> = binders
-            .iter()
-            .filter(|b| declared.insert((*b).clone()))
-            .cloned()
-            .collect();
-        let lifted = self.lift_block(body, declared);
-        for b in &added {
-            declared.remove(b);
-        }
+        let mut inner = declared.clone();
+        inner.extend(binders.iter().cloned());
+        let lifted = self.lift_block(body, &mut inner);
         super::super::leave_binder(scope);
         let mut body = lifted?;
         body.insert(

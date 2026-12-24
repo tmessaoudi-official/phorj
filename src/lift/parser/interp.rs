@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::lift::escapes::{decode_escape, finish, push_char};
+use crate::lift::words::{name_part, name_start, variable};
 
 /// Parse the raw (undecoded) body of an interpolating double-quoted string into literal runs and
 /// embedded access-chain expressions.
@@ -36,11 +37,7 @@ pub(super) fn parse_interp(raw: &str) -> Result<Vec<PhpStrPart>, String> {
             continue;
         }
         // Simple form `$name[...]?` / `$name->prop?` — one optional access step (PHP simple syntax).
-        if c == '$'
-            && chars
-                .get(i + 1)
-                .is_some_and(|n| n.is_alphabetic() || *n == '_')
-        {
+        if c == '$' && chars.get(i + 1).is_some_and(|n| name_start(*n)) {
             flush_lit(&mut lit, &mut parts)?;
             let (expr, consumed) = parse_simple_interp(&chars[i..])?;
             parts.push(PhpStrPart::Expr(Box::new(expr)));
@@ -67,7 +64,7 @@ pub(super) fn flush_lit(lit: &mut Vec<u8>, parts: &mut Vec<PhpStrPart>) -> Resul
 
 /// Scan a balanced `{ … }` run (quote-aware) starting at `chars[0] == '{'`. Returns the inner text
 /// (without the braces) and the number of chars consumed (including both braces).
-pub(super) fn scan_braced(chars: &[char]) -> Result<(String, usize), String> {
+pub(in crate::lift) fn scan_braced(chars: &[char]) -> Result<(String, usize), String> {
     let mut depth = 0usize;
     let mut quote: Option<char> = None;
     let mut i = 0;
@@ -126,15 +123,10 @@ pub(super) fn parse_interp_chain(inner: &str) -> Result<PhpExpr, String> {
 }
 
 /// Parse a simple-form interpolation starting at `chars[0] == '$'`: a variable, then at most ONE
-/// `->prop` or `[idx]` step (PHP simple syntax). A bareword subscript silently coerces to a string
-/// key in PHP — reject it loudly and nudge to the explicit `{$a['key']}` form.
+/// `->prop` or `[idx]` step (PHP simple syntax). A bare name between the brackets is a string key there.
 pub(super) fn parse_simple_interp(chars: &[char]) -> Result<(PhpExpr, usize), String> {
-    let mut i = 1; // skip `$`
-    let start = i;
-    while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
-        i += 1;
-    }
-    let name: String = chars[start..i].iter().collect();
+    let name = variable(&chars[1..]).map_err(|e| format!("lift parse error: {e}"))?;
+    let mut i = 1 + name.len();
     let mut expr = if name == "this" {
         PhpExpr::Var("this".into())
     } else {
@@ -144,7 +136,7 @@ pub(super) fn parse_simple_interp(chars: &[char]) -> Result<(PhpExpr, usize), St
     if chars.get(i) == Some(&'-') && chars.get(i + 1) == Some(&'>') {
         let ps = i + 2;
         let mut j = ps;
-        while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_') {
+        while j < chars.len() && name_part(chars[j]) {
             j += 1;
         }
         if j > ps {
@@ -158,7 +150,7 @@ pub(super) fn parse_simple_interp(chars: &[char]) -> Result<(PhpExpr, usize), St
         }
         // No name after `->` ⇒ the `->` is literal text (PHP prints the value then `->`).
     } else if chars.get(i) == Some(&'[') {
-        // One optional `[idx]` — integer or `$var` only (a bareword key is the coercion trap).
+        // One optional `[idx]`.
         let sub_start = i + 1;
         let mut j = sub_start;
         while j < chars.len() && chars[j] != ']' {
@@ -170,21 +162,22 @@ pub(super) fn parse_simple_interp(chars: &[char]) -> Result<(PhpExpr, usize), St
         let sub: String = chars[sub_start..j].iter().collect();
         let sub = sub.trim();
         let index = if let Some(var) = sub.strip_prefix('$') {
-            if var.is_empty()
-                || !var
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_alphabetic() || c == '_')
-            {
+            if !var.starts_with(name_start) {
                 return Err("lift parse error: malformed `[$…]` subscript in interpolation".into());
             }
             PhpExpr::Var(var.to_string())
-        } else if let Ok(n) = sub.parse::<i64>() {
+        } else if let Some(n) = int_key(sub) {
             PhpExpr::Int(n)
+        } else if sub.starts_with(name_start) && sub.chars().all(name_part)
+            || sub
+                .trim_start_matches('-')
+                .starts_with(|c: char| c.is_ascii_digit())
+        {
+            PhpExpr::Str(sub.to_string())
         } else {
             return Err(format!(
-                "lift parse error: simple-syntax bareword subscript `[{sub}]` coerces to a string \
-                 key — use the explicit `{{$…['{sub}']}}` form (Tier-2)"
+                "lift parse error: `[{sub}]` is no subscript inside a string; PHP takes a number, a \
+                 name or a variable there, and anything else in `{{$…[…]}}`"
             ));
         };
         expr = PhpExpr::Index {
@@ -194,6 +187,13 @@ pub(super) fn parse_simple_interp(chars: &[char]) -> Result<(PhpExpr, usize), St
         i = j + 1;
     }
     Ok((expr, i))
+}
+
+/// The int a subscript of the simple form stands for. PHP keeps `"$a[01]"`, `"$a[-0]"` and `"$a[0x1]"` as the
+/// text they are written with, so only what an int prints as is one.
+fn int_key(sub: &str) -> Option<i64> {
+    let n = sub.parse::<i64>().ok()?;
+    (n.to_string() == sub).then_some(n)
 }
 
 /// A `$`-rooted access chain: a variable optionally followed by property / index / method-call

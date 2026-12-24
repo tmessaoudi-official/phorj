@@ -109,16 +109,44 @@ fn hoist_notes(prog: &php::PhpProgram) -> String {
             php::PhpItem::Interface(_) | php::PhpItem::Stmt(_) => {}
         }
     }
+    push("main", &[], &top_level(prog));
     seen.iter()
         .map(|(func, name)| {
             format!(
                 "// CANNOT LIFT: `${name}` in `{func}()` is first assigned inside a CONDITIONAL block \
-                 and read outside it. PHP would read it as null there (function scope); phorj has \
-                 block scope and no inferable nullable to stand in, so declare `{name}` before the \
-                 block by hand.\n"
+                 and read outside it. PHP has one scope per function, and reads null where no branch \
+                 assigned it; phorj has block scope, and no literal here says what `{name}` starts as, \
+                 so declare it before the block by hand.\n"
             )
         })
         .collect()
+}
+
+/// The statements outside every declaration, in order.
+fn top_level(prog: &php::PhpProgram) -> Vec<php::PhpStmt> {
+    let of = |i: &php::PhpItem| match i {
+        php::PhpItem::Stmt(s) => Some(s.clone()),
+        _ => None,
+    };
+    prog.items.iter().filter_map(of).collect()
+}
+
+/// Whether the file declares a `main` that returns nothing and does no more than call it: `main();` is how PHP
+/// spells the entry.
+fn calls_main_alone(prog: &php::PhpProgram, top: &[php::PhpStmt]) -> bool {
+    let entry = |i: &php::PhpItem| match i {
+        php::PhpItem::Function(f) => {
+            let ret = f.ret.as_ref();
+            let nothing = |t: &php::PhpType| matches!(t, php::PhpType::Named(n) if n == "void");
+            f.name == "main" && f.params.is_empty() && ret.is_none_or(nothing)
+        }
+        _ => false,
+    };
+    let [php::PhpStmt::Expr(php::PhpExpr::Call { callee, args })] = top else {
+        return false;
+    };
+    let named = matches!(&**callee, php::PhpExpr::Name(n) if n == "main");
+    named && args.is_empty() && prog.items.iter().any(entry)
 }
 
 /// DEC-331 D1: the lifted entry is always a CLI script (PHP has no entry-role concept), so it
@@ -145,6 +173,7 @@ pub fn lift(prog: &php::PhpProgram) -> Result<Program, String> {
 /// companion files (DEC-526) — the directory lift's surface, since only it writes more than one file.
 pub fn lift_files(prog: &php::PhpProgram, split: bool) -> Result<LiftedFiles, String> {
     // DEC-531: rename reserved-word locals and parameters first, so no stage below sees one.
+    super::project_names::begin_file(prog); // what a local may not be called
     let renamed = super::keyword_locals::rename(prog)?;
     // PHP's text of a float and a bool is not phorj's (DEC-782).
     let prog = &super::scalar_text::convert(&renamed);
@@ -155,7 +184,8 @@ pub fn lift_files(prog: &php::PhpProgram, split: bool) -> Result<LiftedFiles, St
     super::reset_console();
     let mut l = Lifter {};
     let mut items: Vec<Item> = Vec::new();
-    let mut top_stmts: Vec<Stmt> = Vec::new();
+    let top_php = top_level(prog);
+    let runs_main = calls_main_alone(prog, &top_php);
     // Every top-level statement lands in ONE synthesized `main` body, so they share one
     // already-declared set. A fresh set per statement (the shape until 2026-09-05) made the second
     // assignment to a variable re-DECLARE it — `$x = 1; $x = $x + 2;` lifted to two `mutable var x`
@@ -163,6 +193,7 @@ pub fn lift_files(prog: &php::PhpProgram, split: bool) -> Result<LiftedFiles, St
     // which is why the bug was invisible anywhere but at file scope — where PHP scripts do most of
     // their assigning.
     let mut top_declared = HashSet::new();
+    let mut top_stmts = statements::hoisted(&top_php, &mut top_declared)?;
     let mut top_shapes = super::shapes::ClosureScope::default();
     let mut has_main = false;
     // LIFT-ATTR: attribute names resolve against the file's `namespace` + `use` map, so the context is
@@ -172,7 +203,7 @@ pub fn lift_files(prog: &php::PhpProgram, split: bool) -> Result<LiftedFiles, St
     // Lane L1: which names are enums decides whether `Foo::BAR` is a case or a class constant. A
     // single-file lift knows only this file's enums; `lift_directory` has already seeded every enum
     // in the tree, so the union is what a cross-file `Tenure::PLAI` needs.
-    super::enums::begin_file(super::enums::enum_names_of(prog));
+    super::enums::begin_file(prog);
     super::enums::refuse_case_named_like_a_class(prog)?;
     // DEC-534: this file's Map-typed class constants, for PHP `+` as a map union.
     super::map_consts::begin_file(prog);
@@ -221,6 +252,8 @@ pub fn lift_files(prog: &php::PhpProgram, split: bool) -> Result<LiftedFiles, St
             php::PhpItem::Interface(i) => {
                 items.push(Item::Interface(interfaces::lift_interface(i)?));
             }
+            // The draft's entry runs by itself.
+            php::PhpItem::Stmt(_) if runs_main => {}
             php::PhpItem::Stmt(s) => {
                 // Row 4p (6C): file scope keeps its own shape maps across the declarations
                 // between its statements.

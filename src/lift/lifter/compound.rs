@@ -63,6 +63,14 @@ pub(super) fn lift_compound_assign(
     let t = lift_expr(target)?;
     let value = if op == php::PhpBinOp::Div {
         float_division(target, t, value, lift_expr(value)?)
+    } else if op == php::PhpBinOp::Concat {
+        // `.=` makes text of what it adds (DEC-511), and `+` on two strings adds in place.
+        Expr::Binary {
+            op: BinaryOp::Add,
+            lhs: Box::new(t),
+            rhs: Box::new(super::decls::statements::text_of(value)?),
+            span: SP,
+        }
     } else {
         Expr::Binary {
             op: lift_binop(op)?,

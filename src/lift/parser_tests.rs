@@ -240,11 +240,11 @@ fn postfix_call_method_static_member_index() {
 #[test]
 fn new_with_and_without_parens() {
     assert!(matches!(expr_of("new Point(1, 2)"), PhpExpr::New { .. }));
-    let e = expr_of("new Empty");
+    let e = expr_of("new Blank");
     let PhpExpr::New { class, args } = e else {
         panic!("{e:?}");
     };
-    assert_eq!(class, "Empty");
+    assert_eq!(class, "Blank");
     assert!(args.is_empty());
 }
 

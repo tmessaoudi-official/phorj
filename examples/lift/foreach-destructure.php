@@ -38,3 +38,5 @@ function main(): void
     $word = "last";
     echo $word, "=", $last, "\n";
 }
+
+main();

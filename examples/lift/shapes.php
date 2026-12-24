@@ -124,3 +124,5 @@ function main(): void
         echo $tenure, "=", $row['bp'], "\n";
     }
 }
+
+main();

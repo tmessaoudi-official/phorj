@@ -104,7 +104,11 @@ impl PParser {
             let doc = self.doc_here();
             let mut st = self.parse_stmt()?;
             self.with_doc(doc.as_ref(), |p, doc| p.apply_doc_local(doc, &mut st))?;
-            stmts.push(st);
+            match st {
+                // PHP has no scope for a bare block: its statements are those of the code around it.
+                PhpStmt::Block(inner) => stmts.extend(inner),
+                st => stmts.push(st),
+            }
         }
         self.expect(&PTok::RBrace, "`}`")?;
         Ok(stmts)
@@ -189,7 +193,7 @@ impl PParser {
     /// (either nullable) whose docblock spells a signature. A `@param non-empty-string $s` on a
     /// `string` is a refinement phorj cannot express and is left exactly as declared; a `callable`
     /// docblock with no `(` is left too, so the native's own refusal names the fix. The parsed type
-    /// must match the slot: a function never replaces an `array`, nor anything else a `callable`.
+    /// must match the slot: only an array type replaces an `array`, and only a function a `callable`.
     fn substitute(&mut self, ty: &mut PhpType, doc_ty: &str) -> Result<(), String> {
         let named =
             |t: &PhpType, ns: &[&str]| matches!(t, PhpType::Named(n) if ns.contains(&n.as_str()));
@@ -199,7 +203,7 @@ impl PParser {
         };
         if named(slot, &["array"]) {
             let t = self.parse_doc_type(doc_ty)?;
-            if is_function(&t) {
+            if !is_array(&t) {
                 return Err(self.err(&format!(
                     "the docblock type `{doc_ty}` does not describe the declared `array`"
                 )));
@@ -218,7 +222,17 @@ impl PParser {
     }
 }
 
-/// A function type, or a nullable one — what may replace a `callable` slot, and never an `array` one.
+/// A type an array value has, or a nullable one: what may replace an `array` slot.
+fn is_array(t: &PhpType) -> bool {
+    match t {
+        PhpType::Generic { .. } | PhpType::Tuple(..) => true,
+        PhpType::Nullable(inner) => is_array(inner),
+        PhpType::Named(n) => n == "array",
+        PhpType::Function { .. } => false,
+    }
+}
+
+/// A function type, or a nullable one — what may replace a `callable` slot.
 fn is_function(t: &PhpType) -> bool {
     match t {
         PhpType::Function { .. } => true,

@@ -17,6 +17,27 @@ impl Lifter {
         Ok(out)
     }
 
+    /// A block inside a body: what it declares ends with it.
+    fn lift_nested(
+        &mut self,
+        stmts: &[php::PhpStmt],
+        declared: &HashSet<String>,
+    ) -> Result<Vec<Stmt>, String> {
+        self.lift_block(stmts, &mut declared.clone())
+    }
+
+    /// The body of a function: what PHP's function-wide scope asks to declare first (`hoist`), then its
+    /// statements. `declared` holds the parameters.
+    pub(in crate::lift::lifter) fn lift_body(
+        &mut self,
+        stmts: &[php::PhpStmt],
+        declared: &mut HashSet<String>,
+    ) -> Result<Vec<Stmt>, String> {
+        let mut out = hoisted(stmts, declared)?;
+        out.extend(self.lift_block(stmts, declared)?);
+        Ok(out)
+    }
+
     pub(in crate::lift::lifter) fn lift_stmt(
         &mut self,
         s: &php::PhpStmt,
@@ -45,7 +66,7 @@ impl Lifter {
                 super::super::note_console();
                 let mut out = Vec::new();
                 for a in args {
-                    out.push(Stmt::Expr(console_print(echo_arg(a)?), SP));
+                    out.push(Stmt::Expr(console_print(text_of(a)?), SP));
                 }
                 out
             }
@@ -56,7 +77,7 @@ impl Lifter {
                 els,
             } => {
                 let mut else_block = match els {
-                    Some(b) => Some(self.lift_block(b, declared)?),
+                    Some(b) => Some(self.lift_nested(b, declared)?),
                     None => None,
                 };
                 for (c, body) in elifs.iter().rev() {
@@ -64,7 +85,7 @@ impl Lifter {
                         cond: lift_expr(c)?,
                         bind: None,
                         guard: None,
-                        then_block: self.lift_block(body, declared)?,
+                        then_block: self.lift_nested(body, declared)?,
                         else_block,
                         span: SP,
                     }]);
@@ -73,14 +94,14 @@ impl Lifter {
                     cond: lift_expr(cond)?,
                     bind: None,
                     guard: None,
-                    then_block: self.lift_block(then, declared)?,
+                    then_block: self.lift_nested(then, declared)?,
                     else_block,
                     span: SP,
                 }]
             }
             php::PhpStmt::While { cond, body } => vec![Stmt::While {
                 cond: lift_expr(cond)?,
-                body: self.lift_block(body, declared)?,
+                body: self.lift_nested(body, declared)?,
                 post_cond: false,
                 span: SP,
             }],
@@ -90,6 +111,8 @@ impl Lifter {
                 step,
                 body,
             } => {
+                // What the first clause declares ends with the loop.
+                let declared = &mut declared.clone();
                 let init = match init {
                     Some(e) => Some(Box::new(self.lift_for_clause(e, declared)?)),
                     None => None,
@@ -131,7 +154,7 @@ impl Lifter {
                 // function answers to its own shape again (`lifter::shapes`).
                 let iter = lift_expr(array)?;
                 let scope = super::super::enter_binder(&iter, array, value);
-                let lifted = self.lift_block(body, declared);
+                let lifted = self.lift_nested(body, declared);
                 super::super::leave_binder(scope);
                 vec![Stmt::For {
                     ty: Type::Infer(SP),
@@ -176,7 +199,7 @@ impl Lifter {
                     });
                 }
                 let fin = match finally_block {
-                    Some(f) => Some(self.lift_block(f, &mut declared.clone())?),
+                    Some(f) => Some(self.lift_nested(f, declared)?),
                     None => None,
                 };
                 // Row 4j2(b): the catches cover the BODY's calls, and only the body's.
@@ -187,7 +210,7 @@ impl Lifter {
                             .flat_map(|c| c.types.clone())
                             .collect::<Vec<_>>(),
                     );
-                    self.lift_block(body, &mut declared.clone())?
+                    self.lift_nested(body, declared)?
                 };
                 vec![Stmt::Try {
                     body,
@@ -197,7 +220,7 @@ impl Lifter {
                 }]
             }
             php::PhpStmt::Block(stmts) => {
-                vec![Stmt::Block(self.lift_block(stmts, declared)?, SP)]
+                vec![Stmt::Block(self.lift_nested(stmts, declared)?, SP)]
             }
         })
     }
@@ -218,7 +241,12 @@ impl Lifter {
         {
             return self.lift_ternary_stmt(cond, then, els, declared);
         }
-        Ok(vec![self.lift_assign_like(e, declared)?])
+        Ok(vec![match self.lift_assign_like(e, declared)? {
+            Stmt::Expr(call, span) if super::super::project_names::drops_a_result(e) => {
+                Stmt::Discard(call, span)
+            }
+            other => other,
+        }])
     }
 
     pub(in crate::lift::lifter) fn lift_assign_like(
@@ -335,6 +363,28 @@ impl Lifter {
     }
 }
 
+/// The declarations `hoist` puts at the top of a body, each of them added to `declared` (which holds the
+/// parameters): that is what makes every assignment further in lift as a plain one, never a second
+/// declaration (`E-SHADOW-LOCAL`).
+pub(super) fn hoisted(
+    stmts: &[php::PhpStmt],
+    declared: &mut HashSet<String>,
+) -> Result<Vec<Stmt>, String> {
+    let params: Vec<String> = declared.iter().cloned().collect();
+    let mut out = Vec::new();
+    for (name, lit) in &super::hoist::plan(stmts, &params).hoists {
+        declared.insert(name.clone());
+        out.push(Stmt::VarDecl {
+            ty: Type::Infer(SP),
+            name: name.clone(),
+            init: lift_expr(lit)?,
+            mutable: true,
+            span: SP,
+        });
+    }
+    Ok(out)
+}
+
 /// The phorj `Type` for a PHP catch clause's type list.
 ///
 /// A PHP builtin exception maps to phorj's standard taxonomy (DEC-421), a parent class to the union of
@@ -372,7 +422,7 @@ fn lift_catch_type(types: &[String]) -> Type {
 /// exactly what a lifted positional shape produces (`[$n, $label] = pair(7); echo $n;`). Wrapping is
 /// correct for BOTH: `"{x}"` prints a string variable unchanged. The same two-halves-disagree class
 /// as the tuple-literal seed — a draft that lifts and then fails `phg check`.
-fn echo_arg(e: &php::PhpExpr) -> Result<Expr, String> {
+pub(in crate::lift::lifter) fn text_of(e: &php::PhpExpr) -> Result<Expr, String> {
     use crate::ast::StrPart;
     fn parts(e: &php::PhpExpr, out: &mut Vec<StrPart>) -> Result<(), String> {
         match e {

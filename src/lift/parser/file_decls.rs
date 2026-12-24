@@ -66,7 +66,13 @@ impl PParser {
             if let (Some(d), Some(name)) = (doc, super::super::ast::php_item_name(&item)) {
                 docs.insert(name.to_string(), d.text);
             }
-            items.push(item);
+            match item {
+                // As in a function: a bare block has no scope of its own.
+                PhpItem::Stmt(PhpStmt::Block(inner)) => {
+                    items.extend(inner.into_iter().map(PhpItem::Stmt));
+                }
+                item => items.push(item),
+            }
         }
         self.merge_implicit_uses(&mut uses);
         Ok(PhpProgram {
@@ -168,6 +174,9 @@ impl PParser {
             ));
         }
         self.expect(&PTok::Semi, "`;` after a `use` import")?;
+        if let Some(a) = &alias {
+            self.aliases.push((path.clone(), a.clone()));
+        }
         Ok(PhpUse { path, alias, line })
     }
 }

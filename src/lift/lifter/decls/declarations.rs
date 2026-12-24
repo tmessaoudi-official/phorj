@@ -24,27 +24,7 @@ impl Lifter {
         for p in &params {
             declared.insert(p.name.clone());
         }
-        // DEC-397: PHP has FUNCTION scope, phorj has BLOCK scope, so a variable first assigned inside a
-        // block would be DECLARED inside it and then be unknown outside. Plan the hoists BEFORE lifting
-        // the body and seed `declared` with each hoisted name — seeding is what makes every in-block
-        // assignment lift as a plain assignment for free, which is also what keeps the output clear of
-        // `E-SHADOW-LOCAL` (a second declaration). See `hoist` for why this is restricted to blocks
-        // that always execute.
-        let param_names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
-        let plan = super::hoist::plan(&f.body, &param_names);
-        let mut prelude: Vec<Stmt> = Vec::new();
-        for (name, lit) in &plan.hoists {
-            declared.insert(name.clone());
-            prelude.push(Stmt::VarDecl {
-                ty: Type::Infer(SP),
-                name: name.clone(),
-                init: lift_expr(lit)?,
-                mutable: true,
-                span: SP,
-            });
-        }
-        let mut body = prelude;
-        body.extend(self.lift_block(&f.body, &mut declared)?);
+        let mut body = self.lift_body(&f.body, &mut declared)?;
         let ret = lift_ret(&f.ret, Some(&f.body))?;
         super::seed::seed_returned_empty_literals(&mut body, &ret);
         super::seed::seed_returned_tuple_literals(&mut body, &ret);
@@ -215,7 +195,7 @@ impl Lifter {
                 declared.insert(p.name.clone());
             }
             let body = match &m.body {
-                Some(b) => self.lift_block(b, &mut declared)?,
+                Some(b) => self.lift_body(b, &mut declared)?,
                 None => Vec::new(),
             };
             // Preserve a non-public `__construct` visibility (the factory/singleton pattern);
@@ -262,7 +242,7 @@ impl Lifter {
             modifiers.push(Modifier::Open);
         }
         let mut body = match &m.body {
-            Some(b) => self.lift_block(b, &mut declared)?,
+            Some(b) => self.lift_body(b, &mut declared)?,
             None => Vec::new(),
         };
         let ret = lift_ret(&m.ret, m.body.as_deref())?;

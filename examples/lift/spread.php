@@ -54,3 +54,5 @@ function main(): void
     echo joined(tiers()), "\n";
     echo joined(reasons(['doubt', 'conflict'])), "\n";
 }
+
+main();

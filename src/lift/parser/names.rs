@@ -17,7 +17,7 @@ impl PParser {
     /// `(int)` / `(integer)` / `(float)` / … at the cursor — the C-style cast shape `( type )`.
     pub(super) fn at_cast(&self) -> bool {
         self.at(&PTok::LParen)
-            && matches!(self.peek_at(1), PTok::Ident(t) if CAST_TYPES.contains(&t.as_str()))
+            && matches!(self.peek_at(1), PTok::Ident(t) if CAST_TYPES.contains(&t.to_ascii_lowercase().as_str()))
             && matches!(self.peek_at(2), PTok::RParen)
     }
 
@@ -28,7 +28,7 @@ impl PParser {
         let PTok::Ident(t) = self.peek().clone() else {
             unreachable!("at_cast checked the token")
         };
-        let ty = match t.as_str() {
+        let ty = match t.to_ascii_lowercase().as_str() {
             "int" | "integer" => "int",
             "float" | "double" => "float",
             "string" => "string",
@@ -64,6 +64,9 @@ impl PParser {
             .split('\\')
             .map(str::to_string)
             .collect();
+        if let Some((_, alias)) = self.aliases.iter().find(|(p, _)| *p == path) {
+            return Ok(alias.clone());
+        }
         let local = path.last().cloned().unwrap_or_default();
         if path.len() > 1 {
             self.note_implicit_use(path);

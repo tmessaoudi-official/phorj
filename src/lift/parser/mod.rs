@@ -47,6 +47,8 @@ struct PParser {
     /// `use`s implied by root-qualified inline names (`\A\B\C::m()`, a `\A\B` type) — Lane R-3;
     /// merged into the program's explicit `use`s by `parse_program` (`names.rs`).
     implicit_uses: Vec<PhpUse>,
+    /// Every `use A\B as C;` read so far: `\A\B` written out means `C` too.
+    aliases: Vec<(Vec<String>, String)>,
     /// The class whose body is being parsed, so `new self(…)` can name it. `resolve_self`
     /// (Lane R-7) rewrites `self` in TYPE position after the body is parsed; an expression cannot
     /// wait for that without a total walk of the PHP expression tree, and the name is already known
@@ -78,6 +80,7 @@ impl PParser {
             nesting: Nesting::default(),
             docs,
             implicit_uses: Vec::new(),
+            aliases: Vec::new(),
             current_class: None,
             namespace: Vec::new(),
             doc_line: None,
@@ -126,7 +129,7 @@ mod enums;
 mod exprs;
 mod file_decls;
 mod interfaces;
-mod interp;
+pub(in crate::lift) mod interp;
 mod items;
 mod names;
 mod refusals;

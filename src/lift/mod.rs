@@ -20,9 +20,11 @@ mod ast_exprs;
 mod escapes;
 pub mod lexer;
 pub mod lifter;
+mod numbers;
 pub mod parser;
 pub mod printer;
 pub mod project;
+mod words;
 
 #[cfg(test)]
 mod tests;

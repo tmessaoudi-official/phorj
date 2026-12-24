@@ -6,6 +6,9 @@
 //! keywords from identifiers (both arrive as [`PTok::Ident`]) and consumes the stream.
 
 use super::escapes::{decode_escape, finish, push_char};
+use super::numbers::number;
+use super::parser::interp::scan_braced;
+use super::words::{name_start, settle_case, variable};
 
 /// A PHP token (Tier-1 subset). Keywords are not pre-classified — they arrive as [`PTok::Ident`]
 /// and the parser matches the string, mirroring how Phorj's own lexer hands `match`/`if`/… to its
@@ -218,16 +221,14 @@ pub fn lex_php_with_docs(
         // Variable `$name`.
         if c == '$' {
             i += 1;
-            let start = i;
-            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
-                i += 1;
-            }
-            if i == start {
+            let name =
+                variable(&chars[i..]).map_err(|e| format!("lift lex error: {e} (line {line})"))?;
+            if name.is_empty() {
                 return Err(format!(
                     "lift lex error: `$` not followed by a name (line {line})"
                 ));
             }
-            let name: String = chars[start..i].iter().collect();
+            i += name.len();
             push(&mut out, PTok::Var(name), line);
             continue;
         }
@@ -241,43 +242,13 @@ pub fn lex_php_with_docs(
             push(&mut out, PTok::Ident(word), line);
             continue;
         }
-        // Number (int or float). No leading-sign handling — `-` is a separate operator token.
-        if c.is_ascii_digit() {
-            let start = i;
-            let mut is_float = false;
-            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '_') {
-                i += 1; // PHP 7.4 `1_000_000` separators (Lane R-5)
-            }
-            if i < chars.len()
-                && chars[i] == '.'
-                && i + 1 < chars.len()
-                && chars[i + 1].is_ascii_digit()
-            {
-                is_float = true;
-                i += 1;
-                while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '_') {
-                    i += 1; // PHP 7.4 `1_000_000` separators (Lane R-5)
-                }
-            }
-            let text: String = chars[start..i].iter().filter(|c| **c != '_').collect();
-            if is_float {
-                let v: f64 = text
-                    .parse()
-                    .map_err(|_| format!("lift lex error: bad float `{text}` (line {line})"))?;
-                push(&mut out, PTok::Float(v), line);
-            } else {
-                // DEC-558: a leading `0` is PHP's legacy OCTAL (`0755` = 493). Reading it as decimal
-                // silently changed the value, and phorj itself now refuses a leading-zero integer, so the
-                // lifter hands over the value PHP means. `089` is invalid octal in PHP too.
-                let radix = if text.len() > 1 && text.starts_with('0') {
-                    8
-                } else {
-                    10
-                };
-                let v: i64 = i64::from_str_radix(&text, radix)
-                    .map_err(|_| format!("lift lex error: bad int `{text}` (line {line})"))?;
-                push(&mut out, PTok::Int(v), line);
-            }
+        // Number. No leading-sign handling — `-` is a separate operator token.
+        let digit = |at: usize| chars.get(at).is_some_and(char::is_ascii_digit);
+        if digit(i) || (c == '.' && digit(i + 1)) {
+            let (tok, used) =
+                number(&chars[i..]).map_err(|e| format!("lift lex error: {e} (line {line})"))?;
+            push(&mut out, tok, line);
+            i += used;
             continue;
         }
         // String literal — single or double quote, escapes decoded as PHP decodes them for that
@@ -303,11 +274,19 @@ pub fn lex_php_with_docs(
                 }
                 if quote == '"' {
                     let next = chars.get(i + 1).copied();
-                    let dollar_var = chars[i] == '$'
-                        && next.is_some_and(|n| n.is_alphabetic() || n == '_' || n == '{');
-                    let complex = chars[i] == '{' && next == Some('$');
-                    if dollar_var || complex {
+                    let dollar_var =
+                        chars[i] == '$' && next.is_some_and(|n| name_start(n) || n == '{');
+                    if dollar_var {
                         interpolated = true;
+                    }
+                    if chars[i] == '{' && next == Some('$') {
+                        // Its strings are its own: `"{$a["k"]}"` is one string.
+                        interpolated = true;
+                        let (_, n) =
+                            scan_braced(&chars[i..]).map_err(|e| format!("{e} (line {line})"))?;
+                        line += chars[i..i + n].iter().filter(|&&c| c == '\n').count();
+                        i += n;
+                        continue;
                     }
                 }
                 if chars[i] == '\n' {
@@ -457,6 +436,7 @@ pub fn lex_php_with_docs(
         i += 1;
     }
     push(&mut out, PTok::Eof, line);
+    settle_case(&mut out);
     Ok((out, docs))
 }
 

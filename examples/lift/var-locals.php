@@ -54,3 +54,5 @@ function main(): void
     $none = [];
     echo best(load()), " ", total(), " ", best($none), "\n";
 }
+
+main();

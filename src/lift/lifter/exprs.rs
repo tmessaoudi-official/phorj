@@ -61,7 +61,7 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
             // A closure body is its own PHP scope: a `@var` shape registered inside it (row 5d) must
             // not answer for the enclosing function's same-named variable after it.
             let saved = super::shapes::enter_closure();
-            let body = Lifter {}.lift_block(body, &mut declared);
+            let body = Lifter {}.lift_body(body, &mut declared);
             super::shapes::leave_closure(saved);
             Expr::Lambda {
                 params: lifted_params,

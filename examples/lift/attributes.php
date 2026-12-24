@@ -34,3 +34,5 @@ function main(): void
     $i = new Invoice("A-1");
     echo $i->label(), "\n";
 }
+
+main();

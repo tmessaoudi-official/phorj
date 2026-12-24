@@ -162,7 +162,8 @@ impl PParser {
     /// The visibility keyword at the cursor (`public`/`private`/`protected`), if any. Does not consume.
     pub(super) fn visibility_kw(&self) -> Option<PhpVisibility> {
         match self.peek() {
-            PTok::Ident(s) if s == "public" => Some(PhpVisibility::Public),
+            // `var` is PHP 4's word for it.
+            PTok::Ident(s) if s == "public" || s == "var" => Some(PhpVisibility::Public),
             PTok::Ident(s) if s == "private" => Some(PhpVisibility::Private),
             PTok::Ident(s) if s == "protected" => Some(PhpVisibility::Protected),
             _ => None,
@@ -451,7 +452,7 @@ impl PParser {
             return self.parse_root_qualified_type();
         }
         let name = self.expect_ident("type name")?;
-        Ok(PhpType::Named(name))
+        Ok(PhpType::Named(crate::lift::words::type_name(name)))
     }
 
     /// Parse one statement, or — when the next token isn't `{` — a single brace-less statement (so

@@ -28,7 +28,7 @@ impl Lifter {
             declared.insert(p.name.clone());
         }
         let body = match &m.body {
-            Some(b) => match self.lift_block(b, &mut declared) {
+            Some(b) => match self.lift_body(b, &mut declared) {
                 Ok(b) => b,
                 Err(e) => return Some(Err(e)),
             },

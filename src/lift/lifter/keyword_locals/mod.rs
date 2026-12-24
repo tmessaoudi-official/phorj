@@ -1,4 +1,5 @@
-//! DEC-531 (scout row 5k): PHP locals and parameters named with a phorj reserved word.
+//! DEC-531 (scout row 5k): PHP locals and parameters named with a phorj reserved word, or with the name of a
+//! function of its package, which a phorj binding may not share (`E-SHADOW-FN`).
 //!
 //! PHP lets `$type`, `$new`, `$match` or `$class` name a variable; phorj reserves those words. A
 //! local or a plain parameter is private to its function, so it is renamed with a `Value` suffix
@@ -56,34 +57,48 @@ type Sites<'a> = dyn FnMut(&mut String, Site) + 'a;
 /// The suffix a reserved-word local gets (`$type` → `typeValue`).
 const SUFFIX: &str = "Value";
 
-/// A copy of `prog` with every reserved-word local and parameter renamed.
+/// Names a variable of the draft cannot have: phorj's reserved words, the package's functions (`E-SHADOW-FN`), those
+/// its enum methods become included, and inside such a method the enum it is given.
+#[derive(Clone)]
+struct Taken(BTreeSet<String>);
+
+impl Taken {
+    fn has(&self, name: &str) -> bool {
+        is_reserved_word(name) || self.0.contains(name)
+    }
+}
+
+/// A copy of `prog` with every local and parameter whose name is taken renamed.
 pub(in crate::lift) fn rename(prog: &php::PhpProgram) -> Result<php::PhpProgram, String> {
     let mut prog = prog.clone();
+    let taken = Taken(super::project_names::functions_of(&prog.namespace));
     let mut top: Vec<&mut php::PhpStmt> = Vec::new();
     for item in &mut prog.items {
         match item {
             php::PhpItem::Function(f) => {
-                scope(&f.name, &mut f.params, &mut f.body, false)?;
+                scope(&f.name, &mut f.params, &mut f.body, false, &taken)?;
             }
             php::PhpItem::Class(c) => {
                 let class = c.name.clone();
                 for m in &mut c.members {
                     match m {
-                        php::PhpMember::Method(m) => method(&class, m)?,
+                        php::PhpMember::Method(m) => method(&class, m, &taken)?,
                         php::PhpMember::Prop { .. } | php::PhpMember::Const { .. } => {}
                     }
                 }
             }
             php::PhpItem::Enum(e) => {
                 let class = e.name.clone();
+                let mut inside = taken.clone();
+                inside.0.insert(super::enums::receiver_name(&class));
                 for m in &mut e.methods {
-                    method(&class, m)?;
+                    method(&class, m, &inside)?;
                 }
             }
             php::PhpItem::Interface(i) => {
                 let class = i.name.clone();
                 for m in &mut i.methods {
-                    method(&class, m)?;
+                    method(&class, m, &taken)?;
                 }
             }
             php::PhpItem::Stmt(s) => top.push(s),
@@ -91,26 +106,27 @@ pub(in crate::lift) fn rename(prog: &php::PhpProgram) -> Result<php::PhpProgram,
     }
     // The file's top-level statements share ONE synthesized `main`, so they share one scope.
     let mut body: Vec<php::PhpStmt> = top.iter().map(|s| (**s).clone()).collect();
-    scope("main", &mut [], &mut body, false)?;
+    scope("main", &mut [], &mut body, false, &taken)?;
     for (slot, new) in top.into_iter().zip(body) {
         *slot = new;
     }
     Ok(prog)
 }
 
-fn method(class: &str, m: &mut php::PhpMethod) -> Result<(), String> {
+fn method(class: &str, m: &mut php::PhpMethod, taken: &Taken) -> Result<(), String> {
     let name = format!("{class}::{}", m.name);
     let mut empty = Vec::new();
     let body = m.body.as_mut().unwrap_or(&mut empty);
-    scope(&name, &mut m.params, body, m.name == "__construct")
+    scope(&name, &mut m.params, body, m.name == "__construct", taken)
 }
 
-/// Rename the reserved-word variables of ONE function scope (params + body, closures included).
+/// Rename the variables with a taken name of ONE function scope (params + body, closures included).
 fn scope(
     fname: &str,
     params: &mut [php::PhpParam],
     body: &mut Vec<php::PhpStmt>,
     ctor: bool,
+    taken: &Taken,
 ) -> Result<(), String> {
     // Promoted constructor parameters are FIELDS: they keep their name.
     let promoted: BTreeSet<String> = params
@@ -140,11 +156,12 @@ fn scope(
         ));
     }
     let mut map = BTreeMap::new();
-    for n in seen.iter().filter(|n| is_reserved_word(n) && *n != "this") {
+    let ours = |n: &&String| *n != "this" && !promoted.contains(*n);
+    for n in seen.iter().filter(|n| taken.has(n)).filter(ours) {
         let to = format!("{n}{SUFFIX}");
         if seen.contains(&to) {
             return Err(format!(
-                "lift: `${n}` in `{fname}` is a phorj reserved word and its renaming `${to}` is \
+                "lift: `${n}` in `{fname}` has the name of a phorj reserved word or of a function, and its renaming `${to}` is \
                  already taken — rename one of them in the PHP source"
             ));
         }
@@ -157,7 +174,7 @@ fn scope(
             }
         }
         Site::NamedArg => {
-            if is_reserved_word(n) {
+            if taken.has(n) {
                 n.push_str(SUFFIX);
             }
         }

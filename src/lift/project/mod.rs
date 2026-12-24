@@ -228,6 +228,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     let mut project_throws = crate::lift::lifter::ThrowsFacts::default();
     let mut project_exceptions = crate::lift::lifter::Exceptions::default();
     let mut project_declared = crate::lift::lifter::Declared::default();
+    let mut project_names = crate::lift::lifter::ProjectNames::default();
     let mut parsed = Vec::new();
     for path in &files {
         let Ok(src) = std::fs::read_to_string(path) else {
@@ -241,6 +242,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
             project_classes.extend(crate::lift::lifter::class_names_of(&prog));
             project_exceptions.extend(crate::lift::lifter::exceptions_of(&prog));
             project_declared.extend(crate::lift::lifter::Declared::of(&prog));
+            project_names.extend(crate::lift::lifter::ProjectNames::of(&prog));
             parsed.push(prog);
         }
     }
@@ -254,6 +256,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     drop(parsed);
     crate::lift::lifter::set_project_enum_names(project_enums);
     crate::lift::lifter::set_project_class_names(project_classes);
+    crate::lift::lifter::set_project_names(project_names);
     crate::lift::lifter::set_project_throws(Some(project_throws));
     // Cleared however this function returns, so a later single-file lift on this thread analyses its
     // own file rather than this tree.
@@ -263,6 +266,9 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
             crate::lift::lifter::set_project_throws(None);
             crate::lift::lifter::set_project_exceptions(Default::default());
             crate::lift::lifter::set_project_declared(Default::default());
+            crate::lift::lifter::set_project_names(Default::default());
+            crate::lift::lifter::set_project_enum_names(Default::default());
+            crate::lift::lifter::set_project_class_names(Default::default());
         }
     }
     let _clear_throws = ClearThrows;

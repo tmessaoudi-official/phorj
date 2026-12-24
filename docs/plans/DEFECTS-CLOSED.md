@@ -685,3 +685,22 @@ From the queue (P1; NEG-POW-PRECEDENCE by DEC-647 RULED (a), NAMED-ARG-EVAL-ORDE
 | LSP-HOVER-LOCAL-CUT-AT-NEWLINE | `src/lsp/symbols.rs` | CLOSED 2026-12-24 (P3) | A declaration over several lines is shown whole, and a delimiter inside a string does not end it. Test `hover_on_a_local_written_over_lines_shows_it_whole` |
 | PM-NESTED-VENDOR-DIR-BREAKS-INSTALL | `src/pm/fetch.rs` | CLOSED 2026-12-24 (P2) | Only the `vendor` at a package's root is left out, before its hash is taken. Test `a_package_with_a_vendor_folder_of_its_own_installs` |
 | COMPILE-ERROR-DUMPS-AST | `src/compiler/cty.rs` | CLOSED 2026-12-24 (P3) | The message names the place in the source instead of printing the parsed expression. No program is known to reach it, so no test does |
+| S11-N1 | `src/lift/lifter/decls/statements.rs` | CLOSED 2026-12-24 (P2) | Two branches that each declare a variable declare it each. Test `a_variable_two_blocks_write_is_one_of_each` in `tests/lift_samples.rs` |
+| S11-N2 | `src/lift/lifter/decls/hoist.rs` | CLOSED 2026-12-24 (P2) | Each `for ($i = 0; …)` declares its counter, or the function does when it is read after the loop. Tests `a_variable_two_blocks_write_is_one_of_each` and `a_counter_read_after_its_loop_is_declared_before_it` |
+| S11-N3 | `src/lift/lifter/exprs.rs` | CLOSED 2026-12-24 (P2) | Was fixed earlier: a case lifts qualified by its enum (`new Kind.Post()`), an aliased enum included. Test `an_alias_is_the_class_it_stands_for` |
+| S11-N4 | `src/lift/lifter/enums.rs` | CLOSED 2026-12-24 (P2) | A variable called like the receiver of a lowered enum method is renamed. Test `a_variable_named_like_a_function_is_renamed` |
+| S11-N5 | `src/lift/lifter/mappings.rs` | CLOSED 2026-12-24 (P3) | `.=` lifts to an interpolation, as `.` does. Test `text_is_added_to_text` |
+| S11-N6 | `src/lift/lexer.rs` | CLOSED 2026-12-24 (P3) | See LIFT-NUMBER-LITERAL-FORMS |
+| S11-N7 | `src/lift/lifter/decls/mod.rs` | CLOSED 2026-12-24 (P3) | A file whose only statement is `main();` keeps its `main`. Test `a_file_that_only_calls_its_main_keeps_it` |
+| S11-N8 | `src/json.rs` | CLOSED 2026-12-24 (P3) | A high surrogate takes a low one and nothing else. Test `a_surrogate_pair_is_two_halves` in `src/json.rs` |
+| S12-F3 | `src/lift/printer/items.rs` | CLOSED 2026-12-24 (P2) | A constructor prints its modifiers. Test `a_private_constructor_stays_private` |
+| S12-F4 | `src/lift/parser/interp.rs` | CLOSED 2026-12-24 (P2) | `"$a[01]"` and `"$a[-0]"` keep their text as the key, and so does a bare word. Test `strings_with_holes_keep_their_keys_and_their_own_strings` |
+| S12-F5 | `src/lift/parser/names.rs` | CLOSED 2026-12-24 (P3) | A class written in full lifts to the alias the file imports it under. Test `an_alias_is_the_class_it_stands_for` |
+| S12-F6 | `src/lift/parser/items.rs` | CLOSED 2026-12-24 (P3) | Words and built-in types are read in any case, and `var $x;` is a public property. Test `reserved_words_are_read_in_any_case` |
+| S12-F7 | `src/lift/parser/interp.rs` | CLOSED 2026-12-24 (P3) | A hole of a string may hold strings. Test `strings_with_holes_keep_their_keys_and_their_own_strings` |
+| S12-F8 | `src/lift/parser/docblock.rs` | CLOSED 2026-12-24 (P3) | A docblock replaces `array` by an array type only. Test `a_docblock_refines_an_array_only_to_an_array` |
+| LIFT-NUMBER-LITERAL-FORMS | `src/lift/lexer.rs` | CLOSED 2026-12-24 (P3) | Hexadecimal, binary, octal and exponent numbers and `_` are read as PHP reads them (`src/lift/numbers.rs`). Test `numbers_are_read_in_every_form` |
+| LIFT-NONASCII-VARIABLE-START | `src/lift/parser/interp.rs` | CLOSED 2026-12-24 (P2) | A name starts with a letter, `_` or any character outside ASCII, in code and in strings (`src/lift/words.rs`); a variable outside ASCII is then refused by name, since a phorj name is ASCII. Test `a_variable_outside_ascii_is_refused_by_name` |
+| LIFT-EXAMPLES-PHP-UNRUN | `src/lift/tests_examples.rs` | CLOSED 2026-12-24 (P3) | Every shipped `examples/lift/*.php` runs on the oracle and its lift says the same on every leg. Test `the_shipped_examples_say_what_their_php_says` |
+| LIFT-ALIASED-ENUM-CASE | `src/lift/lifter/enums.rs` | CLOSED 2026-12-24 (P3) | The enum is found under its alias. Test `an_alias_is_the_class_it_stands_for` |
+| LIFT-CASE-CLASS-ACROSS-FILES | `src/lift/lifter/enums.rs` | CLOSED 2026-12-24 (P3) | A directory is lifted knowing the classes of each namespace, so the clash is refused by name whichever file holds the class. Test `a_file_is_lifted_knowing_its_siblings` in `tests/lift_project.rs` |

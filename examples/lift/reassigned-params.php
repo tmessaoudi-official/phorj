@@ -48,3 +48,5 @@ function main(): void
     echo grow([1, 2], 3, 2), "\n";
     echo shifted(2), "\n";
 }
+
+main();
