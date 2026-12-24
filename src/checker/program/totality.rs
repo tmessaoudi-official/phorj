@@ -10,6 +10,34 @@ impl Checker {
         stmts.iter().any(|s| self.stmt_terminates(s))
     }
 
+    /// Whether control never reaches the end of `stmts`: [`Self::block_terminates`], or a `break` or
+    /// `continue` leaves for the loop around it. A loop INSIDE `stmts` keeps its own.
+    pub(in crate::checker) fn never_falls_through(&self, stmts: &[crate::ast::Stmt]) -> bool {
+        use crate::ast::Stmt;
+        stmts.iter().any(|s| match s {
+            Stmt::Break(_) | Stmt::Continue(_) => true,
+            Stmt::Block(b, _) | Stmt::Using { body: b, .. } => self.never_falls_through(b),
+            Stmt::If {
+                then_block,
+                else_block: Some(eb),
+                ..
+            } => self.never_falls_through(then_block) && self.never_falls_through(eb),
+            Stmt::Try {
+                body,
+                catches,
+                finally_block,
+                ..
+            } => {
+                let last = finally_block.as_ref();
+                last.is_some_and(|b| self.never_falls_through(b))
+                    || self.never_falls_through(body)
+                        && catches.iter().all(|c| self.never_falls_through(&c.body))
+            }
+            // catch-all exempt (CD-32): the rest hold no exit of the enclosing loop.
+            _ => self.stmt_terminates(s),
+        })
+    }
+
     pub(in crate::checker) fn stmt_terminates(&self, s: &crate::ast::Stmt) -> bool {
         use crate::ast::Stmt;
         match s {

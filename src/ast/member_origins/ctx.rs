@@ -86,14 +86,16 @@ impl Ctx {
                     .push((t.clone(), (t.clone(), name)));
             }
         }
-        // Apply resolution clauses in source order. A `rename` takes its source from the sources as
-        // they were before any clause ran, so a `use P.m`/`exclude P.m` written before it cannot hide
-        // the method it aliases.
+        // Apply the resolution clauses, whatever order they are written in. A `rename` takes its source
+        // from the sources as they were before any clause ran, so a `use P.m`/`exclude P.m` cannot hide
+        // the method it aliases; and those two pick among the sources' own `m`s, never what a
+        // `rename … as m` adds.
         let mut before = contrib.clone();
         for (name, v) in overridden {
             before.entry(name).or_default().extend(v);
         }
         let clauses = self.resolutions.get(c).cloned().unwrap_or_default();
+        let mut renamed: Sources = BTreeMap::new();
         for r in clauses.clone() {
             match r {
                 Resolution::Use { parent, method, .. } => {
@@ -118,10 +120,13 @@ impl Ctx {
                         .map(|v| v.iter().filter(|(pn, _)| pn == &parent).cloned().collect())
                         .unwrap_or_default();
                     if !named.is_empty() {
-                        contrib.entry(as_name).or_default().extend(named);
+                        renamed.entry(as_name).or_default().extend(named);
                     }
                 }
             }
+        }
+        for (name, v) in renamed {
+            contrib.entry(name).or_default().extend(v);
         }
         if !self.hooks {
             self.check_clauses(c, &clauses, &before, &contrib, &map);

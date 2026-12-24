@@ -42,6 +42,20 @@ class Greeter {
     rename French.bye as goodbyeFr;
 }
 
+// A trait's method may take the place of a parent's only where the parent says `open`.
+open class Host {
+    open function hello(): string {
+        return "welcome";
+    }
+}
+
+class Butler extends Host {
+    use French;
+    exclude Host.hello;
+    exclude French.hello;
+    rename French.bye as hello;
+}
+
 // `hello` resolves to English's
 // `bye` falls to English once French's is excluded; French's stays reachable as `goodbyeFr`
 #[Entry(kind: EntryKind.Cli)]
@@ -52,5 +66,7 @@ function main(): void {
     Output.printLine(g.bye());
     // English (French.bye excluded) -> bye
     Output.printLine(g.goodbyeFr());
+    Host h = new Butler();
+    Output.printLine(h.hello());
 }
 // French's bye under its new name -> au revoir

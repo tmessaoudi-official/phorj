@@ -159,6 +159,8 @@ pub struct Vm<'a> {
     /// interpreter's field): set by `Op::Throw`, taken by the unwind that lands it or by the
     /// uncaught-exception path (M-faults 2b).
     pending_throw: Option<Value>,
+    /// Where the errors a pad holds now were thrown, by the stack slot each is in (`vm::unwind`).
+    landed: Vec<unwind::Landed>,
     /// The fault whose pending `finally` blocks are running (DEC-762), see `vm::unwind`.
     pending_fault: Option<Box<unwind::PendingFault>>,
     /// How many frames may be live: `MAX_CALL_DEPTH`, plus one under a `<spawn>` function, whose frame
@@ -271,6 +273,7 @@ impl<'a> Vm<'a> {
             out: String::new(),
             handlers: Vec::new(),
             pending_throw: None,
+            landed: Vec::new(),
             pending_fault: None,
             max_frames: MAX_CALL_DEPTH,
             exit_value: Value::Unit,
@@ -583,6 +586,7 @@ fn compare(op: &Op, a: &Value, b: &Value) -> Result<bool, String> {
 mod shutdown;
 mod stack;
 mod unwind;
+pub(crate) use unwind::THROWN_ON;
 
 #[cfg(test)]
 mod tests;

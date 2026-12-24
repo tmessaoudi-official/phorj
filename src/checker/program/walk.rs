@@ -186,6 +186,7 @@ impl Checker {
         // diagnostics surface regardless of body-level errors (it is purely declaration-shaped).
         self.check_casing(program);
         self.check_case_only_name_clashes(program);
+        self.check_bound_names(program);
         // M5 S1: every file is packaged, never inferred. empty ⇒ no declaration; a `core` root is
         // reserved for the standard library. (Strict folder=path and loose-mode `main`-only land
         // with the project model in S2 — `docs/specs/2026-06-18-m5-project-model-design.md`.)

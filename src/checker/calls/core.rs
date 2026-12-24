@@ -230,6 +230,9 @@ impl Checker {
                             self.reject_turbofish(&tf, name, span);
                             return self.check_qualified_variant_call(cls, name, args, span);
                         }
+                        if let Some(t) = self.unknown_native(cls, name, args, span) {
+                            return t;
+                        }
                     }
                 }
                 self.check_method_call(callee, object, name, args, &tf, *safe, span)
@@ -272,6 +275,10 @@ impl Checker {
                             arg_ty
                         };
                         self.reject_turbofish(&tf, "call", span);
+                        // `x |> f(%, %)?`: the `?` is for the call the pipe stands for.
+                        if crate::checker::rewrite_pipe::is_pipe_name(&params[0].name) {
+                            self.skip_throws_discharge = skip_throws;
+                        }
                         let lam_ty = self.check_lambda_with(
                             params,
                             ret,

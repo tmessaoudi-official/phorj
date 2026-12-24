@@ -6782,12 +6782,12 @@ function main(): void {
     for expr in [
         "b ** e",
         "b ** 63",
-        "one ** big",
-        "z ** big",
+        "b ** big",
+        "(-b) ** big",
         "Math.integerPower(b, e)",
         "Math.integerPower(b, 64)",
         "b.integerPower(e)",
-        "Math.integerPower(one, big)",
+        "Math.integerPower(b, big)",
         "(b ** 62) * 4",
         "b ** 62 + b ** 62",
     ] {
@@ -6799,7 +6799,7 @@ function main(): void {
             ""
         };
         let src = format!(
-            r#"import Core.Output;{math} #[Entry(kind: EntryKind.Cli)] function main() -> void {{ int b = 2; int e = -1; int one = 1; int z = 0; int big = 5000000000; Output.printLine("before"); Output.printLine("{{{expr}}}"); }}"#
+            r#"import Core.Output;{math} #[Entry(kind: EntryKind.Cli)] function main() -> void {{ int b = 2; int e = -1; int big = 5000000000; Output.printLine("before"); Output.printLine("{{{expr}}}"); }}"#
         );
         // Non-vacuous: the fault is a RUNTIME one, after the first line printed.
         let pkg = with_pkg(&src);

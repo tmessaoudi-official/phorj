@@ -27,6 +27,11 @@ impl Checker {
             .get(cls)
             .map(|i| i.invoke_methods.clone())
             .unwrap_or_default();
+        if let [only] = invoke_names.as_slice() {
+            if let Some(t) = self.generic_invoke(cls, only, cargs, args, span, skip_throws) {
+                return t;
+            }
+        }
         // Always type the arguments (so their sub-expressions are checked whether or not a match).
         let arg_tys: Vec<Ty> = args.iter().map(|a| self.check_expr(a)).collect();
         if invoke_names.is_empty() {
@@ -75,6 +80,44 @@ impl Checker {
             self.route_call_throw(skip_throws, "<invoke>", e, span);
         }
         sig.ret.clone()
+    }
+
+    /// `x(args)` where the class's one `#[Invoke]` method is generic: its type parameters come from the
+    /// arguments and its bounds hold, as at `x.name(args)`.
+    fn generic_invoke(
+        &mut self,
+        cls: &str,
+        name: &str,
+        cargs: &[Ty],
+        args: &[crate::ast::Expr],
+        span: Span,
+        skip_throws: bool,
+    ) -> Option<Ty> {
+        let [decl] = self.classes.get(cls)?.methods.get(name)?.as_slice() else {
+            return None;
+        };
+        if decl.type_params.is_empty() {
+            return None;
+        }
+        let (params, bounds) = (decl.type_params.clone(), decl.type_param_bounds.clone());
+        let theta = self.class_subst(cls, cargs);
+        let sig = self.member_sigs(cls, name, &theta)?.pop()?;
+        let called = self.chosen_name(name, &sig, 1);
+        self.invoke_call_targets
+            .insert(span.start, called.unwrap_or_else(|| name.to_string()));
+        for e in &sig.throws {
+            self.route_call_throw(skip_throws, "<invoke>", e, span);
+        }
+        Some(self.check_generic_call(
+            name,
+            &params,
+            &sig.params,
+            &sig.ret,
+            &bounds,
+            &[],
+            args,
+            span,
+        ))
     }
 
     /// DEC-331 D9b (spec §2 P2): `Conversion.toString(x)` on a class instance stringifies through the

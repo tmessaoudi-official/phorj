@@ -321,18 +321,18 @@ fn html_literals() {
     // `html"…"` is now the tag=="html" case of the general tagged-template rule (DEC-212).
     assert_eq!(
         kinds("html\"<h1>Hi</h1>\""),
-        vec![TaggedTemplate("html".into(), "<h1>Hi</h1>".into()), Eof]
+        vec![template("html".into(), "<h1>Hi</h1>".into()), Eof]
     );
     // interpolation body preserved verbatim (split + desugar happen later).
     assert_eq!(
         kinds("html\"<h1>{name}</h1>\""),
-        vec![TaggedTemplate("html".into(), "<h1>{name}</h1>".into()), Eof]
+        vec![template("html".into(), "<h1>{name}</h1>".into()), Eof]
     );
     // ordinary escapes work, including `\"` for an attribute quote.
     assert_eq!(
         kinds("html\"<a href=\\\"x\\\">a\\nb</a>\""),
         vec![
-            TaggedTemplate("html".into(), "<a href=\"x\">a\nb</a>".into()),
+            template("html".into(), "<a href=\"x\">a\nb</a>".into()),
             Eof
         ]
     );
@@ -340,7 +340,7 @@ fn html_literals() {
     assert_eq!(
         kinds("html\"<ul>\n  <li>x</li>\n</ul>\""),
         vec![
-            TaggedTemplate("html".into(), "<ul>\n  <li>x</li>\n</ul>".into()),
+            template("html".into(), "<ul>\n  <li>x</li>\n</ul>".into()),
             Eof
         ]
     );
@@ -359,11 +359,11 @@ fn tagged_template_generalized() {
     // ANY identifier immediately followed by `"` is a tagged template carrying the tag name.
     assert_eq!(
         kinds("sql\"select {x}\""),
-        vec![TaggedTemplate("sql".into(), "select {x}".into()), Eof]
+        vec![template("sql".into(), "select {x}".into()), Eof]
     );
     assert_eq!(
         kinds("css\".x{}\""),
-        vec![TaggedTemplate("css".into(), ".x{}".into()), Eof]
+        vec![template("css".into(), ".x{}".into()), Eof]
     );
     // A SPACE between the identifier and the string means NO tag: ident + plain string.
     assert_eq!(
@@ -641,4 +641,34 @@ fn decimal_literal_rejects_an_exponent_and_overflow() {
     let d =
         lex("decimal x = 99999999999999999999999999999999999999999d;").expect_err("i128 overflow");
     assert_eq!(d.code, Some("E-DECIMAL-LITERAL"), "{d:?}");
+}
+
+/// A template token whose holes are where the `{`s of a body without escapes stand, on line 1.
+fn template(tag: String, body: String) -> TokenKind {
+    let holes = body
+        .match_indices('{')
+        .map(|(at, _)| crate::token::HolePlace {
+            at,
+            start: tag.len() + at + 2,
+            line: 1,
+            col: u32::try_from(tag.len() + at).unwrap() + 3,
+        });
+    let holes = holes.collect();
+    TokenKind::TaggedTemplate(tag, body, holes)
+}
+
+#[test]
+fn a_hole_of_a_template_knows_its_place_in_the_file() {
+    let toks = lex("\n  html\"a\\t\n b{x}\"").unwrap();
+    let TokenKind::TaggedTemplate(_, body, holes) = &toks[0].kind else {
+        panic!("{:?}", toks[0]);
+    };
+    assert_eq!(body, "a\t\n b{x}");
+    let place = crate::token::HolePlace {
+        at: 5,
+        start: 15,
+        line: 3,
+        col: 4,
+    };
+    assert_eq!(holes, &[place]);
 }

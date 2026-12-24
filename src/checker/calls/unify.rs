@@ -38,6 +38,8 @@ impl Checker {
                 }
             },
             (Ty::List(d), Ty::List(a)) | (Ty::Set(d), Ty::Set(a)) => self.unify(d, a, theta),
+            (Ty::FixedList(d, n), Ty::FixedList(a, m)) => n == m && self.unify(d, a, theta),
+            (Ty::List(d), Ty::FixedList(a, _)) => self.unify(d, a, theta),
             (Ty::Optional(d), Ty::Optional(a)) => self.unify(d, a, theta),
             // A non-null, non-optional argument against an `Optional(T)` parameter binds `T` from the
             // inner type — `Option.ofNullable(42)` infers `T = int` (an `int` IS assignable to `int?`,

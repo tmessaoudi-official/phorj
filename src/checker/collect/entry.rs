@@ -22,7 +22,8 @@ impl Checker {
                 Item::Enum(e) => (&e.name, &e.type_params, e.span),
                 Item::Interface(i) => (&i.name, &i.type_params[..], i.span),
                 Item::Trait(t) => (&t.name, &[][..], t.span),
-                _ => continue,
+                Item::TypeAlias { name, span, .. } => (name, &[][..], *span),
+                Item::Import { .. } | Item::Function(_) | Item::Test { .. } => continue,
             };
             if is_builtin_type_name(name) {
                 continue; // the per-item collector reports `cannot redefine built-in type`
@@ -49,6 +50,8 @@ impl Checker {
                 self.type_decl_bounds.insert(name.to_string(), bounds);
             }
             match item {
+                // It is no type of its own: the name is all it takes here.
+                Item::TypeAlias { .. } => {}
                 Item::Enum(e) => {
                     // The variant names (field types unresolved) are known up front, so a parameter
                     // default naming a variant of an enum declared later checks whatever the order
@@ -179,10 +182,11 @@ impl Checker {
                         // Aliasing a built-in would make the checker (primitive wins) and the
                         // backend expansion (alias wins) disagree — reject it outright.
                         self.err(*span, format!("cannot redefine built-in type `{name}`"));
-                    } else if self.aliases.contains_key(name) {
-                        self.err(*span, format!("duplicate type name `{name}`"));
                     } else {
-                        self.aliases.insert(name.clone(), ty.clone());
+                        // A second one is `E-DUP-TYPE` (`prebind_types`).
+                        self.aliases
+                            .entry(name.clone())
+                            .or_insert_with(|| ty.clone());
                     }
                 }
                 // M-Test: a `test` item declares no top-level symbol; nothing to hoist here. Its body

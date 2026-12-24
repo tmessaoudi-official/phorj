@@ -280,12 +280,13 @@ fn variadic_free_fn_ok_method_and_lambda_rejected() {
 
 #[test]
 fn php8_reserved_keyword_names_are_rejected() {
-    // Found building DEC-295 (RegexMatch): `match`/`enum`/`fn` are PHP-8 reserved keywords
+    // `enum` is a keyword to PHP only where a declaration can start with it.
+    assert_eq!(errors_of_raw("package Main; class Enum {}"), []);
+    // Found building DEC-295 (RegexMatch): `match`/`fn` are PHP-8 reserved keywords
     // (case-insensitive) — illegal as a class OR function name. phorj previously ACCEPTED
     // `class Match` and would emit `class Match {}`, a PHP parse error. Reject with E-RESERVED-NAME.
     for src in [
         "package Main; class Match {}",
-        "package Main; class Enum {}",
         "package Main; interface Fn {}",
         // case-insensitive, like PHP's own keyword matching
         "package Main; class MATCH {}",

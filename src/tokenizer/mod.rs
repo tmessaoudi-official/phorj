@@ -21,6 +21,7 @@ use keywords::keyword;
 pub use keywords::{is_reserved_word, reserved_word, RESERVED_WORDS};
 mod scan;
 mod strings;
+mod templates;
 
 /// Parse the numeric TEXT of a `…d` decimal literal (the part before the `d`, e.g. `"1.50"`,
 /// `"100"`, `"1_000.5"`) into `(unscaled, scale)` (M-NUM S1). Underscore separators are stripped (a

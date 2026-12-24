@@ -67,6 +67,9 @@ impl Transpiler {
         name: &str,
         parents_are_traits: bool,
     ) -> Option<String> {
+        if method_names(&c.members).any(|m| m == name) {
+            return None; // `c`'s own method wins the name
+        }
         let of_trait = program.items.iter().any(|item| match item {
             Item::Trait(t) => {
                 c.uses.iter().any(|u| u.name == t.name)
@@ -83,6 +86,22 @@ impl Transpiler {
             let of = c.name.replace(|ch: char| !ch.is_ascii_alphanumeric(), "_");
             format!("__as_{of}_{name}")
         })
+    }
+
+    /// The names a class of `program` gives a method of its own in PHP to call one it took aside.
+    pub(super) fn aside_names(&self, program: &Program) -> HashSet<String> {
+        let mut out = HashSet::new();
+        for item in &program.items {
+            let Item::Class(c) = item else { continue };
+            for r in &c.resolutions {
+                if let Resolution::Rename { as_name, .. } = r {
+                    if self.aside_name(c, program, as_name, true).is_some() {
+                        out.insert(as_name.clone());
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Emit the methods of `c` that call one it took under [`Self::aside_name`].
@@ -162,7 +181,7 @@ fn method_names(members: &[ClassMember]) -> impl Iterator<Item = &str> {
 }
 
 /// The declarations of the method `origin` names, in a class or a trait (several for an overload set).
-fn origin_methods<'p>(program: &'p Program, origin: &Origin) -> Vec<&'p FunctionDecl> {
+pub(super) fn origin_methods<'p>(program: &'p Program, origin: &Origin) -> Vec<&'p FunctionDecl> {
     let members = program.items.iter().find_map(|it| match it {
         Item::Class(c) if c.name == origin.0 => Some(&c.members),
         Item::Trait(t) if t.name == origin.0 => Some(&t.members),

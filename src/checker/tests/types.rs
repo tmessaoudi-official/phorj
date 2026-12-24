@@ -82,10 +82,8 @@ fn non_cyclic_unused_alias_is_ok() {
 #[test]
 fn duplicate_type_name_is_an_error() {
     let errs = errors_of("type A = int; type A = float; function main() -> void {}");
-    assert!(
-        errs.iter().any(|e| e.message.contains("duplicate")),
-        "{errs:?}"
-    );
+    let codes: Vec<_> = errs.iter().map(|e| e.code).collect();
+    assert_eq!(codes, [Some("E-DUP-TYPE")], "{errs:?}");
 }
 
 #[test]

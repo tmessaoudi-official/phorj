@@ -1,5 +1,6 @@
 //! Call checking — UFCS navigation and resolution.
 
+use super::named_order::native_default_expr;
 use super::*;
 
 /// How a UFCS member call was navigated (Slice 6 / F-002): a plain `.`, a `?.` on a genuinely nullable
@@ -49,15 +50,22 @@ impl Checker {
             format!("{}\\{name}", self.cur_package)
         };
         if let Some(sigs) = self.funcs.get(&key).cloned() {
-            if sigs.len() == 1
-                && sigs[0].params.len() == args.len() + 1
-                && self.ufcs_first_accepts(&sigs[0].params[0], recv_ty)
+            let left_out = match sigs.as_slice() {
+                [sig] => Self::left_out_defaults(sig, args.len() + 1),
+                _ => None,
+            };
+            if let Some(left_out) =
+                left_out.filter(|_| self.ufcs_first_accepts(&sigs[0].params[0], recv_ty))
             {
                 let sig = &sigs[0];
                 // `private` is file-scoped for a method-position call too (DEC-527).
                 if self.ufcs_private_violation(name, sig.private_window, call_span) {
                     return Some(Ty::Error);
                 }
+                let Some(args) = self.with_defaults(args, &left_out, call_span) else {
+                    return Some(Ty::Error);
+                };
+                let args = args.as_slice();
                 let ret = self.check_ufcs_call(
                     name,
                     &sig.params,
@@ -88,7 +96,9 @@ impl Checker {
         // (`index_of_qualified` — import-map-first with a Native-excluded leaf fallback — on the
         // interpreter/compiler, the import map on the transpiler). An aliased-only core import is
         // skipped (call it explicitly). Two distinct matches ⇒ ambiguous.
+        // A native that takes exactly these arguments goes before one that fills a default in.
         let mut matched: Option<(usize, &'static str)> = None;
+        let mut fills = usize::MAX;
         let mut ambiguous = false;
         for (i, n) in crate::native::registry().iter().enumerate() {
             // A native matches by its own name, or (DEC-274) by a function-import alias mapping
@@ -97,9 +107,10 @@ impl Checker {
                 .fn_imports
                 .get(name)
                 .is_some_and(|(m, real)| m == n.module && real == n.name);
-            if (n.name != name && !alias_hit) || n.params.len() != args.len() + 1 {
+            let left_out = Self::native_left_out(n, args.len() + 1);
+            let Some(left_out) = left_out.filter(|_| n.name == name || alias_hit) else {
                 continue;
-            }
+            };
             if !Self::ufcs_eligible_native(n) {
                 continue;
             }
@@ -113,10 +124,10 @@ impl Checker {
             if (module_imported || function_imported)
                 && self.ufcs_first_accepts(&n.params[0], recv_ty)
             {
-                if matched.is_some() {
+                if left_out < fills {
+                    (matched, fills, ambiguous) = (Some((i, leaf)), left_out, false);
+                } else if left_out == fills {
                     ambiguous = true;
-                } else {
-                    matched = Some((i, leaf));
                 }
             }
         }
@@ -158,6 +169,14 @@ impl Checker {
                     Some("for a class with a `#[ToString]` method write `Conversion.toString(x)` or `\"{x}\"`; convert each element of a collection; unwrap an optional first".into()),
                 );
             }
+            let defaults = crate::native::native_defaults(n.module, n.name);
+            let mut args = args.to_vec();
+            args.extend(
+                defaults[defaults.len() - fills..]
+                    .iter()
+                    .map(|d| native_default_expr(*d, call_span)),
+            );
+            let args = args.as_slice();
             let bounds = Self::native_bounds(n);
             let ret = self.check_ufcs_call(
                 &label,
@@ -181,6 +200,34 @@ impl Checker {
             ));
         }
         None
+    }
+
+    /// The defaults a call of `sig` with `given` arguments (the receiver included) leaves out, `None`
+    /// when it gives too many or leaves out a parameter without one.
+    fn left_out_defaults(sig: &FnSig, given: usize) -> Option<Vec<crate::ast::Expr>> {
+        let exact = sig.params.len() == given;
+        if exact || sig.variadic {
+            return exact.then(Vec::new);
+        }
+        sig.defaults.get(given..)?.iter().cloned().collect()
+    }
+
+    /// [`Self::left_out_defaults`] of a native: how many it leaves out.
+    pub(super) fn native_left_out(n: &crate::native::NativeFn, given: usize) -> Option<usize> {
+        let left_out = n.params.len().checked_sub(given)?;
+        (left_out <= crate::native::native_defaults(n.module, n.name).len()).then_some(left_out)
+    }
+
+    /// `args`, then a copy of each default the call leaves out.
+    fn with_defaults(
+        &mut self,
+        args: &[crate::ast::Expr],
+        left_out: &[crate::ast::Expr],
+        span: Span,
+    ) -> Option<Vec<crate::ast::Expr>> {
+        let mut all = args.to_vec();
+        all.extend(self.filled(left_out.iter(), span)?);
+        Some(all)
     }
 
     /// Does a candidate's first parameter type accept the UFCS receiver? Uses [`Self::unify`] against a

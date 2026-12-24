@@ -19,6 +19,15 @@ impl Parser {
         // `public test "x" {}` falls through to the normal item match and is rejected (a test carries
         // no modifiers).
         if self.at_kw("test") && matches!(self.peek2(), TokenKind::Str(_)) {
+            if let Some(attr) = attrs.first() {
+                return Err(Diagnostic::new(
+                    Stage::Parse,
+                    "attributes (`#[…]`) are not allowed on a `test`".to_string(),
+                    attr.span.line,
+                    attr.span.col,
+                )
+                .with_code("E-ATTR-TARGET"));
+            }
             return self.parse_test(sp);
         }
         // Contextual `declare function …;` / `declare class … { … }` (M8.5 interop): a foreign PHP

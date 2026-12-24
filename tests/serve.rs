@@ -898,8 +898,8 @@ fn an_idle_keepalive_connection_yields_to_a_waiting_one_with_a_shutdown_flag() {
 }
 
 /// SERVE-ACCEPT-POLL-LATENCY: with the shutdown flag the CLI always installs, a new connection is
-/// accepted as soon as it arrives (it used to wait for the end of a 100 ms accept poll: ~2 s for the
-/// twenty below), and flipping the flag still stops the server promptly.
+/// accepted as soon as it arrives (each of the twenty below used to wait for the end of a 100 ms accept
+/// poll), and flipping the flag still stops the server promptly.
 fn accept_cases(
     serve_on: impl Fn(
         Arc<std::sync::atomic::AtomicBool>,
@@ -911,8 +911,9 @@ fn accept_cases(
     use std::time::{Duration, Instant};
     let flag = Arc::new(AtomicBool::new(false));
     let (addr, stopped) = serve_on(Arc::clone(&flag));
-    let started = Instant::now();
+    let mut took = Vec::new();
     for _ in 0..20 {
+        let started = Instant::now();
         let mut s = TcpStream::connect(addr).expect("connect");
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         s.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
@@ -920,10 +921,12 @@ fn accept_cases(
         let mut resp = Vec::new();
         s.read_to_end(&mut resp).expect("read");
         assert_eq!(resp, closing(http("HTTP/1.1 200 OK", "home")));
+        took.push(started.elapsed());
     }
-    let took = started.elapsed();
+    // A busy machine slows some of them; a poll slowed all.
+    took.sort();
     assert!(
-        took < Duration::from_millis(600),
+        took[4] < Duration::from_millis(50),
         "20 new connections took {took:?}"
     );
     // Let the server reach its blocking `accept` first: the flag must wake it, not race ahead of it.

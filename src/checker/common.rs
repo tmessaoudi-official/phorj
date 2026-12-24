@@ -291,7 +291,6 @@ pub(crate) fn is_php_reserved_symbol_name(name: &str, kind: &str) -> bool {
         // `class Match`/`Enum`/`Fn` (any case) would transpile to a PHP parse error. `readonly` is in
         // CLASS_EXTRA; these three were missing (found building DEC-295's RegexMatch type).
         "match",
-        "enum",
         "fn",
         "declare",
         "namespace",

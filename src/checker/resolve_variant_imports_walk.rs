@@ -275,7 +275,16 @@ pub(super) fn rexpr(e: Expr, m: &VarMap) -> Expr {
             call: Box::new(rexpr(*call, m)),
             span,
         },
-        Expr::Html(parts, span) => Expr::Html(parts, span),
+        Expr::Html(parts, span) => Expr::Html(
+            parts
+                .into_iter()
+                .map(|p| match p {
+                    StrPart::Expr(e) => StrPart::Expr(Box::new(rexpr(*e, m))),
+                    StrPart::Literal(s) => StrPart::Literal(s),
+                })
+                .collect(),
+            span,
+        ),
         // DEC-356: these four bear expressions and were silently passed through by `leaf => leaf`.
         Expr::Tuple(items, labels, span) => Expr::Tuple(
             items.into_iter().map(|e| rexpr(e, m)).collect(),

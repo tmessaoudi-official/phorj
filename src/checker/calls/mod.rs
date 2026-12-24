@@ -15,6 +15,7 @@ mod lint;
 mod member;
 mod methods;
 mod named_order;
+mod native_unknown;
 mod overloads;
 mod parent;
 mod regex;

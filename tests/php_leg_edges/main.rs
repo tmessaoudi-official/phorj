@@ -4,6 +4,8 @@
 use phorj::cli::{cmd_run, cmd_transpile, cmd_treewalk};
 use std::process::Command;
 
+mod call_forms;
+mod class_shapes;
 mod composed_consts;
 mod constructor_fields;
 mod empty_value;

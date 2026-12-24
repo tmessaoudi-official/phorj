@@ -52,6 +52,16 @@ pub enum CommentKind {
     Doc,
 }
 
+/// Where the source of one `{…}` of a tagged template starts: `at` is the index of its `{` in the body
+/// (escapes expanded), the rest is the place of the byte after it in the file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HolePlace {
+    pub at: usize,
+    pub start: usize,
+    pub line: u32,
+    pub col: u32,
+}
+
 /// One segment of a lexed string literal. The tokenizer splits interpolation (`{expr}`) from literal
 /// runs because only the tokenizer knows whether a `{` is a real interpolation brace or a `\{` literal
 /// escape — a parser-side split on a flat, escape-expanded value couldn't tell them apart (a literal
@@ -93,8 +103,9 @@ pub enum TokenKind {
     /// whitespace): `html"…"`, `sql"…"`, … . Carries `(tag, body)`; the body's interpolation split
     /// and the per-tag desugar are deferred to the parser/checker (the tokenizer only captures the
     /// raw body, exactly as the former `html"…"` special-case did). The two reserved string prefixes
-    /// `r"…"` (raw) and `b"…"` (bytes) are lexed earlier and are NOT tags.
-    TaggedTemplate(String, String),
+    /// `r"…"` (raw) and `b"…"` (bytes) are lexed earlier and are NOT tags. Third, where the source of
+    /// each `{` starts, in the order they stand in the body.
+    TaggedTemplate(String, String, Vec<HolePlace>),
     Ident(String),
     // keywords
     Function,
@@ -330,6 +341,11 @@ impl Token {
                 if let StrSeg::Interp(_, off, _, _) = seg {
                     *off += by;
                 }
+            }
+        }
+        if let TokenKind::TaggedTemplate(_, _, holes) = &mut self.kind {
+            for hole in holes {
+                hole.start += by;
             }
         }
     }

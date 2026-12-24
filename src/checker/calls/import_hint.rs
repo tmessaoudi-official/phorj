@@ -18,7 +18,7 @@ impl Checker {
     ) -> Option<String> {
         let mut modules: Vec<&'static str> = crate::native::registry()
             .iter()
-            .filter(|n| n.name == name && n.params.len() == argc + 1)
+            .filter(|n| n.name == name && Self::native_left_out(n, argc + 1).is_some())
             .filter(|n| !n.module.starts_with("Core.Native."))
             .filter(|n| Self::ufcs_eligible_native(n))
             .filter(|n| self.ufcs_first_accepts(&n.params[0], recv_ty))

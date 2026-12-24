@@ -34,7 +34,7 @@ impl Copies {
                 })
                 .sum(),
             TokenKind::Bytes(b) => b.len() / 16,
-            TokenKind::TaggedTemplate(_, body) => body.len() / 16,
+            TokenKind::TaggedTemplate(_, body, _) => body.len() / 16,
             TokenKind::Return | TokenKind::Break | TokenKind::Continue => {
                 self.exits += 1;
                 0

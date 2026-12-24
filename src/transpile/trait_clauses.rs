@@ -60,10 +60,13 @@ impl Transpiler {
             })
             .collect();
         let mut clauses = Vec::new();
+        let aside = self.aside_names(program);
         for (m, entries) in &provides {
             let distinct: std::collections::BTreeSet<&Origin> =
                 entries.iter().map(|(_, o)| o).collect();
-            if distinct.len() < 2 || own.contains(m.as_str()) {
+            // A name some class forwards may be one method for the other legs and several for PHP.
+            let one = distinct.len() < 2 && !(aside.contains(m) && entries.len() > 1);
+            if one || own.contains(m.as_str()) {
                 continue; // diamond auto-merge, single source, or overridden by the class itself
             }
             let providing: std::collections::BTreeSet<String> =

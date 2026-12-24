@@ -173,3 +173,24 @@ fn an_exception_only_made_is_imported() {
         "{out}"
     );
 }
+
+/// What a method of another object throws is not known: the note says so, beside the types that are.
+#[test]
+fn an_error_thrown_on_after_an_unknown_call_carries_a_note() {
+    let note = "// CANNOT LIFT: `store` throws a caught `Error` on";
+    let store = |body: &str| {
+        lift(&format!(
+            "class Repo {{ public function save(int $n): int {{ return $n; }} }}\n\
+             function g(int $n): int {{ if ($n > 0) {{ throw new \\LogicException('x'); }} return $n; }}\n\
+             function store(Repo $r, int $n): int {{ try {{ {body} }} catch (\\Exception $e) {{ throw $e; }} }}"
+        ))
+    };
+    let alone = store("return $r->save($n);");
+    assert!(alone.contains(note), "{alone}");
+    assert!(alone.contains("throws Error {"), "{alone}");
+    let beside = store("return $r->save(g($n));");
+    assert!(beside.contains(note), "{beside}");
+    assert!(beside.contains("throws LogicError {"), "{beside}");
+    let known = store("return g($n);");
+    assert!(!known.contains("CANNOT LIFT"), "{known}");
+}

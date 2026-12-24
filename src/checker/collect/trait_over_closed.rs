@@ -23,19 +23,16 @@ impl Checker {
                 .map(|((_, name), _)| name.clone())
                 .collect();
             for name in taken {
-                let closed = ancestors.iter().find_map(|a| {
-                    let open = method_open.get(&(a.clone(), name.clone()))?;
-                    Some((a, *open))
+                let closed = ancestors.iter().find(|a| {
+                    let private = |i: &ClassInfo| {
+                        let vis = i.method_vis.get(&name);
+                        vis.is_some_and(|(v, _)| *v == MemberVis::Private)
+                    };
+                    method_open.get(&((*a).clone(), name.clone())) == Some(&false)
+                        && !self.classes.get(*a).is_some_and(private)
+                        && !self.method_kinds_differ(&name, &c.name, a)
                 });
-                let Some((anc, false)) = closed else { continue };
-                let private = self
-                    .classes
-                    .get(anc)
-                    .and_then(|i| i.method_vis.get(&name))
-                    .is_some_and(|(v, _)| *v == MemberVis::Private);
-                if private || self.method_kinds_differ(&name, &c.name, anc) {
-                    continue;
-                }
+                let Some(anc) = closed else { continue };
                 // The clause that gives the trait's method the name, or the class.
                 let at = c.resolutions.iter().find_map(|r| match r {
                     Resolution::Use { method, span, .. }

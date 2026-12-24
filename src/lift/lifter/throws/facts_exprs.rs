@@ -30,10 +30,13 @@ impl Walk<'_> {
                 args,
                 nullsafe,
             } => {
-                if let (E::Var(v), false, Some(c)) = (&**recv, nullsafe, self.class) {
-                    if v == "this" {
+                match (&**recv, nullsafe, self.class) {
+                    (E::Var(v), false, Some(c)) if v == "this" => {
                         self.call(Key::Method(c.to_string(), name.clone()));
                     }
+                    // What a caught error holds is no call of the program's.
+                    (E::Var(v), ..) if self.vars.iter().any(|(n, _)| n == v) => {}
+                    _ => self.out.unknown.push(self.catches.clone()),
                 }
                 self.expr(recv);
                 self.exprs(args);

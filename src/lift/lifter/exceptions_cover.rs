@@ -316,8 +316,8 @@ pub(in crate::lift) fn note_try(catches: &[php::PhpCatch]) {
 /// The function `name` throws an error it caught as `Error`, which phorj's `throws` cannot say.
 pub(in crate::lift) fn note_rethrown(name: &str) {
     let note = format!(
-        "// CANNOT LIFT: `{name}` throws a caught `Error` on, and `throws` in Phorj names the exact \
-         types. Name them in that `catch` and in the `throws` of `{name}`.\n"
+        "// CANNOT LIFT: `{name}` throws a caught `Error` on, and its `try` calls a method whose errors \
+         the PHP source does not say. Name them in the `throws` of `{name}`.\n"
     );
     NOTES.with(|n| {
         let mut n = n.borrow_mut();

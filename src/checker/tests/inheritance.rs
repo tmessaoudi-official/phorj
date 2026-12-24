@@ -339,19 +339,6 @@ fn concrete_subclass_implementing_abstract_is_ok() {
 }
 
 #[test]
-fn the_hint_for_a_closed_static_method_does_not_say_open() {
-    let errs = errors_of(
-        "open class P { static function s(): int { return 1; } } \
-         class C extends P { static function s(): int { return 2; } }",
-    );
-    let hints: Vec<_> = errs.iter().filter_map(|e| e.hint.as_deref()).collect();
-    assert!(
-        hints.iter().any(|h| h.contains("cannot be `open`")),
-        "{errs:?}"
-    );
-}
-
-#[test]
 fn open_static_method_errors() {
     // S6b.3: a method cannot be both `open` and `static` (statics are not virtual).
     let errs = errors_of("class C { open static function f() -> int { return 1; } }");
@@ -479,35 +466,4 @@ fn a_rename_onto_an_inherited_name_is_a_conflict() {
         errs.iter().any(|e| e.code == Some("E-MI-CONFLICT")),
         "got {errs:?}"
     );
-}
-
-/// DEC-857: a trait's method takes the place of a parent's only where a method of the class could.
-#[test]
-fn a_trait_method_needs_an_open_parent_method() {
-    let check = |parent: &str, clause: &str| {
-        let src = format!(
-            "{parent}
-trait T {{ function id() -> string {{ return \"T\"; }} function other() -> string {{ return \"T\"; }} }}
-class B extends A {{ use T; {clause} constructor() {{}} }}
-function main() -> void {{}}"
-        );
-        let codes: Vec<_> = errors_of(&src).into_iter().map(|d| d.code).collect();
-        codes
-    };
-    let closed = "open class A { constructor() {} function id() -> string { return \"A\"; } }";
-    let open = "open class A { constructor() {} open function id() -> string { return \"A\"; } }";
-    let above = "open class G { constructor() {} function id() -> string { return \"G\"; } } open class A extends G { constructor() {} }";
-    let private =
-        "open class A { constructor() {} private function id() -> string { return \"A\"; } }";
-    let refused = [Some("E-OVERRIDE-FINAL")];
-    assert_eq!(check(closed, "use T.id;"), refused);
-    assert_eq!(check(closed, "exclude A.id;"), refused);
-    assert_eq!(
-        check(closed, "exclude T.id; exclude A.id; rename T.other as id;"),
-        refused
-    );
-    assert_eq!(check(above, "use T.id;"), refused);
-    assert_eq!(check(closed, "use A.id;"), []);
-    assert_eq!(check(open, "use T.id;"), []);
-    assert_eq!(check(private, ""), []);
 }

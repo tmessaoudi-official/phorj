@@ -77,9 +77,16 @@ impl Checker {
         // A lambda is a separate callable: its body discharges against ITS OWN declared throws
         // (DEC-222), and it does not see the lexical `try` it is written inside (it may be invoked
         // elsewhere — e.g. passed to a native), so the enclosing `try` stack is cleared (M-faults 2b).
-        let saved_throws = std::mem::replace(&mut self.cur_throws, lambda_throws.clone());
-        let saved_try = std::mem::take(&mut self.try_catch_stack);
-        let saved_main = std::mem::replace(&mut self.cur_is_main, false);
+        // The one a pipe is lowered to runs in its place: what it throws is thrown there.
+        let in_place = matches!(params, [p] if matches!(p.ty, crate::ast::Type::Infer(_))
+            && crate::checker::rewrite_pipe::is_pipe_name(&p.name));
+        let outside = (!in_place).then(|| {
+            (
+                std::mem::replace(&mut self.cur_throws, lambda_throws.clone()),
+                std::mem::take(&mut self.try_catch_stack),
+                std::mem::replace(&mut self.cur_is_main, false),
+            )
+        });
         // DEC-524: a lambda written in a constructor gets no constructor-once permission.
         let saved_once = std::mem::take(&mut self.ctor_once_fields);
         // A lambda body is not the constructor's body: `parent.constructor(…)` there is
@@ -144,9 +151,11 @@ impl Checker {
         self.loop_depth = saved_loops;
         self.finally_loop_base = saved_finally;
         self.cur_ret = saved_ret;
-        self.cur_throws = saved_throws;
-        self.try_catch_stack = saved_try;
-        self.cur_is_main = saved_main;
+        if let Some((throws, tries, is_main)) = outside {
+            self.cur_throws = throws;
+            self.try_catch_stack = tries;
+            self.cur_is_main = is_main;
+        }
         self.ctor_once_fields = saved_once;
         self.in_constructor = saved_ctor;
         self.fn_scope_floor = saved_floor;

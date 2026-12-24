@@ -8,6 +8,9 @@
 //! `Op::Throw` of it raises the pending fault again ([`FAULT_SENTINEL`]) for the next handler out.
 //! The fault keeps the message and the stack trace of the place where it happened.
 //!
+//! A throw keeps its place too: the pads' own `Op::Throw` has the line [`THROWN_ON`], which says that
+//! the error goes on from where it was thrown, and [`Landed`] remembers that place.
+//!
 //! `Runtime.exit` is not a fault: it ends the program at once and passes every handler (DEC-238).
 
 use super::*;
@@ -16,6 +19,18 @@ use crate::chunk::THROW_SENTINEL;
 /// The error text of a pending fault that goes on after a `finally` ran; the fault itself waits in
 /// [`Vm::pending_fault`]. Never shown: [`Vm::fault_body`] puts the real message back.
 const FAULT_SENTINEL: &str = "__phorj_fault__";
+
+/// The line of the `Op::Throw` that ends a catch pad: the error it raises was thrown elsewhere.
+pub(crate) const THROWN_ON: u32 = 0;
+
+/// Where the error a pad landed at stack slot `slot` was thrown: `(function, ip)` of the frames that
+/// were live then, innermost first, down to the one it landed in (frame number `frame`). The frames
+/// below that one have not moved.
+pub(super) struct Landed {
+    slot: usize,
+    frame: usize,
+    at: Vec<(usize, usize)>,
+}
 
 /// A fault on its way out: what it said, and the call stack at the point it happened.
 pub(super) struct PendingFault {
@@ -35,6 +50,7 @@ impl Vm<'_> {
             return false;
         }
         let landed = if msg == THROW_SENTINEL {
+            self.keep_place();
             self.pending_throw
                 .take()
                 .expect("the throw sentinel implies a pending value")
@@ -68,29 +84,72 @@ impl Vm<'_> {
         THROW_SENTINEL.to_string()
     }
 
+    /// A throw is about to land on the topmost handler: remember where it was thrown.
+    fn keep_place(&mut self) {
+        let h = self.handlers.last().expect("checked by the caller");
+        let (slot, frame) = (h.stack_height, h.frame_depth - 1);
+        let (mut at, below) = match self.thrown_on() {
+            Some(l) => (l.at, l.frame),
+            None => (Vec::new(), self.frames.len()),
+        };
+        at.extend(
+            self.frames[frame..below]
+                .iter()
+                .rev()
+                .map(|f| (f.func, f.ip)),
+        );
+        while self.landed.last().is_some_and(|l| l.slot >= slot) {
+            self.landed.pop();
+        }
+        self.landed.push(Landed { slot, frame, at });
+    }
+
+    /// The place of the error a pad has just thrown on, when that is what is being thrown.
+    fn thrown_on(&mut self) -> Option<Landed> {
+        let top = self.frames.last()?;
+        let lines = &self.program.functions[top.func].chunk.lines;
+        if lines.get(top.ip.checked_sub(1)?) != Some(&THROWN_ON) {
+            return None;
+        }
+        // The pad popped the error off its slot.
+        let slot = self.stack.len();
+        while self.landed.last().is_some_and(|l| l.slot > slot) {
+            self.landed.pop();
+        }
+        match self.landed.last() {
+            Some(l) if l.slot == slot => self.landed.pop(),
+            _ => None,
+        }
+    }
+
     /// The live call stack, innermost first. Each frame's line is the source line of the op it is
     /// paused on: the faulting op for the top frame, the pending `Call` for the rest. `Frame.ip` was
     /// incremented before `exec_op`, so `ip - 1` is that op. `file` is filled later by the loader's
     /// source map. A `<spawn>` frame is no call of the program's and is left out.
     fn live_frames(&self) -> Vec<crate::diagnostic::Frame> {
-        self.frames
-            .iter()
-            .rev()
-            .filter_map(|fr| {
-                let f = &self.program.functions[fr.func];
-                (f.name != crate::chunk::SPAWN_CALL_NAME).then(|| crate::diagnostic::Frame {
-                    function: f.name.clone(),
-                    file: None,
-                    line: f
-                        .chunk
-                        .lines
-                        .get(fr.ip.saturating_sub(1))
-                        .copied()
-                        .unwrap_or(0),
-                    col: 0,
-                })
+        let live = self.frames.iter().rev().map(|f| (f.func, f.ip));
+        self.shown_frames(live)
+    }
+
+    fn shown_frames(
+        &self,
+        at: impl Iterator<Item = (usize, usize)>,
+    ) -> Vec<crate::diagnostic::Frame> {
+        at.filter_map(|(func, ip)| {
+            let f = &self.program.functions[func];
+            (f.name != crate::chunk::SPAWN_CALL_NAME).then(|| crate::diagnostic::Frame {
+                function: f.name.clone(),
+                file: None,
+                line: f
+                    .chunk
+                    .lines
+                    .get(ip.saturating_sub(1))
+                    .copied()
+                    .unwrap_or(0),
+                col: 0,
             })
-            .collect()
+        })
+        .collect()
     }
 
     /// What an escaped error says: an uncaught throw names the thrown type (the checker's
@@ -129,6 +188,13 @@ impl Vm<'_> {
     pub(super) fn escaped_diagnostic(&mut self, msg: String) -> Diagnostic {
         let frames = match &mut self.pending_fault {
             Some(f) if msg == FAULT_SENTINEL => std::mem::take(&mut f.frames),
+            _ if msg == THROW_SENTINEL => match self.thrown_on() {
+                Some(l) => {
+                    let below = self.frames[..l.frame].iter().rev();
+                    self.shown_frames(l.at.into_iter().chain(below.map(|f| (f.func, f.ip))))
+                }
+                None => self.live_frames(),
+            },
             _ => self.live_frames(),
         };
         let line = frames.first().map_or(0, |f| f.line);

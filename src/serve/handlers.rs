@@ -4,13 +4,12 @@
 use super::*;
 
 /// Install the graceful-shutdown signal handler (S4.2) and return the flag it flips. With the
-/// `signals` feature, SIGINT (Ctrl-C) and SIGTERM set the flag; the accept loops then stop taking new
+/// `signals` feature, a stop signal the process does not ignore sets the flag; the accept loops then stop taking new
 /// connections, drain in-flight work, and exit cleanly. Without the feature (the WASM playground), the
 /// flag is never set and the server runs until killed — verbatim pre-S4.2.
 ///
-/// DEC-487: the registration itself moved to [`crate::shutdown`], because `ctrlc::set_handler` may be
-/// called only ONCE per process and `Time.sleep` is now a second interested party. Both observe the
-/// same flag, so one Ctrl-C wakes a sleeping worker AND stops the accept loop.
+/// The registration is [`crate::shutdown`]'s, made once per process (DEC-487): `Time.sleep` reads the same
+/// flag, so one Ctrl-C wakes a sleeping worker AND stops the accept loop.
 #[must_use]
 pub fn install_shutdown_handler() -> Arc<AtomicBool> {
     crate::shutdown::serve_flag()

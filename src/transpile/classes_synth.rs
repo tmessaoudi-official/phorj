@@ -50,22 +50,10 @@ impl Transpiler {
                 if !sig_emitted.insert(f.name.clone()) {
                     continue;
                 }
-                let params = self.method_params(Some(&c.name), f);
-                // A static method stays static in the interface: the trait body defines it `static`,
-                // and PHP rejects a class whose interface declares it non-static (plan row 4c).
-                let stat = if f.modifiers.contains(&Modifier::Static) {
-                    "static "
-                } else {
-                    ""
-                };
-                self.line(&format!(
-                    "public {stat}function {}({}){};",
-                    f.name,
-                    params.join(", "),
-                    self.method_ret(Some(&c.name), f)
-                ));
+                self.emit_companion_sig(&c.name, f, &f.name);
             }
         }
+        self.emit_inherited_sigs(c, program);
         self.indent -= 1;
         self.line("}");
 

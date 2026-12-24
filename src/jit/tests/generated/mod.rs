@@ -9,6 +9,7 @@
 //! proves nothing. `PHORJ_JIT_GEN_N` sets the program count (default [`DEFAULT_N`]: the pre-commit
 //! tier runs it); `PHORJ_JIT_GEN_SEED` the first seed. A failure prints the seed and the program.
 
+mod copies;
 mod program;
 
 use std::time::Duration;

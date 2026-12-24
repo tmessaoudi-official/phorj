@@ -132,3 +132,25 @@ class B extends A { function make(): C { return new C(); } }";
     .expect("transpiles");
     assert!(php.contains("function make(): C"), "{php}");
 }
+
+#[test]
+fn an_interface_beside_the_parent_names_the_later_class() {
+    // PHP has no `D` yet when it checks `B`, so `B`, and `I` with it, say what `A` says.
+    let types = "interface K { function n(): D; }
+interface I extends K { function n(): D; }
+open class A { open function n(): A { return this; } }
+open class B extends A implements I { open function n(): D { return new D(); } }
+class D extends B {}";
+    runs(
+        types,
+        "A a = new B(); K k = new B(); Output.printLine(\"{a.n() is D} {k.n() is D}\");",
+        "true true\n",
+    );
+    runs(
+        &types
+            .replace("n(): A {", "n(): B | I {")
+            .replace("return this;", "return new D();"),
+        "A a = new B(); K k = new B(); Output.printLine(\"{a.n() is D} {k.n() is D}\");",
+        "true true\n",
+    );
+}

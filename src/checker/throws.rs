@@ -41,6 +41,7 @@ impl Checker {
         match t {
             Ty::Error => true,
             Ty::Named(n, _) => self.is_subtype(n, "Error"),
+            Ty::Union(members) => members.iter().all(|m| self.is_error_type(m)),
             _ => false,
         }
     }
@@ -69,8 +70,8 @@ impl Checker {
         true
     }
 
-    /// The errors a `throw` of `value` can throw, `value` being of type `e`: `e` itself, or, for the
-    /// variable of a `catch (Error e)`, what its `try` can throw at it.
+    /// The errors a `throw` of `value` can throw, `value` being of type `e`: `e` itself, each member of a
+    /// union, or, for the variable of a `catch (Error e)`, what its `try` can throw at it.
     pub(super) fn thrown_types(&self, value: &crate::ast::Expr, e: Ty) -> Vec<Ty> {
         let bare = matches!(&e, Ty::Named(n, _) if n == "Error");
         let known = match value {
@@ -79,7 +80,9 @@ impl Checker {
                 .and_then(|b| self.caught_errors.get(&b.span.start)),
             _ => None,
         };
-        known.cloned().unwrap_or_else(|| vec![e])
+        known
+            .cloned()
+            .unwrap_or_else(|| Self::flatten_throws(vec![e]))
     }
 
     /// Route one checked exception a call site must account for: under `?`-propagation

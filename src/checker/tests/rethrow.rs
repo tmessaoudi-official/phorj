@@ -35,3 +35,23 @@ function main() -> void {{}}"
     let lambda = "function g() -> int throws AError | BError { try { return f()?; } catch (Error e) { () => int k = function(): int { throw e; }; return k(); } }";
     assert_eq!(check(lambda), [undeclared("AError"), undeclared("BError")]);
 }
+
+/// The variable of `catch (A | B e)` is a union of errors: `throw e` throws each of them.
+#[test]
+fn a_union_of_errors_is_thrown_on() {
+    let check = |throws: &str| {
+        let src = format!(
+            "class AError implements Error {{ constructor(public string message) {{}} }} \
+             class BError implements Error {{ constructor(public string message) {{}} }} \
+             function f(int n) -> int throws AError, BError {{ if (n > 0) {{ throw new AError(\"a\"); }} throw new BError(\"b\"); }} \
+             function g() -> int throws {throws} {{ try {{ return f(1); }} catch (AError | BError e) {{ throw e; }} }} \
+             function main() -> void {{}}"
+        );
+        errors_of(&src)
+    };
+    assert_eq!(check("AError, BError"), []);
+    let only_a = check("AError");
+    assert_eq!(only_a.len(), 1, "{only_a:?}");
+    assert_eq!(only_a[0].code, Some("E-THROW-UNDECLARED"));
+    assert!(only_a[0].message.contains("`BError`"), "{only_a:?}");
+}

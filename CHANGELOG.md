@@ -29,11 +29,36 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A very long chain of values is freed and compared without filling the stack, and one too deep to write as JSON or to
   dump is a "stack overflow" fault. Defects DROP-CHAIN-OVERFLOW and DEEP-VALUE-WRITERS-OVERFLOW closed.
 - A trait's method may no longer take the place of a parent's method that is not `open` (`E-OVERRIDE-FINAL`, DEC-857).
+  With several parents each one that has the method must say `open`, whatever their order, for a written method too.
   **Breaking.** Defect TRAIT-REPLACES-CLOSED-METHOD closed.
 - `String.translate` pairs characters, not bytes (DEC-864), and the last pair of a repeated character counts. Defects
   TRANSLATE-MAPS-BYTES and TRANSLATE-REPEATED-LETTER closed.
+- In native code a copy of a string, a list or a map keeps its value whatever happens to the original. Defect
+  JIT-COPY-FOLLOWS-ORIGINAL closed. On the VM `with` keeps every field of the object it copies. Defect
+  WITH-DROPS-INITIALISED-FIELD closed.
+- The generated PHP loads for an override that returns fewer of the types its ancestor names, for a class whose
+  ancestors declare one method with different returns, and for an override that a parent and an interface both check
+  against a class declared later. Defects NULLABLE-UNION-NARROWED-PHP, DIAMOND-NARROWED-RETURN-PHP and
+  INTERFACE-NAMES-LATER-CLASS-PHP closed.
+- `rename A.m as n;` no longer counts as an `n` of the parents for the `use` and `exclude` beside it: two methods left
+  under one name are `E-MI-CONFLICT` (DEC-896).
+- Programs that were refused and now run: `x.f()` where `f` has defaults, a generic `#[Invoke]` method, a `[T; N]` where
+  a generic function takes a list, an overload on `empty`, a tagged template with no text or no hole, `break` and
+  `continue` in the `else` of a pattern, a pipe with two holes into a function that throws, a class named `Enum`, and
+  `1 ** n`, `0 ** n`, `(-1) ** n` for any `n`. Defects UFCS-REJECTS-DEFAULTED-CALLEE, FIXEDLIST-INVISIBLE-TO-GENERICS,
+  EMPTY-OVERLOAD-PARAMETER, TAGGED-TEMPLATE-FUNCTION-MODE-EMPTY-LIST, DESTRUCTURE-ELSE-REFUSES-LOOP-CONTROL,
+  PIPE-MULTI-PLACEHOLDER-THROWS, ENUM-NAME-RESERVED and INT-POW-HUGE-EXP-FAULTS closed.
+- Programs that passed and are now refused: a type parameter's bound that names no interface, class or enum
+  (`E-UNKNOWN-TYPE`), an alias with the name of another type (`E-DUP-TYPE`), an attribute on a `test` (`E-ATTR-TARGET`),
+  an argument of `x(a)` outside the bound of its `#[Invoke]` method, and an override that adds a bound under another
+  number of type parameters. **Breaking.** Defects UNKNOWN-BOUND-ACCEPTED, ALIAS-AND-TYPE-SHARE-A-NAME,
+  TEST-ATTRS-DROPPED, INVOKE-BOUND-UNCHECKED and OVERRIDE-BOUND-ARITY closed.
+- Errors name the right place: an unknown function of an imported module, a repeated property, a hole of a template, and
+  an exception that passed a `finally`. Imports are applied inside `html"…"`. Defects UNKNOWN-NATIVE-BLAMES-MODULE,
+  NATIVE-UNKNOWN-MEMBER-BLAMES-MODULE, HOOK-DUP-SPAN, HTML-INTERP-LINE-RESET, VM-UNCAUGHT-THROW-LINE-AT-TRY,
+  ROUTER-WALK-SKIPS-HTML-PARTS, INTRINSIC-IMPORT-WALK-HOLES and VARIANT-IMPORT-SKIPS-HTML closed.
 - `throw e` of a caught `Error` throws what its `try` can throw, so a function can log an error and throw it on by
-  declaring those types (DEC-887). Defect LIFT-RETHROW-ERROR closed.
+  declaring those types (DEC-887); of a caught `A | B`, each of the two. Defect LIFT-RETHROW-ERROR closed.
 - A negative `timeout` or `maxOutput` of `Process.runWith` is a fault (DEC-878). **Breaking.** Defect
   PROCESS-NEGATIVE-LIMIT closed.
 - A seed set by `Random.seed` in a request of `phg serve` ends with that request (DEC-865). Defect

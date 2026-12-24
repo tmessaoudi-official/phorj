@@ -199,7 +199,11 @@ fn walk_member(m: &mut ClassMember, en: &Enabled, errs: &mut Vec<Diagnostic>) {
                 walk_block(b, en, errs);
             }
         }
-        ClassMember::Field { .. } => {}
+        ClassMember::Field { init, .. } => {
+            if let Some(e) = init {
+                walk_expr(e, en, errs);
+            }
+        }
     }
 }
 
@@ -439,7 +443,7 @@ fn walk_children(e: &mut Expr, en: &Enabled, errs: &mut Vec<Diagnostic>) {
             }
         }
         Expr::Spawn { call, .. } => walk_expr(call, en, errs),
-        Expr::Str(parts, _) => {
+        Expr::Str(parts, _) | Expr::Html(parts, _) | Expr::TaggedTemplate { parts, .. } => {
             for p in parts {
                 if let StrPart::Expr(ex) = p {
                     walk_expr(ex, en, errs);
@@ -456,8 +460,6 @@ fn walk_children(e: &mut Expr, en: &Enabled, errs: &mut Vec<Diagnostic>) {
         | Expr::Bytes(..)
         | Expr::Ident(..)
         | Expr::This(..)
-        | Expr::Inject { .. }
-        | Expr::TaggedTemplate { .. }
-        | Expr::Html(..) => {}
+        | Expr::Inject { .. } => {}
     }
 }

@@ -32,6 +32,28 @@ fn alternatives(t: &Type) -> Vec<Vec<&str>> {
 }
 
 impl Transpiler {
+    /// `ret`, the return type of `owner.name`, with a single `X?` written out as `X|null` when it
+    /// overrides a type PHP does not see as `mixed`: PHP sees a lone `X?` as `mixed`, wider than any.
+    pub(super) fn written_out(&self, owner: &str, name: &str, ret: &Option<Type>) -> Option<Type> {
+        let Some(Type::Optional { inner, span }) = ret else {
+            return ret.clone();
+        };
+        if matches!(**inner, Type::Union(..)) || self.emit_type(inner) == "mixed" {
+            return ret.clone();
+        }
+        let narrow = self.checked_pairs(owner, name).iter().any(|(_, up)| {
+            let over = self.said_ret(up).map(|t| self.emit_type(&t));
+            over.is_some_and(|t| t != "mixed")
+        });
+        if !narrow {
+            return ret.clone();
+        }
+        Some(Type::Optional {
+            inner: Box::new(Type::Union(vec![(**inner).clone()], *span)),
+            span: *span,
+        })
+    }
+
     /// Whether every value of `sub` is one of `sup`, for the shapes an override's return can take.
     pub(super) fn type_fits(&self, sub: &Type, sup: &Type) -> bool {
         let (subs, sups) = (names_of(sub), names_of(sup));

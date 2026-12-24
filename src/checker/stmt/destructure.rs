@@ -231,7 +231,7 @@ impl Checker {
             self.push_scope();
             self.check_block(eb);
             self.pop_scope();
-            if !self.block_terminates(eb) {
+            if !self.never_falls_through(eb) {
                 self.err_coded(
                     span,
                     "the destructuring `else` must not fall through — it has to bail out",

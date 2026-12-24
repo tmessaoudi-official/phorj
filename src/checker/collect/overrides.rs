@@ -54,32 +54,24 @@ impl Checker {
                     if !checked.insert(f.name.as_str()) {
                         continue; // one diagnostic per overridden name
                     }
-                    // Nearest ancestor (across every parent, nearest-first) that declares this name.
-                    for anc in &ancestors {
-                        if let Some(&open) = method_open.get(&(anc.clone(), f.name.clone())) {
-                            if !open {
-                                // One report per method: a name that is static on one side only has
-                                // its own, below.
-                                if self.method_kinds_differ(&f.name, &c.name, anc) {
-                                    break;
-                                }
-                                refused.insert((c.name.clone(), f.name.clone()));
-                                self.err_coded(
-                                    f.span,
-                                    format!(
-                                        "method `{}` overrides `{anc}`'s `{}`, which is not `open`",
-                                        f.name, f.name
-                                    ),
-                                    "E-OVERRIDE-FINAL",
-                                    Some(self.closed_hint(
-                                        &f.name,
-                                        anc,
-                                        "give this one another name",
-                                    )),
-                                );
-                            }
-                            break; // the nearest declaration decides
-                        }
+                    // Every ancestor that declares this name has a say: a call through any of them runs
+                    // this method. The nearest closed one is named. A name that is static on one side
+                    // only has its own report, below.
+                    let closed = ancestors.iter().find(|anc| {
+                        method_open.get(&((*anc).clone(), f.name.clone())) == Some(&false)
+                            && !self.method_kinds_differ(&f.name, &c.name, anc)
+                    });
+                    if let Some(anc) = closed {
+                        refused.insert((c.name.clone(), f.name.clone()));
+                        self.err_coded(
+                            f.span,
+                            format!(
+                                "method `{}` overrides `{anc}`'s `{}`, which is not `open`",
+                                f.name, f.name
+                            ),
+                            "E-OVERRIDE-FINAL",
+                            Some(self.closed_hint(&f.name, anc, "give this one another name")),
+                        );
                     }
                 }
                 self.check_trait_replaces_closed(c, &ancestors, &method_open, &mut refused);

@@ -825,6 +825,9 @@ A class gets a method from its parents (`extends A, B`) and its traits (`use T;`
   elsewhere cannot be `n` (`E-MI-CONFLICT`).
 - **`exclude P.m;`** leaves `P`'s `m` out.
 
+What the class writes or takes from a trait under a parent's method name needs that method to be `open` in **every** parent
+that has it (`E-OVERRIDE-FINAL`, DEC-857): a call through any of them runs the class's.
+
 `E-MI-CLAUSE` refuses a clause whose `P` is no parent or trait of the class or has no `m`, and clauses that together
 leave `m` with no source at all. A type is named once in one `extends` or `implements` list
 (`E-DUP-SUPERTYPE`, DEC-861). On PHP the clauses are `insteadof` and `as` for traits, and a forwarding method for a

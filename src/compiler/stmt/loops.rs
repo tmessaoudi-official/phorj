@@ -395,7 +395,7 @@ impl Compiler<'_> {
                 let rethrown = self.add_local("$exc_catch", CTy::Other);
                 debug_assert_eq!(rethrown, v_slot + 1, "catch-body throw lands above `$exc`");
                 self.emit_finally_block(finally, line)?;
-                self.emit(Op::Throw, line);
+                self.emit(Op::Throw, crate::vm::THROWN_ON);
                 self.locals.pop(); // unregister $exc_catch
             }
             self.patch_jump(no_match);
@@ -404,7 +404,7 @@ impl Compiler<'_> {
         // --- no clause matched: run finally, re-throw the value (still on top at `v_slot`) ---
         self.height = v_slot + 1;
         self.emit_finally_block(finally, line)?;
-        self.emit(Op::Throw, line);
+        self.emit(Op::Throw, crate::vm::THROWN_ON);
 
         // --- converge ---
         self.locals.pop(); // unregister $exc

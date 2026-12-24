@@ -67,6 +67,16 @@ function translated(int n): int throws TooLargeError {
     }
 }
 
+// Log and throw on: `throw e` of a caught `Error` throws what the `try` can throw, so those types are declared.
+function logged(int n): int throws NegativeInputError | TooLargeError {
+    try {
+        return validate(n);
+    } catch (Error e) {
+        Output.printLine("log: {e.message}");
+        throw e;
+    }
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     // Multiple `catch` clauses dispatch by type; `finally` runs on every path (ok, caught, or
@@ -115,5 +125,10 @@ function main(): void {
         Output.printLine("validate(300) = {validate(300)}");
     } catch (Error e) {
         Output.printLine("any error: {e.message}");
+    }
+    try {
+        Output.printLine("logged(200) = {logged(200)}");
+    } catch (NegativeInputError | TooLargeError e) {
+        Output.printLine("and thrown on: {e.message}");
     }
 }

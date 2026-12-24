@@ -17,7 +17,7 @@ impl Compiler<'_> {
     ) -> Result<(), String> {
         // Plan row 4b: the compile-time build below is exact only for a class nobody extends AND
         // overrides already in declaration order (it evaluates them in that order). Anything else —
-        // a supertype, an erased receiver, out-of-order overrides — clones the RUNTIME instance and
+        // a supertype, an erased receiver, out-of-order overrides, an initialized field — clones the RUNTIME instance and
         // writes each override in SOURCE order, exactly as the interpreter does.
         // DEC-571: when some class hooks an overridden field, clone the runtime instance, evaluate every
         // override, then write each in source order through `SetFieldOrHook` (the runtime class's set
@@ -67,6 +67,10 @@ impl Compiler<'_> {
             _ => None,
         }
         .filter(|&d| {
+            // A field with an initializer is no operand of `MakeInstance`.
+            if self.class_descs[d].layout.len() != self.class_descs[d].fields.len() {
+                return false;
+            }
             let pos = |n: &String| self.class_descs[d].fields.iter().position(|f| f == n);
             let order: Vec<Option<usize>> = fields.iter().map(|(n, _)| pos(n)).collect();
             order.iter().all(Option::is_some) && order.windows(2).all(|w| w[0] < w[1])

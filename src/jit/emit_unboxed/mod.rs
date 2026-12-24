@@ -1049,7 +1049,7 @@ pub(super) fn build_body_unboxed(
                         kinds.len()
                     )));
                 }
-                // Storing a BORROWED handle stays denied (aliasing — mirrors the analyze arm).
+                // Storing a BORROWED handle is denied, and nothing borrows the old value (`Borrows`).
                 if matches!(
                     k,
                     Kind::Str(Own::Borrowed)

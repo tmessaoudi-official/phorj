@@ -41,14 +41,15 @@ impl Transpiler {
         if self.gates.uses_checked_pow {
             // R9-AE-1: `value::int_pow` faults on a negative exponent (the result cannot be the typed
             // `int` `**` promises) and on overflow, an exponent past `u32::MAX` included; bare PHP
-            // `**`/`pow` return a float for both (`2 ** -1` is `0.5`). The checks run in the kernel's
-            // order, so `1 ** 5000000000` faults on every leg. Shared by `**` and `Math.integerPower`.
+            // `**`/`pow` return a float for both (`2 ** -1` is `0.5`). For -1, 0 and 1 only the
+            // exponent's parity counts. Shared by `**` and `Math.integerPower`.
             self.line("function __phorj_checked_pow($a, $b) {");
             self.indent += 1;
             self.line(&format!(
                 "if ($b < 0) {{ throw new \\Error('{}'); }}",
                 crate::value::faults::FAULT_NEGATIVE_EXPONENT
             ));
+            self.line("if ($b > 1 && $a >= -1 && $a <= 1) { return $b % 2 === 0 ? $a * $a : $a; }");
             self.line(&format!(
                 "if ($b > 4294967295) {{ throw new \\ArithmeticError('{}'); }}",
                 crate::value::faults::FAULT_INT_OVERFLOW

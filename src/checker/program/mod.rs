@@ -6,6 +6,7 @@ use super::*;
 mod attributes;
 mod attributes_deprecated;
 mod attributes_invoke;
+mod bounds;
 mod case_clash;
 mod ctor_forward_path;
 mod ctor_once;

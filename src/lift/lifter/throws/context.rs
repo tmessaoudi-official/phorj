@@ -139,10 +139,13 @@ pub(in crate::lift) fn clause() -> Vec<crate::ast::Type> {
             return Vec::new();
         };
         let mut names: Vec<String> = a.throws.get(k).into_iter().flatten().cloned().collect();
-        // A caught `Error` thrown on: the one name says all the others, and the checker refuses it.
+        // A caught `Error` thrown on, with a call in the `try` nothing is known of: the types that are
+        // known stand, else the one name the checker refuses.
         if names.iter().any(|n| n == "Error") {
-            names = vec!["Error".to_string()];
             crate::lift::lifter::exceptions_cover::note_rethrown(&k.name());
+            if names.len() > 1 {
+                names.retain(|n| n != "Error");
+            }
         }
         c.named.extend(names.iter().cloned());
         names

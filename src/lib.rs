@@ -53,8 +53,8 @@ pub mod phstr;
 pub mod pm;
 pub mod profile;
 pub mod serve;
-// The process-wide single ctrlc registration (DEC-204/DEC-487) — shared by `serve`'s accept loop
-// and `Runtime.isShuttingDown()` (which `Time.sleep` then reads), because `ctrlc::set_handler` may only be called once.
+// The process-wide registration of the stop signals (DEC-204/DEC-487/DEC-877), shared by `serve`'s accept loop and
+// `Runtime.isShuttingDown()` (which `Time.sleep` then reads).
 pub mod shutdown;
 pub(crate) mod tempdir;
 #[cfg(any(feature = "http-client", feature = "http-server-tls"))]

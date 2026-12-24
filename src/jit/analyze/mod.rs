@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod borrows;
+mod borrows_calls;
 mod natives;
 mod natives_map;
 mod natives_set;
@@ -864,6 +866,7 @@ pub(super) fn unboxed_analyze(
     // Single-use param moves (see `single_use_params`): a unique read of an Owned-handle
     // param TRANSFERS ownership and kills the slot.
     let single_use = single_use_params(&program.functions[func_idx]);
+    let mut borrows = borrows::Borrows::default();
     // Operand-stack depth BEFORE each reachable op (accumulator_site's positional input).
     // A leader re-walk (an ownership join) records the same depths - only kinds widen.
     let mut depth_at: Vec<Option<usize>> = vec![None; n];
@@ -929,6 +932,7 @@ pub(super) fn unboxed_analyze(
             depth_at[ip] = Some(kinds.len());
             let resolved =
                 resolve_runtime_class_op(program, func_idx, &kinds, code, &is_leader, ip)?;
+            let (at, before, mut field) = (ip, kinds.len(), None);
             match resolved.as_ref().map_or(&code[ip], |r| &r.op) {
                 Op::Const(idx) => {
                     // Kind follows the const's type — MUST mirror build_body: Float for a float const,
@@ -1623,10 +1627,9 @@ pub(super) fn unboxed_analyze(
                     }
                     // Handle writes (the accumulator pattern `s = s + x` / the reset `s = ""`):
                     // the OLD value is freed at emit (runtime-bit-gated release ladder), the slot
-                    // takes the incoming kind. Storing a `Borrowed` handle stays DENIED — it may
-                    // alias a live owned local (`s2 = s1`), and the slot's later free would
-                    // recycle the original (the double-free shape). Kind-changing writes over a
-                    // live handle slot are fine (the old value is released either way).
+                    // takes the incoming kind. Storing a `Borrowed` handle is DENIED (the slot's
+                    // later free would recycle the original), and so is a write while another cell
+                    // borrows the old value (`Borrows`). Kind-changing writes are fine.
                     if matches!(
                         k,
                         Kind::Str(Own::Borrowed)
@@ -1649,14 +1652,17 @@ pub(super) fn unboxed_analyze(
                             "unboxed: SetLocal of a union (Dyn) value (deferred)".to_string(),
                         ));
                     }
+                    let by = ip.saturating_sub(1);
+                    let in_place = accumulator_site(code, &depth_at, &is_leader, by).is_some()
+                        || accumulator_chain(code, &depth_at, &is_leader, by).is_some();
+                    borrows.slot_set(*slot, &kinds, in_place);
                     kinds[*slot] = k;
                 }
                 Op::SetIndexLocal(slot) => {
                     // The mapinsert vertical (`m[k] = v`) — mirrors `arm_set_index_map_local`
                     // exactly (fail closed): an Int value over a borrowed/const string key, on
-                    // a uniquely-OWNED map slot. Aliasing is impossible in the subset (SetLocal
-                    // of a borrowed handle is denied above), so the in-place mutation matches
-                    // the VM's `Rc::make_mut` refcount-1 COW path byte-for-byte.
+                    // an OWNED map slot no other cell borrows (`Borrows`), so the in-place write
+                    // matches the VM's `Rc::make_mut` refcount-1 COW path byte-for-byte.
                     match (kinds.pop(), kinds.pop()) {
                         (Some(Kind::Int), Some(Kind::Str(_))) => {}
                         other => {
@@ -1671,6 +1677,7 @@ pub(super) fn unboxed_analyze(
                             kinds.get(*slot)
                         )));
                     }
+                    borrows.slot_ends(*slot, &kinds);
                 }
                 // Enum vertical: MakeEnum pops the payload(s), pushes the two-word register enum;
                 // MatchTag pops the scrutinee copy, pushes the tag-compare bool; GetEnumField(0)
@@ -1999,7 +2006,10 @@ pub(super) fn unboxed_analyze(
                                 fk,
                                 matches!(k, Kind::Inst(_, Own::Owned)) || take_from_husk,
                             ) {
-                                Some(out) => kinds.push(out),
+                                Some(out) => {
+                                    field = Some((c, j));
+                                    kinds.push(out)
+                                }
                                 None => {
                                     return Err(JitError::Unsupported(format!(
                                         "unboxed: GetField field kind {fk:?} (deferred)"
@@ -2066,6 +2076,7 @@ pub(super) fn unboxed_analyze(
                             )));
                         }
                     }
+                    borrows.field_ends(c, j, &kinds);
                 }
                 Op::CallMethod(nidx, argc) => {
                     // Args mirror the free-`Call` contract: scalars pass by word; a
@@ -2274,6 +2285,9 @@ pub(super) fn unboxed_analyze(
                     return Err(JitError::Unsupported(format!("unboxed analyze: {other:?}")));
                 }
             }
+            let ran = resolved.as_ref().map_or(&code[at], |r| &r.op);
+            borrows.call(ran, &kinds);
+            borrows.after(ran, before, &kinds, field);
             if resolved.is_some_and(|r| r.consumes_next_pop) {
                 ip += 1; // the write's Pop is consumed with its SetField — the emit mirrors with skip_ip
             }
@@ -2289,6 +2303,7 @@ pub(super) fn unboxed_analyze(
             ip = next;
         }
     }
+    borrows.check(program)?;
     if pad_deferred {
         // A `PushHandler` ran before any thrown class was known — every discovery above
         // still merged (that's the point of deferring), but this function cannot compile

@@ -180,7 +180,16 @@ pub(super) fn rexpr(e: Expr, r: &[Route]) -> Expr {
             call: Box::new(rexpr(*call, r)),
             span,
         },
-        Expr::Html(parts, span) => Expr::Html(parts, span),
+        Expr::Html(parts, span) => Expr::Html(
+            parts
+                .into_iter()
+                .map(|p| match p {
+                    StrPart::Expr(e) => StrPart::Expr(Box::new(rexpr(*e, r))),
+                    StrPart::Literal(s) => StrPart::Literal(s),
+                })
+                .collect(),
+            span,
+        ),
         // leaves carry no nested expression: Int / Float / Bool / Null / Bytes / Ident / This
         // DEC-356: these six bear expressions and were silently passed through by `leaf => leaf`.
         Expr::Tuple(items, labels, span) => Expr::Tuple(

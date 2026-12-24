@@ -449,14 +449,18 @@ impl Checker {
                 // provides. The body is type-checked in phase 2 (`check_program`), with `this` and
                 // the field scope live. Class type params are in scope for the hook's type.
                 ClassMember::Hook {
-                    ty, name, get, set, ..
+                    ty,
+                    name,
+                    get,
+                    set,
+                    span,
                 } => {
                     self.active_type_params = class_tp.clone();
                     let hty = self.resolve_type(ty);
                     self.active_type_params.clear();
                     if hooks.contains_key(name) {
                         self.err_coded(
-                            c.span,
+                            *span,
                             format!("property hook `{name}` is declared more than once"),
                             "E-HOOK-DUP",
                             None,
@@ -481,13 +485,19 @@ impl Checker {
         // A property hook is virtual: its name must not also name a stored field, a static, or a
         // method (the read/write path resolves a hook before the field, so a collision would shadow
         // the storage silently). Order-independent — checked after every member is collected.
-        for hname in hooks.keys() {
+        for m in &c.members {
+            let ClassMember::Hook {
+                name: hname, span, ..
+            } = m
+            else {
+                continue;
+            };
             if fields.contains_key(hname)
                 || statics.contains_key(hname)
                 || methods.contains_key(hname)
             {
                 self.err_coded(
-                    c.span,
+                    *span,
                     format!("property hook `{hname}` collides with a field, static, or method of the same name"),
                     "E-HOOK-DUP",
                     Some("a hook is virtual — give it a distinct name from any stored member".into()),

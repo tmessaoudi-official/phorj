@@ -275,6 +275,9 @@ impl Transpiler {
             ParamKind::List | ParamKind::Map => format!("is_array({a})"),
             ParamKind::Set => format!("({a} instanceof \\__PhorjSet)"),
             ParamKind::Fn => format!("({a} instanceof \\Closure)"),
+            ParamKind::Named(n) if n == "empty" => {
+                format!("({a} instanceof {})", self.empty_type_php())
+            }
             ParamKind::Named(n) => {
                 // The same PHP type every other type position names: `Error` is `\Throwable`, a class
                 // decomposed for multiple inheritance is its companion interface.

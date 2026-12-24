@@ -232,6 +232,10 @@ which takes every error:
 A type is left out of a union when only an exception PHP would *not* catch there leads to it in this
 program. `$e->getMessage()` reads `e.message` on all of them: every error has a `message`.
 
+**`throw $e;` in a clause declares what the `try` can throw there**, not `Error`: the function gets
+`throws A, B` with the types its `try` throws and no earlier clause took (DEC-887). Where a call in the
+`try` cannot be followed, a note in the draft says that its types are missing from the list.
+
 Two things cannot be said in phorj, and the draft opens with a `// CANNOT LIFT:` note for each: two
 clauses whose classes become one type (`catch (InvalidArgumentException)` next to
 `catch (OutOfRangeException)`: both are `InvalidValueError`, so the first takes both), and a clause for

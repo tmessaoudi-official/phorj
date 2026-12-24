@@ -555,10 +555,8 @@ Ruled a resource limit (DEC-842): a row of the table in `docs/INVARIANTS.md`, §
 
 ## ALLOC-GROWTH-UNCHECKED — memory a program asks for step by step can still end the process (found 2026-12-22)
 
-DEC-778 turns one refused allocation of a native into the fault `out of memory`. A value grown an element at a time, a
-copy of an input that is already large, and a serializer that writes a shared part many times are not checked: when the
-machine refuses that memory the process ends, `phg serve` included. A memory limit on the service and a restart rule
-contain it.
+DEC-778 turns one refused allocation of a native into the fault `out of memory`; not every way to ask for memory goes
+through it (detail withheld until the fix, DEC-645). A memory limit on the service and a restart rule contain it.
 
 ## SIGNAL-WAIT-PHP-LEG — a signal ends a waiting read of stdin on the native legs only (DEC-798)
 
@@ -1072,6 +1070,9 @@ a stopgap, and makes kind-specialized closure entries (monomorphization keyed on
 cliff, like PERF-throws-kills-jit below, and the two compound in any fallible higher-order code.
 
 ## PERF-throws-kills-jit — a FALLIBLE CALL anywhere in a function takes the WHOLE function off the JIT (found 2026-08-01, DEC-431)
+
+**BUILT 2026-12-22 (PERF-JIT-LEAVES; the PC measurement is owed): a fallible call no longer takes its function off the
+JIT, so the workaround below is not needed. What follows is the record of the finding.**
 
 **Measured, three ways, same program.** A hot integer loop — `acc = acc + (i * 3 - 1)`, 5,000,000
 iterations, the exact `intadd` bench body:
@@ -3178,11 +3179,9 @@ or simply unavailable, never a crash):
   OS-thread pool (one request per worker, each its own heap), default = CPU cores, `--workers 1` =
   single-threaded; remaining serve work is refinement (HTTP keep-alive — today is `Connection: close`
   one request per connection; graceful shutdown/join; per-worker metrics).
-- **`Core.Random` under `--workers > 1` shares one global stream.** The RNG state is a process-wide
-  `RwLock<u64>` (thread-safe — no data race), but concurrent requests draw from the *same* advancing
-  stream, so a given request's random values are not per-request reproducible under the pool (they are
-  with `--workers 1`). This is benign — and usually desirable — for a server (distinct randomness per
-  request). `Core.Regex`'s compiled-pattern cache is `thread_local`, so each worker compiles its own
+- **`Core.Random` under `--workers > 1`.** A request that calls `Random.seed` has a stream of its own and ends it
+  (DEC-865), so a seed set at the start of the web entry point starts every request at the same number. The others
+  draw from one shared stream, so their values depend on what runs beside them, as a server usually wants. `Core.Regex`'s compiled-pattern cache is `thread_local`, so each worker compiles its own
   (correct) and may keep up to 1 GB of them (DEC-884; a server with ordinary patterns keeps a few MB). No other native holds unsynchronized global state. A group's
   middleware is
   composed into its routes at merge time; deeply-nested group middleware ordering beyond one level is
@@ -3646,10 +3645,8 @@ are byte-identical by construction — the helper throws the same string on both
 
 ## Behavioral quirks
 
-- **`List.append` copies — building a list by repeated append is O(n²).** Lists are immutable (COW),
-  so `List.append(xs, v)` returns a *fresh* list (it clones the elements); appending N times to grow a
-  list from empty is therefore O(n²). For a hot build loop prefer a list literal `[a, b, c]` when the
-  size is known, or `List.fill` + index-set (O(1) per write) / `List.map(range, fn)`.
+- **`List.append` in a loop copies the list at each step in the generated PHP only** (PERF-UPDATE-PHP-QUADRATIC in the
+  queue). The native legs add in place when nothing else holds the list, since PERF-LIST-APPEND-QUADRATIC.
 - ✅ **FIXED 2026-09-02 — errors inside string interpolation no longer report line 1 (W0-5 / H §5;
   INTERP-LINE-RESET in the readiness plan §5e).** The cause was in the PARSER, not the VM: the
   interpolation sub-tokenizer restarts at 1:1 and `segments_to_parts` re-based only `start`. It now

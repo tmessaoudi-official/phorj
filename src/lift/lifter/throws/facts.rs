@@ -27,6 +27,8 @@ pub(super) type Catches = Vec<Vec<String>>;
 pub(super) struct Summary {
     pub(super) throws: Vec<(Thrown, Catches)>,
     pub(super) calls: Vec<(Key, Catches)>,
+    /// Calls on a value whose class the source does not say: what they throw is not known.
+    pub(super) unknown: Vec<Catches>,
 }
 
 impl Summary {
@@ -39,9 +41,11 @@ impl Summary {
         let moved = |c: &Catches| [&c[..depth], &[earlier.to_vec()], &c[depth + 1..]].concat();
         let throws = self.throws.iter().filter(|(_, c)| reaches(c));
         let calls = self.calls.iter().filter(|(_, c)| reaches(c));
+        let unknown = self.unknown.iter().filter(|c| reaches(c));
         Summary {
             throws: throws.map(|(t, c)| (t.clone(), moved(c))).collect(),
             calls: calls.map(|(k, c)| (k.clone(), moved(c))).collect(),
+            unknown: unknown.map(moved).collect(),
         }
     }
 }
@@ -280,6 +284,7 @@ impl<'a> Walk<'a> {
                 // The try's catches cover its BODY only — not the catch bodies, not the finally.
                 let depth = self.catches.len();
                 let (throws, calls) = (self.out.throws.len(), self.out.calls.len());
+                let unknown = self.out.unknown.len();
                 self.catches
                     .push(catches.iter().flat_map(|c| catch_names(&c.types)).collect());
                 self.block(body);
@@ -287,6 +292,7 @@ impl<'a> Walk<'a> {
                 let thrown = Summary {
                     throws: self.out.throws[throws..].to_vec(),
                     calls: self.out.calls[calls..].to_vec(),
+                    unknown: self.out.unknown[unknown..].to_vec(),
                 };
                 let mut earlier: Vec<String> = Vec::new();
                 for c in catches {
@@ -341,6 +347,12 @@ impl<'a> Walk<'a> {
                             .extend(caught.thrown.throws.iter().map(here));
                         let here = |(k, c): &(Key, Catches)| (k.clone(), [c, since].concat());
                         self.out.calls.extend(caught.thrown.calls.iter().map(here));
+                        // `Error` itself asks for the note (`context::clause`).
+                        let here =
+                            |c: &Catches| (Thrown::Named("Error".into()), [c, since].concat());
+                        self.out
+                            .throws
+                            .extend(caught.thrown.unknown.iter().map(here));
                     }
                 }
             }

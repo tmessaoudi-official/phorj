@@ -24,11 +24,14 @@ impl Checker {
         };
         for at in 0..child.type_params.len().max(parent.type_params.len()) {
             let (own, theirs) = (bounds_of(child, at), bounds_of(parent, at));
-            let extra = own.iter().find(|b| {
-                // With another number of parameters nothing pairs them up; an interface bound is left
-                // to `sig_answers`, which lets the child's parameters accept anything.
-                (same_count || self.is_known_bound(b)) && !self.bound_is_met_by(b, &theirs)
-            });
+            // With another number of parameters nothing pairs them up by position: an interface bound
+            // is judged by what a call through the ancestor puts in the parameter.
+            let extra = own
+                .iter()
+                .find(|b| match same_count || self.is_known_bound(b) {
+                    true => !self.bound_is_met_by(b, &theirs),
+                    false => !self.bound_holds_from(&child.type_params[at], b, child, parent),
+                });
             // An `Ordered` parameter is one more argument on the PHP leg: both sides or neither.
             let lost = theirs
                 .iter()
@@ -52,6 +55,24 @@ impl Checker {
             return false;
         }
         true
+    }
+
+    /// Whether every value a call through `parent` puts in `child`'s type parameter `p` meets `bound`.
+    fn bound_holds_from(&self, p: &str, bound: &str, child: &FnSig, parent: &FnSig) -> bool {
+        let mut theta = HashMap::new();
+        for (c, a) in child.params.iter().zip(&parent.params) {
+            self.unify(c, a, &mut theta);
+        }
+        match theta.get(p) {
+            // The ancestor's parameters say nothing of it.
+            None | Some(Ty::Error) => true,
+            Some(Ty::Param(q)) => {
+                let theirs = parent.type_param_bounds.iter().filter(|(n, _)| n == q);
+                let theirs: Vec<String> = theirs.map(|(_, b)| b.clone()).collect();
+                self.bound_is_met_by(bound, &theirs)
+            }
+            Some(t) => self.ty_assignable(t, &Ty::Named(bound.to_string(), Vec::new())),
+        }
     }
 
     /// Whether a type that meets one of `theirs` meets `bound` too.

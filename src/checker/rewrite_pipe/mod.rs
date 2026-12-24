@@ -143,6 +143,14 @@ fn apply(lhs: Expr, rhs: Expr, sp: Span) -> Expr {
     }
 }
 
+/// What the parameter of a lowered `x |> f(%, %)` is called, before its number.
+const PIPE_NAME: &str = "phorjPipe";
+
+/// Whether a lambda whose parameter is `name` stands for a pipe: it runs where it is written.
+pub(super) fn is_pipe_name(name: &str) -> bool {
+    name.starts_with(PIPE_NAME)
+}
+
 /// A fresh IIFE parameter name that no FREE variable of the RHS call references — the exact
 /// shadowing set: substituting the fresh param into whole-argument slots can only capture a name
 /// that reaches the call from the enclosing scope (a nested lambda's own params rebind inside it
@@ -156,7 +164,7 @@ fn fresh_pipe_name(rhs_call: &Expr) -> String {
             .collect();
     let mut n = 0usize;
     loop {
-        let cand = format!("phorjPipe{n}");
+        let cand = format!("{PIPE_NAME}{n}");
         if !used.contains(&cand) {
             return cand;
         }

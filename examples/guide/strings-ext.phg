@@ -48,9 +48,10 @@ function main(): void {
     // braces/backslashes verbatim — ideal for a JSON or regex literal.
     string json = "\{\"unit\": \"px\", \"pattern\": \"\\d\{2,3\}\"\}";
     Output.printLine(json);
-    // `capitalizeWords` (PHP ucwords) + `translate` (PHP strtr char-map) — ASCII, byte-identical.
+    // `capitalizeWords` (PHP ucwords, ASCII) + `translate` (PHP strtr, by character: `é` is one).
     Output.printLine(String.capitalizeWords("the quick brown fox"));
     Output.printLine(String.translate("hello world", "lo", "LO"));
+    Output.printLine(String.translate("café", "é", "e"));
     // `chunk` — split into pieces of N CODE POINTS (the string twin of `List.chunk`). Code-point-based,
     // NOT PHP `str_split`'s bytes: "café" chunks by 2 into ["ca", "fé"] with `é` intact, never split.
     Output.printLine(String.join(String.chunk("abcdef", 2), "|"));

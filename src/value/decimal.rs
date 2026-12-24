@@ -341,6 +341,12 @@ pub fn int_pow(base: i64, exp: i64) -> Result<i64, String> {
     if exp < 0 {
         return Err(FAULT_NEGATIVE_EXPONENT.to_string());
     }
+    // Only the parity counts for these three, whatever the size of the exponent.
+    let exp = if matches!(base, -1..=1) && exp > 1 {
+        2 + exp % 2
+    } else {
+        exp
+    };
     let e = u32::try_from(exp).map_err(|_| FAULT_INT_OVERFLOW.to_string())?;
     base.checked_pow(e)
         .ok_or_else(|| FAULT_INT_OVERFLOW.to_string())
