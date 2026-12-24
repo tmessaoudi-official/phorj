@@ -93,6 +93,7 @@ mod trait_clauses;
 mod types;
 mod uri_php;
 mod variance;
+mod variance_types;
 mod wide_params;
 mod wordwrap_php;
 

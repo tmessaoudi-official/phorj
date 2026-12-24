@@ -28,4 +28,5 @@ mod overrides;
 mod settle_clauses;
 mod subtyping;
 mod throwable;
+mod trait_over_closed;
 mod types_decls;

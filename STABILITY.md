@@ -66,9 +66,9 @@ into the Uri module as the `Uri.*` percent-encoding statics.)
 `Core.Reflection`, `Core.Html`, `Core.Environment`, `Core.Process`, `Core.Http` (the web layer is largely in
 place; refinement ongoing).
 
-Two further vetted dependencies power language-level surfaces rather than stdlib modules: `ctrlc`
-(signal handling) and `corosensei` (green-thread concurrency — `spawn`/channels). The full
-dependency set has since grown to **16 admitted, feature-gated crates (13 linked by default)** —
+Three further vetted dependencies power language-level surfaces rather than stdlib modules: `ctrlc` and
+`signal-hook` (signal handling) and `corosensei` (green-thread concurrency — `spawn`/channels). The full
+dependency set has since grown to **17 admitted, feature-gated crates (14 linked by default)** —
 `Cargo.toml` and `docs/specs/UNIFIED-SPEC.md#external-dependency-policy` are the SSOT; never
 trust a restated count.
 

@@ -338,7 +338,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-OVERRIDE-FINAL — a method overrides a non-`open` ancestor method.\n\n\
              Methods are final-by-default (M-RT S6): a subclass may only redefine a parent method that\n\
              the parent declared `open function`. Mark the parent method `open` to allow the override,\n\
-             or rename the subclass method so it does not shadow the inherited one.\n"
+             or rename the subclass method so it does not shadow the inherited one.\n\
+             A trait's method that takes the place of the parent's needs the same `open`: without it, keep\n\
+             the parent's with `use Parent.m;`.\n"
         }
         _ => return None,
     })

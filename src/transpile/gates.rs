@@ -195,8 +195,8 @@ pub(in crate::transpile) struct HelperGates {
     pub(in crate::transpile) uses_char_span: bool,
     /// Set when a call that needs `__phorj_split_once` is emitted (`text_edge_php.rs`).
     pub(in crate::transpile) uses_split_once: bool,
-    /// Set when a call that needs `__phorj_whole_text` is emitted (`text_edge_php.rs`).
-    pub(in crate::transpile) uses_whole_text: bool,
+    /// Set when a call that needs `__phorj_translate` is emitted (`text_edge_php.rs`).
+    pub(in crate::transpile) uses_translate: bool,
     /// Set when a call that needs `__phorj_base64_decode` is emitted (`text_edge_php.rs`).
     pub(in crate::transpile) uses_base64_decode: bool,
     /// Set when a call that needs `__phorj_levenshtein` is emitted (`text_edge_php.rs`).

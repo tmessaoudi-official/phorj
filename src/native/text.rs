@@ -115,8 +115,6 @@ pub(super) fn text_chunk(args: &[Value], _: &mut String) -> Result<Value, String
 
 /// Fault texts the PHP leg raises word for word (`transpile/text_edge_php.rs`, DEC-632).
 const FAULT_SPLIT_ONCE: &str = "String.splitOnce: separator must not be empty";
-pub(super) const FAULT_TRANSLATE: &str =
-    "String.translate: the replacement splits a multibyte character (use ASCII characters)";
 
 pub(super) fn text_split_once(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
@@ -181,30 +179,27 @@ pub(super) fn text_capitalize_words(args: &[Value], _: &mut String) -> Result<Va
     }
 }
 
-// `translate(string, from, to) -> string` — replace each byte present in `from` with the byte at the
-// same index in `to` (the shorter of from/to bounds the pairing; a from-byte's FIRST pairing wins, like
-// PHP). Byte-for-byte PHP `strtr($s, $from, $to)`; a result that is not text faults on every leg (DEC-632).
+// `translate(string, from, to) -> string` — each character of `from` becomes the character at the same
+// place in `to` (DEC-864); the shorter of the two bounds the pairs, and a character written twice in
+// `from` takes its last pair, as in PHP's `strtr`, which counts bytes.
 pub(super) fn text_translate(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(s), Value::Str(from), Value::Str(to)] => {
-            let from = from.as_bytes();
-            let to = to.as_bytes();
-            let n = from.len().min(to.len());
-            let mut map: [u8; 256] = std::array::from_fn(|i| i as u8);
-            let mut set = [false; 256]; // first pairing wins (matches PHP strtr)
-            for i in 0..n {
-                let k = from[i] as usize;
-                if !set[k] {
-                    map[k] = to[i];
-                    set[k] = true;
+            let mut ascii: [char; 128] = std::array::from_fn(|i| char::from(i as u8));
+            let mut rest: std::collections::HashMap<char, char> = std::collections::HashMap::new();
+            for (a, b) in from.chars().zip(to.chars()) {
+                match ascii.get_mut(a as usize) {
+                    Some(slot) => *slot = b,
+                    None => {
+                        rest.insert(a, b);
+                    }
                 }
             }
-            let out: Vec<u8> = s.as_bytes().iter().map(|&b| map[b as usize]).collect();
-            // A mapped byte can leave half a character, which PHP keeps as a raw byte and a Phorj
-            // `string` cannot hold.
-            String::from_utf8(out)
-                .map(|s| Value::Str(s.into()))
-                .map_err(|_| FAULT_TRANSLATE.into())
+            let of = |c: char| match ascii.get(c as usize) {
+                Some(b) => *b,
+                None => rest.get(&c).copied().unwrap_or(c),
+            };
+            Ok(Value::Str(s.chars().map(of).collect::<String>().into()))
         }
         _ => Err("String.translate expects (string, string, string)".into()),
     }

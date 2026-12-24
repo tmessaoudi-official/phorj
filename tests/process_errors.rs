@@ -364,3 +364,36 @@ fn the_childs_path_finds_its_program() {
     agree(&src, &format!("{once}{once}0 "), "childpath");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// DEC-878: `0` says "no limit"; a negative limit is a mistake, and nothing is started.
+#[test]
+fn a_negative_limit_is_a_fault() {
+    let made = std::env::temp_dir().join(format!("phorj-neg-limit-{}", std::process::id()));
+    for option in ["timeout", "maxOutput"] {
+        let touch = format!("touch {}", made.display());
+        let src = format!(
+            "{HEAD}#[Entry(kind: EntryKind.Cli)] function main(): void {{
+    Output.printLine(report(\"{touch}\", new ProcessOptions({option}: -1)));
+}}\n"
+        );
+        let fault = format!("Process.runWith: `{option}` must not be negative (0 means no limit)");
+        for (leg, r) in [("tree-walker", cmd_treewalk(&src)), ("vm", cmd_run(&src))] {
+            let e = r.expect_err(leg);
+            assert!(e.contains(&fault), "{leg}: {e}");
+        }
+        let code = cmd_transpile(&src).expect("transpiles");
+        if let Some(php) = php_bin() {
+            let code = code.trim_start_matches("<?php");
+            let out = Command::new(php)
+                .args(["-n", "-r", code])
+                .output()
+                .expect("php runs");
+            let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && said.contains(&fault),
+                "php: {said}"
+            );
+        }
+        assert!(!made.exists(), "{option}: the program ran");
+    }
+}

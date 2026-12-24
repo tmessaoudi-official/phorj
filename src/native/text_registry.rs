@@ -204,7 +204,7 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             lift_from: &["ucwords"],
             php: |a| format!("ucwords({})", parg(a, 0)),
         },
-        // `translate(string, from, to) -> string` — PHP `strtr($s, $from, $to)` (byte char-map).
+        // `translate(string, from, to) -> string` — PHP `strtr`, by character (DEC-864).
         NativeFn {
             module: "Core.String",
             name: "translate",
@@ -215,7 +215,7 @@ pub(crate) fn text_natives() -> Vec<NativeFn> {
             lift_from: &["strtr"],
             php: |a| {
                 format!(
-                    "__phorj_whole_text(strtr({}, {}, {}), '{FAULT_TRANSLATE}')",
+                    "__phorj_translate({}, {}, {})",
                     parg(a, 0),
                     parg(a, 1),
                     parg(a, 2)

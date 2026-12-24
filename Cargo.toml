@@ -55,7 +55,7 @@ name = "phg"
 path = "src/main.rs"
 
 # Phorj core is std-only. The exceptions are vetted, domain-scoped primitives where std has none and
-# rolling-your-own is the anti-pattern (16 crates across crypto/regex/signals/coroutines/JIT/SQL/mail/TLS/unicode/HTML). Each is behind
+# rolling-your-own is the anti-pattern (17 crates across crypto/regex/signals/coroutines/JIT/SQL/mail/TLS/unicode/HTML). Each is behind
 # a feature so the WASM playground builds without it (docs/specs/UNIFIED-SPEC.md#external-dependency-policy).
 [features]
 # `jit` is default (developer-ruled 2026-07-09): the shipped binary compiles hot functions to native
@@ -97,7 +97,7 @@ regex = ["dep:regex", "dep:fancy-regex"]
 html = ["dep:html5ever"]
 # `phg serve` graceful shutdown (M6 W4 / S4.2): SIGINT/SIGTERM → drain in-flight → exit 0. Off for the
 # WASM playground (no sockets, no signals). See docs/specs/UNIFIED-SPEC.md#external-dependency-policy (3rd domain).
-signals = ["dep:ctrlc"]
+signals = ["dep:ctrlc", "dep:signal-hook"]
 # Green-thread cooperative concurrency (M6 W4 / S4.3): `spawn` + channels run each task on a stackful
 # coroutine driven by the shared `green::sched` scheduler. The coroutine primitive is `corosensei`
 # (4th dependency) — std has no stackful-coroutine primitive and the only std-native path is hand-rolled
@@ -179,6 +179,14 @@ webpki-roots = { version = "1.0.12", optional = true }
 # corosensei fails to compile there), so the dep is gated to non-wasm targets and the `green` feature.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 corosensei = { version = "0.3", optional = true }
+
+# SEVENTEENTH external dependency (DEC-663 Q2, DEC-877, admitted by the developer). `ctrlc` installs its
+# handler for SIGINT, SIGTERM and SIGHUP together or not at all, so under `nohup` (SIGHUP ignored) a
+# SIGTERM killed a program without running its shutdown handlers. This installs one signal at a time, with
+# no `unsafe` in phorj; its registry was in the tree already, under `postgres`. Linux only: which signals
+# the parent ignored is read from `/proc`. Elsewhere `ctrlc` does it.
+[target.'cfg(target_os = "linux")'.dependencies]
+signal-hook = { version = "0.4", optional = true, default-features = false, features = ["iterator"] }
 
 # ELEVENTH external-dependency domain (native mailer, DEC-223 developer-ruled 2026-07-15). `lettre`
 # under a minimal feature set: blocking SMTP (NO tokio at the API), rustls TLS, RFC-correct MIME

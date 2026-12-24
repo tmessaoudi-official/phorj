@@ -288,7 +288,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-THROW-UNDECLARED — a thrown exception is neither caught nor declared.\n\n\
              A checked exception must be discharged: wrap the `throw` (or the throwing call) in a\n\
              `try { … } catch (T e) { … }`, or add `throws T` to the enclosing function so callers\n\
-             handle it. Phorj enforces this at compile time — nothing leaks silently.\n"
+             handle it. Phorj enforces this at compile time — nothing leaks silently.\n\
+             `throw e` of a caught `Error` throws whatever its `try` can throw: each of those types is\n\
+             asked for by name, since `throws Error` is too broad.\n"
         }
         "E-THROW-POSITION" => {
             "E-THROW-POSITION — `throw` used as an expression where it is not allowed.\n\n\

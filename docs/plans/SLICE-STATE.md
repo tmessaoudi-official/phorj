@@ -10,8 +10,8 @@
   issue, with the certification rounds and the performance work, before any new feature. The run and its steps:
   `docs/plans/2026-12-23-empty-the-queue.plan.md`. The batches were written on 2026-12-22 without a full gate; they
   are landed one at a time, each with its gate, one panel round and a push: *paths and own names* (in),
-  *importer and limits* (in), *speed* (next). Beside them, a first group of rows closed on 2026-12-23 (the last rows of
-  `docs/plans/DEFECTS-CLOSED.md`); the other groups follow the speed batch.
+  *importer and limits* (in), *speed* (in). Beside them, groups of rows close one after another (the last rows of
+  `docs/plans/DEFECTS-CLOSED.md`).
   Assumed and waiting for review: DEC-852 to DEC-856, DEC-858 to DEC-861, DEC-866, DEC-867, DEC-870 to DEC-873, DEC-875,
   DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-893. Ruled on 2026-12-23, as proposed, to build:
   DEC-857, DEC-864, DEC-865, DEC-869, DEC-874, DEC-877, DEC-878, DEC-887 (DEC-868 changes nothing); DEC-869 and DEC-874 add surface and wait for the queue to be empty.
@@ -172,7 +172,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (28 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (26 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -200,18 +200,15 @@ P1 (28 open; the performance losses count here since DEC-832; closed rows are in
 | PERF-REGEX-LARGE-COMPILE | `src/ext/regex/memory.rs` `src/ext/regex/engine.rs` (found 2026-12-22, from the round-13 fixes) | P1 (proposed; DEC-832) | A pattern above 512 KB compiled is built again to measure it. One far too large is refused after 1.7 s at most over ten shapes, 0.01 s before; one of 100 Unicode classes on the linear engine compiles in 6.9 ms, 3.3 before. Ordinary patterns are unchanged. Idea: count the steps from the parsed pattern instead of building it. Owed leg `regex-compile-bench` |
 | POSTGRES-TLS | `src/ext/database/natives/postgres.rs` | P1 (proposed) | the Postgres driver has no TLS, so it refuses a DSN with a password unless it says `sslmode=disable`; DEC-454.7 admits one bridge crate, which must be fetched |
 | MYSQL-TRANSPORT | `src/ext/database/natives/` | P1 (proposed) | security: cleartext transport (non-default database-mysql); no ruling covers it; detail withheld until the fix (DEC-645) |
-| INHERITED-IGNORE-DROPS-GRACEFUL-STOP | `src/shutdown.rs` | P1 (proposed: the shutdown handlers DEC-497 promises do not run under the commonest supervisor shape); DEC-663 Q2 RULED (e) 2026-12-10: per-signal install via `signal-hook`; how to detect an inherited ignore is DEC-799 as amended by DEC-877 (a), ruled 2026-12-23: read `SigIgn` from `/proc/self/status` on Linux; to build | found 2026-12-10 by the 6C advisor review of the SIGNAL-HANDLER follow-up, then probed. A checkpoint installs with `ctrlc::try_set_handler`, which checks SIGINT, SIGTERM and SIGHUP together and rolls all three back on the first one the parent set to anything but the default (ctrlc 3.5.3, its unix `init_os_handler`). So `nohup phg run …` (SIGHUP ignored) dies cold on SIGTERM (status -15) and on SIGINT (-2), with no handler run, and a script's `phg run … &` (SIGINT ignored) dies cold on SIGTERM; with nothing ignored both stop gracefully (probed with a python launcher and `sh -c "trap '' <sig>; exec …"`). Same as before 2026-12-09, so not a regression of a release; silent. A per-signal install needs `signal-hook` (a dependency ruling) or an `unsafe` `sigaction` island; overwriting, as the 2026-12-09 build did and `serve` still does, defeats `nohup`. DEC-663 options (e) and (f). Test: `tests/signal_cli.rs` pins today's behaviour (`a_nohup_program_keeps_hangup_ignored_and_dies_on_term`) |
 | ALLOC-GROWTH-UNCHECKED | `src/value/` `src/native/` (found 2026-12-22 closing ALLOC-ABORT-KILLS-PROCESS) | P1 (proposed); security, process abort; DEC-778 | rest of ALLOC-ABORT-KILLS-PROCESS: serializers over shared nodes, copies of an already large input, and growth one element at a time |
-| VARIANCE-THROUGH-RENAME-PHP | `src/transpile/variance.rs` (found 2026-12-22 closing VARIANCE-FORWARD-CLASS) | P1 (proposed): the PHP file does not load | an override reached through `rename P.m as n`, or over two unrelated union returns, keeps its own types where PHP needs the overridden ones |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed); PENDING DEC-894 | security: denial of service class; detail withheld until the fix (DEC-645) |
 
-P2 and P3 (190 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P2 and P3 (185 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
 | ATTRIBUTE-IGNORES-IMPORTS | `src/checker/program/attributes.rs` `src/loader/resolve.rs` (found 2026-12-23 landing ATTRIBUTE-NAME-SHADOWED) | P2 (proposed): no output changes | the rest of DEC-846. An attribute finds its class by the end of its path among all the classes of the program: `import Acme.Marks.Config as Cfg;` with `#[Cfg(4)]` is refused (`E-UNKNOWN-ATTRIBUTE`), and an attribute class of a package the file does not import is accepted. The loader should resolve the name as it does a type's |
 | IMPORT-SHADOW-CROSSES-PACKAGES | `src/checker/plumbing.rs` (found 2026-12-23) | P2 (proposed): loud | the checker keeps one table of imported names for the whole program: a library's `import Acme.More.day;` makes a parameter or a local named `day` in `Main` an error (`E-SHADOW-IMPORT`), though the two never meet |
-| TRAIT-REPLACES-CLOSED-METHOD | `src/checker/collect/` (panel 2026-12-22) | P2 (proposed); RULED DEC-857 (a), to build | a trait's method takes the place of a parent's method that is not `open`: the check refuses the same method written in the class, and accepts it from a trait |
 | INJECTED-IMPORT-PER-FILE | `src/checker/enforce_injected/` (deep review 2026-12-21) | P2 (proposed) | the import rule is judged on the merged program, so one file's import covers another file |
 | TRACE-CLONED-PER-LEVEL | `src/interpreter/stmt.rs` (deep review 2026-12-21) | P3 (proposed): regression of 2026-12-20 | the tree-walker clones the fault trace at each `try` level |
 | MUTABLE-HINT-UNBUILDABLE | `src/checker/` (deep review 2026-12-21) | P3 (proposed) | the `Mutable<T?>(null)`, subclass and `[]` forms the hint suggests do not check |
@@ -377,11 +374,7 @@ P2 and P3 (190 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | INVOKE-BOUND-UNCHECKED | `src/checker/` (found 2026-12-22 building DEC-826) | P2 (proposed) | the bound of a generic `#[Invoke]` method is not checked at `x(a)`. |
 | OVERRIDE-BOUND-ARITY | `src/checker/collect/override_bounds.rs` (found 2026-12-22 building DEC-826) | P2 (proposed) | an override with another number of type parameters than its ancestor is not checked for interface bounds. |
 | ORDERED-CTOR-INHERITED-PHP | `src/checker/order_witness.rs` (found 2026-12-22 building DEC-826) | P2 (proposed): refused, not wrong | a class bounded `Ordered` that inherits its constructor is a transpile error when the program orders decimals. |
-| TRANSLATE-MAPS-BYTES | `src/native/text.rs` (found 2026-12-22 closing SUBSTRING-FROM-ANY-NONASCII) | P2 (proposed); DEC-786 does not name it, RULED DEC-864 (a), to build | `String.translate` maps bytes, so a set that is not ASCII can give U+FFFD natively and a raw byte on PHP |
 | LONG-INHERITANCE-RUN-SLOW | `src/ast/class_layout.rs` `src/ast/field_inits.rs` (found 2026-12-23 closing CHECK-LONG-INHERITANCE-SLOW) | P3 (proposed) | for each class of a chain the constructor plan and the field initializers look every ancestor up by reading the whole program: `phg run` of 800 classes in one line takes 9.7 s, 4.3 s more than `phg check`. A table of the classes by name is enough |
-| PROCESS-NEGATIVE-LIMIT | `src/native/registry_modules/process_run/` | P2 (proposed); RULED DEC-878 (a) and (c), to build | a negative `timeout` or `maxOutput` means no limit; it is to be refused, and what a killed child had started is to be disclosed as running on |
-| RANDOM-SEED-ACROSS-REQUESTS | `src/native/random.rs` (found 2026-12-22 closing FREEZE-LEAKS-ACROSS-SERVE-REQUESTS) | P2 (proposed); RULED DEC-865 (a), to build | `Random.seed` in one `phg serve` request sets the seed of every later one, the shape DEC-789 settled for the frozen clock |
-| LIFT-RETHROW-ERROR | `src/lift/lifter/exceptions.rs` (found 2026-12-22 closing LIFT-CATCH-WRONG-ARM) | P2 (proposed): loud, the draft does not check; RULED DEC-887 (a), to build | a function that catches `\Exception` and throws it on lifts to `throws Error`, which `E-THROWS-TOO-BROAD` refuses; the draft names it in a note |
 | LIFT-NUMERIC-FLOAT-CALLS | `src/lift/` (found 2026-12-22 closing LIFT-FLOAT-STRING-PRECISION) | P3 (proposed): loud, the draft does not check | `max`, `abs` and `array_sum` on floats lift to calls Phorj does not have; `$e instanceof \RuntimeException` keeps its PHP name |
 | LIFT-RIGHT-NESTED-CHAIN | `src/lift/parser/depth.rs` (found 2026-12-22 closing LIFT-DEEP-CHAIN) | P3 (proposed): a named refusal | a PHP chain that nests to the right (`??`, `?:`, `=`) past 512 links is refused, not lifted |
 | EMPTY-OVERLOAD-PARAMETER | `src/checker/calls/overloads.rs` (found 2026-12-22 closing UNION-EMPTY-AND-NULL-PHP-FATAL) | P2 (proposed): loud on every leg | no leg selects an overload with an `empty` parameter (`f(empty e)` beside `f(int n)`): a fault natively, a parse error in PHP |

@@ -148,23 +148,19 @@ fn clauses_that_agree_carry_no_note() {
     }
 }
 
-/// A caught `Exception` thrown on: phorj has no `throws Error`, so the draft names the function that
-/// would need it. Its callers are covered.
+/// A caught `Exception` thrown on stands for what the `try` can throw (DEC-887). Its callers are covered.
 #[test]
-fn an_error_thrown_on_is_named_in_a_note() {
+fn an_error_thrown_on_declares_what_the_try_throws() {
     let out = lift(
         "function g(int $n): int { if ($n > 0) { throw new \\LogicException('x'); } return $n; }\n\
          function h(int $n): int { try { return g($n); } catch (\\Exception $e) { echo 'log'; throw $e; } }\n\
          function k(int $n): int { try { return h($n); } catch (\\Exception $e) { return -1; } }",
     );
     assert!(
-        out.contains("function h(int n): int throws Error {"),
+        out.contains("function h(int n): int throws LogicError {"),
         "{out}"
     );
-    assert!(
-        out.starts_with("// CANNOT LIFT: `h` throws a caught `Error` on"),
-        "{out}"
-    );
+    assert!(!out.contains("CANNOT LIFT"), "{out}");
     assert!(out.contains("function k(int n): int {"), "{out}");
 }
 

@@ -173,6 +173,7 @@ impl Transpiler {
                 Item::Test { .. } => {}
             }
         }
+        self.record_renames(program);
         self.eq_fields = eq_shape::eq_fields(program);
         self.dump_fields = runtime_php_debug::dump_fields(program);
     }

@@ -127,6 +127,10 @@ impl Transpiler {
             } else {
                 self.emit_type(m)
             };
+            let p = match m {
+                Type::Intersection(..) if p.contains('&') => format!("({p})"),
+                _ => p,
+            };
             if !parts.contains(&p) {
                 parts.push(p);
             }

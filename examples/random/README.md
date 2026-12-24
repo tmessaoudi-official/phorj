@@ -34,7 +34,7 @@ Because the seed is fixed (`2026`), those rolls are the same on every run and on
 ## A generator of your own: `new Rng(seed)` (DEC-656)
 
 The `Random.*` draws share one global generator, so a library that draws numbers moves the stream of the
-program that calls it. An `Rng` is a generator of its own:
+program that calls it. Under `phg serve` a seed set in a request ends with that request (DEC-865). An `Rng` is a generator of its own:
 
 ```phorj
 import Core.Random.Rng;      // or write `Random.Rng` after `import Core.Random;`

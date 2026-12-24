@@ -135,8 +135,8 @@ leg cannot emit types in source order (`class C extends B` before `B` stops PHP 
   package blocks fails when two packages depend on each other in both directions; item order never does.
 - The overload dispatcher's order uses `instanceof_table`, the table the backends use, with `stable_topo_order` over
   `dominates`: one table for every leg cannot drift.
-- Not covered: an override reached through a `rename`, or over two unrelated union returns (queue row
-  VARIANCE-THROUGH-RENAME-PHP).
+- An override reached through a `rename` is checked by PHP under both names, and one over two unrelated returns takes
+  what they have in common (`variance.rs`, `variance_types.rs`).
 
 ### `Core.List` sorting: an own merge sort (SORTWITH-PANIC, 2026-12-06)
 

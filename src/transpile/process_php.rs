@@ -63,7 +63,10 @@ const PROC_RUN_HELPER: &str = r#"function __phorj_proc_run($who, $program, $args
 $timeout = $o === null ? 0 : $o->timeout;
 $cwd = $o === null ? null : $o->cwd;
 $env = $o === null ? null : $o->env;
-$maxOutput = max(0, $o === null ? __DEFAULT_MAX_OUTPUT__ : $o->maxOutput);
+$maxOutput = $o === null ? __DEFAULT_MAX_OUTPUT__ : $o->maxOutput;
+foreach (['timeout' => $timeout, 'maxOutput' => $maxOutput] as $name => $n) {
+if ($n < 0) { throw new \Error("Process.runWith: `$name` must not be negative (0 means no limit)"); }
+}
 $cmd = array_merge([$program], $args);
 $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
 // What the native legs cannot start, and PHP throws at, takes or passes on in another form: no program,

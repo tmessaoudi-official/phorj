@@ -65,6 +65,65 @@ class C extends B { }",
             "true\n",
             "function make(): A",
         ),
+        (
+            "renamed",
+            "open class A { constructor() {} open function make(): A { return new A(); } }
+open class Q { constructor() {} }
+open class P extends A, Q { constructor() {} rename A.make as build; }
+open class R extends P { constructor() {} open function build(): Z { return new Z(); } }
+class Z extends R { constructor() {} }",
+            "P p = new R(); Output.printLine(\"{p.build() is Z} {p.make() is Z}\");",
+            "true false\n",
+            "function build(): IA",
+        ),
+        (
+            "renamed_from_a_trait",
+            "open class A { open function make(): A { return this; } }
+trait T { open function go(): A { return new A(); } }
+open class P { use T; rename T.go as build; }
+open class R extends P { open function build(): Z { return new Z(); } }
+class Z extends A { }
+class Y extends R { }",
+            "P p = new R(); Output.printLine(\"{p.build() is Z}\");",
+            "true\n",
+            "function build(): ",
+        ),
+        (
+            "renamed_over_another",
+            "open class O { constructor() {} open function build(): O { return this; } }
+open class A { constructor() {} open function make(): C { return new C(); } }
+open class P extends O, A { constructor() {} exclude O.build; rename A.make as build; }
+class C extends P { constructor() {} }",
+            "O o = new P(); Output.printLine(\"{o.build() is C}\");",
+            "true\n",
+            "function make(): IO",
+        ),
+        (
+            "two_unions_with_one_in_common",
+            "open class X { constructor() {} }
+open class Y { constructor() {} }
+open class A { constructor() {} open function m(): X | K { return new X(); } }
+open class B { constructor() {} open function m(): Y | K { return new Y(); } }
+open class K extends A, B { constructor() {} open function m(): L { return new L(); } }
+class L extends K { constructor() {} }",
+            "A a = new K(); Output.printLine(\"{a.m() is L}\");",
+            "true\n",
+            "function m(): K",
+        ),
+        (
+            "two_unions_met",
+            "interface X { }
+interface Y { }
+interface W { }
+open class A { constructor() {} open function m(): (X | W)? { return null; } }
+open class B { constructor() {} open function m(): (Y | W)? { return null; } }
+open class K extends A, B { constructor() {} open function m(): (L | M)? { return new L(); } }
+class L extends K implements X, Y { constructor() {} }
+class M extends K implements W { constructor() {} }",
+            "A a = new K(); if (var x = a.m()) { Output.printLine(\"{x is X}\"); }",
+            "true\n",
+            "function m(): (X&Y)|W|null",
+        ),
     ] {
         let php = agrees(name, decl, body, want);
         assert!(php.contains(written), "{name}: {php}");

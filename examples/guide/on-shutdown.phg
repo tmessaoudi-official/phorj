@@ -14,9 +14,9 @@ package Main;
 // `Time.sleep` early, so a loop can notice and return — and then the handlers run on the way out.
 // The first `isShuttingDown()` call installs the signal handler (a `Time.sleep` does not, DEC-663).
 // A program that never polls still hard-kills on Ctrl-C, even while it sleeps; one that polled and
-// then stopped checking ignores the first Ctrl-C and exits 130 on the second (DEC-663). If the
-// parent ignored one of SIGINT, SIGTERM, SIGHUP (`nohup`, a script's `&`), nothing is installed and
-// the others still hard-kill (INHERITED-IGNORE-DROPS-GRACEFUL-STOP, DEC-663). The
+// then stopped checking ignores the first Ctrl-C and exits 130 on the second (DEC-663). One of SIGINT,
+// SIGTERM, SIGHUP that the parent ignored (`nohup`, a script's `&`) stays ignored and the others are
+// caught; on macOS the others then still hard-kill (DEC-877). The
 // guarantee is cooperative, not pre-emptive, and that is stated rather than implied.
 //
 // **On the PHP leg**, handlers go through `register_shutdown_function` (wrapped, so that a

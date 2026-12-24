@@ -1,6 +1,6 @@
 // Core.Random.Rng — a seeded generator the program owns (DEC-656).
 //
-// `Random.seed` resets ONE process-wide stream, so two parts of a program that each want a
+// `Random.seed` resets the program's ONE stream (a request's, under `phg serve`), so two parts of a program that each want a
 // reproducible sequence disturb each other. An `Rng` is a value: each instance carries its own state,
 // seeded once by its constructor. `new Rng(s)` draws exactly the stream `Random.seed(s)` makes the
 // global draw (same xorshift64), and drawing from an instance never moves the global stream.

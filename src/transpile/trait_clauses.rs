@@ -108,6 +108,10 @@ impl Transpiler {
                 ..
             } = r
             {
+                if let Some(alias) = self.aside_name(c, program, as_name, true) {
+                    clauses.push(format!("{}::{method} as private {alias};", src(parent)));
+                    continue;
+                }
                 let vis = self.alias_vis(&c.name, parent, method, as_name);
                 clauses.push(format!("{}::{method} as {vis} {as_name};", src(parent)));
             }
@@ -211,9 +215,13 @@ impl Transpiler {
                 if c.extends.contains(parent) {
                     continue; // a PHP parent has no alias clause: `emit_parent_forwards` names it
                 }
-                let vis = self.alias_vis(&c.name, parent, method, as_name);
                 let src = self.type_pos_ref(parent);
-                clauses.extend([format!("{src}::{method} as {vis} {as_name};")]);
+                if let Some(alias) = self.aside_name(c, program, as_name, false) {
+                    clauses.push(format!("{src}::{method} as private {alias};"));
+                    continue;
+                }
+                let vis = self.alias_vis(&c.name, parent, method, as_name);
+                clauses.push(format!("{src}::{method} as {vis} {as_name};"));
             }
         }
         clauses

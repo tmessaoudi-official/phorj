@@ -95,8 +95,8 @@ fn web_entry_name(program: &Program) -> Result<(String, Option<String>), Diagnos
     }
 }
 
-/// What one worker keeps from its run of the web entry: the handler, and the clock and zone the entry
-/// froze, which every request of this worker starts from (DEC-789).
+/// What one worker keeps from its run of the web entry: the handler, and the clock, zone and seed the entry
+/// set, which every request of this worker starts from (DEC-789).
 struct Registered {
     closure: Value,
     pins: Pins,

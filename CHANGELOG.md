@@ -28,6 +28,20 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   30 s needs `.timeout(ms)`. Defect HTTP-CLIENT-DEADLINE closed.
 - A very long chain of values is freed and compared without filling the stack, and one too deep to write as JSON or to
   dump is a "stack overflow" fault. Defects DROP-CHAIN-OVERFLOW and DEEP-VALUE-WRITERS-OVERFLOW closed.
+- A trait's method may no longer take the place of a parent's method that is not `open` (`E-OVERRIDE-FINAL`, DEC-857).
+  **Breaking.** Defect TRAIT-REPLACES-CLOSED-METHOD closed.
+- `String.translate` pairs characters, not bytes (DEC-864), and the last pair of a repeated character counts. Defects
+  TRANSLATE-MAPS-BYTES and TRANSLATE-REPEATED-LETTER closed.
+- `throw e` of a caught `Error` throws what its `try` can throw, so a function can log an error and throw it on by
+  declaring those types (DEC-887). Defect LIFT-RETHROW-ERROR closed.
+- A negative `timeout` or `maxOutput` of `Process.runWith` is a fault (DEC-878). **Breaking.** Defect
+  PROCESS-NEGATIVE-LIMIT closed.
+- A seed set by `Random.seed` in a request of `phg serve` ends with that request (DEC-865). Defect
+  RANDOM-SEED-ACROSS-REQUESTS closed.
+- On Linux a program under `nohup`, or started with `&` by a script, runs its shutdown handlers on the signals its
+  parent did not ignore (DEC-877). Adds the crate `signal-hook`. Defect INHERITED-IGNORE-DROPS-GRACEFUL-STOP closed.
+- The generated PHP of `exclude O.build; rename A.make as build;`, and of an override whose return type names a later
+  class, loads. Defects RENAME-OVER-EXCLUDED-PHP and VARIANCE-THROUGH-RENAME-PHP closed.
 - What the alternatives of `a | b => body` copy is counted, and a
   file that copies too much is refused (`E-OR-PATTERN-SIZE`, DEC-886). Defect ORPATTERN-NESTED-EXPONENTIAL closed.
 - Nesting is bounded in both parsers, every verb runs on the large stack, and a `Content-Length` is never an allocation

@@ -369,7 +369,8 @@ that wait, and its error says that the program itself had ended (DEC-680). Once 
 `Runtime.isShuttingDown()`, a signal ends the wait: the child is killed and `runWith` throws a `ProcessError`, and a
 `FileSystem.withLock` that waits for another process throws a `FileSystemError` (DEC-863; native legs only, PHP has no
 signals without an extension).
-`Process.run(program, arguments)` takes no options, so it faults in these cases.
+`Process.run(program, arguments)` takes no options, so it faults in these cases. A negative `timeout` or `maxOutput`
+is a fault (DEC-878; `0` means no limit). A kill ends the program itself: what that program had started runs on.
 `ProcessOptions.stdin` (`bytes?`, DEC-759) is what the child reads on its standard input, then end-of-file; `null`,
 the default, is an empty input, and a child that stops reading early is not an error.
 
@@ -1728,8 +1729,8 @@ escaping — a later wave (`Html.url_attr`/typed URLs; gap-audit row K-html-cont
 
 **Status: ADOPTED 2026-06-27; AMENDED 2026-07-03 (SQL driver + TLS domains) and 2026-07-06 (native
 codegen / JIT — domain #7).** This policy is why "zero external dependencies" claims in older docs are
-**false and must not be repeated**: Phorj's *core stays `std`-only*, but thirteen vetted, feature-gated
-crates ship **by default** (of 16 admitted — re-derive from `Cargo.toml`, the SSOT). Source:
+**false and must not be repeated**: Phorj's *core stays `std`-only*, but fourteen vetted, feature-gated
+crates ship **by default** (of 17 admitted — re-derive from `Cargo.toml`, the SSOT). Source:
 `2026-06-27-dependency-policy.md`.
 
 ### The rule
@@ -1782,6 +1783,7 @@ Anything outside the admitted domains requires revisiting this policy itself, no
 | `regex` (BurntSushi) 1.x | ReDoS-safe regex | `Core.Regex` (`Regex.compile`) | `regex` | RE2-style finite automaton, guaranteed linear-time, exhaustively fuzzed; its restricted feature set (no backref/lookaround) is exactly the regular subset PHP `preg_*` matches identically, so the byte-identity spine holds; PCRE-only syntax is rejected at CHECK time for a literal pattern (`E-REGEX-UNSUPPORTED`) and at run time for a dynamic one, on every leg; syntax the crate and PCRE read differently (class-set operators, POSIX classes, `\v`, …) is rejected on BOTH constructors. ReDoS-immunity is a native-leg property — the PHP leg inherits PCRE, and a catastrophic regular pattern is a loud, named PHP-leg fault (KNOWN_ISSUES §Core.Regex) |
 | `fancy-regex` 0.22 | opt-in backtracking regex (DEC-461, 2026-09-02; 0.11 → 0.19 on 2026-09-13; 0.19 → 0.20.2 on 2026-11-19, a crash and two PHP divergences fixed; 0.20.2 → 0.22.0 on 2026-12-22, more PHP divergences fixed) | `Core.Regex` (`Regex.compileBacktracking`) | `regex` | PCRE-class syntax (look-around, back-references, atomic groups, possessive quantifiers) on a backtracking VM that delegates the regular subset to `regex`; a STEP BUDGET (`backtrack_limit`, 1 000 000 — PHP's default `pcre.backtrack_limit`) raises a typed fault instead of hanging for the patterns the backtracking VM runs (those using PCRE-class syntax), and the PHP twin maps `PREG_BACKTRACK_LIMIT_ERROR` to the same fault; a regular-subset pattern is delegated to `regex` (linear natively) and its PCRE limit hit is a separate, named PHP-leg fault |
 | `ctrlc` 3.x | OS signals (SIGINT/SIGTERM) | `phg serve` graceful shutdown | `signals` | Confines the unavoidable `unsafe`; serve is outside the byte-identity spine (quarantined), so this never touches `interpreter ≡ VM ≡ PHP` |
+| `signal-hook` 0.4.x (Linux only) | OS signals, one at a time (DEC-663 Q2, DEC-877) | `Runtime.isShuttingDown`, `phg serve` | `signals` | `ctrlc` catches SIGINT, SIGTERM and SIGHUP together or not at all; this keeps a signal the parent ignored (`nohup`) ignored and catches the others, with no `unsafe` in phorj; its registry was already in the tree under `postgres` |
 | `corosensei` 0.3.x | Stackful coroutines | `spawn`/channels (green threads) | `green` (non-wasm) | Miri-tested, by the hashbrown/parking_lot author; wasm32 has no native stack to switch (verified) — on wasm the interpreter delegates to the VM's frame-swap; green threads are quarantined from the PHP oracle |
 | `cranelift-*` (Bytecode Alliance) | Native codegen (JIT) | `phg run`/`serve`/`build` hot paths | `jit` (non-wasm) | The G-8 lever — native codegen beats php+JIT (a spike showed ~3× even with boxed `Value`); `std` has no codegen and hand-emitting machine code is the unsafe-est hand-rolling. phorj's FIRST **first-party** `unsafe`, confined to the `src/jit/` island (crate root `forbid`→`deny`; CI-enforced). **In tree since codegen slice 1** (2026-07-06, `jit` feature; pure-int leaf codegen — since WIRED: `jit` is a DEFAULT feature of `phg run` as of 2026-07-09, opt out `--no-jit`) |
 | `unicode-segmentation` 1.14.x | UAX #29 grapheme clusters, Unicode 18 (DEC-256, admitted 2026-07-17) | `Core.Text` graphemes | `unicode` | Pure data tables, zero transitive deps, unicode-rs org; graphemes only — everything else Unicode is std |
@@ -2013,6 +2015,10 @@ own `message`; a value that may be a PHP error (`declare`d code) is read through
 `catch (\Exception $e)` into `catch (Error e)` and a PHP parent class into the union of the types its subclasses lift
 to; where the two languages would pick different clauses, or the clause waits for a fault phorj does not let a
 program catch, the draft says CANNOT LIFT.
+
+`throw e` of a variable bound by `catch (Error e)` throws what the `try` can throw at that clause (DEC-887): a
+function that logs an error and throws it on declares those types, and `throws Error` stays refused. A copy of `e`
+in another variable is an `Error` and nothing more.
 
 **Throw-expressions (DEC-532, 2026-09-24; scout row 5l).** `throw e` is also an EXPRESSION, of type
 `never`, in exactly four positions — where abandoning the value is the point: the right operand of
@@ -2778,7 +2784,7 @@ value first; `HeaderSafety.isValidCookieName` / `isValidCookieValue` answer with
 > [dependency policy](#external-dependency-policy) and describe the artifact as "std-only /
 > zero-dependency". The accurate current framing: the **hand-rolled object-format readers, container,
 > CRC-32, SHA-256 stay std-only by policy** (no `object`/`goblin`/`sha2` in code that runs inside the
-> artifact), while the *crate as a whole* ships the vetted feature-gated deps (13 by default of 16 admitted — see §External dependency policy). The
+> artifact), while the *crate as a whole* ships the vetted feature-gated deps (14 by default of 17 admitted — see §External dependency policy). The
 > tooling-exemption principle (§ boundary below) is unchanged and remains the governing test.
 
 ## phg build master design

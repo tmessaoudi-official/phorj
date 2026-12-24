@@ -29,9 +29,10 @@ use std::sync::RwLock;
 /// `xorshift` state must never be zero, or it sticks at zero forever).
 const GOLDEN: u64 = 0x9E37_79B9_7F4A_7C15;
 
-/// The process-wide generator state. A global because a `phg run` is one program in one process; the
-/// Rust backends share it so `interp ≡ VM`. `RwLock` so a program can re-seed mid-run. Initialized to
-/// a fixed non-zero constant, so an unseeded program is still deterministic.
+/// The generator of a program that sets no seed: one for the process, so two requests of `phg serve` draw
+/// different numbers. It starts at a fixed non-zero constant, so an unseeded program is still
+/// deterministic. A seeded generator belongs to the program, or to the request, that set the seed
+/// (`freeze.rs`, DEC-865).
 static RANDOM_STATE: RwLock<u64> = RwLock::new(GOLDEN);
 
 /// One `xorshift64` step: mutate `state` in place and return the new state. Pure shifts/XOR — no
@@ -53,6 +54,11 @@ fn advance() -> i64 {
 /// Advance the global generator and return the whole 64-bit step as a signed `i64` (any value but 0:
 /// xorshift64 never reaches the zero state). PHP's `__phorj_rng_step()` returns the same int.
 fn advance_raw() -> i64 {
+    if let Some(mut state) = super::freeze::random() {
+        let n = step(&mut state) as i64;
+        super::freeze::set_random(state);
+        return n;
+    }
     let mut g = RANDOM_STATE.write().unwrap_or_else(|e| e.into_inner());
     step(&mut g) as i64
 }
@@ -66,7 +72,7 @@ fn random_seed(args: &[Value], _: &mut String) -> Result<Value, String> {
             if s == 0 {
                 s = GOLDEN;
             }
-            *RANDOM_STATE.write().unwrap_or_else(|e| e.into_inner()) = s;
+            super::freeze::set_random(s);
             Ok(Value::Unit)
         }
         _ => Err("Random.seed expects (int)".into()),

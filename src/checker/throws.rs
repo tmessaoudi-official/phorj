@@ -11,6 +11,13 @@ pub(in crate::checker) enum PropagateOutcome {
     Plain(Ty),
 }
 
+/// An enclosing `try` while its body is checked: what its clauses catch, and what the body threw at it.
+#[derive(Default)]
+pub(in crate::checker) struct TryFrame {
+    pub(super) catches: Vec<Ty>,
+    pub(super) thrown: Vec<Ty>,
+}
+
 impl Checker {
     /// Flatten any union member of a resolved `throws` list into its individual exception types, so
     /// `throws A | B` becomes the set `{A, B}` — discharge and validation operate per type, and a
@@ -46,10 +53,33 @@ impl Checker {
 
     /// Whether a thrown `e` is *caught* by an enclosing `try` we are currently inside the body of —
     /// `<:` some catch-clause type in any active [`Self::try_catch_stack`] frame (innermost or outer).
-    pub(super) fn covered_by_try(&self, e: &Ty) -> bool {
-        self.try_catch_stack
+    /// The innermost one that does keeps it, for a `throw` of the error it catches.
+    pub(super) fn covered_by_try(&mut self, e: &Ty) -> bool {
+        let at = self
+            .try_catch_stack
             .iter()
-            .any(|frame| frame.iter().any(|c| self.ty_assignable(e, c)))
+            .rposition(|frame| frame.catches.iter().any(|c| self.ty_assignable(e, c)));
+        let Some(at) = at else {
+            return false;
+        };
+        let thrown = &mut self.try_catch_stack[at].thrown;
+        if !thrown.contains(e) {
+            thrown.push(e.clone());
+        }
+        true
+    }
+
+    /// The errors a `throw` of `value` can throw, `value` being of type `e`: `e` itself, or, for the
+    /// variable of a `catch (Error e)`, what its `try` can throw at it.
+    pub(super) fn thrown_types(&self, value: &crate::ast::Expr, e: Ty) -> Vec<Ty> {
+        let bare = matches!(&e, Ty::Named(n, _) if n == "Error");
+        let known = match value {
+            crate::ast::Expr::Ident(name, _) if bare => self
+                .innermost_binding(name)
+                .and_then(|b| self.caught_errors.get(&b.span.start)),
+            _ => None,
+        };
+        known.cloned().unwrap_or_else(|| vec![e])
     }
 
     /// Route one checked exception a call site must account for: under `?`-propagation
@@ -111,6 +141,8 @@ impl Checker {
             return Some(PropagateOutcome::Plain(t));
         }
         for e in &collected {
+            // An enclosing `try` still catches it: a `throw` of what that catches must know.
+            self.covered_by_try(e);
             if !self.throws_declared(e) {
                 self.err_coded(
                     span,

@@ -9,11 +9,17 @@
 //! signature the program wrote.
 
 use super::empty_value::{holds_empty, is_named};
+use super::variance_types::names_of;
 use super::*;
 use crate::token::Span;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+/// A type and the name of one of its methods.
+type Method = (String, String);
 
 /// The span of a type built here: nothing reports on it.
-const NO_SPAN: Span = Span {
+pub(super) const NO_SPAN: Span = Span {
     start: 0,
     len: 0,
     line: 0,
@@ -31,23 +37,11 @@ pub(super) struct Variance {
     sigs: HashMap<(String, String), (Option<Type>, Vec<Type>)>,
     /// Type → the types that name it as a parent, an interface or a trait.
     users: HashMap<String, Vec<String>>,
-}
-
-/// The names of a type PHP writes as a name or a union of names; none for one it sees as `mixed`,
-/// `array` or `\Closure`.
-fn names_of(t: &Type) -> Vec<&str> {
-    match t {
-        Type::Named { name, .. } => vec![name],
-        Type::Union(ms, _) | Type::Intersection(ms, _) => ms.iter().flat_map(names_of).collect(),
-        // Only a nullable union is written out (`emit_type`).
-        Type::Optional { inner, .. } if matches!(**inner, Type::Union(..)) => names_of(inner),
-        Type::Optional { .. }
-        | Type::Infer(_)
-        | Type::Function { .. }
-        | Type::FixedList { .. }
-        | Type::Tuple(..)
-        | Type::Erased(..) => Vec::new(),
-    }
+    /// The second name a class's `rename P.m as n` gives a method → the method it runs. PHP checks a
+    /// class's `n` like a method written there, with the signature of the one it runs.
+    renamed: BTreeMap<Method, Method>,
+    /// The methods whose emitted signature is being worked out: two classes can rename each other's.
+    busy: RefCell<HashSet<Method>>,
 }
 
 impl Transpiler {
@@ -61,6 +55,22 @@ impl Transpiler {
                 let params = f.params.iter().map(|p| p.ty.clone()).collect();
                 (f.ret.clone(), params)
             });
+    }
+
+    /// Record the second names `rename` clauses give.
+    pub(super) fn record_renames(&mut self, program: &Program) {
+        let origins = self.method_origins(program);
+        for item in &program.items {
+            let Item::Class(c) = item else { continue };
+            for r in &c.resolutions {
+                if let crate::ast::Resolution::Rename { as_name, .. } = r {
+                    let key = (c.name.clone(), as_name.clone());
+                    if let Some(runs) = origins.get(&key) {
+                        self.variance.renamed.insert(key, runs.clone());
+                    }
+                }
+            }
+        }
     }
 
     /// Record the order the types of this file are emitted in.
@@ -113,7 +123,7 @@ impl Transpiler {
 
     fn declares_method(&self, t: &str, name: &str) -> bool {
         let key = (t.to_string(), name.to_string());
-        self.variance.sigs.contains_key(&key)
+        self.variance.sigs.contains_key(&key) || self.variance.renamed.contains_key(&key)
     }
 
     /// The types whose declaration makes PHP check `owner`'s method `name`: `owner` itself, and each
@@ -176,15 +186,25 @@ impl Transpiler {
         name: &str,
         ret: &Option<Type>,
     ) -> Option<Type> {
-        let own = ret.clone();
         let Some(owner) = owner else {
-            return own;
+            return ret.clone();
         };
+        let key = (owner.to_string(), name.to_string());
+        if !self.variance.busy.borrow_mut().insert(key.clone()) {
+            return ret.clone();
+        }
+        let out = self.checked_ret(owner, name, ret);
+        self.variance.busy.borrow_mut().remove(&key);
+        out
+    }
+
+    fn checked_ret(&self, owner: &str, name: &str, ret: &Option<Type>) -> Option<Type> {
+        let own = ret.clone();
         let Some(ty) = ret.as_ref().filter(|t| !is_named(t, "void")) else {
             // Called through the overridden method, its result is the `empty` value.
-            let gives_empty = |(_, s): &(usize, String)| {
-                let sig = self.variance.sigs.get(&(s.clone(), name.to_string()));
-                sig.and_then(|(r, _)| self.php_method_ret(Some(s), name, r))
+            let gives_empty = |(_, up): &(usize, Method)| {
+                let sig = self.variance.sigs.get(up);
+                sig.and_then(|(r, _)| self.php_method_ret(Some(&up.0), &up.1, r))
                     .is_some_and(|t| holds_empty(&t))
             };
             let empty = || Type::Named {
@@ -206,9 +226,9 @@ impl Transpiler {
         }
         let mut needed = false;
         let mut wider: Vec<Type> = Vec::new();
-        for (site, s) in self.checked_pairs(owner, name) {
-            let sig = self.variance.sigs.get(&(s.clone(), name.to_string()));
-            let over = sig.and_then(|(r, _)| self.php_method_ret(Some(&s), name, r));
+        for (site, up) in self.checked_pairs(owner, name) {
+            let sig = self.variance.sigs.get(&up);
+            let over = sig.and_then(|(r, _)| self.php_method_ret(Some(&up.0), &up.1, r));
             let Some(over) = over.filter(|o| self.emit_type(o) != "mixed") else {
                 continue;
             };
@@ -218,7 +238,7 @@ impl Transpiler {
         if !needed {
             return own;
         }
-        // The narrowest of the overridden types; unrelated ones meet in an intersection.
+        // The narrowest of the overridden types, or what unrelated ones have in common.
         let covered = |i: usize| {
             wider.iter().enumerate().any(|(j, u)| {
                 let t = &wider[i];
@@ -229,15 +249,10 @@ impl Transpiler {
             .filter(|&i| !covered(i))
             .map(|i| wider[i].clone())
             .collect();
-        if least.len() > 1 && least.iter().all(|t| matches!(t, Type::Named { .. })) {
-            return Some(Type::Intersection(least, NO_SPAN));
-        }
-        // Unrelated unions have no one PHP spelling: the written type stays, and PHP refuses the file.
         if least.len() == 1 {
-            least.pop()
-        } else {
-            own
+            return least.pop();
         }
+        self.meet(ty, &least).or(own)
     }
 
     /// The type parameter `i` of the method `name` carries in PHP.
@@ -252,14 +267,18 @@ impl Transpiler {
             return ty.clone();
         };
         let mut members: Vec<Type> = vec![ty.clone()];
-        for (site, s) in self.checked_pairs(owner, name) {
-            let sig = self.variance.sigs.get(&(s.clone(), name.to_string()));
-            let Some(p) = sig.and_then(|(_, ps)| ps.get(i)) else {
-                continue;
-            };
-            if self.check_needs_later_type(p, ty, site) {
-                members.push(self.php_method_param(Some(&s), name, i, p));
+        let key = (owner.to_string(), format!("{name}#{i}"));
+        if self.variance.busy.borrow_mut().insert(key.clone()) {
+            for (site, up) in self.checked_pairs(owner, name) {
+                let sig = self.variance.sigs.get(&up);
+                let Some(p) = sig.and_then(|(_, ps)| ps.get(i)) else {
+                    continue;
+                };
+                if self.check_needs_later_type(p, ty, site) {
+                    members.push(self.php_method_param(Some(&up.0), &up.1, i, p));
+                }
             }
+            self.variance.busy.borrow_mut().remove(&key);
         }
         if members.len() == 1 {
             return ty.clone();
@@ -274,42 +293,32 @@ impl Transpiler {
         Type::Union(flat, NO_SPAN)
     }
 
-    /// Each check PHP makes of `owner`'s method `name`: the place it makes it at, and the type whose
-    /// method it compares with.
-    fn checked_pairs(&self, owner: &str, name: &str) -> Vec<(usize, String)> {
+    /// Each check PHP makes of `owner`'s method `name`, under a second name too: the place it makes it
+    /// at, and the method it compares with.
+    fn checked_pairs(&self, owner: &str, name: &str) -> Vec<(usize, Method)> {
+        let own = (owner.to_string(), name.to_string());
+        let again = self
+            .variance
+            .renamed
+            .iter()
+            .filter(|(_, runs)| **runs == own);
         let mut out = Vec::new();
-        for site in self.override_check_sites(owner, name) {
-            if let Some(&at) = self.variance.pos.get(&site) {
+        for (class, called) in std::iter::once(&own).chain(again.map(|(key, _)| key)) {
+            for site in self.override_check_sites(class, called) {
+                let Some(&at) = self.variance.pos.get(&site) else {
+                    continue;
+                };
                 let mut above = Vec::new();
-                self.overridden_owners(&site, name, owner, true, &mut above);
-                out.extend(above.into_iter().map(|s| (at, s)));
+                self.overridden_owners(&site, called, class, true, &mut above);
+                for s in above {
+                    let key = (s, called.clone());
+                    let up = self.variance.renamed.get(&key).cloned().unwrap_or(key);
+                    if up != own {
+                        out.push((at, up));
+                    }
+                }
             }
         }
         out
-    }
-
-    /// Whether every value of `sub` is one of `sup`, for the shapes an override's return can take.
-    fn type_fits(&self, sub: &Type, sup: &Type) -> bool {
-        let (subs, sups) = (names_of(sub), names_of(sup));
-        let nullable = |t: &Type| matches!(t, Type::Optional { .. });
-        let fits = |a: &&str| sups.iter().any(|b| a == b || self.is_below(a, b));
-        (!nullable(sub) || nullable(sup) || sups.contains(&"null"))
-            && !subs.is_empty()
-            && subs.iter().all(fits)
-    }
-
-    /// Whether type `a` has `b` above it.
-    fn is_below(&self, a: &str, b: &str) -> bool {
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut stack = self.supers_of(a);
-        while let Some(t) = stack.pop() {
-            if t == b {
-                return true;
-            }
-            if seen.insert(t.clone()) {
-                stack.extend(self.supers_of(&t));
-            }
-        }
-        false
     }
 }

@@ -18,24 +18,33 @@ impl Checker {
                 "E-THROW-TYPE",
                 Some("define the thrown type as `class Foo implements Error { … }`".into()),
             );
-        } else if !self.covered_by_try(&e) && !self.throws_declared(&e) {
-            if self.cur_is_main {
-                self.err_coded(
-                    span,
-                    format!("`{e}` thrown in `main` escapes the program entry point"),
-                    "E-UNCAUGHT-THROW",
-                    Some("wrap it in `try { … } catch (… e) { … }` — `main` may not let an exception escape".into()),
-                );
-            } else {
-                self.err_coded(
-                    span,
-                    format!("`{e}` is thrown here but neither caught nor declared"),
-                    "E-THROW-UNDECLARED",
-                    Some(format!(
-                        "add `throws {e}` to the enclosing function, or wrap this in `try`/`catch`"
-                    )),
-                );
+        } else {
+            for t in self.thrown_types(value, e) {
+                self.check_thrown_type(&t, span);
             }
+        }
+    }
+
+    fn check_thrown_type(&mut self, e: &Ty, span: Span) {
+        if self.covered_by_try(e) || self.throws_declared(e) {
+            return;
+        }
+        if self.cur_is_main {
+            self.err_coded(
+                span,
+                format!("`{e}` thrown in `main` escapes the program entry point"),
+                "E-UNCAUGHT-THROW",
+                Some("wrap it in `try { … } catch (… e) { … }` — `main` may not let an exception escape".into()),
+            );
+        } else {
+            self.err_coded(
+                span,
+                format!("`{e}` is thrown here but neither caught nor declared"),
+                "E-THROW-UNDECLARED",
+                Some(format!(
+                    "add `throws {e}` to the enclosing function, or wrap this in `try`/`catch`"
+                )),
+            );
         }
     }
 

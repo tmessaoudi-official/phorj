@@ -1,4 +1,5 @@
-//! What one `phg serve` request leaves behind in the natives. A clock frozen by `Time.freeze` was one
+//! What one `phg serve` request leaves behind in the natives. A clock frozen by `Time.freeze` (a seed set
+//! by `Random.seed`) was one
 //! process-wide value, so one request froze it for every later request and for those running on the
 //! other workers. A freeze (and a zone) made in a request lasts that request; one made in the web entry
 //! is the start of every request of the worker, as its captured values are. A file lock a request kept
@@ -142,6 +143,34 @@ fn a_freeze_made_by_the_web_entry_starts_every_request() {
                 "{leg}, worker {worker}"
             );
         }
+    }
+}
+
+/// DEC-865: `/seed` seeds and draws, `/` draws. A seed ends with its request; one the web entry set starts
+/// every request.
+#[test]
+fn a_seed_set_by_a_request_ends_with_it() {
+    let routes = r#"import Core.Random;
+function route(Request req): string {
+  if (req.path == "/seed") { Random.seed(7); }
+  if (req.path == "/fault") { Random.seed(7); List<int> xs = [1]; return "{xs[5]}"; }
+  return "{Random.nextInt()} {Random.nextInt()}";
+}
+"#;
+    let paths = ["/seed", "/", "/fault", "/", "/seed"];
+    let src = format!("{HEAD}{routes}{}", serve(""));
+    for (leg, factory) in factories(&src) {
+        let got = answers(&factory, &paths);
+        let seeded = &got[0];
+        assert_eq!(&got[4], seeded, "{leg}");
+        assert!(got[1] != *seeded && got[3] != *seeded, "{leg}: {got:?}");
+        assert_ne!(got[1], got[3], "{leg}: unseeded requests share one stream");
+    }
+    let src = format!("{HEAD}{routes}{}", serve("  Random.seed(7);"));
+    for (leg, factory) in factories(&src) {
+        let got = answers(&factory, &paths);
+        let same = [0, 1, 3, 4].iter().all(|&i| got[i] == got[0]);
+        assert!(same, "{leg}: {got:?}");
     }
 }
 

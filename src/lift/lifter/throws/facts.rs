@@ -29,6 +29,31 @@ pub(super) struct Summary {
     pub(super) calls: Vec<(Key, Catches)>,
 }
 
+impl Summary {
+    /// What reaches a clause of the `try` at `depth`: that frame covers only what the clauses before
+    /// this one name.
+    fn under(&self, depth: usize, earlier: &[String]) -> Summary {
+        // What an inner `catch (Error e)` took is not kept, or nested ones would double it each time.
+        let all = |names: &[String]| names.iter().any(|n| n == "Error");
+        let reaches = |c: &Catches| !all(earlier) && !c[depth + 1..].iter().any(|f| all(f));
+        let moved = |c: &Catches| [&c[..depth], &[earlier.to_vec()], &c[depth + 1..]].concat();
+        let throws = self.throws.iter().filter(|(_, c)| reaches(c));
+        let calls = self.calls.iter().filter(|(_, c)| reaches(c));
+        Summary {
+            throws: throws.map(|(t, c)| (t.clone(), moved(c))).collect(),
+            calls: calls.map(|(k, c)| (k.clone(), moved(c))).collect(),
+        }
+    }
+}
+
+/// The variable of a `catch`: the types it names, and what the `try` can throw at it.
+#[derive(Clone, Debug)]
+struct Caught {
+    types: Vec<String>,
+    thrown: Summary,
+    depth: usize,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(in crate::lift) struct Facts {
     /// Class leaf → its parent's phorj name (a mapped PHP base becomes its `Core.ErrorModule` type).
@@ -169,7 +194,7 @@ struct Walk<'a> {
     parent: Option<&'a str>,
     catches: Catches,
     /// Catch variables in scope, with the phorj names of the types each was caught as.
-    vars: Vec<(String, Vec<String>)>,
+    vars: Vec<(String, Caught)>,
     out: Summary,
 }
 
@@ -253,13 +278,26 @@ impl<'a> Walk<'a> {
                 finally_block,
             } => {
                 // The try's catches cover its BODY only — not the catch bodies, not the finally.
+                let depth = self.catches.len();
+                let (throws, calls) = (self.out.throws.len(), self.out.calls.len());
                 self.catches
                     .push(catches.iter().flat_map(|c| catch_names(&c.types)).collect());
                 self.block(body);
                 self.catches.pop();
+                let thrown = Summary {
+                    throws: self.out.throws[throws..].to_vec(),
+                    calls: self.out.calls[calls..].to_vec(),
+                };
+                let mut earlier: Vec<String> = Vec::new();
                 for c in catches {
                     let types = catch_names(&c.types);
-                    let bound = c.var.clone().map(|v| self.vars.push((v, types)));
+                    let caught = Caught {
+                        types: types.clone(),
+                        thrown: thrown.under(depth, &earlier),
+                        depth,
+                    };
+                    earlier.extend(types);
+                    let bound = c.var.clone().map(|v| self.vars.push((v, caught)));
                     self.block(&c.body);
                     if bound.is_some() {
                         self.vars.pop();
@@ -285,11 +323,24 @@ impl<'a> Walk<'a> {
                     self.out.throws.push((Thrown::Factory(key), at));
                 }
             }
-            // A rethrow of a caught exception: its type is what it was caught as.
+            // A rethrow of a caught exception: its type is what it was caught as. `Error` stands for
+            // whatever the `try` can throw (DEC-887).
             php::PhpExpr::Var(v) => {
-                if let Some((_, types)) = self.vars.iter().rev().find(|(n, _)| n == v) {
-                    for t in types.clone() {
-                        self.out.throws.push((Thrown::Named(t), at.clone()));
+                if let Some((_, caught)) = self.vars.iter().rev().find(|(n, _)| n == v) {
+                    let caught = caught.clone();
+                    for t in caught.types {
+                        if t != "Error" {
+                            self.out.throws.push((Thrown::Named(t), at.clone()));
+                            continue;
+                        }
+                        // The frames opened since, inside the `catch` body, cover it too.
+                        let since = &at[caught.depth..];
+                        let here = |(t, c): &(Thrown, Catches)| (t.clone(), [c, since].concat());
+                        self.out
+                            .throws
+                            .extend(caught.thrown.throws.iter().map(here));
+                        let here = |(k, c): &(Key, Catches)| (k.clone(), [c, since].concat());
+                        self.out.calls.extend(caught.thrown.calls.iter().map(here));
                     }
                 }
             }

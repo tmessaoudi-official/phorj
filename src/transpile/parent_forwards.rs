@@ -3,6 +3,9 @@
 //! PHP gives a used trait's method precedence over an inherited one, and has no clause to pick the
 //! parent's or to give it a second name. A class that writes `use P.m;` (or excludes the trait's
 //! `m`), or `rename P.m as n;`, on its one parent gets a method of its own that calls `parent::m`.
+//!
+//! PHP has no clause to leave a trait's method out either: `exclude Q.n; rename P.m as n;` takes `P.m`
+//! under a private name, and a method `n` of the class, which wins over `Q`'s, calls it.
 
 use super::*;
 use crate::ast::{Item, Resolution};
@@ -49,39 +52,105 @@ impl Transpiler {
             }
         }
         for (name, method) in forwards {
-            let Some(origin) = origins.get(&(parent.clone(), method.clone())) else {
-                continue;
-            };
-            let members = origin_methods(program, origin);
-            let Some(f) = members.first() else {
-                continue;
-            };
-            // The declared parameters, so a subclass may override the method; an overload set's
-            // dispatcher takes any arguments, and so does its forward.
-            let (params, args) = if members.len() > 1 {
-                ("...$args".to_string(), "...$args".to_string())
-            } else {
-                let typed = self.method_params(Some(&origin.0), f);
-                let names: Vec<String> = f.params.iter().map(|p| format!("${}", p.name)).collect();
-                (typed.join(", "), names.join(", "))
-            };
-            let vis = match self.alias_vis(&c.name, &origin.0, &origin.1, &name) {
-                "public" => "",
-                "protected" => "protected ",
-                _ => "private ",
-            };
-            let is_static = f.modifiers.contains(&Modifier::Static);
-            let stat = if is_static { "static " } else { "" };
-            let ret = self.method_ret(Some(&origin.0), f);
-            let give = if matches!(ret.as_str(), ": void" | ": never") {
-                ""
-            } else {
-                "return "
-            };
-            self.line(&format!(
-                "{vis}{stat}function {name}({params}){ret} {{ {give}parent::{method}({args}); }}"
-            ));
+            if let Some(origin) = origins.get(&(parent.clone(), method.clone())) {
+                self.emit_forward(c, program, origin, &name, &format!("parent::{method}"));
+            }
         }
+    }
+
+    /// The private name `c` takes a renamed method under when another trait it uses already gives it a
+    /// method `name`. `parents_are_traits`: `c` is written with its parents as traits.
+    pub(super) fn aside_name(
+        &self,
+        c: &ClassDecl,
+        program: &Program,
+        name: &str,
+        parents_are_traits: bool,
+    ) -> Option<String> {
+        let of_trait = program.items.iter().any(|item| match item {
+            Item::Trait(t) => {
+                c.uses.iter().any(|u| u.name == t.name)
+                    && method_names(&t.members).any(|m| m == name)
+            }
+            _ => false,
+        });
+        let of_parent = || {
+            let origins = self.method_origins(program);
+            let has = |p: &String| origins.contains_key(&(p.clone(), name.to_string()));
+            parents_are_traits && c.extends.iter().any(has)
+        };
+        (of_trait || of_parent()).then(|| {
+            let of = c.name.replace(|ch: char| !ch.is_ascii_alphanumeric(), "_");
+            format!("__as_{of}_{name}")
+        })
+    }
+
+    /// Emit the methods of `c` that call one it took under [`Self::aside_name`].
+    pub(super) fn emit_aside_forwards(
+        &mut self,
+        c: &ClassDecl,
+        program: &Program,
+        parents_are_traits: bool,
+    ) {
+        for r in &c.resolutions {
+            let Resolution::Rename {
+                parent, as_name, ..
+            } = r
+            else {
+                continue;
+            };
+            if !parents_are_traits && c.extends.contains(parent) {
+                continue; // `emit_parent_forwards` writes it
+            }
+            let Some(alias) = self.aside_name(c, program, as_name, parents_are_traits) else {
+                continue;
+            };
+            let origins = self.method_origins(program);
+            if let Some(origin) = origins.get(&(c.name.clone(), as_name.clone())) {
+                self.emit_forward(c, program, origin, as_name, &format!("self::{alias}"));
+            }
+        }
+    }
+
+    /// Emit `name`, a method of `c` that gives what `callee` gives, with the signature of the method
+    /// `origin` that runs.
+    fn emit_forward(
+        &mut self,
+        c: &ClassDecl,
+        program: &Program,
+        origin: &Origin,
+        name: &str,
+        callee: &str,
+    ) {
+        let members = origin_methods(program, origin);
+        let Some(f) = members.first() else {
+            return;
+        };
+        // The declared parameters, so a subclass may override the method; an overload set's
+        // dispatcher takes any arguments, and so does its forward.
+        let (params, args) = if members.len() > 1 {
+            ("...$args".to_string(), "...$args".to_string())
+        } else {
+            let typed = self.method_params(Some(&origin.0), f);
+            let names: Vec<String> = f.params.iter().map(|p| format!("${}", p.name)).collect();
+            (typed.join(", "), names.join(", "))
+        };
+        let vis = match self.alias_vis(&c.name, &origin.0, &origin.1, name) {
+            "public" => "",
+            "protected" => "protected ",
+            _ => "private ",
+        };
+        let is_static = f.modifiers.contains(&Modifier::Static);
+        let stat = if is_static { "static " } else { "" };
+        let ret = self.method_ret(Some(&origin.0), f);
+        let give = if matches!(ret.as_str(), ": void" | ": never") {
+            ""
+        } else {
+            "return "
+        };
+        self.line(&format!(
+            "{vis}{stat}function {name}({params}){ret} {{ {give}{callee}({args}); }}"
+        ));
     }
 }
 

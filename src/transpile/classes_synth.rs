@@ -84,6 +84,7 @@ impl Transpiler {
         let mut clauses = self.build_trait_clauses(c, program);
         clauses.extend(alias_clauses);
         self.emit_composed_use(c, &clauses);
+        self.emit_aside_forwards(c, program, true);
         let prev_aliases = self.parent_aliases.replace(parent_aliases);
         let (promoted_names, is_error) = self.class_field_context(c);
         // `as_trait = true`: promoted ctor params become plain fields, the constructor is NOT emitted
@@ -146,6 +147,7 @@ impl Transpiler {
         let mut clauses = self.build_trait_clauses(c, program);
         clauses.extend(alias_clauses);
         self.emit_composed_use(c, &clauses);
+        self.emit_aside_forwards(c, program, true);
         let prev_aliases = self.parent_aliases.replace(parent_aliases);
         let (promoted_names, is_error) = self.class_field_context(c);
         self.emit_trait_dropped_fields(c, program)?;

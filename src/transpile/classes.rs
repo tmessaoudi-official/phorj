@@ -81,6 +81,7 @@ impl Transpiler {
         }
         self.emit_trait_dropped_fields(c, program)?;
         self.emit_parent_forwards(c, program);
+        self.emit_aside_forwards(c, program, false);
         self.emit_composed_consts(c, false)?;
         self.emit_class_members(c, &promoted_names, is_error, false)?;
         self.emit_hook_delegates(c, program, false, false)?;

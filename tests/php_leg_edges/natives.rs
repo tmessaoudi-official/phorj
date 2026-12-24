@@ -109,10 +109,27 @@ fn a_byte_native_never_leaves_half_a_character() {
     agrees(&text("String.translate(\"café\", \"é\", \"è\")"), "cafè\n");
     agrees(&text("String.padLeft(\"é\", 5, \"ab\")"), "ababé\n");
     agrees(&text("String.padRight(\"ab\", 5, \"é\")"), "abééé\n");
-    let split =
-        "String.translate: the replacement splits a multibyte character (use ASCII characters)";
-    faults(&text("String.translate(\"café\", \"é\", \"e\")"), split);
-    faults(&text("String.translate(\"abc\", \"b\", \"é\")"), split);
+}
+
+/// DEC-864: characters pair with characters, and the last pair of a character written twice counts.
+#[test]
+fn translate_pairs_characters() {
+    for (s, from, to, want) in [
+        ("café", "é", "e", "cafe"),
+        ("abc", "b", "é", "aéc"),
+        ("a©é", "é©", "ab", "aba"),
+        ("aabb", "aab", "xyz", "yyzz"),
+        ("éé", "éé", "xy", "yy"),
+        ("a1é", "1éa", "é1", "aé1"),
+        ("été", "é", "", "été"),
+        ("été", "", "é", "été"),
+        ("", "é", "e", ""),
+        ("a👍b", "👍", "é", "aéb"),
+        ("10", "01é", "ab", "ba"),
+    ] {
+        let call = format!("String.translate(\"{s}\", \"{from}\", \"{to}\")");
+        agrees(&text(&call), &format!("{want}\n"));
+    }
 }
 
 #[test]

@@ -5086,6 +5086,7 @@ const TIER1_PHP: &[&str] = &[
     // core since 8.1 (transpile floor is 8.5); used by the DEC-238 __phorj_debug_render twin.
     "array_is_list",
     "array_column",
+    "array_combine",
     "array_diff",
     "array_diff_key",
     "array_fill",
@@ -13788,7 +13789,7 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "dpt_parent_method_beats_parent_trait",
         ),
         (
-            "open class A { function hi(): string { return \"a\"; } } open class B {} \
+            "open class A { open function hi(): string { return \"a\"; } } open class B {} \
              class M extends A, B { use T; use T.hi; } ",
             "Output.printLine(new M().hi());",
             "hi\n",
@@ -13802,7 +13803,7 @@ fn a_decomposed_or_multi_parent_class_keeps_its_traits_on_every_leg() {
             "dpt_parent_method_beats_own_trait",
         ),
         (
-            "open class P { function hi(): string { return \"p\"; } } \
+            "open class P { open function hi(): string { return \"p\"; } } \
              open class A extends P { use T; use T.hi; } open class B {} class M extends A, B {} ",
             "Output.printLine(\"{new M().hi()} {new A().hi()}\");",
             "hi hi\n",

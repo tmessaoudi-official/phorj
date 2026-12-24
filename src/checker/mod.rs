@@ -413,14 +413,14 @@ pub struct Checker {
     /// constructor, property hook, or lambda (none may declare `throws`).
     cur_throws: Vec<Ty>,
     /// Whether the function currently being checked is the program entry `main` (M-faults 2b).
-    /// `main` may not declare `throws`, and an undischarged throw reaching it is `E-UNCAUGHT-THROW`
-    /// (rather than the generic `E-THROW-UNDECLARED`).
+    /// `main` may not declare `throws`: an undischarged throw there is `E-UNCAUGHT-THROW`.
     cur_is_main: bool,
-    /// Stack of the active enclosing `try` blocks' catch-type sets — innermost last — while checking
-    /// a `try` *body* (popped before its own catch/finally are checked, since a throw there is not
-    /// caught by the same `try`). A thrown type is *caught* iff it is `<:` some type in any frame.
-    /// Cleared around a lambda body (a closure passed to a native does not see the lexical `try`).
-    try_catch_stack: Vec<Vec<Ty>>,
+    /// The `try` blocks whose *body* is being checked, innermost last (`throws.rs`): a throw in a
+    /// catch or a finally is not theirs. Cleared around a lambda body, which may run elsewhere.
+    try_catch_stack: Vec<throws::TryFrame>,
+    /// The binding of each `catch (Error e)` (its span's start) → the errors its `try` can throw at
+    /// it: what a `throw e` there throws (DEC-887).
+    caught_errors: HashMap<usize, Vec<Ty>>,
     /// One-shot flag set by a throws-mode `?` so the immediately-wrapped throwing call skips its own
     /// call-site discharge check (the `?` propagates instead). Consumed (taken) by the call.
     skip_throws_discharge: bool,

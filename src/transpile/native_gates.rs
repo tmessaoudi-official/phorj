@@ -117,7 +117,7 @@ impl Transpiler {
                 "chunk" => self.gates.uses_text_chunk = true,
                 "substring" => self.gates.uses_substring = true,
                 "splitOnce" => self.gates.uses_split_once = true,
-                "translate" => self.gates.uses_whole_text = true,
+                "translate" => self.gates.uses_translate = true,
                 "levenshtein" => self.gates.uses_levenshtein = true,
                 "similarText" | "similarTextPercent" => self.gates.uses_similar_text = true,
                 _ => {}

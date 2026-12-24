@@ -41,7 +41,7 @@ struct Opts {
     timeout_secs: i64,
     cwd: Option<String>,
     env: Vec<(String, String)>,
-    /// Bytes per stream, `<= 0` = no bound (DEC-654).
+    /// Bytes per stream, `0` = no bound (DEC-654).
     max_output: i64,
     /// What the child reads on its standard input; `None` = an empty input (DEC-759).
     stdin: Option<Arc<[u8]>>,
@@ -59,6 +59,16 @@ impl Default for Opts {
     }
 }
 
+/// Refuses a negative limit: `0` is how a program says "no limit" (DEC-878).
+fn limit(name: &str, n: i64) -> Result<i64, String> {
+    if n < 0 {
+        return Err(format!(
+            "Process.runWith: `{name}` must not be negative (0 means no limit)"
+        ));
+    }
+    Ok(n)
+}
+
 fn opts_from(v: &Value) -> Result<Opts, String> {
     let Value::Instance(inst) = v else {
         return Err(format!(
@@ -67,7 +77,7 @@ fn opts_from(v: &Value) -> Result<Opts, String> {
         ));
     };
     let timeout_secs = match inst.get_field("timeout") {
-        Some(Value::Int(n)) => n,
+        Some(Value::Int(n)) => limit("timeout", n)?,
         _ => 0,
     };
     let cwd = match inst.get_field("cwd") {
@@ -86,7 +96,7 @@ fn opts_from(v: &Value) -> Result<Opts, String> {
         env.sort();
     }
     let max_output = match inst.get_field("maxOutput") {
-        Some(Value::Int(n)) => n,
+        Some(Value::Int(n)) => limit("maxOutput", n)?,
         _ => DEFAULT_MAX_OUTPUT,
     };
     let stdin = match inst.get_field("stdin") {

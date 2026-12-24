@@ -69,7 +69,9 @@ the both-backends half still holds (both Rust backends share one process) — on
 - **`Process.run` / `runWith` output is bounded** (DEC-654). Each captured stream is held up to
   `ProcessOptions.maxOutput` bytes, 64 MiB by default (`0` = no bound); a child that writes more is
   killed. The message names the stream and the cap ("… wrote more than N bytes to stdout and was
-  killed"), the same on every leg.
+  killed"), the same on every leg. A negative `maxOutput` or `timeout` is a fault (DEC-878).
+- **A kill ends the program, not what it started.** A child that itself started another process and ran out
+  of time or output leaves that process running: phorj knows only the program it ran.
 - **`ProcessOptions.stdin`** (DEC-759) is what the child reads on its standard input, as `bytes`, then
   end-of-file; `null`, the default, is an empty input. A child that stops reading early is not an error.
 - **`runWith` throws, `run` faults** (DEC-758, DEC-767). `runWith` declares `throws ProcessError`: a

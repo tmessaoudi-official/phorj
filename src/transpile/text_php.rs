@@ -11,7 +11,7 @@ impl Transpiler {
             (self.gates.uses_char_span, CHAR_SPAN),
             (self.gates.uses_utf8_scrub, UTF8_SCRUB),
             (self.gates.uses_split_once, SPLIT_ONCE),
-            (self.gates.uses_whole_text, WHOLE_TEXT),
+            (self.gates.uses_translate, TRANSLATE),
             (self.gates.uses_base64_decode, BASE64_DECODE),
             (self.gates.uses_levenshtein, LEVENSHTEIN),
             (self.gates.uses_similar_text, SIMILAR_TEXT),

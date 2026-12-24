@@ -3,7 +3,7 @@
 ## Runtime dependencies: a small, feature-gated, all-permissive set
 
 Phorj's **core is `std`-only**: built with `--no-default-features` it links **zero** external crates.
-The default build enables thirteen narrowly-scoped, **feature-gated** dependencies (of 16 admitted), for
+The default build enables fourteen narrowly-scoped, **feature-gated** dependencies (of 17 admitted), for
 capabilities `std` cannot provide safely from phorj's own `#![deny(unsafe_code)]` code (the
 audited first-party `unsafe` island — the JIT's fn-ptr call plus its `extern "C"` trampolines,
 ~48 sites — is confined to `src/jit/`) — crypto, a ReDoS-safe
@@ -18,6 +18,7 @@ with Phorj's own license; each can be switched off at build time.
 | [`regex`](https://github.com/rust-lang/regex) (rust-lang) | `regex` | yes | ReDoS-safe regex engine (`Regex.compile`) | MIT OR Apache-2.0 |
 | [`fancy-regex`](https://github.com/fancy-regex/fancy-regex) | `regex` | yes | opt-in backtracking engine (`Regex.compileBacktracking`, DEC-461); pulls `bit-set`/`bit-vec` (MIT OR Apache-2.0) | MIT |
 | [`ctrlc`](https://github.com/Detegr/rust-ctrlc) | `signals` | yes | SIGINT/SIGTERM for `phg serve` | MIT OR Apache-2.0 |
+| [`signal-hook`](https://github.com/vorner/signal-hook) | `signals` (Linux only) | yes | one signal at a time: a signal the parent ignored stays ignored | MIT OR Apache-2.0 |
 | [`corosensei`](https://github.com/Amanieu/corosensei) | `green` (non-wasm only) | yes | stackful coroutines for green threads | MIT OR Apache-2.0 |
 | [`cranelift`](https://github.com/bytecodealliance/wasmtime/tree/main/cranelift), `cranelift-jit`, `cranelift-module` (Bytecode Alliance) | `jit` (non-wasm only) | yes | native-codegen JIT backend | Apache-2.0 WITH LLVM-exception |
 | [`rusqlite`](https://github.com/rusqlite/rusqlite) (+ bundled SQLite) | `database` | yes | embedded SQL (`Core.Database`) | MIT (SQLite: public domain) |

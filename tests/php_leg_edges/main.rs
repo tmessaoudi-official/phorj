@@ -9,6 +9,8 @@ mod constructor_fields;
 mod empty_value;
 mod natives;
 mod regex_repeats;
+mod renamed_methods;
+mod rethrow;
 mod same_names;
 mod text_distance;
 mod variance;

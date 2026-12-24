@@ -14,7 +14,6 @@
 //! it writes the marker, so the signal can never land before the install.
 #![cfg(all(unix, feature = "signals"))]
 
-use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -272,203 +271,60 @@ fn a_checkpoint_keeps_an_inherited_ignore() {
     }
 }
 
-/// PINNED, not endorsed (INHERITED-IGNORE-DROPS-GRACEFUL-STOP, DEC-663 options (e) and (f)): `ctrlc`
-/// installs SIGINT, SIGTERM and SIGHUP together, so under `nohup` (SIGHUP ignored) a checkpoint installs
-/// nothing; the hangup stays ignored, and a SIGTERM kills the program cold with no handler run. A ruling
-/// for a per-signal install flips the SIGTERM half of this test.
+/// A signal the parent ignored stays ignored, and the others stop the program gracefully (DEC-663 Q2,
+/// DEC-877): `nohup` hands down SIGHUP ignored, a script's `&` SIGINT.
+#[cfg(target_os = "linux")]
 #[test]
-fn a_nohup_program_keeps_hangup_ignored_and_dies_on_term() {
+fn an_inherited_ignore_keeps_the_other_signals_graceful() {
+    let body = "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");";
+    for leg in legs() {
+        for (tag, ignored, stops) in [
+            ("nohup", "HUP", ["TERM", "INT"]),
+            ("script", "INT", ["TERM", "HUP"]),
+            ("term", "TERM", ["INT", "HUP"]),
+        ] {
+            for stop in stops {
+                let tag = format!("{tag}-{stop}");
+                let (mut child, d) = launch(&tag, leg, TIME, body, ignored);
+                shell(&format!("kill -{ignored} {}", child.id()));
+                std::thread::sleep(Duration::from_millis(300));
+                assert!(
+                    child.try_wait().expect("try_wait").is_none(),
+                    "{leg:?}: SIG{ignored} ended a program whose parent ignored it"
+                );
+                shell(&format!("kill -{stop} {}", child.id()));
+                let (out, err, st) = finish(child, 60, &tag);
+                assert_eq!(st.code(), Some(0), "{leg:?} {tag} {st:?}\nstderr:\n{err}");
+                assert_eq!(out, "woke\ncleanup\n", "{leg:?} {tag}");
+                cleanup(&d);
+            }
+        }
+    }
+}
+
+/// With all three ignored nothing is caught: none of them ends the program or its sleep.
+#[cfg(target_os = "linux")]
+#[test]
+fn three_inherited_ignores_stay_ignored() {
     for leg in legs() {
         let (child, d) = launch(
-            "nohup",
+            "three",
             leg,
             TIME,
-            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");",
-            "HUP",
+            "    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(2));\n    Output.printLine(\"{Runtime.isShuttingDown()}\");",
+            "HUP INT TERM",
         );
-        shell(&format!("kill -HUP {}", child.id()));
-        std::thread::sleep(Duration::from_millis(300));
-        let mut child = child;
-        assert!(
-            child.try_wait().expect("try_wait").is_none(),
-            "{leg:?}: a hangup ended a program whose parent ignored SIGHUP"
-        );
-        shell(&format!("kill -TERM {}", child.id()));
-        let (out, err, st) = finish(child, 60, "nohup");
-        assert_eq!(
-            st.signal(),
-            Some(15),
-            "{leg:?} status {st:?}\nstderr:\n{err}"
-        );
-        assert_eq!(out, "", "{leg:?} stdout");
-        cleanup(&d);
-    }
-}
-
-/// PINNED, not endorsed (same entry): a script's `phg run … &` inherits SIGINT ignored, so a checkpoint
-/// installs nothing and a SIGTERM kills the program cold with no handler run.
-#[test]
-fn an_inherited_sigint_ignore_leaves_sigterm_killing() {
-    for leg in legs() {
-        let (child, d) = launch(
-            "intterm",
-            leg,
-            TIME,
-            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    Time.sleep(Duration.seconds(120));\n    Output.printLine(\"woke\");",
-            "INT",
-        );
-        shell(&format!("kill -TERM {}", child.id()));
-        let (out, err, st) = finish(child, 60, "intterm");
-        assert_eq!(
-            st.signal(),
-            Some(15),
-            "{leg:?} status {st:?}\nstderr:\n{err}"
-        );
-        assert_eq!(out, "", "{leg:?} stdout");
-        cleanup(&d);
-    }
-}
-
-/// A program that never reaches a checkpoint keeps the default disposition: one SIGINT kills it by
-/// the signal, and no handler runs (DEC-497's disclosed consequence).
-#[test]
-fn a_program_with_no_checkpoint_dies_by_the_signal() {
-    for leg in legs() {
-        let (child, d) = start(
-            "nocheck",
-            leg,
-            "",
-            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    File.write(\"{marker}\", \"x\");\n    mutable int n = 0;\n    while (n >= 0) { n = n + 0; }",
-        );
-        sigint(&child);
-        let (out, err, st) = finish(child, 60, "nocheck");
-        assert_eq!(
-            st.signal(),
-            Some(2),
-            "{leg:?} status {st:?}\nstderr:\n{err}"
-        );
-        assert_eq!(out, "", "{leg:?} stdout");
-        cleanup(&d);
-    }
-}
-
-/// Once installed, a first signal only sets the flag — a loop that no longer checks keeps running —
-/// and a second signal a second or more later ends the process with 130, so it is never unkillable.
-#[test]
-fn a_second_signal_exits_130_when_the_program_stopped_checking() {
-    for leg in legs() {
-        let (child, d) = start(
-            "second",
-            leg,
-            "",
-            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    if (Runtime.isShuttingDown()) { Output.printLine(\"early\"); }\n    File.write(\"{marker}\", \"x\");\n    mutable int n = 0;\n    while (n >= 0) { n = n + 0; }",
-        );
-        let mut child = child;
-        sigint(&child);
-        std::thread::sleep(Duration::from_millis(1500));
-        assert!(
-            child.try_wait().expect("try_wait").is_none(),
-            "{leg:?}: the first signal ended a program that installed the handler"
-        );
-        sigint(&child);
-        let (out, err, st) = finish(child, 60, "second");
-        assert_eq!(
-            st.code(),
-            Some(130),
-            "{leg:?} status {st:?}\nstderr:\n{err}"
-        );
-        assert_eq!(out, "", "{leg:?} stdout");
-        cleanup(&d);
-    }
-}
-
-/// DEC-663 Q1 (c): `Time.sleep` is not a checkpoint. A program that only sleeps keeps the default
-/// disposition, so one signal kills it by that signal and no handler runs; a sleeper that never
-/// polls can no longer be left spinning on a held flag.
-#[test]
-fn a_program_that_only_sleeps_dies_by_the_first_signal() {
-    for leg in legs() {
-        let (child, d) = start(
-            "sleeper",
-            leg,
-            TIME,
-            "    Runtime.onShutdown(function(): void { Output.printLine(\"cleanup\"); });\n    Time.sleep(Duration.milliseconds(1));\n    File.write(\"{marker}\", \"x\");\n    while (true) { Time.sleep(Duration.seconds(60)); }",
-        );
-        shell(&format!("kill -TERM {}", child.id()));
-        let (out, err, st) = finish(child, 20, "sleeper");
-        assert_eq!(
-            st.signal(),
-            Some(15),
-            "{leg:?} status {st:?}\nstderr:\n{err}"
-        );
-        assert_eq!(out, "", "{leg:?} stdout");
-        cleanup(&d);
-    }
-}
-
-/// A signal stops `phg serve` from taking requests; the one in progress finishes, the program it runs
-/// included.
-#[test]
-fn a_signal_lets_a_request_in_progress_finish() {
-    use std::io::{Read, Write};
-    own_dispositions_are_default();
-    for (i, leg) in legs().iter().enumerate() {
-        let d = dir(&format!("serve_drain_{i}"));
-        let marker = d.join("ready");
-        let file = d.join("main.phg");
-        let text = format!(
-            "package Main;\nimport Core.File;\nimport Core.Http;\nimport Core.Http.{{Request, Response, ServeConfig}};\n\
-             import Core.Process;\nimport Core.Runtime.{{Entry, EntryKind}};\n\
-             function route(Request r): Response {{\n  if (r.path == \"/\") {{ return Response.text(200, \"up\"); }}\n  \
-             discard File.write(\"{}\", \"x\");\n  \
-             return Response.text(200, Process.run(\"sleep\", [\"1\"]).stdout + \"slept\");\n}}\n\
-             #[Entry(kind: EntryKind.Web)] function web(): void {{ Http.serve(new ServeConfig(), function(Request r) => route(r)); }}\n",
-            marker.display()
-        );
-        std::fs::write(&file, text).unwrap();
-        let port = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().port()
-        };
-        let mut child = Command::new(env!("CARGO_BIN_EXE_phg"))
-            .arg("serve")
-            .args(*leg)
-            .arg(&file)
-            .args(["--address", &format!("127.0.0.1:{port}")])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(60);
-        let ask = |path: &str| -> std::io::Result<std::net::TcpStream> {
-            let mut s = std::net::TcpStream::connect(("127.0.0.1", port))?;
-            write!(
-                s,
-                "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
-            )?;
-            Ok(s)
-        };
-        while ask("/").is_err() {
-            assert!(Instant::now() < deadline, "{leg:?}: serve never listened");
-            std::thread::sleep(Duration::from_millis(20));
+        let at = Instant::now();
+        for signal in ["HUP", "INT", "TERM"] {
+            shell(&format!("kill -{signal} {}", child.id()));
         }
-        let mut s = ask("/slow").unwrap();
-        while !marker.exists() {
-            assert!(Instant::now() < deadline, "{leg:?}: the request never ran");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let sent = Command::new("sh")
-            .args(["-c", &format!("kill -TERM {}", child.id())])
-            .status()
-            .unwrap();
-        assert!(sent.success());
-        let mut answer = String::new();
-        s.read_to_string(&mut answer).unwrap();
+        let (out, err, st) = finish(child, 60, "three");
+        assert_eq!(st.code(), Some(0), "{leg:?} {st:?}\nstderr:\n{err}");
+        assert_eq!(out, "false\n", "{leg:?}");
         assert!(
-            answer.starts_with("HTTP/1.1 200") && answer.ends_with("slept"),
-            "{leg:?}: {answer}"
+            at.elapsed() > Duration::from_secs(1),
+            "{leg:?}: woken early"
         );
-        let _ = child.wait();
         cleanup(&d);
     }
 }

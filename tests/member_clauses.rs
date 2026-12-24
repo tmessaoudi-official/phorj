@@ -183,16 +183,17 @@ class C extends P {{ use T; {clauses} function go(): string {{ this.v(); return 
         )
     };
     let all = "{new C().m(1)} {C.s(3)} {new C().go()}";
-    let picked = |m: &str, v: &str, s: &str| types(&format!("use {m}.m; use {v}.v; use {s}.s;"));
-    agrees(&picked("P", "P", "P"), all, "Pv\nP1 Ps3 P2");
-    agrees(&picked("T", "T", "T"), all, "Tv\nT1 Ts3 T2");
+    // A static method cannot be `open`, so no trait takes the place of `P.s`.
+    let picked = |from: &str| types(&format!("use {from}.m; use {from}.v; use P.s;"));
+    agrees(&picked("P"), all, "Pv\nP1 Ps3 P2");
+    agrees(&picked("T"), all, "Tv\nT1 Ps3 T2");
     let excluded = "exclude T.m; exclude T.v; exclude T.s;";
     agrees(&types(excluded), all, "Pv\nP1 Ps3 P2");
-    let renamed = "use T.m; use T.v; use T.s; rename P.m as pm; rename P.s as ps;";
+    let renamed = "use T.m; use T.v; use P.s; rename P.m as pm; rename T.s as ts;";
     agrees(
         &types(renamed),
-        "{new C().m(1)} {new C().pm(1)} {C.ps(1)}",
-        "T1 P1 Ps1",
+        "{new C().m(1)} {new C().pm(1)} {C.s(1)} {C.ts(1)}",
+        "T1 P1 Ps1 Ts1",
     );
 }
 

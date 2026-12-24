@@ -64,6 +64,7 @@ mod parent_dispatch;
 mod pipes;
 mod property_hooks;
 mod reflect;
+mod rethrow;
 mod return_overload_override;
 mod secret;
 mod set_element;

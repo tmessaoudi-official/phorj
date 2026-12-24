@@ -246,7 +246,7 @@ impl Checker {
             } => {
                 // Resolve + validate catch types, building the active frame and the per-clause
                 // binding types. A union catch `(A | B e)` contributes both members to the frame.
-                let mut frame: Vec<Ty> = Vec::new();
+                let mut catches_all: Vec<Ty> = Vec::new();
                 let mut seen: Vec<Ty> = Vec::new();
                 let mut clause_tys: Vec<Ty> = Vec::with_capacity(catches.len());
                 for c in catches {
@@ -283,19 +283,30 @@ impl Checker {
                         );
                     }
                     seen.extend(members.iter().cloned());
-                    frame.extend(members.iter().cloned());
+                    catches_all.extend(members.iter().cloned());
                     clause_tys.push(cty);
                 }
                 // The catch set covers throws inside the *body* only (a throw in a catch/finally is
                 // not caught by the same `try`): push for the body, pop before the clauses.
-                self.try_catch_stack.push(frame);
+                self.try_catch_stack.push(crate::checker::throws::TryFrame {
+                    catches: catches_all,
+                    ..Default::default()
+                });
                 self.check_block(body);
-                self.try_catch_stack.pop();
+                let mut left = self
+                    .try_catch_stack
+                    .pop()
+                    .map(|f| f.thrown)
+                    .unwrap_or_default();
                 for (c, cty) in catches.iter().zip(clause_tys) {
                     self.push_scope();
+                    let (here, on) = left.into_iter().partition(|t| self.ty_assignable(t, &cty));
+                    left = on;
+                    self.caught_errors.insert(c.span.start, here);
                     self.declare(&c.name, cty, c.span);
                     self.check_block(&c.body);
                     self.pop_scope();
+                    self.caught_errors.remove(&c.span.start);
                 }
                 if let Some(fb) = finally_block {
                     self.check_finally_block(fb);

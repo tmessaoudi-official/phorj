@@ -8,10 +8,13 @@ if ($sep === '') { throw new \Error('String.splitOnce: separator must not be emp
 return explode($sep, $s, 2);
 }"#;
 
-/// `strtr` and `str_pad` work on bytes, so their result can end up holding half a character.
-pub(super) const WHOLE_TEXT: &str = r#"function __phorj_whole_text($s, $fault) {
-if (preg_match('//u', $s) === 1) { return $s; }
-throw new \Error($fault);
+/// `strtr` with two texts pairs their bytes. With a table it replaces whole keys, so characters pair.
+pub(super) const TRANSLATE: &str = r#"function __phorj_translate($s, $from, $to) {
+if (preg_match('/[\x80-\xFF]/', $from . $to) === 0) { return strtr($s, $from, $to); }
+$from = preg_split('//u', $from, -1, PREG_SPLIT_NO_EMPTY);
+$to = preg_split('//u', $to, -1, PREG_SPLIT_NO_EMPTY);
+$n = min(count($from), count($to));
+return $n === 0 ? $s : strtr($s, array_combine(array_slice($from, 0, $n), array_slice($to, 0, $n)));
 }"#;
 
 /// Padded base64 and nothing else: PHP's strict mode skips white space and takes text with no padding.

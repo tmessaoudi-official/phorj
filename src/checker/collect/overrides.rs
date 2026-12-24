@@ -71,9 +71,10 @@ impl Checker {
                                         f.name, f.name
                                     ),
                                     "E-OVERRIDE-FINAL",
-                                    Some(format!(
-                                        "mark it `open function {}(…)` on `{anc}` to allow overriding",
-                                        f.name
+                                    Some(self.closed_hint(
+                                        &f.name,
+                                        anc,
+                                        "give this one another name",
                                     )),
                                 );
                             }
@@ -81,6 +82,7 @@ impl Checker {
                         }
                     }
                 }
+                self.check_trait_replaces_closed(c, &ancestors, &method_open, &mut refused);
                 self.check_resolved_override_sigs(c, &ancestors, &mro, &refused);
             }
         }
@@ -267,13 +269,21 @@ impl Checker {
     }
 
     /// Whether `name` is static on one of the two classes only; a private one of `anc` is not seen.
-    fn method_kinds_differ(&self, name: &str, class: &str, anc: &str) -> bool {
+    pub(super) fn method_kinds_differ(&self, name: &str, class: &str, anc: &str) -> bool {
         self.is_static_method(class, name) != self.is_static_method(anc, name)
             && self.classes.get(anc).is_some_and(|i| {
                 i.method_vis
                     .get(name)
                     .is_none_or(|(v, _)| *v != MemberVis::Private)
             })
+    }
+
+    /// What to do about `anc`'s closed method `name`: a static method cannot be `open`.
+    pub(super) fn closed_hint(&self, name: &str, anc: &str, otherwise: &str) -> String {
+        if self.is_static_method(anc, name) {
+            return format!("a static method cannot be `open`: {otherwise}");
+        }
+        format!("mark it `open function {name}(…)` on `{anc}`, or {otherwise}")
     }
 
     /// The visibility of overload `i` of `class`'s `name`; the set's own when the table is short.

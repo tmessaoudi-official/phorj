@@ -37,7 +37,7 @@ reviewers on a frozen commit; fixes; push; CI read to the end.
 |---|------|------|-------|----------|-------|
 | 1 | Batch: paths and own names | L | done | 7a2b650e `fix: every file verb gives one answer on every leg, and a self-copy keeps its file` | src/native/fs_bodies.rs src/transpile/fs_php.rs |
 | 2 | Batch: importer and limits | L | done | 21031f17 (`fix: what the review of the importer batch found`) | src/pm/save.rs src/lift/project/tree.rs |
-| 3 | Batch: speed | L | todo | - | - |
+| 3 | Batch: speed | L | done | c9ec1f14 (`perf: collections change where they are, hot loops run as native code, deep values are safe`) | src/value/free.rs src/jit/loops.rs |
 | 4 | Triage of the queue and of KNOWN_ISSUES | M | todo | - | - |
 | 5 | Groups of about ten rows until only the three end states are left | L | doing | f9b6560e (`fix: twelve defects: split builds keep types, limits that multiply, the PHP side of processes and constants`) | src/checker/heir_bounds.rs src/transpile/process_php.rs |
 | 6 | Hunt rounds until one finds nothing new | L | todo | - | - |
