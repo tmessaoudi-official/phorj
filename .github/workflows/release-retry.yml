@@ -15,9 +15,10 @@ permissions:
   actions: write # re-run the failed jobs
   contents: read
 
-# One at a time: a second trigger waits, then reads the state the first one left.
+# One at a time for each release run: a second trigger waits, then reads the state the first one left. Not one group
+# for all: GitHub keeps a single waiting run per group, so a retry of an old run could drop the newer push's.
 concurrency:
-  group: release-retry
+  group: release-retry-${{ github.event.workflow_run.id }}
   cancel-in-progress: false
 
 jobs:

@@ -150,6 +150,8 @@ try:
     check(all("$" + "{{" not in s.get("run", "") for s in j["steps"]), "no event field is written into a shell command")
     check(any("scripts/release-retry.sh" in s.get("run", "") for s in j["steps"]), "it calls scripts/release-retry.sh")
     check("secrets." not in text, "it uses no stored secret")
+    # GitHub keeps one waiting run per group and cancels the others: a shared group could drop a newer push's retry
+    check("github.event.workflow_run.id" in w["concurrency"]["group"] and w["concurrency"]["cancel-in-progress"] is False, "each release run has its own concurrency group")
 except FileNotFoundError as e:
     check(False, f"release-retry.yml: {e}")
 print(f"\n{passed} passed, {failed} failed")
