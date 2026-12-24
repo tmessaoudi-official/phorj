@@ -20,10 +20,10 @@ on:
   workflow_dispatch:
     inputs:
       macos_runner:
-        description: Runner of the macOS job (GitHub ran short of arm64 ones in 2026-12)
+        description: Runner of the macOS job (macos-latest is arm64)
         type: choice
-        options: [macos-latest, macos-26-intel]
-        default: macos-latest
+        options: [macos-26-intel, macos-latest]
+        default: macos-26-intel
 
 permissions:
   contents: write # upload assets onto the release
@@ -36,8 +36,10 @@ jobs:
       fail-fast: false
       # One row per runner. Both macOS archives are built on ONE runner: GitHub cancels a job that gets no macOS
       # runner within 15 minutes, and with a job per archive that happened to one of the two in 4 of the 6 failed
-      # runs of 2026-12-14 to 2026-12-24. macos-latest is an arm64 image, so x86_64 was cross-built already.
-      # When no runner comes at all, release-retry.yml re-runs the job.
+      # runs of 2026-12-14 to 2026-12-24. When no runner comes at all, release-retry.yml re-runs the job.
+      # An Intel runner, because GitHub is short of arm64 ones: on f1f6f10a an Intel job started at once and an arm64
+      # job got nothing in 15 minutes. It builds in about 20 minutes, against 8 on arm64, and cross-builds aarch64.
+      # GitHub ends Intel macOS runners in 2027: go back to macos-latest before that (here, the input and its test).
       matrix:
         include:
           - os: ubuntu-latest
@@ -46,7 +48,7 @@ jobs:
           - os: windows-latest
             name: phg-windows-x86_64
             targets: [x86_64-pc-windows-msvc]
-          - os: ${{ inputs.macos_runner || 'macos-latest' }}
+          - os: ${{ inputs.macos_runner || 'macos-26-intel' }}
             name: phg-macos
             targets: [x86_64-apple-darwin, aarch64-apple-darwin]
     steps:

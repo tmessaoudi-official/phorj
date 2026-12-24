@@ -48,9 +48,9 @@ choice = ((on["workflow_dispatch"] or {}).get("inputs") or {}).get("macos_runner
 pick = re.compile(r"\$\{\{ inputs\.macos_runner \|\| '([\w.-]+)' \}\}")
 mac = [r for r in rows if pick.fullmatch(r["os"]) or r["os"].startswith("macos")]
 check(len(mac) == 1, f"release.yml asks for one macOS runner (has {len(mac)})")
-check(choice.get("options") == ["macos-latest", "macos-26-intel"], f"a manual start chooses the macOS runner ({choice.get('options')})")
+check(choice.get("options") == ["macos-26-intel", "macos-latest"], f"a manual start chooses the macOS runner ({choice.get('options')})")
 default = pick.fullmatch(mac[0]["os"])
-check(bool(default) and default[1] == choice.get("default") == "macos-latest", "a push builds on macos-latest")
+check(bool(default) and default[1] == choice.get("default") == "macos-26-intel", "a push builds on GitHub's Intel macOS runner")
 made = set()
 for row in rows:
     if row["os"].startswith("windows"):
