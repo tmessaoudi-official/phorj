@@ -24,80 +24,89 @@ permissions:
 
 jobs:
   build:
-    name: ${{ matrix.asset }}
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # One row per runner. Both macOS archives are built on ONE runner: GitHub cancels a job that gets no macOS
+      # runner within 15 minutes, and with a job per archive that happened to one of the two in 4 of the 6 failed
+      # runs of 2026-12-14 to 2026-12-24. macos-latest is an arm64 image, so x86_64 was cross-built already.
       matrix:
         include:
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            asset: phg-linux-x86_64
+            name: phg-linux-x86_64
+            targets: [x86_64-unknown-linux-gnu]
           - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            asset: phg-windows-x86_64
+            name: phg-windows-x86_64
+            targets: [x86_64-pc-windows-msvc]
           - os: macos-latest
-            target: x86_64-apple-darwin
-            asset: phg-macos-x86_64
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            asset: phg-macos-aarch64
+            name: phg-macos
+            targets: [x86_64-apple-darwin, aarch64-apple-darwin]
     steps:
       - uses: actions/checkout@v7
 
-      # rust-toolchain.toml pins the channel; add this matrix entry's target on top of it.
+      # rust-toolchain.toml pins the channel; add this matrix entry's targets on top of it.
       - name: Add target
-        run: rustup target add ${{ matrix.target }}
+        run: rustup target add ${{ join(matrix.targets, ' ') }}
 
       # --cap-lints=warn mirrors ci.yml's cross-build job: a platform-specific lint must not trip the
       # core crate's `warnings = "deny"` gate on Windows/macOS where the native build is verified.
       - name: Build phg
-        run: cargo build --release --bin phg --target ${{ matrix.target }}
+        run: cargo build --release --bin phg --target ${{ join(matrix.targets, ' --target ') }}
         env:
           RUSTFLAGS: "--cap-lints=warn"
 
-      # Package: tar.gz on Unix, zip on Windows. Bundle the binary with the licenses + README so each
-      # archive is a self-contained distributable. `staging/` holds exactly what ships.
+      # Package: tar.gz on Unix (one per target), zip on Windows. Bundle the binary with the licenses + README so
+      # each archive is a self-contained distributable. `staging/` holds exactly what ships.
       - name: Package (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p staging
-          cp "target/${{ matrix.target }}/release/phg" staging/
-          strip staging/phg || true
-          cp LICENSE-MIT LICENSE-APACHE README.md staging/
-          tar -czf "${{ matrix.asset }}.tar.gz" -C staging .
-          ls -l "${{ matrix.asset }}.tar.gz"
+          for target in ${{ join(matrix.targets, ' ') }}; do
+            case "$target" in
+              x86_64-unknown-linux-gnu) asset=phg-linux-x86_64 ;;
+              x86_64-apple-darwin) asset=phg-macos-x86_64 ;;
+              aarch64-apple-darwin) asset=phg-macos-aarch64 ;;
+              *) echo "no archive name for target $target" >&2; exit 1 ;;
+            esac
+            rm -rf staging
+            mkdir staging
+            cp "target/$target/release/phg" staging/
+            strip staging/phg || true
+            cp LICENSE-MIT LICENSE-APACHE README.md staging/
+            tar -czf "$asset.tar.gz" -C staging .
+            ls -l "$asset.tar.gz"
+          done
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path staging | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/phg.exe" staging/
+          Copy-Item "target/${{ matrix.targets[0] }}/release/phg.exe" staging/
           Copy-Item LICENSE-MIT, LICENSE-APACHE, README.md staging/
-          Compress-Archive -Path staging/* -DestinationPath "${{ matrix.asset }}.zip" -Force
-          Get-ChildItem "${{ matrix.asset }}.zip"
+          Compress-Archive -Path staging/* -DestinationPath "${{ matrix.name }}.zip" -Force
+          Get-ChildItem "${{ matrix.name }}.zip"
 
-      # Always keep the archive as a run artifact — lets workflow_dispatch verify the build with no release.
+      # Always keep the archives as a run artifact — lets workflow_dispatch verify the build with no release.
       - name: Upload run artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.asset }}
+          name: ${{ matrix.name }}
           path: |
-            ${{ matrix.asset }}.tar.gz
-            ${{ matrix.asset }}.zip
-          if-no-files-found: ignore
+            phg-*.tar.gz
+            phg-*.zip
+          if-no-files-found: error
 
-      # On a published release, attach the archive to that release.
+      # On a published release, attach the archives to that release.
       - name: Attach to release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            ${{ matrix.asset }}.tar.gz
-            ${{ matrix.asset }}.zip
+            phg-*.tar.gz
+            phg-*.zip
 
   # The dev channel (DEC-323): on every master push, re-point the rolling `dev` tag at this
   # commit and publish a prerelease carrying all four archives. Delete-then-recreate (instead of
@@ -136,6 +145,10 @@ jobs:
         run: |
           set -euo pipefail
           ls -l assets/
+          # Checked before the old release is deleted: a missing archive must not cost users the previous dev.
+          for a in phg-linux-x86_64.tar.gz phg-macos-x86_64.tar.gz phg-macos-aarch64.tar.gz phg-windows-x86_64.zip; do
+            [[ -s "assets/$a" ]] || { echo "missing archive: $a" >&2; exit 1; }
+          done
           gh release delete dev --yes || true
           git push origin :refs/tags/dev || true
           git push origin "+${GITHUB_SHA}:refs/tags/dev"
