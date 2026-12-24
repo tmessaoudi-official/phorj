@@ -176,10 +176,10 @@ pub fn fs_durable_natives() -> Vec<NativeFn> {
 
 #[cfg(test)]
 mod tests {
-    /// DEC-742: the call site clears PHP's last error before the helper runs, so a "No space left on
-    /// device" warning left by an earlier call never relabels a later failure as FileSystemNoSpaceError.
+    /// DEC-742: the call site goes through `__phorj_fs_run`, which clears PHP's last error first, so a
+    /// warning left by an earlier call never names a later failure.
     #[test]
-    fn the_php_call_site_clears_the_last_error_first() {
+    fn the_php_call_site_runs_the_helper_through_fs_run() {
         let got = super::php_wrapped("__h", &["$a".to_string(), "$b".to_string()]);
         assert!(
             got.starts_with("(($__fsr = __phorj_fs_run('__h', $a, $b))[0] ?"),

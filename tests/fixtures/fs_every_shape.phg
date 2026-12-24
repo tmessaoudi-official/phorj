@@ -1,0 +1,84 @@
+package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.String;
+import Core.Bytes;
+import Core.Option;
+import Core.File;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.LinkInfo;
+import Core.FileSystemModule.FileSystemError;
+import Core.FileSystemModule.FileSystemNotFoundError;
+import Core.FileSystemModule.FileSystemPermissionDeniedError;
+import Core.FileSystemModule.FileSystemAlreadyExistsError;
+import Core.FileSystemModule.FileSystemNotADirectoryError;
+import Core.FileSystemModule.FileSystemIsADirectoryError;
+import Core.FileSystemModule.FileSystemDirNotEmptyError;
+import Core.FileSystemModule.FileSystemIoError;
+import Core.FileSystemModule.FileSystemNoSpaceError;
+import Core.FileSystemModule.FileSystemNotSyncedError;
+
+function act(string verb, string p, string q): string throws FileSystemError {
+  if (verb == "readText") { return FileSystem.readText(p)?; }
+  if (verb == "readBytes") { bytes b = FileSystem.readBytes(p)?; return "{b.length()}"; }
+  if (verb == "size") { int n = FileSystem.size(p)?; if (FileSystem.isDir(p)?) { return "a folder"; } return "{n}"; }
+  if (verb == "exists") { return "{FileSystem.exists(p)?} {FileSystem.isFile(p)?} {FileSystem.isDir(p)?}"; }
+  if (verb == "listDir") { return String.join(FileSystem.listDir(p)?, ","); }
+  if (verb == "walk") { return String.join(FileSystem.walk(p)?, ","); }
+  if (verb == "realPath") { return FileSystem.realPath(p)?; }
+  if (verb == "linkInfo") { LinkInfo i = FileSystem.linkInfo(p)?; return "{i.isLink} {i.isFile} {i.mode}"; }
+  if (verb == "lines") { mutable string all = ""; foreach (FileSystem.lines(p) as string l) { all = all + "<{l}>"; } return all; }
+  if (verb == "forEachLine") { FileSystem.forEachLine(p, function(string l): void { Output.printLine("<{l}>"); })?; return "ok"; }
+  if (verb == "writeText") { FileSystem.writeText(p, "new")?; return "ok"; }
+  if (verb == "writeBytes") { FileSystem.writeBytes(p, Bytes.fromString("new"))?; return "ok"; }
+  if (verb == "appendText") { FileSystem.appendText(p, "new")?; return "ok"; }
+  if (verb == "writeAtomic") { FileSystem.writeAtomic(p, "new")?; return "ok"; }
+  if (verb == "createNew") { FileSystem.createNew(p, "new")?; return "ok"; }
+  if (verb == "createNewMode") { FileSystem.createNew(p, "new", 0o640)?; return "ok"; }
+  if (verb == "appendDurable") { FileSystem.appendDurable(p, "new")?; return "ok"; }
+  if (verb == "setMode") { FileSystem.setMode(p, 0o640)?; return "ok"; }
+  if (verb == "createDir") { FileSystem.createDir(p)?; return "ok"; }
+  if (verb == "createDirMode") { FileSystem.createDir(p, 0o750)?; return "ok"; }
+  if (verb == "removeDir") { FileSystem.removeDir(p)?; return "ok"; }
+  if (verb == "removeDirAll") { FileSystem.removeDirAll(p)?; return "ok"; }
+  if (verb == "delete") { FileSystem.delete(p)?; return "ok"; }
+  if (verb == "copy") { FileSystem.copy(p, q)?; return "ok"; }
+  if (verb == "move") { FileSystem.move(p, q)?; return "ok"; }
+  if (verb == "copyAtomic") { FileSystem.copyAtomic(p, q)?; return "ok"; }
+  if (verb == "copyNew") { FileSystem.copyNew(p, q)?; return "ok"; }
+  if (verb == "withLock") { int n = FileSystem.withLock(p, function(): int { return 7; })?; return "{n}"; }
+  if (verb == "tryWithLock") { Option<int> o = FileSystem.tryWithLock(p, function(): int { return 7; })?; return match (o) { Option.Some(v) => "{v}", Option.None => "busy" }; }
+  if (verb == "lockForProcess") { return "{FileSystem.lockForProcess(p)?}"; }
+  if (verb == "File.read") { return File.read(p) ?? "none"; }
+  if (verb == "File.exists") { return "{File.exists(p)}"; }
+  if (verb == "File.size") { if (FileSystem.isDir(p)?) { return "a folder"; } return "{File.size(p) ?? -1}"; }
+  if (verb == "File.write") { File.write(p, "new"); return "ok"; }
+  if (verb == "File.append") { File.append(p, "new"); return "ok"; }
+  if (verb == "File.delete") { File.delete(p); return "ok"; }
+  if (verb == "File.rename") { File.rename(p, q); return "ok"; }
+  if (verb == "File.copy") { return "{File.copy(p, q)}"; }
+  return "unknown verb";
+}
+function one(string verb, string p, string q): void {
+  try { Output.printLine(act(verb, p, q)); }
+  catch (FileSystemNotFoundError e) { Output.printLine("! NotFound"); }
+  catch (FileSystemPermissionDeniedError e) { Output.printLine("! PermissionDenied"); }
+  catch (FileSystemAlreadyExistsError e) { Output.printLine("! AlreadyExists"); }
+  catch (FileSystemNotADirectoryError e) { Output.printLine("! NotADirectory"); }
+  catch (FileSystemIsADirectoryError e) { Output.printLine("! IsADirectory"); }
+  catch (FileSystemDirNotEmptyError e) { Output.printLine("! DirNotEmpty"); }
+  catch (FileSystemNoSpaceError e) { Output.printLine("! NoSpace"); }
+  catch (FileSystemIoError e) { Output.printLine("! Io"); }
+  catch (FileSystemNotSyncedError e) { Output.printLine("! NotSynced"); }
+  catch (FileSystemError e) { Output.printLine("! plain {e.message}"); }
+}
+
+#[Entry(kind: EntryKind.Cli)] function main(List<string> args): void {
+  mutable int at = 0;
+  while (at < args.length()) {
+    one(args[at], args[at + 1], args[at + 2]);
+    Output.printLine("--");
+    at = at + 3;
+  }
+}

@@ -88,16 +88,21 @@ fn agree(src: &str, expected: &str) {
     );
     assert_eq!(cmd_run(src).expect("vm runs"), expected, "vm");
     if let Some(php) = php_bin() {
-        assert_eq!(php_out(&php, src, "agree", &[]), expected, "php");
+        assert_eq!(
+            php_out(&php, src, "agree", &[], Path::new(".")),
+            expected,
+            "php"
+        );
     }
 }
 
-fn php_out(php: &str, src: &str, tag: &str, env: &[(&str, &str)]) -> String {
+fn php_out(php: &str, src: &str, tag: &str, env: &[(&str, &str)], cwd: &Path) -> String {
     let dir = scratch(&format!("{tag}-php"));
     let file = dir.join("prog.php");
     std::fs::write(&file, cmd_transpile(src).expect("program transpiles")).unwrap();
     let mut cmd = Command::new(php);
-    cmd.arg(&file).env_remove("TZ").env_remove("TZDIR");
+    cmd.arg(&file).current_dir(cwd);
+    cmd.env_remove("TZ").env_remove("TZDIR");
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -115,6 +120,11 @@ fn php_out(php: &str, src: &str, tag: &str, env: &[(&str, &str)]) -> String {
 /// The child-process legs: `phg run`, `phg run --tree-walker`, and the transpiled PHP, each with
 /// `env` (and no inherited `TZ`/`TZDIR`).
 fn agree_with_env(tag: &str, src: &str, env: &[(&str, &str)], expected: &str) {
+    agree_in(Path::new("."), tag, src, env, expected);
+}
+
+/// The same, run in the folder `cwd`.
+fn agree_in(cwd: &Path, tag: &str, src: &str, env: &[(&str, &str)], expected: &str) {
     let dir = scratch(tag);
     let file = dir.join("prog.phg");
     std::fs::write(&file, src).unwrap();
@@ -124,7 +134,8 @@ fn agree_with_env(tag: &str, src: &str, env: &[(&str, &str)], expected: &str) {
         if walker {
             cmd.arg("--tree-walker");
         }
-        cmd.arg(&file).env_remove("TZ").env_remove("TZDIR");
+        cmd.arg(&file).current_dir(cwd);
+        cmd.env_remove("TZ").env_remove("TZDIR");
         for (k, v) in env {
             cmd.env(k, v);
         }
@@ -141,7 +152,7 @@ fn agree_with_env(tag: &str, src: &str, env: &[(&str, &str)], expected: &str) {
         );
     }
     if let Some(php) = php_bin() {
-        assert_eq!(php_out(&php, src, tag, env), expected, "{tag} (php)");
+        assert_eq!(php_out(&php, src, tag, env, cwd), expected, "{tag} (php)");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -265,6 +276,18 @@ fn the_system_zone_reads_the_zone_file_tz_names_on_every_leg() {
         &[("TZDIR", dir), ("TZ", ":nofooter.tzif")],
         &lines(NO_RULE),
     );
+    // A folder whose name reads as a PHP stream.
+    let cwd = scratch("stream");
+    std::fs::create_dir(cwd.join("php:")).unwrap();
+    std::fs::copy(fixtures().join("v1.tzif"), cwd.join("php:/v1.tzif")).unwrap();
+    agree_in(
+        &cwd,
+        "stream",
+        &src,
+        &[("TZDIR", "php:/"), ("TZ", "v1.tzif")],
+        &lines(NO_RULE),
+    );
+    std::fs::remove_dir_all(&cwd).unwrap();
 }
 
 #[test]

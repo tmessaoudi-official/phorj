@@ -132,10 +132,8 @@ fn html_literal_without_import_is_coded() {
 
 #[test]
 fn local_shadowing_function_name_errors() {
-    // A value binding may not shadow a top-level function name: a bare `f(…)` call dispatches
-    // functions-first in the run backends but locals-first in the transpiler, so an overlap is
-    // a silent four-backend divergence (made reachable once functions became first-class values
-    // in M3 S3). Coded `E-SHADOW-FN`. See `declare`.
+    // A value binding may not shadow a top-level function name: a reader of `f(…)` could not tell
+    // which of the two runs. Coded `E-SHADOW-FN`. See `declare`.
     let errs = errors_of(
         r#"function dbl(int x) -> int { return x * 2; }
 function main() -> void { var dbl = function(int x) => x + 1000; }"#,

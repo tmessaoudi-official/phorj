@@ -40,9 +40,16 @@ central correctness contract.
 
 ### Where the legs may differ
 
-The whole list of the exceptions to byte identity, each ruled (DEC-842). `tests/byte_identity_exceptions.rs` checks that
-each row's ruling and test exist, that the count is the one `README.md` and `CLAUDE.md` give, and that the limits are the
-ones in the code. Any other difference is a defect.
+The exceptions to byte identity, each ruled (DEC-842). `tests/byte_identity_exceptions.rs` checks that each row's ruling
+and test exist, that the count is the one `README.md` and `CLAUDE.md` give, and that the limits are the ones in the code; it
+cannot find a difference nobody wrote down. The test a row names shows its native half where PHP cannot run it.
+
+- A feature with no PHP mapping is no difference: `phg transpile` refuses it by name (`E-TRANSPILE-…`,
+  `E-FOREIGN-RUNTIME`), so there is no PHP to compare (Invariant 14). Concurrency has a row because Invariant 1 names it.
+- Two ruled trades leave a difference on a narrow shape, disclosed in `KNOWN_ISSUES.md`: a decimal compared inside an
+  erased generic body (STRING-EQ-DECIMAL-ERASED, DEC-557) and a link planted while a durable write runs
+  (DURABLE-FS-PHP-LEG, DEC-719).
+- Any other difference is a defect, in the queue of `docs/plans/SLICE-STATE.md`.
 
 <!-- byte-identity-exceptions -->
 | Exception | What differs | Ruling | Test |

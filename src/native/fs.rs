@@ -313,7 +313,7 @@ pub fn fs_natives() -> Vec<NativeFn> {
             &[],
             |a| {
                 format!(
-                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && file_exists(__phorj_path($p)))({}))",
+                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && !clearstatcache() && file_exists(__phorj_path($p)))({}))",
                     a.first().map_or("''", |s| s)
                 )
             },
@@ -326,7 +326,7 @@ pub fn fs_natives() -> Vec<NativeFn> {
             &[],
             |a| {
                 format!(
-                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && is_file(__phorj_path($p)))({}))",
+                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && !clearstatcache() && is_file(__phorj_path($p)))({}))",
                     a.first().map_or("''", |s| s)
                 )
             },
@@ -339,7 +339,7 @@ pub fn fs_natives() -> Vec<NativeFn> {
             &[],
             |a| {
                 format!(
-                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && is_dir(__phorj_path($p)))({}))",
+                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && !clearstatcache() && is_dir(__phorj_path($p)))({}))",
                     a.first().map_or("''", |s| s)
                 )
             },

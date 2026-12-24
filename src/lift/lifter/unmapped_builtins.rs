@@ -108,13 +108,36 @@ fn names_a_stream(path: &str) -> bool {
             .is_some_and(|p| p.eq_ignore_ascii_case("data:"))
 }
 
+/// Appends the text `e` starts with, as far as the source says it; whether that is all of `e`.
+fn literal_start(e: &crate::lift::ast::PhpExpr, out: &mut String) -> bool {
+    use crate::lift::ast::{PhpBinOp, PhpExpr, PhpStrPart};
+    match e {
+        PhpExpr::Str(s) => {
+            out.push_str(s);
+            true
+        }
+        PhpExpr::Interp(parts) => parts.iter().all(|p| match p {
+            PhpStrPart::Lit(s) => {
+                out.push_str(s);
+                true
+            }
+            _ => false,
+        }),
+        PhpExpr::Binary {
+            op: PhpBinOp::Concat,
+            left,
+            right,
+        } => literal_start(left, out) && literal_start(right, out),
+        _ => false,
+    }
+}
+
 /// Refuses a file builtin given a literal stream name: its phorj twin would touch a file of that name.
 pub(in crate::lift::lifter) fn refuse_stream(
     builtin: &str,
     nat: &crate::native::NativeFn,
     args: &[crate::lift::ast::PhpExpr],
 ) -> Result<(), String> {
-    use crate::lift::ast::{PhpExpr, PhpStrPart};
     if nat.module != "Core.File" {
         return Ok(());
     }
@@ -125,15 +148,9 @@ pub(in crate::lift::lifter) fn refuse_stream(
         args
     };
     for path in paths {
-        let start = match path {
-            PhpExpr::Str(s) => s.as_str(),
-            PhpExpr::Interp(parts) => match parts.first() {
-                Some(PhpStrPart::Lit(s)) => s.as_str(),
-                _ => continue,
-            },
-            _ => continue,
-        };
-        if names_a_stream(start) {
+        let mut start = String::new();
+        literal_start(path, &mut start);
+        if names_a_stream(&start) {
             return Err(format!(
                 "lift: `{builtin}(\"{start}\")` names a PHP stream, and `File.{}` reads it as a file name \
                  (use `Output`, `Log`, `Input` or `HttpClient`)",

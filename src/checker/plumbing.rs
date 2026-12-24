@@ -240,11 +240,8 @@ impl Checker {
                 )),
             );
         }
-        // Likewise, a value binding may not shadow a top-level function name. A bare `f(…)` call
-        // dispatches functions-first in the run backends but locals-first in the transpiler, and a
-        // bare `f` value reference resolves to the function in the backends but the local in PHP —
-        // so an overlap is a silent four-backend divergence (the function-name analogue of
-        // E-SHADOW-IMPORT, made reachable once functions became first-class values in M3 S3).
+        // Likewise, a value binding may not shadow a top-level function name (the function-name
+        // analogue of E-SHADOW-IMPORT): a reader of `f(…)` could not tell which of the two runs.
         // Code outside `Main` cannot name a `Main` function (`visible_fn`), so a library's or a
         // prelude's binding shadows none; every leg reads the binding first. It shadows the library's
         // own function, which the loader named in full: every use of the name is that function.

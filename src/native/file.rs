@@ -66,7 +66,7 @@ fn file_copy(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         // Returns the number of bytes copied (PHP `copy` returns a bool; the byte count is the more
         // useful, still-deterministic-for-a-fixed-source value).
-        [Value::Str(from), Value::Str(to)] => match std::fs::copy(from, to) {
+        [Value::Str(from), Value::Str(to)] => match super::fs_bodies::copy_file(from, to) {
             Ok(n) => Ok(Value::Int(i64::try_from(n).unwrap_or(i64::MAX))),
             Err(e) => Err(format!("File.copy failed: {e}")),
         },
@@ -103,12 +103,12 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             ret: Ty::Optional(Box::new(Ty::String)),
             pure: true,
             eval: NativeEval::Pure(file_read),
-            // `@` suppresses the missing-file warning; the assign-and-compare distinguishes a missing
-            // file (`false` → null) from a legitimately empty one (`""`), which a bare `?:` would not.
+            // `false` is a file that cannot be read, which an empty one (`""`) is not. PHP reads a folder as
+            // `""`, faults on the name `''`, and folds `a/..` before the system sees that `a` is missing.
             lift_from: &[],
             php: |a| {
                 format!(
-                    "((str_contains($__p = {}, \"\\0\") || ($__c = @file_get_contents(__phorj_path($__p))) === false) ? null : $__c)",
+                    "__phorj_fs_run(function($p){{if(str_contains($p,\"\\0\")||$p===''||!file_exists($p=__phorj_path($p))||is_dir($p)){{return null;}}$c=@file_get_contents($p);return $c===false||!preg_match('//u',$c)?null:$c;}}, {})",
                     parg(a, 0)
                 )
             },
@@ -123,7 +123,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &["file_exists"],
             php: |a| {
                 format!(
-                    "(fn($p) => !str_contains($p, \"\\0\") && file_exists(__phorj_path($p)))({})",
+                    "(fn($p) => !str_contains($p, \"\\0\") && !clearstatcache() && file_exists(__phorj_path($p)))({})",
                     parg(a, 0)
                 )
             },
@@ -140,7 +140,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             // Phorj `catch` (which transpiles to `\Exception` or a user class) can catch it.
             php: |a| {
                 format!(
-                    "(function($p,$c){{if(str_contains($p,\"\\0\")||@file_put_contents(__phorj_path($p),$c)===false){{throw new \\Error('File.write failed');}}}})({}, {})",
+                    "__phorj_fs_run(function($p,$c){{if(str_contains($p,\"\\0\")||!is_dir(dirname(__phorj_path($p)))||@file_put_contents(__phorj_path($p),$c)===false){{throw new \\Error('File.write failed');}}}}, {}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -156,7 +156,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(function($p,$c){{if(str_contains($p,\"\\0\")||@file_put_contents(__phorj_path($p),$c,FILE_APPEND)===false){{throw new \\Error('File.append failed');}}}})({}, {})",
+                    "__phorj_fs_run(function($p,$c){{if(str_contains($p,\"\\0\")||!is_dir(dirname(__phorj_path($p)))||@file_put_contents(__phorj_path($p),$c,FILE_APPEND)===false){{throw new \\Error('File.append failed');}}}}, {}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -172,7 +172,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(function($p){{if(str_contains($p,\"\\0\")||!@unlink(__phorj_path($p))){{throw new \\Error('File.delete failed');}}}})({})",
+                    "__phorj_fs_run(function($p){{if(str_contains($p,\"\\0\")||__phorj_fs_refused($p=__phorj_path($p))||!@unlink($p)){{throw new \\Error('File.delete failed');}}}}, {})",
                     parg(a, 0)
                 )
             },
@@ -187,7 +187,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &["rename"],
             php: |a| {
                 format!(
-                    "(function($f,$t){{if(str_contains($f.$t,\"\\0\")||!@rename(__phorj_path($f),__phorj_path($t))){{throw new \\Error('File.rename failed');}}}})({}, {})",
+                    "__phorj_fs_run(function($f,$t){{if(str_contains($f.$t,\"\\0\")||__phorj_fs_refused($f=__phorj_path($f),'\\.\\.?')||__phorj_fs_refused(dirname($t=__phorj_path($t)))||!@rename($f,$t)){{throw new \\Error('File.rename failed');}}}}, {}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -207,7 +207,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "(function($f,$t){{if(str_contains($f.$t,\"\\0\")){{throw new \\Error('File.copy failed');}}$f=__phorj_path($f);$t=__phorj_path($t);$i=is_file($f)?@fopen($f,'rb'):false;$o=false;if($i!==false){{$m=umask(0077);$o=@fopen($t,'wb');umask($m);}}clearstatcache(true,$t);$n=false;if($o!==false&&(DIRECTORY_SEPARATOR==='\\\\'||!is_file($t)||@chmod($t,fileperms($f)&07777))){{$n=@stream_copy_to_stream($i,$o);}}if($i!==false){{fclose($i);}}if($o!==false&&!fclose($o)){{$n=false;}}if($n===false){{throw new \\Error('File.copy failed');}}return $n;}})({}, {})",
+                    "__phorj_fs_run(function($f,$t){{if(str_contains($f.$t,\"\\0\")){{throw new \\Error('File.copy failed');}}$f=__phorj_path($f);$t=__phorj_path($t);$i=is_file($f)?@fopen($f,'rb'):false;$o=false;if($i!==false&&is_file($t)&&($s=fstat($i))['ino']===($d=stat($t))['ino']&&$s['dev']===$d['dev']){{fclose($i);return $s['size'];}}if($i!==false&&is_dir(dirname($t))){{$m=umask(0077);$o=@fopen($t,'wb');umask($m);}}clearstatcache(true,$t);$n=false;if($o!==false&&(DIRECTORY_SEPARATOR==='\\\\'||!is_file($t)||@chmod($t,fileperms($f)&07777))){{$n=@stream_copy_to_stream($i,$o);}}if($i!==false){{fclose($i);}}if($o!==false&&!fclose($o)){{$n=false;}}if($n===false){{throw new \\Error('File.copy failed');}}return $n;}}, {}, {})",
                     parg(a, 0),
                     parg(a, 1)
                 )
@@ -225,7 +225,7 @@ pub(crate) fn file_natives() -> Vec<NativeFn> {
             lift_from: &[],
             php: |a| {
                 format!(
-                    "((str_contains($__p = {}, \"\\0\") || ($__sz = @filesize(__phorj_path($__p))) === false) ? null : $__sz)",
+                    "__phorj_fs_run(function($p){{$n=str_contains($p,\"\\0\")?false:@filesize(__phorj_path($p));return $n===false?null:$n;}}, {})",
                     parg(a, 0)
                 )
             },

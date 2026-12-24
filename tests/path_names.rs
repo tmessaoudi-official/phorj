@@ -120,6 +120,14 @@ fn a_stream_name_is_a_file_for_every_verb() {
     Output.print(FileSystem.readText("ROOT//memory"));
     Output.printLine("{FileSystem.readBytes("ROOT//memory").length()} {FileSystem.size("ROOT//memory")}");
     FileSystem.forEachLine("ROOT//memory", function(string l): void { Output.printLine("<{l}>"); });
+    foreach (FileSystem.lines("ROOT//memory") as string l) { Output.printLine("[{l}]"); }
+    Output.printLine("{FileSystem.realPath("ROOT//memory").contains("/ROOT/memory")}");
+    FileSystem.writeBytes("ROOT//in/raw", Bytes.fromString("r"));
+    FileSystem.createNewBytes("ROOT//in/raw2", Bytes.fromString("r2"));
+    FileSystem.createDir("ROOT//in/closed", 0o700);
+    Option<int> tried = FileSystem.tryWithLock("ROOT//lock", function(): int { return 8; });
+    int eight = match (tried) { Option.Some(n) => n, Option.None => 0 };
+    Output.printLine("{eight}");
     Output.printLine("{FileSystem.exists("ROOT//memory")} {FileSystem.isFile("ROOT//memory")} {FileSystem.isDir("ROOT//in")}");
     FileSystem.copy("ROOT//memory", "ROOT//copied");
     FileSystem.move("ROOT//copied", "ROOT//moved");
@@ -141,16 +149,31 @@ fn a_stream_name_is_a_file_for_every_verb() {
     FileSystem.removeDirAll("ROOT//gone");"#
             .replace("ROOT", dir);
         let left: Vec<String> = [
-            "", "/in", "/in/b", "/in/c", "/in/d", "/lock", "/memory", "/mine", "/moved",
+            "",
+            "/in",
+            "/in/b",
+            "/in/c",
+            "/in/closed",
+            "/in/d",
+            "/in/raw",
+            "/in/raw2",
+            "/lock",
+            "/memory",
+            "/mine",
+            "/moved",
         ]
         .iter()
         .map(|f| format!("{dir}{f}"))
         .collect();
         every_leg(
             tag,
-            &program("import Core.String;\n", &body),
-            "one\ntwo\n8 8\n<one>\n<two>\ntrue true true\n384 dd\na,b,c,d,sub\n\
-             in/a,in/b,in/c,in/d,memory,moved\n7\ntrue\n",
+            &program(
+                "import Core.String;\nimport Core.Bytes;\nimport Core.Option;\n",
+                &body,
+            ),
+            "one\ntwo\n8 8\n<one>\n<two>\n[one]\n[two]\ntrue\n8\ntrue true true\n384 dd\n\
+             a,b,c,closed,d,raw,raw2,sub\n\
+             in/a,in/b,in/c,in/d,in/raw,in/raw2,lock,memory,moved\n7\ntrue\n",
             &left.iter().map(String::as_str).collect::<Vec<_>>(),
         );
     }

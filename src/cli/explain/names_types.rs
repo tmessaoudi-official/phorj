@@ -194,9 +194,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
             "E-SHADOW-FN — a local binding shadows a top-level function name.\n\n\
              Functions are first-class values, so a bare `f` resolves to the function and a bare\n\
              `f(…)` calls it. A local binding (variable, parameter, loop or match binding) of the\n\
-             same name would be ambiguous — the run backends dispatch functions-first while the\n\
-             transpiler emits the local, a silent divergence. Rename the binding so a local never\n\
-             shares a name with a function.\n"
+             same name would hide the function in its block, and a reader of `f(…)` could not tell\n\
+             which of the two runs. Rename the binding. Only a function the code can name counts: a\n\
+             library's own functions for the library, and never one of `Main`.\n"
         }
         "E-OPT-ASSIGN" => {
             "E-OPT-ASSIGN — an optional `T?` was used where a non-optional `T` is required.\n\n\

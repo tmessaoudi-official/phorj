@@ -50,15 +50,12 @@ impl Transpiler {
                 Ok(format!("fn({ps}) => {body_php}"))
             }
             LambdaBody::Block(stmts) => {
-                // Compute captures: free variables that are enclosing locals, not
-                // top-level function names, variants, or classes.
+                // Compute captures: free variables that are enclosing locals, not variants or
+                // classes. A library's local may have the name of a `Main` function.
                 let caps: Vec<String> = crate::ast::free_vars(params, body)
                     .into_iter()
                     .filter(|n| {
-                        self.is_local(n)
-                            && !self.funcs.contains(n)
-                            && !self.variants.contains(n)
-                            && !self.classes.contains(n)
+                        self.is_local(n) && !self.variants.contains(n) && !self.classes.contains(n)
                     })
                     .map(|n| format!("${n}"))
                     .collect();
@@ -120,12 +117,7 @@ impl Transpiler {
         }
         let caps: Vec<String> = crate::ast::free_vars(params, body)
             .into_iter()
-            .filter(|n| {
-                self.is_local(n)
-                    && !self.funcs.contains(n)
-                    && !self.variants.contains(n)
-                    && !self.classes.contains(n)
-            })
+            .filter(|n| self.is_local(n) && !self.variants.contains(n) && !self.classes.contains(n))
             .map(|n| format!("${n}"))
             .collect();
         let use_clause = if caps.is_empty() {

@@ -132,16 +132,34 @@ fn a_symfony_route_is_not_captured_by_phorjs_builtin_route() {
     );
 }
 
-/// The one case the qualified spelling cannot save: a NON-namespaced file whose attribute leaf is one
-/// of phorj's built-ins. There is no longer path to emit, so the built-in would win the suffix match.
+/// An attribute class the file declares may be named like one of phorj's built-ins (DEC-846).
 #[test]
-fn a_root_level_name_colliding_with_a_builtin_attribute_is_refused() {
-    let php = "<?php\n#[\\Attribute]\nclass Route { public function __construct(public string $p) {} }\n#[Route(\"/x\")]\nclass C {}\n";
-    let err = refusal(php);
-    assert!(
-        err.contains("Route") && err.contains("built-in"),
-        "the refusal must name the collision: {err}"
-    );
+fn an_attribute_class_of_the_file_keeps_a_built_in_name() {
+    for namespace in ["", "namespace App;\n"] {
+        let out = lift(&format!(
+            "<?php\n{namespace}#[\\Attribute]\nclass Route {{ public function __construct(public int $p) {{}} }}\n\
+             #[Route(3)]\nclass C {{}}\nfunction main(): void {{ echo \"ok\\n\"; }}\n"
+        ));
+        assert!(out.contains("#[Route(3)]"), "{out}");
+        checks_clean(&out);
+    }
+}
+
+/// The one case the qualified spelling cannot save: a class of this file's package that the file does not
+/// declare as an attribute. There is no longer path to emit, so the built-in would win the suffix match.
+#[test]
+fn a_built_in_attribute_name_the_file_does_not_declare_is_refused() {
+    for php in [
+        "<?php\n#[Route(\"/x\")]\nclass C {}\n",
+        "<?php\nnamespace App;\n#[Route(\"/x\")]\nclass C {}\n",
+        "<?php\nclass Route {}\n#[Route]\nclass C {}\n",
+    ] {
+        let err = refusal(php);
+        assert!(
+            err.contains("Route") && err.contains("built-in"),
+            "the refusal must name the collision: {err}"
+        );
+    }
 }
 
 #[test]

@@ -303,10 +303,7 @@ fn create_new_gives_the_file_the_asked_bits() {
 fn create_dir_answers_the_same_beside_an_error_handler() {
     let Some(php) = php_bin() else { return };
     let handler = "set_error_handler(function ($n, $m) { if (error_reporting() & $n) { throw new Error($m); } });";
-    let words = (
-        "substr(error_get_last()['message'] ?? '', 9)",
-        "'autre chose'",
-    );
+    let words = ("error_get_last()['message'] ?? ''", "'autre chose'");
     for (before, (from, to)) in [("", ("", "")), (handler, ("", "")), ("", words)] {
         let root = scratch("handler");
         std::fs::write(root.join("file"), "").unwrap();

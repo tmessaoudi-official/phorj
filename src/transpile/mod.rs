@@ -27,6 +27,7 @@ mod field_inits;
 mod field_vis;
 mod fold_php;
 mod for_stmt;
+mod fs_dir_php;
 mod fs_durable_php;
 mod fs_mode_php;
 mod fs_php;

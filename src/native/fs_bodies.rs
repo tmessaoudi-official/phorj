@@ -120,9 +120,30 @@ pub(super) fn append_text_inner(args: &[Value]) -> Result<Value, String> {
         .map_err(|e| classify("appendText", p, &e))
 }
 
+/// `std::fs::copy`, but a file copied onto itself keeps its text: opening it to write would empty it.
+pub(in crate::native) fn copy_file(from: &str, to: &str) -> std::io::Result<u64> {
+    if let (Ok(source), Ok(target)) = (std::fs::metadata(from), std::fs::metadata(to)) {
+        if source.is_file() && one_file((from, &source), (to, &target)) {
+            return std::fs::File::open(from)?.metadata().map(|m| m.len());
+        }
+    }
+    std::fs::copy(from, to)
+}
+
+/// Whether the two names lead to one file.
+#[cfg(unix)]
+fn one_file(a: (&str, &std::fs::Metadata), b: (&str, &std::fs::Metadata)) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    (a.1.dev(), a.1.ino()) == (b.1.dev(), b.1.ino())
+}
+#[cfg(not(unix))]
+fn one_file(a: (&str, &std::fs::Metadata), b: (&str, &std::fs::Metadata)) -> bool {
+    std::fs::canonicalize(a.0).is_ok_and(|p| std::fs::canonicalize(b.0).is_ok_and(|q| p == q))
+}
+
 pub(super) fn copy_inner(args: &[Value]) -> Result<Value, String> {
     let (from, to) = two_paths(args, "copy")?;
-    std::fs::copy(from, to)
+    copy_file(from, to)
         .map(|_| Value::Null)
         .map_err(|e| classify("copy", from, &e))
 }

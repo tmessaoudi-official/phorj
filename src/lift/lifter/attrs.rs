@@ -31,6 +31,8 @@ pub(in crate::lift::lifter) struct AttrCtx {
     namespace: Vec<String>,
     /// One row per `use A\B\C [as D];`: the LOCAL name it binds → the fully-qualified segments.
     uses: Vec<(String, Vec<String>)>,
+    /// The attribute classes this file declares.
+    own: Vec<String>,
 }
 
 impl AttrCtx {
@@ -43,10 +45,28 @@ impl AttrCtx {
                 Some((local, u.path.clone()))
             })
             .collect();
-        AttrCtx {
+        let mut ctx = AttrCtx {
             namespace: prog.namespace.clone(),
             uses,
-        }
+            own: Vec::new(),
+        };
+        let is_attribute = |c: &&php::PhpClass| {
+            c.attrs
+                .iter()
+                .any(|a| ctx.resolve(&a.name) == ["Attribute"])
+        };
+        let own = prog
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                php::PhpItem::Class(c) => Some(c),
+                _ => None,
+            })
+            .filter(is_attribute)
+            .map(|c| c.name.clone())
+            .collect();
+        ctx.own = own;
+        ctx
     }
 
     /// PHP's own class-name resolution, applied to an attribute name:
@@ -77,7 +97,7 @@ impl AttrCtx {
         a: &php::PhpAttribute,
     ) -> Result<crate::ast::Attribute, String> {
         let fqn = self.resolve(&a.name);
-        let name = phorj_attr_path(&a.name, &fqn, &self.namespace)?;
+        let name = phorj_attr_path(&a.name, &fqn, &self.namespace, &self.own)?;
         let mut args = Vec::with_capacity(a.args.len());
         for arg in &a.args {
             args.push(lift_expr(arg)?);
@@ -184,17 +204,22 @@ const PHP_BUILTIN_ATTRIBUTES: &[(&str, &str)] = &[
 ///   bare would bind to `Core.Http.Route`.
 ///
 /// `written` is the source form, used only in error messages so the reader sees what they wrote.
-fn phorj_attr_path(written: &str, fqn: &[String], namespace: &[String]) -> Result<String, String> {
+fn phorj_attr_path(
+    written: &str,
+    fqn: &[String],
+    namespace: &[String],
+    own: &[String],
+) -> Result<String, String> {
     let Some((leaf, packages)) = fqn.split_last() else {
         return Err("lift: an attribute with an empty name".to_string());
     };
-    if packages.is_empty() {
+    if packages.is_empty() && !(namespace.is_empty() && own.contains(leaf)) {
         if let Some((_, canonical)) = PHP_BUILTIN_ATTRIBUTES.iter().find(|(php, _)| *php == leaf) {
             return Ok((*canonical).to_string());
         }
     }
     if packages.is_empty() || packages == namespace {
-        return bare_attr_name(written, leaf);
+        return bare_attr_name(written, leaf, own);
     }
     let mut out = String::new();
     for seg in packages {
@@ -211,21 +236,21 @@ fn phorj_attr_path(written: &str, fqn: &[String], namespace: &[String]) -> Resul
 /// The bare-leaf spelling, refused when the leaf is one of phorj's own built-in attribute names.
 ///
 /// There is no longer path to disambiguate with here — the class is in this file's package (or the
-/// root), so `#[Leaf]` is the only spelling that resolves, and phorj's suffix match binds the BUILT-IN
-/// for those eleven names. Emitting it anyway would produce a program that checks clean and means
+/// root), so `#[Leaf]` is the only spelling that resolves. An attribute class this file declares wins over
+/// the built-in (DEC-846); for one of another file, which the lifted program may not hold, phorj binds the
+/// BUILT-IN. Emitting it anyway would produce a program that checks clean and means
 /// something else than the PHP did, which is the one outcome the lifter must never produce (DEC-166).
 /// Qualifying it instead (`App.Route`) is not a fix: that spelling resolves only under a project
 /// compile and is `E-ATTR-TARGET` in the flat single-file draft `phg lift` actually emits.
-fn bare_attr_name(written: &str, leaf: &str) -> Result<String, String> {
-    if let Some((canonical, _)) = crate::ast::BUILTIN_ATTRIBUTE_PATHS
+fn bare_attr_name(written: &str, leaf: &str, own: &[String]) -> Result<String, String> {
+    let built_in = crate::ast::BUILTIN_ATTRIBUTE_PATHS
         .iter()
-        .find(|(canonical, _)| crate::ast::attr_path_leaf(canonical) == leaf)
-    {
+        .find(|(canonical, _)| crate::ast::attr_path_leaf(canonical) == leaf);
+    if let Some((canonical, _)) = built_in.filter(|_| !own.iter().any(|o| o == leaf)) {
         return Err(format!(
             "lift: `#[{written}]` has the same name as phorj's built-in `{canonical}` attribute, and \
-             phorj resolves an unqualified attribute name to the built-in — so the lifted program \
-             would mean something different from the PHP it came from. Rename the class, or move it \
-             to a namespace this file only `use`s."
+             this file does not declare it, so the lifted program would mean the built-in. Rename \
+             the class, declare it in this file, or move it to a namespace this file only `use`s."
         ));
     }
     super::type_segment(leaf)

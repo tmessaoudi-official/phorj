@@ -9,10 +9,8 @@ pub(super) const FS_MODE_HELPERS: &str = r#"function __phorj_fs_bad_mode($op, $p
 function __phorj_fs_set_mode($path, $mode) {
     $p = __phorj_path($path);
     if ($e = __phorj_fs_bad_mode('setMode', $path, $mode)) { return $e; }
-    clearstatcache();
-    if (str_contains($p, "\0") || !file_exists($p)) { return __phorj_fs_err('NotFound', 'setMode', $path); }
-    if (!@chmod($p, $mode)) { return __phorj_fs_err('PermissionDenied', 'setMode', $path); }
-    return [true, null];
+    if (str_contains($p, "\0")) { return __phorj_fs_err('NotFound', 'setMode', $path); }
+    return @chmod($p, $mode) ? [true, null] : __phorj_fs_err(__phorj_fs_blocked($p), 'setMode', $path);
 }
 function __phorj_fs_create_dir_mode($path, $mode) {
     $p = __phorj_path($path);

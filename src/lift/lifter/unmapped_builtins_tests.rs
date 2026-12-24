@@ -59,6 +59,8 @@ fn a_file_call_on_a_php_stream_is_refused() {
         "file_put_contents(\"php://output/$s\", 'x')",
         "file_exists('DATA:text/plain,x')",
         "rename($s, 'ftp://host/f')",
+        "file_put_contents('php:' . '//stderr', $s)",
+        "file_put_contents('php://' . 'filter/' . $s, 'x')",
     ] {
         let src = format!("<?php\nfunction f(string $s): void {{ {call}; }}\n");
         let e = lift_source(&src).expect_err(&src);
@@ -68,6 +70,8 @@ fn a_file_call_on_a_php_stream_is_refused() {
         "file_put_contents($s, 'php://output')",
         "file_exists('a/b://c')",
         "file_exists('C://x')",
+        "file_exists($s . 'php://x')",
+        "file_exists('php:' . $s . '//x')",
         "rename($s, 'data')",
     ] {
         let out = lifted(&format!(

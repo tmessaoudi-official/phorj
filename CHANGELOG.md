@@ -10,7 +10,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 - In the generated PHP, a path is always a file. PHP opens a stream for a name such as `php://stdin`, `http://…` or
   `data:…`, so a path that came from a user could read an address of the network. `FileSystem`, `Core.File`, log files
-  and time-zone lookups are covered, and `phg lift` refuses a file call on a literal stream name. Defect
+  and time-zone lookups are covered, and `phg lift` refuses a file call on a stream name the source spells. Defect
   FS-PATH-PHP-LEG closed.
 - `phg add` and `phg install` never run a `git` found inside a fetched package through a relative `PATH` entry. Defect
   PM-PROGRAM-LOOKUP closed.
@@ -143,10 +143,16 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - An attribute class of the program may be named like a built-in attribute (`Config`, `Route`, `Invoke`). Defect
   ATTRIBUTE-NAME-SHADOWED closed.
 - In a library, a local or a parameter named like a function of the same library is refused (`E-SHADOW-FN`), as in a
-  single file. It was accepted, and a call of it ran the function. Defect LIBRARY-LOCAL-OWN-FUNCTION closed.
-- Beside the error handler of a PHP application, a file verb gives the same error as without one. Defect
-  FS-NO-SPACE-ERROR-HANDLER closed.
-- The three exceptions to byte identity are one table in `docs/INVARIANTS.md`, checked by a test (DEC-842).
+  single file. It was accepted, and a call of it ran the function. A promoted constructor field with such a name is
+  refused too. Defect LIBRARY-LOCAL-OWN-FUNCTION closed.
+- Beside the error handler of a PHP application, a file verb gives the same error as without one; so do `Core.File`, log
+  files and zone files. Defect FS-NO-SPACE-ERROR-HANDLER closed.
+- A file copied onto itself, by its name or through a link, keeps its text; `FileSystem.copy` and `File.copy` emptied it.
+  Defect FILE-SELF-COPY-EMPTIES closed.
+- In the generated PHP, every file verb gives the error the native engines give, whatever the path is: a link, a loop of
+  links, a closed folder, a file used as a folder. `removeDirAll` on a link to a folder removes the link, not what the
+  folder holds. `setMode` on a path that cannot be reached says why. Defect FILE-VERB-ERRORS-PHP closed.
+- The three exceptions to byte identity are one table in `docs/INVARIANTS.md`; a test checks what each row names (DEC-842).
 
 ### Added — ordered types, and the bounds `Ordered` and `Key`
 

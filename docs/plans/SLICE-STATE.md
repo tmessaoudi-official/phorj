@@ -90,13 +90,14 @@
 > to `docs/plans/DEFECTS-CLOSED.md` (so a citation of it still resolves); a new defect is added here, with its grade
 > and reason, in the change that records it. Each section's count is the number of rows under it.
 
-**A. Wrong behaviour (25)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
+**A. Wrong behaviour (26)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
 
 | Entry (id in `KNOWN_ISSUES.md` or plan row) | Where | Grade | Note |
 |---|---|---|---|
 | PRELUDE-DIAG-SNIPPET | found 2026-12-12 with VARIANT-SHADOWS-CLASS (`docs/plans/DEFECTS-CLOSED.md`) | P3 (proposed): cosmetic, the diagnostic itself is right | a type error inside an injected prelude prints the prelude's own line and column (`type error at 26:54`) under the USER file's line 26 as its snippet, so the caret points at unrelated user code. Seen with a user variant named `OffsetDateTime` beside `import Core.Time;` (that cause is fixed). |
 | FORWARD-MULTI-TARGET | KNOWN_ISSUES FORWARD-MULTI-TARGET (found 2026-12-07 at the 6C gates of NAMED-ANCESTOR-SKIPPED-INITS); PENDING DEC-613 | P1 (proposed): silent wrong output on every leg, on a narrow shape; awaits a ruling — does not block | direct forwards whose targets overlap re-run an earlier target's initializers after its body (`a=5` for `1`), as do two forwards inside one branch and a conditional forward before a direct one; a conditional forward after a direct one runs an initializer twice. Direct forwards to disjoint targets, and one forward per branch, are exact. |
 | STRING-EQ-DECIMAL-ERASED | KNOWN_ISSUES | P1 | its three residuals are silent PHP-leg differences (Invariant 14 tier 3); the main `same<T>` shape is DEC-557's ruled trade: see Conflicts, item 4. |
+| FILE-ERROR-TEXT | `src/native/fs_bodies.rs` `src/transpile/fs_php.rs` (ruled DEC-842, 2026-12-21; a row since 2026-12-23) | P1 (proposed): the message differs on PHP | the message of a `FileSystemError` ends with the system's own text natively (`No such file or directory (os error 2)`) and not in the generated PHP. Ruled: the message holds the operation and the path, and the system's text goes to a field of its own. |
 | TRACE-FRAME-NAMES | KNOWN_ISSUES | does not block (anchor of DEC-578); P2 | frame names in a trace, no output or exit change. |
 | QA-N1 LSP-MEMBER-BY-BARE-NAME | ground-prep row 8 (QA sweep 2026-11-16, N-1); beyond the stated residual of KNOWN_ISSUES § FIXED LSP-CLASS-QUALIFIED-MEMBERS, which says an instance member "still answers nothing" and removed the same-name decoy for statics only | P2 | record only (ruled 2026-11-16). A class `Rect` with a method `area()` beside a free function `area(int, int)`: references, rename and highlight return the same five ranges from either symbol; definition, hover and signature help on `r.area()` / `this.area()` answer with the free function — rename on one symbol edits the other |
 | QA-N2 LSP-INTERPOLATION-BLIND | ground-prep row 8 (QA sweep, N-2); not in KNOWN_ISSUES | P2 | record only. Hover, definition and references return null inside `{…}` of a string interpolation, and rename leaves the call inside it unchanged: applying the server's own edits then `phg check` gives `unknown function` |
@@ -413,10 +414,11 @@ P2 and P3 (186 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 1. Rule 1's letter against an older or agent grade: STACKDEPTH-deep-member-chain (its own P2), R9-B-5 (FIXED 2026-12-08, moot), R9-H-4,
    R9-AE-10, R9-AE-7, R9-A-1 (each P2 there, graded P1; R9-A-1 FIXED 2026-11-20 and R9-AE-7's statically typed shape FIXED 2026-12-12, so those grades are moot; its residual closed 2026-12-22 but for DUMP-TYPES-LOST-PHP); R9-CJ-3 (P3 there, graded P1); QA-N5 (no earlier grade,
    graded P1 beside STACKDEPTH); PKG-VERBS-HELP (old P1, graded P2); R9-CJ-6 (row 9 P1, graded P2).
-2. Resource bounds against PHP: DEEP-EQ-PHP-LIMIT, R9-AE-14, DIAMOND-EXPONENTIAL. One ruling could cover the class: a
-   defect, or a disclosed bound.
+2. Resource bounds against PHP: ruled the third exception (DEC-842); DEEP-EQ-PHP-LIMIT and R9-AE-14 closed 2026-12-23.
+   DIAMOND-EXPONENTIAL is a cost on every leg, not a difference: whether it is a defect stays open.
 3. DECIMAL-ORDER blocked by the ruling itself and waited on Q-0908-3; ruled as DEC-631 and closed 2026-12-21.
-4. PHP-leg differences that are ruled or disclosed yet not counted among Invariant 1's three exceptions:
+4. PHP-leg differences that are ruled or disclosed yet not counted among Invariant 1's three exceptions (named under the
+   table of `docs/INVARIANTS.md`, § T-1, since 2026-12-23):
    STRING-EQ-DECIMAL-ERASED's main shape (DEC-557) and R9-AE-7 (the Maps key-coercion caveat; its typed shape FIXED 2026-12-12, the rest 2026-12-22 but for DUMP-TYPES-LOST-PHP).
 5. DEP-ADVISORIES is graded P1 by the letter, but no patched release exists and the path is the non-default `mail`
    DKIM signer, so it would block until upstream ships; the developer may rule it a disclosed exception instead.
@@ -430,7 +432,7 @@ P2 and P3 (186 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
    app's own code can forge the handle. **Superseded 2026-12-09:** the deep review found the spill files a remote exposure (any client grows the
    disk), so SERVE-SPILL is proposed P1 (see its entry).
 
-**Rulings this pass does not make** (raised at the closing check-in, never decided here; DEC-581 was ruled at it, reject): DEC-568, R9-K6, R9-AE-14, Q-0908-3, the SET-EQ-ORDER carrier,
+**Rulings this pass does not make** (raised at the closing check-in, never decided here; DEC-581 was ruled at it, reject): DEC-568, R9-K6, R9-AE-14 (since ruled, DEC-842), Q-0908-3, the SET-EQ-ORDER carrier,
 LIBRARY-REACHES-MAIN (since ruled, DEC-671), row 4i (STATIC-REDECL-TYPE), the PLAYGROUND-PHP-WASM `STDERR` emit, row 9b's V50, DEC-582
 (HOOK-FIELD-SHADOW) and DEC-583 (a partial hook redeclaration typed as whole-property) and DEC-584 (a hooked property inherited from two
 parents), all recorded 2026-11-17 while building HOOK-INHERITANCE.

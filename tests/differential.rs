@@ -5061,6 +5061,8 @@ const TIER1_PHP: &[&str] = &[
     // filesystem + stream (ext/standard, always compiled — DEC-313 `__phorj_fs_*`, DEC-317
     // `__phorj_log_*`, DEC-658 `__phorj_proc_which`; hermetic under `php -n`)
     "clearstatcache",
+    "setlocale",
+    "stat",
     "fileperms",
     "fwrite",
     "is_dir",

@@ -133,6 +133,35 @@ function half(int n): float { return 0.5; }
     native_agrees("local-task", &unit, "0.5 70\n");
 }
 
+/// A library's lambda that uses such a local has it on every leg, whatever the lambda's body is.
+#[test]
+fn a_library_lambda_captures_a_local_named_like_a_main_function() {
+    project_agrees(
+        "capture",
+        r#"import Acme.Text;
+function total(int n): int { return n; }
+function half(int n): int { return n; }
+#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine("{total(2)} {half(1)} {Text.run()}"); }
+"#,
+        &[(
+            "Acme/Text/a.phg",
+            r#"package Acme.Text;
+import Core.Output;
+public function run(): int {
+  int total = 5;
+  var half = function(int n) => n * 10;
+  var block = function(int n): int { int k = half(n) + total; return k; };
+  var arrow = function(int n): int => n + total;
+  var said = function(int n): void => Output.printLine("{n + total}");
+  said(1);
+  return block(7) + arrow(1);
+}
+"#,
+        )],
+        "6\n2 1 81\n",
+    );
+}
+
 /// A library's binding does meet the library's own function: a call ran the function, silently. It meets
 /// a PHP function the library declares too.
 #[test]
@@ -241,4 +270,45 @@ import Acme.Marks.Config;
         ],
         "1 9\n",
     );
+}
+
+/// The built-in a file imports is the one its attribute means, though its package, or an import under
+/// another name, has a class of that name too.
+#[test]
+fn an_imported_built_in_attribute_is_the_built_in() {
+    let class = |package: &str| {
+        format!(
+            "package {package};\nimport Core.Runtime.Attribute;\n\
+             #[Attribute] public class UncheckedOverflow {{ constructor() {{}} }}\n"
+        )
+    };
+    let main = "import Acme.Text;\n#[Entry(kind: EntryKind.Cli)] function main(): void { \
+                Output.printLine(\"{Text.run()}\"); }\n";
+    let run = "import Core.Runtime.Integer.UncheckedOverflow;\n\
+               #[UncheckedOverflow] public function run(): int { int k = 9223372036854775807; return k * 2; }\n";
+    let marks = class("Acme.Marks");
+    let alias = format!(
+        "package Acme.Text;\nimport Acme.Marks.UncheckedOverflow as Mine;\n{run}\
+         public function held(): bool {{ var m = new Mine(); return m instanceof Mine; }}\n"
+    );
+    let unit = project(
+        "built-in-alias",
+        main,
+        &[
+            ("Acme/Marks/UncheckedOverflow.phg", &marks),
+            ("Acme/Text/a.phg", &alias),
+        ],
+    );
+    native_agrees("built-in-alias", &unit, "-2\n");
+    let beside = class("Acme.Text");
+    let user = format!("package Acme.Text;\n{run}");
+    let unit = project(
+        "built-in-package",
+        main,
+        &[
+            ("Acme/Text/UncheckedOverflow.phg", &beside),
+            ("Acme/Text/a.phg", &user),
+        ],
+    );
+    native_agrees("built-in-package", &unit, "-2\n");
 }

@@ -55,18 +55,12 @@ pub(super) fn fs_set_mode(args: &[Value], _: &mut String) -> Result<Value, Strin
 
 fn set(p: &str, mode: u32) -> Result<Value, String> {
     const OP: &str = "setMode";
-    if !Path::new(p).exists() {
-        return Err(marker("NotFound", OP, p, "nothing is at this path"));
-    }
-    let perms = match permissions(mode) {
-        Some(perms) => perms,
-        None => {
-            let meta = std::fs::metadata(p).map_err(|e| classify(OP, p, &e))?;
-            let mut perms = meta.permissions();
-            perms.set_readonly(mode & 0o200 == 0);
-            perms
-        }
-    };
+    let meta = std::fs::metadata(p).map_err(|e| classify(OP, p, &e))?;
+    let perms = permissions(mode).unwrap_or_else(|| {
+        let mut perms = meta.permissions();
+        perms.set_readonly(mode & 0o200 == 0);
+        perms
+    });
     std::fs::set_permissions(p, perms)
         .map(|()| Value::Null)
         .map_err(|e| classify(OP, p, &e))

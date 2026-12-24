@@ -24,7 +24,15 @@ fn a_test_with_a_php_leg_honours_the_skip_switch() {
     for f in files {
         let text = std::fs::read_to_string(&f).unwrap();
         // Split, so that this file is not one of its own findings.
-        if text.contains(concat!("var(\"PHORJ", "_PHP\")")) {
+        let named = |l: &str| {
+            let code = l.trim_start();
+            !code.starts_with("//")
+                && (code.contains(concat!("\"PHORJ", "_PHP\""))
+                    || code.contains(concat!("new(\"p", "hp\")")))
+        };
+        // `phg benchmark` itself runs a `php`: in a file with both, the tests are below.
+        let tests = text.rsplit("#[cfg(test)]").next().unwrap();
+        if tests.contains(concat!("#[te", "st]")) && tests.lines().any(named) {
             asks += 1;
             if !text.contains("var(\"PHORJ_SKIP_PHP\")") {
                 deaf.push(f.strip_prefix(root).unwrap().to_path_buf());

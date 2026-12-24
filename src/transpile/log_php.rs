@@ -134,7 +134,7 @@ impl Transpiler {
         self.indent += 1;
         self.line("if ($level < $h[2]) { continue; }");
         self.line(
-            "__phorj_log_write($h, __phorj_log_fmt($chan, $tag, $msg, $h[3], $h[6] ?? false));",
+            "__phorj_fs_run('__phorj_log_write', $h, __phorj_log_fmt($chan, $tag, $msg, $h[3], $h[6] ?? false));",
         );
         self.indent -= 1;
         self.line("}");
