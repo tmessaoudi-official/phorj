@@ -337,3 +337,17 @@ fn a_project_with_a_declaration_file_still_runs_its_tests() {
     assert_eq!(code, 0, "{report}");
     assert!(report.contains("1 passed, 0 failed"), "{report}");
 }
+
+/// A file may hold an ordinary function called `main`, and a test may call it.
+#[test]
+fn a_file_with_a_function_called_main_is_tested() {
+    let d = TempDir::new("main");
+    let file = "package Main;\nimport Core.Test;\nfunction main(): int { return 7; }\n\
+                test \"calls it\" { Test.assertEquals(main(), 7); }\n\
+                test \"fails\" { Test.assertEquals(main(), 8); }\n";
+    d.write("a_test.phg", file);
+    let (report, code) = cli::cmd_test(&[d.path().display().to_string()]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("1 passed, 1 failed"), "{report}");
+    assert!(!report.contains("the test()"), "{report}");
+}

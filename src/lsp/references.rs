@@ -12,19 +12,7 @@ impl Server {
     pub(super) fn cross_file_references(&self, current_uri: &str, name: &str) -> Vec<String> {
         let mut out = Vec::new();
         // Project files from the current document's path; non-file URIs degrade to open buffers.
-        let mut files: Vec<String> = uri_to_path(current_uri)
-            .map(|p| crate::loader::project_phg_files(&p))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|p| format!("file://{}", p.display()))
-            .collect();
-        for open_uri in self.docs.keys() {
-            if !files.contains(open_uri) {
-                files.push(open_uri.clone());
-            }
-        }
-        files.sort();
-        for furi in files {
+        for furi in rpc::project_uris(current_uri, self.docs.keys()) {
             if furi == current_uri {
                 continue;
             }

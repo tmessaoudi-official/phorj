@@ -104,3 +104,17 @@ fn the_request_path_guards_still_hold() {
     assert!(get(&root, "/.git/config").is_none());
     let _ = std::fs::remove_dir_all(base.parent().unwrap());
 }
+
+/// `public/shop/` holds the files of the page `/shop`: the page itself is the program's to answer.
+#[test]
+fn a_directory_leaves_its_own_path_to_the_program() {
+    let (base, public) = site();
+    std::fs::create_dir_all(public.join("shop")).unwrap();
+    std::fs::write(public.join("shop/logo.txt"), "logo").unwrap();
+    let (root, _entry) = resolve_site_dir(&base).unwrap();
+    assert!(get(&root, "/shop").is_none());
+    assert!(get(&root, "/shop/").is_none());
+    assert_eq!(get(&root, "/shop/logo.txt").map(|r| r.0), Some(200));
+    assert_eq!(get(&root, "/shop/none.txt"), None);
+    let _ = std::fs::remove_dir_all(base.parent().unwrap());
+}

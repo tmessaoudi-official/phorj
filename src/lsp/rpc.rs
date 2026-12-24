@@ -39,10 +39,79 @@ pub(super) fn num(j: Option<&Json>) -> Option<u32> {
     }
 }
 
-/// The document URI of a `textDocument/...` notification (`params.textDocument.uri`).
+/// The file a document URI names, when there is one. A client writes a space as `%20`, and may write
+/// more characters that way than it has to.
 pub(crate) fn uri_to_path(uri: &str) -> Option<std::path::PathBuf> {
-    let p = std::path::PathBuf::from(uri.strip_prefix("file://").unwrap_or(uri));
+    let path = uri.strip_prefix("file://").map(percent_decoded);
+    let path = path.unwrap_or_else(|| uri.to_string());
+    // `file:///C:/x` names `C:/x`.
+    let drive = |p: &str| p.as_bytes().get(2) == Some(&b':') && p.starts_with('/');
+    let path = path
+        .get(1..)
+        .filter(|_| cfg!(windows) && drive(&path))
+        .unwrap_or(&path);
+    let p = std::path::PathBuf::from(path);
     p.is_file().then_some(p)
+}
+
+/// The document URI of `path`, spelled as RFC 3986 asks: anything but letters, digits, `-._~` and `/`
+/// is escaped (`:` stays too, for a drive).
+pub(crate) fn path_to_uri(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy();
+    let text = if cfg!(windows) {
+        format!("/{}", text.replace('\\', "/"))
+    } else {
+        text.into_owned()
+    };
+    let mut out = String::from("file://");
+    for b in text.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' | b':' => {
+                out.push(char::from(b));
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// `text` with each `%XX` read back; one that is no escape, or gives no text, stays as written.
+fn percent_decoded(text: &str) -> String {
+    let hex = |b: Option<&u8>| b.and_then(|b| char::from(*b).to_digit(16));
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match (hex(bytes.get(i + 1)), hex(bytes.get(i + 2))) {
+            (Some(a), Some(b)) if bytes[i] == b'%' => {
+                out.push((a * 16 + b) as u8);
+                i += 3;
+            }
+            _ => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
+}
+
+/// The project files around the document `first`, as URIs, then every open one of `open`, each file
+/// once: an open document keeps the spelling its client gave it.
+pub(super) fn project_uris<'a>(first: &str, open: impl Iterator<Item = &'a String>) -> Vec<String> {
+    let open: Vec<&String> = open.collect();
+    let known: Vec<std::path::PathBuf> = open.iter().filter_map(|u| uri_to_path(u)).collect();
+    let mut files: Vec<String> = uri_to_path(first)
+        .map(|p| crate::loader::project_phg_files(&p))
+        .unwrap_or_default()
+        .iter()
+        .filter(|p| !known.contains(p))
+        .map(|p| path_to_uri(p))
+        .collect();
+    files.extend(open.into_iter().cloned());
+    files.sort();
+    files.dedup();
+    files
 }
 
 pub(super) fn doc_uri(msg: &Json) -> Option<String> {

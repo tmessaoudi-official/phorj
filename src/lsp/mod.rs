@@ -570,11 +570,10 @@ fn program_diagnostics(uri: &str, text: &str) -> Vec<Diagnostic> {
                 if path.first().map(String::as_str) != Some("Core"))
             })
     };
-    let path = uri.strip_prefix("file://").unwrap_or(uri);
-    if !needs_loader || !std::path::Path::new(path).is_file() {
+    let Some(path) = uri_to_path(uri).filter(|_| needs_loader) else {
         return diagnostics_for(text);
-    }
-    match crate::loader::load_with_buffer(std::path::Path::new(path), text) {
+    };
+    match crate::loader::load_with_buffer(&path, text) {
         Ok(unit) => crate::cli::front_end_diagnostics(&unit.program),
         // Loader-level errors (module-not-found, import hygiene, folder=package) surface as one
         // position-less diagnostic — same message text the CLI prints.

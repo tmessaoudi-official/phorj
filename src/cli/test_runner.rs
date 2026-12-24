@@ -152,7 +152,7 @@ fn run_file(file: &Path, out: &mut String, outcomes: &mut Vec<Outcome>) {
         .collect();
 
     for (name, body, span) in tests {
-        let error = run_one(&unit, &body, span);
+        let error = guarded(|| run_one(&unit, &body, span));
         let status = if error.is_none() { "ok" } else { "FAILED" };
         out.push_str(&format!("{fname} :: {name} ... {status}\n"));
         outcomes.push(Outcome {
@@ -161,6 +161,18 @@ fn run_file(file: &Path, out: &mut String, outcomes: &mut Vec<Outcome>) {
             error,
         });
     }
+}
+
+/// What `run` says, or that it panicked: a defect of `phg` in one test must not lose what the others say.
+fn guarded(run: impl FnOnce() -> Option<String>) -> Option<String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|why| {
+        let text = why.downcast_ref::<String>().map(String::as_str);
+        let text = text.or_else(|| why.downcast_ref::<&str>().copied());
+        Some(format!(
+            "`phg` itself stopped here, which is a defect of `phg`: {}",
+            text.unwrap_or("no reason given")
+        ))
+    })
 }
 
 /// Run a single `test` body: lower it into a synthetic `main`, route it through the ordinary
@@ -254,6 +266,13 @@ fn synthesize_main(program: &Program, body: &[Stmt], span: Span) -> Program {
         })
         .cloned()
         .collect();
+    // An ordinary function of the file may be called `main`; no program can write the other name.
+    let taken = |i: &Item| matches!(i, Item::Function(f) if f.name == "main");
+    let name = if items.iter().any(taken) {
+        "the test"
+    } else {
+        "main"
+    };
     items.push(Item::Function(FunctionDecl {
         modifiers: Vec::new(),
         // DEC-331 D1: the synthetic test entry is a CLI driver — `#[Entry(kind: EntryKind.Cli)]`.
@@ -268,7 +287,7 @@ fn synthesize_main(program: &Program, body: &[Stmt], span: Span) -> Program {
             },
         )],
         vis: Visibility::Public,
-        name: "main".into(),
+        name: name.into(),
         type_params: Vec::new(),
         type_param_bounds: Vec::new(),
         params: Vec::new(),
@@ -328,5 +347,21 @@ fn project_root() -> PathBuf {
             Some(p) => dir = p,
             None => return cwd,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guarded;
+
+    /// One test that breaks `phg` is reported as failed, and the run goes on.
+    #[test]
+    fn a_panic_is_one_failed_test() {
+        assert_eq!(guarded(|| None), None);
+        assert_eq!(guarded(|| Some("no".into())).as_deref(), Some("no"));
+        let said = guarded(|| panic!("index {}", 3)).unwrap();
+        assert!(said.contains("a defect of `phg`: index 3"), "{said}");
+        let said = guarded(|| panic!("plain")).unwrap();
+        assert!(said.ends_with("plain"), "{said}");
     }
 }

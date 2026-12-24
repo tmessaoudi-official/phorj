@@ -96,7 +96,19 @@ pub fn serve<T: Transport>(
 /// (a closed/redirected stdout is an ambient condition, not a program fault — same resilience the
 /// `send failed` path above uses; mirrors `Core.Log`'s swallowed stderr write). A non-`bytes` return
 /// or a runtime fault degrades to a 500 — never a panic (EV-7).
+///
+/// The answer to `HEAD` ends with its headers, whatever wrote it (RFC 9110, 9.3.2): the client reads no
+/// body, so one it was sent would be taken for the next answer on the connection.
 pub(super) fn respond_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<u8> {
+    let mut answer = answer_once(handler, raw, dev);
+    if raw.starts_with(b"HEAD ") {
+        let end = answer.windows(4).position(|w| w == b"\r\n\r\n");
+        answer.truncate(end.map_or(answer.len(), |i| i + 4));
+    }
+    answer
+}
+
+fn answer_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<u8> {
     // DEC-282 site mode: an exact static-file match under the docroot short-circuits the program
     // (one intercept point covers the single-thread, pool, and keep-alive paths alike). Unset
     // outside `phg serve <DIR>` — zero cost for handler-mode serves and the in-memory test

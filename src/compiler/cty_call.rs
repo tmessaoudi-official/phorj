@@ -3,6 +3,7 @@
 //! variant, a static method and an instance method. ⚠ Invariant 7: a call form whose result can be
 //! an arithmetic operand needs an arm here.
 
+use super::cty::untyped;
 use super::*;
 
 impl Compiler<'_> {
@@ -34,10 +35,10 @@ impl Compiler<'_> {
                     // A function-value local (lambda): the call result is the lambda's ret type.
                     match &self.locals[slot].ty {
                         CTy::Fn { ret, .. } => Ok(*ret.clone()),
-                        _ => Err(format!("cannot infer numeric type of {e:?}")),
+                        _ => Err(untyped(e)),
                     }
                 } else {
-                    Err(format!("cannot infer numeric type of {e:?}"))
+                    Err(untyped(e))
                 }
             }
             // Native module-qualified call (`List.length(xs)`, …): resolve to the native's return
@@ -141,9 +142,9 @@ impl Compiler<'_> {
                 }
                 // `x?.m(..)` on an untyped receiver: untyped, as for a safe field read above.
                 CTy::Other if *safe => Ok(CTy::Other),
-                _ => Err(format!("cannot infer numeric type of {e:?}")),
+                _ => Err(untyped(e)),
             },
-            _ => Err(format!("cannot infer numeric type of {e:?}")),
+            _ => Err(untyped(e)),
         }
     }
 }

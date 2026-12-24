@@ -498,3 +498,37 @@ fn a_relative_git_program_is_found_for_a_remote_address() {
     }
     let _ = std::fs::remove_dir_all(app.parent().unwrap());
 }
+
+/// A package may hold a folder called `vendor` below its root; only the one at its root is left out.
+#[test]
+fn a_package_with_a_vendor_folder_of_its_own_installs() {
+    if !git_available() {
+        eprintln!("SKIP tests/pm.rs: git not on PATH");
+        return;
+    }
+    let ws = workspace("vendor");
+    let hello = "package Acme.Greet;\nfunction hello(): string { return \"hi\"; }\n";
+    let files = [
+        ("greet.phg", hello),
+        ("vendor/Other/x.phg", "package Other;\n"),
+        ("assets/vendor/a.txt", "kept"),
+    ];
+    let repo = publish_git_package(&ws, &files);
+    let url = repo.to_string_lossy().to_string();
+    let git_ref = "v1.0.0".to_string();
+    let path = url.clone();
+    for (name, source) in [
+        ("git", SourceSpec::Git { url, git_ref }),
+        ("path", SourceSpec::Path(path)),
+    ] {
+        let app = ws.join(name);
+        std::fs::create_dir_all(&app).unwrap();
+        ops::add(&app, "Acme/Greet", source).expect(name);
+        let at = app.join("vendor/Acme/Greet");
+        assert_eq!(read(&at.join("assets/vendor/a.txt")), "kept", "{name}");
+        assert!(!at.join("vendor").exists(), "{name}");
+        ops::verify_locked(&app).expect(name);
+        ops::install(&app).expect(name);
+    }
+    let _ = std::fs::remove_dir_all(&ws);
+}

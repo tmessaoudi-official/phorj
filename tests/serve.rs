@@ -2035,3 +2035,32 @@ fn malformed_request_framing_shapes_get_their_ruled_status_and_close() {
     let text = String::from_utf8_lossy(&resp);
     assert!(text.starts_with("HTTP/1.1 400 "), "incomplete body: {text}");
 }
+
+/// The answer to `HEAD` ends with its headers, and so does one whose status allows no body: what followed
+/// would be read as the next answer.
+#[test]
+fn an_answer_without_a_body_ends_with_its_head() {
+    let src = SERVE_PROGRAM.replace(
+        "return Response.text(404, \"not found\");",
+        "return Response.text(if (req.path == \"/none\") { 204 } else { 304 }, \"left out\");",
+    );
+    assert_ne!(src, SERVE_PROGRAM);
+    let prog = phorj::cli::parse_checked_program(&src).expect("checks");
+    let ask = |line: &str| format!("{line} HTTP/1.1\r\nHost: x\r\n\r\n").into_bytes();
+    let head = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nContent-Type: text/plain\r\n\r\n";
+    let none = b"HTTP/1.1 204 No Content\r\nContent-Type: text/plain\r\n\r\n";
+    let same = b"HTTP/1.1 304 Not Modified\r\nContent-Type: text/plain\r\n\r\n";
+    for factory in [ifac(&prog), vfac(&src)] {
+        let asked = vec![ask("HEAD /"), ask("GET /none"), ask("GET /same")];
+        let mut fx = FixtureTransport::new(asked);
+        serve(&factory, &mut fx, false).expect("serve loop");
+        let sent: Vec<String> = fx
+            .sent
+            .iter()
+            .map(|b| String::from_utf8_lossy(b).into())
+            .collect();
+        for (got, want) in sent.iter().zip([&head[..], &none[..], &same[..]]) {
+            assert_eq!(got.as_bytes(), want, "{got}");
+        }
+    }
+}

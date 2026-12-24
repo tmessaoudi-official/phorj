@@ -69,8 +69,8 @@ pub fn cmd_build_php(entry: &Path, unit: &crate::loader::Unit) -> Result<String,
     let mut map_rows = String::new();
     for (fqn, phg) in &split.classmap {
         let sibling = phg.with_extension("php");
-        let rel = sibling.strip_prefix(entry_dir).unwrap_or(&sibling);
-        let rel = rel.to_string_lossy().replace('\\', "/");
+        let rel = from_dir(entry_dir, &sibling)
+            .map_err(|e| format!("build --php: {}: {e}", sibling.display()))?;
         let esc = fqn.replace('\\', "\\\\");
         map_rows.push_str(&format!("        '{esc}' => '/../{rel}',\n"));
     }
@@ -120,6 +120,26 @@ pub fn cmd_build_php(entry: &Path, unit: &crate::loader::Unit) -> Result<String,
         ));
     }
     Ok(out)
+}
+
+/// The way from the directory `dir` to `file`, `/`-separated. Both must exist, but for `file`'s own name.
+fn from_dir(dir: &Path, file: &Path) -> std::io::Result<String> {
+    let real = |p: &Path| {
+        let p = if p.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            p
+        };
+        p.canonicalize()
+    };
+    let (dir, up) = (real(dir)?, real(file.parent().unwrap_or(Path::new("")))?);
+    let shared = dir.components().zip(up.components());
+    let shared = shared.take_while(|(a, b)| a == b).count();
+    let mut way = vec!["..".to_string(); dir.components().count() - shared];
+    let down = up.components().skip(shared);
+    way.extend(down.map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    way.extend(file.file_name().map(|n| n.to_string_lossy().into_owned()));
+    Ok(way.join("/"))
 }
 
 /// Insert the generated-file marker as the first line after `<?php`.

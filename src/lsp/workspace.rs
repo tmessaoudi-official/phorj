@@ -62,21 +62,8 @@ impl Server {
         let Some(first) = uris.first() else {
             return "[]".to_string();
         };
-        let mut files: Vec<String> = uri_to_path(first)
-            .map(|p| crate::loader::project_phg_files(&p))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|p| format!("file://{}", p.display()))
-            .collect();
-        for u in &uris {
-            if !files.contains(u) {
-                files.push(u.clone());
-            }
-        }
-        files.sort();
-        files.dedup();
         let mut out = Vec::new();
-        for furi in files {
+        for furi in super::rpc::project_uris(first, uris.iter()) {
             let text = match self.docs.get(&furi) {
                 Some(t) => t.clone(),
                 None => match uri_to_path(&furi).and_then(|p| std::fs::read_to_string(p).ok()) {

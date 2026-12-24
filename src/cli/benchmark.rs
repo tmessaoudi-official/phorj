@@ -38,23 +38,28 @@ pub fn cmd_benchmark_vs_php_json(src: &str) -> Result<String, String> {
     bench_report_opts(src, BENCH_DEFAULT_ITERS, true, true)
 }
 
-/// `php --version`'s first line, or `None` if `php` is not on `PATH`. Used to gate + label the
-/// `--vs-php` comparison.
-fn php_version_line() -> Option<String> {
-    let out = std::process::Command::new("php")
-        .arg("--version")
+/// The PHP `--vs-php` times: `PHORJ_PHP`, else the first `php` on `PATH`.
+fn php_program() -> String {
+    let set = std::env::var("PHORJ_PHP").ok();
+    set.filter(|p| !p.is_empty())
+        .unwrap_or_else(|| "php".to_string())
+}
+
+/// Which PHP `php` is, and what its speed depends on: the build, OPcache, the JIT and the `php.ini` it
+/// reads. `None` when it does not run.
+fn php_label(php: &str) -> Option<String> {
+    const ASK: &str =
+        "$s = function_exists('opcache_get_status') ? @opcache_get_status(false) : false; \
+        echo PHP_VERSION, ' (', PHP_BINARY, '), ', PHP_ZTS ? 'thread-safe, ' : '', \
+        PHP_DEBUG ? 'DEBUG build, ' : '', 'OPcache ', $s ? 'on' : 'off', \
+        ', JIT ', !empty($s['jit']['on']) ? 'on' : 'off', \
+        ', php.ini: ', php_ini_loaded_file() ?: 'none';";
+    let out = std::process::Command::new(php)
+        .args(["-r", ASK])
         .output()
         .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    Some(
-        String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .next()
-            .unwrap_or("php")
-            .to_string(),
-    )
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !text.is_empty()).then(|| format!("PHP {text}"))
 }
 
 /// Transpile `prog` to PHP, gate its output against `expected` (the Phorj backends' shared output),
@@ -72,9 +77,13 @@ fn php_bench_section(
     tw: Duration,
     vm: Duration,
 ) -> (String, Option<Duration>) {
-    let Some(ver) = php_version_line() else {
+    let php_bin = php_program();
+    let Some(ver) = php_label(&php_bin) else {
         return (
-            "\nvs PHP: `php` not on PATH — skipping (install php to enable --vs-php)\n".to_string(),
+            format!(
+                "\nvs PHP: `{php_bin}` does not run — skipping (put php on PATH, or name one in \
+                 PHORJ_PHP)\n"
+            ),
             None,
         );
     };
@@ -103,7 +112,7 @@ fn php_bench_section(
         );
     }
     let run_php = || -> Result<String, String> {
-        let o = std::process::Command::new("php")
+        let o = std::process::Command::new(&php_bin)
             .arg(&path)
             .output()
             .map_err(|e| e.to_string())?;

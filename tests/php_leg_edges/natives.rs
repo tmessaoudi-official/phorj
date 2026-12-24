@@ -169,3 +169,19 @@ fn format_pads_an_infinity_and_a_nan() {
         "[NaN] [     NaN] [+NaN] [NaN]\n",
     );
 }
+
+/// A media type and the name of its parameter are read in any case, a boundary as it is written.
+#[test]
+fn a_form_is_read_whatever_the_case_of_its_media_type() {
+    let main = r##"
+        string nl = Bytes.toString(b"\x0d\x0a") ?? "";
+        Request post = Request.fake("POST", "/u");
+        Request a = post.withHeader("content-type", "Application/X-WWW-Form-URLEncoded").withBody(b"who=ada");
+        Output.printLine(a.form.get("who") ?? "-");
+        string part = "--zQ{nl}Content-Disposition: form-data; name=\"who\"{nl}{nl}eve{nl}--zQ--";
+        Request b = post.withHeader("content-type", "Multipart/Form-Data; Boundary=zQ");
+        Output.printLine(b.withBody(Bytes.fromString(part)).form.get("who") ?? "-");
+    "##;
+    let imports = ["Core.Bytes", "Core.Http.Request"];
+    agrees(&program(&imports, "", main), "ada\neve\n");
+}

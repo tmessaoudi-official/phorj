@@ -17,7 +17,7 @@ pub struct Fetched {
 }
 
 /// Copy a local directory dependency into `dest` (dev workflow). `src` is resolved relative to the
-/// manifest's directory. Excludes `.git` and any nested `vendor/` (deps are re-resolved, never nested).
+/// manifest's directory. Excludes `.git` and its own `vendor/` (deps are re-resolved, never nested).
 pub fn fetch_path(manifest_dir: &Path, rel: &str, dest: &Path) -> Result<Fetched, String> {
     let src = manifest_dir.join(rel);
     let src = src
@@ -53,6 +53,7 @@ pub fn fetch_git(url: &str, git_ref: &str, dest: &Path) -> Result<Fetched, Strin
     let commit = capture_git(&git, &["-C", dest_str(dest)?, "rev-parse", "HEAD"])?;
     // Strip VCS metadata so the vendored tree is pure source (and hashes stably).
     let _ = std::fs::remove_dir_all(dest.join(".git"));
+    drop_vendor(dest)?;
     let hash = tree_hash(dest)?;
     Ok(Fetched {
         dir: dest.to_path_buf(),
@@ -120,13 +121,33 @@ fn stays_inside(rel: &str, target: &Path) -> bool {
     })
 }
 
-/// Recursively copy `src` → `dst`, skipping `.git` and nested `vendor/`.
+/// Remove the `vendor` a package carries at its root: its dependencies are resolved again here, never
+/// taken from it. What is left is what [`copy_tree`] copies, so the pinned hash is that of the installed
+/// tree.
+fn drop_vendor(package: &Path) -> Result<(), String> {
+    let own = package.join("vendor");
+    let Ok(kind) = std::fs::symlink_metadata(&own) else {
+        return Ok(());
+    };
+    let gone = if kind.is_dir() {
+        std::fs::remove_dir_all(&own)
+    } else {
+        std::fs::remove_file(&own)
+    };
+    gone.map_err(|e| format!("remove {}: {e}", own.display()))
+}
+
+/// Copy the package `src` → `dst`, but for `.git` and the `vendor` at its root.
 pub fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+    copy_dir(src, dst, true)
+}
+
+fn copy_dir(src: &Path, dst: &Path, root: bool) -> Result<(), String> {
     std::fs::create_dir_all(dst).map_err(|e| format!("mkdir {}: {e}", dst.display()))?;
     for entry in std::fs::read_dir(src).map_err(|e| format!("read_dir {}: {e}", src.display()))? {
         let entry = entry.map_err(|e| format!("dir entry: {e}"))?;
         let name = entry.file_name();
-        if name == ".git" || name == "vendor" {
+        if name == ".git" || (root && name == "vendor") {
             continue;
         }
         let from = entry.path();
@@ -137,7 +158,7 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
         if kind.is_symlink() {
             copy_link(&from, &to)?;
         } else if kind.is_dir() {
-            copy_tree(&from, &to)?;
+            copy_dir(&from, &to, false)?;
         } else {
             std::fs::copy(&from, &to).map_err(|e| format!("copy {}: {e}", from.display()))?;
         }

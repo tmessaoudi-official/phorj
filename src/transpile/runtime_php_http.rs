@@ -224,7 +224,7 @@ impl Transpiler {
         // boundaryOf: the `boundary=` parameter of a multipart content-type ('' when absent).
         self.line("function __phorj_http_boundary_of($ct) {");
         self.indent += 1;
-        self.line("$b = strpos($ct, 'boundary='); if ($b === false) { return ''; }");
+        self.line("$b = stripos($ct, 'boundary='); if ($b === false) { return ''; }");
         self.line("$rest = substr($ct, $b + 9);");
         self.line("if (str_starts_with($rest, '\"')) {");
         self.indent += 1;
@@ -260,13 +260,13 @@ impl Transpiler {
         self.line("$cookies = new ParamBag(__phorj_http_cookie_pairs($headerMap));");
         self.line("$contentType = $headerMap['content-type'][0] ?? '';");
         self.line("$formMap = []; $fileItems = []; $fileFields = [];");
-        self.line("if (str_starts_with($contentType, 'application/x-www-form-urlencoded')) {");
+        self.line("if (stripos($contentType, 'application/x-www-form-urlencoded') === 0) {");
         self.indent += 1;
         self.line("$formMap = __phorj_http_parse_query(preg_match('//u', $bodyBytes) === 1 ? $bodyBytes : '');");
         self.indent -= 1;
         self.line("}");
         self.line(
-            "if (str_starts_with($contentType, 'multipart/form-data') && strlen($bodyBytes) > 0) {",
+            "if (stripos($contentType, 'multipart/form-data') === 0 && strlen($bodyBytes) > 0) {",
         );
         self.indent += 1;
         self.line("$boundary = __phorj_http_boundary_of($contentType); if ($boundary === '') { return null; }");

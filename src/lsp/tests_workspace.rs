@@ -114,3 +114,37 @@ fn a_library_file_sees_its_package_mates_in_the_editor() {
     assert_eq!(out.len(), 1, "{out:?}");
     assert!(out[0].contains("\"diagnostics\":[]"), "{}", out[0]);
 }
+
+/// A folder whose name has a space or an accent: the client writes `%20`, the other files are found, and an
+/// open document is listed once, under the name its client gave it.
+#[test]
+fn a_uri_is_read_and_written_escaped() {
+    use super::rpc::{path_to_uri, uri_to_path};
+    let dir = std::env::temp_dir().join(format!("phorj lsp é%41-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src/Util")).unwrap();
+    let main = "package Main;\nimport Util;\nfunction main(): void { discard Util.half(4); }\n";
+    let half = "package Util;\nfunction half(int n): int { return n; }\n";
+    std::fs::write(dir.join("src/main.phg"), main).unwrap();
+    std::fs::write(dir.join("src/Util/half.phg"), half).unwrap();
+    let uri = path_to_uri(&dir.join("src/main.phg"));
+    assert!(uri.contains("phorj%20lsp%20%C3%A9%2541-"), "{uri}");
+    assert_eq!(uri_to_path(&uri), Some(dir.join("src/main.phg")));
+    // Some clients escape more than they have to.
+    let uri = uri.replace("main.phg", "%6Dain%2Ephg");
+    assert_eq!(uri_to_path(&uri), Some(dir.join("src/main.phg")));
+    assert_eq!(uri_to_path("untitled:1%"), None);
+
+    let mut s = Server::default();
+    let said = s.handle(&did_open(&uri, main))[0].clone();
+    assert!(said.contains("\"diagnostics\":[]"), "{said}");
+    let ask = r#"{"id":9,"method":"workspace/symbol","params":{"query":""}}"#;
+    let all = s.handle(&Json::parse(ask).unwrap())[0].clone();
+    assert_eq!(all.matches("\"name\":\"main\"").count(), 1, "{all}");
+    assert!(all.contains(&uri), "{all}");
+    assert!(
+        all.contains(&path_to_uri(&dir.join("src/Util/half.phg"))),
+        "{all}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -145,9 +145,16 @@ fn multipart_fields(parts: &[Value]) -> Vec<(String, Vec<String>)> {
     out.into_pairs()
 }
 
-/// `Request.boundaryOf` — the `boundary=` parameter of a multipart content-type (`""` when absent).
+/// Whether `content_type` starts with the media type `kind`, whatever the case of its letters.
+fn is_media_type(content_type: &str, kind: &str) -> bool {
+    let start = content_type.as_bytes().get(..kind.len());
+    start.is_some_and(|s| s.eq_ignore_ascii_case(kind.as_bytes()))
+}
+
+/// `Request.boundaryOf` — the `boundary=` parameter of a multipart content-type (`""` when absent). The
+/// name may be in any case; the boundary itself is taken as written.
 fn boundary_of(content_type: &str) -> String {
-    let Some(b) = content_type.find("boundary=") else {
+    let Some(b) = content_type.to_ascii_lowercase().find("boundary=") else {
         return String::new();
     };
     let rest = &content_type[b + "boundary=".len()..];
@@ -232,10 +239,10 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
     let mut form_map: Vec<(String, Vec<String>)> = Vec::new();
     let mut file_items: Vec<Value> = Vec::new();
     let mut file_fields: Vec<Value> = Vec::new();
-    if content_type.starts_with("application/x-www-form-urlencoded") {
+    if is_media_type(content_type, "application/x-www-form-urlencoded") {
         form_map = parse_query_pairs(std::str::from_utf8(body_bytes).unwrap_or(""));
     }
-    if content_type.starts_with("multipart/form-data") && !body_bytes.is_empty() {
+    if is_media_type(content_type, "multipart/form-data") && !body_bytes.is_empty() {
         let boundary = boundary_of(content_type);
         if boundary.is_empty() {
             return Ok(Value::Null);

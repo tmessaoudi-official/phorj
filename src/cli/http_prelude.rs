@@ -142,7 +142,10 @@ class Response {
     int st = this.status;
     Response.requireStatus(st);
     string statusLine = "HTTP/1.1 {st} {reason}";
-    int bodyLen = Bytes.length(this.body);
+    // RFC 9110, 6.4.1: an answer of one of these statuses ends with its head.
+    bool alone = st < 200 || st == 204 || st == 304;
+    bytes body = if (alone || st == 205) { b"" } else { this.body };
+    string length = if (alone) { "" } else { "Content-Length: {Bytes.length(body)}{nl}" };
     for (string line in this.headerLines) {
       HeaderSafety.requireLine(line);
     }
@@ -150,8 +153,8 @@ class Response {
     // exactly one terminator (it used to emit two, leaving the body's first bytes outside the head).
     string userHeaders = String.join(this.headerLines, nl);
     string sep = if (List.length(this.headerLines) == 0) { "" } else { nl };
-    string head = "{statusLine}{nl}Content-Length: {bodyLen}{nl}{userHeaders}{sep}{nl}";
-    return Bytes.concat(Bytes.fromString(head), this.body);
+    string head = "{statusLine}{nl}{length}{userHeaders}{sep}{nl}";
+    return Bytes.concat(Bytes.fromString(head), body);
   }
 }
 class Route {

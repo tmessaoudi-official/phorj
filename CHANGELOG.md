@@ -45,6 +45,18 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - Many diamonds of classes stacked on one another are checked, run and transpiled at once; before, forty never ended.
   When their shared constructor would run too often the program is refused (`E-INHERIT-SIZE`). Defect
   DIAMOND-EXPONENTIAL closed.
+- `phg serve`: the answer to `HEAD`, and one with status 204, 304 or below 200, ends with its headers; the path of a
+  folder under `public/` goes to the program; a form is read whatever the case of its `Content-Type`. Defects
+  SERVE-HEAD-SENDS-BODY, NO-BODY-STATUS-SENDS-BODY, STATIC-DIRECTORY-SHADOWS-PROGRAM and S14-F6 closed.
+- `phg test` tests a file that has a function called `main`, and one test that breaks `phg` no longer loses the report
+  of the others. Defects TEST-RUNNER-HELPER-NAMED-MAIN and TEST-RUNNER-PANIC-LOSES-WHOLE-REPORT closed.
+- `phg benchmark --vs-php` times the PHP named by `PHORJ_PHP` and says which build, OPcache, JIT and `php.ini` it ran
+  with. Defect BENCHMARK-VS-PHP-USES-PATH-PHP closed.
+- `phg build --php` finds classes outside the entry file's folder, and `phg install` takes a package that holds a folder
+  called `vendor`. Defects BUILD-PHP-CLASSMAP-BROKEN-OUTSIDE-ENTRY-DIR and PM-NESTED-VENDOR-DIR-BREAKS-INSTALL closed.
+- The language server works in a folder whose name has a space or an accent, and shows a declaration of several lines
+  whole. The programs in `--help` run as printed. Defects LSP-URI-NOT-DECODED, LSP-HOVER-LOCAL-CUT-AT-NEWLINE,
+  HELP-EXAMPLES-DO-NOT-RUN, COMPILE-ERROR-DUMPS-AST and S07-F16 closed.
 - `rename A.m as n;` no longer counts as an `n` of the parents for the `use` and `exclude` beside it: two methods left
   under one name are `E-MI-CONFLICT` (DEC-896).
 - Programs that were refused and now run: `x.f()` where `f` has defaults, a generic `#[Invoke]` method, a `[T; N]` where

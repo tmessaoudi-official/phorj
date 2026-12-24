@@ -363,19 +363,41 @@ pub fn local_signature_text(text: &str, span: Span) -> String {
     // on the first one unconditionally truncated every type that CONTAINS a comma — a named tuple
     // showed as `(source: string`, the positional `(int, string)` of DEC-288 as `(int`, and
     // `Map<string, int>` as `Map<string` — an unbalanced type, shown to the reader as their own.
-    // `;`, `{` and a newline still end it at any depth, so an unclosed bracket cannot run away.
+    // `;` ends it at any depth, and a newline outside brackets. A string is passed over whole. A text
+    // over 200 bytes, or one that opens a block, ends in `…`.
     let mut cut = rest.len();
+    let mut more = false;
     let mut depth = 0i32;
-    for (i, c) in rest.char_indices() {
-        if i > 200 || matches!(c, ';' | '{' | '\n') || (depth == 0 && matches!(c, ',' | ')')) {
+    let mut quoted = false;
+    let mut chars = rest.char_indices();
+    while let Some((i, c)) = chars.next() {
+        if i > 200 || (c == '{' && !quoted) {
+            (cut, more) = (i, true);
+            break;
+        }
+        if quoted {
+            match c {
+                '\\' => _ = chars.next(),
+                '"' => quoted = false,
+                _ => {}
+            }
+            continue;
+        }
+        if c == ';' || (depth == 0 && matches!(c, ',' | ')' | '\n')) {
             cut = i;
             break;
         }
         match c {
+            '"' => quoted = true,
             '(' | '[' | '<' => depth += 1,
             ')' | ']' | '>' if depth > 0 => depth -= 1,
             _ => {}
         }
     }
-    rest[..cut].split_whitespace().collect::<Vec<_>>().join(" ")
+    let text = rest[..cut].split_whitespace().collect::<Vec<_>>().join(" ");
+    if more {
+        format!("{text} …")
+    } else {
+        text
+    }
 }

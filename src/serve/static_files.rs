@@ -3,7 +3,7 @@
 //! An exact-path match under `public/` (a real, non-`.phg` file) is served with a standard MIME
 //! table + `ETag`/`Last-Modified` conditional caching; EVERYTHING else falls through to the
 //! program's `index.phg` entry. The guard list is the point (the docroot exists so source can
-//! never leak): the resolved path is canonicalized and prefix-checked (no `../`, no symlink
+//! never leak; a directory's own path goes to the program): the resolved path is canonicalized and prefix-checked (no `../`, no symlink
 //! escape), `*.phg` source bytes are NEVER served, dot-files are invisible, and there is no
 //! directory listing/auto-index. The `.phg` and dot guards run on the request path AND on the
 //! canonical path a symlink resolves to (a symlink to either is a 404; a hard link cannot be told
@@ -131,7 +131,13 @@ pub fn try_static(docroot: &Path, raw: &[u8]) -> Option<Vec<u8>> {
     let Ok(root) = docroot.canonicalize() else {
         return None;
     };
-    if !real.starts_with(&root) || !real.is_file() {
+    if !real.starts_with(&root) {
+        return Some(plain_response(404, "not found"));
+    }
+    if real.is_dir() {
+        return None; // `public/shop/` holds files of the page `/shop`, which the program answers
+    }
+    if !real.is_file() {
         return Some(plain_response(404, "not found"));
     }
     // The same two guards on what is actually SERVED: a symlink inside the docroot (`leak.txt ->

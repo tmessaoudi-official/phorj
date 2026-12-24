@@ -56,8 +56,8 @@ pub fn help_for(cmd: &str) -> String {
                   `phg run` reports E-NO-ENTRY-FOR-ROLE and, on a terminal, offers `phg serve <file>`.\n\n\
                   examples:\n  \
                   phg run hello.phg\n  \
-                  phg run -e 'package Main; import Core.Output; function main(): void { Output.printLine(\"hi\"); }'\n  \
-                  echo 'package Main; import Core.Output; function main(): void { Output.printLine(\"hi\"); }' | phg run -\n"
+                  phg run -e 'package Main; import Core.Output; import Core.Runtime.Entry; import Core.Runtime.EntryKind; #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"hi\"); }'\n  \
+                  echo 'package Main; import Core.Output; import Core.Runtime.Entry; import Core.Runtime.EntryKind; #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"hi\"); }' | phg run -\n"
         }
         "check" => {
             "check — type-check only; print OK or the type errors, run nothing.\n\n\
@@ -106,14 +106,14 @@ pub fn help_for(cmd: &str) -> String {
             "disassemble — print the compiled bytecode the VM will execute.\n\n\
                      usage:\n  phg disassemble <file | - | -e code>\n\n\
                      examples:\n  \
-                     phg disassemble -e 'package Main; function main(): void { int x = 1 + 2; }'\n"
+                     phg disassemble -e 'package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind; #[Entry(kind: EntryKind.Cli)] function main(): void { int x = 1 + 2; }'\n"
         }
         "benchmark" => {
             "benchmark — benchmark the interpreter vs the VM (median wall-clock + memory).\n\n\
                     usage:\n  phg benchmark [--vs-php] [--no-jit] <file | - | -e code>\n\n\
                     flags:\n  \
                     --vs-php   also transpile + median-time the PHP backend (3-way comparison;\n             \
-                               requires `php` on PATH; output-identity-gated)\n  \
+                               times PHORJ_PHP, else `php` on PATH, and says which\n                               OPcache and JIT it ran with; output-identity-gated)\n  \
                     --no-jit   time the VM alone, without native code\n\n\
                     examples:\n  \
                     phg benchmark examples/benchmark/workload.phg\n  \

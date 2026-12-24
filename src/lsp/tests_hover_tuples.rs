@@ -145,3 +145,34 @@ fn a_tuple_field_assignment_target_hovers_and_checks_clean() {
         "hovered the WRONG position: {body}"
     );
 }
+
+/// A declaration over several lines is shown whole, and a delimiter inside a string does not end it.
+#[test]
+fn hover_on_a_local_written_over_lines_shows_it_whole() {
+    let show = |line: &str| {
+        let span = crate::token::Span {
+            start: 0,
+            len: 1,
+            line: 1,
+            col: 1,
+        };
+        super::symbols::local_signature_text(line, span)
+    };
+    assert_eq!(
+        show("int n = f(\n    1,\n    2\n);\nint m = 3;"),
+        "int n = f( 1, 2 )"
+    );
+    assert_eq!(
+        show("string s = \"a; b) { c\\\"\"; int k"),
+        "string s = \"a; b) { c\\\"\""
+    );
+    assert_eq!(show("int n, int m) {"), "int n");
+    assert_eq!(show("int n = 1\nint m = 2"), "int n = 1");
+    assert_eq!(
+        show("var f = function(int n) { return n; };"),
+        "var f = function(int n) …"
+    );
+    let long = format!("var s = \"{}\";", "x".repeat(400));
+    let said = show(&long);
+    assert!(said.ends_with("x …") && said.len() < 220, "{said}");
+}

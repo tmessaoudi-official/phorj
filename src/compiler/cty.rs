@@ -3,6 +3,15 @@
 
 use super::*;
 
+/// The message for an operand the checker let through and this compiler cannot type: a defect of `phg`.
+pub(super) fn untyped(e: &Expr) -> String {
+    let at = crate::checker::Checker::expr_span(e);
+    format!(
+        "the type of the operand at {}:{} is not known here, which is a defect of `phg`",
+        at.line, at.col
+    )
+}
+
 impl Compiler<'_> {
     /// DEC-302: the contiguous `enum_descs` range `(start, count)` for enum `name` (`None` when not
     /// a declared enum). Variants are emitted contiguously per enum (drives `cases()`/`EnumFrom`).
@@ -45,9 +54,9 @@ impl Compiler<'_> {
             Expr::Ident(name, _) => format!("`{name}` is not numeric"),
             Expr::Call { callee, .. } => match &**callee {
                 Expr::Ident(name, _) => format!("`{name}` does not return a numeric type"),
-                _ => format!("cannot infer numeric type of {e:?}"),
+                _ => untyped(e),
             },
-            _ => format!("cannot infer numeric type of {e:?}"),
+            _ => untyped(e),
         })
     }
 
@@ -369,7 +378,7 @@ impl Compiler<'_> {
             | Expr::PipePlaceholder(_)
             | Expr::NamedArg { .. }
             | Expr::New(..)
-            | Expr::Tuple(..) => Err(format!("cannot infer numeric type of {e:?}")),
+            | Expr::Tuple(..) => Err(untyped(e)),
         }
     }
 
