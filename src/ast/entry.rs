@@ -32,6 +32,7 @@ pub fn entry_attr(kind: &str, span: Span) -> Attribute {
             span,
         }],
         span,
+        own: false,
     }
 }
 

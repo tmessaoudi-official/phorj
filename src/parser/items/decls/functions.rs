@@ -104,6 +104,7 @@ impl Parser {
                 name,
                 args,
                 span: sp,
+                own: false,
             });
         }
         Ok(attrs)

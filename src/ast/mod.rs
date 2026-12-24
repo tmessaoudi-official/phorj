@@ -19,6 +19,7 @@ mod item_meta;
 mod member_names;
 mod member_origins;
 mod named_order;
+mod own_attributes;
 mod private_name;
 #[macro_use]
 mod leaves;
@@ -43,6 +44,7 @@ pub use lower_using::*;
 pub(crate) use member_names::*;
 pub use member_origins::*;
 pub use named_order::*;
+pub use own_attributes::*;
 pub use private_name::*;
 pub use spawn_call::*;
 pub use static_owners::*;

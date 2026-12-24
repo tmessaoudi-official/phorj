@@ -163,6 +163,8 @@ impl Parser {
             // import expands to N `Item::Import`); source order is preserved (returned first, rest here).
             items.append(&mut self.pending_items);
         }
+        let own = crate::ast::attribute_classes(&items);
+        crate::ast::mark_own_attributes(&mut items, &own);
         Ok(Program {
             package,
             items,

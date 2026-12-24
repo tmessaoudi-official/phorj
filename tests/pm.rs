@@ -466,13 +466,12 @@ fn a_remote_address_is_never_read_from_the_project_folder() {
     assert!(!app.join("vendor/Acme/Evil").exists());
 }
 
-/// `PHORJ_GIT=./tools/git` is taken from the folder `phg` runs in, whichever folder git starts in.
+/// A relative `PHORJ_GIT` or `PATH` entry is taken from the folder `phg` runs in, not git's own.
 #[cfg(unix)]
 #[test]
 fn a_relative_git_program_is_found_for_a_remote_address() {
     use std::os::unix::fs::PermissionsExt;
-    let ws = workspace("relative_git");
-    let app = ws.join("app");
+    let app = workspace("relative_git").join("app");
     std::fs::create_dir_all(app.join("tools")).unwrap();
     let git = app.join("tools/git");
     std::fs::write(&git, "#!/bin/sh\necho 'own git ran' >&2\nexit 1\n").unwrap();
@@ -482,15 +481,20 @@ fn a_relative_git_program_is_found_for_a_remote_address() {
         "{\"name\":\"Acme/App\",\"require\":{\"Acme/Far\":{\"git\":\"https://nohost.invalid/x\",\"ref\":\"v1\"}}}",
     )
     .unwrap();
-    for program in ["./tools/git", "tools/git"] {
+    let path = format!("tools:{}", std::env::var("PATH").unwrap());
+    for (name, value) in [
+        ("PHORJ_GIT", "./tools/git"),
+        ("PHORJ_GIT", "tools/git"),
+        ("PATH", &path),
+    ] {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_phg"))
             .arg("install")
-            .env("PHORJ_GIT", program)
+            .env(name, value)
             .current_dir(&app)
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
-        assert!(err.contains("own git ran"), "{program}: {err}");
+        assert!(err.contains("own git ran"), "{name}={value}: {err}");
     }
-    let _ = std::fs::remove_dir_all(&ws);
+    let _ = std::fs::remove_dir_all(app.parent().unwrap());
 }

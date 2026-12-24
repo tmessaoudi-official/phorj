@@ -151,6 +151,7 @@ pub(super) fn assemble(
     // (user/vendored, gated by `vis_violation`) or the native registry (`Core.*`). Compile-time sugar
     // (Inv 5): Pass-2 and every backend see only plain per-symbol `Item::Import`s.
     expand_wildcard_imports(&mut parsed, &prov_fns, &prov_types)?;
+    super::own_attributes::mark(&mut parsed);
 
     // M8.5 S3b — ambient `*.d.phg` declaration files: a file of foreign `declare`s carrying no package,
     // loaded into the project (the `.d.ts` analog). Parsed + validated (no package, all foreign) but

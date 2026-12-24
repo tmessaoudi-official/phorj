@@ -60,76 +60,80 @@ function __phorj_fs_temp_write($dir, $p, $data, $mode) {
     if (!$ok) { @unlink($t); return null; }
     return $t;
 }
-function __phorj_fs_write_atomic($p, $data) {
+function __phorj_fs_write_atomic($path, $data) {
+    $p = __phorj_path($path);
     clearstatcache();
     $dir = dirname($p);
     // The folder check comes first natively (`check_folder`); a folder named with a NUL is missing.
-    if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', 'writeAtomic', $p); }
-    if ($e = __phorj_fs_nul('FileSystemIoError', 'writeAtomic', $p)) { return $e; }
-    if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'writeAtomic', $p); }
+    if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', 'writeAtomic', $path); }
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'writeAtomic', $path)) { return $e; }
+    if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'writeAtomic', $path); }
     $keep = DIRECTORY_SEPARATOR === '/' && file_exists($p) ? (fileperms($p) & 07777) : null;
     $t = __phorj_fs_temp_write($dir, $p, $data, $keep);
-    if ($t === null) { return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', 'writeAtomic', $p); }
-    if (!@rename($t, $p)) { @unlink($t); return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', 'writeAtomic', $p); }
-    if (!__phorj_fs_sync_dir($dir)) { return [false, '<<NotSynced>>Core.FileSystemModule.writeAtomic: `' . $p . '`']; }
+    if ($t === null) { return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', 'writeAtomic', $path); }
+    if (!@rename($t, $p)) { @unlink($t); return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', 'writeAtomic', $path); }
+    if (!__phorj_fs_sync_dir($dir)) { return [false, '<<NotSynced>>Core.FileSystemModule.writeAtomic: `' . $path . '`']; }
     return [true, null];
 }
 // Never overwrites, never partial: reserve the name with O_EXCL, rename the full temp onto it.
-function __phorj_fs_create_new_as($op, $p, $data, $mode) {
-    if ($mode !== null && ($e = __phorj_fs_bad_mode($op, $p, $mode))) { return $e; }
+function __phorj_fs_create_new_as($op, $path, $data, $mode) {
+    $p = __phorj_path($path);
+    if ($mode !== null && ($e = __phorj_fs_bad_mode($op, $path, $mode))) { return $e; }
     if (DIRECTORY_SEPARATOR === '\\') { $mode = null; }
     clearstatcache();
     $dir = dirname($p);
-    if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', $op, $p); }
-    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $p)) { return $e; }
+    if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', $op, $path); }
+    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $path)) { return $e; }
     // PHP resolves the path before `open`, so `fopen($p, 'x')` on a DANGLING symlink creates the
     // link's target instead of failing (measured on 8.6). Refuse a link first, as O_EXCL does on the
     // native legs. A link made between this check and the open is not caught (PHP has no O_NOFOLLOW).
-    if (is_link($p)) { return __phorj_fs_err('AlreadyExists', $op, $p); }
+    if (is_link($p)) { return __phorj_fs_err('AlreadyExists', $op, $path); }
     if ($mode !== null) { $old = umask(0077); }
     $r = @fopen($p, 'x');
     if ($mode !== null) { umask($old); }
     if ($r === false) {
-        if (file_exists($p) || is_link($p)) { return __phorj_fs_err('AlreadyExists', $op, $p); }
-        return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $p);
+        if (file_exists($p) || is_link($p)) { return __phorj_fs_err('AlreadyExists', $op, $path); }
+        return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $path);
     }
     fclose($r);
     $t = __phorj_fs_temp_write($dir, $p, $data, $mode);
-    if ($t === null) { @unlink($p); return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $p); }
-    if (!@rename($t, $p)) { @unlink($t); @unlink($p); return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $p); }
-    if (!__phorj_fs_sync_dir($dir)) { return [false, '<<NotSynced>>Core.FileSystemModule.' . $op . ': `' . $p . '`']; }
+    if ($t === null) { @unlink($p); return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $path); }
+    if (!@rename($t, $p)) { @unlink($t); @unlink($p); return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $path); }
+    if (!__phorj_fs_sync_dir($dir)) { return [false, '<<NotSynced>>Core.FileSystemModule.' . $op . ': `' . $path . '`']; }
     return [true, null];
 }
 // A durable copy keeping the SOURCE's mode, set on the temp before its first byte.
 // `copyAtomic` replaces the target; `copyNew` reserves the name first, as `createNew` does. The checks
 // run in the native order: the source, the target's folder, a folder at the target.
-function __phorj_fs_copy_durable($op, $f, $t) {
-    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $f)) { return $e; }
+function __phorj_fs_copy_durable($op, $from, $to) {
+    $f = __phorj_path($from);
+    $t = __phorj_path($to);
+    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $from)) { return $e; }
     clearstatcache();
-    if (!file_exists($f)) { return __phorj_fs_err('NotFound', $op, $f); }
-    if (is_dir($f)) { return __phorj_fs_err('IsADirectory', $op, $f); }
+    if (!file_exists($f)) { return __phorj_fs_err('NotFound', $op, $from); }
+    if (is_dir($f)) { return __phorj_fs_err('IsADirectory', $op, $from); }
     $in = @fopen($f, 'rb');
-    if ($in === false) { return __phorj_fs_err(is_readable($f) ? 'FileSystemIoError' : 'PermissionDenied', $op, $f); }
-    if (!is_file($f)) { fclose($in); return __phorj_fs_err('FileSystemIoError', $op, $f); }
+    if ($in === false) { return __phorj_fs_err(is_readable($f) ? 'FileSystemIoError' : 'PermissionDenied', $op, $from); }
+    if (!is_file($f)) { fclose($in); return __phorj_fs_err('FileSystemIoError', $op, $from); }
     // The mode of the OPENED source, as natively (no second path lookup); none kept on Windows.
     $mode = DIRECTORY_SEPARATOR === '/' ? (fstat($in)['mode'] & 07777) : null;
     $dir = dirname($t);
-    if (str_contains($dir, "\0") || !is_dir($dir)) { fclose($in); return __phorj_fs_err('NotFound', $op, $t); }
-    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $t)) { fclose($in); return $e; }
-    if (is_dir($t)) { fclose($in); return __phorj_fs_err('IsADirectory', $op, $t); }
+    if (str_contains($dir, "\0") || !is_dir($dir)) { fclose($in); return __phorj_fs_err('NotFound', $op, $to); }
+    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $to)) { fclose($in); return $e; }
+    if (is_dir($t)) { fclose($in); return __phorj_fs_err('IsADirectory', $op, $to); }
     $new = $op === 'copyNew';
-    $fail = function () use ($in, $dir, $op, $t, $new) {
+    $fail = function () use ($in, $dir, $op, $t, $to, $new) {
         if ($new) { @unlink($t); }
-        return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $t);
+        return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $to);
     };
     if ($new) {
         // A dangling link: `fopen('x')` would create its target (as for createNew).
-        if (is_link($t)) { fclose($in); return __phorj_fs_err('AlreadyExists', $op, $t); }
+        if (is_link($t)) { fclose($in); return __phorj_fs_err('AlreadyExists', $op, $to); }
         $r = @fopen($t, 'x');
         if ($r === false) {
             fclose($in);
-            if (file_exists($t) || is_link($t)) { return __phorj_fs_err('AlreadyExists', $op, $t); }
-            return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $t);
+            if (file_exists($t) || is_link($t)) { return __phorj_fs_err('AlreadyExists', $op, $to); }
+            return __phorj_fs_err(is_writable($dir) ? 'FileSystemIoError' : 'PermissionDenied', $op, $to);
         }
         fclose($r);
     }
@@ -141,23 +145,24 @@ function __phorj_fs_copy_durable($op, $f, $t) {
     fclose($h);
     if (!$ok || !@rename($tmp, $t)) { @unlink($tmp); return $fail(); }
     if (!__phorj_fs_sync_dir($dir)) {
-        return [false, '<<NotSynced>>Core.FileSystemModule.' . $op . ': `' . $t . '`'];
+        return [false, '<<NotSynced>>Core.FileSystemModule.' . $op . ': `' . $to . '`'];
     }
     return [true, null];
 }
 // Appends and fsyncs, or cuts the file back to its old size; never creates the file.
-function __phorj_fs_append_durable($p, $data) {
-    if ($e = __phorj_fs_nul('NotFound', 'appendDurable', $p)) { return $e; }
+function __phorj_fs_append_durable($path, $data) {
+    $p = __phorj_path($path);
+    if ($e = __phorj_fs_nul('NotFound', 'appendDurable', $path)) { return $e; }
     clearstatcache();
-    if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'appendDurable', $p); }
-    if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'appendDurable', $p); }
+    if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'appendDurable', $path); }
+    if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'appendDurable', $path); }
     $h = @fopen($p, 'a');
-    if ($h === false) { return __phorj_fs_err(is_writable($p) ? 'FileSystemIoError' : 'PermissionDenied', 'appendDurable', $p); }
+    if ($h === false) { return __phorj_fs_err(is_writable($p) ? 'FileSystemIoError' : 'PermissionDenied', 'appendDurable', $path); }
     $size = fstat($h)['size'];
     $ok = __phorj_fs_write_all($h, $data);
     $ok = $ok && @fflush($h) && @fsync($h);
     if (!$ok) {
-        $e = __phorj_fs_err('FileSystemIoError', 'appendDurable', $p);
+        $e = __phorj_fs_err('FileSystemIoError', 'appendDurable', $path);
         if (!(@ftruncate($h, $size) && @fsync($h))) { $e[1] .= ' (and cutting it back to ' . $size . ' bytes failed)'; }
         fclose($h);
         return $e;
@@ -165,11 +170,12 @@ function __phorj_fs_append_durable($p, $data) {
     fclose($h);
     return [true, null];
 }
-function __phorj_fs_link_info($p) {
-    if ($e = __phorj_fs_nul('FileSystemIoError', 'linkInfo', $p)) { return $e; }
+function __phorj_fs_link_info($path) {
+    $p = __phorj_path($path);
+    if ($e = __phorj_fs_nul('FileSystemIoError', 'linkInfo', $path)) { return $e; }
     clearstatcache(true, $p);
     $st = @lstat($p);
-    if ($st === false) { return __phorj_fs_err('NotFound', 'linkInfo', $p); }
+    if ($st === false) { return __phorj_fs_err('NotFound', 'linkInfo', $path); }
     $type = $st['mode'] & 0170000;
     $mode = DIRECTORY_SEPARATOR === '\\' ? (is_writable($p) ? 0666 : 0444) : ($st['mode'] & 07777);
     return [true, [$type === 0120000 ? 1 : 0, $type === 0100000 ? 1 : 0, $st['size'], $mode]];

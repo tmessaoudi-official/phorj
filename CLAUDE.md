@@ -251,10 +251,9 @@ Two consequences worth stating, because both were live proposals in the 2026-08-
    and **a wait under a signal** (`Time.sleep`: DEC-487/DEC-497; a read of stdin: DEC-798; a child process or a lock: DEC-863 — the
    sleep transpiles and a frozen clock is a no-op on every leg, so everything the oracle can
    express agrees; only the native legs' early wake on a signal has no PHP counterpart, `pcntl`
-   being a forbidden ini extension). Keep
-   this count correct — README's caveat block and FEATURES carry the same list, and a stale
-   "ONE" here teaches the next session that anything else it finds is a bug rather than a
-   disclosure.
+   being a forbidden ini extension). The
+   whole list is one table, `docs/INVARIANTS.md` § T-1, checked by `tests/byte_identity_exceptions.rs`; anything
+   else that differs is a defect.
 2. **The ruling or the spec decides; the interpreter breaks ties** (DEC-848, 2026-12-21). When
    backends disagree and neither a ruling nor the spec says who is right, the tree-walker is the
    reference. It was the wrong leg three times, so read the ruling first.

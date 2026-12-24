@@ -40,6 +40,7 @@ impl Lifter {
                 name: "ToString".to_string(),
                 args: Vec::new(),
                 span: SP,
+                own: false,
             }],
             vis: crate::ast::Visibility::Public,
             name: "toString".to_string(),

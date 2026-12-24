@@ -111,6 +111,7 @@ impl Transpiler {
         // A path holding a NUL byte: the native legs' open fails and the line is dropped, as for any
         // unwritable log file; PHP's path builtins would throw `ValueError` (FILE-NUL-PATH-PHP-FATAL).
         self.line("if (str_contains($path, \"\\0\")) { return; }");
+        self.line("$path = __phorj_path($path);");
         self.line("if ($h[0] === 'rotating') { __phorj_log_rotate($path, $h[4], $h[5]); }");
         self.line("$dir = dirname($path);");
         self.line(

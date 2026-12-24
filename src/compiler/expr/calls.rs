@@ -14,7 +14,7 @@ impl Compiler<'_> {
             if self.compile_intrinsic(name, args, line)? {
                 return Ok(());
             }
-            if let Some(meta) = self.fns.get(name) {
+            if let Some(meta) = self.called_fn(name) {
                 let dispatch = meta.overload;
                 let index = meta.index;
                 let tail = self.call_args(args, 0, line)?;

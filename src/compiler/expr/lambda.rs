@@ -39,9 +39,8 @@ impl Compiler<'_> {
                         .expect("a resolved match binding has a type");
                     return Some((Capture::Binding(m_slot, path, ty), name));
                 }
-                // Only capture locals; top-level functions, variants, and classes are not.
+                // Only bindings are captured: a top-level function, a variant or a class is none.
                 self.resolve_local(&name)
-                    .filter(|_| !self.fns.contains_key(&name))
                     .map(|slot| (Capture::Local(slot), name))
             })
             .collect();

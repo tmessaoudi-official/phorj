@@ -336,8 +336,8 @@ impl<'c> Interp<'c> {
                     .filter(|name| {
                         // Skip names that are global declarations — they are always reachable at
                         // call time and must not be captured as a snapshot value.
-                        !self.funcs.contains_key(name.as_str())
-                            && !self.classes.contains_key(name.as_str())
+                        // (A function of that name is another package's: the binding is what is read.)
+                        !self.classes.contains_key(name.as_str())
                             && !self.variants.contains_key(name.as_str())
                     })
                     .filter_map(|name| self.frame.lookup(&name).map(|v| (name, v.clone())))

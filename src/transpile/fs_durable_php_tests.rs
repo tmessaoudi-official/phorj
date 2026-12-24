@@ -7,6 +7,9 @@ use std::process::Command;
 /// Runs `body` after the helpers under the oracle; `None` when no oracle is configured and
 /// `PHORJ_REQUIRE_PHP` is unset (the gate sets it, so a missing PHP fails there).
 fn run_php(dir: &std::path::Path, body: &str) -> Option<String> {
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        return None;
+    }
     let php = match std::env::var("PHORJ_PHP") {
         Ok(p) => p,
         Err(_) if std::env::var_os("PHORJ_REQUIRE_PHP").is_some() => {

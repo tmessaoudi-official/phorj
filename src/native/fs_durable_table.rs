@@ -70,7 +70,7 @@ fn fs_lock_for_process(args: &[Value], _out: &mut String) -> Result<Value, Strin
 /// classes bind in the caller's namespace (the DEC-313 R1 rule `fs.rs`'s `wrapped!` follows).
 pub(super) fn php_wrapped(helper: &str, a: &[String]) -> String {
     format!(
-        "(($__fsr = (error_clear_last() ?? {helper}({})))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))",
+        "(($__fsr = __phorj_fs_run('{helper}', {}))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))",
         a.join(", ")
     )
 }
@@ -182,7 +182,7 @@ mod tests {
     fn the_php_call_site_clears_the_last_error_first() {
         let got = super::php_wrapped("__h", &["$a".to_string(), "$b".to_string()]);
         assert!(
-            got.starts_with("(($__fsr = (error_clear_last() ?? __h($a, $b)))[0] ?"),
+            got.starts_with("(($__fsr = __phorj_fs_run('__h', $a, $b))[0] ?"),
             "{got}"
         );
     }

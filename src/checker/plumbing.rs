@@ -245,7 +245,16 @@ impl Checker {
         // bare `f` value reference resolves to the function in the backends but the local in PHP —
         // so an overlap is a silent four-backend divergence (the function-name analogue of
         // E-SHADOW-IMPORT, made reachable once functions became first-class values in M3 S3).
-        if self.funcs.contains_key(name) {
+        // Code outside `Main` cannot name a `Main` function (`visible_fn`), so a library's or a
+        // prelude's binding shadows none; every leg reads the binding first. It shadows the library's
+        // own function, which the loader named in full: every use of the name is that function.
+        let library = !self.cur_package.is_empty();
+        let hidden = (library || span.is_injected()) && self.main_fns.contains(name);
+        let own = library && {
+            let full = format!("{}\\{name}", self.cur_package);
+            self.funcs.contains_key(&full)
+        };
+        if own || (self.funcs.contains_key(name) && !hidden) {
             self.err_coded(
                 span,
                 format!("`{name}` shadows the top-level function `{name}`"),

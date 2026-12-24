@@ -96,3 +96,50 @@ pub(in crate::lift::lifter) fn unmapped_builtin_notes(draft: &str) -> String {
         })
         .collect()
 }
+
+/// PHP opens a stream for a name such as `php://stderr`, where phorj names a file.
+fn names_a_stream(path: &str) -> bool {
+    let scheme = path
+        .find(|c: char| !(c.is_ascii_alphanumeric() || "+-.".contains(c)))
+        .unwrap_or(path.len());
+    (scheme > 1 && path[scheme..].starts_with("://"))
+        || path
+            .get(..5)
+            .is_some_and(|p| p.eq_ignore_ascii_case("data:"))
+}
+
+/// Refuses a file builtin given a literal stream name: its phorj twin would touch a file of that name.
+pub(in crate::lift::lifter) fn refuse_stream(
+    builtin: &str,
+    nat: &crate::native::NativeFn,
+    args: &[crate::lift::ast::PhpExpr],
+) -> Result<(), String> {
+    use crate::lift::ast::{PhpExpr, PhpStrPart};
+    if nat.module != "Core.File" {
+        return Ok(());
+    }
+    // `write`'s second argument is the text.
+    let paths = if nat.name == "write" {
+        &args[..1]
+    } else {
+        args
+    };
+    for path in paths {
+        let start = match path {
+            PhpExpr::Str(s) => s.as_str(),
+            PhpExpr::Interp(parts) => match parts.first() {
+                Some(PhpStrPart::Lit(s)) => s.as_str(),
+                _ => continue,
+            },
+            _ => continue,
+        };
+        if names_a_stream(start) {
+            return Err(format!(
+                "lift: `{builtin}(\"{start}\")` names a PHP stream, and `File.{}` reads it as a file name \
+                 (use `Output`, `Log`, `Input` or `HttpClient`)",
+                nat.name
+            ));
+        }
+    }
+    Ok(())
+}

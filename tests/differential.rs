@@ -10466,13 +10466,27 @@ fn a_library_bare_call_to_a_main_function_is_refused() {
     }
 }
 
-/// LIBRARY-REACHES-MAIN: a library LOCAL named like a `Main` function stays refused as a shadow
-/// (`E-SHADOW-FN`): the run backends dispatch a bare call functions-first, so it would run `Main`'s
-/// function (measured: `main-helper:phorj`). Lifting it needs the backends' half (queued
-/// LIBRARY-LOCAL-MAIN-NAME). The library's own function of a non-`Main` name runs as its own.
+/// LIBRARY-LOCAL-MAIN-NAME: a library cannot name a `Main` function (DEC-671), so a local of that name in
+/// it is its own on every leg: called, in arithmetic, read from another function value, and in a task.
 #[test]
-fn a_library_local_named_like_a_main_function_is_still_a_shadow() {
-    let lib = "package Acme.Text;\n\npublic function plain(string name): string {\n    var helper = function(string s) => \"lib-local:\" + s;\n    return helper(name) + \" \" + own(name);\n}\n\nfunction own(string s): string {\n    return \"own:\" + s;\n}\n";
+fn a_library_local_named_like_a_main_function_is_its_own() {
+    let lib = r#"package Acme.Text;
+
+public function plain(string name): string {
+    var helper = function(string s) => "lib-local:" + s;
+    var again = function(string s) => helper(s) + "!";
+    return helper(name) + " " + again(name) + " " + own(name);
+}
+
+function own((string) => string helper): string {
+    return helper("own");
+}
+
+function own(string s): string {
+    var main = function(int n) => n * 2;
+    return "own:" + s + "{main(3) + 1}" + own(function(string t) => t + "?");
+}
+"#;
     let entry = write_plain_project(
         "lib_local_like_main",
         &[
@@ -10480,19 +10494,10 @@ fn a_library_local_named_like_a_main_function_is_still_a_shadow() {
             ("Acme/Text/plain.phg", lib),
         ],
     );
-    project_refused(&entry, "E-SHADOW-FN", "lib_local_like_main");
-    let lib = lib.replace("helper", "local");
-    let entry = write_plain_project(
-        "lib_local_other_name",
-        &[
-            ("main.phg", LIB_MAIN_REACH_MAIN),
-            ("Acme/Text/plain.phg", &lib),
-        ],
-    );
     project_agrees_php(
         &entry,
-        "main-helper:m\nlib-local:phorj own:phorj\n",
-        "lib_local_other_name",
+        "main-helper:m\nlib-local:phorj lib-local:phorj! own:phorj7own?\n",
+        "lib_local_like_main",
     );
 }
 

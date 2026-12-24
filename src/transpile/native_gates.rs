@@ -247,6 +247,17 @@ impl Transpiler {
         if nat.module == "Core.Native.Database" {
             self.gates.uses_db = true;
         }
+        // Every path a program names goes through `__phorj_path` first.
+        if matches!(
+            nat.module,
+            "Core.Native.FileSystem"
+                | "Core.File"
+                | "Core.Native.Time"
+                | "Core.Log"
+                | "Core.Native.Log"
+        ) {
+            self.gates.uses_path = true;
+        }
         if nat.module == "Core.Native.FileSystem" {
             self.gates.uses_fs = true;
         }

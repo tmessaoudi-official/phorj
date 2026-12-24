@@ -11,6 +11,9 @@ pub struct Attribute {
     pub name: String,
     pub args: Vec<Expr>,
     pub span: Span,
+    /// The name is an attribute class of the program, so it is no built-in one of the same name
+    /// ([`super::super::mark_own_attributes`]).
+    pub own: bool,
 }
 
 /// Recognize a built-in attribute written in ANY "nothing in the wind" import form: the bare leaf,
@@ -85,6 +88,11 @@ pub fn attr_path_leaf(canonical: &str) -> &str {
 }
 
 impl Attribute {
+    /// Is this the built-in attribute at `canonical`, in any import form?
+    pub(crate) fn names(&self, canonical: &str) -> bool {
+        !self.own && attr_path_matches(&self.name, canonical)
+    }
+
     /// True iff this is the `#[UncheckedOverflow]` opt-in — whole-function two's-complement WRAPPING
     /// integer arithmetic (the perf escape hatch; canonical `Core.Runtime.Integer.UncheckedOverflow`).
     /// Recognized in every "nothing in the wind" form (bare leaf / partial qualifier / full path) via
@@ -92,7 +100,7 @@ impl Attribute {
     /// `unchecked` flag, the interpreter, and the transpile `E-TRANSPILE-UNCHECKED` gate all consult
     /// this one predicate, so the four can never drift.
     pub fn is_unchecked_overflow(&self) -> bool {
-        attr_path_matches(&self.name, paths::UNCHECKED_OVERFLOW)
+        self.names(paths::UNCHECKED_OVERFLOW)
     }
 
     /// True iff this is a DI built-in attribute (DI v1). Recognized so the checker does not reject it
@@ -100,27 +108,27 @@ impl Attribute {
     /// then inert (like `#[Route]`). SINGLE SOURCE of the recognition; canonical
     /// `Core.DependencyInjection.Injectable`, matched in every import form via [`attr_path_matches`].
     pub fn is_di_builtin(&self) -> bool {
-        attr_path_matches(&self.name, paths::INJECTABLE)
+        self.names(paths::INJECTABLE)
     }
 
     /// True iff this is the DI `#[Provides]` attribute (DI v1 slice 4) — marks a `static` method whose
     /// return type is a provided type: the DI graph constructs that type via the method instead of `new`.
     /// Canonical `Core.DependencyInjection.Provides`, every import form via [`attr_path_matches`].
     pub fn is_di_provides(&self) -> bool {
-        attr_path_matches(&self.name, paths::PROVIDES)
+        self.names(paths::PROVIDES)
     }
 
     /// True iff this is the DI `#[Transient]` attribute (DI v1 slice 4b) — on a class, opts OUT of the
     /// default-shared lifetime: the DI graph builds a fresh instance at each injection point instead of
     /// sharing one per resolution root. Canonical `Core.DependencyInjection.Transient`, every import form.
     pub fn is_di_transient(&self) -> bool {
-        attr_path_matches(&self.name, paths::TRANSIENT)
+        self.names(paths::TRANSIENT)
     }
 
     /// True iff this is the built-in `#[Attribute]` marker (DEC-194) — a class carrying it IS a
     /// user-defined attribute type. Canonical `Core.Runtime.Attribute`, every import form.
     pub fn is_attribute_marker(&self) -> bool {
-        attr_path_matches(&self.name, paths::ATTRIBUTE)
+        self.names(paths::ATTRIBUTE)
     }
 
     /// True iff this is the `#[Entry]` program entry-point marker (DEC-191). Canonical
@@ -128,7 +136,7 @@ impl Attribute {
     /// `#[Entry]` (after `import Core.Runtime.Entry;`) AND `#[Core.Runtime.Entry]` (fully qualified,
     /// self-gating) both select the entry point. The single source is [`is_entry_attr`].
     pub fn is_entry(&self) -> bool {
-        attr_path_matches(&self.name, paths::ENTRY)
+        self.names(paths::ENTRY)
     }
 
     /// True iff this is the `#[Deprecated(message: "…")]` userland deprecation marker (DEC-417).
@@ -140,7 +148,7 @@ impl Attribute {
     /// particular it is deliberately NOT mapped to PHP's native `#[\Deprecated]` — that one fires at
     /// runtime onto stdout, which would break Invariant 1 byte-identity against the two Rust legs.
     pub fn is_deprecated(&self) -> bool {
-        attr_path_matches(&self.name, paths::DEPRECATED)
+        self.names(paths::DEPRECATED)
     }
 
     /// The author's `message:` text from `#[Deprecated(message: "…")]`, if given as a PLAIN string
@@ -181,14 +189,14 @@ impl Attribute {
     /// `Core.Runtime.Config`, recognized in every import form via [`attr_path_matches`] — the
     /// `#[Entry]` twin. The single source is [`is_config_attr`].
     pub fn is_config(&self) -> bool {
-        attr_path_matches(&self.name, paths::CONFIG)
+        self.names(paths::CONFIG)
     }
 
     /// True iff this is the `#[Route("METHOD", "/path")]` HTTP route handler marker (M6 W2). Canonical
     /// `Core.Http.Route`, every import form via [`attr_path_matches`]. SINGLE SOURCE — the checker
     /// validation and `desugar_router` both consult this, so they cannot drift.
     pub fn is_route(&self) -> bool {
-        attr_path_matches(&self.name, paths::ROUTE)
+        self.names(paths::ROUTE)
     }
 
     /// True iff this is the `#[Invoke]` callability marker (DEC-331 D9a) — a class instance carrying
@@ -196,14 +204,14 @@ impl Attribute {
     /// form via [`attr_path_matches`]; NOT import-gated (bare `#[Invoke]` is legal with no import — the
     /// frozen-spec surface). SINGLE SOURCE for checker validation + the `resolve_invoke_tostring` lowering.
     pub fn is_invoke(&self) -> bool {
-        attr_path_matches(&self.name, paths::INVOKE)
+        self.names(paths::INVOKE)
     }
 
     /// True iff this is the `#[ToString]` stringify marker (DEC-331 D9b) — the one method a class
     /// stringifies through (interpolation, `Conversion.toString`); strict zero-param → `string`, one
     /// per class. Canonical `Core.Runtime.ToString`, every import form; NOT import-gated. SINGLE SOURCE.
     pub fn is_to_string(&self) -> bool {
-        attr_path_matches(&self.name, paths::TO_STRING)
+        self.names(paths::TO_STRING)
     }
 }
 

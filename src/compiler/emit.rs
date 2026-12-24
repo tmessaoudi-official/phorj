@@ -223,4 +223,11 @@ impl<'a> Compiler<'a> {
     pub(in crate::compiler) fn resolve_local(&self, name: &str) -> Option<usize> {
         self.locals.iter().rposition(|l| l.name == name)
     }
+
+    /// The function a bare call of `name` runs: a binding of that name is what is called instead (a
+    /// library's local may carry the name of a `Main` function, which the library cannot see).
+    pub(in crate::compiler) fn called_fn(&self, name: &str) -> Option<&FnMeta> {
+        let bound = self.resolve_local(name).is_some() || self.resolve_binding(name).is_some();
+        self.fns.get(name).filter(|_| !bound)
+    }
 }

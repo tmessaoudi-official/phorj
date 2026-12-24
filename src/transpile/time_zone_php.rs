@@ -30,9 +30,10 @@ function __phorj_tz_source() {
         if ($dir === false || $dir === '' || preg_match('//u', $dir) !== 1) { $dir = '/usr/share/zoneinfo'; }
         $path = $dir . '/' . $name;
     }
-    return is_file($path) ? 'file:' . $path : 'rule:' . $name;
+    return is_file(__phorj_path($path)) ? 'file:' . $path : 'rule:' . $name;
 }
 function __phorj_tz_file($p) {
+    $p = __phorj_path($p);
     clearstatcache();
     if (str_contains($p, "\0") || !is_file($p)) { return []; }
     $d = @file_get_contents($p, false, null, 0, 1048577);

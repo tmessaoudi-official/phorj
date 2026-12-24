@@ -191,7 +191,9 @@ impl<'c> Interp<'c> {
                 _ => {}
             }
             let argv = self.eval_args(args)?;
-            if let Some(set) = self.funcs.get(name).cloned() {
+            // A binding before a function: a library's local may carry the name of a `Main` function.
+            let bound = self.frame.lookup(name).is_some();
+            if let Some(set) = self.funcs.get(name).filter(|_| !bound).cloned() {
                 let f = self.select_free_overload(name, &set, &argv)?;
                 if argv.len() != f.params.len() {
                     return rt(format!(

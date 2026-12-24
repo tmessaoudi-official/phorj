@@ -77,9 +77,11 @@ impl<'c> Interp<'c> {
     /// task. `ast::split_spawn` is what the VM's compiler defers by too, so both engines run the same
     /// part of every form of call in the task (SPAWN-METHOD-RUNS-INLINE).
     pub(super) fn spawn_cooperative(&mut self, call: &Expr) -> R<Value> {
-        let split = crate::ast::split_spawn(call, &|n| self.funcs.contains_key(n), &|n| {
-            self.frame.lookup(n).is_some()
-        });
+        let split = crate::ast::split_spawn(
+            call,
+            &|n| self.frame.lookup(n).is_none() && self.funcs.contains_key(n),
+            &|n| self.frame.lookup(n).is_some(),
+        );
         let Some(split) = split else {
             // The front end turned the call into a plain value: the task is finished as it starts.
             let result = self.eval(call)?;

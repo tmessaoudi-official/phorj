@@ -13,6 +13,7 @@ fn attr(name: &str) -> Attribute {
             line: 1,
             col: 1,
         },
+        own: false,
     }
 }
 

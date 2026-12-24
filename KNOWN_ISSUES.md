@@ -571,8 +571,8 @@ under the default 128M `memory_limit`: 20000 levels pass, 30000–50000 fail wit
 at 50000 — and cycles are unaffected (the pair guard is keyed on `spl_object_id`, linear). A shared-instance DAG
 (`new N(c, c)` nested 22 deep) used to be exponential on the PHP leg (>100 s); visited pairs now live until the outermost
 call returns, so it is walked once (0.4 s, pinned by the example and `tests/transpile_eq.rs`). Also not new: the NATIVE
-`Value::eq_val` visited-pair scan is quadratic, so the same chain takes ~40 s natively. Fix shape: an iterative worklist
-in the helper. Not built.
+`Value::eq_val` visited-pair scan is quadratic, so the same chain takes ~40 s natively (PERF-EQ-QUADRATIC).
+Ruled a resource limit (DEC-842): a row of the table in `docs/INVARIANTS.md`, § T-1.
 
 ## ALLOC-GROWTH-UNCHECKED — memory a program asks for step by step can still end the process (found 2026-12-22)
 

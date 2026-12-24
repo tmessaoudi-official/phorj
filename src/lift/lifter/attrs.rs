@@ -86,6 +86,7 @@ impl AttrCtx {
             name,
             args,
             span: SP,
+            own: false,
         })
     }
 

@@ -20,6 +20,7 @@ fn attr(name: &str) -> Attribute {
             line: 0,
             col: 0,
         },
+        own: false,
     }
 }
 

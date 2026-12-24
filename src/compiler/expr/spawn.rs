@@ -19,8 +19,7 @@ impl Compiler<'_> {
         if let Expr::Call { callee, args, .. } = call {
             if let Expr::Ident(name, _) = &**callee {
                 if let Some(index) = self
-                    .fns
-                    .get(name)
+                    .called_fn(name)
                     .filter(|m| m.overload.is_none())
                     .map(|m| m.index)
                 {
@@ -33,7 +32,7 @@ impl Compiler<'_> {
         }
         let is_value =
             |n: &str| self.resolve_local(n).is_some() || self.resolve_binding(n).is_some();
-        let Some(split) = split_spawn(call, &|n| self.fns.contains_key(n), &is_value) else {
+        let Some(split) = split_spawn(call, &|n| self.called_fn(n).is_some(), &is_value) else {
             // The front end turned the call into a plain value: the task is finished as it starts.
             self.expr(call)?;
             self.emit(Op::Spawn, line);

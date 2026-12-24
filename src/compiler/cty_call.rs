@@ -15,7 +15,7 @@ impl Compiler<'_> {
     ) -> Result<CTy, String> {
         match callee {
             Expr::Ident(name, _) => {
-                if let Some(meta) = self.fns.get(name) {
+                if let Some(meta) = self.called_fn(name) {
                     // An erased generic whose result echoes argument `i` (`id<T>(T x) -> T`):
                     // recover the operand type from that argument so `id(7) + 1` specializes on
                     // the VM exactly as the interpreter evaluates it (S2.1). Falls back to the

@@ -38,6 +38,25 @@ central correctness contract.
     round-trip). The object-file section readers (ELF/PE/Mach-O/fat) honor **EV-7**: every offset uses
     checked arithmetic, and malformed/adversarial images return `None`, never a panic or OOB read.
 
+### Where the legs may differ
+
+The whole list of the exceptions to byte identity, each ruled (DEC-842). `tests/byte_identity_exceptions.rs` checks that
+each row's ruling and test exist, that the count is the one `README.md` and `CLAUDE.md` give, and that the limits are the
+ones in the code. Any other difference is a defect.
+
+<!-- byte-identity-exceptions -->
+| Exception | What differs | Ruling | Test |
+|---|---|---|---|
+| Concurrency | `spawn`, `Channel` and `Task` have no PHP leg: `phg transpile` refuses them (`E-CONCURRENCY-NO-PHP`) | DEC-369 | `src/cli/tests/concurrency_no_php.rs::every_use_of_green_threads_is_refused` |
+| A wait under a signal | A signal ends a `Time.sleep` early on the native legs; PHP sleeps on | DEC-487 | `tests/signal_cli.rs::a_signal_wakes_a_sleep_and_the_handlers_run` |
+| A wait under a signal | A signal ends a waiting read of stdin on the native legs; PHP dies by the signal | DEC-798 | `tests/signal_read.rs::a_signal_ends_a_waiting_read_and_the_handlers_run` |
+| A wait under a signal | The same for a wait for a child process or for another process's file lock | DEC-863 | `tests/signal_wait.rs::a_signal_ends_the_wait_for_a_child` |
+| Resource limits | Calls nest 4096 deep, then `stack overflow`; PHP has no such count and goes on until its memory or stack limit | DEC-842 | `tests/byte_identity_exceptions.rs::a_call_deeper_than_the_limit_faults_natively_only` |
+| Resource limits | `==` on a chain of tens of thousands of instances takes more than PHP's default 128 MB there | DEC-842 | `tests/byte_identity_exceptions.rs::a_very_long_chain_is_compared_natively_only` |
+| Resource limits | Memory: the native legs ask the machine, PHP stops at its `memory_limit` | DEC-842 | `tests/alloc_limit.rs::a_native_sized_by_a_number_past_the_limit_is_refused` |
+| Resource limits | A regex too large for the native engines is refused there; PCRE takes it or has limits of its own | DEC-884 | `src/ext/regex/tests_memory.rs::a_pattern_too_large_to_compile_is_refused` |
+<!-- /byte-identity-exceptions -->
+
 ## T-2. The interpreter is the reference oracle
 The ruling or the spec decides who is right (DEC-848, 2026-12-21). Where neither says, the **interpreter breaks the
 tie**: it is the older, simpler implementation, and new VM behaviour is validated *against* it, never the reverse. It

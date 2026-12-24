@@ -336,6 +336,8 @@ pub(in crate::transpile) struct HelperGates {
     pub(in crate::transpile) uses_clock: bool,
     /// `Core.Log`/`Core.Native.Log` emitted (DEC-317) → the `__phorj_log_*` helpers (`log_php.rs`).
     pub(in crate::transpile) uses_log: bool,
+    /// A native that opens a file by name is emitted → `__phorj_path` (`fs_php.rs`).
+    pub(in crate::transpile) uses_path: bool,
     /// `Core.Native.FileSystem` emitted (DEC-313) → the `__phorj_fs_*` helpers (`fs_php.rs`).
     pub(in crate::transpile) uses_fs: bool,
     /// DEC-340 — the program touches `Core.Native.Database`, so the `__phorj_db_*` SAVEPOINT helpers

@@ -256,6 +256,7 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
             if let php::PhpExpr::Name(n) = &**callee {
                 if let Some(nat) = crate::native::lift_of(n) {
                     if nat.params.len() == args.len() {
+                        super::unmapped_builtins::refuse_stream(n, nat, args)?;
                         super::record_native_module(nat.module);
                         let mut lifted = lift_exprs(args)?;
                         // DEC-326: the RECEIVER form is the canonical style — a subject-first

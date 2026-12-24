@@ -175,6 +175,8 @@ impl Transpiler {
             Expr::Ident(name, _) if self.variant_owner.contains_key(name) => {
                 OpKind::Class(self.variant_owner[name].clone())
             }
+            // A library's local may carry the name of a `Main` function: the local is what is called.
+            Expr::Ident(name, _) if self.is_local(name) => OpKind::Other,
             Expr::Ident(name, _) => match self.fn_ret_kinds.get(split_key(name).0) {
                 Some(OpKind::Other) | None => {
                     echo(self.fn_echo_param.get(split_key(name).0)).unwrap_or(OpKind::Other)

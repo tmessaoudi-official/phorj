@@ -97,17 +97,7 @@ impl Ctx {
             match it {
                 Item::Function(f) => self.walk_fn(f, errs),
                 Item::Class(c) => {
-                    // Class-level `#[…]` attributes (DEC-194 2a/2b) obey the same nothing-in-the-wind rule
-                    // as a function's: a bare injected attribute (e.g. `#[Attribute]`) must be imported.
-                    for attr in &c.attrs {
-                        if attr.span.start == 0 && attr.span.len == 0 && attr.span.line == 0 {
-                            continue;
-                        }
-                        self.check_name(&attr.name, attr.span, errs);
-                        for a in &attr.args {
-                            self.walk_expr(a, errs);
-                        }
-                    }
+                    self.walk_attrs(&c.attrs, errs);
                     self.with_tparams(&c.type_params, || {
                         self.walk_bounds(&c.type_param_bounds, c.span, errs);
                         for n in c.extends.iter().chain(&c.implements) {
@@ -150,6 +140,24 @@ impl Ctx {
                     }
                 }
                 Item::Import { .. } => {}
+            }
+        }
+    }
+
+    /// The `#[…]` attributes of a class or a function (DEC-194 2a/2b): a bare injected one must be imported,
+    /// one that names an attribute class of the program is not injected (DEC-846).
+    fn walk_attrs(&self, attrs: &[crate::ast::Attribute], errs: &mut Vec<Diagnostic>) {
+        for attr in attrs {
+            // A compiler-SYNTHESIZED attribute (zero span — synth_empty_main, the test runner's
+            // synthetic entry) is exempt: no user wrote it, so there is nothing to import-gate.
+            if attr.span.start == 0 && attr.span.len == 0 && attr.span.line == 0 {
+                continue;
+            }
+            if !attr.own {
+                self.check_name(&attr.name, attr.span, errs);
+            }
+            for a in &attr.args {
+                self.walk_expr(a, errs);
             }
         }
     }
@@ -249,17 +257,7 @@ impl Ctx {
     fn walk_fn_in_scope(&self, f: &crate::ast::FunctionDecl, errs: &mut Vec<Diagnostic>) {
         self.walk_bounds(&f.type_param_bounds, f.span, errs);
         // `#[Route]` (and any future attribute naming an injected type) is subject to the same rule.
-        for attr in &f.attrs {
-            // A compiler-SYNTHESIZED attribute (zero span — synth_empty_main, the test runner's
-            // synthetic entry) is exempt: no user wrote it, so there is nothing to import-gate.
-            if attr.span.start == 0 && attr.span.len == 0 && attr.span.line == 0 {
-                continue;
-            }
-            self.check_name(&attr.name, attr.span, errs);
-            for a in &attr.args {
-                self.walk_expr(a, errs);
-            }
-        }
+        self.walk_attrs(&f.attrs, errs);
         for p in &f.params {
             self.walk_type(&p.ty, errs);
         }

@@ -53,6 +53,7 @@ mod entry;
 mod fs;
 mod import_hygiene;
 mod imports;
+mod own_attributes;
 mod resolve;
 mod resolve_patterns;
 mod resolve_stmts;

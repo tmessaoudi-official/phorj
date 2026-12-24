@@ -8,6 +8,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Security
 
+- In the generated PHP, a path is always a file. PHP opens a stream for a name such as `php://stdin`, `http://…` or
+  `data:…`, so a path that came from a user could read an address of the network. `FileSystem`, `Core.File`, log files
+  and time-zone lookups are covered, and `phg lift` refuses a file call on a literal stream name. Defect
+  FS-PATH-PHP-LEG closed.
+- `phg add` and `phg install` never run a `git` found inside a fetched package through a relative `PATH` entry. Defect
+  PM-PROGRAM-LOOKUP closed.
 - `HttpClient` refuses addresses of its own machine by default, on the first request and on every redirect;
   `.allowLoopback(true)` permits them (DEC-829). **Breaking.** Defect G4-15 closed.
 - `HttpClient` refuses a header that contradicts the message it sends (`Transfer-Encoding`, a wrong `Content-Length`, a
@@ -132,6 +138,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - **A function `phg serve` runs once (DEC-761).** `#[Entry(kind: EntryKind.WebStart)] function start(): string` runs
   before the workers; its value is given to the `Web` entry on every worker. For what must happen once: a token, a
   banner, an emptied folder.
+- A function may share its name with a local of a module the program imports (`day` beside `import Core.Time.Date;`), and
+  a library's local with a function of `Main`. Defects PRELUDE-LOCAL-SHADOWS-USER-FN and LIBRARY-LOCAL-MAIN-NAME closed.
+- An attribute class of the program may be named like a built-in attribute (`Config`, `Route`, `Invoke`). Defect
+  ATTRIBUTE-NAME-SHADOWED closed.
+- In a library, a local or a parameter named like a function of the same library is refused (`E-SHADOW-FN`), as in a
+  single file. It was accepted, and a call of it ran the function. Defect LIBRARY-LOCAL-OWN-FUNCTION closed.
+- Beside the error handler of a PHP application, a file verb gives the same error as without one. Defect
+  FS-NO-SPACE-ERROR-HANDLER closed.
+- The three exceptions to byte identity are one table in `docs/INVARIANTS.md`, checked by a test (DEC-842).
 
 ### Added — ordered types, and the bounds `Ordered` and `Key`
 

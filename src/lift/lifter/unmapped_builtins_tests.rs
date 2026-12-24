@@ -51,3 +51,28 @@ fn each_name_is_noted_once_in_first_seen_order() {
         "{out}"
     );
 }
+
+#[test]
+fn a_file_call_on_a_php_stream_is_refused() {
+    for call in [
+        "file_put_contents('php://stderr', $s)",
+        "file_put_contents(\"php://output/$s\", 'x')",
+        "file_exists('DATA:text/plain,x')",
+        "rename($s, 'ftp://host/f')",
+    ] {
+        let src = format!("<?php\nfunction f(string $s): void {{ {call}; }}\n");
+        let e = lift_source(&src).expect_err(&src);
+        assert!(e.to_string().contains("names a PHP stream"), "{e}");
+    }
+    for call in [
+        "file_put_contents($s, 'php://output')",
+        "file_exists('a/b://c')",
+        "file_exists('C://x')",
+        "rename($s, 'data')",
+    ] {
+        let out = lifted(&format!(
+            "<?php\nfunction f(string $s): void {{ {call}; }}\n"
+        ));
+        assert!(!out.contains("CANNOT LIFT"), "{out}");
+    }
+}

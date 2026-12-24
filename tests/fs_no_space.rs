@@ -83,7 +83,8 @@ fn scratch(tag: &str) -> std::path::PathBuf {
 #[test]
 fn a_full_disk_throws_no_space_on_every_leg() {
     let php = php_bin();
-    for leg in ["tree", "vm", "php"] {
+    // `php-handler`: an application whose error handler throws for every error, the silenced ones too.
+    for leg in ["tree", "vm", "php", "php-handler"] {
         let root = scratch(leg);
         std::fs::write(root.join("bad.txt"), [0xff, 0xfe]).unwrap();
         let src = program(root.to_str().unwrap());
@@ -94,7 +95,15 @@ fn a_full_disk_throws_no_space_on_every_leg() {
                 let Some(php) = &php else { continue };
                 let file = root.join("prog.php");
                 std::fs::write(&file, cmd_transpile(&src).expect("transpiles")).unwrap();
+                let before = root.join("before.php");
+                let handler = "set_error_handler(function ($n, $m) { throw new Error($m); }); \
+                     register_shutdown_function(function () { \
+                     $h = new ReflectionFunction(set_error_handler(null)); \
+                     if ($h->getNumberOfParameters() !== 2) { echo \"the handler is gone\\n\"; } });";
+                let handler = if leg == "php" { "" } else { handler };
+                std::fs::write(&before, format!("<?php {handler}")).unwrap();
                 let out = std::process::Command::new(php)
+                    .args(["-d", &format!("auto_prepend_file={}", before.display())])
                     .arg(&file)
                     .output()
                     .expect("php runs");

@@ -451,7 +451,7 @@ Every program under [`examples/`](examples/README.md) runs byte-identically on b
 > the PHP leg cannot, because polling for SIGINT needs the `pcntl` ini extension the transpile rules forbid.
 > (3) *Resource limits* (DEC-842): memory, stack depth and PHP's own nesting limits differ, so a program that
 > reaches one may stop on one leg and run on another.
-> See [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) and [`docs/INVARIANTS.md`](docs/INVARIANTS.md).
+> The whole list is the table in [`docs/INVARIANTS.md`](docs/INVARIANTS.md) (§ T-1), checked by a test.
 >
 > *(A third caveat listed here until 2026-09-04 — fault line numbers inside `"{…}"` interpolation reporting
 > line 1 on the VM — was fixed by `531225ee` and is removed rather than left standing: both backends now

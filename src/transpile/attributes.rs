@@ -141,7 +141,7 @@ impl Transpiler {
 fn is_builtin_attribute(attr: &Attribute) -> bool {
     crate::ast::BUILTIN_ATTRIBUTE_PATHS
         .iter()
-        .any(|(canonical, _)| crate::ast::attr_path_matches(&attr.name, canonical))
+        .any(|(canonical, _)| attr.names(canonical))
 }
 
 /// A PHP single-quoted string body: only `\` and `'` are special inside one, so nothing else is

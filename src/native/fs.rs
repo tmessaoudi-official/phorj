@@ -105,9 +105,9 @@ pub fn fs_natives() -> Vec<NativeFn> {
             |a: &[String]| {
                 format!(
                     concat!(
-                        "(($__fsr = (error_clear_last() ?? ",
+                        "(($__fsr = __phorj_fs_run('",
                         $helper,
-                        "({})))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
+                        "', {}))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
                     ),
                     a.first().map_or("''", |s| s)
                 )
@@ -117,9 +117,9 @@ pub fn fs_natives() -> Vec<NativeFn> {
             |a: &[String]| {
                 format!(
                     concat!(
-                        "(($__fsr = (error_clear_last() ?? ",
+                        "(($__fsr = __phorj_fs_run('",
                         $helper,
-                        "({}, {})))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
+                        "', {}, {}))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
                     ),
                     a.first().map_or("''", |s| s),
                     a.get(1).map_or("''", |s| s)
@@ -130,13 +130,13 @@ pub fn fs_natives() -> Vec<NativeFn> {
             |a: &[String]| {
                 format!(
                     concat!(
-                        "(($__fsr = (error_clear_last() ?? ",
+                        "(($__fsr = __phorj_fs_run('",
                         $helper,
-                        "({}, {}, ",
+                        "', {}, {}, ",
                         $append,
                         ", '",
                         $op,
-                        "')))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
+                        "'))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))"
                     ),
                     a.first().map_or("''", |s| s),
                     a.get(1).map_or("''", |s| s)
@@ -269,7 +269,14 @@ pub fn fs_natives() -> Vec<NativeFn> {
             pure: false,
             eval: NativeEval::HigherOrder(fs_for_each_line),
             lift_from: &[],
-            php: wrapped!("__phorj_fs_for_each_line", 2),
+            // Not through `__phorj_fs_run`: the closure keeps the application's error handler.
+            php: |a| {
+                format!(
+                    "(($__fsr = __phorj_fs_for_each_line({}, {}))[0] ? new FileSystemResult_Ok($__fsr[1]) : new FileSystemResult_Err($__fsr[1]))",
+                    super::parg(a, 0),
+                    super::parg(a, 1)
+                )
+            },
         },
         // DEC-348 — the three lock primitives. INTERNAL: user code never calls these, it calls the
         // prelude's `FileSystem.withLock(path, fn)`, whose `using (FileLock …)` is what guarantees the
@@ -306,7 +313,7 @@ pub fn fs_natives() -> Vec<NativeFn> {
             &[],
             |a| {
                 format!(
-                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && file_exists($p))({}))",
+                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && file_exists(__phorj_path($p)))({}))",
                     a.first().map_or("''", |s| s)
                 )
             },
@@ -319,7 +326,7 @@ pub fn fs_natives() -> Vec<NativeFn> {
             &[],
             |a| {
                 format!(
-                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && is_file($p))({}))",
+                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && is_file(__phorj_path($p)))({}))",
                     a.first().map_or("''", |s| s)
                 )
             },
@@ -332,7 +339,7 @@ pub fn fs_natives() -> Vec<NativeFn> {
             &[],
             |a| {
                 format!(
-                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && is_dir($p))({}))",
+                    "new FileSystemResult_Ok((fn($p) => !str_contains($p, \"\\0\") && is_dir(__phorj_path($p)))({}))",
                     a.first().map_or("''", |s| s)
                 )
             },

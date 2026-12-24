@@ -260,6 +260,24 @@ fn harden(cmd: &mut Command) {
             cmd.env_remove(&k);
         }
     }
+    if let Some(path) = std::env::var_os("PATH") {
+        cmd.env("PATH", whole_path(&path));
+    }
+}
+
+/// `PATH` with each relative entry taken from the folder `phg` runs in: git starts in the staging
+/// folder, where a fetched package may hold a folder of that name.
+fn whole_path(path: &std::ffi::OsStr) -> std::ffi::OsString {
+    let here = std::env::current_dir().ok();
+    let entries = std::env::split_paths(path)
+        .filter_map(|e| match &here {
+            _ if e.is_absolute() => Some(e),
+            Some(here) => Some(here.join(e)),
+            None => None,
+        })
+        // One that holds the separator cannot be written back.
+        .filter(|e| std::env::join_paths([e]).is_ok());
+    std::env::join_paths(entries).unwrap_or_default()
 }
 
 /// The leading args every invocation carries (see [`harden`]): `-c protocol.ext.allow=never`.
