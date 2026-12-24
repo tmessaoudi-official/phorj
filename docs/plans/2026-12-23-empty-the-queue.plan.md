@@ -7,6 +7,7 @@ DEFECT QUEUE of `docs/plans/SLICE-STATE.md`.
 - [2026-12-23 15:46] AGREED: The three saved batches, then every known issue, certification rounds and performance, before any new feature (developer, 2026-12-23)
 - [2026-12-23 15:46] ASSUMED (review): One round of the three reviewers per batch and no builder agents — because the developer said so on 2026-12-22 and asked for the certification rounds to go on on 2026-12-23. Alternatives: advisor only (2026-11-15), two clean rounds (DEC-268)
 - [2026-12-23 22:59] AGREED: DEC-857, 864, 865, 868, 869, 874, 877, 878, 887 as recommended (developer, 2026-12-23: accept all nine if they are all recommended)
+- [2026-12-24 17:22] ASSUMED (review): The release workflow builds both macOS archives in one job, and publish-dev checks the four archives before it deletes the old dev release — because GitHub gave no macOS runner to one of the two jobs in 4 of the 6 failed runs since 2026-12-14; advisor() agreed. Alternatives: an automatic re-run of jobs that got no runner, an Intel runner label for x86_64, publishing without macOS (changes DEC-323)
 
 ## Goal
 
