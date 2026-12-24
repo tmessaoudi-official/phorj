@@ -31,6 +31,7 @@ jobs:
       # One row per runner. Both macOS archives are built on ONE runner: GitHub cancels a job that gets no macOS
       # runner within 15 minutes, and with a job per archive that happened to one of the two in 4 of the 6 failed
       # runs of 2026-12-14 to 2026-12-24. macos-latest is an arm64 image, so x86_64 was cross-built already.
+      # When no runner comes at all, release-retry.yml re-runs the job.
       matrix:
         include:
           - os: ubuntu-latest
@@ -149,6 +150,12 @@ jobs:
           for a in phg-linux-x86_64.tar.gz phg-macos-x86_64.tar.gz phg-macos-aarch64.tar.gz phg-windows-x86_64.zip; do
             [[ -s "assets/$a" ]] || { echo "missing archive: $a" >&2; exit 1; }
           done
+          # A re-run (scripts/release-retry.sh) can end after a newer push has published: dev never moves backwards.
+          # Without a dev tag the call fails with a 404, and there is nothing newer to protect.
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...dev" --jq .status || true)" == ahead ]]; then
+            echo "dev already holds a newer commit than $GITHUB_SHA: nothing to publish"
+            exit 0
+          fi
           gh release delete dev --yes || true
           git push origin :refs/tags/dev || true
           git push origin "+${GITHUB_SHA}:refs/tags/dev"

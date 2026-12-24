@@ -136,6 +136,8 @@ bash "$_gate_root/scripts/test-validate-infra.sh"
 # run, ~2s, no builds, no network.
 echo "[pre-push] test-cloud-ready (the cloud-session contract)"
 bash "$_gate_root/scripts/test-cloud-ready.sh"
+echo "[pre-push] test-release-ci (the release workflow's shell steps and the re-run of a job that got no runner)"
+bash "$_gate_root/scripts/test-release-ci.sh"
 echo "[pre-push] test-cloud-setup (the cloud toolchain hook's own behaviour tests)"
 bash "$_gate_root/scripts/test-cloud-setup.sh"
 

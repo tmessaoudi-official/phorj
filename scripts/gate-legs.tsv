@@ -21,6 +21,7 @@ test-microbench-gate	everywhere	-
 test-owed-legs	everywhere	-
 test-validate-infra	everywhere	-
 test-cloud-ready	everywhere	-
+test-release-ci	everywhere	-
 test-cloud-setup	everywhere	-
 test-surface-ratchet	everywhere	-
 test-size-gate	everywhere	its unreadable-baseline case skips as root (a cloud session); it runs on the PC (the image runs as the developer's uid)
