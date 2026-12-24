@@ -16,6 +16,7 @@ mod ec;
 mod enums;
 mod index_lists;
 mod list_contains;
+mod loop_end;
 mod make_seq;
 mod objects;
 mod refs;
@@ -499,54 +500,15 @@ pub(super) fn build_body_unboxed(
             }
             Op::Concat(cn) if *cn >= 2 => {
                 let h = ub_ref(ub_refs.as_ref(), "Concat")?;
-                // FUSED-ACCUMULATOR peephole, CHAIN form (`s = s + A + B + …`): every concat
-                // in a proven left-spine appends IN PLACE on the accumulator record (amortized
-                // O(1) — php's smart_str). The FIRST link consumes the slot's borrow (the old
-                // value dies there), mid links carry the record as an Owned operand, and the
-                // LAST link stores straight into the slot and skips the SetLocal. An Int rhs
-                // renders through the SAME zero-alloc decimal renderer interpolation uses
-                // (`as_display` bytes exactly) — so every kind combo analyze admits for Concat
-                // takes this arm, and a partial fusion (in-place first link, boxed later link,
-                // old-release half-elided → double free) is impossible by construction.
-                if *cn == 2 {
-                    if let Some((s, last)) = accumulator_chain(code, &depth_at, &is_leader, ip) {
-                        let (bv0, bk0) = ub_pop(&mut b, &vars, &fvars, &mut kinds)?;
-                        let (bv, bk) = if bk0 == Kind::Int {
-                            let call = b.ins().call(h.int_to_str, &[ec.ctx, bv0]);
-                            let rv = b.inst_results(call)[0];
-                            let bad = b.ins().icmp_imm_s(IntCC::SignedLessThan, rv, 0);
-                            ec.fault_if(&mut b, bad, 5);
-                            (rv, Kind::Str(Own::Owned))
-                        } else {
-                            (bv0, bk0)
-                        };
-                        let (av, ak) = ub_pop(&mut b, &vars, &fvars, &mut kinds)?;
-                        if !matches!(ak, Kind::Str(_)) {
-                            // Analyze admits only Str|Int Concat operands and the chain lhs
-                            // is a str slot's borrow / the previous link's record — anything
-                            // else is analyze↔emit drift: fail CLOSED (silent partial fusion
-                            // would double-free the consumed slot value).
-                            return Err(JitError::Codegen(format!(
-                                "unboxed chain-accumulator lhs kind {ak:?}"
-                            )));
-                        }
-                        let res = concat_acc(&mut b, &ec, h, av, bv, bk)?;
-                        if last {
-                            b.def_var(vars[s], res);
-                            kinds[s] = Kind::Str(Own::Owned);
-                            skip_ip = Some(ip + 1);
-                        } else {
-                            ub_push(
-                                &mut b,
-                                &vars,
-                                &fvars,
-                                &mut kinds,
-                                res,
-                                Kind::Str(Own::Owned),
-                            )?;
-                        }
-                        continue;
+                // `s = s + …` appends in place, its interpolation included.
+                let flow = (&code[..], &depth_at[..], &is_leader[..]);
+                if let Some(done) =
+                    arm_acc_link(&mut b, &ec, h, &vars, &fvars, &mut kinds, flow, ip)?
+                {
+                    if done > ip {
+                        skip_ip = Some(done);
                     }
+                    continue;
                 }
                 arm_concat(&mut b, &ec, h, &vars, &fvars, &mut kinds, *cn)?;
             }
@@ -569,7 +531,8 @@ pub(super) fn build_body_unboxed(
             }
             Op::CallNative(id, 2) if unboxed_native_is_map_merge(*id) => {
                 let h = ub_ref(ub_refs.as_ref(), "Map.merge")?;
-                arm_map_merge(&mut b, &ec, h, &vars, &fvars, &mut kinds)?;
+                let union = unboxed_native_is_map_union(*id);
+                arm_map_merge(&mut b, &ec, h, &vars, &fvars, &mut kinds, union)?;
             }
             Op::CallNative(id, 1) if unboxed_native_is_set_of(*id) => {
                 // setcontains vertical (Set.of): SEAL a fresh owned flat int list into a packed HASH table.
@@ -699,6 +662,11 @@ pub(super) fn build_body_unboxed(
                 // The stringcontains flip: zero-alloc byte scan, same str::contains kernel.
                 let h = ub_ref(ub_refs.as_ref(), "String.contains")?;
                 arm_str_contains(&mut b, &ec, h, &vars, &fvars, &mut kinds)?;
+            }
+            Op::CallNative(id, 1) if unboxed_native_trim_which(*id).is_some() => {
+                let h = ub_ref(ub_refs.as_ref(), "String.trim")?;
+                let which = unboxed_native_trim_which(*id).unwrap_or(-1);
+                arm_trim(&mut b, &ec, h, &vars, &fvars, &mut kinds, which)?;
             }
             Op::CallNative(id, 1) if unboxed_native_validate_which(*id).is_some() => {
                 // The isemail/isurl flips: arena bytes -> the exact validator kernels.
@@ -1484,6 +1452,8 @@ pub(super) fn build_body_unboxed(
             }
             Op::Return => {
                 let (v, popped_kind) = ub_pop(&mut b, &vars, &fvars, &mut kinds)?;
+                let outs = info.loop_outs(func_idx);
+                loop_end::hand_back(&mut b, &ec, ub_refs.as_ref(), (&vars, &fvars), &kinds, outs)?;
                 let kind = popped_kind;
                 // Int/Float return to the caller's world; an INSTANCE return is the ownership-
                 // transfer contract (validated by the analyze pass's transfer gate — the entry

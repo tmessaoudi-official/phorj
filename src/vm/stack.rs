@@ -32,6 +32,21 @@ impl<'a> Vm<'a> {
         self.stack.len() - n
     }
 
+    /// `Op::Jump`. A jump back is one more round of a loop, which native code may take over.
+    #[inline]
+    pub(super) fn jump(&mut self, func: usize, target: usize, fr: usize) {
+        #[cfg(feature = "jit")]
+        if target < self.frames[fr].ip {
+            if let Some(end) = self.loop_round(func, target, fr) {
+                self.frames[fr].ip = end;
+                return;
+            }
+        }
+        #[cfg(not(feature = "jit"))]
+        let _ = func;
+        self.frames[fr].ip = target;
+    }
+
     /// Absolute stack index of local `slot` within the frame whose window opens at `base`. The
     /// debug-only guard catches a slot outside the live locals window — the desync most likely to
     /// be introduced once P4/P5 mutate the stack as a GC root set — before the raw index panics.

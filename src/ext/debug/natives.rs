@@ -20,6 +20,7 @@
 //! renderer is PURE (same value → same string), but `dump` PRINTS, so the natives are registered
 //! under the import-gated `Core.Native.Debug` and the prelude does the printing via `Core.Output`.
 
+use crate::limits::NativeStack;
 use crate::native::{NativeEval, NativeFn};
 use crate::types::Ty;
 use crate::value::{HKey, Value};
@@ -29,8 +30,14 @@ const INLINE_MAX: usize = 60;
 const BYTES_MAX: usize = 32;
 
 /// Render any value (the format above). `seen` = container identity stack for cycle cutting.
-pub(super) fn render(v: &Value, indent: usize, seen: &mut Vec<usize>) -> String {
-    match v {
+pub(super) fn render(
+    v: &Value,
+    indent: usize,
+    seen: &mut Vec<usize>,
+    stack: NativeStack,
+) -> Result<String, String> {
+    stack.check()?;
+    Ok(match v {
         Value::Str(s) => quote(s.as_str()),
         Value::Null => "null".into(),
         Value::Unit => "empty".into(),
@@ -49,23 +56,26 @@ pub(super) fn render(v: &Value, indent: usize, seen: &mut Vec<usize>) -> String 
         Value::List(items) => {
             let addr = std::rc::Rc::as_ptr(items) as usize;
             if seen.contains(&addr) {
-                return "*RECURSION*".into();
+                return Ok("*RECURSION*".into());
             }
             seen.push(addr);
-            let parts: Vec<String> = items.iter().map(|e| render(e, indent + 1, seen)).collect();
+            let parts = (items.iter())
+                .map(|e| render(e, indent + 1, seen, stack))
+                .collect::<Result<Vec<_>, _>>()?;
             seen.pop();
             wrap_container("[", "]", &parts, indent)
         }
         Value::Map(pairs) => {
             let addr = std::rc::Rc::as_ptr(pairs) as usize;
             if seen.contains(&addr) {
-                return "*RECURSION*".into();
+                return Ok("*RECURSION*".into());
             }
             seen.push(addr);
-            let parts: Vec<String> = pairs
-                .iter()
-                .map(|(k, e)| format!("{} => {}", render_key(k), render(e, indent + 1, seen)))
-                .collect();
+            let mut parts = Vec::new();
+            for (k, e) in pairs.iter() {
+                let value = render(e, indent + 1, seen, stack)?;
+                parts.push(format!("{} => {value}", render_key(k)));
+            }
             seen.pop();
             wrap_container("{", "}", &parts, indent)
         }
@@ -78,17 +88,17 @@ pub(super) fn render(v: &Value, indent: usize, seen: &mut Vec<usize>) -> String 
             // before descending into fields (the leak this fixes: this renderer used to walk the
             // `value` field like any other instance). Shared predicate with `inspect`/the PHP twin.
             if inst.is_secret() {
-                return crate::value::SECRET_REDACTED.into();
+                return Ok(crate::value::SECRET_REDACTED.into());
             }
             let addr = std::rc::Rc::as_ptr(inst) as usize;
             if seen.contains(&addr) {
-                return "*RECURSION*".into();
+                return Ok("*RECURSION*".into());
             }
             seen.push(addr);
             let mut parts = Vec::new();
             for (name, label) in crate::ast::shown_fields(inst.layout.shown()) {
-                let field = match inst.get_field(name) {
-                    Some(fv) => render(&fv, indent + 1, seen),
+                let field = match inst.own_field(name) {
+                    Some(fv) => render(&fv, indent + 1, seen, stack)?,
                     None => "<unset>".into(),
                 };
                 parts.push(format!("{label}: {field}"));
@@ -103,17 +113,15 @@ pub(super) fn render(v: &Value, indent: usize, seen: &mut Vec<usize>) -> String 
         Value::Enum(e) => {
             let addr = std::rc::Rc::as_ptr(e) as usize;
             if seen.contains(&addr) {
-                return "*RECURSION*".into();
+                return Ok("*RECURSION*".into());
             }
             seen.push(addr);
             let out = if e.payload.is_empty() {
                 format!("{}.{}", e.ty, e.variant)
             } else {
-                let parts: Vec<String> = e
-                    .payload
-                    .iter()
-                    .map(|p| render(p, indent + 1, seen))
-                    .collect();
+                let parts = (e.payload.iter())
+                    .map(|p| render(p, indent + 1, seen, stack))
+                    .collect::<Result<Vec<_>, _>>()?;
                 format!("{}.{}({})", e.ty, e.variant, parts.join(", "))
             };
             seen.pop();
@@ -121,7 +129,7 @@ pub(super) fn render(v: &Value, indent: usize, seen: &mut Vec<usize>) -> String 
         }
         // A lazy Json node (DEC-294) materializes one level, then renders like the enum it is.
         #[cfg(feature = "json")]
-        Value::JsonLazy(l) => render(&crate::ext::json::materialize_lazy(l), indent, seen),
+        Value::JsonLazy(l) => render(&crate::ext::json::materialize_lazy(l), indent, seen, stack)?,
         Value::Closure(_) => "<function>".into(),
         Value::Channel(..) => "<channel>".into(),
         Value::Task(_) => "<task>".into(),
@@ -131,7 +139,7 @@ pub(super) fn render(v: &Value, indent: usize, seen: &mut Vec<usize>) -> String 
         other => other
             .as_display()
             .unwrap_or_else(|| format!("<{}>", other.type_name())),
-    }
+    })
 }
 
 fn render_key(k: &HKey) -> String {
@@ -180,7 +188,10 @@ fn wrap_container(open: &str, close: &str, parts: &[String], indent: usize) -> S
 /// `DebugSys.render(v)` → the deterministic rendering (PURE — same value, same string).
 fn debug_render(args: &[Value], _out: &mut String) -> Result<Value, String> {
     match args {
-        [v] => Ok(Value::Str(render(v, 0, &mut Vec::new()).into())),
+        [v] => {
+            let text = render(v, 0, &mut Vec::new(), NativeStack::here())?;
+            Ok(Value::Str(text.into()))
+        }
         _ => Err("Core.DebugModule.__render expects (value)".into()),
     }
 }

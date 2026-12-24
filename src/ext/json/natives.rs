@@ -120,6 +120,7 @@ fn json_stringify_with(args: &[Value], _: &mut String) -> Result<Value, String> 
             let esc = Esc {
                 unicode: flag("escapeUnicode")?,
                 slashes: flag("escapeSlashes")?,
+                stack: crate::limits::NativeStack::here(),
             };
             let mut s = String::with_capacity(64);
             encode_with(j, esc, &mut s)?;
@@ -183,7 +184,7 @@ fn json_stringify_pretty(args: &[Value], _: &mut String) -> Result<Value, String
     match args {
         [j] => {
             let mut s = String::new();
-            encode_pretty(j, 0, &mut s)?;
+            encode_pretty(j, &mut s)?;
             Ok(Value::Str(s.into()))
         }
         _ => Err("Json.stringifyPretty expects (Json)".into()),

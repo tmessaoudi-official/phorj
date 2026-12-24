@@ -40,23 +40,23 @@ impl Vm<'_> {
     /// Inside `name`'s own hook on the same object the property is its stored value (DEC-608). The
     /// compiler reads `this.<name>` there as a plain field; this answers another name of that object.
     #[inline]
-    fn runtime_hook(
+    pub(super) fn runtime_hook(
         &self,
         inst: &Instance,
         hook: usize,
-        (func, fr): (usize, usize),
+        (func, at): (usize, usize),
     ) -> Option<usize> {
         const NO_HOOK: u32 = u32::MAX;
         if self.own_hooks[func] {
-            let this = &self.stack[self.frames[fr].slot_base];
-            let same = matches!(this, Value::Instance(t) if std::ptr::eq(&**t, inst));
+            let this = self.frames.last().map(|f| &self.stack[f.slot_base]);
+            let same = matches!(this, Some(Value::Instance(t)) if std::ptr::eq(&**t, inst));
             let running = crate::chunk::hook_property(&self.program.functions[func].name);
             if same && running == crate::chunk::hook_property(&self.program.names[hook]) {
                 return None;
             }
         }
         let class_ptr: *const u8 = inst.class.as_ptr();
-        let cell = &self.method_caches[func][self.frames[fr].ip - 1];
+        let cell = &self.method_caches[func][at];
         let (cached_class, cached) = cell.get();
         if cached_class == class_ptr {
             return (cached != NO_HOOK).then_some(cached as usize);
@@ -106,14 +106,14 @@ impl Vm<'_> {
     /// The stored-field slot of `names[field]` in `inst`, through this site's `field_caches` entry
     /// exactly as `GetField` resolves it: a monomorphic site skips the layout hash after its first run.
     #[inline]
-    fn cached_slot(
+    pub(super) fn cached_slot(
         &self,
         inst: &Instance,
         field: usize,
-        (func, fr): (usize, usize),
+        (func, at): (usize, usize),
     ) -> Option<usize> {
         let lp: *const crate::value::ClassLayout = Rc::as_ptr(&inst.layout);
-        let cell = &self.field_caches[func][self.frames[fr].ip - 1];
+        let cell = &self.field_caches[func][at];
         let (cached, cslot) = cell.get();
         if std::ptr::eq(cached, lp) {
             return Some(cslot as usize);
@@ -146,8 +146,9 @@ impl Vm<'_> {
         &mut self,
         field: usize,
         hook: usize,
-        site: (usize, usize),
+        (func, fr): (usize, usize),
     ) -> Result<(), String> {
+        let site = (func, self.frames[fr].ip - 1); // this op's own index keys its caches
         let top = self.stack.len() - 1;
         let stored = match &self.stack[top] {
             Value::Instance(inst) => match self.runtime_hook(inst, hook, site) {
@@ -181,8 +182,9 @@ impl Vm<'_> {
         &mut self,
         field: usize,
         hook: usize,
-        site: (usize, usize),
+        (func, fr): (usize, usize),
     ) -> Result<(), String> {
+        let site = (func, self.frames[fr].ip - 1); // this op's own index keys its caches
         let receiver = self.stack.len() - 2;
         if let Value::Instance(inst) = &self.stack[receiver] {
             if let Some(f) = self.runtime_hook(inst, hook, site) {

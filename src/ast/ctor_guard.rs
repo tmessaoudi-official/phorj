@@ -13,10 +13,15 @@ use super::*;
 /// (`checker::CTOR_LOWERING_PREFIX`), which reflection, dumps and equality skip.
 pub const CTOR_GUARD_PREFIX: &str = "__phorj_ctorinited_";
 
-/// Whether an instance field is the lowering's, never the program's: reflection, dumps, the
+/// The field of the `Core.Deque` prelude that says where its `items` begin: the elements before it were
+/// taken. No program can write the name, and every surface that shows or compares an instance reads
+/// `items` from there ([`crate::value::Instance::own_fields`]; `__phorj_own_fields` in PHP).
+pub const ITEMS_FROM_FIELD: &str = "__phorj_from";
+
+/// Whether an instance field is the toolchain's, never the program's: reflection, dumps, the
 /// inspector and structural `==` skip it on every leg.
 pub fn is_hidden_field(name: &str) -> bool {
-    name.starts_with(CTOR_GUARD_PREFIX)
+    name.starts_with(CTOR_GUARD_PREFIX) || name == ITEMS_FROM_FIELD
 }
 
 /// The guard field of `class`, its qualified name spelled with `_`.

@@ -294,19 +294,19 @@ fn list_breadth_slice_indexof_concat_first_last() {
     };
     // slice mirrors PHP array_slice(offset, length): positive, negative, out-of-range → clamp/empty.
     assert_eq!(
-        ints(&list_slice(&[nums(), Value::Int(1), Value::Int(2)], &mut o).unwrap()),
+        ints(&list_slice(&mut [nums(), Value::Int(1), Value::Int(2)]).unwrap()),
         vec![20, 30]
     );
     assert_eq!(
-        ints(&list_slice(&[nums(), Value::Int(-2), Value::Int(1)], &mut o).unwrap()),
+        ints(&list_slice(&mut [nums(), Value::Int(-2), Value::Int(1)]).unwrap()),
         vec![40]
     );
     assert_eq!(
-        ints(&list_slice(&[nums(), Value::Int(1), Value::Int(-1)], &mut o).unwrap()),
+        ints(&list_slice(&mut [nums(), Value::Int(1), Value::Int(-1)]).unwrap()),
         vec![20, 30, 40]
     );
     assert_eq!(
-        ints(&list_slice(&[nums(), Value::Int(9), Value::Int(2)], &mut o).unwrap()),
+        ints(&list_slice(&mut [nums(), Value::Int(9), Value::Int(2)]).unwrap()),
         Vec::<i64>::new()
     );
     // indexOf: first match → int, miss → null.
@@ -342,7 +342,7 @@ fn list_breadth_slice_indexof_concat_first_last() {
     // concat: joins; both inputs unchanged.
     let a = Value::List(std::rc::Rc::new(vec![Value::Int(1), Value::Int(2)]));
     let b = Value::List(std::rc::Rc::new(vec![Value::Int(3)]));
-    assert_eq!(ints(&list_concat(&[a, b], &mut o).unwrap()), vec![1, 2, 3]);
+    assert_eq!(ints(&list_concat(&mut [a, b]).unwrap()), vec![1, 2, 3]);
     // first / last: head/tail, or null for an empty list.
     assert!(matches!(
         list_first(&[nums()], &mut o).unwrap(),
@@ -729,12 +729,12 @@ fn list_is_empty_flatten_and_count() {
 #[test]
 fn append_adds_one_element() {
     let xs = Value::List(std::rc::Rc::new(vec![Value::Int(1), Value::Int(2)]));
-    match list_append(&[xs, Value::Int(3)], &mut String::new()).unwrap() {
+    match list_append(&mut [xs, Value::Int(3)]).unwrap() {
         Value::List(out) => {
             assert_eq!(out.len(), 3);
             assert!(matches!(out[2], Value::Int(3)));
         }
         other => panic!("expected list, got {other:?}"),
     }
-    assert!(list_append(&[Value::Int(1)], &mut String::new()).is_err());
+    assert!(list_append(&mut [Value::Int(1)]).is_err());
 }

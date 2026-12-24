@@ -4,17 +4,23 @@
 use super::*;
 
 mod canon;
+mod concat_ext;
 mod helper_refs;
 mod json_ext;
 mod list_builders;
+mod loop_ext;
 mod maps_ext;
+mod native_bridge;
 mod sets_ext;
 mod strings_ext;
 mod symbols;
+pub(super) use concat_ext::*;
 pub(in crate::jit) use helper_refs::*;
 pub(super) use json_ext::*;
 pub(super) use list_builders::*;
+pub(super) use loop_ext::*;
 pub(super) use maps_ext::*;
+pub(super) use native_bridge::*;
 pub(super) use sets_ext::*;
 pub(super) use strings_ext::*;
 pub(super) use symbols::*;
@@ -201,6 +207,8 @@ pub(super) struct UbCtx {
     acc_cp: Vec<(usize, i64)>,
     /// Recycled accumulator record indices.
     acc_free: Vec<u32>,
+    /// What a loop compiled on its own hands back (see [`loop_ext`]).
+    loop_outs: Vec<Option<Value>>,
     /// Next never-used accumulator record index (grows toward `UB_ACC_CAP`).
     acc_next: u32,
     /// The memo words `memo_base` points into (120 = 40 × 3: map 0..16, string-predicate 16..24
@@ -287,6 +295,7 @@ impl UbCtx {
             acc_bufs: vec![Vec::new(); UB_ACC_CAP],
             acc_cp: vec![(0, 0); UB_ACC_CAP],
             acc_free: Vec::new(),
+            loop_outs: Vec::new(),
             acc_next: 0,
             memo_storage,
             memo_kv: std::collections::HashMap::new(),
@@ -969,107 +978,6 @@ pub(super) extern "C" fn rt_u_acc_append(ctx: *mut UbCtx, a: i64, b: i64, free_m
     res
 }
 
-/// FUSED mixed-interpolation concat (`Concat(n)`, n ≤ 6, any mix of string handles and raw
-/// ints): ONE call renders every `Int` part (zero-alloc stack render — the exact `as_display`
-/// bytes) and joins all parts in source order, with NO intermediate slots (the pairwise fold
-/// this replaces allocated + copied + freed a slot per merge). `kmask` bit j = part j is a raw
-/// `Int` (else a string handle); `fmask` bit j = consume part j's handle (`Int` parts ignore
-/// it). Result: an inline-short slot or a heap handle; `-1` = bad handle / arena exhausted
-/// (→ code 5, redo on VM).
-#[allow(clippy::too_many_arguments)] // fixed extern "C" shape: 6 part registers + masks
-pub(super) extern "C" fn rt_u_concat_mix(
-    ctx: *mut UbCtx,
-    n: i64,
-    kmask: i64,
-    fmask: i64,
-    p0: i64,
-    p1: i64,
-    p2: i64,
-    p3: i64,
-    p4: i64,
-    p5: i64,
-) -> i64 {
-    let ctx = unsafe { &mut *ctx };
-    let parts = [p0, p1, p2, p3, p4, p5];
-    let n = n as usize;
-    debug_assert!(n <= 6);
-    // Render/collect every part into ONE stack buffer (source order — the VM's `as_display`
-    // walk): 6 parts × (≤22B short string | ≤20B int digits) ≤ 132 < 160, so the hot path is
-    // ZERO-alloc. Long (heap) string parts overflow to a heap join — the cold path.
-    let mut small = [0u8; 160];
-    let mut slen = 0usize;
-    let mut overflow: Option<Vec<u8>> = None;
-    for (j, &pv) in parts.iter().enumerate().take(n) {
-        let mut ibuf = [0u8; 20];
-        let piece: &[u8] = if kmask & (1 << j) != 0 {
-            // Raw Int → decimal bytes (identical to `Value::Int`'s `as_display`).
-            let mut pos = ibuf.len();
-            let neg = pv < 0;
-            let mut u = pv.unsigned_abs();
-            loop {
-                pos -= 1;
-                ibuf[pos] = b'0' + (u % 10) as u8;
-                u /= 10;
-                if u == 0 {
-                    break;
-                }
-            }
-            if neg {
-                pos -= 1;
-                ibuf[pos] = b'-';
-            }
-            &ibuf[pos..]
-        } else {
-            match ctx.str_bytes(pv) {
-                Some(bytes) => bytes,
-                None => return -1,
-            }
-        };
-        if !text_fits(slen + overflow.as_ref().map_or(0, Vec::len) + piece.len()) {
-            return -1;
-        }
-        match &mut overflow {
-            Some(v) => v.extend_from_slice(piece),
-            None if slen + piece.len() <= small.len() => {
-                small[slen..slen + piece.len()].copy_from_slice(piece);
-                slen += piece.len();
-            }
-            None => {
-                let mut v = Vec::with_capacity(slen + piece.len() + 64);
-                v.extend_from_slice(&small[..slen]);
-                v.extend_from_slice(piece);
-                overflow = Some(v);
-            }
-        }
-    }
-    let joined: &[u8] = match &overflow {
-        Some(v) => v,
-        None => &small[..slen],
-    };
-    let res = if joined.len() <= crate::phstr::INLINE_CAP {
-        // hash 0 + canon 0 = "punt to the helper" — same marker as the INLINE concat result;
-        // skipping the fnv1a + canon-registry probe is the hot-path win (a joined string used
-        // as a map key takes the helper probe — correct, rare).
-        match ctx.alloc_slot_bytes(joined, 0, 0) {
-            Some(h) => h,
-            None => return -1, // arena exhausted → redo on VM
-        }
-    } else {
-        // Valid UTF-8 by construction (handle parts are valid, digit bytes are ASCII).
-        let Ok(s) = std::str::from_utf8(joined) else {
-            return -1;
-        };
-        let v = Value::Str(crate::phstr::PhStr::new(s));
-        ctx.alloc(v)
-    };
-    for (j, &pv) in parts.iter().enumerate().take(n) {
-        if kmask & (1 << j) == 0 && fmask & (1 << j) != 0 {
-            ctx.release(pv);
-        }
-    }
-    res
-}
-
 /// `Core.String.length` — byte length; the helper (slow) path for untagged handles (a slot handle
 /// reads its length inline). `free != 0` consumes the handle. `-1` = defensive bad-handle fault.
 /// `Op::Len` helper — a BOXED (untagged) list handle's length (the flat case is fully inline:
@@ -1356,7 +1264,7 @@ pub(super) extern "C" fn rt_u_map_has(
         };
         match ctx.handles.get(map as usize) {
             // The native's exact key-presence kernel — cannot drift from `Core.Map.has`.
-            Some(Value::Map(m)) => m.iter().any(|(k, _)| *k == hk),
+            Some(Value::Map(m)) => m.contains_key(&hk),
             _ => return redo,
         }
     };
@@ -1592,78 +1500,6 @@ pub(super) extern "C" fn rt_u_map_builder_seed(
     cx.acc_recs[idx].len = (16 + tsize * 16) as u64;
     // Delegate the single insert to the canonical set path (canon adopt-or-register).
     rt_u_map_builder_set(ctx, UB_TAG_AMB | idx as i64, key, val)
-}
-
-/// The GENERIC pure 2-arg native BRIDGE — converts handle/raw args to `Value`s, calls the
-/// REGISTERED native itself (`NativeEval::Pure` — the exact single-sourced VM kernel, so join /
-/// contains / splitOnce / drop semantics can never drift), and converts the result back.
-/// `meta` bit layout: [0..3) arg-a repr, [3..6) arg-b repr, [6..9) result repr
-/// (0 = raw int/bool word, 2 = str handle, 3 = STR-list handle, 4 = INT-list handle),
-/// [9] free a if owned, [10] free b if owned. Two-i64 return: `code` 0 = ok, 5 = redo on VM
-/// (a native Err — the VM rerun renders the canonical fault — or a defensive mismatch).
-pub(super) extern "C" fn rt_u_native2(
-    ctx: *mut UbCtx,
-    id: i64,
-    a: i64,
-    b: i64,
-    meta: i64,
-) -> UbMapGetRet {
-    let ctx = unsafe { &mut *ctx };
-    let miss = UbMapGetRet { value: 0, code: 5 };
-    let to_value = |ctx: &UbCtx, raw: i64, repr: i64| -> Option<Value> {
-        match repr {
-            0 => Some(Value::Int(raw)),
-            2 => match ctx.str_bytes(raw) {
-                Some(bytes) => match std::str::from_utf8(bytes) {
-                    Ok(s) => Some(Value::Str(crate::phstr::PhStr::new(s))),
-                    Err(_) => None,
-                },
-                None => match ctx.handles.get(raw as usize) {
-                    Some(v @ Value::Str(_)) => Some(v.clone()),
-                    _ => None,
-                },
-            },
-            3 | 4 if ub_is_untagged(raw) => match ctx.handles.get(raw as usize) {
-                // Boxed arg: O(1) Rc bump — the pure native reads the SAME Value the VM
-                // would pass (byte-identical by construction, cheaper than materializing).
-                Some(v @ Value::List(_)) => Some(v.clone()),
-                _ => None,
-            },
-            3 => Some(Value::List(std::rc::Rc::new(ctx.list_values(raw, true)?))),
-            4 => Some(Value::List(std::rc::Rc::new(ctx.list_values(raw, false)?))),
-            _ => None,
-        }
-    };
-    let Some(va) = to_value(ctx, a, meta & 7) else {
-        return miss;
-    };
-    let Some(vb) = to_value(ctx, b, (meta >> 3) & 7) else {
-        return miss;
-    };
-    let Some(nf) = crate::native::registry().get(id as usize) else {
-        return miss;
-    };
-    let crate::native::NativeEval::Pure(f) = nf.eval else {
-        return miss;
-    };
-    let mut sink = String::new(); // pure natives never write output (analyze gates on nf.pure)
-    let Ok(res) = f(&[va, vb], &mut sink) else {
-        return miss; // native fault → the VM redo renders the canonical message
-    };
-    if meta & (1 << 9) != 0 {
-        ctx.release(a);
-    }
-    if meta & (1 << 10) != 0 {
-        ctx.release(b);
-    }
-    let value = match ((meta >> 6) & 7, res) {
-        (0, Value::Int(n)) => n,
-        (0, Value::Bool(bv)) => bv as i64,
-        (2, v @ Value::Str(_)) => ctx.alloc(v),
-        (3 | 4, v @ Value::List(_)) => ctx.alloc(v),
-        _ => return miss, // repr mismatch: defensive, VM redo
-    };
-    UbMapGetRet { value, code: 0 }
 }
 
 /// Tag-dispatched `List.append` for DYN elements / DynList receivers (W7): materialize the

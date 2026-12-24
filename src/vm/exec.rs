@@ -7,15 +7,7 @@ impl<'a> Vm<'a> {
     /// Execute one instruction in the current frame (`fr` = top of `frames`, in function `func`).
     /// Returns `Flow::Done` once `main` returns (program complete), `Flow::Next` otherwise. A
     /// fault carries only its body string; `run` attaches the source position from `Chunk.lines`.
-    /// `next` is the op that follows `op` in the same chunk (`None` at the chunk's end) — read by
-    /// exactly one arm, `Op::Concat(2)`, for the `s = s + x` accumulator peephole (DEC-431 B).
-    pub(super) fn exec_op(
-        &mut self,
-        op: &Op,
-        next: Option<&Op>,
-        fr: usize,
-        func: usize,
-    ) -> Result<Flow, String> {
+    pub(super) fn exec_op(&mut self, op: &Op, fr: usize, func: usize) -> Result<Flow, String> {
         // `op` is borrowed from `program.functions[..].chunk.code` (lifetime `'a`, independent of
         // `self`) — the dispatch loops pass `&code[ip]`, never cloning (M-perf: `Op::clone` was ~8%
         // of executed instructions). Matching `*op` binds the `Copy` operands by value; the only
@@ -203,14 +195,14 @@ impl<'a> Vm<'a> {
                 self.stack[idx] = v;
             }
 
-            Op::Jump(target) => self.frames[fr].ip = target,
+            Op::Jump(target) => self.jump(func, target, fr),
             Op::JumpIfFalse(target) => match self.pop() {
                 Value::Bool(false) => self.frames[fr].ip = target,
                 Value::Bool(true) => {}
                 v => return Err(format!("expected bool, found {}", v.type_name())),
             },
 
-            Op::Concat(n) => self.exec_concat(n, next, fr)?,
+            Op::Concat(n) => self.exec_concat(n, (func, fr))?,
             Op::MakeList(n) => {
                 let items = self.split_off(n);
                 self.stack.push(Value::List(Rc::new(items)));
@@ -446,6 +438,11 @@ impl<'a> Vm<'a> {
                         let r = self.call_pure_live(idx, f, start);
                         self.stack.truncate(start);
                         r?
+                    }
+                    // `xs = List.append(xs, v)`: the native may take over its first argument.
+                    crate::native::NativeEval::Update(f) => {
+                        self.call_update(f, argc, (func, fr))?;
+                        return Ok(Flow::Next);
                     }
                     // Reflection natives read the precomputed class hierarchy (same `ClassTables` the
                     // interpreter holds + the transpiler emits, so the result is byte-identical).
@@ -973,9 +970,9 @@ impl<'a> Vm<'a> {
                 let args = self.split_off(argc);
                 // Pop the closure itself (below the args on the stack before split_off).
                 let closure = self.pop();
-                let (func_idx, captures) = match closure {
-                    Value::Closure(cd) => match cd.as_ref().clone() {
-                        crate::value::ClosureData::Byte { func, captures } => (func, captures),
+                let (func_idx, captures) = match &closure {
+                    Value::Closure(cd) => match cd.as_ref() {
+                        crate::value::ClosureData::Byte { func, captures } => (*func, captures),
                         _ => return Err("expected a bytecode closure".to_string()),
                     },
                     v => return Err(format!("cannot call {} as a function", v.type_name())),
@@ -992,7 +989,7 @@ impl<'a> Vm<'a> {
                 }
                 // Push captures then args as the new frame's locals window.
                 let slot_base = self.stack.len();
-                self.stack.extend(captures);
+                self.stack.extend(captures.iter().cloned());
                 self.stack.extend(args);
                 self.frames.push(Frame {
                     func: func_idx,

@@ -450,6 +450,7 @@ mod expr;
 mod expr_leaves;
 mod for_loop;
 mod guarded;
+mod reuse;
 mod stmt;
 mod variants;
 

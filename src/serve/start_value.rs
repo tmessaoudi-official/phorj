@@ -88,14 +88,15 @@ mod tests {
 
     #[test]
     fn a_nested_value_survives_the_copy_and_anything_else_is_refused() {
-        let v = Value::Map(Rc::new(vec![
+        let entries = vec![
             (
                 HKey::Str("a".into()),
                 Value::List(Rc::new(vec![Value::Int(1), Value::Int(-2)])),
             ),
             (HKey::Int(7), Value::Bytes(Rc::new(vec![0, 255]))),
             (HKey::Bool(true), Value::Str("é".into())),
-        ]));
+        ];
+        let v = Value::Map(Rc::new(entries.into_iter().collect()));
         let started = StartValue::run(Some("start"), |_| Ok((v.clone(), String::new())))
             .unwrap_or_else(|e| panic!("{e}"));
         let back = started.args();

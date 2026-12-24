@@ -1,0 +1,64 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.List;
+
+function app(int n): int {
+    mutable List<int> xs = [0];
+    mutable int i = 0;
+    while (i < n) {
+        xs = List.append(xs, i);
+        i = i + 1;
+    }
+    return List.length(xs) + xs[n];
+}
+
+class Box {
+    constructor(public mutable List<int> items) {}
+    function add(int x): void {
+        this.items = List.append(this.items, x);
+    }
+}
+
+function field(int n): int {
+    Box b = new Box([0]);
+    mutable int i = 0;
+    while (i < n) {
+        b.add(i);
+        i = i + 1;
+    }
+    return List.length(b.items);
+}
+
+function mapval(int n): int {
+    mutable Map<string, List<int>> m = ["a" => [0]];
+    mutable int i = 0;
+    while (i < n) {
+        m["a"] = List.append(m["a"], i);
+        i = i + 1;
+    }
+    return List.length(m["a"]);
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    int t0 = Runtime.monotonicNanos();
+    int r0 = app(20000);
+    int d0 = Runtime.monotonicNanos() - t0;
+    Output.printLine("app20k\t{d0}\t{r0}");
+    int t1 = Runtime.monotonicNanos();
+    int r1 = app(40000);
+    int d1 = Runtime.monotonicNanos() - t1;
+    Output.printLine("app40k\t{d1}\t{r1}");
+    int t2 = Runtime.monotonicNanos();
+    int r2 = field(20000);
+    int d2 = Runtime.monotonicNanos() - t2;
+    Output.printLine("field20k\t{d2}\t{r2}");
+    int t3 = Runtime.monotonicNanos();
+    int r3 = mapval(20000);
+    int d3 = Runtime.monotonicNanos() - t3;
+    Output.printLine("mapval20k\t{d3}\t{r3}");
+}

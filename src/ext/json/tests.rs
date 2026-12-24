@@ -12,7 +12,7 @@ fn enc(v: &Value) -> String {
 /// Pretty-encode (the `stringifyPretty` kernel).
 fn pretty(v: &Value) -> String {
     let mut s = String::new();
-    encode_pretty(v, 0, &mut s).expect("encode_pretty");
+    encode_pretty(v, &mut s).expect("encode_pretty");
     s
 }
 /// Parse a JSON string, then re-encode it compactly (round-trip through both kernels).

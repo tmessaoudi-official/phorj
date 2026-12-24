@@ -4,7 +4,8 @@
 //! shape for composition but a MEASURED 4x loss against PHP's `fgets` loop (21.0 ms vs 5.2 ms on 40k
 //! lines), recorded OWED under DEC-365's no-hidden-loss rule. The residual is structural rather than a
 //! tuning miss: an iterator pays two phorj-level virtual calls per element (`hasNext` then `next`)
-//! against PHP's C loop, and no amount of work inside that design removes them. The developer ruled
+//! against PHP's C loop. (Since PERF-LOSS-FSLINES a `for` directly over `lines(…)` walks chunks and
+//! pays neither; an iterator held in a variable still pays both.) The developer ruled
 //! BOTH answers in (2026-07-31, DEC-422): this API, which removes the per-element cost for the line
 //! case, and a JIT vertical for foreach-over-`Iterator`, which removes it for every iterator. They are
 //! complementary — this one is self-contained and lands first.

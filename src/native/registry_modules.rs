@@ -7,6 +7,8 @@ pub(crate) use process_run::DEFAULT_MAX_OUTPUT;
 mod soundex;
 mod strspan;
 mod trim_ascii;
+#[cfg(feature = "jit")] // its only other caller
+pub(crate) use trim_ascii::trim_ascii;
 mod wordwrap;
 
 use super::NativeFn;
@@ -32,6 +34,7 @@ pub(super) fn extend_module_natives(registry: &mut Vec<NativeFn>) {
     registry.extend(super::bytes::bytes_natives());
     registry.extend(super::html::html_natives());
     registry.extend(super::list_registry::list_natives());
+    registry.extend(super::list_queue::list_queue_natives());
     registry.extend(super::map::map_natives());
     registry.extend(super::map_union::map_union_natives());
     registry.extend(super::set::set_natives());

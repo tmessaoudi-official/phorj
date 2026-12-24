@@ -1,0 +1,91 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.Map;
+import Core.Set;
+
+function index(int n): int {
+    mutable Map<int, int> m = [0 => 0];
+    mutable int i = 0;
+    while (i < n) {
+        m[i * 7] = i;
+        i = i + 1;
+    }
+    return Map.size(m) + m[7];
+}
+
+function put(int n): int {
+    mutable Map<int, int> m = [0 => 0];
+    mutable int i = 0;
+    while (i < n) {
+        m = Map.set(m, i * 7, i);
+        i = i + 1;
+    }
+    return Map.size(m) + m[7];
+}
+
+function names(int n): int {
+    mutable Map<string, int> m = ["a" => 0];
+    mutable int i = 0;
+    while (i < n) {
+        m["key{i}"] = i;
+        i = i + 1;
+    }
+    return Map.size(m) + m["key7"];
+}
+
+function adds(int n): int {
+    mutable Set<int> s = Set.of([0]);
+    mutable int i = 0;
+    while (i < n) {
+        s = Set.add(s, i * 7);
+        i = i + 1;
+    }
+    return Set.size(s);
+}
+
+function drops(int n): int {
+    mutable Map<int, int> m = [0 => 0];
+    mutable int i = 0;
+    while (i < n) {
+        m[i] = i;
+        i = i + 1;
+    }
+    i = 0;
+    while (i < n - 5) {
+        m = Map.remove(m, i);
+        i = i + 1;
+    }
+    return Map.size(m);
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    int t0 = Runtime.monotonicNanos();
+    int r0 = index(20000);
+    int d0 = Runtime.monotonicNanos() - t0;
+    Output.printLine("index20k\t{d0}\t{r0}");
+    int t1 = Runtime.monotonicNanos();
+    int r1 = index(40000);
+    int d1 = Runtime.monotonicNanos() - t1;
+    Output.printLine("index40k\t{d1}\t{r1}");
+    int t2 = Runtime.monotonicNanos();
+    int r2 = put(20000);
+    int d2 = Runtime.monotonicNanos() - t2;
+    Output.printLine("set20k\t{d2}\t{r2}");
+    int t3 = Runtime.monotonicNanos();
+    int r3 = names(20000);
+    int d3 = Runtime.monotonicNanos() - t3;
+    Output.printLine("strkeys20k\t{d3}\t{r3}");
+    int t4 = Runtime.monotonicNanos();
+    int r4 = adds(20000);
+    int d4 = Runtime.monotonicNanos() - t4;
+    Output.printLine("setadd20k\t{d4}\t{r4}");
+    int t5 = Runtime.monotonicNanos();
+    int r5 = drops(20000);
+    int d5 = Runtime.monotonicNanos() - t5;
+    Output.printLine("remove20k\t{d5}\t{r5}");
+}

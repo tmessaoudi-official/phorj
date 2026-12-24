@@ -24,11 +24,19 @@ pub(crate) fn unboxed_native_is_map_values(id: usize) -> bool {
 }
 
 /// Is native-registry entry `id` `Core.Map.merge` (FLAT × FLAT builds a fresh sealed flat map,
-/// memoized per `(a, b)` handle pair — the canonical `map_merge` kernel order)?
+/// memoized per `(a, b)` handle pair — the canonical `map_merge` kernel order), or its mirror
+/// `Core.Map.union` (the same keys in the same order; on a shared key `a`'s value stays)?
 pub(crate) fn unboxed_native_is_map_merge(id: usize) -> bool {
+    crate::native::registry().get(id).is_some_and(|nf| {
+        nf.module == "Core.Map" && matches!(nf.name, "merge" | "union") && nf.pure
+    })
+}
+
+/// Is `id`, one of the two that [`unboxed_native_is_map_merge`] accepts, `Core.Map.union`?
+pub(crate) fn unboxed_native_is_map_union(id: usize) -> bool {
     crate::native::registry()
         .get(id)
-        .is_some_and(|nf| nf.module == "Core.Map" && nf.name == "merge" && nf.pure)
+        .is_some_and(|nf| nf.module == "Core.Map" && nf.name == "union")
 }
 
 /// Is native-registry entry `id` `Core.Map.size` (FLAT → count bits inline, AMB → the builder

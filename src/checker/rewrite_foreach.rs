@@ -13,6 +13,9 @@
 //! concrete `hasNext`/`next` throws at the loop site (the ruled auto-propagation). The loop
 //! variable is span-derived (`__for_it_<start>`), so nested lowered loops never collide.
 
+mod lines;
+
+use self::lines::{by_chunk, has_line_reader, is_lines_call};
 use crate::ast::{
     CatchClause, ClassMember, DestructurePat, Expr, Item, LambdaBody, MemberSep, Program, Stmt,
     Type,
@@ -193,18 +196,29 @@ pub(in crate::checker) fn walk_stmts(stmts: &mut [Stmt], f: &mut impl FnMut(&mut
     }
 }
 
+/// The loops to lower.
+struct Loops<'a> {
+    spans: &'a HashSet<usize>,
+    /// `FileSystem.lines` is the prelude's, so its loops go by the chunk.
+    reads_lines: bool,
+}
+
 /// Lower every recorded foreach-over-Iterator in the program. A no-op (identity) when the checker
 /// recorded none — the common case.
 pub fn lower_foreach_iter(mut program: Program, spans: &HashSet<usize>) -> Program {
     if spans.is_empty() {
         return program;
     }
+    let loops = &Loops {
+        spans,
+        reads_lines: has_line_reader(&program),
+    };
     for item in &mut program.items {
         match item {
-            Item::Function(f) => lower_block(&mut f.body, spans),
-            Item::Class(c) => lower_members(&mut c.members, spans),
-            Item::Trait(t) => lower_members(&mut t.members, spans),
-            Item::Test { body, .. } => lower_block(body, spans),
+            Item::Function(f) => lower_block(&mut f.body, loops),
+            Item::Class(c) => lower_members(&mut c.members, loops),
+            Item::Trait(t) => lower_members(&mut t.members, loops),
+            Item::Test { body, .. } => lower_block(body, loops),
             _ => {}
         }
     }
@@ -217,20 +231,20 @@ pub fn lower_foreach_iter(mut program: Program, spans: &HashSet<usize>) -> Progr
             ..
         } = e
         {
-            lower_block(stmts, spans);
+            lower_block(stmts, loops);
         }
     });
     program
 }
 
-fn lower_members(members: &mut [ClassMember], spans: &HashSet<usize>) {
+fn lower_members(members: &mut [ClassMember], loops: &Loops) {
     for m in members {
         match m {
-            ClassMember::Method(f) => lower_block(&mut f.body, spans),
-            ClassMember::Constructor { body, .. } => lower_block(body, spans),
+            ClassMember::Method(f) => lower_block(&mut f.body, loops),
+            ClassMember::Constructor { body, .. } => lower_block(body, loops),
             ClassMember::Hook { set, .. } => {
                 if let Some((_, body)) = set {
-                    lower_block(body, spans);
+                    lower_block(body, loops);
                 }
             }
             ClassMember::Field { .. } => {}
@@ -238,15 +252,15 @@ fn lower_members(members: &mut [ClassMember], spans: &HashSet<usize>) {
     }
 }
 
-fn lower_block(stmts: &mut [Stmt], spans: &HashSet<usize>) {
+fn lower_block(stmts: &mut [Stmt], loops: &Loops) {
     for s in stmts.iter_mut() {
-        lower_stmt(s, spans);
+        lower_stmt(s, loops);
     }
 }
 
 /// A `__for_it_<start>.<method>()` pull call — the shape a user would hand-write, so every
 /// backend resolves it through the ordinary method-call path.
-fn pull(it_name: &str, method: &str, span: Span) -> Expr {
+pub(super) fn pull(it_name: &str, method: &str, span: Span) -> Expr {
     Expr::Call {
         callee: Box::new(Expr::Member {
             object: Box::new(Expr::Ident(it_name.to_string(), span)),
@@ -261,11 +275,11 @@ fn pull(it_name: &str, method: &str, span: Span) -> Expr {
     }
 }
 
-fn lower_stmt(s: &mut Stmt, spans: &HashSet<usize>) {
+fn lower_stmt(s: &mut Stmt, loops: &Loops) {
     // The recorded case: replace the `For` with its lowered block. Take ownership via a cheap
     // placeholder swap, recurse into the moved body FIRST (nested lowered loops), then rebuild.
     if let Stmt::For { span, .. } = s {
-        if spans.contains(&span.start) {
+        if loops.spans.contains(&span.start) {
             let placeholder = Stmt::Block(Vec::new(), *span);
             if let Stmt::For {
                 ty,
@@ -276,8 +290,9 @@ fn lower_stmt(s: &mut Stmt, spans: &HashSet<usize>) {
                 ..
             } = std::mem::replace(s, placeholder)
             {
-                lower_block(&mut body, spans);
+                lower_block(&mut body, loops);
                 let it_name = format!("__for_it_{}", span.start);
+                let by_lines = loops.reads_lines && is_lines_call(&iter);
                 let decl_it = Stmt::VarDecl {
                     ty: Type::Infer(span),
                     name: it_name.clone(),
@@ -285,6 +300,12 @@ fn lower_stmt(s: &mut Stmt, spans: &HashSet<usize>) {
                     mutable: false,
                     span,
                 };
+                if by_lines {
+                    let mut block = vec![decl_it];
+                    block.extend(by_chunk(&it_name, (ty, name), body, span));
+                    *s = Stmt::Block(block, span);
+                    return;
+                }
                 let bind = Stmt::VarDecl {
                     ty,
                     name,
@@ -313,44 +334,44 @@ fn lower_stmt(s: &mut Stmt, spans: &HashSet<usize>) {
             else_block,
             ..
         } => {
-            lower_block(then_block, spans);
+            lower_block(then_block, loops);
             if let Some(b) = else_block {
-                lower_block(b, spans);
+                lower_block(b, loops);
             }
         }
         Stmt::For { body, .. } | Stmt::While { body, .. } | Stmt::Using { body, .. } => {
-            lower_block(body, spans)
+            lower_block(body, loops)
         }
         Stmt::CFor {
             init, step, body, ..
         } => {
             if let Some(i) = init {
-                lower_stmt(i, spans);
+                lower_stmt(i, loops);
             }
             if let Some(st) = step {
-                lower_stmt(st, spans);
+                lower_stmt(st, loops);
             }
-            lower_block(body, spans);
+            lower_block(body, loops);
         }
-        Stmt::Block(b, _) => lower_block(b, spans),
+        Stmt::Block(b, _) => lower_block(b, loops),
         Stmt::Try {
             body,
             catches,
             finally_block,
             ..
         } => {
-            lower_block(body, spans);
+            lower_block(body, loops);
             for CatchClause { body, .. } in catches {
-                lower_block(body, spans);
+                lower_block(body, loops);
             }
             if let Some(fb) = finally_block {
-                lower_block(fb, spans);
+                lower_block(fb, loops);
             }
         }
         Stmt::Destructure {
             else_block: Some(eb),
             ..
-        } => lower_block(eb, spans),
+        } => lower_block(eb, loops),
         Stmt::VarDecl { .. }
         | Stmt::Assign { .. }
         | Stmt::Return { .. }

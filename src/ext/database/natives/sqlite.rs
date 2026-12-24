@@ -170,7 +170,7 @@ fn collect_rows(rows: &mut rusqlite::Rows, cols: &[String]) -> Result<Vec<Value>
             let cell: rusqlite::types::Value = row.get(i).map_err(sql_err)?;
             pairs.push((HKey::Str(name.as_str().into()), from_sql(cell)));
         }
-        out.push(Value::Map(Rc::new(pairs)));
+        out.push(Value::Map(Rc::new(pairs.into())));
     }
     Ok(out)
 }

@@ -2,6 +2,7 @@
 //! kept byte-identical with the `__phorj_json_*` transpile helpers.
 
 use super::parser::materialize_lazy;
+use crate::limits::NativeStack;
 use crate::value::{EnumVal, HKey, Value};
 use std::fmt::Write as _;
 
@@ -21,28 +22,33 @@ fn key_str(k: &HKey) -> Result<&str, String> {
 }
 
 /// What a string escapes beyond what JSON requires (DEC-657, `Json.stringifyWith`'s `JsonOptions`).
-/// [`Esc::PHP`] is PHP `json_encode`'s default, which `stringify` uses: `/` and every non-ASCII
+/// [`Esc::php`] is PHP `json_encode`'s default, which `stringify` uses: `/` and every non-ASCII
 /// character escaped. Clearing a flag is `JSON_UNESCAPED_UNICODE` / `JSON_UNESCAPED_SLASHES`.
 #[derive(Clone, Copy)]
 pub(super) struct Esc {
     pub(super) unicode: bool,
     pub(super) slashes: bool,
+    pub(super) stack: NativeStack,
 }
 
 impl Esc {
-    pub(super) const PHP: Esc = Esc {
-        unicode: true,
-        slashes: true,
-    };
+    pub(super) fn php() -> Esc {
+        Esc {
+            unicode: true,
+            slashes: true,
+            stack: NativeStack::here(),
+        }
+    }
 }
 
 /// Compact encoding — matches `__phorj_json_encode` byte-for-byte.
 pub(super) fn encode(v: &Value, out: &mut String) -> Result<(), String> {
-    encode_with(v, Esc::PHP, out)
+    encode_with(v, Esc::php(), out)
 }
 
 /// Compact encoding under `esc` — matches `__phorj_json_encode($j, $flags)` byte-for-byte.
 pub(super) fn encode_with(v: &Value, esc: Esc, out: &mut String) -> Result<(), String> {
+    esc.stack.check()?;
     if let Value::JsonLazy(l) = v {
         // DEC-294: materialize one level, then encode
         return encode_with(&materialize_lazy(l), esc, out);
@@ -88,9 +94,14 @@ pub(super) fn encode_with(v: &Value, esc: Esc, out: &mut String) -> Result<(), S
 
 /// Pretty encoding (`JSON_PRETTY_PRINT` layout: 4-space indent, `": "` after a key, empty `[]`/`{}`
 /// inline). `indent` is the current leading-space count. Matches `__phorj_json_pretty`.
-pub(super) fn encode_pretty(v: &Value, indent: usize, out: &mut String) -> Result<(), String> {
+pub(super) fn encode_pretty(v: &Value, out: &mut String) -> Result<(), String> {
+    pretty(v, 0, Esc::php(), out)
+}
+
+fn pretty(v: &Value, indent: usize, esc: Esc, out: &mut String) -> Result<(), String> {
+    esc.stack.check()?;
     if let Value::JsonLazy(l) = v {
-        return encode_pretty(&materialize_lazy(l), indent, out); // DEC-294
+        return pretty(&materialize_lazy(l), indent, esc, out); // DEC-294
     }
     let e = as_json(v)?;
     match (e.variant.as_ref(), e.payload.as_slice()) {
@@ -102,7 +113,7 @@ pub(super) fn encode_pretty(v: &Value, indent: usize, out: &mut String) -> Resul
                     out.push_str(",\n");
                 }
                 out.push_str(&" ".repeat(inner));
-                encode_pretty(x, inner, out)?;
+                pretty(x, inner, esc, out)?;
             }
             out.push('\n');
             out.push_str(&" ".repeat(indent));
@@ -116,16 +127,16 @@ pub(super) fn encode_pretty(v: &Value, indent: usize, out: &mut String) -> Resul
                     out.push_str(",\n");
                 }
                 out.push_str(&" ".repeat(inner));
-                encode_str(key_str(k)?, Esc::PHP, out);
+                encode_str(key_str(k)?, esc, out);
                 out.push_str(": ");
-                encode_pretty(val, inner, out)?;
+                pretty(val, inner, esc, out)?;
             }
             out.push('\n');
             out.push_str(&" ".repeat(indent));
             out.push('}');
         }
         // Scalars and empty containers render compactly (one line) — matches PHP.
-        _ => encode(v, out)?,
+        _ => encode_with(v, esc, out)?,
     }
     Ok(())
 }

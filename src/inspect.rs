@@ -92,7 +92,7 @@ fn render_into(value: &Value, caps: &RenderCaps, depth: usize, out: &mut String)
                 let (name, label) = &shown[k];
                 out.push_str(label);
                 out.push_str(": ");
-                match inst.get_field(name) {
+                match inst.own_field(name) {
                     Some(v) => render_into(&v, caps, depth + 1, out),
                     None => out.push_str("<unset>"),
                 }
@@ -249,13 +249,16 @@ mod tests {
     fn collections_are_insertion_ordered_and_deterministic() {
         let list = Value::List(Rc::new(vec![Value::Int(1), Value::Int(2), Value::Int(3)]));
         assert_eq!(render(&list), "[1, 2, 3]");
-        let map = Value::Map(Rc::new(vec![
-            (HKey::Str("b".into()), Value::Int(2)),
-            (HKey::Str("a".into()), Value::Int(1)),
-        ]));
+        let map = Value::Map(Rc::new(
+            vec![
+                (HKey::Str("b".into()), Value::Int(2)),
+                (HKey::Str("a".into()), Value::Int(1)),
+            ]
+            .into(),
+        ));
         // Insertion order preserved (b before a), not sorted — determinism is the value's own order.
         assert_eq!(render(&map), "[\"b\" => 2, \"a\" => 1]");
-        let set = Value::Set(Rc::new(vec![HKey::Int(3), HKey::Int(1)]));
+        let set = Value::Set(Rc::new([HKey::Int(3), HKey::Int(1)].into_iter().collect()));
         assert_eq!(render(&set), "Set{3, 1}");
     }
 

@@ -403,6 +403,9 @@ impl Checker {
     /// is byte-for-byte the name the developer wrote.
     pub(super) fn want_name_case(&mut self, name: &str, span: Span) {
         let leaf = crate::ast::source_name(leaf_ident(name));
+        if leaf == crate::ast::ITEMS_FROM_FIELD && span.is_injected() {
+            return; // a prelude's own field, spelled so that no program can write it
+        }
         if !is_camel(leaf) {
             self.err_coded(
                 span,

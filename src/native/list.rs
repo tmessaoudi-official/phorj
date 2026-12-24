@@ -62,12 +62,12 @@ pub(super) fn list_partition(args: &[Value], call: &mut ClosureInvoker) -> Resul
 pub(super) fn list_enumerate(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::List(xs)] => {
-            let pairs: Vec<(crate::value::HKey, Value)> = xs
+            let pairs: Vec<(HKey, Value)> = xs
                 .iter()
                 .enumerate()
-                .map(|(i, v)| (crate::value::HKey::Int(i as i64), v.clone()))
+                .map(|(i, v)| (HKey::Int(i as i64), v.clone()))
                 .collect();
-            Ok(Value::Map(std::rc::Rc::new(pairs)))
+            Ok(Value::Map(std::rc::Rc::new(pairs.into())))
         }
         _ => Err("List.enumerate expects (List<T>)".into()),
     }
@@ -103,51 +103,6 @@ pub(super) fn list_contains(args: &[Value], _: &mut String) -> Result<Value, Str
     match args {
         [Value::List(xs), needle] => Ok(Value::Bool(xs.iter().any(|x| x.eq_val(needle)))),
         _ => Err("List.contains expects (List<T>, T)".into()),
-    }
-}
-/// `slice(List<T>, int, int) -> List<T>` — a sub-list, mirroring PHP `array_slice($xs, offset, len)`
-/// EXACTLY (so the erasure is the bare builtin): a negative `offset`/`len` counts from the end, an
-/// out-of-range slice clamps to empty. Returns a fresh (re-indexed) list.
-pub(super) fn list_slice(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::List(xs), Value::Int(offset), Value::Int(length)] => {
-            let n = xs.len() as i64;
-            // PHP `array_slice` offset/length normalization, replicated for byte-identity.
-            let start = if *offset < 0 {
-                (n + *offset).max(0)
-            } else {
-                (*offset).min(n)
-            };
-            let end = if *length < 0 {
-                (n + *length).max(start)
-            } else {
-                start.saturating_add(*length).min(n) // row 5z: PHP_INT_MAX means "to the end"
-            };
-            let out: Vec<Value> = xs[start as usize..end as usize].to_vec();
-            Ok(Value::List(std::rc::Rc::new(out)))
-        }
-        _ => Err("List.slice expects (List<T>, int, int)".into()),
-    }
-}
-// `take`/`drop` clamp `n` to `[0, len]` (n<0 ⇒ 0, n>len ⇒ len), so they never fault. PHP
-// `array_slice` (which reindexes by default) reproduces both with `max(0, n)` (a negative `n` must be
-// clamped, else array_slice would count from the end).
-pub(super) fn list_take(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::List(xs), Value::Int(n)] => {
-            let k = (*n).clamp(0, xs.len() as i64) as usize;
-            Ok(Value::List(std::rc::Rc::new(xs[..k].to_vec())))
-        }
-        _ => Err("List.take expects (List<T>, int)".into()),
-    }
-}
-pub(super) fn list_drop(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::List(xs), Value::Int(n)] => {
-            let k = (*n).clamp(0, xs.len() as i64) as usize;
-            Ok(Value::List(std::rc::Rc::new(xs[k..].to_vec())))
-        }
-        _ => Err("List.drop expects (List<T>, int)".into()),
     }
 }
 // `chunk(List<T>, int) -> List<List<T>>` — split into consecutive groups of `size`; the last group
@@ -194,32 +149,6 @@ pub(super) fn list_last_index_of(args: &[Value], _: &mut String) -> Result<Value
             .rposition(|x| x.eq_val(needle))
             .map_or(Value::Null, |i| Value::Int(i as i64))),
         _ => Err("List.lastIndexOf expects (List<T>, T)".into()),
-    }
-}
-/// `concat(List<T>, List<T>) -> List<T>` — the two lists joined (PHP `array_merge`, which re-indexes
-/// sequential lists). A fresh list; both inputs are untouched (immutability).
-pub(super) fn list_concat(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::List(a), Value::List(b)] => {
-            let mut out = alloc::vec(a.len() + b.len())?;
-            out.extend(a.iter().chain(b.iter()).cloned());
-            Ok(Value::List(std::rc::Rc::new(out)))
-        }
-        _ => Err("List.concat expects (List<T>, List<T>)".into()),
-    }
-}
-
-/// `append(List<T>, T) -> List<T>` — a new list with `v` added at the end. Lists are immutable
-/// (COW), so this returns a fresh list; for building in a hot loop prefer `List.fill` + index-set
-/// (O(1) per write since M-DOGFOOD W8) or `List.map(range, fn)`. Erases to PHP `array_merge($xs, [$v])`.
-pub(super) fn list_append(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::List(xs), v] => {
-            let mut out = (**xs).clone();
-            out.push(v.clone());
-            Ok(Value::List(std::rc::Rc::new(out)))
-        }
-        _ => Err("List.append expects (List<T>, T)".into()),
     }
 }
 /// `first(List<T>) -> T?` / `last(List<T>) -> T?` — the first/last element, or `null` for an empty
@@ -465,23 +394,24 @@ pub(super) fn list_drop_while(args: &[Value], call: &mut ClosureInvoker) -> Resu
 pub(super) fn list_group_by(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String> {
     match args {
         [Value::List(xs), f] => {
-            let mut groups: Vec<(HKey, Vec<Value>)> = Vec::new();
+            let mut groups: crate::value::ValueMap<Vec<Value>> = Default::default();
             for x in xs.iter() {
                 let kv = call(f, std::slice::from_ref(x))?;
                 let key = HKey::from_value(&kv).ok_or_else(|| {
                     format!("List.groupBy key must be hashable, got {}", kv.type_name())
                 })?;
-                if let Some(slot) = groups.iter_mut().find(|(gk, _)| *gk == key) {
-                    slot.1.push(x.clone());
-                } else {
-                    groups.push((key, vec![x.clone()]));
+                match groups.get_mut(&key) {
+                    Some(group) => group.push(x.clone()),
+                    None => {
+                        groups.insert(key, vec![x.clone()]);
+                    }
                 }
             }
             let entries: Vec<(HKey, Value)> = groups
-                .into_iter()
+                .into_entries()
                 .map(|(k, vs)| (k, Value::List(std::rc::Rc::new(vs))))
                 .collect();
-            Ok(Value::Map(std::rc::Rc::new(entries)))
+            Ok(Value::Map(std::rc::Rc::new(entries.into())))
         }
         _ => Err("List.groupBy expects (List<T>, (T) -> U)".into()),
     }

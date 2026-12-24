@@ -10,6 +10,7 @@
 //! verbatim.
 
 use super::*;
+use crate::jit::loops::LoopSeed;
 
 /// Per-graph cross-function facts for the unboxed path, produced by [`resolve_unboxed_graph`]'s
 /// fixpoint: each function's return KIND (`None` until computed — callers assume `Int`) and,
@@ -53,6 +54,8 @@ pub(in crate::jit) struct UbGraphInfo {
     /// placeholder joined the real `Float` into a union param the checker never typed, and
     /// `phg run` panicked (JIT-FIXPOINT-PLACEHOLDER-INT, deep review 2026-12-09).
     pub(in crate::jit) placeholder_read: std::cell::Cell<bool>,
+    /// Set when the entry is a loop compiled on its own ([`crate::jit::loops`]).
+    pub(in crate::jit) entry_loop: Option<LoopSeed>,
 }
 
 impl UbGraphInfo {
@@ -71,6 +74,14 @@ impl UbGraphInfo {
             entry_idx,
             canonical_json,
             placeholder_read: std::cell::Cell::new(false),
+            entry_loop: None,
+        }
+    }
+    /// The parameters `func_idx` hands back when it returns: empty but for a loop entry.
+    pub(in crate::jit) fn loop_outs(&self, func_idx: usize) -> &[usize] {
+        match &self.entry_loop {
+            Some(seed) if func_idx == self.entry_idx => &seed.outs,
+            _ => &[],
         }
     }
     /// The kind a `GetField` of ctor-push-position `j` on class `c` yields (`None` = the
@@ -115,6 +126,9 @@ impl UbGraphInfo {
         dyn_params: &[bool],
         str_params: &[bool],
     ) -> Vec<Kind> {
+        if let (Some(seed), true) = (&self.entry_loop, func_idx == self.entry_idx) {
+            return seed.params.clone();
+        }
         let mut pk: Vec<Kind> = (0..arity)
             .map(|s| proven.get(s).copied().flatten().unwrap_or(Kind::Unknown))
             .collect();

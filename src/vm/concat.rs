@@ -2,58 +2,76 @@
 //! the DEC-431 B accumulator peephole made the arm the largest in the dispatch match.
 
 use super::Vm;
-use crate::chunk::Op;
-use crate::value::{alloc, Value};
+use crate::value::{alloc, faults::FAULT_OUT_OF_MEMORY, Value};
 
 impl Vm<'_> {
-    /// The body of the `Op::Concat(n)` arm. `next` is the op that follows in the same chunk — read
-    /// only by the `s = s + x` peephole below.
+    /// The body of the `Op::Concat(n)` arm.
+    ///
+    /// The ACCUMULATOR (DEC-431 B), `s = s + x` and `s = "{s}…"`: the bytecode is `<read s>; <x>;
+    /// Concat; <store s>`, so here the accumulator is held twice, by its place and by the stack copy,
+    /// and joining would copy the whole string every iteration: quadratic. The store overwrites the
+    /// place anyway, so the place is released now (see [`super::reuse`], which finds it: a local, a
+    /// field, a static, an element) and the string grows in place, amortised O(1), as PHP's `.=` does.
+    ///
+    /// The parts are already evaluated and on the stack: a self-reference (`s = s + s`) holds a third
+    /// reference, so the string is not free and is copied; and nothing runs between here and the
+    /// store, so the placeholder is never seen.
     pub(super) fn exec_concat(
         &mut self,
         n: usize,
-        next: Option<&Op>,
-        fr: usize,
+        (func, fr): (usize, usize),
     ) -> Result<(), String> {
         let mut parts = self.split_off(n);
-        // DEC-431 B — the ACCUMULATOR peephole, `s = s + x`. The bytecode is
-        // `GetLocal(k); <x>; Concat(2); SetLocal(k)`, so at this op the accumulator's
-        // `Rc` is aliased twice — the slot AND the stack copy — and `PhStr::concat` has to
-        // copy the whole string every iteration: quadratic off the JIT (492 ms at 20k lines
-        // against the JIT's 2.3 ms, measured in KNOWN_ISSUES). When the NEXT op stores back
-        // into the very slot the left operand came from, the slot's reference is about to be
-        // overwritten anyway, so it can be released NOW: take the slot (leave `Unit`), which
-        // makes the stack copy unique, and append in place — amortised O(1), the same
-        // uniqueness rule PHP's `.=` (refcount 1) and the JIT's arena slot rely on.
-        //
-        // Safe by construction: (1) the RHS is already evaluated and on the stack, so a
-        // self-reference (`s = s + s`) simply holds a third `Rc` and `append_in_place`
-        // declines — it falls through to the copying path with the right answer; (2) nothing
-        // executes between this op and the `SetLocal` that refills the slot, so the `Unit`
-        // placeholder is never observable — a two-`Str` concat cannot fault. A new `Op` was
-        // the ruled shape (`TakeLocal`); this needs none, so Invariant 3's three exhaustive
-        // matches are untouched. DEC-463 classes the fix as an implementation choice.
-        if n == 2 {
-            if let (Some(&Op::SetLocal(slot)), [Value::Str(a), Value::Str(_)]) =
-                (next, parts.as_slice())
-            {
-                let base = self.frames[fr].slot_base;
-                let idx = self.frame_slot(base, slot);
-                let same = matches!(
-                    (&self.stack[idx], a),
-                    (Value::Str(crate::phstr::PhStr::Heap(x)), crate::phstr::PhStr::Heap(y))
-                        if std::rc::Rc::ptr_eq(x, y)
-                );
-                if same {
-                    self.stack[idx] = Value::Unit;
-                    if let [Value::Str(acc), Value::Str(piece)] = parts.as_mut_slice() {
-                        if acc.append_in_place(piece.as_bytes()) {
-                            self.concat_in_place += 1;
-                            let acc = parts.swap_remove(0);
-                            self.stack.push(acc);
-                            return Ok(());
+        if let Some(id) = parts.first().and_then(Value::storage_id) {
+            let start = self.stack.len();
+            let mut released = None;
+            if !parts[0].storage_is_unique() {
+                if let Some(at) = self.store_after(func, fr) {
+                    let same = self.with_place(at, start, (func, fr), |place| {
+                        let same = place.storage_id() == Some(id);
+                        if same {
+                            *place = Value::Unit;
                         }
-                    }
+                        same
+                    });
+                    released = same.then_some(at);
                 }
+            }
+            let free = parts[0].storage_is_unique();
+            if let (false, Some(at)) = (free, released) {
+                // A third binding holds it: it is copied below, and the copy may be refused.
+                let held = parts[0].clone();
+                self.with_place(at, start, (func, fr), |place| {
+                    *place = held;
+                    true
+                });
+            }
+            if let ([Value::Str(acc), rest @ ..], true) = (parts.as_mut_slice(), free) {
+                let before = acc.len();
+                let grown = rest.iter().try_for_each(|v| {
+                    let fits = match v {
+                        Value::Str(t) => acc.append_in_place(t.as_bytes()),
+                        v => acc.append_in_place(display(v)?.as_bytes()),
+                    };
+                    // Held once, and the text is UTF-8: only the memory can refuse.
+                    fits.then_some(())
+                        .ok_or_else(|| FAULT_OUT_OF_MEMORY.to_string())
+                });
+                if let Err(msg) = grown {
+                    // A `finally` may still read the place: it holds what it held.
+                    acc.truncate_in_place(before);
+                    let old = parts.swap_remove(0);
+                    if let Some(at) = released {
+                        self.with_place(at, start, (func, fr), |place| {
+                            *place = old;
+                            true
+                        });
+                    }
+                    return Err(msg);
+                }
+                self.concat_in_place += 1;
+                self.stack.push(parts.swap_remove(0));
+                return Ok(());
             }
         }
         // Two-`Str` fast path (`a + b`, the dominant concat shape): the single-sourced
@@ -64,22 +82,19 @@ impl Vm<'_> {
         } else {
             let mut s = String::new();
             for v in &parts {
-                if let Value::Str(t) = v {
-                    alloc::push_str(&mut s, t)?; // no copy of a text that may be large
-                    continue;
-                }
-                match v.as_display() {
-                    Some(t) => alloc::push_str(&mut s, &t)?,
-                    None => {
-                        return Err(format!(
-                            "cannot interpolate {} into a string",
-                            v.type_name()
-                        ))
-                    }
+                match v {
+                    Value::Str(t) => alloc::push_str(&mut s, t)?, // no copy of a text that may be large
+                    v => alloc::push_str(&mut s, &display(v)?)?,
                 }
             }
             self.stack.push(Value::Str(s.into()));
         }
         Ok(())
     }
+}
+
+/// The text `v` has inside an interpolation.
+fn display(v: &Value) -> Result<String, String> {
+    v.as_display()
+        .ok_or_else(|| format!("cannot interpolate {} into a string", v.type_name()))
 }

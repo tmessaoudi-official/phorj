@@ -144,9 +144,9 @@ class FileSystem {
   // DEC-422(a) — the FAST path for the common case: read every line, do something with each.
   //
   // Same lines as `lines(path)`, same terminator rules, but the loop runs INSIDE the native (and
-  // inside `fgets` on the PHP leg), so there are no per-line phorj virtual calls. `lines` is an
-  // `ThrowingIterator`, which costs a `hasNext` plus a `next` per element against PHP's C loop — a
-  // MEASURED 4x loss that no tuning inside that design removes.
+  // inside `fgets` on the PHP leg), so there are no per-line phorj virtual calls. A `for`
+  // directly over `lines(…)` reads a chunk at a time and pays no call per line either
+  // (`checker::rewrite_foreach::lines`); the iterator held in a variable pays a `hasNext` plus a `next`.
   //
   // What you give up for it: the body is a CLOSURE, so there is no `break`, no `return` from the
   // enclosing function, and the only error it may throw is `FileSystemError` (a native parameter type

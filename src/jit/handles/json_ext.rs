@@ -174,10 +174,7 @@ pub(in crate::jit) extern "C" fn rt_u_json_map_get(
     }
     // Clone the matching VALUE out so the immutable `handles` borrow ends before the mint.
     let found: Option<Value> = match ctx.handles.get(map_h as usize) {
-        Some(Value::Map(m)) => m
-            .iter()
-            .find(|(k, _)| matches!(k, HKey::Str(ks) if ks.as_str() == key))
-            .map(|(_, v)| v.clone()),
+        Some(Value::Map(m)) => m.get(&HKey::Str(key.as_str().into())).cloned(),
         _ => return fault,
     };
     match found {

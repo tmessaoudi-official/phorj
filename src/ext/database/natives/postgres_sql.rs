@@ -161,7 +161,7 @@ pub(super) fn pg_row_to_map(row: &Row) -> Result<Value, String> {
         let val = pg_cell(row, i, col.type_(), col.name())?;
         pairs.push((HKey::Str(col.name().into()), val));
     }
-    Ok(Value::Map(Rc::new(pairs)))
+    Ok(Value::Map(Rc::new(pairs.into())))
 }
 
 /// Translate a positional-bind statement to Postgres `$n` placeholders: walk the SQL (quote-aware,

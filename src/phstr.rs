@@ -216,6 +216,17 @@ impl PhStr {
         false
     }
 
+    /// Undo [`PhStr::append_in_place`]: back to the first `len` bytes. A string held elsewhere stays.
+    pub fn truncate_in_place(&mut self, len: usize) {
+        if let PhStr::Heap(rc) = self {
+            if let Some(h) = Rc::get_mut(rc) {
+                h.s.truncate(len);
+                h.hash.set(0);
+                h.cps.set(0);
+            }
+        }
+    }
+
     /// The codepoint count (DEC-677: `String.length`). A heap string counts once and caches it,
     /// so `char_count() == len()` is an O(1) "is ASCII" after the first call.
     pub fn char_count(&self) -> usize {
@@ -246,6 +257,7 @@ impl PhStr {
                 buf,
             })
         } else {
+            crate::value::note_copy(ab.len());
             let mut s = crate::value::alloc::string(total)?;
             s.push_str(a.as_str());
             s.push_str(b.as_str());

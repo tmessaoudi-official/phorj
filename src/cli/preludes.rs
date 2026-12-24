@@ -166,50 +166,76 @@ pub(super) const SECRET_PRELUDE: &str =
 /// fork-rule AUTO): those throw `RuntimeException` when you pop an empty container — a normal
 /// condition modelled as an exception. Phorj's `pop*`/`peek*` return `T?` (null on empty) instead:
 /// safer, more OOP, and impossible to forget to guard. The idiomatic-PHP transpile target is a
-/// plain array (what real PHP code uses; the `Spl*` classes are rarely reached for), so array-op
-/// parity — not the `Spl*` linked list — is the honest perf baseline (front ops are O(n) on both
-/// sides; a ring-buffer native could win later — tracked, not silently degraded).
+/// plain array (what real PHP code uses; the `Spl*` classes are rarely reached for).
 pub(super) const DEQUE_PRELUDE: &str = r#"
 import Core.List;
 
+// `items` holds the elements from `__phorj_from` on. Taking the first one moves that index, and the
+// slots before it go once they are two thirds of the list; `pushFront` doubles the list when it has no
+// such slot. The two bounds are far apart on purpose: a queue pushed and popped in turn at its front
+// must not move its elements on every call.
+// `==` and `Debug.dump` read `items` from the index (`Instance::own_fields`).
 class Deque<T> {
+  private mutable int __phorj_from = 0;
   constructor(private mutable List<T> items) {}
   function pushBack(T x): void { this.items = List.append(this.items, x); }
-  function pushFront(T x): void { this.items = List.concat([x], this.items); }
+  function pushFront(T x): void {
+    int free = this.__phorj_from;
+    if (free == 0) {
+      int room = List.length(this.items) + 4;
+      this.items = List.concat(List.fill(x, room), this.items);
+      this.__phorj_from = room - 1;
+      return;
+    }
+    // Out of the field first, so that the write finds one owner.
+    mutable List<T> items = this.items;
+    this.items = new List<T>();
+    items[free - 1] = x;
+    this.items = items;
+    this.__phorj_from = free - 1;
+  }
   function popBack(): T? {
     int n = List.length(this.items);
-    if (n == 0) { return null; }
+    if (n == this.__phorj_from) { return null; }
     T tail = this.items[n - 1];
-    this.items = List.slice(this.items, 0, n - 1);
+    this.items = List.take(this.items, n - 1);
     return tail;
   }
   function popFront(): T? {
+    int at = this.__phorj_from;
     int n = List.length(this.items);
-    if (n == 0) { return null; }
-    T head = this.items[0];
-    this.items = List.slice(this.items, 1, n);
+    if (n == at) { return null; }
+    T head = this.items[at];
+    if (at < 2 * (n - at) + 8) {
+      this.__phorj_from = at + 1;
+    } else {
+      this.items = List.drop(this.items, at + 1);
+      this.__phorj_from = 0;
+    }
     return head;
   }
   function peekBack(): T? {
     int n = List.length(this.items);
-    if (n == 0) { return null; }
+    if (n == this.__phorj_from) { return null; }
     return this.items[n - 1];
   }
   function peekFront(): T? {
-    if (List.length(this.items) == 0) { return null; }
-    return this.items[0];
+    if (List.length(this.items) == this.__phorj_from) { return null; }
+    return this.items[this.__phorj_from];
   }
-  function size(): int { return List.length(this.items); }
-  function isEmpty(): bool { return List.length(this.items) == 0; }
-  function toList(): List<T> { return this.items; }
+  function size(): int { return List.length(this.items) - this.__phorj_from; }
+  function isEmpty(): bool { return List.length(this.items) == this.__phorj_from; }
+  function toList(): List<T> {
+    if (this.__phorj_from == 0) { return this.items; }
+    return List.drop(this.items, this.__phorj_from);
+  }
 }
 "#;
 
 /// `Core.PriorityQueue` (DEC-301, collections breadth) — a generic MAX-priority queue, `class
 /// PriorityQueue<T>`, with EXPLICIT integer priorities (like PHP `SplPriorityQueue`, `extract`
 /// returns the highest-priority element). Pure-Phorj over two parallel `List`s (values +
-/// priorities, index-aligned) — byte-identical across all three backends by construction, no
-/// native, no ladder. Chosen OVER PHP `SplPriorityQueue` with the SAME two "better than PHP"
+/// priorities, index-aligned) and two kernels of `Core.Native.List` — no ladder. Chosen OVER PHP `SplPriorityQueue` with the SAME two "better than PHP"
 /// departures as `Core.Deque` (DEC-300, fork-rule AUTO): `extractMax`/`peekMax` return `T?` (null
 /// on empty) rather than throwing `RuntimeException`; the API is uniform and typed. Parallel lists
 /// (not a `List<(T, int)>` of tuples) keep the element type `T` free of any tuple-key coercion
@@ -217,13 +243,13 @@ class Deque<T> {
 /// (`new PriorityQueue(new List<int>())` empty) for `T` inference per the mandatory-`new` rule;
 /// any seed values enter at priority 0 (a defined behaviour, `List.fill(0, len)` — never a
 /// misaligned pair). Ties resolve to the FIRST element scanned at the max priority (deterministic;
-/// PHP `SplPriorityQueue` is unspecified on ties, so this is stricter, not weaker). ⚠ PERF
-/// (WIN-OR-FLAG, FLAGGED): `insert` is O(1) but `extractMax`/`peekMax` are O(n) (linear max scan) —
-/// a binary heap would be O(log n) extract; the idiomatic-PHP transpile target is plain arrays with
-/// the same linear scan, so array-op parity holds vs real PHP code (the `Spl*` heap is rarely the
-/// baseline reached for). A heap-backed native could win later — tracked, not silently degraded.
+/// PHP `SplPriorityQueue` is unspecified on ties, so this is stricter, not weaker). `insert` is O(1);
+/// `extractMax`/`peekMax` look at every priority, in one native pass, and `extractMax` moves the
+/// entries after the one it takes. A heap would be O(log n), but its order of storage depends on the
+/// history of the queue, and `==` compares the entries in the order they were inserted.
 pub(super) const PRIORITY_QUEUE_PRELUDE: &str = r#"
 import Core.List;
+import Core.Native.List as NativeList;
 
 class PriorityQueue<T> {
   private mutable List<T> values;
@@ -236,27 +262,17 @@ class PriorityQueue<T> {
     this.values = List.append(this.values, value);
     this.priorities = List.append(this.priorities, priority);
   }
-  private function maxIndex(): int {
-    int n = List.length(this.priorities);
-    if (n == 0) { return -1; }
-    mutable int best = 0;
-    for (int i in 1..n) {
-      if (this.priorities[i] > this.priorities[best]) { best = i; }
-    }
-    return best;
-  }
   function peekMax(): T? {
-    int idx = this.maxIndex();
+    int idx = NativeList.indexOfMax(this.priorities);
     if (idx < 0) { return null; }
     return this.values[idx];
   }
   function extractMax(): T? {
-    int idx = this.maxIndex();
+    int idx = NativeList.indexOfMax(this.priorities);
     if (idx < 0) { return null; }
     T v = this.values[idx];
-    int n = List.length(this.values);
-    this.values = List.concat(List.slice(this.values, 0, idx), List.slice(this.values, idx + 1, n));
-    this.priorities = List.concat(List.slice(this.priorities, 0, idx), List.slice(this.priorities, idx + 1, n));
+    this.values = NativeList.removeAt(this.values, idx);
+    this.priorities = NativeList.removeAt(this.priorities, idx);
     return v;
   }
   function size(): int { return List.length(this.values); }
@@ -939,6 +955,14 @@ pub(crate) const CORE_MODULES: &[VirtualModule] = &[
     VirtualModule {
         module: &["Core", "Native", "Time"],
         qualifier: "Native.Time",
+        srcs: &[],
+        member_gated: false,
+        bare_types: &[],
+    },
+    // `Core.Native.List` — the kernels only `Core.PriorityQueue` calls.
+    VirtualModule {
+        module: &["Core", "Native", "List"],
+        qualifier: "Native.List",
         srcs: &[],
         member_gated: false,
         bare_types: &[],

@@ -7,7 +7,7 @@ use crate::value::{ClassLayout, EnumVal, Instance};
 use std::rc::Rc;
 
 fn r(v: &Value) -> String {
-    render(v, 0, &mut Vec::new())
+    render(v, 0, &mut Vec::new(), crate::limits::NativeStack::here()).unwrap()
 }
 
 #[test]
@@ -31,10 +31,9 @@ fn short_containers_inline_long_ones_wrap() {
     let out = r(&long);
     assert!(out.starts_with("[\n    \"item-0\""), "{out}");
     assert!(out.ends_with("\n]"), "{out}");
-    let map = Value::Map(Rc::new(vec![(
-        crate::value::HKey::Str("k".into()),
-        Value::Int(1),
-    )]));
+    let map = Value::Map(Rc::new(
+        vec![(crate::value::HKey::Str("k".into()), Value::Int(1))].into(),
+    ));
     assert_eq!(r(&map), "{ \"k\" => 1 }");
 }
 
@@ -115,7 +114,7 @@ fn bytes_hex_and_truncation() {
 #[test]
 fn a_brace_container_ending_in_a_brace_keeps_every_closing_brace() {
     use crate::value::HKey;
-    let map = |k: &str, v: Value| Value::Map(Rc::new(vec![(HKey::Str(k.into()), v)]));
+    let map = |k: &str, v: Value| Value::Map(Rc::new(vec![(HKey::Str(k.into()), v)].into()));
     assert_eq!(
         r(&map("a", map("b", Value::Int(1)))),
         "{ \"a\" => { \"b\" => 1 } }"

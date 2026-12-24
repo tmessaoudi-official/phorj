@@ -1,3 +1,4 @@
+use super::map_update::{map_merge, map_remove, map_set};
 use super::*;
 use crate::types::Ty;
 use crate::value::Value;
@@ -37,7 +38,7 @@ fn map_has(args: &[Value], _: &mut String) -> Result<Value, String> {
         [Value::Map(m), key] => {
             let hk = crate::value::HKey::from_value(key)
                 .ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-            Ok(Value::Bool(m.iter().any(|(k, _)| *k == hk)))
+            Ok(Value::Bool(m.contains_key(&hk)))
         }
         _ => Err("Map.has expects (Map<K, V>, K)".into()),
     }
@@ -67,41 +68,11 @@ fn map_get(args: &[Value], _: &mut String) -> Result<Value, String> {
         [Value::Map(m), key] => {
             let hk = crate::value::HKey::from_value(key)
                 .ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-            Ok(m.iter()
-                .find(|(k, _)| *k == hk)
-                .map_or(Value::Null, |(_, v)| v.clone()))
+            Ok(m.get(&hk).cloned().unwrap_or(Value::Null))
         }
         _ => Err("Map.get expects (Map<K, V>, K)".into()),
     }
 }
-/// `set(Map<K, V>, K, V) -> Map<K, V>` — a NEW map with `key` mapped to `v` (Phorj maps are
-/// immutable; this is a functional update, COW). Insertion-ordered like PHP `$m[$k] = $v`: an existing
-/// key keeps its position and takes the new value, a fresh key appends. Reuses the `value::map_set`
-/// kernel on a clone, so it matches the M-mut element-set semantics.
-fn map_set_native(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Map(m), key, v] => {
-            let mut out = (**m).clone();
-            crate::value::map_set(&mut out, key, v.clone())?;
-            Ok(Value::Map(std::rc::Rc::new(out)))
-        }
-        _ => Err("Map.set expects (Map<K, V>, K, V)".into()),
-    }
-}
-/// `remove(Map<K, V>, K) -> Map<K, V>` — a NEW map without `key` (functional, COW). Removing an absent
-/// key is a no-op (returns an equal map), matching PHP `unset($m[$k])`. Surviving keys keep their order.
-fn map_remove(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Map(m), key] => {
-            let hk = crate::value::HKey::from_value(key)
-                .ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-            let out: Vec<_> = m.iter().filter(|(k, _)| *k != hk).cloned().collect();
-            Ok(Value::Map(std::rc::Rc::new(out)))
-        }
-        _ => Err("Map.remove expects (Map<K, V>, K)".into()),
-    }
-}
-
 /// `getOr(Map<K,V>, K, V) -> V` — the value at `key`, or `default` if the key is absent. Unlike
 /// `get` (`-> V?`), this never returns null for a *present* `key` whose value is null.
 fn map_get_or(args: &[Value], _: &mut String) -> Result<Value, String> {
@@ -109,30 +80,9 @@ fn map_get_or(args: &[Value], _: &mut String) -> Result<Value, String> {
         [Value::Map(m), key, default] => {
             let hk = crate::value::HKey::from_value(key)
                 .ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-            Ok(m.iter()
-                .find(|(k, _)| *k == hk)
-                .map_or_else(|| default.clone(), |(_, v)| v.clone()))
+            Ok(m.get(&hk).unwrap_or(default).clone())
         }
         _ => Err("Map.getOrDefault expects (Map<K, V>, K, V)".into()),
-    }
-}
-/// `merge(a, b) -> Map<K,V>` — `a`'s entries with `b`'s merged in: a shared key keeps `a`'s position
-/// but takes `b`'s value, `b`'s new keys append (≡ PHP `array_replace` — NOT `array_merge`, which
-/// renumbers int keys — ≡ `build_map` over `a ++ b`).
-fn map_merge(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Map(a), Value::Map(b)] => {
-            let mut out = (**a).clone();
-            for (bk, bv) in b.iter() {
-                if let Some(slot) = out.iter_mut().find(|(k, _)| k == bk) {
-                    slot.1 = bv.clone();
-                } else {
-                    out.push((bk.clone(), bv.clone()));
-                }
-            }
-            Ok(Value::Map(std::rc::Rc::new(out)))
-        }
-        _ => Err("Map.merge expects (Map<K, V>, Map<K, V>)".into()),
     }
 }
 /// `map(Map<K,V>, (V) -> W) -> Map<K,W>` — transform each VALUE, keys preserved (≡ PHP `array_map`
@@ -144,7 +94,7 @@ fn map_map(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String> {
             for (k, v) in m.iter() {
                 out.push((k.clone(), call(f, std::slice::from_ref(v))?));
             }
-            Ok(Value::Map(std::rc::Rc::new(out)))
+            Ok(Value::Map(std::rc::Rc::new(out.into())))
         }
         _ => Err("Map.map expects (Map<K, V>, (V) -> W)".into()),
     }
@@ -167,7 +117,7 @@ fn map_filter(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String
                     }
                 }
             }
-            Ok(Value::Map(std::rc::Rc::new(out)))
+            Ok(Value::Map(std::rc::Rc::new(out.into())))
         }
         _ => Err("Map.filter expects (Map<K, V>, (V) -> bool)".into()),
     }
@@ -286,7 +236,7 @@ pub(crate) fn map_natives() -> Vec<NativeFn> {
             params: vec![map(), k(), v()],
             ret: map(),
             pure: true,
-            eval: NativeEval::Pure(map_set_native),
+            eval: NativeEval::Update(map_set),
             // Gated `__phorj_map_set($m, $k, $v)` — a copy-then-assign (PHP arrays are COW value
             // types, so `$m` inside the helper is already a copy → a new map, caller untouched).
             lift_from: &[],
@@ -305,7 +255,7 @@ pub(crate) fn map_natives() -> Vec<NativeFn> {
             params: vec![map(), k()],
             ret: map(),
             pure: true,
-            eval: NativeEval::Pure(map_remove),
+            eval: NativeEval::Update(map_remove),
             lift_from: &[],
             php: |a| format!("__phorj_map_remove({}, {})", parg(a, 0), parg(a, 1)),
         },
@@ -339,7 +289,7 @@ pub(crate) fn map_natives() -> Vec<NativeFn> {
             params: vec![map(), map()],
             ret: map(),
             pure: true,
-            eval: NativeEval::Pure(map_merge),
+            eval: NativeEval::Update(map_merge),
             lift_from: &[],
             php: |a| format!("array_replace({}, {})", parg(a, 0), parg(a, 1)),
         },

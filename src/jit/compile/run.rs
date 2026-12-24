@@ -5,6 +5,27 @@
 //! island. Child of `compile`, so `impl Compiled` here reaches `Compiled`'s private fields.
 use super::*;
 
+/// The `#[repr(C)]` two-i64 return matching Cranelift's `returns = [i64, i64]`: on SysV x86-64 both
+/// come back in rax:rdx, and a C struct of two eightbytes returns the same way (on AArch64, x0:x1
+/// likewise). The unit tests assert value AND fault against the VM oracle, so an ABI mismatch would
+/// surface loudly rather than silently corrupt.
+#[repr(C)]
+struct UnboxedRet {
+    value: i64,
+    code: i64,
+}
+
+/// Call `$entry` as `extern "C" fn(ctx, depth, i64…)` with as many `i64` arguments as names given.
+macro_rules! call_entry {
+    (@word $a:ident) => { i64 };
+    ($entry:expr, $ctx:expr, $depth:expr, $args:expr; $($a:ident)*) => {{
+        let f: extern "C" fn(*mut UbCtx, i64 $(, call_entry!(@word $a))*) -> UnboxedRet =
+            std::mem::transmute($entry);
+        let [$($a),*] = *$args else { return None };
+        f($ctx, $depth $(, $a)*)
+    }};
+}
+
 impl Compiled {
     /// Run the compiled entry with `args`, seeding the operand stack as its slots `0..arity` at
     /// `slot_base = 0`. `start_depth` seeds the frame-depth counter that produces the `"stack
@@ -46,6 +67,48 @@ impl Compiled {
         }
     }
 
+    /// Enter the unboxed code; `None` for an arity with no signature here.
+    fn enter_unboxed(&self, ctx: *mut UbCtx, depth: i64, args: &[i64]) -> Option<UnboxedRet> {
+        // SAFETY: `self.entry` is finalized machine code with signature
+        // `extern "C" fn(*mut UbCtx, i64 depth, i64… /* arity */) -> (i64, i64)`; we transmute to the
+        // arity-specific type and pass ctx + depth + exactly `arity` i64 args. `self.module` owns the
+        // code, alive across the call; `ctx` (when non-null) outlives the call.
+        Some(unsafe {
+            match self.arity {
+                0 => call_entry!(self.entry, ctx, depth, args;),
+                1 => call_entry!(self.entry, ctx, depth, args; a),
+                2 => call_entry!(self.entry, ctx, depth, args; a b),
+                3 => call_entry!(self.entry, ctx, depth, args; a b c),
+                4 => call_entry!(self.entry, ctx, depth, args; a b c d),
+                5 => call_entry!(self.entry, ctx, depth, args; a b c d e),
+                6 => call_entry!(self.entry, ctx, depth, args; a b c d e g),
+                7 => call_entry!(self.entry, ctx, depth, args; a b c d e g h),
+                8 => call_entry!(self.entry, ctx, depth, args; a b c d e g h i),
+                _ => return None,
+            }
+        })
+    }
+
+    /// Run a loop compiled by [`Compiled::compile_loop`]: the values it hands back, in the seed's
+    /// order, or `None` when the VM must run it. The context keeps no reference to an argument, so the
+    /// VM's next write to a list or string finds one owner.
+    pub(in crate::jit) fn run_loop(&self, args: &[Value], depth: usize) -> Option<Vec<Value>> {
+        let mut ctx = self
+            .ub_ctx_cache
+            .borrow_mut()
+            .take()
+            .unwrap_or_else(|| Box::new(UbCtx::new(&self.const_handles)));
+        ctx.reset_for_run();
+        let words: Vec<i64> = args.iter().map(|v| ctx.loop_arg(v)).collect();
+        let ret = self.enter_unboxed(std::ptr::from_mut(&mut *ctx), depth as i64, &words);
+        let outs = ctx.end_loop();
+        *self.ub_ctx_cache.borrow_mut() = Some(ctx);
+        match ret {
+            Some(UnboxedRet { code: 0, .. }) => outs,
+            _ => None,
+        }
+    }
+
     /// Run an UNBOXED-compiled entry (from [`Compiled::compile_unboxed`]). The ABI is
     /// `extern "C" fn(depth: i64, a0…: i64) -> (i64 value, i64 code)`; args are passed as native `i64`
     /// (a bool arg is its `0/1`). On `code == 0` the returned `i64` is the (int) value; otherwise the
@@ -64,15 +127,6 @@ impl Compiled {
             self.unboxed,
             "run_unboxed() requires unboxed code; use run()"
         );
-        // The `#[repr(C)]` two-i64 return matching Cranelift's `returns = [i64, i64]`: on SysV
-        // x86-64 both come back in rax:rdx, and a C struct of two eightbytes returns the same way (on
-        // AArch64, x0:x1 likewise). The unit tests assert value AND fault against the VM oracle, so an
-        // ABI mismatch would surface loudly rather than silently corrupt.
-        #[repr(C)]
-        struct UnboxedRet {
-            value: i64,
-            code: i64,
-        }
         let d0: i64 = start_depth as i64; // live-frames-including-this-entry (see doc above)
 
         // P-2a: the per-run handle table — built iff the graph uses handle ops (its pinned prefix
@@ -120,36 +174,8 @@ impl Compiled {
         let ub_ctx: *mut UbCtx = cached
             .as_deref_mut()
             .map_or(std::ptr::null_mut(), std::ptr::from_mut);
-        // SAFETY: `self.entry` is finalized machine code with signature
-        // `extern "C" fn(*mut UbCtx, i64 depth, i64… /* arity */) -> (i64, i64)`; we transmute to the
-        // arity-specific type and pass ctx + depth + exactly `arity` i64 args. `self.module` owns the
-        // code, alive across the call; `ub_ctx` (when non-null) outlives the call.
-        let ret: UnboxedRet = unsafe {
-            match self.arity {
-                0 => {
-                    let f: extern "C" fn(*mut UbCtx, i64) -> UnboxedRet =
-                        std::mem::transmute(self.entry);
-                    f(ub_ctx, d0)
-                }
-                1 => {
-                    let f: extern "C" fn(*mut UbCtx, i64, i64) -> UnboxedRet =
-                        std::mem::transmute(self.entry);
-                    f(ub_ctx, d0, ia[0])
-                }
-                2 => {
-                    let f: extern "C" fn(*mut UbCtx, i64, i64, i64) -> UnboxedRet =
-                        std::mem::transmute(self.entry);
-                    f(ub_ctx, d0, ia[0], ia[1])
-                }
-                3 => {
-                    let f: extern "C" fn(*mut UbCtx, i64, i64, i64, i64) -> UnboxedRet =
-                        std::mem::transmute(self.entry);
-                    f(ub_ctx, d0, ia[0], ia[1], ia[2])
-                }
-                other => {
-                    return JitRun::Fault(format!("jit: unboxed arity {other} unsupported"));
-                }
-            }
+        let Some(ret) = self.enter_unboxed(ub_ctx, d0, &ia) else {
+            return JitRun::Fault(format!("jit: unboxed arity {} unsupported", self.arity));
         };
         // Decode BEFORE stashing the ctx back — a returned str/list handle points into it.
         let decoded = match ret.code {

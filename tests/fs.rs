@@ -621,3 +621,107 @@ function countOf(string path): int throws FileSystemError {{
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// PERF-LOSS-FSLINES: a `for` over `FileSystem.lines(…)` walks each chunk as a list. What the program
+/// sees stays the same: `break` and `continue` at every place, nested readers, a `return`, a file that
+/// goes away between two chunks, and an iterator held in a variable, which gives its lines one by one.
+#[test]
+fn fs_lines_walked_by_the_chunk_keep_every_exit_and_failure() {
+    let root = scratch("linesbychunk");
+    std::fs::create_dir_all(&root).unwrap();
+    let prog = LINES_BY_CHUNK.replace("@ROOT@", &root);
+    both(&prog, LINES_BY_CHUNK_OUT);
+    let code = cmd_transpile(&prog).expect("transpiles");
+    assert_eq!(
+        code.matches("->ready()").count(),
+        6,
+        "each loop over the call itself goes by the chunk"
+    );
+    let Some(php) = php_bin() else {
+        eprintln!("SKIP fs lines php leg: php not found — set PHORJ_REQUIRE_PHP=1 to require it");
+        assert!(std::env::var("PHORJ_REQUIRE_PHP").as_deref() != Ok("1"));
+        return;
+    };
+    let file = format!("{root}/prog.php");
+    std::fs::write(&file, &code).unwrap();
+    let out = std::process::Command::new(&php)
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), LINES_BY_CHUNK_OUT);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+const LINES_BY_CHUNK_OUT: &str = "\
+5002 148895 5
+in try row 2998 é the quick brown fox
+stop at row 3000 é the quick brown fox
+3000 147395
+1041
+4000 -1
+row 0 é the quick brown fox
+row 1 é the quick brown fox
+row 2 é the quick brown fox
+failed after a chunk
+no file
+";
+
+const LINES_BY_CHUNK: &str = r#"package Main;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.String;
+
+function first(string path, string want): int throws FileSystemError {
+    mutable int at = 0;
+    for (string line in FileSystem.lines(path)) {
+        if (line == want) { return at; }
+        at = at + 1;
+    }
+    return -1;
+}
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string path = "@ROOT@/a.txt";
+    string gone = "@ROOT@/gone.txt";
+    try {
+        mutable string body = "";
+        for (int i in 0..5000) { body = body + "row {i} é the quick brown fox\n"; }
+        FileSystem.writeText(path, "{body}\r\nlast\r");
+        mutable int n = 0; mutable int bytes = 0; mutable string last = "";
+        for (string line in FileSystem.lines(path)) { n = n + 1; bytes = bytes + String.length(line); last = line; }
+        Output.printLine("{n} {bytes} {String.length(last)}");
+        n = 0;
+        for (string line in FileSystem.lines(path)) {
+            if (n == 3000) { Output.printLine("stop at {line}"); break; }
+            n = n + 1;
+            if (n % 2 == 0) { continue; }
+            try { if (n == 2999) { Output.printLine("in try {line}"); } } finally { bytes = bytes - 1; }
+        }
+        Output.printLine("{n} {bytes}");
+        n = 0;
+        for (string a in FileSystem.lines(path)) {
+            for (string b in FileSystem.lines(path)) { if (b != a) { break; } n = n + 1; while (true) { break; } }
+            for (int k in 0..3) { if (k == 1) { break; } n = n + 1; }
+            if (n > 40) { try { break; } finally { n = n + 1000; } }
+        }
+        Output.printLine("{n}");
+        Output.printLine("{first(path, "row 4000 é the quick brown fox")} {first(path, "none")}");
+        var it = FileSystem.lines(path);
+        for (string line in it) { Output.printLine(line); break; }
+        for (string line in it) { Output.printLine(line); break; }
+        Output.printLine(it.next());
+        n = 0;
+        FileSystem.writeText(gone, body);
+        for (string line in FileSystem.lines(gone)) { if (n == 0) { FileSystem.delete(gone); } n = n + 1; }
+        Output.printLine("not reached");
+    } catch (FileSystemError e) { Output.printLine("failed after a chunk"); }
+    try {
+        int k = first(gone, "x"); Output.printLine("{k}");
+    } catch (FileSystemError e) { Output.printLine("no file"); }
+    try { FileSystem.delete(path); } catch (FileSystemError e) { Output.printLine("?"); }
+}
+"#;

@@ -1,3 +1,4 @@
+use super::set_update::{set_add, set_remove, set_union};
 use super::*;
 use crate::types::Ty;
 use crate::value::Value;
@@ -27,28 +28,11 @@ fn set_size(args: &[Value], _: &mut String) -> Result<Value, String> {
         _ => Err("Set.size expects (Set<T>)".into()),
     }
 }
-/// `union(a, b) -> Set<T>` — every element of `a` then every element of `b` not already present
-/// (first-occurrence order, like `build_set`). Already deduped (both inputs are sets); no rebuild
-/// needed.
-fn set_union(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Set(a), Value::Set(b)] => {
-            let mut out = (**a).clone();
-            for k in b.iter() {
-                if !out.contains(k) {
-                    out.push(k.clone());
-                }
-            }
-            Ok(Value::Set(std::rc::Rc::new(out)))
-        }
-        _ => Err("Set.union expects (Set<T>, Set<T>)".into()),
-    }
-}
 /// `intersection(a, b) -> Set<T>` — elements of `a` that are also in `b`, in `a`'s order.
 fn set_intersection(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Set(a), Value::Set(b)] => {
-            let out: Vec<_> = a.iter().filter(|k| b.contains(k)).cloned().collect();
+            let out: crate::value::ValueSet = a.iter().filter(|k| b.contains(k)).cloned().collect();
             Ok(Value::Set(std::rc::Rc::new(out)))
         }
         _ => Err("Set.intersection expects (Set<T>, Set<T>)".into()),
@@ -58,41 +42,14 @@ fn set_intersection(args: &[Value], _: &mut String) -> Result<Value, String> {
 fn set_difference(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Set(a), Value::Set(b)] => {
-            let out: Vec<_> = a.iter().filter(|k| !b.contains(k)).cloned().collect();
+            let out: crate::value::ValueSet =
+                a.iter().filter(|k| !b.contains(k)).cloned().collect();
             Ok(Value::Set(std::rc::Rc::new(out)))
         }
         _ => Err("Set.difference expects (Set<T>, Set<T>)".into()),
     }
 }
 
-/// `add(s, x) -> Set<T>` — a new set with `x` added (no-op if already present), first-occurrence
-/// order preserved (≡ `union` with a singleton).
-fn set_add(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Set(s), elem] => {
-            let hk = crate::value::HKey::from_value(elem)
-                .ok_or_else(|| format!("invalid set element: {}", elem.type_name()))?;
-            let mut out = (**s).clone();
-            if !out.contains(&hk) {
-                out.push(hk);
-            }
-            Ok(Value::Set(std::rc::Rc::new(out)))
-        }
-        _ => Err("Set.add expects (Set<T>, T)".into()),
-    }
-}
-/// `remove(s, x) -> Set<T>` — a new set without `x` (no-op if absent), order preserved.
-fn set_remove(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::Set(s), elem] => {
-            let hk = crate::value::HKey::from_value(elem)
-                .ok_or_else(|| format!("invalid set element: {}", elem.type_name()))?;
-            let out: Vec<_> = s.iter().filter(|k| **k != hk).cloned().collect();
-            Ok(Value::Set(std::rc::Rc::new(out)))
-        }
-        _ => Err("Set.remove expects (Set<T>, T)".into()),
-    }
-}
 /// `isSubset(a, b) -> bool` — every element of `a` is in `b`.
 fn set_is_subset(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
@@ -206,7 +163,7 @@ pub(crate) fn set_natives() -> Vec<NativeFn> {
             params: vec![Ty::Set(Box::new(t())), Ty::Set(Box::new(t()))],
             ret: Ty::Set(Box::new(t())),
             pure: true,
-            eval: NativeEval::Pure(set_union),
+            eval: NativeEval::Update(set_union),
             lift_from: &[],
             php: |a| on(a, "union"),
         },
@@ -237,7 +194,7 @@ pub(crate) fn set_natives() -> Vec<NativeFn> {
             params: vec![Ty::Set(Box::new(t())), t()],
             ret: Ty::Set(Box::new(t())),
             pure: true,
-            eval: NativeEval::Pure(set_add),
+            eval: NativeEval::Update(set_add),
             lift_from: &[],
             php: |a| on(a, "add"),
         },
@@ -247,7 +204,7 @@ pub(crate) fn set_natives() -> Vec<NativeFn> {
             params: vec![Ty::Set(Box::new(t())), t()],
             ret: Ty::Set(Box::new(t())),
             pure: true,
-            eval: NativeEval::Pure(set_remove),
+            eval: NativeEval::Update(set_remove),
             lift_from: &[],
             php: |a| on(a, "remove"),
         },

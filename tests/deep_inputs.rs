@@ -369,6 +369,73 @@ fn a_deep_call_inside_deep_nesting_faults_in_the_tree_walker() {
     }
 }
 
+/// A value as deep as the program likes: compared and freed without a stack frame per level; one that is
+/// written out nests in the text too, and past the stack a native has that is a fault.
+#[test]
+fn a_value_nested_too_deep_to_write_is_a_fault() {
+    let of = |imports: &str, last: &str| {
+        let types = "enum L { Nil, Cons(int h, L t) }
+class N { constructor(public int v, public N? next) {} }
+function mk(int n): L { mutable L l = new L.Nil(); for (int i in 1..n) { l = new L.Cons(i, l); } return l; }
+function mn(int n): N { mutable N l = new N(0, null); for (int i in 1..n) { l = new N(i, l); } return l; }";
+        program(&format!("{imports}{types}"), last)
+    };
+    let json = "import Core.Json;\nfunction mj(int n): Json { mutable Json j = new Json.Null(); for (int i in 1..n) { j = new Json.Array([j]); } return j; }\n";
+    let dump = "import Core.DebugModule;\nimport Core.DebugModule.Debug;\n";
+    let same = "Output.printLine(\"deep {mk(400000) == mk(400000)} {mn(400000) == mn(400000)}\");";
+    for (what, src, code) in [
+        ("same", of("", same), 0),
+        (
+            "same json",
+            program(
+                json,
+                "Output.printLine(\"deep {mj(400000) == mj(400000)}\");",
+            ),
+            0,
+        ),
+        (
+            "json",
+            program(json, "Output.printLine(Json.stringify(mj(400000)));"),
+            1,
+        ),
+        (
+            "pretty",
+            program(json, "Output.printLine(Json.stringifyPretty(mj(400000)));"),
+            1,
+        ),
+        (
+            "dump",
+            of(
+                dump,
+                "Output.printLine(\"x\"); discard Debug.dump(mk(400000));",
+            ),
+            1,
+        ),
+        (
+            "dump class",
+            of(
+                dump,
+                "Output.printLine(\"x\"); discard Debug.dump(mn(400000));",
+            ),
+            1,
+        ),
+    ] {
+        let file = TempFile::new(&format!("value_{}.phg", what.replace(' ', "_")), &src);
+        let path = file.0.to_str().unwrap();
+        for verb in [&["run", path][..], &["run", "--tree-walker", path]] {
+            let out = phg(verb, "");
+            let text = ends(&out, code, &format!("{what} {verb:?}"));
+            match code {
+                0 => assert!(
+                    !String::from_utf8_lossy(&out.stdout).contains("false"),
+                    "{what}"
+                ),
+                _ => assert!(text.contains("stack overflow"), "{what}: {text}"),
+            }
+        }
+    }
+}
+
 #[test]
 fn the_debug_adapter_runs_an_ordinary_recursion_and_refuses_a_deep_source() {
     let session = session();

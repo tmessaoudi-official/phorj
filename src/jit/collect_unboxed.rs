@@ -2,6 +2,7 @@
 //! Invariant 13).
 
 use super::analyze::*;
+use super::loops::LoopSeed;
 use super::*;
 
 /// Collect the set of functions to compile for the UNBOXED path: the entry plus every function it
@@ -131,7 +132,10 @@ pub(super) fn collect_functions_unboxed(
                 Op::CallNative(id, 1) if unboxed_native_is_set_size(*id) => uses_handles = true,
                 // String-scan verticals (stringcontains/isemail/isurl flips).
                 Op::CallNative(id, 2) if unboxed_native_is_str_contains(*id) => uses_handles = true,
-                Op::CallNative(id, 1) if unboxed_native_validate_which(*id).is_some() => {
+                Op::CallNative(id, 1)
+                    if unboxed_native_validate_which(*id).is_some()
+                        || unboxed_native_trim_which(*id).is_some() =>
+                {
                     uses_handles = true
                 }
                 // hofpipe: the HOF loop arms direct-call the compiled lambda per element.
@@ -304,6 +308,7 @@ pub(super) fn collect_functions_unboxed(
 pub(super) fn resolve_unboxed_graph(
     program: &BytecodeProgram,
     entry_idx: usize,
+    entry_loop: Option<&LoopSeed>,
 ) -> Result<(Vec<usize>, bool, UbGraphInfo), JitError> {
     let (mut order, mut uses_handles) = collect_functions_unboxed(program, entry_idx)?;
     let mut info = UbGraphInfo::new(
@@ -312,6 +317,9 @@ pub(super) fn resolve_unboxed_graph(
         entry_idx,
         program.canonical_json,
     );
+    info.entry_loop = entry_loop.cloned();
+    // A loop takes its lists and hands its results back through the run context.
+    uses_handles |= entry_loop.is_some();
     let cap = program.functions.len() + 3;
     for _round in 0..cap {
         let mut changed = false;

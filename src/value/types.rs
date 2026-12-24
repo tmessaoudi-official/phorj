@@ -50,6 +50,8 @@ pub struct ClassLayout {
     names: Vec<String>,
     /// Per slot: a hook replaces the field (DEC-817). Empty when none does.
     hooked: Vec<bool>,
+    /// See [`Self::every_slot_counts`].
+    plain: bool,
 }
 
 impl ClassLayout {
@@ -71,10 +73,12 @@ impl ClassLayout {
             .enumerate()
             .map(|(i, n)| (n, i))
             .collect();
+        let plain = replaced.is_empty() && !names.iter().any(|n| crate::ast::is_hidden_field(n));
         Rc::new(ClassLayout {
             slots,
             names,
             hooked: replaced,
+            plain,
         })
     }
 
@@ -109,6 +113,11 @@ impl ClassLayout {
     /// Whether a hook replaces the field in slot `i`.
     pub fn is_hooked(&self, i: usize) -> bool {
         self.hooked.get(i).is_some_and(|h| *h)
+    }
+
+    /// Whether `==` compares every slot: none is hidden, none replaced by a hook.
+    pub fn every_slot_counts(&self) -> bool {
+        self.plain
     }
 
     /// The number of slots (declared storage fields).
@@ -166,17 +175,17 @@ pub enum Value {
     /// Shared (M2 P5a): cloning a list value is a refcount bump, not a deep element copy.
     List(Rc<Vec<Value>>),
     /// An **insertion-ordered** key→value map (M-RT S3). The order is part of the value: PHP arrays
-    /// preserve insertion order, so a `Vec` of pairs (not a `HashMap`) is what keeps a future
+    /// preserve insertion order, so an ordered table ([`ValueMap`], not a `HashMap`) is what keeps
     /// `keys()`/iteration byte-identical with the PHP target (risk R1). Shared via `Rc` like `List`
     /// (cloning is a refcount bump). Built and indexed only through the `build_map`/`map_index`
     /// kernels below, so both backends agree on dedup and lookup semantics.
-    Map(Rc<Vec<(HKey, Value)>>),
+    Map(Rc<ValueMap<Value>>),
     /// An **insertion-ordered** set of hashable keys (M-RT S7b). Like `Map`, the order is part of the
-    /// value (not a `HashSet`): PHP arrays preserve insertion order, so a `Vec` of keys keeps a future
+    /// value (not a `HashSet`): PHP arrays preserve insertion order, so [`ValueSet`] keeps a
     /// `Set` iteration / `array_values` byte-identical with the PHP target (risk R1). Shared via `Rc`
     /// like `List`/`Map` (cloning is a refcount bump). Built only through the `build_set` kernel below,
     /// so both backends dedup identically.
-    Set(Rc<Vec<HKey>>),
+    Set(Rc<ValueSet>),
     Instance(Rc<Instance>),
     Enum(Rc<EnumVal>),
     /// A lazily-parsed `Json` node (DEC-294): the shared parsed source bytes + this node's byte offset.
@@ -301,6 +310,33 @@ impl Instance {
         }
     }
 
+    /// The fields the program sees, by slot, each with its value (`None`: unset): the hidden ones left
+    /// out, and a `Deque`'s `items` from where they begin. Dumps, the inspector and `==` read an
+    /// instance through this.
+    pub fn own_fields(&self) -> Vec<(usize, Option<Value>)> {
+        let names = self.layout.names();
+        (0..names.len())
+            .filter(|&i| !crate::ast::is_hidden_field(&names[i]))
+            .map(|i| (i, self.own_field(&names[i])))
+            .collect()
+    }
+
+    /// Field `name` as [`Self::own_fields`] gives it.
+    pub fn own_field(&self, name: &str) -> Option<Value> {
+        let held = self.get_field(name);
+        if name != "items" {
+            return held;
+        }
+        match (held, self.get_field(crate::ast::ITEMS_FROM_FIELD)) {
+            (Some(Value::List(xs)), Some(Value::Int(taken))) if taken > 0 => {
+                let taken = usize::try_from(taken).unwrap_or(0);
+                let rest = xs.get(taken..).unwrap_or_default().to_vec();
+                Some(Value::List(Rc::new(rest)))
+            }
+            (held, _) => held,
+        }
+    }
+
     /// Read field `name`, cloning the value out (and dropping the borrow before returning, preserving
     /// handle semantics). `None` if the name is not in the layout *or* the slot is unset — the caller
     /// turns that into the same runtime fault as a pre-S1b absent key.
@@ -397,6 +433,13 @@ impl Payload {
     #[must_use]
     pub fn first(&self) -> Option<&Value> {
         self.as_slice().first()
+    }
+    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, Value> {
+        match self {
+            Payload::Zero => [].iter_mut(),
+            Payload::One(v) => std::slice::from_mut(v).iter_mut(),
+            Payload::Many(v) => v.iter_mut(),
+        }
     }
     /// Iterate the payload values (`= self.as_slice().iter()`).
     pub fn iter(&self) -> std::slice::Iter<'_, Value> {

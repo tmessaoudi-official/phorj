@@ -22,7 +22,7 @@ impl<'c> Interp<'c> {
                     if self.frame.lookup(q).is_none() {
                         if let Some(idx) = crate::native::index_of_qualified(&self.imports, q, name)
                         {
-                            let argv = self.eval_args(args)?;
+                            let mut argv = self.eval_args(args)?;
                             // The native reports failures as a plain `String` (the backend-shared
                             // contract); lift it into the interpreter's runtime `Signal`. A
                             // higher-order native (`List.map`/etc.) is handed an invoker that runs a
@@ -32,6 +32,7 @@ impl<'c> Interp<'c> {
                                 crate::native::NativeEval::Pure(f) => {
                                     self.call_pure_live(idx, f, &argv)
                                 }
+                                crate::native::NativeEval::Update(f) => f(&mut argv),
                                 crate::native::NativeEval::HigherOrder(f) => {
                                     // The shared invoker hands args as a borrowed SLICE (no
                                     // allocation on the VM's side); the tree-walker's `call_closure`

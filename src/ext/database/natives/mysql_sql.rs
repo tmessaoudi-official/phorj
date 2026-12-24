@@ -237,5 +237,5 @@ pub(super) fn my_row_to_map(row: Row) -> Result<Value, String> {
         let val = my_cell(v, col.column_type(), col.flags(), &name)?;
         pairs.push((HKey::Str(name.into()), val));
     }
-    Ok(Value::Map(Rc::new(pairs)))
+    Ok(Value::Map(Rc::new(pairs.into())))
 }

@@ -18,8 +18,8 @@ fn reflect_kind_maps_values_to_coarse_php_reproducible_kinds() {
     assert_eq!(kind(Value::Null), "null");
     // List/Map/Set all erase to PHP `array`.
     assert_eq!(kind(Value::List(Rc::new(vec![]))), "array");
-    assert_eq!(kind(Value::Map(Rc::new(vec![]))), "array");
-    assert_eq!(kind(Value::Set(Rc::new(vec![]))), "array");
+    assert_eq!(kind(Value::Map(Rc::default())), "array");
+    assert_eq!(kind(Value::Set(Rc::default())), "array");
     // A closure is `is_callable` in PHP (checked before is_object).
     assert_eq!(
         kind(Value::Closure(Rc::new(crate::value::ClosureData::Named(

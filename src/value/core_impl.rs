@@ -42,6 +42,29 @@ impl Value {
         }
     }
 
+    /// The identity of the shared storage behind a list, map, set or long string: two values with the
+    /// same id are the same storage. `None` for every other value.
+    pub fn storage_id(&self) -> Option<*const ()> {
+        match self {
+            Value::List(xs) => Some(Rc::as_ptr(xs).cast()),
+            Value::Map(m) => Some(Rc::as_ptr(m).cast()),
+            Value::Set(s) => Some(Rc::as_ptr(s).cast()),
+            Value::Str(PhStr::Heap(s)) => Some(Rc::as_ptr(s).cast()),
+            _ => None,
+        }
+    }
+
+    /// Whether this value is the only one that holds its [`storage_id`](Value::storage_id).
+    pub fn storage_is_unique(&self) -> bool {
+        match self {
+            Value::List(xs) => Rc::strong_count(xs) == 1,
+            Value::Map(m) => Rc::strong_count(m) == 1,
+            Value::Set(s) => Rc::strong_count(s) == 1,
+            Value::Str(PhStr::Heap(s)) => Rc::strong_count(s) == 1,
+            _ => false,
+        }
+    }
+
     /// Render a *primitive* value for interpolation / `println`. `None` for a
     /// composite value (the caller turns that into a runtime `Diagnostic`). Floats use
     /// Rust `{}` formatting (EV-6): `12.0` -> `"12"`.
@@ -61,125 +84,6 @@ impl Value {
             // value; this arm is only reached through the fallback `_ => None` path — EV-7).
             Value::Closure(_) => None,
             _ => None,
-        }
-    }
-
-    /// Structural value equality for `==` / `!=`. Cycle-safe (F4): instances became shared-mutable
-    /// handles in M-mut.6, so `a.next = b; b.next = a` can form a reference cycle. An unguarded
-    /// recursion on such a cycle would overflow the native stack — and at *different* depths per
-    /// backend, breaking `agree_err`. The `visited` pair set short-circuits a re-encountered
-    /// `(a, b)` pair to `true` (co-inductive bisimulation, the standard correct cyclic equality), so
-    /// `==` always terminates deterministically. PHP `==` is likewise cycle-protected.
-    pub fn eq_val(&self, other: &Value) -> bool {
-        self.eq_val_rec(other, &mut Vec::new())
-    }
-
-    /// Recursive worker for [`eq_val`]. `visited` records instance-pointer pairs currently being
-    /// compared; only the `Instance` arm consults/extends it (lists/maps/sets/enums are acyclic value
-    /// types — a cycle can only thread through an instance handle). Not popping memoizes equal pairs
-    /// too, which is sound: a *false* pair short-circuits the whole comparison (every `&&`/`.all()`
-    /// propagates the `false` up), so a stale-`true` memo for a false pair is never observed.
-    #[allow(clippy::float_cmp)] // intentional: language-level float equality
-    fn eq_val_rec(
-        &self,
-        other: &Value,
-        visited: &mut Vec<(*const Instance, *const Instance)>,
-    ) -> bool {
-        // A lazy Json node (DEC-294) compares as the enum it materializes to — one level here, then
-        // recurse (children materialize as they are compared). Keeps `==` byte-identical to eager Json.
-        #[cfg(feature = "json")]
-        {
-            if let Value::JsonLazy(l) = self {
-                return crate::ext::json::materialize_lazy(l).eq_val_rec(other, visited);
-            }
-            if let Value::JsonLazy(l) = other {
-                return self.eq_val_rec(&crate::ext::json::materialize_lazy(l), visited);
-            }
-        }
-        use Value::*;
-        match (self, other) {
-            (Int(a), Int(b)) => a == b,
-            (Float(a), Float(b)) => a == b,
-            // Decimal equality is **numeric, scale-insensitive** (`1.50d == 1.5d`): align both to the
-            // max scale and compare unscaled. Mixed `decimal`/`int` widens the int to scale 0 (so
-            // `2d == 2` matches `decimal == int` operator typing). An alignment overflow can't occur
-            // here — it would only change two unequal values, never make equal values compare wrong:
-            // when alignment overflows, the magnitudes differ by ≥10^Δ at i128 scale, so they are not
-            // equal, and `decimal_cmp` orders them by sign, never `Equal`.
-            (Decimal { .. } | Int(_), Decimal { .. } | Int(_))
-                if matches!((self, other), (Decimal { .. }, _) | (_, Decimal { .. })) =>
-            {
-                decimal_cmp(self, other) == Some(Ordering::Equal)
-            }
-            (Bool(a), Bool(b)) => a == b,
-            (Str(a), Str(b)) => a == b,
-            (Bytes(a), Bytes(b)) => a == b,
-            (Unit, Unit) => true,
-            (List(a), List(b)) => {
-                a.len() == b.len()
-                    && a.iter()
-                        .zip(b.iter())
-                        .all(|(x, y)| x.eq_val_rec(y, visited))
-            }
-            // Maps compare **order-independently** (insertion order is part of iteration, not of
-            // identity): same key set with `eq_val` values. This matches PHP associative `==`.
-            (Map(a), Map(b)) => {
-                a.len() == b.len()
-                    && a.iter().all(|(k, v)| {
-                        b.iter()
-                            .find(|(bk, _)| bk == k)
-                            .is_some_and(|(_, bv)| v.eq_val_rec(bv, visited))
-                    })
-            }
-            // Sets compare **order-independently** (insertion order is iteration, not identity):
-            // same cardinality and same membership. Both are deduped by `build_set`, so a one-way
-            // containment check at equal length suffices.
-            (Set(a), Set(b)) => a.len() == b.len() && a.iter().all(|k| b.contains(k)),
-            (Enum(a), Enum(b)) => {
-                a.ty == b.ty
-                    && a.variant == b.variant
-                    && a.payload.len() == b.payload.len()
-                    && a.payload
-                        .iter()
-                        .zip(b.payload.iter())
-                        .all(|(x, y)| x.eq_val_rec(y, visited))
-            }
-            (Instance(a), Instance(b)) => {
-                let pair = (Rc::as_ptr(a), Rc::as_ptr(b));
-                if visited.contains(&pair) {
-                    return true; // already comparing this pair (a cycle) → assume equal
-                }
-                visited.push(pair);
-                if a.class != b.class {
-                    return false;
-                }
-                // Same class ⇒ same shared `layout` ⇒ identical slot order, so compare slot-aligned.
-                // An unset slot (`None`) is equal only to another unset slot — byte-identical to the
-                // pre-S1b key-set comparison (a `None` slot was an absent HashMap key there).
-                // The lowering's initializer guard is not compared (DEC-674 (a)), nor is a slot a hook
-                // replaces: no code can read it (DEC-817).
-                let names = a.layout.names();
-                let fa = a.fields.borrow();
-                let fb = b.fields.borrow();
-                fa.len() == fb.len()
-                    && fa
-                        .iter()
-                        .zip(fb.iter())
-                        .zip(names.iter().enumerate())
-                        .filter(|(_, (i, n))| {
-                            !crate::ast::is_hidden_field(n) && !a.layout.is_hooked(*i)
-                        })
-                        .all(|((x, y), _)| match (x, y) {
-                            (Some(xv), Some(yv)) => xv.eq_val_rec(yv, visited),
-                            (None, None) => true,
-                            _ => false,
-                        })
-            }
-            (Null, Null) => true,
-            // Functions are not comparable — the checker forbids `==`/`!=` on function
-            // types; this arm is a defensive fallback (EV-7, well-typed programs never reach it).
-            (Closure(_), _) | (_, Closure(_)) => false,
-            _ => false,
         }
     }
 }

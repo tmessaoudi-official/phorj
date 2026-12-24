@@ -103,3 +103,27 @@ pub(super) fn arm_validate(
     let r = emit_str_memo2(b, ec, h.validate, sv, keyv, freev);
     ub_push(b, vars, fvars, kinds, r, Kind::Bool)
 }
+
+/// `Core.String.{trimAscii,trim,trimStart,trimEnd}` (PERF-LOSS-TRIMASCII): pop the `Str` operand; the
+/// memo pair key is `(s, -(which + 3))` (below the validator keys); helper on a miss; push the trimmed
+/// string.
+pub(super) fn arm_trim(
+    b: &mut FunctionBuilder,
+    ec: &Ec,
+    h: &UbHelperRefs,
+    vars: &[Variable],
+    fvars: &[Variable],
+    kinds: &mut Vec<Kind>,
+    which: i64,
+) -> Result<(), JitError> {
+    let (sv, sk) = ub_pop(b, vars, fvars, kinds)?;
+    if !matches!(sk, Kind::Str(_)) {
+        return Err(JitError::Unsupported(format!(
+            "unboxed String.trim operand kind {sk:?}"
+        )));
+    }
+    let keyv = b.ins().iconst(types::I64, -(which + 3));
+    let freev = b.ins().iconst(types::I64, sk.is_owned_handle() as i64);
+    let r = emit_str_memo2(b, ec, h.trim, sv, keyv, freev);
+    ub_push(b, vars, fvars, kinds, r, Kind::Str(Own::Owned))
+}

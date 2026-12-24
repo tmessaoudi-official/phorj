@@ -94,6 +94,33 @@ pub fn stack_address() -> usize {
     std::ptr::from_ref(std::hint::black_box(&here)).addr()
 }
 
+/// The stack one native may use to walk a nested value; the tree-walker's reserve holds it.
+const NATIVE_STACK: usize = 8 * 1024 * 1024;
+
+/// How deep a native that starts here may recurse: a value nests as deep as the program built it.
+#[derive(Clone, Copy)]
+pub struct NativeStack(usize);
+
+impl NativeStack {
+    pub fn here() -> NativeStack {
+        let room = if cfg!(target_family = "wasm") {
+            0
+        } else {
+            NATIVE_STACK
+        };
+        NativeStack(stack_address().saturating_sub(room))
+    }
+
+    /// The fault of a value nested too deep. On wasm, whose stack is small, nothing is checked.
+    #[inline]
+    pub fn check(self) -> Result<(), String> {
+        if cfg!(not(target_family = "wasm")) && stack_address() < self.0 {
+            return Err(crate::value::faults::FAULT_STACK_OVERFLOW.to_string());
+        }
+        Ok(())
+    }
+}
+
 /// The lowest address the tree-walker may reach on a [`DEEP_STACK_BYTES`] stack that has just been
 /// entered. [`MAX_CALL_DEPTH`] and [`MAX_NEST_DEPTH`] each hold alone, but a deep call inside deep nesting
 /// needs their product, which no stack holds. 0 (no check) on wasm, which has one small stack.

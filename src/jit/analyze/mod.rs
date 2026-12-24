@@ -1297,6 +1297,9 @@ pub(super) fn unboxed_analyze(
                 Op::CallNative(id, 2) if unboxed_native_is_str_contains(*id) => {
                     admit_str_predicate(&mut kinds, 2, "String.contains")?;
                 }
+                Op::CallNative(id, 1) if unboxed_native_trim_which(*id).is_some() => {
+                    admit_trim(&mut kinds)?
+                }
                 Op::CallNative(id, 1) if unboxed_native_validate_which(*id).is_some() => {
                     admit_str_predicate(&mut kinds, 1, "Validation")?;
                 }

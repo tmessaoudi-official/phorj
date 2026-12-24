@@ -35,7 +35,8 @@ pub(super) fn arm_concat(
     // Str part slot-tagged, total ≤ 22 bytes) is built FULLY INLINE in IR; everything else
     // takes the ONE fused `rt_u_concat_mix` helper call (heap parts, >22-byte results).
     if n <= 6 {
-        return concat_mix_n(b, ec, h, vars, fvars, kinds, &parts);
+        let res = concat_mix_n(b, ec, h, &parts, None)?;
+        return ub_push(b, vars, fvars, kinds, res, Kind::Str(Own::Owned));
     }
     // n > 6 (rare): render `Int` parts via `rt_u_int_to_str`, then fold pairwise (string
     // concat is associative — byte-identical to the VM's single walk); each merge consumes
@@ -174,15 +175,16 @@ pub(super) fn concat_pair(
 /// 48-byte scratch (digits at [1..21], sign can reach 0, max read offset 44). Any untagged
 /// (heap) part or a >22-byte total falls to the ONE fused `rt_u_concat_mix` call — the prior
 /// path, byte-identical by construction.
+///
+/// With `onto`, the accumulator of `s = s + "…"`, the string goes onto it: the short one built inline
+/// through [`concat_acc`], any other straight from its parts (`rt_u_acc_append_mix`).
 pub(super) fn concat_mix_n(
     b: &mut FunctionBuilder,
     ec: &Ec,
     h: &UbHelperRefs,
-    vars: &[Variable],
-    fvars: &[Variable],
-    kinds: &mut Vec<Kind>,
     parts: &[(ClValue, Kind)],
-) -> Result<(), JitError> {
+    onto: Option<ClValue>,
+) -> Result<ClValue, JitError> {
     let n = parts.len();
     debug_assert!((2..=6).contains(&n));
     let mut kmask: i64 = 0;
@@ -330,24 +332,33 @@ pub(super) fn concat_mix_n(
     }
     let fres_raw = b.ins().bor_imm_s(sidx, UB_TAG_SLOT);
     let fres = b.ins().bor_imm_s(fres_raw, UB_TAG_OWNED);
-    b.ins().jump(merge, &[fres.into()]);
+    let out = match onto {
+        Some(acc) => concat_acc(b, ec, h, acc, fres, Kind::Str(Own::Owned))?,
+        None => fres,
+    };
+    b.ins().jump(merge, &[out.into()]);
     // SLOW: the fused helper — heap parts, >22-byte results (byte-identical join).
     b.switch_to_block(slow_blk);
     let nv = b.ins().iconst(types::I64, n as i64);
     let kv = b.ins().iconst(types::I64, kmask);
     let fv = b.ins().iconst(types::I64, fmask);
     let zero = b.ins().iconst(types::I64, 0);
-    let mut args: Vec<ClValue> = vec![ec.ctx, nv, kv, fv];
+    let mut args: Vec<ClValue> = vec![ec.ctx];
+    args.extend(onto);
+    args.extend([nv, kv, fv]);
     args.extend(parts.iter().map(|(v, _)| *v));
     args.extend(std::iter::repeat_n(zero, 6 - n));
-    let call = b.ins().call(h.concat_mix, &args);
+    let helper = match onto {
+        Some(_) => h.acc_append_mix,
+        None => h.concat_mix,
+    };
+    let call = b.ins().call(helper, &args);
     let sres = b.inst_results(call)[0];
     let bad = b.ins().icmp_imm_s(IntCC::SignedLessThan, sres, 0);
     ec.fault_if(b, bad, 5);
     b.ins().jump(merge, &[sres.into()]);
     b.switch_to_block(merge);
-    let res = b.block_params(merge)[0];
-    ub_push(b, vars, fvars, kinds, res, Kind::Str(Own::Owned))
+    Ok(b.block_params(merge)[0])
 }
 
 /// FUSED-ACCUMULATOR concat (`s = s + x`, the strbuild vertical) — emitted ONLY at a proven
@@ -424,4 +435,64 @@ pub(super) fn concat_acc(
     b.ins().jump(merge, &[sres.into()]);
     b.switch_to_block(merge);
     Ok(b.block_params(merge)[0])
+}
+
+/// One link of a proven accumulator chain at `ip` (`s = s + A + B + …`, see `accumulator_chain`): the
+/// right operand goes onto the accumulator in place. The first link consumes the slot's borrow, a
+/// middle one carries the record as an owned operand, the last one stores straight into the slot. An
+/// interpolation as right operand (`Concat(n)` directly before the link) is fused with it. Returns the
+/// ip up to which everything is emitted, or `None` when `ip` is no such link.
+///
+/// Every kind that analyze admits for a concat operand is handled, so a partial fusion (one link in
+/// place, a later one boxed: a double free of the slot's old value) cannot happen.
+#[allow(clippy::too_many_arguments)] // emit plumbing
+pub(super) fn arm_acc_link(
+    b: &mut FunctionBuilder,
+    ec: &Ec,
+    h: &UbHelperRefs,
+    vars: &[Variable],
+    fvars: &[Variable],
+    kinds: &mut Vec<Kind>,
+    (code, depth_at, is_leader): (&[Op], &[Option<usize>], &[bool]),
+    ip: usize,
+) -> Result<Option<usize>, JitError> {
+    let (n, link) = match code[ip] {
+        Op::Concat(2) if accumulator_chain(code, depth_at, is_leader, ip).is_some() => (1, ip),
+        Op::Concat(n) if n <= 6 && !is_leader.get(ip + 1).copied().unwrap_or(true) => (n, ip + 1),
+        _ => return Ok(None),
+    };
+    let Some((s, last)) = accumulator_chain(code, depth_at, is_leader, link) else {
+        return Ok(None);
+    };
+    let mut parts: Vec<(ClValue, Kind)> = Vec::with_capacity(n);
+    for _ in 0..n {
+        parts.push(ub_pop(b, vars, fvars, kinds)?);
+    }
+    parts.reverse();
+    let (av, ak) = ub_pop(b, vars, fvars, kinds)?;
+    if !matches!(ak, Kind::Str(_)) {
+        // Analyze admits only Str|Int concat operands and the chain's left side is a string slot's
+        // borrow or the previous link's record: anything else is drift between the two.
+        return Err(JitError::Codegen(format!(
+            "unboxed chain-accumulator lhs kind {ak:?}"
+        )));
+    }
+    let res = match parts[..] {
+        [(bv, Kind::Int)] => {
+            let call = b.ins().call(h.int_to_str, &[ec.ctx, bv]);
+            let rv = b.inst_results(call)[0];
+            let bad = b.ins().icmp_imm_s(IntCC::SignedLessThan, rv, 0);
+            ec.fault_if(b, bad, 5);
+            concat_acc(b, ec, h, av, rv, Kind::Str(Own::Owned))?
+        }
+        [(bv, bk)] => concat_acc(b, ec, h, av, bv, bk)?,
+        _ => concat_mix_n(b, ec, h, &parts, Some(av))?,
+    };
+    if last {
+        b.def_var(vars[s], res);
+        kinds[s] = Kind::Str(Own::Owned);
+        return Ok(Some(link + 1));
+    }
+    ub_push(b, vars, fvars, kinds, res, Kind::Str(Own::Owned))?;
+    Ok(Some(link))
 }

@@ -22,6 +22,8 @@ pub(in crate::jit) fn register_ub_symbols(builder: &mut JITBuilder) {
     builder.symbol("rt_u_index_int", rt_u_index_int as *const u8);
     builder.symbol("rt_u_int_to_str", rt_u_int_to_str as *const u8);
     builder.symbol("rt_u_concat_mix", rt_u_concat_mix as *const u8);
+    builder.symbol("rt_u_acc_append_mix", rt_u_acc_append_mix as *const u8);
+    builder.symbol("rt_u_loop_out", rt_u_loop_out as *const u8);
     builder.symbol("rt_u_acc_append", rt_u_acc_append as *const u8);
     builder.symbol("rt_u_list_len", rt_u_list_len as *const u8);
     builder.symbol("rt_u_list_acc_append", rt_u_list_acc_append as *const u8);
@@ -49,6 +51,7 @@ pub(in crate::jit) fn register_ub_symbols(builder: &mut JITBuilder) {
     builder.symbol("rt_u_map_ext_push", rt_u_map_ext_push as *const u8);
     builder.symbol("rt_u_str_contains", rt_u_str_contains as *const u8);
     builder.symbol("rt_u_validate", rt_u_validate as *const u8);
+    builder.symbol("rt_u_trim", rt_u_trim as *const u8);
     builder.symbol("rt_u_set_diff", rt_u_set_diff as *const u8);
     builder.symbol("rt_u_set_union", rt_u_set_union as *const u8);
     builder.symbol("rt_u_json_parse", rt_u_json_parse as *const u8);

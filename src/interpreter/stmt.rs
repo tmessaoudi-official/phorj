@@ -1,5 +1,6 @@
 //! Tree-walking interpreter — stmt (M-Decomp W4). See mod.rs for the struct + core + entry points.
 
+use super::reuse::Place;
 use super::*;
 
 impl<'c> Interp<'c> {
@@ -45,7 +46,7 @@ impl<'c> Interp<'c> {
             } => self.exec_using(crate::ast::using_guard(ty, name, init, *span), body),
             Stmt::Assign { target, value, .. } => match target {
                 Expr::Ident(name, _) => {
-                    let v = self.eval(value)?;
+                    let v = self.eval_for(value, &Place::Local(name))?;
                     if self.frame.assign(name, v) {
                         Ok(())
                     } else {
@@ -77,7 +78,7 @@ impl<'c> Interp<'c> {
                     for e in chain {
                         idx_vals.push(self.eval(e)?);
                     }
-                    let new_val = self.eval(value)?;
+                    let new_val = self.eval_for(value, &Place::Element(root, &idx_vals))?;
                     let slot = self.frame.lookup_mut(root).ok_or_else(|| {
                         Signal::Runtime(Diagnostic::runtime(format!("undefined variable `{root}`")))
                     })?;
@@ -93,14 +94,17 @@ impl<'c> Interp<'c> {
                     // Static write `ClassName.field = e` (M-mut.7): head is a class name, not a local.
                     if let Expr::Ident(cls, _) = &**object {
                         if self.frame.lookup(cls).is_none() && self.classes.contains_key(cls) {
-                            let v = self.eval(value)?;
                             let key = self.static_key(cls, name);
+                            let v = self.eval_for(value, &Place::Static(&key))?;
                             self.statics.borrow_mut().insert(key, v);
                             return Ok(());
                         }
                     }
                     let recv = self.eval(object)?;
-                    let v = self.eval(value)?;
+                    let v = match &recv {
+                        Value::Instance(inst) => self.eval_for(value, &Place::Field(inst, name))?,
+                        _ => self.eval(value)?,
+                    };
                     match recv {
                         Value::Instance(inst) => {
                             // A property hook (M-mut.7b) resolves before a stored field: bind `v` to

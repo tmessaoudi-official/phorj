@@ -14,7 +14,13 @@ fn jstr(t: &str) -> Value {
 
 fn enc_with(v: &Value, unicode: bool, slashes: bool) -> String {
     let mut s = String::new();
-    encode_with(v, Esc { unicode, slashes }, &mut s).expect("encode_with");
+    let stack = crate::limits::NativeStack::here();
+    let esc = Esc {
+        unicode,
+        slashes,
+        stack,
+    };
+    encode_with(v, esc, &mut s).expect("encode_with");
     s
 }
 

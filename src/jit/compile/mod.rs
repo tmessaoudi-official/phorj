@@ -1,5 +1,6 @@
 //! `Compiled` — module lifecycle (compile boxed/unboxed, run, drop) and the VM-facing seam.
 
+use super::loops::LoopSeed;
 use super::*;
 
 mod run;
@@ -176,7 +177,24 @@ impl Compiled {
     ) -> Result<Compiled, JitError> {
         // Transitive op-subset eligibility + the set of functions to compile (reachable-only),
         // plus the cross-function fixpoint facts (ret kinds, method `this` injection).
-        let (order, uses_handles, info) = resolve_unboxed_graph(program, entry_idx)?;
+        Self::compile_graph(program, entry_idx, None)
+    }
+
+    /// Compile a loop made into the function `entry_idx` ([`crate::jit::loops`]).
+    pub(in crate::jit) fn compile_loop(
+        program: &BytecodeProgram,
+        entry_idx: usize,
+        seed: &LoopSeed,
+    ) -> Result<Compiled, JitError> {
+        Self::compile_graph(program, entry_idx, Some(seed))
+    }
+
+    fn compile_graph(
+        program: &BytecodeProgram,
+        entry_idx: usize,
+        entry_loop: Option<&LoopSeed>,
+    ) -> Result<Compiled, JitError> {
+        let (order, uses_handles, info) = resolve_unboxed_graph(program, entry_idx, entry_loop)?;
         // The ENTRY's return crosses back into the boxed world through the 2-return ABI
         // `(value, code)`, decoded by `run_unboxed` (run.rs). It decodes ONLY these kinds:
         // Int/Float/Bool as the raw value word, and Str/StrList/IntList/DynList as a ctx handle
@@ -313,10 +331,16 @@ impl Compiled {
         // a list/map/instance, or a Json-ADT kind — whose container arg would hit the hook's
         // `_ => 0`: those have no scalar marshalling and now decline BEFORE `make_fn_sig`.
         for pk in &entry_pks {
-            if !matches!(
+            let scalar = matches!(
                 pk,
                 Kind::Int | Kind::Float | Kind::Bool | Kind::Str(Own::Borrowed) | Kind::Unknown
-            ) {
+            );
+            // A loop's lists are marshalled by `UbCtx::loop_arg`.
+            let list = matches!(
+                pk,
+                Kind::IntList(Own::Borrowed) | Kind::StrList(Own::Borrowed)
+            );
+            if !(scalar || (list && entry_loop.is_some())) {
                 return Err(JitError::Unsupported(format!(
                     "unboxed: entry param kind {pk:?} has no VM-hook marshalling (deferred)"
                 )));

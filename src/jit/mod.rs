@@ -120,9 +120,11 @@ mod compile;
 mod declares;
 mod emit_unboxed;
 mod handles;
+mod loops;
 mod range_acc;
 
 pub use self::compile::Compiled;
+pub(crate) use self::loops::LoopCode;
 
 use self::analyze::*;
 use self::boxed::*;

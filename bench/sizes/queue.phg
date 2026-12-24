@@ -1,0 +1,83 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.List;
+import Core.Deque;
+import Core.PriorityQueue;
+
+function fifo(int n): int {
+    Deque<int> d = new Deque(new List<int>());
+    mutable int i = 0;
+    while (i < n) {
+        d.pushBack(i);
+        i = i + 1;
+    }
+    mutable int sum = 0;
+    while (!d.isEmpty()) {
+        sum = (sum * 3 + (d.popFront() ?? 0)) % 1000003;
+    }
+    return sum;
+}
+
+function front(int n): int {
+    Deque<int> d = new Deque(new List<int>());
+    mutable int i = 0;
+    while (i < n) {
+        d.pushFront(i);
+        i = i + 1;
+    }
+    mutable int sum = 0;
+    while (!d.isEmpty()) {
+        sum = (sum * 3 + (d.popBack() ?? 0)) % 1000003;
+    }
+    return sum;
+}
+
+function turn(int n): int {
+    Deque<int> d = new Deque(List.fill(1, n));
+    mutable int i = 0;
+    mutable int sum = 0;
+    while (i < n) {
+        d.pushFront(i);
+        sum = (sum * 3 + (d.popFront() ?? 0)) % 1000003;
+        i = i + 1;
+    }
+    return sum;
+}
+
+function prio(int n): int {
+    PriorityQueue<int> q = new PriorityQueue(new List<int>());
+    mutable int i = 0;
+    while (i < n) {
+        q.insert(i, i * 7919 % 10007);
+        i = i + 1;
+    }
+    mutable int sum = 0;
+    while (!q.isEmpty()) {
+        sum = (sum * 3 + (q.extractMax() ?? 0)) % 1000003;
+    }
+    return sum;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    int t0 = Runtime.monotonicNanos();
+    int r0 = fifo(20000);
+    int d0 = Runtime.monotonicNanos() - t0;
+    Output.printLine("fifo20k\t{d0}\t{r0}");
+    int t1 = Runtime.monotonicNanos();
+    int r1 = front(20000);
+    int d1 = Runtime.monotonicNanos() - t1;
+    Output.printLine("front20k\t{d1}\t{r1}");
+    int t2 = Runtime.monotonicNanos();
+    int r2 = turn(20000);
+    int d2 = Runtime.monotonicNanos() - t2;
+    Output.printLine("turn20k\t{d2}\t{r2}");
+    int t3 = Runtime.monotonicNanos();
+    int r3 = prio(5000);
+    int d3 = Runtime.monotonicNanos() - t3;
+    Output.printLine("prio5k\t{d3}\t{r3}");
+}

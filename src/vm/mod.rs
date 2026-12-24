@@ -57,6 +57,12 @@ pub struct JitCache {
     /// each redo pays BOTH costs, so a hot function redoing every call is a net perf LOSS
     /// (the observability half of the JIT-coverage metric).
     pub redos: u64,
+    /// The loops compiled on their own, by function and first op; `None` = the VM runs it.
+    loops: std::collections::HashMap<(usize, usize), Option<Rc<crate::jit::LoopCode>>>,
+    /// Loops native code ran to their end.
+    pub loop_runs: u64,
+    /// Loops native code gave back to the VM.
+    pub loop_redos: u64,
 }
 
 /// How many times a **loopless** function must be called before it is JIT-compiled (loop-containing
@@ -92,6 +98,9 @@ impl JitCache {
             attempts: std::collections::HashMap::new(),
             hits: 0,
             redos: 0,
+            loops: std::collections::HashMap::new(),
+            loop_runs: 0,
+            loop_redos: 0,
         }
     }
 }
@@ -211,6 +220,9 @@ pub struct Vm<'a> {
     /// Set via [`with_jit`](Vm::with_jit) by `cmd_run`/`benchmark` when the feature is on.
     #[cfg(feature = "jit")]
     jit: Option<Rc<RefCell<JitCache>>>,
+    /// Rounds per loop ([`hot_loop`]); empty without a JIT.
+    #[cfg(feature = "jit")]
+    loop_rounds: Vec<hot_loop::Rounds>,
 }
 
 /// One inline-cache slot (M-perf S2): the `ClassLayout` pointer last seen at a field site and the
@@ -236,7 +248,10 @@ mod closure;
 mod cmp_seq;
 mod concat;
 mod exec;
+#[cfg(feature = "jit")]
+mod hot_loop;
 mod live;
+mod reuse;
 mod runtime_class;
 
 // Cooperative green-thread driver (M6 W4 / S4.3) — native + `green` only (stackful coroutines, which
@@ -296,6 +311,8 @@ impl<'a> Vm<'a> {
             program_rc: None,
             #[cfg(feature = "jit")]
             jit: None,
+            #[cfg(feature = "jit")]
+            loop_rounds: Vec::new(),
         }
     }
 
@@ -308,6 +325,9 @@ impl<'a> Vm<'a> {
     #[cfg(feature = "jit")]
     pub fn with_jit(mut self, cache: Rc<RefCell<JitCache>>) -> Self {
         self.jit = crate::jit::TARGET_SUPPORTED.then_some(cache);
+        if self.jit.is_some() {
+            self.loop_rounds = hot_loop::Rounds::table();
+        }
         self
     }
 
@@ -495,7 +515,7 @@ impl<'a> Vm<'a> {
             // locate it via this function's `Chunk.lines[ip]` and surface a positioned runtime
             // `Diagnostic`. (The tree-walker can't supply a line — a deliberate backend
             // asymmetry the `agree_err` oracle tolerates: it classifies by fault body, not text.)
-            match self.exec_op(op, code.get(ip + 1), fr, func) {
+            match self.exec_op(op, fr, func) {
                 Ok(Flow::Next) => {}
                 Ok(Flow::Done) => return self.finished(),
                 Err(msg) => {
@@ -568,3 +588,5 @@ mod unwind;
 mod tests;
 #[cfg(test)]
 mod tests_concat;
+#[cfg(test)]
+mod tests_reuse;

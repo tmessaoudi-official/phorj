@@ -96,7 +96,8 @@ pub(super) fn arm_map_values(
 
 /// `Op::CallNative(Core.Map.merge, 2)` — FLAT × FLAT probes the pair memo (entries 8..16:
 /// `{a, b, merged_h}`) inline; a miss / boxed operand builds through `rt_u_map_merge` (the
-/// canonical kernel order: `a`'s positions, `b`'s values win, new keys append).
+/// canonical kernel order: `a`'s positions, `b`'s values win, new keys append). `Map.union` (`union`)
+/// is the same with `a`'s values winning; its memo entries are keyed `(a, -b)`, no handle being negative.
 pub(super) fn arm_map_merge(
     b: &mut FunctionBuilder,
     ec: &Ec,
@@ -104,6 +105,7 @@ pub(super) fn arm_map_merge(
     vars: &[Variable],
     fvars: &[Variable],
     kinds: &mut Vec<Kind>,
+    union: bool,
 ) -> Result<(), JitError> {
     let (bv, bk) = ub_pop(b, vars, fvars, kinds)?;
     let (av, ak) = ub_pop(b, vars, fvars, kinds)?;
@@ -127,8 +129,9 @@ pub(super) fn arm_map_merge(
     b.ins().brif(fb, probe, &[], slow, &[]);
     b.switch_to_block(probe);
     let memo = b.ins().load(types::I64, ec.stable, ec.ctx, 48);
+    let bkey = if union { b.ins().ineg(bv) } else { bv };
     // Fibonacci top-3-bits pair index — MUST mirror `maps_ext::merge_slot` bit-for-bit.
-    let bsh = b.ins().ishl_imm_s(bv, 1);
+    let bsh = b.ins().ishl_imm_s(bkey, 1);
     let x = b.ins().bxor(av, bsh);
     let mixed = b.ins().imul_imm_s(x, UB_SET_HASH_MULT);
     let ei = b.ins().ushr_imm_s(mixed, 61);
@@ -141,13 +144,15 @@ pub(super) fn arm_map_merge(
     b.ins().brif(aeq, chk_b2, &[], slow, &[]);
     b.switch_to_block(chk_b2);
     let m1 = b.ins().load(types::I64, MemFlagsData::new(), eaddr, 8);
-    let beq = b.ins().icmp(IntCC::Equal, m1, bv);
+    let beq = b.ins().icmp(IntCC::Equal, m1, bkey);
     b.ins().brif(beq, chk_h, &[], slow, &[]);
     b.switch_to_block(chk_h);
     let hh = b.ins().load(types::I64, MemFlagsData::new(), eaddr, 16);
     b.ins().brif(hh, merge, &[hh.into()], slow, &[]);
     b.switch_to_block(slow);
-    let mask = (ak.is_owned_handle() as i64) | ((bk.is_owned_handle() as i64) << 1);
+    let mask = (ak.is_owned_handle() as i64)
+        | ((bk.is_owned_handle() as i64) << 1)
+        | ((union as i64) << 2);
     let maskv = b.ins().iconst(types::I64, mask);
     let call = b.ins().call(h.map_merge, &[ec.ctx, av, bv, maskv]);
     let r = b.inst_results(call)[0];

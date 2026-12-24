@@ -40,6 +40,14 @@ class FileLines implements ThrowingIterator<string, FileSystemError> {
     this.index = this.index + 1;
     return line;
   }
+  // The lines read and not handed out yet, all at once: what a `for` over `FileSystem.lines(…)` walks
+  // after each `hasNext()`.
+  function ready(): List<string> {
+    int from = this.index;
+    this.index = this.count;
+    if (from == 0) { return this.buffer; }
+    return List.slice(this.buffer, from, this.count);
+  }
   // Refill until a line is available or the file ends. A `while`, not an `if`: a chunk CAN decode to
   // zero lines (a trailing "\n" at the very end of the file yields nothing after the drop below), and
   // treating that as exhaustion would stop the iterator one chunk early.

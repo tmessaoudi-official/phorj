@@ -111,6 +111,7 @@ const OWN_FIELDS: &str = r#"function __phorj_own_fields($o) {
     foreach ((array)$o as $k => $v) {
         $k = (string)$k;
         if (str_contains($k, '__phorj_ctorinited_') || str_contains($k, '__phorj_ord_') || str_contains($k, '__phorj_key_')) { continue; }
+        if (str_ends_with($k, '__phorj_from')) { $items = substr($k, 0, -12) . 'items'; $from = $v; continue; }
         $j = strrpos($k, chr(0));
         if ($j !== false && $o instanceof \Throwable) {
             $by = substr($k, 1, $j - 1);
@@ -119,6 +120,7 @@ const OWN_FIELDS: &str = r#"function __phorj_own_fields($o) {
         }
         $own[$k] = $v;
     }
+    if (isset($items)) { $own[$items] = array_slice($own[$items], $from); }
     return $own;
 }"#;
 
@@ -268,5 +270,10 @@ mod tests {
         assert!(super::OWN_FIELDS.contains(&format!("'{}'", crate::ast::CTOR_GUARD_PREFIX)));
         assert!(super::OWN_FIELDS.contains(&format!("'{}'", crate::checker::WITNESS_PREFIX)));
         assert!(super::OWN_FIELDS.contains(&format!("'{}'", crate::checker::KEY_PREFIX)));
+        let from = crate::ast::ITEMS_FROM_FIELD;
+        assert!(super::OWN_FIELDS.contains(&format!(
+            "'{from}')) {{ $items = substr($k, 0, -{})",
+            from.len()
+        )));
     }
 }

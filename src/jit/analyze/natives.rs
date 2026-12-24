@@ -360,6 +360,33 @@ pub(crate) fn unboxed_native_validate_which(id: usize) -> Option<i64> {
     }
 }
 
+/// Which trim a `Core.String.{trimAscii,trim,trimStart,trimEnd}` entry is (the `which` of
+/// `rt_u_trim`, see [`crate::jit::handles`]), or `None` for any other native.
+pub(crate) fn unboxed_native_trim_which(id: usize) -> Option<i64> {
+    let nf = crate::native::registry().get(id)?;
+    match (nf.module, nf.name, nf.pure) {
+        ("Core.String", "trimAscii", true) => Some(0),
+        ("Core.String", "trim", true) => Some(1),
+        ("Core.String", "trimStart", true) => Some(2),
+        ("Core.String", "trimEnd", true) => Some(3),
+        _ => None,
+    }
+}
+
+/// Admit a trim: a `Str` in, an owned `Str` out (a memoized result is a pinned word at run time, whose
+/// release is a no-op).
+pub(crate) fn admit_trim(kinds: &mut Vec<Kind>) -> Result<(), JitError> {
+    match kinds.pop() {
+        Some(Kind::Str(_)) => {
+            kinds.push(Kind::Str(Own::Owned));
+            Ok(())
+        }
+        other => Err(JitError::Unsupported(format!(
+            "unboxed String.trim operand kind {other:?}"
+        ))),
+    }
+}
+
 /// The bridge-2 shape table: given the native and the two COMPILE-TIME operand kinds
 /// (a = pushed first, b = second), return the `rt_u_native2` meta base (arg/result reprs —
 /// see the helper's bit layout) and the result kind. `None` = kind mismatch (fail closed).

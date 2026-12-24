@@ -1,0 +1,50 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.Runtime.Error;
+
+class BadError implements Error {
+    constructor(public string message) {}
+}
+
+function risky(int n): int throws BadError {
+    if (n < 0) {
+        throw new BadError("negative");
+    }
+    return n;
+}
+
+function beside(int n): int throws BadError {
+    int start = risky(n)?;
+    mutable int acc = start;
+    mutable int i = 0;
+    while (i < n) {
+        acc = (acc + i % 5 * 3) % 1000003;
+        i = i + 1;
+    }
+    return acc;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    int t = Runtime.monotonicNanos();
+    mutable int acc = 0;
+    mutable int i = 0;
+    while (i < 5000000) {
+        acc = (acc + i % 5 * 3) % 1000003;
+        i = i + 1;
+    }
+    int d = Runtime.monotonicNanos() - t;
+    Output.printLine("inmain5M\t{d}\t{acc}");
+    try {
+        int u = Runtime.monotonicNanos();
+        int r = beside(5000000);
+        int v = Runtime.monotonicNanos() - u;
+        Output.printLine("beside5M\t{v}\t{r}");
+    } catch (BadError bad) {
+        Output.printLine("bad");
+    }
+}

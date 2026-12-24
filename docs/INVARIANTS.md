@@ -61,6 +61,7 @@ cannot find a difference nobody wrote down. The test a row names shows its nativ
 | Resource limits | Calls nest 4096 deep, then `stack overflow`; PHP has no such count and goes on until its memory or stack limit | DEC-842 | `tests/byte_identity_exceptions.rs::a_call_deeper_than_the_limit_faults_natively_only` |
 | Resource limits | The nesting inside every live call counts on the stack of the tree-walker, so it may stop with `stack overflow` before 4096 calls where the VM goes on | DEC-891 | `tests/deep_inputs.rs::a_deep_call_inside_deep_nesting_faults_in_the_tree_walker` |
 | Resource limits | A program that compiles to more than 10,000,000 instructions is refused by `phg run`; the tree-walker and PHP compile none | DEC-892 | `tests/copy_limits.rs::the_instructions_of_a_program_are_bounded` |
+| Resource limits | A value nested too deep for `Json.stringify` or `Debug.dump` to write faults natively with `stack overflow`; PHP goes on until its memory limit | DEC-842 | `tests/deep_inputs.rs::a_value_nested_too_deep_to_write_is_a_fault` |
 | Resource limits | `==` on a chain of tens of thousands of instances takes more than PHP's default 128 MB there | DEC-842 | `tests/byte_identity_exceptions.rs::a_very_long_chain_is_compared_natively_only` |
 | Resource limits | Memory: the native legs ask the machine, PHP stops at its `memory_limit` | DEC-842 | `tests/alloc_limit.rs::a_native_sized_by_a_number_past_the_limit_is_refused` |
 | Resource limits | A regex too large for the native engines is refused there; PCRE takes it or has limits of its own | DEC-884 | `src/ext/regex/tests_memory.rs::a_pattern_too_large_to_compile_is_refused` |
@@ -259,6 +260,9 @@ per-op (the "ovf-spec" slice). Correctness rests on a coupling invariant, the sa
   (`src/vm/exec.rs`) re-runs the callee on the VM, whose per-op CHECKED arithmetic is the single
   source of fault truth (renders the exact, correctly-ordered fault + line). The unboxed path never
   emits a user-facing fault string itself.
+- A loop compiled on its own (`src/jit/loops.rs`, entered by `src/vm/hot_loop.rs`) follows the same rule from the
+  other side: the subset has no side effect, so on any code other than 0 the VM runs the loop from the head it was
+  entered at. What native code writes is handed back only with code 0, never through the frame.
 - **Widening the subset to a new faulting op (shift, checked `as`, `pow`, float faults, …) that
   forgets this = a SILENT byte-identity P0**: a speculatively-wrapped success would mask a VM fault
   (return a wrong value where the VM faults). Add the sticky/branch AND a differential/end-to-end case

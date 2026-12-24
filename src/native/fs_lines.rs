@@ -99,7 +99,7 @@ pub(super) fn read_lines_chunk_inner(args: &[Value]) -> Result<Value, String> {
 ///
 /// **This is a PERFORMANCE fix, and it is why it exists in Rust** (measured 2026-07-31). The prelude
 /// originally did this split itself, appending each line with `List.append` — which CLONES the whole
-/// list per call (`native::list::list_append`), so decoding one 64 KiB chunk of ~1200 lines cost ~720k
+/// list per call (it did then), so decoding one 64 KiB chunk of ~1200 lines cost ~720k
 /// element clones: O(n²). Measured against PHP's `fgets` loop on 40k lines, phorj was **58x slower**
 /// (295 ms vs 5.07 ms). One Rust pass with a single allocation is what makes the WIN-OR-FLAG bar
 /// reachable at all; doing it in the prelude was the wrong layer, not a tuning knob.

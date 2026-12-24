@@ -26,6 +26,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   CHECK-LONG-INHERITANCE-SLOW closed.
 - The timeout of `HttpClient` bounds the whole exchange, redirects included (DEC-893): a download that takes longer than
   30 s needs `.timeout(ms)`. Defect HTTP-CLIENT-DEADLINE closed.
+- A very long chain of values is freed and compared without filling the stack, and one too deep to write as JSON or to
+  dump is a "stack overflow" fault. Defects DROP-CHAIN-OVERFLOW and DEEP-VALUE-WRITERS-OVERFLOW closed.
 - What the alternatives of `a | b => body` copy is counted, and a
   file that copies too much is refused (`E-OR-PATTERN-SIZE`, DEC-886). Defect ORPATTERN-NESTED-EXPONENTIAL closed.
 - Nesting is bounded in both parsers, every verb runs on the large stack, and a `Content-Length` is never an allocation
@@ -116,6 +118,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - In the generated PHP, a full disk is a `FileSystemNoSpaceError` for the copies too, and a name that ends in `/.`, `/..`
   or leads through a link whose text ends in `/` is refused, as natively.
 - `phg lift DIR` names what it leaves out: a link to a folder, an entry that is no regular file, a file that is not text.
+
+### Performance
+
+- `xs = List.append(xs, v)`, `Map.set`, `Set.add` and the other updates change the collection where it is when nothing else
+  holds it: 40,000 appends went from seconds to milliseconds. `Deque` and `PriorityQueue` no longer copy the whole queue.
+- A hot loop runs as native code even when the rest of its function cannot: a loop in `main`, or beside a call that can throw.
+- `s += "...{x}..."` in a loop writes straight into the string; `String.trim` and its variants and `Map.union` run as native
+  code; `List.contains` on a list of integers and a `for` over `FileSystem.lines` are faster.
 
 ### Added — JSON to a class, child processes, file modes, a start function
 

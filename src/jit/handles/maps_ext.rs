@@ -77,7 +77,7 @@ impl UbCtx {
             return None;
         }
         match self.handles.get(h as usize) {
-            Some(Value::Map(m)) => Some(m.as_ref().clone()),
+            Some(Value::Map(m)) => Some(m.iter().cloned().collect()),
             _ => None,
         }
     }
@@ -312,6 +312,7 @@ pub(in crate::jit) extern "C" fn rt_u_map_values(ctx: *mut UbCtx, map: i64, free
 /// builds a fresh SEALED flat map (memoized per `(a, b)` pair — a rotating-operand loop pays the
 /// build once per distinct pair, then two loads); anything boxed merges through the kernel shape
 /// into an untagged `Value::Map`. `-1` = AMB / bad handle / non-flattenable (→ code 5, VM redo).
+/// Bit 2 of `free_mask` = `Map.union`: `a`'s value stays on a shared key (see the emit arm).
 pub(in crate::jit) extern "C" fn rt_u_map_merge(
     ctx: *mut UbCtx,
     a: i64,
@@ -319,18 +320,22 @@ pub(in crate::jit) extern "C" fn rt_u_map_merge(
     free_mask: i64,
 ) -> i64 {
     let ctx = unsafe { &mut *ctx };
+    let union = free_mask & 4 != 0;
+    let bkey = if union { -b } else { b };
     if a & UB_TAG_FLAT_MAP == UB_TAG_FLAT_MAP && b & UB_TAG_FLAT_MAP == UB_TAG_FLAT_MAP {
-        let e = merge_slot(a, b) * 3;
-        if ctx.memo_storage[e] == a && ctx.memo_storage[e + 1] == b && ctx.memo_storage[e + 2] != 0
+        let e = merge_slot(a, bkey) * 3;
+        if ctx.memo_storage[e] == a
+            && ctx.memo_storage[e + 1] == bkey
+            && ctx.memo_storage[e + 2] != 0
         {
             return ctx.memo_storage[e + 2];
         }
         // Inline-cache miss ≠ unbuilt: colliding pairs would otherwise EVICT each other and
         // re-seal fresh bump slots every iteration (the arena-exhaustion cliff) — the FULL
         // memo makes an eviction cost one lookup, never a rebuild.
-        if let Some(&h) = ctx.memo_merge.get(&(a, b)) {
+        if let Some(&h) = ctx.memo_merge.get(&(a, bkey)) {
             ctx.memo_storage[e] = a;
-            ctx.memo_storage[e + 1] = b;
+            ctx.memo_storage[e + 1] = bkey;
             ctx.memo_storage[e + 2] = h;
             return h;
         }
@@ -342,6 +347,7 @@ pub(in crate::jit) extern "C" fn rt_u_map_merge(
         for i in 0..bn {
             let (bytes, hash, canon, val) = ctx.flat_pair(bbase, i);
             match merged.iter_mut().find(|(_, _, c, _)| *c == canon) {
+                Some(_) if union => {}
                 Some(slot) => slot.3 = val,
                 None => merged.push((bytes, hash, canon, val)),
             }
@@ -350,9 +356,9 @@ pub(in crate::jit) extern "C" fn rt_u_map_merge(
             merged.into_iter().map(|(s, h, _, v)| (s, h, v)).collect();
         match seal_flat_entries(ctx, &owned) {
             Some(h) => {
-                ctx.memo_merge.insert((a, b), h);
+                ctx.memo_merge.insert((a, bkey), h);
                 ctx.memo_storage[e] = a;
-                ctx.memo_storage[e + 1] = b;
+                ctx.memo_storage[e + 1] = bkey;
                 ctx.memo_storage[e + 2] = h;
                 return h;
             }
@@ -366,11 +372,10 @@ pub(in crate::jit) extern "C" fn rt_u_map_merge(
     let Some(bp) = ctx.boxed_map_pairs(b) else {
         return -1;
     };
-    let mut out = ap;
+    let mut out = crate::value::ValueMap::from(ap);
     for (bk, bv) in bp {
-        match out.iter_mut().find(|(k, _)| *k == bk) {
-            Some(slot) => slot.1 = bv,
-            None => out.push((bk, bv)),
+        if !(union && out.contains_key(&bk)) {
+            out.insert(bk, bv);
         }
     }
     let h = ctx.alloc(Value::Map(std::rc::Rc::new(out)));

@@ -75,7 +75,7 @@ pub(super) fn pairs_to_map(pairs: Vec<(String, Vec<String>)>) -> Value {
             (HKey::Str(k.into()), Value::List(Rc::new(list)))
         })
         .collect();
-    Value::Map(Rc::new(entries))
+    Value::Map(Rc::new(entries.into()))
 }
 
 fn native_parse_query(args: &[Value], _: &mut String) -> Result<Value, String> {

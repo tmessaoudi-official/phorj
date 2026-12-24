@@ -75,7 +75,7 @@ fn env_all(_args: &[Value], _: &mut String) -> Result<Value, String> {
         .into_iter()
         .map(|(k, v)| (HKey::Str(k.into()), Value::Str(v.into())))
         .collect();
-    Ok(Value::Map(Rc::new(map)))
+    Ok(Value::Map(Rc::new(map.into())))
 }
 
 /// The PHP expression for the program's arguments, shared by `Process.arguments()`'s twin and the entry-point

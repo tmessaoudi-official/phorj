@@ -161,6 +161,56 @@ pub(in crate::jit) extern "C" fn rt_u_validate(
     r
 }
 
+/// `String.trimAscii` / `trim` / `trimStart` / `trimEnd` by the kernels of the natives, straight over
+/// the operand's bytes. `key` is the memo pair key `-(which + 3)`, as in [`rt_u_validate`]. The result
+/// for a PINNED operand is pinned too when it is short (interned: one arena slot per distinct text), so
+/// it can be memoized; any other result is a fresh owned string. `-1` = defensive non-string operand
+/// or arena full (code 5). `free != 0` releases the operand.
+pub(in crate::jit) extern "C" fn rt_u_trim(ctx: *mut UbCtx, s: i64, key: i64, free: i64) -> i64 {
+    let ctx = unsafe { &mut *ctx };
+    let pinned = ctx.word_is_pinned_str(s);
+    if pinned {
+        if let Some(&r1) = ctx.memo_str.get(&(s, key)) {
+            ctx.memo_str_install(s, key, r1 - 1);
+            return r1 - 1;
+        }
+    }
+    let Some(Ok(text)) = ctx.str_bytes(s).map(std::str::from_utf8) else {
+        return -1;
+    };
+    let cut = match -key - 3 {
+        0 => crate::native::registry_modules::trim_ascii(text),
+        1 => text.trim(),
+        2 => text.trim_start(),
+        3 => text.trim_end(),
+        _ => return -1,
+    };
+    let r = if cut.len() <= crate::phstr::INLINE_CAP {
+        let mut small = [0u8; crate::phstr::INLINE_CAP];
+        let n = cut.len();
+        small[..n].copy_from_slice(cut.as_bytes());
+        let Some(fresh) = ctx.alloc_slot_bytes(&small[..n], 0, 0) else {
+            return -1;
+        };
+        match pinned.then(|| ctx.canon_key_slot(fresh)).flatten() {
+            Some(slot) => {
+                ctx.release(fresh);
+                let word = UB_TAG_SLOT | slot as i64;
+                ctx.memo_str_install(s, key, word);
+                word
+            }
+            None => fresh,
+        }
+    } else {
+        let v = Value::Str(cut.into());
+        ctx.alloc(v)
+    };
+    if free != 0 {
+        ctx.release(s);
+    }
+    r
+}
+
 /// `String.length` — the codepoint count of any string handle (DEC-677; ASCII bytes counted
 /// directly). An ACC record counts only the bytes appended since the last call (`acc_cp`), so the
 /// strbuild loop stays O(1) per call. `-1` = defensive non-string operand (code 5).

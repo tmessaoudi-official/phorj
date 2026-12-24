@@ -37,16 +37,12 @@ pub fn iter_elements(v: &Value) -> Result<Vec<Value>, String> {
 /// (`["a" => 1, "a" => 2]` ⇒ `["a" => 2]`, position of the first `"a"`). Single-sourced so the
 /// interpreter (`Expr::Map`) and the VM (`Op::MakeMap`) dedup identically — `interp ≡ VM` (and a
 /// non-`HKey` key, checker-unreachable, faults cleanly rather than panicking, EV-7).
-pub fn build_map(pairs: Vec<(Value, Value)>) -> Result<Vec<(HKey, Value)>, String> {
-    let mut out: Vec<(HKey, Value)> = Vec::with_capacity(pairs.len());
+pub fn build_map(pairs: Vec<(Value, Value)>) -> Result<ValueMap<Value>, String> {
+    let mut out = ValueMap::with_capacity(pairs.len());
     for (k, v) in pairs {
         let key =
             HKey::from_value(&k).ok_or_else(|| format!("invalid map key: {}", k.type_name()))?;
-        if let Some(slot) = out.iter_mut().find(|(ek, _)| *ek == key) {
-            slot.1 = v; // existing key: keep first position, take last value (PHP semantics)
-        } else {
-            out.push((key, v));
-        }
+        out.insert(key, v); // an existing key keeps its position and takes the last value
     }
     Ok(out)
 }
@@ -57,14 +53,12 @@ pub fn build_map(pairs: Vec<(Value, Value)>) -> Result<Vec<(HKey, Value)>, Strin
 /// the interpreter and the VM dedup identically (`interp ≡ VM`); a non-`HKey` element
 /// (checker-unreachable, the checker constrains a `Set<T>` element to the hashable subset) faults
 /// cleanly rather than panicking (EV-7).
-pub fn build_set(elems: Vec<Value>) -> Result<Vec<HKey>, String> {
-    let mut out: Vec<HKey> = Vec::with_capacity(elems.len());
+pub fn build_set(elems: Vec<Value>) -> Result<ValueSet, String> {
+    let mut out = ValueSet::with_capacity(elems.len());
     for e in elems {
         let key = HKey::from_value(&e)
             .ok_or_else(|| format!("invalid set element: {}", e.type_name()))?;
-        if !out.contains(&key) {
-            out.push(key);
-        }
+        out.insert(key);
     }
     Ok(out)
 }
@@ -73,12 +67,11 @@ pub fn build_set(elems: Vec<Value>) -> Result<Vec<HKey>, String> {
 /// byte-identical across both backends — the differential harness excludes fault cases, and the
 /// present-key path is byte-identical to PHP `$m[$k]`. A non-`HKey` index is checker-unreachable
 /// (`m[k]` types `k` against the map's key type) but handled defensively (EV-7).
-pub fn map_index(map: &[(HKey, Value)], index: &Value) -> Result<Value, String> {
+pub fn map_index(map: &ValueMap<Value>, index: &Value) -> Result<Value, String> {
     let key =
         HKey::from_value(index).ok_or_else(|| format!("invalid map key: {}", index.type_name()))?;
-    map.iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| v.clone())
+    map.get(&key)
+        .cloned()
         .ok_or_else(|| "map key not found".to_string())
 }
 
@@ -96,15 +89,11 @@ pub fn list_set(list: &mut [Value], idx: i64, v: Value) -> Result<(), String> {
 }
 
 /// Set `map[key] = v` (M-mut.5): update in place if `key` is present, else append — insertion-ordered
-/// like PHP `$m[$k] = $v`, preserving the `Rc<Vec<(HKey, Value)>>` order invariant (R1). The caller
+/// like PHP `$m[$k] = $v`, preserving the order invariant (R1). The caller
 /// owns the COW. A non-`HKey` key is checker-unreachable (EV-7).
-pub fn map_set(map: &mut Vec<(HKey, Value)>, key: &Value, v: Value) -> Result<(), String> {
+pub fn map_set(map: &mut ValueMap<Value>, key: &Value, v: Value) -> Result<(), String> {
     let k = HKey::from_value(key).ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-    if let Some(slot) = map.iter_mut().find(|(ek, _)| *ek == k) {
-        slot.1 = v;
-    } else {
-        map.push((k, v));
-    }
+    map.insert(k, v);
     Ok(())
 }
 
@@ -144,15 +133,34 @@ pub fn set_nested(container: &mut Value, indices: &[Value], v: Value) -> Result<
                 let k = HKey::from_value(idx)
                     .ok_or_else(|| format!("invalid map key: {}", idx.type_name()))?;
                 let slot = map
-                    .iter_mut()
-                    .find(|(ek, _)| *ek == k)
-                    .map(|(_, val)| val)
+                    .get_mut(&k)
                     .ok_or_else(|| "map key not found".to_string())?;
                 set_nested(slot, rest, v)
             }
         }
         other => Err(format!("cannot index-assign {}", other.type_name())),
     }
+}
+
+/// The element `container[i0]…[ik]` to change where it is, or `None` when a level on the way is shared
+/// with another binding (a write would have to copy it first), is no collection, or has no such
+/// element. Reads only; it never copies.
+pub fn unshared_element<'a>(container: &'a mut Value, indices: &[Value]) -> Option<&'a mut Value> {
+    let Some((idx, rest)) = indices.split_first() else {
+        return Some(container);
+    };
+    let element = match container {
+        Value::List(xs) => {
+            let Value::Int(i) = idx else { return None };
+            Rc::get_mut(xs)?.get_mut(usize::try_from(*i).ok()?)?
+        }
+        Value::Map(m) => {
+            let k = HKey::from_value(idx)?;
+            Rc::get_mut(m)?.get_mut(&k)?
+        }
+        _ => return None,
+    };
+    unshared_element(element, rest)
 }
 
 /// Maximum number of elements a range literal may materialize before faulting (P1-#9). An unbounded

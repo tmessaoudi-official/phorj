@@ -1,7 +1,7 @@
 //! `Core.List` native registrations (kernels live in list.rs).
 
 use super::*;
-use super::{list::*, list_order::*};
+use super::{list::*, list_members::*, list_order::*, list_update::*};
 use crate::types::Ty;
 
 pub(crate) fn list_natives() -> Vec<NativeFn> {
@@ -311,7 +311,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             params: vec![list(t()), Ty::Int, Ty::Int],
             ret: list(t()),
             pure: true,
-            eval: NativeEval::Pure(list_slice),
+            eval: NativeEval::Update(list_slice),
             lift_from: &["array_slice"], // DEC-312 inverse; 7/7 oracle-checked (CHANGELOG 2026-09-05)
             php: |a| {
                 format!(
@@ -328,7 +328,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             params: vec![list(t()), Ty::Int],
             ret: list(t()),
             pure: true,
-            eval: NativeEval::Pure(list_take),
+            eval: NativeEval::Update(list_take),
             lift_from: &[],
             php: |a| format!("array_slice({}, 0, max(0, {}))", parg(a, 0), parg(a, 1)),
         },
@@ -338,7 +338,7 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             params: vec![list(t()), Ty::Int],
             ret: list(t()),
             pure: true,
-            eval: NativeEval::Pure(list_drop),
+            eval: NativeEval::Update(list_drop),
             lift_from: &[],
             php: |a| format!("array_slice({}, max(0, {}))", parg(a, 0), parg(a, 1)),
         },
@@ -384,19 +384,19 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             params: vec![list(t()), list(t())],
             ret: list(t()),
             pure: true,
-            eval: NativeEval::Pure(list_concat),
+            eval: NativeEval::Update(list_concat),
             lift_from: &["array_merge"],
             php: |a| format!("array_merge({}, {})", parg(a, 0), parg(a, 1)),
         },
-        // `append(List<T>, T) -> List<T>` — a new list with the element added at the end (COW, O(n));
-        // for hot loops prefer `List.fill` + index-set (O(1)/write) or `List.map(range, fn)`.
+        // `append(List<T>, T) -> List<T>` — the element added at the end. `xs = List.append(xs, v)`
+        // reuses the storage when `xs` is the only reference (`list_update.rs`), O(1) amortized.
         NativeFn {
             module: "Core.List",
             name: "append",
             params: vec![list(t()), t()],
             ret: list(t()),
             pure: true,
-            eval: NativeEval::Pure(list_append),
+            eval: NativeEval::Update(list_append),
             lift_from: &[],
             php: |a| format!("array_merge({}, [{}])", parg(a, 0), parg(a, 1)),
         },
@@ -620,53 +620,6 @@ pub(crate) fn list_natives() -> Vec<NativeFn> {
             php: |a| format!("__phorj_max_by({})", a.join(", ")),
         },
     ]
-}
-
-/// `unique` — first-occurrence-order dedupe by Phorj value-equality.
-fn list_unique(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::List(xs)] => {
-            let mut out: Vec<Value> = Vec::new();
-            for x in xs.iter() {
-                if !out.iter().any(|y| y.eq_val(x)) {
-                    out.push(x.clone());
-                }
-            }
-            Ok(Value::List(std::rc::Rc::new(out)))
-        }
-        _ => Err("List.unique expects (List<T>)".into()),
-    }
-}
-
-/// `difference(a, b)` — a's elements NOT present in b, preserving a's order + duplicates, by STRICT
-/// value equality (`eq_val`, typed — NOT PHP `array_diff`'s string coercion; better than PHP).
-fn list_difference(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::List(a), Value::List(b)] => {
-            let out: Vec<Value> = a
-                .iter()
-                .filter(|x| !b.iter().any(|y| y.eq_val(x)))
-                .cloned()
-                .collect();
-            Ok(Value::List(std::rc::Rc::new(out)))
-        }
-        _ => Err("List.difference expects (List<T>, List<T>)".into()),
-    }
-}
-
-/// `intersection(a, b)` — a's elements ALSO present in b, preserving a's order + duplicates, strict.
-fn list_intersection(args: &[Value], _: &mut String) -> Result<Value, String> {
-    match args {
-        [Value::List(a), Value::List(b)] => {
-            let out: Vec<Value> = a
-                .iter()
-                .filter(|x| b.iter().any(|y| y.eq_val(x)))
-                .cloned()
-                .collect();
-            Ok(Value::List(std::rc::Rc::new(out)))
-        }
-        _ => Err("List.intersection expects (List<T>, List<T>)".into()),
-    }
 }
 
 /// Run a `(T) -> bool` predicate over the list, short-circuiting. A non-bool result is a clean fault

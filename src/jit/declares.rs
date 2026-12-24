@@ -82,6 +82,16 @@ pub(super) fn declare_ub_helper_ids(
             );
             declare(module, "rt_u_concat_mix", &s)?
         },
+        acc_append_mix: {
+            let mut params = [types::I64; 11];
+            params[0] = ptr;
+            let s = make_sig(module, &params, Some(types::I64));
+            declare(module, "rt_u_acc_append_mix", &s)?
+        },
+        loop_out: {
+            let s = make_sig(module, &[ptr, types::I64, types::I64], None);
+            declare(module, "rt_u_loop_out", &s)?
+        },
         acc_append: declare(module, "rt_u_acc_append", &sig4)?,
         list_len: declare(module, "rt_u_list_len", &sig2)?,
         list_acc_append: declare(module, "rt_u_list_acc_append", &sig3)?,
@@ -121,6 +131,7 @@ pub(super) fn declare_ub_helper_ids(
         map_ext_push: declare(module, "rt_u_map_ext_push", &sig4)?,
         str_contains: declare(module, "rt_u_str_contains", &sig4)?,
         validate: declare(module, "rt_u_validate", &sig4)?,
+        trim: declare(module, "rt_u_trim", &sig4)?,
         set_diff: declare(module, "rt_u_set_diff", &sig4)?,
         set_union: declare(module, "rt_u_set_union", &sig4)?,
         // DEC-333: rt_u_json_parse(ctx, str_handle, free) -> (payload, tag) — the two-i64
