@@ -55,16 +55,51 @@ pub(super) fn class_members(
                 .and_then(|a| supers.get(a))
                 .is_some_and(|s| s.iter().any(|n| n == cname));
         let declared = decl_members(program, cname, (own, below));
-        // What every error has, on a value known only as an `Error`.
-        let built_in = (cname == "Error").then(|| ("message".to_string(), 5));
-        for (name, kind) in declared.into_iter().chain(built_in) {
+        for (name, kind) in declared {
             if seen.insert(name.clone()) {
                 out.push((name, kind));
             }
         }
     }
+    if is_error(program, class_name) {
+        let (name, kind) = error_message();
+        if seen.insert(name.clone()) {
+            out.push((name, kind));
+        }
+    }
     out.sort();
     out
+}
+
+/// What every error has: a field `message`.
+pub(super) fn error_message() -> (String, u32) {
+    ("message".to_string(), 5)
+}
+
+/// Whether a value of the type `name` is an error.
+pub(super) fn is_error(program: &Program, name: &str) -> bool {
+    let mut todo = vec![name];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(n) = todo.pop() {
+        if n == "Error" {
+            return true;
+        }
+        if !seen.insert(n) {
+            continue;
+        }
+        for it in &program.items {
+            match it {
+                Item::Class(c) if c.name == n => {
+                    todo.extend(c.extends.iter().chain(&c.implements).map(String::as_str));
+                }
+                Item::Interface(i) if i.name == n => {
+                    todo.extend(i.extends.iter().map(String::as_str));
+                }
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 /// Members of the class / interface / trait named `name` in `program` (own members only — inheritance

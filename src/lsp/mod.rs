@@ -26,6 +26,7 @@ mod hover_member;
 pub(crate) mod keywords;
 mod names;
 mod prelude_catalog;
+mod receiver;
 mod references;
 mod rpc;
 mod scope;

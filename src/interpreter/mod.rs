@@ -281,7 +281,7 @@ fn run_shutdown_handler(interp: &mut Interp, h: Value) -> Result<(), String> {
     match interp.call_closure(cd, vec![]) {
         Ok(_) | Err(Signal::Return(_)) => Ok(()),
         Err(Signal::Runtime(e)) => Err(e.message),
-        Err(Signal::Throw(v)) => Err(crate::value::faults::uncaught(&v)),
+        Err(Signal::Throw(v)) => Err(interp.uncaught(&v)),
         Err(Signal::Break | Signal::Continue) => Err("internal error: loop control escaped".into()),
     }
 }
@@ -388,8 +388,7 @@ fn run_program_main(
         Err(Signal::Runtime(e)) => Err(e.with_frames(interp.snapshot_frames())),
         // An exception that escapes `main` uncaught (defensive — the checker's `E-UNCAUGHT-THROW`
         // guarantees `main` handles every throw, so this is unreachable for a checked program).
-        Err(Signal::Throw(v)) => Err(Diagnostic::runtime(crate::value::faults::uncaught(&v))
-            .with_frames(interp.snapshot_frames())),
+        Err(Signal::Throw(v)) => Err(interp.uncaught_diagnostic(&v)),
         // Checker-unreachable: `break`/`continue` are rejected outside a loop and caught by their
         // enclosing loop, so they never escape `main`'s body. Defensive (EV-7 parity).
         Err(Signal::Break | Signal::Continue) => {

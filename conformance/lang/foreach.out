@@ -4,6 +4,8 @@ hello TypeScript
 0=Phorj
 1=PHP
 2=TypeScript
+0:Phorj
+2:TypeScript
 range-sum 10
 typed Phorj
 typed PHP

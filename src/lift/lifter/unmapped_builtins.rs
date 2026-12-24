@@ -86,7 +86,8 @@ pub(in crate::lift::lifter) fn unmapped_builtin_notes(draft: &str) -> String {
             seen.push(name.as_str());
         }
     }
-    seen.iter()
+    let mut notes: Vec<String> = seen
+        .iter()
         .map(|name| {
             format!(
                 "// CANNOT LIFT: PHP function `{name}()` has no phorj counterpart, so the call was copied \
@@ -94,7 +95,32 @@ pub(in crate::lift::lifter) fn unmapped_builtin_notes(draft: &str) -> String {
                  the `Core.*` equivalent.\n"
             )
         })
-        .collect()
+        .collect();
+    if draft.contains("import Core.File;") {
+        stream_notes(&kinds, &mut notes);
+    }
+    notes.concat()
+}
+
+/// A draft that imports `Core.File` and holds a stream name anywhere may pass one to the other.
+fn stream_notes(kinds: &[&TokenKind], out: &mut Vec<String>) {
+    for k in kinds {
+        let TokenKind::Str(segs) = k else { continue };
+        let Some(crate::token::StrSeg::Lit(text)) = segs.first() else {
+            continue;
+        };
+        // `data:` alone is an ordinary start of a text.
+        if text.contains("://") && names_a_stream(text) && !text.starts_with("http") {
+            let note = format!(
+                "// verify: PHP opens a stream for `{}`; a `File` call that gets it here reads it as a \
+                 file name.\n",
+                text.split_whitespace().next().unwrap_or_default()
+            );
+            if !out.contains(&note) {
+                out.push(note);
+            }
+        }
+    }
 }
 
 /// PHP opens a stream for a name such as `php://stderr`, where phorj names a file.
@@ -132,7 +158,44 @@ fn literal_start(e: &crate::lift::ast::PhpExpr, out: &mut String) -> bool {
     }
 }
 
-/// Refuses a file builtin given a literal stream name: its phorj twin would touch a file of that name.
+/// The stream a value of `e` may name: the start of its text, or of one of the values it chooses from.
+fn stream_in(e: &crate::lift::ast::PhpExpr) -> Option<String> {
+    use crate::lift::ast::{PhpBinOp, PhpExpr as E};
+    let mut start = String::new();
+    literal_start(e, &mut start);
+    if names_a_stream(&start) {
+        return Some(start);
+    }
+    match e {
+        E::Binary {
+            op: PhpBinOp::Concat,
+            left,
+            ..
+        } => stream_in(left),
+        E::Binary {
+            op: PhpBinOp::Coalesce,
+            left,
+            right,
+        } => stream_in(left).or_else(|| stream_in(right)),
+        E::Ternary { cond, then, els } => {
+            stream_in(then.as_deref().unwrap_or(cond)).or_else(|| stream_in(els))
+        }
+        E::Match { arms, .. } => arms.iter().find_map(|a| stream_in(&a.body)),
+        E::Cast { value, .. } | E::Assign { value, .. } | E::NamedArg { value, .. } => {
+            stream_in(value)
+        }
+        E::Call { callee, args } => match (&**callee, &args[..]) {
+            (E::Name(n), [format, ..]) if n.trim_start_matches('\\') == "sprintf" => {
+                stream_in(format)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Refuses a file builtin given a stream name the call spells: its phorj twin would touch a file of that
+/// name. One that comes from a variable or a constant is named by [`stream_notes`].
 pub(in crate::lift::lifter) fn refuse_stream(
     builtin: &str,
     nat: &crate::native::NativeFn,
@@ -148,9 +211,7 @@ pub(in crate::lift::lifter) fn refuse_stream(
         args
     };
     for path in paths {
-        let mut start = String::new();
-        literal_start(path, &mut start);
-        if names_a_stream(&start) {
+        if let Some(start) = stream_in(path) {
             return Err(format!(
                 "lift: `{builtin}(\"{start}\")` names a PHP stream, and `File.{}` reads it as a file name \
                  (use `Output`, `Log`, `Input` or `HttpClient`)",

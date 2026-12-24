@@ -10,9 +10,9 @@
   issue, with the certification rounds and the performance work, before any new feature. The run and its steps:
   `docs/plans/2026-12-23-empty-the-queue.plan.md`. The batches were written on 2026-12-22 without a full gate; they
   are landed one at a time, each with its gate, one panel round and a push: *paths and own names* (in),
-  *importer and limits* (this tree), *speed*.
+  *importer and limits* (in), *speed* (next).
   Assumed and waiting for review: DEC-852 to DEC-856, DEC-858 to DEC-861, DEC-866, DEC-867, DEC-870 to DEC-873, DEC-875,
-  DEC-876, DEC-879 to DEC-886, DEC-888, DEC-889. Waiting for a ruling: DEC-857, DEC-864, DEC-865, DEC-868, DEC-869,
+  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-890. Waiting for a ruling: DEC-857, DEC-864, DEC-865, DEC-868, DEC-869,
   DEC-874, DEC-877, DEC-878, DEC-887.
 - **Order (DEC-830).** (1) the P0 rows and the regressions; (2) the ruled rows on the port's path:
   DEC-503, DEC-758 to DEC-761 and DEC-763 (all built 2026-12-22); (3) security, wrong output on the default engine, crashes, the PHP side. One
@@ -90,7 +90,7 @@
 > to `docs/plans/DEFECTS-CLOSED.md` (so a citation of it still resolves); a new defect is added here, with its grade
 > and reason, in the change that records it. Each section's count is the number of rows under it.
 
-**A. Wrong behaviour (26)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
+**A. Wrong behaviour (24)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
 
 | Entry (id in `KNOWN_ISSUES.md` or plan row) | Where | Grade | Note |
 |---|---|---|---|
@@ -101,7 +101,6 @@
 | TRACE-FRAME-NAMES | KNOWN_ISSUES | does not block (anchor of DEC-578); P2 | frame names in a trace, no output or exit change. |
 | QA-N1 LSP-MEMBER-BY-BARE-NAME | ground-prep row 8 (QA sweep 2026-11-16, N-1); beyond the stated residual of KNOWN_ISSUES § FIXED LSP-CLASS-QUALIFIED-MEMBERS, which says an instance member "still answers nothing" and removed the same-name decoy for statics only | P2 | record only (ruled 2026-11-16). A class `Rect` with a method `area()` beside a free function `area(int, int)`: references, rename and highlight return the same five ranges from either symbol; definition, hover and signature help on `r.area()` / `this.area()` answer with the free function — rename on one symbol edits the other |
 | QA-N2 LSP-INTERPOLATION-BLIND | ground-prep row 8 (QA sweep, N-2); not in KNOWN_ISSUES | P2 | record only. Hover, definition and references return null inside `{…}` of a string interpolation, and rename leaves the call inside it unchanged: applying the server's own edits then `phg check` gives `unknown function` |
-| QA-N4 ADD-NOT-ATOMIC | ground-prep row 8 (QA sweep, N-4, reproduced 2026-11-16); not in KNOWN_ISSUES | P2 | see also R9-B-1 (the same verb, a different trigger). record only. `PHORJ_REGISTRY=https://127.0.0.1:9/index.json phg add Acme/Json` exits 1 ("registry index fetch failed") yet writes `"require": {"Acme/Json": "*"}` into `phorj.json`; every later `phg install` fails until `phg remove`. Same with a git source that is not a repository |
 | LIVE-ROUNDTRIPS-NOWHERE | DEC-599 (cloud audit 2026-11-23); `scripts/gate-legs.tsv` row `cargo nextest run --all-features` | P2 (ratified 2026-11-23) | a gate that runs nowhere, not a wrong output: the live PostgreSQL, MySQL and mail round-trips self-skip on every machine, because no CI workflow sets `PHORJ_PG_TEST_DSN`, `PHORJ_MYSQL_TEST_DSN` or `PHORJ_MAILPIT_SMTP`. The fix: CI service containers for the three. |
 | QA-N7 FORMAT-TRAILING-COMMENT | ground-prep row 8 (QA sweep, N-7); not in KNOWN_ISSUES | P3 | record only. `return a; // why` as the last statement of a body is moved after the closing `}`, outside the function; a trailing comment on an earlier statement moves to the next line. The help says "comment-preserving" (DEC-170). Same class, found building R4 (2026-12-11): a comment alone in an empty block (`if (true) { // why }`, or an empty `catch`) is moved after the block's `}` |
 | MATCH-ARM-FAULT-LINE | found 2026-12-06 probing GENERIC-OPERAND-CHECKED-ARITH | P2 (proposed) | a runtime fault in a `match` arm body reports the ARM's line on the VM and the `match`'s line on the tree-walker (`runtime error at 17` vs `at 16`); stdout, the fault kind and the exit code agree, so the differential stays green (only `interpolation_fault_line_matches_between_backends` compares lines). Which line is right is the interpreter's by Invariant 2 unless a ruling prefers the arm's. |
@@ -112,7 +111,6 @@
 | R9-CJ-6 LOADER-ERRORS-NOT-IN-LSP | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-6 (= forge H6) | P2 | loader-stage errors (`E-UNUSED-IMPORT`) never reach the LSP, so `phg check` and the LSP disagree (DEC-252); no program output (row 9 graded P1: Conflicts, item 1). |
 | R9-CJ-7 CHECK-JSON | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth CJ-7 (= gaps N9) | P2; re-probe owed | `phg check --json` prints human text on lex, parse and loader errors. |
 | R9-BC-6 PARENT-ANCESTOR-TRANSPILE | ground-prep row 9 (hunters, 2026-11-16; gitignored report), gaps B/C-6 | P2; re-probe owed | `parent(Ancestor).m()` to a non-direct ancestor refuses to transpile with an uncoded error and no Invariant-14 disclosure: loud, not silent. |
-| R9-B-1 ADD-OVERWRITES-MANIFEST | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth B-1 | P2; re-probe owed | `phg add` replaces an unreadable `phorj.json` with a fresh manifest and exits 0: data loss with no program output (Conflicts, item 6). See also QA-N4. |
 | R9-B-9 VENDOR-NOT-PRUNED | ground-prep row 9 (hunters, 2026-11-16; gitignored report), sleuth B-9 | P2; re-probe owed | `phg install` and `phg update` never remove a dropped dependency from `vendor/`. |
 | WHILE-LET-FORMAT-EXPANDS | found 2026-12-09 fixing IFLET-GUARD-EXPONENTIAL | P2 (proposed): the formatted program behaves the same; the user's source changes shape | `phg format` rewrites `while (var x = e [when g]) { … }` into the parser's desugar, `while (true) { if (var x = e [when g]) { … } else { break; } }`, because `Stmt::While` keeps no binding (the corpus-wide format of 2026-07-03, "purge -> from the .phg corpus", already rewrote the while-let examples of `examples/guide/loops.phg`). Fix: keep the binding on the loop node, as the if-let guard now is, then restore the examples |
 | RANDOM-PHP-LEG-UNGATED | found 2026-12-09 fixing RANDOM-FULL-RANGE-PANIC | P2 (proposed): a test gap, no wrong output known | the byte-identity differential skips every program that imports `Core.Random`, because `uses_impure_native` (`tests/differential.rs`) flags the whole module for its OS-entropy `secure*` natives, though the seeded natives are `pure: true` and their PHP twin is meant to match; so no example or differential case ever ran the `__phorj_rng_*` helpers (two of RANDOM-FULL-RANGE-PANIC's three faults lived there). `tests/random.rs` now runs them for `intBetween`, `nextInt` and `nextFloat`; the fix is to judge a whole-module import by the members the program calls |
@@ -161,7 +159,7 @@ Grades are proposals under the ratified rubric above: P0 = the default engine (`
 faults or rejects an ordinary program that checks clean. The shards proposed 1 P0; the rubric makes it 38.
 Security rows give id, class, grade and file only (DEC-645): the trigger is published in the commit that fixes it.
 Rows that extend an existing entry are folded into it (DEEP-INPUT-CRASHES, SERVE-SPILL, XPKG-TYPE-PATTERN), not
-repeated. Each report's headed findings are here; the short P3 notes a report lists in a batch are not (they stay in
+repeated (DEEP-INPUT-CRASHES closed 2026-12-23). Each report's headed findings are here; the short P3 notes a report lists in a batch are not (they stay in
 the review folder). **Note codes:** D = the default engine is wrong on an ordinary clean program (P0); T = the
 tree-walker only; P = the PHP leg only; N = a non-default build; A = adversarial or extreme input; E = an edge input
 in an ordinary program; L = a tooling command (lsp, format, test, build, lift, serve); R = the fix needs a ruling;
@@ -172,10 +170,13 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (32 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (35 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
+| COMPILE-SIZE | `src/compiler/stmt/loops.rs` (found 2026-12-23 by a review round) | P1 (proposed; security) | detail withheld (DEC-645) |
+| TREE-WALKER-STACK | `src/limits.rs` `src/interpreter/` (found 2026-12-23 by a review round) | P1 (proposed; security) | detail withheld (DEC-645); `--tree-walker` and `phg debug --dap` only |
+| LIFT-DRAFT-SIZE | `src/format/printer/exprs.rs` `src/lift/` (found 2026-12-23 by a review round) | P1 (proposed; security) | detail withheld (DEC-645) |
 | PERF-NO-JIT-ON-WINDOWS | `src/jit/mod.rs` `src/jit/compile/` (2026-12-21, what is left of JIT-WINDOWS-ABI) | P1 (DEC-832) | native code is switched off on Windows, so the default engine is the bytecode VM there. The generated code passes and returns values by the x86-64 System V rules, which 64-bit Windows does not use; the fix gives each helper call the platform's own convention and needs a Windows run of the JIT suite |
 | PERF-LIST-APPEND-QUADRATIC | `src/native/` (deep review 2026-12-21) | P1 (DEC-832) | `List.append` in a loop: 0.56, 2.06, 9.1 s at 10k, 20k, 40k; the bench stops at 256 elements |
 | PERF-MAP-INSERT-QUADRATIC | `src/value/` (deep review 2026-12-21) | P1 (DEC-832) | `Map` insert: 0.36, 1.3, 6.0 s at 10k, 20k, 40k; PHP 0.02 s; the bench uses 8 keys |
@@ -209,7 +210,7 @@ P1 (32 open; the performance losses count here since DEC-832; closed rows are in
 | PROCESS-EMPTY-COMMAND-PHP | `src/transpile/process_php.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed): the legs differ | `Process.runWith("", …)` throws a `ProcessError` natively; on PHP an uncaught `ValueError` ends the program |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed) | security: denial of service class; detail withheld until the fix (DEC-645) |
 
-P2 and P3 (186 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P2 and P3 (190 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -395,15 +396,19 @@ P2 and P3 (186 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | NO-BODY-STATUS-SENDS-BODY | `src/cli/http_prelude.rs` (found 2026-12-22 by panel round 14; older) | P2 (proposed) | security: response splitting class, sibling of SERVE-HEAD-SENDS-BODY; detail withheld until the fix (DEC-645) |
 | DIAGNOSTIC-RAW-CONTROL-BYTES | `src/diagnostic.rs` (found 2026-12-22 in the microbench log; older) | P3 (proposed) | the quoted source line is printed with its control characters as they are: a NUL in a string made the microbench log a binary file to `grep`, which then hid its verdicts (`scripts/microbench-leg.sh` reads it as text now) |
 | INVISIBLE-WARNINGS-QUADRATIC | `src/diagnostic.rs` `src/tokenizer/invisible.rs` (found 2026-12-22 by panel round 14) | P2 (proposed) | each warning walks the source from its start to find its line: a file with an invisible character on each of 20,000 lines takes 1.9 s to check, one of 200,000 lines over 40 s |
-| DEEP-INHERITANCE-CHECK-SLOW | `src/checker/collect/` (found 2026-12-22 by panel round 14) | P3 (proposed) | `phg check` of a chain of 200 classes takes 3.6 s where it took 1.0 s before the member rules of 2026-12-22 |
+| DEEP-INHERITANCE-CHECK-SLOW | `src/checker/collect/` (found 2026-12-22 by panel round 14) | P3 (proposed) | `phg check` of a chain of 200 classes takes 3.6 s where it took 1.0 s before the member rules of 2026-12-22; `phg lift` of a chain of 1000 exception classes is slow the same way (`exceptions_cover.rs`) |
 | LSP-DIRECTION-CONTROL-TWICE | `src/lsp/` (found 2026-12-22 by panel round 14) | P3 (proposed) | the language server reports one raw direction control twice, as `E-DIRECTION-CONTROL` and as `W-INVISIBLE-CHARACTER`; `phg check` prints the error alone |
 | OVERLOAD-OP-UNUSED | `src/vm/exec.rs` `src/compiler/` (found 2026-12-22) | P3 (proposed) | since overloads are chosen at check time (DEC-824) nothing seems to emit `Op::CallOverload` and `Op::CallStaticOverload`; confirm and remove them from the VM, the validator and the stack-effect table |
 | MUTANTS-WITHOUT-A-TEST | `src/checker/` `src/transpile/` `src/serve/` `src/shutdown.rs` (found 2026-12-22) | P3 (proposed) | conditions no test holds, found by breaking each on purpose: `calls/unify.rs` (`unify` against `unify_taken`), `private_names/apply.rs` (`own(object)`), `key_witness.rs` (family overrides, the two short cuts), `heir_bounds.rs` (a constructor inherited from a parent or a trait), `key_carry.rs` (the join of two answers), `runtime_php_keys.rs` (bool keys; the leading backslash), `serve/deadline.rs` (the read timeout), `shutdown.rs` (`Watch.before`), `order_witness.rs` (a parameter not threaded), `dump_shape.rs` (a list in a union) |
+| LIFT-TREE-CHANGES | `src/lift/project/tree.rs` (found 2026-12-23 by a review round) | P3 (proposed; security) | detail withheld (DEC-645) |
+| OR-PATTERN-BOUND-UNIT | `src/parser/depth.rs` (found 2026-12-23 by a review round) | P2 (proposed; security) | detail withheld (DEC-645) |
+| MANIFEST-INVALID-IGNORED | `src/loader/` `src/cli/` (found 2026-12-23 by a review round) | P2 (proposed): no output differs | DEC-845 is half built: `add`, `remove` and `install` refuse a `phorj.json` that is not valid, `run`, `check`, `build`, `transpile` and `test` go on without it |
+| LIFT-QUOTIENT-TEXT | `src/lift/lifter/scalar_text/` (found 2026-12-23 by a review round) | P2 (proposed): the draft names it in a note | `echo $a / $b` of two ints whose quotient is exact and has 15 digits or more: PHP writes the int whole, the draft a float with 14 digits (DEC-782) |
 
 **Conflicts for the developer** (2026-11-17; the grades above stand as ratified; each conflict stays open until ruled):
-1. Rule 1's letter against an older or agent grade: STACKDEPTH-deep-member-chain (its own P2), R9-B-5 (FIXED 2026-12-08, moot), R9-H-4,
+1. Rule 1's letter against an older or agent grade: STACKDEPTH-deep-member-chain (its own P2; closed 2026-12-23, moot), R9-B-5 (FIXED 2026-12-08, moot), R9-H-4,
    R9-AE-10, R9-AE-7, R9-A-1 (each P2 there, graded P1; R9-A-1 FIXED 2026-11-20 and R9-AE-7's statically typed shape FIXED 2026-12-12, so those grades are moot; its residual closed 2026-12-22 but for DUMP-TYPES-LOST-PHP); R9-CJ-3 (P3 there, graded P1); QA-N5 (no earlier grade,
-   graded P1 beside STACKDEPTH); PKG-VERBS-HELP (old P1, graded P2); R9-CJ-6 (row 9 P1, graded P2).
+   graded P1 beside STACKDEPTH; closed 2026-12-23, moot); PKG-VERBS-HELP (old P1, graded P2); R9-CJ-6 (row 9 P1, graded P2).
 2. Resource bounds against PHP: ruled the third exception (DEC-842); DEEP-EQ-PHP-LIMIT and R9-AE-14 closed 2026-12-23.
    DIAMOND-EXPONENTIAL is a cost on every leg, not a difference: whether it is a defect stays open.
 3. DECIMAL-ORDER blocked by the ruling itself and waited on Q-0908-3; ruled as DEC-631 and closed 2026-12-21.
@@ -412,7 +417,7 @@ P2 and P3 (186 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
    STRING-EQ-DECIMAL-ERASED's main shape (DEC-557) and R9-AE-7 (the Maps key-coercion caveat; its typed shape FIXED 2026-12-12, the rest 2026-12-22 but for DUMP-TYPES-LOST-PHP).
 5. DEP-ADVISORIES is graded P1 by the letter, but no patched release exists and the path is the non-default `mail`
    DKIM signer, so it would block until upstream ships; the developer may rule it a disclosed exception instead.
-6. R9-B-1 loses user data with no program output: P2 by the letter.
+6. R9-B-1: settled, closed 2026-12-23.
 7. QA-N6: settled, closed 2026-12-22.
 8. LIBRARY-REACHES-MAIN: ruled 2026-12-19 (DEC-671 (a)) and closed (`docs/plans/DEFECTS-CLOSED.md`).
 9. Row 9 flagged the fix direction of R9-AE-2, R9-CJ-2 and R9-AE-11 as a decision; Invariant 2 makes the tree-walker

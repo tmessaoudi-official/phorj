@@ -14,7 +14,7 @@
 //! Every other binder, two loops in a row over one name included, stays as written. Closures are done
 //! as they are parsed ([`super::copy_closure_writes`]), so a walk never enters one here.
 
-use super::reads::{names, read_next, writes, Rest};
+use super::reads::{jumps, names, read_next, writes, Rest};
 use super::walk::walk_stmts;
 use super::Site;
 use crate::lift::ast as php;
@@ -38,7 +38,7 @@ pub(super) fn separate(live: &[String], body: &mut Vec<php::PhpStmt>) {
         changes: Vec::new(),
         left: Vec::new(),
     };
-    plan.block(body, None);
+    plan.block(body, &[], &[]);
     if plan.changes.iter().all(Vec::is_empty) {
         return;
     }
@@ -55,6 +55,16 @@ pub(super) fn separate(live: &[String], body: &mut Vec<php::PhpStmt>) {
     apply.block(body);
 }
 
+/// Another pass over a loop, and then what follows the loop.
+fn another<'a>(stmts: &'a [php::PhpStmt], rest: &'a Rest<'a>) -> Rest<'a> {
+    Rest {
+        stmts,
+        then: vec![rest],
+        jump: Vec::new(),
+        pass: true,
+    }
+}
+
 struct Plan {
     /// The names declared around the statement being read, one set per block.
     live: Vec<BTreeSet<String>>,
@@ -66,12 +76,15 @@ struct Plan {
 }
 
 impl Plan {
-    fn block(&mut self, stmts: &[php::PhpStmt], then: Option<&Rest>) {
+    /// Read a block whose end goes on at one of `then`, and whose `break` and `continue` at one of `jump`.
+    fn block(&mut self, stmts: &[php::PhpStmt], then: &[&Rest], jump: &[&Rest]) {
         self.live.push(BTreeSet::new());
         for (i, s) in stmts.iter().enumerate() {
             let rest = Rest {
                 stmts: &stmts[i + 1..],
-                then,
+                then: then.to_vec(),
+                jump: jump.to_vec(),
+                pass: false,
             };
             self.stmt(s, &rest);
         }
@@ -85,49 +98,49 @@ impl Plan {
     }
 
     fn stmt(&mut self, s: &php::PhpStmt, rest: &Rest) {
-        // A loop runs its own text again before what follows it.
-        let again = Rest {
-            stmts: std::slice::from_ref(s),
-            then: Some(rest),
-        };
+        let jump = &rest.jump[..];
         match s {
             S::Expr(e) => self.assigned(e),
             S::Return(_) | S::Throw(_) | S::Echo(_) | S::Break | S::Continue => {}
             S::If {
                 then, elifs, els, ..
             } => {
-                self.block(then, Some(rest));
+                self.block(then, &[rest], jump);
                 for (_, b) in elifs {
-                    self.block(b, Some(rest));
+                    self.block(b, &[rest], jump);
                 }
                 if let Some(b) = els {
-                    self.block(b, Some(rest));
+                    self.block(b, &[rest], jump);
                 }
             }
-            S::While { body, .. } => self.block(body, Some(&again)),
+            S::While { body, .. } => {
+                let again = another(std::slice::from_ref(s), rest);
+                self.block(body, &[&again, rest], &[&again, rest]);
+            }
             S::For { init, body, .. } => {
+                let again = another(std::slice::from_ref(s), rest);
                 self.live.push(BTreeSet::new());
                 if let Some(e) = init {
                     self.assigned(e);
                 }
-                self.block(body, Some(&again));
+                self.block(body, &[&again, rest], &[&again, rest]);
                 self.live.pop();
             }
             S::Foreach {
                 key, value, body, ..
             } => {
-                let again = Rest {
-                    stmts: body,
-                    then: Some(rest),
-                };
+                let mut again = another(body, rest);
+                again.jump = vec![rest];
+                again.pass = false;
                 let mut names: Vec<&String> = key.iter().collect();
                 match value {
                     php::PhpForeachValue::Var(v) => names.push(v),
                     php::PhpForeachValue::Tuple(vs) => names.extend(vs),
                 }
-                self.binders(&names, body, rest, &again);
+                let ways = [&again, rest];
+                self.binders(&names, body, &[rest], (&ways, &ways));
             }
-            S::Block(b) => self.block(b, Some(rest)),
+            S::Block(b) => self.block(b, &[rest], jump),
             S::Try {
                 body,
                 catches,
@@ -135,7 +148,9 @@ impl Plan {
             } => {
                 let last = Rest {
                     stmts: finally_block.as_deref().unwrap_or_default(),
-                    then: Some(rest),
+                    then: vec![rest],
+                    jump: jump.to_vec(),
+                    pass: false,
                 };
                 let mut handlers = vec![(None, &last)];
                 let bodies: Vec<_> = catches
@@ -146,23 +161,29 @@ impl Plan {
                             c.var.as_deref(),
                             Rest {
                                 stmts,
-                                then: Some(&last),
+                                then: vec![&last],
+                                jump: jump.to_vec(),
+                                pass: false,
                             },
                         )
                     })
                     .collect();
                 handlers.extend(bodies.iter().map(|(v, r)| (*v, r)));
                 self.guarded(body, &handlers);
-                self.block(body, Some(&last));
+                self.block(body, &[&last], jump);
                 self.left.pop();
                 for c in catches {
                     self.guarded(&c.body, &handlers[..1]);
                     let names: Vec<&String> = c.var.iter().collect();
-                    self.binders(&names, &c.body, &last, &last);
+                    let mut after = vec![&last];
+                    if jumps(&c.body) {
+                        after.extend(jump);
+                    }
+                    self.binders(&names, &c.body, &after, (&[&last], jump));
                     self.left.pop();
                 }
                 if let Some(b) = finally_block {
-                    self.block(b, Some(rest));
+                    self.block(b, &[rest], jump);
                 }
             }
         }
@@ -174,7 +195,7 @@ impl Plan {
         read.retain(|n| {
             handlers
                 .iter()
-                .any(|(var, rest)| *var != Some(n) && read_next(Some(rest), n))
+                .any(|(var, rest)| *var != Some(n) && read_next(&[rest], n))
         });
         self.left.push(read);
     }
@@ -193,12 +214,19 @@ impl Plan {
         }
     }
 
-    /// `after` runs with the binders' last values; `then` is what follows one pass over `body`.
-    fn binders(&mut self, names: &[&String], body: &[php::PhpStmt], after: &Rest, then: &Rest) {
+    /// `after` runs with the binders' last values; `ways` is where the end of `body`, and where a jump in
+    /// it, goes on.
+    fn binders(
+        &mut self,
+        names: &[&String],
+        body: &[php::PhpStmt],
+        after: &[&Rest],
+        ways: (&[&Rest], &[&Rest]),
+    ) {
         let mut changes = Vec::new();
         for name in names {
             let live = self.live.iter().any(|b| b.contains(*name));
-            if read_next(Some(after), name) || self.left.iter().any(|l| l.contains(*name)) {
+            if read_next(after, name) || self.left.iter().any(|l| l.contains(*name)) {
                 changes.push(((*name).clone(), Change::Store));
             } else if writes(body, name) {
                 changes.push(((*name).clone(), Change::Copy { live }));
@@ -208,7 +236,7 @@ impl Plan {
         }
         self.changes.push(changes);
         self.live.push(names.iter().map(|n| (*n).clone()).collect());
-        self.block(body, Some(then));
+        self.block(body, ways.0, ways.1);
         self.live.pop();
     }
 }

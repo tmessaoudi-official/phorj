@@ -280,6 +280,24 @@ impl<'c> Interp<'c> {
         value
     }
 
+    /// What an error nobody caught says ([`crate::value::faults::uncaught`]), a `message` hook included.
+    pub(super) fn uncaught(&mut self, thrown: &Value) -> String {
+        if let Value::Instance(inst) = thrown {
+            if let Some(get) = self.hook_get(&inst.class, "message") {
+                if let Ok(Value::Str(text)) = self.run_hook_get(thrown.clone(), &get) {
+                    return faults::uncaught_as(&inst.class, &text);
+                }
+            }
+        }
+        faults::uncaught(thrown)
+    }
+
+    /// [`Self::uncaught`] with the trace of the throw.
+    pub(super) fn uncaught_diagnostic(&mut self, thrown: &Value) -> Diagnostic {
+        let frames = self.snapshot_frames();
+        Diagnostic::runtime(self.uncaught(thrown)).with_frames(frames)
+    }
+
     /// Evaluate a property hook's `get` expression with `this` bound to the receiver, in a fresh
     /// frame (M-mut.7b) — the value-returning analogue of `run_call`, but for an expression body.
     pub(super) fn run_hook_get(&mut self, recv: Value, get: &Expr) -> R<Value> {

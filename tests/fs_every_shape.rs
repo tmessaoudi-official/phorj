@@ -24,8 +24,10 @@ const ENDING_ONE: &str = "File.write File.append File.delete";
 const ENDING_TWO: &str = "File.copy File.rename";
 const SHAPES: &str =
     "f f/ f/x no no/x no/ e e/ d d/ d/. . lf ld ld/ ld/in dl dl/ dl/x dlx loop loop/x sf sd \
-    sd/x rd rd/f rd/new long d/../f no/../f bin deep/a/b EMPTY";
-const TARGETS: &str = "new f lf ld d e dl dlx loop sf sd/n rd/n rd/f no/x no/../new f/x long EMPTY";
+    sd/x rd rd/f rd/new long d/../f no/../f bin deep/a/b EMPTY lfs dls ./ f/. no/. d/./ d/.. d/../ d/sub/..";
+const TARGETS: &str =
+    "new f lf ld d e dl dlx loop sf sd/n rd/n rd/f no/x no/../new f/x long EMPTY \
+    lfs dls f/ d/in/ f/. d/../ d/. no/. d/sub/..";
 
 fn php_bin() -> Option<String> {
     if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
@@ -67,6 +69,8 @@ fn build(at: &Path) {
         ("dlx", "nofolder/gone"),
         ("loop", "loop"),
         ("d/out", "../kept"),
+        ("lfs", "f/"),
+        ("dls", "gone/"),
     ] {
         symlink(to, at.join(link)).unwrap();
     }
@@ -117,7 +121,7 @@ fn cases(one: &'static str, two: &'static str) -> Vec<[&'static str; 3]> {
         }
     }
     // It fails half way, at a closed folder: what is gone by then follows the disk's own order.
-    out.retain(|c| *c != ["removeDirAll", ".", "new"]);
+    out.retain(|c| c[0] != "removeDirAll" || !matches!(c[1], "." | "./"));
     out
 }
 

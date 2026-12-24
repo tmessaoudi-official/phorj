@@ -102,7 +102,8 @@ function __phorj_fs_rmrf($p) {
 function __phorj_fs_remove_dir_all($path) {
     $p = __phorj_path($path);
     if ($e = __phorj_fs_nul('FileSystemIoError', 'removeDirAll', $path)) { return $e; }
-    if ($p === '/' || $p === '.' || $p === '..' || $p === '') {
+    // The root, the current folder or one above a folder it names, however it is spelled.
+    if (in_array(basename(__phorj_fs_named($p)), ['', '.', '..'], true)) {
         return __phorj_fs_err('PermissionDenied', 'removeDirAll', $path);
     }
     // A link is removed itself, never what it leads to.

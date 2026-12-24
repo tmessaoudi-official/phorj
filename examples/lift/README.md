@@ -875,8 +875,9 @@ lift makes every operand float (DEC-523, built as DEC-529):
 
 `$x /= 2` lifts to `x = (x as float) / 2.0`. The lifter does not know variable types, so a float
 variable gets a redundant cast, and `phg check` warns `W-REDUNDANT-CAST` but still passes. PHP's
-exact `6 / 3` is int `2`; the lift gives float `2.0`, which prints `2` too. The one difference is an
-`int` slot: `function f(int $a): int { return $a / 3; }` lifts to a draft that fails `phg check`
+exact `6 / 3` is int `2`; the lift gives float `2.0`, which prints `2` too. Two differences remain. A
+quotient of 15 digits or more becomes text with 14 of them (DEC-782), where PHP writes an exact int whole; a
+`// verify:` note says so when the draft turns such a quotient into text. The other is an `int` slot: `function f(int $a): int { return $a / 3; }` lifts to a draft that fails `phg check`
 (`expected int, found float`). Use `intdiv($a, 3)` in the PHP when int division is what you mean.
 
 A compound assignment whose place runs code (a call, `new`, an assignment) keeps the compound form, so

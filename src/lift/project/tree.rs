@@ -7,7 +7,7 @@
 //! is reported, never dropped in silence.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub(super) struct Tree {
@@ -15,8 +15,32 @@ pub(super) struct Tree {
     pub(super) root: PathBuf,
     /// Its real path, the prefix every readable file's real path must have.
     real: PathBuf,
-    /// Paths named by the project that lead out of it.
-    outside: RefCell<BTreeSet<PathBuf>>,
+    /// What the project holds or names and the lift did not read.
+    unread: RefCell<BTreeMap<PathBuf, Unread>>,
+}
+
+/// Why something was not read.
+#[derive(Clone, Copy)]
+pub(super) enum Unread {
+    Outside,
+    /// A pipe, a device, a socket or a folder where a file is due: opening one blocks or never ends.
+    NotAFile,
+    NotText,
+    TooDeep,
+}
+
+impl Unread {
+    pub(super) fn reason(self) -> &'static str {
+        match self {
+            Unread::Outside => {
+                "leads outside the project directory, so it was not read — copy it into the project, or \
+                 lift the directory that holds both"
+            }
+            Unread::NotAFile => "is not a regular file, so it was not read",
+            Unread::NotText => "is not UTF-8 text, so it was not read",
+            Unread::TooDeep => "is a folder too many levels down, so nothing in it was read",
+        }
+    }
 }
 
 impl Tree {
@@ -26,7 +50,7 @@ impl Tree {
         Ok(Tree {
             root: root.to_path_buf(),
             real,
-            outside: RefCell::default(),
+            unread: RefCell::default(),
         })
     }
 
@@ -37,7 +61,7 @@ impl Tree {
         let named = self.root.join(rel);
         let below = self.below(&named)?;
         if below.is_none() {
-            self.outside.borrow_mut().insert(named);
+            self.leave_out(&named, Unread::Outside);
         }
         below
     }
@@ -65,11 +89,17 @@ impl Tree {
     pub(super) fn may_read(&self, path: &Path) -> bool {
         match self.below(path) {
             None => true,
-            Some(Some(_)) => path.is_file(),
+            Some(Some(_)) => {
+                let file = path.is_file();
+                if !file && path.extension().is_some_and(|e| e == "php") {
+                    self.leave_out(path, Unread::NotAFile);
+                }
+                file
+            }
             Some(None) => {
                 // Only what would have been looked at as PHP: by its extension, or for want of one.
                 if path.extension().is_none_or(|e| e == "php") {
-                    self.outside.borrow_mut().insert(path.to_path_buf());
+                    self.leave_out(path, Unread::Outside);
                 }
                 false
             }
@@ -79,16 +109,32 @@ impl Tree {
     /// The text of a file the project keeps at a fixed place, or `None` when it has none inside the root.
     pub(super) fn read(&self, rel: &str) -> Option<String> {
         let path = self.root.join(rel);
-        self.below(&path)??;
-        // A pipe would block.
-        if !path.is_file() {
-            return None;
-        }
-        std::fs::read_to_string(path).ok()
+        let why = match self.below(&path)? {
+            None => Unread::Outside,
+            Some(_) if !path.is_file() => Unread::NotAFile,
+            Some(_) => match std::fs::read_to_string(&path) {
+                Ok(text) => return Some(text),
+                Err(_) => Unread::NotText,
+            },
+        };
+        self.leave_out(&path, why);
+        None
     }
 
-    /// Every path that led out of the project, in order.
-    pub(super) fn outside(&self) -> Vec<PathBuf> {
-        self.outside.borrow().iter().cloned().collect()
+    /// A link to a folder is not entered. One inside the project is walked under its own name.
+    pub(super) fn skip_linked_folder(&self, path: &Path) {
+        if matches!(self.below(path), Some(None)) {
+            self.leave_out(path, Unread::Outside);
+        }
+    }
+
+    pub(super) fn leave_out(&self, path: &Path, why: Unread) {
+        self.unread.borrow_mut().insert(path.to_path_buf(), why);
+    }
+
+    /// Everything left out, in order.
+    pub(super) fn unread(&self) -> Vec<(PathBuf, Unread)> {
+        let all = self.unread.borrow();
+        all.iter().map(|(p, why)| (p.clone(), *why)).collect()
     }
 }

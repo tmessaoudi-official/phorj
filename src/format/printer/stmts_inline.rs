@@ -48,7 +48,10 @@ impl Printer<'_> {
             Stmt::Break(_) => Ok("break;".to_string()),
             Stmt::Continue(_) => Ok("continue;".to_string()),
             Stmt::Throw { value, .. } => Ok(format!("throw {};", self.expr(value)?)),
-            Stmt::Block(b, _) => Ok(format!("{{ {} }}", self.inline_block(b)?)),
+            Stmt::Block(b, at) => match self.counted_foreach(b, *at)? {
+                Some((head, body)) => Ok(format!("{head} {{ {} }}", self.inline_block(body)?)),
+                None => Ok(format!("{{ {} }}", self.inline_block(b)?)),
+            },
             Stmt::If {
                 cond,
                 bind,

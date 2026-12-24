@@ -3,7 +3,7 @@
 //! over the PHP tree, with no `_` arm, so a new variant is placed here by the compiler.
 
 use super::kinds::{Declared, Kind};
-use super::{of_binary, Scope, PHP_FLOAT_FORMAT};
+use super::{of_binary, Doubts, Scope, PHP_FLOAT_FORMAT};
 use crate::lift::ast as php;
 use php::PhpExpr as E;
 use std::collections::BTreeMap;
@@ -11,25 +11,25 @@ use std::collections::BTreeMap;
 /// Enough rounds for a value to pass through eight variables; what still moves then is unknown.
 const ROUNDS: usize = 8;
 
-pub(super) fn program(prog: &mut php::PhpProgram, declared: &Declared, unseen: &mut Vec<String>) {
+pub(super) fn program(prog: &mut php::PhpProgram, declared: &Declared, doubts: &mut Doubts) {
     let mut top: Vec<&mut php::PhpStmt> = Vec::new();
     for item in &mut prog.items {
         match item {
             php::PhpItem::Function(f) => {
                 let scope = Scope::empty(declared).inner(&f.params);
-                block(scope, &mut f.body, unseen);
+                block(scope, &mut f.body, doubts);
             }
             php::PhpItem::Class(c) => {
                 for m in &mut c.members {
                     match m {
-                        php::PhpMember::Method(m) => method(&c.name, m, declared, unseen),
+                        php::PhpMember::Method(m) => method(&c.name, m, declared, doubts),
                         php::PhpMember::Prop { .. } | php::PhpMember::Const { .. } => {}
                     }
                 }
             }
             php::PhpItem::Enum(e) => {
                 for m in &mut e.methods {
-                    method(&e.name, m, declared, unseen);
+                    method(&e.name, m, declared, doubts);
                 }
             }
             php::PhpItem::Interface(_) => {}
@@ -38,27 +38,27 @@ pub(super) fn program(prog: &mut php::PhpProgram, declared: &Declared, unseen: &
     }
     // The file's top-level statements share one scope.
     let mut body: Vec<php::PhpStmt> = top.iter().map(|s| (**s).clone()).collect();
-    block(Scope::empty(declared), &mut body, unseen);
+    block(Scope::empty(declared), &mut body, doubts);
     for (slot, new) in top.into_iter().zip(body) {
         *slot = new;
     }
 }
 
-fn method(class: &str, m: &mut php::PhpMethod, declared: &Declared, unseen: &mut Vec<String>) {
+fn method(class: &str, m: &mut php::PhpMethod, declared: &Declared, doubts: &mut Doubts) {
     let mut scope = Scope::empty(declared);
     scope.class = Some(class.to_string());
     if let Some(body) = &mut m.body {
-        block(scope.inner(&m.params), body, unseen);
+        block(scope.inner(&m.params), body, doubts);
     }
 }
 
 /// Learn, then rewrite, one function body.
-fn block(scope: Scope, body: &mut [php::PhpStmt], unseen: &mut Vec<String>) {
+fn block(scope: Scope, body: &mut [php::PhpStmt], doubts: &mut Doubts) {
     let known = scope.vars.clone();
     let mut walk = Walk {
         scope,
         learned: Some(known.clone()),
-        unseen,
+        doubts,
     };
     for round in 0..=ROUNDS {
         walk.stmts(body);
@@ -83,7 +83,7 @@ struct Walk<'a, 'n> {
     scope: Scope<'a>,
     /// What this round has seen the variables hold; `None` once the walk rewrites.
     learned: Option<BTreeMap<String, Kind>>,
-    unseen: &'n mut Vec<String>,
+    doubts: &'n mut Doubts,
 }
 
 impl Walk<'_, '_> {
@@ -260,14 +260,14 @@ impl Walk<'_, '_> {
                     let mut walk = Walk {
                         scope: self.scope.inner(params),
                         learned: None,
-                        unseen: self.unseen,
+                        doubts: self.doubts,
                     };
                     walk.expr(body);
                 }
             }
             E::BlockClosure { params, body, .. } => {
                 if self.learned.is_none() {
-                    block(self.scope.inner(params), body, self.unseen);
+                    block(self.scope.inner(params), body, self.doubts);
                 }
             }
             E::Cast { ty, value } => {
@@ -354,6 +354,10 @@ impl Walk<'_, '_> {
                 let element = self.scope.kind(parts).element();
                 let ty = match element {
                     Kind::Float => "float",
+                    Kind::Quotient => {
+                        note(&mut self.doubts.quotients, spelled(parts));
+                        "float"
+                    }
                     Kind::Bool => "bool",
                     _ => return,
                 };
@@ -389,6 +393,10 @@ impl Walk<'_, '_> {
             E::Throw(_) => {}
             E::Float(f) if prints_alike(*f) => {}
             _ => match self.scope.kind(e) {
+                Kind::Quotient => {
+                    note(&mut self.doubts.quotients, spelled(e));
+                    as_php_text(e, &Kind::Float);
+                }
                 kind @ (Kind::Float | Kind::Bool) => as_php_text(e, &kind),
                 Kind::Same | Kind::Coll(_) | Kind::Tuple(..) | Kind::Fn(_) | Kind::Object(_) => {}
                 Kind::Unknown | Kind::Never => self.text_of_unseen(e),
@@ -414,18 +422,22 @@ impl Walk<'_, '_> {
             }
             _ => {
                 let name = spelled(e);
-                if !self.unseen.contains(&name) {
-                    self.unseen.push(name);
-                }
+                note(&mut self.doubts.unseen, name);
             }
         }
+    }
+}
+
+fn note(names: &mut Vec<String>, name: String) {
+    if !names.contains(&name) {
+        names.push(name);
     }
 }
 
 /// Wrap a float or a bool in what gives PHP's text of it.
 fn as_php_text(e: &mut E, kind: &Kind) {
     let value = std::mem::replace(e, E::Null);
-    *e = if *kind == Kind::Float {
+    *e = if matches!(kind, Kind::Float | Kind::Quotient) {
         call("sprintf", vec![E::Str(PHP_FLOAT_FORMAT.into()), value])
     } else {
         E::Ternary {
@@ -465,7 +477,7 @@ fn spelled(e: &E) -> String {
         E::StaticCall { class, name, .. } => format!("{class}.{name}()"),
         E::StaticProp { class, name } | E::ClassConst { class, name } => format!("{class}.{name}"),
         E::Call { callee, .. } => format!("{}()", spelled(callee)),
-        E::Binary { left, .. } => format!("{} …", spelled(left)),
+        E::Binary { left, .. } => format!("{} …", spelled(left).trim_end_matches(" …")),
         E::Ternary { cond, .. } => format!("if ({}) …", spelled(cond)),
         _ => "(…)".into(),
     }

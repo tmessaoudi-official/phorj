@@ -35,6 +35,9 @@ fn program(root: &str) -> String {
   try {{ FileSystem.writeBytes("/dev/full", Bytes.fromString("x")); Output.printLine("writeBytes: no error"); }}
   catch (FileSystemNoSpaceError e) {{ Output.printLine("writeBytes: no space"); }}
   catch (FileSystemError e) {{ Output.printLine("writeBytes: other {{e.message}}"); }}
+  try {{ FileSystem.copy("{root}/bad.txt", "/dev/full"); Output.printLine("copy: no error"); }}
+  catch (FileSystemNoSpaceError e) {{ Output.printLine("copy: no space"); }}
+  catch (FileSystemError e) {{ Output.printLine("copy: other {{e.message}}"); }}
   // Still a FileSystemIoError: code written before the subclass existed keeps catching it.
   try {{ FileSystem.writeText("/dev/full", "x"); }}
   catch (FileSystemIoError e) {{ Output.printLine("as io error: caught"); }}
@@ -50,7 +53,8 @@ fn program(root: &str) -> String {
     )
 }
 
-const EXPECTED: &str = "writeText: no space\nappendText: no space\nwriteBytes: no space\n\
+const EXPECTED: &str =
+    "writeText: no space\nappendText: no space\nwriteBytes: no space\ncopy: no space\n\
 as io error: caught\nnot utf-8: io error\n";
 
 fn php_bin() -> Option<String> {

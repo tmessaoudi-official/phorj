@@ -25,15 +25,21 @@ pub use super::arith::{
     FAULT_MOD_ZERO, FAULT_NEGATIVE_EXPONENT, FAULT_NEGATIVE_SHIFT,
 };
 
-/// An error nobody caught: the class of the thrown value, and its message where it holds one.
+/// An error nobody caught: the class of the thrown value, and its message where it holds one. An engine
+/// asks a `message` hook first (`Interp::uncaught`, `Vm::uncaught`).
 pub fn uncaught(thrown: &super::Value) -> String {
     let super::Value::Instance(inst) = thrown else {
         return format!("uncaught exception `{}`", thrown.type_name());
     };
     match inst.get_field("message") {
-        Some(super::Value::Str(text)) => format!("uncaught exception `{}`: {text}", inst.class),
+        Some(super::Value::Str(text)) => uncaught_as(&inst.class, &text),
         _ => format!("uncaught exception `{}`", inst.class),
     }
+}
+
+/// An error of `class` nobody caught, whose message is `text`.
+pub fn uncaught_as(class: &str, text: &str) -> String {
+    format!("uncaught exception `{class}`: {text}")
 }
 
 /// Call depth exceeded `limits::MAX_CALL_DEPTH`. Raised at five VM call sites and mirrored by the JIT's

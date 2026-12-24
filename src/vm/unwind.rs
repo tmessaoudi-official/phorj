@@ -98,15 +98,31 @@ impl Vm<'_> {
     /// gives its own message back, anything else is `msg` itself.
     pub(super) fn fault_body(&mut self, msg: String) -> String {
         if msg == THROW_SENTINEL {
-            return self.pending_throw.take().map_or_else(
-                || "uncaught exception".into(),
-                |v| crate::value::faults::uncaught(&v),
-            );
+            return match self.pending_throw.take() {
+                Some(v) => self.uncaught(&v),
+                None => "uncaught exception".into(),
+            };
         }
         match self.pending_fault.take() {
             Some(f) if msg == FAULT_SENTINEL => f.msg,
             _ => msg,
         }
+    }
+
+    /// What an error nobody caught says ([`crate::value::faults::uncaught`]), a `message` hook included.
+    fn uncaught(&mut self, thrown: &Value) -> String {
+        if let Value::Instance(inst) = thrown {
+            let hook = self
+                .program
+                .methods
+                .get(&(inst.class.to_string(), "message$get".to_string()));
+            if let Some(&func) = hook {
+                if let Ok(Value::Str(text)) = self.call_function_value(func, vec![thrown.clone()]) {
+                    return crate::value::faults::uncaught_as(&inst.class, &text);
+                }
+            }
+        }
+        crate::value::faults::uncaught(thrown)
     }
 
     /// The positioned diagnostic of an error no handler took, with the trace of where it happened.

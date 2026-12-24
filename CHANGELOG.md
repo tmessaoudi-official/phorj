@@ -11,15 +11,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - In the generated PHP, a path is always a file. PHP opens a stream for a name such as `php://stdin`, `http://…` or
   `data:…`, so a path that came from a user could read an address of the network. `FileSystem`, `Core.File`, log files
   and time-zone lookups are covered, and `phg lift` refuses a file call on a stream name the source spells. Defect
-  FS-PATH-PHP-LEG closed.
+  FS-PATH-PHP-LEG closed. For any other file call the draft says that a stream name does not lift.
 - `phg add` and `phg install` never run a `git` found inside a fetched package through a relative `PATH` entry. Defect
   PM-PROGRAM-LOOKUP closed.
 - `phg lift` on a directory reads only that directory. Files outside it, and entries that are not regular files, are
   reported, not read. Defect LIFT-PROJECT-READS-OUTSIDE-ROOT closed.
-- Nested or-patterns can no longer make the compiler hang: what the alternatives of `a | b => body` copy is counted, and a
+- What the alternatives of `a | b => body` copy is counted, and a
   file that copies too much is refused (`E-OR-PATTERN-SIZE`, DEC-886). Defect ORPATTERN-NESTED-EXPONENTIAL closed.
-- Deep input is refused, never a crash (`check`, `run`, `format`, `lift`, `lsp`, `debug --dap`): nesting is bounded in both
-  parsers and a `Content-Length` is never an allocation size (DEC-886). Defects DEEP-INPUT-CRASHES,
+- Nesting is bounded in both parsers, every verb runs on the large stack, and a `Content-Length` is never an allocation
+  size (DEC-886). What is left: TREE-WALKER-STACK and COMPILE-SIZE. Defects DEEP-INPUT-CRASHES,
   STACKDEPTH-deep-member-chain and LIFT-DEEP-CHAIN closed.
 - `HttpClient` refuses addresses of its own machine by default, on the first request and on every redirect;
   `.allowLoopback(true)` permits them (DEC-829). **Breaking.** Defect G4-15 closed.
@@ -97,6 +97,15 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `for` takes any element type: `for ((int) => int f in fs)` and `for ((string, int) p in pairs)` parse.
 - `phg format` no longer drops the value of a map loop inside a lambda.
 - `phg add` and `phg remove` keep every key of `phorj.json` (DEC-845), and never write over a manifest they cannot read.
+  An `add` that fails changes nothing: the file is replaced whole, once the packages are in. Defects QA-N4 and R9-B-1
+  closed.
+- `continue` in `foreach (xs as x with int i)` went to the next item without counting it: `i` stood still. Defect
+  FOREACH-COUNTER-CONTINUE closed. `phg format` keeps the `with int i` form, which it wrote out as a second variable.
+- An error nobody caught prints the message its `get` hook gives, on every leg.
+- `FileSystem.removeDirAll` refuses `./`, `d/..` and every other spelling of the current folder or of one above it.
+- In the generated PHP, a full disk is a `FileSystemNoSpaceError` for the copies too, and a name that ends in `/.`, `/..`
+  or leads through a link whose text ends in `/` is refused, as natively.
+- `phg lift DIR` names what it leaves out: a link to a folder, an entry that is no regular file, a file that is not text.
 
 ### Added — JSON to a class, child processes, file modes, a start function
 

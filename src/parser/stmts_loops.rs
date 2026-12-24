@@ -129,7 +129,7 @@ impl Parser {
     /// alongside the typed `for (T x in xs)` form. Desugars entirely to the existing for-in (with an
     /// **inferred** element type, resolved by the checker) so the interpreter/VM/transpiler are
     /// untouched; the for-in already emits idiomatic PHP `foreach`. An optional `with int i` counter
-    /// becomes a 0-based induction variable in an enclosing block, incremented at the end of each
+    /// becomes a 0-based induction variable in an enclosing block, incremented at the start of each
     /// iteration. (Key/value `as k => v` and destructure bindings are a documented follow-up — they
     /// need iteration-model changes the value form does not.)
     pub(super) fn parse_foreach(&mut self) -> Result<Stmt, Diagnostic> {
@@ -195,9 +195,10 @@ impl Parser {
         };
         self.expect(&TokenKind::RParen, "')' after the foreach header")?;
         let mut body = self.parse_block()?;
-        // With a counter, append `c = c + 1;` to the loop body and declare `c` in an enclosing block.
+        // With a counter, each pass starts with `c = c + 1;`, so one left by `continue` counts too, and an
+        // enclosing block declares `c` as -1.
         if let Some(c) = &counter {
-            body.push(Stmt::Assign {
+            let count = Stmt::Assign {
                 target: Expr::Ident(c.clone(), sp),
                 value: Expr::Binary {
                     op: BinaryOp::Add,
@@ -207,7 +208,8 @@ impl Parser {
                 },
                 compound: None,
                 span: sp,
-            });
+            };
+            body.insert(0, count);
         }
         let loop_stmt = Stmt::For {
             ty,
@@ -228,7 +230,11 @@ impl Parser {
                             span: sp,
                         },
                         name: c,
-                        init: Expr::Int(0, sp),
+                        init: Expr::Unary {
+                            op: UnaryOp::Neg,
+                            expr: Box::new(Expr::Int(1, sp)),
+                            span: sp,
+                        },
                         mutable: true,
                         span: sp,
                     },

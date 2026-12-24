@@ -77,4 +77,60 @@ impl Printer<'_> {
         };
         Ok((head, body))
     }
+
+    /// The head and the body of a `foreach (… with int i)`, which the parser turns into a block: the
+    /// counter's declaration, then the loop, whose body starts by counting. `None` for any other block;
+    /// one written by hand has each part at its own place in the source.
+    pub(super) fn counted_foreach<'s>(
+        &self,
+        stmts: &'s [Stmt],
+        at: Span,
+    ) -> Result<Option<(String, &'s [Stmt])>, String> {
+        let [Stmt::VarDecl {
+            name: counter,
+            init: Expr::Unary {
+                op: UnaryOp::Neg, ..
+            },
+            mutable: true,
+            span: declared,
+            ..
+        }, Stmt::For {
+            ty: t,
+            name,
+            val,
+            iter,
+            body,
+            span,
+        }] = stmts
+        else {
+            return Ok(None);
+        };
+        let Some((
+            Stmt::Assign {
+                target: Expr::Ident(counted, _),
+                span: counts,
+                ..
+            },
+            body,
+        )) = body.split_first()
+        else {
+            return Ok(None);
+        };
+        if counted != counter || [*declared, *span, *counts] != [at; 3] {
+            return Ok(None);
+        }
+        let binding = |t: &Type, name: &str| match t {
+            Type::Infer(_) => Ok(name.to_string()),
+            t => ty(t).map(|t| format!("{t} {name}")),
+        };
+        let mut bound = binding(t, name)?;
+        if let Some((vt, vname)) = val {
+            bound = format!("{bound} => {}", binding(vt, vname)?);
+        }
+        let head = format!(
+            "foreach ({} as {bound} with int {counter})",
+            self.expr(iter)?
+        );
+        Ok(Some((head, body)))
+    }
 }

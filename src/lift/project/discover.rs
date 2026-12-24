@@ -266,7 +266,7 @@ pub(super) fn app_php_files(tree: &Tree, composer: &Composer) -> Result<Vec<Path
     }
     let mut out = direct;
     for r in &roots {
-        super::walk::walk(tree, r, &mut out, 0)?;
+        super::walk::walk(tree, r, &mut out)?;
     }
     out.sort();
     out.dedup();

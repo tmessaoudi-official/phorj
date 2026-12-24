@@ -59,14 +59,21 @@ function __phorj_fs_temp_write($dir, $p, $data, $mode) {
     if (!$ok) { @unlink($t); return null; }
     return $t;
 }
+// Why no file can have the name `$p`, which PHP would fold away: it ends in `.` or `..`.
+function __phorj_fs_dotted($p) {
+    if (!preg_match('~(?:^|/)\.\.?/*$~D', $p)) { return null; }
+    if (is_dir($p)) { return 'AlreadyExists'; }
+    return file_exists(preg_replace('~/+\.\.?/*$~D', '', $p)) ? 'NotADirectory' : 'NotFound';
+}
 function __phorj_fs_write_atomic($path, $data) {
     $p = __phorj_path($path);
     clearstatcache();
-    $dir = dirname($p);
+    $dir = dirname(__phorj_fs_named($p));
     // The folder check comes first natively (`check_folder`); a folder named with a NUL is missing.
     if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', 'writeAtomic', $path); }
     if ($e = __phorj_fs_nul('FileSystemIoError', 'writeAtomic', $path)) { return $e; }
     if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'writeAtomic', $path); }
+    if ($why = __phorj_fs_dotted($p)) { return __phorj_fs_err($why, 'writeAtomic', $path); }
     $keep = DIRECTORY_SEPARATOR === '/' && file_exists($p) ? (fileperms($p) & 07777) : null;
     $t = __phorj_fs_temp_write($dir, $p, $data, $keep);
     if ($t === null) { return __phorj_fs_err(null, 'writeAtomic', $path); }
@@ -80,9 +87,10 @@ function __phorj_fs_create_new_as($op, $path, $data, $mode) {
     if ($mode !== null && ($e = __phorj_fs_bad_mode($op, $path, $mode))) { return $e; }
     if (DIRECTORY_SEPARATOR === '\\') { $mode = null; }
     clearstatcache();
-    $dir = dirname($p);
+    $dir = dirname(__phorj_fs_named($p));
     if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', $op, $path); }
     if ($e = __phorj_fs_nul('FileSystemIoError', $op, $path)) { return $e; }
+    if ($why = __phorj_fs_dotted($p)) { return __phorj_fs_err($why, $op, $path); }
     if (str_ends_with($p, '/')) { return __phorj_fs_err('IsADirectory', $op, $path); }
     // PHP resolves the path before `open`, so `fopen($p, 'x')` on a DANGLING symlink creates the
     // link's target instead of failing (measured on 8.6). Refuse a link first, as O_EXCL does on the
@@ -116,11 +124,13 @@ function __phorj_fs_copy_durable($op, $from, $to) {
     if (!is_file($f)) { fclose($in); return __phorj_fs_err('FileSystemIoError', $op, $from); }
     // The mode of the OPENED source, as natively (no second path lookup); none kept on Windows.
     $mode = DIRECTORY_SEPARATOR === '/' ? (fstat($in)['mode'] & 07777) : null;
-    $dir = dirname($t);
+    $dir = dirname(__phorj_fs_named($t));
     if (str_contains($dir, "\0") || !is_dir($dir)) { fclose($in); return __phorj_fs_err('NotFound', $op, $to); }
     if ($e = __phorj_fs_nul('FileSystemIoError', $op, $to)) { fclose($in); return $e; }
     if (is_dir($t)) { fclose($in); return __phorj_fs_err('IsADirectory', $op, $to); }
     $new = $op === 'copyNew';
+    $why = __phorj_fs_dotted($t) ?? ($new && str_ends_with($t, '/') ? 'IsADirectory' : null);
+    if ($why) { fclose($in); return __phorj_fs_err($why, $op, $to); }
     $fail = function () use ($in, $dir, $op, $t, $to, $new) {
         if ($new) { @unlink($t); }
         return __phorj_fs_err(null, $op, $to);
@@ -139,7 +149,7 @@ function __phorj_fs_copy_durable($op, $from, $to) {
     $o = __phorj_fs_temp_open($dir, $t, $mode);
     if ($o === null) { fclose($in); return $fail(); }
     [$tmp, $h] = $o;
-    $ok = @stream_copy_to_stream($in, $h) !== false && @fflush($h) && @fsync($h);
+    $ok = __phorj_fs_pump($in, $h) && @fflush($h) && @fsync($h);
     fclose($in);
     fclose($h);
     if (!$ok || !@rename($tmp, $t)) { @unlink($tmp); return $fail(); }

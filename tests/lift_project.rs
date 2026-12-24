@@ -890,6 +890,105 @@ fn a_pipe_in_the_tree_does_not_stop_the_lift() {
         .status()
         .expect("mkfifo runs");
     assert!(made.success());
-    let (drafts, _) = lift_app(&t);
+    let (drafts, report) = lift_app(&t);
     assert!(drafts.contains("class In"), "{drafts}");
+    assert!(
+        report.contains("`src/Pipe.php`") && report.contains("is not a regular file"),
+        "{report}"
+    );
+}
+
+/// What a lift does not read is in its report: a folder reached by a link, one too many levels down, and
+/// a `composer.json` that is not the project's own or is no text.
+#[test]
+#[cfg(unix)]
+fn what_a_lift_leaves_out_is_reported() {
+    use std::os::unix::fs::symlink;
+    let t = project_with_a_neighbour("left_out");
+    symlink(t.path("beside"), t.path("app/src/shared")).expect("symlink");
+    symlink(".", t.path("app/src/again")).expect("symlink");
+    let deep = format!("app/src/{}", "d/".repeat(70));
+    t.write(&format!("{deep}Deep.php"), "<?php\nclass Deep {}\n");
+    let (drafts, report) = lift_app(&t);
+    assert!(
+        !drafts.contains("OutMarker") && !drafts.contains("class Deep"),
+        "{drafts}"
+    );
+    assert!(report.contains("`src/shared`"), "{report}");
+    assert!(!report.contains("`src/again`"), "{report}");
+    assert!(report.contains("too many levels down"), "{report}");
+
+    for (label, why) in [("link", "leads outside"), ("bytes", "is not UTF-8")] {
+        let t = project_with_a_neighbour(&format!("composer_{label}"));
+        let own = t.path("app/composer.json");
+        if label == "link" {
+            t.write("beside/composer.json", "{}");
+            symlink(t.path("beside/composer.json"), &own).expect("symlink");
+        } else {
+            std::fs::write(&own, b"{\"name\": \"\xff\"}").expect("write");
+        }
+        let (_, report) = lift_app(&t);
+        assert!(
+            report.contains("`composer.json`") && report.contains(why),
+            "{report}"
+        );
+    }
+}
+
+/// Two classes of one short name are two classes: what each declares never answers for the other.
+#[test]
+fn classes_of_one_name_in_two_namespaces_are_told_apart_or_noted() {
+    let t = Tmp::new("two_points");
+    t.write(
+        "app/composer.json",
+        r#"{"name":"acme/app","autoload":{"psr-4":{"App\\":"src/"}}}"#,
+    );
+    let point = |ns: &str, v: &str, on: &str| {
+        format!(
+            "<?php\nnamespace App\\{ns};\nfinal class Point {{\n  public function __construct(public {v} $v, public {on} $on) {{}}\n}}\n"
+        )
+    };
+    t.write("app/src/A/Point.php", &point("A", "float", "bool"));
+    t.write("app/src/B/Point.php", &point("B", "string", "int"));
+    t.write(
+        "app/src/C/Show.php",
+        "<?php\nnamespace App\\C;\nuse App\\A\\Point;\nfinal class Show {\n  public function text(Point $p): string { return \"v=\" . $p->v . \" on=\" . $p->on; }\n}\n",
+    );
+    let error = |ns: &str, base: &str| {
+        format!("<?php\nnamespace App\\{ns};\nclass AppException extends \\{base} {{}}\n")
+    };
+    t.write("app/src/A/AppException.php", &error("A", "Exception"));
+    t.write(
+        "app/src/B/AppException.php",
+        &error("B", "RuntimeException"),
+    );
+    t.write(
+        "app/src/C/Run.php",
+        "<?php\nnamespace App\\C;\nuse App\\A\\AppException;\nfinal class Run {\n  public function go(int $n): string {\n    try {\n      if ($n > 0) { throw new AppException(\"boom\"); }\n      return \"ok\";\n    } catch (\\RuntimeException $e) { return \"runtime\"; }\n    catch (\\Exception $e) { return \"other\"; }\n  }\n}\n",
+    );
+    lift_app(&t);
+    let draft = |name: &str| {
+        let mut all = Vec::new();
+        find_drafts(&t.path("out"), name, &mut all);
+        assert_eq!(all.len(), 1, "{name}: {all:?}");
+        read(&all[0])
+    };
+    let show = draft("Show.phg");
+    assert!(show.contains("verify"), "{show}");
+    let run = draft("Run.phg");
+    assert!(
+        run.contains("CANNOT LIFT: a thrown `AppException` reaches `catch (Exception)` in PHP"),
+        "{run}"
+    );
+}
+
+fn find_drafts(dir: &Path, name: &str, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("read_dir").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            find_drafts(&path, name, out);
+        } else if path.file_name().is_some_and(|n| n == name) {
+            out.push(path);
+        }
+    }
 }

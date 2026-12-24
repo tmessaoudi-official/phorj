@@ -138,7 +138,10 @@ impl Printer<'_> {
                 self.line("continue;");
                 Ok(())
             }
-            Stmt::Block(stmts, _) => self.block_stmt("", stmts),
+            Stmt::Block(stmts, at) => match self.counted_foreach(stmts, *at)? {
+                Some((head, body)) => self.block_stmt(&head, body),
+                None => self.block_stmt("", stmts),
+            },
             Stmt::Expr(e, _) => {
                 let s = self.render_expr("", e, ";")?;
                 self.line(&s);

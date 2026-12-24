@@ -39,6 +39,19 @@ const LOOPS: &[(&str, &str)] = &[
         "Output.printLine(\"{k} {f(3)}\");",
     ),
     (
+        "foreach (ns as n with int i)",
+        "if (n == 1) { continue; } Output.printLine(\"{i} {n}\");",
+    ),
+    (
+        "foreach (ns as int n with int i)",
+        "Output.printLine(\"{i} {n}\");",
+    ),
+    (
+        "foreach (scores as string k => v with int i)",
+        "Output.printLine(\"{i} {k} {v}\");",
+    ),
+    ("foreach (fs as (int) => int f with int i)", ""),
+    (
         "foreach (fs as (int) => int f)",
         "Output.printLine(\"{f(4)}\");",
     ),

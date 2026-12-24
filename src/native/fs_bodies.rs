@@ -207,7 +207,8 @@ pub(super) fn remove_dir_inner(args: &[Value]) -> Result<Value, String> {
 /// refuses `/`, `.` and `..` outright (a cheap footgun net; the OS permission model is the real gate).
 pub(super) fn remove_dir_all_inner(args: &[Value]) -> Result<Value, String> {
     let p = one_path(args, "removeDirAll")?;
-    if matches!(p, "/" | "." | "..") || p.is_empty() {
+    // The root, the current folder or one above a folder it names, however it is spelled: `./`, `d/..`.
+    if std::path::Path::new(p).file_name().is_none() {
         return Err(format!(
             "<<PermissionDenied>>Core.FileSystemModule.removeDirAll: refusing `{p}` (protect-the-obvious net)"
         ));

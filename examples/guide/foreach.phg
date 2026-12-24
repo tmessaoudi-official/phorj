@@ -16,13 +16,12 @@ function main(): void {
     foreach (langs as w) {
         Output.printLine("hello {w}");
     }
-    // With a `with int i` position counter (0-based, auto-incrementing).
-    {
-        mutable int i = 0;
-        foreach (langs as name) {
-            Output.printLine("{i} = {name}");
-            i = i + 1;
+    // With a `with int i` position counter (0-based); a pass left by `continue` counts too.
+    foreach (langs as name with int i) {
+        if (name == "PHP") {
+            continue;
         }
+        Output.printLine("{i} = {name}");
     }
     // A range source iterates inferred `int`s — same as `for (int n in 0..=3)`.
     mutable int sum = 0;

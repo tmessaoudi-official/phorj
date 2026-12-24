@@ -233,19 +233,7 @@ impl Parser<'_> {
                         b'r' => s.push('\r'),
                         b'b' => s.push('\u{08}'),
                         b'f' => s.push('\u{0c}'),
-                        b'u' => {
-                            let hex = self
-                                .b
-                                .get(self.i..self.i + 4)
-                                .ok_or("truncated \\u escape")?;
-                            let cp = u32::from_str_radix(
-                                std::str::from_utf8(hex).map_err(|_| "bad \\u hex")?,
-                                16,
-                            )
-                            .map_err(|_| "bad \\u hex")?;
-                            self.i += 4;
-                            s.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
-                        }
+                        b'u' => s.push(self.unicode_escape()?),
                         other => return Err(format!("invalid escape `\\{}`", other as char)),
                     }
                 }
@@ -261,6 +249,36 @@ impl Parser<'_> {
             }
         }
         Err("unterminated string".to_string())
+    }
+
+    /// The character of a `\u` escape; one past U+FFFF is written as two of them.
+    fn unicode_escape(&mut self) -> Result<char, String> {
+        let first = self.hex4()?;
+        if let Some(c) = char::from_u32(first) {
+            return Ok(c);
+        }
+        if first < 0xDC00 && self.b[self.i..].starts_with(b"\\u") {
+            self.i += 2;
+            let second = self.hex4()?;
+            if (0xDC00..0xE000).contains(&second) {
+                let c = 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00);
+                return char::from_u32(c).ok_or_else(|| "bad \\u hex".into());
+            }
+        }
+        Err(format!("`\\u{first:04x}` is half of a character"))
+    }
+
+    fn hex4(&mut self) -> Result<u32, String> {
+        let hex = self
+            .b
+            .get(self.i..self.i + 4)
+            .ok_or("truncated \\u escape")?;
+        self.i += 4;
+        if !hex.iter().all(u8::is_ascii_hexdigit) {
+            return Err("bad \\u hex".into());
+        }
+        let digits = hex.iter().filter_map(|b| char::from(*b).to_digit(16));
+        Ok(digits.fold(0, |n, d| n * 16 + d))
     }
 
     fn array(&mut self) -> Result<Json, String> {
@@ -366,6 +384,26 @@ mod tests {
         assert_eq!(j.get("e").unwrap(), &Json::Obj(vec![]));
         assert_eq!(j.get("a").unwrap(), &Json::Arr(vec![]));
         assert!(j.get("n").unwrap().get("x").is_some());
+    }
+
+    #[test]
+    fn a_character_written_as_two_escapes_is_one() {
+        let text = |s: &str| Json::parse(&format!("\"{s}\""));
+        assert_eq!(text("a\\ud83d\\uDE80b").unwrap(), Json::Str("a🚀b".into()));
+        assert_eq!(
+            text("\\ue000\\u0041").unwrap(),
+            Json::Str("\u{e000}A".into())
+        );
+        for half in [
+            "\\ud83d",
+            "\\ud83dx",
+            "\\ud83d\\u0041",
+            "\\ude80\\ud83d",
+            "\\u+123",
+            "\\ud83d\\u12",
+        ] {
+            assert!(text(half).is_err(), "{half}");
+        }
     }
 
     #[test]

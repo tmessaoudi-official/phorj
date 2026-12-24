@@ -35,6 +35,8 @@ pub(super) struct Prop {
     set_vis: Option<MemberVis>,
     pub(super) ty: Ty,
     has_set: bool,
+    /// It can be read: a hook that only has a `set` cannot.
+    pub(super) has_get: bool,
     pub(super) span: Span,
 }
 
@@ -205,6 +207,7 @@ impl Checker {
                 set_vis: MemberVis::set_of(mods),
                 ty: ty.cloned().unwrap_or(Ty::Error),
                 has_set: kind != Kind::Hook || info.hooks.get(name).is_some_and(|h| h.has_set),
+                has_get: kind != Kind::Hook || info.hooks.get(name).is_some_and(|h| h.has_get),
                 span,
             });
         };

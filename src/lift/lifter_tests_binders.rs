@@ -2,6 +2,7 @@
 //! block or is read after it gets a binder of its own (`lifter/keyword_locals/binders.rs`).
 
 use super::lifter_tests::lift;
+use crate::lift::lifter::lift_source;
 
 fn checks_clean(out: &str) {
     let prog =
@@ -114,4 +115,41 @@ function f(array $xs): int {
     );
     assert!(!out.contains("Item"), "{out}");
     assert!(out.contains("foreach (xs as x)"), "{out}");
+}
+
+/// A `break` or a `continue` goes on after the loop, or with its next pass, whatever stands between; the
+/// last pass goes on after the loop; and the start of a `for` runs once.
+#[test]
+fn a_loop_variable_read_where_a_jump_or_another_pass_goes_is_stored() {
+    let inner = "foreach ([7, 8] as $x) { }";
+    for body in [
+        format!("foreach ([1, 2] as $i) {{ {inner} if ($i === 2) {{ break; }} $x = 50; }} echo $x;"),
+        format!("foreach ([1, 2] as $i) {{ echo $x; {inner} if ($i === 2) {{ continue; }} $x = 50; }}"),
+        format!("foreach ([1, 2] as $i) {{ if ($i === 2) {{ {inner} break; }} $x = 50; }} echo $x;"),
+        format!("while (true) {{ {inner} if (g()) {{ break; }} $x = 50; }} echo $x;"),
+        format!("while (true) {{ {inner} try {{ g(); break; }} catch (\\Exception $e) {{ $x = 1; }} $x = 2; }} echo $x;"),
+        format!("foreach ([1, 2] as $i) {{ $x = 0; {inner} }} echo $x;"),
+        format!("while (g()) {{ $x = 0; {inner} }} echo $x;"),
+        format!("for ($x = 0; $x < 3; $x++) {{ {inner} }}"),
+        format!("for ($i = 0; $i < 3; $i++) {{ echo $x; {inner} }}"),
+        // The body is one `for`, whose start runs again.
+        format!("foreach ([1, 2] as $i) {{ for ($y = $x; $y < 9; $y++) {{ {inner} }} }}"),
+    ] {
+        let out = lift_source(&format!("<?php\nfunction f(): void {{ $x = 100; {body} }}\n")).unwrap();
+        assert!(out.contains("as xItem) {\n") && out.contains("x = xItem;"), "{body}\n{out}");
+    }
+    // Nothing reads the last value: the binder is only renamed.
+    for body in [
+        format!("foreach ([1, 2] as $i) {{ {inner} if ($i === 2) {{ continue; }} g(); }}"),
+        format!("while (g()) {{ {inner} $x = 1; echo $x; }}"),
+    ] {
+        let out = lift_source(&format!(
+            "<?php\nfunction f(): void {{ $x = 100; echo $x; {body} }}\n"
+        ))
+        .unwrap();
+        assert!(
+            out.contains("as xItem) {") && !out.contains("x = xItem;"),
+            "{body}\n{out}"
+        );
+    }
 }

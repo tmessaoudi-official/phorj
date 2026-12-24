@@ -7,6 +7,7 @@ use crate::pm::json::Json;
 use crate::pm::manifest::{validate_pkg_name, Manifest, SourceSpec};
 use crate::pm::manifest_edit;
 use crate::pm::resolve::resolve;
+use crate::pm::save;
 use crate::pm::vendor::{build_lock, materialize, verify};
 use crate::pm::{LockFile, LOCK_FILE, MANIFEST_FILE};
 use std::path::Path;
@@ -47,9 +48,26 @@ fn read_lock(root: &Path) -> Result<Option<LockFile>, String> {
 }
 
 fn resolve_and_vendor(root: &Path, lock: Option<&LockFile>) -> Result<InstallReport, String> {
-    let manifest = read_manifest(root)?;
+    vendor_all(root, &read_manifest(root)?, lock)
+}
+
+/// Install what the edited manifest `doc` requires, then write it: a dependency that cannot be fetched
+/// leaves `phorj.json` as it was.
+fn install_edited(root: &Path, doc: &Json) -> Result<InstallReport, String> {
+    let text = doc.to_pretty();
+    let manifest = Manifest::parse(&text)?;
+    let report = vendor_all(root, &manifest, read_lock(root)?.as_ref())?;
+    save::replace(&root.join(MANIFEST_FILE), &text)?;
+    Ok(report)
+}
+
+fn vendor_all(
+    root: &Path,
+    manifest: &Manifest,
+    lock: Option<&LockFile>,
+) -> Result<InstallReport, String> {
     let stage = crate::tempdir::private_temp_dir("phorj-pm-stage")?;
-    let vendored = vendor_from(&manifest, root, &stage, lock);
+    let vendored = vendor_from(manifest, root, &stage, lock);
     let _ = std::fs::remove_dir_all(&stage); // on every path: the stage is ours alone
     let resolved = vendored?;
     let mut installed: Vec<String> = resolved
@@ -70,8 +88,7 @@ fn vendor_from(
     let vendor = root.join("vendor");
     materialize(&resolved, &vendor)?;
     let lock = build_lock(&resolved);
-    std::fs::write(root.join(LOCK_FILE), lock.to_pretty())
-        .map_err(|e| format!("cannot write {LOCK_FILE}: {e}"))?;
+    save::replace(&root.join(LOCK_FILE), &lock.to_pretty())?;
     verify(&vendor, &lock)?; // freshly materialized tree must match its own lock
     Ok(resolved)
 }
@@ -87,8 +104,7 @@ pub fn add(root: &Path, name: &str, source: SourceSpec) -> Result<InstallReport,
         Err(e) => return Err(format!("cannot read {MANIFEST_FILE}: {e}")),
     };
     manifest_edit::set_dependency(&mut doc, name, &source)?;
-    write_manifest(root, &doc)?;
-    install(root)
+    install_edited(root, &doc)
 }
 
 /// Remove a dependency from `phorj.json`, drop its vendored tree, then re-resolve.
@@ -97,11 +113,11 @@ pub fn remove(root: &Path, name: &str) -> Result<InstallReport, String> {
     if !manifest_edit::remove_dependency(&mut doc, name)? {
         return Err(format!("`{name}` is not a dependency in {MANIFEST_FILE}"));
     }
-    write_manifest(root, &doc)?;
+    let report = install_edited(root, &doc)?;
     if let Some((publisher, pkg)) = name.split_once('/') {
         let _ = std::fs::remove_dir_all(root.join("vendor").join(publisher).join(pkg));
     }
-    install(root)
+    Ok(report)
 }
 
 /// Offline integrity check of `vendor/` against `phorj.lock` (no network) — the reproducible gate.
@@ -127,11 +143,6 @@ fn parse_checked(txt: &str) -> Result<Json, String> {
     Json::parse(txt).map_err(|e| format!("{MANIFEST_FILE}: {e}"))
 }
 
-fn write_manifest(root: &Path, doc: &Json) -> Result<(), String> {
-    std::fs::write(root.join(MANIFEST_FILE), doc.to_pretty())
-        .map_err(|e| format!("cannot write {MANIFEST_FILE}: {e}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,6 +152,26 @@ mod tests {
         let p = std::env::temp_dir().join(format!("phorj_pm_ops_{}_{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
         p
+    }
+
+    /// A dependency that cannot be had leaves the manifest, the lock and `vendor/` as they were.
+    #[test]
+    fn an_add_that_fails_changes_nothing() {
+        let root = tmp("failed_add");
+        std::fs::create_dir_all(root.join("libs/Util")).unwrap();
+        std::fs::write(root.join("libs/Util/mod.phg"), b"package Acme.Util;").unwrap();
+        let text = r#"{"name":"Acme/App","require":{"Acme/Util":{"path":"libs/Util"}}}"#;
+        std::fs::write(root.join(MANIFEST_FILE), text).unwrap();
+        install(&root).unwrap();
+        let lock = std::fs::read(root.join(LOCK_FILE)).unwrap();
+        add(&root, "Acme/Gone", SourceSpec::Path("libs/Gone".into())).unwrap_err();
+        assert_eq!(
+            std::fs::read_to_string(root.join(MANIFEST_FILE)).unwrap(),
+            text
+        );
+        assert_eq!(std::fs::read(root.join(LOCK_FILE)).unwrap(), lock);
+        assert!(root.join("vendor/Acme/Util/mod.phg").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

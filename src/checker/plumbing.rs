@@ -5,8 +5,8 @@ use super::*;
 impl Checker {
     pub(super) fn new() -> Self {
         // Built-in `Error` marker interface (M-faults 2b): a thrown type is `class X implements
-        // Error`. It declares **no** methods (a pure marker) — the `message` field is conventional and
-        // special-cased only by the transpiler (`extends \Exception` + `parent::__construct`). The name
+        // Error`. It declares no methods; every class below it has a public `string message`
+        // (`collect/error_message.rs`), which PHP has on its own `\Exception`. The name
         // is reserved (see `is_builtin_type_name`), so user code cannot redefine it. Class `extends`
         // (inheritance) is a future slice (S6), so an interface is the only available shape today.
         let mut interfaces = HashMap::new();

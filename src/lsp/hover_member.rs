@@ -18,7 +18,7 @@ pub(super) fn tuple_field_signature(
     program: &Program,
 ) -> Option<String> {
     let receiver = receiver_before(text, offset, false)?;
-    let fields = super::scope::receiver_tuple_fields(program, offset, &receiver)?;
+    let fields = super::receiver::receiver_tuple_fields(program, offset, &receiver)?;
     let (field, ty) = fields.into_iter().find(|(f, _)| f == name)?;
     Some(format!("{field}: {ty}"))
 }

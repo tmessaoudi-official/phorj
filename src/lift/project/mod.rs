@@ -188,7 +188,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         }
     }
     files.sort();
-    let mut failures: Vec<Failure> = outside_failures(&tree);
+    let mut failures: Vec<Failure> = unread_failures(&tree);
     glue.sort_by(|a, b| a.rel.cmp(&b.rel));
     if files.is_empty() {
         // Two different empty results, and reporting them the same way would be a lie: a tree with no PHP
@@ -397,15 +397,13 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     ))
 }
 
-/// The paths the project names outside its own directory: each is reported as a file not lifted.
-fn outside_failures(tree: &tree::Tree) -> Vec<Failure> {
-    tree.outside()
+/// What the lift left unread: each is reported as a file not lifted.
+fn unread_failures(tree: &tree::Tree) -> Vec<Failure> {
+    tree.unread()
         .iter()
-        .map(|path| Failure {
+        .map(|(path, why)| Failure {
             rel: relative(&tree.root, path),
-            reason: "leads outside the project directory, so it was not read — copy it into the \
-                     project, or lift the directory that holds both"
-                .to_string(),
+            reason: why.reason().to_string(),
         })
         .collect()
 }

@@ -539,14 +539,18 @@ fn parses_foreach_value_form() {
 #[test]
 fn parses_foreach_with_counter() {
     // `foreach (xs as x with int i) { … }` desugars to a Block: a counter VarDecl + a for-in whose
-    // body increments the counter.
+    // body starts by incrementing the counter.
     match stmt("foreach (xs as x with int i) { Output.printLine(\"{x}\"); }") {
         Stmt::Block(stmts, _) => {
             assert!(
                 matches!(stmts[0], Stmt::VarDecl { mutable: true, .. }),
                 "counter decl"
             );
-            assert!(matches!(stmts[1], Stmt::For { .. }), "the loop");
+            // The count comes first, so a pass `continue` leaves is counted too.
+            let Stmt::For { body, .. } = &stmts[1] else {
+                panic!("the loop")
+            };
+            assert!(matches!(body[0], Stmt::Assign { .. }), "{body:?}");
         }
         other => panic!("expected a desugared block, got {other:?}"),
     }

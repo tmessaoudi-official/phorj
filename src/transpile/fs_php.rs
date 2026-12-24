@@ -49,18 +49,33 @@ const PATH_HELPER: &str = r#"// The file a name is, never the stream PHP would o
 function __phorj_path($p) {
     return preg_match('~^([a-z0-9+.-]{2,}://|data:)~i', $p) ? './' . $p : $p;
 }
+// Whether `$p` is a link whose text ends in `/`, so it can only lead to a folder. PHP would make the file
+// the text names without that `/`.
+function __phorj_fs_to_folder($p) {
+    for ($n = 0; $n < 40 && is_link($p); $n++) {
+        $l = readlink($p);
+        $p = str_starts_with($l, '/') ? $l : dirname($p) . '/' . $l;
+        if (str_ends_with($p, '/')) { return is_dir(dirname($p)); }
+    }
+    return false;
+}
 // Whether the system refuses `$p` where a thread-safe PHP would act on another file: it drops `a/..` and a
 // last `/.` itself. `$ends` is the last names the call may not have. The system's words are left to read.
 function __phorj_fs_refused($p, $ends = '') {
     if (!PHP_ZTS || DIRECTORY_SEPARATOR === '\\' || $p === '') { return false; }
     $end = $ends !== '' && preg_match('~(\A|/)(' . $ends . ')/*\z~', $p);
-    if (!$end && !preg_match('~(\A|/)\.\.(/|\z)~', $p)) { return false; }
+    if (!$end && !preg_match('~(\A|/)\.\.(/|\z)|/\./*\z~', $p)) { return false; }
     error_clear_last();
     @readlink($p);
     $m = error_get_last()['message'] ?? '';
     if ($end || ($m !== '' && !str_ends_with($m, 'Invalid argument'))) { return true; }
     error_clear_last();
     return false;
+}
+// Whether the system refuses to rename `$f` to `$t` where a thread-safe PHP would rename another name.
+function __phorj_fs_fixed($f, $t) {
+    return __phorj_fs_refused($f, '\.\.?') || __phorj_fs_refused(dirname($t))
+        || (in_array(basename($t), ['.', '..'], true) && __phorj_fs_refused($t, '\.\.?'));
 }
 // Runs file calls on PHP's own error handling: an error handler of the application would take the text
 // `__phorj_fs_why` reads, or throw for a warning the call silences. The system's words are asked in
@@ -118,6 +133,7 @@ function __phorj_fs_open($p, $mode) {
     } else {
         if (!is_dir(dirname($p))) { return __phorj_fs_gone(dirname($p)); }
         if (is_dir($p) || str_ends_with($p, '/')) { return 'IsADirectory'; }
+        if (__phorj_fs_to_folder($p)) { return 'IsADirectory'; }
         // A link to nothing makes the file it names, unless the way there is blocked.
         if (is_link($p) && !file_exists($p) && ($why = __phorj_fs_gone($p)) !== 'NotFound') { return $why; }
         error_clear_last();
@@ -230,6 +246,18 @@ function __phorj_fs_put($path, $c, $append, $op) {
     fclose($h);
     return $ok ? [true, null] : __phorj_fs_err(null, $op, $path);
 }
+// `$p` without the `/` and the `/.` at its end, which are no part of a name, as natively.
+function __phorj_fs_named($p) {
+    return preg_replace('~(?<=[^/])(?:/+\.)*/*$~D', '', $p);
+}
+// The rest of `$in` written to `$out`. `stream_copy_to_stream` fails without saying why.
+function __phorj_fs_pump($in, $out) {
+    while (!feof($in)) {
+        $part = @fread($in, 1 << 18);
+        if ($part === false || ($part !== '' && !__phorj_fs_write_all($out, $part))) { return false; }
+    }
+    return error_get_last() === null;
+}
 // The native legs' order: open the source, open the target with no group or other access, set the
 // source's mode, THEN write, so a private file is never readable through its copy. PHP's `copy` keeps no
 // mode, and a `chmod` after it leaves the bytes readable in between.
@@ -250,7 +278,7 @@ function __phorj_fs_copy($from, $to) {
     // Only a regular target takes the mode, as natively (`std::fs::copy` leaves `/dev/null` alone).
     clearstatcache(true, $t);
     $ok = (DIRECTORY_SEPARATOR === '\\' || !is_file($t) || @chmod($t, fileperms($f) & 07777))
-        && @stream_copy_to_stream($in, $out) !== false && error_get_last() === null;
+        && __phorj_fs_pump($in, $out);
     fclose($in);
     fclose($out);
     return $ok ? [true, null] : __phorj_fs_err(null, 'copy', $from);
@@ -263,8 +291,7 @@ function __phorj_fs_move($from, $to) {
     $a = @stat(dirname($f)); $b = @stat(dirname($t));
     if ($a && $b && $a['dev'] !== $b['dev']) { return __phorj_fs_err('FileSystemIoError', 'move', $from); }
     if ($t === '') { return __phorj_fs_err('NotFound', 'move', $from); }
-    $no = __phorj_fs_refused($f, '\.\.?') || __phorj_fs_refused(dirname($t));
-    return !$no && @rename($f, $t) ? [true, null] : __phorj_fs_err(null, 'move', $from);
+    return !__phorj_fs_fixed($f, $t) && @rename($f, $t) ? [true, null] : __phorj_fs_err(null, 'move', $from);
 }
 function __phorj_fs_delete($path) {
     if ($e = __phorj_fs_nul('FileSystemIoError', 'delete', $path)) { return $e; }

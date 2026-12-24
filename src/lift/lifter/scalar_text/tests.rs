@@ -100,3 +100,29 @@ fn a_value_of_unknown_type_is_named_in_a_note() {
     );
     assert!(!out.contains(FLOAT), "{out}");
 }
+
+/// `6 / 3` is an int in PHP, and an int of fifteen digits prints them all.
+#[test]
+fn a_quotient_of_two_ints_is_converted_and_named() {
+    const WHOLE: &str = "// verify: an int divided by an int";
+    for (body, names) in [
+        ("function f(int $a, int $b): void { echo $a / $b; }", "`a …`"),
+        ("function f(int $a): void { $x = $a / 1000; $y = $x + 1; echo -$y; }", "`(…)`"),
+        ("function f(int $a, int $b): void { echo $a / $b + $b / $a; }", "`a …`"),
+        ("function f(int $a, int $b): void { echo $a > 1 ? $a / $b : 'none'; }", "`a …`"),
+        ("/** @param list<int> $xs */ function f(array $xs): string { return implode(',', [$xs[0] / 2, 1.5]); }", "`(…)`"),
+    ] {
+        let out = lift(body);
+        assert!(out.contains(FLOAT) && !out.contains(NOTE), "{out}");
+        assert!(out.contains(WHOLE) && out.contains(&format!("`1.0E+14`: {names}.")), "{out}");
+    }
+    for body in [
+        "function f(int $a, float $b): void { echo $a / $b, $b / 2; }",
+        "function f(int $a): void { $x = 0.5; $x = $x / 2; echo $x; }",
+        "function g(int $a): float { return $a / 2; } function f(): void { echo g(3); }",
+        "function f(int $a): bool { return $a / 2 > 1; }",
+    ] {
+        let out = lift(body);
+        assert!(!out.contains("// verify:"), "{out}");
+    }
+}

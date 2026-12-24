@@ -203,11 +203,11 @@ pub(super) fn complete(
                 // untyped/inferred receivers (the conservative gate).
                 let prog = class_prog;
                 // DEC-504: a NAMED-TUPLE receiver completes its FIELDS. Tried before the class path
-                // because a tuple has no nominal head for `receiver_type_name` to return, so `t.`
+                // because a tuple has no nominal type to list, so `t.`
                 // would otherwise offer nothing at all. A positional tuple has names to offer and is
                 // correctly silent.
                 if let Some(fields) =
-                    prog.and_then(|p| super::scope::receiver_tuple_fields(p, offset, &recv))
+                    prog.and_then(|p| super::receiver::receiver_tuple_fields(p, offset, &recv))
                 {
                     return format!(
                         "{{\"isIncomplete\":false,\"items\":[{}]}}",
@@ -222,33 +222,18 @@ pub(super) fn complete(
                             .join(",")
                     );
                 }
-                match prog.and_then(|p| {
-                    super::scope::receiver_type_name(p, offset, &recv).map(|ty| (p, ty))
-                }) {
-                    Some((p, ty)) => {
-                        // The user program is consulted FIRST; a stdlib class is the fallback for a
-                        // type the buffer does not declare. So a project's own `class Response`
-                        // shadows the prelude one, exactly as it does for the compiler — the two
-                        // lists are never merged.
-                        let at = match super::scope::enclosing_item(p, offset) {
-                            Some(crate::ast::Item::Class(c)) => Some(c.name.as_str()),
-                            Some(crate::ast::Item::Trait(t)) => Some(t.name.as_str()),
-                            _ => None,
-                        };
-                        let mut members = catalog::class_members(p, &ty, at);
-                        if members.is_empty() {
-                            members = super::prelude_catalog::prelude_class_members(&ty);
-                        }
-                        members
-                            .into_iter()
-                            .map(|(m, kind)| completion_item(&m, kind, "member"))
-                            .collect()
-                    }
-                    // No receiver type at all — but a DECLARED prelude type may still be nameable
-                    // when the repaired parse loses the enclosing item; the conservative gate stays,
-                    // so this stays empty rather than guessing.
-                    None => Vec::new(),
-                }
+                // No receiver type: the gate stays empty rather than guess.
+                prog.map_or(Vec::new(), |p| {
+                    let at = match super::scope::enclosing_item(p, offset) {
+                        Some(crate::ast::Item::Class(c)) => Some(c.name.as_str()),
+                        Some(crate::ast::Item::Trait(t)) => Some(t.name.as_str()),
+                        _ => None,
+                    };
+                    super::receiver::members(p, offset, &recv, at)
+                        .into_iter()
+                        .map(|(m, kind)| completion_item(&m, kind, "member"))
+                        .collect()
+                })
             }
         }
         Ctx::Attribute { prefix, qualified } => {

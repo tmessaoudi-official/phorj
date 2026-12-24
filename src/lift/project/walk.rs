@@ -5,7 +5,7 @@
 //! different failure modes — a wrong answer there mis-scopes the lift, a wrong answer here fails to
 //! terminate.
 
-use super::tree::Tree;
+use super::tree::{Tree, Unread};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -60,7 +60,7 @@ fn starts_with_php_open_tag(path: &Path) -> bool {
     text.contains("<?php")
 }
 
-/// Like [`walk`] but collects EVERY file, not just `.php` ones — the caller decides PHP-ness by content.
+/// Every file below `dir` the lift may open; the caller decides PHP-ness by content.
 pub(super) fn walk_any(
     tree: &Tree,
     dir: &Path,
@@ -68,68 +68,41 @@ pub(super) fn walk_any(
     depth: usize,
 ) -> Result<(), String> {
     if depth > MAX_WALK_DEPTH {
+        tree.leave_out(dir, Unread::TooDeep);
         return Ok(());
     }
-    let entries =
-        std::fs::read_dir(dir).map_err(|e| format!("cannot read `{}`: {e}", dir.display()))?;
+    // Collected then sorted: `read_dir` order is filesystem-dependent, and a lift that varies with it
+    // would produce different reports on different machines for the same input.
+    let unreadable = |e| format!("cannot read `{}`: {e}", dir.display());
     let mut names: Vec<PathBuf> = Vec::new();
-    for e in entries {
-        names.push(
-            e.map_err(|e| format!("cannot read `{}`: {e}", dir.display()))?
-                .path(),
-        );
+    for e in std::fs::read_dir(dir).map_err(unreadable)? {
+        names.push(e.map_err(unreadable)?.path());
     }
     names.sort();
     for path in names {
+        let skip = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| NEVER_WALK.contains(&n));
         if is_real_dir(&path) {
-            let skip = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| NEVER_WALK.contains(&n));
             if !skip {
                 walk_any(tree, &path, out, depth + 1)?;
             }
-        } else if !path.is_dir() && tree.may_read(&path) {
-            // A symlink TO a directory lands here and is correctly not collected as a file.
+        } else if path.is_dir() {
+            if !skip {
+                tree.skip_linked_folder(&path);
+            }
+        } else if tree.may_read(&path) {
             out.push(path);
         }
     }
     Ok(())
 }
 
-pub(super) fn walk(
-    tree: &Tree,
-    dir: &Path,
-    out: &mut Vec<PathBuf>,
-    depth: usize,
-) -> Result<(), String> {
-    if depth > MAX_WALK_DEPTH {
-        return Ok(());
-    }
-    let entries =
-        std::fs::read_dir(dir).map_err(|e| format!("cannot read `{}`: {e}", dir.display()))?;
-    // Collected then sorted: `read_dir` order is filesystem-dependent, and a lift that varies with it
-    // would produce different reports on different machines for the same input.
-    let mut names: Vec<PathBuf> = Vec::new();
-    for e in entries {
-        names.push(
-            e.map_err(|e| format!("cannot read `{}`: {e}", dir.display()))?
-                .path(),
-        );
-    }
-    names.sort();
-    for path in names {
-        if is_real_dir(&path) {
-            let skip = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| NEVER_WALK.contains(&n));
-            if !skip {
-                walk(tree, &path, out, depth + 1)?;
-            }
-        } else if !path.is_dir() && tree.may_read(&path) && is_php_file(&path) {
-            out.push(path);
-        }
-    }
+/// The PHP files below `dir`.
+pub(super) fn walk(tree: &Tree, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let mut found = Vec::new();
+    walk_any(tree, dir, &mut found, 0)?;
+    out.extend(found.into_iter().filter(|p| is_php_file(p)));
     Ok(())
 }

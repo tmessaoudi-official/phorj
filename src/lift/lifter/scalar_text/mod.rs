@@ -24,8 +24,17 @@ pub(super) const PHP_FLOAT_FORMAT: &str = "%.14G";
 thread_local! {
     /// The directory lift's whole tree; empty for a single file.
     static PROJECT: RefCell<Declared> = RefCell::default();
-    /// The values the last lift could not see the type of, as the draft spells them.
-    static UNSEEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The values the last lift has a doubt about.
+    static DOUBTS: RefCell<Doubts> = RefCell::default();
+}
+
+/// The values a draft's head names, as the draft spells them.
+#[derive(Default)]
+pub(super) struct Doubts {
+    /// No type is seen.
+    unseen: Vec<String>,
+    /// [`Kind::Quotient`].
+    quotients: Vec<String>,
 }
 
 pub(in crate::lift) fn set_project_declared(all: Declared) {
@@ -35,34 +44,48 @@ pub(in crate::lift) fn set_project_declared(all: Declared) {
 /// `prog` with each float and bool PHP turns into text turned into PHP's text.
 pub(in crate::lift) fn convert(prog: &php::PhpProgram) -> php::PhpProgram {
     let mut declared = PROJECT.with(|p| p.borrow().clone());
-    declared.extend(Declared::of(prog));
+    declared.shadowed_by(Declared::of(prog));
     let mut out = prog.clone();
-    let mut unseen = Vec::new();
-    rewrite::program(&mut out, &declared, &mut unseen);
-    UNSEEN.with(|u| *u.borrow_mut() = unseen);
+    let mut doubts = Doubts::default();
+    rewrite::program(&mut out, &declared, &mut doubts);
+    DOUBTS.with(|d| *d.borrow_mut() = doubts);
     out
 }
 
-/// The `// verify` note of the file lifted last, or nothing.
+/// The `// verify` notes of the file lifted last, or nothing.
 pub(in crate::lift) fn take_note() -> String {
-    const SHOWN: usize = 8;
-    let unseen = UNSEEN.with(|u| std::mem::take(&mut *u.borrow_mut()));
-    if unseen.is_empty() {
-        return String::new();
+    let doubts = DOUBTS.with(|d| std::mem::take(&mut *d.borrow_mut()));
+    let mut out = String::new();
+    if let Some(names) = listed(&doubts.unseen) {
+        out.push_str(&format!(
+            "// verify: PHP prints a float with 14 digits and a bool as `1` or nothing, Phorj prints a \
+             float in full and a bool as `true` or `false`. The source does not say the type of {names}.\n"
+        ));
     }
-    let mut names = unseen
+    if let Some(names) = listed(&doubts.quotients) {
+        out.push_str(&format!(
+            "// verify: an int divided by an int is an int in PHP when it comes out whole, and from \
+             100000000000000 up PHP then prints every digit, where this draft writes `1.0E+14`: {names}.\n"
+        ));
+    }
+    out
+}
+
+fn listed(names: &[String]) -> Option<String> {
+    const SHOWN: usize = 8;
+    if names.is_empty() {
+        return None;
+    }
+    let mut out = names
         .iter()
         .take(SHOWN)
         .map(|n| format!("`{n}`"))
         .collect::<Vec<_>>()
         .join(", ");
-    if unseen.len() > SHOWN {
-        names.push_str(&format!(" and {} more", unseen.len() - SHOWN));
+    if names.len() > SHOWN {
+        out.push_str(&format!(" and {} more", names.len() - SHOWN));
     }
-    format!(
-        "// verify: PHP prints a float with 14 digits and a bool as `1` or nothing, Phorj prints a float \
-         in full and a bool as `true` or `false`. The source does not say the type of {names}.\n"
-    )
+    Some(out)
 }
 
 /// The variables of one function, and what the program declares.
@@ -231,10 +254,15 @@ impl<'a> Scope<'a> {
 fn of_binary(op: php::PhpBinOp, a: Kind, b: Kind) -> Kind {
     use php::PhpBinOp as B;
     match op {
-        B::Div => Kind::Float,
+        B::Div if a == Kind::Float || b == Kind::Float => Kind::Float,
+        // Not seen yet: the next round knows more, and a kind given now could not be taken back.
+        B::Div if a == Kind::Never || b == Kind::Never => Kind::Never,
+        B::Div => Kind::Quotient,
         B::Add | B::Sub | B::Mul => match (a, b) {
             (Kind::Float, _) | (_, Kind::Float) => Kind::Float,
-            // Not seen yet: the next round knows more, and a kind given now could not be taken back.
+            (Kind::Quotient, Kind::Same | Kind::Quotient) | (Kind::Same, Kind::Quotient) => {
+                Kind::Quotient
+            }
             (Kind::Never, _) | (_, Kind::Never) => Kind::Never,
             (a, b) => a.join(b),
         },

@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::lift) enum Kind {
     Float,
+    /// What `/` gives over two ints: an int when it comes out whole, a float otherwise.
+    Quotient,
     Bool,
     /// An int or a string: phorj writes both as PHP does.
     Same,
@@ -28,6 +30,7 @@ impl Kind {
         match (self, other) {
             (Kind::Never, k) | (k, Kind::Never) => k,
             (Kind::Coll(a), Kind::Coll(b)) => Kind::Coll(Box::new(a.join(*b))),
+            (Kind::Quotient, Kind::Float) | (Kind::Float, Kind::Quotient) => Kind::Quotient,
             (a, b) if a == b => a,
             _ => Kind::Unknown,
         }
@@ -52,7 +55,7 @@ impl Kind {
 }
 
 /// What one class (or enum) declares.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct ClassKinds {
     parent: Option<String>,
     /// Properties, static ones and constants included: PHP spells each read its own way.
@@ -68,9 +71,27 @@ pub(in crate::lift) struct Declared {
 }
 
 impl Declared {
+    /// Add another file of the tree. Two classes or functions of one short name are in two namespaces, and
+    /// nothing here tells which one a name means: what they do not agree on is unknown.
     pub(in crate::lift) fn extend(&mut self, other: Declared) {
-        self.functions.extend(other.functions);
-        self.classes.extend(other.classes);
+        for (name, k) in other.functions {
+            let known = self.functions.entry(name).or_insert_with(|| k.clone());
+            if *known != k {
+                *known = Kind::Unknown;
+            }
+        }
+        for (name, c) in other.classes {
+            let known = self.classes.entry(name).or_insert_with(|| c.clone());
+            if *known != c {
+                *known = ClassKinds::default();
+            }
+        }
+    }
+
+    /// What `file` declares itself wins over the tree around it.
+    pub(super) fn shadowed_by(&mut self, file: Declared) {
+        self.functions.extend(file.functions);
+        self.classes.extend(file.classes);
     }
 
     pub(super) fn function(&self, name: &str) -> Option<Kind> {

@@ -217,3 +217,47 @@ class D {}
         assert_eq!(names, want, "{at:?}");
     }
 }
+
+/// Every error has a `message`, whatever the name in front of the dot is known as.
+#[test]
+fn completion_offers_the_message_of_an_error() {
+    let src = "package Main;
+interface AppError extends Error { function code(): int; }
+abstract class BaseError implements Error {}
+class OneError extends BaseError { constructor(public string message, public int n) {} }
+class TwoError implements Error { constructor(public string message) {} }
+class Plain { public int x = 1; }
+function f(AppError a, BaseError b, OneError | TwoError u, Plain | OneError w, AppError & BaseError i): void {
+  try { } catch (OneError | TwoError caught) { }
+  try { } catch (Error e) { for (Plain p in new List<Plain>()) { @ } }
+}
+class K { public Plain e = new Plain(); function g(): void { try { } catch (OneError e) { @ } } }
+";
+    let at = |nth: usize, receiver: &str| -> Vec<String> {
+        let (offset, _) = src.match_indices('@').nth(nth).expect("a place");
+        let text = src.replace('@', " ");
+        let toks = crate::tokenizer::lex(&text).expect("lex");
+        let program = crate::parser::Parser::new(toks)
+            .parse_program()
+            .expect("parse");
+        super::receiver::members(&program, offset, receiver, None)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect()
+    };
+    for (receiver, want) in [
+        ("a", &["code", "message"][..]),
+        ("b", &["message"]),
+        ("u", &["message"]),
+        ("w", &[]),
+        ("i", &["code", "message"]),
+        ("caught", &["message"]),
+        ("e", &["message"]),
+        ("p", &["x"]),
+        ("nothing", &[]),
+    ] {
+        assert_eq!(at(0, receiver), want, "{receiver}");
+    }
+    // The clause's own `e`, not the field of that name.
+    assert_eq!(at(1, "e"), ["message", "n"]);
+}

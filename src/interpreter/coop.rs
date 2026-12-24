@@ -130,7 +130,7 @@ impl<'c> Interp<'c> {
             if let Err(Signal::Throw(v)) = &ended {
                 task.coop.borrow_mut().throwing = Some(v.clone());
             }
-            let result = task_result(ended);
+            let result = task_result(&mut task, ended);
             (result, std::mem::take(&mut task.out))
         });
         let Ok(coro) = coro else {
@@ -149,12 +149,12 @@ impl<'c> Interp<'c> {
 /// How a task's root call ended, flattening the interpreter's `Signal` control flow into the
 /// `Result<Value, String>` the coroutine protocol carries (a fault body; the driver aborts the
 /// program with it). Used for `main` (task 0) and every `spawn`ed task alike.
-fn task_result(ended: R<Value>) -> Result<Value, String> {
+fn task_result(task: &mut Interp, ended: R<Value>) -> Result<Value, String> {
     match ended {
         Ok(v) => Ok(v),
         Err(Signal::Return(v)) => Ok(v),
         Err(Signal::Runtime(d)) => Err(d.message),
-        Err(Signal::Throw(v)) => Err(crate::value::faults::uncaught(&v)),
+        Err(Signal::Throw(v)) => Err(task.uncaught(&v)),
         Err(Signal::Break | Signal::Continue) => {
             Err("internal error: loop control escaped a task".to_string())
         }
@@ -212,12 +212,13 @@ pub fn run_cooperative_interp(
         if let Err(sig) = task.eval_static_inits(&prog0, &call_name) {
             let msg = match sig {
                 Signal::Runtime(d) => d.message,
-                Signal::Throw(v) => crate::value::faults::uncaught(&v),
+                Signal::Throw(v) => task.uncaught(&v),
                 _ => "internal error: control escaped a static initializer".to_string(),
             };
             return (Err(msg), std::mem::take(&mut task.out));
         }
-        let result = task_result(task.run_call(&call_name, &names, &body, args, None, None, false));
+        let ended = task.run_call(&call_name, &names, &body, args, None, None, false);
+        let result = task_result(&mut task, ended);
         (result, std::mem::take(&mut task.out))
     })
     .map_err(|fault| crate::diagnostic::Fault::boxed(Diagnostic::runtime(fault), String::new()))?;

@@ -43,14 +43,18 @@ const BUILTINS: &[(&str, &str)] = &[
     ("UnhandledMatchError", "Error"),
 ];
 
+/// The most classes one name is read as.
+const MAX_LINES: usize = 64;
+
 /// The phorj type that takes every error.
 const ANY_ERROR: &str = "Error";
 
 /// The exception classes one program works with.
 #[derive(Clone, Debug, Default)]
 pub(in crate::lift) struct Exceptions {
-    /// Every class the program declares, by leaf name, with the parent as written.
-    classes: BTreeMap<String, Option<String>>,
+    /// Every class the program declares, by leaf name, with the parent as written: several where classes of
+    /// two namespaces share the name.
+    classes: BTreeMap<String, BTreeSet<Option<String>>>,
     /// The builtin classes the program makes objects of.
     made: BTreeSet<&'static str>,
     /// The builtin classes it extends.
@@ -67,41 +71,54 @@ thread_local! {
 
 impl Exceptions {
     pub(in crate::lift) fn extend(&mut self, other: Exceptions) {
-        self.classes.extend(other.classes);
+        for (name, parents) in other.classes {
+            self.classes.entry(name).or_default().extend(parents);
+        }
         self.made.extend(other.made);
         self.bases.extend(other.bases);
     }
 
-    /// `class` and its ancestors in PHP, nearest first; a builtin in PHP's own spelling.
-    fn php_line(&self, class: &str) -> Vec<String> {
-        let mut line = Vec::new();
-        let mut next = Some(class.to_string());
-        while let Some(c) = next {
-            if let Some(b) = builtin(&c) {
-                line.extend(ancestry(b).map(str::to_string));
-                break;
+    /// `class` and its ancestors in PHP, nearest first; a builtin in PHP's own spelling. One line for each
+    /// class the name may be.
+    fn php_lines(&self, class: &str) -> BTreeSet<Vec<String>> {
+        let mut done = BTreeSet::new();
+        let mut open = vec![(Vec::new(), Some(class.to_string()))];
+        while let Some((mut line, next)) = open.pop() {
+            let known = next.as_deref().map(|c| (builtin(c), leaf(c).to_string()));
+            match known {
+                Some((Some(b), _)) => {
+                    line.extend(ancestry(b).map(str::to_string));
+                    done.insert(line);
+                }
+                // `class A extends A`, where the parent is of another namespace or PHP refuses it.
+                Some((None, l)) if !line.contains(&l) && open.len() < MAX_LINES => {
+                    let parents = self.classes.get(&l).cloned().unwrap_or_default();
+                    line.push(l);
+                    if parents.is_empty() {
+                        done.insert(line);
+                    } else {
+                        open.extend(parents.into_iter().map(|p| (line.clone(), p)));
+                    }
+                }
+                _ => {
+                    done.insert(line);
+                }
             }
-            let l = leaf(&c).to_string();
-            if line.contains(&l) {
-                break; // `class A extends A`: PHP refuses it at load
-            }
-            next = self.classes.get(&l).cloned().flatten();
-            line.push(l);
         }
-        line
+        done
     }
 
-    /// The phorj types an object of `class` is caught as, nearest first.
-    fn phorj_line(&self, class: &str) -> Vec<String> {
+    /// The phorj types an object of the PHP class with the ancestors `php_line` is caught as, nearest first.
+    fn phorj_line(php_line: &[String]) -> Vec<String> {
         let mut line = Vec::new();
-        for c in self.php_line(class) {
-            match builtin(&c) {
+        for c in php_line {
+            match builtin(c) {
                 Some(b) => {
                     line.push(mapped(b).unwrap_or(b).to_string());
                     line.push(ANY_ERROR.to_string());
                     break;
                 }
-                None => line.push(c),
+                None => line.push(c.clone()),
             }
         }
         line
@@ -170,15 +187,17 @@ impl Exceptions {
             }
         }
         let covers: Vec<Vec<String>> = catches.iter().map(|c| self.clause(&c.types)).collect();
-        for class in &arriving {
-            let line = self.php_line(class);
+        let lines = arriving
+            .iter()
+            .flat_map(|class| self.php_lines(class).into_iter().map(move |l| (class, l)));
+        for (class, line) in lines {
             if !line.iter().any(|c| c == "Throwable") {
                 continue; // no exception, or one whose ancestry this program does not show
             }
             let in_php = catches
                 .iter()
                 .position(|c| c.types.iter().any(|t| line.contains(&php_name(t))));
-            let phorj_line = self.phorj_line(class);
+            let phorj_line = Exceptions::phorj_line(&line);
             let in_draft = covers
                 .iter()
                 .position(|c| c.iter().any(|t| phorj_line.contains(&leaf(t).to_string())));
@@ -244,7 +263,8 @@ pub(in crate::lift) fn exceptions_of(prog: &php::PhpProgram) -> Exceptions {
     let mut out = Exceptions::default();
     for item in &prog.items {
         if let php::PhpItem::Class(c) = item {
-            out.classes.insert(c.name.clone(), c.extends.clone());
+            let parent = BTreeSet::from([c.extends.clone()]);
+            out.classes.insert(c.name.clone(), parent);
         }
     }
     visit_exception_sites(prog, &mut |class, site| {
@@ -266,7 +286,11 @@ pub(in crate::lift) fn set_project_exceptions(all: Exceptions) {
 /// Start one file's lift: what it holds, and the project around it.
 pub(in crate::lift) fn begin_file(prog: &php::PhpProgram) {
     let mut all = PROJECT.with(|p| p.borrow().clone());
-    all.extend(exceptions_of(prog));
+    let own = exceptions_of(prog);
+    // A name the file declares is that class here, whatever another namespace calls so.
+    all.classes
+        .retain(|name, _| !own.classes.contains_key(name));
+    all.extend(own);
     CURRENT.with(|c| *c.borrow_mut() = all);
     NOTES.with(|n| n.borrow_mut().clear());
 }

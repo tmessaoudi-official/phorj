@@ -68,8 +68,8 @@ Disclosed with the R3 verbs (DEC-711..718), not defects: the legs agree on every
 - Windows: the folder fsync is skipped, `linkInfo().mode` is only the read-only bit (0o444 or 0o666), and
   `writeAtomic`, `copyAtomic` and `copyNew` keep no mode. CI job `fs-windows` (DEC-710) runs single-process tests only.
 - A full disk (`FileSystemNoSpaceError`, DEC-742): the PHP twins recognise it from the warning PHP leaves on a failed
-  write ("No space left on device", measured on 8.6 and 8.5 for `file_put_contents`, `fwrite` and
-  `stream_copy_to_stream`). PHP's `fsync()` fails with no warning, so a full disk first reported by the fsync
+  write ("No space left on device", measured on 8.6 and 8.5 for `file_put_contents` and `fwrite`;
+  `stream_copy_to_stream` leaves none, so the copies read and write by hand). PHP's `fsync()` fails with no warning, so a full disk first reported by the fsync
   (delayed allocation, a network filesystem) is a plain `FileSystemIoError` on the PHP leg and a
   `FileSystemNoSpaceError` on the native legs. The tests reach the write case only (`tests/fs_no_space.rs`, Linux, `/dev/full`);
   Windows' `ERROR_DISK_FULL` and PHP's Windows message are not executed by any test.

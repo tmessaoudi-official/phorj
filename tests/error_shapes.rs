@@ -237,6 +237,10 @@ fn a_value_known_only_as_an_error_has_a_message() {
          class OneError implements AppError { constructor(public string message) {} }
          class TwoError implements Error { constructor(private int n) {} string message { get => \"two {this.n}\"; } }
          class SixError implements Error { public string message = \"six\"; }
+         interface Coded { function code(): int; }
+         class CodedError implements Error, Coded { constructor(public string message) {} function code(): int { return 4; } }
+         function both(Error & Coded e): string { return e.message + \"{e.code()}\"; }
+         function based(BaseError e): string { return e.message; }
          abstract class BaseError implements Error {}
          class SubError extends BaseError { public string message = \"sub\"; }
          function text(Error e): string { return \"[\" + e.message + \"]\"; }
@@ -249,8 +253,8 @@ fn a_value_known_only_as_an_error_has_a_message() {
         "for (int n in 1..=4) { try { fail(n); } catch (Error e) { Output.printLine(text(e) + e.message); } }
          try { throw new OneError(\"u\"); } catch (OneError | SixError e) { Output.printLine(e.message + \"!\"); }
          AppError a = new OneError(\"i\"); Error? none = null;
-         Output.printLine(\"{a.message} {none?.message ?? \"-\"}\");",
-        "[one]one\n[two 2]two 2\n[sub]sub\n[six]six\nu!\ni -\n",
+         Output.printLine(\"{a.message} {none?.message ?? \"-\"} {both(new CodedError(\"c\"))} {based(new SubError())}\");",
+        "[one]one\n[two 2]two 2\n[sub]sub\n[six]six\nu!\ni - c4 sub\n",
     );
     // No class of this program is an error.
     prints(
@@ -269,6 +273,7 @@ fn an_error_class_without_a_public_string_message_is_refused() {
         "class AError implements Error { constructor(protected string message) {} }",
         "class AError implements Error { constructor(string message) {} }",
         "interface App extends Error {} class AError implements App {}",
+        "class AError implements Error { private mutable string m = \"\"; string message { set(string v) { this.m = v; } } }",
         "abstract class BaseError implements Error {} class AError extends BaseError {}",
     ] {
         assert_eq!(codes(t), ["E-ERROR-MESSAGE"], "{t}");
@@ -287,6 +292,53 @@ fn an_error_nobody_caught_prints_its_message() {
             e.contains("uncaught exception `PortError`: port 80 is taken"),
             "{leg}: {e}"
         );
+    }
+}
+
+/// A message a hook computes, its own, inherited or a trait's, wherever the error ends uncaught; one whose
+/// hook fails is reported by its class alone.
+#[test]
+fn an_error_nobody_caught_prints_the_message_its_hook_gives() {
+    const TYPES: &str = "open class PortError implements Error { constructor(private int n) {}
+             string message { get => \"port {this.n} is taken\"; } }
+         class TcpError extends PortError { constructor() { parent.constructor(9); } }
+         trait Says { string message { get => \"said\"; } }
+         class SaidError implements Error { use Says; }
+         class SadError implements Error { string message { get => \"{1 / this.zero()}\"; } function zero(): int { return 0; } }";
+    let run = |body: &str, import: &str| {
+        let src = format!(
+            "{HEAD}{import}{TYPES}\n#[Entry(kind: EntryKind.Cli)] function main(): void {body}"
+        );
+        [cmd_run(&src), cmd_treewalk(&src)].map(|ran| ran.expect_err(body))
+    };
+    for (body, want) in [
+        (
+            "throws PortError { throw new PortError(80); }",
+            "uncaught exception `PortError`: port 80 is taken",
+        ),
+        (
+            "throws PortError { throw new TcpError(); }",
+            "uncaught exception `TcpError`: port 9 is taken",
+        ),
+        (
+            "throws SaidError { throw new SaidError(); }",
+            "uncaught exception `SaidError`: said",
+        ),
+        (
+            "throws SadError { throw new SadError(); }",
+            "uncaught exception `SadError`",
+        ),
+    ] {
+        for e in run(body, "") {
+            assert!(e.contains(want), "{want}\n{e}");
+            assert!(!e.contains("division"), "{e}");
+        }
+    }
+    for e in run(
+        "{ var t = spawn late(); }\nfunction late(): int throws PortError { throw new PortError(7); }",
+        "",
+    ) {
+        assert!(e.contains("`PortError`: port 7 is taken"), "{e}");
     }
 }
 

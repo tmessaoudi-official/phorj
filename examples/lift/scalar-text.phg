@@ -1,4 +1,5 @@
 // lifted (verify) — a best-effort PHP->Phorj draft; review before trusting it.
+// verify: an int divided by an int is an int in PHP when it comes out whole, and from 100000000000000 up PHP then prints every digit, where this draft writes `1.0E+14`: `(…) …`.
 package Main;
 
 import Core.Runtime.Entry;

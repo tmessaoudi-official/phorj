@@ -23,16 +23,17 @@ impl<'c> Interp<'c> {
                     return self.spawn_cooperative(call);
                 }
                 let ended = self.eval(call);
+                let report = match &ended {
+                    Err(Signal::Throw(v)) => self.uncaught(v),
+                    _ => String::new(),
+                };
                 let mut coop = self.coop.borrow_mut();
                 let id = coop.sched.spawn_finished();
                 match ended {
                     Ok(result) => {
                         coop.results.insert(id, result);
                     }
-                    Err(Signal::Throw(v)) => {
-                        let report = crate::value::faults::uncaught(&v);
-                        coop.threw(id, v, report);
-                    }
+                    Err(Signal::Throw(v)) => coop.threw(id, v, report),
                     Err(other) => return Err(other),
                 }
                 Ok(Value::Task(id))

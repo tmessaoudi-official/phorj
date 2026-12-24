@@ -7,10 +7,39 @@ use crate::lift::ast as php;
 use php::PhpStmt as S;
 use std::collections::BTreeSet;
 
-/// What runs after a statement: the rest of its block, then what runs after the block.
+/// What runs after a statement: the rest of its block, then what may run after the block.
 pub(super) struct Rest<'a> {
     pub(super) stmts: &'a [php::PhpStmt],
-    pub(super) then: Option<&'a Rest<'a>>,
+    pub(super) then: Vec<&'a Rest<'a>>,
+    /// Where a `break` or a `continue` among `stmts` goes on.
+    pub(super) jump: Vec<&'a Rest<'a>>,
+    /// `stmts` is one loop, entered for another pass: the start of a `for` does not run again.
+    pub(super) pass: bool,
+}
+
+/// Whether a `break` or a `continue` in `stmts` leaves them.
+pub(super) fn jumps(stmts: &[php::PhpStmt]) -> bool {
+    stmts.iter().any(|s| match s {
+        S::Break | S::Continue => true,
+        S::Block(b) => jumps(b),
+        S::If {
+            then, elifs, els, ..
+        } => {
+            jumps(then) || elifs.iter().any(|(_, b)| jumps(b)) || els.as_deref().is_some_and(jumps)
+        }
+        S::Try {
+            body,
+            catches,
+            finally_block,
+        } => {
+            jumps(body)
+                || catches.iter().any(|c| jumps(&c.body))
+                || finally_block.as_deref().is_some_and(jumps)
+        }
+        // A loop keeps its own.
+        S::While { .. } | S::For { .. } | S::Foreach { .. } => false,
+        S::Expr(_) | S::Return(_) | S::Throw(_) | S::Echo(_) => false,
+    })
 }
 
 /// Every variable `body` names.
@@ -44,23 +73,53 @@ fn mentions(e: &php::PhpExpr, name: &str) -> bool {
     found
 }
 
-/// Whether `rest` reads `name` before it assigns it.
-pub(super) fn read_next(rest: Option<&Rest>, name: &str) -> bool {
-    let mut at = rest;
-    while let Some(r) = at {
-        match first_use(r.stmts, name) {
-            Use::Read => return true,
-            Use::Gone => return false,
-            Use::None => at = r.then,
+/// Whether one of the ways on reads `name` before it assigns it.
+pub(super) fn read_next(ways: &[&Rest], name: &str) -> bool {
+    let mut open = ways.to_vec();
+    let mut seen: Vec<*const Rest> = Vec::new();
+    while let Some(r) = open.pop() {
+        if seen.contains(&std::ptr::from_ref(r)) {
+            continue;
+        }
+        seen.push(std::ptr::from_ref(r));
+        let found = match r.stmts {
+            [S::For {
+                cond, step, body, ..
+            }] if r.pass => another_pass(cond.as_ref(), step.as_ref(), body, name),
+            stmts => first_use(stmts, name),
+        };
+        if found == Use::Read {
+            return true;
+        }
+        if jumps(r.stmts) {
+            open.extend(&r.jump);
+        }
+        if found == Use::None {
+            open.extend(&r.then);
         }
     }
     false
 }
 
+/// What a `for` does with `name` once its start has run.
+fn another_pass(
+    cond: Option<&php::PhpExpr>,
+    step: Option<&php::PhpExpr>,
+    body: &[php::PhpStmt],
+    name: &str,
+) -> Use {
+    let reads = |e: &php::PhpExpr| mentions(e, name);
+    if cond.is_some_and(reads) || step.is_some_and(reads) || first_use(body, name) == Use::Read {
+        Use::Read
+    } else {
+        Use::None
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Use {
     Read,
-    /// Assigned on every way through, or the function ends.
+    /// Assigned on every way through that no jump leaves, or the function ends.
     Gone,
     None,
 }
@@ -141,11 +200,7 @@ fn use_of(s: &php::PhpStmt, name: &str) -> Use {
                     found => return found,
                 }
             }
-            read(
-                cond.as_ref().is_some_and(reads)
-                    || read_in(body)
-                    || step.as_ref().is_some_and(reads),
-            )
+            another_pass(cond.as_ref(), step.as_ref(), body, name)
         }
         S::Foreach {
             array,
