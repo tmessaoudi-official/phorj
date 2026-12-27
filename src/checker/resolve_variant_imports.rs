@@ -86,7 +86,7 @@ pub(crate) fn variant_imports(program: &Program) -> PerFile<Vec<VariantImport>> 
         if found.is_empty() {
             return found;
         }
-        let (types, variants) = own_names(program, items);
+        let (types, variants) = own_type_names(program, items, true);
         let mut seen: HashMap<String, u32> = HashMap::new();
         for i in &found {
             *seen.entry(i.bound.clone()).or_default() += 1;
@@ -105,10 +105,12 @@ pub(crate) fn variant_imports(program: &Program) -> PerFile<Vec<VariantImport>> 
 }
 
 /// The names of the types a file with these imports can write bare, other than through a variant import,
-/// and of the variants of the program's own enums among them.
-fn own_names<'a>(
+/// and of the variants of the program's own enums among them. `library`: with the
+/// library's types.
+pub(in crate::checker) fn own_type_names<'a>(
     program: &'a Program,
     imports: &[&'a Item],
+    library: bool,
 ) -> (HashSet<&'a str>, HashSet<&'a str>) {
     let Some(Item::Import { span, .. }) = imports.first() else {
         return Default::default();
@@ -138,10 +140,22 @@ fn own_names<'a>(
     }
     let (mut types, mut variants) = (HashSet::new(), HashSet::new());
     for it in &program.items {
-        let Some(name) = it.type_name() else { continue };
+        let alias = |it: &'a Item| match it {
+            Item::TypeAlias { name, .. } => Some(name.as_str()),
+            _ => None,
+        };
+        let Some(name) = it.type_name().or_else(|| alias(it)) else {
+            continue;
+        };
+        if !library && it.span().is_injected() {
+            continue;
+        }
         let name = match bound.get(name) {
             Some(as_name) => as_name,
-            None if package(name) == here && !it.span().is_injected() => {
+            None if package(name) == here
+                && !it.span().is_injected()
+                && (!is_private(it) || program.files.file_of(it.span()) == file) =>
+            {
                 name.rsplit('\\').next().unwrap_or(name)
             }
             None => continue,
@@ -154,6 +168,22 @@ fn own_names<'a>(
         }
     }
     (types, variants)
+}
+
+/// A private type is a name in its own file only.
+fn is_private(it: &Item) -> bool {
+    let vis = match it {
+        Item::Class(c) => c.vis,
+        Item::Enum(e) => e.vis,
+        Item::Interface(i) => i.vis,
+        // A trait and an alias have no visibility of their own.
+        Item::Trait(_)
+        | Item::TypeAlias { .. }
+        | Item::Function(_)
+        | Item::Import { .. }
+        | Item::Test { .. } => return false,
+    };
+    vis == crate::ast::Visibility::Private
 }
 
 /// Rewrite every imported-variant use to its qualified form. A no-op when no variant imports are present.

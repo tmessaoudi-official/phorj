@@ -165,7 +165,7 @@ impl Transpiler {
 
     /// The [`OpKind`] of a call result (T6c): a constructor yields its class; a variant constructor its
     /// enum; a free function its declared return kind (a generic one echoes the argument its return
-    /// names); a native `Leaf.fn(...)` its signature with type parameters bound from the arguments; a
+    /// names); a native its signature with type parameters bound from the arguments; a
     /// method call the method's return kind on the receiver's class.
     pub(super) fn call_kind(&self, callee: &Expr, args: &[Expr]) -> OpKind {
         let echo = |i: Option<&usize>| i.and_then(|i| args.get(*i)).map(|a| self.expr_kind(a));
@@ -189,9 +189,9 @@ impl Transpiler {
                 safe: false,
                 ..
             } => {
-                // T6d: a native call `Leaf.fn(...)` (Leaf an imported module qualifier).
-                if let Expr::Ident(leaf, _) = &**object {
-                    if let Some(idx) = crate::native::index_of_qualified(leaf, name) {
+                // T6d: a native call, whose qualifier is the full path of its module.
+                if let Expr::Ident(module, _) = &**object {
+                    if let Some(idx) = crate::native::index_of_qualified(module, name) {
                         let nf = &crate::native::registry()[idx];
                         let mut b = HashMap::new();
                         for (p, a) in nf.params.iter().zip(args) {
@@ -208,12 +208,12 @@ impl Transpiler {
                         return subst(&nf.ret, &b);
                     }
                     // A qualified variant constructor `Enum.Variant(...)` is a value of that enum.
-                    if self.enums.contains(leaf)
+                    if self.enums.contains(module)
                         && self
                             .variant_field_kinds
-                            .contains_key(&(leaf.clone(), name.clone()))
+                            .contains_key(&(module.clone(), name.clone()))
                     {
-                        return OpKind::Class(leaf.clone());
+                        return OpKind::Class(module.clone());
                     }
                 }
                 // Otherwise a method call on a value — resolve its receiver's class. The overloads of a

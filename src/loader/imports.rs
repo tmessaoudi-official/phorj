@@ -127,14 +127,22 @@ pub(super) fn build_function_imports(
             ));
         }
         if map.insert(bound.clone(), mangled.clone()).is_some() {
-            return Err(format!(
-                "{}: two imports bind the function name `{bound}` — alias one with `as` \
-                 [E-IMPORT-CONFLICT]",
-                one_line(file.display())
-            ));
+            return Err(two_function_imports(&bound, file));
+        }
+    }
+    for (bound, ..) in crate::checker::function_imports::function_import_bindings(&prog.items) {
+        if map.contains_key(&bound) {
+            return Err(two_function_imports(&bound, file));
         }
     }
     Ok(map)
+}
+
+fn two_function_imports(bound: &str, file: &Path) -> String {
+    format!(
+        "{}: two imports bind the function name `{bound}` — alias one with `as` [E-IMPORT-CONFLICT]",
+        one_line(file.display())
+    )
 }
 
 /// Q-A step 3 (G6) — `E-IMPORT-UNKNOWN` for a member import naming nothing real. A member import

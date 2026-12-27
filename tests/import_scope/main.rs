@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use phorj::{cli, loader};
 
+mod clashes;
+mod functions;
 mod library;
 mod packages;
 

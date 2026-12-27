@@ -42,3 +42,20 @@ function kind(Box | int x): string { return match (x) { Box b => \"box {b.n}\", 
         "3 4 6 9\n7 box 5 int 2\n",
     );
 }
+
+/// PHP needs the class name the program is emitted with, which for these is not the one phorj writes.
+#[test]
+fn a_library_uses_a_library_type_php_names_otherwise() {
+    agrees(
+        &entry(
+            "import Core.Decimal.RoundingMode; import Acme.Lib.kind;",
+            "",
+            r#"Output.printLine("{kind(new RoundingMode.HalfUp())} {kind(new RoundingMode.Up())}");"#,
+        ),
+        &[(
+            "Acme/Lib/kind.phg",
+            "package Acme.Lib;\nimport Core.Decimal.RoundingMode;\nfunction kind(RoundingMode m): int { return match (m) { RoundingMode.HalfUp() => 1, default => 3, }; }",
+        )],
+        "1 3\n",
+    );
+}

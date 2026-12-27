@@ -71,12 +71,13 @@ reviewers on a frozen commit; fixes; push; CI read to the end.
 
 ## Next (written 2026-12-24)
 
-1. The review round above, on the landed commit, with the three reviewers.
-2. The group about imports: ATTRIBUTE-IGNORES-IMPORTS, USER-ATTRIBUTE-NO-IMPORT, IMPORT-SHADOW-CROSSES-PACKAGES,
-   FN-IMPORT-PROGRAM-WIDE, IMPORT-ALIAS-CAPTURES-NAME, INJECTED-IMPORT-PER-FILE, STATIC-RECEIVER-SKIPS-INJECTED-IMPORT,
-   PRELUDE-HELPER-CLASS-REACHABLE, ALIAS-INJECTED-CORE-TYPE, XPKG-STATIC-ORDER-UNREACHABLE (DEC-795),
-   ALIAS-NAME-TARGETS-REFUSED and PARENT-CTOR-DEFAULT-ARGS. S13-N1, LOADER-FIELD-INIT-UNRESOLVED,
-   STATIC-INIT-PACKAGE-SCOPE and XPKG-TYPE-PATTERN ran right when probed on 2026-12-24: close them with a test each.
+1. The review round above: done 2026-12-26, twice.
+2. The group about imports. First half built 2026-12-26: IMPORT-SHADOW-CROSSES-PACKAGES, FN-IMPORT-PROGRAM-WIDE,
+   IMPORT-ALIAS-CAPTURES-NAME, INJECTED-IMPORT-PER-FILE, and what its review found (DEFECTS-CLOSED). Second half, after
+   the open P1 rows: ATTRIBUTE-IGNORES-IMPORTS, USER-ATTRIBUTE-NO-IMPORT, STATIC-RECEIVER-SKIPS-INJECTED-IMPORT,
+   PRELUDE-HELPER-CLASS-REACHABLE, ALIAS-INJECTED-CORE-TYPE, XPKG-VARIANT-AMBIENT, LIBRARY-TYPE-QUALIFIED-ANYWHERE,
+   INJECT-IN-LIBRARY-PACKAGE, LSP-MEMBERS-BY-LEAF. On their own: XPKG-STATIC-ORDER-UNREACHABLE (DEC-795),
+   ALIAS-NAME-TARGETS-REFUSED, PARENT-CTOR-DEFAULT-ARGS. The design, as built:
    - `src/loader/assemble.rs` already gives each file a window of offsets. Keep the windows in `Program`, so that the
      offset of a call, and of an import, tells its file; offsets past `INJECTED_SPAN_BASE` are the preludes'.
    - The checker looks an import up in the file of the call, and is the only one to decide what a name means. It writes

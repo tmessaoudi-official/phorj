@@ -59,10 +59,12 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              Imports of different files never collide.\n"
         }
         "E-IMPORT-SHADOW" => {
-            "E-IMPORT-SHADOW — an imported type name collides with a local type or module qualifier.\n\n\
-             The bare name a type import introduces must not shadow a type declared in this file or an\n\
-             imported module qualifier. Alias the import with `as` to give it a distinct name, or\n\
-             rename the local declaration.\n"
+            "E-IMPORT-SHADOW — an import gives a file a name that a type of the file already has.\n\n\
+             A type import must not bind the name of a type declared in the file or of an imported\n\
+             module, and a module import must not bind the name of a type the file can write bare: one\n\
+             it declares, imports, or has from its own package. With `import Core.Math;` beside a class\n\
+             `Math`, `Math.abs(x)` would name two things. Alias the import with `as`\n\
+             (`import Core.Math as MathModule;`), or rename the type.\n"
         }
         "E-IMPORT-NATIVE-MEMBER" => {
             "E-IMPORT-NATIVE-MEMBER — a member function was imported from a raw `Core.Native.*` module.\n\n\

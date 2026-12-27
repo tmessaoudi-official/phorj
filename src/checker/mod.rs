@@ -26,7 +26,7 @@ mod dump_shape;
 pub(crate) mod enforce_injected;
 mod erase_tuples;
 pub(crate) mod file_imports;
-mod function_imports;
+pub(crate) mod function_imports;
 mod heir_bounds;
 mod heir_reach;
 mod inline_parent_ctor;
@@ -566,7 +566,7 @@ pub struct Checker {
     tuple_bind_resolutions: HashMap<usize, Vec<Ty>>,
     /// Span-keyed substitutions for a primitive `as`-cast that is a value CONVERSION (M4 as-matrix),
     /// keyed by the `Cast` node's `Span.start` (the `as` token offset — distinct from any wrapped
-    /// call's span). The replacement is a leaf-qualified native call (`Convert.toFloat(v)` etc.) the
+    /// call's span). The replacement is a native call (`Core.Conversion`'s `toFloat(v)` etc.) the
     /// backends resolve by its module's full path, without an import, exactly like a UFCS rewrite. Merged
     /// into the combined call-rewrite map applied by [`rewrite_ufcs`]. Identity casts (`T as T`) are
     /// NOT recorded (they stay `Expr::Cast`, handled trivially by each backend); only conversions are

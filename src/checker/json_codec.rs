@@ -276,11 +276,15 @@ pub(crate) fn json_codecs_of(program: &Program, test_mode: bool) -> Option<JsonC
         },
         _ => false,
     };
-    let imported = program.items.iter().any(|it| {
-        matches!(it, crate::ast::Item::Import { path, .. }
-            if path.len() >= 2 && path[0] == "Core" && path[1] == "Json")
-    });
-    if !imported || !crate::ast::any_expr(program, &asks) {
+    let imports = |f: &dyn Fn(&[String]) -> bool| {
+        program.items.iter().any(|it| {
+            matches!(it, crate::ast::Item::Import { path, .. }
+                if path.len() >= 2 && path[0] == "Core" && path[1] == "Json" && f(&path[2..]))
+        })
+    };
+    // `import Core.Json.encode as toJson;` lets the call have any name.
+    let by_function = || imports(&|rest| matches!(rest, [f] if Checker::is_json_codec(f)));
+    if !by_function() && !(imports(&|_| true) && crate::ast::any_expr(program, &asks)) {
         return None;
     }
     let c = run_checker_mode(program, test_mode);

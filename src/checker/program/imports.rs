@@ -68,7 +68,9 @@ impl Checker {
             };
             // `Core.Json` is both a module and its enum: `import Core.Json.JsonOptions;` names a member
             // TYPE of the module (its row's `bare_types`, DEC-657), not a variant of `Json`.
-            if crate::cli::core_module_of(variant) == Some(enum_name.as_str()) {
+            if crate::cli::core_module_of(variant) == Some(enum_name.as_str())
+                || crate::native::index_of(&format!("Core.{enum_name}"), variant).is_some()
+            {
                 continue;
             }
             if !info.variants.contains_key(variant.as_str()) {
@@ -84,7 +86,8 @@ impl Checker {
             }
             let own = imports.at(*span).into_iter().flatten();
             let Some((bound, clash)) = own
-                .filter(|i| i.span == *span)
+                // The members of a group share its span.
+                .filter(|i| i.span == *span && i.enum_name == *enum_name && i.variant == *variant)
                 .find_map(|i| Some((i.bound.as_str(), i.clash?)))
             else {
                 continue;

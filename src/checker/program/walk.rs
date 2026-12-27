@@ -287,6 +287,7 @@ impl Checker {
         }
         self.check_no_surviving_wildcard_imports(program);
         self.check_variant_import_collisions(program);
+        self.check_module_import_clashes(program);
         self.check_function_import_collisions(program);
         // Feature B-static: type-check every static field's (now arbitrary) initializer, after all
         // classes + functions are collected, with no `this` — so an initializer may call a function or

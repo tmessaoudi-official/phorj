@@ -53,12 +53,14 @@ mod json_codec;
 mod ladder;
 pub(crate) mod module_catalog;
 mod pipeline;
+mod prelude_lookup;
 mod prelude_spans;
 pub mod role_mismatch;
 mod run_exit;
 mod serve_cli;
 mod serve_pipeline;
 mod stdout;
+pub(crate) use prelude_lookup::{is_library_module, is_library_variant};
 pub(crate) use prelude_spans::INJECTED_SPAN_BASE;
 pub(crate) mod preludes;
 

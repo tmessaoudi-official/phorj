@@ -13,6 +13,7 @@ mod ctor_once;
 mod entry_points;
 mod imports;
 mod init_read_order;
+mod module_clash;
 mod static_forward;
 mod static_inits;
 mod totality;

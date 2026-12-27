@@ -14,8 +14,8 @@ pub(in crate::checker) enum UfcsNav {
 }
 
 /// The resolved UFCS call site handed to [`Checker::finish_ufcs`] — bundled so the finalizer stays
-/// within the argument-count budget. `leaf = None` ⇒ a free-function call; `Some(q)` ⇒ a `q.name(…)`
-/// native module call.
+/// within the argument-count budget. `module = None` ⇒ a free-function call; `Some(m)` ⇒ a call
+/// of the function `name` of the library module with the path `m`.
 pub(in crate::checker) struct UfcsSite<'a> {
     span: Span,
     /// The native's module, `None` for a free function.
@@ -316,8 +316,8 @@ impl Checker {
 
     /// Record the desugared UFCS call for [`rewrite_ufcs`] (keyed by the enclosing `Call` node's
     /// `Span.start` — each call site's `(` is at a unique byte offset) and return the call site's type.
-    /// `leaf = None` ⇒ a free-function call `name(object, args)`; `leaf = Some(q)` ⇒ a native module
-    /// call `q.name(object, args)` (the AST shape the user would hand-write). The receiver and arguments
+    /// `module = None` ⇒ a free-function call `name(object, args)`; `module = Some(m)` ⇒ a native module
+    /// call `m.name(object, args)` under the module's full path. The receiver and arguments
     /// are carried verbatim so `rewrite_ufcs` re-walks them for nested UFCS (`xs.filter(p).map(g)`).
     ///
     /// For a **null-safe** UFCS on a nullable receiver (`x?.f(a)`, F-002), the plain call would lose the

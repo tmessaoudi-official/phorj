@@ -530,7 +530,7 @@ pub(crate) struct VirtualModule {
     pub(crate) srcs: &'static [&'static str],
     /// `true` → a member-import (`import Core.Http.Router`) also pulls the prelude in
     /// ([`imports_module_or_member`]); `false` → only a whole-module import (`import Core.Json`).
-    member_gated: bool,
+    pub(super) member_gated: bool,
     /// Injected member-type names that `module_of` maps to `qualifier` — seeded EXPLICITLY to the
     /// pre-UA-L2 `module_of` set. NB: kept separate from the prelude's own declared names (the
     /// shadow-check derives those from the parsed source) — e.g. `Core.Time` injects `DateTime` too,
@@ -1232,16 +1232,7 @@ pub(super) fn inject_core_modules(prog: &Program) -> std::borrow::Cow<'_, Progra
                 continue;
             }
             let p = cur.as_ref();
-            let gated_in = if m.member_gated {
-                imports_module_or_member(p, m.module)
-            } else {
-                p.items.iter().any(|it| {
-                    matches!(it, Item::Import { path, .. }
-                    if path.len() == m.module.len()
-                        && path.iter().zip(m.module).all(|(a, b)| a == b))
-                })
-            };
-            if !gated_in {
+            if !super::prelude_lookup::is_gated_in(p, m) {
                 continue;
             }
             let mut parsed_items: Vec<Item> = Vec::new();

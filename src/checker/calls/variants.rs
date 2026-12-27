@@ -347,10 +347,8 @@ impl Checker {
             for a in args {
                 self.check_expr(a);
             }
-            return self.err(
-                span,
-                format!("enum `{enum_name}` has no variant `{variant}`"),
-            );
+            let message = format!("enum `{enum_name}` has no variant `{variant}`");
+            return self.err_module_of(span, message, enum_name, variant);
         };
         let type_params = info.type_params.clone();
         if !was_new {

@@ -53,9 +53,18 @@ pub(super) fn module_of(name: &str) -> Option<&'static str> {
     crate::cli::core_module_of(name)
 }
 
+#[derive(Default)]
+struct Imported {
+    /// Library types, by the name they have in the library.
+    types: HashSet<String>,
+    /// The aliases of enum variants (`import Core.Result.Failure as Duration;`): what `new` builds, never a
+    /// type.
+    variants: HashSet<String>,
+}
+
 struct Ctx {
-    /// The library types each file imports.
-    imported: PerFile<HashSet<String>>,
+    /// The names each file imports.
+    imported: PerFile<Imported>,
     user_types: HashSet<String>,
     /// The generic type parameters in scope (class, interface, enum, function): a parameter named
     /// like an injected type (`function g<Response>()`) is the parameter, not the injected type.
@@ -68,18 +77,27 @@ impl Ctx {
     fn over(prog: &Program, rule: Rule) -> Ctx {
         // `import Core.<Module…>.<Type>;` binds the leaf bare. `>= 3` covers deeper modules too
         // (`import Core.Runtime.Integer.UncheckedOverflow;`); the leaf of a module import
-        // (`Core.Runtime.Integer`) is taken as well, and no check asks about a module's name. An alias is
-        // the name of what is not a type (`import Core.Result.Failure as Duration;`).
+        // (`Core.Runtime.Integer`) is taken as well, and no check asks about a module's name.
         let imported = PerFile::of_imports(prog, |items| {
-            let names = items.iter().filter_map(|it| match it {
-                Item::Import { path, alias, .. } if path.len() >= 3 && path[0] == "Core" => {
-                    let leaf = path.last()?;
-                    let named = alias.as_ref().filter(|_| module_of(leaf).is_none());
-                    Some(named.unwrap_or(leaf).clone())
+            let mut names = Imported::default();
+            for it in items {
+                let Item::Import { path, alias, .. } = it else {
+                    continue;
+                };
+                if path.len() < 3 || path[0] != "Core" {
+                    continue;
                 }
-                _ => None,
-            });
-            names.collect()
+                let leaf = &path[path.len() - 1];
+                match alias {
+                    Some(alias)
+                        if path.len() == 3 && crate::cli::is_library_variant(&path[1], leaf) =>
+                    {
+                        names.variants.insert(alias.clone());
+                    }
+                    _ => drop(names.types.insert(leaf.clone())),
+                }
+            }
+            names
         });
         let mut ctx = Ctx {
             imported,
@@ -176,18 +194,29 @@ impl Ctx {
         if self.tparams.borrow().iter().any(|t| t == name) {
             return;
         }
-        self.check_class_name(name, span, errs);
+        self.check_type_name(name, span, errs);
     }
 
-    /// As [`Self::check_name`], for a position that names a CLASS (`new Duration(…)`): a type
-    /// parameter in scope does not make it legal, because construction never names a parameter.
-    pub(super) fn check_class_name(&self, name: &str, span: Span, errs: &mut Vec<Diagnostic>) {
-        let imported = || self.imported.at(span).is_some_and(|own| own.contains(name));
-        if name.contains('.') || self.user_types.contains(name) || imported() {
+    /// As [`Self::check_name`], for what `new` builds: a type parameter in scope does not make it legal,
+    /// because construction never names a parameter, and an imported variant does.
+    pub(super) fn check_built_name(&self, name: &str, span: Span, errs: &mut Vec<Diagnostic>) {
+        let own = self.imported.at(span);
+        if !own.is_some_and(|own| own.variants.contains(name)) {
+            self.check_type_name(name, span, errs);
+        }
+    }
+
+    fn check_type_name(&self, name: &str, span: Span, errs: &mut Vec<Diagnostic>) {
+        if name.contains('.') || self.user_types.contains(name) {
             return;
         }
+        // No import makes `Channel` or `Task` another type.
         if self.rule == Rule::Concurrency {
             concurrency::check_name(name, span, errs);
+            return;
+        }
+        let own = self.imported.at(span);
+        if own.is_some_and(|own| own.types.contains(name)) {
             return;
         }
         if let Some(module) = module_of(name) {

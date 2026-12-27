@@ -2490,9 +2490,9 @@ not a panic:
   Fix (a dedicated LSP slice): route `diagnostics_for` through the same prelude
   injection the CLI uses, with a test asserting an injected-type program is LSP-clean, on both editors.
   **Same class, DEC-197 (2026-07-05):** a bare member-imported module function (`printLine(x)` after
-  `import Core.Output.printLine;`) resolves in the raw checker (`calls.rs` bare-call arm, driven by the
-  `fn_imports` map built in `collect`), so it is LSP-clean; but the qualified whole-module form
-  (`Output.printLine(x)`) resolves through the shared `import_map` and IS clean too — no new LSP gap
+  `import Core.Output.printLine;`) and the qualified form
+  (`Output.printLine(x)`) both resolve in the checker, from the imports of the file (`checker/file_imports.rs`), so both
+  are LSP-clean — no new LSP gap
   beyond the injected-type one already listed. Folded into the same dedicated LSP slice.
 
 - **DEC-197 — a non-callable local shadowing an imported function name resolves to the import.** The

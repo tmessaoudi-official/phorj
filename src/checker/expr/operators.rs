@@ -386,9 +386,8 @@ impl Checker {
         }
     }
 
-    /// Record a primitive `as`-cast rewrite: `value as T` ⇒ `Leaf.name(value)` (a leaf-qualified
-    /// native call, which needs no import), keyed by the cast
-    /// node's span. The synthetic call must be full-arity — the default-param fill pass does not see a
+    /// Record a primitive `as`-cast rewrite: `value as T` ⇒ a call of the native `name` under its
+    /// module's full path (which needs no import), keyed by the cast node's span. The synthetic call must be full-arity — the default-param fill pass does not see a
     /// post-check rewrite — so `String.parseFloat` (which takes `(string, bool permissive=false)`) gets
     /// its `false` (strict) default supplied explicitly.
     pub(in crate::checker) fn record_cast_call(

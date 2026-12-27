@@ -197,7 +197,8 @@ impl Checker {
             for a in args {
                 self.check_expr(a);
             }
-            return self.err(span, format!("class `{cls}` has no static method `{name}`"));
+            let message = format!("class `{cls}` has no static method `{name}`");
+            return self.err_module_of(span, message, cls, name);
         };
         if !self.classes[cls].static_methods.contains(name) {
             for a in args {

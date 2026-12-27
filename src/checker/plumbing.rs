@@ -228,10 +228,8 @@ impl Checker {
     /// Declare a binding with an explicit mutability (M-mut.1). `declare` is the immutable-default
     /// shorthand used by params, patterns, and if-let bindings (none of which are reassignable).
     pub(super) fn declare_binding(&mut self, name: &str, ty: Ty, mutable: bool, span: Span) {
-        // A value binding may not shadow an imported module qualifier: were `console` both a local
-        // and `import core.console;`, the run backends (locals-first) would treat `console.x()` as a
-        // method call while the transpiler (import-map-driven) would emit the native — a silent
-        // divergence. Forbidding the overlap keeps all four backends consistent (M3 Wave 1).
+        // A value binding may not take the name of a module the file imports: `names.length()` would be
+        // the module's function and a method of the value (M3 Wave 1).
         if self.imports.module(name, span).is_some() {
             self.err_coded(
                 span,

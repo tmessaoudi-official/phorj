@@ -22,8 +22,8 @@ impl Checker {
         span: Span,
     ) -> Ty {
         use crate::ast::{Expr, StrPart};
-        // `html"…"` desugars to `<leaf>.raw/.text/.concat` calls, so the program must import
-        // core.html. Resolve whatever leaf maps to it (robust to `import core.html as h;`).
+        // `html"…"` becomes `raw`/`text`/`concat` calls of `Core.Html`, so the file must import it, under
+        // any name.
         if !self.imports.has_module("Core.Html", span) {
             return self.err_coded(
                 span,

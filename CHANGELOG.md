@@ -232,14 +232,24 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Changed — errors and the lifter
 
-- An import counts in the file that writes it (DEC-905). A module, function, library type, intrinsic or variant that another
-  file imports, or that the library's own sources import, is no longer a name in yours: the error says which import to add.
+- An import counts in the file that writes it (DEC-905). A module, function, intrinsic, variant or library type such as
+  `Duration` that another file imports, or that the library's own sources import, is no longer a name in yours: the error
+  says which import to add. Not yet so: a qualified type (`Time.Duration`) and the types with a module of their own
+  (`Option`, `Result`, `Json`, `Secret`), defect LIBRARY-TYPE-QUALIFIED-ANYWHERE.
   Two files may give one name to two modules, or import the same function or variant. **Breaking.** Defects
   IMPORT-ALIAS-CAPTURES-NAME, FN-IMPORT-PROGRAM-WIDE, INJECTED-IMPORT-PER-FILE and IMPORT-SHADOW-CROSSES-PACKAGES closed.
 - Your own class `Http` or `Assert` is an ordinary class, and an enum of yours with a variant `Success` keeps it when another
   file imports `Core.Result`.
 - A class of your own with the name of a library module keeps its static methods: `Math.abs` of your `class Math` ran
-  `Core.Math.abs`. Defect USER-CLASS-IS-A-MODULE closed.
+  `Core.Math.abs`. A file that has a type `Math` and also writes `import Core.Math;` is refused (`E-IMPORT-SHADOW`,
+  DEC-906), as one name would mean both: alias the module. The same holds for a package of yours. **Breaking.** `phg lift`
+  refuses a PHP file that would need both. Defect USER-CLASS-IS-A-MODULE closed.
+- An imported function does what the call under its module does: `import Core.Reflection.typeName;`,
+  `import Core.Json.encode;`, `import Core.Json.decode;` and `import Core.Regex.compile;` were refused, or ran natively and
+  failed on PHP. `import Acme.Lib.reverse;` beside `import Core.String.reverse;` is an `E-IMPORT-CONFLICT`; one of the two
+  won without a word. Defect FN-IMPORT-SKIPS-EXPANSION closed.
+- On PHP, a function of a package that takes a `RoundingMode` or an `Iterator` of the library works; it was a `TypeError`.
+  Defect PHP-ALIAS-OF-RENAMED-TYPE closed.
 - **Every error has a message (DEC-828). Breaking.** A class that implements `Error` needs a public `string message`
   (`E-ERROR-MESSAGE`), `e.message` works on any `Error`, and an uncaught error prints it.
 - `phg lift` turns `catch (\Exception $e)` into `catch (Error e)` and a parent class into the union it covers, and says

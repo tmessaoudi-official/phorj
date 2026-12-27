@@ -200,3 +200,27 @@ echo a(main: 1), (new C(main: 2))->m(main: 3), "\n";
 "#;
     agrees("main", source, "15\n");
 }
+
+/// A class with the name of a phorj module, beside a PHP function that module holds: `Math.abs(x)` would
+/// be both.
+#[test]
+fn a_class_named_like_a_needed_module_is_refused() {
+    let class = |name: &str, body: &str| {
+        format!("<?php\nclass {name} {{ public static function abs(int $x): int {{ return 42; }} }}\n{body}\n")
+    };
+    for (name, body, module) in [
+        ("Math", "echo Math::abs(-3), abs(-3);", "Core.Math"),
+        ("Output", "echo Output::abs(-3);", "Core.Output"),
+    ] {
+        let e = lift_source(&class(name, body)).unwrap_err();
+        assert!(e.contains(&format!("`{module}`")), "{name}: {e}");
+    }
+    let used = "<?php\nnamespace App;\nuse Lib\\Math;\nfunction f(int $x): int { return Math::abs($x) + abs($x); }\n";
+    let e = lift_source(used).unwrap_err();
+    assert!(e.contains("`Core.Math`"), "{e}");
+    agrees(
+        "own",
+        &class("Math", "echo Math::abs(-3), \"\\n\";"),
+        "42\n",
+    );
+}

@@ -77,6 +77,7 @@ pub(super) fn assemble(
         });
     }
     if rec.console {
+        refuse_module_clash("Core.Output", &items, &[])?;
         final_items.push(Item::Import {
             path: vec!["Core".into(), "Output".into()],
             alias: None,
@@ -234,7 +235,10 @@ pub(super) fn assemble(
         });
     }
     // DEC-312: one `import <module>;` per Core module a builtin→native resolution referenced.
-    final_items.extend(rec.natives.iter().map(|m| native_import(m)));
+    for module in &rec.natives {
+        refuse_module_clash(module, &items, &bound)?;
+        final_items.push(native_import(module));
+    }
     final_items.extend(items);
 
     Ok(Program {
@@ -253,4 +257,19 @@ fn native_import(module: &str) -> Item {
         except: Vec::new(),
         span: SP,
     }
+}
+
+/// A PHP function that became one of `module` is called by the module's name, which the file's own class of
+/// that name would share (`E-IMPORT-SHADOW`): the lifted `Math.abs(x)` would name two things.
+fn refuse_module_clash(module: &str, items: &[Item], bound: &[String]) -> Result<(), String> {
+    let name = module.rsplit('.').next().unwrap_or(module);
+    let is_own = items.iter().any(|it| it.type_name() == Some(name));
+    if is_own || bound.iter().any(|b| b == name) {
+        return Err(format!(
+            "lift: this file has a type `{name}` and uses PHP functions that phorj has in its module \
+             `{module}`, so one name would mean both. Rename the type (or alias it in its `use`) and \
+             re-run."
+        ));
+    }
+    Ok(())
 }

@@ -4,6 +4,8 @@ import Core.Output;
 import Core.Runtime;
 import Core.Runtime.Entry;
 import Core.Http.Request;
+import Core.List;
+import Core.String;
 
 // Microbench (DEC-331 slice 2): the rich Request's query parse — target split + form decode +
 // first-wins accumulation — via `Request.parse` on a fixed raw request. Checksum = the decoded

@@ -16,6 +16,20 @@ impl Checker {
             .then(|| format!("`{name}` is the module `{module}`: add `import {module};`"))
     }
 
+    /// The error for a member the library type `ty` lacks, with a hint when the module of its name has a
+    /// function so called: `Regex.compile(p)` in a file with no `import Core.Regex;`.
+    pub(super) fn err_module_of(
+        &mut self,
+        span: Span,
+        message: String,
+        ty: &str,
+        name: &str,
+    ) -> Ty {
+        let has = crate::native::index_of(&format!("Core.{ty}"), name).is_some();
+        let hint = Self::missing_module_hint(ty).filter(|_| has);
+        self.err_hinted(span, message, hint)
+    }
+
     /// The hint for an unresolved method call `recv.name(args…)`: the Core modules holding a native
     /// `name` whose first parameter accepts `recv_ty` and whose arity fits, when none of them is
     /// imported. `None` when no native would fit (the error stays bare: no invented import).

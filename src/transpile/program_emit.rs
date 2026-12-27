@@ -350,7 +350,7 @@ impl Transpiler {
                         // DEC-420: the same mangled name the `Main` definition carries.
                         self.line(&format!("use function \\Main\\{};", php_free_fn_name(name)));
                     } else {
-                        self.line(&format!("use \\Main\\{name};"));
+                        self.line(&format!("use \\Main\\{};", php_class_name(name)));
                     }
                 }
             }
@@ -425,7 +425,7 @@ impl Transpiler {
         if self.split != split::SplitPass::File {
             for (is_fn, name) in &main_names {
                 if !*is_fn {
-                    self.line(&format!("use \\Main\\{name};"));
+                    self.line(&format!("use \\Main\\{};", php_class_name(name)));
                 }
             }
         }

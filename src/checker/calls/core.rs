@@ -84,13 +84,7 @@ impl Checker {
                 if !*safe {
                     if let Expr::Ident(q, q_span) = &**object {
                         if let Some(idx) = self.qualified_native(q, *q_span, name) {
-                            // `Reflection.typeName(x)` is resolved from `x`'s STATIC type and erased
-                            // before any backend (Core.Reflection, Tier 3) — never the generic-native
-                            // path. `q` is reused for the synthesized `className`/`kind` calls.
                             let n = &crate::native::registry()[idx];
-                            if n.module == "Core.Reflection" && n.name == "typeName" {
-                                return self.check_reflect_type_name(args, span);
-                            }
                             // W3-5/DEC-199: `String.format(spec, args)` gets custom arg-type validation
                             // + a compile-time `E-FORMAT-UNSUPPORTED` gate on a literal spec; it stays a
                             // real runtime native (no rewrite), so the backends run `text_format` /
@@ -98,16 +92,10 @@ impl Checker {
                             if n.module == "Core.String" && n.name == "format" {
                                 return self.check_string_format(args, span);
                             }
-                            // DEC-760: a compile-time expansion; `decode` takes the type to read.
-                            if n.module == "Core.Json" && Self::is_json_codec(n.name) {
-                                return self.check_json_codec(n.name, args, &tf, span);
-                            }
-                            // DEC-461: a LITERAL regex pattern is validated at check time with the
-                            // engine that would compile it (`E-REGEX-UNSUPPORTED` / `E-REGEX-INVALID`).
-                            if n.module == "Core.Regex"
-                                && (n.name == "compile" || n.name == "compileBacktracking")
+                            if let Some(ty) =
+                                self.check_expanded_native(n.module, n.name, args, &tf, span)
                             {
-                                self.gate_regex_literal(n.name, args);
+                                return ty;
                             }
                             // DEC-331 D9b (spec §2 P2): `Conversion.toString(x)` on a class instance
                             // stringifies through the SAME `#[ToString]` call as interpolation.
@@ -117,7 +105,6 @@ impl Checker {
                             {
                                 return self.check_conversion_to_string(args, &tf, name, span);
                             }
-                            self.require_option_for_result_bridge(n.module, n.name, span);
                             // Native turbofish is a slice-A limitation (natives carry no ordered
                             // type-parameter list); reject explicit type arguments on a native call.
                             self.reject_turbofish(&tf, name, span);
@@ -374,9 +361,7 @@ impl Checker {
                 // ⇒ `printLine(x)`). Resolved AFTER user functions, so `local > user fn > imported native`
                 // holds (locals are handled earlier in `check_call`, user funcs in the `Some` arm above).
                 if let Some((module, real)) = self.imports.function(name, span).cloned() {
-                    // Member-imported natives carry no ordered type-parameter list (slice-A limitation).
-                    self.reject_turbofish(tf, name, span);
-                    return self.resolve_bare_fn_import(&module, &real, args, span);
+                    return self.resolve_bare_fn_import(name, &module, &real, args, tf, span);
                 }
                 for a in args {
                     self.check_expr(a);
@@ -490,66 +475,5 @@ impl Checker {
         // here is *static* (for typing) — the runtime dispatch is byte-identical by construction.
         self.reject_turbofish(tf, name, span);
         self.check_overload_call(name, &sigs, args, span, skip_throws)
-    }
-
-    /// DEC-197: type a bare call to a member-imported module function and record the qualified rewrite
-    /// (`printLine(x)` → `Output.printLine(x)`) that every backend already lowers. `module`/`real` come
-    /// from the file's imports (built from `index_of` matches, so the native exists). Types via the
-    /// SAME [`Self::check_native_call`] the qualified path uses, so arity/generics/defaults/deprecation
-    /// warnings are identical. The rewrite REUSES the original call `span` (its `span.start` keys both
-    /// the replacement and the reified-operand side-table) so `native(x) + 1` types on the VM exactly as
-    /// the interpreter accepts it (Invariant 6/7). Any trailing default omitted by the call (`pending_fill`
-    /// set inside `check_native_call`) is folded into the rewritten argument list, so the recorded call is
-    /// full-arity — one merged rewrite, never a separate default-fill collision on the same span.
-    pub(in crate::checker) fn resolve_bare_fn_import(
-        &mut self,
-        module: &str,
-        real: &str,
-        args: &[crate::ast::Expr],
-        span: Span,
-    ) -> Ty {
-        // W3-5/DEC-199: a bare member-imported `format(spec, args)` gets `String.format`'s custom
-        // validation (`check_string_format`) AND the standard bare→qualified rewrite (so the backends
-        // resolve the real native via the `String.` qualifier, like every other bare fn import). The
-        // qualified Member-arm path needs no rewrite (the call is already qualified); only the bare path
-        // does — hence the rewrite is recorded here, not inside `check_string_format`.
-        if module == "Core.String" && real == "format" {
-            let ret = self.check_string_format(args, span);
-            let qualified = crate::ast::Expr::Call {
-                callee: Box::new(crate::ast::Expr::Member {
-                    object: Box::new(crate::ast::Expr::Ident(module.to_string(), span)),
-                    name: "format".to_string(),
-                    safe: false,
-                    sep: crate::ast::MemberSep::Dot,
-                    span,
-                }),
-                args: args.to_vec(),
-                type_args: Vec::new(),
-                span,
-            };
-            self.ufcs_resolutions.insert(span.start, qualified);
-            return ret;
-        }
-        let idx = crate::native::index_of(module, real)
-            .expect("function imports are built from index_of matches");
-        let ret = self.check_native_call(idx, args, span);
-        let mut full = args.to_vec();
-        if let Some(defaults) = self.pending_fill.take() {
-            full.extend(defaults);
-        }
-        let qualified = crate::ast::Expr::Call {
-            callee: Box::new(crate::ast::Expr::Member {
-                object: Box::new(crate::ast::Expr::Ident(module.to_string(), span)),
-                name: real.to_string(),
-                safe: false,
-                sep: crate::ast::MemberSep::Dot,
-                span,
-            }),
-            args: full,
-            type_args: Vec::new(),
-            span,
-        };
-        self.ufcs_resolutions.insert(span.start, qualified);
-        ret
     }
 }
