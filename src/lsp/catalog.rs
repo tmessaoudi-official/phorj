@@ -78,22 +78,25 @@ pub(super) fn error_message() -> (String, u32) {
 
 /// Whether a value of the type `name` is an error.
 pub(super) fn is_error(program: &Program, name: &str) -> bool {
-    let mut todo = vec![name];
+    let mut todo = vec![name.to_string()];
     let mut seen = std::collections::HashSet::new();
     while let Some(n) = todo.pop() {
         if n == "Error" {
             return true;
         }
-        if !seen.insert(n) {
+        if !seen.insert(n.clone()) {
             continue;
+        }
+        if !program.items.iter().any(|it| it.type_name() == Some(&n)) {
+            todo.extend(super::prelude_catalog::prelude_parents(&n));
         }
         for it in &program.items {
             match it {
                 Item::Class(c) if c.name == n => {
-                    todo.extend(c.extends.iter().chain(&c.implements).map(String::as_str));
+                    todo.extend(c.extends.iter().chain(&c.implements).cloned());
                 }
                 Item::Interface(i) if i.name == n => {
-                    todo.extend(i.extends.iter().map(String::as_str));
+                    todo.extend(i.extends.iter().cloned());
                 }
                 _ => {}
             }

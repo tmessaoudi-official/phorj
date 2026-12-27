@@ -2,7 +2,7 @@
 
 use super::catalog;
 use super::scope::{enclosing_item, enclosing_member};
-use crate::ast::{ClassMember, FunctionDecl, Item, Param, Program, Stmt, Type};
+use crate::ast::{class_supertypes, ClassMember, FunctionDecl, Item, Param, Program, Stmt, Type};
 use crate::token::Span;
 
 /// The members `receiver.` completes to at `offset`, each with its kind; none when its type is not written
@@ -47,14 +47,18 @@ fn of_type(program: &Program, ty: &Type, at: Option<&str>) -> Vec<(String, u32)>
 }
 
 /// The program's own type of that name first, then the standard library's: a project's `class Response`
-/// shadows the library's, as it does for the compiler.
+/// shadows the library's, as it does for the compiler. A class of the program may extend one of the library's.
 fn of_name(program: &Program, name: &str, at: Option<&str>) -> Vec<(String, u32)> {
-    let own = catalog::class_members(program, name, at);
-    if own.is_empty() {
-        super::prelude_catalog::prelude_class_members(name)
-    } else {
-        own
+    let mut all = catalog::class_members(program, name, at);
+    let above = class_supertypes(program).remove(name).unwrap_or_default();
+    for name in std::iter::once(name).chain(above.iter().map(String::as_str)) {
+        if !program.items.iter().any(|it| it.type_name() == Some(name)) {
+            all.extend(super::prelude_catalog::prelude_class_members(name));
+        }
     }
+    all.sort();
+    all.dedup();
+    all
 }
 
 /// The type `receiver` is declared with where the cursor stands.

@@ -91,7 +91,7 @@ arithmetic in `fn text_substring`. `length` needs no helper: emit `preg_match_al
 3. PHP twins: the registry entries in `src/native/text_registry.rs` (`length`, `indexOf`, `lastIndexOf`) and
    `fn php_substring`; the helper bodies in `src/transpile/runtime_php.rs`; a new gate `uses_text_last_index_of`
    beside `uses_text_index_of` (`src/transpile/gates.rs`, `src/transpile/native_gates.rs`) and its row in
-   `src/transpile/helper_buckets/mod.rs` ("`("__phorj_text_index_of", 1),`"). The memory note for this repo says a
+   `src/transpile/helper_buckets/registry.rs` ("`("__phorj_text_index_of", 1),`"). The memory note for this repo says a
    new helper has four registry spots: follow `__phorj_text_index_of` through all of them.
    `lastIndexOf`'s arguments are each named once and in order in the new helper call, so `native_order.rs` needs
    nothing.

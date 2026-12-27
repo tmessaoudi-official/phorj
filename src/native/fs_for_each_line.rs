@@ -31,7 +31,7 @@
 //! too, an empty line still a line. The two APIs disagreeing on any file shape would be a bug in one
 //! of them, which is exactly what `tests/fs.rs` asserts by running both over the same fixtures.
 
-use super::fs_bodies::classify;
+use super::fs_error::{classify, marker, NOT_UTF8};
 use crate::native::ClosureInvoker;
 use crate::value::Value;
 use std::io::{BufRead, BufReader};
@@ -78,9 +78,8 @@ pub(super) fn for_each_line_inner(args: &[Value], call: &mut ClosureInvoker) -> 
         Err(e) => return ForEachEnd::Io(classify("forEachLine", path, &e)),
     };
     if meta.is_dir() {
-        return ForEachEnd::Io(format!(
-            "<<IsADirectory>>Core.FileSystemModule.forEachLine: `{path}`"
-        ));
+        let why = "a folder is at this path";
+        return ForEachEnd::Io(marker("IsADirectory", "forEachLine", path, why));
     }
     let file = match std::fs::File::open(path) {
         Ok(f) => f,
@@ -110,9 +109,7 @@ pub(super) fn for_each_line_inner(args: &[Value], call: &mut ClosureInvoker) -> 
             }
         }
         let Ok(text) = std::str::from_utf8(line) else {
-            return ForEachEnd::Io(format!(
-                "<<FileSystemIoError>>Core.FileSystemModule.forEachLine: `{path}` is not UTF-8 — use readBytes"
-            ));
+            return ForEachEnd::Io(marker("FileSystemIoError", "forEachLine", path, NOT_UTF8));
         };
         if let Err(e) = call(f, &[Value::Str(text.into())]) {
             return ForEachEnd::Closure(e);
@@ -197,7 +194,7 @@ mod tests {
     fn a_missing_path_and_a_directory_are_classified_errors() {
         let missing = lines_of("/nonexistent-phorj-foreachline/x.txt").unwrap_err();
         assert!(
-            missing.starts_with("<<NotFound>>"),
+            missing.starts_with("<<NotFound:"),
             "want a NotFound marker, got {missing}"
         );
         let dir = lines_of(&std::env::temp_dir().to_string_lossy()).unwrap_err();

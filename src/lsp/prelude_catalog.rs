@@ -107,20 +107,40 @@ fn declared_as(class: &str, method: Option<&str>) -> Option<(String, Option<Stri
 /// a naive walk would offer), and `static` methods are not instance surface (`req.parse(…)` is not a
 /// call anyone can write). Same reasoning [`prelude_class_statics`] applies in the other direction.
 ///
-/// **Own members only** — a prelude class that `extends` another would not show inherited members.
-/// No shipped prelude class does; when one does, compose it the way [`class_members`] composes user
-/// hierarchies via `class_supertypes`.
+/// What the class inherits is offered too (`FileSystemNotFoundError` has the fields of `FileSystemError`).
 pub(super) fn prelude_class_members(class_name: &str) -> Vec<(String, u32)> {
-    let leaf = class_name.rsplit('.').next().unwrap_or(class_name);
     let mut out: Vec<(String, u32)> = Vec::new();
-    each_prelude_decl(leaf, |it, _| match it {
-        Item::Class(c) => out.extend(public_instance_members(&c.members)),
-        Item::Trait(t) => out.extend(public_instance_members(&t.members)),
-        Item::Interface(i) => out.extend(i.methods.iter().map(|m| (m.name.clone(), 2))),
-        _ => {}
-    });
+    let mut todo = vec![leaf(class_name).to_string()];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(name) = todo.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        each_prelude_decl(&name, |it, _| match it {
+            Item::Class(c) => out.extend(public_instance_members(&c.members)),
+            Item::Trait(t) => out.extend(public_instance_members(&t.members)),
+            Item::Interface(i) => out.extend(i.methods.iter().map(|m| (m.name.clone(), 2))),
+            _ => {}
+        });
+        todo.extend(prelude_parents(&name));
+    }
     out.sort();
     out.dedup();
+    out
+}
+
+fn leaf(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+/// The types the library's `class_name` extends or implements, as its source names them.
+pub(super) fn prelude_parents(class_name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    each_prelude_decl(leaf(class_name), |it, _| match it {
+        Item::Class(c) => out.extend(c.extends.iter().chain(&c.implements).cloned()),
+        Item::Interface(i) => out.extend(i.extends.iter().cloned()),
+        _ => {}
+    });
     out
 }
 

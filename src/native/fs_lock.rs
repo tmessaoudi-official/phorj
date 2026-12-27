@@ -23,7 +23,8 @@
 //! rather than advisory, and the Windows CI job (`fs-windows`, DEC-710) runs only single-process lock
 //! tests, never a second holder — so the cross-process guarantee there is `[Unverified]` and says so in `FEATURES.md`, the prelude, and the example.
 
-use super::fs_bodies::{classify, one_path};
+use super::fs_bodies::one_path;
+use super::fs_error::classify;
 use crate::green::wait::{self, RunTask};
 use crate::shutdown::Watch;
 use crate::value::Value;

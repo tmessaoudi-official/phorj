@@ -1,7 +1,7 @@
 //! `Core.FileSystemModule` — the native bodies (M-Decomp split from `fs.rs`, Invariant 13): the
-//! `FileSystemResult` wrap helpers, the io-error → `FileSystemError` taxonomy classifier, and the
-//! per-native `*_inner` implementations the `fs.rs` registry rows call.
+//! `FileSystemResult` wrap helpers and the per-native `*_inner` implementations the `fs.rs` registry rows call.
 
+use super::fs_error::{classify, marker, NOT_UTF8};
 use crate::value::{EnumVal, Payload, Value};
 use std::rc::Rc;
 
@@ -26,23 +26,6 @@ pub(super) fn wrap(inner: Result<Value, String>) -> Value {
         Ok(v) => success(v),
         Err(msg) => failure(msg),
     }
-}
-
-/// Classify a std::io error into the `FileSystemError` taxonomy marker.
-pub(super) fn classify(op: &str, path: &str, e: &std::io::Error) -> String {
-    use std::io::ErrorKind as K;
-    let kind = match e.kind() {
-        K::NotFound => "NotFound",
-        K::PermissionDenied => "PermissionDenied",
-        K::AlreadyExists => "AlreadyExists",
-        K::NotADirectory => "NotADirectory",
-        K::IsADirectory => "IsADirectory",
-        K::DirectoryNotEmpty => "DirNotEmpty",
-        // DEC-742: a full disk (ENOSPC, Windows ERROR_DISK_FULL) is its own subclass of FileSystemIoError.
-        K::StorageFull => "NoSpace",
-        _ => "FileSystemIoError",
-    };
-    format!("<<{kind}>>Core.FileSystemModule.{op}: `{path}`: {e}")
 }
 
 pub(super) fn one_path<'a>(args: &'a [Value], who: &str) -> Result<&'a str, String> {
@@ -70,9 +53,7 @@ pub(super) fn read_text_inner(args: &[Value]) -> Result<Value, String> {
     match std::fs::read(p) {
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(s) => Ok(Value::Str(s.into())),
-            Err(_) => Err(format!(
-                "<<FileSystemIoError>>Core.FileSystemModule.readText: `{p}` is not UTF-8 — use readBytes"
-            )),
+            Err(_) => Err(marker("FileSystemIoError", "readText", p, NOT_UTF8)),
         },
         Err(e) => Err(classify("readText", p, &e)),
     }
@@ -143,9 +124,14 @@ fn one_file(a: (&str, &std::fs::Metadata), b: (&str, &std::fs::Metadata)) -> boo
 
 pub(super) fn copy_inner(args: &[Value]) -> Result<Value, String> {
     let (from, to) = two_paths(args, "copy")?;
-    copy_file(from, to)
-        .map(|_| Value::Null)
-        .map_err(|e| classify("copy", from, &e))
+    copy_file(from, to).map(|_| Value::Null).map_err(|e| {
+        // The one failure of `std::fs::copy` the system has no code for, but for a NUL byte.
+        let own = e.kind() == std::io::ErrorKind::InvalidInput && e.raw_os_error().is_none();
+        match own && !from.contains('\0') && !to.contains('\0') {
+            true => marker("FileSystemIoError", "copy", from, "not a regular file"),
+            false => classify("copy", from, &e),
+        }
+    })
 }
 
 pub(super) fn move_inner(args: &[Value]) -> Result<Value, String> {
@@ -209,9 +195,8 @@ pub(super) fn remove_dir_all_inner(args: &[Value]) -> Result<Value, String> {
     let p = one_path(args, "removeDirAll")?;
     // The root, the current folder or one above a folder it names, however it is spelled: `./`, `d/..`.
     if std::path::Path::new(p).file_name().is_none() {
-        return Err(format!(
-            "<<PermissionDenied>>Core.FileSystemModule.removeDirAll: refusing `{p}` (protect-the-obvious net)"
-        ));
+        let why = "refused, it is the root, the current folder or one above";
+        return Err(marker("PermissionDenied", "removeDirAll", p, why));
     }
     std::fs::remove_dir_all(p)
         .map(|()| Value::Null)

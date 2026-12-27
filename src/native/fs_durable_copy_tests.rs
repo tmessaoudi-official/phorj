@@ -39,7 +39,10 @@ fn a_failed_folder_fsync_after_the_rename_is_not_synced_and_the_copy_is_in_place
     ] {
         let err =
             copy_durable_with(op, from, to.to_str().unwrap(), replace, &failing_sync).unwrap_err();
-        assert!(err.starts_with("<<NotSynced>>"), "{op} marker: {err}");
+        assert!(
+            err.starts_with("<<NotSynced:injected folder fsync failure>>"),
+            "{op} marker: {err}"
+        );
         assert!(err.contains(done), "{op} says it {done} the file: {err}");
         assert_eq!(
             std::fs::read_to_string(to).unwrap(),
@@ -66,7 +69,7 @@ fn a_copy_whose_source_read_fails_leaves_nothing_behind() {
         })
         .unwrap_err();
         assert!(
-            err.starts_with("<<FileSystemIoError>>"),
+            err.starts_with("<<FileSystemIoError:Input/output error>>"),
             "{op} marker: {err}"
         );
         assert_eq!(

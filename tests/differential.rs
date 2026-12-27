@@ -2685,6 +2685,7 @@ const INTERP_VM_EXPECTED_SKIPS: &[&str] = &[
     "examples/cli/stdin-filter.phg",
     "examples/fs/durable-copy.phg",
     "examples/fs/durable.phg",
+    "examples/fs/errors.phg",
     "examples/fs/foreach-line.phg",
     "examples/fs/lines.phg",
     "examples/fs/lock.phg",
@@ -2736,6 +2737,7 @@ const PHP_ORACLE_EXPECTED_SKIPS: &[&str] = &[
     "examples/cli/stdin-filter.phg",
     "examples/fs/durable-copy.phg",
     "examples/fs/durable.phg",
+    "examples/fs/errors.phg",
     "examples/fs/foreach-line.phg",
     "examples/fs/lines.phg",
     "examples/fs/lock.phg",
@@ -3934,8 +3936,8 @@ function k(W w): int { w.hits = w.hits + 1000; return 0; }
 #[test]
 fn a_path_holding_a_nul_byte_answers_alike_on_every_leg() {
     // FS-NUL-PATH-PHP-FATAL: every `FileSystem` verb given a path with a NUL byte. The native legs'
-    // `std::fs` refuses it as `InvalidInput` (`FileSystemIoError`; `appendDurable` checks existence
-    // first, so `NotFound`; the three predicates answer `false`); PHP's path builtins threw an uncaught
+    // `std::fs` refuses it as `InvalidInput` (`FileSystemIoError`; the
+    // three predicates answer `false`); PHP's path builtins threw an uncaught
     // `ValueError` instead (exit 255), so every `__phorj_fs_*` helper now checks first.
     agree_out_php(
         r#"package Main;
@@ -3997,7 +3999,7 @@ import Core.FileSystemModule.FileSystemNotSyncedError;
     FileSystem.removeDirAll(t);
   } catch (FileSystemError e) { Output.printLine("setup: {e.message}"); }
 }"#,
-        "readText: Io\nreadBytes: Io\nwriteText: Io\nwriteBytes: Io\nappendText: Io\ncopyA: Io\ncopyB: Io\nmoveA: Io\nmoveB: Io\ndelete: Io\nsize: Io\n  v=false\nexists: ok\n  v=false\nisFile: ok\n  v=false\nisDir: ok\ncreateDir: Io\nremoveDir: Io\nremoveDirAll: Io\nlistDir: Io\nwalk: Io\nlines: Io\nforEachLine: Io\nwithLock: Io\ntryWithLock: Io\nwriteAtomic: Io\ncreateNew: Io\ncreateNewBytes: Io\nappendDurable: NotFound\ncopyAtomicA: Io\ncopyAtomicB: Io\ncopyNewA: Io\ncopyNewB: Io\nrealPath: Io\nlinkInfo: Io\nlockForProcess: Io\n",
+        "readText: Io\nreadBytes: Io\nwriteText: Io\nwriteBytes: Io\nappendText: Io\ncopyA: Io\ncopyB: Io\nmoveA: Io\nmoveB: Io\ndelete: Io\nsize: Io\n  v=false\nexists: ok\n  v=false\nisFile: ok\n  v=false\nisDir: ok\ncreateDir: Io\nremoveDir: Io\nremoveDirAll: Io\nlistDir: Io\nwalk: Io\nlines: Io\nforEachLine: Io\nwithLock: Io\ntryWithLock: Io\nwriteAtomic: Io\ncreateNew: Io\ncreateNewBytes: Io\nappendDurable: Io\ncopyAtomicA: Io\ncopyAtomicB: Io\ncopyNewA: Io\ncopyNewB: Io\nrealPath: Io\nlinkInfo: Io\nlockForProcess: Io\n",
         "fs_nul_path",
     );
 }
@@ -4068,7 +4070,7 @@ import Core.FileSystemModule.FileSystemNotSyncedError;
     FileSystem.removeDirAll(t);
   } catch (FileSystemError e) { Output.printLine("setup: {e.message}"); }
 }"#,
-        "writeText/dirnul: Io\nwriteText/missnul: Io\nwriteAtomic/dirnul: NotFound\nwriteAtomic/missnul: NotFound\ncreateNew/dirnul: NotFound\ncreateNew/missnul: NotFound\ncreateNewBytes/dirnul: NotFound\ncreateNewBytes/missnul: NotFound\nappendText/dirnul: Io\nappendText/missnul: Io\nappendDurable/dirnul: NotFound\nappendDurable/missnul: NotFound\nwriteBytes/dirnul: Io\nwriteBytes/missnul: Io\ncreateDir/dirnul: Io\ncreateDir/missnul: Io\ncopy/tgt-dirnul: Io\ncopy/tgt-missnul: Io\ncopy/missingsrc-nultgt: NotFound\ncopy/dirsrc-nultgt: Io\ncopy/nulsrc-misstgt: Io\nmove/tgt-dirnul: Io\nmove/tgt-missnul: Io\nmove/missingsrc-nultgt: Io\nmove/dirsrc-nultgt: Io\nmove/nulsrc-misstgt: Io\ncopyAtomic/tgt-dirnul: NotFound\ncopyAtomic/tgt-missnul: NotFound\ncopyAtomic/missingsrc-nultgt: NotFound\ncopyAtomic/dirsrc-nultgt: IsADirectory\ncopyAtomic/nulsrc-misstgt: Io\ncopyNew/tgt-dirnul: NotFound\ncopyNew/tgt-missnul: NotFound\ncopyNew/missingsrc-nultgt: NotFound\ncopyNew/dirsrc-nultgt: IsADirectory\ncopyNew/nulsrc-misstgt: Io\n",
+        "writeText/dirnul: Io\nwriteText/missnul: Io\nwriteAtomic/dirnul: NotFound\nwriteAtomic/missnul: NotFound\ncreateNew/dirnul: NotFound\ncreateNew/missnul: NotFound\ncreateNewBytes/dirnul: NotFound\ncreateNewBytes/missnul: NotFound\nappendText/dirnul: Io\nappendText/missnul: Io\nappendDurable/dirnul: Io\nappendDurable/missnul: Io\nwriteBytes/dirnul: Io\nwriteBytes/missnul: Io\ncreateDir/dirnul: Io\ncreateDir/missnul: Io\ncopy/tgt-dirnul: Io\ncopy/tgt-missnul: Io\ncopy/missingsrc-nultgt: NotFound\ncopy/dirsrc-nultgt: Io\ncopy/nulsrc-misstgt: Io\nmove/tgt-dirnul: Io\nmove/tgt-missnul: Io\nmove/missingsrc-nultgt: Io\nmove/dirsrc-nultgt: Io\nmove/nulsrc-misstgt: Io\ncopyAtomic/tgt-dirnul: NotFound\ncopyAtomic/tgt-missnul: NotFound\ncopyAtomic/missingsrc-nultgt: NotFound\ncopyAtomic/dirsrc-nultgt: IsADirectory\ncopyAtomic/nulsrc-misstgt: Io\ncopyNew/tgt-dirnul: NotFound\ncopyNew/tgt-missnul: NotFound\ncopyNew/missingsrc-nultgt: NotFound\ncopyNew/dirsrc-nultgt: IsADirectory\ncopyNew/nulsrc-misstgt: Io\n",
         "fs_nul_path_order",
     );
 }

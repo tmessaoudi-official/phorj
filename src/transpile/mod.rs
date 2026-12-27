@@ -31,6 +31,7 @@ mod fold_php;
 mod for_stmt;
 mod fs_dir_php;
 mod fs_durable_php;
+mod fs_error_php;
 mod fs_mode_php;
 mod fs_php;
 mod fs_real_path_php;

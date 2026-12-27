@@ -5,7 +5,7 @@ pub(super) const FS_DIR_HELPERS: &str = r#"// `mkdir`: null when it is made, els
 function __phorj_fs_mkdir($d, $mode = 0777) {
     // A thread-safe PHP follows a dead link itself and would make what it names.
     if (PHP_ZTS && is_link($d) && !file_exists($d)) { return 'AlreadyExists'; }
-    if (PHP_ZTS && __phorj_fs_loops(dirname($d))) { return 'FileSystemIoError'; }
+    if (PHP_ZTS && __phorj_fs_loops(dirname($d))) { return 'FileSystemIoError:Too many levels of symbolic links'; }
     error_clear_last();
     return @mkdir($d, $mode) ? null : __phorj_fs_why();
 }
@@ -29,9 +29,10 @@ function __phorj_fs_undot($p, $make) {
         if (!is_dir($a)) {
             $r = $make($a);
             if (!$r[0]) {
-                preg_match('/<<(\w+)>>/', $r[1], $k);
-                if ($made && $k[1] === 'NotADirectory') { $k[1] = 'AlreadyExists'; }
-                elseif (!$made && $k[1] === 'AlreadyExists' && file_exists($a)) { $k[1] = 'NotADirectory'; }
+                preg_match('/<<([^>]+)>>/', $r[1], $k);
+                $why = __phorj_fs_kind($k[1]);
+                if ($made && $why === 'NotADirectory') { return [$p, $made, 'AlreadyExists']; }
+                if (!$made && $why === 'AlreadyExists' && file_exists($a)) { return [$p, $made, 'NotADirectory']; }
                 return [$p, $made, $k[1]];
             }
             $made = true;
@@ -49,9 +50,9 @@ function __phorj_fs_whole($p) {
 }
 function __phorj_fs_create_dir($path) {
     $p = __phorj_path($path);
-    if ($e = __phorj_fs_nul('FileSystemIoError', 'createDir', $path)) { return $e; }
-    if (strlen($p) >= PHP_MAXPATHLEN) { return __phorj_fs_err('FileSystemIoError', 'createDir', $path); }
-    if ($p === '') { return [false, '<<FileSystemIoError>>Core.FileSystemModule.createDir: ``: the path is empty']; }
+    if ($e = __phorj_fs_nul('createDir', $path)) { return $e; }
+    if (strlen($p) >= PHP_MAXPATHLEN) { return __phorj_fs_err('FileSystemIoError:File name too long', 'createDir', $path); }
+    if ($p === '') { return __phorj_fs_err('FileSystemIoError', 'createDir', $path, 'the path is empty'); }
     clearstatcache();
     [$q, $made, $why] = __phorj_fs_undot($p, __phorj_fs_create_dir(...));
     if ($why) { return __phorj_fs_err($why, 'createDir', $path); }
@@ -63,7 +64,7 @@ function __phorj_fs_create_dir($path) {
         // What is there decides, not the words: they follow the locale.
         $up = dirname($d);
         if (file_exists($d)) { $why = $missing === [] || $made ? 'AlreadyExists' : 'NotADirectory'; }
-        elseif (!is_link($d) && !is_dir($up) && $up !== $d && ($why === 'NotFound' || !is_link($up))) {
+        elseif (!is_link($d) && !is_dir($up) && $up !== $d && (__phorj_fs_kind($why) === 'NotFound' || !is_link($up))) {
             array_unshift($missing, $d);
             continue;
         }
@@ -78,7 +79,7 @@ function __phorj_fs_create_dir($path) {
 function __phorj_fs_rmdir($p) { return !__phorj_fs_refused($p, '\.') && @rmdir($p); }
 function __phorj_fs_remove_dir($path) {
     $p = __phorj_path($path);
-    if ($e = __phorj_fs_nul('FileSystemIoError', 'removeDir', $path)) { return $e; }
+    if ($e = __phorj_fs_nul('removeDir', $path)) { return $e; }
     return __phorj_fs_rmdir($p) ? [true, null] : __phorj_fs_err(null, 'removeDir', $path);
 }
 // The names in a folder, sorted by their bytes; null when it cannot be listed.
@@ -101,17 +102,17 @@ function __phorj_fs_rmrf($p) {
 }
 function __phorj_fs_remove_dir_all($path) {
     $p = __phorj_path($path);
-    if ($e = __phorj_fs_nul('FileSystemIoError', 'removeDirAll', $path)) { return $e; }
+    if ($e = __phorj_fs_nul('removeDirAll', $path)) { return $e; }
     // The root, the current folder or one above a folder it names, however it is spelled.
     if (in_array(basename(__phorj_fs_named($p)), ['', '.', '..'], true)) {
-        return __phorj_fs_err('PermissionDenied', 'removeDirAll', $path);
+        return __phorj_fs_err('PermissionDenied', 'removeDirAll', $path, 'refused, it is the root, the current folder or one above');
     }
     // A link is removed itself, never what it leads to.
     $ok = is_link($p) ? @unlink($p) : __phorj_fs_rmrf($p);
     return $ok ? [true, null] : __phorj_fs_err(__phorj_fs_blocked($p), 'removeDirAll', $path);
 }
 function __phorj_fs_list_dir($path) {
-    if ($e = __phorj_fs_nul('FileSystemIoError', 'listDir', $path)) { return $e; }
+    if ($e = __phorj_fs_nul('listDir', $path)) { return $e; }
     $p = __phorj_path($path);
     $names = __phorj_fs_names($p);
     return $names === null ? __phorj_fs_err(__phorj_fs_blocked($p), 'listDir', $path) : [true, $names];
@@ -133,7 +134,7 @@ function __phorj_fs_walk_into($dir, $rel, &$out, &$seen) {
 }
 function __phorj_fs_walk($path) {
     $p = __phorj_path($path);
-    if ($e = __phorj_fs_nul('FileSystemIoError', 'walk', $path)) { return $e; }
+    if ($e = __phorj_fs_nul('walk', $path)) { return $e; }
     $out = [];
     $seen = [realpath($p) => true];
     if (!__phorj_fs_walk_into($p, '', $out, $seen)) { return __phorj_fs_err(__phorj_fs_blocked($p), 'walk', $path); }

@@ -22,7 +22,7 @@
 //! The fsync and write steps are parameters of the `*_with` bodies so a unit test can make them fail
 //! (`fs_durable_tests.rs`): a folder fsync failing after a rename cannot be provoked from outside.
 
-use super::fs_bodies::classify;
+use super::fs_error::{classify, marker, system_text};
 use crate::value::Value;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -35,8 +35,12 @@ static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 type Io<T> = std::io::Result<T>;
 
-pub(super) fn marker(kind: &str, op: &str, path: &str, detail: &str) -> String {
-    format!("<<{kind}>>Core.FileSystemModule.{op}: `{path}`: {detail}")
+/// The verb did its work, but the fsync of the folder failed with `e`.
+pub(super) fn not_synced(op: &str, path: &str, done: &str, e: &std::io::Error) -> String {
+    let text = system_text("NotSynced", e);
+    format!(
+        "<<NotSynced:{text}>>Core.FileSystemModule.{op}: `{path}`: {done}, but its folder fsync failed"
+    )
 }
 
 pub(super) fn folder_of(path: &Path) -> PathBuf {
@@ -167,14 +171,7 @@ pub(super) fn write_atomic_with(
         remove_quietly(&tmp);
         return Err(classify(OP, path, &e));
     }
-    sync(&dir).map_err(|e| {
-        marker(
-            "NotSynced",
-            OP,
-            path,
-            &format!("replaced, but its folder fsync failed: {e}"),
-        )
-    })?;
+    sync(&dir).map_err(|e| not_synced(OP, path, "replaced", &e))?;
     Ok(Value::Null)
 }
 
@@ -208,14 +205,7 @@ pub(super) fn create_new_with(
         remove_quietly(Path::new(path));
         return Err(classify(op, path, &e));
     }
-    sync(&dir).map_err(|e| {
-        marker(
-            "NotSynced",
-            op,
-            path,
-            &format!("created, but its folder fsync failed: {e}"),
-        )
-    })?;
+    sync(&dir).map_err(|e| not_synced(op, path, "created", &e))?;
     Ok(Value::Null)
 }
 
@@ -229,18 +219,14 @@ pub(super) fn append_durable_with(
     if p.is_dir() {
         return Err(marker("IsADirectory", OP, path, "a folder is at this path"));
     }
-    if !p.exists() {
-        return Err(marker(
-            "NotFound",
-            OP,
-            path,
-            "the file does not exist (appendDurable never creates it)",
-        ));
-    }
-    let mut f = OpenOptions::new()
-        .append(true)
-        .open(p)
-        .map_err(|e| classify(OP, path, &e))?;
+    let mut f = OpenOptions::new().append(true).open(p).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            let gone = "the file does not exist (appendDurable never creates it)";
+            marker("NotFound", OP, path, gone)
+        } else {
+            classify(OP, path, &e)
+        }
+    })?;
     let size = f.metadata().map_err(|e| classify(OP, path, &e))?.len();
     let appended = write(&mut f, data).and_then(|()| f.sync_all());
     match appended {
@@ -254,10 +240,8 @@ pub(super) fn append_durable_with(
                 .write(true)
                 .open(p)
                 .and_then(|w| w.set_len(size).and_then(|()| w.sync_all()));
-            if let Err(cut) = cut_back {
-                msg.push_str(&format!(
-                    " (and cutting it back to {size} bytes failed: {cut})"
-                ));
+            if cut_back.is_err() {
+                msg.push_str(&format!(" (and cutting it back to {size} bytes failed)"));
             }
             Err(msg)
         }

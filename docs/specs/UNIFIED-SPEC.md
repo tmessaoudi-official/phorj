@@ -360,6 +360,11 @@ reactive streams).
 module, NOT a `Process.environment.*` object path, rejected D-L9). Kept: `Math File Bytes Html List
 Map Set Json Time Http Regex Path Process Random Encoding Hash Url Csv Decimal Test`.
 
+**File errors (DEC-842, DEC-907).** The class of a `FileSystemError` says what went wrong, and is what a program decides
+on. `message` is Phorj's own: the operation, the path and, when Phorj itself refused, the reason; it is the same on
+every system and every leg. `systemMessage` (`string?`, read-only) is what the operating system said, for a log: its
+words differ between systems and are no contract. It is null when the system was not asked, or gave no words.
+
 **`Core.Process` failures (DEC-758, DEC-767).** `Process.runWith(program, arguments, options)` throws a
 `ProcessError` when the call does not run to its end: `ProcessTimeoutError` past `timeout`,
 `ProcessOutputLimitError` past `maxOutput`, both holding the `stdout` and `stderr` captured until then, and the

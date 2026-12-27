@@ -9,9 +9,10 @@
 //! `string` cannot hold it).
 
 pub(super) const FS_REAL_PATH_HELPER: &str = r#"function __phorj_fs_real_path($p) {
-if ($e = __phorj_fs_nul('FileSystemIoError', 'realPath', $p)) { return $e; }
+if ($e = __phorj_fs_nul('realPath', $p)) { return $e; }
 clearstatcache(true);
 $r = $p === '' ? false : realpath($p);
 if ($r === false) { return __phorj_fs_err(__phorj_fs_gone($p), 'realPath', $p); }
-return preg_match('//u', $r) ? [true, $r] : __phorj_fs_err('FileSystemIoError', 'realPath', $p);
+return preg_match('//u', $r) ? [true, $r]
+    : __phorj_fs_err('FileSystemIoError', 'realPath', $p, 'it resolves to a path that is not UTF-8');
 }"#;

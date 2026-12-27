@@ -437,6 +437,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — natives on every leg
 
+- The message of a `FileSystemError` is the same on every system and in the generated PHP: the operation, the path and
+  Phorj's own reason. What the operating system said is in the new `systemMessage` (`string?`, DEC-907). **Breaking.** for
+  a program that reads the system's words in `message`. Example `examples/fs/errors.phg`. Defect FILE-ERROR-TEXT closed.
+- `FileSystem.appendDurable` says why it could not look at the file (a folder it may not enter, a NUL byte in the path);
+  it said the file does not exist. Defect APPEND-DURABLE-WRONG-REASON closed.
+- The editor offers the members a library class inherits (`e.message` and `e.systemMessage` on a
+  `FileSystemNotFoundError`), on a class of the program that extends one too. Defect LSP-LIBRARY-INHERITED-MEMBERS closed.
 - `phg build --php` keeps what the checker proves about types, as `phg transpile` does: map keys, the order of decimals,
   dumps. Defect SPLIT-BUILD-LOSES-TYPES closed.
 - `HttpClient` reads past an interim answer (100, 103) and waits for no body where there is none. Defect

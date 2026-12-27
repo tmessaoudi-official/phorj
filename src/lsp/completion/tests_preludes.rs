@@ -348,6 +348,28 @@ fn a_throwing_iterator_receiver_completes_to_its_interface_methods() {
 }
 
 #[test]
+fn a_file_error_offers_its_message_and_the_words_of_the_system() {
+    // DEC-842: declared on `FileSystemError`, had by each error that extends it, the program's own too.
+    let both = &["message", "systemMessage"][..];
+    let fails = "FileSystemNotFoundError | FileSystemIoError";
+    for (ty, want) in [
+        ("FileSystemError", both),
+        ("FileSystemNotFoundError", both),
+        ("QuotaError", &["limit", "message", "systemMessage"]),
+        (fails, &["message"]),
+        // A type of the program with no member is not the library's type of that name.
+        ("Instant", &[]),
+    ] {
+        let src = format!(
+            "package Main;\nimport Core.FileSystemModule.FileSystemError;\nclass Instant {{}}\n\
+             class QuotaError extends FileSystemError {{ public int limit = 1; }}\n\
+             function f({ty} e): void {{\n  e.\n}}\n"
+        );
+        assert_eq!(labels_after(&src, "  e."), want, "{ty}");
+    }
+}
+
+#[test]
 fn a_mutable_box_receiver_completes_to_value() {
     // `Core.Mutable`'s `Mutable<T>` (DEC-368): its promoted `value` field is the whole surface.
     let src = "package Main;\n\

@@ -32,7 +32,13 @@ fn a_failed_folder_fsync_after_the_rename_is_not_synced_and_the_text_is_in_place
     let p = d.join("a.json");
     std::fs::write(&p, "old").unwrap();
     let err = write_atomic_with(p.to_str().unwrap(), b"new", &failing_sync).unwrap_err();
-    assert!(err.starts_with("<<NotSynced>>"), "marker: {err}");
+    assert_eq!(
+        err,
+        format!(
+            "<<NotSynced:injected folder fsync failure>>Core.FileSystemModule.writeAtomic: `{}`: replaced, but its folder fsync failed",
+            p.display()
+        )
+    );
     assert_eq!(
         std::fs::read_to_string(&p).unwrap(),
         "new",
@@ -49,7 +55,11 @@ fn a_failed_folder_fsync_after_the_rename_is_not_synced_and_the_text_is_in_place
         &failing_sync,
     )
     .unwrap_err();
-    assert!(err.starts_with("<<NotSynced>>"), "createNew marker: {err}");
+    assert!(
+        err.starts_with("<<NotSynced:injected folder fsync failure>>")
+            && err.ends_with("`: created, but its folder fsync failed"),
+        "{err}"
+    );
     assert_eq!(std::fs::read_to_string(&q).unwrap(), "made");
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -65,7 +75,13 @@ fn a_write_failing_mid_append_cuts_the_file_back() {
         Err(Error::other("injected write failure"))
     };
     let err = append_durable_with(p.to_str().unwrap(), b"bbbb\n", &mut half_then_fail).unwrap_err();
-    assert!(err.starts_with("<<FileSystemIoError>>"), "marker: {err}");
+    assert_eq!(
+        err,
+        format!(
+            "<<FileSystemIoError:injected write failure>>Core.FileSystemModule.appendDurable: `{}`",
+            p.display()
+        )
+    );
     assert_eq!(
         std::fs::read_to_string(&p).unwrap(),
         "a\n",
@@ -83,7 +99,7 @@ fn create_new_leaves_only_the_target_and_never_overwrites() {
     assert_eq!(entries(&d), ["c.json"]);
     let err =
         create_new_with("createNew", p.to_str().unwrap(), b"y", None, &sync_folder).unwrap_err();
-    assert!(err.starts_with("<<AlreadyExists>>"), "{err}");
+    assert!(err.starts_with("<<AlreadyExists:File exists>>"), "{err}");
     assert_eq!(
         std::fs::read_to_string(&p).unwrap(),
         "x",

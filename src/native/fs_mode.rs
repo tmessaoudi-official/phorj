@@ -13,8 +13,8 @@
 //! On Windows only the read-only flag exists, as for PHP's `chmod` there: `setMode` sets it from the
 //! owner's write bit and a mode given at creation changes nothing.
 
-use super::fs_bodies::{classify, wrap};
-use super::fs_durable::marker;
+use super::fs_bodies::wrap;
+use super::fs_error::{classify, marker};
 use crate::value::Value;
 use std::path::Path;
 

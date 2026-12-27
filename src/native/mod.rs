@@ -32,6 +32,7 @@ mod fs_bodies;
 mod fs_durable;
 mod fs_durable_copy;
 mod fs_durable_table;
+mod fs_error;
 mod fs_for_each_line;
 mod fs_lines;
 mod fs_lock;

@@ -15,8 +15,8 @@
 //! the target's folder (`NotFound`), then a folder at the target (`IsADirectory`). On Windows the mode is
 //! not copied, as `writeAtomic` keeps none there.
 
-use super::fs_bodies::classify;
-use super::fs_durable::{check_folder, marker, remove_quietly, temp_with};
+use super::fs_durable::{check_folder, not_synced, remove_quietly, temp_with};
+use super::fs_error::{classify, marker};
 use crate::value::Value;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
@@ -73,14 +73,7 @@ pub(super) fn copy_durable_with(
         return Err(abandon(classify(op, to, &e)));
     }
     let done = if replace { "replaced" } else { "created" };
-    sync(&dir).map_err(|e| {
-        marker(
-            "NotSynced",
-            op,
-            to,
-            &format!("{done}, but its folder fsync failed: {e}"),
-        )
-    })?;
+    sync(&dir).map_err(|e| not_synced(op, to, done, &e))?;
     Ok(Value::Null)
 }
 

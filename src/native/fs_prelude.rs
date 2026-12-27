@@ -26,17 +26,31 @@ import Core.Option;
 enum FileSystemResult<T> { Ok(T value), Err(string message) }
 
 open class FileSystemError implements Error {
+  // What the operating system said, when it is the system that refused: a detail for a log, whose words can
+  // differ between systems. `message` is Phorj's own and the same everywhere (DEC-842).
+  public private(set) mutable string? systemMessage = null;
   constructor(public string message) {}
+  // `<<Kind>>message`, or `<<Kind:what the system said>>message`.
   static function fail(string message): never throws FileSystemError {
-    if (String.startsWith(message, "<<NotFound>>")) { throw new FileSystemNotFoundError(String.removePrefix(message, "<<NotFound>>")); }
-    if (String.startsWith(message, "<<PermissionDenied>>")) { throw new FileSystemPermissionDeniedError(String.removePrefix(message, "<<PermissionDenied>>")); }
-    if (String.startsWith(message, "<<AlreadyExists>>")) { throw new FileSystemAlreadyExistsError(String.removePrefix(message, "<<AlreadyExists>>")); }
-    if (String.startsWith(message, "<<NotADirectory>>")) { throw new FileSystemNotADirectoryError(String.removePrefix(message, "<<NotADirectory>>")); }
-    if (String.startsWith(message, "<<IsADirectory>>")) { throw new FileSystemIsADirectoryError(String.removePrefix(message, "<<IsADirectory>>")); }
-    if (String.startsWith(message, "<<DirNotEmpty>>")) { throw new FileSystemDirNotEmptyError(String.removePrefix(message, "<<DirNotEmpty>>")); }
-    if (String.startsWith(message, "<<FileSystemIoError>>")) { throw new FileSystemIoError(String.removePrefix(message, "<<FileSystemIoError>>")); }
-    if (String.startsWith(message, "<<NoSpace>>")) { throw new FileSystemNoSpaceError(String.removePrefix(message, "<<NoSpace>>")); }
-    if (String.startsWith(message, "<<NotSynced>>")) { throw new FileSystemNotSyncedError(String.removePrefix(message, "<<NotSynced>>")); }
+    List<string> parts = String.splitOnce(message, ">>");
+    if (String.startsWith(message, "<<") && List.length(parts) > 1) {
+      List<string> marker = String.splitOnce(String.removePrefix(parts[0], "<<"), ":");
+      string text = parts[1];
+      mutable FileSystemError? known = null;
+      if (marker[0] == "NotFound") { known = new FileSystemNotFoundError(text); }
+      if (marker[0] == "PermissionDenied") { known = new FileSystemPermissionDeniedError(text); }
+      if (marker[0] == "AlreadyExists") { known = new FileSystemAlreadyExistsError(text); }
+      if (marker[0] == "NotADirectory") { known = new FileSystemNotADirectoryError(text); }
+      if (marker[0] == "IsADirectory") { known = new FileSystemIsADirectoryError(text); }
+      if (marker[0] == "DirNotEmpty") { known = new FileSystemDirNotEmptyError(text); }
+      if (marker[0] == "FileSystemIoError") { known = new FileSystemIoError(text); }
+      if (marker[0] == "NoSpace") { known = new FileSystemNoSpaceError(text); }
+      if (marker[0] == "NotSynced") { known = new FileSystemNotSyncedError(text); }
+      if (var e = known) {
+        if (List.length(marker) > 1) { e.systemMessage = marker[1]; }
+        throw e;
+      }
+    }
     throw new FileSystemError(message);
   }
 }

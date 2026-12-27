@@ -70,15 +70,15 @@ function __phorj_fs_write_atomic($path, $data) {
     clearstatcache();
     $dir = dirname(__phorj_fs_named($p));
     // The folder check comes first natively (`check_folder`); a folder named with a NUL is missing.
-    if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', 'writeAtomic', $path); }
-    if ($e = __phorj_fs_nul('FileSystemIoError', 'writeAtomic', $path)) { return $e; }
-    if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'writeAtomic', $path); }
+    if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', 'writeAtomic', $path, $p === '' ? '' : 'its folder does not exist'); }
+    if ($e = __phorj_fs_nul('writeAtomic', $path)) { return $e; }
+    if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'writeAtomic', $path, 'a folder is at this path'); }
     if ($why = __phorj_fs_dotted($p)) { return __phorj_fs_err($why, 'writeAtomic', $path); }
     $keep = DIRECTORY_SEPARATOR === '/' && file_exists($p) ? (fileperms($p) & 07777) : null;
     $t = __phorj_fs_temp_write($dir, $p, $data, $keep);
     if ($t === null) { return __phorj_fs_err(null, 'writeAtomic', $path); }
     if (!@rename($t, $p)) { @unlink($t); return __phorj_fs_err(null, 'writeAtomic', $path); }
-    if (!__phorj_fs_sync_dir($dir)) { return [false, '<<NotSynced>>Core.FileSystemModule.writeAtomic: `' . $path . '`']; }
+    if (!__phorj_fs_sync_dir($dir)) { return __phorj_fs_err('NotSynced', 'writeAtomic', $path, 'replaced, but its folder fsync failed'); }
     return [true, null];
 }
 // Never overwrites, never partial: reserve the name with O_EXCL, rename the full temp onto it.
@@ -88,8 +88,8 @@ function __phorj_fs_create_new_as($op, $path, $data, $mode) {
     if (DIRECTORY_SEPARATOR === '\\') { $mode = null; }
     clearstatcache();
     $dir = dirname(__phorj_fs_named($p));
-    if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', $op, $path); }
-    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $path)) { return $e; }
+    if (str_contains($dir, "\0") || !is_dir($dir)) { return __phorj_fs_err('NotFound', $op, $path, $p === '' ? '' : 'its folder does not exist'); }
+    if ($e = __phorj_fs_nul($op, $path)) { return $e; }
     if ($why = __phorj_fs_dotted($p)) { return __phorj_fs_err($why, $op, $path); }
     if (str_ends_with($p, '/')) { return __phorj_fs_err('IsADirectory', $op, $path); }
     // PHP resolves the path before `open`, so `fopen($p, 'x')` on a DANGLING symlink creates the
@@ -107,7 +107,7 @@ function __phorj_fs_create_new_as($op, $path, $data, $mode) {
     $t = __phorj_fs_temp_write($dir, $p, $data, $mode);
     if ($t === null) { @unlink($p); return __phorj_fs_err(null, $op, $path); }
     if (!@rename($t, $p)) { @unlink($t); @unlink($p); return __phorj_fs_err(null, $op, $path); }
-    if (!__phorj_fs_sync_dir($dir)) { return [false, '<<NotSynced>>Core.FileSystemModule.' . $op . ': `' . $path . '`']; }
+    if (!__phorj_fs_sync_dir($dir)) { return __phorj_fs_err('NotSynced', $op, $path, 'created, but its folder fsync failed'); }
     return [true, null];
 }
 // A durable copy keeping the SOURCE's mode, set on the temp before its first byte.
@@ -116,18 +116,18 @@ function __phorj_fs_create_new_as($op, $path, $data, $mode) {
 function __phorj_fs_copy_durable($op, $from, $to) {
     $f = __phorj_path($from);
     $t = __phorj_path($to);
-    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $from)) { return $e; }
+    if ($e = __phorj_fs_nul($op, $from)) { return $e; }
     clearstatcache();
-    if (is_dir($f)) { return __phorj_fs_err('IsADirectory', $op, $from); }
+    if (is_dir($f)) { return __phorj_fs_err('IsADirectory', $op, $from, 'a folder is at this path'); }
     $in = __phorj_fs_open($f, 'rb');
     if (is_string($in)) { return __phorj_fs_err($in, $op, $from); }
-    if (!is_file($f)) { fclose($in); return __phorj_fs_err('FileSystemIoError', $op, $from); }
+    if (!is_file($f)) { fclose($in); return __phorj_fs_err('FileSystemIoError', $op, $from, 'not a regular file'); }
     // The mode of the OPENED source, as natively (no second path lookup); none kept on Windows.
     $mode = DIRECTORY_SEPARATOR === '/' ? (fstat($in)['mode'] & 07777) : null;
     $dir = dirname(__phorj_fs_named($t));
-    if (str_contains($dir, "\0") || !is_dir($dir)) { fclose($in); return __phorj_fs_err('NotFound', $op, $to); }
-    if ($e = __phorj_fs_nul('FileSystemIoError', $op, $to)) { fclose($in); return $e; }
-    if (is_dir($t)) { fclose($in); return __phorj_fs_err('IsADirectory', $op, $to); }
+    if (str_contains($dir, "\0") || !is_dir($dir)) { fclose($in); return __phorj_fs_err('NotFound', $op, $to, $t === '' ? '' : 'its folder does not exist'); }
+    if ($e = __phorj_fs_nul($op, $to)) { fclose($in); return $e; }
+    if (is_dir($t)) { fclose($in); return __phorj_fs_err('IsADirectory', $op, $to, 'a folder is at this path'); }
     $new = $op === 'copyNew';
     $why = __phorj_fs_dotted($t) ?? ($new && str_ends_with($t, '/') ? 'IsADirectory' : null);
     if ($why) { fclose($in); return __phorj_fs_err($why, $op, $to); }
@@ -154,17 +154,21 @@ function __phorj_fs_copy_durable($op, $from, $to) {
     fclose($h);
     if (!$ok || !@rename($tmp, $t)) { @unlink($tmp); return $fail(); }
     if (!__phorj_fs_sync_dir($dir)) {
-        return [false, '<<NotSynced>>Core.FileSystemModule.' . $op . ': `' . $to . '`'];
+        return __phorj_fs_err('NotSynced', $op, $to, ($new ? 'created' : 'replaced') . ', but its folder fsync failed');
     }
     return [true, null];
 }
 // Appends and fsyncs, or cuts the file back to its old size; never creates the file.
 function __phorj_fs_append_durable($path, $data) {
     $p = __phorj_path($path);
-    if ($e = __phorj_fs_nul('NotFound', 'appendDurable', $path)) { return $e; }
+    $gone = 'the file does not exist (appendDurable never creates it)';
+    if ($e = __phorj_fs_nul('appendDurable', $path)) { return $e; }
     clearstatcache();
-    if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'appendDurable', $path); }
-    if (!file_exists($p)) { return __phorj_fs_err('NotFound', 'appendDurable', $path); }
+    if (is_dir($p)) { return __phorj_fs_err('IsADirectory', 'appendDurable', $path, 'a folder is at this path'); }
+    if (!file_exists($p)) {
+        if (__phorj_fs_kind($why = __phorj_fs_gone($p)) !== 'NotFound') { return __phorj_fs_err($why, 'appendDurable', $path); }
+        return __phorj_fs_err('NotFound', 'appendDurable', $path, $gone);
+    }
     $h = @fopen($p, 'a');
     if ($h === false) { return __phorj_fs_err(null, 'appendDurable', $path); }
     $size = fstat($h)['size'];
@@ -181,7 +185,7 @@ function __phorj_fs_append_durable($path, $data) {
 }
 function __phorj_fs_link_info($path) {
     $p = __phorj_path($path);
-    if ($e = __phorj_fs_nul('FileSystemIoError', 'linkInfo', $path)) { return $e; }
+    if ($e = __phorj_fs_nul('linkInfo', $path)) { return $e; }
     clearstatcache(true, $p);
     $st = __phorj_fs_refused($p) ? false : @lstat($p);
     if ($st === false) { return __phorj_fs_err(__phorj_fs_gone($p, ''), 'linkInfo', $path); }
@@ -204,7 +208,7 @@ function __phorj_fs_lock_holds($held, $h) {
     return false;
 }
 function __phorj_fs_lock_for_process($p) {
-    if ($e = __phorj_fs_nul('FileSystemIoError', 'lockForProcess', $p)) { return $e; }
+    if ($e = __phorj_fs_nul('lockForProcess', $p)) { return $e; }
     $o = __phorj_fs_lock_open($p, 'lockForProcess');
     if (!$o[0]) { return [false, $o[1]]; }
     $held = &__phorj_fs_process_locks();

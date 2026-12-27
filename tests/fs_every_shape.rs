@@ -342,11 +342,11 @@ fn a_move_to_another_disk_is_refused_on_every_leg() {
         );
         fs::write(&from, "x").unwrap();
         let out = leg.arg("move").arg(&from).arg(&to).output().unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(&out.stdout),
-            "! Io\n--\n",
-            "{leg:?}"
+        let told = format!(
+            "! Io Core.FileSystemModule.move: `{}`\nthe system: Invalid cross-device link\n--\n",
+            from.display()
         );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), told, "{leg:?}");
         assert!(from.exists() && !to.exists());
     }
     fs::remove_dir_all(&base).unwrap();

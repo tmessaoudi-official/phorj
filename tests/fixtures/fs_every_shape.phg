@@ -61,18 +61,22 @@ function act(string verb, string p, string q): string throws FileSystemError {
   if (verb == "File.copy") { return "{File.copy(p, q)}"; }
   return "unknown verb";
 }
+function failed(string kind, FileSystemError e): void {
+  Output.printLine("! {kind} {e.message}");
+  Output.printLine("the system: {e.systemMessage ?? "nothing"}");
+}
 function one(string verb, string p, string q): void {
   try { Output.printLine(act(verb, p, q)); }
-  catch (FileSystemNotFoundError e) { Output.printLine("! NotFound"); }
-  catch (FileSystemPermissionDeniedError e) { Output.printLine("! PermissionDenied"); }
-  catch (FileSystemAlreadyExistsError e) { Output.printLine("! AlreadyExists"); }
-  catch (FileSystemNotADirectoryError e) { Output.printLine("! NotADirectory"); }
-  catch (FileSystemIsADirectoryError e) { Output.printLine("! IsADirectory"); }
-  catch (FileSystemDirNotEmptyError e) { Output.printLine("! DirNotEmpty"); }
-  catch (FileSystemNoSpaceError e) { Output.printLine("! NoSpace"); }
-  catch (FileSystemIoError e) { Output.printLine("! Io"); }
-  catch (FileSystemNotSyncedError e) { Output.printLine("! NotSynced"); }
-  catch (FileSystemError e) { Output.printLine("! plain {e.message}"); }
+  catch (FileSystemNotFoundError e) { failed("NotFound", e); }
+  catch (FileSystemPermissionDeniedError e) { failed("PermissionDenied", e); }
+  catch (FileSystemAlreadyExistsError e) { failed("AlreadyExists", e); }
+  catch (FileSystemNotADirectoryError e) { failed("NotADirectory", e); }
+  catch (FileSystemIsADirectoryError e) { failed("IsADirectory", e); }
+  catch (FileSystemDirNotEmptyError e) { failed("DirNotEmpty", e); }
+  catch (FileSystemNoSpaceError e) { failed("NoSpace", e); }
+  catch (FileSystemIoError e) { failed("Io", e); }
+  catch (FileSystemNotSyncedError e) { failed("NotSynced", e); }
+  catch (FileSystemError e) { failed("plain", e); }
 }
 
 #[Entry(kind: EntryKind.Cli)] function main(List<string> args): void {

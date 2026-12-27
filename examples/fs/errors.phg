@@ -1,0 +1,39 @@
+package Main;
+
+import Core.Output;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.FileSystemModule.FileSystemIoError;
+import Core.FileSystemModule.FileSystemNotFoundError;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+// What a file error says (DEC-842).
+//
+// - The CLASS says what went wrong, and is what a program decides on: `FileSystemNotFoundError`,
+//   `FileSystemPermissionDeniedError`, `FileSystemNoSpaceError`, … all of them `FileSystemError`.
+// - `message` names the operation and the path. It is the same on every system and in the generated PHP.
+// - `systemMessage` is what the operating system said, for a log. Its words can differ between systems, so
+//   never compare them. It is null when Phorj itself refused: then the reason ends the message.
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    try {
+        discard FileSystem.readText("no-such-folder/settings.txt");
+    } catch (FileSystemNotFoundError e) {
+        Output.printLine("using the defaults");
+        Output.printLine("  message: {e.message}");
+        Output.printLine("  for the log: {e.systemMessage ?? \"the system was not asked\"}");
+    } catch (FileSystemError e) {
+        Output.printLine("unexpected: {e.message}");
+    }
+    try {
+        FileSystem.setMode("no-such-folder/settings.txt", 0o10000);
+    } catch (FileSystemIoError e) {
+        Output.printLine("refused by Phorj");
+        Output.printLine("  message: {e.message}");
+        Output.printLine("  for the log: {e.systemMessage ?? \"the system was not asked\"}");
+    } catch (FileSystemError e) {
+        Output.printLine("unexpected: {e.message}");
+    }
+}

@@ -20,7 +20,7 @@
 //! the target is returned whole. That also keeps every returned chunk a valid UTF-8 boundary for free:
 //! `\n` is ASCII and cannot appear inside a multi-byte sequence.
 
-use super::fs_bodies::classify;
+use super::fs_error::{classify, marker, NOT_UTF8};
 use crate::value::Value;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -46,9 +46,8 @@ pub(super) fn read_lines_chunk_inner(args: &[Value]) -> Result<Value, String> {
         }
     };
     if offset < 0 {
-        return Err(format!(
-            "<<FileSystemIoError>>Core.FileSystemModule.lines: `{path}`: negative offset {offset}"
-        ));
+        let why = format!("negative offset {offset}");
+        return Err(marker("FileSystemIoError", "lines", path, &why));
     }
     let mut f = std::fs::File::open(path).map_err(|e| classify("lines", path, &e))?;
     f.seek(SeekFrom::Start(offset as u64))
@@ -89,9 +88,8 @@ pub(super) fn read_lines_chunk_inner(args: &[Value]) -> Result<Value, String> {
     // A chunk ends on a `\n` or at EOF, so it is always a whole number of lines and therefore a valid
     // UTF-8 boundary. Invalid UTF-8 *within* the file is still a real error, reported the same way
     // `readText` reports it rather than being silently replaced.
-    let text = String::from_utf8(buf).map_err(|_| {
-        format!("<<FileSystemIoError>>Core.FileSystemModule.lines: `{path}` is not UTF-8 — use readBytes")
-    })?;
+    let text =
+        String::from_utf8(buf).map_err(|_| marker("FileSystemIoError", "lines", path, NOT_UTF8))?;
     Ok(Value::Str(text.into()))
 }
 
@@ -230,7 +228,7 @@ mod tests {
             .expect_err("must fail");
         // `classify` emits the BARE taxonomy tag (`<<NotFound>>`); the prelude is what maps it to the
         // `FileSystem`-prefixed error class. Asserting the tag keeps this test on the native's contract.
-        assert!(e.contains("<<NotFound>>"), "{e}");
+        assert!(e.contains("<<NotFound:"), "{e}");
     }
 
     #[test]

@@ -8,8 +8,9 @@
 //! `canonicalize("")` would already say so; PHP's own `realpath('')` answers the working directory, so
 //! the twin refuses it first.
 
-use super::fs_bodies::{classify, wrap};
+use super::fs_bodies::wrap;
 use super::fs_durable_table::php_wrapped;
+use super::fs_error::{classify, marker};
 use super::{NativeEval, NativeFn};
 use crate::types::Ty;
 use crate::value::Value;
@@ -22,8 +23,11 @@ fn real_path_inner(args: &[Value]) -> Result<Value, String> {
     let resolved = std::fs::canonicalize(p).map_err(|e| classify("realPath", p, &e))?;
     match resolved.into_os_string().into_string() {
         Ok(s) => Ok(Value::Str(strip_verbatim(&s).into())),
-        Err(_) => Err(format!(
-            "<<FileSystemIoError>>Core.FileSystemModule.realPath: `{p}` resolves to a path that is not UTF-8"
+        Err(_) => Err(marker(
+            "FileSystemIoError",
+            "realPath",
+            p,
+            "it resolves to a path that is not UTF-8",
         )),
     }
 }

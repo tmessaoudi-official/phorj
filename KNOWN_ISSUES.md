@@ -71,7 +71,8 @@ Disclosed with the R3 verbs (DEC-711..718), not defects: the legs agree on every
   write ("No space left on device", measured on 8.6 and 8.5 for `file_put_contents` and `fwrite`;
   `stream_copy_to_stream` leaves none, so the copies read and write by hand). PHP's `fsync()` fails with no warning, so a full disk first reported by the fsync
   (delayed allocation, a network filesystem) is a plain `FileSystemIoError` on the PHP leg and a
-  `FileSystemNoSpaceError` on the native legs. The tests reach the write case only (`tests/fs_no_space.rs`, Linux, `/dev/full`);
+  `FileSystemNoSpaceError` on the native legs. For the same reason `systemMessage` is null on the PHP leg when an fsync
+  fails, and when a read fails in the middle of `forEachLine`; natively it holds the system's words. The tests reach the write case only (`tests/fs_no_space.rs`, Linux, `/dev/full`);
   Windows' `ERROR_DISK_FULL` and PHP's Windows message are not executed by any test.
 
 ## REAL-PATH-PHP-LEG — what `FileSystem.realPath` (G11c) certifies by execution, and what it does not
