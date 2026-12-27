@@ -1,7 +1,7 @@
 //! Phorj → PHP transpiler: walks the untyped AST and emits runnable PHP 8.x. Entry point: [`emit`].
 use crate::ast::*;
 use crate::dispatch::ParamKind;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 // cohesion split (M-Decomp): program/types/stmt/expr/call/matches clusters + the driver / state /
 // runtime-helper gates / string-escape / member-modifier / kind-mapper clusters. This root keeps
@@ -249,7 +249,11 @@ struct Transpiler {
     /// The fields that can hold a decimal, for `==` (`eq_shape.rs`).
     eq_fields: eq_shape::EqFields,
     /// The fields whose PHP value does not say how `Debug.dump` prints it, as shape text.
-    dump_fields: eq_shape::FieldTable<String>,
+    dump_fields: eq_shape::FieldTable<crate::checker::DumpShape>,
+    /// The type parameters of each generic class, in a program that can dump.
+    class_params: HashMap<String, Vec<String>>,
+    /// The ones whose shape an instance keeps in a field (`checker::DUMP_PREFIX`).
+    dump_held: BTreeMap<String, Vec<String>>,
     /// `(enum, variant) → payload declared types` (positional), for a generic enum's payload binder.
     variant_field_types: HashMap<(String, String), Vec<Type>>,
     /// `free-function name → return OpKind` (T6c), so a call result (`bulk(x)`, `"{f(x)}"`) resolves

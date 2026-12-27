@@ -1813,13 +1813,10 @@ is a plaintext/secret leak. Each deserves its own fresh-context slice.
   (`PHORJ_MYSQL_TEST_DSN=... --test db_mysql`); (b) LANGUAGE GAP: constructors take NO default
   params (functions do) — SmtpConfig needed a `withAuth` factory; consider ctor defaults in the
   sugar wave; (c) implicit-TLS/`Tls::Required` config knob on SmtpConfig = queued adjudication.
-- **DEC-238 · Core.DebugModule PHP twin SHIPPED — gate lifted, with the ERASED-SHAPE disclosure:** dump
-  output is three-backend byte-identical on the detectable domain (scalars/strings/lists/maps/
-  instances/enums/closures — conformance-pinned). DISCLOSED divergences on the PHP leg (types that
-  ERASE to indistinguishable PHP shapes): a dumped
-  `decimal`/`bytes` as its string shape; an int-like STRING map key (`"1"`) as an int key (PHP
-  array-key coercion). Any example hitting these fails the differential loudly — nothing ships
-  silently. Queued niceties: TTY-colorized rendering; `dd`/`exit` PHP semantics note (exit maps to
+- **DEC-238 · Core.DebugModule PHP twin SHIPPED — gate lifted:** dump
+  output is byte-identical on every leg. A decimal, bytes, a map's keys, a set and an empty map, which PHP holds as
+  something else, are printed by their static type since 2026-12-26; the shapes PHP cannot be told are
+  DUMP-UNSAID-TYPE-PHP (below, with the map keys). Queued niceties: TTY-colorized rendering; `dd`/`exit` PHP semantics note (exit maps to
   PHP exit($code) — finally blocks skipped on both, matching). **Corrected 2026-12-09 (deep review, SLICE-STATE DEFECT QUEUE § E):** not matching: the tree-walker runs `finally` on `Runtime.exit` and on a fault, the VM and PHP skip it (EXIT-RUNS-FINALLY). **Fixed 2026-12-20:** every leg skips `finally` on `Runtime.exit`. On a fault every leg runs the cleanup since 2026-12-21 (DEC-762).
 - **DEC-233 · Core.SessionModule SHIPPED** (TOP-20 #3; secure-by-default cookies; fixation defense;
   worker-shared store). QUEUED: (a) SessionStore contract + swappable backends (file/external —
@@ -3291,9 +3288,12 @@ byte-identical on interp/VM and round-tripped through real PHP. These are delibe
   (DEC-881; `examples/guide/map-number-keys.phg`). One shape has no PHP form: `class Sub extends Cache` does not say
   what the `K` of `Cache<K>` is, so transpiling refuses `new Sub().ks(["8" => 1])` when `ks` reads the keys (or when a constructor or a hook of
   `Cache` does), and in the
-  same way a parent that orders its `T: Ordered` values given decimals (DEC-882). Both run natively. **Open (DUMP-TYPES-LOST-PHP):** `Debug.dump` of a
-  value whose type is a type parameter prints such a key bare under PHP (`{ 7 => 1 }` where the native legs print
-  `{ "7" => 1 }`) and a decimal in quotes; a union of `string` with `decimal` or `bytes` prints as the string.
+  same way a parent that orders its `T: Ordered` values given decimals (DEC-882). Both run natively. A `Debug.dump` in
+  such a method is refused too, where the values are decimals or bytes (DEC-908). **Open (DUMP-UNSAID-TYPE-PHP):** two dumps
+  that the generated PHP prints as if the value were a `string`, since nothing there says otherwise: a union of `string` with
+  `decimal` or `bytes`, and a field of a generic parent seen from outside when the class does not say what the `T` is
+  (`class Sub extends Cell`), or says it and inherits the constructor, and is seen through an interface or through a
+  union that gives its `T` two types.
 - **A string-literal index inside a `"{…}"` interpolation nests quotes.** `"{m["k"]}"` ends the
   string early (the shared interpolation rule — see Core.Html). Bind the lookup to a local first:
   `var v = m["k"]; "{v}"`. An `int`/identifier index inside `{…}` is fine.

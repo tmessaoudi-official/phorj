@@ -77,6 +77,9 @@ impl Transpiler {
             if name == crate::checker::KEY_HELPER {
                 return self.emit_key_call(args);
             }
+            if name == crate::checker::DUMP_HELPER {
+                return self.emit_dump_shape(args);
+            }
             if name == crate::checker::ORDERED_HELPER {
                 return self.emit_ordered_call(args);
             }

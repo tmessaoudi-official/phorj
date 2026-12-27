@@ -147,11 +147,7 @@ impl Checker {
         if let Some((p, _)) = bounds.iter().find(|(_, b)| b == KEY_READ) {
             self.record_key_read(theta.get(p), span);
         }
-        for (p, b) in bounds {
-            if let Some(decl) = carried_by(b) {
-                self.record_dump(decl, theta.get(p), span);
-            }
-        }
+        self.record_dump_call(bounds, theta, span);
         let shape = |p: &String| theta.get(p).map_or(KeyShape::Unknown, Self::key_shape);
         let binds: Vec<(CarryId, KeyShape)> = bounds
             .iter()

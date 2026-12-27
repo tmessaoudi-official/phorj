@@ -8,13 +8,13 @@ use crate::ast::source_name;
 /// class's constructor: `this.w = w` for a witness `w`. The field initializers and a parent's
 /// constructor may read it, so each constructor assigns these first.
 pub(super) fn witness_kept(s: &Stmt) -> Option<&str> {
-    use crate::checker::{KEY_PREFIX, WITNESS_PREFIX};
+    use crate::checker::{DUMP_PREFIX, KEY_PREFIX, WITNESS_PREFIX};
     match s {
         Stmt::Assign {
             target: Expr::Member { object, name, .. },
             ..
         } if matches!(**object, Expr::This(_))
-            && [KEY_PREFIX, WITNESS_PREFIX]
+            && [DUMP_PREFIX, KEY_PREFIX, WITNESS_PREFIX]
                 .iter()
                 .any(|w| name.starts_with(w)) =>
         {

@@ -209,7 +209,18 @@ impl Transpiler {
     /// The body of `__phorj_eq_fields`: one row per class and variant with a field that can hold a
     /// decimal.
     pub(super) fn eq_fields_php(&self) -> String {
-        self.field_rows(&self.eq_fields, |s| self.eq_shape_php(s))
+        self.field_rows(&self.eq_fields, |s, _, _| self.eq_shape_php(s))
+    }
+
+    /// The name PHP's `get_class` gives an instance of `name`, whose own segment PHP spells `leaf`.
+    pub(super) fn runtime_class(&self, name: &str, leaf: String) -> String {
+        let ns = &name[..name.len() - last_segment(name).len()];
+        let ns = if ns.is_empty() && self.namespaced {
+            "Main\\"
+        } else {
+            ns
+        };
+        escapes::php_escape(&format!("{ns}{leaf}"))
     }
 
     /// One PHP array entry per class and variant that `table` has a field of, keyed by the name PHP's
@@ -217,22 +228,13 @@ impl Transpiler {
     pub(super) fn field_rows<S>(
         &self,
         table: &FieldTable<S>,
-        text: impl Fn(&S) -> String,
+        text: impl Fn(&S, &str, &str) -> String,
     ) -> String {
-        let php = |name: &str, leaf: String| {
-            let ns = &name[..name.len() - last_segment(name).len()];
-            let ns = if ns.is_empty() && self.namespaced {
-                "Main\\"
-            } else {
-                ns
-            };
-            escapes::php_escape(&format!("{ns}{leaf}"))
-        };
         let mut rows = Vec::new();
-        let mut row = |class: String, fields: BTreeMap<&str, &S>| {
+        let mut row = |class: String, fields: BTreeMap<&str, String>| {
             if !fields.is_empty() {
                 let fields = fields.iter();
-                let cols = fields.map(|(n, s)| format!("'{n}' => {}", text(s)));
+                let cols = fields.map(|(n, s)| format!("'{n}' => {s}"));
                 let cols: Vec<String> = cols.collect();
                 rows.push(format!("'{class}' => [{}]", cols.join(", ")));
             }
@@ -245,17 +247,25 @@ impl Transpiler {
                     continue;
                 }
                 for (n, s) in table.get(&(t.clone(), None)).into_iter().flatten() {
-                    fields.entry(n.as_str()).or_insert(s);
+                    let shape = || text(s, t, class);
+                    fields.entry(n.as_str()).or_insert_with(shape);
                 }
                 let parents = self.class_parents.get(t).into_iter().flatten();
                 todo.extend(parents.chain(self.method_supers.get(t).into_iter().flatten()));
             }
-            row(php(class, names::php_class_decl(class)), fields);
+            row(
+                self.runtime_class(class, names::php_class_decl(class)),
+                fields,
+            );
         }
         for ((en, variant), fields) in table {
             if let Some(v) = variant {
-                let fields = fields.iter().map(|(n, s)| (n.as_str(), s)).collect();
-                row(php(en, php_scoped_variant_name(en, v)), fields);
+                let fields = fields.iter().map(|(n, s)| (n.as_str(), text(s, en, en)));
+                let fields = fields.collect();
+                row(
+                    self.runtime_class(en, php_scoped_variant_name(en, v)),
+                    fields,
+                );
             }
         }
         rows.join(", ")

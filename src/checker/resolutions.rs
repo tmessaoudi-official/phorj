@@ -59,7 +59,7 @@ pub struct Reified {
     /// What the keys of a map are at each site that reads or binds them, read by the PHP leg alone.
     pub keys: super::key_carry::KeyFacts,
     /// What each `Debug.dump` prints, read by the PHP leg alone.
-    pub dumps: super::dump_shape::DumpFacts,
+    pub dumps: super::dump_witness::DumpFacts,
     /// What a class that extends a generic one never says, read by the PHP leg alone.
     pub heirs: super::heir_bounds::HeirFacts,
     /// A `Call`'s `span.start` -> whether its value is, or may be, the `empty` value. PHP gives such a

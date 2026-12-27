@@ -37,7 +37,9 @@ pub(super) fn threaded<'a>(
     collisions::check_variant_collisions(program)?;
     let ordered = crate::checker::thread_order_witnesses(program, &reified.order, &reified.heirs)?;
     let keyed = crate::checker::thread_key_witnesses(ordered, &reified.keys, &reified.heirs)?;
-    Ok(crate::checker::thread_dump_shapes(keyed, &reified.dumps))
+    let dumps = &reified.dumps;
+    let by_param = dumps.on && runtime_php_debug::keys_a_param(program);
+    crate::checker::thread_dump_shapes(keyed, dumps, &reified.keys, &reified.heirs, by_param)
 }
 
 /// A transpiler that knows `program`, whether it writes one file or several.
@@ -48,6 +50,7 @@ pub(super) fn seeded(program: &Program, reified: &crate::checker::Reified) -> Tr
     t.held_empties = empty_value::held_empties(reified);
     t.safe_voids.clone_from(&reified.safe_voids);
     t.void_callbacks.clone_from(&reified.void_callbacks);
+    t.seed_dumps(program, reified);
     t.class_implements = crate::ast::instanceof_table(program);
     t.class_tables = crate::native::ClassTables::from_program(program);
     t.library_http = program.has_library_class("Http");

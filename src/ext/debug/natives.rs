@@ -209,7 +209,7 @@ pub fn debug_natives() -> Vec<NativeFn> {
             let v = a.first().map_or("null", String::as_str);
             match a.get(1) {
                 Some(shape) => {
-                    format!("__phorj_debug_render({v}, 0, [], json_decode((string) {shape}, true))")
+                    format!("__phorj_debug_render({v}, 0, [], __phorj_debug_shape({shape}))")
                 }
                 None => format!("__phorj_debug_render({v})"),
             }

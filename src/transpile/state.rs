@@ -50,6 +50,8 @@ impl Transpiler {
             variant_field_kinds: HashMap::new(),
             eq_fields: eq_shape::EqFields::new(),
             dump_fields: eq_shape::FieldTable::new(),
+            class_params: HashMap::new(),
+            dump_held: BTreeMap::new(),
             variant_field_types: HashMap::new(),
             fn_ret_kinds: HashMap::new(),
             method_ret_kinds: HashMap::new(),

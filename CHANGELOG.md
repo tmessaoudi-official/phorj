@@ -398,7 +398,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 ### Fixed — map keys and `==` in the generated PHP
 
 - `Debug.dump` prints decimals, bytes, map keys, sets and empty maps in PHP as the other legs do, inside a class or an
-  enum variant too. Inside a generic function the type of a value is still unknown there (DUMP-TYPES-LOST-PHP).
+  enum variant too, and inside a generic function or class, where the caller says what the values of the type parameter
+  are and an instance keeps it. **Breaking.** for `phg transpile` where nothing can say it: `class Sub extends Cell` over a
+  `Cell<T>` whose method dumps a decimal `T` is refused (DEC-908); it runs natively. Defect DUMP-TYPES-LOST-PHP closed.
 - A key of a `Map<string, V>` or `Map<bool, V>` read inside a generic function or class keeps its type in the generated
   PHP, where `"7"` came back as `7` and `true` as `1`. Such a function takes one more PHP parameter, which generated
   callers fill (DEC-881); a hand-written PHP caller with string keys passes `'s'` there. Defects

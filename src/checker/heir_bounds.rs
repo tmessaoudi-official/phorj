@@ -6,6 +6,7 @@
 //! this `T`. Such a call is recorded, and `order_witness` and `key_witness` refuse the program where
 //! the answer would be needed.
 
+use super::dump_witness::Dumped;
 use super::key_carry::{self, CarryId, KeyShape};
 use super::order_bound::{self, OrderShape};
 use super::*;
@@ -26,6 +27,7 @@ pub(super) fn written(bound: &str) -> &str {
 pub struct HeirFacts {
     pub order: BTreeMap<(usize, String), OrderShape>,
     pub keys: BTreeMap<(usize, CarryId), KeyShape>,
+    pub dumps: BTreeMap<(usize, CarryId), Dumped>,
     /// The `parent.constructor(…)` calls: the constructor stands in their place by the time this is read.
     pub forwards: HashSet<usize>,
 }
@@ -114,6 +116,12 @@ impl Checker {
                 let keys = &mut self.reified_operands.heirs.keys;
                 let known = keys.entry(site).or_insert(KeyShape::Unknown);
                 *known = key_carry::merge(known, shape);
+                if self.dumps() {
+                    let new = self.dumped(Some(ty));
+                    let dumps = &mut self.reified_operands.heirs.dumps;
+                    let known = dumps.entry((span.start, (decl, p.clone())));
+                    known.or_insert_with(|| new.clone()).merge(new);
+                }
             } else if self.means_ordered(bound) {
                 let shape = self.order_shape(ty);
                 let order = &mut self.reified_operands.heirs.order;
@@ -123,6 +131,14 @@ impl Checker {
             }
         }
     }
+}
+
+/// Whether [`keep_in_fields`] can serve `c`: a constructor written into a class that inherits one would
+/// hide it.
+pub(super) fn can_keep(c: &ClassDecl, ctor_traits: &[String]) -> bool {
+    let is_ctor = |m: &ClassMember| matches!(m, ClassMember::Constructor { .. });
+    c.members.iter().any(is_ctor)
+        || (c.extends.is_empty() && !c.uses.iter().any(|u| ctor_traits.contains(&u.name)))
 }
 
 /// Give `c` a private field for each name, `false` until its constructor is told more: an heir's own
@@ -143,8 +159,7 @@ pub(super) fn keep_in_fields(
     }
     let is_ctor = |m: &ClassMember| matches!(m, ClassMember::Constructor { .. });
     if !c.members.iter().any(is_ctor) {
-        // A constructor written here would hide the one the class now inherits.
-        if !c.extends.is_empty() || c.uses.iter().any(|u| ctor_traits.contains(&u.name)) {
+        if !can_keep(c, ctor_traits) {
             return Err(format!(
                 "transpile error: PHP has to be told what the type parameter of `{}` is, and the class \
                  inherits its constructor: declare the constructor in the class",

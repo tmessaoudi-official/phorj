@@ -25,6 +25,12 @@ class User {
     constructor(public string name, public int age, public List<string> tags, public Wallet wallet) {}
 }
 
+// A generic function dumps what it was given, on every leg: a decimal stays a decimal in the generated PHP.
+function trace<T>(string label, T value): T {
+    Output.printLine("{label}:");
+    return Debug.dump(value).value();
+}
+
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
     User u = new User("Ada", 36, ["math", "engines"], new Wallet("gold", 1250));
@@ -36,5 +42,7 @@ function main(): void {
     Output.printLine("snapshot is {String.length(snapshot)} chars");
     // Containers inline when short, wrap when long.
     discard Debug.dump(["k" => [1, 2, 3]]);
+    decimal price = trace("price", 12.50d);
+    discard trace("by id", ["7" => price]);
 }
 // Debug.dd(u) here would print the dump and exit(1) — try it.
