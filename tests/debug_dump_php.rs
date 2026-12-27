@@ -459,3 +459,26 @@ function main(): void {{ new Sub().add({v}); }}
         php_prints(&cmd_transpile(&inherits(v)).unwrap(), want);
     }
 }
+
+/// PHP reads the shape of a type back from a text, by default no more than 512 levels deep.
+#[test]
+fn a_type_nested_very_deep_is_printed_by_what_it_holds() {
+    let lists: String = (0..600)
+        .map(|n| format!("var a{} = [a{n}];\n", n + 1))
+        .collect();
+    let src = format!(
+        "package Main;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.DebugModule.Debug;
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {{
+var a0 = 1.50d;
+{lists}discard Debug.dump(a600);
+}}
+"
+    );
+    let want = cmd_run(&src).expect("vm runs");
+    assert!(want.contains("[1.50]"), "{want}");
+    php_prints(&cmd_transpile(&src).expect("program transpiles"), &want);
+}

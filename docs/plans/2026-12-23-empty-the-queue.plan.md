@@ -69,7 +69,11 @@ reviewers on a frozen commit; fixes; push; CI read to the end.
 - The review round of the last group (parent calls and the `throws` analysis of the importer, aliases, the limits, the web
   server's request head, the HTTP client) was not run: the developer stopped the session.
 
-## Next (written 2026-12-24)
+## Next (written 2026-12-27)
+
+The developer stopped the session on 2026-12-27; nothing is half built. The open P1 rows come first:
+ALLOC-GROWTH-UNCHECKED (not started; its design is in the private notes, DEC-645), then the performance rows of
+`docs/plans/SLICE-STATE.md`. Constant maps are built (PERF-LOSS-CONSTMAP waits for its PC measurement). Then:
 
 1. The review round above: done 2026-12-26, twice.
 2. The group about imports. First half built 2026-12-26: IMPORT-SHADOW-CROSSES-PACKAGES, FN-IMPORT-PROGRAM-WIDE,

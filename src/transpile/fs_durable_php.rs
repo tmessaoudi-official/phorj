@@ -11,13 +11,14 @@
 //! NOT reached by any test: the folder-fsync failure (`<<NotSynced>>`) and the mid-append cut-back;
 //! their Rust twins are unit-tested through seams (`src/native/fs_durable_tests.rs`).
 
-pub(super) const FS_DURABLE_HELPERS: &str = r#"function __phorj_fs_sync_dir($d) {
-    if (DIRECTORY_SEPARATOR === '\\') { return true; }
+pub(super) const FS_DURABLE_HELPERS: &str = r#"// Null, or why the folder's names are not synced. One that may not be read says it; a failed fsync says nothing.
+function __phorj_fs_sync_dir($d) {
+    if (DIRECTORY_SEPARATOR === '\\') { return null; }
     $h = @fopen($d, 'r');
-    if ($h === false) { return false; }
+    if ($h === false) { return rtrim('NotSynced:' . (explode(':', __phorj_fs_why(), 2)[1] ?? ''), ':'); }
     $ok = @fsync($h);
     fclose($h);
-    return $ok;
+    return $ok ? null : 'NotSynced';
 }
 // fwrite may write less than asked: keep going until all of it is written or a call fails.
 function __phorj_fs_write_all($h, $data) {
@@ -78,7 +79,7 @@ function __phorj_fs_write_atomic($path, $data) {
     $t = __phorj_fs_temp_write($dir, $p, $data, $keep);
     if ($t === null) { return __phorj_fs_err(null, 'writeAtomic', $path); }
     if (!@rename($t, $p)) { @unlink($t); return __phorj_fs_err(null, 'writeAtomic', $path); }
-    if (!__phorj_fs_sync_dir($dir)) { return __phorj_fs_err('NotSynced', 'writeAtomic', $path, 'replaced, but its folder fsync failed'); }
+    if ($why = __phorj_fs_sync_dir($dir)) { return __phorj_fs_err($why, 'writeAtomic', $path, 'replaced, but its folder fsync failed'); }
     return [true, null];
 }
 // Never overwrites, never partial: reserve the name with O_EXCL, rename the full temp onto it.
@@ -107,7 +108,7 @@ function __phorj_fs_create_new_as($op, $path, $data, $mode) {
     $t = __phorj_fs_temp_write($dir, $p, $data, $mode);
     if ($t === null) { @unlink($p); return __phorj_fs_err(null, $op, $path); }
     if (!@rename($t, $p)) { @unlink($t); @unlink($p); return __phorj_fs_err(null, $op, $path); }
-    if (!__phorj_fs_sync_dir($dir)) { return __phorj_fs_err('NotSynced', $op, $path, 'created, but its folder fsync failed'); }
+    if ($why = __phorj_fs_sync_dir($dir)) { return __phorj_fs_err($why, $op, $path, 'created, but its folder fsync failed'); }
     return [true, null];
 }
 // A durable copy keeping the SOURCE's mode, set on the temp before its first byte.
@@ -153,8 +154,8 @@ function __phorj_fs_copy_durable($op, $from, $to) {
     fclose($in);
     fclose($h);
     if (!$ok || !@rename($tmp, $t)) { @unlink($tmp); return $fail(); }
-    if (!__phorj_fs_sync_dir($dir)) {
-        return __phorj_fs_err('NotSynced', $op, $to, ($new ? 'created' : 'replaced') . ', but its folder fsync failed');
+    if ($why = __phorj_fs_sync_dir($dir)) {
+        return __phorj_fs_err($why, $op, $to, ($new ? 'created' : 'replaced') . ', but its folder fsync failed');
     }
     return [true, null];
 }

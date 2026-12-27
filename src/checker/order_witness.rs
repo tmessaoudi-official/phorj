@@ -13,6 +13,7 @@
 
 use super::heir_bounds::{keep_in_fields, untold, HeirFacts};
 use super::heir_reach::{each_body, Reach};
+use super::heir_told::{missing, Kin};
 use super::order_bound::{OrderFacts, OrderShape};
 use super::rewrite_pipe::walk::{vblock, vexpr};
 use crate::ast::{
@@ -20,7 +21,7 @@ use crate::ast::{
 };
 use crate::token::Span;
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// The parameter or field that says how a type parameter's values compare: this and its name.
 pub const WITNESS_PREFIX: &str = "__phorj_ord_";
@@ -84,23 +85,7 @@ pub fn thread_order_witnesses<'a>(
         );
     }
     let threaded = facts.orders_a_decimal();
-    let needs = class_needs(program, facts, heirs);
-    let asks = |site: usize, p: &str| {
-        let (reach, needs) = &needs;
-        reach.runs(site, |name| {
-            needs.contains(&(p.to_string(), name.to_string()))
-        })
-    };
-    for ((at, p), shape) in &heirs.order {
-        let same = match shape {
-            OrderShape::Unknown | OrderShape::Plain => true,
-            OrderShape::Param(_) => !threaded,
-            OrderShape::Decimal | OrderShape::Tuple(_) | OrderShape::Conflict => false,
-        };
-        if !same && asks(*at, p) {
-            return Err(untold(p, "PHP cannot tell a decimal from a string"));
-        }
-    }
+    refuse_untold(program, facts, heirs, threaded)?;
     if facts.operators.is_empty() && !threaded {
         return Ok(Cow::Borrowed(program));
     }
@@ -127,6 +112,45 @@ pub fn thread_order_witnesses<'a>(
     Ok(Cow::Owned(out))
 }
 
+/// Refuse the program where a method of a generic parent orders values that may be decimals, and nothing
+/// says whether they are.
+fn refuse_untold(
+    program: &Program,
+    facts: &OrderFacts,
+    heirs: &HeirFacts,
+    threaded: bool,
+) -> Result<(), String> {
+    fn told(s: &OrderShape, threaded: bool) -> bool {
+        match s {
+            OrderShape::Unknown | OrderShape::Plain => false,
+            OrderShape::Param(_) => threaded,
+            OrderShape::Decimal | OrderShape::Conflict => true,
+            OrderShape::Tuple(parts) => parts.iter().any(|s| told(s, threaded)),
+        }
+    }
+    let told = heirs.order.iter().filter(|(_, s)| told(s, threaded));
+    let mut by_param: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for ((at, p), _) in told {
+        by_param.entry(p).or_default().push(*at);
+    }
+    if by_param.is_empty() {
+        return Ok(());
+    }
+    let (reach, needs) = class_needs(program, facts, heirs);
+    let kin = Kin::of(program);
+    for (p, told) in by_param {
+        let needing = reach.to(|name| needs.contains(&(p.to_string(), name.to_string())));
+        let said = |at| {
+            let said = heirs.order.get(&(at, p.to_string()));
+            said.is_some_and(|s| *s != OrderShape::Unknown)
+        };
+        if missing(heirs, &kin, &reach, &told, said, &needing) {
+            return Err(untold(p, "PHP cannot tell a decimal from a string"));
+        }
+    }
+    Ok(())
+}
+
 /// The bodies that ask how a type parameter of their class compares: the parameter, the body's name.
 fn class_needs(
     program: &Program,
@@ -141,11 +165,9 @@ fn class_needs(
         }
     }
     let mut needs = HashSet::new();
-    if heirs.order.is_empty() {
-        return (Reach::default(), needs);
-    }
     let mut program = program.clone();
-    let sites = heirs.order.keys().map(|(at, _)| *at).collect();
+    let sites = heirs.order.keys().map(|(at, _)| at);
+    let sites = sites.chain(heirs.through.keys()).copied().collect();
     let reach = Reach::of(&mut program, &sites, &heirs.forwards);
     each_body(&mut program, &mut |at, body| {
         let own = at.function.and_then(|d| facts.functions.get(&d));

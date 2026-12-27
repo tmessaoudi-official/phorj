@@ -38,8 +38,15 @@ pub(super) fn threaded<'a>(
     let ordered = crate::checker::thread_order_witnesses(program, &reified.order, &reified.heirs)?;
     let keyed = crate::checker::thread_key_witnesses(ordered, &reified.keys, &reified.heirs)?;
     let dumps = &reified.dumps;
-    let by_param = dumps.on && runtime_php_debug::keys_a_param(program);
-    crate::checker::thread_dump_shapes(keyed, dumps, &reified.keys, &reified.heirs, by_param)
+    let fields = match dumps.on {
+        true => runtime_php_debug::dump_fields(program),
+        false => Default::default(),
+    };
+    let fields = fields.into_iter();
+    let fields =
+        fields.flat_map(|((of, _), all)| all.into_iter().map(move |(_, s)| (of.clone(), s)));
+    let fields: Vec<_> = fields.collect();
+    crate::checker::thread_dump_shapes(keyed, dumps, &reified.keys, &reified.heirs, &fields)
 }
 
 /// A transpiler that knows `program`, whether it writes one file or several.

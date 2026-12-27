@@ -226,7 +226,7 @@ mod tests {
     fn a_missing_file_classifies_as_not_found() {
         let e = read_lines_chunk_inner(&[Value::Str("/nope/nope/nope".into()), Value::Int(0)])
             .expect_err("must fail");
-        // `classify` emits the BARE taxonomy tag (`<<NotFound>>`); the prelude is what maps it to the
+        // `classify` emits the taxonomy tag and the system's words (`<<NotFound:words>>`); the prelude is what maps it to the
         // `FileSystem`-prefixed error class. Asserting the tag keeps this test on the native's contract.
         assert!(e.contains("<<NotFound:"), "{e}");
     }

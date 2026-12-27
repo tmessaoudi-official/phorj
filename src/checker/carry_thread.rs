@@ -6,8 +6,10 @@
 //! parameter some read depends on gets one, and only when a call says something of it that PHP would not:
 //! a program without either is emitted as before.
 
-use super::heir_bounds::{keep_in_fields, untold};
+use super::carry_needs::Needs;
+use super::heir_bounds::{keep_in_fields, untold, HeirFacts};
 use super::heir_reach::{Body, Reach};
+use super::heir_told::{missing, Kin};
 use super::key_carry::{CarryId, KeyFacts};
 use super::rewrite_pipe::walk::Visit;
 use crate::ast::{ClassMember, Expr, FunctionDecl, Item, MemberSep, Param, Program, Stmt, Type};
@@ -28,6 +30,8 @@ pub(super) trait Carried {
     fn told(&self) -> bool;
     /// One site checked twice with two answers.
     fn split(&self) -> bool;
+    /// No type was inferred.
+    fn unknown(&self) -> bool;
     /// The type parameters of the code around it that it depends on.
     fn params(&self) -> &[String];
 }
@@ -40,11 +44,21 @@ pub(super) struct Sites<'a, S> {
     pub(super) calls: &'a HashMap<usize, Vec<(CarryId, S)>>,
     /// The same for a parent's type parameters, at a call through a class that extends it.
     pub(super) heirs: &'a BTreeMap<(usize, CarryId), S>,
-    pub(super) forwards: &'a HashSet<usize>,
+    pub(super) heir_facts: &'a HeirFacts,
     /// The type parameters of each declaration.
     pub(super) own: &'a KeyFacts,
     /// Type parameters of classes whose instances hold the answer for whoever asks them.
     pub(super) held: Vec<CarryId>,
+}
+
+/// What the call at `at` binds the type parameters of a parent to.
+pub(super) fn at_site<S>(
+    heirs: &BTreeMap<(usize, CarryId), S>,
+    at: usize,
+) -> impl Iterator<Item = (&(usize, CarryId), &S)> {
+    let first = |at| (at, (0, String::new()));
+    let from = heirs.range(first(at)..);
+    from.take_while(move |((site, _), _)| *site == at)
 }
 
 /// What a pass calls its own.
@@ -78,9 +92,10 @@ impl<S: Carried> Sites<'_, S> {
         };
         let told = self.heirs.iter().filter(|(_, s)| s.told());
         needs.told.extend(told.map(|((_, id), _)| id.clone()));
-        let at = self.heirs.keys().map(|(at, _)| *at).collect();
+        let at = self.heirs.keys().map(|(at, _)| at);
+        let at = at.chain(self.heir_facts.through.keys()).copied().collect();
         let mut known = HashMap::new();
-        let mut reach = Reach::of(out, &at, self.forwards);
+        let mut reach = Reach::of(out, &at, &self.heir_facts.forwards);
         each_body(out, self.own, &mut |scope, body, name| {
             body.walk(&mut Reader {
                 sites: self,
@@ -91,23 +106,58 @@ impl<S: Carried> Sites<'_, S> {
                 needs: &mut needs,
             });
         });
-        let needed = needs.solve(self.own).ok_or(words.split)?;
-        let asks = |name: &str, id: &CarryId| {
-            reach.needs.iter().any(|(own, body, passed)| {
-                own == id && body == name && passed.as_ref().is_none_or(|p| needed.contains(p))
-            })
+        let (reached, telling) = (needs.reached(self.own), needs.telling(self.own));
+        self.refuse_untold(out, words, &needs, (&reached, &telling), &known, &reach)?;
+        let needed = needs.solve(reached).ok_or(words.split)?;
+        // Nothing is handed on for a type parameter no call says anything of; an instance asked for its own
+        // says that much, against a static type that says more (a union).
+        let some = |id: &CarryId| telling.contains(id) || self.held.contains(id);
+        Ok(needed.into_iter().filter(some).collect())
+    }
+
+    /// Refuse the program where the answer for a parent's type parameter is needed and nothing gives it.
+    fn refuse_untold(
+        &self,
+        out: &Program,
+        words: &Words,
+        needs: &Needs,
+        (reached, telling): (&HashSet<CarryId>, &HashSet<CarryId>),
+        known: &HashMap<(usize, CarryId), Vec<CarryId>>,
+        reach: &Reach,
+    ) -> Result<(), String> {
+        let mut told: BTreeMap<&CarryId, Vec<usize>> = BTreeMap::new();
+        for (site, shape) in self.heirs {
+            let mut own = known.get(site).into_iter().flatten();
+            if shape.told() || shape.split() || own.any(|own| telling.contains(own)) {
+                told.entry(&site.1).or_default().push(site.0);
+            }
+        }
+        for param in needs.nowhere(reached) {
+            if told.keys().any(|id| id.1 == *param) || needs.of_an_interface(param, out) {
+                return Err(untold(param, words.lost));
+            }
+        }
+        let kin = match told.is_empty() {
+            true => return Ok(()),
+            false => Kin::of(out),
         };
-        for ((at, id), shape) in self.heirs {
-            let own = known.get(&(*at, id.clone())).map_or(&[][..], Vec::as_slice);
-            let same = !shape.told()
-                && !shape.split()
-                && own.len() == shape.params().len()
-                && own.iter().all(|own| !needs.may_tell(own, self.own));
-            if !same && needed.contains(id) && reach.runs(*at, |name| asks(name, id)) {
+        for (id, told) in told {
+            let needing = reach.to(|name| {
+                reach.needs.iter().any(|(own, body, passed)| {
+                    own == id && body == name && passed.as_ref().is_none_or(|p| reached.contains(p))
+                })
+            });
+            let said = |at| {
+                let site = (at, id.clone());
+                let found = known.get(&site).map_or(0, Vec::len);
+                let shape = self.heirs.get(&site);
+                shape.is_some_and(|s| !s.unknown() && s.params().len() == found)
+            };
+            if missing(self.heir_facts, &kin, reach, &told, said, &needing) {
                 return Err(untold(&id.1, words.lost));
             }
         }
-        Ok(needed)
+        Ok(())
     }
 }
 
@@ -178,7 +228,7 @@ pub(super) struct Scope<'a> {
 }
 
 impl Scope<'_> {
-    fn find(&self, param: &str) -> Option<&CarryId> {
+    pub(super) fn find(&self, param: &str) -> Option<&CarryId> {
         let named = |id: &&CarryId| id.1 == param;
         let own = self.own.iter().find(named);
         own.or_else(|| self.class.iter().find(named))
@@ -224,60 +274,6 @@ pub(super) fn each_body(
     });
 }
 
-/// Which type parameters a read depends on.
-#[derive(Default)]
-struct Needs {
-    read: Vec<CarryId>,
-    /// A callee's parameter, and the caller's own ones it is bound to.
-    from: HashMap<CarryId, Vec<CarryId>>,
-    /// Bound by some call to what PHP would not say.
-    told: HashSet<CarryId>,
-    /// Bound to two answers at one call.
-    split: HashSet<CarryId>,
-    lost: bool,
-}
-
-impl Needs {
-    /// Whether some call may tell something of `id`, itself or through its caller's.
-    fn may_tell(&self, id: &CarryId, own: &KeyFacts) -> bool {
-        let mut seen = HashSet::new();
-        let mut open = vec![id];
-        while let Some(id) = open.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            if self.told.contains(id) || self.split.contains(id) {
-                return true;
-            }
-            open.extend(self.from.get(id).into_iter().flatten());
-            let family = own.families.values().find(|f| f.contains(id));
-            open.extend(family.into_iter().flatten());
-        }
-        false
-    }
-
-    /// The parameters to thread: none when nothing told reaches a read. `None`: two answers do.
-    fn solve(&self, own: &KeyFacts) -> Option<HashSet<CarryId>> {
-        let mut needed = HashSet::new();
-        let mut open = self.read.clone();
-        while let Some(id) = open.pop() {
-            if !needed.insert(id.clone()) {
-                continue;
-            }
-            open.extend(self.from.get(&id).into_iter().flatten().cloned());
-            let family = own.families.values().find(|f| f.contains(&id));
-            open.extend(family.into_iter().flatten().cloned());
-        }
-        if self.lost || needed.iter().any(|id| self.split.contains(id)) {
-            return None;
-        }
-        if needed.iter().all(|id| !self.told.contains(id)) {
-            needed.clear();
-        }
-        Some(needed)
-    }
-}
-
 struct Reader<'a, 's, S> {
     sites: &'a Sites<'s, S>,
     scope: Scope<'a>,
@@ -301,7 +297,7 @@ impl<S: Carried> Reader<'_, '_, S> {
                     let need = (id.clone(), self.name.to_string(), None);
                     self.reach.needs.push(need);
                 }
-                None => self.needs.lost = true,
+                None => self.needs.nowhere.push((p.clone(), None)),
             }
         }
     }
@@ -335,12 +331,16 @@ impl<S: Carried> Visit for Reader<'_, '_, S> {
         let sites = self.sites;
         for (callee, shape) in sites.calls.get(&span.start).into_iter().flatten() {
             self.bind(callee, shape);
+            let params = shape.params().iter();
+            let nowhere = params.filter(|p| self.scope.find(p).is_none());
+            let nowhere = nowhere.map(|p| (p.clone(), Some(callee.clone())));
+            self.needs.nowhere.extend(nowhere);
         }
         // A method of a generic parent, called where this body's own parameters are what it is bound to.
-        for ((at, id), shape) in sites.heirs {
-            if *at == span.start && !shape.params().is_empty() {
-                let found = self.bind(id, shape);
-                self.known.insert((*at, id.clone()), found);
+        for (site, shape) in at_site(sites.heirs, span.start) {
+            if !shape.params().is_empty() {
+                let found = self.bind(&site.1, shape);
+                self.known.insert(site.clone(), found);
             }
         }
     }

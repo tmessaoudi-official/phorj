@@ -10,6 +10,9 @@ use std::collections::{HashMap, HashSet};
 /// The name all constructors and field initializers go by.
 const CONSTRUCTOR: &str = "constructor";
 
+/// The name `this` goes by.
+const THIS: &str = "this";
+
 pub(super) enum Body<'a> {
     Block(&'a mut [Stmt]),
     Expr(&'a mut Expr),
@@ -118,6 +121,43 @@ pub(super) struct Reach {
     pub(super) needs: Vec<(CarryId, String, Option<CarryId>)>,
 }
 
+/// Writes down what one body mentions.
+struct Mentions<'a> {
+    from: &'a mut HashSet<String>,
+    asked: &'a HashSet<usize>,
+    sites: &'a mut HashMap<usize, HashSet<String>>,
+    /// How often it says `this`, but to set a field of it.
+    this: usize,
+}
+
+impl Visit for Mentions<'_> {
+    fn expr(&mut self, e: &mut Expr) {
+        names(e, &mut |n| {
+            self.from.insert(n.to_string());
+        });
+        let (site, callee) = match &*e {
+            Expr::This(_) => return self.this += 1,
+            Expr::Call { callee, span, .. } => (span.start, &**callee),
+            Expr::ParentCall { span, .. } | Expr::Member { span, .. } => (span.start, &*e),
+            _ => return,
+        };
+        if self.asked.contains(&site) {
+            let at = self.sites.entry(site).or_default();
+            names(callee, &mut |n| {
+                at.insert(n.to_string());
+            });
+        }
+    }
+
+    fn stmt(&mut self, s: &mut Stmt) {
+        if let Stmt::Assign { target, .. } = s {
+            let field =
+                matches!(target, Expr::Member { object, .. } if matches!(**object, Expr::This(_)));
+            self.this -= usize::from(field);
+        }
+    }
+}
+
 impl Reach {
     /// `sites`: the `Span.start`s the program is asked about; `forwards`: those that run a constructor.
     pub(super) fn of(
@@ -134,54 +174,59 @@ impl Reach {
             }
         }
         each_body(program, &mut |at, body| {
-            let from = reach.from.entry(at.name.to_string()).or_default();
-            body.walk(&mut |e: &mut Expr| {
-                names(e, &mut |n| {
-                    from.insert(n.to_string());
-                });
-                let (site, callee) = match &*e {
-                    Expr::Call { callee, span, .. } => (span.start, &**callee),
-                    Expr::ParentCall { span, .. } | Expr::Member { span, .. } => (span.start, &*e),
-                    _ => return,
-                };
-                if sites.contains(&site) {
-                    let at = reach.sites.entry(site).or_default();
-                    names(callee, &mut |n| {
-                        at.insert(n.to_string());
-                    });
-                }
-            });
+            let mut mentions = Mentions {
+                from: reach.from.entry(at.name.to_string()).or_default(),
+                asked: sites,
+                sites: &mut reach.sites,
+                this: 0,
+            };
+            body.walk(&mut mentions);
+            if mentions.this > 0 {
+                mentions.from.insert(THIS.to_string());
+            }
         });
         reach
     }
 
-    /// Whether what stands at `site` can run a body that `needed` picks out. "Yes" for a site the
-    /// program no longer has.
-    pub(super) fn runs(&self, site: usize, needed: impl Fn(&str) -> bool) -> bool {
+    /// The names of the bodies that run one `needed` picks out, or call one that does.
+    pub(super) fn to(&self, needed: impl Fn(&str) -> bool) -> HashSet<&str> {
+        let mut by: HashMap<&str, Vec<&str>> = HashMap::new();
+        for (from, names) in &self.from {
+            for name in names {
+                by.entry(self.body(name)).or_default().push(from);
+            }
+        }
+        let bodies = self.from.keys().map(String::as_str);
+        let mut open: Vec<&str> = bodies.filter(|name| needed(name)).collect();
+        let mut found = HashSet::new();
+        while let Some(name) = open.pop() {
+            if found.insert(name) {
+                open.extend(by.get(name).into_iter().flatten());
+            }
+        }
+        found
+    }
+
+    /// Whether what stands at `site` can run a body of `found`. "Yes" for a site the program no longer has.
+    pub(super) fn runs(&self, site: usize, found: &HashSet<&str>) -> bool {
         let Some(first) = self.sites.get(&site) else {
             return true;
         };
-        let mut open: Vec<&str> = first.iter().map(String::as_str).collect();
-        let mut seen: HashSet<&str> = HashSet::new();
-        while let Some(name) = open.pop() {
-            let name = match self.classes.contains(name) {
-                true => CONSTRUCTOR,
-                false => name,
-            };
-            if !seen.insert(name) {
-                continue;
-            }
-            if needed(name) {
-                return true;
-            }
-            open.extend(
-                self.from
-                    .get(name)
-                    .into_iter()
-                    .flatten()
-                    .map(String::as_str),
-            );
+        first.iter().any(|name| found.contains(self.body(name)))
+    }
+
+    /// Whether the body `name` can read what its instance holds.
+    pub(super) fn asks_this(&self, name: &str) -> bool {
+        self.from
+            .get(name)
+            .is_some_and(|names| names.contains(THIS))
+    }
+
+    /// The name of the body that a mention of `name` runs.
+    fn body<'a>(&self, name: &'a str) -> &'a str {
+        match self.classes.contains(name) {
+            true => CONSTRUCTOR,
+            false => name,
         }
-        false
     }
 }

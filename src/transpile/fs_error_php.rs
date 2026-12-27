@@ -25,6 +25,8 @@ function __phorj_fs_why($else = 'FileSystemIoError') {
     foreach (__phorj_fs_words() as $words => $kind) {
         if (str_ends_with($m, $words)) { return $kind . ':' . $words; }
     }
+    // PHP's own refusal, which names the folders it allows: the system was not asked.
+    if (str_contains($m, 'open_basedir restriction in effect')) { return $else; }
     // What PHP was doing comes first: `rename(a,b): ` or `fwrite(): Write of 3 bytes failed with errno=5 `.
     return $m === '' || $else !== 'FileSystemIoError' ? $else
         : $else . ':' . preg_replace('~^.*(?:: | errno=\d+ )~s', '', $m);

@@ -33,7 +33,9 @@ function __phorj_fs_create_dir_mode($path, $mode) {
     $unix = DIRECTORY_SEPARATOR === '/';
     $missing = [];
     for ($d = __phorj_fs_whole($q); !is_dir($d); $d = dirname($d)) {
-        if (file_exists($d)) { return __phorj_fs_err($missing === [] || $made ? 'AlreadyExists' : 'NotADirectory', 'createDir', $path, 'a file is in the way'); }
+        if (file_exists($d)) {
+            return __phorj_fs_err($missing === [] || $made ? 'AlreadyExists' : 'NotADirectory', 'createDir', $path, $made ? '' : 'a file is in the way');
+        }
         array_unshift($missing, $d);
         // The root may be hidden (`open_basedir`) or a drive that is not there.
         if (dirname($d) === $d) { break; }

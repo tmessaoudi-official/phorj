@@ -96,6 +96,7 @@ impl Checker {
                     .filter(|v| v.len() == 1)
                     .map(|v| (v[0].type_params.clone(), v[0].type_param_bounds.clone()))
                     .unwrap_or_default();
+                self.note_receiver(&cls, span);
                 let heirs = self.heir_bounds(&cls, name);
                 self.enforce_bounds(&heirs, &theta, span);
                 self.record_heir_call(&heirs, &theta, span);

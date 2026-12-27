@@ -11,7 +11,7 @@ use super::key_carry::{self, CarryId, KeyShape};
 use super::order_bound::{self, OrderShape};
 use super::*;
 use crate::ast::{ClassDecl, ClassMember, CtorParam, Expr, MemberSep, Modifier, Stmt, Type};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// The bound of a parent's type parameter at a call through a class that extends it.
 const HEIR: &str = "of a parent: ";
@@ -30,6 +30,11 @@ pub struct HeirFacts {
     pub dumps: BTreeMap<(usize, CarryId), Dumped>,
     /// The `parent.constructor(…)` calls: the constructor stands in their place by the time this is read.
     pub forwards: HashSet<usize>,
+    /// Some class extends a generic one: nothing else here is recorded where none does.
+    pub any: bool,
+    /// The classes and interfaces a method, a hook or a constructor is reached through, where the instance
+    /// may be of such a class.
+    pub through: HashMap<usize, BTreeSet<String>>,
 }
 
 /// The refusal: PHP would have to be told in the constructor call what `param` is.
@@ -79,6 +84,9 @@ impl Checker {
         theta: &HashMap<String, Ty>,
         span: Span,
     ) {
+        if let Some(cls) = self.cur_class.clone() {
+            self.note_receiver(&cls, span);
+        }
         let bounds = self.bounds_of_owner(owner, owner, name);
         let mut bound: HashMap<String, Ty> = theta.clone();
         for (p, _) in &bounds {
@@ -92,10 +100,22 @@ impl Checker {
     /// Record what stands at `span` in code of, or outside, `cls`: an access to a hook, or a call of a
     /// constructor, that some ancestor of `cls` may have declared.
     pub(super) fn record_ancestors(&mut self, cls: &str, theta: &HashMap<String, Ty>, span: Span) {
+        self.note_receiver(cls, span);
         for up in self.parent_mro.get(cls).cloned().unwrap_or_default() {
             if up != cls && self.type_decl_bounds.contains_key(&up) {
                 self.record_parent_call(&up, "", theta, span);
             }
+        }
+    }
+
+    /// Note that what stands at `span` runs code of an instance of `cls`. One of a generic class was made
+    /// where its type parameters are known, so it is of no class that says nothing of them.
+    pub(super) fn note_receiver(&mut self, cls: &str, span: Span) {
+        let generic = |c: &str| self.type_decl_bounds.contains_key(c);
+        let mut above = self.parent_mro.get(cls).into_iter().flatten();
+        if self.reified_operands.heirs.any && (!generic(cls) || above.any(|up| generic(up))) {
+            let through = &mut self.reified_operands.heirs.through;
+            through.entry(span.start).or_default().insert(cls.into());
         }
     }
 
@@ -124,6 +144,11 @@ impl Checker {
                 }
             } else if self.means_ordered(bound) {
                 let shape = self.order_shape(ty);
+                // A class that says nothing of its parent's type parameters has none to name.
+                let params = &self.active_type_params;
+                if shape.params().iter().any(|p| !params.contains(p)) {
+                    continue;
+                }
                 let order = &mut self.reified_operands.heirs.order;
                 let known = order.entry((span.start, p.clone()));
                 let known = known.or_insert(OrderShape::Unknown);

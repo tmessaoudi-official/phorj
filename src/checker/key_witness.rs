@@ -34,6 +34,10 @@ impl Carried for KeyShape {
         *self == KeyShape::Conflict
     }
 
+    fn unknown(&self) -> bool {
+        *self == KeyShape::Unknown
+    }
+
     fn params(&self) -> &[String] {
         match self {
             KeyShape::Param(p) => std::slice::from_ref(p),
@@ -56,7 +60,7 @@ pub fn thread_key_witnesses<'a>(
         reads: &facts.reads,
         calls: &facts.calls,
         heirs: &heirs.keys,
-        forwards: &heirs.forwards,
+        heir_facts: heirs,
         own: facts,
         held: Vec::new(),
     };

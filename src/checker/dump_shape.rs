@@ -9,6 +9,7 @@
 //! What stays lost is which member of `string | decimal` or `string | bytes` a value is: one PHP string
 //! stands for each (KNOWN_ISSUES).
 
+use super::dump_reach::names_of;
 use super::dump_witness::{is_debug, Dumped};
 use super::key_carry::{carried_by, CarryId};
 use super::*;
@@ -135,17 +136,32 @@ impl DumpShape {
         matches!(self.key, Some(Key::Param(_))) || self.parts().any(DumpShape::keys_a_param)
     }
 
-    /// The shape without what only a map's key would lose, for a program where none [`Self::keys_a_param`].
-    pub(super) fn without_keys(&self) -> DumpShape {
-        let all = |xs: &[DumpShape]| xs.iter().map(DumpShape::without_keys).collect();
+    /// Whether a map in it may have the values of the type parameter `at` as keys: one here, or with
+    /// `args` one in a class or enum it is a type argument of.
+    pub(super) fn may_key(&self, at: usize, args: bool) -> bool {
+        fn names(s: &DumpShape, at: usize) -> bool {
+            s.param == Some(at) || s.parts().any(|s| names(s, at))
+        }
+        matches!(self.key, Some(Key::Param(p)) if p == at)
+            || (args && self.args.iter().any(|a| names(a, at)))
+            || self.parts().any(|s| s.may_key(at, args))
+    }
+
+    /// The shape without what only a map's key would lose. `args`: a class or an enum may have a map with
+    /// its type argument's values as keys, so those keep it.
+    pub(super) fn without_keys(&self, args: bool) -> DumpShape {
+        let all = |xs: &[DumpShape]| xs.iter().map(|s| s.without_keys(args)).collect();
         DumpShape {
             string: self.string.filter(|t| *t != Text::Plain),
             key: self.key,
             boolean: false,
             list: self.list,
-            elem: self.elem.as_ref().map(|e| Box::new(e.without_keys())),
+            elem: self.elem.as_ref().map(|e| Box::new(e.without_keys(args))),
             tuple: all(&self.tuple),
-            args: all(&self.args),
+            args: match args {
+                true => self.args.clone(),
+                false => all(&self.args),
+            },
             param: self.param,
         }
     }
@@ -363,7 +379,11 @@ impl Checker {
         let mut params = Vec::new();
         let shape = ty.map(|ty| DumpShape::of_ty(ty, &interface, &mut params));
         let unknown = matches!(ty, None | Some(Ty::Error | Ty::Never | Ty::Unknown));
-        Dumped::new(shape.unwrap_or_default(), params, unknown)
+        let mut is = Dumped::new(shape.unwrap_or_default(), params, unknown);
+        if let Some(ty) = ty {
+            names_of(ty, &mut is.names);
+        }
+        is
     }
 
     /// Record what the call at `span` binds the type parameters among `bounds` to.

@@ -32,7 +32,7 @@ function __phorj_debug_wrap($open, $close, $parts, $indent) {
     return $open . "\n" . implode("\n", $body) . "\n" . $end . $close;
 }
 function __phorj_debug_shape($s, ...$args) {
-    return is_string($s) ? __phorj_debug_bind(json_decode($s, true), array_map(fn($a) => __phorj_debug_shape($a), $args)) : $s;
+    return is_string($s) ? __phorj_debug_bind(json_decode($s, true, 0x7fffffff), array_map(fn($a) => __phorj_debug_shape($a), $args)) : $s;
 }
 function __phorj_debug_bind($s, $args) {
     if (!is_array($s)) { return $s; }
@@ -100,13 +100,6 @@ pub(super) fn dump_fields(program: &Program) -> eq_shape::FieldTable<DumpShape> 
     let interfaces = interface_names(program);
     let shape = |ty: &Type| DumpShape::of_type(ty, &interfaces);
     eq_shape::field_table(program, shape, |s| s.php() != "0")
-}
-
-/// Whether some field is a map with a type parameter's values as keys.
-pub(super) fn keys_a_param(program: &Program) -> bool {
-    let fields = dump_fields(program);
-    let mut fields = fields.values().flatten();
-    fields.any(|(_, s)| s.keys_a_param())
 }
 
 /// PHP that gives the program's own class `RoundingMode` its name back (`names::php_class_name`).

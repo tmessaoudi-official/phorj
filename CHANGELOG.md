@@ -301,6 +301,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `s += "...{x}..."` in a loop writes straight into the string; `String.trim` and its variants and `Map.union` run as native
   code; `List.contains` on a list of integers and a `for` over `FileSystem.lines` are faster.
 - `??`, `?? throw …` and `if (var x = …)` on an optional parameter run as native code: 754 to 7 ms on the bench of `??`.
+- Reading a map or list constant by a key runs as native code (`Fold.TABLE[k]`, `Map.has`): 628 to 3 ms with int keys, 733 to
+  7.6 ms with string keys.
 
 ### Added — JSON to a class, child processes, file modes, a start function
 
@@ -401,6 +403,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   enum variant too, and inside a generic function or class, where the caller says what the values of the type parameter
   are and an instance keeps it. **Breaking.** for `phg transpile` where nothing can say it: `class Sub extends Cell` over a
   `Cell<T>` whose method dumps a decimal `T` is refused (DEC-908); it runs natively. Defect DUMP-TYPES-LOST-PHP closed.
+- Transpiling refuses such a program too where one call of the subclass gives the value and another prints it, orders it or
+  reads it as a key: `prices.add(1.5d); prices.show();` printed `["1.5"]` in PHP for `[1.5]`, and so did a later call that
+  gives a value of another type. **Breaking.** for
+  `phg transpile` of those programs; they run natively. Defect HEIR-CALL-TELLS-NOTHING-PHP closed.
 - A key of a `Map<string, V>` or `Map<bool, V>` read inside a generic function or class keeps its type in the generated
   PHP, where `"7"` came back as `7` and `true` as `1`. Such a function takes one more PHP parameter, which generated
   callers fill (DEC-881); a hand-written PHP caller with string keys passes `'s'` there. Defects
@@ -444,6 +450,12 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   a program that reads the system's words in `message`. Example `examples/fs/errors.phg`. Defect FILE-ERROR-TEXT closed.
 - `FileSystem.appendDurable` says why it could not look at the file (a folder it may not enter, a NUL byte in the path);
   it said the file does not exist. Defect APPEND-DURABLE-WRONG-REASON closed.
+- A class of a program that extends a file error may not declare a field `systemMessage` of its own any more
+  (`E-FIELD-OVERRIDE`): **Breaking.**, rename it.
+- In the generated PHP, `FileSystem.forEachLine` tells a read that fails after the open; it ended as if the file did. The
+  error of a durable write into a folder that may not be read carries the system's words there too, and
+  `systemMessage` never holds PHP's own `open_basedir` text. A thread-safe PHP gives the same words as any other for a
+  `move` of `.` or `..`, and for a folder to make where a file is. Defect FS-EACH-LINE-READ-FAILURE-PHP closed.
 - The editor offers the members a library class inherits (`e.message` and `e.systemMessage` on a
   `FileSystemNotFoundError`), on a class of the program that extends one too. Defect LSP-LIBRARY-INHERITED-MEMBERS closed.
 - `phg build --php` keeps what the checker proves about types, as `phg transpile` does: map keys, the order of decimals,

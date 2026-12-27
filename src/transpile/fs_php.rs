@@ -192,9 +192,10 @@ function __phorj_fs_for_each_line($path, $fn) {
         // `File` is dropped on the early return.
         $fn($l);
     }
-    $whole = feof($h);
+    // `feof` is true after a failed read too: read once more, which fails again and says why.
+    $whole = __phorj_fs_run(fn() => @fread($h, 1)) !== false;
     fclose($h);
-    return $whole ? [true, null] : __phorj_fs_err('FileSystemIoError', 'forEachLine', $path);
+    return $whole ? [true, null] : __phorj_fs_err(null, 'forEachLine', $path);
 }
 // The chunk-splitter twin. Mirrors `native::fs_lines::split_lines_inner` rule for rule:
 // split on "\n", drop the trailing empty element the final terminator leaves, strip a "\r" before a "\n".
@@ -262,7 +263,10 @@ function __phorj_fs_move($from, $to) {
     $a = @stat(dirname($f)); $b = @stat(dirname($t));
     if ($a && $b && $a['dev'] !== $b['dev']) { return __phorj_fs_err('FileSystemIoError:Invalid cross-device link', 'move', $from); }
     if ($t === '') { return __phorj_fs_err('NotFound', 'move', $from); }
-    return !__phorj_fs_fixed($f, $t) && @rename($f, $t) ? [true, null] : __phorj_fs_err(null, 'move', $from);
+    if (!__phorj_fs_fixed($f, $t)) { return @rename($f, $t) ? [true, null] : __phorj_fs_err(null, 'move', $from); }
+    // `readlink` was asked instead, and calls a folder that is there something else than `rename` does.
+    $why = str_replace('Invalid argument', 'Device or resource busy', __phorj_fs_why());
+    return __phorj_fs_err($why, 'move', $from);
 }
 function __phorj_fs_delete($path) {
     if ($e = __phorj_fs_nul('delete', $path)) { return $e; }

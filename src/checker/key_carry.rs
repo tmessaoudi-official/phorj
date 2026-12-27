@@ -116,6 +116,12 @@ impl Checker {
             }
         }
         facts.functions.retain(|_, own| !own.is_empty());
+        let parents = program.items.iter().filter_map(|it| match it {
+            Item::Class(c) => Some(&c.extends),
+            _ => None,
+        });
+        let mut parents = parents.flatten();
+        self.reified_operands.heirs.any = parents.any(|p| facts.classes.contains_key(p));
         self.reified_operands.keys = facts;
     }
 

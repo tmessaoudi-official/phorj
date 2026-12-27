@@ -6,7 +6,7 @@
 
 use phorj::cli::{cmd_run, cmd_transpile, cmd_treewalk};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const HEAD: &str = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output; import Core.Bytes;
@@ -22,6 +22,11 @@ function told(string what, () => void throws FileSystemError call): void {
 
 /// The body on the tree-walker, the VM and PHP, each in a fresh folder `ROOT`; what each printed.
 fn legs(tag: &str, body: &str) -> Vec<String> {
+    legs_where(tag, body, |_| {}, &[])
+}
+
+/// The same, the folder changed by `prepare` and PHP started with `flags` besides (`ROOT` in one is the folder).
+fn legs_where(tag: &str, body: &str, prepare: fn(&Path), flags: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
     for leg in ["tree", "vm", "php"] {
         let root = std::env::temp_dir().canonicalize().unwrap();
@@ -30,6 +35,7 @@ fn legs(tag: &str, body: &str) -> Vec<String> {
         fs::create_dir_all(root.join("d")).unwrap();
         fs::write(root.join("f"), "text\n").unwrap();
         fs::write(root.join("bin"), b"\xff\n").unwrap();
+        prepare(&root);
         let at = root.to_str().unwrap();
         let src =
             format!("{HEAD}#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{body}\n}}\n")
@@ -47,6 +53,7 @@ fn legs(tag: &str, body: &str) -> Vec<String> {
                 let bin = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".into());
                 let run = std::process::Command::new(&bin)
                     .args(["-d", "display_errors=1"])
+                    .args(flags.iter().map(|flag| flag.replace("ROOT", at)))
                     .arg(&program)
                     .output();
                 let run = match run {
@@ -211,4 +218,73 @@ fn a_refusal_names_the_words_of_its_own_reason() {
         r#"  told("mode", function(): void throws FileSystemError { FileSystem.setMode("/proc/self/status", 292)?; });"#,
         "mode other Core.FileSystemModule.setMode: `/proc/self/status` | Operation not permitted\n",
     );
+}
+
+/// A read that fails after the open: `/proc/self/mem` opens, and nothing is at its first byte. PHP says of
+/// such a file that it is at its end.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_read_that_fails_is_told_by_every_reader() {
+    every_leg(
+        "eio",
+        r#"  told("each", function(): void throws FileSystemError { FileSystem.forEachLine("/proc/self/mem", function(string l): void {})?; });
+  told("text", function(): void throws FileSystemError { discard FileSystem.readText("/proc/self/mem")?; });
+  told("lines", function(): void throws FileSystemError { for (string l in FileSystem.lines("/proc/self/mem")) {} });"#,
+        "each Io Core.FileSystemModule.forEachLine: `/proc/self/mem` | Input/output error\n\
+         text Io Core.FileSystemModule.readText: `/proc/self/mem` | Input/output error\n\
+         lines Io Core.FileSystemModule.lines: `/proc/self/mem` | Input/output error\n",
+    );
+}
+
+/// The file is there, but the names of its folder cannot be synced where the folder may not be read. Anyone
+/// but root meets it.
+#[test]
+fn a_folder_that_may_not_be_read_is_not_synced() {
+    use std::os::unix::fs::PermissionsExt;
+    let closed = |root: &Path| {
+        fs::set_permissions(root.join("d"), fs::Permissions::from_mode(0o300)).unwrap();
+    };
+    let probe = std::env::temp_dir().join(format!("phorj-fse-closed-{}", std::process::id()));
+    fs::create_dir_all(probe.join("d")).unwrap();
+    closed(&probe);
+    let read_anyway = fs::read_dir(probe.join("d")).is_ok();
+    fs::remove_dir(probe.join("d")).unwrap();
+    fs::remove_dir(&probe).unwrap();
+    if read_anyway {
+        eprintln!("SKIP: this user reads a folder of mode 0300");
+        return;
+    }
+    let body = r#"  told("atomic", function(): void throws FileSystemError { FileSystem.writeAtomic("ROOT/d/a", "x")?; });
+  told("new", function(): void throws FileSystemError { FileSystem.createNew("ROOT/d/b", "x")?; });
+  told("copy", function(): void throws FileSystemError { FileSystem.copyAtomic("ROOT/f", "ROOT/d/c")?; });
+  told("copynew", function(): void throws FileSystemError { FileSystem.copyNew("ROOT/f", "ROOT/d/e")?; });
+  told("open", function(): void throws FileSystemError { FileSystem.setMode("ROOT/d", 448)?; });"#;
+    let expected = "atomic other Core.FileSystemModule.writeAtomic: `ROOT/d/a`: replaced, but its folder fsync failed | Permission denied\n\
+         new other Core.FileSystemModule.createNew: `ROOT/d/b`: created, but its folder fsync failed | Permission denied\n\
+         copy other Core.FileSystemModule.copyAtomic: `ROOT/d/c`: replaced, but its folder fsync failed | Permission denied\n\
+         copynew other Core.FileSystemModule.copyNew: `ROOT/d/e`: created, but its folder fsync failed | Permission denied\n\
+         open ok\n";
+    for got in legs_where("closed", body, closed, &[]) {
+        assert_eq!(got, expected);
+    }
+}
+
+/// A PHP that is told which folders it may open refuses by itself, and its words name them: no system said it.
+#[test]
+fn what_php_refuses_by_itself_is_no_word_of_the_system() {
+    let body = r#"  told("read", function(): void throws FileSystemError { discard FileSystem.readText("/etc/hostname")?; });
+  told("each", function(): void throws FileSystemError { FileSystem.forEachLine("/etc/hostname", function(string l): void {})?; });"#;
+    let got = legs_where(
+        "basedir",
+        body,
+        |_| {},
+        &["-d", "open_basedir=ROOT", "-d", "display_errors=0"],
+    );
+    if let Some(php) = got.get(2) {
+        assert_eq!(
+            php,
+            "read Io Core.FileSystemModule.readText: `/etc/hostname` | none\n\
+             each Io Core.FileSystemModule.forEachLine: `/etc/hostname` | none\n"
+        );
+    }
 }

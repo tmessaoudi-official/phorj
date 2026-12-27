@@ -32,6 +32,20 @@ pub enum OrderShape {
     Conflict,
 }
 
+impl OrderShape {
+    /// The type parameters it depends on.
+    pub(super) fn params(&self) -> Vec<&String> {
+        match self {
+            OrderShape::Param(p) => vec![p],
+            OrderShape::Tuple(parts) => parts.iter().flat_map(OrderShape::params).collect(),
+            OrderShape::Unknown
+            | OrderShape::Plain
+            | OrderShape::Decimal
+            | OrderShape::Conflict => Vec::new(),
+        }
+    }
+}
+
 /// What the checker learned about ordering, for the PHP leg. Sites are keyed by `Span.start`.
 #[derive(Debug, Default, Clone)]
 pub struct OrderFacts {

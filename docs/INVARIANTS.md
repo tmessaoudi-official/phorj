@@ -46,9 +46,10 @@ cannot find a difference nobody wrote down. The test a row names shows its nativ
 
 - A feature with no PHP mapping is no difference: `phg transpile` refuses it by name (`E-TRANSPILE-…`,
   `E-FOREIGN-RUNTIME`), so there is no PHP to compare (Invariant 14). Concurrency has a row because Invariant 1 names it.
-- Two ruled trades leave a difference on a narrow shape, disclosed in `KNOWN_ISSUES.md`: a decimal compared inside an
-  erased generic body (STRING-EQ-DECIMAL-ERASED, DEC-557) and a link planted while a durable write runs
-  (DURABLE-FS-PHP-LEG, DEC-719).
+- Three trades leave a difference on a narrow shape, disclosed in `KNOWN_ISSUES.md`: a decimal compared inside an
+  erased generic body (STRING-EQ-DECIMAL-ERASED, DEC-557), a link planted while a durable write runs
+  (DURABLE-FS-PHP-LEG, DEC-719), and the null `systemMessage` of a file error where PHP does not say why an fsync failed
+  (same entry, DEC-907).
 - Any other difference is a defect, in the queue of `docs/plans/SLICE-STATE.md`.
 
 <!-- byte-identity-exceptions -->

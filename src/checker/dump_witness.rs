@@ -5,15 +5,16 @@
 //! `T`: this pass, run by the transpiler alone, hands it to the renderer inside, and `carry_thread`
 //! finds the way there, through the user's own generic functions and classes too.
 
-use super::carry_thread::{ctor_traits, declare, each_body, Carried, Scope, Sites, Words, MADE};
+use super::carry_thread::{declare, each_body, Carried, Scope, Sites, Words, MADE};
+use super::dump_reach::Binds;
 use super::dump_shape::DumpShape;
-use super::heir_bounds::{can_keep, HeirFacts};
+use super::heir_bounds::HeirFacts;
 use super::key_carry::{CarryId, KeyFacts};
 use super::rewrite_pipe::walk::{visit_members_pre, Visit};
 use crate::ast::{ClassMember, Expr, Item, Program, StrPart};
 use crate::token::{Span, INJECTED_SPAN_BASE};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// The parameter or field that says what the values of a type parameter look like: this and its name.
 pub const DUMP_PREFIX: &str = "__phorj_dump_";
@@ -37,6 +38,8 @@ pub struct Dumped {
     split: bool,
     /// No type was inferred, so no value arrives.
     unknown: bool,
+    /// The classes, enums and interfaces the type names.
+    pub(super) names: BTreeSet<String>,
 }
 
 impl Dumped {
@@ -46,11 +49,19 @@ impl Dumped {
             params,
             split: false,
             unknown,
+            names: BTreeSet::new(),
         }
     }
 
+    /// Whether what it says of a value of the type parameter of index `at` may be of a map's keys.
+    pub(super) fn may_key(&self, at: usize, args: bool) -> bool {
+        self.shape.may_key(at, args)
+    }
+
     /// `self` at a site checked again, now with `new`.
-    pub(super) fn merge(&mut self, new: Dumped) {
+    pub(super) fn merge(&mut self, mut new: Dumped) {
+        self.names.append(&mut new.names);
+        new.names.clone_from(&self.names);
         if self.unknown {
             *self = new;
         } else if !new.unknown && *self != new {
@@ -66,6 +77,10 @@ impl Carried for Dumped {
 
     fn split(&self) -> bool {
         self.split
+    }
+
+    fn unknown(&self) -> bool {
+        self.unknown
     }
 
     fn params(&self) -> &[String] {
@@ -87,8 +102,8 @@ pub(super) fn is_debug(name: &str, span: Span) -> bool {
 }
 
 /// The calls of the renderer, inside `Debug`: each prints a value of the type parameter of its method.
-fn renders(out: &mut Program, own: &KeyFacts) -> HashMap<usize, Dumped> {
-    let mut reads = HashMap::new();
+fn renders(out: &mut Program, own: &KeyFacts) -> (HashMap<usize, Dumped>, Vec<CarryId>) {
+    let (mut reads, mut ids) = (HashMap::new(), Vec::new());
     for item in &mut out.items {
         let Item::Class(c) = item else { continue };
         if !is_debug(&c.name, c.span) {
@@ -98,70 +113,63 @@ fn renders(out: &mut Program, own: &KeyFacts) -> HashMap<usize, Dumped> {
             let ClassMember::Method(f) = &*m else {
                 continue;
             };
-            let Some((_, param)) = own.functions.get(&f.span.start).and_then(|o| o.first()) else {
+            let Some(id) = own.functions.get(&f.span.start).and_then(|o| o.first()) else {
                 continue;
             };
+            ids.push(id.clone());
             visit_members_pre(std::slice::from_mut(m), &mut |e| {
                 if let Expr::Call { callee, span, .. } = e {
                     if matches!(&**callee, Expr::Member { name, .. } if name == "render") {
-                        let shape = Dumped::new(DumpShape::param(0), vec![param.clone()], false);
+                        let shape = Dumped::new(DumpShape::param(0), vec![id.1.clone()], false);
                         reads.insert(span.start, shape);
                     }
                 }
             });
         }
     }
-    reads
+    (reads, ids)
 }
 
-/// The type parameters an instance says itself: its static type may be an interface, a parent or a
-/// union, which say nothing of them.
-fn held(program: &Program, own: &KeyFacts) -> Vec<CarryId> {
-    let traits = ctor_traits(program);
-    let classes = program.items.iter().filter_map(|it| match it {
-        Item::Class(c) if can_keep(c, &traits) => own.classes.get(&c.name),
-        _ => None,
-    });
-    classes.flatten().cloned().collect()
-}
-
-/// `program` as the PHP leg emits it. `Err` for what no PHP can be written for. `keyed`: some field is a
-/// map with a type parameter's values as keys.
+/// `program` as the PHP leg emits it. `Err` for what no PHP can be written for. `fields`: what each class
+/// and enum has declared, its type parameters by their index.
 pub fn thread_dump_shapes<'a>(
     program: Cow<'a, Program>,
     facts: &DumpFacts,
     own: &KeyFacts,
     heirs: &HeirFacts,
-    keyed: bool,
+    fields: &[(String, DumpShape)],
 ) -> Result<Cow<'a, Program>, String> {
     if !facts.on {
         return Ok(program);
     }
     let mut out = program.into_owned();
-    let calls = facts.calls.values().flatten().map(|(_, is)| is);
-    let keyed = keyed || (calls.chain(heirs.dumps.values())).any(|is| is.shape.keys_a_param());
-    // A string or a bool needs a word only where it may be a map's key.
-    let fit = |is: &Dumped| match keyed {
+    let (reads, read) = renders(&mut out, own);
+    let binds = Binds::of(&mut out, facts, own, heirs);
+    let (keys, in_args) = binds.keys(own, fields);
+    let fit = |id: &CarryId, is: &Dumped| match keys.contains(id) {
         true => is.clone(),
         false => Dumped {
-            shape: is.shape.without_keys(),
+            shape: is.shape.without_keys(in_args),
             ..is.clone()
         },
     };
     let calls = facts.calls.iter().map(|(at, binds)| {
-        let binds = binds.iter().map(|(id, is)| (id.clone(), fit(is)));
+        let binds = binds.iter().map(|(id, is)| (id.clone(), fit(id, is)));
         (*at, binds.collect())
     });
     let calls: HashMap<_, Vec<_>> = calls.collect();
-    let dumps = heirs.dumps.iter().map(|(at, is)| (at.clone(), fit(is)));
+    let dumps = heirs
+        .dumps
+        .iter()
+        .map(|(at, is)| (at.clone(), fit(&at.1, is)));
     let dumps = dumps.collect();
     let sites = Sites {
-        reads: &renders(&mut out, own),
+        reads: &reads,
         calls: &calls,
         heirs: &dumps,
-        forwards: &heirs.forwards,
+        heir_facts: heirs,
         own,
-        held: held(&out, own),
+        held: binds.held(&out, own, read),
     };
     if sites.idle() {
         return Ok(Cow::Owned(out));

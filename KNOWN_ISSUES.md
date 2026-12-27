@@ -64,7 +64,8 @@ Disclosed with the R3 verbs (DEC-711..718), not defects: the legs agree on every
   user can read it in between, but a path swapped in that instant gets the mode instead. `umask` is process-wide, so
   under a threaded SAPI (FrankenPHP worker threads, ZTS) a file another thread creates in that instant is narrowed too.
 - The `FileSystemNotSyncedError` branch and `appendDurable`'s cut-back branch are unit-tested natively
-  (`src/native/fs_durable_tests.rs`, `fs_durable_copy_tests.rs`) and never executed on the PHP leg: no test can make PHP's `fsync` fail.
+  (`src/native/fs_durable_tests.rs`, `fs_durable_copy_tests.rs`) and never executed on the PHP leg: no test can
+  make PHP's `fsync` fail. (A folder that may not be read reaches the first one there: `tests/fs_error_text.rs`, skipped for root.)
 - Windows: the folder fsync is skipped, `linkInfo().mode` is only the read-only bit (0o444 or 0o666), and
   `writeAtomic`, `copyAtomic` and `copyNew` keep no mode. CI job `fs-windows` (DEC-710) runs single-process tests only.
 - A full disk (`FileSystemNoSpaceError`, DEC-742): the PHP twins recognise it from the warning PHP leaves on a failed
@@ -72,7 +73,7 @@ Disclosed with the R3 verbs (DEC-711..718), not defects: the legs agree on every
   `stream_copy_to_stream` leaves none, so the copies read and write by hand). PHP's `fsync()` fails with no warning, so a full disk first reported by the fsync
   (delayed allocation, a network filesystem) is a plain `FileSystemIoError` on the PHP leg and a
   `FileSystemNoSpaceError` on the native legs. For the same reason `systemMessage` is null on the PHP leg when an fsync
-  fails, and when a read fails in the middle of `forEachLine`; natively it holds the system's words. The tests reach the write case only (`tests/fs_no_space.rs`, Linux, `/dev/full`);
+  fails; natively it holds the system's words. It is null too where PHP refuses a path itself (`open_basedir`). The tests reach the write case only (`tests/fs_no_space.rs`, Linux, `/dev/full`);
   Windows' `ERROR_DISK_FULL` and PHP's Windows message are not executed by any test.
 
 ## REAL-PATH-PHP-LEG — what `FileSystem.realPath` (G11c) certifies by execution, and what it does not
@@ -671,20 +672,17 @@ same variable would go stale, and inside a loop the body's earlier reads were al
 old narrowing. Rewrite with one condition (`if (seen instanceof null && ok) { seen = r; }`) or assign
 outside the narrowed block. Full flow merging is the rejected-for-now option of that ruling.
 
-## PERF-COLLECTION-CONST-JIT — a function that reads a List/Map constant stays off the JIT (found 2026-09-24 by scout row 5m)
+## PERF-COLLECTION-CONST-JIT — a List/Map constant that is used as a value stays off the JIT (found 2026-09-24 by scout row 5m)
 
-A collection constant compiles to `Op::Const` holding a `Value::Map`/`Value::List`, which the unboxed
-JIT has no form for, so the whole function declines and runs on the VM:
+**Built 2026-12-26: a constant read by a key runs as native code.** `Fold.TABLE[k]`, `Map.has(Fold.TABLE, k)` and an index
+of a constant list, whose keys are ints, bools or strings and whose values are ints, floats, bools or strings: the
+constant is a table the compiled code owns (`src/jit/const_tables.rs`). On one cloud box, median of 7:
+`bench/micro/constmap` 628 to 3 ms (PHP 3.6), `constmapstr` 733 to 7.6 ms (PHP 9.8). The verdicts are owed to the PC
+(DEC-365).
 
-```
-phg: jit declined `total` — Unsupported("unboxed Const Some(Map([(Str("a"), Int(1)), (Str("b"), Int(2))]))")
-```
-
-[Verified 2026-09-24 with `PHORJ_JIT_EXPLAIN=1`; the VM, `--no-jit` and `--tree-walker` all print the
-same result.] Correct, not fast: the scout shape (`self::FOLD[$c]` per character) is exactly a hot loop
-over a map constant. `bench/micro/constmap.{phg,php}` measures it; its verdict is OWED (DEC-365) — the
-box sat at load 17–22 when it landed. Same class as §PERF-COALESCE-OPTIONAL-JIT (a non-scalar
-`Op::Const`); a fix would teach the JIT to keep a constant collection as an opaque boxed operand.
+Still on the VM, correct and slower: a function that does anything else with the constant (returns it, passes it on,
+compares it, copies it to change it, walks it with `for`), one whose values are collections, and `Map.get`, whose
+result is optional. `PHORJ_JIT_EXPLAIN=1` names the function.
 
 ## FIXED — LSP-CLASS-QUALIFIED-MEMBERS — hover, go-to-definition and completion on `Class.member` answer nothing (found 2026-09-24 by scout row 5m)
 
@@ -3289,7 +3287,10 @@ byte-identical on interp/VM and round-tripped through real PHP. These are delibe
   what the `K` of `Cache<K>` is, so transpiling refuses `new Sub().ks(["8" => 1])` when `ks` reads the keys (or when a constructor or a hook of
   `Cache` does), and in the
   same way a parent that orders its `T: Ordered` values given decimals (DEC-882). Both run natively. A `Debug.dump` in
-  such a method is refused too, where the values are decimals or bytes (DEC-908). **Open (DUMP-UNSAID-TYPE-PHP):** two dumps
+  such a method is refused too, where the values are decimals or bytes, or strings or bools that may be a map's key
+  (DEC-908). One call may give the value and another read it (`p.add(1.5d); p.show();`), or a call with a value of another type may read it: the program is refused then too,
+  and where the values are read from outside, `Debug.dump(p.all)`. A map is refused whatever its keys are, when it is
+  what an inherited method binds its `T` to and dumps. **Open (DUMP-UNSAID-TYPE-PHP):** two dumps
   that the generated PHP prints as if the value were a `string`, since nothing there says otherwise: a union of `string` with
   `decimal` or `bytes`, and a field of a generic parent seen from outside when the class does not say what the `T` is
   (`class Sub extends Cell`), or says it and inherits the constructor, and is seen through an interface or through a
