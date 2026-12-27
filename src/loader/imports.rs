@@ -112,7 +112,7 @@ pub(super) fn build_function_imports(
                 return Err(format!(
                     "{}: function `{leaf}` is not visible from package `{}` — it is `{}` in package \
                      `{pkg}`; mark it `public` to export it [{code}]",
-                    file.display(),
+                    one_line(file.display()),
                     prog.package.join("."),
                     vis_word(info.vis),
                 ));
@@ -123,14 +123,14 @@ pub(super) fn build_function_imports(
             return Err(format!(
                 "{}: imported function `{bound}` shadows an imported module qualifier — alias it \
                  with `as` [E-IMPORT-SHADOW]",
-                file.display()
+                one_line(file.display())
             ));
         }
         if map.insert(bound.clone(), mangled.clone()).is_some() {
             return Err(format!(
                 "{}: two imports bind the function name `{bound}` — alias one with `as` \
                  [E-IMPORT-CONFLICT]",
-                file.display()
+                one_line(file.display())
             ));
         }
     }
@@ -177,7 +177,7 @@ pub(super) fn validate_member_imports(
             return Err(format!(
                 "{}: package `{pkg}` exports no member `{leaf}` — no such function, type, or \
                  sub-module (check the spelling, or that it is `public`) [E-IMPORT-UNKNOWN]",
-                file.display()
+                one_line(file.display())
             ));
         }
         // else: `pkg` itself never loaded — E-MODULE-NOT-FOUND already handled that; stay silent.
@@ -234,7 +234,7 @@ pub(super) fn build_type_imports(
                 return Err(format!(
                     "{}: `{leaf}` is a built-in type and needs no import (built-ins are \
                      import-free, like `int`) [E-IMPORT-BUILTIN]",
-                    file.display()
+                    one_line(file.display())
                 ));
             }
             let pkg = pkg_segs.join(".");
@@ -250,7 +250,7 @@ pub(super) fn build_type_imports(
                 if pkg_is_known && looks_like_type {
                     return Err(format!(
                         "{}: package `{pkg}` exports no type `{leaf}` [E-IMPORT-UNKNOWN]",
-                        file.display()
+                        one_line(file.display())
                     ));
                 }
                 continue;
@@ -261,7 +261,7 @@ pub(super) fn build_type_imports(
                     return Err(format!(
                         "{}: type `{leaf}` is not visible from package `{}` — it is `{}` in package \
                          `{pkg}`; mark it `public` to export it [{code}]",
-                        file.display(),
+                        one_line(file.display()),
                         prog.package.join("."),
                         vis_word(info.vis),
                     ));
@@ -272,14 +272,14 @@ pub(super) fn build_type_imports(
                 return Err(format!(
                     "{}: imported type `{bound}` shadows a local type or an imported module \
                      qualifier — alias it with `as` [E-IMPORT-SHADOW]",
-                    file.display()
+                    one_line(file.display())
                 ));
             }
             if map.insert(bound.clone(), mangled.clone()).is_some() {
                 return Err(format!(
                     "{}: two imports bind the type name `{bound}` — alias one with `as` \
                      [E-IMPORT-CONFLICT]",
-                    file.display()
+                    one_line(file.display())
                 ));
             }
         }

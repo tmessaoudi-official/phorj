@@ -146,7 +146,7 @@ impl Transpiler {
             Type::Named { name, .. } if self.foreign_classes.contains(name) => {
                 format!("\\{}", php_class_name(name))
             }
-            Type::Named { name, .. } if last_segment(name) == "Error" => "\\Exception".to_string(),
+            Type::Named { name, .. } if name == "Error" => "\\Exception".to_string(),
             Type::Named { name, .. } => self.type_pos_ref(name),
             Type::Union(members, _) => members
                 .iter()

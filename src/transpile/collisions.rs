@@ -26,7 +26,7 @@ pub(super) fn check_variant_collisions(program: &Program) -> Result<(), String> 
             Item::Trait(t) => (&t.name, "trait"),
             Item::Enum(e) => {
                 let ns = super::namespace_of(&e.name);
-                let base = super::php_class_name(super::last_segment(&e.name));
+                let base = super::php_class_decl(&e.name);
                 claim(&mut seen, ns.clone(), base, format!("enum `{}`", e.name));
                 for v in &e.variants {
                     let scoped = super::php_scoped_variant_name(&e.name, &v.name);
@@ -48,7 +48,7 @@ pub(super) fn check_variant_collisions(program: &Program) -> Result<(), String> 
             _ => continue,
         };
         let ns = super::namespace_of(name);
-        let leaf = super::php_class_name(super::last_segment(name));
+        let leaf = super::php_class_decl(name);
         // A duplicate among plain classes/interfaces is a checker-level name error, not this
         // guard's concern — only record them so a variant's SCOPED name colliding with one trips
         // the check above (item order puts enums wherever the source declares them, so also test

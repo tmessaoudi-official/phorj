@@ -382,6 +382,9 @@ impl Transpiler {
         // A `Main` class is keyed bare; namespaced emission puts it in `namespace Main`.
         self.line("$c = get_class($v);");
         self.line("if (str_starts_with($c, 'Main\\\\') && strpos($c, '\\\\', 5) === false) { $c = substr($c, 5); }");
+        if self.own_rounding_mode() {
+            self.line(&super::runtime_php_debug::own_name("$c"));
+        }
         self.line("return $t[$c][$kind] ?? [];");
         self.indent -= 1;
         self.line("}");
@@ -423,7 +426,11 @@ impl Transpiler {
         self.line("$p = strrpos($c, '\\\\');");
         self.line("if (isset($variants[$p !== false ? substr($c, $p + 1) : $c])) { return $variants[$p !== false ? substr($c, $p + 1) : $c]; }");
         // A `Main` class is named bare on the Rust legs; namespaced emission puts it in `namespace Main`.
-        self.line("return str_starts_with($c, 'Main\\\\') && strpos($c, '\\\\', 5) === false ? substr($c, 5) : $c;");
+        self.line("if (str_starts_with($c, 'Main\\\\') && strpos($c, '\\\\', 5) === false) { $c = substr($c, 5); }");
+        if self.own_rounding_mode() {
+            self.line(&super::runtime_php_debug::own_name("$c"));
+        }
+        self.line("return $c;");
         self.indent -= 1;
         self.line("}");
     }

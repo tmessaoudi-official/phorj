@@ -141,9 +141,12 @@ impl Checker {
                         );
                     }
                     let cands = self.in_scope_names();
-                    let hint = self
-                        .nearest_name(name, &cands)
-                        .map(|c| format!("did you mean `{c}`?"));
+                    let hint = match name.as_str() {
+                        "discard" => Some(DISCARD_HINT.to_string()),
+                        _ => self
+                            .nearest_name(name, &cands)
+                            .map(|c| format!("did you mean `{c}`?")),
+                    };
                     self.err_coded(
                         *span,
                         format!("unknown identifier `{name}`"),

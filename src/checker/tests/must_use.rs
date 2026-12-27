@@ -37,6 +37,9 @@ fn discard_drops_any_value() {
         "!true",
         "!!true",
         "!this.b()",
+        "!new A().b()",
+        "-this.f()",
+        "-(1 + 2)",
     ] {
         let class = |s: &str| {
             format!("class A {{ function f(): int {{ return 1; }} function b(): bool {{ return true; }} function g(): void {{ {s}; }} }} function main(): void {{ new A().g(); }}")
@@ -55,6 +58,29 @@ fn discard_drops_any_value() {
         "class B { function m(): void {} } function f(B? discard): void { discard!.m(); }";
     let errs = errors_of(unwrapped);
     assert!(errs.is_empty(), "{errs:?}");
+}
+
+/// A call and an index of something called `discard` stay what they are, and one of nothing says why.
+#[test]
+fn a_discard_that_is_none_is_explained() {
+    let main =
+        |s: &str| format!("function f(): int {{ return 1; }} function main(): void {{ {s}; }}");
+    for s in [
+        "discard (f())",
+        "discard (f()) + 1",
+        "discard [f()]",
+        "discard !(f() == 1)",
+    ] {
+        let errs = errors_of(&main(s));
+        let e = errs.iter().find(|e| e.message.contains("`discard`"));
+        let e = e.unwrap_or_else(|| panic!("{s}: {errs:?}"));
+        assert!(
+            e.hint
+                .as_deref()
+                .is_some_and(|h| h.contains("does not begin with")),
+            "{s}: {e:?}"
+        );
+    }
 }
 
 #[test]

@@ -85,7 +85,7 @@ pub(super) fn expand_wildcard_imports(
                     "{}: `import Core.*;` is not allowed — it would bind the entire standard library; \
                      import a specific submodule (e.g. `import Core.Http.*;`) or a member \
                      [E-WILDCARD-STDLIB-ROOT]",
-                    file.display()
+                    one_line(file.display())
                 ));
             }
             let pkg = path.join(".");
@@ -95,7 +95,7 @@ pub(super) fn expand_wildcard_imports(
                     return Err(format!(
                         "{}: `import {pkg}.* except {{ … }}` excludes `{ex}`, but `{pkg}` has no such \
                          member [E-EXCEPT-UNKNOWN]",
-                        file.display()
+                        one_line(file.display())
                     ));
                 }
             }
@@ -110,7 +110,7 @@ pub(super) fn expand_wildcard_imports(
                          wildcard imports may not bind the same name; import it explicitly \
                          (`import {pkg}.{name};`) or exclude it (`except {{ {name} }}`) \
                          [E-IMPORT-AMBIGUOUS]",
-                        file.display()
+                        one_line(file.display())
                     ));
                 }
                 let mut mpath = path.clone();
@@ -128,7 +128,7 @@ pub(super) fn expand_wildcard_imports(
                 return Err(format!(
                     "{}: `import {pkg}.*` binds no names — `{pkg}` exports nothing importable here \
                      (or `except`/an explicit import removed them all) [E-WILDCARD-EMPTY]",
-                    file.display()
+                    one_line(file.display())
                 ));
             }
         }
@@ -264,7 +264,7 @@ pub(super) fn check_unused_imports(prog: &Program, src: &str, file: &Path) -> Re
             return Err(format!(
                 "{}: unused import `{}` — nothing in this file references `{}` \
                  (remove the import, or use it) [E-UNUSED-IMPORT]",
-                file.display(),
+                one_line(file.display()),
                 path.join("."),
                 names.join("`/`")
             ));
@@ -285,7 +285,7 @@ pub(super) fn user_imports(prog: &Program, file: &Path) -> Result<Vec<Vec<String
             if !seen.insert(joined.clone()) {
                 return Err(format!(
                     "{}: duplicate import `{}` — remove the repeated line [E-DUP-IMPORT]",
-                    file.display(),
+                    one_line(file.display()),
                     joined
                 ));
             }
@@ -293,7 +293,7 @@ pub(super) fn user_imports(prog: &Program, file: &Path) -> Result<Vec<Vec<String
                 return Err(format!(
                     "{}: `Main` is the entry package — it is never importable (every file's own \
                      package is already in scope) [E-IMPORT-MAIN]",
-                    file.display()
+                    one_line(file.display())
                 ));
             }
             if path.first().map(String::as_str) != Some("Core") {

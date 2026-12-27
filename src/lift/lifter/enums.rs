@@ -25,17 +25,20 @@
 
 use super::*;
 
+/// The methods an enum declares, each with whether it is static.
+type Methods = std::collections::BTreeMap<String, bool>;
+
 thread_local! {
     /// Every enum in scope for the file being lifted right now, mapped to the method names that
     /// DEC-509 lowers to free functions. The methods matter at call sites: `Tenure::fallback()` is a
     /// call to a lowered function, while `Tenure::from(…)` is the backed-enum builtin and must keep
     /// naming its enum. Only a method the enum DECLARES is lowered.
-    static ENUM_NAMES: std::cell::RefCell<std::collections::BTreeMap<String, HashSet<String>>> =
+    static ENUM_NAMES: std::cell::RefCell<std::collections::BTreeMap<String, Methods>> =
         const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
     /// Enums declared ELSEWHERE in the project. The directory lift fills this once, before any file
     /// is lifted, because `Tenure::PLAI` in one file naming an enum declared in another is the
     /// common case; a single-file lift leaves it empty and sees only its own.
-    static ENUM_BASELINE: std::cell::RefCell<std::collections::BTreeMap<String, HashSet<String>>> =
+    static ENUM_BASELINE: std::cell::RefCell<std::collections::BTreeMap<String, Methods>> =
         const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
     /// The receiver parameter a lowered enum method's `$this` resolves to, while that body is being
     /// lifted. `None` everywhere else, so an ordinary method's `$this` is untouched.
@@ -90,7 +93,7 @@ pub(in crate::lift) fn refuse_case_named_like_a_class(
 /// Enum name → the method names it declares, for one parsed PHP file. Unqualified: the lifter
 /// compares against the name as WRITTEN at the use site, which is what `use` statements have
 /// already resolved to.
-pub(in crate::lift) type EnumSymbols = std::collections::BTreeMap<String, HashSet<String>>;
+pub(in crate::lift) type EnumSymbols = std::collections::BTreeMap<String, Methods>;
 
 pub(in crate::lift) fn enum_names_of(prog: &php::PhpProgram) -> EnumSymbols {
     prog.items
@@ -98,7 +101,10 @@ pub(in crate::lift) fn enum_names_of(prog: &php::PhpProgram) -> EnumSymbols {
         .filter_map(|i| match i {
             php::PhpItem::Enum(e) => Some((
                 e.name.clone(),
-                e.methods.iter().map(|m| m.name.clone()).collect(),
+                e.methods
+                    .iter()
+                    .map(|m| (m.name.clone(), m.is_static))
+                    .collect(),
             )),
             _ => None,
         })
@@ -116,14 +122,20 @@ pub(super) fn is_enum(name: &str) -> bool {
     ENUM_NAMES.with(|e| e.borrow().contains_key(leaf_of(name)))
 }
 
-/// Does `class::method` name a method the enum DECLARES — i.e. one DEC-509 lowered to a free
-/// function? `Tenure::fallback()` does; `Tenure::from("X")` does not (it is the backed-enum builtin,
-/// which still names its enum), and neither does anything on an ordinary class.
-pub(super) fn is_lowered_method(class: &str, method: &str) -> bool {
-    ENUM_NAMES.with(|e| {
-        e.borrow()
-            .get(leaf_of(class))
-            .is_some_and(|ms| ms.contains(method))
+/// The call `class::method(…)` when the enum DECLARES that method, so DEC-509 lowered it to a free function:
+/// `Tenure::fallback()` is `fallback()`. A method of a case, called on the one it runs on, takes it first:
+/// `self::label()` is `label(tenure)`. `Tenure::from("X")` is none of the two (the backed-enum builtin, which still
+/// names its enum), and neither is anything on an ordinary class.
+pub(super) fn call_of_lowered(class: &str, method: &str, mut args: Vec<Expr>) -> Option<Expr> {
+    let is_static = ENUM_NAMES.with(|e| e.borrow().get(leaf_of(class))?.get(method).copied())?;
+    if !is_static {
+        args.insert(0, Expr::Ident(receiver()?, SP));
+    }
+    Some(Expr::Call {
+        callee: Box::new(Expr::Ident(method.to_string(), SP)),
+        args,
+        type_args: Vec::new(),
+        span: SP,
     })
 }
 

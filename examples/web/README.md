@@ -59,7 +59,7 @@ function main(): void {
 - **`Cryptography.hashPassword(password: string) -> string`** — Argon2id over a random salt; returns the PHC
   string. **Non-deterministic** (random salt) ⇒ it is *quarantined* from the byte-identity oracle and
   has no runnable gated example (its output differs every run by design); it is covered by
-  `tests/crypto.rs` instead.
+  `src/ext/cryptography/tests.rs` instead.
 - **`Cryptography.verifyPassword(password: string, hash: string) -> bool`** — constant-time verify.
   Text that is no argon2 hash is `false`. Two hashes fault, because `false` would read as a wrong password: a bcrypt
   one, and one that asks for more than 2 GiB of memory or more than 4 GiB times passes (DEC-898). Deterministic ⇒ `password-verify.phg` gates it 3-way.
@@ -121,6 +121,9 @@ Large`, default 8 MiB, lowered or raised by the program). `serverName` has no co
 What a request may be before the program sees it (DEC-897): its head is written as RFC 9112 says, with one `Host` in
 HTTP/1.1, or it is `400 Bad Request`; it takes at most 1 MiB and 1,000 lines, or it is `431`; and `Request.parse` gives
 `null`, which is a `400` too, for more than 10,000 pairs in the query, the cookies or the form.
+
+What a handler may answer (DEC-902): a status from 200 to 599. One from 100 to 199 only announces another answer, which a
+handler cannot give, so the client gets `500` and the log names the status.
 
 **Backend:** the registered handler runs on the **bytecode VM by default** — byte-identical to the interpreter
 (`Vm::run_entry` ≡ `call_named`, asserted in `tests/serve.rs`) and materially faster per request

@@ -12,7 +12,7 @@
   The three batches of 2026-12-22 are in, and groups of rows close one after another (the last rows of
   `docs/plans/DEFECTS-CLOSED.md`). The group landed last has had no review round of its own yet: run it first.
   Assumed and waiting for review: DEC-852 to DEC-856, DEC-858 to DEC-861, DEC-866, DEC-867, DEC-870 to DEC-873, DEC-875,
-  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-893, DEC-896 to DEC-902. Ruled on 2026-12-23, as proposed: built are DEC-857, DEC-864,
+  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-893, DEC-896 to DEC-904. Ruled on 2026-12-23, as proposed: built are DEC-857, DEC-864,
   DEC-865, DEC-877, DEC-878 and DEC-887; DEC-869 and DEC-874 add surface and wait for the queue to be empty.
   Waiting for a ruling: DEC-894, DEC-895.
 - **Order (DEC-830).** (1) the P0 rows and the regressions; (2) the ruled rows on the port's path:
@@ -222,7 +222,7 @@ P1 (46 open here and 7 above, in the DEC-578 table; the performance losses count
 | IMPORT-ALIAS-CAPTURES-NAME | `src/checker/calls/core.rs` `src/checker/calls/ufcs.rs` `src/native/mod.rs` (found 2026-12-24) | P1 (proposed): a program that checks faults, and its PHP is wrong | `import Core.String.reverse;` beside `import Core.List as String;`: `reverse("xyz")` checks, then calls `List.reverse` on every leg. The rewrite of a bare import and of a method-position call writes the last part of the module name, which an alias may have taken. The same when two files give one alias to two `Core` modules. Fixed with FN-IMPORT-PROGRAM-WIDE |
 | LIFT-NAME-LANDS-ELSEWHERE | `src/lift/lifter/project_names/meanings.rs` | P1 (proposed) | A draft that checks clean and gives another result than the PHP, where a name lands on something of the project's (all five drafts are older than the rule of 2026-12-28, which refuses the rest of the class): (1) a method the draft writes for a function: `count($xs)` becomes `xs.length()`, and the project's own `length(…)` answers, also `str_contains` inside a function `contains`, which then calls itself; (2) an enum's method that differs by case only (`strToLower` beside `strtolower(…)`); (3) an enum's method named like a mapped function called with another number of arguments (`implode($xs)`); (4) a class named like an imported module that is global, or in a file not read (`\Math::abs(-1) + abs(-3)` in a namespace); (5) `use Exception as RuntimeException;`. One refusal too many: `trim($s, $n)` of the namespace itself (loud). Fix: judge the name the draft writes, not the one the PHP has, with its number of arguments. Found by review 2026-12-28 |
 
-P2 and P3 (113 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P2 and P3 (118 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -339,6 +339,11 @@ P2 and P3 (113 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | LIFT-QUOTIENT-TEXT | `src/lift/lifter/scalar_text/` (found 2026-12-23 by a review round) | P2 (proposed): the draft names it in a note | `echo $a / $b` of two ints whose quotient is exact and has 15 digits or more: PHP writes the int whole, the draft a float with 14 digits (DEC-782) |
 | EXPRESSION-LINE-IN-TREE-WALKER | `src/interpreter/stmt.rs` (found 2026-12-24 by a review round; older) | P3 (proposed): the line in a fault's text only | a fault in an expression written over two lines is reported at the statement's first line by the tree-walker and at the operator's line by the VM: `n = n` newline `+ 1;` |
 | TRACE-LAMBDA-FRAME | `src/vm/` `src/interpreter/` (found 2026-12-24 by a review round; older) | P3 (proposed): the frames under a fault only | the trace of a fault inside a lambda has a `<lambda@N>` frame on the VM and none in the tree-walker |
+| LIFT-DISCARD-PARENS | `src/lift/lifter/` (found 2026-12-26 by a review round; older) | P2 (proposed): loud, the draft does not check | a PHP statement whose call hangs on a parenthesised value (`($a ?? $b)->save();`) lifts to `discard (a ?? b).save();`, which is a parse error; the value could go into a variable first |
+| LIFT-NAMED-ARG-CALLS | `src/lift/lifter/` (found 2026-12-26 by a review round; older) | P3 (proposed): loud, the draft does not check | a named argument in `parent::m(x: 1)`, `parent::__construct(x: 1)` or a call of a closure (`$f(x: 1)`) is kept, and phorj takes none there |
+| LIFT-METHOD-CASE | `src/lift/words.rs` (found 2026-12-26 by a review round; older) | P3 (proposed): loud, the draft does not check | a method called in another case than it is declared in (`$p->GETX()` for `getX`) keeps that case |
+| LIFT-ENUM-NAME-FIELD | `src/lift/lifter/enums.rs` (found 2026-12-26; older) | P3 (proposed): loud, the draft does not check | `$case->name` lifts to `case.name`, a field phorj enums do not have, and `$this->m()` in an enum does not check where the file has a function `m` too |
+| DUMP-SECRET-BY-BARE-NAME | `src/ext/debug/natives.rs` (found 2026-12-26; older) | P3 (proposed): the legs agree | `Debug.dump` prints `<redacted>` for a class of the entry package that is called `Secret` and is not the built-in one |
 
 **Conflicts for the developer** (2026-11-17; the grades above stand as ratified; each conflict stays open until ruled):
 1. Rule 1's letter against an older or agent grade: STACKDEPTH-deep-member-chain (its own P2; closed 2026-12-23, moot), R9-B-5 (FIXED 2026-12-08, moot), R9-H-4,

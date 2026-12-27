@@ -54,14 +54,19 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A library package may have a function called `use`, `match` or any other word PHP reserves: its PHP did not load. A
   library type may not (`E-RESERVED-NAME`, as in `Main`), nor may a package path begin with `Namespace` (DEC-900), and
   a library class called `Iterator` or `RoundingMode` works in PHP. **Breaking.** Defect FUNCTION-NAMED-USE-PHP closed.
-- `discard` takes any value: `discard this.f();` was an error. Defects DISCARD-REFUSES-THIS and
-  DISCARD-REFUSES-IF-AND-NOT closed.
+  Such a class prints its own name on every leg, and a library type called `Error` or `Secret` is not the built-in one.
+  Defect LIBRARY-TYPE-NAME-PHP closed.
+- `discard` takes any value that does not begin with `(` or `[`: `discard this.f();` was an error. `phg format` no
+  longer writes a `discard` that does not parse. Defects DISCARD-REFUSES-THIS, DISCARD-REFUSES-IF-AND-NOT and
+  DISCARD-THIRD-ROUND closed.
 - In native code a string or list copied in one branch of two keeps its value. Defect JIT-JOIN-LOSES-OWNER closed.
 - A control character in the name of a file, a test, a package or an address is shown as `\u{…}` by every command, and a
-  fault is one line of the log of `phg serve`. Defect MESSAGE-NAMES-SECOND-ROUND closed.
-- In the editor a type parameter is not taken for a type of its name, and `phg test` runs no entry that is a static
-  method. Defects LSP-TYPE-PARAMETER-IS-AN-ALIAS and TEST-METHOD-ENTRY closed.
-- An error message shows a control or invisible character as `\u{…}`, and its caret stands under the right character
+  fault is one line of the log of `phg serve`. Defects MESSAGE-NAMES-SECOND-ROUND and MESSAGE-NAMES-THIRD-ROUND closed.
+- In the editor a type parameter is not taken for a type of its name or a case of its enum, completion offers it, and `phg test` runs no entry that is a static
+  method. Defects LSP-TYPE-PARAMETER-IS-AN-ALIAS, LSP-TYPE-PARAMETER-SECOND-ROUND and TEST-METHOD-ENTRY
+  closed.
+- An error message shows a control or invisible character of a source file as `\u{…}` (the text of an error a program
+  throws is printed as the program wrote it), and its caret stands under the right character
   after a letter such as `é`. A cycle of type aliases is named once, from its first alias. Long chains of aliases, long
   chains of copies and files with many warnings check quickly. Defects DIAGNOSTIC-RAW-CONTROL-BYTES,
   INVISIBLE-WARNINGS-QUADRATIC, ALIAS-CHAIN-QUADRATIC, JIT-COPY-CHAIN-CUBIC, FORMAT-BRACES-QUADRATIC and
@@ -78,12 +83,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   Defects LIFT-PARENT-CALLS, LIFT-THROWS-CUBIC, LIFT-NESTED-CLOSURES, LIFT-NESTED-HOLES, LIFT-LOCALS-QUADRATIC and
   LIFT-LITERAL-INF closed. Classes are told apart by their whole name across a project, and a file with thousands of
   closures lifts quickly. Defects LIFT-SELF-CALL-WRONG-CLASS, LIFT-NAMES-THIRD-ROUND and LIFT-CLOSURES-QUADRATIC closed.
+  `self::m()` in an enum calls the method of the enum, and a file that is no PHP is refused quickly. Defects
+  LIFT-ENUM-SELF-CALL, LIFT-SELF-NOTE-WRONG-CLASS and LIFT-MALFORMED-QUADRATIC closed.
 - `phg serve` refuses a request whose head can be read in two ways (400), one that names no `Host` in HTTP/1.1 (400),
   another major version (505), and a head over 1 MiB or 1,000 lines (431). A request with more than 10,000 pairs in its
   query, cookies or form does not parse (DEC-897). A failure inside `phg` answers 500 and the server goes on. Large
   bodies take less memory. Static files: `If-None-Match` decides before `If-Modified-Since`, and `HEAD` reads no file.
   Defects G4-6, G4-9, G4-12, S14-F5 and S16-N1 closed.
-- `HttpClient` refuses a reply that can be read in two ways and a body that was cut short, takes only plain host names
+- `HttpClient` refuses a reply whose lengths disagree and a body that was cut short, takes only plain host names
   and ports, and resolves redirects as RFC 3986 says. Defects S07-F17, HTTP-CLIENT-BLANKS, S07-F18 and G4-13
   closed.
 - A handler of `phg serve` cannot answer with a status below 200: the client gets 500 (DEC-902). **Breaking.** Defect
@@ -92,9 +99,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `Cryptography.verifyPassword` faults on a hash that asks for more than 2 GiB, or for more than 4 GiB times passes, and
   the generated PHP takes the same texts for a hash as `phg run` (DEC-898). Defects G4-14,
   PASSWORD-HASH-SHAPES-PHP and PASSWORD-HASH-SHAPES-SECOND-ROUND closed.
-- `phg install`, `phg update` and `phg remove` refuse a `vendor` folder, a `phorj.json` or a `phorj.lock` that is a link
-  out of the project, before they write anything (DEC-901), `phg lift` judges a file
-  after opening it, and the debug adapter escapes what the client sends. Defects G4-7, G4-10, G4-10-SECOND-ROUND, LIFT-TREE-CHANGES and
+- `phg install`, `phg update`, `phg add` and `phg remove` refuse a `vendor` folder or a `phorj.lock` that is a link out of
+  the project, or a lock that is a link to `phorj.json`, before they write anything; `phg add` and `phg remove`, which
+  write `phorj.json`, refuse one that is a link out too (DEC-901). **Breaking.** `phg lift` judges a file
+  after opening it, and the debug adapter escapes what the client sends. Defects G4-7, G4-10, G4-10-SECOND-ROUND, LOCK-IS-THE-MANIFEST, LIFT-TREE-CHANGES and
   S06-S19-F6 closed.
 - `phg serve`: the answer to `HEAD`, and one with status 204 or 304, ends with its headers; the path of a
   folder under `public/` goes to the program; a form is read whatever the case of its `Content-Type`. Defects

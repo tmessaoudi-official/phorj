@@ -199,30 +199,15 @@ impl Parser {
 
     /// `discard` is a contextual statement keyword (M-must-use): it opens `discard <expr>;` only when
     /// it leads a statement *and* the next token begins an expression and cannot go on with a value of
-    /// that name: `discard = e`, `discard.f`, `discard(…)`, `discard[i]`, `discard - 1`, `discard!` all
-    /// fall through to the expression path. `<` opens a return-overload selector (`discard <Type>f(…)`,
-    /// Slice C1).
+    /// that name: `discard = e`, `discard.f`, `discard(…)`, `discard[i]`, `discard!` all fall through
+    /// to the expression path. A `-` could, but the difference would be dropped, which is an error. `<`
+    /// opens a return-overload selector (`discard <Type>f(…)`, Slice C1).
     fn at_discard(&self) -> bool {
-        // `discard!` unwraps a value of that name, and no value stands right behind it.
-        let negated = || {
-            matches!(self.peek2(), TokenKind::Bang)
-                && matches!(
-                    self.peek3(),
-                    TokenKind::Ident(_)
-                        | TokenKind::This
-                        | TokenKind::True
-                        | TokenKind::False
-                        | TokenKind::Match
-                        | TokenKind::If
-                        | TokenKind::Bang
-                )
-        };
-        self.at_kw("discard")
-            && (matches!(
-                self.peek2(),
+        let begins = |kind: &TokenKind| {
+            matches!(
+                kind,
                 TokenKind::Ident(_)
                     | TokenKind::New
-                    | TokenKind::Lt
                     | TokenKind::This
                     | TokenKind::Match
                     | TokenKind::Function
@@ -237,7 +222,15 @@ impl Parser {
                     | TokenKind::True
                     | TokenKind::False
                     | TokenKind::Null
-            ) || negated())
+            )
+        };
+        self.at_kw("discard")
+            && match self.peek2() {
+                TokenKind::Lt | TokenKind::Minus => true,
+                // `discard!` unwraps a value of that name, and no value stands right behind it.
+                TokenKind::Bang => begins(self.peek3()) || *self.peek3() == TokenKind::Bang,
+                next => begins(next),
+            }
     }
 
     /// `using` is a contextual scope-guard keyword (DEC-364 / DEC-364.1) — it reserves NOTHING, so

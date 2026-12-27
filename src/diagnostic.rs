@@ -159,7 +159,7 @@ impl Diagnostic {
         for (i, f) in self.frames.iter().enumerate() {
             let mark = if i == 0 { "→ " } else { "  " };
             let loc = match &f.file {
-                Some(p) => format!("{}:{}", p.display(), f.line),
+                Some(p) => format!("{}:{}", one_line(p.display()), f.line),
                 None => format!("line {}", f.line),
             };
             s.push_str(&format!(

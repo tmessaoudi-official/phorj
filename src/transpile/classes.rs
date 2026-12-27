@@ -16,7 +16,7 @@ impl Transpiler {
         let other_ifaces: Vec<String> = c
             .implements
             .iter()
-            .filter(|i| last_segment(i) != "Error")
+            .filter(|i| i.as_str() != "Error")
             .map(|i| php_type_ref(i))
             .collect();
         // A throwable parent class carries `\Exception` already, so it is extended even when the
@@ -39,11 +39,7 @@ impl Transpiler {
             format!(" implements {}", other_ifaces.join(", "))
         };
         // Declared inside its `namespace` block in multi-package mode ⇒ bare trailing segment.
-        let disp = php_class_name(if self.namespaced {
-            last_segment(&c.name)
-        } else {
-            &c.name
-        });
+        let disp = php_class_decl(&c.name);
         // M-RT S6: final-by-default — a non-`open` class emits as a PHP `final class` (it can never be
         // a parent, since the checker rejects `extends` of a non-`open` class via E-EXTEND-FINAL). An
         // `open` class emits as a plain `class` so a subclass may `extends` it.
@@ -125,11 +121,7 @@ impl Transpiler {
             ctor_forwards: false,
             span: t.span,
         };
-        let disp = php_class_name(if self.namespaced {
-            last_segment(&t.name)
-        } else {
-            &t.name
-        });
+        let disp = php_class_decl(&t.name);
         self.line(&format!("trait {disp} {{"));
         self.indent += 1;
         // `as_trait = false`: a USER trait emits like a normal class body — including a real

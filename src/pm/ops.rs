@@ -86,6 +86,12 @@ fn vendor_from(
     lock: Option<&LockFile>,
 ) -> Result<Vec<crate::pm::resolve::Resolved>, String> {
     stays_inside(root, &root.join(LOCK_FILE))?;
+    let file = |name: &str| root.join(name).canonicalize().ok();
+    if file(LOCK_FILE).is_some_and(|lock| Some(lock) == file(MANIFEST_FILE)) {
+        return Err(format!(
+            "`{LOCK_FILE}` is a link to `{MANIFEST_FILE}`, which it would replace: remove the link first"
+        ));
+    }
     let resolved = resolve(manifest, root, stage, lock)?;
     let vendor = root.join("vendor");
     // Every package is looked at before the first is written, so a refusal leaves `vendor/` as it was.
@@ -234,6 +240,14 @@ mod tests {
             assert!(!root.join("vendor/Acme").exists(), "{case}: written first");
             let _ = std::fs::remove_file(root.join(link));
         }
+        // The lock never takes the place of the manifest.
+        std::fs::remove_file(root.join(LOCK_FILE)).ok();
+        symlink(MANIFEST_FILE, root.join(LOCK_FILE)).unwrap();
+        let err = update(&root).unwrap_err();
+        assert!(err.contains("which it would replace"), "{err}");
+        let own = std::fs::read_to_string(root.join(MANIFEST_FILE)).unwrap();
+        assert_eq!(own, manifest);
+        std::fs::remove_file(root.join(LOCK_FILE)).unwrap();
         // Reading through such a link is harmless, and a link inside the project is followed.
         std::fs::remove_file(root.join(MANIFEST_FILE)).ok();
         symlink("../other/json", root.join(MANIFEST_FILE)).unwrap();

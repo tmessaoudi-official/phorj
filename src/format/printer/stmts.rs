@@ -141,7 +141,7 @@ impl Printer<'_> {
                 Ok(())
             }
             Stmt::Discard(e, _) => {
-                let s = self.render_expr("discard ", e, ";")?;
+                let s = bare_head(self.render_expr("discard ", e, ";")?);
                 self.line(&s);
                 Ok(())
             }

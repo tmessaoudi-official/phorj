@@ -75,7 +75,7 @@ pub(super) fn assemble(
             return Err(format!(
                 "{}: a vendored dependency is a library and cannot declare `package Main` \
                  (it would collide with the consumer's entry) [E-VENDOR-MAIN]",
-                file.display()
+                one_line(file.display())
             ));
         }
         let pkg = prog.package.join(".");
@@ -118,7 +118,7 @@ pub(super) fn assemble(
                     "{}: duplicate definition of `{}` in package `{}` \
                      (a name must be unique within its package; overloads of one function share one \
                      visibility, and a `private` overload set stays in one file) [E-DUP-DEF]",
-                    file.display(),
+                    one_line(file.display()),
                     name,
                     if pkg.is_empty() { "main" } else { &pkg }
                 ));

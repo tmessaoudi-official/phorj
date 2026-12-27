@@ -136,7 +136,7 @@ pub(super) fn unique_destination(
 
 /// The trailing `src/…` portion of a destination, for reporting.
 fn file_label(path: &Path) -> String {
-    let full = path.to_string_lossy().replace('\\', "/");
+    let full = crate::diagnostic::one_line(path.to_string_lossy().replace('\\', "/"));
     match full.rfind("/src/") {
         Some(i) => full[i + 1..].to_string(),
         None => full,

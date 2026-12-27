@@ -58,7 +58,7 @@ function __phorj_debug_render($v, $indent = 0, $seen = [], $s = 0) {
         if (in_array($v, $seen, true)) { return '*RECURSION*'; }
         $seen[] = $v;
         $cls = get_class($v);
-        if ($cls === 'Secret' || substr($cls, -7) === '\\Secret') { return 'SECRET_REDACTED'; }
+        if ($cls === 'Secret' || $cls === 'Main\\Secret') { return 'SECRET_REDACTED'; }
         $of = __phorj_debug_bind(__phorj_debug_fields()[$cls] ?? [], $s['g'] ?? []);
         $enums = __phorj_debug_enums();
         if (isset($enums[$cls])) {
@@ -95,7 +95,17 @@ pub(super) fn dump_fields(program: &Program) -> eq_shape::FieldTable<String> {
     eq_shape::field_table(program, shape, |s| s != "0")
 }
 
+/// PHP that gives the program's own class `RoundingMode` its name back (`names::php_class_name`).
+pub(super) fn own_name(var: &str) -> String {
+    format!("if ({var} === 'RoundingMode_') {{ {var} = 'RoundingMode'; }}")
+}
+
 impl Transpiler {
+    /// Whether the entry package has a class of its own called `RoundingMode`.
+    pub(super) fn own_rounding_mode(&self) -> bool {
+        self.classes.contains("RoundingMode")
+    }
+
     /// Emit `__phorj_debug_render` and what it calls (under `uses_debug_render`).
     pub(super) fn emit_debug_helper(&mut self) {
         let two = {
@@ -105,6 +115,10 @@ impl Transpiler {
         let mut helper = HELPER.replace("SECRET_REDACTED", crate::value::SECRET_REDACTED);
         if two {
             helper = helper.replacen(TWO_PRIVATE.0, TWO_PRIVATE.1, 1);
+        }
+        if self.own_rounding_mode() {
+            let last = "        $vars = [];\n";
+            helper = helper.replacen(last, &format!("        {}\n{last}", own_name("$cls")), 1);
         }
         for l in helper.lines() {
             if self.gates.uses_set || !l.contains("instanceof __PhorjSet") {

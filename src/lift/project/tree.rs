@@ -45,8 +45,12 @@ impl Unread {
 
 impl Tree {
     pub(super) fn open(root: &Path) -> Result<Tree, String> {
-        let real = std::fs::canonicalize(root)
-            .map_err(|e| format!("cannot read `{}`: {e}", root.display()))?;
+        let real = std::fs::canonicalize(root).map_err(|e| {
+            format!(
+                "cannot read `{}`: {e}",
+                crate::diagnostic::one_line(root.display())
+            )
+        })?;
         Ok(Tree {
             root: root.to_path_buf(),
             real,

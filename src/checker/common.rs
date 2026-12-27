@@ -285,6 +285,9 @@ pub(crate) fn is_php_reserved_symbol_name(name: &str, kind: &str) -> bool {
     }
 }
 
+/// What `discard (…)` and `discard [` are read as, for a program that has nothing of that name.
+pub(super) const DISCARD_HINT: &str = "`discard` drops a value that does not begin with `(` or `[`: `discard (` is a call and `discard [` an index. Leave the parentheses out, or bind the value to a name first";
+
 /// DEC-202: a top-level class-position name colliding with a PHP BUILTIN class/interface —
 /// the transpiled `class Exception {}` would be a fatal "cannot redeclare" against php's
 /// always-loaded core (Core + standard + date + json + spl, verified vs php-8.5-cli).

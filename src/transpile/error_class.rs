@@ -38,7 +38,7 @@ impl Transpiler {
             let parents = self.class_parents.get(&t).into_iter().flatten();
             let supers = self.method_supers.get(&t).into_iter().flatten();
             for s in parents.chain(supers) {
-                if last_segment(s) == "Error" {
+                if s == "Error" {
                     return true;
                 }
                 todo.push(s.clone());

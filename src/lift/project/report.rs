@@ -32,7 +32,7 @@ pub(super) fn lift_report(root: &Path, o: &Outcome<'_>) -> String {
     out.push_str("# Lift report\n\n");
     out.push_str(&format!(
         "Source: `{}`\n\nLifted **{lifted} of {total}** PHP file(s).\n\n",
-        root.display()
+        crate::diagnostic::one_line(root.display())
     ));
     out.push_str(&entry_section(o.entry, o.entry_conflicts));
     out.push_str(&glue_section(o.glue));
@@ -179,7 +179,10 @@ pub(super) fn vendor_report(
 ) -> String {
     let mut out = String::new();
     out.push_str("# Vendor report\n\n");
-    out.push_str(&format!("Source: `{}`\n\n", root.display()));
+    out.push_str(&format!(
+        "Source: `{}`\n\n",
+        crate::diagnostic::one_line(root.display())
+    ));
     if refs.is_empty() {
         out.push_str(
             "The app references no symbols outside its own PSR-4 namespaces. Nothing here needs porting \
@@ -254,7 +257,7 @@ pub(super) fn summary(out_dir: &Path, c: &Counts) -> String {
     let entry = entry.as_deref();
     let mut s = format!(
         "lifted {lifted}/{total} PHP file(s) into `{}`\n",
-        out_dir.display()
+        crate::diagnostic::one_line(out_dir.display())
     );
     match entry {
         Some(rel) => s.push_str(&format!(

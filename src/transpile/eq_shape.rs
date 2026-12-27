@@ -250,10 +250,7 @@ impl Transpiler {
                 let parents = self.class_parents.get(t).into_iter().flatten();
                 todo.extend(parents.chain(self.method_supers.get(t).into_iter().flatten()));
             }
-            row(
-                php(class, names::php_class_name(last_segment(class))),
-                fields,
-            );
+            row(php(class, names::php_class_decl(class)), fields);
         }
         for ((en, variant), fields) in table {
             if let Some(v) = variant {

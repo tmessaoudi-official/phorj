@@ -139,7 +139,7 @@ pub fn emit_split(
             Item::Trait(tr) => &tr.name,
             Item::Enum(e) => {
                 if let Some(file) = item_files.get(&e.name) {
-                    let base = super::php_class_name(super::last_segment(&e.name));
+                    let base = super::php_class_decl(&e.name);
                     classmap.push((fqn(&e.name, base), file.clone()));
                     for v in &e.variants {
                         let scoped = super::php_scoped_variant_name(&e.name, &v.name);
@@ -151,10 +151,7 @@ pub fn emit_split(
             _ => continue,
         };
         if let Some(file) = item_files.get(name) {
-            classmap.push((
-                fqn(name, super::php_class_name(super::last_segment(name))),
-                file.clone(),
-            ));
+            classmap.push((fqn(name, super::php_class_decl(name)), file.clone()));
             // A parent of a class with several parents is also an interface and a trait.
             if t.decomposed.contains(name) {
                 for form in ["I", "T"] {

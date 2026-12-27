@@ -358,6 +358,16 @@ fn general_items(
     let mut items: Vec<String> = Vec::new();
     let mut seen_top: std::collections::HashSet<String> = std::collections::HashSet::new();
     if let Some(prog) = program {
+        // They hide a type of the same name.
+        for name in super::type_params::names(prog, offset) {
+            if seen_top.insert(name.clone()) {
+                items.push(completion_item(
+                    name,
+                    25, /* TypeParameter */
+                    "type parameter",
+                ));
+            }
+        }
         for (name, kind, deprecated) in super::symbols::top_level_symbols(prog) {
             if seen_top.insert(name.clone()) {
                 // DEC-417: a `#[Deprecated]` declaration is shown struck through in the picker.

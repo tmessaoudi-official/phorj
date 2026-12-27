@@ -132,7 +132,10 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         );
     }
     if !root.is_dir() {
-        return Err(format!("lift: `{}` is not a directory", root.display()));
+        return Err(format!(
+            "lift: `{}` is not a directory",
+            crate::diagnostic::one_line(root.display())
+        ));
     }
     if out.exists()
         && std::fs::read_dir(out)
@@ -142,7 +145,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         return Err(format!(
             "lift: output directory `{}` is not empty — a directory lift writes a whole project tree, \
              so it will not overwrite one. Choose an empty path.",
-            out.display()
+            crate::diagnostic::one_line(out.display())
         ));
     }
 
@@ -210,7 +213,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
             return Err(format!(
                 "lift: no `.php` files found under `{}` (searched {} autoload root(s); `vendor/` is never \
                  walked){}",
-                root.display(),
+                crate::diagnostic::one_line(root.display()),
                 composer.psr4.len() + composer.classmap.len() + composer.files.len(),
                 listed(&failures)
             ));
@@ -221,7 +224,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
              lift at the directory holding your own classes (for a Symfony/Laravel layout that is `src/`, \
              or whatever `composer.json`'s `autoload` maps).{}",
             glue.len(),
-            root.display(),
+            crate::diagnostic::one_line(root.display()),
             listed(&failures)
         ));
     }
@@ -432,23 +435,30 @@ fn unread_failures(tree: &tree::Tree) -> Vec<Failure> {
         .collect()
 }
 
+/// The path as a message, the report and the head of a draft name it.
 fn relative(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
+    let below = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+    crate::diagnostic::one_line(below.replace('\\', "/"))
 }
 
 fn write_file(path: &Path, contents: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("cannot create `{}`: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "cannot create `{}`: {e}",
+                crate::diagnostic::one_line(parent.display())
+            )
+        })?;
     }
     // A report quotes names and text of the files it is about, and is read in a terminal.
     let contents = match path.extension() {
         Some(e) if e == "md" => crate::diagnostic::visible(contents),
         _ => contents.into(),
     };
-    std::fs::write(path, contents.as_bytes())
-        .map_err(|e| format!("cannot write `{}`: {e}", path.display()))
+    std::fs::write(path, contents.as_bytes()).map_err(|e| {
+        format!(
+            "cannot write `{}`: {e}",
+            crate::diagnostic::one_line(path.display())
+        )
+    })
 }

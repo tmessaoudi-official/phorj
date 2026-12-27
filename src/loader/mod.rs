@@ -39,7 +39,7 @@ use crate::ast::{
     ClassMember, Expr, FunctionDecl, Item, LambdaBody, MatchArm, Param, Program, Resolution, Stmt,
     StrPart, Type, Visibility,
 };
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{one_line, Diagnostic};
 use crate::parser::Parser;
 use crate::token::Span;
 use crate::tokenizer::lex;

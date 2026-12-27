@@ -44,7 +44,7 @@ impl Printer<'_> {
                 None => Ok("return;".to_string()),
             },
             Stmt::Expr(e, _) => Ok(format!("{};", self.expr(e)?)),
-            Stmt::Discard(e, _) => Ok(format!("discard {};", self.expr(e)?)),
+            Stmt::Discard(e, _) => Ok(bare_head(format!("discard {};", self.expr(e)?))),
             Stmt::Break(_) => Ok("break;".to_string()),
             Stmt::Continue(_) => Ok("continue;".to_string()),
             Stmt::Throw { value, .. } => Ok(format!("throw {};", self.expr(value)?)),

@@ -161,7 +161,7 @@ pub fn build(req: &TlsRequest) -> Result<TlsServer, String> {
     Err(format!(
         "{E_SERVE_TLS_DISABLED}: ServeConfig requests HTTPS (cert {}) but this phg was built without \
          inbound TLS. Rebuild with `--features http-server-tls`.",
-        req.cert.display()
+        crate::diagnostic::one_line(req.cert.display())
     ))
 }
 
@@ -183,7 +183,7 @@ pub fn build(req: &TlsRequest) -> Result<TlsServer, String> {
     if certs.is_empty() {
         return Err(format!(
             "{E_SERVE_TLS_CERT}: {} contains no CERTIFICATE block",
-            req.cert.display()
+            crate::diagnostic::one_line(req.cert.display())
         ));
     }
 
@@ -199,7 +199,7 @@ pub fn build(req: &TlsRequest) -> Result<TlsServer, String> {
             format!(
                 "{E_SERVE_TLS_CERT}: {} contains no PRIVATE KEY, RSA PRIVATE KEY or EC PRIVATE KEY \
                  block",
-                req.key.display()
+                crate::diagnostic::one_line(req.key.display())
             )
         })?;
 
@@ -218,8 +218,8 @@ pub fn build(req: &TlsRequest) -> Result<TlsServer, String> {
         .map_err(|e| {
             format!(
                 "{E_SERVE_TLS_CERT}: {} and {} were not accepted as a certificate/key pair: {e}",
-                req.cert.display(),
-                req.key.display()
+                crate::diagnostic::one_line(req.cert.display()),
+                crate::diagnostic::one_line(req.key.display())
             )
         })?;
     Ok(TlsServer(std::sync::Arc::new(config)))
@@ -230,7 +230,7 @@ fn read(path: &std::path::Path, what: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| {
         format!(
             "{E_SERVE_TLS_CERT}: cannot read the {what} {}: {e}",
-            path.display()
+            crate::diagnostic::one_line(path.display())
         )
     })
 }

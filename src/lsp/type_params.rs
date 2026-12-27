@@ -3,30 +3,59 @@
 
 use super::scope::{enclosing_item, enclosing_member};
 use crate::ast::{ClassMember, Item, Program};
-use crate::token::{Span, TokenKind};
+use crate::token::{Span, Token, TokenKind};
 
-/// Where the type parameter that `name` means at `offset` is written, if it means one: that of the method around
-/// it, else that of the function, class, enum or interface.
-pub(super) fn definition(text: &str, program: &Program, name: &str, offset: usize) -> Option<Span> {
-    let has = |params: &[String]| params.iter().any(|p| p == name);
-    let (start, declared) = match enclosing_item(program, offset)? {
-        Item::Function(f) => (f.span.start, has(&f.type_params)),
-        Item::Enum(e) => (e.span.start, has(&e.type_params)),
-        Item::Interface(i) => (i.span.start, has(&i.type_params)),
-        Item::Class(c) => match enclosing_member(&c.members, offset) {
-            Some(ClassMember::Method(f)) if has(&f.type_params) => (f.span.start, true),
-            _ => (c.span.start, has(&c.type_params)),
-        },
-        Item::Import { .. } | Item::Trait(_) | Item::TypeAlias { .. } | Item::Test { .. } => {
-            return None
-        }
+/// The type parameters in reach at `offset`, the innermost first, each list with where its declaration starts:
+/// those of the method around it, then those of the function, class, enum or interface.
+fn in_reach(program: &Program, offset: usize) -> Vec<(usize, &[String])> {
+    let method = |members| match enclosing_member(members, offset) {
+        Some(ClassMember::Method(f)) => Some((f.span.start, f.type_params.as_slice())),
+        _ => None,
     };
-    if !declared {
+    match enclosing_item(program, offset) {
+        Some(Item::Function(f)) => vec![(f.span.start, &f.type_params)],
+        Some(Item::Enum(e)) => vec![(e.span.start, &e.type_params)],
+        Some(Item::Interface(i)) => vec![(i.span.start, &i.type_params)],
+        Some(Item::Class(c)) => {
+            let own = (c.span.start, c.type_params.as_slice());
+            method(&c.members).into_iter().chain([own]).collect()
+        }
+        Some(Item::Trait(t)) => method(&t.members).into_iter().collect(),
+        Some(Item::Import { .. } | Item::TypeAlias { .. } | Item::Test { .. }) | None => vec![],
+    }
+}
+
+/// The names of [`in_reach`], for completion.
+pub(super) fn names(program: &Program, offset: usize) -> impl Iterator<Item = &String> {
+    in_reach(program, offset)
+        .into_iter()
+        .flat_map(|(_, params)| params)
+}
+
+/// Where the type parameter that `name` means at `offset` is written, if it means one.
+pub(super) fn definition(text: &str, program: &Program, name: &str, offset: usize) -> Option<Span> {
+    let reach = in_reach(program, offset);
+    let (start, _) = reach
+        .iter()
+        .find(|(_, params)| params.iter().any(|p| p == name))?;
+    // The case `T` of an enum that has a parameter `T` is no type, nor is a member of that name.
+    if let Some(Item::Enum(e)) = enclosing_item(program, offset) {
+        let on = |s: &Span| (s.start..=s.start + s.len).contains(&offset);
+        if e.variants.iter().any(|v| v.name == name && on(&v.span)) {
+            return None;
+        }
+    }
+    let tokens = crate::tokenizer::lex(text).ok()?;
+    let on = |t: &Token| {
+        (t.span.start..=t.span.start + t.span.len).contains(&offset)
+            && matches!(&t.kind, TokenKind::Ident(n) if n == name)
+    };
+    let member = |w: &[Token]| w[0].kind == TokenKind::Dot && on(&w[1]);
+    if tokens.windows(2).any(member) {
         return None;
     }
-    // Its list is the first `<…>` of the declaration; a bound there is written after `implements`.
-    let tokens = crate::tokenizer::lex(text).ok()?;
-    let mut from = tokens.windows(2).skip_while(|w| w[0].span.start < start);
+    // Its list is the first `<…>` of the declaration; a bound there is written after a `:`.
+    let mut from = tokens.windows(2).skip_while(|w| w[0].span.start < *start);
     let at = from.find(|w| {
         matches!(w[0].kind, TokenKind::Lt | TokenKind::Comma)
             && matches!(&w[1].kind, TokenKind::Ident(n) if n == name)
@@ -49,6 +78,10 @@ function id<T>(T a): T { T b = a; return b; }
 function plain(T a): T { return a; }
 interface Give<T> { function give(): T; }
 enum Maybe<T> { Some(T value), None }
+trait Same { function same<T>(T a): T { T b = a; return b; } }
+enum E<V> { V(V v), None }
+class F<T> { function f(T a): E<int> { return new E.V(1); } }
+class G<V> { function g(V a): E<int> { return new E.V(1); } }
 ";
 
     fn ask(method: &str, line: u32, character: u32) -> String {
@@ -73,10 +106,51 @@ enum Maybe<T> { Some(T value), None }
             (at(6, "(T a", 1), at(1, "type T", 0)),
             (at(7, "): T", 3), at(7, "<T>", 1)),
             (at(8, "(T value", 1), at(8, "<T>", 1)),
+            (at(9, "T b", 0), at(9, "<T>", 1)),
+            (at(10, "(V v", 1), at(10, "<V>", 1)),
         ] {
             let found = ask("definition", from.0, from.1);
             let start = format!("\"start\":{{\"line\":{},\"character\":{}}}", to.0, to.1);
             assert!(found.contains(&start), "{from:?}: {found}");
+        }
+    }
+
+    /// The case `V` and the parameter `V` of `E` are two names, so a rename of one leaves the other.
+    #[test]
+    fn a_case_of_an_enum_is_not_its_type_parameter() {
+        for (from, line) in [
+            (at(10, "{ V(", 2), 10),
+            (at(12, "E.V(", 2), 12),
+            (at(12, "E.V(", 3), 12),
+        ] {
+            let found = ask("definition", from.0, from.1);
+            let (line, col) = at(line, "<V>", 1);
+            let param = format!("\"start\":{{\"line\":{line},\"character\":{col}}}");
+            assert!(!found.contains(&param), "{from:?}: {found}");
+        }
+        let (line, col) = at(10, "(V v", 1);
+        let uses = ask("references", line, col);
+        assert_eq!(uses.matches("\"uri\"").count(), 2, "{uses}");
+    }
+
+    #[test]
+    fn completion_offers_the_type_parameters_in_reach() {
+        for (from, offered) in [
+            (at(4, "T { return t", 0), &["U", "K", "T"][..]),
+            (at(5, "T b", 0), &["T"]),
+            (at(9, "T b", 0), &["T"]),
+            (at(6, "T { return a", 0), &[]),
+        ] {
+            let got = ask("completion", from.0, from.1);
+            for name in ["K", "T", "U"] {
+                let item =
+                    format!("\"label\":\"{name}\",\"kind\":25,\"detail\":\"type parameter\"");
+                assert_eq!(
+                    got.contains(&item),
+                    offered.contains(&name),
+                    "{from:?} {name}: {got}"
+                );
+            }
         }
     }
 

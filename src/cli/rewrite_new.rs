@@ -12,7 +12,8 @@ use crate::ast::{CatchClause, ClassMember, Expr, Item, LambdaBody, Stmt};
 use std::collections::HashSet;
 
 pub fn cmd_rewrite_new(path: &str) -> Result<String, String> {
-    let src = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let shown = super::one_line(path);
+    let src = std::fs::read_to_string(path).map_err(|e| format!("{shown}: {e}"))?;
     let program = crate::cli::parse_program(&src)?;
 
     // Construction names: every class + every enum variant.
@@ -59,10 +60,10 @@ pub fn cmd_rewrite_new(path: &str) -> Result<String, String> {
     for &off in offsets.iter().rev() {
         bytes.splice(off..off, b"new ".iter().copied());
     }
-    let out = String::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?;
-    std::fs::write(path, &out).map_err(|e| format!("{path}: {e}"))?;
+    let out = String::from_utf8(bytes).map_err(|e| format!("{shown}: {e}"))?;
+    std::fs::write(path, &out).map_err(|e| format!("{shown}: {e}"))?;
     Ok(format!(
-        "rewrote {} construction site(s) in {path}\n",
+        "rewrote {} construction site(s) in {shown}\n",
         offsets.len()
     ))
 }

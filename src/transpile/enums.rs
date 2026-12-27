@@ -14,9 +14,9 @@ impl Transpiler {
         // The base + its variant subclasses are declared inside the enum's own `namespace` block, so
         // both use the bare trailing segment (`Acme\Geometry\Color` ⇒ `Color`); a single-package enum
         // is unchanged. Variant subclass names are never mangled (they aren't types).
-        // Mangle a reserved enum-class name (`RoundingMode` → `RoundingMode_`) so it can't collide
-        // with a PHP built-in enum (M-NUM S2); a non-reserved name is unchanged.
-        let base = super::php_class_name(last_segment(&e.name));
+        // The injected `RoundingMode` becomes `RoundingMode_`, so it cannot collide with PHP's own
+        // enum (M-NUM S2).
+        let base = super::php_class_decl(&e.name);
         // DEC-302 backed enum (repr B): the base carries a `value` property + static `cases()`/
         // `from()`/`tryFrom()`; each variant sets `$this->value` in its ctor. `cases()` is also
         // emitted for a plain payload-less enum (it's valid on any). A payload enum is unchanged.

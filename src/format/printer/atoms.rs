@@ -7,6 +7,33 @@ pub(super) fn parens(d: Doc) -> Doc {
     doc::concat(vec![doc::text("("), d, doc::text(")")])
 }
 
+/// `discard (` calls a function of that name and `discard !(` unwraps a variable, so a `discard` statement cannot
+/// begin so. Its value was read without parentheses there, and is written without them.
+pub(super) fn bare_head(mut stmt: String) -> String {
+    const WORD: usize = "discard ".len();
+    loop {
+        let open = WORD + usize::from(stmt[WORD..].starts_with('!'));
+        if !stmt[open..].starts_with('(') {
+            return stmt;
+        }
+        let tokens = crate::tokenizer::lex(&stmt).unwrap_or_default();
+        let mut depth = 0usize;
+        let close = tokens.iter().find(|t| {
+            match t.kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen => depth -= 1,
+                _ => {}
+            }
+            depth == 0 && t.kind == TokenKind::RParen
+        });
+        let Some(close) = close.map(|t| t.span.start) else {
+            return stmt;
+        };
+        stmt.remove(close);
+        stmt.remove(open);
+    }
+}
+
 /// A comma-separated, delimiter-bracketed break group (`[a, b]`, `(a, b)`). Empty renders as
 /// `<open><close>`. Flat: `<open>a, b<close>` (byte-identical to the legacy `join(", ")` form).
 /// Broken: each item on its own line, indented four columns, the closer dedented to the group's base.

@@ -85,7 +85,7 @@ pub(super) fn exception_reserved(name: &str) -> bool {
 /// accepts every Phorj `Error` (each transpiles to `extends \Exception`).
 pub(super) fn is_error_marker_type(ty: &Type) -> bool {
     match ty {
-        Type::Named { name, .. } => last_segment(name) == "Error",
+        Type::Named { name, .. } => name == "Error",
         Type::Optional { inner, .. } => is_error_marker_type(inner),
         _ => false,
     }
@@ -144,9 +144,17 @@ pub(super) fn type_leaves(program: &Program) -> HashSet<String> {
 /// types). Byte-identical to the pre-lift output for a single-package program (no `\` names).
 pub(super) fn php_type_ref(name: &str) -> String {
     if name.contains('\\') {
-        let leaf = php_class_name(last_segment(name));
-        let ns = &name[..name.len() - last_segment(name).len()];
-        format!("\\{ns}{leaf}")
+        format!("\\{name}")
+    } else {
+        php_class_name(name)
+    }
+}
+
+/// The name `name` is declared by in PHP, written inside its package's `namespace` block. A package's own type may
+/// carry the name of a class of PHP: no other leg renames it, and in a namespace nothing collides.
+pub(super) fn php_class_decl(name: &str) -> String {
+    if name.contains('\\') {
+        last_segment(name).to_string()
     } else {
         php_class_name(name)
     }

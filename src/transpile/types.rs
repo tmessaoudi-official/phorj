@@ -33,7 +33,7 @@ impl Transpiler {
         // `match` arm, `as`, an overload test): it holds a user throwable (an `\Exception`) and a
         // declared foreign `\Error`-family class alike. PHP's own `Error` would refuse the first.
         // `catch` keeps `\Exception` (`php_catch_type`), so runtime faults stay uncatchable.
-        if last_segment(name) == "Error" {
+        if name == "Error" {
             "\\Throwable".to_string()
         } else if self.decomposed.contains(name) {
             self.mi_companion_ref("I", name)

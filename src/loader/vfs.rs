@@ -213,18 +213,22 @@ fn pack(entry: &Path, rec: Recording) -> Result<Archive, String> {
             format!(
                 "phg build: {} lies outside the application folder {} (through a symbolic link?); \
                  a built binary carries only the files under that folder",
-                p.display(),
-                root.display()
+                one_line(p.display()),
+                one_line(root.display())
             )
         })?;
         let mut parts = Vec::new();
         for c in r.components() {
             match c {
-                std::path::Component::Normal(s) => parts
-                    .push(s.to_str().ok_or_else(|| {
-                        format!("phg build: {} is not a UTF-8 path", p.display())
-                    })?),
-                _ => return Err(format!("phg build: cannot pack the path {}", p.display())),
+                std::path::Component::Normal(s) => parts.push(s.to_str().ok_or_else(|| {
+                    format!("phg build: {} is not a UTF-8 path", one_line(p.display()))
+                })?),
+                _ => {
+                    return Err(format!(
+                        "phg build: cannot pack the path {}",
+                        one_line(p.display())
+                    ))
+                }
             }
         }
         Ok(parts.join("/"))

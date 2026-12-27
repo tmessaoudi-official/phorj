@@ -338,15 +338,13 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
             if let Some(call) = super::class_calls::on_this_object(class, name, args)? {
                 return Ok(call);
             }
+            let args = lift_exprs(args)?;
+            if let Some(call) = super::enums::call_of_lowered(class, name, args.clone()) {
+                return Ok(call);
+            }
             Expr::Call {
-                // DEC-509: a method the enum declares was lowered to a free function; the builtins
-                // (`from`, `cases`, `tryFrom`) keep naming the enum.
-                callee: Box::new(if super::enums::is_lowered_method(class, name) {
-                    Expr::Ident(name.clone(), SP)
-                } else {
-                    static_member(&super::class_calls::holder(class), name)
-                }),
-                args: lift_exprs(args)?,
+                callee: Box::new(static_member(&super::class_calls::holder(class), name)),
+                args,
                 type_args: Vec::new(),
                 span: SP,
             }

@@ -76,8 +76,8 @@ struct Class {
 struct Method {
     name: String,
     is_static: bool,
-    /// No class below may write its own.
-    sealed: bool,
+    is_private: bool,
+    is_final: bool,
 }
 
 impl Kin {
@@ -104,7 +104,8 @@ impl Kin {
                 let how = Method {
                     name: spelled_method(&m.name).to_string(),
                     is_static: m.is_static,
-                    sealed: m.is_final || m.vis == php::PhpVisibility::Private,
+                    is_private: m.vis == php::PhpVisibility::Private,
+                    is_final: m.is_final,
                 };
                 class.methods.insert(m.name.to_lowercase(), how);
             }
@@ -287,21 +288,24 @@ pub(super) fn on_this_object(
         let Some((declared_at, method)) = found else {
             return Ok(None);
         };
-        let one = (declared_at == 0 && method.sealed)
+        // No class below has another that `this.m()` would run.
+        let one = method.is_final
+            || (method.is_private && declared_at == 0)
             || kin.classes.get(&line[0].0).is_some_and(|c| c.is_final);
         let below = !one && kin.written_below(&line[0].0, name);
         if !one && !kin.whole {
             exceptions_cover::note(format!(
-                "// verify: `self::{0}()` runs the method of `{own}`. A class below with a `{0}` of its own, in a \
+                "// verify: `self::{0}()` runs the method of `{1}`. A class below with a `{0}` of its own, in a \
                  file this lift did not read, has that one called here.\n",
-                method.name
+                method.name, line[declared_at].1
             ));
         }
         if below {
             return Err(format!(
-                "lift: `{own}::{name}()` runs the method of `{own}` whatever class the object is of, and a class \
+                "lift: `{own}::{name}()` runs the method of `{}` whatever class the object is of, and a class \
                  below has its own; phorj calls that one — make this one private, or move its body into a private \
-                 method both call"
+                 method both call",
+                line[declared_at].1
             ));
         }
         let name = method.name.clone();

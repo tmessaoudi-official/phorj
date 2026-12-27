@@ -19,6 +19,8 @@ mod tests_compound;
 #[cfg(test)]
 mod tests_ctor_visibility;
 #[cfg(test)]
+mod tests_discard;
+#[cfg(test)]
 mod tests_if_let_guard;
 #[cfg(test)]
 mod tests_int_spelling;

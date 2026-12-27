@@ -119,8 +119,8 @@ fn is_word(toks: &[PTokenSpanned], at: usize, word: &str) -> bool {
     matches!(&toks[at].tok, PTok::Ident(w) if w == word)
 }
 
-/// Where the class, interface, trait or enum that starts at `at` ends: the functions in it are methods.
-fn class_body_end(toks: &[PTokenSpanned], at: usize) -> Option<usize> {
+/// Whether a class, interface, trait or enum starts at `at`.
+fn starts_class(toks: &[PTokenSpanned], at: usize) -> bool {
     let before = at.checked_sub(1);
     let unnamed = before.is_some_and(|b| is_word(toks, b, "new")) && is_word(toks, at, "class");
     let named = ["class", "interface", "trait", "enum"]
@@ -128,9 +128,11 @@ fn class_body_end(toks: &[PTokenSpanned], at: usize) -> Option<usize> {
         .any(|w| is_word(toks, at, w))
         && matches!(toks.get(at + 1).map(|t| &t.tok), Some(PTok::Ident(_)))
         && !before.is_some_and(|b| matches!(toks[b].tok, PTok::DoubleColon | PTok::Arrow));
-    if !unnamed && !named {
-        return None;
-    }
+    unnamed || named
+}
+
+/// Where the class that starts at `at` ends: the functions in it are methods.
+fn class_body_end(toks: &[PTokenSpanned], at: usize) -> Option<usize> {
     // The arguments of an unnamed class may hold closures.
     let (mut parens, mut braces) = (0usize, 0usize);
     for (i, t) in toks.iter().enumerate().skip(at) {
@@ -156,7 +158,14 @@ fn settle_calls(toks: &mut [PTokenSpanned]) {
         if let (true, Some(PTok::Ident(name))) = (is_word(toks, at, "function"), next) {
             declared.insert(name.to_ascii_lowercase(), name.clone());
         }
-        at = class_body_end(toks, at).unwrap_or(at) + 1;
+        if starts_class(toks, at) {
+            // A class that never ends is no PHP. The parser says so.
+            let Some(end) = class_body_end(toks, at) else {
+                break;
+            };
+            at = end;
+        }
+        at += 1;
     }
     let own = crate::php_names::php_internal_function_names();
     for i in 0..toks.len() {

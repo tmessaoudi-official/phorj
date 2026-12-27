@@ -90,7 +90,7 @@ impl Transpiler {
         let ext = self.exception_extends(c);
         self.line(&format!(
             "class {}{ext} implements {} {{",
-            php_class_name(last_segment(&c.name)),
+            php_class_decl(&c.name),
             self.mi_companion_decl("I", &c.name)
         ));
         self.indent += 1;
@@ -125,7 +125,7 @@ impl Transpiler {
         let ext = self.exception_extends(c);
         self.line(&format!(
             "{final_kw}class {}{ext} implements {} {{",
-            php_class_name(last_segment(&c.name)),
+            php_class_decl(&c.name),
             iparents.join(", ")
         ));
         self.indent += 1;

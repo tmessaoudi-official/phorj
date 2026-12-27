@@ -14,7 +14,7 @@ pub(super) fn parse_one(src: &str) -> Result<Program, String> {
 
 /// As [`parse_one`], but prefix errors with the file path (project mode spans many files).
 pub(super) fn parse_at(path: &Path, src: &str) -> Result<Program, String> {
-    parse_one(src).map_err(|e| format!("{}: {e}", path.display()))
+    parse_one(src).map_err(|e| format!("{}: {e}", one_line(path.display())))
 }
 
 /// For a DIRECTORY-LESS source (stdin / `-e`), only the reserved `package Main;` runs — a dotted
@@ -46,9 +46,9 @@ pub(super) fn validate_folder_path(
         return Err(format!(
             "{}: package `{}` lives outside the source root `{}` — only `package Main` may live \
              outside it [E-PKG-PATH]",
-            file.display(),
+            one_line(file.display()),
             prog.package.join("."),
-            source_root.display()
+            one_line(source_root.display())
         ));
     };
     let expected: Vec<String> = match rel.parent() {
@@ -65,7 +65,7 @@ pub(super) fn validate_folder_path(
         return Err(format!(
             "{}: package `{}` cannot sit directly in the source root — a dotted package needs a \
              matching subdirectory (expected under `{}/`) [E-PKG-PATH]",
-            file.display(),
+            one_line(file.display()),
             prog.package.join("."),
             prog.package.join("/")
         ));
@@ -74,7 +74,7 @@ pub(super) fn validate_folder_path(
         return Err(format!(
             "{}: package `{}` does not match its location — directory `{}` implies \
              `package {};` (folder = path) [E-PKG-PATH]",
-            file.display(),
+            one_line(file.display()),
             prog.package.join("."),
             expected.join("/"),
             expected.join(".")
@@ -105,20 +105,20 @@ pub(super) fn validate_package_decl(prog: &Program, file: &Path) -> Result<(), S
         return Err(format!(
             "{}: `Core` is a reserved package root (the standard library) — use a different root, \
              e.g. `package App;` [E-RESERVED-PACKAGE]",
-            file.display()
+            one_line(file.display())
         ));
     }
     if starts_with_namespace(&prog.package) {
         return Err(format!(
             "{}: {NAMESPACE_ROOT} [E-RESERVED-PACKAGE]",
-            file.display()
+            one_line(file.display())
         ));
     }
     for seg in &prog.package {
         if !crate::checker::common::is_pascal(seg) {
             return Err(format!(
                 "{}: package segment `{seg}` must be PascalCase [E-PKG-CASE]",
-                file.display()
+                one_line(file.display())
             ));
         }
     }
@@ -162,7 +162,7 @@ pub(super) fn validate_public_surface(prog: &Program, file: &Path) -> Result<(),
         return Err(format!(
             "{}: a file may declare at most one public type, but this declares {} ({}) — split them \
              into one file each (`<TypeName>.phg`), or mark the extras `private`/`internal` [E-FILE-MULTI-PUBLIC]",
-            file.display(),
+            one_line(file.display()),
             pub_types.len(),
             pub_types.join(", ")
         ));
@@ -171,7 +171,7 @@ pub(super) fn validate_public_surface(prog: &Program, file: &Path) -> Result<(),
         return Err(format!(
             "{}: a public type (`{}`) and public free function(s) ({}) cannot share a file — move the \
              function(s) to a function module, make them methods, or mark them `private`/`internal` [E-FILE-MIXED-PUBLIC]",
-            file.display(),
+            one_line(file.display()),
             pub_types[0],
             pub_fns.join(", ")
         ));
@@ -182,7 +182,7 @@ pub(super) fn validate_public_surface(prog: &Program, file: &Path) -> Result<(),
             return Err(format!(
                 "{}: the public type `{}` must live in a file named `{}.phg` (byte-exact, casing \
                  included), not `{}.phg` [E-FILE-NAME]",
-                file.display(),
+                one_line(file.display()),
                 ty,
                 ty,
                 stem
@@ -201,7 +201,7 @@ pub(super) fn validate_decl_file(prog: &Program, file: &Path) -> Result<(), Stri
         return Err(format!(
             "{}: a `.d.phg` declaration file must not declare a `package` (it describes global foreign \
              PHP, which has no package) — remove the `package` line [E-DECL-PACKAGE]",
-            file.display()
+            one_line(file.display())
         ));
     }
     for item in &prog.items {
@@ -214,7 +214,7 @@ pub(super) fn validate_decl_file(prog: &Program, file: &Path) -> Result<(), Stri
             return Err(format!(
                 "{}: a `.d.phg` declaration file may contain only foreign `declare` items (every \
                  function/class must be `declare`d) [E-DECL-NONFOREIGN]",
-                file.display()
+                one_line(file.display())
             ));
         }
     }

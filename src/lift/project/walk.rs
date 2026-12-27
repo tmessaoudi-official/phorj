@@ -73,7 +73,12 @@ pub(super) fn walk_any(
     }
     // Collected then sorted: `read_dir` order is filesystem-dependent, and a lift that varies with it
     // would produce different reports on different machines for the same input.
-    let unreadable = |e| format!("cannot read `{}`: {e}", dir.display());
+    let unreadable = |e| {
+        format!(
+            "cannot read `{}`: {e}",
+            crate::diagnostic::one_line(dir.display())
+        )
+    };
     let mut names: Vec<PathBuf> = Vec::new();
     for e in std::fs::read_dir(dir).map_err(unreadable)? {
         names.push(e.map_err(unreadable)?.path());

@@ -25,8 +25,8 @@ pub(super) fn resolve_type_ref(name: &str, ctx: &ResolveCtx) -> Option<String> {
                 ctx.violations.borrow_mut().push(format!(
                     "{}: type `{name}` is private to `{}` — mark it `internal` (package-wide) or \
                      `public` (everywhere) to use it from another file [{code}]",
-                    ctx.file.display(),
-                    info.file.display(),
+                    one_line(ctx.file.display()),
+                    one_line(info.file.display()),
                 ));
             }
         }
@@ -408,7 +408,7 @@ pub(super) fn check_fn_visibility(ctx: &ResolveCtx, pkg: &str, name: &str) {
             ctx.violations.borrow_mut().push(format!(
                 "{}: function `{name}` is not visible here — it is `{}` in package `{}`; widen its \
                  visibility to call it [{code}]",
-                ctx.file.display(),
+                one_line(ctx.file.display()),
                 vis_word(info.vis),
                 if pkg.is_empty() { "main" } else { pkg },
             ));

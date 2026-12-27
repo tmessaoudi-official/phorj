@@ -118,7 +118,7 @@ fn load_unified_src(entry: &Path, entry_src: String) -> Result<Unit, String> {
         let Some((win_i, _label, root, files, pkg)) = hit else {
             let searched: Vec<String> = indexed
                 .iter()
-                .map(|(label, root, _)| format!("{} ({})", label, root.display()))
+                .map(|(label, root, _)| format!("{} ({})", label, one_line(root.display())))
                 .collect();
             return Err(format!(
                 "import `{}` does not resolve: no package `{}` (or `{}`) under any search root\n  searched: {}\n  hint: packages live in folders matching their name (folder = package) under the \
@@ -138,9 +138,9 @@ fn load_unified_src(entry: &Path, entry_src: String) -> Result<Unit, String> {
                     "warning: package `{pkg}` in {} ({}) is shadowed by the more specific {} \
                      ({}) [W-SHADOWED]",
                     label,
-                    root2.display(),
+                    one_line(root2.display()),
                     indexed[win_i].0,
-                    root.display()
+                    one_line(root.display())
                 );
             }
         }

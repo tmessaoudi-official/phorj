@@ -156,6 +156,40 @@ fn a_call_through_self_in_one_file_says_what_it_cannot_see() {
     }
 }
 
+/// A class below may not write its own of a `final` method, and the method named is the one that runs.
+#[test]
+fn a_call_through_self_of_an_inherited_method_names_its_class() {
+    let draft = |how: &str| {
+        lift_source(&format!(
+            "<?php\nclass A {{ {how} function m(): int {{ return 1; }} }}\n\
+             class B extends A {{ public function n(): int {{ return self::m(); }} }}\n"
+        ))
+        .unwrap()
+    };
+    let open = draft("public");
+    let said = "// verify: `self::m()` runs the method of `A`.";
+    assert!(open.contains(said), "{open}");
+    let last = draft("final public");
+    assert!(!last.contains("// verify: `self::m()`"), "{last}");
+}
+
+/// A method of an enum is a function of the draft: a call of it through `self::` takes the case it runs on, and
+/// no function of the file with that name is called in its place.
+#[test]
+fn self_in_an_enum_calls_the_method_of_the_enum() {
+    let source = r#"<?php
+function m(): string { return "free"; }
+enum S {
+    case X; case Y;
+    public function m(): string { return $this === self::Y ? "Y" : "X"; }
+    public static function made(): string { return "static"; }
+    public function n(): string { return self::m() . S::m() . self::made() . m(); }
+}
+echo S::Y->n(), S::made(), "\n";
+"#;
+    agrees("enum_self", source, "YYstaticfreestatic\n");
+}
+
 /// The statements of a file become its `main`, so a parameter `$main` is renamed, and an argument `main:` with it.
 #[test]
 fn an_argument_named_main_follows_its_parameter() {

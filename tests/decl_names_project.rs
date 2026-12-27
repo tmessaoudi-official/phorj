@@ -268,6 +268,67 @@ class C { use Iterator; }
     );
 }
 
+/// What a value says of its class is the name the program gave it, on the PHP leg too.
+#[test]
+fn a_type_named_as_one_of_php_prints_its_own_name() {
+    const SAID: &str =
+        "import Core.Reflection; import Core.DebugModule; import Core.DebugModule.Debug; import Core.String;\n";
+    for name in ["Iterator", "RoundingMode", "Secret", "Error"] {
+        let lib = format!("package Acme.Lib;\nclass {name} {{ constructor(public int n) {{}} }}");
+        let main = format!(
+            "import Acme.Lib.{name};\n{SAID}#[Entry(kind: EntryKind.Cli)] function main(): void {{
+    {name} v = new {name}(4); discard Debug.dump(v);
+    Output.printLine(Reflection.className(v) ?? \"?\"); Output.printLine(\"{{String.join(Reflection.fields(v), \",\")}}\");
+}}
+"
+        );
+        let want = format!("Acme\\Lib\\{name} {{ n: 4 }}\nAcme\\Lib\\{name}\nn\n");
+        agrees(&main, &[(&format!("Acme/Lib/{name}.phg"), &lib)], &want);
+    }
+    // In the entry package, alone and beside a library.
+    let main = format!(
+        "{SAID}class RoundingMode {{ constructor(public int n) {{}} }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+    RoundingMode v = new RoundingMode(4); discard Debug.dump(v);
+    Output.printLine(Reflection.className(v) ?? \"?\"); Output.printLine(\"{{String.join(Reflection.fields(v), \",\")}}\");
+}}
+"
+    );
+    let want = "RoundingMode { n: 4 }\nRoundingMode\nn\n";
+    agrees(&main, &[], want);
+    let one = "package Acme.Lib;\nfunction one(): int { return 1; }";
+    let beside = format!("import Acme.Lib;\nfunction two(): int {{ return Lib.one(); }}\n{main}");
+    agrees(&beside, &[("Acme/Lib/one.phg", one)], want);
+}
+
+/// The marker `Error` is the language's; a package's own type of that name is another one.
+#[test]
+fn a_library_type_named_error_is_not_the_marker() {
+    let error = "package Acme.Lib;\nopen class Error { constructor(public string s) {} public function go(): int { return 3; } }";
+    let main = "import Acme.Lib.Error; import Acme.Other.BadError;
+class Mine extends Error { }
+class Plain { constructor(public int n) {} }
+function make(bool good): Plain|Error { if (good) { return new Plain(1); } return new Error(\"no\"); }
+function text(Error e): string { return e.s; }
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Error a = new Error(\"x\");
+    Output.printLine(\"{a instanceof Error} {text(a)} {new Mine(\"m\").go()} {new Mine(\"m\") instanceof Error}\");
+    for (bool b in [true, false]) {
+        Output.printLine(match (make(b)) { Plain p => \"plain {p.n}\", Error e => \"error {e.s}\" });
+    }
+    try { throw new BadError(\"thrown\"); } catch (BadError b) { Output.printLine(b.message); }
+}
+";
+    let thrown =
+        "package Acme.Other;\nclass BadError implements Error { constructor(public string message) {} }";
+    let lib = [
+        ("Acme/Lib/Error.phg", error),
+        ("Acme/Other/BadError.phg", thrown),
+    ];
+    let want = "true x 3 true\nplain 1\nerror no\nthrown\n";
+    agrees(main, &lib, want);
+}
+
 #[test]
 fn a_package_may_not_begin_with_namespace() {
     // PHP reads `Namespace\…` as "in this namespace", in any letter case, and refuses to declare it.

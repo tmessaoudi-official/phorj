@@ -385,7 +385,13 @@ impl Checker {
                 for a in args {
                     self.check_expr(a);
                 }
-                return self.err(span, format!("unknown function `{name}`"));
+                let message = format!("unknown function `{name}`");
+                return match name {
+                    "discard" => {
+                        self.err_coded(span, message, "E-UNKNOWN-IDENT", Some(DISCARD_HINT.into()))
+                    }
+                    _ => self.err(span, message),
+                };
             }
         };
         // DEC-417: the USE site is where a deprecation is reported ("show anything using a deprecated

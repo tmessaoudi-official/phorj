@@ -634,7 +634,9 @@ pub fn check_json_unit(unit: &crate::loader::Unit) -> (String, bool) {
 /// Print the warnings a loaded unit's source text gives to stderr, each under its file's path.
 pub fn print_source_warnings(unit: &crate::loader::Unit) {
     for (path, src, found) in unit.source_warnings() {
-        let at = path.map_or(String::new(), |p| format!("{}: ", p.display()));
+        let at = path.map_or(String::new(), |p| {
+            format!("{}: ", crate::diagnostic::one_line(p.display()))
+        });
         for w in crate::diagnostic::Diagnostic::render_all(&found, src, "warning") {
             eprintln!("{at}{w}");
         }

@@ -56,7 +56,10 @@ pub(crate) fn embed_section(
 pub fn build_host(container: &[u8], out: &std::path::Path) -> Result<String, String> {
     let stub = std::env::current_exe().map_err(|e| format!("cannot locate phg binary: {e}"))?;
     embed_section(&stub, out, container)?;
-    Ok(format!("built {}\n", out.display()))
+    Ok(format!(
+        "built {}\n",
+        crate::diagnostic::one_line(out.display())
+    ))
 }
 
 /// The Phase-2 cross targets (macOS deferred — reader ships, stub does not).
@@ -138,7 +141,10 @@ pub fn build_target(
     };
     let stub = build_stub(target)?;
     embed_section(&stub, &out, container)?;
-    Ok(format!("built {} ({target})\n", out.display()))
+    Ok(format!(
+        "built {} ({target})\n",
+        crate::diagnostic::one_line(out.display())
+    ))
 }
 
 /// Build for host + all Phase-2 targets into `dist/`. `out_path` is ignored (per-target names).
@@ -160,14 +166,20 @@ pub fn build_all(
         output_name(&format!("{stem}-{host_label}"), &host_label)
     ));
     build_host(container, &host_out)?;
-    report.push_str(&format!("built {} ({host_label})\n", host_out.display()));
+    report.push_str(&format!(
+        "built {} ({host_label})\n",
+        crate::diagnostic::one_line(host_out.display())
+    ));
     for t in PHASE2_TARGETS {
         ensure_target_installed(t)?;
         let out =
             std::path::PathBuf::from(format!("dist/{}", output_name(&format!("{stem}-{t}"), t)));
         let stub = build_stub(t)?;
         embed_section(&stub, &out, container)?;
-        report.push_str(&format!("built {} ({t})\n", out.display()));
+        report.push_str(&format!(
+            "built {} ({t})\n",
+            crate::diagnostic::one_line(out.display())
+        ));
     }
     Ok(report)
 }
@@ -231,7 +243,7 @@ fn build_stub_local(target: &str, cached: &std::path::Path) -> Result<std::path:
     if !built.is_file() {
         return Err(format!(
             "cargo-zigbuild produced no binary at {}",
-            built.display()
+            crate::diagnostic::one_line(built.display())
         ));
     }
     let parent = cached
@@ -287,7 +299,10 @@ pub fn download_stub(target: &str, cached: &std::path::Path) -> Result<std::path
 
     let bytes = std::fs::read(&tmp).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("cannot read downloaded stub {}: {e}", tmp.display())
+        format!(
+            "cannot read downloaded stub {}: {e}",
+            crate::diagnostic::one_line(tmp.display())
+        )
     })?;
     let got = sha256::sha256_hex(&bytes);
     if got != expected {

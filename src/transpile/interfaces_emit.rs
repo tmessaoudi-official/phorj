@@ -12,18 +12,14 @@ impl Transpiler {
         } else {
             // The `Error` marker is PHP's `\Throwable` here: `Error` would name the engine class,
             // which no interface may extend (TRANSPILE-ERROR-SUBCLASS).
-            let parent = |e: &String| match last_segment(e) {
+            let parent = |e: &String| match e.as_str() {
                 "Error" => "\\Throwable".to_string(),
                 _ => php_type_ref(e),
             };
             let parents: Vec<String> = i.extends.iter().map(parent).collect();
             format!(" extends {}", parents.join(", "))
         };
-        let disp = php_class_name(if self.namespaced {
-            last_segment(&i.name)
-        } else {
-            &i.name
-        });
+        let disp = php_class_decl(&i.name);
         self.line(&format!("interface {}{} {{", disp, extends));
         self.indent += 1;
         for m in &i.methods {
@@ -46,6 +42,6 @@ impl Transpiler {
 pub(super) fn own_interfaces(c: &ClassDecl) -> impl Iterator<Item = String> + '_ {
     c.implements
         .iter()
-        .filter(|i| last_segment(i) != "Error")
+        .filter(|i| i.as_str() != "Error")
         .map(|i| php_type_ref(i))
 }

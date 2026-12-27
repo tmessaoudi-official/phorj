@@ -40,7 +40,7 @@ impl SpanWindows {
                 format!(
                     "{}: the project's source exceeds the {} MiB span-offset budget \
                      (split it into smaller projects)",
-                    path.display(),
+                    one_line(path.display()),
                     crate::cli::INJECTED_SPAN_BASE >> 20
                 )
             })?;
@@ -55,11 +55,12 @@ pub(super) fn parse_at_rebased(path: &Path, src: &str, base: usize) -> Result<Pr
     if base == 0 {
         return parse_at(path, src);
     }
-    let mut tokens = lex(src).map_err(|e| format!("{}: {}", path.display(), e.render(src)))?;
+    let mut tokens =
+        lex(src).map_err(|e| format!("{}: {}", one_line(path.display()), e.render(src)))?;
     for t in &mut tokens {
         t.shift_start(base);
     }
     Parser::new(tokens)
         .parse_program()
-        .map_err(|e| format!("{}: {}", path.display(), e.render(src)))
+        .map_err(|e| format!("{}: {}", one_line(path.display()), e.render(src)))
 }

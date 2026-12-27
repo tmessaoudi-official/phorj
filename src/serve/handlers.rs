@@ -134,10 +134,7 @@ fn answer_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<u8> {
             }
             // RFC 9110, 15.2: a 1xx comes before the answer, and the client waits for the one after it.
             if b.starts_with(b"HTTP/1.1 1") {
-                eprintln!(
-                    "serve: the web handler answered with an interim status (100 to 199), which is no \
-                     final answer"
-                );
+                eprintln!("{}", no_final_answer(&b));
                 return http_500();
             }
             b.as_ref().clone()
@@ -168,6 +165,15 @@ fn answer_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<u8> {
             }
         }
     }
+}
+
+/// The line of the log for an answer with a status from 100 to 199.
+fn no_final_answer(answer: &[u8]) -> String {
+    let status = String::from_utf8_lossy(answer.get(9..12).unwrap_or_default());
+    format!(
+        "serve: the web handler answered with status {status}, which only announces another answer: the \
+         client gets 500"
+    )
 }
 
 /// `fault` as the server's log shows it. Its text may quote the request, so no character of it starts a
@@ -207,7 +213,7 @@ pub(super) fn dev_error_page(diag: &crate::diagnostic::Diagnostic, raw: &[u8]) -
     for (i, f) in diag.frames.iter().enumerate() {
         let mark = if i == 0 { "→ " } else { "  " };
         let loc = match &f.file {
-            Some(p) => format!("{}:{}", p.display(), f.line),
+            Some(p) => format!("{}:{}", crate::diagnostic::one_line(p.display()), f.line),
             None => format!("line {}", f.line),
         };
         frames.push_str(&format!(
@@ -274,6 +280,12 @@ mod tests {
         for line in ["HTTP/1.1 200 OK", "HTTP/1.1 599 "] {
             assert!(answered(line).starts_with(line.as_bytes()), "{line}");
         }
+    }
+
+    #[test]
+    fn the_log_names_an_interim_status() {
+        let said = no_final_answer(b"HTTP/1.1 103 Early Hints\r\nX: y\r\n\r\n");
+        assert!(said.contains("answered with status 103, "), "{said}");
     }
 
     /// A request can put what it likes in a fault's text: it stays one line of the log, and the page a
