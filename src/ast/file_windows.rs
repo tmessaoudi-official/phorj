@@ -4,7 +4,9 @@
 //! files into one [`super::Program`]; the preludes live above `INJECTED_SPAN_BASE`. An import is a fact
 //! about ONE file, so whatever asks what a name was imported as asks it for the file of that name.
 
+use super::{Item, Program};
 use crate::token::Span;
+use std::collections::HashMap;
 
 /// One source file of a program, or the preludes, which count as one file of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -31,6 +33,41 @@ impl FileWindows {
             return FileId::PRELUDES;
         }
         FileId(self.0.partition_point(|base| *base <= at.start))
+    }
+}
+
+/// What each file of a program imports, in the form one stage asks for.
+#[derive(Debug, Default)]
+pub struct PerFile<T> {
+    files: FileWindows,
+    each: HashMap<FileId, T>,
+}
+
+impl<T> PerFile<T> {
+    /// `names` is given the imports of one file at a time, in source order.
+    pub fn of_imports(program: &Program, mut names: impl FnMut(&[&Item]) -> T) -> Self {
+        let files = program.files.clone();
+        let mut imports: std::collections::BTreeMap<FileId, Vec<&Item>> = Default::default();
+        for it in &program.items {
+            if let Item::Import { span, .. } = it {
+                imports.entry(files.file_of(*span)).or_default().push(it);
+            }
+        }
+        let each = imports
+            .into_iter()
+            .map(|(file, items)| (file, names(&items)))
+            .collect();
+        PerFile { files, each }
+    }
+
+    /// For the file of `at`; `None` when that file imports nothing.
+    pub fn at(&self, at: Span) -> Option<&T> {
+        self.each.get(&self.files.file_of(at))
+    }
+
+    /// For every file that imports something, in no order.
+    pub fn each(&self) -> impl Iterator<Item = &T> {
+        self.each.values()
     }
 }
 

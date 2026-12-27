@@ -13,6 +13,7 @@ impl Transpiler {
             foreign_fns: HashSet::new(),
             foreign_classes: HashSet::new(),
             classes: HashSet::new(),
+            library_http: false,
             consts: std::collections::BTreeMap::new(),
             composition: Default::default(),
             init_chain: Default::default(),

@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use phorj::{cli, loader};
 
+mod library;
+mod packages;
+
 struct TempDir(PathBuf);
 impl Drop for TempDir {
     fn drop(&mut self) {

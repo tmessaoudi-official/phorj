@@ -24,13 +24,14 @@
 //! module qualifiers themselves are treated as intrinsic ONLY when their module is imported, so a
 //! user class named `Assert`/`Abort` is never hijacked.
 
-use crate::ast::{ClassMember, Expr, Item, LambdaBody, Program, Stmt, StrPart};
+use super::rewrite_pipe::walk::visit_exprs_mut;
+use crate::ast::{Expr, Item, PerFile, Program};
 use crate::checker::common::intrinsic_module_of;
 use crate::diagnostic::{Diagnostic, Stage};
 use crate::token::Span;
 use std::collections::HashSet;
 
-/// What the program's imports enable, per the two-mode model.
+/// What the imports of one file enable, per the two-mode model.
 #[derive(Default)]
 struct Enabled {
     /// Intrinsic modules imported whole (`Core.Assert`, `Core.Abort`) — enable the QUALIFIED form.
@@ -50,7 +51,7 @@ fn intrinsic_module_leaf(seg: &str) -> Option<&'static str> {
 
 /// Scan imports → what's enabled, plus any import-shape errors (a member import naming a non-intrinsic
 /// leaf, an intrinsic import carrying an unsupported `as` alias).
-fn collect_enabled(items: &[Item]) -> (Enabled, Vec<Diagnostic>) {
+fn collect_enabled(items: &[&Item]) -> (Enabled, Vec<Diagnostic>) {
     let mut en = Enabled::default();
     let mut errs = Vec::new();
     for it in items {
@@ -153,10 +154,23 @@ fn qualified_unimported(qual: &str, name: &str, module: &str, span: Span) -> Dia
 /// raw program. `Ok` carries the rewritten program (qualified → bare); `Err` carries every
 /// `E-UNIMPORTED` / import-shape diagnostic found. A no-op unless an intrinsic module is touched.
 pub fn resolve_intrinsic_imports(mut program: Program) -> Result<Program, Vec<Diagnostic>> {
-    let (en, mut errs) = collect_enabled(&program.items);
-    for item in &mut program.items {
-        walk_item(item, &en, &mut errs);
-    }
+    let mut errs = Vec::new();
+    let enabled = PerFile::of_imports(&program, |items| {
+        let (enabled, wrong) = collect_enabled(items);
+        errs.extend(wrong);
+        enabled
+    });
+    let own: HashSet<String> = program
+        .items
+        .iter()
+        .filter_map(Item::type_name)
+        .map(str::to_string)
+        .collect();
+    visit_exprs_mut(&mut program, &mut |e| {
+        if let Expr::Call { callee, span, .. } = e {
+            resolve_call(callee, *span, &enabled, &own, &mut errs);
+        }
+    });
     if errs.is_empty() {
         Ok(program)
     } else {
@@ -164,302 +178,60 @@ pub fn resolve_intrinsic_imports(mut program: Program) -> Result<Program, Vec<Di
     }
 }
 
-fn walk_item(it: &mut Item, en: &Enabled, errs: &mut Vec<Diagnostic>) {
-    match it {
-        Item::Function(f) => walk_block(&mut f.body, en, errs),
-        Item::Class(c) => {
-            for m in &mut c.members {
-                walk_member(m, en, errs);
-            }
-        }
-        Item::Interface(i) => {
-            for m in &mut i.methods {
-                walk_block(&mut m.body, en, errs);
-            }
-        }
-        Item::Trait(t) => {
-            for m in &mut t.members {
-                walk_member(m, en, errs);
-            }
-        }
-        Item::Test { body, .. } => walk_block(body, en, errs),
-        Item::Enum(_) | Item::TypeAlias { .. } | Item::Import { .. } => {}
-    }
-}
-
-fn walk_member(m: &mut ClassMember, en: &Enabled, errs: &mut Vec<Diagnostic>) {
-    match m {
-        ClassMember::Method(f) => walk_block(&mut f.body, en, errs),
-        ClassMember::Constructor { body, .. } => walk_block(body, en, errs),
-        ClassMember::Hook { get, set, .. } => {
-            if let Some(g) = get {
-                walk_expr(g, en, errs);
-            }
-            if let Some((_, b)) = set {
-                walk_block(b, en, errs);
-            }
-        }
-        ClassMember::Field { init, .. } => {
-            if let Some(e) = init {
-                walk_expr(e, en, errs);
-            }
-        }
-    }
-}
-
-fn walk_block(stmts: &mut [Stmt], en: &Enabled, errs: &mut Vec<Diagnostic>) {
-    for s in stmts {
-        walk_stmt(s, en, errs);
-    }
-}
-
-fn walk_stmt(s: &mut Stmt, en: &Enabled, errs: &mut Vec<Diagnostic>) {
-    match s {
-        Stmt::VarDecl { init, .. } => walk_expr(init, en, errs),
-        Stmt::Assign { target, value, .. } => {
-            walk_expr(target, en, errs);
-            walk_expr(value, en, errs);
-        }
-        Stmt::Return { value, .. } => {
-            if let Some(v) = value {
-                walk_expr(v, en, errs);
-            }
-        }
-        Stmt::If {
-            cond,
-            guard,
-            then_block,
-            else_block,
-            ..
-        } => {
-            walk_expr(cond, en, errs);
-            if let Some(g) = guard {
-                walk_expr(g, en, errs);
-            }
-            walk_block(then_block, en, errs);
-            if let Some(b) = else_block {
-                walk_block(b, en, errs);
-            }
-        }
-        Stmt::For { iter, body, .. } => {
-            walk_expr(iter, en, errs);
-            walk_block(body, en, errs);
-        }
-        Stmt::Using { init, body, .. } => {
-            walk_expr(init, en, errs);
-            walk_block(body, en, errs);
-        }
-        Stmt::While { cond, body, .. } => {
-            walk_expr(cond, en, errs);
-            walk_block(body, en, errs);
-        }
-        Stmt::CFor {
-            init,
-            cond,
-            step,
-            body,
-            ..
-        } => {
-            if let Some(i) = init {
-                walk_stmt(i, en, errs);
-            }
-            if let Some(c) = cond {
-                walk_expr(c, en, errs);
-            }
-            if let Some(st) = step {
-                walk_stmt(st, en, errs);
-            }
-            walk_block(body, en, errs);
-        }
-        Stmt::Block(stmts, _) => walk_block(stmts, en, errs),
-        Stmt::Expr(e, _) | Stmt::Discard(e, _) => walk_expr(e, en, errs),
-        Stmt::Throw { value, .. } => walk_expr(value, en, errs),
-        Stmt::Try {
-            body,
-            catches,
-            finally_block,
-            ..
-        } => {
-            walk_block(body, en, errs);
-            for c in catches {
-                walk_block(&mut c.body, en, errs);
-            }
-            if let Some(b) = finally_block {
-                walk_block(b, en, errs);
-            }
-        }
-        Stmt::Destructure {
-            init, else_block, ..
-        } => {
-            walk_expr(init, en, errs);
-            if let Some(b) = else_block {
-                walk_block(b, en, errs);
-            }
-        }
-        Stmt::Break(_) | Stmt::Continue(_) => {}
-    }
-}
-
-fn walk_expr(e: &mut Expr, en: &Enabled, errs: &mut Vec<Diagnostic>) {
-    if let Expr::Call {
-        callee, args, span, ..
-    } = e
-    {
-        // Recurse into children first (nested intrinsic calls, args), then inspect/normalize THIS
-        // call's callee. Inspect read-only, decide, THEN mutate — so the `*callee` reassignment for
-        // the qualified→bare rewrite does not overlap the borrow used to inspect it.
-        for a in args.iter_mut() {
-            walk_expr(a, en, errs);
-        }
-        walk_expr(callee, en, errs);
-        let span = *span;
-        let mut rewrite_to: Option<String> = None;
-        match callee.as_ref() {
-            // BARE form — `assert(x)` / `panic("m")`. Valid only if member-imported.
-            Expr::Ident(name, _) => {
-                if let Some(module) = intrinsic_module_of(name) {
-                    if !en.bare.contains(name) {
-                        errs.push(bare_unimported(name, module, span));
-                    }
-                }
-            }
-            // QUALIFIED form — `Assert.assert(x)` / `Abort.panic("m")`. Treated as an intrinsic ONLY
-            // when its module is imported (else `Qual.member` may be a user static call — leave it
-            // alone). A valid, imported qualified intrinsic is normalized to the bare intrinsic the
-            // backends already lower.
-            Expr::Member {
-                object,
-                name: member,
-                safe: false,
-                ..
-            } => {
-                if let Expr::Ident(qual, _) = object.as_ref() {
-                    if let Some(module) = intrinsic_module_leaf(qual) {
-                        let is_member_of_module = intrinsic_module_of(member) == Some(module);
-                        if en.modules.contains(module) {
-                            if is_member_of_module {
-                                rewrite_to = Some(member.clone());
-                            } else {
-                                errs.push(
-                                    Diagnostic::new(
-                                        Stage::Type,
-                                        format!("`{module}` has no intrinsic `{member}`"),
-                                        span.line,
-                                        span.col,
-                                    )
-                                    .with_code("E-IMPORT-UNKNOWN")
-                                    .with_hint(intrinsic_menu()),
-                                );
-                            }
-                        } else if is_member_of_module {
-                            errs.push(qualified_unimported(qual, member, module, span));
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-        if let Some(name) = rewrite_to {
-            // Reuse the existing box (clippy::replace_box) — replace its inner value, no new alloc.
-            **callee = Expr::Ident(name, span);
-        }
-        return;
-    }
-    walk_children(e, en, errs);
-}
-
-/// Recurse through every non-`Call` expression that holds sub-expressions.
-fn walk_children(e: &mut Expr, en: &Enabled, errs: &mut Vec<Diagnostic>) {
-    match e {
-        Expr::New(inner, _)
-        | Expr::Unary { expr: inner, .. }
-        | Expr::Force { inner, .. }
-        | Expr::Propagate { inner, .. } => walk_expr(inner, en, errs),
-        Expr::OverloadSelect { call, .. } => walk_expr(call, en, errs),
-        Expr::Binary { lhs, rhs, .. } | Expr::Pipe { lhs, rhs, .. } => {
-            walk_expr(lhs, en, errs);
-            walk_expr(rhs, en, errs);
-        }
-        Expr::PipePlaceholder(_) => {}
-        Expr::Member { object, .. } => walk_expr(object, en, errs),
-        Expr::Index { object, index, .. } => {
-            walk_expr(object, en, errs);
-            walk_expr(index, en, errs);
-        }
-        Expr::InstanceOf { value, .. } | Expr::Cast { value, .. } => walk_expr(value, en, errs),
-        Expr::ParentCall { args, .. } => {
-            for a in args {
-                walk_expr(a, en, errs);
-            }
-        }
-        Expr::List(items, _) | Expr::Tuple(items, _, _) => {
-            for i in items {
-                walk_expr(i, en, errs);
-            }
-        }
-        Expr::NamedArg { value, .. } => walk_expr(value, en, errs),
-        // `new List<T>()` — no intrinsic-import obligations (built-in collection kinds).
-        Expr::NewColl { .. } => {}
-        Expr::Map(pairs, _) => {
-            for (k, v) in pairs {
-                walk_expr(k, en, errs);
-                walk_expr(v, en, errs);
-            }
-        }
-        Expr::Match {
-            scrutinee, arms, ..
-        } => {
-            walk_expr(scrutinee, en, errs);
-            for arm in arms {
-                if let Some(g) = &mut arm.guard {
-                    walk_expr(g, en, errs);
-                }
-                walk_expr(&mut arm.body, en, errs);
-            }
-        }
-        Expr::Range { start, end, .. } => {
-            walk_expr(start, en, errs);
-            walk_expr(end, en, errs);
-        }
-        Expr::Throw { value, .. } => walk_expr(value, en, errs),
-        Expr::If {
-            cond,
-            then_expr,
-            else_expr,
-            ..
-        } => {
-            walk_expr(cond, en, errs);
-            walk_expr(then_expr, en, errs);
-            walk_expr(else_expr, en, errs);
-        }
-        Expr::Lambda { body, .. } => match body {
-            LambdaBody::Expr(ex) => walk_expr(ex, en, errs),
-            LambdaBody::Block(b) => walk_block(b, en, errs),
-        },
-        Expr::CloneWith { object, fields, .. } => {
-            walk_expr(object, en, errs);
-            for (_, v) in fields {
-                walk_expr(v, en, errs);
-            }
-        }
-        Expr::Spawn { call, .. } => walk_expr(call, en, errs),
-        Expr::Str(parts, _) | Expr::Html(parts, _) | Expr::TaggedTemplate { parts, .. } => {
-            for p in parts {
-                if let StrPart::Expr(ex) = p {
-                    walk_expr(ex, en, errs);
+/// Check one call of a fault intrinsic, and write a qualified one bare. `own` holds the names of the
+/// program's types: a class `Assert` of the program is not the module.
+fn resolve_call(
+    callee: &mut Expr,
+    span: Span,
+    enabled: &PerFile<Enabled>,
+    own: &HashSet<String>,
+    errs: &mut Vec<Diagnostic>,
+) {
+    let nothing = Enabled::default();
+    let en = enabled.at(span).unwrap_or(&nothing);
+    match callee {
+        // BARE form — `assert(x)` / `panic("m")`. Valid only if member-imported.
+        Expr::Ident(name, _) => {
+            if let Some(module) = intrinsic_module_of(name) {
+                if !en.bare.contains(name) {
+                    errs.push(bare_unimported(name, module, span));
                 }
             }
         }
-        // `Call` is handled by `walk_expr`; `Str` interpolation is handled above; the rest are leaves.
-        Expr::Call { .. }
-        | Expr::Int(..)
-        | Expr::Float(..)
-        | Expr::Decimal { .. }
-        | Expr::Bool(..)
-        | Expr::Null(..)
-        | Expr::Bytes(..)
-        | Expr::Ident(..)
-        | Expr::This(..)
-        | Expr::Inject { .. } => {}
+        // QUALIFIED form — `Assert.assert(x)` / `Abort.panic("m")`, written bare: the form every
+        // backend lowers.
+        Expr::Member {
+            object,
+            name: member,
+            safe: false,
+            ..
+        } => {
+            let Expr::Ident(qual, _) = &**object else {
+                return;
+            };
+            let Some(module) = intrinsic_module_leaf(qual) else {
+                return;
+            };
+            let is_member_of_module = intrinsic_module_of(member) == Some(module);
+            if !en.modules.contains(module) {
+                if is_member_of_module && !own.contains(qual) {
+                    errs.push(qualified_unimported(qual, member, module, span));
+                }
+            } else if is_member_of_module {
+                *callee = Expr::Ident(std::mem::take(member), span);
+            } else {
+                errs.push(
+                    Diagnostic::new(
+                        Stage::Type,
+                        format!("`{module}` has no intrinsic `{member}`"),
+                        span.line,
+                        span.col,
+                    )
+                    .with_code("E-IMPORT-UNKNOWN")
+                    .with_hint(intrinsic_menu()),
+                );
+            }
+        }
+        _ => {}
     }
 }

@@ -91,6 +91,35 @@ pub enum Item {
     },
 }
 
+impl Item {
+    /// The name a class, enum, interface or trait declares.
+    pub fn type_name(&self) -> Option<&str> {
+        match self {
+            Item::Class(c) => Some(&c.name),
+            Item::Enum(e) => Some(&e.name),
+            Item::Interface(i) => Some(&i.name),
+            Item::Trait(t) => Some(&t.name),
+            Item::Function(_)
+            | Item::TypeAlias { .. }
+            | Item::Import { .. }
+            | Item::Test { .. } => None,
+        }
+    }
+
+    pub fn span(&self) -> Span {
+        match self {
+            Item::Class(c) => c.span,
+            Item::Enum(e) => e.span,
+            Item::Interface(i) => i.span,
+            Item::Trait(t) => t.span,
+            Item::Function(f) => f.span,
+            Item::TypeAlias { span, .. } | Item::Import { span, .. } | Item::Test { span, .. } => {
+                *span
+            }
+        }
+    }
+}
+
 /// A whole parsed program.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
@@ -102,4 +131,14 @@ pub struct Program {
     pub span: Span,
     /// Which file each offset of `items` was written in.
     pub files: FileWindows,
+}
+
+impl Program {
+    /// Whether the program holds the library's class `name`, not one of its own with that name.
+    pub fn has_library_class(&self, name: &str) -> bool {
+        let is_it = |i: &Item| matches!(i, Item::Class(c) if c.name == name);
+        self.items
+            .iter()
+            .any(|i| is_it(i) && i.span().is_injected())
+    }
 }

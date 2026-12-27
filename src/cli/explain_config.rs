@@ -39,8 +39,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
                  enum Shape { Point(int n), Dot() }\n\n\
              A bare `new Point(…)` could build either, and a class has no qualified form, so the\n\
              declarations themselves are refused, at the variant. Rename the class or the variant.\n\
-             An injected enum's variant never clashes with your class: it is always written\n\
-             qualified.\n"
+             An injected enum's variant never clashes with your class or your enum's variant: it is\n\
+             always written qualified.\n"
         }
         "E-TRANSPILE-VARIANT-COLLISION" => {
             "E-TRANSPILE-VARIANT-COLLISION — two top-level PHP class names collide.\n\n\

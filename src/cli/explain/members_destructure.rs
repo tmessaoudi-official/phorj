@@ -122,7 +122,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `import Core.Runtime.EntryKind;` injects `EntryKind` (the `#[Entry(kind:)]` role).\n\
              Their variants are names you never wrote, so — unlike a user-declared enum — they must be\n\
              reached *qualified* (\"nothing in the wind\"): write `new Json.Object(…)` / `new Json.Int(…)`\n\
-             to construct and `Json.Object(es) => …` to match, never the bare `Object(…)`; and write\n\
+             to construct and `Json.Object(es) => …` to match, never the bare `Object(…)`, unless the\n\
+             file imports the variant by name (`import Core.Result.Success;`); and write\n\
              `#[Entry(kind: EntryKind.Cli)]`, never the bare `#[Entry(kind: Cli)]`. A user enum's\n\
              own variants stay bare (`new Some(7)`).\n"
         }
@@ -131,8 +132,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              The multi-type Core modules inject several types: `Core.Http` → `Request`/`Response`/`Route`/`Router`\n\
              + the bags (`ParamBag`/`HeaderBag`/`AttrBag`/`FileBag`/`RequestBody`/`UploadedFile`/`MultipartPart`) + `#[Route]`, `Core.Time` → `Duration`/`Date`/`Instant`,\n\
              `Core.Decimal` → `RoundingMode`. These are names you never wrote, so — like injected enum\n\
-             variants (\"nothing in the wind\") — a bare use is only allowed when you explicitly\n\
-             member-import it: `import Core.Http.Router;` then `Router` is bare. Otherwise write it\n\
+             variants (\"nothing in the wind\") — a bare use is only allowed when the same file explicitly\n\
+             member-imports it: `import Core.Http.Router;` then `Router` is bare. Otherwise write it\n\
              qualified — `Http.Router`, `#[Http.Route]`, `Time.Duration` — which needs the module import\n\
              `import Core.Http;`. A user-declared type of the same name shadows the injected one and is\n\
              unaffected. Single-type modules (`Core.Json`, `Core.Regex`, `Core.Secret`) are unaffected —\n\

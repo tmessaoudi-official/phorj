@@ -154,6 +154,8 @@ struct Transpiler {
     /// definition (PHP already has it). Instance method/field access (`$o->m`, `$o->f`) needs no name.
     foreign_classes: HashSet<String>,
     classes: HashSet<String>,
+    /// Whether the class `Http` is the library's, not one of the program's own.
+    library_http: bool,
     /// `(class, NAME)` to the constant it is (Feature A), inherited ones included. A `ClassName.NAME` in
     /// this table emits as `ClassName::NAME` (no `$`), checked before the static-field `::$name` path.
     consts: std::collections::BTreeMap<(String, String), composed_consts::ClassConst>,

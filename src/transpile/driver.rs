@@ -50,6 +50,7 @@ pub(super) fn seeded(program: &Program, reified: &crate::checker::Reified) -> Tr
     t.void_callbacks.clone_from(&reified.void_callbacks);
     t.class_implements = crate::ast::instanceof_table(program);
     t.class_tables = crate::native::ClassTables::from_program(program);
+    t.library_http = program.has_library_class("Http");
     t.seed_consts(program);
     t.composition.static_owners = crate::ast::static_field_owners(program);
     t.seed_init_sets(program);

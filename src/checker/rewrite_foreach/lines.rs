@@ -13,19 +13,12 @@
 //! A chunk is still read when the loop comes to it, so a read fails after the same line as before.
 
 use super::pull;
-use crate::ast::{CatchClause, Expr, Item, Program, Stmt, Type, UnaryOp};
+use crate::ast::{CatchClause, Expr, Program, Stmt, Type, UnaryOp};
 use crate::token::Span;
 
-/// Does the program hold the prelude's own `FileSystem` and `FileLines`? A class of the program with
-/// one of these names has the span of its own file.
+/// Does the program hold the prelude's own `FileSystem` and `FileLines`?
 pub(super) fn has_line_reader(program: &Program) -> bool {
-    let injected = |name: &str| {
-        program
-            .items
-            .iter()
-            .any(|i| matches!(i, Item::Class(c) if c.name == name && c.span.is_injected()))
-    };
-    injected("FileSystem") && injected("FileLines")
+    program.has_library_class("FileSystem") && program.has_library_class("FileLines")
 }
 
 /// Is `iter` the call `FileSystem.lines(…)`?

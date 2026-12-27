@@ -6,45 +6,29 @@
 //! transpiler read that path. A path holds a dot, which no name a user writes can.
 
 use super::*;
-use crate::ast::{FileId, FileWindows, Item};
+use crate::ast::PerFile;
 
 #[derive(Debug, Default)]
-pub(in crate::checker) struct FileImports {
-    files: FileWindows,
-    /// `(file, name)` to the full path of the module or type it was imported as.
-    modules: HashMap<FileId, HashMap<String, String>>,
-    /// DEC-197: `(file, bare name)` to the native function it was imported as, `(module, function)`.
-    functions: HashMap<FileId, HashMap<String, (String, String)>>,
+pub(in crate::checker) struct FileImports(PerFile<Names>);
+
+#[derive(Debug, Default)]
+struct Names {
+    /// A name to the full path of the module or type it was imported as.
+    modules: HashMap<String, String>,
+    /// DEC-197: a bare name to the native function it was imported as, `(module, function)`.
+    functions: HashMap<String, (String, String)>,
 }
 
 impl FileImports {
     pub(in crate::checker) fn of(program: &Program) -> Self {
-        let files = program.files.clone();
-        let mut by_file: HashMap<FileId, Vec<Item>> = HashMap::new();
-        for it in &program.items {
-            if let Item::Import { span, .. } = it {
-                by_file
-                    .entry(files.file_of(*span))
-                    .or_default()
-                    .push(it.clone());
-            }
-        }
-        let mut modules = HashMap::new();
-        let mut functions = HashMap::new();
-        for (file, items) in by_file {
-            modules.insert(file, crate::native::import_map(&items));
+        FileImports(PerFile::of_imports(program, |items| Names {
+            modules: crate::native::import_map(items.iter().copied()),
             // The last one wins on a name bound twice, which `E-IMPORT-CONFLICT` reports.
-            let bound = function_imports::function_import_bindings(&items)
+            functions: function_imports::function_import_bindings(items.iter().copied())
                 .into_iter()
                 .map(|(bound, module, real, _)| (bound, (module, real)))
-                .collect();
-            functions.insert(file, bound);
-        }
-        FileImports {
-            files,
-            modules,
-            functions,
-        }
+                .collect(),
+        }))
     }
 
     /// What `name`, written at `at`, was imported as in its file. A full path, which only code the
@@ -53,28 +37,28 @@ impl FileImports {
         if name.contains('.') {
             return Some(name);
         }
-        let own = self.modules.get(&self.files.file_of(at))?;
-        own.get(name).map(String::as_str)
+        self.0.at(at)?.modules.get(name).map(String::as_str)
     }
 
     /// Whether the file of `at` imports `module`, under any name.
     pub(in crate::checker) fn has_module(&self, module: &str, at: Span) -> bool {
-        let own = self.modules.get(&self.files.file_of(at));
-        own.is_some_and(|names| names.values().any(|m| m == module))
+        let own = self.0.at(at);
+        own.is_some_and(|names| names.modules.values().any(|m| m == module))
     }
 
-    /// Whether any file of the program, or a prelude, imports `module` or a member of it.
+    /// Whether any file of the program, or a prelude, imports `module` or a member of it. For a question
+    /// about the program: which types it holds, not what a name means.
     pub(in crate::checker) fn program_has_module(&self, module: &str) -> bool {
         let is_in = |m: &String| {
             m.strip_prefix(module)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
         };
-        self.modules.values().any(|names| names.values().any(is_in))
+        self.0.each().any(|names| names.modules.values().any(is_in))
     }
 
     /// The native function the bare `name`, written at `at`, was imported as in its file.
     pub(in crate::checker) fn function(&self, name: &str, at: Span) -> Option<&(String, String)> {
-        self.functions.get(&self.files.file_of(at))?.get(name)
+        self.0.at(at)?.functions.get(name)
     }
 }
 

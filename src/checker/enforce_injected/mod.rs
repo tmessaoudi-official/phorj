@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::PerFile;
 use crate::ast::{ClassMember, Item, Stmt, Type};
 use crate::diagnostic::{Diagnostic, Stage};
 use crate::token::Span;
@@ -18,7 +19,7 @@ pub(crate) use concurrency::{concurrency_refusal, concurrency_use};
 ///
 /// Legal ways to name an injected member type:
 ///
-/// - member-import it: `import Core.Http.Router;` → bare `Router`;
+/// - member-import it in the same file: `import Core.Http.Router;` → bare `Router`;
 /// - qualify it: `Http.Router` (dotted — always allowed here; S1 collapses it to bare later).
 ///
 /// A bare use with neither is `E-INJECTED-TYPE-BARE`. A name the program declares itself is exempt:
@@ -53,7 +54,8 @@ pub(super) fn module_of(name: &str) -> Option<&'static str> {
 }
 
 struct Ctx {
-    imported: HashSet<String>,
+    /// The library types each file imports.
+    imported: PerFile<HashSet<String>>,
     user_types: HashSet<String>,
     /// The generic type parameters in scope (class, interface, enum, function): a parameter named
     /// like an injected type (`function g<Response>()`) is the parameter, not the injected type.
@@ -64,23 +66,29 @@ struct Ctx {
 impl Ctx {
     /// The names `prog` imports and declares, for a walk under `rule`.
     fn over(prog: &Program, rule: Rule) -> Ctx {
+        // `import Core.<Module…>.<Type>;` binds the leaf bare. `>= 3` covers deeper modules too
+        // (`import Core.Runtime.Integer.UncheckedOverflow;`); the leaf of a module import
+        // (`Core.Runtime.Integer`) is taken as well, and no check asks about a module's name. An alias is
+        // the name of what is not a type (`import Core.Result.Failure as Duration;`).
+        let imported = PerFile::of_imports(prog, |items| {
+            let names = items.iter().filter_map(|it| match it {
+                Item::Import { path, alias, .. } if path.len() >= 3 && path[0] == "Core" => {
+                    let leaf = path.last()?;
+                    let named = alias.as_ref().filter(|_| module_of(leaf).is_none());
+                    Some(named.unwrap_or(leaf).clone())
+                }
+                _ => None,
+            });
+            names.collect()
+        });
         let mut ctx = Ctx {
-            imported: HashSet::new(),
+            imported,
             user_types: HashSet::new(),
             tparams: std::cell::RefCell::new(Vec::new()),
             rule,
         };
         for it in &prog.items {
             match it {
-                // Member-import `import Core.<Module…>.<Type>;` binds the leaf bare. `>= 3` covers deeper
-                // modules too (e.g. `import Core.Runtime.Integer.UncheckedOverflow;` → binds
-                // `UncheckedOverflow`); registering a module-import leaf (`Core.Runtime.Integer` → `Integer`)
-                // is harmless (nothing bare-checks a module name against `module_of`).
-                Item::Import { path, .. } if path.len() >= 3 && path[0] == "Core" => {
-                    if let Some(leaf) = path.last() {
-                        ctx.imported.insert(leaf.clone());
-                    }
-                }
                 Item::Class(c) => drop(ctx.user_types.insert(c.name.clone())),
                 Item::Enum(e) => drop(ctx.user_types.insert(e.name.clone())),
                 Item::Interface(i) => drop(ctx.user_types.insert(i.name.clone())),
@@ -174,7 +182,8 @@ impl Ctx {
     /// As [`Self::check_name`], for a position that names a CLASS (`new Duration(…)`): a type
     /// parameter in scope does not make it legal, because construction never names a parameter.
     pub(super) fn check_class_name(&self, name: &str, span: Span, errs: &mut Vec<Diagnostic>) {
-        if name.contains('.') || self.user_types.contains(name) || self.imported.contains(name) {
+        let imported = || self.imported.at(span).is_some_and(|own| own.contains(name));
+        if name.contains('.') || self.user_types.contains(name) || imported() {
             return;
         }
         if self.rule == Rule::Concurrency {

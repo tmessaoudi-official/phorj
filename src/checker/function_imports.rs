@@ -22,7 +22,9 @@ use crate::token::Span;
 /// leaf (`printLine`). A whole-module import (`import Core.Output;` — no native `Core.Output`), a
 /// variant/type member import (Pascal leaf, not a native function), and an unknown leaf all yield
 /// nothing here (handled by the other import maps / their own diagnostics).
-pub(crate) fn function_import_bindings(items: &[Item]) -> Vec<(String, String, String, Span)> {
+pub(crate) fn function_import_bindings<'a>(
+    items: impl IntoIterator<Item = &'a Item>,
+) -> Vec<(String, String, String, Span)> {
     let mut out = Vec::new();
     for it in items {
         let Item::Import {

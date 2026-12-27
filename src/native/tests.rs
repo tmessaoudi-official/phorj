@@ -165,3 +165,18 @@ fn lift_of_resolves_the_seeded_builtins() {
     let unicode = &registry()[index_of("Core.String", "trim").expect("String.trim")];
     assert!(unicode.lift_from.is_empty());
 }
+
+/// `index_of` answers with one row, so a second row of the same name would never be called.
+#[test]
+fn no_two_natives_have_one_name() {
+    let mut seen = std::collections::HashSet::new();
+    let twice: Vec<_> = registry()
+        .iter()
+        .filter(|n| !seen.insert((n.module, n.name)))
+        .map(|n| format!("{}.{}", n.module, n.name))
+        .collect();
+    assert!(twice.is_empty(), "{twice:?}");
+    for (i, n) in registry().iter().enumerate() {
+        assert_eq!(index_of(n.module, n.name), Some(i));
+    }
+}

@@ -4242,36 +4242,6 @@ extends A { constructor() { parent.constructor(1); } }` is refused on every leg 
 default and no fill (`check_parent_ctor_call`, `src/checker/calls/overloads.rs`). Queued as PARENT-CTOR-DEFAULT-ARGS
 (P2 proposed: a valid program is refused; no program's output differs).
 
-## STATIC-INIT-PACKAGE-SCOPE — a static field initializer in a package cannot name a class (found 2026-12-08)
-
-Found certifying XPKG-STATIC-NAME. In `Lib/A.phg`, `open class A { public static mutable int seed = A.base() + 1;
-public static function base(): int { return 41; } }` is refused on every leg with ``unknown identifier `A` ``
-(E-UNKNOWN-IDENT), and `public static Box box = new Box(4);` (with `import Lib.Box;`, `Box` in `Lib/Box.phg`) with
-``unknown function `Box` ``, while the same `new Box(4)` inside a method of `A` runs (`8` on the VM and in PHP). The
-same two classes declared in package `Main` run on every leg (`4 8`). Cause [Inferred: probed 2026-12-08, not traced]:
-the static initializers are checked without the declaring file's package and imports, so a name resolves only when the
-class is in `Main`. Note for the fix: the PHP leg's static-initializer block (`src/transpile/program_emit.rs`, the
-`{cls}::${field} = …` lines) still writes the class name raw, as XPKG-STATIC-NAME did; it is unreachable for a
-packaged class today because the checker refuses first, and needs `php_type_ref` in the same change. Queued as
-STATIC-INIT-PACKAGE-SCOPE (P2 proposed, table D: a valid program is refused, no program's output differs).
-
-Wider than first found (2026-12-10, probing STATIC-INIT-CROSS-CLASS-ORDER): an initializer in package `Main` cannot
-name an imported class either. With `import Lib.A;`, `class B { static int y = A.x; }` in `src/main.phg` is
-``unknown identifier `A` `` on every leg, while `int v = A.x;` in `main()` of the same file prints `42`. Note for the
-fix: the static forward-read check (`src/checker/program/static_forward.rs`) looks a read up by the name written
-(`A`) in `ast::static_field_owners`; once an imported name resolves here, the check must resolve it to its class too,
-or it skips that read.
-
-## XPKG-TYPE-PATTERN — a match type pattern cannot name an imported class (found 2026-12-07)
-
-Found probing MI-CROSS-PACKAGE-TRANSPILE. `Lib/P.phg` (`open class P {}`), `Lib/K.phg` (`class K extends P {}`)
-and `main.phg` (`import Lib.P; import Lib.K;` … `function kind(P x): string { return match (x) { K k => "K",
-default => "P" }; }`) is refused on every leg: ``type pattern `K` must name a class or interface`` (E-MATCH-TYPE),
-where `x instanceof K` checks and runs. Cause [Inferred: read 2026-12-07, not traced]: the type-pattern check in
-`src/checker/matches.rs` looks the written name up in the class and interface tables, which are keyed by the
-qualified name (`Lib.K`), without resolving it through the file's imports first. Queued as XPKG-TYPE-PATTERN (P2
-proposed: a valid program is refused, no program's output differs).
-
 ## LIFT-PROPERTY-HOOKS — `phg lift` refuses any PHP property hook (found 2026-11-17)
 
 Found walking `/phg-ship-slice` for HOOK-INHERITANCE (plan `docs/archive/plans/2026-11-17-hook-inheritance.plan.md`). A PHP 8.4

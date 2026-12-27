@@ -445,9 +445,10 @@ maximally in-the-wind even when imported; functions stay module-qualified or UFC
    names against user-function shadowing. The earlier "single `import Core;`, qualified-only" text is
    superseded by this (broader) two-mode model.
 2. **Deep imports + dual call form** — `import Core.A.B.C` to any depth; no wildcards. The
-   *type*-leaf case shipped via the unified import model (member-imports). The *function*-leaf case
-   (`import Core.List.doThis` → bare `doThis(...)`) was **REVERSED** — functions are not
-   bare-importable. Deep-import ambiguity/shadowing questions folded into W2-6.
+   *type*-leaf case shipped via the unified import model (member-imports), and the *function*-leaf case
+   with DEC-197 (`import Core.List.reverse;` → bare `reverse(...)`). **An import counts in the file that
+   writes it** (DEC-905): a module, function, type, intrinsic or variant another file or a prelude imports
+   is not a name there, and two files may give one name to two things.
 3. **Import aliasing** — `import a.b as c;` existed (M5 S2c); extension to stdlib + deep paths is
    part of W2-6.
 4. **De-reserve built-in type names that belong to importable modules** (developer-selected):

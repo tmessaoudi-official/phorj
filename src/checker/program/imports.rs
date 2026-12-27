@@ -40,30 +40,27 @@ impl Checker {
         }
     }
 
-    /// Validate variant imports (Wave B B-2c, DEC-186): `import Core.<Enum>.<Variant> [as A];`. The
-    /// pre-check rewrite (`resolve_variant_imports`) has already qualified the *resolvable* ones; here we
-    /// report the cases it deliberately left alone so nothing is mis-resolved silently:
+    /// Validate variant imports (Wave B B-2c, DEC-186): `import Core.<Enum>.<Variant> [as A];`.
     /// - `E-IMPORT-UNKNOWN` — the enum owns no such variant (a mistyped variant import);
-    /// - `E-IMPORT-CONFLICT` — the bound name (alias, else the variant leaf) already names a type in this
-    ///   file, or two variant imports bind the same name (the rewrite skips both, so bare use would be
-    ///   ambiguous / wrongly shadow the local type — reject it, `as`-alias to disambiguate).
+    /// - `E-IMPORT-CONFLICT` — the bound name (alias, else the variant leaf) is taken in this file. The
+    ///   rewrite before the check (`resolve_variant_imports`) qualified nothing under such a name.
     pub(in crate::checker) fn check_variant_import_collisions(
         &mut self,
         program: &crate::ast::Program,
     ) {
         use crate::ast::Item;
-        let mut bound_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        use resolve_variant_imports::Clash;
+        let imports = resolve_variant_imports::variant_imports(program);
         for item in &program.items {
-            let Item::Import {
-                path, alias, span, ..
-            } = item
-            else {
+            let Item::Import { path, span, .. } = item else {
                 continue;
             };
-            if path.len() != 3 || path[0] != "Core" {
+            let [core, enum_name, variant] = &path[..] else {
+                continue;
+            };
+            if core != "Core" {
                 continue;
             }
-            let (enum_name, variant) = (&path[1], &path[2]);
             // Only a Core path whose middle segment is an enum this program declares/injects is a variant
             // import; anything else (`Core.Http.Router`, `Core.Output.printLine`) is a different import kind.
             let Some(info) = self.enums.get(enum_name) else {
@@ -85,53 +82,30 @@ impl Checker {
                 );
                 continue;
             }
-            let bound = alias.clone().unwrap_or_else(|| variant.clone());
-            if self.classes.contains_key(&bound)
-                || self.enums.contains_key(&bound)
-                || self.interfaces.contains_key(&bound)
-            {
-                self.err_coded(
-                    *span,
-                    format!("imported variant binds `{bound}`, which already names a type in this file"),
-                    "E-IMPORT-CONFLICT",
-                    Some(format!(
-                        "alias the import to a free name — `import Core.{enum_name}.{variant} as My{variant};`"
-                    )),
-                );
+            let own = imports.at(*span).into_iter().flatten();
+            let Some((bound, clash)) = own
+                .filter(|i| i.span == *span)
+                .find_map(|i| Some((i.bound.as_str(), i.clash?)))
+            else {
                 continue;
-            }
-            // A bound name that shadows a USER enum's variant would silently hijack that enum's bare
-            // construction/pattern (`import Core.Result.Success;` + a local `enum Local { Success(..) }`),
-            // producing a baffling type mismatch — reject it. Injected enums are exempt (their variants
-            // are exactly what a variant import binds).
-            if self
-                .enums
-                .iter()
-                .any(|(_, info)| !info.injected && info.variants.contains_key(&bound))
-            {
-                self.err_coded(
-                    *span,
-                    format!(
-                        "imported variant binds `{bound}`, which already names a variant of an enum in this file"
-                    ),
-                    "E-IMPORT-CONFLICT",
-                    Some(format!(
-                        "alias the import — `import Core.{enum_name}.{variant} as My{variant};`"
-                    )),
-                );
-                continue;
-            }
-            if !bound_seen.insert(bound.clone()) {
-                self.err_coded(
-                    *span,
-                    format!("`{bound}` is imported more than once"),
-                    "E-IMPORT-CONFLICT",
-                    Some(
-                        "alias one of the imports with `as` so each bound name is unique"
-                            .to_string(),
-                    ),
-                );
-            }
+            };
+            let what = match clash {
+                Clash::Type => {
+                    format!("imported variant binds `{bound}`, which already names a type in this file")
+                }
+                Clash::Variant => format!(
+                    "imported variant binds `{bound}`, which already names a variant of an enum in this file"
+                ),
+                Clash::Import => format!("`{bound}` is imported more than once"),
+            };
+            self.err_coded(
+                *span,
+                what,
+                "E-IMPORT-CONFLICT",
+                Some(format!(
+                    "alias the import to a free name — `import Core.{enum_name}.{variant} as My{variant};`"
+                )),
+            );
         }
     }
 

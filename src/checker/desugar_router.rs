@@ -10,13 +10,11 @@
 //! the functions for the checker's validation pass, then are inert for the backends.
 //!
 //! Loop-safe by construction: the synthesized router expression contains only `new`/`.route(…)` calls
-//! — never an `Http.autoRouter()` — so re-walking it can match nothing. The walker mirrors
-//! `rewrite_ufcs::rexpr` (the proven complete Expr/Stmt walk); the one behavioural difference is the
-//! `Expr::Call` arm, which substitutes a freshly built router for an `Http.autoRouter()` shape.
+//! — never an `Http.autoRouter()`.
 
+use super::rewrite_pipe::walk::visit_exprs_mut;
 use crate::ast::{
-    CatchClause, ClassMember, CollKind, Expr, Item, LambdaBody, MatchArm, Modifier, Param, Program,
-    Stmt, StrPart, Type,
+    ClassMember, CollKind, Expr, Item, LambdaBody, Modifier, Param, PerFile, Program, Stmt, Type,
 };
 use crate::token::Span;
 
@@ -26,87 +24,48 @@ use crate::token::Span;
 /// method (M6 W2-ext slice 3).
 type Route = (Expr, Expr, Expr);
 
-/// Rewrite `Http.autoRouter()` calls into explicit `Router` construction. A no-op (returns the program
-/// unchanged) unless `Core.Http` is imported — so a user's own unrelated `Http.autoRouter()` is never
-/// touched when the web layer isn't in play.
-pub fn desugar_auto_router(program: Program) -> Program {
-    let imports_http = program.items.iter().any(|it| {
-        matches!(it, Item::Import { path, .. }
-            if path.len() == 2 && path[0] == "Core" && path[1] == "Http")
+/// Rewrite `Http.autoRouter()` calls into explicit `Router` construction, in the files that import
+/// `Core.Http` (under the name they give it): in any other, `Http` is a class of the program's own.
+pub fn desugar_auto_router(mut program: Program) -> Program {
+    let http: PerFile<Option<String>> = PerFile::of_imports(&program, |items| {
+        items.iter().find_map(|it| match it {
+            Item::Import { path, alias, .. } if path[..] == ["Core", "Http"] => {
+                Some(alias.clone().unwrap_or_else(|| "Http".to_string()))
+            }
+            _ => None,
+        })
     });
-    if !imports_http {
+    if !http.each().any(Option::is_some) {
         return program;
     }
+    // A `#[Route]` static declared IN a trait is silently not registered even though it flattens into the
+    // using class. Whether it should register is a ruling, not a mechanical fix — recorded in CD-31.
     let routes = collect_routes(&program);
-
-    /// Desugar `Http.autoRouter()` across a member list — shared by the class and trait arms, which
-    /// carry the identical `Vec<ClassMember>` (CD-31).
-    fn rmembers(members: &mut [ClassMember], routes: &[Route]) {
-        for m in members {
-            match m {
-                ClassMember::Method(f) => {
-                    let body = std::mem::take(&mut f.body);
-                    f.body = rblock(body, routes);
-                }
-                ClassMember::Constructor { body, .. } => {
-                    let b = std::mem::take(body);
-                    *body = rblock(b, routes);
-                }
-                ClassMember::Hook { get, set, .. } => {
-                    if let Some(e) = get.take() {
-                        *get = Some(rexpr(e, routes));
-                    }
-                    if let Some((p, body)) = set.take() {
-                        *set = Some((p, rblock(body, routes)));
-                    }
-                }
-                ClassMember::Field { init, .. } => {
-                    if let Some(e) = init.take() {
-                        *init = Some(rexpr(e, routes));
-                    }
-                }
-            }
+    visit_exprs_mut(&mut program, &mut |e| {
+        let Expr::Call {
+            callee, args, span, ..
+        } = e
+        else {
+            return;
+        };
+        let Expr::Member {
+            object,
+            name,
+            safe: false,
+            ..
+        } = &**callee
+        else {
+            return;
+        };
+        let Expr::Ident(q, at) = &**object else {
+            return;
+        };
+        let is_http = || http.at(*at).is_some_and(|h| h.as_ref() == Some(q));
+        if name == "autoRouter" && args.is_empty() && is_http() {
+            *e = build_router(&routes, *span);
         }
-    }
-
-    let items = program
-        .items
-        .into_iter()
-        .map(|item| match item {
-            Item::Function(mut f) => {
-                f.body = rblock(f.body, &routes);
-                Item::Function(f)
-            }
-            Item::Class(mut c) => {
-                rmembers(&mut c.members, &routes);
-                Item::Class(c)
-            }
-            // CD-31: a trait's members execute (they flatten into the using class), so an
-            // `Http.autoRouter()` written in a trait method must be desugared like one in a class.
-            // NOTE the asymmetry this arm does NOT resolve: `collect_routes` still reads `#[Route]`
-            // from free functions and classes only, so a `#[Route]` static declared IN a trait is
-            // silently not registered even though it flattens into the using class. Whether it
-            // should register is a ruling, not a mechanical fix — recorded in CD-31, not decided here.
-            Item::Trait(mut t) => {
-                rmembers(&mut t.members, &routes);
-                Item::Trait(t)
-            }
-            // A `test "…" { … }` body is checked and executed like a function body under `phg test`
-            // (the panel's reported instance of this class).
-            Item::Test { name, body, span } => Item::Test {
-                name,
-                body: rblock(body, &routes),
-                span,
-            },
-            // An enum's `backing_value` is scalar-checked and an interface's `methods` are
-            // signatures, so no `Http.autoRouter()` call can reach either. Named rather than folded
-            // into `item_leaves!()` so neither is claimed expression-free (CD-31).
-            it @ (Item::Enum(..) | Item::Interface(..)) => it,
-            it @ (crate::item_leaves!()) => it,
-        })
-        .collect();
-
-    Program { items, ..program }
+    });
+    program
 }
 
 /// Every well-formed `#[Route(method, pattern)]` handler, in source order: free functions (handler =
@@ -251,17 +210,3 @@ fn build_router(routes: &[Route], sp: Span) -> Expr {
     }
     e
 }
-
-/// Is this `callee(args)` an `Http.autoRouter()` (no-arg, the exact `Http.autoRouter` member shape)?
-fn is_auto_router(callee: &Expr, args: &[Expr]) -> bool {
-    if !args.is_empty() {
-        return false;
-    }
-    matches!(callee, Expr::Member { object, name, safe: false, .. }
-        if name == "autoRouter"
-            && matches!(object.as_ref(), Expr::Ident(q, _) if q == "Http"))
-}
-
-#[path = "desugar_router_walk.rs"]
-mod walk;
-use walk::*;

@@ -52,9 +52,11 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              only user/library types are imported.\n"
         }
         "E-IMPORT-CONFLICT" => {
-            "E-IMPORT-CONFLICT — two imports bind the same bare type name.\n\n\
-             Each type import introduces a bare type name into the file; two imports that would bind\n\
-             the same name collide. Alias one with `as`: `import Acme.B.Point as BPoint;`.\n"
+            "E-IMPORT-CONFLICT — an import binds a name that is taken in its file.\n\n\
+             An import of a type, a function or an enum variant introduces its bare name into the file;\n\
+             two imports that would bind the same name collide, and so does a variant with the name of a\n\
+             type or of another variant there. Alias one with `as`: `import Acme.B.Point as BPoint;`.\n\
+             Imports of different files never collide.\n"
         }
         "E-IMPORT-SHADOW" => {
             "E-IMPORT-SHADOW — an imported type name collides with a local type or module qualifier.\n\n\

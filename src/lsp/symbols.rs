@@ -209,10 +209,8 @@ pub fn document_symbols_json(text: &str, program: &Program) -> String {
     let items = &program.items;
     let mut out: Vec<String> = Vec::new();
     for (i, it) in items.iter().enumerate() {
-        let range_start = scope::item_span(it).start;
-        let range_end = items
-            .get(i + 1)
-            .map_or(text.len(), |n| scope::item_span(n).start);
+        let range_start = it.span().start;
+        let range_end = items.get(i + 1).map_or(text.len(), |n| n.span().start);
         let node = match it {
             Item::Function(f) => Some(symbol_node(text, &f.name, 12, range_start, range_end, &[])),
             Item::Class(c) => {

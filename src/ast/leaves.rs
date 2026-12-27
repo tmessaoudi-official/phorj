@@ -149,10 +149,8 @@ mod tests {
         const FIXED: &[&str] = &[
             "src/checker/rewrite_html.rs",
             "src/checker/rewrite_generics_walk.rs",
-            "src/checker/resolve_variant_imports_walk.rs",
             "src/checker/rewrite_ufcs_walk.rs",
             "src/checker/rewrite_ufcs_fill.rs",
-            "src/checker/desugar_router_walk.rs",
             "src/checker/desugar_di/walk.rs",
             "src/ast/walk.rs",
             // CD-31 — the ITEM-level walks. DEC-356 covered `Expr`/`Stmt`/`Pattern` and listed the

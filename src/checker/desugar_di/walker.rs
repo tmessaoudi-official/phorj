@@ -183,8 +183,7 @@ impl Di<'_> {
         }
     }
 
-    // --- the AST rewriter (mirrors desugar_router's proven complete walk; the behavioural difference is
-    //     the `Expr::Inject` arm, plus `ParentCall`/`OverloadSelect` are walked so a nested `inject` is
+    // --- the AST rewriter (total: `ParentCall`/`OverloadSelect` are walked too, so a nested `inject` is
     //     never left for a backend). ---
 
     pub(super) fn ritem(&mut self, it: Item) -> Item {

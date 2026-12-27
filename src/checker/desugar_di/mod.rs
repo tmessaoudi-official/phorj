@@ -52,7 +52,7 @@
 //! INVARIANT — keep the rewriter TOTAL. `ritem`/`rfn`/`rmember`/`rexpr`/`rstmt` must recurse EVERY
 //! expression-bearing AST position, so no `Expr::Inject` can survive to a backend `unreachable!`. When a
 //! new expression-bearing AST node is added, add its arm here. There is no runtime backstop (matching
-//! `desugar_router` / `rewrite_ufcs`); totality is maintained by this rule.
+//! `rewrite_ufcs`); totality is maintained by this rule.
 //!
 //! Scope (disclosed): constructor + field injection, `#[Provides]` factories, `#[Transient]` (class-level)
 //! lifetime; dependency types must be concrete class / interface names (an alias or generic-parameter

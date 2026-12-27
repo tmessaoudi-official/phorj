@@ -84,7 +84,7 @@ impl Server {
                 if !query.is_empty() && !name.to_lowercase().contains(&query) {
                     continue;
                 }
-                let sp = scope::item_span(it);
+                let sp = it.span();
                 let (sl, sc) = scope::position_at(&text, sp.start);
                 let (el, ec) = scope::position_at(&text, sp.start + sp.len);
                 out.push(format!(
@@ -132,10 +132,8 @@ impl Server {
             }
         };
         for (i, it) in items.iter().enumerate() {
-            let start = scope::item_span(it).start;
-            let end = items
-                .get(i + 1)
-                .map_or(text.len(), |n| scope::item_span(n).start);
+            let start = it.span().start;
+            let end = items.get(i + 1).map_or(text.len(), |n| n.span().start);
             push(start, end);
             let members = match it {
                 Item::Class(c) => Some(&c.members),

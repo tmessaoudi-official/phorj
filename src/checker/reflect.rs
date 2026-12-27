@@ -36,10 +36,7 @@ const fn synth_span() -> Span {
 
 impl Checker {
     /// Intercept `q.typeName(x)` (before the generic-native path): check the argument, record a
-    /// span-keyed precise replacement built from its STATIC type, and yield `string`. `qual` is the
-    /// qualifier the call used (`Reflect`, or a user alias) — reused for the synthesized
-    /// `className`/`kind` calls so the transpiler's import-map resolution agrees with the
-    /// interpreter/compiler's leaf resolution.
+    /// span-keyed precise replacement built from its STATIC type, and yield `string`.
     pub(super) fn check_reflect_type_name(&mut self, args: &[Expr], span: Span) -> Ty {
         if args.len() != 1 {
             for a in args {
@@ -60,8 +57,7 @@ impl Checker {
 
     /// Build the precise `typeName` replacement for a value of static type `ty`, applying runtime ops
     /// to `value` (the expression to evaluate — the original argument at top level, the bound non-null
-    /// value inside an optional's match arm). `qual` is the Reflect qualifier to emit on synthesized
-    /// calls.
+    /// value inside an optional's match arm).
     fn type_name_replacement(&self, ty: &Ty, value: &Expr) -> Expr {
         match ty {
             Ty::Int => lit("int"),

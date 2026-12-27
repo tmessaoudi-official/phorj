@@ -29,18 +29,6 @@ pub fn position_at(text: &str, offset: usize) -> (u32, u32) {
     (line, col)
 }
 
-/// The `Span` of a top-level item (its keyword/name position).
-pub fn item_span(item: &Item) -> Span {
-    match item {
-        Item::Import { span, .. } | Item::TypeAlias { span, .. } | Item::Test { span, .. } => *span,
-        Item::Function(f) => f.span,
-        Item::Enum(e) => e.span,
-        Item::Class(c) => c.span,
-        Item::Interface(i) => i.span,
-        Item::Trait(t) => t.span,
-    }
-}
-
 /// The span of a class member (its keyword/name position).
 fn member_span(m: &ClassMember) -> Span {
     match m {
@@ -199,8 +187,8 @@ pub fn local_definition(program: &Program, name: &str, offset: usize) -> Option<
 pub fn enclosing_item(program: &Program, offset: usize) -> Option<&Item> {
     let items = &program.items;
     for (i, it) in items.iter().enumerate() {
-        let start = item_span(it).start;
-        let end = items.get(i + 1).map_or(usize::MAX, |n| item_span(n).start);
+        let start = it.span().start;
+        let end = items.get(i + 1).map_or(usize::MAX, |n| n.span().start);
         if offset >= start && offset < end {
             return Some(it);
         }

@@ -423,7 +423,7 @@ pub fn index_of(module: &str, name: &str) -> Option<usize> {
     static TABLE: std::sync::OnceLock<HashMap<(&str, &str), usize>> = std::sync::OnceLock::new();
     let table = TABLE.get_or_init(|| {
         let rows = registry().iter().enumerate();
-        rows.rev().map(|(i, n)| ((n.module, n.name), i)).collect()
+        rows.map(|(i, n)| ((n.module, n.name), i)).collect()
     });
     table.get(&(module, name)).copied()
 }
@@ -476,7 +476,7 @@ pub fn index_of_qualified(q: &str, name: &str) -> Option<usize> {
 
 /// The names the imports of ONE file bind, each with its full path: `import Core.Output;` binds `Output`.
 /// Only the checker reads it, through [`crate::checker`]'s `FileImports`.
-pub fn import_map(items: &[Item]) -> HashMap<String, String> {
+pub fn import_map<'a>(items: impl IntoIterator<Item = &'a Item>) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for item in items {
         if let Item::Import { path, alias, .. } = item {

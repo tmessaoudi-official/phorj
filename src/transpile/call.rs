@@ -27,9 +27,12 @@ impl Transpiler {
         // S3.3d, plus `handler.phg`), so either cheaper key would refuse the five
         // shipped `examples/web/*` and break Invariant 1's example corpus. The `serve` here is the
         // injected prelude's static method; the prelude DEFINES it but never CALLS it, so this arm
-        // cannot fire on the injected source itself.
+        // cannot fire on the injected source itself. A class `Http` of the program's own is no server.
         if let Expr::Member { object, name, .. } = callee {
-            if name == "serve" && matches!(object.as_ref(), Expr::Ident(o, _) if o == "Http") {
+            if self.library_http
+                && name == "serve"
+                && matches!(object.as_ref(), Expr::Ident(o, _) if o == "Http")
+            {
                 return Err(format!(
                     "{E_TRANSPILE_SERVE}: `Http.serve` cannot be transpiled to PHP — PHP is served \
                      BY a web server rather than being one, and no faithful idiomatic mapping \

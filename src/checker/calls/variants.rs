@@ -32,6 +32,12 @@ impl Checker {
             .filter(|(_, info)| !(class_exists && (info.injected || in_prelude)))
             .map(|(enum_name, _)| enum_name.clone())
             .collect();
+        // An injected enum's variant is never written bare, so beside one of the program's own it is not
+        // what the name means, whichever file imports the module.
+        let own = |e: &String| !self.enums[e].injected;
+        if owners.iter().any(own) {
+            owners.retain(own);
+        }
         owners.sort();
         if owners.len() > 1 {
             let all = owners
