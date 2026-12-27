@@ -185,7 +185,7 @@ fn an_error_shows_the_path_as_written() {
     every_leg(
         "error",
         &program(
-            "",
+            "import Core.String;\n",
             r#"
     try { Output.print(FileSystem.readText("data:,hello")); }
     catch (FileSystemError e) { Output.printLine("{e.message.contains("`data:,hello`")}"); }

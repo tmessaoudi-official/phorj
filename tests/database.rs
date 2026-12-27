@@ -104,7 +104,7 @@ fn typed_program(body: &str) -> String {
     format!(
         r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.Map; import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.DatabaseError;
@@ -271,7 +271,7 @@ fn nested_program(rows: &str, body: &str) -> String {
     format!(
         r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.List;
 import Core.Map;
 import Core.Database;
 import Core.Database.Connection;
@@ -336,7 +336,7 @@ fn db_nested_required_partial_null_throws() {
     // `getInt` on the non-optional subfield throws (this is what distinguishes required from optional).
     let src = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.DatabaseError;
@@ -364,7 +364,7 @@ fn db_hydrate_cycle_is_rejected() {
     // not a compiler stack overflow. The optional back-reference is still caught (cycle check on entry).
     let src = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.DatabaseError;
@@ -814,7 +814,7 @@ fn tx_program(body: &str) -> String {
     format!(
         r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.Map; import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.Statement;
@@ -1004,7 +1004,7 @@ fn retry_program(body: &str) -> String {
     format!(
         r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.Map; import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.Statement;
@@ -1113,7 +1113,7 @@ fn writes_program(body: &str) -> String {
     format!(
         r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.Map;
 import Core.List;
 import Core.Database;
 import Core.Database.Connection;
@@ -1278,7 +1278,7 @@ function label(Status s): string { return match (s) { Active() => "A", Suspended
 fn db_maps_enum_unknown_value_throws() {
     let src = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.DatabaseError;
@@ -1380,7 +1380,7 @@ class Nums { constructor(public decimal i, public decimal half, public decimal t
 fn db_maps_decimal_null_into_non_optional_throws() {
     let src = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.DatabaseError;
@@ -1406,7 +1406,7 @@ class Money { constructor(public decimal amount) {} }
 fn db_maps_decimal_invalid_text_throws() {
     let src = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.DatabaseError;
@@ -1458,7 +1458,7 @@ function showNote(Json? j): string { if (var x = j) { return Json.stringify(x); 
 fn db_maps_invalid_json_throws() {
     let src = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.List;
 import Core.Json;
 import Core.Database;
 import Core.Database.Connection;
@@ -1514,7 +1514,7 @@ function tierName(Tier t): string { return match (t) { Gold() => "gold", Silver(
 fn db_maps_enum_with_payload_variant_is_rejected() {
     let src = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.DatabaseError;
@@ -1804,7 +1804,7 @@ fn db_get_string_list_on_non_array_column_is_clean_error() {
 fn db_query_into_list_field_routes_to_array_accessor() {
     let src = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
-import Core.Output;
+import Core.Output; import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.DatabaseError;

@@ -106,11 +106,7 @@ pub fn desugar_auto_router(program: Program) -> Program {
         })
         .collect();
 
-    Program {
-        package: program.package,
-        items,
-        span: program.span,
-    }
+    Program { items, ..program }
 }
 
 /// Every well-formed `#[Route(method, pattern)]` handler, in source order: free functions (handler =

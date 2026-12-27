@@ -124,7 +124,7 @@ impl Interp<'_> {
         if !crate::native::may_update(name) || self.frame.lookup(q).is_some() {
             return None;
         }
-        let idx = crate::native::index_of_qualified(&self.imports, q, name)?;
+        let idx = crate::native::index_of_qualified(q, name)?;
         match crate::native::registry()[idx].eval {
             NativeEval::Update(f) if crate::ast::arg_slots(args).is_none() => Some((f, args)),
             _ => None,

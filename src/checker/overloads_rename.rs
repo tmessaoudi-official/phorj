@@ -77,9 +77,5 @@ pub fn rename_overload_defs(program: Program, renames: &HashMap<usize, String>) 
             it @ (crate::item_leaves!()) => it,
         })
         .collect();
-    Program {
-        package: program.package,
-        items,
-        span: program.span,
-    }
+    Program { items, ..program }
 }

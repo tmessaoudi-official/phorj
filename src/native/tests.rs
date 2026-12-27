@@ -10,12 +10,7 @@ fn pinned_console_println_slot() {
 #[test]
 fn index_lookups_resolve_console_println() {
     assert_eq!(index_of("Core.Output", "printLine"), Some(CONSOLE_PRINTLN));
-    assert_eq!(
-        index_of_by_leaf("Output", "printLine"),
-        Some(CONSOLE_PRINTLN)
-    );
     assert_eq!(index_of("Core.Output", "nope"), None);
-    assert_eq!(index_of_by_leaf("nope", "printLine"), None);
 }
 
 #[test]

@@ -153,6 +153,7 @@ pub fn erase_generics(program: Program) -> Program {
         package,
         items,
         span,
+        files,
     } = program;
     let items = items
         .into_iter()
@@ -302,5 +303,6 @@ pub fn erase_generics(program: Program) -> Program {
         package,
         items,
         span,
+        files,
     }
 }

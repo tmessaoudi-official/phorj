@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 const HEAD: &str = r#"package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
 import Core.Output;
+import Core.String;
 import Core.FileSystemModule;
 import Core.FileSystemModule.FileSystem;
 import Core.FileSystemModule.FileSystemError;

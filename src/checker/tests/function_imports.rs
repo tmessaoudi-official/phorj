@@ -1,6 +1,6 @@
 //! DEC-197 — module-function import discipline (two-mode: whole-module → qualified, member → bare).
 //!
-//! Enforced by the `fn_imports` map + `check_named_call`'s bare-resolution arm (recording a
+//! Enforced by the function imports of each file + `check_named_call`'s bare-resolution arm (recording a
 //! bare→qualified rewrite) inside the CLI's `check_and_expand` chokepoint, so these tests go through
 //! that path. An `is_ok` on a bare-call program proves the member import resolved AND the rewrite is
 //! well-formed (an unresolved bare native would be `unknown function`).

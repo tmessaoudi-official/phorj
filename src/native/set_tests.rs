@@ -50,7 +50,6 @@ fn set_natives_eval_and_emit() {
     assert_eq!(php("contains", &["$s", "$x"]), "$s->contains($x)");
     assert_eq!(php("contains", &["f($a)", "$x"]), "(f($a))->contains($x)");
     assert_eq!(php("size", &["$s"]), "count($s)");
-    assert_eq!(index_of_by_leaf("Set", "of"), index_of("Core.Set", "of"));
     assert_eq!(
         registry()[index_of("Core.Set", "of").unwrap()].ret,
         Ty::Set(Box::new(Ty::Param("T".into())))

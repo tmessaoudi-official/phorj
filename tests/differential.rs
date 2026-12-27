@@ -3268,7 +3268,7 @@ fn rich_request_multipart_agrees_on_all_legs() {
     // Well-formed multipart (field + file): the field value + file name/size/type print the same
     // on interp, VM, and transpiled PHP — the first PHP-leg exercise of the multipart twin.
     let well_formed = concat!(
-        "import Core.Output; import Core.Bytes; import Core.Http.Request; ",
+        "import Core.Output; import Core.Bytes; import Core.Map; import Core.Http.Request; ",
         "#[Entry(kind: EntryKind.Cli)] function main() -> void { ",
         "string crlf = Bytes.toString(b\"\\x0d\\x0a\") ?? \"\"; ",
         "string mp = \"--Z{crlf}Content-Disposition: form-data; name=\\\"who\\\"{crlf}{crlf}ada{crlf}",
@@ -3300,7 +3300,7 @@ fn rich_request_multipart_agrees_on_all_legs() {
     // and printing its length is deterministic (the temp PATH never surfaces, Inv 10; the handle is
     // a sequential index). This is the first PHP-leg exercise of `__phorj_http_stash_body`/`read`.
     let spill = concat!(
-        "import Core.Output; import Core.Bytes; import Core.Http.Request; ",
+        "import Core.Output; import Core.Bytes; import Core.String; import Core.Http.Request; ",
         "#[Entry(kind: EntryKind.Cli)] function main() -> void { ",
         "string big = String.repeat(\"ab\", 200000); ", // 400000 B > 262144 → spills
         "Request r = Request.fake(\"POST\", \"/u\").withBody(Bytes.fromString(big)); ",
@@ -5631,19 +5631,13 @@ fn m7_emitter_uses_correctness_helpers() {
         "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output; function head<T>(List<T> xs) -> T { return xs[0]; } #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(\"{head([7]) / head([2])}\"); }",
     );
     assert!(gen.contains("intdiv(head([7]), head([2]))"), "{gen}");
-    // Helper fallback: when an operand's kind is still unresolved (an `as` cast is neither annotated
-    // nor a recorded call, member or index), the div helper is emitted and used, never a bare `/`.
-    // The helper branches on operand types at PHP run time, so it stays correct. This guards that
-    // the safe fallback survives all the T6 specialization layers.
-    let fb = transpile_ok(
+    // An `as` operand divides by its own kind too. The `__phorj_div` fallback for an operand whose
+    // kind no stage resolved is kept by `transpile::tests` (no program the checker saw reaches it).
+    let cast = transpile_ok(
         "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output; function q(int a, int b) -> float { return (a as float) / (b as float); } #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(\"{q(7, 2)}\"); }",
     );
-    assert!(
-        fb.contains("__phorj_div(((float)($a)), ((float)($b)))")
-            && fb.contains("function __phorj_div")
-            && fb.contains("intdiv"),
-        "{fb}"
-    );
+    assert!(cast.contains("((float)($a)) / ((float)($b))"), "{cast}");
+    assert!(!cast.contains("__phorj_div"), "{cast}");
     // P0-3: a bool interpolation hole renders `"true"/"false"` inline (PHP's `(string)bool` ⇒ `1`/``).
     let b = transpile_ok(
         "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind; import Core.Output; #[Entry(kind: EntryKind.Cli)] function main()-> void { Output.printLine(\"{1 < 2}\"); }",

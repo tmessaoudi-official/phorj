@@ -1,10 +1,13 @@
+use phorj::cli::{cmd_run, cmd_treewalk};
 use phorj::interpreter::interpret;
 use phorj::parser::Parser;
 use phorj::tokenizer::lex;
 
-/// The complete sample program from the language design spec (§6), verbatim.
-const SAMPLE: &str = r#"
+/// The sample program of the language design spec (§6), in the language of today.
+const SAMPLE: &str = r#"package Main;
 import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
 
 enum Shape {
     Circle(float radius),
@@ -13,14 +16,12 @@ enum Shape {
 
 function area(Shape s) -> float {
     return match s {
-        Circle(r)  => 3.14159 * r * r,
-        Rect(w, h) => w * h,
+        Shape.Circle(r)  => 3.14159 * r * r,
+        Shape.Rect(w, h) => w * h,
     };
 }
 
 class Greeter {
-    private string name;
-
     constructor(private string name) {}
 
     function greet() -> string {
@@ -29,10 +30,10 @@ class Greeter {
 }
 
 #[Entry(kind: EntryKind.Cli)] function main() -> void {
-    Greeter g = Greeter("Tak");
+    Greeter g = new Greeter("Tak");
     Output.printLine(g.greet());
 
-    List<Shape> shapes = [Circle(2.0), Rect(3.0, 4.0)];
+    List<Shape> shapes = [new Shape.Circle(2.0), new Shape.Rect(3.0, 4.0)];
     for (Shape s in shapes) {
         Output.printLine("area = {area(s)}");
     }
@@ -47,8 +48,12 @@ fn run(src: &str) -> Result<String, phorj::diagnostic::Diagnostic> {
 
 #[test]
 fn sample_program_runs_and_prints_expected_output() {
-    let out = run(SAMPLE).expect("sample should run clean");
-    assert_eq!(out, "Hello Tak\narea = 12.56636\narea = 12\n");
+    for out in [cmd_treewalk(SAMPLE), cmd_run(SAMPLE)] {
+        assert_eq!(
+            out.as_deref(),
+            Ok("Hello Tak\narea = 12.56636\narea = 12\n")
+        );
+    }
 }
 
 #[test]
@@ -150,8 +155,11 @@ fn program_without_main_errors() {
 
 #[test]
 fn division_by_zero_does_not_panic() {
-    let e = run(r#"import Core.Output;
-#[Entry(kind: EntryKind.Cli)] function main() -> void { Output.printLine("{1 / 0}"); }"#)
-    .unwrap_err();
-    assert!(e.message.contains("division by zero"), "{}", e.message);
+    let program = r#"package Main;
+import Core.Output; import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine("{1 / 0}"); }"#;
+    for out in [cmd_treewalk(program), cmd_run(program)] {
+        let e = out.unwrap_err();
+        assert!(e.contains("division by zero"), "{e}");
+    }
 }

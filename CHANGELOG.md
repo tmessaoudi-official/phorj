@@ -232,6 +232,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Changed — errors and the lifter
 
+- An import counts in the file that writes it. A module or a function that another file imports, or that the library's own
+  sources import, is no longer a name in yours: the error says which import to add. Two files may give one name to two
+  modules, or import the same function. **Breaking.** Defects IMPORT-ALIAS-CAPTURES-NAME and FN-IMPORT-PROGRAM-WIDE closed.
+- A class of your own with the name of a library module keeps its static methods: `Math.abs` of your `class Math` ran
+  `Core.Math.abs`. Defect USER-CLASS-IS-A-MODULE closed.
 - **Every error has a message (DEC-828). Breaking.** A class that implements `Error` needs a public `string message`
   (`E-ERROR-MESSAGE`), `e.message` works on any `Error`, and an uncaught error prints it.
 - `phg lift` turns `catch (\Exception $e)` into `catch (Error e)` and a parent class into the union it covers, and says
@@ -259,6 +264,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - The speed baseline is measured against PHP 8.6.1 with its JIT now: 37 of 63 benched features win, 4 tie, 22 lose. Ten
   benches no longer time a kept result for a few repeated operands, which had hidden eight losses. Defects
   PERF-MEMO-BENCHES, PERF-LOSS-STRAPPEND and PERF-EQ-QUADRATIC closed.
+- The tree-walker finds a library function in a table: a loop of 300,000 `List.append` went from 254 ms to 139 ms.
 - `xs = List.append(xs, v)`, `Map.set`, `Set.add` and the other updates change the collection where it is when nothing else
   holds it: 40,000 appends went from seconds to milliseconds. `Deque` and `PriorityQueue` no longer copy the whole queue.
 - A hot loop runs as native code even when the rest of its function cannot: a loop in `main`, or beside a call that can throw.

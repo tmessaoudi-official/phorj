@@ -27,11 +27,7 @@ impl Checker {
         }
         // … and it must be Core.Database's `Connection` (imported — module `Core.Database` or a member `Core.Database.X`), never a
         // coincidental user class named `Connection`.
-        if !self
-            .imports
-            .values()
-            .any(|m| m == "Core.Database" || m.starts_with("Core.Database."))
-        {
+        if !self.imports.program_has_module("Core.Database") {
             return;
         }
         // The SQL argument must be a string LITERAL with at least one NON-constant interpolation hole.

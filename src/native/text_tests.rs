@@ -191,10 +191,6 @@ fn text_natives_eval_and_emit() {
         ]),
         "str_replace($a, $b, $s)"
     );
-    assert_eq!(
-        index_of_by_leaf("String", "length"),
-        index_of("Core.String", "length")
-    );
 }
 
 #[test]

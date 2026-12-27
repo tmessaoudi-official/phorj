@@ -235,8 +235,12 @@ the boundary is not negotiable per-file:
    (see `docs/specs/UNIFIED-SPEC.md` §"Unified import and injected-type discipline"). No wildcard
    (PHP has no `use A\*`).
 3. **Stdlib *functions* — `import Core.X;` then leaf-qualified calls (`X.fn(...)`).** e.g.
-   `import Core.Output;` → `Output.printLine(...)`. Functions are always qualified; there is no bare
-   global.
+   `import Core.Output;` → `Output.printLine(...)`. A function imported by name (`import
+   Core.Output.printLine;`, DEC-197) is called bare; there is no bare global.
+
+An import counts in the file that writes it. The checker is the only stage that reads imports
+(`src/checker/file_imports.rs`): it writes the module's full path (`Core.List`) into each call it resolves,
+and code the compiler writes names its module the same way, so no back end looks a name up again.
 
 Corollary (rejected designs, M-DOGFOOD): **no forced import of primitives** and **no `Integer`/
 `Float`/`Decimal` object wrappers** — method-on-primitive is UFCS (`n.abs()`), nullability is `T?`,

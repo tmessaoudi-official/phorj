@@ -9,6 +9,7 @@ use crate::tokenizer::lex;
 fn php(src: &str) -> String {
     let tokens = lex(src).expect("lex");
     let prog = Parser::new(tokens).parse_program().expect("parse");
+    let prog = crate::checker::file_imports::with_module_paths(prog);
     emit(&prog, &crate::checker::Reified::default()).expect("emit")
 }
 

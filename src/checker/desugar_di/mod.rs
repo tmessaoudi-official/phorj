@@ -139,6 +139,7 @@ pub fn desugar_di(program: Program) -> Result<Program, Vec<Diagnostic>> {
         package,
         items,
         span,
+        files,
     } = program;
     let mut di = Di {
         reg: &reg,
@@ -164,6 +165,7 @@ pub fn desugar_di(program: Program) -> Result<Program, Vec<Diagnostic>> {
         package,
         items,
         span,
+        files,
     })
 }
 
@@ -376,6 +378,7 @@ fn fold_injected_fields(
         package: program.package.clone(),
         items,
         span: program.span,
+        files: program.files.clone(),
     }
 }
 

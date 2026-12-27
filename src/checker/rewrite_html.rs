@@ -68,11 +68,7 @@ pub fn resolve_html(program: Program, html: &HashMap<usize, crate::ast::Expr>) -
         })
         .collect();
 
-    Program {
-        package: program.package,
-        items,
-        span: program.span,
-    }
+    Program { items, ..program }
 }
 
 fn rexpr(e: Expr, h: &Map) -> Expr {

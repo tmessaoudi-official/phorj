@@ -219,7 +219,7 @@ impl Checker {
             );
             return Ty::Error;
         }
-        self.record_cast_call("Conversion", "toString", value, span);
+        self.record_cast_call("Core.Conversion", "toString", value, span);
         Ty::String
     }
 

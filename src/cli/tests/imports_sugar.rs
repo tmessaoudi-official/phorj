@@ -49,12 +49,9 @@ function main(): void {
 
 #[test]
 fn bare_fn_import_survives_user_class_named_like_module_leaf() {
-    // Regression (DEC-277 build): the checker rewrites a bare member-imported native call to the
-    // leaf-qualified form (`sqrt(4.0)` → `Math.sqrt(4.0)`, no import item), which the backends
-    // resolve by leaf. A user class merely NAMED `Math` must not capture that fallback — an early
-    // class-name guard in `index_of_qualified` made both Rust backends reject this type-checked
-    // program ("class `Math` has no static method `sqrt`") while the PHP leg ran it. The guard is
-    // now scoped to `Core.Native.*` leaves only (whose leaf == a prelude class BY DESIGN).
+    // Regression (DEC-277 build): a user class NAMED `Math` must not capture the bare call `sqrt(4.0)`,
+    // which the checker writes as `Core.Math.sqrt(4.0)`: the Rust backends once refused this program
+    // ("class `Math` has no static method `sqrt`") while the PHP leg ran it.
     let src = wp(r#"import Core.Output;
 import Core.Math.sqrt;
 class Math {}

@@ -183,11 +183,6 @@ pub struct Interp<'c> {
     /// Inheritance tables for `parent`/super resolution, cached once at load (mirrors `method_origins`).
     parent_parents: std::collections::BTreeMap<String, Vec<String>>,
     parent_mro: std::collections::BTreeMap<String, Vec<String>>,
-    /// The program's import map (leaf or `as`-alias → dotted module), built once in `collect` —
-    /// qualified native calls resolve through it first (`native::index_of_qualified`), so the
-    /// DEC-277 aliased raw-native imports (`import Core.Native.Database as NativeDatabase;`)
-    /// resolve, and a class name never leaf-captures a same-leaf native module.
-    imports: HashMap<String, String>,
     out: String,
     /// One entry per open `Output.capture`, outermost first: the output buffer it set aside, so that
     /// `out` holds only the captured text. The live stdout drain (`crate::live_out`) waits meanwhile.
@@ -326,7 +321,6 @@ fn run_program_main(
         cur_unchecked: false,
         parent_parents: std::collections::BTreeMap::new(),
         parent_mro: std::collections::BTreeMap::new(),
-        imports: HashMap::new(),
         out: String::new(),
         capturing: Vec::new(),
         trace_stack: Vec::new(),

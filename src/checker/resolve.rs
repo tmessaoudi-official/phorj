@@ -303,18 +303,16 @@ impl Checker {
                 // user cannot name `DatabaseHandle` without importing `Core.Database`. Opaque: it never participates
                 // in arithmetic/compare/display (like `Channel`/`Task`), so the value kernels are
                 // untouched; the natives downcast the underlying `Value::Db`/`Value::Map` at runtime.
-                "DatabaseHandle" if self.imports.values().any(|m| m == "Core.Native.Database") => {
+                "DatabaseHandle" if self.imports.has_module("Core.Native.Database", *span) => {
                     Ty::Named("DatabaseHandle".into(), vec![])
                 }
                 // `MailHandle` (DEC-223) — the `Core.Mail` twin of `DatabaseHandle`: the opaque native
                 // mailer/draft handle, import-gated on `Core.Native.Mail` (nothing in the wind).
-                "MailHandle" if self.imports.values().any(|m| m == "Core.Native.Mail") => {
+                "MailHandle" if self.imports.has_module("Core.Native.Mail", *span) => {
                     Ty::Named("MailHandle".into(), vec![])
                 }
                 // `HttpClientHandle` (W3-2) — the `Core.HttpClientModule` opaque handle, gated on `Core.Native.HttpClient`.
-                "HttpClientHandle"
-                    if self.imports.values().any(|m| m == "Core.Native.HttpClient") =>
-                {
+                "HttpClientHandle" if self.imports.has_module("Core.Native.HttpClient", *span) => {
                     Ty::Named("HttpClientHandle".into(), vec![])
                 }
                 "double" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" => self.err(

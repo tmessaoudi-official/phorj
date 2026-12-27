@@ -12,10 +12,6 @@ fn process_env_natives_are_impure_and_registered() {
             !registry()[i].pure,
             "{module}.{name} must be marked impure (pure == false)"
         );
-        assert_eq!(
-            index_of_by_leaf(module.rsplit('.').next().unwrap(), name),
-            Some(i)
-        );
     }
 }
 

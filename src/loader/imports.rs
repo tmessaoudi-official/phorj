@@ -92,7 +92,7 @@ pub(super) fn build_function_imports(
         let Item::Import { path, alias, .. } = item else {
             continue;
         };
-        // Core natives are member-imported at the checker layer (`fn_imports`), not here.
+        // Core natives are member-imported at the checker layer (`file_imports`), not here.
         if path.first().map(String::as_str) == Some("Core") {
             continue;
         }

@@ -8,7 +8,7 @@
 //! sibling (`Output.print(x)` still needs `import Core.Output;`), exactly like the intrinsic model.
 //!
 //! This module is the single source of truth for *which* member imports name a stdlib function, shared
-//! by the checker's bare-call resolution (the `fn_imports` map, [`super::Checker`]) and the collision
+//! by the checker's bare-call resolution ([`super::file_imports::FileImports`]) and the collision
 //! check (`check_function_import_collisions` in `program.rs`) so the two never diverge. The actual
 //! bare→qualified rewrite is recorded by `check_named_call` (scope-aware, so `local > user fn >
 //! imported native` holds) and applied by `rewrite_ufcs`, reusing the proven qualified-call path.
@@ -38,11 +38,7 @@ pub(crate) fn function_import_bindings(items: &[Item]) -> Vec<(String, String, S
         let module = path[..path.len() - 1].join(".");
         // A `Core.Native.*` raw-native module (DEC-277) supports the WHOLE-MODULE import form only
         // (`import Core.Native.Uri;` → qualified `Uri.encodeForm(...)`). A member fn-import is not
-        // bound here: the bare→qualified rewrite would synthesize `<leaf>.name(...)` with no import
-        // item, and the leaf equals a prelude class name (`Uri`, `Connection`, …), so the backends'
-        // Native-excluded leaf fallback (`native::index_of_qualified`) can never resolve it — a
-        // checker-accepts/backend-rejects split. Rejected loudly in
-        // `check_function_import_collisions` (E-IMPORT-NATIVE-MEMBER) instead.
+        // bound here; `check_function_import_collisions` refuses it (E-IMPORT-NATIVE-MEMBER).
         if module.starts_with("Core.Native.") {
             continue;
         }

@@ -334,7 +334,7 @@ pub(super) const BOUND_PRELUDE: &str = "interface Ordered {}\ninterface Key {}\n
 /// verbatim since Phorj int division truncates toward zero (PHP `intdiv`).
 pub(super) const TIME_PRELUDE: &str = r#"
 import Core.String;
-import Core.List;
+import Core.List; import Core.Time;
 import Core.Native.Time as NativeTime;
 class Duration {
   constructor(public int ms) {}
@@ -1200,6 +1200,13 @@ pub(crate) fn core_module_of(name: &str) -> Option<&'static str> {
         .map(|m| m.qualifier)
 }
 
+/// Whether `x` is a prelude's import of what `it` imports, under the same name.
+fn same_prelude_import(x: &crate::ast::Item, it: &crate::ast::Item) -> bool {
+    use crate::ast::Item::Import;
+    matches!((x, it), (Import { path: a, alias: aa, span, .. }, Import { path: b, alias: ba, .. })
+        if span.is_injected() && a == b && aa == ba)
+}
+
 /// Inject every applicable `Core.*` prelude at the program head, in registry order. Replaces the
 /// eight chained `inject_*_prelude` fns with one uniform fold (UA-L2). For each module whose import
 /// is present, each prelude item is prepended only if absent (imports by path; functions by a user's
@@ -1251,13 +1258,9 @@ pub(super) fn inject_core_modules(prog: &Program) -> std::borrow::Cow<'_, Progra
             let mut prepend: Vec<Item> = Vec::new();
             for it in parsed_items {
                 let absent = match &it {
-                    // DEC-459: same PATH AND same ALIAS. Comparing the path alone dropped the prelude's
-                    // `import Core.Native.Http as NativeHttp;` whenever the user imported that module
-                    // under any other alias, leaving the serve prelude's own calls unbound.
-                    Item::Import { path, alias, .. } => !p.items.iter().any(|x| {
-                        matches!(x, Item::Import { path: xp, alias: xa, .. }
-                        if xp.join(".") == path.join(".") && xa == alias)
-                    }),
+                    // An import reaches its own file, and the preludes are one (`ast::FileWindows`): only
+                    // a prelude's copy, under the same name, stands in for this one.
+                    Item::Import { .. } => !p.items.iter().any(|x| same_prelude_import(x, &it)),
                     // DEC-686 (a): a TYPE is injected whatever the user declares, so a user type of
                     // its name is reported (`injected_clash`, one `E-DUP-TYPE` at the user's line)
                     // instead of replacing it for the prelude, the natives and every package. Only
@@ -1283,12 +1286,7 @@ pub(super) fn inject_core_modules(prog: &Program) -> std::borrow::Cow<'_, Progra
                 };
                 // Multi-fragment preludes may repeat an import across fragments — dedupe within the
                 // batch too (the absent-check above only sees the pre-injection program).
-                let dup_in_batch = match &it {
-                Item::Import { path, .. } => prepend.iter().any(|x| {
-                    matches!(x, Item::Import { path: xp, .. } if xp.join(".") == path.join("."))
-                }),
-                _ => false,
-            };
+                let dup_in_batch = prepend.iter().any(|x| same_prelude_import(x, &it));
                 if absent && !dup_in_batch {
                     let mut it = it;
                     if let Item::Enum(e) = &mut it {
@@ -1314,6 +1312,7 @@ pub(super) fn inject_core_modules(prog: &Program) -> std::borrow::Cow<'_, Progra
                 package: p.package.clone(),
                 items,
                 span: p.span,
+                files: p.files.clone(),
             });
         }
         if !injected_this_pass {

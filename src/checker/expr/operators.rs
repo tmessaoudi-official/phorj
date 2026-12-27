@@ -273,9 +273,8 @@ impl Checker {
 
     /// `value as <primitive>` (M4 as-matrix, S1 — concrete-primitive sources). Types the result per
     /// the **Unified, fallibility-typed** model (lossless → total `T`, lossy/fallible → `T?`) and, for
-    /// a real conversion, records a span-keyed rewrite to a leaf-qualified native call
-    /// (`Conversion.toFloat(v)` / `String.parseInt(v)` …) that the backends resolve by `index_of_by_leaf`
-    /// without an import. **Identity** (`T as T`) is total, fires `W-REDUNDANT-CAST`, and is NOT
+    /// a real conversion, records a span-keyed rewrite to a module-qualified native call
+    /// (`Core.Conversion.toFloat(v)` / `Core.String.parseInt(v)` …), a full path that needs no import. **Identity** (`T as T`) is total, fires `W-REDUNDANT-CAST`, and is NOT
     /// rewritten — the `Cast` node survives and each backend emits the value unchanged. Bool cells,
     /// `float as decimal`, `string as decimal`, and union/erased *assertion* sources land in later
     /// slices (rejected for now with a forward-looking hint). No new `Op`/`Value`.
@@ -320,7 +319,7 @@ impl Checker {
                 _ => None,
             };
             if let Some(name) = assert_cell {
-                self.record_cast_call("Conversion", name, value, span);
+                self.record_cast_call("Core.Conversion", name, value, span);
                 return Ty::Optional(Box::new(target_ty));
             }
             if target == "string" {
@@ -338,36 +337,36 @@ impl Checker {
             );
             return Ty::Error;
         }
-        // (source, target) → (qualifier leaf, native name, result type). `opt(t)` = `T?`.
+        // (source, target) → (module, native name, result type). `opt(t)` = `T?`.
         let opt = |t: Ty| Ty::Optional(Box::new(t));
         let cell: Option<(&str, &str, Ty)> = match (v, target) {
-            (Ty::Int, "float") => Some(("Conversion", "toFloat", Ty::Float)),
-            (Ty::Int, "decimal") => Some(("Conversion", "intToDecimal", Ty::Decimal)),
-            (Ty::Float, "int") => Some(("Conversion", "floatToIntExact", opt(Ty::Int))),
-            (Ty::Decimal, "int") => Some(("Conversion", "decimalToIntExact", opt(Ty::Int))),
-            (Ty::Decimal, "float") => Some(("Conversion", "decimalToFloat", Ty::Float)),
-            (Ty::String, "int") => Some(("String", "parseInt", opt(Ty::Int))),
-            (Ty::String, "float") => Some(("String", "parseFloat", opt(Ty::Float))),
+            (Ty::Int, "float") => Some(("Core.Conversion", "toFloat", Ty::Float)),
+            (Ty::Int, "decimal") => Some(("Core.Conversion", "intToDecimal", Ty::Decimal)),
+            (Ty::Float, "int") => Some(("Core.Conversion", "floatToIntExact", opt(Ty::Int))),
+            (Ty::Decimal, "int") => Some(("Core.Conversion", "decimalToIntExact", opt(Ty::Int))),
+            (Ty::Decimal, "float") => Some(("Core.Conversion", "decimalToFloat", Ty::Float)),
+            (Ty::String, "int") => Some(("Core.String", "parseInt", opt(Ty::Int))),
+            (Ty::String, "float") => Some(("Core.String", "parseFloat", opt(Ty::Float))),
             // S4 decimal extras — float via the shortest-string parse; string via `Decimal.of`.
-            (Ty::Float, "decimal") => Some(("Conversion", "floatToDecimal", opt(Ty::Decimal))),
-            (Ty::String, "decimal") => Some(("Decimal", "of", opt(Ty::Decimal))),
+            (Ty::Float, "decimal") => Some(("Core.Conversion", "floatToDecimal", opt(Ty::Decimal))),
+            (Ty::String, "decimal") => Some(("Core.Decimal", "of", opt(Ty::Decimal))),
             // S3 bool cells — total numeric↔bool (explicit `!= 0` / `1`/`0`), strict string parse.
-            (Ty::Int, "bool") => Some(("Conversion", "intToBool", Ty::Bool)),
-            (Ty::Float, "bool") => Some(("Conversion", "floatToBool", Ty::Bool)),
-            (Ty::Decimal, "bool") => Some(("Conversion", "decimalToBool", Ty::Bool)),
-            (Ty::Bool, "int") => Some(("Conversion", "boolToInt", Ty::Int)),
-            (Ty::Bool, "float") => Some(("Conversion", "boolToFloat", Ty::Float)),
-            (Ty::Bool, "decimal") => Some(("Conversion", "boolToDecimal", Ty::Decimal)),
-            (Ty::String, "bool") => Some(("String", "parseBool", opt(Ty::Bool))),
+            (Ty::Int, "bool") => Some(("Core.Conversion", "intToBool", Ty::Bool)),
+            (Ty::Float, "bool") => Some(("Core.Conversion", "floatToBool", Ty::Bool)),
+            (Ty::Decimal, "bool") => Some(("Core.Conversion", "decimalToBool", Ty::Bool)),
+            (Ty::Bool, "int") => Some(("Core.Conversion", "boolToInt", Ty::Int)),
+            (Ty::Bool, "float") => Some(("Core.Conversion", "boolToFloat", Ty::Float)),
+            (Ty::Bool, "decimal") => Some(("Core.Conversion", "boolToDecimal", Ty::Decimal)),
+            (Ty::String, "bool") => Some(("Core.String", "parseBool", opt(Ty::Bool))),
             // any primitive → string is total (Convert.toString is generic).
             (Ty::Int | Ty::Float | Ty::Decimal | Ty::Bool, "string") => {
-                Some(("Conversion", "toString", Ty::String))
+                Some(("Core.Conversion", "toString", Ty::String))
             }
             _ => None,
         };
         match cell {
-            Some((leaf, name, ret)) => {
-                self.record_cast_call(leaf, name, value, span);
+            Some((module, name, ret)) => {
+                self.record_cast_call(module, name, value, span);
                 ret
             }
             None => {
@@ -388,20 +387,20 @@ impl Checker {
     }
 
     /// Record a primitive `as`-cast rewrite: `value as T` ⇒ `Leaf.name(value)` (a leaf-qualified
-    /// native call the backends resolve by `index_of_by_leaf` without an import), keyed by the cast
+    /// native call, which needs no import), keyed by the cast
     /// node's span. The synthetic call must be full-arity — the default-param fill pass does not see a
     /// post-check rewrite — so `String.parseFloat` (which takes `(string, bool permissive=false)`) gets
     /// its `false` (strict) default supplied explicitly.
     pub(in crate::checker) fn record_cast_call(
         &mut self,
-        leaf: &str,
+        module: &str,
         name: &str,
         value: &crate::ast::Expr,
         span: Span,
     ) {
         use crate::ast::Expr;
         let callee = Expr::Member {
-            object: Box::new(Expr::Ident(leaf.to_string(), span)),
+            object: Box::new(Expr::Ident(module.to_string(), span)),
             name: name.to_string(),
             safe: false,
             sep: crate::ast::MemberSep::Dot,

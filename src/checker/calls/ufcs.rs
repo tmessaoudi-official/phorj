@@ -18,7 +18,8 @@ pub(in crate::checker) enum UfcsNav {
 /// native module call.
 pub(in crate::checker) struct UfcsSite<'a> {
     span: Span,
-    leaf: Option<&'a str>,
+    /// The native's module, `None` for a free function.
+    module: Option<&'a str>,
     name: &'a str,
     object: &'a crate::ast::Expr,
     args: &'a [crate::ast::Expr],
@@ -78,7 +79,7 @@ impl Checker {
                 return Some(self.finish_ufcs(
                     UfcsSite {
                         span: call_span,
-                        leaf: None,
+                        module: None,
                         // The rewrite names the function by its mangled key — the same `Ident` the
                         // loader gives a resolved bare call, so every backend reaches it unchanged.
                         name: &key,
@@ -91,11 +92,8 @@ impl Checker {
             }
         }
         // (2) An imported native `name` whose first parameter accepts the receiver. A native is
-        // eligible only when its module's *leaf* is the imported qualifier (`import Core.List` ⇒
-        // `imports["List"] == "Core.List"`), so the leaf we emit resolves identically on every backend
-        // (`index_of_qualified` — import-map-first with a Native-excluded leaf fallback — on the
-        // interpreter/compiler, the import map on the transpiler). An aliased-only core import is
-        // skipped (call it explicitly). Two distinct matches ⇒ ambiguous.
+        // eligible only when this file imports its module under its own name (`import Core.List`). An
+        // aliased-only core import is skipped (call it explicitly). Two distinct matches ⇒ ambiguous.
         // A native that takes exactly these arguments goes before one that fills a default in.
         let mut matched: Option<(usize, &'static str)> = None;
         let mut fills = usize::MAX;
@@ -104,8 +102,8 @@ impl Checker {
             // A native matches by its own name, or (DEC-274) by a function-import alias mapping
             // this call-site name onto it (`import Core.List.reverse as rev;` ⇒ `xs.rev()`).
             let alias_hit = self
-                .fn_imports
-                .get(name)
+                .imports
+                .function(name, call_span)
                 .is_some_and(|(m, real)| m == n.module && real == n.name);
             let left_out = Self::native_left_out(n, args.len() + 1);
             let Some(left_out) = left_out.filter(|_| n.name == name || alias_hit) else {
@@ -119,7 +117,7 @@ impl Checker {
             // (`import Core.List;` — today's rule, ratified) OR when the FUNCTION ITSELF is
             // member-imported under this call-site name (`import Core.List.reverse;` ⇒
             // `xs.reverse()` — the ruled function-level gate; aliased imports match on the alias).
-            let module_imported = self.imports.get(leaf).map(String::as_str) == Some(n.module);
+            let module_imported = self.imports.module(leaf, call_span) == Some(n.module);
             let function_imported = alias_hit;
             if (module_imported || function_imported)
                 && self.ufcs_first_accepts(&n.params[0], recv_ty)
@@ -190,7 +188,7 @@ impl Checker {
             return Some(self.finish_ufcs(
                 UfcsSite {
                     span: call_span,
-                    leaf: Some(leaf),
+                    module: Some(n.module),
                     name: n.name,
                     object,
                     args,
@@ -332,7 +330,7 @@ impl Checker {
         use crate::ast::{Expr, MatchArm, Pattern};
         let UfcsSite {
             span: call_span,
-            leaf,
+            module,
             name,
             object,
             args,
@@ -342,7 +340,7 @@ impl Checker {
             let mut new_args = Vec::with_capacity(args.len() + 1);
             new_args.push(receiver);
             new_args.extend(args.iter().cloned());
-            let callee = match leaf {
+            let callee = match module {
                 None => Expr::Ident(name.to_string(), call_span),
                 Some(q) => Expr::Member {
                     object: Box::new(Expr::Ident(q.to_string(), call_span)),

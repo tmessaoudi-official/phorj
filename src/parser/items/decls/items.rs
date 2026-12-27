@@ -178,6 +178,7 @@ impl Parser {
             package,
             items,
             span: sp,
+            files: Default::default(),
         })
     }
 

@@ -41,8 +41,4 @@ fn file_natives_eval_and_emit() {
         (registry()[index_of("Core.File", "read").unwrap()].php)(&["$p".into()]),
 "__phorj_fs_run(function($p){if(str_contains($p,\"\\0\")||$p===''||!file_exists($p=__phorj_path($p))||is_dir($p)){return null;}$c=@file_get_contents($p);return $c===false||!preg_match('//u',$c)?null:$c;}, $p)"
     );
-    assert_eq!(
-        index_of_by_leaf("File", "exists"),
-        index_of("Core.File", "exists")
-    );
 }

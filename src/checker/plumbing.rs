@@ -69,8 +69,8 @@ impl Checker {
             expanded_aliases: HashMap::new(),
             reported_aliases: HashMap::new(),
             alias_cycle_reported: std::collections::HashSet::new(),
-            imports: HashMap::new(),
-            fn_imports: HashMap::new(),
+            imports: Default::default(),
+            module_paths: HashMap::new(),
             html_resolutions: HashMap::new(),
             ufcs_resolutions: HashMap::new(),
             default_copies: 0,
@@ -232,7 +232,7 @@ impl Checker {
         // and `import core.console;`, the run backends (locals-first) would treat `console.x()` as a
         // method call while the transpiler (import-map-driven) would emit the native — a silent
         // divergence. Forbidding the overlap keeps all four backends consistent (M3 Wave 1).
-        if self.imports.contains_key(name) {
+        if self.imports.module(name, span).is_some() {
             self.err_coded(
                 span,
                 format!("`{name}` shadows the imported module qualifier `{name}`"),

@@ -141,7 +141,7 @@ impl Checker {
     /// user function or a local wins deterministically by the resolution order (`local > user fn >
     /// imported native`, enforced in `check_named_call`), so it is NOT a conflict here. Runs alongside
     /// `check_variant_import_collisions`; the underlying binding set is the single-source
-    /// [`function_imports::function_import_bindings`], so it never diverges from what `fn_imports` maps.
+    /// [`function_imports::function_import_bindings`], so it never diverges from what the checker resolves.
     pub(in crate::checker) fn check_function_import_collisions(
         &mut self,
         program: &crate::ast::Program,
@@ -174,9 +174,9 @@ impl Checker {
             }
         }
         let bindings = super::function_imports::function_import_bindings(&program.items);
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut seen = std::collections::HashSet::new();
         for (bound, _, _, span) in &bindings {
-            if !seen.insert(bound.clone()) {
+            if !seen.insert((program.files.file_of(*span), bound)) {
                 self.err_coded(
                     *span,
                     format!("`{bound}` is imported as a function more than once"),

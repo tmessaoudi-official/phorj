@@ -171,7 +171,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (46 open here and 7 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (45 open here and 7 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -219,7 +219,6 @@ P1 (46 open here and 7 above, in the DEC-578 table; the performance losses count
 | MYSQL-TRANSPORT | `src/ext/database/natives/` | P1 (proposed) | security: cleartext transport (non-default database-mysql); no ruling covers it; detail withheld until the fix (DEC-645) |
 | ALLOC-GROWTH-UNCHECKED | `src/value/` `src/native/` (found 2026-12-22 closing ALLOC-ABORT-KILLS-PROCESS) | P1 (proposed); security, process abort; DEC-778 | rest of ALLOC-ABORT-KILLS-PROCESS: serializers over shared nodes, copies of an already large input, and growth one element at a time |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed); PENDING DEC-894 | security: denial of service class; detail withheld until the fix (DEC-645) |
-| IMPORT-ALIAS-CAPTURES-NAME | `src/checker/calls/core.rs` `src/checker/calls/ufcs.rs` `src/native/mod.rs` (found 2026-12-24) | P1 (proposed): a program that checks faults, and its PHP is wrong | `import Core.String.reverse;` beside `import Core.List as String;`: `reverse("xyz")` checks, then calls `List.reverse` on every leg. The rewrite of a bare import and of a method-position call writes the last part of the module name, which an alias may have taken. The same when two files give one alias to two `Core` modules. Fixed with FN-IMPORT-PROGRAM-WIDE |
 | LIFT-NAME-LANDS-ELSEWHERE | `src/lift/lifter/project_names/meanings.rs` | P1 (proposed) | A draft that checks clean and gives another result than the PHP, where a name lands on something of the project's (all five drafts are older than the rule of 2026-12-28, which refuses the rest of the class): (1) a method the draft writes for a function: `count($xs)` becomes `xs.length()`, and the project's own `length(…)` answers, also `str_contains` inside a function `contains`, which then calls itself; (2) an enum's method that differs by case only (`strToLower` beside `strtolower(…)`); (3) an enum's method named like a mapped function called with another number of arguments (`implode($xs)`); (4) a class named like an imported module that is global, or in a file not read (`\Math::abs(-1) + abs(-3)` in a namespace); (5) `use Exception as RuntimeException;`. One refusal too many: `trim($s, $n)` of the namespace itself (loud). Fix: judge the name the draft writes, not the one the PHP has, with its number of arguments. Found by review 2026-12-28 |
 
 P2 and P3 (118 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
@@ -271,7 +270,6 @@ P2 and P3 (118 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | LAMBDA-PARAM-TYPES-RESOLVED-TWICE | `src/checker/expr/lambda.rs` | P3 (proposed) | LAMBDA-PARAM-TYPES-RESOLVED-TWICE (P3) |
 | GENERIC-FN-VALUE-MESSAGE-NAMES-LAMBDA | `src/checker/expr/core.rs` | P3 (proposed) | GENERIC-FN-VALUE-MESSAGE-NAMES-LAMBDA (P3) |
 | CHECKER-STALE-DOCS | `src/checker/mod.rs` | P3 (proposed) | CHECKER-STALE-DOCS (P3, one entry for several) |
-| FN-IMPORT-PROGRAM-WIDE | `src/checker/program/imports.rs` | P2 (proposed) | a bare function import in one file is in scope in every file (wind), and the same import in two files is a false E-IMPORT-C |
 | USER-ATTRIBUTE-NO-IMPORT | `src/checker/program/attributes.rs` | P2 (proposed) | a user `#[Attribute]` class resolves bare with no import (wind); the doc comment says the opposite |
 | S04-F3 | `src/checker/program/attributes.rs` | P3 (proposed) | E-ROUTE-HANDLER hint shows a non-Phorj signature |
 | S04-N1 | `src/` | P3 (proposed) | P3 notes (no separate block) |

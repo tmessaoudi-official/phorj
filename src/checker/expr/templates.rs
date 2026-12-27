@@ -24,28 +24,19 @@ impl Checker {
         use crate::ast::{Expr, StrPart};
         // `html"…"` desugars to `<leaf>.raw/.text/.concat` calls, so the program must import
         // core.html. Resolve whatever leaf maps to it (robust to `import core.html as h;`).
-        let leaf = self
-            .imports
-            .iter()
-            .find(|(_, full)| full.as_str() == "Core.Html")
-            .map(|(leaf, _)| leaf.clone());
-        let leaf = match leaf {
-            Some(l) => l,
-            None => {
-                return self.err_coded(
-                    span,
-                    "`html\"…\"` requires the Core.Html module",
-                    "E-HTML-IMPORT",
-                    Some("add `import Core.Html;` (or `import Core.Html as h;`)".into()),
-                );
-            }
-        };
-        // Build `<leaf>.<name>(args)` as a plain `Member`-headed call (resolved like any namespaced
-        // native by the backends, via the import map). All synthetic nodes carry the literal's span.
+        if !self.imports.has_module("Core.Html", span) {
+            return self.err_coded(
+                span,
+                "`html\"…\"` requires the Core.Html module",
+                "E-HTML-IMPORT",
+                Some("add `import Core.Html;` (or `import Core.Html as H;`)".into()),
+            );
+        }
+        // Build `Core.Html.<name>(args)` as a plain call. All synthetic nodes carry the literal's span.
         let call = |name: &str, args: Vec<Expr>| -> Expr {
             Expr::Call {
                 callee: Box::new(Expr::Member {
-                    object: Box::new(Expr::Ident(leaf.clone(), span)),
+                    object: Box::new(Expr::Ident("Core.Html".to_string(), span)),
                     name: name.to_string(),
                     safe: false,
                     sep: crate::ast::MemberSep::Dot,
@@ -153,7 +144,7 @@ impl Checker {
         }
 
         // PROTOCOL MODE: an imported module or a type providing raw/text/concat.
-        if self.imports.contains_key(tag) || self.classes.contains_key(tag) {
+        if self.imports.module(tag, span).is_some() || self.classes.contains_key(tag) {
             let call = |name: &str, args: Vec<Expr>| -> Expr {
                 Expr::Call {
                     callee: Box::new(Expr::Member {

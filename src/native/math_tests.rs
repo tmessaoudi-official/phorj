@@ -36,9 +36,8 @@ fn math_natives_eval_and_emit() {
         (registry()[index_of("Core.Math", "integerPower").unwrap()].php)(&["5".into(), "2".into()]),
         "__phorj_checked_pow(5, 2)"
     );
-    // resolvable by both index forms; PHP erasure to the float pow helper (FLOAT-POW-ZERO-NEGATIVE)
+    // PHP erasure to the float pow helper (FLOAT-POW-ZERO-NEGATIVE)
     let i = index_of("Core.Math", "pow").expect("pow registered");
-    assert_eq!(index_of_by_leaf("Math", "pow"), Some(i));
     assert_eq!(
         (registry()[i].php)(&["2.0".into(), "10.0".into()]),
         "__phorj_float_pow(2.0, 10.0)"

@@ -100,4 +100,6 @@ pub struct Program {
     pub package: Vec<String>,
     pub items: Vec<Item>,
     pub span: Span,
+    /// Which file each offset of `items` was written in.
+    pub files: FileWindows,
 }

@@ -192,29 +192,10 @@ impl Transpiler {
                 }
             }
             // Namespaced native call: `console.println(x)` → the native's PHP erasure (M3 Wave 1).
-            // Resolved through the import map (the transpiler has no variable scope to tell a
-            // qualifier from a value; the checker rejects a local shadowing an imported qualifier,
-            // so a same-spelled value receiver is impossible).
+            // The checker wrote the module's full path there, which no variable or class can have.
             if !*safe {
                 if let Expr::Ident(q, _) = &**object {
-                    // Resolve the native: normally via the import map (no scope to tell a qualifier
-                    // from a value). A primitive `as`-cast rewrite (M4 as-matrix) synthesizes an
-                    // *un-imported* `Convert.*`/`Text.*` call; resolve those two leaves directly. Safe
-                    // because (a) the checker rejects any user-written un-imported stdlib call
-                    // (E-UNKNOWN-IDENT), and (b) we skip the fallback when `q` is a user class — so a
-                    // user `Convert`/`Text` static call still wins.
-                    let cast_leaf = matches!(q.as_str(), "Conversion" | "String" | "Decimal")
-                        && !self.classes.contains(q);
-                    let resolved = self
-                        .imports
-                        .get(q)
-                        .and_then(|m| crate::native::index_of(m, name))
-                        .or_else(|| {
-                            cast_leaf
-                                .then(|| crate::native::index_of_by_leaf(q, name))
-                                .flatten()
-                        });
-                    if let Some(idx) = resolved {
+                    if let Some(idx) = crate::native::index_of_qualified(q, name) {
                         let argv: Vec<String> = args
                             .iter()
                             .map(|a| self.emit_expr(a))

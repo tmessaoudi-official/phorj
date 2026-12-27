@@ -12,6 +12,8 @@ use crate::checker::rewrite_pipe::walk::{visit_exprs_mut, visit_members_pre};
 pub struct MemberUses {
     /// `(start of the use, source name)` to the internal or keyed name it means.
     pub(in crate::checker) names: HashMap<(usize, String), String>,
+    /// `(start of a qualifier, its name)` to the full path of the module it names.
+    pub(in crate::checker) modules: HashMap<(usize, String), String>,
     /// The uses in a trait's body that name a member of the class using the trait.
     pub(in crate::checker) in_trait: HashSet<(usize, String)>,
     /// `(class, keyed name)` to the declaration that call runs.
@@ -29,6 +31,18 @@ pub fn apply_member_uses(mut program: Program, uses: &MemberUses) -> Program {
             name.clone_from(n);
         }
     };
+    let modules = &uses.modules;
+    if !modules.is_empty() {
+        visit_exprs_mut(&mut program, &mut |e| {
+            if let Expr::Member { object, .. } = e {
+                if let Expr::Ident(q, span) = &mut **object {
+                    if let Some(path) = modules.get(&(span.start, q.clone())) {
+                        q.clone_from(path);
+                    }
+                }
+            }
+        });
+    }
     if !names.is_empty() {
         visit_exprs_mut(&mut program, &mut |e| match e {
             Expr::Call { callee, span, .. } => {

@@ -143,7 +143,6 @@ impl Compiler<'_> {
             self.variants,
             self.enum_descs,
             self.classes,
-            self.imports,
             self.statics_index,
             self.consts_index,
             self.class_descs,

@@ -258,5 +258,6 @@ pub fn collapse_injected_type_qualifiers(program: Program) -> Program {
         package: program.package.clone(),
         items,
         span: program.span,
+        files: program.files.clone(),
     }
 }

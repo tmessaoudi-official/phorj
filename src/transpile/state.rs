@@ -55,7 +55,6 @@ impl Transpiler {
             method_ret_types: HashMap::new(),
             fn_echo_param: HashMap::new(),
             method_echo_param: HashMap::new(),
-            imports: HashMap::new(),
             gates: HelperGates::default(),
             records_exit: false,
             namespaced: false,

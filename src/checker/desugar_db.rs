@@ -481,6 +481,7 @@ pub fn desugar_db(program: Program) -> Result<Program, Vec<Diagnostic>> {
         package,
         items,
         span,
+        files,
     } = program;
     let mut db = Connection {
         ctor_params: &ctor_params,
@@ -507,6 +508,7 @@ pub fn desugar_db(program: Program) -> Result<Program, Vec<Diagnostic>> {
         package,
         items,
         span,
+        files,
     })
 }
 
@@ -1543,7 +1545,7 @@ impl Connection<'_> {
     /// `if (List.length(<list_var>) <op> <n>) { throw new DatabaseError(<msg>); }` — an arity guard.
     fn len_guard(&mut self, list_var: &str, op: BinaryOp, n: i64, msg: &str) -> Stmt {
         let v = self.ident(list_var);
-        let len = self.qual_call("List", "length", vec![v]);
+        let len = self.qual_call("Core.List", "length", vec![v]);
         let rhs = self.int_lit(n);
         let cmp_span = self.sp();
         let cond = Expr::Binary {
@@ -1680,7 +1682,7 @@ impl Connection<'_> {
         let col_e = self.str_lit(col);
         let getstr = self.member_call(row, "getString", vec![col_e]);
         let getstr_p = self.propagate(getstr);
-        let parse = self.qual_call("Json", "parse", vec![getstr_p]);
+        let parse = self.qual_call("Core.Json", "parse", vec![getstr_p]);
         let (node, error) = (self.fresh_local(), self.fresh_local());
         let ok = self.ident(&node);
         let e = self.ident(&error);
@@ -2206,7 +2208,7 @@ impl Connection<'_> {
         let mut loop_body = Vec::new();
         let newc = self.build_class(class, "", "phorjRow", &mut loop_body);
         let out_ref = self.ident("phorjOut");
-        let appended = self.qual_call("List", "append", vec![out_ref, newc]);
+        let appended = self.qual_call("Core.List", "append", vec![out_ref, newc]);
         let target = self.ident("phorjOut");
         let assign_span = self.sp();
         loop_body.push(Stmt::Assign {
@@ -2302,7 +2304,7 @@ impl Connection<'_> {
         body.push(self.query_rows_stmt());
         // int phorjN = List.length(phorjRows);
         let rows_ref = self.ident("phorjRows");
-        let len = self.qual_call("List", "length", vec![rows_ref]);
+        let len = self.qual_call("Core.List", "length", vec![rows_ref]);
         let int_ty = self.named("int");
         let n_span = self.sp();
         body.push(Stmt::VarDecl {
@@ -2507,7 +2509,7 @@ impl Connection<'_> {
         let out_ref = self.ident("phorjOut");
         let key_ref = self.ident("phorjKey");
         let val_ref = self.ident("phorjVal");
-        let set = self.qual_call("Map", "set", vec![out_ref, key_ref, val_ref]);
+        let set = self.qual_call("Core.Map", "set", vec![out_ref, key_ref, val_ref]);
         let target = self.ident("phorjOut");
         let assign_span = self.sp();
         loop_body.push(Stmt::Assign {

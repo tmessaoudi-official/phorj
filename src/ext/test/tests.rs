@@ -90,7 +90,6 @@ fn test_natives_registered_and_typed() {
         "assertFaults",
     ] {
         let i = index_of("Core.Test", name).unwrap_or_else(|| panic!("{name} registered"));
-        assert_eq!(index_of_by_leaf("Test", name), Some(i), "{name} leaf");
         assert!(registry()[i].pure, "{name} should be pure");
         assert_eq!(registry()[i].ret, Ty::Void, "{name} returns void");
     }

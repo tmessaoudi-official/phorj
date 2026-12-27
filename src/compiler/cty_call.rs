@@ -52,13 +52,13 @@ impl Compiler<'_> {
                 ..
             } if matches!(&**object, Expr::Ident(q, _)
                 if self.resolve_local(q).is_none() && self.resolve_binding(q).is_none()
-                    && crate::native::index_of_qualified(self.imports, q, name).is_some()) =>
+                    && crate::native::index_of_qualified(q, name).is_some()) =>
             {
                 let Expr::Ident(q, _) = &**object else {
                     unreachable!("guard above already matched `object` as `Expr::Ident`")
                 };
                 Ok(native_ret_cty(
-                    crate::native::index_of_qualified(self.imports, q, name)
+                    crate::native::index_of_qualified(q, name)
                         .expect("guard above already resolved this qualified native"),
                 ))
             }

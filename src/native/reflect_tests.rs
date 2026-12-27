@@ -30,12 +30,6 @@ fn reflect_kind_maps_values_to_coarse_php_reproducible_kinds() {
 }
 
 #[test]
-fn reflect_kind_is_registered_and_resolvable_by_leaf() {
-    let i = index_of("Core.Reflection", "kind").expect("Reflect.kind registered");
-    assert_eq!(index_of_by_leaf("Reflection", "kind"), Some(i));
-}
-
-#[test]
 fn reflect_kind_php_emits_the_gated_helper() {
     let i = index_of("Core.Reflection", "kind").unwrap();
     assert_eq!((registry()[i].php)(&["$x".into()]), "__phorj_kind($x)");
@@ -124,7 +118,6 @@ fn reflect_enumeration_natives_read_class_tables() {
 #[test]
 fn reflect_class_name_is_registered_and_php_emits_the_gated_helper() {
     let i = index_of("Core.Reflection", "className").expect("Reflect.className registered");
-    assert_eq!(index_of_by_leaf("Reflection", "className"), Some(i));
     assert_eq!(
         (registry()[i].php)(&["$x".into()]),
         "__phorj_class_name($x)"

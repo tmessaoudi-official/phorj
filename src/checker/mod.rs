@@ -25,6 +25,7 @@ mod desugar_variadics;
 mod dump_shape;
 pub(crate) mod enforce_injected;
 mod erase_tuples;
+pub(crate) mod file_imports;
 mod function_imports;
 mod heir_bounds;
 mod heir_reach;
@@ -502,17 +503,10 @@ pub struct Checker {
     /// Alias names already reported as part of a cycle (W0-4). Dedupes the collect-time graph walk
     /// against the resolve-time use-site detection so one cycle yields exactly one `E-ALIAS-CYCLE`.
     alias_cycle_reported: std::collections::HashSet<String>,
-    /// Active import map (leaf qualifier → full dotted module path; see [`crate::native::import_map`]).
-    /// Drives namespaced native-call resolution (`console.println`) and the shadowing guard that
-    /// keeps an imported qualifier disjoint from every value binding (M3 Wave 1).
-    imports: HashMap<String, String>,
-    /// DEC-197: bare call-site name → (native module, real leaf) for member-imported module
-    /// FUNCTIONS (`import Core.Output.printLine [as p];` ⇒ `p`/`printLine` → (`Core.Output`,
-    /// `printLine`)). Built in `collect` from [`function_imports::function_import_bindings`];
-    /// consumed by `check_named_call` to resolve a bare call to its native (after user functions —
-    /// `local > user fn > imported native`) and record the qualified rewrite `rewrite_ufcs` applies.
-    /// Empty unless the program member-imports a stdlib function.
-    fn_imports: HashMap<String, (String, String)>,
+    /// What each file imported ([`file_imports`]).
+    imports: file_imports::FileImports,
+    /// `(start of a qualifier, its name)` to the module path every backend reads in its place.
+    module_paths: HashMap<(usize, String), String>,
     /// Span-keyed node substitutions applied by [`resolve_html`] after a successful check, so the
     /// backend-facing AST is free of front-end-only nodes. Keyed by `Span.start` (byte offset —
     /// unique per source occurrence in a single file). Two producers share it:
@@ -573,7 +567,7 @@ pub struct Checker {
     /// Span-keyed substitutions for a primitive `as`-cast that is a value CONVERSION (M4 as-matrix),
     /// keyed by the `Cast` node's `Span.start` (the `as` token offset — distinct from any wrapped
     /// call's span). The replacement is a leaf-qualified native call (`Convert.toFloat(v)` etc.) the
-    /// backends resolve via `index_of_by_leaf` without an import, exactly like a UFCS rewrite. Merged
+    /// backends resolve by its module's full path, without an import, exactly like a UFCS rewrite. Merged
     /// into the combined call-rewrite map applied by [`rewrite_ufcs`]. Identity casts (`T as T`) are
     /// NOT recorded (they stay `Expr::Cast`, handled trivially by each backend); only conversions are
     /// rewritten. No new `Op`/`Value` — byte-identical by construction.

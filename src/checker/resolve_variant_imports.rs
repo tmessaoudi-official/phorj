@@ -184,11 +184,7 @@ pub fn resolve_variant_imports(program: Program) -> Program {
         })
         .collect();
 
-    Program {
-        package: program.package,
-        items,
-        span: program.span,
-    }
+    Program { items, ..program }
 }
 
 #[path = "resolve_variant_imports_walk.rs"]

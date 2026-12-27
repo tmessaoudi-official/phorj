@@ -253,7 +253,7 @@ impl Checker {
     ) {
         if module == "Core.Result"
             && name == "toOption"
-            && !self.imports.values().any(|m| m == "Core.Option")
+            && !self.imports.program_has_module("Core.Option")
         {
             self.err_coded(
                 span,

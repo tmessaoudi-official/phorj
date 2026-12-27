@@ -18,7 +18,7 @@ impl Checker {
         if is_type || self.lookup_binding(q).is_some() {
             return None;
         }
-        let module = self.imports.get(q)?.clone();
+        let module = self.imports.module(q, span)?.to_string();
         let mut names: Vec<String> = crate::native::registry()
             .iter()
             .filter(|n| n.module == module)

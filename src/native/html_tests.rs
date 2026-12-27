@@ -28,10 +28,6 @@ fn html_natives_eval_and_emit() {
         (registry()[index_of("Core.Html", "raw").unwrap()].php)(&["$s".into()]),
         "($s)"
     );
-    assert_eq!(
-        index_of_by_leaf("Html", "render"),
-        index_of("Core.Html", "render")
-    );
 
     // ---- Wave 2 builders: eval bytes + PHP emission ----
     // attr: name trusted, value escaped, leading space + quotes.
@@ -93,11 +89,7 @@ fn html_natives_eval_and_emit() {
         "(function($t,$a){return '<' . $t . implode('', $a) . '/>';})($t, $a)"
     );
     assert_eq!(php("concat", &["$xs"]), "implode('', $xs)");
-    // All builders resolve by both index forms + carry the Attr/Html return types.
-    assert_eq!(
-        index_of_by_leaf("Html", "element"),
-        index_of("Core.Html", "element")
-    );
+    // All builders carry the Attr/Html return types.
     assert_eq!(
         registry()[index_of("Core.Html", "attribute").unwrap()].ret,
         Ty::Attr
@@ -150,11 +142,7 @@ fn tag_helpers_eval_and_emit() {
         php("br", &["$a"]),
         "(function($a){return '<br' . implode('', $a) . '/>';})($a)"
     );
-    // Resolve by both index forms + carry the Html return type.
-    assert_eq!(
-        index_of_by_leaf("Html", "div"),
-        index_of("Core.Html", "div")
-    );
+    // Carry the Html return type.
     assert_eq!(
         registry()[index_of("Core.Html", "section").unwrap()].ret,
         Ty::Html

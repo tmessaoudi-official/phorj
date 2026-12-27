@@ -193,7 +193,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         "E-HTML-IMPORT" => {
             "E-HTML-IMPORT — `html\"…\"` was used without importing Core.Html.\n\n\
              The `html\"…\"` literal desugars to `Html.raw`/`Html.text`/`Html.concat` kernel calls, so\n\
-             the module must be in scope. Add `import Core.Html;` (or `import Core.Html as h;`) to the\n\
+             the module must be in scope. Add `import Core.Html;` (or `import Core.Html as H;`) to the\n\
              File.\n"
         }
         "E-NAME-CASE" => {

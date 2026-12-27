@@ -89,18 +89,13 @@ impl Compiler<'_> {
         {
             // Namespaced native call: `console.println(x)` — a member call whose head is an imported
             // module qualifier rather than a value (M3 Wave 1). Locals-first: only an identifier that
-            // is *not* a bound local/match-binding can be a qualifier, and the checker has already
-            // enforced that it was imported and the native exists. Resolution is import-map-first
-            // with a Native-excluded leaf fallback (`native::index_of_qualified`): the DEC-277
-            // preludes import their raw natives under an alias, and a prelude class (`Uri`,
-            // `Connection`) must never leaf-capture its same-leaf `Core.Native.*` module. Lowers to
-            // `Op::CallNative`, which pushes the native's result — no separate `Const(Unit)` (the
-            // old `Print` path's pair).
+            // is *not* a bound local/match-binding can be a qualifier, and the checker wrote the
+            // module's full path there, which no class can have. Lowers to `Op::CallNative`, which
+            // pushes the native's result.
             if !*safe {
                 if let Expr::Ident(q, _) = &**object {
                     if self.resolve_local(q).is_none() && self.resolve_binding(q).is_none() {
-                        if let Some(idx) = crate::native::index_of_qualified(self.imports, q, name)
-                        {
+                        if let Some(idx) = crate::native::index_of_qualified(q, name) {
                             for a in args {
                                 self.expr(a)?;
                             }

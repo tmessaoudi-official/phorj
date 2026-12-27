@@ -122,29 +122,7 @@ impl Transpiler {
                         );
                     }
                 }
-                Item::Import { path, alias, .. } => {
-                    // The bound qualifier is the alias when present (`import a.b as c;` ⇒ `c`),
-                    // else the path's last segment — the same rule as `native::import_map`.
-                    // Honoring the alias matters since DEC-277: the friendly preludes import
-                    // their raw natives as `import Core.Native.Debug as NativeDebug;`.
-                    if let Some(q) = alias.clone().or_else(|| path.last().cloned()) {
-                        self.imports.insert(q, path.join("."));
-                    }
-                    // DEC-197: a member import of a module FUNCTION (`import Core.Output.printLine;`)
-                    // also binds the MODULE qualifier (`Output` → `Core.Output`), so the checker's
-                    // bare→qualified rewrite (`Output.printLine(x)`) resolves here through the import
-                    // map — mirroring `native::import_map`'s Http/Time/Decimal member-type binding. The
-                    // checker rejects an un-imported qualified sibling upstream, so this never resolves
-                    // a call the checker did not bless. `entry` keeps a whole-module import's binding.
-                    if path.len() >= 3 {
-                        let module = path[..path.len() - 1].join(".");
-                        if crate::native::index_of(&module, &path[path.len() - 1]).is_some() {
-                            self.imports
-                                .entry(path[path.len() - 2].clone())
-                                .or_insert(module);
-                        }
-                    }
-                }
+                Item::Import { .. } => {}
                 // M-RT S8: a trait is emitted as a native PHP `trait` in pass 2; it needs no call/
                 // construction resolution index (it is never called or constructed by name).
                 // Its method results and fields are typed like a class's (INTERFACE-RECEIVER).

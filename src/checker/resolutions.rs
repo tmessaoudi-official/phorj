@@ -264,6 +264,7 @@ pub fn check_resolutions_mode(program: &Program, test_mode: bool) -> Resolutions
             c.tuple_field_indices,
             crate::checker::MemberUses {
                 names: c.private_uses,
+                modules: c.module_paths,
                 in_trait: c.trait_uses,
                 answers: c.answers,
             },

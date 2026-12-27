@@ -47,6 +47,7 @@ pub(super) fn assemble(
         package: vec!["Main".into()],
         items: items.clone(),
         span: SP,
+        files: Default::default(),
     })?;
     // Prepend `import Core.Output;` if any `echo` was lifted.
     let mut final_items = Vec::new();
@@ -240,6 +241,7 @@ pub(super) fn assemble(
         package,
         items: final_items,
         span: SP,
+        files: Default::default(),
     })
 }
 

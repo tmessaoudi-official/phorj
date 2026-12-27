@@ -218,5 +218,6 @@ pub fn expand_aliases(program: &Program) -> Program {
         package: program.package.clone(),
         items,
         span: program.span,
+        files: program.files.clone(),
     }
 }

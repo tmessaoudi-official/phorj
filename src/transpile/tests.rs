@@ -5,6 +5,7 @@ use crate::tokenizer::lex;
 pub(super) fn php(src: &str) -> String {
     let tokens = lex(src).expect("lex");
     let prog = Parser::new(tokens).parse_program().expect("parse");
+    let prog = crate::checker::file_imports::with_module_paths(prog);
     emit(&prog, &crate::checker::Reified::default()).expect("emit")
 }
 
@@ -52,6 +53,15 @@ fn free_function_with_params_and_arithmetic() {
     assert!(out.contains("$c = __phorj_checked_add($a, $b);"), "{out}");
     assert!(!out.contains("__phorj_add("), "{out}");
     assert!(out.contains("return $c;"), "{out}");
+}
+
+/// An operand whose kind nothing resolved divides through the helper, which looks at the values: never a
+/// bare `/`, which is not integer division.
+#[test]
+fn an_operand_of_unknown_kind_divides_through_the_helper() {
+    let out = php("function f(List<int> xs) -> int { return head(xs) / head(xs); }");
+    assert!(out.contains("__phorj_div(head($xs), head($xs))"), "{out}");
+    assert!(out.contains("function __phorj_div"), "{out}");
 }
 
 #[test]
@@ -328,7 +338,7 @@ fn string_format_helper_uses_tier1_functions_only() {
     // extension and fataled on `ctype_digit` (the `__phorj_float` guard above never exercised THIS
     // helper). The digit scan now uses `strpos('0123456789', …)`, like the flag scan.
     let out = php(
-        "function f() -> string { return String.format(\"%5d %-3s %.2f\", [42, \"x\", 3.5]); }",
+        "import Core.String; function f() -> string { return String.format(\"%5d %-3s %.2f\", [42, \"x\", 3.5]); }",
     );
     assert!(
         out.contains("function __phorj_format($spec, $args) {"),

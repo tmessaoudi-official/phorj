@@ -84,9 +84,5 @@ pub fn resolve_invoke_tostring(
         })
         .collect();
 
-    Program {
-        package: program.package,
-        items,
-        span: program.span,
-    }
+    Program { items, ..program }
 }

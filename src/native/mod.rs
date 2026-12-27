@@ -418,12 +418,14 @@ pub fn lift_of(builtin: &str) -> Option<&'static NativeFn> {
     table.get(builtin).map(|&i| &registry()[i])
 }
 
-/// Index of the native `(module, name)`, or `None`. Used by the checker and the transpiler, which
-/// carry the import map and resolve the *exact* module a leaf qualifier was imported as.
+/// Index of the native `(module, name)`, `module` a full path, or `None`.
 pub fn index_of(module: &str, name: &str) -> Option<usize> {
-    registry()
-        .iter()
-        .position(|n| n.module == module && n.name == name)
+    static TABLE: std::sync::OnceLock<HashMap<(&str, &str), usize>> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = registry().iter().enumerate();
+        rows.rev().map(|(i, n)| ((n.module, n.name), i)).collect()
+    });
+    table.get(&(module, name)).copied()
 }
 
 /// Q-A wildcard imports — the immediate native member names of `module` (EXACT full-path match, e.g.
@@ -465,45 +467,15 @@ pub fn native_defaults(module: &str, name: &str) -> &'static [NativeDefault] {
     }
 }
 
-/// Index of a native by its module's *leaf* segment + name — e.g. leaf `"console"`, name
-/// `"println"`. Used by the interpreter and compiler, which (unlike the transpiler) track variable
-/// scope and resolve a member call `q.m(..)` locals-first: a qualifier `q` is only leaf-looked-up
-/// once it is known *not* to be a bound variable, and the checker has already enforced that `q` was
-/// imported and the native exists. Unambiguous while every stdlib leaf is distinct (Waves 1–2);
-/// leaf collisions with user packages are resolved by import aliasing (design O-D, deferred).
-pub fn index_of_by_leaf(leaf: &str, name: &str) -> Option<usize> {
-    registry()
-        .iter()
-        .position(|n| n.name == name && n.module.rsplit('.').next() == Some(leaf))
+/// The native function `q.name` calls. `q` is a module's full path, which the checker wrote in place of
+/// the name the file imported it as; anything else is no module, whatever built-in one it is spelled
+/// like.
+pub fn index_of_qualified(q: &str, name: &str) -> Option<usize> {
+    q.contains('.').then(|| index_of(q, name))?
 }
 
-/// Import-aware qualified-native resolution shared by the interpreter and the bytecode compiler
-/// (the transpiler applies the same rule inline over its own import map). Resolves `q.name(...)`:
-///
-/// 1. through the program's import map (leaf or `as`-alias → dotted module) — required since
-///    DEC-277: the `Core.Native.*` raw-native modules are imported UNDER AN ALIAS by the friendly
-///    preludes (`import Core.Native.Database as NativeDatabase;`), which pure leaf-matching cannot
-///    see;
-/// 2. else via the legacy leaf convention — kept for checker-SYNTHESIZED qualified calls that
-///    carry no import item (UFCS / bare-fn-import / as-cast rewrites emit `<leaf>.name(...)`) —
-///    EXCEPT that a `Core.Native.*` module is never leaf-matched: its leaf equals a prelude
-///    class name (`Core.Native.Uri` vs `class Uri`, DEC-277/278), so an import-less
-///    `Uri.parse(...)` must keep resolving as the class static the checker blessed, and reaching
-///    the natives without an import binding would be "in the wind" anyway. (A user class merely
-///    NAMED like a non-Native module leaf must NOT block this fallback — the checker resolves a
-///    member-imported bare call to `<leaf>.name(...)` regardless of such a class; guarding on
-///    declared class names here made the VM reject what the checker accepted.)
-pub fn index_of_qualified(imports: &HashMap<String, String>, q: &str, name: &str) -> Option<usize> {
-    if let Some(idx) = imports.get(q).and_then(|m| index_of(m, name)) {
-        return Some(idx);
-    }
-    index_of_by_leaf(q, name).filter(|&idx| !registry()[idx].module.starts_with("Core.Native."))
-}
-
-/// Build the active import map (leaf qualifier → full dotted module path) from a program's items:
-/// `import Core.Output;` binds the call-site qualifier `console` to module `Core.Console`. Carried
-/// by the checker (import-required + shadowing enforcement) and the transpiler (which has no
-/// variable-scope tracking to tell a qualifier from a value).
+/// The names the imports of ONE file bind, each with its full path: `import Core.Output;` binds `Output`.
+/// Only the checker reads it, through [`crate::checker`]'s `FileImports`.
 pub fn import_map(items: &[Item]) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for item in items {
@@ -514,21 +486,6 @@ pub fn import_map(items: &[Item]) -> HashMap<String, String> {
             let qualifier = alias.clone().or_else(|| path.last().cloned());
             if let Some(q) = qualifier {
                 map.insert(q, path.join("."));
-            }
-            // Import-redesign S2: a member-import of a multi-type injected Core module
-            // (`import Core.Time.Instant`, `import Core.Http.Router`, `import Core.Decimal.RoundingMode`)
-            // also makes that MODULE's native qualifier resolvable (`Time.`, `Http.`, `Decimal.`), so the
-            // injected prelude's own internal module-native calls type-check — e.g. `Instant.now()` calls
-            // `Time.nowMilliseconds()`, hidden from the user. User code that writes such a qualifier
-            // WITHOUT a whole-module import is rejected by the pre-injection enforcement pass (S2 stage C),
-            // so this implicit binding never lets user code reach the module natives "for free".
-            if alias.is_none()
-                && path.len() == 3
-                && path[0] == "Core"
-                && matches!(path[1].as_str(), "Http" | "Time" | "Decimal")
-            {
-                map.entry(path[1].clone())
-                    .or_insert_with(|| format!("Core.{}", path[1]));
             }
         }
     }

@@ -249,10 +249,10 @@ impl Checker {
                         safe: false,
                         ..
                     } => {
-                        if let Expr::Ident(q, _) = &**object {
+                        if let Expr::Ident(q, at) = &**object {
                             let native_never = self
                                 .imports
-                                .get(q)
+                                .module(q, *at)
                                 .and_then(|m| crate::native::index_of(m, name))
                                 .is_some_and(|idx| crate::native::registry()[idx].ret == Ty::Never);
                             let static_never = self.classes.get(q).is_some_and(|info| {

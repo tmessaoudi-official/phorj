@@ -82,18 +82,14 @@ impl Checker {
                 // qualifier. The shadowing guard keeps an imported qualifier disjoint from every
                 // value binding, so membership in the import map is decisive (no scope check).
                 if !*safe {
-                    if let Expr::Ident(q, _) = &**object {
-                        if let Some(idx) = self
-                            .imports
-                            .get(q)
-                            .and_then(|m| crate::native::index_of(m, name))
-                        {
+                    if let Expr::Ident(q, q_span) = &**object {
+                        if let Some(idx) = self.qualified_native(q, *q_span, name) {
                             // `Reflection.typeName(x)` is resolved from `x`'s STATIC type and erased
                             // before any backend (Core.Reflection, Tier 3) — never the generic-native
                             // path. `q` is reused for the synthesized `className`/`kind` calls.
                             let n = &crate::native::registry()[idx];
                             if n.module == "Core.Reflection" && n.name == "typeName" {
-                                return self.check_reflect_type_name(q, args, span);
+                                return self.check_reflect_type_name(args, span);
                             }
                             // W3-5/DEC-199: `String.format(spec, args)` gets custom arg-type validation
                             // + a compile-time `E-FORMAT-UNSUPPORTED` gate on a literal spec; it stays a
@@ -377,7 +373,7 @@ impl Checker {
                 // DEC-197: a bare call to a member-imported module function (`import Core.Output.printLine;`
                 // ⇒ `printLine(x)`). Resolved AFTER user functions, so `local > user fn > imported native`
                 // holds (locals are handled earlier in `check_call`, user funcs in the `Some` arm above).
-                if let Some((module, real)) = self.fn_imports.get(name).cloned() {
+                if let Some((module, real)) = self.imports.function(name, span).cloned() {
                     // Member-imported natives carry no ordered type-parameter list (slice-A limitation).
                     self.reject_turbofish(tf, name, span);
                     return self.resolve_bare_fn_import(&module, &real, args, span);
@@ -498,7 +494,7 @@ impl Checker {
 
     /// DEC-197: type a bare call to a member-imported module function and record the qualified rewrite
     /// (`printLine(x)` → `Output.printLine(x)`) that every backend already lowers. `module`/`real` come
-    /// from the `fn_imports` map (built from `index_of` matches, so the native exists). Types via the
+    /// from the file's imports (built from `index_of` matches, so the native exists). Types via the
     /// SAME [`Self::check_native_call`] the qualified path uses, so arity/generics/defaults/deprecation
     /// warnings are identical. The rewrite REUSES the original call `span` (its `span.start` keys both
     /// the replacement and the reified-operand side-table) so `native(x) + 1` types on the VM exactly as
@@ -521,7 +517,7 @@ impl Checker {
             let ret = self.check_string_format(args, span);
             let qualified = crate::ast::Expr::Call {
                 callee: Box::new(crate::ast::Expr::Member {
-                    object: Box::new(crate::ast::Expr::Ident("String".to_string(), span)),
+                    object: Box::new(crate::ast::Expr::Ident(module.to_string(), span)),
                     name: "format".to_string(),
                     safe: false,
                     sep: crate::ast::MemberSep::Dot,
@@ -535,16 +531,15 @@ impl Checker {
             return ret;
         }
         let idx = crate::native::index_of(module, real)
-            .expect("fn_imports entries are built from index_of matches");
+            .expect("function imports are built from index_of matches");
         let ret = self.check_native_call(idx, args, span);
         let mut full = args.to_vec();
         if let Some(defaults) = self.pending_fill.take() {
             full.extend(defaults);
         }
-        let leaf = module.rsplit('.').next().unwrap_or(module);
         let qualified = crate::ast::Expr::Call {
             callee: Box::new(crate::ast::Expr::Member {
-                object: Box::new(crate::ast::Expr::Ident(leaf.to_string(), span)),
+                object: Box::new(crate::ast::Expr::Ident(module.to_string(), span)),
                 name: real.to_string(),
                 safe: false,
                 sep: crate::ast::MemberSep::Dot,

@@ -316,6 +316,7 @@ fn synthesize_main(program: &Program, body: &[Stmt], span: Span) -> Program {
         package: program.package.clone(),
         items,
         span: program.span,
+        files: program.files.clone(),
     }
 }
 

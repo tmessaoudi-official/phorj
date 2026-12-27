@@ -171,7 +171,7 @@ fn list_natives_eval_and_emit() {
         &mut o
     )
     .is_err());
-    // PHP erasure + both index forms + the generic return type is carried in the registry.
+    // PHP erasure + the generic return type is carried in the registry.
     assert_eq!(
         (registry()[index_of("Core.List", "reverse").unwrap()].php)(&["$xs".into()]),
         "array_reverse($xs)"
@@ -183,10 +183,6 @@ fn list_natives_eval_and_emit() {
     assert_eq!(
         (registry()[index_of("Core.List", "sum").unwrap()].php)(&["$xs".into()]),
         "array_sum($xs)"
-    );
-    assert_eq!(
-        index_of_by_leaf("List", "reverse"),
-        index_of("Core.List", "reverse")
     );
     assert_eq!(
         registry()[index_of("Core.List", "reverse").unwrap()].ret,
@@ -236,10 +232,6 @@ fn list_sum_by_eval_and_emit() {
     assert_eq!(
         (registry()[index_of("Core.List", "sumBy").unwrap()].php)(&["$xs".into(), "$fn".into()]),
         "array_sum(array_map($fn, $xs))"
-    );
-    assert_eq!(
-        index_of_by_leaf("List", "sumBy"),
-        index_of("Core.List", "sumBy")
     );
     assert_eq!(
         registry()[index_of("Core.List", "sumBy").unwrap()].ret,
@@ -542,10 +534,6 @@ fn list_higher_order_eval_and_emit() {
         ]),
         "array_reduce($xs, $f, $init)"
     );
-    assert_eq!(
-        index_of_by_leaf("List", "map"),
-        index_of("Core.List", "map")
-    );
 }
 
 #[test]
@@ -665,14 +653,6 @@ fn list_min_max_by_first_wins_on_tie_and_calls_selector_once_per_element() {
     assert_eq!(
         registry()[index_of("Core.List", "minBy").unwrap()].ret,
         Ty::Optional(Box::new(Ty::Param("T".into())))
-    );
-    assert_eq!(
-        index_of_by_leaf("List", "minBy"),
-        index_of("Core.List", "minBy")
-    );
-    assert_eq!(
-        index_of_by_leaf("List", "maxBy"),
-        index_of("Core.List", "maxBy")
     );
 }
 

@@ -44,6 +44,7 @@ pub(super) fn assemble(
         _ => read_file(entry)?.len(),
     };
     let mut windows = SpanWindows::after_entry(entry_len);
+    let mut files = crate::ast::FileWindows::default();
     for src_entry in &sources {
         let file = &src_entry.file;
         // The LSP buffer override (DEC-252): the entry's text may be the editor's unsaved buffer.
@@ -55,7 +56,9 @@ pub(super) fn assemble(
         let base = if same_file(file, entry) {
             0
         } else {
-            windows.reserve(file, src.len())?
+            let base = windows.reserve(file, src.len())?;
+            files.push(base);
+            base
         };
         let mut prog = parse_at_rebased(file, &src, base)?;
         // DEC-527: `private` is file-scoped for a method-position (UFCS) call too, and only the checker
@@ -170,6 +173,7 @@ pub(super) fn assemble(
         }
         let src = read_file(f)?;
         let base = windows.reserve(f, src.len())?;
+        files.push(base);
         let prog = parse_at_rebased(f, &src, base)?;
         validate_decl_file(&prog, f)?;
         src_map.insert(f.clone(), src);
@@ -237,6 +241,7 @@ pub(super) fn assemble(
             package: unit_package,
             items: merged_items,
             span: unit_span,
+            files,
         },
         diag_src: String::new(),
         stats: Some(stats),

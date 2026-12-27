@@ -9,6 +9,7 @@ fn run(src: &str) -> Result<String, Diagnostic> {
     let src = with_pkg(src);
     let tokens = lex(&src).expect("lex ok");
     let prog = Parser::new(tokens).parse_program().expect("parse ok");
+    let prog = crate::checker::file_imports::with_module_paths(prog);
     interpret(&prog)
 }
 

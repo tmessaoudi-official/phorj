@@ -51,7 +51,6 @@ fn fresh_interp(program: &Program) -> Result<Interp<'_>, Diagnostic> {
         cur_unchecked: false,
         parent_parents: std::collections::BTreeMap::new(),
         parent_mro: std::collections::BTreeMap::new(),
-        imports: HashMap::new(),
         out: String::new(),
         capturing: Vec::new(),
         trace_stack: Vec::new(),

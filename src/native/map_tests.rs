@@ -52,10 +52,6 @@ fn map_natives_eval_and_emit() {
     assert_eq!(php("has", &["$m", "$k"]), "array_key_exists($k, $m)");
     assert_eq!(php("size", &["$m"]), "count($m)");
     assert_eq!(
-        index_of_by_leaf("Map", "keys"),
-        index_of("Core.Map", "keys")
-    );
-    assert_eq!(
         registry()[index_of("Core.Map", "keys").unwrap()].ret,
         Ty::List(Box::new(Ty::Param("K".into())))
     );

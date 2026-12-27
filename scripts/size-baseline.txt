@@ -31,7 +31,6 @@
 754	src/native/list_registry.rs
 740	src/native/list_tests.rs
 809	src/native/math.rs
-588	src/native/mod.rs
 609	src/native/text.rs
 600	src/native/text_registry.rs
 605	src/parser/items/decls.rs

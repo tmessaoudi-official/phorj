@@ -40,7 +40,7 @@ impl Checker {
     /// qualifier the call used (`Reflect`, or a user alias) — reused for the synthesized
     /// `className`/`kind` calls so the transpiler's import-map resolution agrees with the
     /// interpreter/compiler's leaf resolution.
-    pub(super) fn check_reflect_type_name(&mut self, qual: &str, args: &[Expr], span: Span) -> Ty {
+    pub(super) fn check_reflect_type_name(&mut self, args: &[Expr], span: Span) -> Ty {
         if args.len() != 1 {
             for a in args {
                 self.check_expr(a);
@@ -53,7 +53,7 @@ impl Checker {
         if matches!(arg_ty, Ty::Error) {
             return Ty::String;
         }
-        let repl = self.type_name_replacement(&arg_ty, &args[0], qual);
+        let repl = self.type_name_replacement(&arg_ty, &args[0]);
         self.reflect_resolutions.insert(span.start, repl);
         Ty::String
     }
@@ -62,7 +62,7 @@ impl Checker {
     /// to `value` (the expression to evaluate — the original argument at top level, the bound non-null
     /// value inside an optional's match arm). `qual` is the Reflect qualifier to emit on synthesized
     /// calls.
-    fn type_name_replacement(&self, ty: &Ty, value: &Expr, qual: &str) -> Expr {
+    fn type_name_replacement(&self, ty: &Ty, value: &Expr) -> Expr {
         match ty {
             Ty::Int => lit("int"),
             Ty::Float => lit("float"),
@@ -83,17 +83,17 @@ impl Checker {
                 if self.enums.contains_key(name) {
                     lit(name)
                 } else {
-                    reflect_call(qual, "className", value.clone())
+                    reflect_call("className", value.clone())
                 }
             }
             // An intersection value is always a concrete instance → its runtime class; so is a union
             // of classes and interfaces only. A union holding a primitive is not (TYPENAME-PRIMITIVE-
             // UNION-NULL: `className` of an `int` is `null`), so it names the member the value belongs to.
-            Ty::Intersection(_) => reflect_call(qual, "className", value.clone()),
+            Ty::Intersection(_) => reflect_call("className", value.clone()),
             Ty::Union(members) if members.iter().all(|m| matches!(m, Ty::Named(..))) => {
-                reflect_call(qual, "className", value.clone())
+                reflect_call("className", value.clone())
             }
-            Ty::Union(members) => self.union_type_name(members, value, qual),
+            Ty::Union(members) => self.union_type_name(members, value),
             // A `decimal` keeps its name, like `bytes` (the static type is known; PHP's carrier is a
             // string, so the coarse `kind` said "string").
             Ty::Decimal => lit("decimal"),
@@ -104,7 +104,7 @@ impl Checker {
             Ty::Optional(inner) => {
                 let binder = "__phorj_tn".to_string();
                 let bound = Expr::Ident(binder.clone(), synth_span());
-                let inner_repl = self.type_name_replacement(inner, &bound, qual);
+                let inner_repl = self.type_name_replacement(inner, &bound);
                 Expr::Match {
                     scrutinee: Box::new(value.clone()),
                     arms: vec![
@@ -128,7 +128,7 @@ impl Checker {
                 }
             }
             // Erased generic / unbound type parameter / anything not statically known → coarse `kind`.
-            _ => reflect_call(qual, "kind", value.clone()),
+            _ => reflect_call("kind", value.clone()),
         }
     }
 }
@@ -144,7 +144,7 @@ impl Checker {
     /// ones, the coarse `kind` ("null") for `empty`, which has no precise name. Otherwise PHP cannot tell them apart
     /// from each other or from a `string` (its `is_string` matches a decimal), so the catch-all gives
     /// the coarse `kind`, the same on every leg ("string"); the precise answer there is DEC-687.
-    fn union_type_name(&self, members: &[Ty], value: &Expr, qual: &str) -> Expr {
+    fn union_type_name(&self, members: &[Ty], value: &Expr) -> Expr {
         let binder = "__phorj_tu".to_string();
         let bound = Expr::Ident(binder.clone(), synth_span());
         let mut arms = Vec::new();
@@ -157,9 +157,7 @@ impl Checker {
                 Ty::String => Some(("string".to_string(), lit("string"))),
                 // The member's own rule on the bound value: `className` for a class or interface
                 // (an enum cannot be a union member, E-UNION-MEMBER; it would get its enum's name).
-                Ty::Named(name, _) => {
-                    Some((name.clone(), self.type_name_replacement(m, &bound, qual)))
-                }
+                Ty::Named(name, _) => Some((name.clone(), self.type_name_replacement(m, &bound))),
                 _ => None,
             };
             match tested {
@@ -179,8 +177,8 @@ impl Checker {
         let has_string = members.iter().any(|m| matches!(m, Ty::String));
         let fallback = match rest.as_slice() {
             [] => None,
-            [only] if !has_string => Some(self.type_name_replacement(only, &bound, qual)),
-            _ => Some(reflect_call(qual, "kind", bound.clone())),
+            [only] if !has_string => Some(self.type_name_replacement(only, &bound)),
+            _ => Some(reflect_call("kind", bound.clone())),
         };
         if let Some(body) = fallback {
             arms.push(MatchArm {
@@ -207,13 +205,11 @@ fn lit(s: &str) -> Expr {
     Expr::Str(vec![StrPart::Literal(s.to_string())], synth_span())
 }
 
-/// `<qual>.<name>(value)` — a synthesized Reflect native call (`className`/`kind`). `qual` is the
-/// qualifier the user imported `Reflect` as, so every backend resolves it identically (the transpiler
-/// keys the import map by the written qualifier; the interpreter/compiler resolve by module leaf).
-fn reflect_call(qual: &str, name: &str, value: Expr) -> Expr {
+/// `Core.Reflection.<name>(value)` — a synthesized Reflect native call (`className`/`kind`).
+fn reflect_call(name: &str, value: Expr) -> Expr {
     Expr::Call {
         callee: Box::new(Expr::Member {
-            object: Box::new(Expr::Ident(qual.to_string(), synth_span())),
+            object: Box::new(Expr::Ident("Core.Reflection".to_string(), synth_span())),
             name: name.to_string(),
             safe: false,
             sep: crate::ast::MemberSep::Dot,

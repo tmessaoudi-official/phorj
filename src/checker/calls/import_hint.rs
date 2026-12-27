@@ -7,6 +7,15 @@
 use super::*;
 
 impl Checker {
+    /// The hint for an unknown `name` that a Core module of functions is called.
+    pub(in crate::checker) fn missing_module_hint(name: &str) -> Option<String> {
+        let module = format!("Core.{name}");
+        crate::native::registry()
+            .iter()
+            .any(|n| n.module == module)
+            .then(|| format!("`{name}` is the module `{module}`: add `import {module};`"))
+    }
+
     /// The hint for an unresolved method call `recv.name(args…)`: the Core modules holding a native
     /// `name` whose first parameter accepts `recv_ty` and whose arity fits, when none of them is
     /// imported. `None` when no native would fit (the error stays bare: no invented import).

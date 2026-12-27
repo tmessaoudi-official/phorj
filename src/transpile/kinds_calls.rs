@@ -191,11 +191,7 @@ impl Transpiler {
             } => {
                 // T6d: a native call `Leaf.fn(...)` (Leaf an imported module qualifier).
                 if let Expr::Ident(leaf, _) = &**object {
-                    if let Some(idx) = self
-                        .imports
-                        .get(leaf)
-                        .and_then(|m| crate::native::index_of(m, name))
-                    {
+                    if let Some(idx) = crate::native::index_of_qualified(leaf, name) {
                         let nf = &crate::native::registry()[idx];
                         let mut b = HashMap::new();
                         for (p, a) in nf.params.iter().zip(args) {
