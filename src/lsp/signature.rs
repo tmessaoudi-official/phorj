@@ -330,7 +330,7 @@ impl Server {
     /// candidate — a local's "signature" is its binding, not a parameter list.
     fn same_file_decl(&self, text: &str, offset: usize, name: &str) -> Option<crate::token::Span> {
         if let Ok(program) = lex(text).and_then(|t| Parser::new(t).parse_program()) {
-            return match Self::resolve_decl(offset, name, &program) {
+            return match Self::resolve_decl(offset, name, &program, text) {
                 Some((span, false)) => Some(span),
                 _ => None,
             };

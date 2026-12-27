@@ -74,15 +74,7 @@ impl Taken {
 /// A copy of `prog` with every local and parameter whose name is taken renamed.
 pub(in crate::lift) fn rename(prog: &php::PhpProgram) -> Result<php::PhpProgram, String> {
     let mut prog = prog.clone();
-    let mut taken = Taken(super::project_names::functions_of(&prog.namespace));
-    // The draft's own `main` holds the statements of the file.
-    if prog
-        .items
-        .iter()
-        .any(|i| matches!(i, php::PhpItem::Stmt(_)))
-    {
-        taken.0.insert("main".to_string());
-    }
+    let taken = Taken(super::project_names::functions_of(&prog.namespace));
     let mut top: Vec<&mut php::PhpStmt> = Vec::new();
     for item in &mut prog.items {
         match item {

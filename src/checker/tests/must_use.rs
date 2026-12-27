@@ -33,17 +33,28 @@ fn discard_drops_any_value() {
         "true",
         "false && true",
         "null",
+        "if (true) { 1 } else { 2 }",
+        "!true",
+        "!!true",
+        "!this.b()",
     ] {
         let class = |s: &str| {
-            format!("class A {{ function f(): int {{ return 1; }} function g(): void {{ {s}; }} }} function main(): void {{ new A().g(); }}")
+            format!("class A {{ function f(): int {{ return 1; }} function b(): bool {{ return true; }} function g(): void {{ {s}; }} }} function main(): void {{ new A().g(); }}")
         };
         let errs = errors_of(&class(&format!("discard {value}")));
         assert!(errs.is_empty(), "{value}: {errs:?}");
-        assert_eq!(errors_of(&class(value)).len(), 1, "{value}");
+        // An `if` that starts a statement is one, and its values are bare statements.
+        if !value.starts_with("if") {
+            assert_eq!(errors_of(&class(value)).len(), 1, "{value}");
+        }
     }
     let named =
         "function main(): void { mutable int discard = 3; discard = discard - 1; discard += 1; }";
     assert!(errors_of(named).is_empty());
+    let unwrapped =
+        "class B { function m(): void {} } function f(B? discard): void { discard!.m(); }";
+    let errs = errors_of(unwrapped);
+    assert!(errs.is_empty(), "{errs:?}");
 }
 
 #[test]

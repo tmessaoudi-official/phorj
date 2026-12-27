@@ -32,7 +32,7 @@ impl Server {
             for sp in symbols::all_ident_spans(&text, name) {
                 // Keep the span unless it resolves to a LOCAL in its own file (a shadow).
                 if matches!(
-                    Self::resolve_decl(sp.start, name, &program),
+                    Self::resolve_decl(sp.start, name, &program, &text),
                     Some((_, true))
                 ) {
                     continue;

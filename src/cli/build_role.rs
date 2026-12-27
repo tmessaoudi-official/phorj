@@ -89,7 +89,7 @@ fn absent(role: EntryRole, other_declared: bool) -> String {
 fn pack(file: &str, flag: Option<EntryRole>) -> Result<(Vec<u8>, EntryRole), String> {
     let entry = std::path::Path::new(file)
         .canonicalize()
-        .map_err(|e| format!("cannot read {file}: {e}"))?;
+        .map_err(|e| format!("cannot read {}: {e}", crate::diagnostic::one_line(file)))?;
     super::pipeline::on_deep_stack(|| {
         let (unit, archive) = crate::loader::vfs::load_recorded(&entry)?;
         let role = decide(&unit.program, flag)?;

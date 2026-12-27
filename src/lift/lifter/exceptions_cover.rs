@@ -307,22 +307,19 @@ pub(in crate::lift) fn clause_types(types: &[String]) -> Vec<String> {
 /// Keep what one `try` cannot say in phorj, for the head of the draft.
 pub(in crate::lift) fn note_try(catches: &[php::PhpCatch]) {
     let new = CURRENT.with(|c| c.borrow().notes(catches));
-    NOTES.with(|n| {
-        let mut n = n.borrow_mut();
-        for note in new {
-            if !n.contains(&note) {
-                n.push(note);
-            }
-        }
-    });
+    new.into_iter().for_each(note);
 }
 
 /// The function `name` throws an error it caught as `Error`, which phorj's `throws` cannot say.
 pub(in crate::lift) fn note_rethrown(name: &str) {
-    let note = format!(
+    note(format!(
         "// CANNOT LIFT: `{name}` throws a caught `Error` on, and its `try` calls a method whose errors \
          the PHP source does not say. Name them in the `throws` of `{name}`.\n"
-    );
+    ));
+}
+
+/// Keep `note` for the head of the draft, once.
+pub(in crate::lift) fn note(note: String) {
     NOTES.with(|n| {
         let mut n = n.borrow_mut();
         if !n.contains(&note) {

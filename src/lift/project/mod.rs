@@ -256,6 +256,9 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
             parsed.push(prog);
         }
     }
+    if parsed.len() == files.len() && failures.is_empty() {
+        project_names.is_whole();
+    }
     // What a `catch` takes depends on the exception classes of the whole tree, and what escapes a
     // function on what a `catch` takes.
     crate::lift::lifter::set_project_exceptions(project_exceptions);
@@ -441,5 +444,11 @@ fn write_file(path: &Path, contents: &str) -> Result<(), String> {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create `{}`: {e}", parent.display()))?;
     }
-    std::fs::write(path, contents).map_err(|e| format!("cannot write `{}`: {e}", path.display()))
+    // A report quotes names and text of the files it is about, and is read in a terminal.
+    let contents = match path.extension() {
+        Some(e) if e == "md" => crate::diagnostic::visible(contents),
+        _ => contents.into(),
+    };
+    std::fs::write(path, contents.as_bytes())
+        .map_err(|e| format!("cannot write `{}`: {e}", path.display()))
 }

@@ -42,8 +42,9 @@ pub fn cmd_explain(code: &str) -> Result<String, String> {
         // favor of the `every_emitted_diagnostic_code_has_an_explanation` coverage ratchet, which
         // guarantees every emitted code is explainable.)
         format!(
-            "unknown diagnostic code `{code}` — pass a code exactly as it appears in a `[…]` diagnostic \
-             (e.g. `phg explain E-UNKNOWN-IDENT`)"
+            "unknown diagnostic code `{}` — pass a code exactly as it appears in a `[…]` diagnostic \
+             (e.g. `phg explain E-UNKNOWN-IDENT`)",
+            crate::diagnostic::one_line(code)
         )
     })
 }

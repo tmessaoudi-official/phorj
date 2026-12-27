@@ -59,6 +59,7 @@ mod tests_test_mode;
 mod tests_throw_expr;
 #[cfg(test)]
 mod tests_workspace;
+mod type_params;
 mod workspace;
 
 use crate::diagnostic::Diagnostic;
@@ -223,7 +224,11 @@ impl Server {
         offset: usize,
         name: &str,
         program: &crate::ast::Program,
+        text: &str,
     ) -> Option<(crate::token::Span, bool)> {
+        if let Some(span) = type_params::definition(text, program, name, offset) {
+            return Some((span, true));
+        }
         if let Some((_kind, span)) = symbols::definition_of(program, name) {
             return Some((span, false));
         }
@@ -247,9 +252,11 @@ impl Server {
             let doc = crate::doc_comment::doc_markdown_before(&text, span.start);
             return Self::hover_markdown(&symbols::signature_text(&text, span), doc.as_deref());
         }
-        match Self::resolve_decl(offset, &name, &program) {
+        match Self::resolve_decl(offset, &name, &program, &text) {
             Some((span, is_local)) => {
-                let sig = if is_local {
+                let sig = if type_params::definition(&text, &program, &name, offset).is_some() {
+                    format!("type parameter {name}")
+                } else if is_local {
                     symbols::local_signature_text(&text, span)
                 } else {
                     symbols::signature_text(&text, span)
@@ -310,7 +317,7 @@ impl Server {
             .and_then(|sp| symbols::name_token_span(&text, sp.start, &name));
         match member
             .map(|sp| (sp, false))
-            .or_else(|| Self::resolve_decl(offset, &name, &program))
+            .or_else(|| Self::resolve_decl(offset, &name, &program, &text))
         {
             Some((span, _)) => {
                 let (sl, sc) = scope::position_at(&text, span.start);
@@ -382,11 +389,11 @@ impl Server {
         let (text, offset, Some(name), program) = self.symbol_at(msg)? else {
             return None;
         };
-        let target = Self::resolve_decl(offset, &name, &program)?.0;
+        let target = Self::resolve_decl(offset, &name, &program, &text)?.0;
         let spans: Vec<crate::token::Span> = symbols::all_ident_spans(&text, &name)
             .into_iter()
             .filter(|sp| {
-                Self::resolve_decl(sp.start, &name, &program).map(|(d, _)| d) == Some(target)
+                Self::resolve_decl(sp.start, &name, &program, &text).map(|(d, _)| d) == Some(target)
             })
             .collect();
         Some((uri, spans))
@@ -418,9 +425,9 @@ impl Server {
             .collect();
         // Cross-file leg: only when the cursor symbol is a TOP-LEVEL decl (locals cannot escape
         // their file).
-        if let Some((_, offset, Some(name), program)) = self.symbol_at(msg) {
+        if let Some((text, offset, Some(name), program)) = self.symbol_at(msg) {
             if matches!(
-                Self::resolve_decl(offset, &name, &program),
+                Self::resolve_decl(offset, &name, &program, &text),
                 Some((_, false))
             ) {
                 locs.extend(self.cross_file_references(&uri, &name));

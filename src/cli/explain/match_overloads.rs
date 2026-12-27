@@ -122,9 +122,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              A class holds every field, method and constructor parameter of its parents and traits, and an\n\
              interface every method of the ones it extends. A class of 1,000 methods with 1,000 heirs is a\n\
              million methods. A class of several parents and no constructor runs every parent's, a shared\n\
-             one once for each way up, so stacked diamonds double them. The types of one program may\n\
-             take 500,000 members from others. Hold the\n\
-             large class in a field instead of extending it, or split it.\n"
+             one once for each way up, so stacked diamonds double them; each run copies that\n\
+             constructor, and every expression of its body counts as a member. The types of one\n\
+             program may take 500,000 members from others. Hold the large class in a field instead of\n\
+             extending it, or split it.\n"
         }
         "E-DEFAULT-SIZE" => {
             "E-DEFAULT-SIZE — the calls of a program copy too many default values.\n\n\

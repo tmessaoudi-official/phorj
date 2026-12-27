@@ -436,7 +436,7 @@ fn read_source_file(path: &str) -> String {
     match std::fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("cannot read {path}: {e}");
+            eprintln!("cannot read {}: {e}", cli::one_line(path));
             exit(1);
         }
     }

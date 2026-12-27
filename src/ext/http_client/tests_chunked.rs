@@ -17,6 +17,21 @@ fn decode_chunked_reassembles_and_rejects_junk() {
     assert!(decode_chunked(b"5\r\nab\r\n").is_err());
 }
 
+/// Another reader ends a line at a bare LF, or refuses the byte: the two would not agree where a chunk
+/// starts. Only a space and a tab are blanks.
+#[test]
+fn a_chunk_line_holds_no_line_break_and_no_other_blank() {
+    for size in [
+        "4;a\n", "4\n", "\n4", "4;a\rb", "4;\0", "\u{b}4", "4\u{a0}", "\u{c}4",
+    ] {
+        let raw = format!("{size}\r\nWiki\r\n0\r\n\r\n");
+        assert!(decode_chunked(raw.as_bytes()).is_err(), "{size:?}");
+    }
+    let blank = b" 4\t;a\r\nWiki\r\n0\r\n\r\n";
+    assert_eq!(decode_chunked(blank).unwrap(), b"Wiki");
+    assert!(decode_chunked(b"4\r\nWiki\r\n0\r\nA: b\nC: d\r\n\r\n").is_err());
+}
+
 #[test]
 fn decode_chunked_refuses_a_size_larger_than_the_body() {
     // A size the body cannot hold is malformed, whatever its magnitude: an error, never a panic.

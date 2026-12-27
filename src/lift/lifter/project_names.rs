@@ -123,7 +123,7 @@ impl Names {
                 }
                 php::PhpItem::Class(c) => {
                     out.classes.insert((prog.namespace.clone(), c.name.clone()));
-                    out.kin.add(c);
+                    out.kin.add(prog, c);
                     let own = c.members.iter().filter_map(|m| match m {
                         php::PhpMember::Method(m) => Some(m),
                         php::PhpMember::Prop { .. } | php::PhpMember::Const { .. } => None,
@@ -149,12 +149,21 @@ impl Names {
                     out.callables
                         .extend(named.map(|m| Callable::method(prog, &i.name, m)));
                 }
-                php::PhpItem::Stmt(_) => {}
+                // The draft's own `main` holds the statements of the file.
+                php::PhpItem::Stmt(_) => {
+                    out.functions
+                        .insert((prog.namespace.clone(), "main".to_string()));
+                }
             }
         }
         let named = methods.iter().filter(|m| returns(&m.ret));
         out.returning.extend(named.map(|m| format!(".{}", m.name)));
         out
+    }
+
+    /// Every file of the project was read into these.
+    pub(in crate::lift) fn is_whole(&mut self) {
+        self.kin.is_whole();
     }
 
     pub(in crate::lift) fn extend(&mut self, other: Names) {
@@ -176,7 +185,7 @@ pub(in crate::lift) fn set_project_names(names: Names) {
 pub(super) fn begin_file(prog: &php::PhpProgram) {
     let mut all = PROJECT.with(|p| p.borrow().clone());
     all.extend(Names::of(prog));
-    all.kin.settle();
+    all.kin.settle(prog);
     CURRENT.with(|c| *c.borrow_mut() = all);
 }
 

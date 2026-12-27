@@ -24,6 +24,12 @@ pub(crate) fn visible(text: &str) -> Cow<'_, str> {
     out.into()
 }
 
+/// `text` as part of one line of output, a line break in it shown too: a file name, a word of the command
+/// line, a line of a log. Without it a name could write a line of its own.
+pub(crate) fn one_line(text: impl std::fmt::Display) -> String {
+    visible(&text.to_string()).replace('\n', "\\u{A}")
+}
+
 #[cfg(test)]
 mod tests {
     use crate::diagnostic::{Diagnostic, Stage};

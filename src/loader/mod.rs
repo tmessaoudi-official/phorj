@@ -72,6 +72,7 @@ pub(crate) use discovery::{project_packages, project_phg_files};
 /// The loader's public entry points (defined in `entry`) re-exported at `crate::loader::…`.
 pub use entry::{discover_phg, load, load_loose_src, load_with_buffer};
 use fs::*;
+pub(crate) use fs::{starts_with_namespace, NAMESPACE_ROOT};
 use import_hygiene::*;
 use imports::*;
 use resolve::*;

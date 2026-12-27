@@ -60,8 +60,9 @@ function main(): void {
   string. **Non-deterministic** (random salt) ⇒ it is *quarantined* from the byte-identity oracle and
   has no runnable gated example (its output differs every run by design); it is covered by
   `tests/crypto.rs` instead.
-- **`Cryptography.verifyPassword(password: string, hash: string) -> bool`** — constant-time verify; a
-  malformed hash is `false`, never a fault. Deterministic ⇒ `password-verify.phg` gates it 3-way.
+- **`Cryptography.verifyPassword(password: string, hash: string) -> bool`** — constant-time verify.
+  Text that is no argon2 hash is `false`. Two hashes fault, because `false` would read as a wrong password: a bcrypt
+  one, and one that asks for more than 2 GiB of memory or more than 4 GiB times passes (DEC-898). Deterministic ⇒ `password-verify.phg` gates it 3-way.
 - **Salt is internal.** You don't manage a salt (unlike a raw KDF) — Argon2id embeds it in the PHC
   string, and `verifyPassword` reads it back. Rotate cost params by re-hashing on next login.
 

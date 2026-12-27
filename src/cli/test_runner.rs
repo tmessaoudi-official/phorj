@@ -16,6 +16,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::ast::{ClassMember, Expr, FunctionDecl, Item, Program, Stmt, StrPart, Type, Visibility};
+use crate::diagnostic::one_line;
 use crate::interpreter::interpret_main;
 use crate::loader::{self, Unit};
 use crate::token::Span;
@@ -63,7 +64,7 @@ fn run_all(paths: &[String]) -> (String, i64) {
         out.push_str("\nfailures:\n");
         for o in outcomes.iter().filter(|o| o.error.is_some()) {
             let msg = o.error.as_deref().unwrap_or("");
-            out.push_str(&format!("\n  {} :: {}\n", o.file, o.name));
+            out.push_str(&format!("\n  {} :: {}\n", o.file, one_line(&o.name)));
             for line in msg.lines() {
                 out.push_str(&format!("    {line}\n"));
             }
@@ -80,7 +81,7 @@ fn run_all(paths: &[String]) -> (String, i64) {
 /// Load, validate (test mode), and run every `test` block in one file, appending a per-test result
 /// line to `out` and an [`Outcome`] per test (or one sentinel outcome if the file itself is bad).
 fn run_file(file: &Path, out: &mut String, outcomes: &mut Vec<Outcome>) {
-    let fname = file.display().to_string();
+    let fname = one_line(file.display());
     let unit = match loader::load(file) {
         Ok(u) => u,
         Err(e) => {
@@ -154,7 +155,7 @@ fn run_file(file: &Path, out: &mut String, outcomes: &mut Vec<Outcome>) {
     for (name, body, span) in tests {
         let error = guarded(|| run_one(&unit, &body, span));
         let status = if error.is_none() { "ok" } else { "FAILED" };
-        out.push_str(&format!("{fname} :: {name} ... {status}\n"));
+        out.push_str(&format!("{fname} :: {} ... {status}\n", one_line(&name)));
         outcomes.push(Outcome {
             file: fname.clone(),
             name,
@@ -262,8 +263,15 @@ fn synthesize_main(program: &Program, body: &[Stmt], span: Span) -> Program {
         .collect();
     for i in &mut items {
         // DEC-191: entries are attribute-declared; the one below is the program's only one.
-        if let Item::Function(f) = i {
-            f.attrs.retain(|a| !crate::ast::is_entry_attr(a));
+        let strip = |f: &mut FunctionDecl| f.attrs.retain(|a| !crate::ast::is_entry_attr(a));
+        match i {
+            Item::Function(f) => strip(f),
+            Item::Class(c) => c.members.iter_mut().for_each(|m| {
+                if let crate::ast::ClassMember::Method(f) = m {
+                    strip(f);
+                }
+            }),
+            _ => {}
         }
     }
     // An ordinary function of the file may be called `main`; no program can write the other name.
@@ -328,7 +336,7 @@ fn discover(paths: &[String]) -> Result<Vec<PathBuf>, String> {
         } else if path.is_file() {
             out.push(path.to_path_buf());
         } else {
-            return Err(format!("no such file or directory: {p}"));
+            return Err(format!("no such file or directory: {}", one_line(p)));
         }
     }
     Ok(out)

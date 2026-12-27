@@ -364,3 +364,18 @@ fn a_test_may_call_the_entry() {
     let (report, code) = cli::cmd_test(&[file.display().to_string()]);
     assert_eq!(code, 0, "{report}");
 }
+
+/// So is an entry that is a static method, which a test may call too.
+#[test]
+fn an_entry_in_a_class_is_no_entry_of_a_test() {
+    let d = TempDir::new("static_entry");
+    let file = "package Main;\nimport Core.Test; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
+                class App { static mutable int runs = 0;\n\
+                #[Entry(kind: EntryKind.Cli)] static function main(): void { App.runs = App.runs + 1; } }\n\
+                test \"calls it\" { App.main(); Test.assertEquals(App.runs, 1); }\n\
+                test \"alone\" { Test.assertEquals(App.runs, 0); }\n";
+    let file = d.write("a_test.phg", file);
+    let (report, code) = cli::cmd_test(&[file.display().to_string()]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("2 passed"), "{report}");
+}

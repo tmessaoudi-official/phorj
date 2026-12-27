@@ -166,13 +166,38 @@ fn the_same_texts_are_password_hashes_on_every_leg() {
     let id = "$argon2id$v=19$m=64,t=2,p=1$QjlDbWtjZC5nTWt5N2RVVA$O8rVo/Lvdti8vdCRAzAjKBS+Af2b2yY6/+v+P4385cg";
     let first =
         "$argon2id$m=64,t=1,p=1$oadSbDXd33TxU4853A53vA$8mMzCrZcEPxNZH9deJhw7ROw5ZaiK40AQ/5+awJLuvE";
-    let mut hashes = vec![
+    let salt = "$argon2id$v=19$m=64,t=1,p=1$AQIDBAUGBwgJCgsMDQ4PEA$";
+    // A salt of 8, 49 and 100 bytes; a digest of 4, 9, 65 and 128.
+    let sizes = [
+        "$argon2id$v=19$m=64,t=1,p=1$AQIDBAUGBwg$8eu2MQ".to_string(),
+        "$argon2id$v=19$m=64,t=1,p=1$AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMQ$\
+         qKmQRcSdFt92GN/Cl/GDVg0G/JnqsgEPsyNF6G9ZY/M"
+            .to_string(),
+        "$argon2id$v=19$m=64,t=1,p=2$AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2\
+         Nzg5Ojs8PT4/QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZA$r6lrPx5MQBqR"
+            .to_string(),
+        format!(
+            "{salt}P9G38zXUAPIG9gjqNsroRTYx0uxpp4xxqeNKAY7c+r/BnUtgOCYMV7aXyGQ+X6CC6esPIqoZeHKmEMNe+p9x34M"
+        ),
+        format!(
+            "{salt}5rlzMFTY89VmCtwqcO12M2cLEtxrVbZXhvN5sFiV+DnHA8XYbQIh+9U/il1yqmMA3Q2UxGxztZu0G1Vzx8ntOQ1Oci1Sc\
+             OXL0NjFGPvlmm2p1vjaxVt/ZEyyebbqLO++0UCnpRVarKyyIRnGWMxNjYI4+SbmDxuip6oVEgN/kIs"
+        ),
+    ];
+    let mut hashes: Vec<(String, bool)> = sizes.map(|h| (h, true)).into();
+    // Bits left over at the end of a salt, and a digest of 3 bytes.
+    let salt_bits = "$argon2id$v=19$m=64,t=1,p=1$AQIDBAUGBwh$8eu2MQ";
+    hashes.extend([
+        (salt_bits.to_string(), false),
+        (format!("{salt}5rlz"), false),
+    ]);
+    hashes.extend([
         (id.to_string(), true),
         (first.to_string(), true),
         (first.replace("$m", "$v=16$m"), true),
         (first.replace("$m", "$v=19$m"), false),
         ("abJnggxhB/yWI".to_string(), false), // `crypt("password", "ab")`
-    ];
+    ]);
     for (from, to) in [
         ("$v=19", ""),
         ("m=64,t=2", "t=2,m=64"),
@@ -181,9 +206,44 @@ fn the_same_texts_are_password_hashes_on_every_leg() {
         ("argon2id", "argon2d"),
         ("argon2id", "argon2"),
         ("m=64", "m=064"),
+        ("t=2", "t=0"),
+        ("p=1", "p=0"),
+        ("p=1", "p=9"),
+        ("v=19", "v=17"),
+        ("385cg", "385cg=="),
+        ("385cg", "385cg "),
+        ("385cg", "385cg\\n"),
+        ("385cg", "385cg\\u{0}"),
+        ("385cg", "385cg\\u{0}x"),
+        // No hash, so what it would cost does not matter.
+        ("m=64,t=2,p=1", "m=4000000,t=2,x"),
+        ("m=64,t=2,p=1", "m=4000000,t=0,p=1"),
+        ("m=64,t=2,p=1", "m=4000000,t=2,p=0"),
+        ("m=64,t=2,p=1", "m=4000000,t=2,p=z"),
+        ("m=64,t=2,p=1", "m=04000000,t=2,p=1"),
+        ("m=64,t=2,p=1", "m=4000000,t=2,p=99999999"),
+        ("64,t=2,p=1$QjlDbWtjZC5nTWt5N2RVVA", "4000000,t=2,p=1"),
+        ("64,t=2,p=1$QjlDbWtjZC5nTWt5N2RVVA", "4000000,t=2,p=1$QjlD"),
+        ("64,t=2,p=1$QjlDbWtjZC5nTWt5N2RVVA", "4000000,t=2,p=1$!!!!"),
+        (
+            "64,t=2,p=1$QjlDbWtjZC5nTWt5N2RVVA",
+            "4000000,t=2,p=1$QjlDbWtjZC5nTWt5N2RVV",
+        ),
     ] {
-        hashes.push((id.replace(from, to), false));
+        let not = id.replace(from, to);
+        assert_ne!(not, id, "{from}");
+        hashes.push((not, false));
     }
+    let empty = id.replace("m=64", "m=4000000");
+    let (no_digest, _) = empty.rsplit_once('$').unwrap();
+    hashes.push((format!("{no_digest}$"), false));
+    hashes.push((format!("{empty}\\n"), false));
+    // A salt of 7 bytes.
+    let short = "64,t=2,p=1$AQIDBAUGBw";
+    hashes.push((
+        id.replace("64,t=2,p=1$QjlDbWtjZC5nTWt5N2RVVA", short),
+        false,
+    ));
     let asks: String = hashes
         .iter()
         .map(|(h, _)| {

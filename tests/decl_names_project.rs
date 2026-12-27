@@ -159,3 +159,140 @@ class G implements Box<BadError> { function get(): BadError { return new BadErro
         "held\n",
     );
 }
+
+/// Every word PHP reserves that phorj reads as a name: FUNCTION-NAMED-USE-PHP. A library's function is
+/// known by its full path, so the rule that refuses the name in `Main` does not see it, and the PHP leg
+/// renames it. The list is written out, so that the test does not read the table it checks.
+const WORDS: &str = "and array as callable case clone declare default die echo elseif empty enddeclare \
+    endfor endforeach endif endswitch endwhile eval exit fn foreach global goto include insteadof isset \
+    list namespace or print readonly require switch unset use var xor yield";
+
+#[test]
+fn a_library_function_may_have_any_name_php_reserves() {
+    let mut lib = String::from("package Acme.Lib;\n");
+    let (mut body, mut want) = (String::new(), String::new());
+    for (n, w) in WORDS.split_whitespace().enumerate() {
+        lib.push_str(&format!("function {w}(int a): int {{ return a + {n}; }}\n"));
+        body.push_str(&format!("Output.printLine(\"{{Lib.{w}(1)}}\");\n"));
+        want.push_str(&format!("{}\n", n + 1));
+    }
+    // A reference to the function, an imported bare name and a call inside the library name it too.
+    lib.push_str("function twice(int a): int { return use(use(a)); }\n");
+    lib.push_str("function again(int a): int { return a.use().use(); }\n");
+    body.push_str("(int) => int f = use; Output.printLine(\"{f(1)} {use(1)} {Lib.twice(1)} {Lib.again(1)}\");\n");
+    let used = WORDS.split_whitespace().position(|w| w == "use").unwrap();
+    want.push_str(&format!("{0} {0} {1} {1}\n", used + 1, 2 * used + 1));
+    let main = format!(
+        "import Acme.Lib; import Acme.Lib.use;
+#[Entry(kind: EntryKind.Cli)] function main(): void {{ {body} }}
+"
+    );
+    agrees(&main, &[("Acme/Lib/words.phg", &lib)], &want);
+    // An overload set of one.
+    agrees(
+        "import Acme.Lib;
+#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"{Lib.use(1)} {Lib.use(\"ab\")}\"); }
+",
+        &[(
+            "Acme/Lib/a.phg",
+            "package Acme.Lib;\nfunction use(int a): int { return a + 1; }\nfunction use(string a): int { return 9; }",
+        )],
+        "2 9\n",
+    );
+}
+
+fn refused(main: &str, lib: &[(&str, &str)]) -> String {
+    let (_dir, unit) = load(main, lib);
+    cli::run_program(&unit).expect_err("the program is refused")
+}
+
+#[test]
+fn a_library_type_may_not_have_a_name_php_reserves() {
+    // Each was accepted, ran on both engines and gave PHP that does not load.
+    for (name, decl) in [
+        (
+            "Match",
+            "class Match { public function v(): int { return 7; } }",
+        ),
+        (
+            "Object",
+            "class Object { public function v(): int { return 7; } }",
+        ),
+        ("Switch", "interface Switch { function v(): int; }"),
+        ("Unset", "enum Unset { One, Two }"),
+        (
+            "Print",
+            "trait Print { public function v(): int { return 7; } }",
+        ),
+        ("Is", "class Is { public function v(): int { return 7; } }"),
+    ] {
+        let lib = format!("package Acme.Lib;\n{decl}");
+        let main = "import Acme.Lib;
+#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"{Lib.one()}\"); }
+";
+        let file = format!("Acme/Lib/{name}.phg");
+        let one = "package Acme.Lib;\nfunction one(): int { return 1; }";
+        let e = refused(main, &[(&file, &lib), ("Acme/Lib/one.phg", one)]);
+        assert!(e.contains("E-RESERVED-NAME"), "{name}: {e}");
+        assert!(e.contains(&format!("`{name}` ")), "the short name: {e}");
+    }
+}
+
+#[test]
+fn a_library_type_may_be_called_as_a_class_of_php() {
+    // It lives in a namespace, so nothing is declared twice; `Iterator` and `RoundingMode` were
+    // declared under one name and used under another.
+    for name in ["Iterator", "RoundingMode", "Exception", "Countable"] {
+        let lib = format!(
+            "package Acme.Lib;\nclass {name} {{ public static int n = 3; constructor(public int v) {{}} }}"
+        );
+        let main = format!(
+            "import Acme.Lib.{name};
+function show({name} x): int {{ return x.v + {name}.n; }}
+#[Entry(kind: EntryKind.Cli)] function main(): void {{ {name} a = new {name}(4); Output.printLine(\"{{show(a)}} {{a instanceof {name}}}\"); }}
+"
+        );
+        let file = format!("Acme/Lib/{name}.phg");
+        agrees(&main, &[(&file, &lib)], "7 true\n");
+    }
+    agrees(
+        "import Acme.Lib.Iterator;
+class C { use Iterator; }
+#[Entry(kind: EntryKind.Cli)] function main(): void { C c = new C(); Output.printLine(\"{c.m()}\"); }
+",
+        &[(
+            "Acme/Lib/Iterator.phg",
+            "package Acme.Lib;\ntrait Iterator { public function m(): int { return 5; } }",
+        )],
+        "5\n",
+    );
+}
+
+#[test]
+fn a_package_may_not_begin_with_namespace() {
+    // PHP reads `Namespace\…` as "in this namespace", in any letter case, and refuses to declare it.
+    for (n, root) in ["Namespace", "NameSpace"].into_iter().enumerate() {
+        let dir = std::env::temp_dir().join(format!("phorj_decl_ns_{}_{n}", std::process::id()));
+        std::fs::create_dir_all(dir.join(root)).unwrap();
+        let dir = TempDir(dir);
+        let lib = format!("package {root};\nfunction one(): int {{ return 1; }}\n");
+        std::fs::write(dir.0.join(root).join("a.phg"), lib).unwrap();
+        let main = format!("{HEAD}import {root};\n#[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"{{{root}.one()}}\"); }}\n");
+        std::fs::write(dir.0.join("main.phg"), main).unwrap();
+        let Err(e) = loader::load(&dir.0.join("main.phg")) else {
+            panic!("the package name is refused");
+        };
+        assert!(e.contains("E-RESERVED-PACKAGE"), "{e}");
+    }
+    // Further in, the word is a name like any other.
+    agrees(
+        "import Acme.Namespace;
+#[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"{Namespace.one()}\"); }
+",
+        &[(
+            "Acme/Namespace/a.phg",
+            "package Acme.Namespace;\nfunction one(): int { return 1; }",
+        )],
+        "1\n",
+    );
+}

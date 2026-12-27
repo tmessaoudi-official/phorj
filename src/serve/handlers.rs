@@ -132,6 +132,14 @@ fn answer_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<u8> {
                 let mut so = io::stdout().lock();
                 let _ = so.write_all(out.as_bytes()).and_then(|()| so.flush());
             }
+            // RFC 9110, 15.2: a 1xx comes before the answer, and the client waits for the one after it.
+            if b.starts_with(b"HTTP/1.1 1") {
+                eprintln!(
+                    "serve: the web handler answered with an interim status (100 to 199), which is no \
+                     final answer"
+                );
+                return http_500();
+            }
             b.as_ref().clone()
         }
         Ok((other, _)) => {
@@ -150,7 +158,7 @@ fn answer_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<u8> {
                      request; return a response instead"
                 );
             }
-            eprintln!("serve: request failed: {e}");
+            eprintln!("serve: request failed: {}", log_line(&e));
             // Dev mode renders a rich HTML error page (the trace + request context). Production never
             // leaks a trace/source — a bare generic 500 (a security rule, error-handling slice 1).
             if dev {
@@ -160,6 +168,12 @@ fn answer_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<u8> {
             }
         }
     }
+}
+
+/// `fault` as the server's log shows it. Its text may quote the request, so no character of it starts a
+/// line of the log or reaches the terminal as a control.
+fn log_line(fault: &crate::diagnostic::Diagnostic) -> String {
+    crate::diagnostic::one_line(fault)
 }
 
 /// HTML-escape `s` with the same 5-char table as `Core.Html` (PHP `htmlspecialchars(_, ENT_QUOTES)`),
@@ -243,6 +257,36 @@ fn http_500() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn answered(status_line: &str) -> Vec<u8> {
+        let wire = format!("{status_line}\r\n\r\n").into_bytes();
+        let mut handler: Handler =
+            Box::new(move |_| Ok((Value::Bytes(std::rc::Rc::new(wire.clone())), String::new())));
+        respond_once(&mut handler, b"GET / HTTP/1.1\r\n\r\n", false)
+    }
+
+    /// After a 1xx a client waits for the answer still to come, and none would.
+    #[test]
+    fn an_interim_status_is_no_answer() {
+        for line in ["HTTP/1.1 100 Continue", "HTTP/1.1 101 x", "HTTP/1.1 199 "] {
+            assert!(answered(line).starts_with(b"HTTP/1.1 500 "), "{line}");
+        }
+        for line in ["HTTP/1.1 200 OK", "HTTP/1.1 599 "] {
+            assert!(answered(line).starts_with(line.as_bytes()), "{line}");
+        }
+    }
+
+    /// A request can put what it likes in a fault's text: it stays one line of the log, and the page a
+    /// developer sees is told the text as it is.
+    #[test]
+    fn a_fault_is_one_line_of_the_log() {
+        let mut fault = crate::diagnostic::Diagnostic::runtime("a\nserve: b\r\u{1b}[31m\tc");
+        fault.frames.clear();
+        assert_eq!(
+            log_line(&fault),
+            r"runtime error: a\u{A}serve: b\u{D}\u{1B}[31m	c"
+        );
+    }
 
     /// What a panic leaves the client: an answer, and a server that takes the next request.
     #[test]

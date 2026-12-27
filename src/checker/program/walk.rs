@@ -206,6 +206,13 @@ impl Checker {
                 "E-RESERVED-PACKAGE",
                 Some("use a different root, e.g. `package App;`".into()),
             );
+        } else if crate::loader::starts_with_namespace(&program.package) {
+            self.err_coded(
+                program.span,
+                crate::loader::NAMESPACE_ROOT,
+                "E-RESERVED-PACKAGE",
+                None,
+            );
         }
         // Reshape slice 2b: package + import path segments are PascalCase (`E-PKG-CASE`) — a 1:1
         // mapping to PHP namespaces with no casing transform. Front-end-only, so it cannot affect

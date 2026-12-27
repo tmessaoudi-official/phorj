@@ -108,3 +108,61 @@ fn a_long_family_lifts_in_time() {
     let ring = "<?php\nclass A extends B { public function m(): int { return self::m(); } }\nclass B extends A {}\n";
     assert!(lift_source(ring).is_ok());
 }
+
+/// A name is written as its declaration writes it, and `__toString` as the `toString` it becomes.
+#[test]
+fn a_method_is_called_as_it_is_declared() {
+    let source = r#"<?php
+class A { public function getX(): int { return 1; } public function __toString(): string { return "a"; } public function n(): int { return a::getx(); } }
+class B extends A { public function n(): int { return parent::GetX() + a::GETX() + self::NN(); } private function nn(): int { return 5; } public function __TOSTRING(): string { return parent::__tostring() . "b"; } }
+class C extends B { public function __toString(): string { return A::__toString() . "c" . (new B())->__toString(); } }
+echo (new A())->n(), (new B())->n(), new B(), new C(), "\n";
+"#;
+    agrees("spelled", source, "17abacab\n");
+}
+
+/// `ucFirst` the method does not make `ucfirst()` a function of the file.
+#[test]
+fn a_method_does_not_name_a_function() {
+    let source = r#"<?php
+interface Words { public function strToUpper(string $s): string; }
+class Name implements Words { public function ucFirst(string $s): string { return ucfirst($s); } public function strToUpper(string $s): string { return strtoupper($s); } }
+function shout(string $s): string { return $s . "!"; }
+echo (new Name())->ucFirst("ab"), (new Name())->strToUpper("cd"), SHOUT("e"), UCFIRST("fg"), "\n";
+"#;
+    agrees("methods", source, "AbCDe!Fg\n");
+}
+
+/// One file does not show the classes of the others.
+#[test]
+fn a_call_through_self_in_one_file_says_what_it_cannot_see() {
+    let said = "// verify: `self::m()` runs the method of `A`.";
+    let source = |class: &str, how: &str| {
+        let body = "{ return 1; } public function n(): int { return self::m(); }";
+        lift_source(&format!(
+            "<?php\n{class} A {{ {how} function m(): int {body} }}\n"
+        ))
+        .unwrap()
+    };
+    assert!(source("class", "public").contains(said));
+    for (class, how) in [
+        ("final class", "public"),
+        ("class", "private"),
+        ("class", "final public"),
+        ("class", "public static"),
+    ] {
+        let draft = source(class, how);
+        assert!(!draft.contains(said), "{class} {how}\n{draft}");
+    }
+}
+
+/// The statements of a file become its `main`, so a parameter `$main` is renamed, and an argument `main:` with it.
+#[test]
+fn an_argument_named_main_follows_its_parameter() {
+    let source = r#"<?php
+function a(int $main): int { return $main; }
+class C { public function __construct(private int $main) {} public function m(int $main): int { return $main + $this->main; } }
+echo a(main: 1), (new C(main: 2))->m(main: 3), "\n";
+"#;
+    agrees("main", source, "15\n");
+}

@@ -61,10 +61,12 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              reserved entry); library code declares a dotted path like `package app.util;`.\n"
         }
         "E-RESERVED-PACKAGE" => {
-            "E-RESERVED-PACKAGE — a user file claimed a `core` package root.\n\n\
-             The `core.` root is reserved for the standard library (`Core.Console`, `Core.Math`,\n\
+            "E-RESERVED-PACKAGE — a user file claimed a reserved package root.\n\n\
+             The `Core.` root is reserved for the standard library (`Core.Console`, `Core.Math`,\n\
              `Core.File`, …), like a built-in type name. Root your own packages elsewhere, e.g.\n\
-             `package app;` or `package app.util;`.\n"
+             `package App;` or `package App.Util;`.\n\n\
+             `Namespace` is refused as a root too: PHP reads a leading `Namespace\\` as \"in this\n\
+             namespace\" and does not load a file that declares it. `Acme.Namespace` is fine.\n"
         }
         "E-RESERVED-NAME" => {
             "E-RESERVED-NAME — a function / class / enum / interface / trait / type was named with a\n\
@@ -82,7 +84,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              `Is` and `Let` (any case) are refused as a class/enum/interface/trait name for a\n\
              different reason: PHP 8.6 deprecates them there, so the transpiled program would print a\n\
              `Deprecated:` line. A FUNCTION named `let`, `is` or `readonly` is not refused:\n\
-             it is renamed in the PHP output (`let_`), like a function named after a PHP builtin.\n\n\
+             it is renamed in the PHP output (`let_`), like a function named after a PHP builtin.\n\
+             A function of a library package may have any of these names (`Lib.use(…)`): it is\n\
+             renamed the same way. A type may not, in any package.\n\n\
              A declared name that contains `__phorj` is refused too: the compiler gives such names to\n\
              what it adds to a program.\n"
         }

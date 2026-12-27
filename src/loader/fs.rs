@@ -83,6 +83,16 @@ pub(super) fn validate_folder_path(
     Ok(())
 }
 
+/// PHP reads a leading `Namespace\` as "in this namespace" and refuses to declare it.
+pub(crate) const NAMESPACE_ROOT: &str =
+    "a package path may not begin with `Namespace`, a keyword of PHP there: use a different root";
+
+pub(crate) fn starts_with_namespace(package: &[String]) -> bool {
+    package
+        .first()
+        .is_some_and(|p| p.eq_ignore_ascii_case("namespace"))
+}
+
 /// W0-4: per-file package-declaration gates (`E-RESERVED-PACKAGE` / `E-PKG-CASE`). The checker's
 /// `program.rs` applies these to a *loose* program's `program.package`, but in project mode the
 /// loader flat-merges every file (mangling non-`Main` defs) **before** `check()` runs, so a file's
@@ -95,6 +105,12 @@ pub(super) fn validate_package_decl(prog: &Program, file: &Path) -> Result<(), S
         return Err(format!(
             "{}: `Core` is a reserved package root (the standard library) — use a different root, \
              e.g. `package App;` [E-RESERVED-PACKAGE]",
+            file.display()
+        ));
+    }
+    if starts_with_namespace(&prog.package) {
+        return Err(format!(
+            "{}: {NAMESPACE_ROOT} [E-RESERVED-PACKAGE]",
             file.display()
         ));
     }

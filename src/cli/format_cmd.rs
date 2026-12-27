@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::diagnostic::{one_line, visible};
 use crate::format;
 use crate::loader;
 
@@ -24,7 +25,7 @@ pub fn format_source(src: &str) -> Result<String, String> {
 pub fn cmd_format(paths: &[String], check: bool) -> (String, i64) {
     let files = match discover(paths) {
         Ok(f) => f,
-        Err(e) => return (format!("format: {e}\n"), 2),
+        Err(e) => return (format!("format: {}\n", visible(&e)), 2),
     };
     if files.is_empty() {
         return ("format: no `*.phg` files found\n".to_string(), 0);
@@ -37,7 +38,10 @@ pub fn cmd_format(paths: &[String], check: bool) -> (String, i64) {
         let src = match std::fs::read_to_string(file) {
             Ok(s) => s,
             Err(e) => {
-                out.push_str(&format!("format: cannot read {}: {e}\n", file.display()));
+                out.push_str(&format!(
+                    "format: cannot read {}: {e}\n",
+                    one_line(file.display())
+                ));
                 errors += 1;
                 continue;
             }
@@ -49,14 +53,16 @@ pub fn cmd_format(paths: &[String], check: bool) -> (String, i64) {
                 }
                 changed += 1;
                 if check {
-                    out.push_str(&format!("would reformat {}\n", file.display()));
+                    out.push_str(&format!("would reformat {}\n", one_line(file.display())));
                 } else {
                     match std::fs::write(file, &formatted) {
-                        Ok(()) => out.push_str(&format!("formatted {}\n", file.display())),
+                        Ok(()) => {
+                            out.push_str(&format!("formatted {}\n", one_line(file.display())))
+                        }
                         Err(e) => {
                             out.push_str(&format!(
                                 "format: cannot write {}: {e}\n",
-                                file.display()
+                                one_line(file.display())
                             ));
                             errors += 1;
                         }
@@ -68,7 +74,7 @@ pub fn cmd_format(paths: &[String], check: bool) -> (String, i64) {
                 errors += 1;
                 out.push_str(&format!(
                     "format: {} did not parse (left unchanged):\n{}\n",
-                    file.display(),
+                    one_line(file.display()),
                     diag.render(&src)
                 ));
             }
@@ -108,7 +114,7 @@ fn discover(paths: &[String]) -> Result<Vec<PathBuf>, String> {
         } else if path.is_file() {
             out.push(path.to_path_buf());
         } else {
-            return Err(format!("no such file or directory: {p}"));
+            return Err(format!("no such file or directory: {}", one_line(p)));
         }
     }
     Ok(out)

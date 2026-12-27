@@ -7,6 +7,7 @@ use super::{of_binary, Doubts, Scope, PHP_FLOAT_FORMAT};
 use crate::lift::ast as php;
 use php::PhpExpr as E;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// Enough rounds for a value to pass through eight variables; what still moves then is unknown.
 const ROUNDS: usize = 8;
@@ -54,7 +55,7 @@ fn method(class: &str, m: &mut php::PhpMethod, declared: &Declared, doubts: &mut
 
 /// Learn, then rewrite, one function body.
 fn block(scope: Scope, body: &mut [php::PhpStmt], doubts: &mut Doubts) {
-    let known = scope.vars.clone();
+    let known = (*scope.vars.own).clone();
     let mut walk = Walk {
         scope,
         learned: Some(known.clone()),
@@ -63,17 +64,17 @@ fn block(scope: Scope, body: &mut [php::PhpStmt], doubts: &mut Doubts) {
     for round in 0..=ROUNDS {
         walk.stmts(body);
         let mut now = walk.learned.replace(known.clone()).unwrap_or_default();
-        if now == walk.scope.vars {
+        if now == *walk.scope.vars.own {
             break;
         }
         if round == ROUNDS {
             for (name, kind) in &mut now {
-                if walk.scope.vars.get(name) != Some(kind) {
+                if walk.scope.vars.own.get(name) != Some(kind) {
                     *kind = Kind::Unknown;
                 }
             }
         }
-        walk.scope.vars = now;
+        walk.scope.vars.own = Rc::new(now);
     }
     walk.learned = None;
     walk.stmts(body);
@@ -89,7 +90,12 @@ struct Walk<'a, 'n> {
 impl Walk<'_, '_> {
     fn holds(&mut self, var: &str, kind: Kind) {
         if let Some(learned) = &mut self.learned {
-            let old = learned.remove(var).unwrap_or(Kind::Never);
+            let old = learned.remove(var).or_else(|| {
+                // A closure's write to a name it may have taken from around it.
+                let around = self.scope.vars.around.as_deref()?;
+                around.get(var).cloned()
+            });
+            let old = old.unwrap_or(Kind::Never);
             learned.insert(var.to_string(), old.join(kind));
         }
     }

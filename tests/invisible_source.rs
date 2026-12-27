@@ -77,3 +77,52 @@ fn another_invisible_character_warns_and_the_program_runs() {
     );
     std::fs::remove_dir_all(&dir).expect("remove the project");
 }
+
+/// A file name, a word of the command line and a test's name are quoted in messages that are no
+/// diagnostic: none of them reaches the terminal as a control character or writes a line of its own.
+#[cfg(unix)]
+#[test]
+fn a_name_in_a_message_is_shown_and_obeyed_by_nothing() {
+    let dir = project(
+        "names",
+        "package Lib;\nfunction greet(): string { return \"hi\"; }\n",
+    );
+    let bad = "a\u{1b}]0;PWN\u{7}\u{9b}1m\nerror: forged";
+    let shown = r"a\u{1B}]0;PWN\u{7}\u{9B}1m\u{A}error: forged";
+    let file = format!("{bad}.phg");
+    let tests = format!("{bad}t.phg");
+    std::fs::write(
+        dir.join(&file),
+        "package Main;function  f(): int{return 1;}",
+    )
+    .expect("a file");
+    let blocks =
+        "package Main;\nimport Core.Test;\ntest \"n\u{1b}[31m\" { Test.assertEqual(1, 2); }\n";
+    std::fs::write(dir.join(&tests), blocks).expect("a test file");
+    let missing = format!("{bad}.none");
+    let mut wrong = Vec::new();
+    for (args, name) in [
+        (vec!["format", "--check", &file], shown),
+        (vec!["format", &missing], shown),
+        (vec!["run", &missing], shown),
+        (vec!["parse", &missing], shown),
+        (vec!["build", &missing], shown),
+        (vec!["test", &missing], shown),
+        (vec!["test", &tests], r"n\u{1B}[31m"),
+        (vec!["serve", &missing], shown),
+        (vec!["explain", bad], shown),
+        (vec!["install"], "phorj.json"),
+        (vec!["add", bad], "PWN\\u{7}\\u{9B}1m\n  error: forged"),
+        (vec!["lift", &missing], shown),
+    ] {
+        let (_, stdout, stderr) = phg(&dir, &args);
+        let said = format!("{stdout}{stderr}");
+        let raw = |c: char| c.is_control() && c != '\n';
+        let forged = said.contains("\nerror: forged");
+        if !said.contains(name) || said.contains(raw) || forged {
+            wrong.push(format!("{args:?}: {said:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    std::fs::remove_dir_all(&dir).expect("remove the project");
+}

@@ -15,6 +15,7 @@ use crate::lift::ast as php;
 use kinds::{leaf, of_builtin, of_type, Kind};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 pub(in crate::lift) use kinds::Declared;
 
@@ -93,7 +94,27 @@ fn listed(names: &[String]) -> Option<String> {
 pub(super) struct Scope<'a> {
     declared: &'a Declared,
     class: Option<String>,
-    vars: BTreeMap<String, Kind>,
+    vars: Vars,
+}
+
+/// What the variables of one function hold. A closure sees those around it too, which are shared, not
+/// copied: a function of thousands of closures would copy its variables for each.
+#[derive(Clone, Default)]
+struct Vars {
+    own: Rc<BTreeMap<String, Kind>>,
+    around: Option<Rc<Vars>>,
+}
+
+impl Vars {
+    fn get(&self, name: &str) -> Option<&Kind> {
+        let mut at = self;
+        loop {
+            if let Some(kind) = at.own.get(name) {
+                return Some(kind);
+            }
+            at = at.around.as_deref()?;
+        }
+    }
 }
 
 impl<'a> Scope<'a> {
@@ -101,7 +122,7 @@ impl<'a> Scope<'a> {
         Scope {
             declared,
             class: None,
-            vars: BTreeMap::new(),
+            vars: Vars::default(),
         }
     }
 
@@ -239,14 +260,19 @@ impl<'a> Scope<'a> {
 
     /// The scope inside a closure: what is around it, by value, and its parameters.
     fn inner(&self, params: &[php::PhpParam]) -> Scope<'a> {
-        let mut inner = self.clone();
-        for p in params {
-            let own = self.class.as_deref().unwrap_or("");
-            inner
-                .vars
-                .insert(p.name.clone(), of_type(p.ty.as_ref(), own));
+        let class = self.class.as_deref().unwrap_or("");
+        let own = params
+            .iter()
+            .map(|p| (p.name.clone(), of_type(p.ty.as_ref(), class)))
+            .collect();
+        Scope {
+            declared: self.declared,
+            class: self.class.clone(),
+            vars: Vars {
+                own: Rc::new(own),
+                around: Some(Rc::new(self.vars.clone())),
+            },
         }
-        inner
     }
 }
 

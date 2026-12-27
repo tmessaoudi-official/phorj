@@ -1,7 +1,7 @@
 //! `Transfer-Encoding: chunked` bodies, read as they arrive: each byte is looked at once, so the cost
 //! follows the size of the body however the server cuts it up.
 
-use super::protocol::{classify_io, size_err, MAX_RESPONSE};
+use super::protocol::{classify_io, size_err, trim_blanks, MAX_RESPONSE};
 use std::io::Read;
 
 /// The longest chunk-size line (with its extensions) or trailer line accepted.
@@ -37,7 +37,8 @@ impl<R: Read> Source<'_, R> {
         Ok(())
     }
 
-    /// The next line, without its CRLF.
+    /// The next line, without its CRLF. One with a line break or a NUL inside is refused, as in the head:
+    /// another reader could end it there.
     fn line(&mut self) -> Result<Vec<u8>, String> {
         let mut seen = 0; // bytes of the line already searched
         loop {
@@ -45,6 +46,9 @@ impl<R: Read> Source<'_, R> {
             if let Some(i) = rest[seen..].windows(2).position(|w| w == b"\r\n") {
                 let line = rest[..seen + i].to_vec();
                 self.pos += line.len() + 2;
+                if line.iter().any(|b| matches!(b, b'\r' | b'\n' | 0)) {
+                    return Err(malformed());
+                }
                 return Ok(line);
             }
             if rest.len() > MAX_LINE {
@@ -73,7 +77,7 @@ impl<R: Read> Source<'_, R> {
 /// The size a chunk-size line states: hexadecimal digits, then optional extensions after a `;`.
 fn chunk_size(line: &[u8]) -> Result<usize, String> {
     let digits = line.split(|b| *b == b';').next().unwrap_or_default();
-    let digits = std::str::from_utf8(digits).map_err(|_| malformed())?.trim();
+    let digits = trim_blanks(std::str::from_utf8(digits).map_err(|_| malformed())?);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(malformed());
     }

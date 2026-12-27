@@ -230,7 +230,7 @@ pub fn resolve_site_dir(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
         return Err(format!(
             "phg serve: `{}` has no `public/` directory — a site directory serves public/ as its \
              docroot (code lives outside it; see phg serve --help)",
-            dir.display()
+            crate::diagnostic::one_line(dir.display())
         ));
     }
     if !entry.is_file() {
@@ -238,7 +238,7 @@ pub fn resolve_site_dir(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
             "phg serve: `{}` has no `public/index.phg` — the one web entry (an \
              #[Entry(kind: EntryKind.Web)] function `(): void` whose body calls \
              `Http.serve(cfg, handler)`) must live there",
-            dir.display()
+            crate::diagnostic::one_line(dir.display())
         ));
     }
     // Loud hygiene warning: any OTHER .phg inside the docroot is a misplacement (it would never be
@@ -249,7 +249,7 @@ pub fn resolve_site_dir(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
                 eprintln!(
                     "warning: `{}` is inside the docroot — .phg source is never served, but code \
                      belongs OUTSIDE public/ (move it to src/) [W-PHG-IN-DOCROOT]",
-                    f.display()
+                    crate::diagnostic::one_line(f.display())
                 );
             }
         }

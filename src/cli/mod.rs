@@ -38,6 +38,10 @@ pub use benchmark::{
 };
 pub use build_php::cmd_build_php;
 pub use debug_repl::run_repl;
+/// See [`crate::diagnostic::one_line`].
+pub fn one_line(text: &str) -> String {
+    crate::diagnostic::one_line(text)
+}
 pub use explain::{cmd_explain, explain_text};
 pub use format_cmd::{cmd_format, format_source};
 pub use rewrite_new::cmd_rewrite_new;

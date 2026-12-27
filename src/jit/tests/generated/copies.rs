@@ -110,6 +110,30 @@ fn a_copy_keeps_its_value() {
             "abo0n0o1n1o2",
         ),
         (
+            "a field of a choice whose first object is replaced",
+            "mutable P p = new P(\"p\" + \"0\"); mutable P q = new P(\"q\" + \"0\"); mutable string out = \"\"; \
+             for (int i in 0..n) { string t = (if (i >= 0) { p } else { q }).s; p = new P(\"new value {i} of the field, a long one\"); \
+             string o = \"other text {i} that is as long as it\"; out = out + t + o; } return out;",
+            "p0other text 0 that is as long as itnew value 0 of the field, a long oneother text 1 that is as long as it\
+             new value 1 of the field, a long oneother text 2 that is as long as it",
+        ),
+        (
+            "a field of a choice whose second object is replaced",
+            "mutable P p = new P(\"p\" + \"0\"); mutable P q = new P(\"q\" + \"0\"); mutable string out = \"\"; \
+             for (int i in 0..n) { string t = (if (i < 0) { p } else { q }).s; q = new P(\"new value {i} of the field, a long one\"); \
+             string o = \"other text {i} that is as long as it\"; out = out + t + o; } return out;",
+            "q0other text 0 that is as long as itnew value 0 of the field, a long oneother text 1 that is as long as it\
+             new value 1 of the field, a long oneother text 2 that is as long as it",
+        ),
+        (
+            "a choice stored over a copy",
+            "mutable string a = \"a{n}\"; mutable string b = \"b{n} is a string of more than 22 bytes\"; mutable string out = \"\"; \
+             for (int i in 0..n) { mutable string t = a; t = if (i < 0) { a } else { b }; b = \"new value {i} of b, a long one\"; \
+             string o = \"other text {i} as long as it\"; out = out + t + o; } return out;",
+            "b3 is a string of more than 22 bytesother text 0 as long as itnew value 0 of b, a long oneother text 1 as long as it\
+             new value 1 of b, a long oneother text 2 as long as it",
+        ),
+        (
             "a copy that is appended to a list",
             "mutable List<string> out = new List<string>(); mutable string a = \"a\" + \"b\"; \
              for (int i in 0..n) { string t = a; out = List.append(out, t); a = \"n{i}\"; } \
@@ -176,7 +200,7 @@ fn statement(
 ) -> String {
     let text = texts[rng.below(texts.len() as u64) as usize].clone();
     let own = rng.pick(&["a", "b"]);
-    match rng.below(if in_main { 8 } else { 14 }) {
+    match rng.below(if in_main { 9 } else { 18 }) {
         0 | 1 => {
             texts.push(format!("t{n}"));
             format!("string t{n} = {text};")
@@ -190,18 +214,32 @@ fn statement(
         6 => format!("{own} = {text} + \".\";"),
         7 => format!("k = k * 7 % 1000003 + String.length({text});"),
         8 => {
+            let other = texts[rng.below(texts.len() as u64) as usize].clone();
+            texts.push(format!("c{n}"));
+            format!("string c{n} = if (k % 2 == 0) {{ {text} }} else {{ {other} }};")
+        }
+        9 => {
             texts.push(format!("q{n}"));
             format!("string q{n} = p.s;")
         }
-        9 => format!("p.s = \"field {n} {{i}}\";"),
-        10 => format!("k = k + p.put(i + {n});"),
-        11 => {
+        10 => format!("p.s = \"field {n} {{i}}\";"),
+        11 => format!("k = k + p.put(i + {n});"),
+        12 => {
             let list = lists[rng.below(lists.len() as u64) as usize].clone();
             lists.push(format!("l{n}"));
             format!("List<int> l{n} = {list}; xs = List.append(xs, i + {n}); k = k * 3 % 1000003 + List.length(l{n});")
         }
-        12 => format!("xs = List.append(xs, i + {n});"),
-        _ => format!("Map<string, int> c{n} = m; m[\"a\"] = i + {n}; k = k + c{n}[\"a\"];"),
+        13 => format!("xs = List.append(xs, i + {n});"),
+        14 | 15 => {
+            texts.push(format!("f{n}"));
+            let (one, two) = rng.pick(&[("p", "q"), ("q", "p")]);
+            format!("string f{n} = (if (k % 2 == 0) {{ {one} }} else {{ {two} }}).s;")
+        }
+        16 => {
+            let own = rng.pick(&["p", "q"]);
+            format!("{own} = new P(\"object {n} {{i}}\");")
+        }
+        _ => format!("Map<string, int> d{n} = m; m[\"a\"] = i + {n}; k = k + d{n}[\"a\"];"),
     }
 }
 
@@ -220,7 +258,7 @@ fn body(rng: &mut Rng, in_main: bool) -> String {
     } else {
         (
             "mutable List<int> xs = [4]; mutable Map<string, int> m = [\"a\" => 1]; \
-             P p = new P(\"p\" + \"1\");",
+             mutable P p = new P(\"p\" + \"1\"); mutable P q = new P(\"q\" + \"1\");",
             format!("k = k + List.length({last});"),
             9,
         )

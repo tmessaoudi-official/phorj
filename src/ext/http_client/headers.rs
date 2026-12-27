@@ -43,12 +43,13 @@ pub(super) fn check(headers: &[(String, String)], body_len: usize) -> Result<(),
                 "header `{shown}` cannot be set: the client sends the body whole, with its length"
             ));
         }
-        if is(n, &["content-length"]) && v.trim() != body_len.to_string() {
+        if is(n, &["content-length"]) && super::protocol::trim_blanks(v) != body_len.to_string() {
             return bad(format!(
                 "header `{shown}` disagrees with the body, which is {body_len} bytes long"
             ));
         }
-        if is(n, &["connection"]) && !v.trim().eq_ignore_ascii_case("close") {
+        if is(n, &["connection"]) && !super::protocol::trim_blanks(v).eq_ignore_ascii_case("close")
+        {
             return bad(format!(
                 "header `{shown}` can only be `close`: the client opens one connection per request"
             ));

@@ -14,7 +14,7 @@ use std::fmt;
 
 mod visible;
 use visible::shown;
-pub(crate) use visible::visible;
+pub(crate) use visible::{one_line, visible};
 
 use crate::token::Span;
 

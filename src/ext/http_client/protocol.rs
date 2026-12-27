@@ -73,17 +73,23 @@ fn parse_head(head: &str) -> Result<Head, String> {
                 return bad("header line", line);
             };
             value.push(' ');
-            value.push_str(line.trim());
+            value.push_str(trim_blanks(line));
             continue;
         }
         match line.split_once(':') {
             Some((name, value)) if crate::native::http::is_token(name) => {
-                headers.push((name.to_ascii_lowercase(), value.trim().to_string()));
+                headers.push((name.to_ascii_lowercase(), trim_blanks(value).to_string()));
             }
             _ => return bad("header line", line),
         }
     }
     Ok((status, headers))
+}
+
+/// `text` without the blanks around it, which are the space and the tab (RFC 9110, 5.6.3). `str::trim`
+/// would also take a vertical tab or a no-break space, and read `Content-Length: \u{B}5` as 5.
+pub(super) fn trim_blanks(text: &str) -> &str {
+    text.trim_matches([' ', '\t'])
 }
 
 /// The status a `HTTP/1.x 200 reason` line states, three digits.
@@ -116,7 +122,7 @@ fn framing(headers: &[(String, String)]) -> Result<Framing, String> {
             .iter()
             .filter(move |(n, _)| n == name)
             .flat_map(|(_, v)| v.split(','))
-            .map(str::trim)
+            .map(trim_blanks)
     };
     let codings: Vec<&str> = words("transfer-encoding")
         .filter(|c| !c.is_empty() && !c.eq_ignore_ascii_case("identity"))

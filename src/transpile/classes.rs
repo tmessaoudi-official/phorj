@@ -39,11 +39,11 @@ impl Transpiler {
             format!(" implements {}", other_ifaces.join(", "))
         };
         // Declared inside its `namespace` block in multi-package mode ⇒ bare trailing segment.
-        let disp = if self.namespaced {
+        let disp = php_class_name(if self.namespaced {
             last_segment(&c.name)
         } else {
             &c.name
-        };
+        });
         // M-RT S6: final-by-default — a non-`open` class emits as a PHP `final class` (it can never be
         // a parent, since the checker rejects `extends` of a non-`open` class via E-EXTEND-FINAL). An
         // `open` class emits as a plain `class` so a subclass may `extends` it.
@@ -125,11 +125,11 @@ impl Transpiler {
             ctor_forwards: false,
             span: t.span,
         };
-        let disp = if self.namespaced {
+        let disp = php_class_name(if self.namespaced {
             last_segment(&t.name)
         } else {
             &t.name
-        };
+        });
         self.line(&format!("trait {disp} {{"));
         self.indent += 1;
         // `as_trait = false`: a USER trait emits like a normal class body — including a real

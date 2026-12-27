@@ -264,82 +264,6 @@ pub(super) fn is_builtin_type_name(name: &str) -> bool {
 /// the function/class sets compare case-folded; the contextual-keyword collision (`var` as a type
 /// alias) is exact. Methods are exempt (legal as `->var()`), so this is never consulted for them.
 pub(crate) fn is_php_reserved_symbol_name(name: &str, kind: &str) -> bool {
-    // Illegal as a PHP *function* name (and, being keywords/constructs, also as a class name).
-    const FN_RESERVED: &[&str] = &[
-        "array",
-        "list",
-        "print",
-        "echo",
-        "unset",
-        "isset",
-        "empty",
-        "eval",
-        "exit",
-        "die",
-        "include",
-        "include_once",
-        "require",
-        "require_once",
-        "global",
-        "goto",
-        "clone",
-        "and",
-        "or",
-        "xor",
-        "yield",
-        // PHP-8 reserved keywords illegal as a class/function name (case-insensitive) — a phorj
-        // `class Match`/`Fn` (any case) would transpile to a PHP parse error. `readonly` is in
-        // CLASS_EXTRA; these were missing (found building DEC-295's RegexMatch type).
-        "match",
-        "fn",
-        "declare",
-        "namespace",
-        "use",
-        "switch",
-        "case",
-        "default",
-        "foreach",
-        "elseif",
-        "endif",
-        "endfor",
-        "endforeach",
-        "endwhile",
-        "endswitch",
-        "enddeclare",
-        "insteadof",
-        "callable",
-        "as",
-        "var",
-        // The rest of PHP's keywords: a parse error as a class or function name on 8.5 and 8.6
-        // (`php -l`); most are phorj keywords too, but a capitalised `Final` or `Try` is not.
-        "abstract",
-        "break",
-        "catch",
-        "class",
-        "const",
-        "continue",
-        "do",
-        "else",
-        "extends",
-        "final",
-        "finally",
-        "for",
-        "function",
-        "if",
-        "implements",
-        "instanceof",
-        "interface",
-        "new",
-        "private",
-        "protected",
-        "public",
-        "return",
-        "static",
-        "throw",
-        "trait",
-        "try",
-        "while",
-    ];
     // Additionally illegal as a PHP *class* name: the type words + `readonly`; and `is`/`let`, which
     // PHP 8.6 deprecates as a class, enum, interface or trait name (DEC-594, probed on 8.6.0
     // 2026-11-23) — rejected, never renamed, since a type's name can surface in output.
@@ -348,10 +272,11 @@ pub(crate) fn is_php_reserved_symbol_name(name: &str, kind: &str) -> bool {
         "never", "self", "parent", "is", "let", "true", "false", "null",
     ];
     let lower = name.to_ascii_lowercase();
+    let keyword = crate::php_names::is_php_keyword(&lower);
     match kind {
-        "function" => FN_RESERVED.contains(&lower.as_str()),
+        "function" => keyword,
         "class" | "enum" | "interface" | "trait" => {
-            FN_RESERVED.contains(&lower.as_str()) || CLASS_EXTRA.contains(&lower.as_str())
+            keyword || CLASS_EXTRA.contains(&lower.as_str())
         }
         // A type alias erases before any backend (no PHP symbol), so the only hazard is the
         // contextual-keyword collision: a `type var` would clash with `var x = …` inference. The

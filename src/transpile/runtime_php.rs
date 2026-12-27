@@ -571,11 +571,18 @@ impl Transpiler {
             self.line("function __phorj_verify_password($pw, $hash) {");
             self.indent += 1;
             self.line("if (preg_match('/^\\$2[abxy]\\$/', $hash) === 1) { throw new \\Error('Cryptography.verifyPassword: unsupported hash algorithm (bcrypt) — only argon2 hashes verify'); }");
-            // The hash states its own cost: the limits are `MAX_MEMORY_KIB` and `MAX_WORK_KIB` in
-            // src/ext/cryptography/natives.rs. More than ten digits is no number either side reads.
-            self.line("if (preg_match('/^\\$argon2id?\\$(?:v=\\d+\\$)?m=(\\d{1,10}),t=(\\d{1,10}),/', $hash, $m) === 1 && max($m[1], $m[2]) <= 4294967295 && ($m[1] > 2097152 || $m[1] * $m[2] > 4194304)) { throw new \\Error('Cryptography.verifyPassword: the hash asks for too much memory or too many passes'); }");
-            // `password_verify` also takes every `crypt()` hash, which no other leg can.
-            self.line("return str_starts_with($hash, '$argon2') && password_verify($pw, $hash);");
+            // The grammar is `as_php_reads_it`'s in src/ext/cryptography/natives.rs: `password_verify` also takes
+            // every `crypt()` hash, and any text after a NUL.
+            self.line("$n = '(0|[1-9]\\d{0,9})';");
+            self.line("if (preg_match('~^\\$argon2id?\\$(?:v=1[69]\\$)?m=' . $n . ',t=' . $n . ',p=' . $n . '\\$([A-Za-z0-9+/]++)\\$([A-Za-z0-9+/]++)$~D', $hash, $h) !== 1) { return false; }");
+            self.line("[$m, $t, $p] = [(int) $h[1], (int) $h[2], (int) $h[3]];");
+            self.line("$salt = base64_decode($h[4]);");
+            self.line("$digest = base64_decode($h[5]);");
+            self.line("$whole = rtrim(base64_encode($salt), '=') === $h[4] && rtrim(base64_encode($digest), '=') === $h[5];");
+            self.line("if (!$whole || strlen($salt) < 8 || strlen($digest) < 4 || max($m, $t) > 4294967295 || $t < 1 || $p < 1 || $p > 16777215 || $m < 8 * $p) { return false; }");
+            // The hash states its own cost: the limits are `MAX_MEMORY_KIB` and `MAX_WORK_KIB`.
+            self.line("if ($m > 2097152 || $m * $t > 4194304) { throw new \\Error('Cryptography.verifyPassword: the hash asks for too much memory or too many passes'); }");
+            self.line("return password_verify($pw, $hash);");
             self.indent -= 1;
             self.line("}");
         }

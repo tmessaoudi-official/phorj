@@ -307,7 +307,7 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
         } => Expr::Call {
             callee: Box::new(Expr::Member {
                 object: Box::new(lift_expr(recv)?),
-                name: name.clone(),
+                name: super::class_calls::spelled_method(name).to_string(),
                 safe: *nullsafe,
                 // PHP instance call `->`/`?->` (DEC-207).
                 sep: crate::ast::MemberSep::Dot,

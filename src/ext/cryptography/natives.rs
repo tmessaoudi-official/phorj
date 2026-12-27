@@ -14,8 +14,8 @@
 use crate::native::*;
 use crate::types::Ty;
 use crate::value::Value;
-use argon2::password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier};
-use argon2::{Argon2, Params};
+use argon2::password_hash::PasswordHasher;
+use argon2::{Algorithm, Argon2, Params, Version};
 
 /// `Crypto.hashPassword(string) -> string` — Argon2id over a fresh random salt; returns the standard
 /// PHC string. Non-deterministic (`pure: false`). PHP: `password_hash($pw, PASSWORD_ARGON2ID)`.
@@ -44,21 +44,90 @@ fn is_bcrypt_hash(hash: &str) -> bool {
         && b[3] == b'$'
 }
 
+/// What an argon2 hash states.
+struct Stated {
+    algorithm: Algorithm,
+    version: Version,
+    params: Params,
+    salt: Vec<u8>,
+    digest: Vec<u8>,
+}
+
 /// The argon2 hash `hash` as PHP's `password_verify` takes it: `argon2i` or `argon2id`, a version (1.0 when
-/// it states none), then `m`, `t` and `p` in this order and nothing else. `None` for any other text.
-fn as_php_reads_it(hash: &str) -> Option<String> {
+/// it states none), then `m`, `t` and `p` in this order and nothing else, a salt of 8 bytes or more and a
+/// digest of 4 or more. `None` for any other text. The PHP twin reads the same grammar.
+fn as_php_reads_it(hash: &str) -> Option<Stated> {
     let words: Vec<&str> = hash.split('$').collect();
     let (algorithm, version, costs, salt, digest) = match words[..] {
         ["", a, v, c, s, d] => (a, v, c, s, d),
         ["", a, c, s, d] => (a, "v=16", c, s, d),
         _ => return None,
     };
-    let mut costs_left = costs.split(',');
-    let in_order = ["m=", "t=", "p="]
-        .iter()
-        .all(|name| costs_left.next().is_some_and(|c| c.starts_with(name)));
-    (matches!(algorithm, "argon2i" | "argon2id") && in_order && costs_left.next().is_none())
-        .then(|| format!("${algorithm}${version}${costs}${salt}${digest}"))
+    let algorithm = match algorithm {
+        "argon2i" => Algorithm::Argon2i,
+        "argon2id" => Algorithm::Argon2id,
+        _ => return None,
+    };
+    let version = match version {
+        "v=16" => Version::V0x10,
+        "v=19" => Version::V0x13,
+        _ => return None,
+    };
+    let mut costs = costs.split(',');
+    let mut cost = |name: &str| number(costs.next()?.strip_prefix(name)?);
+    let (m, t, p) = (cost("m=")?, cost("t=")?, cost("p=")?);
+    let (salt, digest) = (unpadded_base64(salt)?, unpadded_base64(digest)?);
+    if costs.next().is_some() || salt.len() < 8 {
+        return None;
+    }
+    let params = Params::new(m, t, p, Some(digest.len())).ok()?;
+    Some(Stated {
+        algorithm,
+        version,
+        params,
+        salt,
+        digest,
+    })
+}
+
+/// A number written one way only: digits, with no zero before them.
+fn number(text: &str) -> Option<u32> {
+    let plain = text.bytes().all(|b| b.is_ascii_digit()) && (text == "0" || !text.starts_with('0'));
+    if plain {
+        text.parse().ok()
+    } else {
+        None
+    }
+}
+
+/// The bytes of base64 text without padding; `None` when it is not what writing those bytes gives.
+fn unpadded_base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 2);
+    let (mut held, mut bits) = (0u32, 0u32);
+    for c in text.bytes() {
+        let six = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        held = held << 6 | u32::from(six);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((held >> bits) as u8);
+            held &= (1 << bits) - 1;
+        }
+    }
+    (bits < 6 && held == 0).then_some(out)
+}
+
+/// Whether two digests are the same, in a time that does not tell where they differ.
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    let apart = a.iter().zip(b).fold(0, |all, (x, y)| all | (x ^ y));
+    a.len() == b.len() && std::hint::black_box(apart) == 0
 }
 
 /// The most memory (KiB) a hash may ask for, and the most memory times passes: the largest settings RFC
@@ -96,19 +165,19 @@ pub(super) fn crypto_verify_password(args: &[Value], _: &mut String) -> Result<V
                         .into(),
                 );
             }
-            let written = as_php_reads_it(hash);
-            let parsed = match written.as_deref().map(PasswordHash::new) {
-                Some(Ok(p)) => p,
-                _ => return Ok(Value::Bool(false)),
+            let Some(stated) = as_php_reads_it(hash) else {
+                return Ok(Value::Bool(false));
             };
-            if let Ok(params) = Params::try_from(&parsed) {
-                admit_cost(&params)?;
-            }
-            Ok(Value::Bool(
-                Argon2::default()
-                    .verify_password(pw.as_bytes(), &parsed)
-                    .is_ok(),
-            ))
+            admit_cost(&stated.params)?;
+            let argon2 = Argon2::new(stated.algorithm, stated.version, stated.params);
+            let mut digest = vec![0; stated.digest.len()];
+            argon2
+                .hash_password_into(pw.as_bytes(), &stated.salt, &mut digest)
+                .map_err(|e| match e {
+                    argon2::Error::OutOfMemory => crate::value::faults::FAULT_OUT_OF_MEMORY.into(),
+                    e => format!("password verification failed: {e}"),
+                })?;
+            Ok(Value::Bool(same_bytes(&digest, &stated.digest)))
         }
         _ => Err("Crypto.verifyPassword expects (string, string)".into()),
     }
@@ -212,7 +281,6 @@ mod tests {
     /// A hash of the first argon2 version states none.
     #[test]
     fn a_hash_without_a_version_is_of_the_first_one() {
-        use argon2::{Algorithm, Version};
         let params = Params::new(64, 1, 1, None).unwrap();
         let first = Argon2::new(Algorithm::Argon2id, Version::V0x10, params);
         let hash = first.hash_password(b"password").unwrap().to_string();

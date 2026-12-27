@@ -219,6 +219,27 @@ pub fn php_internal_function_names() -> &'static HashSet<&'static str> {
     })
 }
 
+/// PHP's keywords: a parse error as a function or a type name, in any namespace (`php -l`, 8.5 and 8.6).
+/// Most are phorj keywords too, but a capitalised `Final` or `Try` is not, and a lowercase `use` is a
+/// name. The checker refuses one in `Main`, and as a type of any package (`E-RESERVED-NAME`); the
+/// transpiler renames a library's function.
+#[rustfmt::skip]
+const KEYWORDS: &[&str] = &[
+    "array", "list", "print", "echo", "unset", "isset", "empty", "eval", "exit", "die", "include",
+    "include_once", "require", "require_once", "global", "goto", "clone", "and", "or", "xor",
+    "yield", "match", "fn", "declare", "namespace", "use", "switch", "case", "default", "foreach",
+    "elseif", "endif", "endfor", "endforeach", "endwhile", "endswitch", "enddeclare", "insteadof",
+    "callable", "as", "var", "abstract", "break", "catch", "class", "const", "continue", "do",
+    "else", "extends", "final", "finally", "for", "function", "if", "implements", "instanceof",
+    "interface", "new", "private", "protected", "public", "return", "static", "throw", "trait",
+    "try", "while",
+];
+
+/// Whether `lower` (in lower case, as PHP compares them) is a keyword of PHP.
+pub fn is_php_keyword(lower: &str) -> bool {
+    KEYWORDS.contains(&lower)
+}
+
 /// Words that are not internal functions of the gating PHP yet cannot be a PHP function name.
 const NOT_INTERNAL_FUNCTION_NAMES: &[&str] = &[
     // Words PHP 8.6 deprecates as a FUNCTION name (`Calling a function "let" is deprecated since 8.6`,
@@ -226,8 +247,6 @@ const NOT_INTERNAL_FUNCTION_NAMES: &[&str] = &[
     // 2026-11-23); `Is`/`Let` as a TYPE name are rejected instead
     // (`checker::common::is_php_reserved_symbol_name`).
     "let", "is", "readonly",
-    // Reserved words: a PHP parse error as a function name, in any namespace.
-    "array", "list", "print", "empty", "isset", "unset", "eval",
     // Removed in PHP 8.0; kept renamed so the output does not change for programs that use the name.
     "each",
 ];
@@ -241,6 +260,7 @@ pub fn is_php_builtin_function_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     php_internal_function_names().contains(lower.as_str())
         || NOT_INTERNAL_FUNCTION_NAMES.contains(&lower.as_str())
+        || is_php_keyword(&lower)
 }
 
 #[cfg(test)]

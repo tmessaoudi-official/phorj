@@ -127,3 +127,23 @@ fn a_redirect_that_drops_the_body_drops_its_headers() {
     assert!(!second.contains("content-"), "{second}");
     assert!(!second.contains("first.example"), "{second}");
 }
+
+/// Only a space and a tab are blanks (RFC 9110, 5.6.3): a length or a coding behind another one is not
+/// what every reader on the way would take it for.
+#[test]
+fn a_header_value_is_trimmed_of_spaces_and_tabs_alone() {
+    let read = |line: &str| {
+        let raw = format!("HTTP/1.1 200 OK\r\n{line}\r\n\r\nWiki");
+        super::protocol::read_response(&mut raw.as_bytes(), "GET")
+    };
+    for blank in ['\u{b}', '\u{c}', '\u{a0}', '\u{85}', '\u{2003}'] {
+        let line = format!("Content-Length: {blank}4");
+        assert!(read(&line).is_err(), "{line:?}");
+        let line = format!("Transfer-Encoding: chunked{blank}");
+        assert!(read(&line).is_err(), "{line:?}");
+        let line = format!("X-A: {blank}v{blank}");
+        let got = read(&line).expect("reads").headers;
+        assert_eq!(got, list(&[("x-a", &format!("{blank}v{blank}"))]));
+    }
+    assert_eq!(read("Content-Length: \t4 \t").unwrap().body, b"Wiki");
+}

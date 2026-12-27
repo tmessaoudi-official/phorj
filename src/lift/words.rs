@@ -115,16 +115,48 @@ pub(super) fn type_name(name: String) -> String {
 /// The methods PHP calls by itself that a lift knows, as it spells them.
 const MAGIC: &[&str] = &["__construct", "__toString", "__invoke"];
 
+fn is_word(toks: &[PTokenSpanned], at: usize, word: &str) -> bool {
+    matches!(&toks[at].tok, PTok::Ident(w) if w == word)
+}
+
+/// Where the class, interface, trait or enum that starts at `at` ends: the functions in it are methods.
+fn class_body_end(toks: &[PTokenSpanned], at: usize) -> Option<usize> {
+    let before = at.checked_sub(1);
+    let unnamed = before.is_some_and(|b| is_word(toks, b, "new")) && is_word(toks, at, "class");
+    let named = ["class", "interface", "trait", "enum"]
+        .iter()
+        .any(|w| is_word(toks, at, w))
+        && matches!(toks.get(at + 1).map(|t| &t.tok), Some(PTok::Ident(_)))
+        && !before.is_some_and(|b| matches!(toks[b].tok, PTok::DoubleColon | PTok::Arrow));
+    if !unnamed && !named {
+        return None;
+    }
+    // The arguments of an unnamed class may hold closures.
+    let (mut parens, mut braces) = (0usize, 0usize);
+    for (i, t) in toks.iter().enumerate().skip(at) {
+        match t.tok {
+            PTok::LParen if braces == 0 => parens += 1,
+            PTok::RParen if braces == 0 => parens = parens.saturating_sub(1),
+            PTok::LBrace if parens == 0 => braces += 1,
+            PTok::RBrace if parens == 0 && braces <= 1 => return Some(i),
+            PTok::RBrace if parens == 0 => braces -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// PHP reads the name of a function in any case: a call of one of its own is spelled as PHP documents it, one of
 /// the file's as the file declares it.
 fn settle_calls(toks: &mut [PTokenSpanned]) {
     let mut declared: HashMap<String, String> = HashMap::new();
-    for w in toks.windows(2) {
-        if let (PTok::Ident(f), PTok::Ident(name)) = (&w[0].tok, &w[1].tok) {
-            if f == "function" {
-                declared.insert(name.to_ascii_lowercase(), name.clone());
-            }
+    let mut at = 0;
+    while at < toks.len() {
+        let next = toks.get(at + 1).map(|t| &t.tok);
+        if let (true, Some(PTok::Ident(name))) = (is_word(toks, at, "function"), next) {
+            declared.insert(name.to_ascii_lowercase(), name.clone());
         }
+        at = class_body_end(toks, at).unwrap_or(at) + 1;
     }
     let own = crate::php_names::php_internal_function_names();
     for i in 0..toks.len() {

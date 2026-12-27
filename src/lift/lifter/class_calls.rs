@@ -4,9 +4,13 @@
 use super::*;
 use std::collections::BTreeMap;
 
-/// The classes of the draft, by leaf name in small letters.
+/// The classes of the draft, by full name in small letters (`app\\base`).
 #[derive(Clone, Default)]
 pub(super) struct Kin {
+    /// Where the names of the file being lifted are read.
+    here: Place,
+    /// Whether every file of the project was read into this.
+    whole: bool,
     classes: BTreeMap<String, Class>,
     /// Each class's place in a walk of the family trees, and the end of what stands below it.
     places: BTreeMap<String, (usize, usize)>,
@@ -14,63 +18,119 @@ pub(super) struct Kin {
     writers: BTreeMap<String, Vec<usize>>,
 }
 
+/// What the names of classes in a file mean: its namespace, and what its `use`s name, by the name they give.
+#[derive(Clone, Default)]
+struct Place {
+    namespace: Vec<String>,
+    /// The name in small letters, the name as written, and the class.
+    uses: Vec<(String, String, Vec<String>)>,
+}
+
+impl Place {
+    const fn new() -> Place {
+        Place {
+            namespace: Vec::new(),
+            uses: Vec::new(),
+        }
+    }
+
+    fn of(prog: &php::PhpProgram) -> Place {
+        let named = prog.uses.iter().filter_map(|u| {
+            let name = u.alias.as_ref().or(u.path.last())?;
+            Some((name.to_lowercase(), name.clone(), u.path.clone()))
+        });
+        Place {
+            namespace: prog.namespace.clone(),
+            uses: named.collect(),
+        }
+    }
+
+    fn used(&self, name: &str) -> Option<&(String, String, Vec<String>)> {
+        let name = name.to_lowercase();
+        self.uses.iter().find(|(n, _, _)| *n == name)
+    }
+
+    /// The key of the class `name` means here.
+    fn key(&self, name: &str) -> String {
+        match self.used(name) {
+            Some((_, _, path)) => path.join("\\").to_lowercase(),
+            None => {
+                let mut path = self.namespace.clone();
+                path.push(name.to_string());
+                path.join("\\").to_lowercase()
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Class {
-    parent: Option<String>,
+    name: String,
+    /// Its parent's key, and that name as written.
+    parent: Option<(String, String)>,
     is_final: bool,
     methods: BTreeMap<String, Method>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Method {
+    name: String,
     is_static: bool,
     /// No class below may write its own.
     sealed: bool,
 }
 
-fn key(name: &str) -> String {
-    let leaf = name.rsplit('\\').next().unwrap_or(name);
-    leaf.to_lowercase()
-}
-
 impl Kin {
     pub(super) const fn new() -> Kin {
         Kin {
+            here: Place::new(),
+            whole: false,
             classes: BTreeMap::new(),
             places: BTreeMap::new(),
             writers: BTreeMap::new(),
         }
     }
 
-    pub(super) fn add(&mut self, c: &php::PhpClass) {
+    pub(super) fn add(&mut self, prog: &php::PhpProgram, c: &php::PhpClass) {
+        let place = Place::of(prog);
         let mut class = Class {
-            parent: c.extends.clone(),
+            name: c.name.clone(),
+            parent: c.extends.as_ref().map(|p| (place.key(p), p.clone())),
             is_final: c.is_final,
             methods: BTreeMap::new(),
         };
         for m in &c.members {
             if let php::PhpMember::Method(m) = m {
                 let how = Method {
+                    name: spelled_method(&m.name).to_string(),
                     is_static: m.is_static,
                     sealed: m.is_final || m.vis == php::PhpVisibility::Private,
                 };
                 class.methods.insert(m.name.to_lowercase(), how);
             }
         }
-        self.classes.insert(key(&c.name), class);
+        let mut full = prog.namespace.clone();
+        full.push(c.name.clone());
+        self.classes.insert(full.join("\\").to_lowercase(), class);
     }
 
     pub(super) fn extend(&mut self, other: Kin) {
         self.classes.extend(other.classes);
     }
 
-    /// Once every class is known.
-    pub(super) fn settle(&mut self) {
+    /// Every file of the project was read into this.
+    pub(super) fn is_whole(&mut self) {
+        self.whole = true;
+    }
+
+    /// Once every class is known, for the names in the file `prog`.
+    pub(super) fn settle(&mut self, prog: &php::PhpProgram) {
+        self.here = Place::of(prog);
         self.places.clear();
         self.writers.clear();
         let mut below: BTreeMap<String, Vec<&String>> = BTreeMap::new();
         for (name, c) in &self.classes {
-            let parent = c.parent.as_deref().map(key);
+            let parent = c.parent.as_ref().map(|(key, _)| key.clone());
             let root = parent.filter(|p| self.classes.contains_key(p));
             below
                 .entry(root.unwrap_or_default())
@@ -95,12 +155,15 @@ impl Kin {
         }
     }
 
-    /// `class` and its ancestors as written, nearest first; it ends at one no file declares.
-    fn line(&self, class: &str) -> Vec<String> {
-        let mut line = vec![class.to_string()];
+    /// The key of the class being lifted, and those of its ancestors, nearest first, each with its name as
+    /// written; it ends at one no file declares.
+    fn line(&self, class: &str) -> Vec<(String, String)> {
+        let mut path = self.here.namespace.clone();
+        path.push(class.to_string());
+        let mut line = vec![(path.join("\\").to_lowercase(), class.to_string())];
         // No longer than the classes there are, however the clauses run in a ring.
         while line.len() <= self.classes.len() {
-            let above = self.classes.get(&key(&line[line.len() - 1]));
+            let above = self.classes.get(&line[line.len() - 1].0);
             let Some(parent) = above.and_then(|c| c.parent.clone()) else {
                 break;
             };
@@ -109,17 +172,26 @@ impl Kin {
         line
     }
 
-    fn method(&self, line: &[String], name: &str) -> Option<(usize, Method)> {
+    fn method(&self, line: &[(String, String)], name: &str) -> Option<(usize, &Method)> {
         let name = name.to_lowercase();
-        line.iter().enumerate().find_map(|(i, c)| {
-            let class = self.classes.get(&key(c))?;
-            class.methods.get(&name).map(|m| (i, *m))
+        line.iter().enumerate().find_map(|(i, (key, _))| {
+            let class = self.classes.get(key)?;
+            class.methods.get(&name).map(|m| (i, m))
         })
     }
 
-    /// Whether a class below `class` writes its own `name`.
+    /// The class `written` names here, as phorj must write it: the name its `use` gives, or its own.
+    fn spelled(&self, written: &str) -> String {
+        if let Some((_, name, _)) = self.here.used(written) {
+            return name.clone();
+        }
+        let class = self.classes.get(&self.here.key(written));
+        class.map_or(written, |c| c.name.as_str()).to_string()
+    }
+
+    /// Whether a class below the one of this key writes its own `name`.
     fn written_below(&self, class: &str, name: &str) -> bool {
-        let Some((at, end)) = self.places.get(&key(class)) else {
+        let Some((at, end)) = self.places.get(class) else {
             return false;
         };
         let writers = self.writers.get(&name.to_lowercase());
@@ -145,6 +217,14 @@ fn dotted(object: Expr, name: &str, args: Vec<Expr>) -> Expr {
     }
 }
 
+/// A method as the draft names it: PHP's `__toString` is phorj's `#[ToString] toString`.
+pub(super) fn spelled_method(name: &str) -> &str {
+    match name {
+        "__toString" => "toString",
+        _ => name,
+    }
+}
+
 /// The call `class::name(args)` when it is no call of a static method.
 pub(super) fn on_this_object(
     class: &str,
@@ -161,7 +241,8 @@ pub(super) fn on_this_object(
         let at = if named_parent {
             Some(1)
         } else {
-            line.iter().position(|c| key(c) == key(class))
+            let named = kin.here.key(class);
+            line.iter().position(|(key, _)| *key == named)
         };
         let Some(at) = at else { return Ok(None) };
         let above = line.get(at..).unwrap_or(&[]);
@@ -179,7 +260,7 @@ pub(super) fn on_this_object(
             // PHP's own exceptions take no message as an empty one.
             let builtin = above
                 .last()
-                .is_some_and(|c| exceptions_cover::is_builtin(c));
+                .is_some_and(|(_, c)| exceptions_cover::is_builtin(c));
             if constructs && found.is_none() && builtin {
                 if args.len() > 1 {
                     return Err(format!(
@@ -192,9 +273,13 @@ pub(super) fn on_this_object(
                 }
             }
             return Ok(Some(Expr::ParentCall {
-                ancestor: (!named_parent)
-                    .then(|| line[at].rsplit('\\').next().unwrap_or(class).to_string()),
-                method: if constructs { "constructor" } else { name }.to_string(),
+                ancestor: (!named_parent).then(|| kin.spelled(class)),
+                method: match found {
+                    _ if constructs => "constructor",
+                    Some((_, m)) => &m.name,
+                    None => spelled_method(name),
+                }
+                .to_string(),
                 args,
                 span: SP,
             }));
@@ -203,16 +288,24 @@ pub(super) fn on_this_object(
             return Ok(None);
         };
         let one = (declared_at == 0 && method.sealed)
-            || kin.classes.get(&key(&own)).is_some_and(|c| c.is_final)
-            || !kin.written_below(&own, name);
-        if !one {
+            || kin.classes.get(&line[0].0).is_some_and(|c| c.is_final);
+        let below = !one && kin.written_below(&line[0].0, name);
+        if !one && !kin.whole {
+            exceptions_cover::note(format!(
+                "// verify: `self::{0}()` runs the method of `{own}`. A class below with a `{0}` of its own, in a \
+                 file this lift did not read, has that one called here.\n",
+                method.name
+            ));
+        }
+        if below {
             return Err(format!(
                 "lift: `{own}::{name}()` runs the method of `{own}` whatever class the object is of, and a class \
                  below has its own; phorj calls that one — make this one private, or move its body into a private \
                  method both call"
             ));
         }
-        Ok(Some(dotted(Expr::This(SP), name, lift_exprs(args)?)))
+        let name = method.name.clone();
+        Ok(Some(dotted(Expr::This(SP), &name, lift_exprs(args)?)))
     })
 }
 
@@ -224,7 +317,8 @@ pub(super) fn holder(class: &str) -> String {
     }
     super::project_names::with_kin(|kin| {
         let line = kin.line(&current_class());
-        let parent = line.get(1).map_or(class, String::as_str);
-        parent.rsplit('\\').next().unwrap_or(parent).to_string()
+        line.get(1)
+            .map_or(class, |(_, written)| written.as_str())
+            .to_string()
     })
 }

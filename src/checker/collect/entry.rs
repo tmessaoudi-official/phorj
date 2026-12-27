@@ -50,8 +50,10 @@ impl Checker {
                 self.type_decl_bounds.insert(name.to_string(), bounds);
             }
             match item {
-                // It is no type of its own: the name is all it takes here.
-                Item::TypeAlias { .. } => {}
+                // Its target is read where the alias is used, so an earlier item may use it.
+                Item::TypeAlias { name, ty, .. } => {
+                    self.aliases.insert(name.clone(), ty.clone());
+                }
                 Item::Enum(e) => {
                     // The variant names (field types unresolved) are known up front, so a parameter
                     // default naming a variant of an enum declared later checks whatever the order
@@ -114,8 +116,14 @@ impl Checker {
             // *symbol* with one would transpile to invalid PHP, so reject it here with a clear
             // diagnostic (kind-aware — `int` is a legal PHP function name but not a class name) rather
             // than letting the PHP oracle fail. Methods are collected inside `collect_class` (a class
-            // body), so they are exempt (legal as `->list()` / `->var()`).
-            if let Some((name, span, kind)) = reserved_symbol_decl(item) {
+            // body), so they are exempt (legal as `->list()` / `->var()`). A library's type carries its
+            // package (`Acme\Lib\Match`) and PHP refuses the short name all the same; a library's
+            // function is renamed in the PHP instead (`php_free_fn_name`).
+            if let Some((path, span, kind)) = reserved_symbol_decl(item) {
+                let name = match kind {
+                    "function" => path,
+                    _ => path.rsplit('\\').next().unwrap_or(path),
+                };
                 if is_php_reserved_symbol_name(name, kind) {
                     // `Is`/`Let` parse on every PHP; 8.6 deprecates them as a type name (DEC-594).
                     let why = if matches!(name.to_ascii_lowercase().as_str(), "is" | "let") {
@@ -149,7 +157,7 @@ impl Checker {
                 if !is_foreign_bind
                     && !is_injected_iface
                     && matches!(kind, "class" | "enum" | "interface" | "trait")
-                    && is_php_builtin_class_name(name)
+                    && is_php_builtin_class_name(path)
                 {
                     self.err_coded(
                         span,
@@ -177,16 +185,11 @@ impl Checker {
                     self.collect_trait(t);
                 }
                 Item::Import { .. } => {} // import map already built above; nothing per-item to hoist
-                Item::TypeAlias { name, ty, span } => {
+                Item::TypeAlias { name, span, .. } => {
                     if is_builtin_type_name(name) {
                         // Aliasing a built-in would make the checker (primitive wins) and the
                         // backend expansion (alias wins) disagree — reject it outright.
                         self.err(*span, format!("cannot redefine built-in type `{name}`"));
-                    } else {
-                        // A second one is `E-DUP-TYPE` (`prebind_types`).
-                        self.aliases
-                            .entry(name.clone())
-                            .or_insert_with(|| ty.clone());
                     }
                 }
                 // M-Test: a `test` item declares no top-level symbol; nothing to hoist here. Its body

@@ -203,8 +203,22 @@ impl Parser {
     /// fall through to the expression path. `<` opens a return-overload selector (`discard <Type>f(…)`,
     /// Slice C1).
     fn at_discard(&self) -> bool {
+        // `discard!` unwraps a value of that name, and no value stands right behind it.
+        let negated = || {
+            matches!(self.peek2(), TokenKind::Bang)
+                && matches!(
+                    self.peek3(),
+                    TokenKind::Ident(_)
+                        | TokenKind::This
+                        | TokenKind::True
+                        | TokenKind::False
+                        | TokenKind::Match
+                        | TokenKind::If
+                        | TokenKind::Bang
+                )
+        };
         self.at_kw("discard")
-            && matches!(
+            && (matches!(
                 self.peek2(),
                 TokenKind::Ident(_)
                     | TokenKind::New
@@ -212,6 +226,7 @@ impl Parser {
                     | TokenKind::This
                     | TokenKind::Match
                     | TokenKind::Function
+                    | TokenKind::If
                     | TokenKind::Tilde
                     | TokenKind::Int(_)
                     | TokenKind::Float(_)
@@ -222,7 +237,7 @@ impl Parser {
                     | TokenKind::True
                     | TokenKind::False
                     | TokenKind::Null
-            )
+            ) || negated())
     }
 
     /// `using` is a contextual scope-guard keyword (DEC-364 / DEC-364.1) — it reserves NOTHING, so

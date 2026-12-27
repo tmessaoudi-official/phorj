@@ -19,13 +19,16 @@ fn root() -> Result<PathBuf, String> {
 /// There is no retired-alias arm: pre-1.0, a retired verb is simply an UNKNOWN verb (DEC-416), so the
 /// old `vendor` name falls through to the `other =>` unknown-command error like any typo.
 pub fn dispatch(cmd: &str, args: &[String]) -> Result<(), String> {
-    match cmd {
+    let done = match cmd {
         "install" => cmd_install(),
         "update" => cmd_update(),
         "add" => cmd_add(args),
         "remove" => cmd_remove(args),
         other => Err(format!("unknown package command `{other}`")),
-    }
+    };
+    // An error quotes the manifest, the index, a package's file names, what git said: whatever their authors
+    // wrote. A line after the first is set in, so that none reads as a message of `phg`.
+    done.map_err(|e| crate::diagnostic::visible(&e).replace('\n', "\n  "))
 }
 
 /// `phg install` — fetch + vendor every dependency from `phorj.json`, reproducing `phorj.lock` when one

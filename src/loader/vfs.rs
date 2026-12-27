@@ -9,6 +9,7 @@
 //! thread (`on_deep_stack`). Only `phg build` records and only a built binary replays.
 
 use crate::bundle::archive::{Archive, Listing};
+use crate::diagnostic::one_line;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -48,10 +49,15 @@ pub(super) fn read_file(path: &Path) -> Result<String, String> {
     if let Some(r) = REPLAY.get() {
         return key(path)
             .and_then(|k| r.archive.files.get(&k).cloned())
-            .ok_or_else(|| format!("cannot read {}: not packed in this binary", path.display()));
+            .ok_or_else(|| {
+                format!(
+                    "cannot read {}: not packed in this binary",
+                    one_line(path.display())
+                )
+            });
     }
     let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        .map_err(|e| format!("cannot read {}: {e}", one_line(path.display())))?;
     if let Some(rec) = recording().as_mut() {
         rec.files.insert(path.to_path_buf(), text.clone());
     }
@@ -135,15 +141,16 @@ fn walk(
     keep: &dyn Fn(&Path) -> bool,
 ) -> Result<(), String> {
     let real = std::fs::canonicalize(dir)
-        .map_err(|e| format!("cannot read directory {}: {e}", dir.display()))?;
+        .map_err(|e| format!("cannot read directory {}: {e}", one_line(dir.display())))?;
     if !seen.insert(real) {
         return Ok(());
     }
     let rd = std::fs::read_dir(dir)
-        .map_err(|e| format!("cannot read directory {}: {e}", dir.display()))?;
+        .map_err(|e| format!("cannot read directory {}: {e}", one_line(dir.display())))?;
     let mut entries: Vec<PathBuf> = Vec::new();
     for e in rd {
-        let e = e.map_err(|e| format!("cannot read an entry in {}: {e}", dir.display()))?;
+        let e =
+            e.map_err(|e| format!("cannot read an entry in {}: {e}", one_line(dir.display())))?;
         entries.push(e.path());
     }
     entries.sort();

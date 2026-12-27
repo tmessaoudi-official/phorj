@@ -172,9 +172,9 @@ impl Borrows {
         kinds: &[Kind],
         field: Option<(usize, usize)>,
     ) {
+        // Native code refuses to store a borrow today; were it to, the slot reads what the stored cell reads.
         if let Op::SetLocal(slot) = op {
-            let stored = self.owners_of(self.now[before - 1]).clone();
-            self.add_owners(self.now[*slot], stored);
+            self.add_owners(self.now[*slot], [Owner::Cell(self.now[before - 1])]);
         }
         let Some(top) = kinds.len().checked_sub(1) else {
             self.now.clear();
@@ -210,10 +210,10 @@ impl Borrows {
             self.now.truncate(kinds.len());
             return;
         }
-        let mut owners = BTreeSet::new();
-        for cell in &self.now[first.min(before)..before] {
-            owners.extend(self.owners_of(*cell).iter().copied());
-        }
+        // The cells it took, not what they borrow from now: where two paths meet, the second one walked adds
+        // to a cell others were already made from (`(if (c) { p } else { q }).s`).
+        let taken = self.now[first.min(before)..before].iter();
+        let owners: Vec<Owner> = taken.map(|c| Owner::Cell(*c)).collect();
         self.now.truncate(first);
         for d in self.now.len()..kinds.len() {
             let cell = self.cell(ip, d);

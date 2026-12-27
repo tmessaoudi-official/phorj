@@ -8,7 +8,7 @@ use crate::pm::manifest::{validate_pkg_name, Manifest, SourceSpec};
 use crate::pm::manifest_edit;
 use crate::pm::resolve::resolve;
 use crate::pm::save;
-use crate::pm::vendor::{build_lock, clear, materialize, verify};
+use crate::pm::vendor::{build_lock, clear, materialize, may_vendor, stays_inside, verify};
 use crate::pm::{LockFile, LOCK_FILE, MANIFEST_FILE};
 use std::path::Path;
 
@@ -56,6 +56,7 @@ fn resolve_and_vendor(root: &Path, lock: Option<&LockFile>) -> Result<InstallRep
 fn install_edited(root: &Path, doc: &Json) -> Result<InstallReport, String> {
     let text = doc.to_pretty();
     let manifest = Manifest::parse(&text)?;
+    stays_inside(root, &root.join(MANIFEST_FILE))?;
     let report = vendor_all(root, &manifest, read_lock(root)?.as_ref())?;
     save::replace(&root.join(MANIFEST_FILE), &text)?;
     Ok(report)
@@ -84,8 +85,13 @@ fn vendor_from(
     stage: &Path,
     lock: Option<&LockFile>,
 ) -> Result<Vec<crate::pm::resolve::Resolved>, String> {
+    stays_inside(root, &root.join(LOCK_FILE))?;
     let resolved = resolve(manifest, root, stage, lock)?;
     let vendor = root.join("vendor");
+    // Every package is looked at before the first is written, so a refusal leaves `vendor/` as it was.
+    for r in &resolved {
+        may_vendor(&vendor, &r.locked.name)?;
+    }
     materialize(&resolved, &vendor)?;
     let lock = build_lock(&resolved);
     save::replace(&root.join(LOCK_FILE), &lock.to_pretty())?;
@@ -113,6 +119,7 @@ pub fn remove(root: &Path, name: &str) -> Result<InstallReport, String> {
     if !manifest_edit::remove_dependency(&mut doc, name)? {
         return Err(format!("`{name}` is not a dependency in {MANIFEST_FILE}"));
     }
+    may_vendor(&root.join("vendor"), name)?;
     let report = install_edited(root, &doc)?;
     clear(&root.join("vendor"), name)?;
     Ok(report)
@@ -170,6 +177,72 @@ mod tests {
         assert_eq!(std::fs::read(root.join(LOCK_FILE)).unwrap(), lock);
         assert!(root.join("vendor/Acme/Util/mod.phg").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A project may come with links: one that leads out of it is refused before anything is written,
+    /// whichever file or folder it stands for, and one that stays inside it is the project's own.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_project_is_refused_before_anything_is_written() {
+        use std::os::unix::fs::symlink;
+        let base = tmp("links");
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("project");
+        let util = || SourceSpec::Path("libs/Util".into());
+        for lib in ["Util", "Zed"] {
+            let dir = root.join("libs").join(lib);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("mod.phg"), format!("package Acme.{lib};")).unwrap();
+        }
+        let manifest = r#"{"name":"Acme/App","require":{"Acme/Util":{"path":"libs/Util"},"Zed/Zed":{"path":"libs/Zed"}}}"#;
+        std::fs::create_dir_all(base.join("other")).unwrap();
+        for (link, to, verb) in [
+            (LOCK_FILE, "../other/lock", "install"),
+            (LOCK_FILE, "../other/lock", "update"),
+            (LOCK_FILE, "../other/lock", "remove"),
+            (MANIFEST_FILE, "../other/json", "add"),
+            (MANIFEST_FILE, "../other/json", "remove"),
+            ("vendor/Zed", "../../other", "install"),
+            ("vendor/Zed", "../../other", "remove"),
+        ] {
+            let case = format!("{verb} with {link}");
+            for f in [MANIFEST_FILE, LOCK_FILE] {
+                let _ = std::fs::remove_file(root.join(f));
+            }
+            let _ = std::fs::remove_dir_all(root.join("vendor"));
+            std::fs::write(root.join(MANIFEST_FILE), manifest).unwrap();
+            std::fs::create_dir_all(root.join("vendor")).unwrap();
+            let (json, lock) = (base.join("other/json"), base.join("other/lock"));
+            std::fs::write(&json, manifest).unwrap();
+            let empty = LockFile { packages: vec![] }.to_pretty();
+            std::fs::write(&lock, &empty).unwrap();
+            let _ = std::fs::remove_file(root.join(link));
+            symlink(to, root.join(link)).unwrap();
+            let err = match verb {
+                "install" => install(&root),
+                "update" => update(&root),
+                "add" => add(&root, "Acme/More", util()),
+                _ => remove(&root, "Zed/Zed"),
+            }
+            .expect_err(&case);
+            assert!(err.contains("leads out of the project"), "{case}: {err}");
+            assert_eq!(std::fs::read_to_string(&json).unwrap(), manifest, "{case}");
+            assert_eq!(std::fs::read_to_string(&lock).unwrap(), empty, "{case}");
+            assert_eq!(std::fs::read_dir(base.join("other")).unwrap().count(), 2);
+            let own = std::fs::read_to_string(root.join(MANIFEST_FILE)).unwrap();
+            assert_eq!(own, manifest, "{case}");
+            assert!(!root.join("vendor/Acme").exists(), "{case}: written first");
+            let _ = std::fs::remove_file(root.join(link));
+        }
+        // Reading through such a link is harmless, and a link inside the project is followed.
+        std::fs::remove_file(root.join(MANIFEST_FILE)).ok();
+        symlink("../other/json", root.join(MANIFEST_FILE)).unwrap();
+        std::fs::write(root.join("real.lock"), "").unwrap();
+        symlink("real.lock", root.join(LOCK_FILE)).unwrap();
+        update(&root).unwrap();
+        assert!(root.join(LOCK_FILE).is_symlink());
+        assert!(LockFile::parse(&std::fs::read_to_string(root.join("real.lock")).unwrap()).is_ok());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

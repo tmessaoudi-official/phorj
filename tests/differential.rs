@@ -2012,6 +2012,26 @@ type Count = int;
     );
 }
 
+/// A `type` is a declaration like the others: an earlier item may use it, and a type parameter of its name is
+/// still the parameter.
+#[test]
+fn a_type_alias_may_be_used_above_its_declaration() {
+    agree_out_php(
+        r#"import Core.Output;
+class Box { constructor(public Num n) {} function same<Num>(Num v): Num { return v; } }
+function twice(Num n): Num { return n + n; }
+interface Has { function all(): Nums; }
+type Nums = List<Num>;
+class Two implements Has { function all(): Nums { return [1, 2]; } }
+type Num = int;
+#[Entry(kind: EntryKind.Cli)] function main(): void {
+    Output.printLine("{twice(4) + 1} {new Box(5).n + 1} {new Box(6).same("s")} {new Two().all()[1] + 1}");
+}"#,
+        "9 6 s 3\n",
+        "alias above",
+    );
+}
+
 /// ALIAS-SURVIVES-IN-EXPRESSIONS — a `type` alias written inside an expression (a lambda's
 /// parameters, return and block body, in a binding, an assignment, a `return`, a call argument, a
 /// static field initializer and a hook's `get`) is expanded before the backends. The alias pass used

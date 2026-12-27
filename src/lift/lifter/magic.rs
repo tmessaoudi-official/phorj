@@ -35,7 +35,12 @@ impl Lifter {
             None => Vec::new(),
         };
         Some(Ok(ClassMember::Method(FunctionDecl {
-            modifiers: Vec::new(),
+            // Overridable by default in PHP, as every method is.
+            modifiers: match (m.is_abstract, m.is_final) {
+                (true, _) => vec![Modifier::Public, Modifier::Abstract],
+                (_, true) => vec![Modifier::Public],
+                _ => vec![Modifier::Public, Modifier::Open],
+            },
             attrs: vec![crate::ast::Attribute {
                 name: "ToString".to_string(),
                 args: Vec::new(),

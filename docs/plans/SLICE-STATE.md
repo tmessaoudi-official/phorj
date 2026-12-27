@@ -12,7 +12,7 @@
   The three batches of 2026-12-22 are in, and groups of rows close one after another (the last rows of
   `docs/plans/DEFECTS-CLOSED.md`). The group landed last has had no review round of its own yet: run it first.
   Assumed and waiting for review: DEC-852 to DEC-856, DEC-858 to DEC-861, DEC-866, DEC-867, DEC-870 to DEC-873, DEC-875,
-  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-893, DEC-896. Ruled on 2026-12-23, as proposed: built are DEC-857, DEC-864,
+  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-893, DEC-896 to DEC-902. Ruled on 2026-12-23, as proposed: built are DEC-857, DEC-864,
   DEC-865, DEC-877, DEC-878 and DEC-887; DEC-869 and DEC-874 add surface and wait for the queue to be empty.
   Waiting for a ruling: DEC-894, DEC-895.
 - **Order (DEC-830).** (1) the P0 rows and the regressions; (2) the ruled rows on the port's path:
@@ -171,7 +171,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (47 open here and 7 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (46 open here and 7 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -220,10 +220,9 @@ P1 (47 open here and 7 above, in the DEC-578 table; the performance losses count
 | ALLOC-GROWTH-UNCHECKED | `src/value/` `src/native/` (found 2026-12-22 closing ALLOC-ABORT-KILLS-PROCESS) | P1 (proposed); security, process abort; DEC-778 | rest of ALLOC-ABORT-KILLS-PROCESS: serializers over shared nodes, copies of an already large input, and growth one element at a time |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed); PENDING DEC-894 | security: denial of service class; detail withheld until the fix (DEC-645) |
 | IMPORT-ALIAS-CAPTURES-NAME | `src/checker/calls/core.rs` `src/checker/calls/ufcs.rs` `src/native/mod.rs` (found 2026-12-24) | P1 (proposed): a program that checks faults, and its PHP is wrong | `import Core.String.reverse;` beside `import Core.List as String;`: `reverse("xyz")` checks, then calls `List.reverse` on every leg. The rewrite of a bare import and of a method-position call writes the last part of the module name, which an alias may have taken. The same when two files give one alias to two `Core` modules. Fixed with FN-IMPORT-PROGRAM-WIDE |
-| FUNCTION-NAMED-USE-PHP | `src/transpile/` (found 2026-12-24) | P1 (proposed): the generated PHP does not load | a function called `use` runs on both native legs and is a parse error in the generated PHP; probe the other words PHP reserves for functions with it |
 | LIFT-NAME-LANDS-ELSEWHERE | `src/lift/lifter/project_names/meanings.rs` | P1 (proposed) | A draft that checks clean and gives another result than the PHP, where a name lands on something of the project's (all five drafts are older than the rule of 2026-12-28, which refuses the rest of the class): (1) a method the draft writes for a function: `count($xs)` becomes `xs.length()`, and the project's own `length(…)` answers, also `str_contains` inside a function `contains`, which then calls itself; (2) an enum's method that differs by case only (`strToLower` beside `strtolower(…)`); (3) an enum's method named like a mapped function called with another number of arguments (`implode($xs)`); (4) a class named like an imported module that is global, or in a file not read (`\Math::abs(-1) + abs(-3)` in a namespace); (5) `use Exception as RuntimeException;`. One refusal too many: `trim($s, $n)` of the namespace itself (loud). Fix: judge the name the draft writes, not the one the PHP has, with its number of arguments. Found by review 2026-12-28 |
 
-P2 and P3 (112 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P2 and P3 (113 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -233,6 +232,7 @@ P2 and P3 (112 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | TRACE-CLONED-PER-LEVEL | `src/interpreter/stmt.rs` (deep review 2026-12-21) | P3 (proposed): regression of 2026-12-20 | the tree-walker clones the fault trace at each `try` level |
 | MUTABLE-HINT-UNBUILDABLE | `src/checker/` (deep review 2026-12-21) | P3 (proposed) | the `Mutable<T?>(null)`, subclass and `[]` forms the hint suggests do not check |
 | PUBLIC-CLAIMS-FALSE | `README.md` `STABILITY.md` `SEMVER.md` (deep review 2026-12-21) | P3 (proposed) | statements that do not hold on the binary: every stable construct has a fixture; the old `Core.Url` paths work; two crate counts; one file at a time with `phg transpile` |
+| FORMAT-HOLE-COMMENT | `src/format/printer/exprs.rs` (review of 2026-12-26, older) | P3 (proposed): the program is the same | `phg format` drops a comment inside the hole of a string: `"a{1 // why⏎}"` becomes `"a{1}"`. The lexer of a hole keeps no comments |
 | FORMAT-NUMBER-SPELLING | `src/format/` (panel 2026-12-22) | P3 (proposed): the formatter rewrites a spelling, the value is the same | the rest of FORMAT-INT-BASE: the length of a fixed list written `[int; 0x2]` is printed `2` (the syntax tree keeps the value only) |
 | TWO-FILES-ONE-PHP-PROCESS | `src/transpile/` (deep review 2026-12-21) | P2 (proposed) | two transpiled files cannot be loaded in one PHP process: the helpers are declared twice |
 | ISEMAIL-PCRE-BACKTRACK-LIMIT | `src/native/validate.rs` (found 2026-12-21 by the panel on ISEMAIL-PCRE-JIT-STACK) | P2 (proposed) | the PHP twin of `Validation.isEmail` answers `false` on a valid address past about 1.6 MB (PCRE's backtrack limit; the native legs answer `true`). Waits on DEC-803. |

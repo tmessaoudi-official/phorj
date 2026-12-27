@@ -23,27 +23,37 @@ pub fn materialize(resolved: &[Resolved], vendor_dir: &Path) -> Result<(), Strin
     Ok(())
 }
 
-/// Remove the vendored copy of `name`, if there is one. `vendor` and the publisher's folder in it may be
-/// links, as any file a project came with: one that leads out of the project is refused, or a package's
-/// files would be removed from, and then written into, a directory of someone else's.
-pub fn clear(vendor_dir: &Path, name: &str) -> Result<(), String> {
+/// Refuse `path` when it is a link that leads out of `project`, or nowhere. A project may come with links,
+/// as with any file: through one, a write or a removal would reach a file of someone else's.
+pub(super) fn stays_inside(project: &Path, path: &Path) -> Result<(), String> {
+    let is_link = path.symlink_metadata().is_ok_and(|m| m.is_symlink());
+    let inside = || {
+        let (project, path) = (project.canonicalize().ok()?, path.canonicalize().ok()?);
+        Some(path != project && path.starts_with(project))
+    };
+    if is_link && !inside().unwrap_or(false) {
+        return Err(format!(
+            "`{}` is a link that leads out of the project, so nothing was written there: remove the \
+             link first",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Refuse a vendored copy of `name` whose folder, `vendor` or the publisher's in it, is a link out of the
+/// project.
+pub(super) fn may_vendor(vendor_dir: &Path, name: &str) -> Result<(), String> {
     let dst = pkg_dir(vendor_dir, name)?;
     let project = vendor_dir.parent().unwrap_or(vendor_dir);
-    let real = |p: &Path| p.canonicalize().ok();
-    for folder in [vendor_dir, dst.parent().unwrap_or(vendor_dir)] {
-        let is_link = folder.symlink_metadata().is_ok_and(|m| m.is_symlink());
-        let inside = || {
-            let (project, folder) = (real(project)?, real(folder)?);
-            Some(folder != project && folder.starts_with(project))
-        };
-        if is_link && !inside().unwrap_or(false) {
-            return Err(format!(
-                "`{}` is a link that leads out of the project, so nothing was written there: remove the \
-                 link first",
-                folder.display()
-            ));
-        }
-    }
+    stays_inside(project, vendor_dir)?;
+    stays_inside(project, dst.parent().unwrap_or(vendor_dir))
+}
+
+/// Remove the vendored copy of `name`, if there is one ([`may_vendor`]).
+pub fn clear(vendor_dir: &Path, name: &str) -> Result<(), String> {
+    may_vendor(vendor_dir, name)?;
+    let dst = pkg_dir(vendor_dir, name)?;
     match std::fs::remove_dir_all(&dst) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             Err(format!("cannot replace `{}`: {e}", dst.display()))
