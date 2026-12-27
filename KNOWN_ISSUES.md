@@ -681,8 +681,8 @@ constant is a table the compiled code owns (`src/jit/const_tables.rs`). On one c
 (DEC-365).
 
 Still on the VM, correct and slower: a function that does anything else with the constant (returns it, passes it on,
-compares it, copies it to change it, walks it with `for`), one whose values are collections, and `Map.get`, whose
-result is optional. `PHORJ_JIT_EXPLAIN=1` names the function.
+compares it, copies it to change it, walks it with `for`), one whose values are collections or of several types, one that
+reads tables of more than 2048 short strings together, and `Map.get`, whose result is optional. `PHORJ_JIT_EXPLAIN=1` names the function.
 
 ## FIXED — LSP-CLASS-QUALIFIED-MEMBERS — hover, go-to-definition and completion on `Class.member` answer nothing (found 2026-09-24 by scout row 5m)
 
@@ -3292,9 +3292,10 @@ byte-identical on interp/VM and round-tripped through real PHP. These are delibe
   and where the values are read from outside, `Debug.dump(p.all)`. A map is refused whatever its keys are, when it is
   what an inherited method binds its `T` to and dumps. **Open (DUMP-UNSAID-TYPE-PHP):** two dumps
   that the generated PHP prints as if the value were a `string`, since nothing there says otherwise: a union of `string` with
-  `decimal` or `bytes`, and a field of a generic parent seen from outside when the class does not say what the `T` is
-  (`class Sub extends Cell`), or says it and inherits the constructor, and is seen through an interface or through a
-  union that gives its `T` two types.
+  `decimal` or `bytes`, and the fields of a generic parent in a dump of the whole instance (`Debug.dump(sub)`, or
+  `Debug.dump(this)` in a method of the subclass) when the class does not say what the `T` is (`class Sub extends Cell`),
+  or says it and inherits the constructor, and is seen through an interface or through a union that gives its `T` two
+  types.
 - **A string-literal index inside a `"{…}"` interpolation nests quotes.** `"{m["k"]}"` ends the
   string early (the shared interpolation rule — see Core.Html). Bind the lookup to a local first:
   `var v = m["k"]; "{v}"`. An `int`/identifier index inside `{…}` is fine.

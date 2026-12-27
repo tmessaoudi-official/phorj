@@ -255,6 +255,9 @@ pub(super) struct UbCtx {
     lists_full: bool,
     /// `bump` after const seeding (the pinned prefix); past it is per-run state `reset_for_run` reclaims.
     const_bump: u64,
+    /// The slots whose text this run added to `interned`, and how many texts are there without them.
+    minted: Vec<u32>,
+    const_texts: usize,
 }
 
 /// One accumulator record — the JIT-visible `{ptr,len,cap}` triple at `acc_base + idx·24`.
@@ -303,7 +306,7 @@ impl UbCtx {
                 }
             }
         }
-        let n_pinned = handles.len();
+        let (n_pinned, const_texts) = (handles.len(), interned.len());
         let mut acc_recs: Vec<AccRec> = (0..UB_ACC_CAP)
             .map(|_| AccRec {
                 ptr: std::ptr::null_mut(),
@@ -346,6 +349,8 @@ impl UbCtx {
             memo_records: 0,
             lists_full: false,
             const_bump: bump,
+            minted: Vec::new(),
+            const_texts,
         }
     }
 
@@ -357,6 +362,7 @@ impl UbCtx {
     /// lists, and recycles every accumulator record while KEEPING its grown buffer (the reuse
     /// trick, now cross-call). Runs on ENTRY, so a faulted previous run leaves nothing behind.
     pub(super) fn reset_for_run(&mut self) {
+        self.forget_minted();
         let dirty_from = self.const_bump as usize * UB_SLOT_SIZE;
         let dirty_to = (self.bump as usize * UB_SLOT_SIZE).min(self.buf_storage.len());
         if dirty_to > dirty_from {
@@ -366,8 +372,6 @@ impl UbCtx {
         self.free_top = 0;
         self.handles.truncate(self.n_pinned);
         self.free.clear();
-        let cb = self.const_bump as u32;
-        self.interned.retain(|_, slot| *slot < cb);
         self.acc_free.clear();
         for i in 0..self.acc_next {
             self.acc_free.push(i);

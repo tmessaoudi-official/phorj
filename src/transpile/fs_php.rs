@@ -192,8 +192,9 @@ function __phorj_fs_for_each_line($path, $fn) {
         // `File` is dropped on the early return.
         $fn($l);
     }
-    // `feof` is true after a failed read too: read once more, which fails again and says why.
-    $whole = __phorj_fs_run(fn() => @fread($h, 1)) !== false;
+    // `feof` is true after a failed read too: read once more, which fails again and says why. Not on a
+    // terminal, where that waits for the next line.
+    $whole = stream_isatty($h) || __phorj_fs_run(fn() => @fread($h, 1)) !== false;
     fclose($h);
     return $whole ? [true, null] : __phorj_fs_err(null, 'forEachLine', $path);
 }

@@ -328,3 +328,54 @@ fn a_string_that_is_read_may_change_places_with_one_that_is_made() {
         assert_eq!(agreed(m, f, &ints(0..6)), 6);
     }
 }
+
+/// What entering native code costs may not grow with the table: every pinned string was walked at each entry.
+#[test]
+fn a_large_table_does_not_slow_down_a_small_function() {
+    let time = |entries: usize| {
+        let all: Vec<String> = (0..entries).map(|n| format!("\"k{n}\" => {n}")).collect();
+        let consts = format!("public const Map<string, int> M = [{}];", all.join(", "));
+        let f = "function f(string k): int { return T.M[k]; }";
+        let (_, _, compiled) = built(&consts, f);
+        let compiled = compiled.expect("native");
+        let args = texts(&["k3"]);
+        let run = || {
+            let start = std::time::Instant::now();
+            for _ in 0..2000 {
+                let three = compiled.run_unboxed(&args, 1);
+                assert!(matches!(three, JitRun::Value(Value::Int(3))));
+            }
+            start.elapsed()
+        };
+        (0..7).map(|_| run()).min().unwrap()
+    };
+    let (small, large) = (time(8), time(2000));
+    assert!(
+        large < small * 8,
+        "{small:?} for 8 entries, {large:?} for 2000"
+    ); // it was 27 times
+}
+
+/// A text one run registered is unknown to the next, which may hold another text in the same place.
+#[test]
+fn a_run_does_not_know_the_texts_of_the_last_one() {
+    let consts = "public const Map<string, int> M = [\"a\" => 1, \"b\" => 2];";
+    let made = "m[\"{put}z\"] = T.M[put];";
+    // The items of a list are registered where it is made.
+    let item = "List<string> all = [\"{put}z\", \"q\"]; m[all[0]] = T.M[put];";
+    for body in [made, item] {
+        let f = format!(
+            "function f(string put, string ask): int {{
+                mutable Map<string, int> m = [\"a\" => 0]; {body} return m[\"{{ask}}z\"]; }}"
+        );
+        let (_, _, compiled) = built(consts, &f);
+        let compiled = compiled.expect("native");
+        for (put, ask, want) in [("a", "a", 1), ("b", "a", 0), ("b", "b", 2), ("a", "b", 0)] {
+            match compiled.run_unboxed(&texts(&[put, ask]), 1) {
+                JitRun::Value(Value::Int(got)) => assert_eq!(got, want, "{body} {put} {ask}"),
+                JitRun::Fault(m) if want == 0 => assert_eq!(m, REDO_ON_VM), // no such key
+                other => panic!("{body} {put} {ask}: {other:?}"),
+            }
+        }
+    }
+}

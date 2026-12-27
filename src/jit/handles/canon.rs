@@ -18,6 +18,7 @@ impl UbCtx {
             Some(&s) => u64::from(s) + 1,
             None => {
                 self.interned.insert(bytes.to_vec(), slot as u32);
+                self.minted.push(slot as u32);
                 slot as u64 + 1
             }
         }
@@ -59,6 +60,20 @@ impl UbCtx {
         self.bump += 1;
         self.sealed_slots += 1;
         self.interned.insert(kb, kslot as u32);
+        self.minted.push(kslot as u32);
         Some(kslot)
+    }
+
+    /// Takes out of the registry what the last run added. It looks at that alone: a graph may pin thousands of
+    /// constants, and a walk over them at each entry made a small function that reads a table slower than the VM.
+    /// Before the arena is cleared: the text of a slot is read there. A registered slot never takes another text.
+    pub(super) fn forget_minted(&mut self) {
+        while let Some(slot) = self.minted.pop() {
+            let off = slot as usize * UB_SLOT_SIZE;
+            let text = &self.buf_storage[off + 1..off + 1 + self.buf_storage[off] as usize];
+            let kept = self.interned.remove(text);
+            debug_assert_eq!(kept, Some(slot), "a registered slot took another text");
+        }
+        debug_assert_eq!(self.interned.len(), self.const_texts);
     }
 }

@@ -236,6 +236,53 @@ fn a_read_that_fails_is_told_by_every_reader() {
     );
 }
 
+/// On a terminal the end is typed, and typed once: a read after it waits for the next line.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_end_of_what_is_typed_is_read_once() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    if std::env::var("PHORJ_SKIP_PHP").as_deref() == Ok("1") {
+        eprintln!("SKIP php leg");
+        return;
+    }
+    let body = r#"  told("each", function(): void throws FileSystemError { FileSystem.forEachLine("/dev/stdin", function(string l): void { Output.printLine("<{l}>"); })?; });"#;
+    let src = format!("{HEAD}#[Entry(kind: EntryKind.Cli)] function main(): void {{\n{body}\n}}\n");
+    let program = std::env::temp_dir().join(format!("phorj-fse-tty-{}.php", std::process::id()));
+    fs::write(&program, cmd_transpile(&src).expect("transpiles")).unwrap();
+    let php = std::env::var("PHORJ_PHP").unwrap_or_else(|_| "php".into());
+    // `script` gives the program a terminal, and types on it what it is written.
+    let run = Command::new("script")
+        .args(["-qec", &format!("{php} {}", program.display()), "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn();
+    let mut run = match run {
+        Ok(run) => run,
+        Err(e) if std::env::var("PHORJ_REQUIRE_PHP").as_deref() != Ok("1") => {
+            eprintln!("SKIP: no terminal: {e}");
+            return;
+        }
+        Err(e) => panic!("no terminal: {e}"),
+    };
+    let mut typed = run.stdin.take().unwrap();
+    typed.write_all(b"a\nb\n\x04").unwrap();
+    let start = Instant::now();
+    let mut ended = false;
+    while !ended && start.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(50));
+        ended = run.try_wait().unwrap().is_some();
+    }
+    drop(typed); // `script` ends with its input
+    let out = run.wait_with_output().unwrap();
+    fs::remove_file(&program).unwrap();
+    let out = String::from_utf8_lossy(&out.stdout).replace('\r', "");
+    assert!(ended, "it waits after the end: {out}");
+    assert!(out.contains("<a>\n<b>\n"), "{out}");
+    assert!(out.contains("each ok\n"), "{out}");
+}
+
 /// The file is there, but the names of its folder cannot be synced where the folder may not be read. Anyone
 /// but root meets it.
 #[test]

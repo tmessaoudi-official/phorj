@@ -8,8 +8,8 @@
 //! has just created or renamed a file must not answer from a stale cache.
 //!
 //! Windows (`DIRECTORY_SEPARATOR === '\\'`): no folder fsync and no mode copy, as on the Rust side.
-//! NOT reached by any test: the folder-fsync failure (`<<NotSynced>>`) and the mid-append cut-back;
-//! their Rust twins are unit-tested through seams (`src/native/fs_durable_tests.rs`).
+//! NOT reached by any test: an `fsync` of a folder that fails (one that may not be read is: `tests/fs_error_text.rs`)
+//! and the mid-append cut-back; their Rust twins are unit-tested through seams (`src/native/fs_durable_tests.rs`).
 
 pub(super) const FS_DURABLE_HELPERS: &str = r#"// Null, or why the folder's names are not synced. One that may not be read says it; a failed fsync says nothing.
 function __phorj_fs_sync_dir($d) {
