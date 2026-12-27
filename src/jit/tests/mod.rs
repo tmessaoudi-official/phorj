@@ -16,6 +16,7 @@ mod boxed;
 mod catch_pads;
 mod collection_params;
 mod declared_params;
+mod const_tables;
 mod declared_kinds;
 mod decline_reasons;
 mod extreme_by;

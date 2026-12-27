@@ -95,7 +95,6 @@
 > and reason, in the change that records it. Each section's count is the number of rows under it.
 
 **A. Wrong behaviour (25)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
-**A. Wrong behaviour (23)** — the legs disagree, or agree on behaviour a ruling or the spec says is wrong.
 
 | Entry (id in `KNOWN_ISSUES.md` or plan row) | Where | Grade | Note |
 |---|---|---|---|

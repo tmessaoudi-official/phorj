@@ -7,8 +7,8 @@
 
 use super::expr::{float_lit, int_lit};
 use super::{
-    Probe, Rng, Ty, F_ENUM_BOOL, F_ENUM_FLOAT, F_FAULT_LOOP, F_FLOAT_UNPROVEN, F_NULL_TEST,
-    F_RANGE_ACC, F_REM_POW2, F_SLOT_REUSE,
+    Probe, Rng, Ty, F_CONST_TABLE, F_ENUM_BOOL, F_ENUM_FLOAT, F_FAULT_LOOP, F_FLOAT_UNPROVEN,
+    F_NULL_TEST, F_RANGE_ACC, F_REM_POW2, F_SLOT_REUSE,
 };
 
 /// `(params, return)` of a probe.
@@ -19,6 +19,7 @@ pub(super) fn signature(probe: Probe, rng: &mut Rng) -> (Vec<Ty>, Ty) {
         Probe::Payload if rng.pct(50) => (vec![Ty::Float], Ty::Float),
         Probe::Payload => (vec![Ty::Bool, Ty::Int], Ty::Bool),
         Probe::Optional => (vec![Ty::OptInt, Ty::Int, Ty::OptBool], Ty::Int),
+        Probe::Table => (vec![Ty::Int, Ty::Bool], Ty::Int),
     }
 }
 
@@ -30,6 +31,7 @@ pub(super) fn body(probe: Probe, params: &[Ty], rng: &mut Rng) -> (String, u32) 
         Probe::FloatMatch => float_match(rng),
         Probe::Payload => payload(params, rng),
         Probe::Optional => optional(rng),
+        Probe::Table => table(rng),
     }
 }
 
@@ -111,6 +113,38 @@ fn optional(rng: &mut Rng) -> (String, u32) {
     }
     out.push_str("    k = k + 1;\n  }\n  return r;\n");
     (out, F_NULL_TEST)
+}
+
+/// Constant tables read by a key they have, or, one time in ten, by one they may lack, which faults.
+fn table(rng: &mut Rng) -> (String, u32) {
+    let mut out = format!(
+        "  mutable int r = {};\n  mutable int k = 0;\n  while (k < {}) {{\n",
+        rng.below(9),
+        1 + rng.below(4)
+    );
+    for _ in 0..1 + rng.below(4) {
+        let line = match rng.below(11) {
+            0 => "r = r + Tab.NEAR[k % 3];",
+            1 => "r = r + Tab.GAPS[if (known(p0)) { p0 } else { 1000 }];",
+            2 => "r = r - Tab.SIDES[p1];",
+            3 => "r = r * 3 + Tab.ITEMS[k % 3];",
+            4 => "if (Tab.REALS[7 * (k % 2)] < 0.0) { r = r - 1; }",
+            5 => "if (Map.has(Tab.NEAR, p0)) { r = r + Tab.NEAR[p0]; }",
+            6 => "r = r + Tab.NAMES[Tab.KEYS[k % 3]];",
+            7 => "r = r - Tab.NAMES[\"name{k % 2 * 2 + 1}\"];",
+            8 => "if (Map.has(Tab.NAMES, \"name{p0}\")) { r = r + Tab.NAMES[\"name{p0}\"]; }",
+            9 => "if (Map.has(Tab.NAMES, \"a name too long for a slot {k}\")) { r = r + 2; }",
+            _ if rng.pct(30) => rng.pick(&[
+                "r = r + Tab.GAPS[p0];",
+                "r = r + Tab.ITEMS[k];",
+                "r = r + Tab.NAMES[\"name{k}\"];",
+            ]),
+            _ => "if (known(k)) { r = r + 1; }",
+        };
+        out.push_str(&format!("    {line}\n"));
+    }
+    out.push_str("    k = k + 1;\n  }\n  return r;\n");
+    (out, F_CONST_TABLE)
 }
 
 /// A float param whose only use is float arithmetic across a `match`, whose jumps erase the proof the

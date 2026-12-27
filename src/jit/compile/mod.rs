@@ -35,6 +35,8 @@ pub struct Compiled {
     uses_handles: bool,
     /// The graph's interned string consts, in pinned-handle order (`UbCtx.handles[0..n]` per run).
     const_handles: Vec<Value>,
+    /// The words of the constant maps and lists the code reads by address ([`ConstPool`]).
+    _tables: Vec<Box<[i64]>>,
     /// The REUSED per-run handle context (built lazily on the first handle-using call, reset on
     /// every entry — see [`UbCtx::reset_for_run`]). Boxed so its interior pointers (arena base,
     /// free stack, record table — all into never-resized heap Vecs) stay stable across moves.
@@ -42,6 +44,12 @@ pub struct Compiled {
 }
 
 impl Compiled {
+    /// How many constant maps and lists the code reads by address.
+    #[cfg(test)]
+    pub(in crate::jit) fn tables(&self) -> usize {
+        self._tables.len()
+    }
+
     /// JIT-compile `entry_idx` and its transitive (reachable) call graph. Returns
     /// [`JitError::Unsupported`] if any function in that set contains an op / const / closure capture
     /// outside the int + control-flow + direct-call subset — the default-deny contract that keeps
@@ -133,6 +141,7 @@ impl Compiled {
             ret_kind: Kind::Int, // unused by the boxed `run()` (decodes via the boxed Value stack)
             uses_handles: false,
             const_handles: Vec::new(),
+            _tables: Vec::new(),
             ub_ctx_cache: std::cell::RefCell::new(None),
         })
     }
@@ -236,56 +245,7 @@ impl Compiled {
         let mut module = JITModule::new(builder);
         let ptr = module.target_config().pointer_type();
 
-        // P-2a: intern the graph's string consts (dedup by content — the P-1a chunk consts are
-        // already `PhStr::literal` values, so a clone shares the Rc + cached hash). The COMPILE-TIME
-        // handle for each const comes from `UbCtx::const_compile_handles` (a short const is a pinned
-        // arena SLOT, a long one an untagged `handles` entry), and `UbCtx::new` seeds the per-run
-        // state in the SAME deterministic order — the two walks must never diverge.
-        let mut const_handles: Vec<Value> = Vec::new();
-        let mut const_positions: std::collections::HashMap<(usize, usize), usize> =
-            std::collections::HashMap::new();
-        if uses_handles {
-            let mut by_content: std::collections::HashMap<String, usize> =
-                std::collections::HashMap::new();
-            for &fi in &order {
-                let func = &program.functions[fi];
-                let reach = reachable(&func.chunk.code);
-                for (ip, op) in func.chunk.code.iter().enumerate() {
-                    if !reach[ip] {
-                        continue;
-                    }
-                    if let Op::Const(idx) = op {
-                        if let Some(Value::Str(s)) = func.chunk.consts.get(*idx) {
-                            let pos =
-                                *by_content.entry(s.as_str().to_string()).or_insert_with(|| {
-                                    const_handles.push(Value::Str(s.clone()));
-                                    const_handles.len() - 1
-                                });
-                            const_positions.insert((fi, *idx), pos);
-                        }
-                    }
-                }
-            }
-        }
-        // Each short string const is pinned in its own arena slot for the whole run, so a graph
-        // with more of them than the arena holds indexed past its end (4097 consts: a panic,
-        // JIT-STRCONST-SLOT-PANIC, deep review 2026-12-09). Keep most of the arena for
-        // what the run makes and run anything larger on the VM.
-        let short_consts = const_handles
-            .iter()
-            .filter(|v| matches!(v, Value::Str(s) if s.len() <= crate::phstr::INLINE_CAP))
-            .count();
-        if short_consts > crate::jit::handles::UB_SLOT_CAP / 8 {
-            return Err(JitError::Unsupported(format!(
-                "unboxed: {short_consts} short string constants exceed the arena budget ({})",
-                crate::jit::handles::UB_SLOT_CAP / 8
-            )));
-        }
-        let compile_handles = UbCtx::const_compile_handles(&const_handles);
-        let const_map: std::collections::HashMap<(usize, usize), i64> = const_positions
-            .into_iter()
-            .map(|(k, pos)| (k, compile_handles[pos]))
-            .collect();
+        let consts = ConstPool::of(program, &order)?;
 
         let ub_ids = if uses_handles {
             Some(declare_ub_helper_ids(&mut module, ptr)?)
@@ -378,7 +338,7 @@ impl Compiled {
                 &proven,
                 &mut ret_kind,
                 ub_ids.as_ref(),
-                &const_map,
+                &consts,
                 &info,
             )?;
             // Debug lens: `PHORJ_JIT_DISASM=1` prints each unboxed function's native disassembly
@@ -418,7 +378,8 @@ impl Compiled {
             // kind is always set; default to Int defensively.
             ret_kind: entry_ret_kind.unwrap_or(Kind::Int),
             uses_handles,
-            const_handles,
+            const_handles: consts.strings,
+            _tables: consts.words,
             ub_ctx_cache: std::cell::RefCell::new(None),
         })
     }

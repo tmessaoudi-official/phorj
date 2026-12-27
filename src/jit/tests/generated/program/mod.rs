@@ -88,6 +88,8 @@ pub(super) enum Probe {
     /// PERF-LOSS-COALESCEOR: a comparison with `null` is a constant in native code, which no `null` may
     /// enter.
     Optional,
+    /// PERF-COLLECTION-CONST-JIT: a constant map or list is a table compiled code reads by address.
+    Table,
 }
 
 const PROBES: &[Probe] = &[
@@ -96,6 +98,7 @@ const PROBES: &[Probe] = &[
     Probe::FloatMatch,
     Probe::Payload,
     Probe::Optional,
+    Probe::Table,
 ];
 
 /// The share of programs that end with one probe function: 15 % for each of [`PROBES`].
@@ -128,6 +131,7 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("range-accumulator loop", true),
     ("float arithmetic on an operand no operator proves", true),
     ("comparison with null", true),
+    ("read of a constant map or list", true),
 ];
 pub(super) const F_NEG_FLOAT: u32 = 1 << 0;
 pub(super) const F_NEG_INT: u32 = 1 << 1;
@@ -145,6 +149,7 @@ pub(super) const F_CALL: u32 = 1 << 12;
 pub(super) const F_RANGE_ACC: u32 = 1 << 13;
 pub(super) const F_FLOAT_UNPROVEN: u32 = 1 << 14;
 pub(super) const F_NULL_TEST: u32 = 1 << 15;
+pub(super) const F_CONST_TABLE: u32 = 1 << 16;
 
 pub(super) struct Generated {
     pub(super) src: String,
@@ -153,9 +158,19 @@ pub(super) struct Generated {
 }
 
 const HEAD: &str = "package Main;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\n\
-                    import Core.Output;\n\
+                    import Core.Output;\nimport Core.Map;\n\
                     enum EI { I(int v), IN }\nenum EF { F(float v), FN }\nenum EB { B(bool v), BN }\n\
-                    function orElse(int? n, int k): int { return n ?? k; }\n";
+                    function orElse(int? n, int k): int { return n ?? k; }\n\
+                    class Tab {\n\
+                    public const Map<int, int> NEAR = [2 => 7, 0 => -4, 1 => 9];\n\
+                    public const Map<int, int> GAPS = [-3 => 1, 0 => 2, 5 => 3, 1000 => 4, 16 => 5];\n\
+                    public const Map<int, float> REALS = [0 => 0.5, 7 => -2.25];\n\
+                    public const Map<bool, int> SIDES = [true => 3, false => 8];\n\
+                    public const List<int> ITEMS = [6, 5, 4];\n\
+                    public const List<string> KEYS = [\"a\", \"name3\", \"a name too long for a slot 1\"];\n\
+                    public const Map<string, int> NAMES = [\"a\" => 3, \"name1\" => -5, \"name3\" => 7, \
+                    \"a name too long for a slot 1\" => 11];\n}\n\
+                    function known(int k): bool { return Map.has(Tab.GAPS, k); }\n";
 
 /// One program for `seed`.
 pub(super) fn program(seed: u64) -> Generated {

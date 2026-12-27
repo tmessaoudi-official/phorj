@@ -3,7 +3,7 @@
 //! ([`borrowed_copy`]) and the merge-edge join ([`join_kind`]). Bodies moved verbatim (self-
 //! contained except [`JitError`] for the `MakeList` admission).
 
-use super::{JitError, Op};
+use super::{JitError, Op, TableRef};
 use crate::chunk::{DeclScalar, Function};
 
 /// The kind of a compile-time operand-stack entry. The bytecode is type-erased, so this is tracked to
@@ -183,6 +183,9 @@ pub(in crate::jit) enum Kind {
     /// DEC-333: an untagged `UbCtx` handle to a boxed `Value::List` (`List<Json>`).
     #[allow(dead_code)]
     JList(Own),
+    /// A constant map or list read by an int, a bool or a string key: which one rides in the kind, the runtime word is
+    /// a filler `0`, never a handle. No run owns it and nothing can write to it.
+    ConstTable(TableRef),
     /// The constant `null`, admitted only when the very next op is `Eq`/`Ne` (collect gate), which
     /// consumes it (`null_test`): never stored, returned or merged (`join_kind(NullMark, ·)` is `None`,
     /// checked before the `a==b` fast path). The runtime word is a filler `0`, never a handle.
@@ -230,7 +233,7 @@ impl Own {
 }
 
 impl Kind {
-    /// Is this operand a handle into the per-run [`UbCtx`] table?
+    /// Is this operand a handle into the per-run [`UbCtx`] table, or like one no plain word?
     pub(in crate::jit) fn is_handle(self) -> bool {
         matches!(
             self,
@@ -246,6 +249,7 @@ impl Kind {
                 | Kind::Inst(..)
                 | Kind::JMap(_)
                 | Kind::JList(_)
+                | Kind::ConstTable(_)
         )
     }
     /// Is this operand an OWNED handle (must be freed by its consumer)? DEC-333: a `Json(_, Owned)`

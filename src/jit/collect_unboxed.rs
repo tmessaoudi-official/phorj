@@ -77,14 +77,27 @@ pub(super) fn collect_functions_unboxed(
                 continue;
             }
             match op {
-                Op::Const(idx) => match func.chunk.consts.get(*idx) {
-                    Some(Value::Int(_) | Value::Bool(_)) => {}
-                    Some(Value::Float(_)) => has_float = true,
-                    Some(Value::Str(_)) => uses_handles = true,
-                    // Only as the right side of a comparison (`null_test`).
-                    Some(Value::Null) if matches!(code.get(ip + 1), Some(Op::Eq | Op::Ne)) => {}
-                    other => return Err(JitError::Unsupported(format!("unboxed Const {other:?}"))),
-                },
+                Op::Const(idx) => {
+                    let v = func.chunk.consts.get(*idx);
+                    match v.and_then(|v| const_kind(0, *idx, v)) {
+                        Some(
+                            Kind::Float
+                            | Kind::ConstTable(TableRef {
+                                elem: Elem::Float, ..
+                            }),
+                        ) => has_float = true,
+                        // Only as the right side of a comparison (`null_test`).
+                        Some(Kind::NullMark)
+                            if !matches!(code.get(ip + 1), Some(Op::Eq | Op::Ne)) =>
+                        {
+                            return Err(JitError::Unsupported("unboxed Const Null".to_string()));
+                        }
+                        Some(k) => uses_handles |= k.is_handle(),
+                        None => {
+                            return Err(JitError::Unsupported(format!("unboxed Const {v:?}")));
+                        }
+                    }
+                }
                 // P-2a handle verticals. Operand-KIND validation lives in `unboxed_analyze` /
                 // `build_body_unboxed` (this walk only gates the op set).
                 Op::MakeList(_)

@@ -915,16 +915,13 @@ pub(super) fn unboxed_analyze(
             let (at, before, mut field) = (ip, kinds.len(), None);
             match resolved.as_ref().map_or(&code[ip], |r| &r.op) {
                 Op::Const(idx) => {
-                    // Kind follows the const's type — MUST mirror build_body: Float for a float const,
-                    // a BORROWED (pinned, never freed) handle for a string const, Int otherwise.
-                    let k = match program.functions[func_idx].chunk.consts.get(*idx) {
-                        Some(Value::Float(_)) => Kind::Float,
-                        Some(Value::Str(_)) => Kind::Str(Own::ConstBorrow),
-                        Some(Value::Bool(_)) => Kind::Bool,
-                        Some(Value::Null) => Kind::NullMark,
-                        _ => Kind::Int,
-                    };
-                    kinds.push(k);
+                    let v = program.functions[func_idx].chunk.consts.get(*idx);
+                    kinds.push(
+                        v.and_then(|v| const_kind(func_idx, *idx, v))
+                            .ok_or_else(|| {
+                                JitError::Unsupported(format!("unboxed analyze: Const {v:?}"))
+                            })?,
+                    );
                 }
                 // P-2a handle verticals — mirror build_body's stack effects exactly (default-deny on
                 // any operand-kind mismatch: fall back to the VM, never mis-type a handle).
@@ -968,6 +965,7 @@ pub(super) fn unboxed_analyze(
                     }
                     kinds.push(Kind::Int);
                 }
+                Op::Index if admit_const_read(&mut kinds, false) => {}
                 Op::Index => {
                     // The subscript kind selects the flavor: `Int` → list element (`Str` from a
                     // `StrList`, `Int` from an `IntList`), `Str` → string-keyed map value (`Int`).
@@ -1287,7 +1285,9 @@ pub(super) fn unboxed_analyze(
                     admit_str_predicate(&mut kinds, 1, "Validation")?;
                 }
                 Op::CallNative(id, 2) if unboxed_native_is_map_has(*id) => {
-                    admit_map_has(&mut kinds)?;
+                    if !admit_const_read(&mut kinds, true) {
+                        admit_map_has(&mut kinds)?;
+                    }
                 }
                 Op::CallNative(id, 1) if unboxed_native_is_set_of(*id) => {
                     // The setcontains vertical (Set.of) takes a FRESH OWNED int list and frees it.

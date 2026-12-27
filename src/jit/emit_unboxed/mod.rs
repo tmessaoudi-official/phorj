@@ -13,6 +13,7 @@ mod acc_chain;
 mod call_plumbing;
 mod clone;
 mod concat;
+mod const_read;
 mod ec;
 mod enums;
 mod index_lists;
@@ -34,6 +35,7 @@ use acc_chain::*;
 use call_plumbing::*;
 use clone::*;
 use concat::*;
+use const_read::*;
 use ec::*;
 use enums::*;
 use index_lists::*;
@@ -82,7 +84,7 @@ pub(super) fn build_body_unboxed(
     proven: &[Option<Kind>],
     ret_kind_out: &mut Option<Kind>,
     ub: Option<&UbHelperIds>,
-    const_handles: &std::collections::HashMap<(usize, usize), i64>,
+    consts: &ConstPool,
     info: &UbGraphInfo,
 ) -> Result<(), JitError> {
     let func = &program.functions[func_idx];
@@ -387,42 +389,19 @@ pub(super) fn build_body_unboxed(
         let op = resolved.as_ref().map_or(op, |r| &r.op);
         match op {
             Op::Const(idx) => match func.chunk.consts.get(*idx) {
-                Some(Value::Int(k)) => {
-                    let v = b.ins().iconst(types::I64, *k);
-                    ub_push(&mut b, &vars, &fvars, &mut kinds, v, Kind::Int)?;
-                }
                 Some(Value::Float(f)) => {
                     // Dual-space: push the native f64 into the F64 space (no bits-in-i64 round-trip).
                     let fv = b.ins().f64const(*f);
                     ub_push(&mut b, &vars, &fvars, &mut kinds, fv, Kind::Float)?;
                 }
-                Some(Value::Bool(bv)) => {
-                    let v = b.ins().iconst(types::I64, *bv as i64);
-                    ub_push(&mut b, &vars, &fvars, &mut kinds, v, Kind::Bool)?;
+                v => {
+                    // A string is its pinned handle, so every constant is one `iconst` and no call.
+                    let (word, kind) = v
+                        .and_then(|v| consts.word(func_idx, *idx, v))
+                        .ok_or_else(|| JitError::Unsupported(format!("unboxed Const {v:?}")))?;
+                    let word = b.ins().iconst(types::I64, word);
+                    ub_push(&mut b, &vars, &fvars, &mut kinds, word, kind)?;
                 }
-                Some(Value::Str(_)) => {
-                    // P-2a: a string const is a PINNED handle (interned per graph, seeded into the
-                    // per-run `UbCtx` prefix) — the push is a plain `iconst` of its index, zero calls.
-                    let h = *const_handles.get(&(func_idx, *idx)).ok_or_else(|| {
-                        JitError::Codegen(format!(
-                            "unboxed: Str const {idx} in fn {func_idx} has no pinned handle"
-                        ))
-                    })?;
-                    let v = b.ins().iconst(types::I64, h);
-                    ub_push(
-                        &mut b,
-                        &vars,
-                        &fvars,
-                        &mut kinds,
-                        v,
-                        Kind::Str(Own::ConstBorrow),
-                    )?;
-                }
-                Some(Value::Null) => {
-                    let v = b.ins().iconst(types::I64, 0);
-                    ub_push(&mut b, &vars, &fvars, &mut kinds, v, Kind::NullMark)?;
-                }
-                other => return Err(JitError::Unsupported(format!("unboxed Const {other:?}"))),
             },
             // ---- P-2a/P-2b/P-2c handle verticals (inline fast paths over the UbCtx arena;
             // helpers = slow paths) — arm bodies live in `verticals.rs` ---------------------------
@@ -493,6 +472,16 @@ pub(super) fn build_body_unboxed(
             // map-list, set-list, str-list fallback — in `index_lists::arm_index_dispatch`, which
             // preserves this arm order verbatim (M-Decomp, Invariant 13).
             Op::Index => {
+                if emit_const_read(
+                    &mut b,
+                    &ec,
+                    (&vars, &fvars),
+                    &mut kinds,
+                    (consts, ub_refs.as_ref()),
+                    false,
+                )? {
+                    continue;
+                }
                 let h = ub_ref(ub_refs.as_ref(), "Index")?;
                 arm_index_dispatch(&mut b, &ec, h, &vars, &fvars, &mut kinds, proven_ops[ip])?;
             }
@@ -540,6 +529,16 @@ pub(super) fn build_body_unboxed(
             }
             Op::CallNative(id, 2) if unboxed_native_is_map_has(*id) => {
                 // maphas vertical: the mapget bucket probe → Bool `present?`; helper for canon-0/non-flat.
+                if emit_const_read(
+                    &mut b,
+                    &ec,
+                    (&vars, &fvars),
+                    &mut kinds,
+                    (consts, ub_refs.as_ref()),
+                    true,
+                )? {
+                    continue;
+                }
                 let h = ub_ref(ub_refs.as_ref(), "Map.has")?;
                 arm_maphas(&mut b, &ec, h, &vars, &fvars, &mut kinds)?;
             }

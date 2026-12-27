@@ -5,6 +5,7 @@ use super::*;
 
 mod canon;
 mod concat_ext;
+mod const_keys;
 mod helper_refs;
 mod json_ext;
 mod list_builders;
@@ -20,6 +21,7 @@ mod small_maps;
 mod strings_ext;
 mod symbols;
 pub(super) use concat_ext::*;
+pub(super) use const_keys::*;
 pub(in crate::jit) use helper_refs::*;
 pub(super) use json_ext::*;
 pub(super) use list_builders::*;
@@ -214,6 +216,8 @@ pub(super) struct UbCtx {
     /// every nonzero slot canon word is `interned[content] + 1`, so canon equality ⇔ byte
     /// equality. Entries reference ONLY never-recycled slots (pinned or bump-pinned).
     interned: std::collections::HashMap<Vec<u8>, u32>,
+    /// The [`text_word`] of each pinned string too long for a slot.
+    long_consts: std::collections::HashMap<Vec<u8>, i64>,
     /// Owns the accumulator record table `acc_base` points into (fixed `UB_ACC_CAP` length).
     #[allow(dead_code)]
     acc_recs: Vec<AccRec>,
@@ -275,6 +279,7 @@ impl UbCtx {
         let mut handles = Vec::new();
         let mut interned: std::collections::HashMap<Vec<u8>, u32> =
             std::collections::HashMap::new();
+        let mut long_consts = std::collections::HashMap::new();
         let mut bump = 0u64;
         for v in const_values {
             match v {
@@ -290,7 +295,12 @@ impl UbCtx {
                     interned.entry(s.as_bytes().to_vec()).or_insert(bump as u32);
                     bump += 1;
                 }
-                other => handles.push(other.clone()),
+                other => {
+                    if let Value::Str(s) = other {
+                        long_consts.insert(s.as_bytes().to_vec(), text_word(handles.len() as i64));
+                    }
+                    handles.push(other.clone());
+                }
             }
         }
         let n_pinned = handles.len();
@@ -319,6 +329,7 @@ impl UbCtx {
             buf_storage,
             free_storage,
             interned,
+            long_consts,
             acc_recs,
             acc_bufs: vec![Vec::new(); UB_ACC_CAP],
             acc_cp: vec![(0, 0); UB_ACC_CAP],

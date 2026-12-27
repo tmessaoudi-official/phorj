@@ -52,6 +52,7 @@ pub(super) fn declare_ub_helper_ids(
         map_get: declare(module, "rt_u_map_get", &sig_map_get)?,
         // Same two-i64 (present, code) return shape as `map_get`.
         map_has: declare(module, "rt_u_map_has", &sig_map_get)?,
+        text_word: declare(module, "rt_u_text_word", &sig3)?,
         list_push_int: declare(module, "rt_u_list_push_int", &sig3)?,
         boxed_contains: declare(module, "rt_u_boxed_contains", &sig3)?,
         int_walk: {

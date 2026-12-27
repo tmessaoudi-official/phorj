@@ -5,8 +5,7 @@ import Core.Runtime;
 import Core.Runtime.Entry;
 
 // Microbench: reading a collection constant in a hot loop (DEC-533) — the scout shape (`self::FOLD[$c]`
-// per character). The JIT declines a function holding a Map/List `Op::Const` (KNOWN_ISSUES
-// §PERF-COLLECTION-CONST-JIT), so this measures the VM path.
+// per character). The compiled code reads the map as a table (`src/jit/const_tables.rs`).
 class Fold {
     public const Map<int, int> TABLE = [0 => 3, 1 => 5, 2 => 7, 3 => 11];
 }

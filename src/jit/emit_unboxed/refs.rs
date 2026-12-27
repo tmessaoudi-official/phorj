@@ -23,6 +23,7 @@ pub(super) fn declare_ub_refs(
         set_seal: m.declare_func_in_func(ids.set_seal, f),
         map_get: m.declare_func_in_func(ids.map_get, f),
         map_has: m.declare_func_in_func(ids.map_has, f),
+        text_word: m.declare_func_in_func(ids.text_word, f),
         list_push_int: m.declare_func_in_func(ids.list_push_int, f),
         int_walk: m.declare_func_in_func(ids.int_walk, f),
         boxed_contains: m.declare_func_in_func(ids.boxed_contains, f),
