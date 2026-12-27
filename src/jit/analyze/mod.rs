@@ -42,13 +42,7 @@ pub(super) fn abi_param_kinds(
     fi: usize,
 ) -> Vec<Kind> {
     let proven = unboxed_proven_param_kinds(program, fi);
-    info.param_kinds(
-        fi,
-        &proven,
-        program.functions[fi].arity,
-        &program.functions[fi].dyn_params,
-        &program.functions[fi].str_params,
-    )
+    info.param_kinds(fi, &proven, &program.functions[fi])
 }
 
 /// Can `k` be a member of a tagged Dyn cell (the scalar union families)?
@@ -159,12 +153,7 @@ pub(super) fn unboxed_proven_param_kinds(
     let code = &func.chunk.code;
     let reach = reachable(code);
     // What the declaration says outright (`Function::param_scalars`).
-    let declared = |slot: usize| match func.param_scalars.get(slot).copied().flatten()? {
-        crate::chunk::DeclScalar::Int => Some(Kind::Int),
-        crate::chunk::DeclScalar::Float => Some(Kind::Float),
-        crate::chunk::DeclScalar::Bool => Some(Kind::Bool),
-    };
-    let mut proven: Vec<Option<Kind>> = (0..func.arity).map(declared).collect();
+    let mut proven: Vec<Option<Kind>> = (0..func.arity).map(|s| declared_kind(func, s)).collect();
     let mark = |proven: &mut Vec<Option<Kind>>, p: Prov, k: Kind| {
         if let Prov::Param(slot) = p {
             if slot < proven.len() {
@@ -932,6 +921,7 @@ pub(super) fn unboxed_analyze(
                         Some(Value::Float(_)) => Kind::Float,
                         Some(Value::Str(_)) => Kind::Str(Own::ConstBorrow),
                         Some(Value::Bool(_)) => Kind::Bool,
+                        Some(Value::Null) => Kind::NullMark,
                         _ => Kind::Int,
                     };
                     kinds.push(k);
@@ -1559,7 +1549,10 @@ pub(super) fn unboxed_analyze(
                     kinds.pop();
                     kinds.push(Kind::Bool);
                 }
-                Op::Eq | Op::Ne | Op::Lt | Op::Gt | Op::Le | Op::Ge => {
+                op @ (Op::Eq | Op::Ne | Op::Lt | Op::Gt | Op::Le | Op::Ge) => {
+                    if let Some(known) = null_test(&kinds, op) {
+                        known?;
+                    }
                     let (b2, a2) = (kinds.pop(), kinds.pop());
                     if matches!(b2, Some(Kind::IterPtr | Kind::IterEnd))
                         || matches!(a2, Some(Kind::IterPtr | Kind::IterEnd))

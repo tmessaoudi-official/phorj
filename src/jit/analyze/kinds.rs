@@ -3,7 +3,8 @@
 //! ([`borrowed_copy`]) and the merge-edge join ([`join_kind`]). Bodies moved verbatim (self-
 //! contained except [`JitError`] for the `MakeList` admission).
 
-use super::JitError;
+use super::{JitError, Op};
+use crate::chunk::{DeclScalar, Function};
 
 /// The kind of a compile-time operand-stack entry. The bytecode is type-erased, so this is tracked to
 /// map `Return` correctly WITHOUT a type source: `Const`/arithmetic/`Neg` → `Int`, comparisons/`Not`
@@ -182,12 +183,9 @@ pub(in crate::jit) enum Kind {
     /// DEC-333: an untagged `UbCtx` handle to a boxed `Value::List` (`List<Json>`).
     #[allow(dead_code)]
     JList(Own),
-    /// DEC-333: a compile-time-only marker for `Const(Value::Null)`, admitted ONLY when the very
-    /// next op is `Eq`/`Ne` (collect gate) so it is OPERAND-TRANSIENT — produced by `Const(Null)`,
-    /// consumed by an immediate `Eq`/`Ne`-vs-`Json`, never stored/returned/merged (`SetLocal`/
-    /// `Return` decline; `join_kind(NullMark, ·) → None`, checked before the `a==b` fast-path). The
-    /// runtime word is filler `0` (never a handle — declining paths are wrong-bytes-safe, no free).
-    #[allow(dead_code)]
+    /// The constant `null`, admitted only when the very next op is `Eq`/`Ne` (collect gate), which
+    /// consumes it (`null_test`): never stored, returned or merged (`join_kind(NullMark, ·)` is `None`,
+    /// checked before the `a==b` fast path). The runtime word is a filler `0`, never a handle.
     NullMark,
 }
 
@@ -395,4 +393,41 @@ pub(in crate::jit) fn admit_make_list(kinds: &mut Vec<Kind>, n: usize) -> Result
         Kind::StrList(Own::Owned)
     });
     Ok(())
+}
+
+/// The kind of the values of param `slot`, as the program declares it.
+pub(in crate::jit) fn declared_kind(func: &Function, slot: usize) -> Option<Kind> {
+    func.param_scalars
+        .get(slot)
+        .copied()
+        .flatten()
+        .map(|declared| match declared {
+            DeclScalar::Int => Kind::Int,
+            DeclScalar::Float => Kind::Float,
+            DeclScalar::Bool => Kind::Bool,
+        })
+}
+
+/// What `x == null` (or `!=`, by `op`) is, when the top of the stack is the constant `null`. Native code
+/// holds no `null`: an entry that is given one is run by the VM (`Compiled::run_unboxed`), a loop is not
+/// entered with one, and a function that makes one is not compiled. So an operand whose kind is known is
+/// not `null`. An operand nothing is known about, a pair whose tag may say `null` and one that would have
+/// to be freed are refused.
+pub(in crate::jit) fn null_test(kinds: &[Kind], op: &Op) -> Option<Result<bool, JitError>> {
+    if !matches!(kinds.last(), Some(Kind::NullMark)) {
+        return None;
+    }
+    let is_ne = match op {
+        Op::Eq => false,
+        Op::Ne => true,
+        _ => return None,
+    };
+    let operand = kinds.len().checked_sub(2).map(|at| kinds[at]);
+    Some(match operand {
+        Some(Kind::Int | Kind::Float | Kind::Bool | Kind::EnumInt) => Ok(is_ne),
+        Some(k) if k.is_handle() && !k.is_owned_handle() => Ok(is_ne),
+        other => Err(JitError::Unsupported(format!(
+            "unboxed: {other:?} compared with null"
+        ))),
+    })
 }

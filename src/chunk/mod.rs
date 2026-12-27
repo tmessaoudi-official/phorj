@@ -180,16 +180,17 @@ pub struct Function {
     /// Interp/VM/transpiler ignore it. Empty ⇒ no union params (the common case).
     pub dyn_params: Vec<bool>,
     /// DEC-333 Json-ADT (entry-str ABI): `true` per frame slot whose DECLARED param type is
-    /// exactly `string`. Slot-aligned exactly like [`Self::dyn_params`] (method slot 0 `this`
+    /// `string` or `string?`. Slot-aligned exactly like [`Self::dyn_params`] (method slot 0 `this`
     /// is `false`; lambdas record none). Compiler-stamped checker fact, read ONLY by the unboxed
     /// JIT and ONLY for the graph ROOT (the entry has no in-graph caller to prove its param
     /// kinds, and `run_unboxed` can now marshal a `Value::Str` arg into a Borrowed handle) —
     /// internal callees derive Str kinds from the call-site fixpoint, so seeding them here would
     /// clobber a proven-Owned arg ([R2-B6]). Interp/VM/transpiler ignore it. Empty ⇒ none.
     pub str_params: Vec<bool>,
-    /// Per frame slot, the DECLARED param type when it is exactly `int`, `float` or `bool`.
-    /// Slot-aligned exactly like [`Self::dyn_params`] (method slot 0 `this` and a lambda's captures are
-    /// `None`). Compiler-stamped checker fact, read ONLY by the unboxed JIT's provenance pre-pass. Interp/VM/transpiler ignore it. Empty => none.
+    /// Per frame slot, the DECLARED param type when it is `int`, `float` or `bool`, or the optional of one
+    /// (native code is never entered with a `null`, so it holds the value). Slot-aligned exactly like
+    /// [`Self::dyn_params`] (method slot 0 `this` and a lambda's captures are `None`). Compiler-stamped checker
+    /// fact, read ONLY by the unboxed JIT's provenance pre-pass. Interp/VM/transpiler ignore it. Empty => none.
     pub param_scalars: Vec<Option<DeclScalar>>,
     pub chunk: Chunk,
 }

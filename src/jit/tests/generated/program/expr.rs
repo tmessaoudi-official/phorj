@@ -104,6 +104,7 @@ impl<'a> Cx<'a> {
             Ty::Bool => self.boolean(d),
             Ty::Float if self.shape == Shape::FloatLeaf => self.float_ops(d),
             Ty::Float => self.float_passed(d),
+            Ty::OptInt | Ty::OptBool => unreachable!("only a probe takes an optional"),
         }
     }
 

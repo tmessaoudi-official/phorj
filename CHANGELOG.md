@@ -300,6 +300,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   100th time).
 - `s += "...{x}..."` in a loop writes straight into the string; `String.trim` and its variants and `Map.union` run as native
   code; `List.contains` on a list of integers and a `for` over `FileSystem.lines` are faster.
+- `??`, `?? throw …` and `if (var x = …)` on an optional parameter run as native code: 754 to 7 ms on the bench of `??`.
 
 ### Added — JSON to a class, child processes, file modes, a start function
 

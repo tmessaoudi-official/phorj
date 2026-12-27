@@ -7,8 +7,8 @@
 
 use super::expr::{float_lit, int_lit};
 use super::{
-    Probe, Rng, Ty, F_ENUM_BOOL, F_ENUM_FLOAT, F_FAULT_LOOP, F_FLOAT_UNPROVEN, F_RANGE_ACC,
-    F_REM_POW2, F_SLOT_REUSE,
+    Probe, Rng, Ty, F_ENUM_BOOL, F_ENUM_FLOAT, F_FAULT_LOOP, F_FLOAT_UNPROVEN, F_NULL_TEST,
+    F_RANGE_ACC, F_REM_POW2, F_SLOT_REUSE,
 };
 
 /// `(params, return)` of a probe.
@@ -18,6 +18,7 @@ pub(super) fn signature(probe: Probe, rng: &mut Rng) -> (Vec<Ty>, Ty) {
         Probe::FloatMatch => (vec![Ty::Float, Ty::Int], Ty::Float),
         Probe::Payload if rng.pct(50) => (vec![Ty::Float], Ty::Float),
         Probe::Payload => (vec![Ty::Bool, Ty::Int], Ty::Bool),
+        Probe::Optional => (vec![Ty::OptInt, Ty::Int, Ty::OptBool], Ty::Int),
     }
 }
 
@@ -28,6 +29,7 @@ pub(super) fn body(probe: Probe, params: &[Ty], rng: &mut Rng) -> (String, u32) 
         Probe::Reuse => reuse(rng),
         Probe::FloatMatch => float_match(rng),
         Probe::Payload => payload(params, rng),
+        Probe::Optional => optional(rng),
     }
 }
 
@@ -88,8 +90,31 @@ fn reuse(rng: &mut Rng) -> (String, u32) {
     (body, F_SLOT_REUSE | F_REM_POW2)
 }
 
-/// A float param whose only use is float arithmetic across a `match`, whose jumps erase the param's
-/// proof. The JIT must decline it, never miscompile it.
+/// Optional params read by `??` and `if (var …)`, and handed to another function, in a loop so that
+/// the first call already compiles. A driver passes `null` for some of them.
+fn optional(rng: &mut Rng) -> (String, u32) {
+    let mut out = format!(
+        "  mutable int r = {};\n  mutable int k = 0;\n  while (k < {}) {{\n",
+        int_lit(rng),
+        1 + rng.below(4)
+    );
+    for _ in 0..1 + rng.below(4) {
+        let lit = int_lit(rng);
+        let line = match rng.below(5) {
+            0 => format!("r = r - (p0 ?? {lit});"),
+            1 => format!("r = r + orElse(p0, {lit});"),
+            2 => format!("r = r + orElse(p1, {lit}) * (p0 ?? p1);"),
+            3 => format!("if (var x = p0) {{ r = r + x * k; }} else {{ r = {lit}; }}"),
+            _ => format!("if (p2 ?? {}) {{ r = r + {lit}; }}", rng.pct(50)),
+        };
+        out.push_str(&format!("    {line}\n"));
+    }
+    out.push_str("    k = k + 1;\n  }\n  return r;\n");
+    (out, F_NULL_TEST)
+}
+
+/// A float param whose only use is float arithmetic across a `match`, whose jumps erase the proof the
+/// operators give: only the declaration says it is a float.
 fn float_match(rng: &mut Rng) -> (String, u32) {
     let op = rng.pick(&["*", "+", "-"]);
     let lit = float_lit(rng);

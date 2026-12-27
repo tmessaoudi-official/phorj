@@ -216,6 +216,11 @@ pub(super) fn arm_cmp(
     kinds: &mut Vec<Kind>,
     op: &Op,
 ) -> Result<(), JitError> {
+    if let Some(known) = null_test(kinds, op) {
+        let v = b.ins().iconst(types::I64, i64::from(known?));
+        kinds.truncate(kinds.len() - 2);
+        return ub_push(b, vars, fvars, kinds, v, Kind::Bool);
+    }
     let (bv, bk) = ub_pop(b, vars, fvars, kinds)?;
     let (av, ak) = ub_pop(b, vars, fvars, kinds)?;
     // FLOAT comparisons (both operands PROVEN Float — they live in the F64 space): the exact

@@ -128,14 +128,12 @@ impl UbGraphInfo {
         &self,
         func_idx: usize,
         proven: &[Option<Kind>],
-        arity: usize,
-        dyn_params: &[bool],
-        str_params: &[bool],
+        func: &crate::chunk::Function,
     ) -> Vec<Kind> {
         if let (Some(seed), true) = (&self.entry_loop, func_idx == self.entry_idx) {
             return seed.params.clone();
         }
-        let mut pk: Vec<Kind> = (0..arity)
+        let mut pk: Vec<Kind> = (0..func.arity)
             .map(|s| proven.get(s).copied().flatten().unwrap_or(Kind::Unknown))
             .collect();
         // Call-site-recorded overrides (handle args) beat usage proofs (a str param feeding
@@ -168,7 +166,7 @@ impl UbGraphInfo {
         // W7: the declared-union seed — WITHOUT it, a mid-chain method that both takes and
         // consumes the union param deadlocks the fixpoint (its walk can't finish until the
         // param is Dyn; the param can't join to Dyn until later chain sites are reached).
-        for (s, is_dyn) in dyn_params.iter().enumerate() {
+        for (s, is_dyn) in func.dyn_params.iter().enumerate() {
             if *is_dyn {
                 if let Some(slot) = pk.get_mut(s) {
                     *slot = Kind::Dyn;
@@ -181,15 +179,17 @@ impl UbGraphInfo {
         // str kinds from `param_over` (call-site ownership), so seeding it would demote a
         // proven `Str(Owned)` and leak the moved-in word. Guarded on `Unknown` so a call-site
         // or usage proof (never `Str` in practice for a declared-string param, but defensive)
-        // is never overwritten — the fail-closed direction.
+        // is never overwritten — the fail-closed direction. A declared scalar is seeded the same way:
+        // the value of a `T?` that is there is a `T`, and a `null` never enters (`run_unboxed`).
         if func_idx == self.entry_idx {
-            for (s, is_str) in str_params.iter().enumerate() {
-                if *is_str {
-                    if let Some(slot) = pk.get_mut(s) {
-                        if *slot == Kind::Unknown {
-                            *slot = Kind::Str(Own::Borrowed);
-                        }
-                    }
+            for (s, slot) in pk.iter_mut().enumerate() {
+                if *slot != Kind::Unknown {
+                    continue;
+                }
+                if func.str_params.get(s) == Some(&true) {
+                    *slot = Kind::Str(Own::Borrowed);
+                } else if let Some(declared) = declared_kind(func, s) {
+                    *slot = declared;
                 }
             }
         }

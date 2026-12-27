@@ -134,6 +134,10 @@ impl Compiled {
             self.unboxed,
             "run_unboxed() requires unboxed code; use run()"
         );
+        // Native code takes every value it holds for one that is there (`null_test`).
+        if args.iter().any(|v| matches!(v, Value::Null)) {
+            return JitRun::Fault(REDO_ON_VM.to_string());
+        }
         let d0: i64 = start_depth as i64; // live-frames-including-this-entry (see doc above)
 
         // P-2a: the per-run handle table — built iff the graph uses handle ops (its pinned prefix

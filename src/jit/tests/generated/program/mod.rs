@@ -42,6 +42,9 @@ pub(super) enum Ty {
     Int,
     Float,
     Bool,
+    /// Parameters of the optional probe only: no expression has one of these types.
+    OptInt,
+    OptBool,
 }
 
 impl Ty {
@@ -50,6 +53,8 @@ impl Ty {
             Ty::Int => "int",
             Ty::Float => "float",
             Ty::Bool => "bool",
+            Ty::OptInt => "int?",
+            Ty::OptBool => "bool?",
         }
     }
 }
@@ -80,6 +85,9 @@ pub(super) enum Probe {
     FloatMatch,
     /// JIT-ENUM-PAYLOAD-AS-INT: a bare `float` or `bool` param as a payload was proven `int`.
     Payload,
+    /// PERF-LOSS-COALESCEOR: a comparison with `null` is a constant in native code, which no `null` may
+    /// enter.
+    Optional,
 }
 
 const PROBES: &[Probe] = &[
@@ -87,10 +95,11 @@ const PROBES: &[Probe] = &[
     Probe::Reuse,
     Probe::FloatMatch,
     Probe::Payload,
+    Probe::Optional,
 ];
 
-/// The share of programs that end with one probe function.
-const PROBE_PCT: u64 = 60;
+/// The share of programs that end with one probe function: 15 % for each of [`PROBES`].
+const PROBE_PCT: u64 = 15 * PROBES.len() as u64;
 
 pub(super) struct Sig {
     pub(super) name: String,
@@ -117,10 +126,8 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("int division", true),
     ("call", true),
     ("range-accumulator loop", true),
-    (
-        "float arithmetic on an unproven operand (must decline)",
-        false,
-    ),
+    ("float arithmetic on an operand no operator proves", true),
+    ("comparison with null", true),
 ];
 pub(super) const F_NEG_FLOAT: u32 = 1 << 0;
 pub(super) const F_NEG_INT: u32 = 1 << 1;
@@ -137,6 +144,7 @@ pub(super) const F_DIV: u32 = 1 << 11;
 pub(super) const F_CALL: u32 = 1 << 12;
 pub(super) const F_RANGE_ACC: u32 = 1 << 13;
 pub(super) const F_FLOAT_UNPROVEN: u32 = 1 << 14;
+pub(super) const F_NULL_TEST: u32 = 1 << 15;
 
 pub(super) struct Generated {
     pub(super) src: String,
@@ -146,7 +154,8 @@ pub(super) struct Generated {
 
 const HEAD: &str = "package Main;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\n\
                     import Core.Output;\n\
-                    enum EI { I(int v), IN }\nenum EF { F(float v), FN }\nenum EB { B(bool v), BN }\n";
+                    enum EI { I(int v), IN }\nenum EF { F(float v), FN }\nenum EB { B(bool v), BN }\n\
+                    function orElse(int? n, int k): int { return n ?? k; }\n";
 
 /// One program for `seed`.
 pub(super) fn program(seed: u64) -> Generated {
@@ -283,5 +292,8 @@ fn main_arg(rng: &mut Rng, sig: &Sig, k: usize, t: Ty) -> String {
         Ty::Int => expr::int_lit(rng),
         Ty::Float => expr::float_lit(rng),
         Ty::Bool => if rng.pct(50) { "true" } else { "false" }.to_string(),
+        Ty::OptInt | Ty::OptBool if rng.pct(30) => "null".to_string(),
+        Ty::OptInt => main_arg(rng, sig, k, Ty::Int),
+        Ty::OptBool => main_arg(rng, sig, k, Ty::Bool),
     }
 }

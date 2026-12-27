@@ -81,6 +81,8 @@ pub(super) fn collect_functions_unboxed(
                     Some(Value::Int(_) | Value::Bool(_)) => {}
                     Some(Value::Float(_)) => has_float = true,
                     Some(Value::Str(_)) => uses_handles = true,
+                    // Only as the right side of a comparison (`null_test`).
+                    Some(Value::Null) if matches!(code.get(ip + 1), Some(Op::Eq | Op::Ne)) => {}
                     other => return Err(JitError::Unsupported(format!("unboxed Const {other:?}"))),
                 },
                 // P-2a handle verticals. Operand-KIND validation lives in `unboxed_analyze` /
@@ -331,13 +333,7 @@ pub(super) fn resolve_unboxed_graph(
             let fi = order[idx];
             idx += 1;
             let proven = unboxed_proven_param_kinds(program, fi);
-            let pk = info.param_kinds(
-                fi,
-                &proven,
-                program.functions[fi].arity,
-                &program.functions[fi].dyn_params,
-                &program.functions[fi].str_params,
-            );
+            let pk = info.param_kinds(fi, &proven, &program.functions[fi]);
             let mut disc = UbDiscovery::default();
             let rk = match unboxed_analyze(program, fi, &pk, &info, &mut disc) {
                 Ok(a) => a.ret_kind,

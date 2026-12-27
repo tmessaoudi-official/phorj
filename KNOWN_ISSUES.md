@@ -726,8 +726,12 @@ and its control `coalesceor` **0.03× LOSS** (VM 781 ms vs php 20 ms). The two p
 same ratio to each other as the two PHP legs, so the throw-expression adds nothing of its own; the loss
 is `??` on an optional. An `if`-expression that throws JITs normally (`PHORJ_JIT_DISASM` shows it
 compiled; 0.2 s against 12–24 s under `--no-jit`). Per DEC-365 both benches ship UNPROTECTED (not in
-`bench/micro-baseline.json`), `--emit` was not run, and closing the loss — an unboxed form for a
-nullable scalar — is the developer's call (DEC-507).
+`bench/micro-baseline.json`) and `--emit` was not run.
+
+BUILT 2026-12-26 for a value that arrives: no `null` enters native code, so a comparison with it is a constant there,
+and a call that passes `null` runs on the VM. One cloud box: 754 to 7.0 ms and 742 to 7.1 ms, PHP 16.5 and 16.2; the
+PC comparison is owed (PERF-LOSS-COALESCEOR, PERF-LOSS-THROWEXPR). A function that itself makes a `null` (`return null`,
+a local that starts as one) still runs on the VM (PERF-JIT-LEAVES).
 
 ## RESERVED-WORD NAMES — what DEC-531 (scout row 5k) does NOT cover
 

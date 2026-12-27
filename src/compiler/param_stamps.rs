@@ -24,18 +24,27 @@ pub(super) fn is_scalar_union(ty: &Type) -> bool {
     }
 }
 
-/// DEC-333: is this param's DECLARED type exactly `string`? The recognizer behind
+/// The type a value of `ty` has when it is there: `T` for `T?`. Native code is never entered with a
+/// `null` (`Compiled::run_unboxed`), so a `T?` param holds a `T` in it.
+fn when_present(ty: &Type) -> &Type {
+    match ty {
+        Type::Optional { inner, .. } => when_present(inner),
+        _ => ty,
+    }
+}
+
+/// DEC-333: is this param's DECLARED type exactly `string` or `string?`? The recognizer behind
 /// `Function::str_params` — the entry-str-param seed the Json-ADT JIT reads for the graph root
 /// (a root has no call site to prove its param kinds). Sibling of [`is_scalar_union`].
 pub(super) fn is_string_type(ty: &Type) -> bool {
-    matches!(ty, Type::Named { name, args, .. } if args.is_empty() && name.as_str() == "string")
+    matches!(when_present(ty), Type::Named { name, args, .. } if args.is_empty() && name.as_str() == "string")
 }
 
-/// The param's DECLARED type when it is exactly `int`, `float` or `bool`: the recognizer behind
-/// `Function::param_scalars`, which types the param for the unboxed JIT. Sibling of
+/// The param's DECLARED type when it is `int`, `float` or `bool`, or the optional of one: the recognizer
+/// behind `Function::param_scalars`, which types the param for the unboxed JIT. Sibling of
 /// [`is_string_type`].
 pub(super) fn decl_scalar(ty: &Type) -> Option<crate::chunk::DeclScalar> {
-    match ty {
+    match when_present(ty) {
         Type::Named { name, args, .. } if args.is_empty() => match name.as_str() {
             "int" => Some(crate::chunk::DeclScalar::Int),
             "float" => Some(crate::chunk::DeclScalar::Float),

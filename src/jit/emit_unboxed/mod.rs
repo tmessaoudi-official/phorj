@@ -93,13 +93,7 @@ pub(super) fn build_body_unboxed(
     // Param slots read as `Int` iff proven int by usage (bare-param `Return`, e.g. fib's base case);
     // else `Unknown` → a bare return of one is rejected. Method slot 0 = injected receiver (`this`, a
     // BORROWED handle). These seed the entry stack; the analysis then fixes every (depth, kinds) + max.
-    let param_kinds: Vec<Kind> = info.param_kinds(
-        func_idx,
-        proven,
-        func.arity,
-        &func.dyn_params,
-        &func.str_params,
-    );
+    let param_kinds: Vec<Kind> = info.param_kinds(func_idx, proven, func);
     let single_use = single_use_params(func);
     // Innermost active catch pad per ip (`handler_ranges`) — drives Throw + call-site
     // code-6 dispatch.
@@ -423,6 +417,10 @@ pub(super) fn build_body_unboxed(
                         v,
                         Kind::Str(Own::ConstBorrow),
                     )?;
+                }
+                Some(Value::Null) => {
+                    let v = b.ins().iconst(types::I64, 0);
+                    ub_push(&mut b, &vars, &fvars, &mut kinds, v, Kind::NullMark)?;
                 }
                 other => return Err(JitError::Unsupported(format!("unboxed Const {other:?}"))),
             },
