@@ -242,11 +242,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   file imports `Core.Result`.
 - A class of your own with the name of a library module keeps its static methods: `Math.abs` of your `class Math` ran
   `Core.Math.abs`. A file that has a type `Math` and also writes `import Core.Math;` is refused (`E-IMPORT-SHADOW`,
-  DEC-906), as one name would mean both: alias the module. The same holds for a package of yours. **Breaking.** `phg lift`
-  refuses a PHP file that would need both. Defect USER-CLASS-IS-A-MODULE closed.
+  DEC-906), as one name would mean both: alias the module. The same holds for a package of yours and for a foreign
+  `declare class Math`. **Breaking.** `phg lift` refuses a PHP file that would need both, the class being in the file or in
+  another one of its namespace. Defect USER-CLASS-IS-A-MODULE closed.
+- Two modules under one name in one file (`import Core.Json; import Core.List as Json;`) are an `E-IMPORT-CONFLICT`: the last
+  one took every call, without a word. **Breaking.** Defect TWO-MODULES-ONE-NAME closed.
 - An imported function does what the call under its module does: `import Core.Reflection.typeName;`,
-  `import Core.Json.encode;`, `import Core.Json.decode;` and `import Core.Regex.compile;` were refused, or ran natively and
-  failed on PHP. `import Acme.Lib.reverse;` beside `import Core.String.reverse;` is an `E-IMPORT-CONFLICT`; one of the two
+  `import Core.Regex.compile;` and every function of `Core.Json`, `Core.Option` and `Core.Result` were refused, or ran
+  natively and failed on PHP. `import Acme.Lib.reverse;` beside `import Core.String.reverse;` is an `E-IMPORT-CONFLICT`; one of the two
   won without a word. Defect FN-IMPORT-SKIPS-EXPANSION closed.
 - On PHP, a function of a package that takes a `RoundingMode` or an `Iterator` of the library works; it was a `TypeError`.
   Defect PHP-ALIAS-OF-RENAMED-TYPE closed.

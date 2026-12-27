@@ -117,16 +117,9 @@ pub(in crate::checker) fn own_type_names<'a>(
     };
     let file = program.files.file_of(*span);
     let package = |name: &'a str| name.rsplit_once('\\').map_or("", |(p, _)| p);
-    let here = program
-        .items
-        .iter()
-        .filter(|it| program.files.file_of(it.span()) == file)
-        .find_map(|it| match it {
-            Item::Function(f) => Some(package(&f.name)),
-            Item::TypeAlias { name, .. } => Some(package(name)),
-            _ => it.type_name().map(package),
-        })
-        .unwrap_or("");
+    let here = program.files.package_of(file);
+    // A foreign class has no package: every file can write its name.
+    let is_foreign = |it: &Item| matches!(it, Item::Class(c) if c.foreign);
     let mut bound: HashMap<String, &str> = HashMap::new();
     for it in imports {
         if let Item::Import { path, alias, .. } = it {
@@ -152,7 +145,7 @@ pub(in crate::checker) fn own_type_names<'a>(
         }
         let name = match bound.get(name) {
             Some(as_name) => as_name,
-            None if package(name) == here
+            None if (package(name) == here || is_foreign(it))
                 && !it.span().is_injected()
                 && (!is_private(it) || program.files.file_of(it.span()) == file) =>
             {

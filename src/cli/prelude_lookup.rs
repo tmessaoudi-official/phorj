@@ -3,6 +3,7 @@
 use super::prelude_spans::lex_parse_injected;
 use super::preludes::{imports_module_or_member, VirtualModule, CORE_MODULES};
 use crate::ast::{Item, Program};
+use crate::types::Ty;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
@@ -38,12 +39,17 @@ pub(crate) fn is_library_module(path: &[String]) -> bool {
 }
 
 /// Whether an import of `p` asks for the prelude of `m`: one of the module, of one of its types, or of
-/// one of its functions, which may take or give the module's own type (`import Core.Regex.compile;`).
+/// a function that takes or gives a type (`import Core.Regex.compile;`, not `Core.Regex.quoteMeta`).
 pub(super) fn is_gated_in(p: &Program, m: &VirtualModule) -> bool {
     let is_module = |path: &[String]| path.iter().eq(m.module);
+    let is_type = |ty: &Ty| matches!(ty, Ty::Named(..));
     let names_function = |path: &[String]| {
         path.split_last().is_some_and(|(leaf, module)| {
-            is_module(module) && crate::native::index_of(&module.join("."), leaf).is_some()
+            let i = is_module(module).then(|| crate::native::index_of(&module.join("."), leaf));
+            i.flatten().is_some_and(|i| {
+                let f = &crate::native::registry()[i];
+                f.ret.any(&is_type) || f.params.iter().any(|p| p.any(&is_type))
+            })
         })
     };
     m.member_gated && imports_module_or_member(p, m.module)

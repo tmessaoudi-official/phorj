@@ -111,50 +111,50 @@ impl Names {
                 out.types.extend(named.map(|n| (prog.namespace.clone(), n)));
             }
             match item {
-                php::PhpItem::Function(f) => {
-                    if returns(&f.ret) {
-                        out.returning.insert(f.name.clone());
-                    }
-                    let named = (prog.namespace.clone(), f.name.clone());
-                    out.php_functions.insert(named.clone());
-                    out.functions.insert(named);
-                    out.callables
-                        .insert(Callable::new(prog, f.name.clone(), &f.params));
+            php::PhpItem::Function(f) => {
+                if returns(&f.ret) {
+                    out.returning.insert(f.name.clone());
                 }
-                php::PhpItem::Class(c) => {
-                    out.classes.insert((prog.namespace.clone(), c.name.clone()));
-                    out.kin.add(prog, c);
-                    let own = c.members.iter().filter_map(|m| match m {
-                        php::PhpMember::Method(m) => Some(m),
-                        php::PhpMember::Prop { .. } | php::PhpMember::Const { .. } => None,
-                    });
-                    out.callables
-                        .extend(own.clone().map(|m| Callable::method(prog, &c.name, m)));
-                    methods.extend(own);
-                }
-                php::PhpItem::Enum(e) => {
-                    let lowered = e.methods.iter();
-                    out.functions
-                        .extend(lowered.map(|m| (prog.namespace.clone(), m.name.clone())));
-                    methods.extend(&e.methods);
-                    let receiver = Some(enums::receiver_name(&e.name));
-                    out.callables.extend(e.methods.iter().map(|m| Callable {
-                        receiver: receiver.clone(),
-                        ..Callable::method(prog, &e.name, m)
-                    }));
-                }
-                php::PhpItem::Interface(i) => {
-                    methods.extend(&i.methods);
-                    let named = i.methods.iter();
-                    out.callables
-                        .extend(named.map(|m| Callable::method(prog, &i.name, m)));
-                }
-                // The draft's own `main` holds the statements of the file.
-                php::PhpItem::Stmt(_) => {
-                    out.functions
-                        .insert((prog.namespace.clone(), "main".to_string()));
-                }
+                let named = (prog.namespace.clone(), f.name.clone());
+                out.php_functions.insert(named.clone());
+                out.functions.insert(named);
+                out.callables
+                    .insert(Callable::new(prog, f.name.clone(), &f.params));
             }
+            php::PhpItem::Class(c) => {
+                out.classes.insert((prog.namespace.clone(), c.name.clone()));
+                out.kin.add(prog, c);
+                let own = c.members.iter().filter_map(|m| match m {
+                    php::PhpMember::Method(m) => Some(m),
+                    php::PhpMember::Prop { .. } | php::PhpMember::Const { .. } => None,
+                });
+                out.callables
+                    .extend(own.clone().map(|m| Callable::method(prog, &c.name, m)));
+                methods.extend(own);
+            }
+            php::PhpItem::Enum(e) => {
+                let lowered = e.methods.iter();
+                out.functions
+                    .extend(lowered.map(|m| (prog.namespace.clone(), m.name.clone())));
+                methods.extend(&e.methods);
+                let receiver = Some(enums::receiver_name(&e.name));
+                out.callables.extend(e.methods.iter().map(|m| Callable {
+                    receiver: receiver.clone(),
+                    ..Callable::method(prog, &e.name, m)
+                }));
+            }
+            php::PhpItem::Interface(i) => {
+                methods.extend(&i.methods);
+                let named = i.methods.iter();
+                out.callables
+                    .extend(named.map(|m| Callable::method(prog, &i.name, m)));
+            }
+            // The draft's own `main` holds the statements of the file.
+            php::PhpItem::Stmt(_) => {
+                out.functions
+                    .insert((prog.namespace.clone(), "main".to_string()));
+            }
+        }
         }
         let named = methods.iter().filter(|m| returns(&m.ret));
         out.returning.extend(named.map(|m| format!(".{}", m.name)));
@@ -197,6 +197,15 @@ pub(super) fn is_class(namespace: &[String], name: &str) -> bool {
     CURRENT.with(|c| {
         let key = (namespace.to_vec(), name.to_string());
         c.borrow().classes.contains(&key)
+    })
+}
+
+/// Whether a draft of `package` has a type `name` beside it.
+pub(super) fn is_type_of(package: &[String], name: &str) -> bool {
+    CURRENT.with(|c| {
+        let c = c.borrow();
+        let mut named = c.types.iter().filter(|(_, n)| n == name);
+        named.any(|(ns, _)| decls::lift_package(ns).is_ok_and(|p| p == package))
     })
 }
 

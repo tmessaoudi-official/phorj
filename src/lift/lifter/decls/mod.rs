@@ -334,7 +334,7 @@ pub fn lift_files(prog: &php::PhpProgram, split: bool) -> Result<LiftedFiles, St
 /// with *"package segment `app` must be PascalCase"* [Verified] — and PHP does not guarantee PascalCase
 /// namespaces. `snake_case` and `kebab` separators become word boundaries (`my_pkg` → `MyPkg`), so the
 /// result is a legal phorj package for every input that PHP itself accepts as a namespace.
-fn lift_package(namespace: &[String]) -> Result<Vec<String>, String> {
+pub(in crate::lift::lifter) fn lift_package(namespace: &[String]) -> Result<Vec<String>, String> {
     if namespace.is_empty() {
         return Ok(vec!["Main".into()]);
     }

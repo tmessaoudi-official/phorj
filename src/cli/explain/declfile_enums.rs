@@ -53,7 +53,7 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
         }
         "E-IMPORT-CONFLICT" => {
             "E-IMPORT-CONFLICT — an import binds a name that is taken in its file.\n\n\
-             An import of a type, a function or an enum variant introduces its bare name into the file;\n\
+             An import of a type, a function, a variant or a module introduces its bare name into the file;\n\
              two imports that would bind the same name collide, and so does a variant with the name of a\n\
              type or of another variant there. Alias one with `as`: `import Acme.B.Point as BPoint;`.\n\
              Imports of different files never collide.\n"
@@ -64,7 +64,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              module, and a module import must not bind the name of a type the file can write bare: one\n\
              it declares, imports, or has from its own package. With `import Core.Math;` beside a class\n\
              `Math`, `Math.abs(x)` would name two things. Alias the import with `as`\n\
-             (`import Core.Math as MathModule;`), or rename the type.\n"
+             (`import Core.Math as MathModule;`), or rename the type. `Core.Abort`, `Core.Assert` and a\n\
+             module of attributes keep their name: import what you use of them\n\
+             (`import Core.Abort.panic;`).\n"
         }
         "E-IMPORT-NATIVE-MEMBER" => {
             "E-IMPORT-NATIVE-MEMBER — a member function was imported from a raw `Core.Native.*` module.\n\n\

@@ -56,6 +56,12 @@ pub(super) fn assemble(
     let emitted_entry = items
         .iter()
         .any(|i| matches!(i, Item::Function(f) if f.attrs.iter().any(crate::ast::is_entry_attr)));
+    // The types beside this file: those of its package, and a directory lift makes the entry `Main`.
+    let main = ["Main".to_string()];
+    let home = if emitted_entry { &main } else { &package[..] };
+    let beside = |name: &str| {
+        items.iter().any(|it| it.type_name() == Some(name)) || project_names::is_type_of(home, name)
+    };
     if emitted_entry {
         final_items.push(Item::Import {
             path: vec!["Core".into(), "Runtime".into(), "Entry".into()],
@@ -77,7 +83,7 @@ pub(super) fn assemble(
         });
     }
     if rec.console {
-        refuse_module_clash("Core.Output", &items, &[])?;
+        refuse_module_clash("Core.Output", &beside, &[])?;
         final_items.push(Item::Import {
             path: vec!["Core".into(), "Output".into()],
             alias: None,
@@ -236,7 +242,7 @@ pub(super) fn assemble(
     }
     // DEC-312: one `import <module>;` per Core module a builtin→native resolution referenced.
     for module in &rec.natives {
-        refuse_module_clash(module, &items, &bound)?;
+        refuse_module_clash(module, &beside, &bound)?;
         final_items.push(native_import(module));
     }
     final_items.extend(items);
@@ -259,14 +265,18 @@ fn native_import(module: &str) -> Item {
     }
 }
 
-/// A PHP function that became one of `module` is called by the module's name, which the file's own class of
-/// that name would share (`E-IMPORT-SHADOW`): the lifted `Math.abs(x)` would name two things.
-fn refuse_module_clash(module: &str, items: &[Item], bound: &[String]) -> Result<(), String> {
+/// A PHP function that became one of `module` is called by the module's name, which a class of that name
+/// `beside` the file or `bound` by a `use` would share (`E-IMPORT-SHADOW`): the lifted `Math.abs(x)` would
+/// name two things.
+fn refuse_module_clash(
+    module: &str,
+    beside: &dyn Fn(&str) -> bool,
+    bound: &[String],
+) -> Result<(), String> {
     let name = module.rsplit('.').next().unwrap_or(module);
-    let is_own = items.iter().any(|it| it.type_name() == Some(name));
-    if is_own || bound.iter().any(|b| b == name) {
+    if beside(name) || bound.iter().any(|b| b == name) {
         return Err(format!(
-            "lift: this file has a type `{name}` and uses PHP functions that phorj has in its module \
+            "lift: this file has a type `{name}`, its own or of its namespace, and uses PHP functions that phorj has in its module \
              `{module}`, so one name would mean both. Rename the type (or alias it in its `use`) and \
              re-run."
         ));

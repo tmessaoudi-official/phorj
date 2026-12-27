@@ -162,15 +162,19 @@ impl Source {
 /// other package is mangled to a PHP-FQN-shaped key (`acme.util` + `compute` ⇒ `Acme\Util\compute`),
 /// which the transpiler later splits back into a `namespace Acme\Util` block.
 fn mangle(package: &[String], name: &str) -> String {
-    if package.is_empty() || package == ["Main"] {
-        return name.to_string();
+    match package_key(package) {
+        ns if ns.is_empty() => name.to_string(),
+        ns => format!("{ns}\\{name}"),
     }
-    let ns = package
-        .iter()
-        .map(|s| pascal(s))
-        .collect::<Vec<_>>()
-        .join("\\");
-    format!("{ns}\\{name}")
+}
+
+/// What [`mangle`] puts before a name; nothing for `Main`.
+fn package_key(package: &[String]) -> String {
+    if package == ["Main"] {
+        return String::new();
+    }
+    let segments: Vec<_> = package.iter().map(|s| pascal(s)).collect();
+    segments.join("\\")
 }
 
 /// PascalCase one package segment (`util` ⇒ `Util`) for the PHP namespace mapping (M5-2).

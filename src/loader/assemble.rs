@@ -56,11 +56,13 @@ pub(super) fn assemble(
         let base = if same_file(file, entry) {
             0
         } else {
-            let base = windows.reserve(file, src.len())?;
-            files.push(base);
-            base
+            windows.reserve(file, src.len())?
         };
         let mut prog = parse_at_rebased(file, &src, base)?;
+        match base {
+            0 => files.enter(package_key(&prog.package)),
+            _ => files.push(base, package_key(&prog.package)),
+        }
         // DEC-527: `private` is file-scoped for a method-position (UFCS) call too, and only the checker
         // resolves those — so hand it this file's span window, half-open like `SpanWindows::reserve`.
         let window = (base, base + src.len() + 1);
@@ -173,7 +175,7 @@ pub(super) fn assemble(
         }
         let src = read_file(f)?;
         let base = windows.reserve(f, src.len())?;
-        files.push(base);
+        files.push(base, String::new());
         let prog = parse_at_rebased(f, &src, base)?;
         validate_decl_file(&prog, f)?;
         src_map.insert(f.clone(), src);

@@ -99,3 +99,83 @@ fn a_class_of_the_same_short_name_is_another_class() {
     assert!(report.contains("this.own()"), "{report}");
     assert!(!report.contains("// verify: `self::own()`"), "{report}");
 }
+
+/// `abs()` is a function of phorj's module `Math`, which a file cannot import beside a class `Math` of its
+/// package, whichever file has that class.
+#[test]
+fn a_class_of_the_namespace_named_like_a_needed_module_is_refused() {
+    let math = |ns: &str| {
+        format!("<?php\nnamespace {ns};\nclass Math {{ public static function sq(int $x): int {{ return $x * $x; }} }}\n")
+    };
+    let kid = "<?php\nnamespace App\\A;\nclass Kid { public function n(): string { return (string) abs(-3); } }\n";
+    let own = math("App\\A");
+    let (report, printed) = lifted(
+        "near",
+        &[
+            ("src/A/Math.php", &own),
+            ("src/A/Kid.php", kid),
+            ("src/run.php", RUN),
+        ],
+    );
+    assert_eq!(printed, None, "{report}");
+    assert!(
+        report.contains("`Core.Math`") && report.contains("src/A/Kid.php"),
+        "{report}"
+    );
+    let other = math("App");
+    let (report, printed) = lifted(
+        "far",
+        &[
+            ("src/Math.php", &other),
+            ("src/A/Kid.php", kid),
+            ("src/run.php", RUN),
+        ],
+    );
+    assert_eq!(printed.as_deref(), Some("3\n"), "{report}");
+}
+
+/// One file has only its own types to look at.
+#[test]
+fn a_class_of_the_file_named_like_a_needed_module_is_refused() {
+    let class = |name: &str| {
+        format!("<?php\nclass {name} {{ public static function sq(int $x): int {{ return $x * $x; }} }}\necho abs({name}::sq(-3)), \"\\n\";\n")
+    };
+    let said = phorj::lift::lifter::lift_source(&class("Math")).unwrap_err();
+    assert!(
+        said.contains("`Core.Math`") && said.contains("type `Math`"),
+        "{said}"
+    );
+    assert!(phorj::lift::lifter::lift_source(&class("Sums")).is_ok());
+}
+
+/// The draft of the file with the statements is `package Main`: only the classes of no namespace are beside it.
+#[test]
+fn the_entry_has_the_classes_of_no_namespace_beside_it() {
+    let output = |ns: &str| {
+        format!("<?php\n{ns}class Output {{ public function n(): int {{ return 4; }} }}\n")
+    };
+    let kid =
+        "<?php\nnamespace App\\A;\nclass Kid { public function n(): string { return \"kid\"; } }\n";
+    let run = "<?php\nnamespace App;\nuse App\\A\\Kid;\necho (new Kid())->n(), \"\\n\";\n";
+    let own = output("namespace App;\n");
+    let (report, printed) = lifted(
+        "entry",
+        &[
+            ("src/Output.php", &own),
+            ("src/A/Kid.php", kid),
+            ("src/run.php", run),
+        ],
+    );
+    assert_eq!(printed.as_deref(), Some("kid\n"), "{report}");
+    let none = output("");
+    let (report, printed) = lifted(
+        "bare",
+        &[
+            ("src/Output.php", &none),
+            ("src/A/Kid.php", kid),
+            ("src/run.php", run),
+        ],
+    );
+    assert_eq!(printed, None, "{report}");
+    assert!(report.contains("`Core.Output`"), "{report}");
+}

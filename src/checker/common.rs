@@ -170,52 +170,15 @@ pub(super) fn subst_or(ty: &Ty, theta: &HashMap<String, Ty>, unbound: &dyn Fn(&s
     }
 }
 
-/// Whether a type contains a `Ty::Param` anywhere (recursing through containers/optionals/functions).
-/// A native whose stored signature contains one is checked via call-site unification, exactly like a
-/// generic free function (M-RT S7b).
+/// Whether a type contains a `Ty::Param` anywhere. A native whose stored signature contains one is checked
+/// via call-site unification, exactly like a generic free function (M-RT S7b).
 pub(super) fn ty_has_param(ty: &Ty) -> bool {
-    match ty {
-        Ty::Param(_) => true,
-        Ty::List(e) | Ty::Set(e) | Ty::Optional(e) | Ty::FixedList(e, _) => ty_has_param(e),
-        Ty::Map(k, v) => ty_has_param(k) || ty_has_param(v),
-        Ty::Function(ps, r, es) => {
-            ps.iter().any(ty_has_param) || ty_has_param(r) || es.iter().any(ty_has_param)
-        }
-        Ty::Named(_, ts) | Ty::Tuple(ts, _) | Ty::Union(ts) | Ty::Intersection(ts) => {
-            ts.iter().any(ty_has_param)
-        }
-        _ => false,
-    }
+    ty.any(&|t| matches!(t, Ty::Param(_)))
 }
 
-/// Does `ty` hold the `Ty::Error` wildcard anywhere? Exhaustive over `Ty`, so a new container cannot
-/// fall through unnoticed (review F14).
+/// Does `ty` hold the `Ty::Error` wildcard anywhere?
 pub(super) fn ty_has_error(ty: &Ty) -> bool {
-    match ty {
-        Ty::Error => true,
-        Ty::List(e) | Ty::Set(e) | Ty::Optional(e) | Ty::FixedList(e, _) => ty_has_error(e),
-        Ty::Map(k, v) => ty_has_error(k) || ty_has_error(v),
-        Ty::Function(ps, r, es) => {
-            ps.iter().any(ty_has_error) || ty_has_error(r) || es.iter().any(ty_has_error)
-        }
-        Ty::Named(_, ts) | Ty::Tuple(ts, _) | Ty::Union(ts) | Ty::Intersection(ts) => {
-            ts.iter().any(ty_has_error)
-        }
-        Ty::Int
-        | Ty::Float
-        | Ty::Decimal
-        | Ty::Bool
-        | Ty::String
-        | Ty::Bytes
-        | Ty::Html
-        | Ty::Attr
-        | Ty::Void
-        | Ty::Empty
-        | Ty::Never
-        | Ty::Null
-        | Ty::Unknown
-        | Ty::Param(_) => false,
-    }
+    ty.any(&|t| matches!(t, Ty::Error))
 }
 
 pub(super) fn is_builtin_type_name(name: &str) -> bool {

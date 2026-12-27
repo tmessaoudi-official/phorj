@@ -1,6 +1,7 @@
 //! Resolved (internal) type representation, distinct from the AST's `Type`.
 
 mod display;
+mod parts;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ty {

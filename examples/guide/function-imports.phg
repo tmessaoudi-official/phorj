@@ -19,9 +19,20 @@ import Core.String.length;
 import Core.String.parseFloat;
 import Core.Math.abs;
 import Core.Math.max;
+import Core.Json.decode;
+import Core.Json.encode;
+import Core.Reflection.typeName;
+import Core.Regex;
+import Core.Regex.compile;
+import Core.Regex.matches;
+import Core.Result;
 import Core.List;
 import Core.Runtime.Entry;
 import Core.Runtime.EntryKind;
+
+class Point {
+    constructor(public int x, public int y) {}
+}
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
@@ -45,4 +56,17 @@ function main(): void {
     printLine("length (qualified) = {List.length(xs)}");
     // Whole-module import → UFCS form (coexists with the qualified form).
     printLine("length (UFCS) = {xs.length()}");
+    // A function that works on types does the same under its own name: JSON of a class, both ways,
+    // the name of a type, and a function that gives a type of its module.
+    string text = encode(new Point(3, 4));
+    printLine("encode = {text}");
+    printLine(
+        match (decode<Point>(text)) {
+            Result.Success(p) => "decode = {p.x}, {p.y}",
+            Result.Failure(e) => e.message
+        }
+    );
+    printLine("typeName = {typeName(new Point(0, 0))}");
+    Regex word = compile("[a-z]+");
+    printLine("matches = {matches(word, \"42 cats\")}");
 }

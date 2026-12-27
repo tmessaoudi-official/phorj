@@ -97,6 +97,20 @@ fn a_variant_alias_is_no_library_type() {
     assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
 }
 
+/// Nor does an alias of one library class make another class of that name one this file imports.
+#[test]
+fn an_alias_of_a_library_class_is_no_other_class() {
+    let e = refused(
+        &entry(
+            "import Core.FileSystemModule.FileSystemIoError as FileSystemNotFoundError;",
+            "",
+            r#"Output.printLine(new FileSystemNotFoundError("x").message);"#,
+        ),
+        &[],
+    );
+    assert!(e.contains("E-INJECTED-TYPE-BARE"), "{e}");
+}
+
 /// A call under a module's name with no import says which import is missing, also when the library has a
 /// type of that name.
 #[test]
@@ -116,5 +130,57 @@ fn a_missing_module_import_is_named() {
             e.contains(&format!("add `import {module};`")),
             "{call}: {e}"
         );
+    }
+}
+
+/// Only a function that takes or gives a type of its module brings the module's types with it.
+#[test]
+fn a_function_import_leaves_the_names_of_other_types_alone() {
+    for (import, decls, body, want) in [
+        (
+            "import Core.Regex.quoteMeta;",
+            "class Regex { public int v = 7; }",
+            r#"Output.printLine("{quoteMeta("a.b")} {new Regex().v}");"#,
+            "a\\.b 7\n",
+        ),
+        (
+            "import Core.Log.info;",
+            "class Logger { public int v = 7; } enum Level { Low, High }",
+            r#"if (1 > 2) { info("x"); } Output.printLine("{new Logger().v}");"#,
+            "7\n",
+        ),
+    ] {
+        agrees(&entry(import, decls, body), &[], want);
+    }
+    let lib = ("Acme/Lib/quoted.phg", "package Acme.Lib;\nimport Core.Regex.quoteMeta;\nfunction quoted(string s): string { return quoteMeta(s); }");
+    agrees(
+        &entry(
+            "import Acme.Lib.quoted;",
+            "class Regex { public int v = 7; }",
+            r#"Output.printLine("{quoted("a.b")} {new Regex().v}");"#,
+        ),
+        &[lib],
+        "a\\.b 7\n",
+    );
+}
+
+/// A function that takes or gives the module's type: a class of that name would pass for it.
+#[test]
+fn a_function_of_a_library_type_refuses_a_class_of_its_name() {
+    for (import, body) in [
+        (
+            "import Core.Regex.compile;",
+            r#"Regex r = compile("a"); Output.printLine("{r.v}");"#,
+        ),
+        (
+            "import Core.Regex.matches;",
+            r#"Output.printLine("{matches(new Regex(), "a")}");"#,
+        ),
+    ] {
+        let e = refused(
+            &entry(import, "class Regex { public int v = 7; }", body),
+            &[],
+        );
+        assert!(e.contains("E-DUP-TYPE"), "{import}: {e}");
     }
 }
