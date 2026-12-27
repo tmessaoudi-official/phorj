@@ -116,6 +116,17 @@ fn two_modules_may_not_share_one_name() {
             "String.size()",
             "`import Acme.String as StringModule;`",
         ),
+        // `Core.Assert` takes no alias.
+        (
+            "import Core.List as Assert; import Core.Assert;",
+            "1}\"); Assert.assert(true); Output.printLine(\"{2",
+            "`import Core.List as ListModule;`",
+        ),
+        (
+            "import Core.Assert; import Core.List as Assert;",
+            "1}\"); Assert.assert(true); Output.printLine(\"{2",
+            "`import Core.List as ListModule;`",
+        ),
     ] {
         let body = format!("Output.printLine(\"{{{body}}}\");");
         let e = refused(&entry(imports, "", &body), &lib);
@@ -123,6 +134,16 @@ fn two_modules_may_not_share_one_name() {
         assert!(!e.contains("E-IMPORT-SHADOW"), "{imports}: {e}");
         assert!(e.contains(hint), "{imports}: {e}");
     }
+    // One name, one error: the class of that name is the next one to report.
+    let e = refused(
+        &entry(
+            "import Core.String as Tool; import Core.List as Tool;",
+            "class Tool { public static function a(): int { return 1; } }",
+            r#"Output.printLine("{Tool.length([1])}");"#,
+        ),
+        &[],
+    );
+    assert_eq!(e.matches("E-IMPORT-").count(), 1, "{e}");
 }
 
 /// The alias the message proposes.

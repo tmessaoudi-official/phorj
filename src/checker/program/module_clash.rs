@@ -82,7 +82,9 @@ impl Checker {
         all.sort_by_key(|(span, ..)| span.start);
         for (span, bound, module, other) in all {
             if let Some(other) = other {
-                let leaf = module.rsplit('.').next().unwrap_or(module);
+                // The one of the two that takes an alias.
+                let named = own_name_only(module).map_or(module, |_| other);
+                let leaf = named.rsplit('.').next().unwrap_or(named);
                 self.err_coded(
                     *span,
                     format!(
@@ -90,7 +92,7 @@ impl Checker {
                     ),
                     "E-IMPORT-CONFLICT",
                     Some(format!(
-                        "give one of them another name, `import {module} as {leaf}Module;`"
+                        "give one of them another name, `import {named} as {leaf}Module;`"
                     )),
                 );
                 continue;

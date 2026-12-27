@@ -146,6 +146,10 @@ fn a_class_of_the_file_named_like_a_needed_module_is_refused() {
         "{said}"
     );
     assert!(phorj::lift::lifter::lift_source(&class("Sums")).is_ok());
+    // Its statements make the draft `package Main`, and the class is still in it.
+    let spaced = class("Math").replace("<?php\n", "<?php\nnamespace App;\n");
+    let said = phorj::lift::lifter::lift_source(&spaced).unwrap_err();
+    assert!(said.contains("type `Math`"), "{said}");
 }
 
 /// The draft of the file with the statements is `package Main`: only the classes of no namespace are beside it.

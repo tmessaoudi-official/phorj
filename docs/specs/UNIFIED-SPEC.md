@@ -450,7 +450,8 @@ maximally in-the-wind even when imported; functions stay module-qualified or UFC
    writes it** (DEC-905): a module, function, type, intrinsic or variant another file or a prelude imports
    is not a name there, and two files may give one name to two things. (Still open: a qualified library type and
    the types with a module of their own, LIBRARY-TYPE-QUALIFIED-ANYWHERE.) A module import may not bind the name
-   of a type the file can write bare, a foreign class included (`E-IMPORT-SHADOW`, DEC-906).
+   of a type the file can write bare, a foreign class included (`E-IMPORT-SHADOW`, DEC-906), nor the name of another
+   module of the file (`E-IMPORT-CONFLICT`).
 3. **Import aliasing** — `import a.b as c;` existed (M5 S2c); extension to stdlib + deep paths is
    part of W2-6.
 4. **De-reserve built-in type names that belong to importable modules** (developer-selected):
