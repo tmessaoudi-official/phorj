@@ -44,9 +44,9 @@ impl PParser {
                 self.advance();
                 self.expect(&PTok::LParen, "`(` after `catch`")?;
                 // A union type list: `catch (A | B $e)`. At least one member is required.
-                let mut types = vec![self.parse_qualified_name()?];
+                let mut types = vec![self.parse_class_name()?];
                 while self.eat(&PTok::Bar) {
-                    types.push(self.parse_qualified_name()?);
+                    types.push(self.parse_class_name()?);
                 }
                 // PHP 8 permits `catch (T)` with NO variable — hence `Option`, not a required name.
                 let var = match self.peek() {
@@ -259,10 +259,7 @@ impl PParser {
 impl super::PParser {
     /// A class name, optionally `\`-qualified (`\RuntimeException`) or namespaced (`Acme\MyError`).
     ///
-    /// Shared by catch clauses and `new`: PHP writes root-namespace builtins qualified, so
-    /// `throw new \RuntimeException(…)` inside a `catch (\RuntimeException $e)` needs BOTH to read the
-    /// same way. The `\` is kept verbatim here, on the catch and `new` legs — the LIFTER strips that root
-    /// marker; in expression and type position `names.rs` resolves the path to an implicit `use` instead.
+    /// As it is written; `names.rs` gives the name the file has for it.
     pub(super) fn parse_qualified_name(&mut self) -> Result<String, String> {
         let mut out = String::new();
         if self.eat(&PTok::Backslash) {
@@ -274,7 +271,7 @@ impl super::PParser {
                     out.push_str(n);
                     self.advance();
                 }
-                _ => return Err(self.err("a class name in the catch clause")),
+                _ => return Err(self.err("expected a class name")),
             }
             if self.eat(&PTok::Backslash) {
                 out.push('\\');

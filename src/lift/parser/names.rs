@@ -8,8 +8,8 @@
 //! and hands the lifter the last segment; `parse_program` merges the implicit list into the explicit
 //! one, and the lifter's single import mechanism (LIFT-NS: emit only what the draft references,
 //! refuse two imports under one local name) covers both. A single-segment `\count` / `\Closure` only
-//! loses the root marker — that changes meaning solely when a same-named class exists in the file's
-//! own namespace, which is disclosed here rather than engineered around.
+//! loses the root marker. Where the last word already means something else in the file or its namespace, the lift is
+//! refused (`lifter/project_names.rs`).
 
 use super::*;
 
@@ -59,30 +59,90 @@ impl PParser {
 
     pub(super) fn root_qualified_local(&mut self) -> Result<String, String> {
         let full = self.parse_qualified_name()?;
-        let path: Vec<String> = full
-            .trim_start_matches('\\')
-            .split('\\')
-            .map(str::to_string)
-            .collect();
-        if let Some((_, alias)) = self.aliases.iter().find(|(p, _)| *p == path) {
-            return Ok(alias.clone());
+        Ok(self.local_of(segments(&full)))
+    }
+
+    /// The name this file has for what is at `path`, imported when it is not yet. Whether that word means something
+    /// else here is asked of the whole file, once it is read (`project_names::refuse_two_meanings`).
+    fn local_of(&mut self, path: Vec<String>) -> String {
+        // The draft has PHP's own classes by their own names (`use Exception as Base;` renames none of them).
+        let of_php = path.len() == 1 && crate::php_names::is_php_builtin_class_name(&path[0]);
+        let aliased = self.aliases.iter().find(|(p, _)| *p == path);
+        if let Some((_, alias)) = aliased.filter(|_| !of_php) {
+            return alias.clone();
         }
         let local = path.last().cloned().unwrap_or_default();
         if path.len() > 1 {
             self.note_implicit_use(path);
         }
-        Ok(local)
+        local
+    }
+
+    /// The class after `new` or in a `catch`, by the name this file has for it.
+    pub(super) fn parse_class_name(&mut self) -> Result<String, String> {
+        let written = self.parse_qualified_name()?;
+        Ok(self.local_name(&written))
+    }
+
+    /// The same for a class a docblock names.
+    pub(super) fn doc_class_name(&mut self, name: &str) -> String {
+        if !super::super::words::TYPES.contains(&name.to_ascii_lowercase().as_str()) {
+            self.doc_names.push(PhpName {
+                segs: segments(name),
+                rooted: name.starts_with('\\'),
+                kind: PhpNameKind::Class,
+                line: self.line(),
+            });
+        }
+        self.local_name(name)
+    }
+
+    /// Read as PHP reads a name: `\A\B` from the root, `A\B` from what a `use` calls `A`, else from the file's own
+    /// namespace.
+    fn local_name(&mut self, name: &str) -> String {
+        let segs = segments(name);
+        if name.starts_with('\\') {
+            return self.local_of(segs);
+        }
+        if segs.len() == 1 {
+            return name.to_string();
+        }
+        let first = |(_, local): &&(Vec<String>, String)| local.eq_ignore_ascii_case(&segs[0]);
+        let used = self.aliases.iter().find(first);
+        let path = match used {
+            Some((path, _)) => [path, &segs[1..]].concat(),
+            None => [&self.namespace[..], &segs[..]].concat(),
+        };
+        self.local_of(path)
+    }
+
+    /// Read `toks`, the text of a `{$…}` of a string, with what this file imports.
+    pub(super) fn in_string<T>(
+        &mut self,
+        toks: Vec<PTokenSpanned>,
+        read: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut inner = PParser::new(toks, std::collections::HashMap::new());
+        inner.strings = self.strings + 1;
+        inner.namespace.clone_from(&self.namespace);
+        inner.current_class.clone_from(&self.current_class);
+        std::mem::swap(&mut inner.aliases, &mut self.aliases);
+        std::mem::swap(&mut inner.implicit_uses, &mut self.implicit_uses);
+        let out = read(&mut inner);
+        self.aliases = inner.aliases;
+        self.implicit_uses = inner.implicit_uses;
+        out
     }
 
     /// Record a multi-segment path as an implicit `use` (once per path). Shared with the docblock
     /// type reader, so `@return list<\\A\\B\\C>` imports `C` exactly like an inline `\\A\\B\\C`.
-    pub(super) fn note_implicit_use(&mut self, path: Vec<String>) {
+    fn note_implicit_use(&mut self, path: Vec<String>) {
         // `\App\Scorer` written INSIDE `namespace App` names a symbol of this very file. PHP
         // resolves it without a `use`, and lifting it to `import App.Scorer;` produced a package
         // importing itself — `E-MODULE-NOT-FOUND: no package App.Scorer (or App)`, which reads as a
         // missing dependency rather than as the self-reference it is. Found by extending
         // `examples/lift/real-shapes.php` with an `instanceof` of its own interface (2026-09-05).
-        if path.len() > 1 && path[..path.len() - 1] == self.namespace[..] {
+        if path[..path.len() - 1] == self.namespace[..] {
             return;
         }
         if !self.implicit_uses.iter().any(|u| u.path == path) {
@@ -91,6 +151,7 @@ impl PParser {
                 path,
                 alias: None,
                 line,
+                written: false,
             });
         }
     }
@@ -135,4 +196,10 @@ impl PParser {
             }
         }
     }
+}
+
+/// The words of a path, without the `\` it may start with.
+fn segments(name: &str) -> Vec<String> {
+    let words = name.trim_start_matches('\\').split('\\');
+    words.map(str::to_string).collect()
 }

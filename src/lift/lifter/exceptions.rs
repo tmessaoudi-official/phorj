@@ -76,7 +76,16 @@ pub(in crate::lift) fn unmapped_exception_classes(prog: &php::PhpProgram) -> Vec
         let name = strip_root_ns(class);
         (crate::native::error_prelude::phorj_error_for_php_exception(class).is_none()
             && !declared.contains(name.rsplit('\\').next().unwrap_or(name)))
-        .then(|| name.to_string())
+        .then(|| {
+            match prog
+                .uses
+                .iter()
+                .find(|u| u.alias.is_none() && u.path.last().is_some_and(|l| l == name))
+            {
+                Some(u) => u.path.join("\\"),
+                None => name.to_string(),
+            }
+        })
     })
 }
 

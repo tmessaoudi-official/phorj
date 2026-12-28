@@ -258,7 +258,7 @@ impl PParser {
                 self.advance();
                 if self.eat(&PTok::LParen) {
                     if !self.is_kw("set") {
-                        return Err("expected `set` in `(set)` visibility group".into());
+                        return Err(self.err("expected `set` in the visibility group `(set)`"));
                     }
                     self.advance();
                     self.expect(&PTok::RParen, "`)` closing `(set)`")?;
@@ -398,6 +398,13 @@ impl PParser {
                 None
             };
             if self.at(&PTok::Amp) {
+                // `A&B $x` is a type, `A &$x` a reference (`A &...$x` too).
+                if matches!(self.peek_at(1), PTok::Ident(_) | PTok::Backslash) {
+                    return Err(self.err_reason(
+                        "a parameter with an intersection type (`A&B $x`) has no lift yet; name one \
+                         interface that extends both",
+                    ));
+                }
                 return Err(self.refuse_by_ref_param());
             }
             if self.at(&PTok::Ellipsis) {

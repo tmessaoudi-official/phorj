@@ -61,7 +61,7 @@ mod unmapped_builtins_tests;
 // the unresolved call it always was, and `phg check` names it.
 #[cfg(feature = "regex")]
 mod preg;
-mod project_names;
+pub(in crate::lift) mod project_names;
 mod reordered;
 mod scalar_text;
 mod shapes;

@@ -1024,3 +1024,162 @@ fn a_file_is_lifted_knowing_its_siblings() {
     let user = read(&out.join("src/Acme/Blog/B/Use.phg"));
     assert!(user.contains("discard p.save();"), "{user}");
 }
+
+/// Text that looks like an entry inside a string makes no entry of a class file.
+#[test]
+fn an_entry_attribute_inside_a_string_is_no_entry() {
+    let t = Tmp::new("entry_text");
+    t.write("app/src/Doc.php", "<?php\nnamespace App;\nclass Doc { public function t(): string { return '#[Entry(kind)]'; } }\n");
+    let out = t.path("out");
+    lift_directory(&t.path("app"), &out, VendorMode::Report).expect("lifts");
+    assert!(!out.join("src/main.phg").exists());
+    assert!(read(&out.join("src/App/Doc.phg")).contains("package App;"));
+}
+
+/// Two files whose names differ by case only would be one file on Windows and macOS.
+#[test]
+fn drafts_whose_names_differ_by_case_only_do_not_share_a_file_name() {
+    let t = Tmp::new("case_names");
+    t.write(
+        "app/src/a/Money.php",
+        "<?php\nnamespace App;\nclass Money {}\n",
+    );
+    t.write(
+        "app/src/b/money.php",
+        "<?php\nnamespace App;\nclass Coin {}\n",
+    );
+    let out = t.path("out");
+    lift_directory(&t.path("app"), &out, VendorMode::Report).expect("lifts");
+    let mut names: Vec<String> = std::fs::read_dir(out.join("src/App"))
+        .expect("package dir")
+        .map(|e| {
+            e.expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .to_lowercase()
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), 2, "{names:?}");
+}
+
+/// A file that is not text is named as unread, not called a bootstrap file.
+#[test]
+fn a_file_outside_the_autoload_map_that_is_not_text_is_a_failure() {
+    let t = Tmp::new("not_text");
+    t.write(
+        "app/composer.json",
+        "{\"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}}",
+    );
+    t.write("app/src/A.php", "<?php\nnamespace App;\nclass A {}\n");
+    let odd = t.write("app/tools/odd.php", "");
+    std::fs::write(&odd, b"<?php\n// \xff\xfe\nclass Odd {}\n").expect("write");
+    let out = t.path("out");
+    lift_directory(&t.path("app"), &out, VendorMode::Report).expect("lifts");
+    let report = read(&out.join("LIFT-REPORT.md"));
+    let line = report
+        .lines()
+        .find(|l| l.contains("odd.php"))
+        .unwrap_or_default();
+    assert!(line.contains("UTF-8"), "{report}");
+}
+
+/// A file the parser refuses still names every package of its `use` lines.
+#[test]
+fn grouped_and_listed_uses_of_a_refused_file_are_all_reported() {
+    let t = Tmp::new("uses");
+    t.write("app/src/A.php", "<?php\nnamespace App;\nclass A {}\n");
+    t.write(
+        "app/src/B.php",
+        "<?php\nnamespace App;\nuse Acme\\Log\\{Reader, Sub\\Writer as W};\nuse Other\\One, Other\\Two as T;\n\
+         class B { function f(int &$x): void {} }\n",
+    );
+    let out = t.path("out");
+    lift_directory(&t.path("app"), &out, VendorMode::Report).expect("lifts");
+    let report = read(&out.join("VENDOR-REPORT.md"));
+    for name in [
+        "Acme\\Log\\Reader",
+        "Acme\\Log\\Sub\\Writer",
+        "Other\\One",
+        "Other\\Two",
+    ] {
+        assert!(report.contains(name), "{name}: {report}");
+    }
+}
+
+/// The entry's draft goes to `src/main.phg`: a `main.php` that only declares classes is not lost under it.
+#[test]
+fn the_entry_never_overwrites_another_draft() {
+    for name in ["main.php", "Main.php"] {
+        let t = Tmp::new("main_twice");
+        t.write(
+            &format!("app/src/{name}"),
+            "<?php\nclass Kept { public function n(): int { return 1; } }\n",
+        );
+        t.write("app/src/run.php", "<?php\necho 1;\n");
+        let out = t.path("out");
+        lift_directory(&t.path("app"), &out, VendorMode::Report).expect("lifts");
+        assert!(read(&out.join("src/main.phg")).contains("#[Entry("));
+        let drafts: Vec<String> = std::fs::read_dir(out.join("src"))
+            .expect("src")
+            .map(|e| read(&e.expect("entry").path()))
+            .collect();
+        assert_eq!(drafts.len(), 2);
+        assert!(drafts.iter().any(|d| d.contains("class Kept")));
+        phorj::loader::load(&out.join("src/main.phg")).expect("the lifted project loads");
+    }
+}
+
+/// With nothing to lift there is no report, so the message names the file that could not be read.
+#[test]
+fn an_unreadable_file_is_named_when_nothing_is_lifted() {
+    let t = Tmp::new("only_unread");
+    t.write("app/src/.gitkeep", "");
+    t.write(
+        "app/public/index.php",
+        "<?php\nreturn function () { return 1; };\n",
+    );
+    let odd = t.write("app/tools/odd.php", "");
+    std::fs::write(&odd, b"<?php\n// \xff\xfe\nclass Odd {}\n").expect("write");
+    t.write(
+        "app/composer.json",
+        "{\"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}}",
+    );
+    let why = lift_directory(&t.path("app"), &t.path("out"), VendorMode::Report).err();
+    let why = format!("{why:?}");
+    assert!(why.contains("odd.php") && why.contains("UTF-8"), "{why}");
+}
+
+/// What the other files of the namespace declare counts too, for a name that is not imported.
+#[test]
+fn a_path_from_the_root_beside_a_class_of_the_namespace() {
+    let t = Tmp::new("two_meanings");
+    let class = |ns: &str, v: i32| {
+        format!("<?php\n{ns}class Money {{ public static function of(): int {{ return {v}; }} }}\n")
+    };
+    let user = |name: &str, body: &str| {
+        format!("<?php\nnamespace App;\nclass {name} {{ public function n(): int {{ return {body}; }} }}\n")
+    };
+    t.write("app/src/Money.php", &class("namespace App;\n", 1));
+    t.write("app/src/Lib/Money.php", &class("namespace App\\Lib;\n", 10));
+    t.write(
+        "app/src/total.php",
+        "<?php\nnamespace App;\nfunction total(): int { return 1; }\n",
+    );
+    // Its import says which one, so it lifts.
+    t.write("app/src/Sum.php", &user("Sum", "\\App\\Lib\\Money::of()"));
+    // Nothing imports a global name: the draft would find the one of the package.
+    t.write("app/src/Root.php", &user("Root", "\\Money::of()"));
+    t.write("app/src/Call.php", &user("Call", "\\total()"));
+    let out = t.path("out");
+    lift_directory(&t.path("app"), &out, VendorMode::Report).expect("lifts the rest");
+    let report = read(&out.join("LIFT-REPORT.md"));
+    assert_eq!(
+        report.matches("one meaning for a name").count(),
+        2,
+        "{report}"
+    );
+    let sum = read(&out.join("src/App/Sum.phg"));
+    assert!(sum.contains("import App.Lib.Money;"), "{sum}");
+}

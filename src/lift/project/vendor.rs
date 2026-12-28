@@ -79,28 +79,44 @@ fn file_level_uses(toks: &[crate::lift::lexer::PTokenSpanned]) -> Vec<String> {
                     }
                     continue;
                 }
-                let mut segs: Vec<String> = Vec::new();
-                while i < toks.len() {
-                    match &toks[i].tok {
-                        PTok::Ident(seg) if seg == "as" => {
-                            // The alias is a local name, not part of the path.
-                            while i < toks.len() && !matches!(toks[i].tok, PTok::Semi) {
-                                i += 1;
-                            }
-                            break;
-                        }
-                        PTok::Ident(seg) => segs.push(seg.clone()),
-                        PTok::Backslash => {}
-                        _ => break,
-                    }
-                    i += 1;
-                }
-                if !segs.is_empty() {
-                    out.push(segs.join("\\"));
-                }
+                let end = (i..toks.len())
+                    .find(|&j| matches!(toks[j].tok, PTok::Semi))
+                    .unwrap_or(toks.len());
+                names_of_use(&toks[i..end], &mut out);
+                i = end;
             }
             _ => i += 1,
         }
     }
     out
+}
+
+/// The names one `use` statement imports: `A\B, C as D` and `A\{B, C\D}` list several.
+fn names_of_use(toks: &[crate::lift::lexer::PTokenSpanned], out: &mut Vec<String>) {
+    use crate::lift::lexer::PTok;
+    let mut group: Vec<String> = Vec::new(); // what stands before `{`
+    let mut segs: Vec<String> = Vec::new();
+    let mut alias = false;
+    // `use A\{function f, const K}` names no class.
+    let mut symbol = false;
+    let mut end = |segs: &mut Vec<String>, group: &[String], symbol: bool| {
+        if !segs.is_empty() && !symbol {
+            out.push([group, segs.as_slice()].concat().join("\\"));
+        }
+        segs.clear();
+    };
+    for t in toks {
+        match &t.tok {
+            PTok::Ident(k) if k == "as" => alias = true,
+            PTok::Ident(k) if segs.is_empty() && (k == "function" || k == "const") => symbol = true,
+            PTok::Ident(seg) if !alias => segs.push(seg.clone()),
+            PTok::LBrace => group = std::mem::take(&mut segs),
+            PTok::Comma | PTok::RBrace => {
+                end(&mut segs, &group, symbol);
+                (alias, symbol) = (false, false);
+            }
+            _ => {}
+        }
+    }
+    end(&mut segs, &group, symbol);
 }

@@ -12,7 +12,8 @@
 use super::ast::{
     PhpArrayElem, PhpAttribute, PhpBinOp, PhpCatch, PhpClass, PhpEnum, PhpEnumCase, PhpExpr,
     PhpForeachValue, PhpFunction, PhpInterface, PhpItem, PhpMatchArm, PhpMember, PhpMethod,
-    PhpParam, PhpProgram, PhpStmt, PhpStrPart, PhpType, PhpUnOp, PhpUse, PhpVisibility,
+    PhpName, PhpNameKind, PhpParam, PhpProgram, PhpStmt, PhpStrPart, PhpType, PhpUnOp, PhpUse,
+    PhpVisibility,
 };
 use super::lexer::{lex_php, PTok, PTokenSpanned};
 use crate::nesting::Nesting;
@@ -49,7 +50,9 @@ struct PParser {
     /// `use`s implied by root-qualified inline names (`\A\B\C::m()`, a `\A\B` type) — Lane R-3;
     /// merged into the program's explicit `use`s by `parse_program` (`names.rs`).
     implicit_uses: Vec<PhpUse>,
-    /// Every `use A\B as C;` read so far: `\A\B` written out means `C` too.
+    /// The classes the docblocks name with a path.
+    doc_names: Vec<PhpName>,
+    /// Every `use A\B;` read so far and the name it gives here: `\A\B` written out means that name too.
     aliases: Vec<(Vec<String>, String)>,
     /// The class whose body is being parsed, so `new self(…)` can name it. `resolve_self`
     /// (Lane R-7) rewrites `self` in TYPE position after the body is parsed; an expression cannot
@@ -83,6 +86,7 @@ impl PParser {
             strings: 0,
             docs,
             implicit_uses: Vec::new(),
+            doc_names: Vec::new(),
             aliases: Vec::new(),
             current_class: None,
             namespace: Vec::new(),

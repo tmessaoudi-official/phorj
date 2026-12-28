@@ -152,6 +152,9 @@ pub(super) fn assemble(
     // other and disagreeing with the PHP the file was lifted from, so the differential harness could
     // never see it. Refused loudly instead (DEC-166) — and PHP itself errors on the same shape
     // (`use A\Helper; use B\Helper;` → "Cannot use B\Helper as Helper"), so refusing is also faithful.
+    let mut own = final_items.clone();
+    own.extend(rec.natives.iter().map(|m| native_import(m)));
+    super::super::project_names::refuse_named_like_an_import(prog, &own)?;
     let mut bound: Vec<String> = final_items
         .iter()
         .filter_map(|i| match i {
@@ -176,6 +179,14 @@ pub(super) fn assemble(
         }
         if !references_ident(&lifted_decls, &local) {
             continue;
+        }
+        if u.path.len() > 1 && is_core(&u.path[0]) {
+            // Phorj's own library would answer for the project's class, and the draft would check.
+            return Err(format!(
+                "lift: `{}` is a class of the project, but `Core.` is phorj's reserved package root (the standard \
+                 library), so its import would name another class. Rename the namespace.",
+                u.path.join("\\")
+            ));
         }
         let mut path: Vec<String> = Vec::with_capacity(u.path.len());
         for (i, seg) in u.path.iter().enumerate() {
@@ -222,15 +233,7 @@ pub(super) fn assemble(
         });
     }
     // DEC-312: one `import <module>;` per Core module a builtin→native resolution referenced.
-    for module in &rec.natives {
-        final_items.push(Item::Import {
-            path: module.split('.').map(str::to_string).collect(),
-            alias: None,
-            wildcard: false,
-            except: Vec::new(),
-            span: SP,
-        });
-    }
+    final_items.extend(rec.natives.iter().map(|m| native_import(m)));
     final_items.extend(items);
 
     Ok(Program {
@@ -238,4 +241,14 @@ pub(super) fn assemble(
         items: final_items,
         span: SP,
     })
+}
+
+fn native_import(module: &str) -> Item {
+    Item::Import {
+        path: module.split('.').map(str::to_string).collect(),
+        alias: None,
+        wildcard: false,
+        except: Vec::new(),
+        span: SP,
+    }
 }

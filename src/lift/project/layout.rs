@@ -58,6 +58,19 @@ pub(super) fn repackage_as_main(phg: &str) -> String {
         + "\n"
 }
 
+/// Whether a draft declares an entry. The printer writes an attribute on a line of its own, and a string on one line.
+pub(super) fn has_entry(phg: &str) -> bool {
+    phg.lines().any(|l| l.starts_with("#[Entry("))
+}
+
+/// Whether a draft already has this path. Two names that differ by case only are one file on Windows and macOS.
+fn taken(written: &[PathBuf], path: &Path) -> bool {
+    let low = path.to_string_lossy().to_lowercase();
+    written
+        .iter()
+        .any(|w| w.to_string_lossy().to_lowercase() == low)
+}
+
 /// A destination nobody has taken yet, disambiguated by walking UP the source path.
 ///
 /// Renaming rather than refusing is sound because a phorj package directory may hold any number of files
@@ -74,7 +87,7 @@ pub(super) fn unique_destination(
     rel: &str,
     renames: &mut Vec<(String, String)>,
 ) -> PathBuf {
-    if !written.contains(&preferred) {
+    if !taken(written, &preferred) {
         written.push(preferred.clone());
         return preferred;
     }
@@ -102,7 +115,7 @@ pub(super) fn unique_destination(
     for seg in parents {
         prefix = format!("{seg}_{prefix}");
         let candidate = dir.join(format!("{prefix}{stem}.phg"));
-        if !written.contains(&candidate) {
+        if !taken(written, &candidate) {
             written.push(candidate.clone());
             renames.push((rel.to_string(), file_label(&candidate)));
             return candidate;
@@ -112,7 +125,7 @@ pub(super) fn unique_destination(
     // practice) — fall back to a counter rather than overwriting anything.
     for n in 2.. {
         let candidate = dir.join(format!("{stem}_{n}.phg"));
-        if !written.contains(&candidate) {
+        if !taken(written, &candidate) {
             written.push(candidate.clone());
             renames.push((rel.to_string(), file_label(&candidate)));
             return candidate;

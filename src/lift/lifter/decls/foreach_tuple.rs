@@ -83,3 +83,11 @@ impl Lifter {
         }])
     }
 }
+
+/// What a destructure of `names` names reads: a list written out beside them, with a value for each, is the tuple.
+pub(super) fn as_tuple(value: Expr, names: usize) -> Expr {
+    match value {
+        Expr::List(items, _) if items.len() == names && names >= 2 => Expr::Tuple(items, None, SP),
+        other => other,
+    }
+}

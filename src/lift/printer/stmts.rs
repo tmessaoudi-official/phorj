@@ -255,43 +255,11 @@ impl Printer {
             self.stmt(s)?;
         }
         self.indent -= 1;
-        match else_block {
-            None => self.line("}"),
-            // `else if` chain: an else-block holding exactly one `If` renders as `} else if (...) {`.
-            Some(
-                [Stmt::If {
-                    cond,
-                    bind,
-                    guard,
-                    then_block,
-                    else_block,
-                    ..
-                }],
-            ) => {
-                let cond_s = self.if_head(cond, bind.as_deref(), guard.as_ref())?;
-                self.line(&format!("}} else if ({cond_s}) {{"));
-                self.indent += 1;
-                for s in then_block {
-                    self.stmt(s)?;
-                }
-                self.indent -= 1;
-                // Recurse for any further chained else.
-                return self.close_else(else_block.as_deref());
-            }
-            Some(body) => {
-                self.line("} else {");
-                self.indent += 1;
-                for s in body {
-                    self.stmt(s)?;
-                }
-                self.indent -= 1;
-                self.line("}");
-            }
-        }
-        Ok(())
+        self.close_else(else_block)
     }
 
-    /// Close out an `else`/`else if` tail (used by the `else if` chain in [`Self::if_stmt`]).
+    /// Close out an `else`/`else if` tail: an else-block that holds exactly one `If` prints as
+    /// `} else if (...) {`.
     pub(super) fn close_else(&mut self, else_block: Option<&[Stmt]>) -> Result<(), String> {
         match else_block {
             None => self.line("}"),

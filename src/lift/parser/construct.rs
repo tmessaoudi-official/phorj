@@ -12,7 +12,7 @@ impl PParser {
         }
         // A qualified name is accepted here (`new \RuntimeException(…)`), not just a bare ident: PHP
         // writes root-namespace builtins that way, and `throw`/`catch` both routinely do.
-        let mut class = self.parse_qualified_name()?;
+        let mut class = self.parse_class_name()?;
         // `new self(…)` is the second half of PHP's static-factory idiom (`static function at(): self
         // { return new self(…); }`) — 17 of scout's files construct that way. R-7 resolved `self` in
         // TYPE position; leaving it here made the draft say `new self(…)`, which phorj reads as a

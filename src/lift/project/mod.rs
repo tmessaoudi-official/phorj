@@ -169,6 +169,7 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         }
     }
     candidates.sort();
+    let mut unreadable: Vec<Failure> = Vec::new();
     for path in candidates {
         if files.contains(&path) {
             continue;
@@ -178,7 +179,16 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
         let role = if composer.is_dev_path(&tree, &path) {
             classify::Role::Test
         } else {
-            classify::classify(&tree.text(&path).unwrap_or_default())
+            match tree.text(&path) {
+                Ok(src) => classify::classify(&src),
+                Err(reason) => {
+                    unreadable.push(Failure {
+                        rel: relative(root, &path),
+                        reason,
+                    });
+                    continue;
+                }
+            }
         };
         match role {
             classify::Role::Code => files.push(path),
@@ -190,30 +200,29 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     }
     files.sort();
     let mut failures: Vec<Failure> = unread_failures(&tree);
+    failures.append(&mut unreadable);
     glue.sort_by(|a, b| a.rel.cmp(&b.rel));
     if files.is_empty() {
         // Two different empty results, and reporting them the same way would be a lie: a tree with no PHP
         // at all is a wrong argument, while a tree whose PHP is ALL bootstrap and configuration is a real
         // PHP app that simply has no own-code to lift — the developer needs to know which one they hit.
         if glue.is_empty() {
-            let mut why = format!(
+            return Err(format!(
                 "lift: no `.php` files found under `{}` (searched {} autoload root(s); `vendor/` is never \
-                 walked)",
+                 walked){}",
                 root.display(),
-                composer.psr4.len() + composer.classmap.len() + composer.files.len()
-            );
-            for f in &failures {
-                why.push_str(&format!("\n  `{}`: {}", f.rel, f.reason));
-            }
-            return Err(why);
+                composer.psr4.len() + composer.classmap.len() + composer.files.len(),
+                listed(&failures)
+            ));
         }
         return Err(format!(
             "lift: found {} PHP file(s) under `{}`, but not one of them is application code to lift — each \
              is framework bootstrap, PHP configuration, or test code declared by `autoload-dev`. Point the \
              lift at the directory holding your own classes (for a Symfony/Laravel layout that is `src/`, \
-             or whatever `composer.json`'s `autoload` maps).",
+             or whatever `composer.json`'s `autoload` maps).{}",
             glue.len(),
-            root.display()
+            root.display(),
+            listed(&failures)
         ));
     }
 
@@ -288,7 +297,9 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
     // hypothetical: `src/A/Helper.php` + `src/B/Helper.php` (both `namespace App`) produced ONE file and
     // lost a class. Legacy PHP hits this constantly, because every namespace-LESS file lands in
     // `package Main` and collides on its bare stem.
-    let mut written: Vec<PathBuf> = Vec::new();
+    // The entry's own place is taken from the start: a `main.php` that only declares classes goes beside it.
+    let main_dest = out.join("src").join("main.phg");
+    let mut written: Vec<PathBuf> = vec![main_dest.clone()];
     let mut renames: Vec<(String, String)> = Vec::new();
 
     for path in &files {
@@ -316,12 +327,10 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
                 // in its namespace package makes the whole project fail to load. [Verified: the same tree
                 // with the entry as `package Acme.Blog;` under `src/Acme/Blog/` is `E-PKG-PATH`; as
                 // `package Main;` at `src/main.phg` it reports "whole project type-checks clean".]
-                let is_entry = phg.contains("#[Entry(");
+                let is_entry = layout::has_entry(&phg);
                 if is_entry && entry_taken.is_none() {
                     entry_taken = Some(rel.clone());
                     let as_main = layout::repackage_as_main(&phg);
-                    let main_dest = out.join("src").join("main.phg");
-                    written.push(main_dest.clone());
                     write_file(&main_dest, &layout::draft_header(&rel, &as_main))?;
                 } else {
                     if is_entry {
@@ -399,6 +408,14 @@ pub fn lift_directory(root: &Path, out: &Path, vendor: VendorMode) -> Result<Str
             glue: glue.len(),
         },
     ))
+}
+
+/// The files that failed, a line each, for a message with no report beside it.
+fn listed(failures: &[Failure]) -> String {
+    let lines = failures.iter();
+    lines
+        .map(|f| format!("\n  `{}`: {}", f.rel, f.reason))
+        .collect()
 }
 
 /// What the lift left unread: each is reported as a file not lifted.

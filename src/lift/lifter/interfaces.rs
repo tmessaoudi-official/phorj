@@ -41,8 +41,20 @@ fn is_stringable(name: &str) -> bool {
 pub(in crate::lift::lifter) fn dropped_interface_notes(prog: &php::PhpProgram) -> String {
     let mut out = String::new();
     for item in &prog.items {
-        let php::PhpItem::Class(c) = item else {
-            continue;
+        let c = match item {
+            php::PhpItem::Class(c) => c,
+            php::PhpItem::Enum(e) if !e.implements.is_empty() => {
+                let names: Vec<String> = e.implements.iter().map(|n| format!("`{n}`")).collect();
+                out.push_str(&format!(
+                    "// CANNOT LIFT: the enum `{}` implements {}; a phorj enum implements no interface, so it \
+                     was dropped from the header. Its methods are functions here, so where the interface is \
+                     the type of a value, take the enum itself.\n",
+                    e.name,
+                    names.join(", ")
+                ));
+                continue;
+            }
+            _ => continue,
         };
         let dropped: Vec<&str> = c
             .implements

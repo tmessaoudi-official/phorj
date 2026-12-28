@@ -221,6 +221,13 @@ fn phorj_attr_path(
     if packages.is_empty() || packages == namespace {
         return bare_attr_name(written, leaf, own);
     }
+    if super::is_core(&packages[0]) {
+        return Err(format!(
+            "lift: the attribute `{}` is a class of the project, but `Core.` is phorj's reserved package root (the \
+             standard library). Rename the namespace.",
+            fqn.join("\\")
+        ));
+    }
     let mut out = String::new();
     for seg in packages {
         // A leading segment is a PACKAGE segment on the phorj side, pascalized exactly as

@@ -17,9 +17,11 @@ pub const LIFT_BANNER: &str =
 
 pub mod ast;
 mod ast_exprs;
+mod ast_names;
 mod escapes;
 pub mod lexer;
 pub mod lifter;
+mod name_refs;
 mod numbers;
 pub mod parser;
 pub mod printer;
@@ -93,6 +95,8 @@ mod lifter_tests_map_union;
 #[cfg(test)]
 mod lifter_tests_match_true;
 #[cfg(test)]
+mod lifter_tests_meanings;
+#[cfg(test)]
 mod lifter_tests_ns;
 #[cfg(test)]
 mod lifter_tests_octal;
@@ -108,6 +112,8 @@ mod lifter_tests_preg_all;
 mod lifter_tests_preg_captures;
 #[cfg(test)]
 mod lifter_tests_reassigned_params;
+#[cfg(test)]
+mod lifter_tests_refusals;
 #[cfg(test)]
 mod lifter_tests_reordered;
 #[cfg(test)]

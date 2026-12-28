@@ -36,7 +36,7 @@ fn parses_try_catch_finally() {
     };
     assert_eq!(body.len(), 1);
     assert_eq!(catches.len(), 1);
-    assert_eq!(catches[0].types, vec!["\\RuntimeException".to_string()]);
+    assert_eq!(catches[0].types, vec!["RuntimeException".to_string()]);
     assert_eq!(catches[0].var.as_deref(), Some("e"));
     assert!(finally_block.is_some());
 
@@ -85,8 +85,12 @@ fn parses_throw_with_a_qualified_class() {
     let PhpItem::Stmt(PhpStmt::Throw(PhpExpr::New { class, args })) = &p.items[0] else {
         panic!("expected a throw, got {:?}", p.items[0]);
     };
-    // The parser keeps the source's `\` verbatim; the LIFTER is what strips the root marker.
-    assert_eq!(class, "\\RuntimeException");
+    // The name the file has for it; that it is PHP's own is in `PhpProgram::names`.
+    assert_eq!(class, "RuntimeException");
+    assert!(p
+        .names
+        .iter()
+        .any(|n| n.rooted && n.segs == ["RuntimeException"]));
     assert_eq!(args.len(), 1);
 }
 

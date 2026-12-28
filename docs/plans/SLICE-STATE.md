@@ -168,7 +168,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (33 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (34 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -205,6 +205,7 @@ P1 (33 open; the performance losses count here since DEC-832; closed rows are in
 | PERF-SORT-WITH | `src/native/list_order.rs` (found 2026-12-28, leg `sort-with-bench`) | P1 (proposed; DEC-832) | 100,000 `List.sortWith` on 12 numbers take 344 ms, `usort` 159: the call leaves native code. The generated PHP takes 209, the price of the same order of comparisons on every leg |
 | PERF-SET-IN-LOOP | `src/jit/` (found 2026-12-28, leg `set-class-bench`) | P1 (proposed; DEC-832) | A loop of `Set.contains` beside a loop that builds small sets takes 750 ms, the generated PHP 151: neither loop runs natively (a set held in a local) |
 | PERF-GENERATED-ORDER | `src/transpile/runtime_php_eq.rs` (found 2026-12-28, legs `list-dec-order-bench` and `set-class-bench`) | P1 (proposed; DEC-832) | Generated PHP against the plain form by hand, whole programs of 10,000 small lists or sets on the PC: `List.sort` of integers 200 ms against 177, of `decimal` 56 against 46; `List.min` and `max` of `decimal` 43 against 37; `Set.of` and `contains` of 8 integers 151 against 133. Each value passes one general comparison; a helper for the type the checker knows would not |
+| LIFT-NAME-LANDS-ELSEWHERE | `src/lift/lifter/project_names/meanings.rs` | P1 (proposed) | A draft that checks clean and gives another result than the PHP, where a name lands on something of the project's (all five drafts are older than the rule of 2026-12-28, which refuses the rest of the class): (1) a method the draft writes for a function: `count($xs)` becomes `xs.length()`, and the project's own `length(…)` answers, also `str_contains` inside a function `contains`, which then calls itself; (2) an enum's method that differs by case only (`strToLower` beside `strtolower(…)`); (3) an enum's method named like a mapped function called with another number of arguments (`implode($xs)`); (4) a class named like an imported module that is global, or in a file not read (`\Math::abs(-1) + abs(-3)` in a namespace); (5) `use Exception as RuntimeException;`. One refusal too many: `trim($s, $n)` of the namespace itself (loud). Fix: judge the name the draft writes, not the one the PHP has, with its number of arguments. Found by review 2026-12-28 |
 
 P2 and P3 (113 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
@@ -279,8 +280,6 @@ P2 and P3 (113 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | JIT-DECLARED-PARAM-NOT-SEEDED | `src/jit/analyze/mod.rs` | P3 (proposed) | perf only, output correct: the provenance pre-pass proves a param's kind only from an arithmetic use, so `mutable int i = p0; while (i > 0) { i = i - 1; }` sees slot `i` as `Unknown` on entry and `Int` on the back-edge and the function declines (66 of 150 generated programs before the generator wrote `p0 + 0`). Fix: seed declared `int` and `float` params from `Function::param_scalars` (the checker rejects an `int` argument to a `float` param, so the declaration is the run-time kind) |
 | JIT-PLACEHOLDER-DERIVED-RET-DECLINES | `src/jit/collect_unboxed.rs` | P3 (proposed) | perf only, output correct: a function whose return is itself a call (`g` returning `k(x)`) records the round-0 `Int` placeholder as its return, so `h(g(y))` over floats is declined by the invented-union backstop and runs on the VM (`a_return_derived_from_a_placeholder_is_declined_not_unioned`). Before 2026-12-09 the shape built a union and panicked. Fix: mark a return computed from a placeholder provisional without starving recursive int functions (fib) of their return kind |
 | S10-F4 | `src/jit/handles/json_ext.rs` | P3 (proposed) | (P3) The `json_ext` helper family is compiled, declared and imported into every handle function but never emitted |
-| S11-N9 | `src/` | P3 (proposed) | smaller draft-quality notes (all loud, no wrong output); its list is only in the raw report on the developer's PC, so it waits for a PC session |
-| S12-F9 | `src/lift/parser/closures.rs` | P3 (proposed) | Nits (P3, craftsmanship; each Verified by reading unless marked); its list is only in the raw report on the developer's PC, so it waits for a PC session |
 | LSP-AMBIENT-DECLS-SKIPPED | `src/lsp/mod.rs` | P2 (proposed) | the LSP ignores ambient `*.d.phg` files for a file with no user import |
 | DECL-FILE-OPENED | `src/loader/entry.rs` | P2 (proposed) | answer to lead CHECK-DECL-FILE-DOUBLE-LOAD: CLI and LSP disagree, both wrong |
 | S13-N1 | `src/loader/resolve.rs` | P2 (proposed) | explicit type arguments are not resolved through imports |
@@ -323,6 +322,8 @@ P2 and P3 (113 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 | LIFT-QUOTIENT-TEXT | `src/lift/lifter/scalar_text/` (found 2026-12-23 by a review round) | P2 (proposed): the draft names it in a note | `echo $a / $b` of two ints whose quotient is exact and has 15 digits or more: PHP writes the int whole, the draft a float with 14 digits (DEC-782) |
 | EXPRESSION-LINE-IN-TREE-WALKER | `src/interpreter/stmt.rs` (found 2026-12-24 by a review round; older) | P3 (proposed): the line in a fault's text only | a fault in an expression written over two lines is reported at the statement's first line by the tree-walker and at the operator's line by the VM: `n = n` newline `+ 1;` |
 | TRACE-LAMBDA-FRAME | `src/vm/` `src/interpreter/` (found 2026-12-24 by a review round; older) | P3 (proposed): the frames under a fault only | the trace of a fault inside a lambda has a `<lambda@N>` frame on the VM and none in the tree-walker |
+| LIFT-READS-THRICE | `src/lift/project/mod.rs` | P3 (proposed) | A directory lift reads and parses each file three times (which files are code, what the project declares, the lift itself). Cost only; from the list of S12-F9 |
+| LIFT-ENTRY-NO-IMPORTS | `src/lift/project/` | P2 (proposed) | In a directory lift, a file with a namespace and top-level code becomes `src/main.phg` (package `Main`), which does not import the classes and functions of that namespace it names without a path: `echo Money::of(2);` in `namespace App;` gives `unknown identifier` at `phg check`. Loud, never wrong output. Fix: import what the entry names from its old namespace. Found 2026-12-28 |
 
 **Conflicts for the developer** (2026-11-17; the grades above stand as ratified; each conflict stays open until ruled):
 1. Rule 1's letter against an older or agent grade: STACKDEPTH-deep-member-chain (its own P2; closed 2026-12-23, moot), R9-B-5 (FIXED 2026-12-08, moot), R9-H-4,

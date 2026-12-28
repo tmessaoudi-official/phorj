@@ -10,6 +10,7 @@
 //! represented and guessed at. Classes and enums land in L2b (added to [`PhpItem`] then).
 
 pub use super::ast_exprs::*;
+pub use super::ast_names::{PhpName, PhpNameKind, PhpUse};
 
 /// A parsed PHP source file: a flat sequence of top-level items. PHP interleaves declarations with
 /// file-level statements, so [`PhpItem::Stmt`] carries the latter.
@@ -28,6 +29,8 @@ pub struct PhpProgram {
     /// phorj supports import ALIASES natively (`import Core.Output as Out;` [Verified]), so an aliased
     /// PHP `use` lifts to an aliased phorj import instead of being expanded away at lift time.
     pub uses: Vec<PhpUse>,
+    /// Every class, function and constant the file names, as it writes them.
+    pub names: Vec<PhpName>,
     /// PHPDoc attached to top-level declarations, keyed by declaration NAME (DEC-419).
     ///
     /// Name-keyed rather than a field on `PhpFunction`/`PhpClass`/`PhpEnum` so exactly one struct
@@ -59,22 +62,6 @@ pub fn php_item_name(item: &PhpItem) -> Option<&str> {
 pub struct PhpAttribute {
     pub name: String,
     pub args: Vec<PhpExpr>,
-    /// 1-based source line, for lift diagnostics.
-    pub line: usize,
-}
-
-/// A `use A\B\C;` / `use A\B\C as D;` class import.
-///
-/// `use function …` and `use const …` are deliberately NOT represented: they import a symbol into the
-/// current namespace rather than naming a type, and phorj has no equivalent, so the parser refuses them
-/// loudly (DEC-166 — never guess) instead of lifting them as if they were class imports.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PhpUse {
-    /// The dotted path segments, root marker stripped (`\Doctrine\ORM\Mapping` → `["Doctrine","ORM","Mapping"]`).
-    pub path: Vec<String>,
-    /// The `as D` alias, if written. `None` means PHP binds the path's LAST segment as the local name —
-    /// which is also what an unaliased phorj `import` does, so the two agree without a synthesized alias.
-    pub alias: Option<String>,
     /// 1-based source line, for lift diagnostics.
     pub line: usize,
 }

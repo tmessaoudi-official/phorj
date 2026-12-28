@@ -8,8 +8,8 @@ use crate::lift::words::{name_part, name_start, variable};
 use crate::limits::MAX_NESTED_STRINGS;
 
 /// Parse the raw (undecoded) body of an interpolating double-quoted string into literal runs and
-/// embedded access-chain expressions. `outer` strings stand around it.
-pub(super) fn parse_interp(raw: &str, outer: usize) -> Result<Vec<PhpStrPart>, String> {
+/// embedded access-chain expressions. `outer` is the parser of the text around it.
+pub(super) fn parse_interp(raw: &str, outer: &mut PParser) -> Result<Vec<PhpStrPart>, String> {
     let chars: Vec<char> = raw.chars().collect();
     let mut parts: Vec<PhpStrPart> = Vec::new();
     let mut lit: Vec<u8> = Vec::new();
@@ -34,8 +34,7 @@ pub(super) fn parse_interp(raw: &str, outer: usize) -> Result<Vec<PhpStrPart>, S
             flush_lit(&mut lit, &mut parts)?;
             let (inner, consumed) = scan_braced(&chars[i..])?;
             parts.push(PhpStrPart::Expr(Box::new(parse_interp_chain(
-                &inner,
-                outer + 1,
+                &inner, outer,
             )?)));
             i += consumed;
             continue;
@@ -104,24 +103,25 @@ pub(in crate::lift) fn scan_braced(chars: &[char]) -> Result<(String, usize), St
 
 /// Parse a complex-form inner (`$o->total`, `$a[$k]`, `$o->label()`) as a `$`-rooted access chain.
 /// Reuses the real PHP postfix parser, then rejects anything that isn't a pure chain (a leftover
-/// operator token means a top-level operator was present). `strings` is how many strings it stands in: each
-/// one reads all the text inside it again, and the printer refuses the same depth.
-fn parse_interp_chain(inner: &str, strings: usize) -> Result<PhpExpr, String> {
-    if strings > MAX_NESTED_STRINGS {
+/// operator token means a top-level operator was present). Each string it stands in reads all the text inside
+/// it again, so their number is limited, and the printer refuses the same depth.
+fn parse_interp_chain(inner: &str, outer: &mut PParser) -> Result<PhpExpr, String> {
+    if outer.strings >= MAX_NESTED_STRINGS {
         return Err(too_many_strings());
     }
     let toks = lex_php(&format!("<?php {inner}"))?;
     // An expression fragment declares nothing, so it carries no PHPDoc.
-    let mut p = PParser::new(toks, std::collections::HashMap::new());
-    p.strings = strings;
-    p.eat(&PTok::OpenTag);
-    let e = p.parse_postfix()?;
-    if !matches!(p.peek(), PTok::Eof) {
-        return Err(format!(
-            "lift parse error: interpolation `{{{inner}}}` must be a $-rooted access chain \
-             (a top-level operator is Tier-2)"
-        ));
-    }
+    let e = outer.in_string(toks, |p| {
+        p.eat(&PTok::OpenTag);
+        let e = p.parse_postfix()?;
+        if !matches!(p.peek(), PTok::Eof) {
+            return Err(format!(
+                "lift parse error: interpolation `{{{inner}}}` must be a $-rooted access chain \
+                 (a top-level operator is Tier-2)"
+            ));
+        }
+        Ok(e)
+    })?;
     if !is_php_access_chain(&e) {
         return Err(format!(
             "lift parse error: interpolation `{{{inner}}}` must be rooted at a variable \
@@ -144,11 +144,7 @@ pub(in crate::lift) fn too_many_strings() -> String {
 pub(super) fn parse_simple_interp(chars: &[char]) -> Result<(PhpExpr, usize), String> {
     let name = variable(&chars[1..]).map_err(|e| format!("lift parse error: {e}"))?;
     let mut i = 1 + name.len();
-    let mut expr = if name == "this" {
-        PhpExpr::Var("this".into())
-    } else {
-        PhpExpr::Var(name)
-    };
+    let mut expr = PhpExpr::Var(name);
     // One optional `->prop` (single level in simple syntax).
     if chars.get(i) == Some(&'-') && chars.get(i + 1) == Some(&'>') {
         let ps = i + 2;

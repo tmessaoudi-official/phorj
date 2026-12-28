@@ -1,7 +1,9 @@
 //! How PHP spells names: a variable's may hold any character above ASCII, and its reserved words are read in
 //! any case.
 
+use super::ast::PhpNameKind;
 use super::lexer::{PTok, PTokenSpanned};
+use super::name_refs;
 use std::collections::HashMap;
 
 pub(super) fn name_start(c: char) -> bool {
@@ -27,7 +29,7 @@ fn cannot_write(name: &str) -> String {
 
 /// Words that name nothing of a program's own, so any spelling of them is the word. `enum`, and the names of
 /// types, are left out: PHP lets a class be called `Enum` and a function `int`.
-const RESERVED: &[&str] = &[
+pub(super) const RESERVED: &[&str] = &[
     "abstract",
     "and",
     "array",
@@ -96,7 +98,7 @@ const RESERVED: &[&str] = &[
 ];
 
 /// PHP's own types, which no class may be called: any spelling of one is the type.
-const TYPES: &[&str] = &[
+pub(super) const TYPES: &[&str] = &[
     "bool", "false", "float", "int", "iterable", "mixed", "never", "null", "object", "string",
     "true", "void",
 ];
@@ -155,8 +157,60 @@ fn settle_calls(toks: &mut [PTokenSpanned]) {
     }
 }
 
+/// PHP reads the name of a class in any case too: one the file declares or imports is spelled as it is there, where
+/// only a class can stand. A bare word elsewhere may be a constant, whose case counts.
+fn settle_classes(toks: &mut [PTokenSpanned]) {
+    let word = |t: Option<&PTokenSpanned>| match t.map(|t| &t.tok) {
+        Some(PTok::Ident(w)) => Some(w.clone()),
+        _ => None,
+    };
+    let mut declared: HashMap<String, String> = HashMap::new();
+    for i in 0..toks.len() {
+        // `Foo::class` declares nothing.
+        let member = i > 0 && toks[i - 1].tok == PTok::DoubleColon;
+        if let (Some(kw), Some(name)) = (word(toks.get(i)), word(toks.get(i + 1))) {
+            if !member && matches!(kw.as_str(), "class" | "interface" | "trait" | "enum") {
+                declared.insert(name.to_ascii_lowercase(), name);
+            }
+        }
+    }
+    // The name a `use` gives counts too: the last one before `;`, `,` or the end of a group.
+    let mut importing = false;
+    for i in 0..toks.len() {
+        match &toks[i].tok {
+            PTok::Ident(k) if k == "use" => {
+                let before = i.checked_sub(1).map(|j| &toks[j].tok);
+                importing = !matches!(
+                    before,
+                    Some(PTok::RParen | PTok::Arrow | PTok::NullArrow | PTok::DoubleColon)
+                ) && !matches!(before, Some(PTok::Ident(_)))
+            }
+            PTok::Ident(name) if importing => {
+                let last = matches!(
+                    toks.get(i + 1).map(|t| &t.tok),
+                    Some(PTok::Semi | PTok::Comma | PTok::RBrace)
+                );
+                if last {
+                    declared
+                        .entry(name.to_ascii_lowercase())
+                        .or_insert_with(|| name.clone());
+                }
+            }
+            PTok::Semi => importing = false,
+            _ => {}
+        }
+    }
+    for f in name_refs::scan(toks) {
+        if f.kind == PhpNameKind::Class && !f.rooted && f.segs.len() == 1 {
+            if let Some(name) = declared.get(&f.segs[0].to_ascii_lowercase()) {
+                toks[f.at].tok = PTok::Ident(name.clone());
+            }
+        }
+    }
+}
+
 /// Spell every reserved word in lower case, but where PHP takes a word for a name: a member, a method or a
-/// constant being declared, an enum case and a named argument. Then the names of functions (`settle_calls`). A name
+/// constant being declared, an enum case and a named argument. Then the names of functions and classes. A name
 /// phorj cannot write is refused.
 pub(super) fn settle_case(toks: &mut [PTokenSpanned]) -> Result<(), String> {
     for i in 0..toks.len() {
@@ -192,5 +246,6 @@ pub(super) fn settle_case(toks: &mut [PTokenSpanned]) -> Result<(), String> {
         }
     }
     settle_calls(toks);
+    settle_classes(toks);
     Ok(())
 }

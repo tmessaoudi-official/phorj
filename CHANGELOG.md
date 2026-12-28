@@ -51,6 +51,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   chains of copies and files with many warnings check quickly. Defects DIAGNOSTIC-RAW-CONTROL-BYTES,
   INVISIBLE-WARNINGS-QUADRATIC, ALIAS-CHAIN-QUADRATIC, JIT-COPY-CHAIN-CUBIC, FORMAT-BRACES-QUADRATIC and
   FORMAT-RAW-CONTROL-CHARS closed.
+- `phg lift` never turns a class of the project into one of phorj's library (`use Core\Math;`), nor one
+  class or function into another of the same last word (`\Lib\Money` beside `Money`, a namespace's own `strtolower`), and
+  the entry of a lifted directory never replaces another draft: these gave a wrong program or lost a file without a word. Class names in another case, relative names in docblocks and
+  `[$a, $b] = [1, 2]` lift, and more refusals name their reason. Defects LIFT-CORE-IMPORT, LIFT-ENTRY-OVERWRITES,
+  LIFT-PATH-TAKES-USED-NAME, S11-N9 and S12-F9 closed.
 - `Uri` refuses an IPv6 host with an IPv4 address before its `::` (`[1.2.3.4::]`), as PHP does. Defect URI-IPV4-INSIDE-IPV6
   closed.
 - `phg lift` writes `parent::__construct(…)`, `parent::NAME`, `Ancestor::m()` and `self::m()` in their phorj forms, which

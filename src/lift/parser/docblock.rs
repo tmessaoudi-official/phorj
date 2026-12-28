@@ -19,11 +19,11 @@ use super::*;
 /// `callable(A): R`.
 fn doc_tag(doc: &str, tag: &str, name: Option<&str>) -> Option<String> {
     for line in doc.lines() {
-        let l = line.trim_start_matches([' ', '*']).trim_start();
+        let l = line.trim_start_matches([' ', '\t', '*']).trim_start();
         let Some(rest) = l.strip_prefix(tag) else {
             continue;
         };
-        if !rest.starts_with(' ') {
+        if !rest.starts_with([' ', '\t']) {
             continue;
         }
         let rest = rest.trim_start();
@@ -34,8 +34,8 @@ fn doc_tag(doc: &str, tag: &str, name: Option<&str>) -> Option<String> {
                 '>' | '}' | ')' => depth = depth.saturating_sub(1),
                 // Row 4e: a callable signature's return type follows `): ` — the space after the
                 // colon is inside the type. Anchored on `):`, which only a signature can produce.
-                ' ' if depth == 0 && rest[..i].ends_with("):") => {}
-                ' ' if depth == 0 => {
+                ' ' | '\t' if depth == 0 && rest[..i].ends_with("):") => {}
+                ' ' | '\t' if depth == 0 => {
                     end = i;
                     break;
                 }

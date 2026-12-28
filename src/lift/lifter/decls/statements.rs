@@ -275,7 +275,7 @@ impl Lifter {
                         binders: binders.iter().map(|b| (None, b.clone(), SP)).collect(),
                         span: SP,
                     },
-                    init: lift_expr(value)?,
+                    init: super::foreach_tuple::as_tuple(lift_expr(value)?, binders.len()),
                     else_block: None,
                     span: SP,
                 })

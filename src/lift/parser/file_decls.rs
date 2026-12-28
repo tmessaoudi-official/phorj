@@ -75,7 +75,10 @@ impl PParser {
             }
         }
         self.merge_implicit_uses(&mut uses);
+        let mut names = super::super::name_refs::of(&self.toks);
+        names.append(&mut self.doc_names);
         Ok(PhpProgram {
+            names,
             items,
             docs,
             namespace,
@@ -174,9 +177,14 @@ impl PParser {
             ));
         }
         self.expect(&PTok::Semi, "`;` after a `use` import")?;
-        if let Some(a) = &alias {
-            self.aliases.push((path.clone(), a.clone()));
+        if let Some(local) = alias.as_ref().or(path.last()) {
+            self.aliases.push((path.clone(), local.clone()));
         }
-        Ok(PhpUse { path, alias, line })
+        Ok(PhpUse {
+            path,
+            alias,
+            line,
+            written: true,
+        })
     }
 }

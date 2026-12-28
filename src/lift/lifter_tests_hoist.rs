@@ -151,14 +151,10 @@ fn a_bare_block_always_executes_so_it_hoists() {
     // A `{ … }` statement block runs unconditionally, so it is in the sound subset alongside
     // `if (true)`.
     let out = lift("<?php\nfunction f(): string { { $b = \"in\"; } $b = \"out\"; return $b; }\n");
-    let body = out.split_once("function f").expect("fn").1;
     assert!(
-        body.find("mutable var b").expect("declared")
-            < body.find('{').map_or(usize::MAX, |i| i + 1)
-            || body.contains("mutable var b"),
+        out.contains("    mutable var b = \"in\";\n    b = \"out\";\n    return b;"),
         "{out}"
     );
-    assert!(!out.contains("CANNOT LIFT"), "{out}");
 }
 
 #[test]

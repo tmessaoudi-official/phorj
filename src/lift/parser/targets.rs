@@ -50,6 +50,17 @@ pub(super) fn destructure_binders(e: &PhpExpr) -> Result<Option<Vec<String>>, St
         }
         match &el.value {
             PhpExpr::Var(v) => names.push(v.clone()),
+            PhpExpr::Array(_)
+            | PhpExpr::Call { .. }
+            | PhpExpr::Index { .. }
+            | PhpExpr::Member { .. }
+            | PhpExpr::StaticProp { .. } => {
+                return Err(
+                    "lift: a `[…]` destructure, assigned or in a `foreach`, binds plain variables only — a nested \
+                     element, a property or an index has no flat phorj form"
+                        .into(),
+                )
+            }
             // An array literal on the LEFT of `=` whose elements are not plain variables is not a
             // destructure at all (it is an ordinary literal being assigned to, which PHP rejects);
             // fall through to the existing lvalue error rather than inventing a message.

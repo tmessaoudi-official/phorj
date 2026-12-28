@@ -239,9 +239,11 @@ fn throw_lifts_and_the_root_namespace_marker_is_stripped() {
     )
     .expect("the fixture lifts");
     assert!(
-        unmapped.contains("throw new Acme\\PaymentFailed(\"no\")"),
-        "the ROOT marker only should be stripped, leaving the namespace:\n{unmapped}"
+        unmapped.contains("throw new PaymentFailed(\"no\")")
+            && unmapped.contains("import Acme.PaymentFailed;"),
+        "a class of a namespace is imported and named by its last word:\n{unmapped}"
     );
+    crate::cli::parse_program(&unmapped).expect("the lifted draft must re-parse");
     assert!(
         !unmapped.contains("new \\Acme"),
         "the root `\\` leaked:\n{unmapped}"

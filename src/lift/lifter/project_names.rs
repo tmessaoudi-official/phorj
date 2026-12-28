@@ -5,14 +5,23 @@ use super::class_calls::Kin;
 use super::*;
 use std::collections::BTreeSet;
 
+mod meanings;
+#[cfg(test)]
+pub(in crate::lift) use meanings::draft_takes;
+pub(super) use meanings::{refuse_named_like_an_import, refuse_two_meanings};
+
 #[derive(Clone, Default)]
 pub(in crate::lift) struct Names {
     /// The functions, and the methods as `.name`, declared to return something somewhere.
     returning: BTreeSet<String>,
     /// The classes, with the namespace they are in.
     classes: BTreeSet<(Vec<String>, String)>,
+    /// The classes, interfaces and enums, with their namespace.
+    types: BTreeSet<(Vec<String>, String)>,
     /// The functions of the draft, those an enum's methods become included, with their namespace.
     functions: BTreeSet<(Vec<String>, String)>,
+    /// The functions PHP declares, with their namespace.
+    php_functions: BTreeSet<(Vec<String>, String)>,
     /// What can be called with a named argument.
     callables: BTreeSet<Callable>,
     kin: Kin,
@@ -70,14 +79,18 @@ thread_local! {
     static PROJECT: std::cell::RefCell<Names> = const { std::cell::RefCell::new(Names {
         returning: BTreeSet::new(),
         classes: BTreeSet::new(),
+        types: BTreeSet::new(),
         functions: BTreeSet::new(),
+        php_functions: BTreeSet::new(),
         callables: BTreeSet::new(),
         kin: Kin::new(),
     }) };
     static CURRENT: std::cell::RefCell<Names> = const { std::cell::RefCell::new(Names {
         returning: BTreeSet::new(),
         classes: BTreeSet::new(),
+        types: BTreeSet::new(),
         functions: BTreeSet::new(),
+        php_functions: BTreeSet::new(),
         callables: BTreeSet::new(),
         kin: Kin::new(),
     }) };
@@ -93,13 +106,18 @@ impl Names {
         };
         let mut methods: Vec<&php::PhpMethod> = Vec::new();
         for item in &prog.items {
+            if !matches!(item, php::PhpItem::Function(_)) {
+                let named = php::php_item_name(item).map(str::to_string);
+                out.types.extend(named.map(|n| (prog.namespace.clone(), n)));
+            }
             match item {
                 php::PhpItem::Function(f) => {
                     if returns(&f.ret) {
                         out.returning.insert(f.name.clone());
                     }
-                    out.functions
-                        .insert((prog.namespace.clone(), f.name.clone()));
+                    let named = (prog.namespace.clone(), f.name.clone());
+                    out.php_functions.insert(named.clone());
+                    out.functions.insert(named);
                     out.callables
                         .insert(Callable::new(prog, f.name.clone(), &f.params));
                 }
@@ -142,7 +160,9 @@ impl Names {
     pub(in crate::lift) fn extend(&mut self, other: Names) {
         self.returning.extend(other.returning);
         self.classes.extend(other.classes);
+        self.types.extend(other.types);
         self.functions.extend(other.functions);
+        self.php_functions.extend(other.php_functions);
         self.callables.extend(other.callables);
         self.kin.extend(other.kin);
     }

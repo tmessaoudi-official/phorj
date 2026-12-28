@@ -191,18 +191,4 @@ impl PParser {
             _ => PhpType::Named(self.doc_class_name(&name)),
         })
     }
-
-    /// `\A\B\C` in a docblock resolves like an inline root-qualified name: last segment + implicit `use`.
-    fn doc_class_name(&mut self, name: &str) -> String {
-        let path: Vec<String> = name
-            .trim_start_matches('\\')
-            .split('\\')
-            .map(str::to_string)
-            .collect();
-        let local = path.last().cloned().unwrap_or_default();
-        if path.len() > 1 {
-            self.note_implicit_use(path);
-        }
-        local
-    }
 }

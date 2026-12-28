@@ -59,7 +59,9 @@ impl PParser {
                         _ => "?".to_string(),
                     };
                     return Err(self.err(&format!(
-                        "a closure capturing `${name}` by reference (`use (&${name})`) has no phorj                          form — references contradict the value/handle split and are RULED OUT, not merely unimplemented. Rewrite the closure to return its                          result instead of mutating a captured variable."
+                        "a closure capturing `${name}` by reference (`use (&${name})`) has no phorj \
+                         form — references contradict the value/handle split and are RULED OUT, not merely \
+                         unimplemented. Rewrite the closure to return its result instead of mutating a captured variable."
                     )));
                 }
                 match self.peek() {
@@ -79,7 +81,8 @@ impl PParser {
             Some(self.parse_type()?)
         } else {
             return Err(self.err(
-                "a block-bodied closure needs a declared return type (`function (…): T { … }`) —                  phorj requires one on a statement-bodied lambda and the lifter does not infer it",
+                "a block-bodied closure needs a declared return type (`function (…): T { … }`) — \
+                 phorj requires one on a statement-bodied lambda and the lifter does not infer it",
             ));
         };
         let mut body = self.parse_block()?;

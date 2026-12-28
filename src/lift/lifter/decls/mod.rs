@@ -174,6 +174,7 @@ pub fn lift(prog: &php::PhpProgram) -> Result<Program, String> {
 pub fn lift_files(prog: &php::PhpProgram, split: bool) -> Result<LiftedFiles, String> {
     // DEC-531: rename reserved-word locals and parameters first, so no stage below sees one.
     super::project_names::begin_file(prog); // what a local may not be called
+    super::project_names::refuse_two_meanings(prog)?;
     let renamed = super::keyword_locals::rename(prog)?;
     // PHP's text of a float and a bool is not phorj's (DEC-782).
     let prog = &super::scalar_text::convert(&renamed);
@@ -340,7 +341,7 @@ fn lift_package(namespace: &[String]) -> Result<Vec<String>, String> {
     // `Core.` is phorj's RESERVED package root (Invariant 12 — the standard library). A PHP project with
     // a `Core\` namespace is entirely ordinary, and passing it through emits a draft that dies on
     // `E-RESERVED-PACKAGE`, so it is refused here with the reason instead.
-    if namespace.first().map(String::as_str) == Some("Core") {
+    if is_core(&namespace[0]) {
         return Err(
             "lift: `namespace Core\\…` maps onto phorj's reserved `Core.` package root (the standard \
              library). Rename the namespace, or lift into a different package root."
@@ -348,6 +349,11 @@ fn lift_package(namespace: &[String]) -> Result<Vec<String>, String> {
         );
     }
     namespace.iter().map(|s| package_segment(s)).collect()
+}
+
+/// Whether a namespace that starts with `segment` would become phorj's own `Core`.
+pub(in crate::lift::lifter) fn is_core(segment: &str) -> bool {
+    pascalize(segment) == "Core"
 }
 
 /// A PHP namespace segment → a legal phorj package segment, or a loud refusal.
