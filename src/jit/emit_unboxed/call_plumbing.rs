@@ -167,6 +167,8 @@ pub(super) struct ThrowSite<'a> {
     pub(super) info: &'a UbGraphInfo,
     pub(super) h: &'a UbHelperRefs,
     pub(super) pad: Option<(Block, usize)>,
+    /// The chain of appends the call is a part of: a throw undoes it.
+    pub(super) open: Option<OpenChain>,
 }
 
 /// Release every OWNED cell in `kinds[from..]` (kind-directed — instances free their string
@@ -265,6 +267,9 @@ pub(super) fn emit_call_to(
             if let Some(sv) = ec.sticky {
                 let s = b.use_var(sv);
                 ec.fault_if(b, s, 5);
+            }
+            if let Some(chain) = ts.open {
+                chain.undo(b, ec, ts.h, vars);
             }
             match ts.pad {
                 Some((pad_blk, pad_h)) => {

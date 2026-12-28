@@ -16,7 +16,7 @@ const HEAD: &str = "package Main;\nimport Core.Output;\nimport Core.Runtime.Entr
     #[Entry(kind: EntryKind.Cli)]\n";
 
 /// The output every engine agrees on, and whether native code ran.
-fn agreed(src: &str) -> (String, bool) {
+pub(super) fn agreed(src: &str) -> (String, bool) {
     let walker =
         crate::cli::cmd_treewalk(src).unwrap_or_else(|e| panic!("tree-walker: {e}\n{src}"));
     let program = super::super::compile_source(src);

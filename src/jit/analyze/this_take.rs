@@ -9,16 +9,14 @@ use super::*;
 /// simply leaves the field for the husk release). The take poisons the husk slot
 /// (`UB_TAG_SLOT|UB_IDX_MASK`): the teardown release no-ops on it, drift reads fault the
 /// helpers to a code-5 redo — never wrong bytes. Whole-method gates:
-///  - NO `SetField` (a write through `this` could recreate/observe the void), and no
-///    `GetLocal(0); SetLocal(_)` (an alias could re-read the husk);
+///  - NO `SetField` (a write through `this` could recreate/observe the void), and `this` is read only
+///    for a field or as a receiver: an alias (`T x = this;`) or a `throw this` could re-read the husk;
 ///  - a field with ANY read inside a backward-jump span is excluded (a loop iteration
 ///    after the take would read the poison); methods with no backward jump skip this;
 ///  - fields in the TRANSITIVE this-read set of every method name resolving on our class
 ///    that this body calls are excluded (`this` may escape as a receiver into them and
 ///    they read those fields from the SAME husk — over-approximated to all same-class
-///    call names, conservative). `this` cannot escape any other way inside the unboxed
-///    subset: Inst call args are rejected, borrowed-Inst returns from Inst-param
-///    functions are rejected, and MakeInstance accepts no Inst ctor args.
+///    call names, conservative).
 pub(in crate::jit) fn owned_this_taken_fields(
     program: &BytecodeProgram,
     func_idx: usize,
@@ -62,8 +60,8 @@ pub(in crate::jit) fn owned_this_taken_fields(
                         }
                     }
                 }
-                Some(Op::SetLocal(_)) => return none, // an alias could re-read the husk
-                _ => {}
+                _ if this_is_receiver(program, code, &is_leader, ip) => {}
+                _ => return none,
             },
             Op::CallMethod(nidx, _) => {
                 let key = (desc.class.to_string(), program.names[*nidx].clone());
@@ -86,6 +84,35 @@ pub(in crate::jit) fn owned_this_taken_fields(
         .collect()
 }
 
+/// Is the `this` read at `ip` the receiver of a method of our own class, and nothing else? Its arguments are
+/// written between the two; one that is not plain (a jump, a closure) answers no.
+fn this_is_receiver(program: &BytecodeProgram, code: &[Op], is_leader: &[bool], ip: usize) -> bool {
+    let mut above = 0; // the cells on top of `this`
+    for at in ip + 1..code.len() {
+        if is_leader[at] {
+            return false;
+        }
+        let (popped, pushed) = match &code[at] {
+            Op::CallMethod(_, argc) if *argc == above => return true,
+            Op::CallMethod(_, argc) => (argc + 1, 1),
+            Op::Const(_) | Op::GetLocal(_) => (0, 1),
+            Op::GetField(_) | Op::Neg | Op::Not => (1, 1),
+            Op::AddI | Op::SubI | Op::MulI | Op::DivI | Op::RemI => (2, 1),
+            Op::AddF | Op::SubF | Op::MulF | Op::DivF => (2, 1),
+            Op::Eq | Op::Ne | Op::Lt | Op::Gt | Op::Le | Op::Ge => (2, 1),
+            Op::Concat(n) | Op::MakeList(n) => (*n, 1),
+            Op::Call(f) => (program.functions[*f].arity, 1),
+            Op::CallNative(_, argc) => (*argc, 1),
+            _ => return false,
+        };
+        if popped > above {
+            return false;
+        }
+        above = above - popped + pushed;
+    }
+    false
+}
+
 /// The TRANSITIVE this-read field set of `func` on `class`: every field its body reads via a
 /// `GetLocal(0); GetField` pair, plus (recursively) those of every method name it calls that
 /// resolves on the same class (a this-receiver call can only target our class; other-receiver
@@ -102,7 +129,9 @@ fn mark_this_read_fields(
     }
     visited[func] = true;
     let desc = &program.class_descs[class];
-    let code = &program.functions[func].chunk.code;
+    let chunk = &program.functions[func].chunk;
+    let code = &chunk.code;
+    let is_leader = leaders(code, &vec![true; code.len()], &chunk.consts);
     for (ip, op) in code.iter().enumerate() {
         match op {
             Op::GetLocal(0) => match code.get(ip + 1) {
@@ -111,17 +140,10 @@ fn mark_this_read_fields(
                         out[j] = true;
                     }
                 }
-                Some(Op::SetLocal(_)) => {
-                    // An alias inside the callee could read fields invisibly to this scan —
-                    // poison the WHOLE set defensively.
-                    for o in out.iter_mut() {
-                        *o = true;
-                    }
-                }
-                // Any other stray is a further this-receiver escape — the CallMethod
-                // recursion below unions every same-class call name's read set, so the
-                // fields it could read are already covered.
-                _ => {}
+                // The `CallMethod` arm below adds what the called method reads.
+                _ if this_is_receiver(program, code, &is_leader, ip) => {}
+                // An alias could read any field, unseen by this scan.
+                _ => out.fill(true),
             },
             Op::CallMethod(nidx, _) => {
                 let key = (desc.class.to_string(), program.names[*nidx].clone());
@@ -131,9 +153,7 @@ fn mark_this_read_fields(
             }
             // Row 4b: the runtime class's hook may read any field — poison the whole set.
             Op::GetFieldOrHook(..) | Op::SetFieldOrHook(..) | Op::CloneInstance => {
-                for o in out.iter_mut() {
-                    *o = true;
-                }
+                out.fill(true);
             }
             _ => {}
         }

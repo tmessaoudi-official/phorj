@@ -9,6 +9,7 @@
 
 use super::*;
 
+mod acc_chain;
 mod call_plumbing;
 mod clone;
 mod concat;
@@ -27,6 +28,7 @@ mod verticals_hof;
 mod verticals_map;
 mod verticals_set;
 
+use acc_chain::*;
 use call_plumbing::*;
 use clone::*;
 use concat::*;
@@ -95,9 +97,9 @@ pub(super) fn build_body_unboxed(
         &func.str_params,
     );
     let single_use = single_use_params(func);
-    // Innermost active catch pad per ip (lexical try ranges) — drives Throw + call-site
+    // Innermost active catch pad per ip (`handler_ranges`) — drives Throw + call-site
     // code-6 dispatch.
-    let handler_at = handler_ranges(code);
+    let handler_at = handler_ranges(code).ok_or_else(unknown_handler)?;
     let mut scratch_disc = UbDiscovery::default();
     let ub_analysis = unboxed_analyze(program, func_idx, &param_kinds, info, &mut scratch_disc)?;
     let (leader_state, max_depth, depth_at) = (
@@ -310,13 +312,17 @@ pub(super) fn build_body_unboxed(
     };
 
     // Per-call-site throw routing (Some only in a throwing graph): the active pad's block +
-    // stack height, resolved per ip from the lexical handler ranges.
+    // stack height, resolved per ip from `handler_ranges`.
     let throw_site = |ip: usize,
                       blocks: &[Option<Block>],
-                      leader_state: &LeaderStates|
-     -> Result<Option<(Block, usize)>, JitError> {
-        match handler_at[ip] {
-            None => Ok(None),
+                      leader_state: &LeaderStates,
+                      open: Option<OpenChain>|
+     -> Result<Option<ThrowSite<'_>>, JitError> {
+        if info.thrown_class.is_none() {
+            return Ok(None);
+        }
+        let pad = match handler_at[ip] {
+            None => None,
             Some(pad_ip) => {
                 let blk = blocks[pad_ip].ok_or_else(|| {
                     JitError::Codegen("unboxed: catch pad has no block".to_string())
@@ -326,10 +332,20 @@ pub(super) fn build_body_unboxed(
                     .ok_or_else(|| JitError::Codegen("unboxed: catch pad unanalyzed".to_string()))?
                     .len()
                     - 1;
-                Ok(Some((blk, h)))
+                Some((blk, h))
             }
-        }
+        };
+        let h = ub_ref(ub_refs.as_ref(), "throw dispatch")?;
+        Ok(Some(ThrowSite {
+            program,
+            info,
+            h,
+            pad,
+            open,
+        }))
     };
+    // The chain of appends under way, when a throw must undo it.
+    let mut open: Option<OpenChain> = None;
     let mut skip_ip: Option<usize> = None;
     for (ip, op) in code.iter().enumerate() {
         if !reach[ip] {
@@ -501,10 +517,12 @@ pub(super) fn build_body_unboxed(
             Op::Concat(cn) if *cn >= 2 => {
                 let h = ub_ref(ub_refs.as_ref(), "Concat")?;
                 // `s = s + …` appends in place, its interpolation included.
-                let flow = (&code[..], &depth_at[..], &is_leader[..]);
-                if let Some(done) =
-                    arm_acc_link(&mut b, &ec, h, &vars, &fvars, &mut kinds, flow, ip)?
-                {
+                let at = (&code[..], &depth_at[..], &is_leader[..]);
+                let throws = info.thrown_class.is_some();
+                let linked = arm_acc_link(
+                    &mut b, &ec, h, &vars, &fvars, &mut kinds, at, &mut open, throws, ip,
+                )?;
+                if let Some(done) = linked {
                     if done > ip {
                         skip_ip = Some(done);
                     }
@@ -1088,16 +1106,7 @@ pub(super) fn build_body_unboxed(
             }
             Op::Call(callee) => {
                 // Arm body in `call_plumbing.rs` (M-Decomp); the throw-site resolves here.
-                let ts = if info.thrown_class.is_some() {
-                    Some(ThrowSite {
-                        program,
-                        info,
-                        h: ub_ref(ub_refs.as_ref(), "throw dispatch")?,
-                        pad: throw_site(ip, &blocks, &leader_state)?,
-                    })
-                } else {
-                    None
-                };
+                let ts = throw_site(ip, &blocks, &leader_state, open)?;
                 arm_call(
                     &mut b,
                     &ec,
@@ -1144,16 +1153,7 @@ pub(super) fn build_body_unboxed(
             Op::CallValue(argc) => {
                 // Arm body in `call_plumbing.rs` (M-Decomp); the throw-site is resolved here
                 // (it needs the loop-local blocks/leader tables).
-                let ts = if info.thrown_class.is_some() {
-                    Some(ThrowSite {
-                        program,
-                        info,
-                        h: ub_ref(ub_refs.as_ref(), "throw dispatch")?,
-                        pad: throw_site(ip, &blocks, &leader_state)?,
-                    })
-                } else {
-                    None
-                };
+                let ts = throw_site(ip, &blocks, &leader_state, open)?;
                 arm_call_value(
                     &mut b,
                     &ec,
@@ -1295,16 +1295,7 @@ pub(super) fn build_body_unboxed(
                     target,
                     full_args,
                     info.ret_of(target),
-                    if info.thrown_class.is_some() {
-                        Some(ThrowSite {
-                            program,
-                            info,
-                            h: ub_ref(ub_refs.as_ref(), "throw dispatch")?,
-                            pad: throw_site(ip, &blocks, &leader_state)?,
-                        })
-                    } else {
-                        None
-                    },
+                    throw_site(ip, &blocks, &leader_state, open)?,
                 )?;
                 // L2b: a callee compiled with OWNED `this` (every site passes a dying owned
                 // receiver) TAKES the word — its Return teardown releases the husk, so the
@@ -1341,7 +1332,7 @@ pub(super) fn build_body_unboxed(
             Op::GetEnumField(0) => {
                 arm_get_enum_field(&mut b, &vars, &fvars, &mut kinds)?;
             }
-            // Native try/catch: handler bookkeeping is COMPILE-TIME (lexical ranges) — no code.
+            // Native try/catch: handler bookkeeping is COMPILE-TIME (`handler_ranges`) — no code.
             Op::PushHandler(_) | Op::PopHandler => {}
             // `Throw`: release everything the VM's unwind would drop, then jump to the active
             // pad with the payload (or leave the frame as `(payload, 6)`). Pending overflow
@@ -1358,20 +1349,29 @@ pub(super) fn build_body_unboxed(
                     ec.fault_if(&mut b, s, 5);
                 }
                 let h = ub_ref(ub_refs.as_ref(), "Throw")?;
-                match handler_at[ip] {
+                // The thrown local gives its word to the `catch`: the unwind must not free it.
+                let below = match handler_at[ip] {
                     Some(pad_ip) => {
-                        let pad_blk = blocks[pad_ip].ok_or_else(|| {
-                            JitError::Codegen("unboxed: catch pad has no block".to_string())
-                        })?;
-                        let pad_h = leader_state[pad_ip]
+                        leader_state[pad_ip]
                             .as_ref()
                             .ok_or_else(|| {
                                 JitError::Codegen("unboxed: catch pad unanalyzed".to_string())
                             })?
                             .len()
-                            - 1;
-                        emit_unwind_releases(&mut b, &ec, h, &vars, &kinds, pad_h, program, info);
-                        b.def_var(vars[pad_h], pv);
+                            - 1
+                    }
+                    None => 0,
+                };
+                if let Some(slot) = thrown_local(code, &is_leader, ip, &kinds, below, pk)? {
+                    kinds[slot] = Kind::Unknown;
+                }
+                match handler_at[ip] {
+                    Some(pad_ip) => {
+                        let pad_blk = blocks[pad_ip].ok_or_else(|| {
+                            JitError::Codegen("unboxed: catch pad has no block".to_string())
+                        })?;
+                        emit_unwind_releases(&mut b, &ec, h, &vars, &kinds, below, program, info);
+                        b.def_var(vars[below], pv);
                         b.ins().jump(pad_blk, &[]);
                     }
                     None => {

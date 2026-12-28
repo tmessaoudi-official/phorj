@@ -30,6 +30,8 @@ pub(super) fn declare_ub_refs(
         acc_append_mix: m.declare_func_in_func(ids.acc_append_mix, f),
         loop_out: m.declare_func_in_func(ids.loop_out, f),
         acc_append: m.declare_func_in_func(ids.acc_append, f),
+        acc_open: m.declare_func_in_func(ids.acc_open, f),
+        acc_undo: m.declare_func_in_func(ids.acc_undo, f),
         list_len: m.declare_func_in_func(ids.list_len, f),
         list_acc_append: m.declare_func_in_func(ids.list_acc_append, f),
         map_builder_set: m.declare_func_in_func(ids.map_builder_set, f),

@@ -25,6 +25,8 @@ pub(in crate::jit) fn register_ub_symbols(builder: &mut JITBuilder) {
     builder.symbol("rt_u_acc_append_mix", rt_u_acc_append_mix as *const u8);
     builder.symbol("rt_u_loop_out", rt_u_loop_out as *const u8);
     builder.symbol("rt_u_acc_append", rt_u_acc_append as *const u8);
+    builder.symbol("rt_u_acc_open", rt_u_acc_open as *const u8);
+    builder.symbol("rt_u_acc_undo", rt_u_acc_undo as *const u8);
     builder.symbol("rt_u_list_len", rt_u_list_len as *const u8);
     builder.symbol("rt_u_list_acc_append", rt_u_list_acc_append as *const u8);
     builder.symbol("rt_u_map_builder_set", rt_u_map_builder_set as *const u8);

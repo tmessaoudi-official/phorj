@@ -36,6 +36,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - In native code a copy of a string, a list or a map keeps its value whatever happens to the original. Defect
   JIT-COPY-FOLLOWS-ORIGINAL, JIT-MOVES-WHAT-IT-DOES-NOT-OWN and JIT-BORROW-CHECK-TOO-WIDE closed. On the VM `with` keeps every field of the object it copies. Defect
   WITH-DROPS-INITIALISED-FIELD closed.
+- In native code a `catch` finds every local, and the exception itself, as the throw left them, also after a `return`,
+  `break` or `continue` inside the `try`. Loops and functions that native code ran could print wrong numbers or crash
+  there; `--no-jit` was right. Defects JIT-CATCH-STALE-KINDS, JIT-THROW-FREES-LOCAL, JIT-TRY-EARLY-EXIT,
+  JIT-APPEND-BEFORE-THROW and JIT-THIS-FIELD-TAKEN closed.
 - The generated PHP loads for an override that returns fewer of the types its ancestor names, for a class whose
   ancestors declare one method with different returns, and for an override that a parent and an interface both check
   against a class declared later. Defects NULLABLE-UNION-NARROWED-PHP, DIAMOND-NARROWED-RETURN-PHP and

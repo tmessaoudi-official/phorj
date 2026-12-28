@@ -11,7 +11,9 @@ use crate::chunk::BytecodeProgram;
 use crate::value::Value;
 
 mod accumulator_elision;
+mod append_chains;
 mod boxed;
+mod catch_pads;
 mod decline_reasons;
 mod extreme_by;
 mod fn_arg_identity;

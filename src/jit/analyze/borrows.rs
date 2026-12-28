@@ -108,11 +108,11 @@ impl Borrows {
         };
     }
 
-    /// The block `target` may follow, with `depth` cells on the stack: those here now, and for a handler
-    /// the thrown value.
-    pub(super) fn leave_to(&mut self, target: usize, depth: usize) {
+    /// The block `target` may follow, with `depth` cells on the stack: the first `kept` of those here now,
+    /// and for a handler the thrown value.
+    pub(super) fn leave_to(&mut self, target: usize, kept: usize, depth: usize) {
         let mut cells = self.now.clone();
-        cells.truncate(depth);
+        cells.truncate(kept);
         for d in cells.len()..depth {
             let thrown = self.cell(target, d);
             cells.push(thrown);

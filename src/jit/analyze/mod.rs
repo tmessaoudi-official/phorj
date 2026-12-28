@@ -6,6 +6,7 @@ use super::*;
 
 mod borrows;
 mod borrows_calls;
+pub(super) use borrows_calls::code_runs_before_store;
 mod natives;
 mod natives_map;
 mod natives_set;
@@ -20,6 +21,9 @@ mod runtime_class;
 pub(super) use runtime_class::*;
 mod this_take;
 pub(super) use this_take::*;
+mod throws;
+use throws::catch_entry;
+pub(super) use throws::{handler_ranges, thrown_local, unknown_handler};
 
 // ===========================================================================================
 // Unboxed int codegen (slice u1) — the ~2×-over-php path. Operands are compile-time SSA `i64`
@@ -613,50 +617,33 @@ pub(super) struct UbDiscovery {
 /// Per-PARAM "single-use move" eligibility: param `p` is read by exactly ONE reachable
 /// `GetLocal(p)` and never rewritten (`SetLocal(p)` count 0). Such a read can transfer the
 /// param's OWNERSHIP (kind pushed Owned, the slot dies to `Unknown`) — how an owned string
-/// argument flows through a ctor into an instance field without borrow aliasing. Pure count —
-/// analyze and emit recompute it identically.
-/// The innermost ACTIVE handler pad for each ip — a LEXICAL scan over `PushHandler`/
-/// `PopHandler` (compiler-emitted try/catch is block-structured: a push at try-entry, a pop
-/// at try-exit, the pad after; nesting nests; control flow never jumps into a try from
-/// outside). `None` = no handler covers the ip (a throw there leaves the function as code 6).
-/// The pad itself is OUTSIDE its own range (the VM pops the handler when unwinding to it, so
-/// a rethrow in the pad targets the OUTER handler) — the pop precedes the pad lexically.
-pub(super) fn handler_ranges(code: &[Op]) -> Vec<Option<usize>> {
-    let mut out = vec![None; code.len()];
-    let mut stack: Vec<usize> = Vec::new();
-    for (ip, op) in code.iter().enumerate() {
-        match op {
-            Op::PushHandler(t) => {
-                out[ip] = stack.last().copied();
-                stack.push(*t);
-            }
-            Op::PopHandler => {
-                stack.pop();
-                out[ip] = stack.last().copied();
-            }
-            _ => out[ip] = stack.last().copied(),
-        }
-    }
-    out
-}
-
+/// argument flows through a ctor into an instance field without borrow aliasing. A read inside a
+/// `try` never moves: a later throw enters the `catch` with the slot, which must still hold its word.
+/// Pure count — analyze and emit recompute it identically.
 pub(super) fn single_use_params(func: &crate::chunk::Function) -> Vec<bool> {
     let code = &func.chunk.code;
     let reach = reachable(code);
     let mut gets = vec![0usize; func.arity];
     let mut sets = vec![0usize; func.arity];
+    let Some(handler_at) = handler_ranges(code) else {
+        return vec![false; func.arity];
+    };
+    let mut in_try = vec![false; func.arity];
     for (ip, op) in code.iter().enumerate() {
         if !reach[ip] {
             continue;
         }
         match op {
-            Op::GetLocal(s) if *s < func.arity => gets[*s] += 1,
+            Op::GetLocal(s) if *s < func.arity => {
+                gets[*s] += 1;
+                in_try[*s] |= handler_at[ip].is_some();
+            }
             Op::SetLocal(s) if *s < func.arity => sets[*s] += 1,
             _ => {}
         }
     }
     (0..func.arity)
-        .map(|p| gets[p] == 1 && sets[p] == 0)
+        .map(|p| gets[p] == 1 && sets[p] == 0 && !in_try[p])
         .collect()
 }
 
@@ -888,14 +875,20 @@ pub(super) fn unboxed_analyze(
     leader_state[0] = Some(param_kinds.to_vec());
     let mut work = vec![0usize];
 
-    // Record/assert an edge carrying `out` into leader `target`.
+    // Which pad a throw at an ip enters, and how many cells it leaves below the thrown value.
+    let handler_at = handler_ranges(code).ok_or_else(unknown_handler)?;
+    let mut pad_height: Vec<usize> = vec![0; n];
+
+    // Record/assert an edge carrying `out` into leader `target`; its first `kept` cells are the ones
+    // on the stack now (all of them, but for a throw).
     let propagate = |borrows: &mut borrows::Borrows,
                      leader_state: &mut LeaderStates,
                      work: &mut Vec<usize>,
                      target: usize,
-                     out: &[Kind]|
+                     out: &[Kind],
+                     kept: usize|
      -> Result<(), JitError> {
-        borrows.leave_to(target, out.len());
+        borrows.leave_to(target, kept, out.len());
         match &leader_state[target] {
             None => {
                 leader_state[target] = Some(out.to_vec());
@@ -1747,17 +1740,25 @@ pub(super) fn unboxed_analyze(
                     break;
                 }
                 // Native try/catch: `PushHandler(t)` establishes the HANDLER EDGE — the pad
-                // `t` is entered (by a throw anywhere in the range) with the stack exactly as
-                // it stands HERE plus the thrown value on top (the VM's unwind truncates to
-                // this height and pushes the payload). The thrown value's class is the
+                // `t` is entered (by a throw anywhere in the range) with the cells below this
+                // height plus the thrown value on top (the VM's unwind truncates to this
+                // height and pushes the payload). A cell below may hold another kind by the
+                // time of the throw: every op that can throw is an edge of its own, below. The thrown value's class is the
                 // graph-wide singleton (not yet known -> held, the fixpoint retries once a
                 // `Throw` is discovered). Fall-through continues into the try body unchanged.
                 Op::PushHandler(t) => {
+                    pad_height[*t] = kinds.len();
                     match info.thrown_class {
                         Some(c) => {
-                            let mut pad = kinds.clone();
-                            pad.push(Kind::Inst(c, Own::Owned));
-                            propagate(&mut borrows, &mut leader_state, &mut work, *t, &pad)?;
+                            let entry = catch_entry(&kinds, kinds.len(), c);
+                            propagate(
+                                &mut borrows,
+                                &mut leader_state,
+                                &mut work,
+                                *t,
+                                &entry,
+                                kinds.len(),
+                            )?;
                         }
                         // Not yet known — DEFER (don't fail here): keep walking the try
                         // body so its call sigs / method discoveries land THIS round. The
@@ -1783,6 +1784,19 @@ pub(super) fn unboxed_analyze(
                         )));
                     };
                     disc.throw_classes.push(c);
+                    let below = handler_at[ip].map_or(0, |pad_ip| pad_height[pad_ip]);
+                    thrown_local(code, &is_leader, ip, &kinds, below, k)?;
+                    if let (Some(pad_ip), Some(c)) = (handler_at[ip], info.thrown_class) {
+                        let entry = catch_entry(&kinds, below, c);
+                        propagate(
+                            &mut borrows,
+                            &mut leader_state,
+                            &mut work,
+                            pad_ip,
+                            &entry,
+                            below,
+                        )?;
+                    }
                     break;
                 }
                 // `value instanceof Name` on a STATICALLY-classed instance folds to a
@@ -2176,13 +2190,34 @@ pub(super) fn unboxed_analyze(
                     kinds.push(info.ret_of(target));
                 }
                 Op::Jump(t) => {
-                    propagate(&mut borrows, &mut leader_state, &mut work, *t, &kinds)?;
+                    propagate(
+                        &mut borrows,
+                        &mut leader_state,
+                        &mut work,
+                        *t,
+                        &kinds,
+                        kinds.len(),
+                    )?;
                     break;
                 }
                 Op::JumpIfFalse(t) => {
                     kinds.pop(); // the bool condition
-                    propagate(&mut borrows, &mut leader_state, &mut work, *t, &kinds)?;
-                    propagate(&mut borrows, &mut leader_state, &mut work, ip + 1, &kinds)?;
+                    propagate(
+                        &mut borrows,
+                        &mut leader_state,
+                        &mut work,
+                        *t,
+                        &kinds,
+                        kinds.len(),
+                    )?;
+                    propagate(
+                        &mut borrows,
+                        &mut leader_state,
+                        &mut work,
+                        ip + 1,
+                        &kinds,
+                        kinds.len(),
+                    )?;
                     break;
                 }
                 Op::Return => {
@@ -2300,6 +2335,21 @@ pub(super) fn unboxed_analyze(
             }
             let ran = resolved.as_ref().map_or(&code[at], |r| &r.op);
             borrows.ran(ran, at, before, &kinds, field);
+            // The callee may have thrown: the `catch` sees the locals as they are now.
+            if matches!(ran, Op::Call(_) | Op::CallMethod(..) | Op::CallValue(_)) {
+                if let (Some(pad_ip), Some(c)) = (handler_at[at], info.thrown_class) {
+                    let below = pad_height[pad_ip];
+                    let entry = catch_entry(&kinds, below, c);
+                    propagate(
+                        &mut borrows,
+                        &mut leader_state,
+                        &mut work,
+                        pad_ip,
+                        &entry,
+                        below,
+                    )?;
+                }
+            }
             if resolved.is_some_and(|r| r.consumes_next_pop) {
                 ip += 1; // the write's Pop is consumed with its SetField — the emit mirrors with skip_ip
             }
@@ -2309,7 +2359,14 @@ pub(super) fn unboxed_analyze(
                 break;
             }
             if is_leader[next] {
-                propagate(&mut borrows, &mut leader_state, &mut work, next, &kinds)?;
+                propagate(
+                    &mut borrows,
+                    &mut leader_state,
+                    &mut work,
+                    next,
+                    &kinds,
+                    kinds.len(),
+                )?;
                 break;
             }
             ip = next;

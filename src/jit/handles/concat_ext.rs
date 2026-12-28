@@ -182,3 +182,61 @@ pub(in crate::jit) extern "C" fn rt_u_acc_append_mix(
     }
     acc
 }
+
+/// What [`rt_u_acc_open`] gives back, in two registers (the ABI note is at [`UbMapGetRet`]).
+#[repr(C)]
+pub(in crate::jit) struct UbOpened {
+    /// The string's word, `-1` = bad handle or no room (→ code 5, redo on VM).
+    pub(in crate::jit) word: i64,
+    /// Its length in bytes.
+    pub(in crate::jit) len: i64,
+}
+
+/// The string `a` as one that can be appended to in place and cut back: a record or, with none free, a
+/// heap string of its own. One that already is such a string is given back as it is: copying it again each
+/// round would make a loop of appends quadratic. `keep` = 0 consumes `a`.
+pub(in crate::jit) extern "C" fn rt_u_acc_open(ctx: *mut UbCtx, a: i64, keep: i64) -> UbOpened {
+    let ctx = unsafe { &mut *ctx };
+    let bad = UbOpened { word: -1, len: 0 };
+    let Some(len) = ctx.str_bytes(a).map(<[u8]>::len) else {
+        return bad;
+    };
+    let record = ctx.acc_take_record();
+    // Appending nothing succeeds only on a heap string that nothing else holds.
+    if record.is_none() && keep == 0 && ctx.try_append_in_place(a, &[]) {
+        let len = len as i64;
+        return UbOpened { word: a, len };
+    }
+    let copy = ctx.str_bytes(a).filter(|_| text_fits(len));
+    let Some(Ok(text)) = copy.map(|bytes| String::from_utf8(bytes.to_vec())) else {
+        ctx.acc_free.extend(record.map(|idx| idx as u32)); // put the record back
+        return bad;
+    };
+    let word = match record {
+        Some(idx) => {
+            ctx.acc_grow_to(idx, len.max(64));
+            ctx.acc_recs[idx].len = 0;
+            ctx.acc_push(idx, text.as_bytes());
+            UB_TAG_ACC | idx as i64
+        }
+        None => ctx.alloc(Value::Str(crate::phstr::PhStr::heap(text))),
+    };
+    if keep == 0 {
+        ctx.release(a);
+    }
+    let len = len as i64;
+    UbOpened { word, len }
+}
+
+/// A throw left a chain of appends to `word`, which [`rt_u_acc_open`] opened at `len` bytes: back to them.
+pub(in crate::jit) extern "C" fn rt_u_acc_undo(ctx: *mut UbCtx, word: i64, len: i64) {
+    let ctx = unsafe { &mut *ctx };
+    let idx = (word & UB_IDX_MASK) as usize;
+    if word & UB_TAG_ACC != 0 {
+        if let Some(rec) = ctx.acc_recs.get_mut(idx) {
+            rec.len = rec.len.min(len as u64);
+        }
+    } else if let Some(Value::Str(s)) = ctx.handles.get_mut(word as usize) {
+        s.truncate_in_place(len as usize);
+    }
+}

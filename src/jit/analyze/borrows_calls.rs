@@ -31,6 +31,13 @@ pub(super) fn runs_code(op: &Op) -> bool {
     }
 }
 
+/// Does code of the program run after `from` and before the value under way is stored into `slot`?
+pub(in crate::jit) fn code_runs_before_store(code: &[Op], from: usize, slot: usize) -> bool {
+    let rest = code[from + 1..].iter();
+    rest.take_while(|op| !matches!(op, Op::SetLocal(s) if *s == slot))
+        .any(runs_code)
+}
+
 fn runs(program: &BytecodeProgram, op: &Op) -> Runs {
     let named = |n: usize| {
         let (name, methods) = (&program.names[n], program.methods.iter());

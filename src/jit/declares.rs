@@ -93,6 +93,15 @@ pub(super) fn declare_ub_helper_ids(
             declare(module, "rt_u_loop_out", &s)?
         },
         acc_append: declare(module, "rt_u_acc_append", &sig4)?,
+        acc_open: {
+            let mut s = make_sig(module, &[ptr, types::I64, types::I64], Some(types::I64));
+            s.returns.push(AbiParam::new(types::I64));
+            declare(module, "rt_u_acc_open", &s)?
+        },
+        acc_undo: {
+            let s = make_sig(module, &[ptr, types::I64, types::I64], None);
+            declare(module, "rt_u_acc_undo", &s)?
+        },
         list_len: declare(module, "rt_u_list_len", &sig2)?,
         list_acc_append: declare(module, "rt_u_list_acc_append", &sig3)?,
         map_builder_set: declare(module, "rt_u_map_builder_set", &sig4)?,
