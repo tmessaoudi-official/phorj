@@ -168,7 +168,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (49 open here and 7 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (48 open here and 7 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -209,7 +209,6 @@ P1 (49 open here and 7 above, in the DEC-578 table; the performance losses count
 | PERF-SORT-WITH | `src/native/list_order.rs` (found 2026-12-28, leg `sort-with-bench`) | P1 (proposed; DEC-832) | 100,000 `List.sortWith` on 12 numbers take 344 ms, `usort` 159: the call leaves native code. The generated PHP takes 209, the price of the same order of comparisons on every leg |
 | PERF-SET-IN-LOOP | `src/jit/` (found 2026-12-28, leg `set-class-bench`) | P1 (proposed; DEC-832) | A loop of `Set.contains` beside a loop that builds small sets takes 750 ms, the generated PHP 151: neither loop runs natively (a set held in a local) |
 | PERF-GENERATED-ORDER | `src/transpile/runtime_php_eq.rs` (found 2026-12-28, legs `list-dec-order-bench` and `set-class-bench`) | P1 (proposed; DEC-832) | Generated PHP against the plain form by hand, whole programs of 10,000 small lists or sets on the PC: `List.sort` of integers 200 ms against 177, of `decimal` 56 against 46; `List.min` and `max` of `decimal` 43 against 37; `Set.of` and `contains` of 8 integers 151 against 133. Each value passes one general comparison; a helper for the type the checker knows would not |
-| JIT-UNION-STRING-KEPT | `src/jit/emit_unboxed/mod.rs` `src/jit/emit_unboxed/call_plumbing.rs` (found 2026-12-28 by the review of PERF-COLLECTION-PARAMETER, older) | P1 (proposed: memory grows) | Native code never frees a string passed to a parameter declared as a union with `string` when the function returns without reading it: `function f(int\|string x, int i): int { return i; }` called 3,000,000 times with a long string holds 487 MB until the native call ends, 34 without native code. Results stay right. Next after the row it was found by (developer, 2026-12-28) |
 | PERF-JIT-SLOT-SPACE | `src/jit/handles/` (found 2026-12-27) | P1 (proposed; DEC-832) | A native call has room for 4,096 values. Sets, maps and list literals are not given back before it ends, so a long loop fills the space and the whole call runs again on the VM: a loop that builds a set each round costs 400 ns a round for 250 rounds and 588 for 5,000, against 540 without native code. Results stay right. Ruled 2026-12-27: fixed next |
 | PERF-JIT-REFUSALS | `src/jit/analyze/` (found 2026-12-27) | P1 (proposed; DEC-832) | Of 379 examples, 162 have a function native code refuses, so it runs on the VM (622 refusals). The largest groups: a library call it does not know (126), a `Unit` constant (124), a `null` constant (48) |
 | JIT-THROWING-RECEIVER-KEPT | `src/jit/emit_unboxed/mod.rs` `src/jit/emit_unboxed/call_plumbing.rs` (found 2026-12-27) | P1 (proposed; DEC-832) | A temporary object whose method throws keeps its place until the native call ends, so a loop that throws often fills the space of PERF-JIT-SLOT-SPACE: 1,000,000 rounds take 6.3 s, 5.1 without native code. Results stay right |

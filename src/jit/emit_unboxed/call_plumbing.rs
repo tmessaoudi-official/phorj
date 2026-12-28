@@ -1,6 +1,6 @@
 //! Call-boundary PLUMBING (M-Decomp from `emit_unboxed/mod.rs`, Invariant 13): the W9
-//! borrowed-argument clone, the call-args pop (kind-checked, clone-on-borrow), the unwind
-//! releases, and the shared direct-call emission `emit_call_to` (`Op::Call`/`Op::CallValue`/every
+//! borrowed-argument clone, the call-args pop (kind-checked, clone-on-borrow), and the
+//! shared direct-call emission `emit_call_to` (`Op::Call`/`Op::CallValue`/every
 //! HOF vertical's per-element call). Bodies moved verbatim; shared emit state arrives via [`Ec`]
 //! and `use super::*` exactly as in the sibling arm files.
 
@@ -98,11 +98,11 @@ pub(super) fn pop_call_args(
                 // The Dyn takes the word (Owned moves in; a const word's frees no-op; a
                 // Borrowed one clones first — W9).
                 Kind::Str(Own::Owned) | Kind::Str(Own::ConstBorrow) => {
-                    (v, b.ins().iconst(types::I64, 3))
+                    (v, b.ins().iconst(types::I64, DYN_TAG_STR))
                 }
                 Kind::Str(Own::Borrowed) => {
                     let cv = emit_arg_clone(b, ec, ub, v, 2)?;
-                    (cv, b.ins().iconst(types::I64, 3))
+                    (cv, b.ins().iconst(types::I64, DYN_TAG_STR))
                 }
                 other => {
                     return Err(JitError::Unsupported(format!(
@@ -206,31 +206,11 @@ pub(super) struct ThrowSite<'a> {
     pub(super) program: &'a BytecodeProgram,
     pub(super) info: &'a UbGraphInfo,
     pub(super) h: &'a UbHelperRefs,
+    /// The tags of the union cells (`Kind::Dyn`).
+    pub(super) evars: &'a [Variable],
     pub(super) pad: Option<(Block, usize)>,
     /// The chain of appends the call is a part of: a throw undoes it.
     pub(super) open: Option<OpenChain>,
-}
-
-/// Release every OWNED cell in `kinds[from..]` (kind-directed — instances free their string
-/// fields too): the VM's unwind/frame-teardown drops these values; the arena must recycle
-/// them or leak. The cells' words are read from their depth-indexed Variables.
-#[allow(clippy::too_many_arguments)] // emit plumbing
-pub(super) fn emit_unwind_releases(
-    b: &mut FunctionBuilder,
-    ec: &Ec,
-    h: &UbHelperRefs,
-    vars: &[Variable],
-    kinds: &[Kind],
-    from: usize,
-    program: &BytecodeProgram,
-    info: &UbGraphInfo,
-) {
-    for (d, k) in kinds.iter().enumerate().skip(from) {
-        if k.is_owned_handle() {
-            let w = b.use_var(vars[d]);
-            release_kinded(b, ec, h, w, *k, program, info, None);
-        }
-    }
 }
 
 /// The shared direct-call emission (`Op::Call` and `Op::CallValue` on a static `Fn`): reproduce
@@ -323,13 +303,31 @@ pub(super) fn emit_call_to(
             match ts.pad {
                 Some((pad_blk, pad_h)) => {
                     // The VM's unwind truncates to the handler height and pushes the payload.
-                    emit_unwind_releases(b, ec, ts.h, vars, kinds, pad_h, ts.program, ts.info);
+                    emit_unwind_releases(
+                        b,
+                        ec,
+                        ts.h,
+                        (vars, ts.evars),
+                        kinds,
+                        pad_h,
+                        ts.program,
+                        ts.info,
+                    );
                     b.def_var(vars[pad_h], value);
                     b.ins().jump(pad_blk, &[]);
                 }
                 None => {
                     // Frame teardown: everything owned dies; the payload leaves as (value, 6).
-                    emit_unwind_releases(b, ec, ts.h, vars, kinds, 0, ts.program, ts.info);
+                    emit_unwind_releases(
+                        b,
+                        ec,
+                        ts.h,
+                        (vars, ts.evars),
+                        kinds,
+                        0,
+                        ts.program,
+                        ts.info,
+                    );
                     b.ins().return_(&[value, ccode]);
                 }
             }

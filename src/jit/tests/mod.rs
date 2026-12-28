@@ -36,6 +36,7 @@ mod sumby;
 mod tuple_ordering;
 mod unboxed_flow;
 mod unboxed_int;
+mod union_params;
 mod verticals;
 
 /// Compile loose source through the real front-end (loader → check → compile), same helper shape the

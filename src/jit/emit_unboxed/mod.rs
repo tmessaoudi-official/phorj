@@ -24,6 +24,7 @@ mod objects;
 mod refs;
 mod scalar;
 mod scan;
+mod teardown;
 mod verticals;
 mod verticals_hof;
 mod verticals_map;
@@ -42,6 +43,7 @@ use objects::*;
 use refs::*;
 use scalar::*;
 use scan::*;
+use teardown::*;
 use verticals::*;
 use verticals_hof::*;
 use verticals_map::*;
@@ -342,6 +344,7 @@ pub(super) fn build_body_unboxed(
             program,
             info,
             h,
+            evars: &evars,
             pad,
             open,
         }))
@@ -761,7 +764,7 @@ pub(super) fn build_body_unboxed(
                     Kind::Bool => (ev, b.ins().iconst(types::I64, 2)),
                     // The Dyn takes the word (Owned moves in; a const word's frees no-op).
                     Kind::Str(Own::Owned) | Kind::Str(Own::ConstBorrow) => {
-                        (ev, b.ins().iconst(types::I64, 3))
+                        (ev, b.ins().iconst(types::I64, DYN_TAG_STR))
                     }
                     other => {
                         return Err(JitError::Unsupported(format!(
@@ -1085,7 +1088,7 @@ pub(super) fn build_body_unboxed(
                         "unboxed: SetLocal of a borrowed handle (aliasing — deferred)".to_string(),
                     ));
                 }
-                // W7: mirrors the analyze deny (pair-copy + old-Dyn release not wired yet).
+                // W7: mirrors the analyze deny (the pair-copy is not wired yet).
                 if k == Kind::Dyn {
                     return Err(JitError::Unsupported(
                         "unboxed: SetLocal of a union (Dyn) value (deferred)".to_string(),
@@ -1094,10 +1097,10 @@ pub(super) fn build_body_unboxed(
                 // Overwriting a live OWNED handle releases the old value first (the accumulator
                 // pattern `s = s + x` — the old string dies here; runtime-bit-gated, so a
                 // joined-to-Owned const edge is a no-op release).
-                if kinds[*slot].is_owned_handle() {
-                    let h = ub_ref(ub_refs.as_ref(), "SetLocal(handle overwrite)")?;
-                    let old = b.use_var(vars[*slot]);
-                    release_kinded(&mut b, &ec, h, old, kinds[*slot], program, info, None);
+                let old = kinds[*slot];
+                if let Some(h) = helpers_for(ub_refs.as_ref(), old, "SetLocal(overwrite)")? {
+                    let cell = (vars[*slot], evars[*slot]);
+                    release_cell(&mut b, &ec, h, cell, old, program, info);
                 }
                 // A register-pair enum stores BOTH words: the tag from the popped cell's evars
                 // slot (source depth = kinds.len() AFTER the pop) into the frame cell's.
@@ -1373,12 +1376,30 @@ pub(super) fn build_body_unboxed(
                         let pad_blk = blocks[pad_ip].ok_or_else(|| {
                             JitError::Codegen("unboxed: catch pad has no block".to_string())
                         })?;
-                        emit_unwind_releases(&mut b, &ec, h, &vars, &kinds, below, program, info);
+                        emit_unwind_releases(
+                            &mut b,
+                            &ec,
+                            h,
+                            (&vars, &evars),
+                            &kinds,
+                            below,
+                            program,
+                            info,
+                        );
                         b.def_var(vars[below], pv);
                         b.ins().jump(pad_blk, &[]);
                     }
                     None => {
-                        emit_unwind_releases(&mut b, &ec, h, &vars, &kinds, 0, program, info);
+                        emit_unwind_releases(
+                            &mut b,
+                            &ec,
+                            h,
+                            (&vars, &evars),
+                            &kinds,
+                            0,
+                            program,
+                            info,
+                        );
                         let six = b.ins().iconst(types::I64, 6);
                         b.ins().return_(&[pv, six]);
                     }
@@ -1511,12 +1532,17 @@ pub(super) fn build_body_unboxed(
                 // value is SECURED first (borrowed returns cloned above; an Owned handle on
                 // the stack is unique, so no below cell can back it). EXCEPTION: a BORROWED
                 // instance return transfers its single backing cell (the analyze census
-                // guarantees it is the only owned cell) — nothing is released on that path.
-                let transfers_backing = matches!(popped_kind, Kind::Inst(_, Own::Borrowed));
-                if !transfers_backing && kinds.iter().any(|k| k.is_owned_handle()) {
-                    let h = ub_ref(ub_refs.as_ref(), "Return(frame teardown)")?;
-                    emit_unwind_releases(&mut b, &ec, h, &vars, &kinds, 0, program, info);
-                }
+                // guarantees it is the only owned cell) — only the unions are released on that path.
+                emit_return_releases(
+                    &mut b,
+                    &ec,
+                    ub_refs.as_ref(),
+                    (&vars, &evars),
+                    &kinds,
+                    popped_kind,
+                    program,
+                    info,
+                )?;
                 // Record the return kind for `run_unboxed`'s Int-vs-Float decode; ASSERT every reachable
                 // Return in THIS function agrees — a mixed Int/Float would decode the i64 return-bits
                 // wrong (advisor 3C). The value operand is the same i64 bits either way; only the decode

@@ -1637,8 +1637,8 @@ pub(super) fn unboxed_analyze(
                                 .to_string(),
                         ));
                     }
-                    // W7: storing a Dyn needs the pair-copy + a tag-gated release of any old
-                    // Dyn in the slot — no consumer needs it yet (union params are read once).
+                    // W7: storing a Dyn needs the pair-copy — no consumer needs it yet (union
+                    // params are read once). Overwriting one frees it by its tag.
                     if k == Kind::Dyn {
                         return Err(JitError::Unsupported(
                             "unboxed: SetLocal of a union (Dyn) value (deferred)".to_string(),
@@ -2259,8 +2259,8 @@ pub(super) fn unboxed_analyze(
                                 Own::Owned => true,
                                 // Returned a borrow of a local: exactly ONE owned cell — an
                                 // instance of the SAME class (the borrowed lineage) — remains
-                                // and TRANSFERS (the emit teardown releases nothing on this
-                                // path, so the census must stay exact).
+                                // and TRANSFERS (the emit teardown releases only unions on
+                                // this path, so the census must stay exact).
                                 Own::Borrowed => {
                                     owned.len() == 1
                                         && matches!(owned[0], Kind::Inst(c2, Own::Owned) if c2 == c)

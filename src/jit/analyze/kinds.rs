@@ -151,9 +151,8 @@ pub(in crate::jit) enum Kind {
     /// ABI: a Dyn param crosses as TWO i64 args (payload, tag).
     /// Ownership: MOVE-ONLY (no borrowed-Dyn kind exists — a copy would alias the owned str
     /// payload). Consumers that take the pair (append helper, a Dyn callee param) release
-    /// the tag-3 payload; a Dyn cell still live at unwind/return LEAKS its payload — safe
-    /// (arena exhaustion ⇒ code 5, redo on VM — never wrong bytes), same doctrine as the
-    /// no-frees frame teardown, and unreachable for the read-once union-param shape.
+    /// the tag-3 payload; a Dyn cell never read is still live at a return or a throw, and its
+    /// tag-3 payload is released there (`emit_unboxed/teardown.rs`).
     Dyn,
     /// A `List<union>` handle (always runtime-BOXED — built only by Dyn-element appends; an
     /// empty literal starts as a flat-empty StrList and the list-family join refines it).
@@ -177,7 +176,7 @@ pub(in crate::jit) enum Kind {
     /// `Json?` absent). Payload by tag: 0/7 filler, 1 bool, 2 i64, 3 f64-bits, 4 str handle, 5
     /// `JList` handle, 6 `JMap` handle. [`JRef`] is the compile-time variant refinement (flow-
     /// sensitive, set by the `MatchTag` peephole on the matched edge). Release is TAG-GATED and
-    /// mandatory (per-iteration values, unlike the read-once leak-ok `Dyn`): tags 4/5/6 free the
+    /// mandatory (per-iteration values): tags 4/5/6 free the
     /// payload word, others no-op. Only the injected `Core.Json` ADT (`canonical_json`) is ever
     /// typed `Json`; a user look-alike enum stays on `EnumInt`/VM.
     // DEC-333: constructed by the op arms in the next increment — the lattice/membership arms land

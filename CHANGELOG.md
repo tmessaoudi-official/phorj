@@ -243,6 +243,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A function that only reads a list or a map it is given runs as native code. Several hot loops no longer keep each other from
   running natively, and `String.length` counts a long string once. Defects PERF-COLLECTION-PARAMETER,
   HOT-LOOP-COUNTERS-COLLIDE, JIT-DECLARED-PARAM-NOT-SEEDED and JIT-LENGTH-RECOUNTS closed.
+- Native code frees a string given to a union parameter (`int|string`) that the function never reads: it was kept until the
+  native run ended. Defect JIT-UNION-STRING-KEPT closed.
 - `s += "...{x}..."` in a loop writes straight into the string; `String.trim` and its variants and `Map.union` run as native
   code; `List.contains` on a list of integers and a `for` over `FileSystem.lines` are faster.
 
