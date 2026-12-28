@@ -22,16 +22,7 @@ pub(in crate::jit) extern "C" fn rt_u_native2(
     let to_value = |ctx: &UbCtx, raw: i64, repr: i64| -> Option<Value> {
         match repr {
             0 => Some(Value::Int(raw)),
-            2 => match ctx.str_bytes(raw) {
-                Some(bytes) => match std::str::from_utf8(bytes) {
-                    Ok(s) => Some(Value::Str(crate::phstr::PhStr::new(s))),
-                    Err(_) => None,
-                },
-                None => match ctx.handles.get(raw as usize) {
-                    Some(v @ Value::Str(_)) => Some(v.clone()),
-                    _ => None,
-                },
-            },
+            2 => ctx.string_value(raw).map(Value::Str),
             3 | 4 if ub_is_untagged(raw) => match ctx.handles.get(raw as usize) {
                 // Boxed arg: O(1) Rc bump — the pure native reads the SAME Value the VM
                 // would pass (byte-identical by construction, cheaper than materializing).

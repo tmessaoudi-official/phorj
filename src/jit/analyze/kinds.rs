@@ -137,11 +137,10 @@ pub(in crate::jit) enum Kind {
     /// the cursor is one unsigned compare. Scalar-like (no ownership).
     IterEnd,
     /// Lever-3 pointer-walk iteration: the element CURSOR (the desugar's j cell). `Index`
-    /// with it is ONE load (`ptr[0..8)` — flat slots keep the raw i64 in bytes 0..8);
-    /// `j + 1` (`Const(1); AddI`) strength-reduces to `ptr + 64` (the slot stride). The
-    /// mutation guard in `collect_functions_unboxed` proves the iterated slot is never
-    /// written, so the list is always a bump-pinned FLAT snapshot (never ACL/boxed at
-    /// runtime — a boxed one faults to code 5, redo on VM). Scalar-like (no ownership).
+    /// with it is ONE load; `j + 1` (`Const(1); AddI`) strength-reduces to `ptr + step`. The step
+    /// depends on the form the list has at run time (flat slots, a builder's record, a boxed list) and
+    /// is kept beside the cursor (`emit_unboxed/int_walk.rs`). The mutation guard in
+    /// `collect_functions_unboxed` proves the iterated slot is never written. Scalar-like (no ownership).
     IterPtr,
     /// A UNION-typed value (W7 — the `string | int | float | bool` param shape): TWO register
     /// words — the PAYLOAD in the I64 space (`vars[d]`; float = its bits, str = a handle) and

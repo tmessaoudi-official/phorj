@@ -207,8 +207,8 @@ pub(super) fn arm_not(
     ub_push(b, vars, fvars, kinds, r64, Kind::Bool)
 }
 
-/// `Op::Eq | Ne | Lt | Gt | Le | Ge` — integer comparisons only. `icmp` is only correct on
-/// integer bit-patterns; float/handle/ambiguous operands are rejected (VM fallback).
+/// `Op::Eq | Ne | Lt | Gt | Le | Ge` — two numbers, or two bools, of one known kind. Every other pair of operands is
+/// rejected (VM fallback).
 pub(super) fn arm_cmp(
     b: &mut FunctionBuilder,
     vars: &[Variable],
@@ -236,19 +236,9 @@ pub(super) fn arm_cmp(
         let r64 = b.ins().uextend(types::I64, r);
         return ub_push(b, vars, fvars, kinds, r64, Kind::Bool);
     }
-    // `icmp` is only correct on integer bit-patterns. Reject unless BOTH operands are safely
-    // non-float. A known-`Float`-vs-other pairing → reject. An `Unknown` operand is AMBIGUOUS
-    // (a float param used only in comparisons is never proven Float — the trap this guards):
-    // require the OTHER operand to be a KNOWN non-float (Int/Bool); the checker's homogeneous-
-    // comparison rule then guarantees the Unknown is the same non-float type. Both-Unknown →
-    // reject (VM fallback).
-    let known_nonfloat = |k: Kind| matches!(k, Kind::Int | Kind::Bool);
-    if ak == Kind::Float
-        || bk == Kind::Float
-        || ak.is_handle()
-        || bk.is_handle()
-        || !(known_nonfloat(ak) || known_nonfloat(bk))
-    {
+    // `icmp` compares words: right for two ints or two bools, and for nothing else. An `Unknown` operand may be a
+    // float, a handle, or the 0 that stands for `null` (`int? == int` is allowed), whatever the other side is.
+    if ak != bk || !matches!(ak, Kind::Int | Kind::Bool) {
         return Err(JitError::Unsupported(format!(
             "unboxed: float/handle/ambiguous comparison operands ({ak:?}, {bk:?}) — deferred"
         )));

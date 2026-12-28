@@ -4,6 +4,7 @@
 //! unboxed `fn(*mut UbCtx, i64, i64…) -> (i64, i64)`), the sole first-party `unsafe` transmute
 //! island. Child of `compile`, so `impl Compiled` here reaches `Compiled`'s private fields.
 use super::*;
+use std::time::{Duration, Instant};
 
 /// The `#[repr(C)]` two-i64 return matching Cranelift's `returns = [i64, i64]`: on SysV x86-64 both
 /// come back in rax:rdx, and a C struct of two eightbytes returns the same way (on AArch64, x0:x1
@@ -91,8 +92,12 @@ impl Compiled {
 
     /// Run a loop compiled by [`Compiled::compile_loop`]: the values it hands back, in the seed's
     /// order, or `None` when the VM must run it. The context keeps no reference to an argument, so the
-    /// VM's next write to a list or string finds one owner.
-    pub(in crate::jit) fn run_loop(&self, args: &[Value], depth: usize) -> Option<Vec<Value>> {
+    /// VM's next write to a list or string finds one owner. Beside them, the time native code itself took.
+    pub(in crate::jit) fn run_loop(
+        &self,
+        args: &[Value],
+        depth: usize,
+    ) -> Option<(Vec<Value>, Duration)> {
         let mut ctx = self
             .ub_ctx_cache
             .borrow_mut()
@@ -100,11 +105,13 @@ impl Compiled {
             .unwrap_or_else(|| Box::new(UbCtx::new(&self.const_handles)));
         ctx.reset_for_run();
         let words: Vec<i64> = args.iter().map(|v| ctx.loop_arg(v)).collect();
+        let start = Instant::now();
         let ret = self.enter_unboxed(std::ptr::from_mut(&mut *ctx), depth as i64, &words);
+        let native = start.elapsed();
         let outs = ctx.end_loop();
         *self.ub_ctx_cache.borrow_mut() = Some(ctx);
         match ret {
-            Some(UnboxedRet { code: 0, .. }) => outs,
+            Some(UnboxedRet { code: 0, .. }) => outs.map(|outs| (outs, native)),
             _ => None,
         }
     }
@@ -177,6 +184,10 @@ impl Compiled {
         let Some(ret) = self.enter_unboxed(ub_ctx, d0, &ia) else {
             return JitRun::Fault(format!("jit: unboxed arity {} unsupported", self.arity));
         };
+        #[cfg(test)]
+        if let Some(ctx) = cached.as_deref() {
+            ctx.note_held();
+        }
         // Decode BEFORE stashing the ctx back — a returned str/list handle points into it.
         let decoded = match ret.code {
             // Decode the returned i64 by the entry's return kind: Int verbatim, Float from its

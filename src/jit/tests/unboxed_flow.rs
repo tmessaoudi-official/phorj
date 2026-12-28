@@ -76,25 +76,6 @@ fn unboxed_float_div_by_zero_funnels_to_redo_but_nan_inf_do_not() {
 }
 
 #[test]
-fn unboxed_float_comparison_is_rejected_to_vm() {
-    // Float comparisons (fcmp/NaN) are DEFERRED — a function comparing floats must fall back (Unsupported),
-    // NOT icmp the raw bits. `less` returns int so the only disqualifier is the float compare itself.
-    let program = compile_source(
-        "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
-         function less(float a, float b) -> int { if (a < b) { return 1; } return 0; }\n\
-         #[Entry(kind: EntryKind.Cli)] function main() -> void {}",
-    );
-    let f = func_index(&program, "less");
-    assert!(
-        matches!(
-            Compiled::compile_unboxed(&program, f),
-            Err(JitError::Unsupported(_))
-        ),
-        "a float comparison must be rejected to the VM, never icmp'd on bits"
-    );
-}
-
-#[test]
 fn unboxed_float_loop_mixes_int_and_float_at_shared_depths_bit_exact() {
     // MANDATORY guard for the dual-space (ivars/fvars) value model: a float accumulator loop driven by
     // an INT counter. The int comparison `i < n` and the float arith `acc = acc*x + 0.5` reuse the SAME
@@ -588,12 +569,12 @@ fn unboxed_cross_call_propagates_a_callee_fault() {
 fn unboxed_ineligible_callee_sinks_the_whole_graph() {
     // The fixpoint's core guarantee: an entry eligible ON ITS OWN, but which REACHES an ineligible
     // callee, must fail the whole compile (atomic whole-graph rejection) — never miscompile. `leaf`
-    // returns a bare param `m` never used in an int-arith op → unprovable Int → ineligible; `top` is
-    // fine alone but calls `leaf`.
+    // returns a param of a type parameter, whose kind nothing proves → ineligible; `top` is fine alone but calls
+    // `leaf`.
     let program = compile_source(
         "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
-         function leaf(int n, int m) -> int { return m; }\n\
-         function top(int n) -> int { return leaf(n, n); }\n\
+         function leaf<T>(int n, T m) -> T { return m; }\n\
+         function top<T>(int n, T m) -> T { return leaf(n, m); }\n\
          #[Entry(kind: EntryKind.Cli)] function main() -> void {}",
     );
     for name in ["leaf", "top"] {

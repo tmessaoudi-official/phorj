@@ -107,7 +107,9 @@ impl Compiler<'_> {
             // functions/methods; a lambda union param stays Unknown — fail-closed decline).
             dyn_params: Vec::new(),
             str_params: Vec::new(),
-            param_scalars: Vec::new(),
+            param_scalars: std::iter::repeat_n(None, n_captures)
+                .chain(params.iter().map(|p| decl_scalar(&p.ty)))
+                .collect(),
             chunk: sub.chunk,
         };
         self.add_function(lambda_fn, sub.extra_functions);

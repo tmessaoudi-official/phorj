@@ -187,11 +187,9 @@ pub struct Function {
     /// internal callees derive Str kinds from the call-site fixpoint, so seeding them here would
     /// clobber a proven-Owned arg ([R2-B6]). Interp/VM/transpiler ignore it. Empty ⇒ none.
     pub str_params: Vec<bool>,
-    /// Per frame slot, the DECLARED param type when it is exactly `int` or `float`. Slot-aligned
-    /// exactly like [`Self::dyn_params`] (method slot 0 `this` is `None`; lambdas record none).
-    /// Compiler-stamped checker fact, read ONLY by the unboxed JIT's provenance pre-pass: `Op::Neg` is
-    /// emitted for int AND float operands, so a bare-param `-x` proves the slot's kind only from the
-    /// declaration (JIT-NEG-FLOAT-AS-INT, 2026-12-09). Interp/VM/transpiler ignore it. Empty => none.
+    /// Per frame slot, the DECLARED param type when it is exactly `int`, `float` or `bool`.
+    /// Slot-aligned exactly like [`Self::dyn_params`] (method slot 0 `this` and a lambda's captures are
+    /// `None`). Compiler-stamped checker fact, read ONLY by the unboxed JIT's provenance pre-pass. Interp/VM/transpiler ignore it. Empty => none.
     pub param_scalars: Vec<Option<DeclScalar>>,
     pub chunk: Chunk,
 }
@@ -201,6 +199,7 @@ pub struct Function {
 pub enum DeclScalar {
     Int,
     Float,
+    Bool,
 }
 
 /// A static descriptor for one enum variant: its enum type, variant name, and payload arity.

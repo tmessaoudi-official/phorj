@@ -278,12 +278,12 @@ I64↔F64 only at the float op. `AddF/SubF/MulF` are TOTAL (overflow → inf, ne
 NO branch. `DivF` faults ONLY on a zero divisor (`value::float_div`: `b == 0.0`, incl. `-0.0`) →
 `fcmp Equal b, 0.0` → the same code-5 redo (NaN/inf divisors do NOT fault: `fcmp Equal` is false for
 NaN, matching `Ok(a/b)`). `RemF` is EXCLUDED (no native Cranelift `frem`; `fmod` libcall deferred).
-Two soundness limits the untyped bytecode forces (v1): **(a) leaf-only** — a function with any float op
-must have no `Op::Call` (the Call arm models a callee return as `Int`, so a float through a call would
-mis-decode); **(b) comparisons need a known-non-float operand** — `icmp` is only valid on integer bits,
-and a float param used only in a comparison is `Unknown` (bytecode-identical to an int one), so a
-comparison is rejected unless ≥1 operand is a KNOWN `Int`/`Bool` (else `icmp` on f64 bits = silent
-byte-identity bug). Both limits lift once param types are threaded into the bytecode. `Return` accepts
+Params are typed by their declaration (`Function::param_scalars`: exactly `int`, `float` or `bool`, 2026-12-28), so a
+float param is known as one without arithmetic; floats cross calls as their bits, but a function with both a float
+op and a call stays on the VM (`collect_functions_unboxed`). What stays `Unknown` (an optional, a type parameter) is
+one word like any other: **a comparison needs two operands of the SAME KNOWN kind**, else it is rejected (one word
+for `null`, `0`, `false` and `0.0`: a silent byte-identity bug), and a parameter such a value reaches is `Unknown` too, whatever other calls pass
+there; a string or a list never gets there (`analyze/call_args.rs`, JIT-UNKNOWN-ARGUMENT-TYPED). Two floats compare with `fcmp`. `Return` accepts
 `Float` and records `Compiled.ret_kind` (asserted consistent across all reachable entry Returns) — the
 sole signal telling `run_unboxed` to decode the i64 return as `Value::Float(from_bits)` vs `Value::Int`.
 

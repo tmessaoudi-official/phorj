@@ -19,6 +19,7 @@ DEFECT QUEUE of `docs/plans/SLICE-STATE.md`.
 - [2026-12-28 09:14] AGREED: The converter fixes (S11-N9, S12-F9, LIFT-PATH-TAKES-USED-NAME) land now; LIFT-NAME-LANDS-ELSEWHERE goes to a cloud session (developer, 2026-12-28, at the 5-round cap).
 - [2026-12-28 09:14] AGREED: The reuse of the JIT's slot space for sets and maps is built test-first from design version 6, without another design review (developer, 2026-12-28, at the 5-round cap).
 - [2026-12-28 10:20] AGREED: The PHP 8.6 speed baseline lands after its fifth review round, with that round's five script findings fixed test-first and not re-read (developer, 2026-12-28, at the 5-round cap).
+- [2026-12-28 12:57] AGREED: Review cap of the collection-parameter change (5 rounds): land it as reviewed; the older leak of a string in a union parameter is the next task (developer, 2026-12-28)
 
 ## Goal
 

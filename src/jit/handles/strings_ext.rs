@@ -13,27 +13,30 @@ pub(super) fn text_fits(total: usize) -> bool {
     crate::value::alloc::fits(total.saturating_mul(3))
 }
 
+impl UbCtx {
+    /// The string `h` names. A handle's own string is shared, as the VM shares it: copied, a long one costs
+    /// its length each time, and the copy knows neither its hash nor its count of characters.
+    pub(super) fn string_value(&self, h: i64) -> Option<crate::phstr::PhStr> {
+        if ub_is_untagged(h) {
+            return match self.handles.get(h as usize) {
+                Some(Value::Str(s)) => Some(s.clone()),
+                _ => None,
+            };
+        }
+        let text = std::str::from_utf8(self.str_bytes(h)?).ok()?;
+        Some(crate::phstr::PhStr::new(text))
+    }
+}
+
 /// String equality for the unboxed `Op::Eq`/`Op::Ne` on two string operands — the shared
 /// [`Value::eq_val`] kernel (single-sourced, so `==` on strings can never drift from the VM).
 /// Returns 0/1; `-1` = defensive non-string operand (code 5).
 pub(in crate::jit) extern "C" fn rt_u_str_eq(ctx: *mut UbCtx, a: i64, b: i64, meta: i64) -> i64 {
     let ctx = unsafe { &mut *ctx };
-    let get = |ctx: &UbCtx, h: i64| -> Option<Value> {
-        match ctx.str_bytes(h) {
-            Some(bytes) => match std::str::from_utf8(bytes) {
-                Ok(s) => Some(Value::Str(crate::phstr::PhStr::new(s))),
-                Err(_) => None,
-            },
-            None => match ctx.handles.get(h as usize) {
-                Some(v @ Value::Str(_)) => Some(v.clone()),
-                _ => None,
-            },
-        }
-    };
-    let (Some(va), Some(vb)) = (get(ctx, a), get(ctx, b)) else {
+    let (Some(va), Some(vb)) = (ctx.string_value(a), ctx.string_value(b)) else {
         return -1;
     };
-    let eq = va.eq_val(&vb) as i64;
+    let eq = Value::Str(va).eq_val(&Value::Str(vb)) as i64;
     if meta & 1 != 0 {
         ctx.release(a);
     }
@@ -238,7 +241,13 @@ pub(in crate::jit) extern "C" fn rt_u_str_len(ctx: *mut UbCtx, h: i64, free: i64
         }
         return n;
     }
+    let heap = h & (UB_TAG_SLOT | UB_TAG_FLAT) == 0;
     let n = match ctx.str_bytes(h) {
+        // A heap string keeps its count: a loop that appends to it and asks each round stays linear.
+        Some(_) if heap => match ctx.handles.get(h as usize) {
+            Some(Value::Str(s)) => s.char_count() as i64,
+            _ => return -1,
+        },
         Some(bytes) if bytes.is_ascii() => bytes.len() as i64,
         Some(bytes) => bytes.iter().filter(|&&c| (c & 0xC0) != 0x80).count() as i64,
         None => return -1,

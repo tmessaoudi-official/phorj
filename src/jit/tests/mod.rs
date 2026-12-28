@@ -14,6 +14,8 @@ mod accumulator_elision;
 mod append_chains;
 mod boxed;
 mod catch_pads;
+mod collection_params;
+mod declared_params;
 mod decline_reasons;
 mod extreme_by;
 mod fn_arg_identity;

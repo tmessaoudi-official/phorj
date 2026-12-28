@@ -174,8 +174,10 @@ fn the_helpers_open_and_undo_with_and_without_a_record() {
             let longer = rt_u_acc_append(ctx, opened.word, more, 1);
             assert_eq!(longer, opened.word, "in place");
             assert_eq!(text(ctx, longer), "some text of 26 letters...+ more ☃");
+            assert_eq!(rt_u_str_len(ctx, longer, 0), 34, "characters");
             rt_u_acc_undo(ctx, longer, opened.len);
             assert_eq!(text(ctx, longer), "some text of 26 letters...");
+            assert_eq!(rt_u_str_len(ctx, longer, 0), 26, "characters");
         }
         let small = rt_u_acc_open(ctx, short, 1);
         let longer = rt_u_acc_append(ctx, small.word, more, 1);

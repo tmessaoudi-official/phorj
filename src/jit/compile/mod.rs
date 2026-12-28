@@ -335,12 +335,14 @@ impl Compiled {
                 pk,
                 Kind::Int | Kind::Float | Kind::Bool | Kind::Str(Own::Borrowed) | Kind::Unknown
             );
-            // A loop's lists are marshalled by `UbCtx::loop_arg`.
-            let list = matches!(
+            // A loop's lists and maps are marshalled by `UbCtx::loop_arg`.
+            let collection = matches!(
                 pk,
-                Kind::IntList(Own::Borrowed) | Kind::StrList(Own::Borrowed)
+                Kind::IntList(Own::Borrowed)
+                    | Kind::StrList(Own::Borrowed)
+                    | Kind::StrIntMap(Own::Borrowed)
             );
-            if !(scalar || (list && entry_loop.is_some())) {
+            if !(scalar || (collection && entry_loop.is_some())) {
                 return Err(JitError::Unsupported(format!(
                     "unboxed: entry param kind {pk:?} has no VM-hook marshalling (deferred)"
                 )));

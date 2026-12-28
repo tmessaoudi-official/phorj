@@ -72,6 +72,7 @@ pub(crate) fn unboxed_native_is_map_filter(id: usize) -> bool {
 pub(crate) fn admit_map_hof(
     program: &BytecodeProgram,
     info: &UbGraphInfo,
+    disc: &mut UbDiscovery,
     kinds: &mut Vec<Kind>,
     want_bool: bool,
     what: &str,
@@ -94,6 +95,7 @@ pub(crate) fn admit_map_hof(
             "unboxed: {what} lambda arity != 1 (VM renders any fault)"
         )));
     }
+    disc.call_with_ints(program, f);
     let rk = info.ret_of(f);
     if rk != if want_bool { Kind::Bool } else { Kind::Int } {
         return Err(JitError::Unsupported(format!(

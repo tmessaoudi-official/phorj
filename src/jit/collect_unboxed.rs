@@ -318,6 +318,7 @@ pub(super) fn resolve_unboxed_graph(
         program.canonical_json,
     );
     info.entry_loop = entry_loop.cloned();
+    info.settle_lent(program, &order);
     // A loop takes its lists and hands its results back through the run context.
     uses_handles |= entry_loop.is_some();
     let cap = program.functions.len() + 3;
@@ -327,6 +328,7 @@ pub(super) fn resolve_unboxed_graph(
         // ctor's `Inst` return is recorded sees `Int` and rejects `CallMethod` on it) — hold the
         // error and retry next round; it is fatal only once the facts stop changing.
         let mut pending_err: Option<(usize, JitError)> = None;
+        let mut crossed = Vec::new();
         let mut idx = 0;
         while idx < order.len() {
             let fi = order[idx];
@@ -381,42 +383,8 @@ pub(super) fn resolve_unboxed_graph(
                     Some(_) => {}
                 }
             }
-            for (callee, sig) in disc.call_sigs {
-                match &info.param_over[callee] {
-                    None => {
-                        info.param_over[callee] = Some(sig);
-                        changed = true;
-                    }
-                    Some(prev) if prev != &sig => {
-                        let Some(joined) = join_unknown_bottom(prev, &sig) else {
-                            return Err(JitError::Unsupported(
-                                "unboxed: conflicting call argument kinds (deferred)".to_string(),
-                            ));
-                        };
-                        // A `Dyn` the join BUILT (neither side was `Dyn`) is sound only at a param
-                        // the checker declared a union (`dyn_params`). Anywhere else two scalar
-                        // families meeting is a fixpoint artifact (JIT-FIXPOINT-PLACEHOLDER-INT):
-                        // decline rather than compile a union the program never had.
-                        let dyn_params = &program.functions[callee].dyn_params;
-                        let invented = joined.iter().enumerate().any(|(i, k)| {
-                            *k == Kind::Dyn
-                                && prev.get(i) != Some(&Kind::Dyn)
-                                && sig.get(i) != Some(&Kind::Dyn)
-                                && !dyn_params.get(i).copied().unwrap_or(false)
-                        });
-                        if invented {
-                            return Err(JitError::Unsupported(format!(
-                                "unboxed: call argument kinds {prev:?} vs {sig:?} meet at a param not declared a union"
-                            )));
-                        }
-                        if &joined != prev {
-                            info.param_over[callee] = Some(joined);
-                            changed = true;
-                        }
-                    }
-                    Some(_) => {}
-                }
-            }
+            changed |= info.merge_call_args(program, disc.call_sigs)?;
+            crossed.extend(disc.crossed);
             for c in disc.throw_classes {
                 match info.thrown_class {
                     None => {
@@ -455,10 +423,14 @@ pub(super) fn resolve_unboxed_graph(
                             order.push(t);
                         }
                     }
+                    info.settle_lent(program, &order);
                     uses_handles |= sub_handles;
                     changed = true;
                 }
             }
+        }
+        if !changed && pending_err.is_none() {
+            changed = info.settle_unknown_args(program, &crossed)?;
         }
         if !changed {
             return match pending_err {

@@ -16,6 +16,7 @@ mod concat;
 mod ec;
 mod enums;
 mod index_lists;
+mod int_walk;
 mod list_contains;
 mod loop_end;
 mod make_seq;
@@ -35,6 +36,7 @@ use concat::*;
 use ec::*;
 use enums::*;
 use index_lists::*;
+use int_walk::*;
 use make_seq::*;
 use objects::*;
 use refs::*;
@@ -497,9 +499,9 @@ pub(super) fn build_body_unboxed(
                 // Lever-3 POINTER-WALK init (mirrors the analyze arm): the desugar's
                 // `IterElems; Const(0)` becomes (end, cursor) pointer cells; Len/Lt/Index/j+1
                 // then strength-reduce per-op. The mutation guard proved the iterated slot is
-                // never written, so the list is a stable flat snapshot (boxed → code-5 redo).
+                // never written, so the list stays as it is until the walk ends.
                 let h = ub_ref(ub_refs.as_ref(), "IterElems(ptr-walk)")?;
-                arm_iter_ptr_init(&mut b, &ec, h, &vars, &fvars, &mut kinds)?;
+                arm_iter_ptr_init(&mut b, &ec, h, &vars, &fvars, &evars, &mut kinds)?;
                 skip_ip = Some(ip + 1);
             }
             Op::IterElems => {
@@ -562,7 +564,8 @@ pub(super) fn build_body_unboxed(
                 arm_setcontains(&mut b, &ec, &vars, &fvars, &mut kinds)?;
             }
             Op::CallNative(id, 2) if unboxed_native_is_list_contains(*id) => {
-                list_contains::arm_listcontains(&mut b, &ec, &vars, &fvars, &mut kinds)?;
+                let h = ub_ref(ub_refs.as_ref(), "List.contains")?;
+                list_contains::arm_listcontains(&mut b, &ec, h, &vars, &fvars, &mut kinds)?;
             }
             Op::CallNative(id, 2) if unboxed_native_is_bridge2(*id) => {
                 // The generic pure-native bridge — mirrors the analyze arm; the helper calls
@@ -912,8 +915,8 @@ pub(super) fn build_body_unboxed(
                 )?;
             }
             Op::AddI if matches!(kinds.get(kinds.len().wrapping_sub(2)), Some(Kind::IterPtr)) => {
-                // Lever 3: the desugar's `j + 1` — `cursor + 64` (the flat slot stride); the
-                // analyze mirror verified the increment literal is exactly 1.
+                // Lever 3: the desugar's `j + 1` — the cursor plus the walk's step, which lies in
+                // its tag cell; the analyze mirror verified the increment literal is exactly 1.
                 if !(ip >= 1
                     && matches!(code.get(ip - 1), Some(Op::Const(c))
                         if matches!(func.chunk.consts.get(*c), Some(Value::Int(1)))))
@@ -924,7 +927,8 @@ pub(super) fn build_body_unboxed(
                 }
                 let (_one, _) = ub_pop(&mut b, &vars, &fvars, &mut kinds)?;
                 let (pv, _) = ub_pop(&mut b, &vars, &fvars, &mut kinds)?;
-                let bumped = b.ins().iadd_imm_s(pv, 64);
+                let step = b.use_var(evars[kinds.len()]);
+                let bumped = b.ins().iadd(pv, step);
                 ub_push(&mut b, &vars, &fvars, &mut kinds, bumped, Kind::IterPtr)?;
             }
             Op::AddI | Op::SubI | Op::MulI => {
@@ -1011,10 +1015,10 @@ pub(super) fn build_body_unboxed(
                     ))
                 })?;
                 let v = b.use_var(var);
-                // A register-pair enum — and a W7 Dyn cell — copies BOTH words: the tag into
-                // the copy's evars cell (dest depth = current top, i.e. kinds.len() BEFORE
-                // the push).
-                if matches!(kind, Kind::EnumInt | Kind::Dyn) {
+                // A register-pair enum, a W7 Dyn cell and a walk's cursor copy BOTH words: the
+                // tag (the step) into the copy's evars cell (dest depth = current top, i.e.
+                // kinds.len() BEFORE the push).
+                if matches!(kind, Kind::EnumInt | Kind::Dyn | Kind::IterPtr) {
                     let tv = b.use_var(evars[*slot]);
                     b.def_var(evars[kinds.len()], tv);
                 }
@@ -1263,7 +1267,7 @@ pub(super) fn build_body_unboxed(
                     ));
                 };
                 let pks = abi_param_kinds(program, info, target);
-                let cargs = pop_call_args(
+                let mut cargs = pop_call_args(
                     &mut b,
                     &ec,
                     ub_refs.as_ref(),
@@ -1280,12 +1284,11 @@ pub(super) fn build_body_unboxed(
                         "unboxed: CallMethod receiver kind drifted past analyze".to_string(),
                     ));
                 }
-                let mut full_args: Vec<ClValue> = Vec::with_capacity(cargs.len() + 1);
-                full_args.push(rv);
-                full_args.extend(cargs);
+                cargs.words.insert(0, rv);
                 emit_call_to(
                     &mut b,
                     &ec,
+                    ub_refs.as_ref(),
                     &fn_refs,
                     ctx,
                     depth,
@@ -1293,7 +1296,7 @@ pub(super) fn build_body_unboxed(
                     &fvars,
                     &mut kinds,
                     target,
-                    full_args,
+                    cargs,
                     info.ret_of(target),
                     throw_site(ip, &blocks, &leader_state, open)?,
                 )?;

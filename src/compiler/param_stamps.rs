@@ -31,14 +31,15 @@ pub(super) fn is_string_type(ty: &Type) -> bool {
     matches!(ty, Type::Named { name, args, .. } if args.is_empty() && name.as_str() == "string")
 }
 
-/// The param's DECLARED type when it is exactly `int` or `float`: the recognizer behind
-/// `Function::param_scalars`, read by the unboxed JIT to type a bare-param `Neg` operand. Sibling of
+/// The param's DECLARED type when it is exactly `int`, `float` or `bool`: the recognizer behind
+/// `Function::param_scalars`, which types the param for the unboxed JIT. Sibling of
 /// [`is_string_type`].
 pub(super) fn decl_scalar(ty: &Type) -> Option<crate::chunk::DeclScalar> {
     match ty {
         Type::Named { name, args, .. } if args.is_empty() => match name.as_str() {
             "int" => Some(crate::chunk::DeclScalar::Int),
             "float" => Some(crate::chunk::DeclScalar::Float),
+            "bool" => Some(crate::chunk::DeclScalar::Bool),
             _ => None,
         },
         _ => None,

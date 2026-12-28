@@ -124,12 +124,7 @@ pub(crate) fn admit_extreme_by(
             "unboxed: maxBy/minBy selector arity != 1 (VM renders any fault)".to_string(),
         ));
     }
-    // Seed the selector's param kinds (the fused loop passes one Int element; an FnCap1's
-    // capture was already admitted Int at `MakeClosure`) — without this, an IDENTITY selector
-    // (`x => x`, the common max-element shape) returns its raw param and `ret_of` never
-    // resolves past Unknown in the fixpoint.
-    disc.call_sigs
-        .push((f, vec![Kind::Int; program.functions[f].arity]));
+    disc.call_with_ints(program, f);
     let rk = info.ret_of(f);
     if rk != Kind::Int && rk != Kind::Unknown {
         return Err(JitError::Unsupported(format!(
@@ -167,6 +162,7 @@ pub(crate) fn admit_extreme_by(
 pub(crate) fn admit_list_hof(
     program: &BytecodeProgram,
     info: &UbGraphInfo,
+    disc: &mut UbDiscovery,
     kinds: &mut Vec<Kind>,
     id: usize,
 ) -> Result<(), JitError> {
@@ -191,6 +187,7 @@ pub(crate) fn admit_list_hof(
             "unboxed: List HOF lambda arity != 1 (VM renders any fault)".to_string(),
         ));
     }
+    disc.call_with_ints(program, f);
     let rk = info.ret_of(f);
     let ok = if is_map || unboxed_native_is_list_sum_by(id) {
         rk == Kind::Int
@@ -238,6 +235,7 @@ pub(crate) fn unboxed_native_is_list_reduce(id: usize) -> bool {
 pub(crate) fn admit_list_reduce(
     program: &BytecodeProgram,
     info: &UbGraphInfo,
+    disc: &mut UbDiscovery,
     kinds: &mut Vec<Kind>,
 ) -> Result<(), JitError> {
     if info.thrown_class.is_some() {
@@ -258,6 +256,7 @@ pub(crate) fn admit_list_reduce(
             "unboxed: List.reduce lambda arity != 2 (VM renders any fault)".into(),
         ));
     }
+    disc.call_with_ints(program, f);
     if info.ret_of(f) != Kind::Int {
         return Err(JitError::Unsupported(format!(
             "unboxed: List.reduce lambda return kind {:?} (deferred)",
@@ -315,8 +314,8 @@ pub(crate) fn unboxed_native_is_set_contains(id: usize) -> bool {
 
 /// Is native-registry entry `id` `Core.List.contains` (the listcontains vertical: an inline linear
 /// scan of the flat int block — byte-identical to the interpreter's `Vec<Value::Int>` membership; a
-/// HIT is `true`, an exhausted scan a clean `false`, never a fault; a non-flat (boxed) int list punts
-/// to a code-5 VM redo)? Unlike `Set.contains` (a hash probe over a sealed set), this is a plain
+/// HIT is `true`, an exhausted scan a clean `false`, never a fault; a list that is not flat goes to
+/// a helper)? Unlike `Set.contains` (a hash probe over a sealed set), this is a plain
 /// linear scan — `IntList` is a flat `count<<40 | base` array, not a hash table.
 pub(crate) fn unboxed_native_is_list_contains(id: usize) -> bool {
     crate::native::registry()

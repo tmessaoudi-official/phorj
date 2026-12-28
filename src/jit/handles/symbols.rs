@@ -18,6 +18,8 @@ pub(in crate::jit) fn register_ub_symbols(builder: &mut JITBuilder) {
     builder.symbol("rt_u_set_seal", rt_u_set_seal as *const u8);
     builder.symbol("rt_u_map_get", rt_u_map_get as *const u8);
     builder.symbol("rt_u_map_has", rt_u_map_has as *const u8);
+    builder.symbol("rt_u_int_walk", rt_u_int_walk as *const u8);
+    builder.symbol("rt_u_boxed_contains", rt_u_boxed_contains as *const u8);
     builder.symbol("rt_u_list_push_int", rt_u_list_push_int as *const u8);
     builder.symbol("rt_u_index_int", rt_u_index_int as *const u8);
     builder.symbol("rt_u_int_to_str", rt_u_int_to_str as *const u8);

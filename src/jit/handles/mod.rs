@@ -8,7 +8,9 @@ mod concat_ext;
 mod helper_refs;
 mod json_ext;
 mod list_builders;
+mod lists_arg;
 mod loop_ext;
+mod map_lookup;
 mod maps_ext;
 mod native_bridge;
 mod sets_ext;
@@ -18,7 +20,9 @@ pub(super) use concat_ext::*;
 pub(in crate::jit) use helper_refs::*;
 pub(super) use json_ext::*;
 pub(super) use list_builders::*;
+pub(super) use lists_arg::*;
 pub(super) use loop_ext::*;
+pub(super) use map_lookup::*;
 pub(super) use maps_ext::*;
 pub(super) use native_bridge::*;
 pub(super) use sets_ext::*;
@@ -426,14 +430,7 @@ impl UbCtx {
                 b.copy_from_slice(&self.acc_bufs[idx][i * 8..i * 8 + 8]);
                 let w = i64::from_le_bytes(b);
                 if str_elems {
-                    let s: crate::phstr::PhStr = match self.str_bytes(w) {
-                        Some(bytes) => std::str::from_utf8(bytes).ok()?.into(),
-                        None => match self.handles.get(w as usize) {
-                            Some(Value::Str(s)) => s.clone(),
-                            _ => return None,
-                        },
-                    };
-                    out.push(Value::Str(s));
+                    out.push(Value::Str(self.string_value(w)?));
                 } else {
                     out.push(Value::Int(w));
                 }
@@ -466,15 +463,7 @@ impl UbCtx {
     /// fixes). `repr`: 2 = str, 3 = str-list, 4 = int-list. `None` = defensive mismatch.
     pub(super) fn materialize(&self, h: i64, repr: i64) -> Option<Value> {
         match repr {
-            2 => match self.str_bytes(h) {
-                Some(bytes) => std::str::from_utf8(bytes)
-                    .ok()
-                    .map(|s| Value::Str(crate::phstr::PhStr::new(s))),
-                None => match self.handles.get(h as usize) {
-                    Some(v @ Value::Str(_)) => Some(v.clone()),
-                    _ => None,
-                },
-            },
+            2 => self.string_value(h).map(Value::Str),
             3 => Some(Value::List(std::rc::Rc::new(self.list_values(h, true)?))),
             4 => Some(Value::List(std::rc::Rc::new(self.list_values(h, false)?))),
             5 => Some(Value::List(std::rc::Rc::new(self.dyn_list_values(h)?))),
@@ -673,13 +662,8 @@ pub(super) extern "C" fn rt_u_list_push(
     free_elem: i64,
 ) -> i64 {
     let ctx = unsafe { &mut *ctx };
-    let ev = match ctx.str_bytes(elem) {
-        // The bytes came from a valid `PhStr` (or an arena slot written from one), so they are
-        // valid UTF-8; `PhStr::new` re-copies them into the right representation.
-        Some(bytes) => match std::str::from_utf8(bytes) {
-            Ok(s) => Value::Str(crate::phstr::PhStr::new(s)),
-            Err(_) => return -1,
-        },
+    let ev = match ctx.string_value(elem) {
+        Some(s) => Value::Str(s),
         None => match ctx.handles.get(elem as usize) {
             Some(v) => v.clone(),
             None => return -1,
@@ -796,6 +780,9 @@ pub(super) extern "C" fn rt_u_index(ctx: *mut UbCtx, list: i64, idx: i64, free_l
         }
         return -1;
     }
+    if list & UB_TAG_ACLS != 0 {
+        return ctx.string_record_index(list, idx, free_list != 0);
+    }
     let elem = match ctx.handles.get(list as usize) {
         Some(Value::List(xs)) => match usize::try_from(idx).ok().filter(|i| *i < xs.len()) {
             Some(i) => xs[i].clone(),
@@ -806,20 +793,7 @@ pub(super) extern "C" fn rt_u_index(ctx: *mut UbCtx, list: i64, idx: i64, free_l
     if free_list != 0 {
         ctx.release(list);
     }
-    match &elem {
-        Value::Str(s) if s.len() <= crate::phstr::INLINE_CAP => {
-            // An interned content returns its canonical slot BORROWED (zero alloc, probe-ready);
-            // an unknown one gets a fresh OWNED slot with canon 0 (recyclable slots must never
-            // enter the registry). `None` = arena exhausted → -1 → code 5, redo on VM.
-            match ctx.interned.get(s.as_bytes()) {
-                Some(slot) => UB_TAG_SLOT | i64::from(*slot),
-                None => ctx
-                    .alloc_slot_bytes(s.as_bytes(), s.cached_hash(), 0)
-                    .unwrap_or(-1),
-            }
-        }
-        _ => ctx.alloc(elem),
-    }
+    ctx.string_word(elem)
 }
 
 /// `a + b` (string concat) — the helper (slow) path: any operand encoding, any length. Byte
@@ -887,11 +861,9 @@ pub(super) extern "C" fn rt_u_concat(ctx: *mut UbCtx, a: i64, b: i64, free_mask:
             None => return -1, // arena exhausted → redo on VM
         }
     } else {
-        // Both sides are valid UTF-8 by construction; concat of valid UTF-8 is valid UTF-8.
-        let (Ok(xs), Ok(ys)) = (std::str::from_utf8(ab), std::str::from_utf8(bb)) else {
+        let (Some(xs), Some(ys)) = (ctx.string_value(a), ctx.string_value(b)) else {
             return -1;
         };
-        let (xs, ys) = (crate::phstr::PhStr::new(xs), crate::phstr::PhStr::new(ys));
         let Ok(joined) = crate::phstr::PhStr::concat(&xs, &ys) else {
             return -1;
         };
@@ -1012,16 +984,8 @@ pub(super) extern "C" fn rt_u_map_push_pair(
     free_key: i64,
 ) -> i64 {
     let ctx = unsafe { &mut *ctx };
-    let kv = match ctx.str_bytes(key) {
-        // Valid UTF-8 by construction (written from a `PhStr`); `PhStr::new` re-interns.
-        Some(bytes) => match std::str::from_utf8(bytes) {
-            Ok(s) => Value::Str(crate::phstr::PhStr::new(s)),
-            Err(_) => return -1,
-        },
-        None => match ctx.handles.get(key as usize) {
-            Some(v @ Value::Str(_)) => v.clone(),
-            _ => return -1,
-        },
+    let Some(kv) = ctx.string_value(key).map(Value::Str) else {
+        return -1;
     };
     match ctx.handles.get_mut(map as usize) {
         Some(Value::List(xs)) => match std::rc::Rc::get_mut(xs) {
@@ -1085,198 +1049,6 @@ pub(super) extern "C" fn rt_u_map_seal(ctx: *mut UbCtx, map: i64) -> i64 {
     match seal_flat_entries(ctx, &owned) {
         Some(h) => h,
         None => ctx.alloc(Value::Map(std::rc::Rc::new(deduped))),
-    }
-}
-
-/// `#[repr(C)]` two-`i64` return for [`rt_u_map_get`], matching a Cranelift `returns = [i64, i64]`
-/// import signature exactly as the compiled functions' own two-i64 return does (rax:rdx on SysV
-/// x86-64, x0:x1 on AArch64). `code` 0 = ok; 5 = redo on VM (missing key → the canonical
-/// `"map key not found"` fault, or a defensive mismatch).
-#[repr(C)]
-pub(super) struct UbMapGetRet {
-    value: i64,
-    code: i64,
-}
-
-/// `m[k]` (string-keyed int map) — the helper (slow) path: a FLAT map probed by hash+bytes (covers
-/// hash-0 keys the inline probe punts on), a boxed map through the canonical
-/// [`crate::value::map_index`] kernel. `free_mask` bit0 consumes the key, bit1 the map (on success —
-/// a code-5 return redoes the whole call on the VM, discarding the ctx).
-pub(super) extern "C" fn rt_u_map_get(
-    ctx: *mut UbCtx,
-    map: i64,
-    key: i64,
-    free_mask: i64,
-) -> UbMapGetRet {
-    let ctx = unsafe { &mut *ctx };
-    let miss = UbMapGetRet { value: 0, code: 5 };
-    let Some(kb) = ctx.str_bytes(key) else {
-        return miss;
-    };
-    if map & UB_TAG_AMB != 0 {
-        // A MUTABLE map builder (the mapinsert vertical): canon via the registry (a key that
-        // was never interned anywhere cannot be in the builder — genuine miss, the VM redo
-        // renders the canonical "map key not found"), then the packed table probe.
-        let kb = kb.to_vec();
-        let ridx = (map & UB_IDX_MASK) as usize;
-        if ridx >= UB_ACC_CAP {
-            return miss;
-        }
-        let Some(&kslot) = ctx.interned.get(&kb) else {
-            return miss;
-        };
-        let canon1 = kslot as u64 + 1;
-        let hoff = kslot as usize * UB_SLOT_SIZE + UB_SLOT_HASH_OFF;
-        let mut hb = [0u8; 8];
-        hb.copy_from_slice(&ctx.buf_storage[hoff..hoff + 8]);
-        let hash = u64::from_le_bytes(hb);
-        let buf = &ctx.acc_bufs[ridx];
-        let mut w8 = [0u8; 8];
-        w8.copy_from_slice(&buf[0..8]);
-        let tsize = 1usize << u64::from_le_bytes(w8);
-        let mut t = (hash as usize) & (tsize - 1);
-        loop {
-            let eoff = 16 + t * 16;
-            let mut cb = [0u8; 8];
-            cb.copy_from_slice(&buf[eoff..eoff + 8]);
-            let ecanon = u64::from_le_bytes(cb);
-            if ecanon == canon1 {
-                let mut vb = [0u8; 8];
-                vb.copy_from_slice(&buf[eoff + 8..eoff + 16]);
-                if free_mask & 1 != 0 {
-                    ctx.release(key);
-                }
-                if free_mask & 2 != 0 {
-                    ctx.release(map);
-                }
-                return UbMapGetRet {
-                    value: i64::from_le_bytes(vb),
-                    code: 0,
-                };
-            }
-            if ecanon == 0 {
-                return miss; // genuine miss — canonical fault on the VM redo
-            }
-            t = (t + 1) & (tsize - 1);
-        }
-    }
-    let value = if map & UB_TAG_FLAT != 0 {
-        let kb = kb.to_vec(); // end the str_bytes borrow before re-borrowing the arena
-        let n = (map >> UB_MAP_CNT_SHIFT) & 0xFFF;
-        let base = (map & UB_IDX_MASK) as usize;
-        let mut found = None;
-        for i in 0..n as usize {
-            let koff = (base + 2 * i) * UB_SLOT_SIZE;
-            let len = ctx.buf_storage[koff] as usize;
-            if ctx.buf_storage[koff + 1..koff + 1 + len] == kb[..] {
-                let voff = koff + UB_SLOT_SIZE;
-                let mut vb = [0u8; 8];
-                vb.copy_from_slice(&ctx.buf_storage[voff..voff + 8]);
-                found = Some(i64::from_le_bytes(vb));
-                break;
-            }
-        }
-        match found {
-            Some(v) => v,
-            None => return miss, // the VM redo renders the canonical "map key not found"
-        }
-    } else {
-        let Ok(ks) = std::str::from_utf8(kb) else {
-            return miss;
-        };
-        let kv = Value::Str(crate::phstr::PhStr::new(ks));
-        match ctx.handles.get(map as usize) {
-            Some(Value::Map(m)) => match crate::value::map_index(m, &kv) {
-                Ok(Value::Int(v)) => v,
-                _ => return miss, // missing key (canonical fault on redo) / non-int (unreachable)
-            },
-            _ => return miss,
-        }
-    };
-    if free_mask & 1 != 0 {
-        ctx.release(key);
-    }
-    if free_mask & 2 != 0 {
-        ctx.release(map);
-    }
-    UbMapGetRet { value, code: 0 }
-}
-
-/// `#[repr(C)]` two-`i64` return for [`rt_u_map_has`], matching a Cranelift `returns = [i64, i64]`
-/// import signature (same ABI note as [`UbMapGetRet`]). `present` 1 = key found, 0 = clean absent;
-/// `code` 0 = a clean answer (found OR genuinely-absent — a map query never faults on a miss), 5 =
-/// redo on VM (DEFENSIVE only — the arm couldn't decide, never a genuine miss).
-#[repr(C)]
-pub(super) struct UbMapHasRet {
-    present: i64,
-    code: i64,
-}
-
-/// `Map.has(m, k)` (string-keyed map) — the helper (slow) path: a FLAT map scanned by bytes (covers
-/// hash-0 keys the inline probe punts on), a boxed map through the native's OWN key-presence kernel
-/// (`m.iter().any(|(k,_)| *k == hk)` — byte-identical to `Core.Map.has`). Unlike [`rt_u_map_get`], a
-/// genuine miss is a CLEAN `present:0, code:0` (never a code-5 redo): `Map.has` returns `false`, it
-/// does not fault. code 5 is DEFENSIVE only (undecidable shapes: a mutable AMB builder — perf-deferred
-/// for `has`; an out-of-range handle; a non-utf8 key) — the VM recomputes `Map.has` byte-identically.
-/// `free_mask` bit0 consumes the key, bit1 the map (on a clean answer only — a code-5 return redoes
-/// the whole call on the VM, discarding the ctx).
-pub(super) extern "C" fn rt_u_map_has(
-    ctx: *mut UbCtx,
-    map: i64,
-    key: i64,
-    free_mask: i64,
-) -> UbMapHasRet {
-    let ctx = unsafe { &mut *ctx };
-    let redo = UbMapHasRet {
-        present: 0,
-        code: 5,
-    };
-    let Some(kb) = ctx.str_bytes(key) else {
-        return redo;
-    };
-    // A MUTABLE map builder (AMB) is perf-DEFERRED for `has` — punt to the VM (byte-identical). The
-    // inline AMB packed probe (see `rt_u_map_get`) earns nothing on the `has` bench, so it is not
-    // hand-rolled in the audited island (FORK-C, notes.md).
-    if map & UB_TAG_AMB != 0 {
-        return redo;
-    }
-    let present = if map & UB_TAG_FLAT != 0 {
-        let kb = kb.to_vec(); // end the str_bytes borrow before re-borrowing the arena
-        let n = (map >> UB_MAP_CNT_SHIFT) & 0xFFF;
-        let base = (map & UB_IDX_MASK) as usize;
-        let mut found = false;
-        for i in 0..n as usize {
-            let koff = (base + 2 * i) * UB_SLOT_SIZE;
-            let len = ctx.buf_storage[koff] as usize;
-            if ctx.buf_storage[koff + 1..koff + 1 + len] == kb[..] {
-                found = true; // present — CLEAN answer (code 0), never a redo
-                break;
-            }
-        }
-        found // exhausted scan = genuine absent = CLEAN false (code 0), NOT a redo
-    } else {
-        let Ok(ks) = std::str::from_utf8(kb) else {
-            return redo;
-        };
-        let kv = Value::Str(crate::phstr::PhStr::new(ks));
-        let Some(hk) = crate::value::HKey::from_value(&kv) else {
-            return redo;
-        };
-        match ctx.handles.get(map as usize) {
-            // The native's exact key-presence kernel — cannot drift from `Core.Map.has`.
-            Some(Value::Map(m)) => m.contains_key(&hk),
-            _ => return redo,
-        }
-    };
-    if free_mask & 1 != 0 {
-        ctx.release(key);
-    }
-    if free_mask & 2 != 0 {
-        ctx.release(map);
-    }
-    UbMapHasRet {
-        present: present as i64,
-        code: 0,
     }
 }
 
@@ -1548,15 +1320,9 @@ pub(super) extern "C" fn rt_u_list_append_dyn(
         0 => Value::Int(payload),
         1 => Value::Float(f64::from_bits(payload as u64)),
         2 => Value::Bool(payload != 0),
-        3 => match ctx.str_bytes(payload) {
-            Some(bytes) => match std::str::from_utf8(bytes) {
-                Ok(s) => Value::Str(crate::phstr::PhStr::new(s)),
-                Err(_) => return -1,
-            },
-            None => match ctx.handles.get(payload as usize) {
-                Some(v @ Value::Str(_)) => v.clone(),
-                _ => return -1,
-            },
+        3 => match ctx.string_value(payload) {
+            Some(s) => Value::Str(s),
+            None => return -1,
         },
         _ => return -1,
     };
@@ -1588,15 +1354,9 @@ pub(super) extern "C" fn rt_u_clone_value(ctx: *mut UbCtx, h: i64, repr: i64) ->
         }
     }
     let v = match repr {
-        2 => match ctx.str_bytes(h) {
-            Some(bytes) => match std::str::from_utf8(bytes) {
-                Ok(s) => Value::Str(crate::phstr::PhStr::new(s)),
-                Err(_) => return -1,
-            },
-            None => match ctx.handles.get(h as usize) {
-                Some(v @ Value::Str(_)) => v.clone(),
-                _ => return -1,
-            },
+        2 => match ctx.string_value(h) {
+            Some(s) => Value::Str(s),
+            None => return -1,
         },
         3 => match ctx.list_values(h, true) {
             Some(vals) => Value::List(std::rc::Rc::new(vals)),
@@ -1649,15 +1409,9 @@ pub(super) extern "C" fn rt_u_list_append_clone(
         None
     };
     let ev = if str_elem {
-        match ctx.str_bytes(elem) {
-            Some(bytes) => match std::str::from_utf8(bytes) {
-                Ok(s) => Value::Str(crate::phstr::PhStr::new(s)),
-                Err(_) => return -1,
-            },
-            None => match ctx.handles.get(elem as usize) {
-                Some(v @ Value::Str(_)) => v.clone(),
-                _ => return -1,
-            },
+        match ctx.string_value(elem) {
+            Some(s) => Value::Str(s),
+            None => return -1,
         }
     } else {
         Value::Int(elem)

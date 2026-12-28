@@ -29,6 +29,10 @@ pub(in crate::jit) struct UbGraphInfo {
     /// agree. `None` = no override (usage-proven kinds apply); `Unknown` cells = no override
     /// for that one param.
     pub(in crate::jit) param_over: Vec<Option<Vec<Kind>>>,
+    /// The parameters `(function, slot)` that receive plain values of more than one kind ([`super::call_args`]).
+    pub(in crate::jit) mixed: std::collections::BTreeSet<(usize, usize)>,
+    /// Per function, which parameters are lent ([`super::lent`]); `None` until settled.
+    pub(in crate::jit) lent: Vec<Option<Vec<bool>>>,
     /// The graph-wide THROWN class (v1: a single throwable class per graph, else fallback) —
     /// types every catch pad's incoming value.
     pub(in crate::jit) thrown_class: Option<usize>,
@@ -70,6 +74,8 @@ impl UbGraphInfo {
             this_inst: vec![None; n],
             field_kinds: vec![None; n_classes],
             param_over: vec![None; n],
+            mixed: std::collections::BTreeSet::new(),
+            lent: vec![None; n],
             thrown_class: None,
             entry_idx,
             canonical_json,
@@ -185,6 +191,16 @@ impl UbGraphInfo {
                         }
                     }
                 }
+            }
+        }
+        // Call sites record a collection as owned; a lent one stays the caller's.
+        for (s, k) in pk.iter_mut().enumerate() {
+            let own = match k {
+                Kind::IntList(own) | Kind::StrList(own) | Kind::StrIntMap(own) => own,
+                _ => continue,
+            };
+            if self.is_lent(func_idx, s) {
+                *own = Own::Borrowed;
             }
         }
         pk

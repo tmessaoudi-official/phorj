@@ -23,9 +23,7 @@ pub(super) enum ListHof {
 }
 
 /// `List.map` / `List.count` / `List.sumBy` with a STATIC lambda (the hofpipe vertical): ONE loop —
-/// a uniform `(addr, stride)` walk over the input (flat list: 64-byte slots, raw i64 at
-/// bytes 0..8; ACL builder: packed 8-byte i64s; a boxed list → code 5, redo on VM — the
-/// disclosed v1 gap), a DIRECT call per element (`Fn`, or `FnCap1` with the capture word
+/// a uniform `(addr, stride)` walk over the input ([`int_walk`]), a DIRECT call per element (`Fn`, or `FnCap1` with the capture word
 /// PREPENDED — the VM's `[caps.., args..]` lambda frame), and: map → an ACL builder output
 /// (inline cap-checked pushes via `list_append_acc`); count → a register sum of the 0/1
 /// predicate results. No closure object, no VM re-entry, no per-element allocation.
@@ -60,7 +58,12 @@ pub(super) fn arm_list_hof(
             "unboxed List HOF receiver kind {lk:?}"
         )));
     }
-    let (addr0, count, stride) = ub_list_walk_setup(b, ec, lv);
+    let IntWalk {
+        first: addr0,
+        count,
+        step: stride,
+        ..
+    } = int_walk(b, ec, h, lv);
     // Output seed: map/filter → a fresh ACL builder; count/sum → a zero register.
     let acc0 = if builds_list {
         let call = b.ins().call(h.list_builder_new, &[ec.ctx]);
@@ -92,6 +95,7 @@ pub(super) fn arm_list_hof(
     emit_call_to(
         b,
         ec,
+        Some(h),
         fn_refs,
         ctx,
         depth,
@@ -156,70 +160,13 @@ pub(super) fn arm_list_hof(
     )
 }
 
-/// Resolve an `IntList` handle `lv` to a uniform `(addr0, count, stride)` walk and leave the builder
-/// positioned in the merged `setup` block: a FLAT handle → `(buf + base<<6, count-bits, 64)`; an ACL
-/// builder record → `(ptr, len>>3, 8)`; a boxed list → code 5 (VM redo, the disclosed v1 gap). Shared
-/// by every hofpipe arm (`arm_list_hof`'s map/count/sum + `arm_list_reduce`).
-fn ub_list_walk_setup(
-    b: &mut FunctionBuilder,
-    ec: &Ec,
-    lv: ClValue,
-) -> (ClValue, ClValue, ClValue) {
-    let setup = b.create_block();
-    b.append_block_param(setup, types::I64); // addr0
-    b.append_block_param(setup, types::I64); // count
-    b.append_block_param(setup, types::I64); // stride
-    let flat_blk = b.create_block();
-    let chk_acl = b.create_block();
-    let acl_blk = b.create_block();
-    let bad_blk = b.create_block();
-    let flat_bit = b.ins().band_imm_s(lv, UB_TAG_FLAT);
-    b.ins().brif(flat_bit, flat_blk, &[], chk_acl, &[]);
-    b.switch_to_block(flat_blk);
-    let buf = b.ins().load(types::I64, ec.stable, ec.ctx, 0);
-    let base = b.ins().band_imm_s(lv, UB_IDX_MASK);
-    let boff = b.ins().ishl_imm_s(base, 6);
-    let faddr = b.ins().iadd(buf, boff);
-    let fcnt_raw = b.ins().ushr_imm_s(lv, 40);
-    let fcnt = b.ins().band_imm_s(fcnt_raw, 0xFFFFF);
-    let s64 = b.ins().iconst(types::I64, 64);
-    b.ins()
-        .jump(setup, &[faddr.into(), fcnt.into(), s64.into()]);
-    b.switch_to_block(chk_acl);
-    let acl_bit = b.ins().band_imm_s(lv, UB_TAG_ACL);
-    b.ins().brif(acl_bit, acl_blk, &[], bad_blk, &[]);
-    b.switch_to_block(acl_blk);
-    let abase = b.ins().load(types::I64, ec.stable, ec.ctx, 40);
-    let ridx = b.ins().band_imm_s(lv, UB_IDX_MASK);
-    let roff = b.ins().imul_imm_s(ridx, 24);
-    let prec = b.ins().iadd(abase, roff);
-    let aptr = b.ins().load(types::I64, MemFlagsData::new(), prec, 0);
-    let alenb = b.ins().load(types::I64, MemFlagsData::new(), prec, 8);
-    let acnt = b.ins().ushr_imm_s(alenb, 3);
-    let s8 = b.ins().iconst(types::I64, 8);
-    b.ins().jump(setup, &[aptr.into(), acnt.into(), s8.into()]);
-    // Boxed int list: code 5 — the VM redo runs the canonical higher-order native.
-    b.switch_to_block(bad_blk);
-    let always = b.ins().iconst(types::I64, 1);
-    ec.fault_if(b, always, 5);
-    let z = b.ins().iconst(types::I64, 0);
-    b.ins().jump(setup, &[z.into(), z.into(), z.into()]); // unreachable terminator
-    b.switch_to_block(setup);
-    (
-        b.block_params(setup)[0],
-        b.block_params(setup)[1],
-        b.block_params(setup)[2],
-    )
-}
-
 /// The ??-FUSED `List.maxBy`/`minBy` fold (the maxby/minby flips): the same inline
 /// `(addr, stride)` walk, one direct selector call per element, and a FIRST-WINS strict
 /// extreme fold — the running best is replaced only on a STRICTLY better key (`sgt` for max,
 /// `slt` for min; parity-affecting tie-break, see `list_extreme_by`'s kernel doc) with the
 /// first element forced in via `rem == count`. The nullable `T?` result is made TOTAL by the
 /// fused `?? <int>` window: an empty list yields `default` (exactly what `null ?? default`
-/// evaluates to), so the pushed kind is a plain `Int` — no optional Kind needed. A boxed list
-/// → code 5 (VM redo).
+/// evaluates to), so the pushed kind is a plain `Int` — no optional Kind needed.
 #[allow(clippy::too_many_arguments)] // emit plumbing
 pub(super) fn arm_list_extreme_by(
     b: &mut FunctionBuilder,
@@ -251,7 +198,12 @@ pub(super) fn arm_list_extreme_by(
             "unboxed maxBy/minBy receiver kind {lk:?}"
         )));
     }
-    let (addr0, count, stride) = ub_list_walk_setup(b, ec, lv);
+    let IntWalk {
+        first: addr0,
+        count,
+        step: stride,
+        ..
+    } = int_walk(b, ec, h, lv);
     let header = b.create_block();
     b.append_block_param(header, types::I64); // addr
     b.append_block_param(header, types::I64); // remaining
@@ -277,6 +229,7 @@ pub(super) fn arm_list_extreme_by(
     emit_call_to(
         b,
         ec,
+        Some(h),
         fn_refs,
         ctx,
         depth,
@@ -324,7 +277,7 @@ pub(super) fn arm_list_extreme_by(
 /// each step calls `f(acc, elem)` — the running `acc` is PREPENDED to the element (an `FnCap1` capture
 /// word goes first: `[cap, acc, elem]`). No fold-level overflow guard: any arithmetic lives inside the
 /// user lambda, compiled with its own checked ops. Result kind = the seed's kind `U` (Int in this v1
-/// subset — analyze fails closed otherwise). A boxed list → code 5 (VM redo).
+/// subset — analyze fails closed otherwise).
 #[allow(clippy::too_many_arguments)] // emit plumbing
 pub(super) fn arm_list_reduce(
     b: &mut FunctionBuilder,
@@ -356,7 +309,12 @@ pub(super) fn arm_list_reduce(
             "unboxed List.reduce receiver kind {lk:?}"
         )));
     }
-    let (addr0, count, stride) = ub_list_walk_setup(b, ec, lv);
+    let IntWalk {
+        first: addr0,
+        count,
+        step: stride,
+        ..
+    } = int_walk(b, ec, h, lv);
     // The loop: `acc` seeded from `seed`; a 0-element list returns the seed unchanged.
     let header = b.create_block();
     b.append_block_param(header, types::I64); // addr
@@ -382,6 +340,7 @@ pub(super) fn arm_list_reduce(
     emit_call_to(
         b,
         ec,
+        Some(h),
         fn_refs,
         ctx,
         depth,

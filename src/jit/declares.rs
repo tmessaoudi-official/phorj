@@ -53,6 +53,12 @@ pub(super) fn declare_ub_helper_ids(
         // Same two-i64 (present, code) return shape as `map_get`.
         map_has: declare(module, "rt_u_map_has", &sig_map_get)?,
         list_push_int: declare(module, "rt_u_list_push_int", &sig3)?,
+        boxed_contains: declare(module, "rt_u_boxed_contains", &sig3)?,
+        int_walk: {
+            let mut s = make_sig(module, &[ptr, types::I64], Some(types::I64));
+            s.returns.push(AbiParam::new(types::I64));
+            declare(module, "rt_u_int_walk", &s)?
+        },
         index_int: {
             let mut s = make_sig(
                 module,

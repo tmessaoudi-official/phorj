@@ -5,10 +5,16 @@
 use super::*;
 
 /// How native code took part in a run: (loops run to their end, loops given back).
-type Runs = (u64, u64);
+pub(super) type Runs = (u64, u64);
 
 /// The output, or the fault, every engine agrees on, and how the loops ran.
-fn agreed(src: &str) -> (Result<String, String>, Runs) {
+pub(super) fn agreed(src: &str) -> (Result<String, String>, Runs) {
+    let (out, cache, _) = engines(src);
+    (out, (cache.loop_runs, cache.loop_redos))
+}
+
+/// The output of every engine, what the JIT did, and which function is `main`.
+pub(super) fn engines(src: &str) -> (Result<String, String>, crate::vm::JitCache, usize) {
     let fault = |e: crate::diagnostic::Diagnostic| e.message;
     let walker = crate::cli::cmd_treewalk(src).map_err(|e| e.to_string());
     let program = compile_source(src);
@@ -24,11 +30,11 @@ fn agreed(src: &str) -> (Result<String, String>, Runs) {
         (Err(a), Err(b)) => assert!(a.contains(b.as_str()), "tree-walker `{a}`, VM `{b}`"),
         _ => panic!("tree-walker {walker:?}, VM {vm:?}"),
     }
-    let cache = cache.borrow();
-    (vm, (cache.loop_runs, cache.loop_redos))
+    let main = program.functions.iter().position(|f| f.name == "main");
+    (vm, cache.take(), main.expect("a main"))
 }
 
-fn program(imports: &[&str], functions: &str, main: &str) -> String {
+pub(super) fn program(imports: &[&str], functions: &str, main: &str) -> String {
     let mut s = String::from(
         "package Main;\nimport Core.Output;\nimport Core.Runtime.Entry;\nimport Core.Runtime.EntryKind;\n",
     );
@@ -212,4 +218,79 @@ fn a_native_loop_leaves_a_list_with_one_owner() {
     assert_eq!(out, "4531500 1500 1500\n");
     assert_eq!(cache.borrow().loop_runs, 2);
     assert!(copied < 100, "the appends copied {copied} elements");
+}
+
+/// Two loops are both counted wherever they lie: a callee's (the entry of a function that takes a list is
+/// not native) runs between any two rounds of `main`'s, which
+/// starts three ops later in each program, so it meets every distance the counters tell apart.
+#[test]
+fn loops_do_not_take_each_others_count() {
+    let few = "function few(List<int> xs): int { mutable int t = 0; for (int x in xs) { t = t + x; } return t; }";
+    let lost: Vec<usize> = (0..64)
+        .filter(|&shift| {
+            let main = format!(
+                "{} List<int> xs = [1, 1]; mutable int t = 0; mutable int i = 0; while (i < 5000) {{ t = t + few(xs); i = i + 1; }} Output.printLine(\"{{t}}\");",
+                "Output.printLine(\"\");".repeat(shift)
+            );
+            let program = compile_source(&program(&[], few, &main));
+            let cache = std::rc::Rc::new(std::cell::RefCell::new(crate::vm::JitCache::new()));
+            let out = crate::vm::Vm::new(&program).with_jit(cache.clone()).run();
+            assert!(out.expect("no fault").ends_with("10000\n"));
+            let main = program.functions.iter().position(|f| f.name == "main");
+            let native = cache.borrow().runs_loop(main.expect("a main"));
+            !native
+        })
+        .collect();
+    assert_eq!(
+        lost, [0usize; 0],
+        "the distances at which the loop of main is never compiled"
+    );
+}
+
+/// An entry copies a map. A loop that ends soon after it loses that work each time, so it learns to stay on
+/// the VM; one that runs long enters every time.
+#[test]
+fn a_loop_too_short_for_its_map_is_left_to_the_vm() {
+    let work =
+        "function work(Map<string, int> m, int n): int { mutable int t = 0; mutable int i = 0; \
+        while (i < n) { t = t + m[\"k5\"]; i = i + 1; } return t; }";
+    for (rounds, calls, few) in [(700, 1500, true), (20000, 40, false)] {
+        let main = format!(
+            "mutable Map<string, int> m = new Map<string, int>(); for (int k in 0..300) {{ m[\"k{{k}}\"] = k; }} \
+             mutable int t = 0; for (int c in 0..{calls}) {{ Output.print(\"\"); t = t + work(m, {rounds}); }} \
+             Output.printLine(\"{{t}}\");"
+        );
+        let (out, (runs, redos)) = agreed(&program(&["Map"], work, &main));
+        assert_eq!(out, Ok(format!("{}\n", 5 * rounds * calls)));
+        assert_eq!(redos, 0);
+        let least_most = if few {
+            1..=calls / 2
+        } else {
+            calls * 3 / 4..=calls
+        };
+        assert!(
+            least_most.contains(&(runs as i64)),
+            "{rounds} rounds a call: {runs} native runs in {calls} calls"
+        );
+    }
+}
+
+/// What a loop learned while it was short does not keep it from native code once it is long.
+#[test]
+fn a_loop_that_grows_long_is_native_again() {
+    let part = "function part(List<int> xs, int n): int { mutable int s = 0; mutable int i = 0; \
+        while (i < n) { s = s + xs[i % 1000]; i = i + 1; } Output.print(\"\"); return s; }";
+    let runs = |calls: i64| {
+        let main = format!(
+            "List<int> xs = List.fill(1, 20000); mutable int t = 0; \
+             for (int c in 0..4000) {{ t = t + part(xs, 200); }} \
+             for (int c in 0..{calls}) {{ t = t + part(xs, 100000); }} Output.printLine(\"{{t}}\");"
+        );
+        let (out, (runs, redos)) = agreed(&program(&["List"], part, &main));
+        assert_eq!(out, Ok(format!("{}\n", 800_000 + 100_000 * calls)));
+        assert_eq!(redos, 0);
+        runs as i64
+    };
+    let long = runs(10) - runs(0);
+    assert!(long >= 9, "{long} of the 10 long calls ran natively");
 }

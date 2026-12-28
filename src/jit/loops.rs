@@ -9,7 +9,8 @@
 use super::analyze::{Kind, Own};
 use super::{Compiled, JitError};
 use crate::chunk::{BytecodeProgram, DeclScalar, Op};
-use crate::value::Value;
+use crate::value::{HKey, Value};
+use std::time::Instant;
 
 /// How many locals a loop may read or assign: the widest signature `Compiled` can enter.
 pub(super) const MAX_LOCALS: usize = 8;
@@ -61,6 +62,7 @@ impl LoopCode {
     pub(crate) fn entry_cost(&self, frame: &[Value]) -> u32 {
         let size = |v: &Value| match v {
             Value::List(xs) => xs.len(),
+            Value::Map(m) => m.len() * 32,
             Value::Str(s) => s.len() / 16,
             _ => 0,
         };
@@ -132,6 +134,7 @@ impl LoopCode {
             .map(|k| match k {
                 Kind::Int => Some(DeclScalar::Int),
                 Kind::Float => Some(DeclScalar::Float),
+                Kind::Bool => Some(DeclScalar::Bool),
                 _ => None,
             })
             .collect();
@@ -196,8 +199,10 @@ impl LoopCode {
     }
 
     /// Run the loop to its end on `frame`: the values of the slots it assigned, or `None` when the VM
-    /// must run it (the frame holds other kinds now, or the native run stopped).
-    pub(crate) fn run(&self, frame: &[Value], depth: usize) -> Option<Vec<(usize, Value)>> {
+    /// must run it (the frame holds other kinds now, or the native run stopped). Beside them, whether the
+    /// entry was worth it: native code ran long enough to win back what going in and out took.
+    pub(crate) fn run(&self, frame: &[Value], depth: usize) -> Option<(Vec<(usize, Value)>, bool)> {
+        let start = Instant::now();
         let args: Vec<Value> = self.slots.iter().map(|&s| frame[s].clone()).collect();
         let same = args
             .iter()
@@ -206,10 +211,16 @@ impl LoopCode {
         if !same {
             return None;
         }
-        let outs = self.code.run_loop(&args, depth)?;
-        Some(self.outs.iter().copied().zip(outs).collect())
+        let (outs, native) = self.code.run_loop(&args, depth)?;
+        let outs = self.outs.iter().copied().zip(outs).collect();
+        let worth = native * VM_TIMES >= start.elapsed().saturating_sub(native);
+        Some((outs, worth))
     }
 }
+
+/// How many times longer the VM takes for a round than native code, at least, in a loop that reads a
+/// collection (20 to 80 measured, 2026-12-28).
+const VM_TIMES: u32 = 16;
 
 /// The kind of a loop argument, or `None` when the entry cannot carry the value. An empty collection
 /// does not show its element kind.
@@ -224,6 +235,13 @@ fn entry_kind(v: &Value) -> Option<Kind> {
         Value::List(xs) if xs.iter().all(is_int) => Some(Kind::IntList(Own::Borrowed)),
         Value::List(xs) if xs.iter().all(|v| matches!(v, Value::Str(_))) => {
             Some(Kind::StrList(Own::Borrowed))
+        }
+        Value::Map(m) if m.is_empty() => None,
+        Value::Map(m)
+            if m.iter()
+                .all(|(k, v)| matches!(k, HKey::Str(_)) && is_int(v)) =>
+        {
+            Some(Kind::StrIntMap(Own::Borrowed))
         }
         _ => None,
     }

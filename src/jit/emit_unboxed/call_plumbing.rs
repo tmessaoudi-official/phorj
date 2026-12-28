@@ -62,9 +62,9 @@ pub(super) fn emit_arg_clone(
 /// enum-tag space. Every other param takes the single-word move rules (an Owned/const
 /// string or list MOVES into the callee — the word crosses as a plain i64; the callee's
 /// single-use-moved param owns it; a BORROWED one CLONES first, W9 — mirrors the analyze
-/// arms exactly), rejecting kinds that can't cross one-i64-per-arg (maps stay Owned-only —
-/// no clone repr; instance handles, register-pair enums, static `Fn`s). Returns the words
-/// in declaration order.
+/// arms exactly), rejecting kinds that can't cross one-i64-per-arg (an owned map param takes no
+/// borrowed word — no clone repr; instance handles, register-pair enums, static `Fn`s). A LENT
+/// list or map param (`Borrowed` in `pks`) takes the word as it is.
 #[allow(clippy::too_many_arguments)] // emit plumbing
 pub(super) fn pop_call_args(
     b: &mut FunctionBuilder,
@@ -76,9 +76,10 @@ pub(super) fn pop_call_args(
     kinds: &mut Vec<Kind>,
     argc: usize,
     pks: &[Kind],
-) -> Result<Vec<ClValue>, JitError> {
+) -> Result<CallArgs, JitError> {
     // Collected LAST-arg-first as (words…) per arg, then flattened in declaration order.
     let mut rev: Vec<Vec<ClValue>> = Vec::with_capacity(argc);
+    let mut lent = Vec::new();
     for i in 0..argc {
         let pk = pks
             .get(argc - 1 - i)
@@ -111,6 +112,27 @@ pub(super) fn pop_call_args(
             };
             rev.push(vec![payload, tag]);
             continue;
+        }
+        let lends = matches!(
+            pk,
+            Kind::IntList(Own::Borrowed)
+                | Kind::StrList(Own::Borrowed)
+                | Kind::StrIntMap(Own::Borrowed)
+        );
+        if lends {
+            if !k.is_handle() {
+                return Err(JitError::Codegen(format!("unboxed: {k:?} argument lent")));
+            }
+            if k.is_owned_handle() {
+                lent.push(v);
+            }
+            rev.push(vec![v]);
+            continue;
+        }
+        if pk == Kind::Unknown && k.is_handle() {
+            return Err(JitError::Codegen(format!(
+                "unboxed: a {k:?} argument nobody would free"
+            )));
         }
         let v = match k {
             // Owned words MOVE; const words pass as-is (their frees no-op).
@@ -156,7 +178,25 @@ pub(super) fn pop_call_args(
         rev.push(vec![v]);
     }
     rev.reverse();
-    Ok(rev.into_iter().flatten().collect())
+    Ok(CallArgs {
+        words: rev.into_iter().flatten().collect(),
+        lent,
+    })
+}
+
+/// The argument words of a call, in declaration order.
+#[derive(Default)]
+pub(super) struct CallArgs {
+    pub(super) words: Vec<ClValue>,
+    /// Those the callee was only lent and nothing holds any longer: freed when it is back.
+    lent: Vec<ClValue>,
+}
+
+impl From<Vec<ClValue>> for CallArgs {
+    fn from(words: Vec<ClValue>) -> Self {
+        let lent = Vec::new();
+        CallArgs { words, lent }
+    }
 }
 
 /// Everything a call site / `Throw` needs to route a THROWN payload (code 6): the tables for
@@ -200,6 +240,7 @@ pub(super) fn emit_unwind_releases(
 pub(super) fn emit_call_to(
     b: &mut FunctionBuilder,
     ec: &Ec,
+    ub: Option<&UbHelperRefs>,
     fn_refs: &[Option<FuncRef>],
     ctx: ClValue,
     depth: ClValue,
@@ -207,7 +248,7 @@ pub(super) fn emit_call_to(
     fvars: &[Variable],
     kinds: &mut Vec<Kind>,
     callee: usize,
-    cargs: Vec<ClValue>,
+    cargs: impl Into<CallArgs>,
     ret: Kind,
     throwing: Option<ThrowSite<'_>>,
 ) -> Result<(), JitError> {
@@ -235,13 +276,21 @@ pub(super) fn emit_call_to(
         None => ec.fault_if(b, too_deep, 5), // ovf-spec: stack-overflow → redo on VM (code 5)
     }
     let d1 = b.ins().iadd_imm_s(depth, 1);
-    let mut call_args: Vec<ClValue> = Vec::with_capacity(cargs.len() + 2);
+    let cargs = cargs.into();
+    let mut call_args: Vec<ClValue> = Vec::with_capacity(cargs.words.len() + 2);
     call_args.push(ctx);
     call_args.push(d1);
-    call_args.extend(cargs);
+    call_args.extend(cargs.words);
     let call = b.ins().call(callee_ref, &call_args);
     let results = b.inst_results(call);
     let (value, ccode) = (results[0], results[1]);
+    // Before the code is looked at: a call that threw is done with them too.
+    if !cargs.lent.is_empty() {
+        let h = ub_ref(ub, "a lent argument")?;
+        for word in cargs.lent {
+            emit_release(b, ec, h, word);
+        }
+    }
     let cont = b.create_block();
     let fx = ec.fault_exit;
     match throwing {
@@ -344,6 +393,7 @@ pub(super) fn arm_call_value(
     emit_call_to(
         b,
         ec,
+        ub_refs,
         fn_refs,
         ctx,
         depth,
@@ -384,6 +434,7 @@ pub(super) fn arm_call(
     emit_call_to(
         b,
         ec,
+        ub_refs,
         fn_refs,
         ctx,
         depth,

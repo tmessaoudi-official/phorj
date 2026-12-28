@@ -6,6 +6,7 @@ use super::*;
 
 mod borrows;
 mod borrows_calls;
+mod call_args;
 pub(super) use borrows_calls::code_runs_before_store;
 mod natives;
 mod natives_map;
@@ -17,6 +18,7 @@ mod graph_info;
 pub(in crate::jit) use graph_info::*;
 mod kinds;
 pub(super) use kinds::*;
+mod lent;
 mod runtime_class;
 pub(super) use runtime_class::*;
 mod this_take;
@@ -138,7 +140,7 @@ pub(super) enum Prov {
     Other,
 }
 
-/// Which param slots are provably numeric AND their kind — `Some(Int)` if consumed (while still a bare
+/// Which param slots are provably plain values AND their kind: declared `int`, `float` or `bool`, or `Some(Int)` if consumed (while still a bare
 /// `GetLocal`) by an int-arith op (`AddI`/`SubI`/`MulI`/`DivI`/`RemI`/`Neg`), `Some(Float)` if consumed
 /// by a float-arith op (`AddF`/`SubF`/`MulF`/`DivF`); the compiler emits each family ONLY for its
 /// operand type. `None` = unprovable (falls back to `Unknown`). This lets a bare-param `Return` (e.g.
@@ -156,7 +158,13 @@ pub(super) fn unboxed_proven_param_kinds(
     let func = &program.functions[func_idx];
     let code = &func.chunk.code;
     let reach = reachable(code);
-    let mut proven: Vec<Option<Kind>> = vec![None; func.arity];
+    // What the declaration says outright (`Function::param_scalars`).
+    let declared = |slot: usize| match func.param_scalars.get(slot).copied().flatten()? {
+        crate::chunk::DeclScalar::Int => Some(Kind::Int),
+        crate::chunk::DeclScalar::Float => Some(Kind::Float),
+        crate::chunk::DeclScalar::Bool => Some(Kind::Bool),
+    };
+    let mut proven: Vec<Option<Kind>> = (0..func.arity).map(declared).collect();
     let mark = |proven: &mut Vec<Option<Kind>>, p: Prov, k: Kind| {
         if let Prov::Param(slot) = p {
             if slot < proven.len() {
@@ -191,22 +199,10 @@ pub(super) fn unboxed_proven_param_kinds(
                 stack.push(Prov::Other);
             }
             // `Neg` is emitted for int AND float operands (`src/chunk/op.rs`: "int or float"), so the op
-            // alone proves nothing: marking a bare param `Int` read a float param's bits as an int
-            // (JIT-NEG-FLOAT-AS-INT, deep review 2026-12-09). The declared type decides instead
-            // (`Function::param_scalars`): `int` marks Int, `float` marks Float, anything else is left
-            // unproven (the root falls back, never mis-types).
+            // proves nothing: marking a bare param `Int` read a float param's bits as an int
+            // (JIT-NEG-FLOAT-AS-INT, deep review 2026-12-09).
             Op::Neg => {
-                if let Some(Prov::Param(slot)) = stack.pop() {
-                    match func.param_scalars.get(slot).copied().flatten() {
-                        Some(crate::chunk::DeclScalar::Int) => {
-                            mark(&mut proven, Prov::Param(slot), Kind::Int)
-                        }
-                        Some(crate::chunk::DeclScalar::Float) => {
-                            mark(&mut proven, Prov::Param(slot), Kind::Float)
-                        }
-                        None => {}
-                    }
-                }
+                stack.pop();
                 stack.push(Prov::Other);
             }
             Op::Not => {
@@ -225,8 +221,7 @@ pub(super) fn unboxed_proven_param_kinds(
                 stack.clear();
                 stack.push(Prov::Other);
             }
-            // A bare param feeding `MakeInstance` or `MakeEnum` is left UNPROVEN by the op (a `MakeEnum`
-            // payload declared exactly `int` is the one exception, below): ctor field values
+            // A bare param feeding `MakeInstance` or `MakeEnum` is left UNPROVEN by the op: ctor field values
             // may be handles (W-slices 3+4), and an enum payload may be declared `float`, `bool` or
             // `string` (the descriptor carries the arity, not the payload type). The call-site
             // override (`param_over`) supplies the param's true kind, and the enum emit gate still
@@ -241,15 +236,7 @@ pub(super) fn unboxed_proven_param_kinds(
             }
             Op::MakeEnum(idx) => {
                 for _ in 0..program.enum_descs[*idx].arity {
-                    // The value's own declaration still proves an `int` payload (the emit gate's
-                    // one admitted kind), so `new Some(x)` with `int x` keeps compiling.
-                    if let Some(Prov::Param(slot)) = stack.pop() {
-                        if func.param_scalars.get(slot).copied().flatten()
-                            == Some(crate::chunk::DeclScalar::Int)
-                        {
-                            mark(&mut proven, Prov::Param(slot), Kind::Int);
-                        }
-                    }
+                    stack.pop();
                 }
                 stack.push(Prov::Other);
             }
@@ -603,6 +590,8 @@ pub(super) struct UbDiscovery {
     /// Observed CALL argument signatures for calls passing handle args `(callee, arg kinds
     /// in declaration order, ownership-normalized)`.
     pub(super) call_sigs: Vec<(usize, Vec<Kind>)>,
+    /// The same signatures with every kind as the walk has it ([`UbGraphInfo::settle_unknown_args`]).
+    pub(super) crossed: Vec<(usize, Vec<Kind>)>,
     /// Classes observed at `Throw` sites — merged into the graph-wide thrown-class singleton.
     pub(super) throw_classes: Vec<usize>,
 }
@@ -1269,10 +1258,10 @@ pub(super) fn unboxed_analyze(
                         || unboxed_native_is_list_sum_by(*id)
                         || unboxed_native_is_list_filter(*id) =>
                 {
-                    admit_list_hof(program, info, &mut kinds, *id)?;
+                    admit_list_hof(program, info, disc, &mut kinds, *id)?;
                 }
                 Op::CallNative(id, 3) if unboxed_native_is_list_reduce(*id) => {
-                    admit_list_reduce(program, info, &mut kinds)?;
+                    admit_list_reduce(program, info, disc, &mut kinds)?;
                 }
                 Op::CallNative(id, 1) if unboxed_native_is_map_keys(*id) => {
                     admit_map_query1(&mut kinds, Kind::StrList(Own::Owned), "Map.keys")?;
@@ -1287,10 +1276,10 @@ pub(super) fn unboxed_analyze(
                     admit_map_merge(&mut kinds)?;
                 }
                 Op::CallNative(id, 2) if unboxed_native_is_map_map(*id) => {
-                    admit_map_hof(program, info, &mut kinds, false, "Map.map")?;
+                    admit_map_hof(program, info, disc, &mut kinds, false, "Map.map")?;
                 }
                 Op::CallNative(id, 2) if unboxed_native_is_map_filter(*id) => {
-                    admit_map_hof(program, info, &mut kinds, true, "Map.filter")?;
+                    admit_map_hof(program, info, disc, &mut kinds, true, "Map.filter")?;
                 }
                 Op::CallNative(id, 2)
                     if unboxed_native_is_set_union(*id)
@@ -1352,8 +1341,8 @@ pub(super) fn unboxed_analyze(
                 Op::CallNative(id, 2) if unboxed_native_is_list_contains(*id) => {
                     // The listcontains vertical: an `Int` needle over an `IntList` → `Bool` (member?).
                     // The list is a QUERY — NOT consumed (mirrors Set.contains); a miss is a clean
-                    // `false`, never a fault. Any Own is fine (the emit reads the flat block, frees
-                    // nothing); a non-int / non-flat list falls to the code-5 VM redo in the emit.
+                    // `false`, never a fault. Any Own is fine (the emit frees nothing); a
+                    // list that is not flat goes to a helper (`emit_unboxed/list_contains.rs`).
                     match kinds.pop() {
                         Some(Kind::Int) => {}
                         other => {
@@ -1509,7 +1498,7 @@ pub(super) fn unboxed_analyze(
                     if matches!(kinds.get(kinds.len().wrapping_sub(2)), Some(Kind::IterPtr)) =>
                 {
                     // Lever 3: the desugar's `j + 1` (always `Const(1); AddI`) strength-reduces
-                    // to `cursor + 64` (the flat slot stride) — mirror the emit gate exactly.
+                    // to `cursor + step` (`int_walk.rs`) — mirror the emit gate exactly.
                     if !(ip >= 1
                         && matches!(code.get(ip - 1), Some(Op::Const(c))
                         if matches!(
@@ -1839,17 +1828,13 @@ pub(super) fn unboxed_analyze(
                     }
                 },
                 Op::CallValue(argc) => {
-                    for _ in 0..*argc {
-                        if kinds.pop().is_some_and(|k| {
-                            k.is_handle()
-                                || k == Kind::EnumInt
-                                || matches!(k, Kind::Fn(_) | Kind::Dyn)
-                        }) {
-                            return Err(JitError::Unsupported(
-                                "unboxed: handle/enum/fn argument to CallValue (deferred)"
-                                    .to_string(),
-                            ));
-                        }
+                    let sig = kinds.split_off(kinds.len().saturating_sub(*argc));
+                    if sig.iter().any(|k| {
+                        k.is_handle() || *k == Kind::EnumInt || matches!(k, Kind::Fn(_) | Kind::Dyn)
+                    }) {
+                        return Err(JitError::Unsupported(
+                            "unboxed: handle/enum/fn argument to CallValue (deferred)".to_string(),
+                        ));
                     }
                     let callee = kinds.pop().ok_or_else(|| {
                         JitError::Codegen("unboxed analyze: CallValue underflow".to_string())
@@ -1871,6 +1856,7 @@ pub(super) fn unboxed_analyze(
                             "unboxed: CallValue to a method body (deferred)".to_string(),
                         ));
                     }
+                    disc.call(info, f, sig);
                     kinds.push(info.ret_of(f));
                 }
                 Op::Call(callee) => {
@@ -1883,7 +1869,7 @@ pub(super) fn unboxed_analyze(
                     }
                     let arity = program.functions[*callee].arity;
                     let mut sig: Vec<Kind> = Vec::with_capacity(arity);
-                    for _ in 0..arity {
+                    for slot in (0..arity).rev() {
                         let k = kinds.pop().ok_or_else(|| {
                             JitError::Codegen("unboxed analyze: Call underflow".to_string())
                         })?;
@@ -1904,9 +1890,11 @@ pub(super) fn unboxed_analyze(
                             Kind::IntList(_) => {
                                 sig.push(Kind::IntList(Own::Owned));
                             }
-                            // No map clone repr yet — Owned moves only (Borrowed stays denied
-                            // via the handle guard below).
-                            Kind::StrIntMap(Own::Owned) => {
+                            // No map clone repr: a borrowed one is lent, or denied by the handle
+                            // guard below.
+                            Kind::StrIntMap(own)
+                                if own == Own::Owned || info.is_lent(*callee, slot) =>
+                            {
                                 sig.push(Kind::StrIntMap(Own::Owned));
                             }
                             Kind::DynList(_) => {
@@ -1929,7 +1917,7 @@ pub(super) fn unboxed_analyze(
                     // whole objalloc/methodcall graphs — a 60-85x regression the ratchet
                     // caught).
                     sig.reverse(); // popped last-arg-first; record declaration order
-                    disc.call_sigs.push((*callee, info.provisional_sig(sig)));
+                    disc.call(info, *callee, sig);
                     kinds.push(info.ret_of(*callee));
                 }
                 // Object vertical: flat arena instances + static field offsets + statically-
@@ -2112,7 +2100,9 @@ pub(super) fn unboxed_analyze(
                     // recorded as the method's param sig (slot 0 = `this`, injected by
                     // `this_inst` — Unknown here so the override leaves it alone).
                     let mut sig: Vec<Kind> = Vec::with_capacity(*argc + 1);
-                    for _ in 0..*argc {
+                    // The slots a borrowed map goes to, which must be lent.
+                    let mut lent_maps: Vec<usize> = Vec::new();
+                    for slot in (1..=*argc).rev() {
                         let k = kinds.pop().ok_or_else(|| {
                             JitError::Codegen("unboxed analyze: CallMethod underflow".to_string())
                         })?;
@@ -2128,8 +2118,11 @@ pub(super) fn unboxed_analyze(
                             Kind::IntList(_) => {
                                 sig.push(Kind::IntList(Own::Owned));
                             }
-                            // No map clone repr yet — Owned moves only.
-                            Kind::StrIntMap(Own::Owned) => {
+                            // No map clone repr: a borrowed one is lent.
+                            Kind::StrIntMap(own) => {
+                                if own != Own::Owned {
+                                    lent_maps.push(slot);
+                                }
                                 sig.push(Kind::StrIntMap(Own::Owned));
                             }
                             Kind::DynList(_) => {
@@ -2174,6 +2167,12 @@ pub(super) fn unboxed_analyze(
                         ));
                     }
                     disc.method_calls.push((target, c));
+                    if lent_maps.iter().any(|s| !info.is_lent(target, *s)) {
+                        return Err(JitError::Unsupported(
+                            "unboxed: a borrowed map to a method that keeps it (deferred)"
+                                .to_string(),
+                        ));
+                    }
                     // Record EVERY method sig (see the Call arm note — int-only methods need
                     // their param proofs from call sites now). Slot 0 carries the RECEIVER'S
                     // ownership (L2b): an Owned dying receiver at every site lets the callee
@@ -2186,7 +2185,7 @@ pub(super) fn unboxed_analyze(
                     };
                     sig.push(Kind::Inst(c, recv_own)); // slot 0 = `this`
                     sig.reverse(); // popped last-arg-first; record declaration order
-                    disc.call_sigs.push((target, info.provisional_sig(sig)));
+                    disc.call(info, target, sig);
                     kinds.push(info.ret_of(target));
                 }
                 Op::Jump(t) => {

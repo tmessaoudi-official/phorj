@@ -248,6 +248,7 @@ pub(super) fn arm_map_hof(
     emit_call_to(
         b,
         ec,
+        Some(h),
         fn_refs,
         ctx,
         depth,

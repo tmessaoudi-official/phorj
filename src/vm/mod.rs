@@ -103,6 +103,14 @@ impl JitCache {
             loop_redos: 0,
         }
     }
+
+    /// Did native code run the first loop of `func`, and never give it back?
+    #[cfg(test)]
+    pub(crate) fn runs_loop(&self, func: usize) -> bool {
+        let loops = self.loops.iter().filter(|((f, _), _)| *f == func);
+        let first = loops.min_by_key(|((_, head), _)| *head);
+        first.is_some_and(|(_, code)| code.is_some())
+    }
 }
 
 #[cfg(feature = "jit")]
@@ -222,9 +230,9 @@ pub struct Vm<'a> {
     /// Set via [`with_jit`](Vm::with_jit) by `cmd_run`/`benchmark` when the feature is on.
     #[cfg(feature = "jit")]
     jit: Option<Rc<RefCell<JitCache>>>,
-    /// Rounds per loop ([`hot_loop`]); empty without a JIT.
+    /// Rounds per loop ([`hot_loop`]); `None` without a JIT.
     #[cfg(feature = "jit")]
-    loop_rounds: Vec<hot_loop::Rounds>,
+    loop_rounds: Option<hot_loop::LoopRounds>,
 }
 
 /// One inline-cache slot (M-perf S2): the `ClassLayout` pointer last seen at a field site and the
@@ -315,7 +323,7 @@ impl<'a> Vm<'a> {
             #[cfg(feature = "jit")]
             jit: None,
             #[cfg(feature = "jit")]
-            loop_rounds: Vec::new(),
+            loop_rounds: None,
         }
     }
 
@@ -329,7 +337,7 @@ impl<'a> Vm<'a> {
     pub fn with_jit(mut self, cache: Rc<RefCell<JitCache>>) -> Self {
         self.jit = crate::jit::TARGET_SUPPORTED.then_some(cache);
         if self.jit.is_some() {
-            self.loop_rounds = hot_loop::Rounds::table();
+            self.loop_rounds = Some(hot_loop::LoopRounds::new());
         }
         self
     }

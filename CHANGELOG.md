@@ -40,6 +40,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   `break` or `continue` inside the `try`. Loops and functions that native code ran could print wrong numbers or crash
   there; `--no-jit` was right. Defects JIT-CATCH-STALE-KINDS, JIT-THROW-FREES-LOCAL, JIT-TRY-EARLY-EXIT,
   JIT-APPEND-BEFORE-THROW and JIT-THIS-FIELD-TAKEN closed.
+- Native code no longer takes `null` for `0`, nor a member of a union, or what a generic function was given, for a number
+  it is not. `--no-jit` was right. Defect JIT-UNKNOWN-OPERAND-COMPARED closed.
 - The generated PHP loads for an override that returns fewer of the types its ancestor names, for a class whose
   ancestors declare one method with different returns, and for an override that a parent and an interface both check
   against a class declared later. Defects NULLABLE-UNION-NARROWED-PHP, DIAMOND-NARROWED-RETURN-PHP and
@@ -238,6 +240,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - `xs = List.append(xs, v)`, `Map.set`, `Set.add` and the other updates change the collection where it is when nothing else
   holds it: 40,000 appends went from seconds to milliseconds. `Deque` and `PriorityQueue` no longer copy the whole queue.
 - A hot loop runs as native code even when the rest of its function cannot: a loop in `main`, or beside a call that can throw.
+- A function that only reads a list or a map it is given runs as native code. Several hot loops no longer keep each other from
+  running natively, and `String.length` counts a long string once. Defects PERF-COLLECTION-PARAMETER,
+  HOT-LOOP-COUNTERS-COLLIDE, JIT-DECLARED-PARAM-NOT-SEEDED and JIT-LENGTH-RECOUNTS closed.
 - `s += "...{x}..."` in a loop writes straight into the string; `String.trim` and its variants and `Map.union` run as native
   code; `List.contains` on a list of integers and a `for` over `FileSystem.lines` are faster.
 
