@@ -20,6 +20,7 @@ DEFECT QUEUE of `docs/plans/SLICE-STATE.md`.
 - [2026-12-28 09:14] AGREED: The reuse of the JIT's slot space for sets and maps is built test-first from design version 6, without another design review (developer, 2026-12-28, at the 5-round cap).
 - [2026-12-28 10:20] AGREED: The PHP 8.6 speed baseline lands after its fifth review round, with that round's five script findings fixed test-first and not re-read (developer, 2026-12-28, at the 5-round cap).
 - [2026-12-28 12:57] AGREED: Review cap of the collection-parameter change (5 rounds): land it as reviewed; the older leak of a string in a union parameter is the next task (developer, 2026-12-28)
+- [2026-12-28 16:24] AGREED: Losses first, then the benches: land the set work, then maps, null, texts read from a list, constant maps and bit operations in native code; then the new baseline, the dependency-update bench and the web report. The downloads of both benches are approved (developer, 2026-12-28)
 
 ## Goal
 
