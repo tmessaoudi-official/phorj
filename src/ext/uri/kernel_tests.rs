@@ -208,6 +208,16 @@ fn ipv6_hosts_lowercase_as_written_but_expand_in_tostring() {
 }
 
 #[test]
+fn an_embedded_ipv4_stands_only_at_the_end_of_an_ipv6_host() {
+    for bad in ["1.2.3.4::", "1:1.2.3.4::", "1.2.3.4::1", "::1.2.3.4:5"] {
+        assert_eq!(parse_ipv6(bad), None, "{bad}");
+    }
+    for good in ["::1.2.3.4", "1::1.2.3.4", "1:2:3:4:5:6:1.2.3.4"] {
+        assert!(parse_ipv6(good).is_some(), "{good}");
+    }
+}
+
+#[test]
 fn resolve_matches_the_rfc_and_twin_corpus() {
     let base = p("http://a/b/c/d;p?q");
     let res = |r: &str| to_string_normalized(&resolve(&base, &p(r)));

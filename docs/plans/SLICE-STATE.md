@@ -20,7 +20,7 @@
   specification settles DEC-818 to DEC-827 together (private members, renames, overloads, several parents):
   `docs/specs/build/members-family.md`, built step by step. Small cases: DEC-831.
 - **Security rows are fixed here from their class and file (DEC-849)** and read "fixed, to confirm on the PC" until the
-  landing session runs the withheld inputs (URI-AUTHORITY-CONFUSION, URI-TWIN-GAPS and the rows with detail withheld).
+  landing session runs the withheld inputs. All rows fixed so far were confirmed on the PC on 2026-12-28.
 - **Performance.** Every loss is P1 (DEC-832); a row closes only on a PC measurement. `tests/task_stack_limit.rs` red elsewhere is a finding, never loosened.
 - **State.** The full review of 2026-12-14 ended in an approved plan (DEC-753 to DEC-756). Its cleanup is done: one
   short MASTER-PLAN, this file cut to cursor and queue, 50 plan files archived. The build specs are unfinished:
@@ -51,12 +51,12 @@
 - CLEARED microbench-baseline since cef9aca1 `fix(gates): a cloud session prints what is owed and is never refused f` (2026-11-23, pc) by a PASS at fa2a13e0 (2026-11-23, microbench-gate PASS with every bench in the baseline)
 - CLEARED microbench since af5b2d06 `fix(gates): a RECOVERED reading is re-measured before it opens microbe` (2026-11-23, pc) by a PASS at 1ef5261d (2026-12-03, microbench-gate PASS)
 - OPEN microbench since 52bcedc9 `fix: a match value's kind ignores every arm that binds a name (UNTYPED` (2026-12-04, pc): SKIP the G-8 ratchet — php SOURCE MISMATCH (DEC-516).
-- OPEN dec-cmp-bench since 248585e1 `fix: decimal comparisons are exact on the PHP leg (DEC-631 built)` (2026-12-21, cloud): bench the __phorj_dec_cmp call against the old bare comparison on the PHP leg (Invariant 18, WIN-OR-FLAG)
-- OPEN list-dec-order-bench since 03adfc0e `fix: a list of decimals sorts and folds by value on every leg (DEC-604` (2026-12-21, cloud): the $dec test added to every PHP sort/min/max helper and the decimal arm of natural_cmp are unmeasured: microbench needs the PC
+- CLEARED dec-cmp-bench since 248585e1 `fix: decimal comparisons are exact on the PHP leg (DEC-631 built)` (2026-12-21, cloud) by a PASS at 09c2f830 (2026-12-28, 1.77 times slower than the wrong form; PERF-DECIMAL-ORDER)
+- CLEARED list-dec-order-bench since 03adfc0e `fix: a list of decimals sorts and folds by value on every leg (DEC-604` (2026-12-21, cloud) by a PASS at 09c2f830 (2026-12-28, integers 13 and decimals 21 percent slower in generated PHP; PERF-GENERATED-ORDER)
 - OPEN dependency-update-bench since bdde23a9 `fix: tasks, locks, signals, allocations and URIs; Json classes; every version` (2026-12-22, cloud): every crate, cranelift included, and the toolchain moved to the newest version; the microbench, the macro benches and the binary size need the PC
-- OPEN regex-compile-bench since 5cc3b596 `fix: the findings of review round 12` (2026-12-22, cloud): compile and refusal time of regex patterns, and a program that uses more patterns than the cache keeps: measured only by hand here (large Unicode classes on the linear engine compile about twice as sl
-- OPEN set-class-bench since 8a389928 `fix: ordered types and map keys, web and database defects, hooks, task` (2026-12-22, cloud): a transpiled Set is a small class: its speed against the plain PHP array of before is unmeasured (Invariant 18)
-- OPEN sort-with-bench since 8a389928 `fix: ordered types and map keys, web and database defects, hooks, task` (2026-12-22, cloud): List.sortWith runs the engine's merge sort in the generated PHP where usort ran: unmeasured (Invariant 18)
+- CLEARED regex-compile-bench since 5cc3b596 `fix: the findings of review round 12` (2026-12-22, cloud) by a PASS at 09c2f830 (2026-12-28, measured; losses filed as PERF-REGEX-REUSE)
+- CLEARED set-class-bench since 8a389928 `fix: ordered types and map keys, web and database defects, hooks, task` (2026-12-22, cloud) by a PASS at 09c2f830 (2026-12-28, 14 percent slower on 8 elements; PERF-GENERATED-ORDER, PERF-SET-IN-LOOP)
+- CLEARED sort-with-bench since 8a389928 `fix: ordered types and map keys, web and database defects, hooks, task` (2026-12-22, cloud) by a PASS at 09c2f830 (2026-12-28, 1.31 times slower than usort; PERF-SORT-WITH)
 <!-- /owed-legs -->
 
 ## DEFECT QUEUE (DEC-578) — the ONE list; grades RATIFIED 2026-11-17 (seeded 2026-11-13)
@@ -168,7 +168,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (28 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (33 open; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -200,6 +200,11 @@ P1 (28 open; the performance losses count here since DEC-832; closed rows are in
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed); PENDING DEC-894 | security: denial of service class; detail withheld until the fix (DEC-645) |
 | IMPORT-ALIAS-CAPTURES-NAME | `src/checker/calls/core.rs` `src/checker/calls/ufcs.rs` `src/native/mod.rs` (found 2026-12-24) | P1 (proposed): a program that checks faults, and its PHP is wrong | `import Core.String.reverse;` beside `import Core.List as String;`: `reverse("xyz")` checks, then calls `List.reverse` on every leg. The rewrite of a bare import and of a method-position call writes the last part of the module name, which an alias may have taken. The same when two files give one alias to two `Core` modules. Fixed with FN-IMPORT-PROGRAM-WIDE |
 | FUNCTION-NAMED-USE-PHP | `src/transpile/` (found 2026-12-24) | P1 (proposed): the generated PHP does not load | a function called `use` runs on both native legs and is a parse error in the generated PHP; probe the other words PHP reserves for functions with it |
+| PERF-REGEX-REUSE | `src/ext/regex/engine.rs` (found 2026-12-28, leg `regex-compile-bench`) | P1 (proposed; DEC-832) | Small patterns, whole programs on the PC, Phorj against PHP: one pattern used 400,000 times 425 ms against 166; 1,000 patterns 100 times 188 against 86; 20,000 compiled once 1,164 against 271; 6,000 patterns 20 times 6,667 against 815, because the kept patterns do not hold them all |
+| PERF-DECIMAL-ORDER | `src/jit/` `src/transpile/runtime_php_eq.rs` (found 2026-12-28, leg `dec-cmp-bench`) | P1 (proposed; DEC-832) | 12 million comparisons of `decimal` take 1.59 s: native code has no `decimal`, so the loop runs on the VM. The generated PHP takes 0.94 s; the plain comparison it replaced took 0.53 and was wrong (DECIMAL-ORDER) |
+| PERF-SORT-WITH | `src/native/list_order.rs` (found 2026-12-28, leg `sort-with-bench`) | P1 (proposed; DEC-832) | 100,000 `List.sortWith` on 12 numbers take 344 ms, `usort` 159: the call leaves native code. The generated PHP takes 209, the price of the same order of comparisons on every leg |
+| PERF-SET-IN-LOOP | `src/jit/` (found 2026-12-28, leg `set-class-bench`) | P1 (proposed; DEC-832) | A loop of `Set.contains` beside a loop that builds small sets takes 750 ms, the generated PHP 151: neither loop runs natively (a set held in a local) |
+| PERF-GENERATED-ORDER | `src/transpile/runtime_php_eq.rs` (found 2026-12-28, legs `list-dec-order-bench` and `set-class-bench`) | P1 (proposed; DEC-832) | Generated PHP against the plain form by hand, whole programs of 10,000 small lists or sets on the PC: `List.sort` of integers 200 ms against 177, of `decimal` 56 against 46; `List.min` and `max` of `decimal` 43 against 37; `Set.of` and `contains` of 8 integers 151 against 133. Each value passes one general comparison; a helper for the type the checker knows would not |
 
 P2 and P3 (113 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 

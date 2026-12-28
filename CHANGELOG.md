@@ -51,6 +51,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   chains of copies and files with many warnings check quickly. Defects DIAGNOSTIC-RAW-CONTROL-BYTES,
   INVISIBLE-WARNINGS-QUADRATIC, ALIAS-CHAIN-QUADRATIC, JIT-COPY-CHAIN-CUBIC, FORMAT-BRACES-QUADRATIC and
   FORMAT-RAW-CONTROL-CHARS closed.
+- `Uri` refuses an IPv6 host with an IPv4 address before its `::` (`[1.2.3.4::]`), as PHP does. Defect URI-IPV4-INSIDE-IPV6
+  closed.
 - `phg lift` writes `parent::__construct(…)`, `parent::NAME`, `Ancestor::m()` and `self::m()` in their phorj forms, which
   the drafts did not check with. A long line of classes, nested closures and nested strings lift quickly or are refused.
   Defects LIFT-PARENT-CALLS, LIFT-THROWS-CUBIC, LIFT-NESTED-CLOSURES, LIFT-NESTED-HOLES, LIFT-LOCALS-QUADRATIC and

@@ -131,9 +131,9 @@ pub(super) fn parse_ipv6(s: &str) -> Option<[u16; 8]> {
         Some(i) => (&s[..i], Some(&s[i + 2..])),
         None => (s, None),
     };
-    // A second `::` is malformed.
+    // A second `::` is malformed, and so is an IPv4 part before the `::`: it stands at the end of the address.
     if let Some(t) = tail {
-        if t.contains("::") {
+        if t.contains("::") || head.contains('.') {
             return None;
         }
     }
