@@ -28,6 +28,9 @@ scripts/dk                                    # a shell inside the toolchain
 The binaries land in `target/` as usual. On a Linux host with glibc 2.39 or newer they also run on the host, so
 editors can launch `target/release/phg`; elsewhere point the editor at a native build.
 
+`scripts/dk python3 -I scripts/count-lines.py` counts the lines, tests and assertions at a revision, by kind and by
+part of the engine (a report, never a gate).
+
 ## The quality gate (must be green before every commit)
 
 ```sh

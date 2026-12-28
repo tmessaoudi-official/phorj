@@ -29,6 +29,7 @@ test-perf-gate	everywhere	-
 test-target-cap	everywhere	-
 test-queue-counts	everywhere	-
 test-parity-percent	everywhere	-
+test-count-lines	everywhere	-
 test-lint-on-write	everywhere	its unreadable-baseline case skips as root (a cloud session); it runs on the PC
 test-claude-config-guard	everywhere	-
 test-php-forward-probe	everywhere	-
