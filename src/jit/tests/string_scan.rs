@@ -26,7 +26,7 @@ fn assert_jit_hits(src: &str, label: &str) -> String {
 
 #[test]
 fn phg_run_hook_hits_the_jit_on_the_stringcontains_vertical() {
-    // The exact `bench/micro/stringcontains.phg` shape: constant haystack, rotating needles
+    // The exact `bench/micro/stringcontains_repeat.phg` shape: constant haystack, rotating needles
     // (hits and misses), the checksum counts hits.
     const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         import Core.Output;\n\
@@ -76,7 +76,7 @@ fn jit_stringcontains_edge_needles_match_the_oracle() {
 
 #[test]
 fn phg_run_hook_hits_the_jit_on_the_isemail_vertical() {
-    // The exact `bench/micro/isemail.phg` shape: two valid, four invalid probes (consecutive
+    // The exact `bench/micro/isemail_repeat.phg` shape: two valid, four invalid probes (consecutive
     // dots, no @, dotless domain), several longer than the 22-byte slot cap.
     const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         import Core.Output;\n\

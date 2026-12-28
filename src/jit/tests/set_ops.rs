@@ -27,7 +27,7 @@ fn assert_jit_hits(src: &str, label: &str) -> String {
 
 #[test]
 fn phg_run_hook_hits_the_jit_on_the_setdifference_vertical() {
-    // The exact `bench/micro/setdifference.phg` shape: constant `a`, rotating `bs[i % 4]`
+    // The exact `bench/micro/setdifference_repeat.phg` shape: constant `a`, rotating `bs[i % 4]`
     // (a SetList index), the survivor CARDINALITY folds into the checksum.
     const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         import Core.Output;\n\

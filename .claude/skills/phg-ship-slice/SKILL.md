@@ -55,7 +55,7 @@ Load `/phg-lenses` first if a review round follows; this skill does not replace 
    `expr + 1`) and 8 (scratch slots: TWO such constructs in one expression) when the slice touches them.
 8. **Perf, WIN-OR-FLAG** — invariants 11 and 18: anything with a PHP equivalent gets its
    verdict from `scripts/microbench.sh` (a `bench/micro/<name>.phg` with its hand-written `.php`,
-   against docker `php:8.5-cli` with JIT; protocol and pinning in `domain-phorj-engine-parity`).
+   against docker `php:8.6-cli` with JIT; protocol and pinning in `domain-phorj-engine-parity`).
    `phg benchmark --vs-php <file>` runs the bare `php` on PATH with no JIT flags, so it is a smoke check
    and an output-identity check, never the verdict. A win is recorded; a
    loss is FLAGGED and fixed, never suppressed; an unmeasurable bench is an OWED verdict, never

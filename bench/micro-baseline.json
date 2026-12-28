@@ -1,294 +1,378 @@
 {
-  "_comment": "G-8 mandate ratchet baseline (scripts/microbench-gate.sh). Per-feature php/vm ratio + output-identity vs release-php+JIT. The gate BLOCKS on identity breaks, WIN->LOSS flips (ratio crossing 1.0 downward), and any _owed loss DEEPENING past MICROBENCH_OWED_EPSILON; a ratio here that is not a plain decimal is a setup error (exit 2). It does NOT block on ratio magnitude (too noisy on a shared machine; perf-gate.sh is the robust VM-regression gate). RATCHET: re-emit after a fix lands a WIN so the flip check protects it.",
-  "_owed_comment": "DERIVED at --emit from every feature with ratio < 1.0: the losses we are CARRYING, each with the ratio it lost by. Reported loudly every run and blocked from deepening. A feature leaves this list by being FIXED and re-emitted, never by being edited out — with ONE further case, added by DEC-516 because it happened: a row can also leave because the COMPARATOR changed (the 2026-09-09 re-emit moved the baseline from a phpbrew php-8.5.8 to dockerised php:8.5-cli, and mapget/mapinsert/floatloop/dbwork left `_owed` without anyone fixing anything). That is neither a fix nor a laundering, and it must be disclosed wherever the counts are quoted.",
+  "_comment": "G-8 mandate ratchet baseline (scripts/microbench-gate.sh). Per-feature php/vm ratio + output-identity vs release-php+JIT. The gate BLOCKS on identity breaks, WIN->LOSS flips (ratio crossing 1.0 downward), and any _owed loss DEEPENING past MICROBENCH_OWED_EPSILON, and a _repeat twin below MICROBENCH_TWIN_KEEP of its ratio or losing where it won; a ratio here that is not a plain decimal is a setup error (exit 2). Of a scored bench it does NOT block on ratio magnitude (too noisy on a shared machine; perf-gate.sh is the robust VM-regression gate). RATCHET: re-emit after a fix lands a WIN so the flip check protects it.",
+  "_owed_comment": "DERIVED at --emit from every feature with ratio < 1.0 (repeated-operand twins aside, which are never scored): the losses we are CARRYING, each with the ratio it lost by. Reported loudly every run and blocked from deepening. A feature leaves this list by being FIXED and re-emitted, never by being edited out — with ONE further case, added by DEC-516 because it happened: a row can also leave because the COMPARATOR changed (the 2026-09-09 re-emit moved the baseline from a phpbrew php-8.5.8 to dockerised php:8.5-cli, and mapget/mapinsert/floatloop/dbwork left `_owed` without anyone fixing anything). That is neither a fix nor a laundering, and it must be disclosed wherever the counts are quoted.",
   "_baseline_php_comment": "The php these ratios were measured against. The gate REFUSES to compare a run measured on a different source (DEC-516): ratios from two php builds are not interchangeable (DEC-423.1). `_baseline_php_build` and `_baseline_php_digest` are what make it re-derivable — the tag moves and a local path can be deleted.",
-  "_baseline_php": "docker php:8.5-cli",
-  "_baseline_php_build": "PHP 8.5.13 (cli) (built: Nov 19 2026 14:29:14) (NTS)",
+  "_baseline_php": "docker php:8.6-cli",
+  "_baseline_php_build": "PHP 8.6.1 (cli) (built: Dec 19 2026 02:20:30) (ZTS)",
   "_baseline_php_digest": "",
   "_owed": {
     "coalesceor": {
-      "ratio": 0.026
+      "ratio": 0.027
     },
     "constmap": {
-      "ratio": 0.008
+      "ratio": 0.007
     },
     "deepjson": {
-      "ratio": 0.975
+      "ratio": 0.949
+    },
+    "floatloop": {
+      "ratio": 0.988
+    },
+    "floatmul": {
+      "ratio": 0.995
     },
     "fsforeachline": {
-      "ratio": 0.329
+      "ratio": 0.332
     },
     "fslines": {
-      "ratio": 0.119
+      "ratio": 0.385
+    },
+    "isemail": {
+      "ratio": 0.585
+    },
+    "isurl": {
+      "ratio": 0.874
+    },
+    "jsonopts": {
+      "ratio": 0.476
     },
     "jsonround": {
-      "ratio": 0.311
+      "ratio": 0.295
     },
     "listcontains": {
-      "ratio": 0.743
+      "ratio": 0.966
+    },
+    "mapkeys": {
+      "ratio": 0.234
+    },
+    "mapmerge": {
+      "ratio": 0.165
     },
     "mapunion": {
-      "ratio": 0.070
+      "ratio": 0.144
+    },
+    "mapvalues": {
+      "ratio": 0.262
     },
     "queryparse": {
-      "ratio": 0.287
+      "ratio": 0.215
+    },
+    "rngdraw": {
+      "ratio": 0.017
+    },
+    "setdifference": {
+      "ratio": 0.298
+    },
+    "setintersection": {
+      "ratio": 0.305
+    },
+    "setunion": {
+      "ratio": 0.365
     },
     "spaceshipsort": {
-      "ratio": 0.459
+      "ratio": 0.573
     },
-    "strappend": {
-      "ratio": 0.486
+    "stringcontains": {
+      "ratio": 0.472
     },
     "throwexpr": {
-      "ratio": 0.025
+      "ratio": 0.027
     },
     "trimascii": {
-      "ratio": 0.059
+      "ratio": 0.299
     }
   },
   "features": {
     "closurecall": {
-      "ratio": 2.231,
+      "ratio": 2.176,
       "identical": true
     },
     "coalesceor": {
-      "ratio": 0.026,
+      "ratio": 0.027,
       "identical": true
     },
     "constmap": {
-      "ratio": 0.008,
+      "ratio": 0.007,
       "identical": true
     },
     "dbwork": {
-      "ratio": 1.050,
+      "ratio": 1.009,
       "identical": true
     },
     "deepjson": {
-      "ratio": 0.975,
+      "ratio": 0.949,
       "identical": true
     },
     "enum": {
-      "ratio": 1.948,
+      "ratio": 1.851,
       "identical": true
     },
     "fibrec": {
-      "ratio": 1.923,
+      "ratio": 1.832,
       "identical": true
     },
     "floatarith": {
-      "ratio": 4.252,
+      "ratio": 4.153,
       "identical": true
     },
     "floatloop": {
-      "ratio": 1.003,
+      "ratio": 0.988,
       "identical": true
     },
     "floatmul": {
-      "ratio": 1.001,
+      "ratio": 0.995,
       "identical": true
     },
     "forin": {
-      "ratio": 1.531,
+      "ratio": 2.543,
       "identical": true
     },
     "fsforeachline": {
-      "ratio": 0.329,
+      "ratio": 0.332,
       "identical": true
     },
     "fslines": {
-      "ratio": 0.119,
+      "ratio": 0.385,
       "identical": true
     },
     "hofpipe": {
-      "ratio": 7.115,
+      "ratio": 7.401,
       "identical": true
     },
     "intadd": {
-      "ratio": 1.466,
+      "ratio": 1.375,
       "identical": true
     },
     "interp": {
-      "ratio": 2.790,
+      "ratio": 1.992,
       "identical": true
     },
     "isemail": {
-      "ratio": 16.037,
+      "ratio": 0.585,
+      "identical": true
+    },
+    "isemail_repeat": {
+      "ratio": 15.585,
       "identical": true
     },
     "isurl": {
-      "ratio": 13.909,
+      "ratio": 0.874,
+      "identical": true
+    },
+    "isurl_repeat": {
+      "ratio": 13.886,
+      "identical": true
+    },
+    "jsonopts": {
+      "ratio": 0.476,
       "identical": true
     },
     "jsonround": {
-      "ratio": 0.311,
+      "ratio": 0.295,
       "identical": true
     },
     "listappend": {
-      "ratio": 1.117,
+      "ratio": 1.803,
       "identical": true
     },
     "listcontains": {
-      "ratio": 0.743,
+      "ratio": 0.966,
       "identical": true
     },
     "listfilter": {
-      "ratio": 9.762,
+      "ratio": 11.133,
       "identical": true
     },
     "listindex": {
-      "ratio": 1.795,
+      "ratio": 1.773,
       "identical": true
     },
     "listmap": {
-      "ratio": 7.201,
+      "ratio": 9.629,
       "identical": true
     },
     "listreduce": {
-      "ratio": 14.725,
+      "ratio": 16.394,
       "identical": true
     },
     "mapfilter": {
-      "ratio": 4.242,
+      "ratio": 5.460,
       "identical": true
     },
     "mapget": {
-      "ratio": 1.250,
+      "ratio": 1.138,
       "identical": true
     },
     "maphas": {
-      "ratio": 1.653,
+      "ratio": 1.771,
       "identical": true
     },
     "mapinsert": {
-      "ratio": 1.096,
+      "ratio": 1.170,
       "identical": true
     },
     "mapkeys": {
-      "ratio": 1.090,
+      "ratio": 0.234,
+      "identical": true
+    },
+    "mapkeys_repeat": {
+      "ratio": 1.142,
       "identical": true
     },
     "mapmap": {
-      "ratio": 2.249,
+      "ratio": 2.512,
       "identical": true
     },
     "mapmerge": {
-      "ratio": 2.204,
+      "ratio": 0.165,
+      "identical": true
+    },
+    "mapmerge_repeat": {
+      "ratio": 2.201,
       "identical": true
     },
     "mapunion": {
-      "ratio": 0.070,
+      "ratio": 0.144,
+      "identical": true
+    },
+    "mapunion_repeat": {
+      "ratio": 3.400,
       "identical": true
     },
     "mapvalues": {
-      "ratio": 1.173,
+      "ratio": 0.262,
+      "identical": true
+    },
+    "mapvalues_repeat": {
+      "ratio": 1.168,
       "identical": true
     },
     "match": {
-      "ratio": 6.949,
+      "ratio": 8.872,
       "identical": true
     },
     "mathabs": {
-      "ratio": 1.950,
+      "ratio": 1.741,
       "identical": true
     },
     "mathmax": {
-      "ratio": 1.614,
+      "ratio": 1.678,
       "identical": true
     },
     "mathmin": {
-      "ratio": 1.723,
+      "ratio": 1.674,
       "identical": true
     },
     "mathsign": {
-      "ratio": 1.809,
+      "ratio": 2.077,
       "identical": true
     },
     "maxby": {
-      "ratio": 7.127,
+      "ratio": 7.188,
       "identical": true
     },
     "methodcall": {
-      "ratio": 2.781,
+      "ratio": 2.571,
       "identical": true
     },
     "minby": {
-      "ratio": 6.850,
+      "ratio": 7.250,
       "identical": true
     },
     "namedtuplefield": {
-      "ratio": 1.385,
+      "ratio": 1.327,
       "identical": true
     },
     "nestedlist": {
-      "ratio": 1.003,
+      "ratio": 1.130,
       "identical": true
     },
     "objalloc": {
-      "ratio": 8.275,
+      "ratio": 9.666,
       "identical": true
     },
     "queryparse": {
-      "ratio": 0.287,
+      "ratio": 0.215,
+      "identical": true
+    },
+    "rngdraw": {
+      "ratio": 0.017,
       "identical": true
     },
     "setcontains": {
-      "ratio": 1.133,
+      "ratio": 1.173,
       "identical": true
     },
     "setdifference": {
-      "ratio": 30.179,
+      "ratio": 0.298,
+      "identical": true
+    },
+    "setdifference_repeat": {
+      "ratio": 30.168,
       "identical": true
     },
     "setintersection": {
-      "ratio": 1.532,
+      "ratio": 0.305,
       "identical": true
     },
     "setunion": {
-      "ratio": 52.623,
+      "ratio": 0.365,
+      "identical": true
+    },
+    "setunion_repeat": {
+      "ratio": 51.494,
       "identical": true
     },
     "spaceshipsort": {
-      "ratio": 0.459,
+      "ratio": 0.573,
       "identical": true
     },
     "strappend": {
-      "ratio": 0.486,
+      "ratio": 1.299,
       "identical": true
     },
     "strbuild": {
-      "ratio": 2.283,
+      "ratio": 1.172,
       "identical": true
     },
     "stringconcat": {
-      "ratio": 1.747,
+      "ratio": 1.239,
       "identical": true
     },
     "stringcontains": {
-      "ratio": 3.773,
+      "ratio": 0.472,
+      "identical": true
+    },
+    "stringcontains_repeat": {
+      "ratio": 3.975,
       "identical": true
     },
     "sumby": {
-      "ratio": 17.110,
+      "ratio": 17.725,
       "identical": true
     },
     "throwexpr": {
-      "ratio": 0.025,
+      "ratio": 0.027,
       "identical": true
     },
     "trimascii": {
-      "ratio": 0.059,
+      "ratio": 0.299,
+      "identical": true
+    },
+    "trimascii_repeat": {
+      "ratio": 2.477,
       "identical": true
     },
     "trycatch": {
-      "ratio": 37.786,
+      "ratio": 36.290,
       "identical": true
     },
     "userhof": {
-      "ratio": 13.742,
+      "ratio": 13.500,
       "identical": true
     },
     "webish": {
-      "ratio": 2.261,
+      "ratio": 1.767,
       "identical": true
     }
   }

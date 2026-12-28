@@ -13,7 +13,7 @@
 # the VM slows *relative to a fixed reference* (the tree-walker); it makes NO claim about beating PHP.
 #
 # The G-8 MANDATE ("the VM is faster than release-php+JIT, per feature") is gated SEPARATELY by
-# scripts/microbench.sh (VM vs `docker run php:8.5-cli`, per-feature WIN-count) — that is the honest
+# scripts/microbench.sh (VM vs PHP 8.6 with its JIT, per-feature WIN-count) — that is the honest
 # perf-vs-PHP bar. This gate and that one measure different things; keep both.
 #
 # Timing noise is ONE-directional: the scheduler, GC, and thermal throttling only ever *slow* a run,

@@ -6,16 +6,16 @@ import Core.String;
 import Core.Runtime;
 import Core.Runtime.Entry;
 
-// Microbench: `String.contains` (byte-oriented substring search). The haystack is constant; the NEEDLE
-// rotates through six candidates (`needles[i % 6]`, most of which miss), so php cannot hoist the search.
-// The checksum counts hits. Idiomatic php is the `str_contains` C builtin — a native-vs-builtin probe.
-function bench(int iters): int {
-    string hay = "the quick brown fox jumps over the lazy dog";
-    List<string> needles = ["fox", "cat", "lazy", "zzz", "the", "qux"];
+// Microbench: `String.contains` with a needle that is almost always absent; the checksum counts the hits.
+// A thousand different texts take turns, so nothing can be answered from memory. They are made BEFORE the clock
+// starts: making a text is faster here than in PHP, and inside the loop it would hide the cost of the call. The
+// repeated-operand case is stringcontains_repeat.phg.
+function bench(int iters, List<string> texts): int {
+    string hay = "the quick brown k7 fox jumps k42 over the lazy k1999 dog";
     mutable int acc = 0;
     mutable int i = 0;
     while (i < iters) {
-        if (String.contains(hay, needles[i % 6])) {
+        if (String.contains(hay, texts[i % 1000])) {
             acc = acc + 1;
         }
         i = i + 1;
@@ -25,11 +25,17 @@ function bench(int iters): int {
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
-    int iters = 3000000;
-    int warm = bench(iters);
+    mutable List<string> texts = new List<string>();
+    mutable int i = 0;
+    while (i < 1000) {
+        texts = List.append(texts, "k{i}");
+        i = i + 1;
+    }
+    int iters = 1000000;
+    int warm = bench(iters, texts);
     int guard = warm - warm;
     int t = Runtime.monotonicNanos();
-    int acc = bench(iters);
+    int acc = bench(iters, texts);
     int d = Runtime.monotonicNanos() - t;
     Output.printLine("stringcontains\t{d + guard}\t{acc}");
 }

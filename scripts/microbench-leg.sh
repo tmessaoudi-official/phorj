@@ -56,9 +56,10 @@ bash "$GATE" 2>&1 | tee "$log"; rc=${PIPESTATUS[0]}
 if [[ "$rc" == 2 ]]; then
   # In a cloud session a harness that cannot run (a docker pull, the host php) is infra: OWED, never a held push. A
   # setup error in the repo (a malformed baseline) still stops it, as on the PC, and so does a phg that fails on a
-  # bench (scripts/microbench.sh names it: a phorj defect, never infra; cloud proof run 2026-11-23, F2).
+  # bench (scripts/microbench.sh names it: a phorj defect, never infra; cloud proof run 2026-11-23, F2) and a bench
+  # that lost its .php.
   if [[ "$env" == cloud ]] && grep -aq 'harness run failed' "$log" && ! grep -aq 'malformed baseline' "$log" \
-     && ! grep -aq '^microbench: phg failed on ' "$log"; then
+     && ! grep -aqE '^microbench: (phg failed on |[a-z0-9_]+\.phg has no )' "$log"; then
     owed record microbench cloud "the harness could not run in a cloud session: harness run failed"; exit 0
   fi
   exit 2
@@ -71,7 +72,7 @@ if [[ "$rc" != 0 ]]; then
   # Only timing verdicts become OWED: every FAIL line a flip or a deepening, and at least one. Anything else (a gate that
   # died, a FAIL of another kind) propagates, never read as noise.
   fails="$(grep -aE '^ *FAIL [a-z0-9_]+:' "$log" || true)"
-  timing="$(grep -aE '^ *FAIL [a-z0-9_]+: (WIN->LOSS flip|an OWED loss DEEPENED)' <<<"$fails" || true)"
+  timing="$(grep -aE '^ *FAIL [a-z0-9_]+: (WIN->LOSS flip|an OWED loss DEEPENED|the memory of repeated operands)' <<<"$fails" || true)"
   [[ -n "$fails" && "$fails" == "$timing" ]] || exit "$rc"
   owed record microbench cloud "unconfirmed timing verdicts on a shared VM: $(sed -E 's/^ *FAIL ([a-z0-9_]+):.*/\1/' <<<"$timing" | sort -u | tr '\n' ' ')"
   exit 0

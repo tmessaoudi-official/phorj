@@ -1,28 +1,19 @@
 package Main;
 
 import Core.Output;
-import Core.List;
 import Core.Set;
 import Core.Runtime;
 import Core.Runtime.Entry;
 
-// Microbench: `Set.union` (distinct merge of two int sets). One operand (`a`) is constant; the SECOND
-// operand rotates through four precomputed sets (`bs[i % 4]`) so php's JIT cannot hoist the union out of
-// the loop (a loop-invariant operand is the stringsplit-423x hoisting trap). The checksum folds the
-// union CARDINALITY (`Set.size`), which is order-independent — so the idiomatic php twin need not mimic
-// phorj's insertion order. Precomputed operands mean no per-iteration Set construction pollutes the timing.
+// Microbench: `Set.union` of a constant set and a new four-element one; the checksum folds the size.
+// The operand is NEW every round, as in a real program, so nothing can be answered from memory; building it is
+// part of the time on both sides. The repeated-operand case is setunion_repeat.phg.
 function bench(int iters): int {
     Set<int> a = Set.of([1, 2, 3, 4, 5, 6, 7, 8]);
-    List<Set<int>> bs = [
-        Set.of([3, 4, 5, 6, 7, 8, 9, 10]),
-        Set.of([9, 10, 11, 12]),
-        Set.of([1, 2, 3, 4]),
-        Set.of([13, 14, 15, 16, 17])
-    ];
     mutable int acc = 0;
     mutable int i = 0;
     while (i < iters) {
-        Set<int> b = bs[i % 4];
+        Set<int> b = Set.of([i % 16 + 1, i % 5 + 20, i + 100, i + 101]);
         acc = acc + Set.size(Set.union(a, b));
         i = i + 1;
     }
@@ -31,7 +22,7 @@ function bench(int iters): int {
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
-    int iters = 1000000;
+    int iters = 300000;
     int warm = bench(iters);
     int guard = warm - warm;
     int t = Runtime.monotonicNanos();

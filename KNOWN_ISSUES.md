@@ -552,7 +552,7 @@ at 50000 — and cycles are unaffected (the pair guard is keyed on `spl_object_i
 (`new N(c, c)` nested 22 deep) used to be exponential on the PHP leg (>100 s); visited pairs now live until the outermost
 call returns, so it is walked once (0.4 s, pinned by the example and `tests/transpile_eq.rs`). The NATIVE
 `Value::eq_val` looked through every pair it had met, about 40 s for such a chain; each pair is now met once
-(PERF-EQ-QUADRATIC, the PC comparison is owed).
+(PERF-EQ-QUADRATIC, closed).
 Ruled a resource limit (DEC-842): a row of the table in `docs/INVARIANTS.md`, § T-1.
 
 ## ALLOC-GROWTH-UNCHECKED — memory a program asks for step by step can still end the process (found 2026-12-22)
@@ -4310,7 +4310,26 @@ These entries were FIXED with no open remainder and moved verbatim to `docs/KNOW
 
 ## Performance losses against PHP (DEC-777)
 
-Thirteen benchmarked features are still slower than release PHP with its JIT. Each is a known issue and a
-defect-queue row (`PERF-LOSS-*` in `docs/plans/SLICE-STATE.md`). The php/vm ratios (below 1.0 is a loss), measured
-on the PHP 8.5 baseline: `coalesceor` (0.026), `constmap` (0.008), `deepjson` (0.975), `fsforeachline` (0.329), `fslines` (0.119), `jsonround` (0.311), `listcontains` (0.743), `mapunion` (0.07), `queryparse` (0.287), `spaceshipsort` (0.459), `strappend` (0.486), `throwexpr` (0.025), `trimascii` (0.059). The oracle is PHP 8.6 now, so the re-measure on 8.6 is owed and may move
-features in or out of this list. Source: `bench/micro-baseline.json` `_owed`.
+Of 63 benchmarked features, 37 beat release PHP with its JIT, 4 tie (within 5 %) and 22 are slower. Each loss and each
+tie is a defect-queue row (`PERF-LOSS-*` and `PERF-TIE-*` in `docs/plans/SLICE-STATE.md`). The php/vm ratios below
+1.0, measured on the PC on 2026-12-28 against PHP 8.6.1: `coalesceor` (0.027), `constmap` (0.007), `deepjson` (0.949),
+`floatloop` (0.988), `floatmul` (0.995), `fsforeachline` (0.332), `fslines` (0.385), `isemail` (0.585), `isurl`
+(0.874), `jsonopts` (0.476), `jsonround` (0.295), `listcontains` (0.966), `mapkeys` (0.234), `mapmerge` (0.165),
+`mapunion` (0.144), `mapvalues` (0.262), `queryparse` (0.215), `rngdraw` (0.017), `setdifference` (0.298),
+`setintersection` (0.305), `setunion` (0.365), `spaceshipsort` (0.573), `stringcontains` (0.472), `throwexpr` (0.027),
+`trimascii` (0.299). Source: `bench/micro-baseline.json` `_owed`.
+
+Two things changed with this baseline, so it does not compare row by row with the one before it. PHP moved from 8.5.13
+(not thread-safe) to 8.6.1 (thread-safe, the toolchain image). Ten benches repeated a few operands and timed a kept
+result; they have new ones now, and eight recorded wins were losses. Some benches whose files did not change fell too.
+`strbuild` 2.28 to 1.172, `interp` 2.79 to 1.992, `stringconcat` 1.75 to 1.239 and `webish` 2.261 to 1.767 are phorj's
+own cost: `String.length` counts characters since DEC-677 (row TEXT-LENGTH-JIT-COST). For `setintersection`, 1.53 to
+0.305, PHP got faster (a debug build of 8.5.14 takes four times as long as one of 8.6.1). `queryparse` 0.29 to 0.215
+(25 %), `constmap` 0.008 to 0.007 (the last digit), `mathabs` (11 %), `mapget` (9 %), `methodcall` (8 %), `intadd` (6 %), `jsonround`, `enum` and `fibrec` (5 %) are not
+traced; a fall under 5 % is not listed.
+
+Four runs on a quiet machine put every bench on the same side of 1.0, but for `listcontains` (0.89 to 1.03) and
+`setcontains` (0.98 to 1.19). One bench moved by up to a fifth between runs (`setdifference` 0.298 to 0.356), and `trycatch`, which
+wins, by more (36 to 63 times). `trimascii`, `stringcontains`, `isemail` and `isurl` got their last form before the
+fourth run, so their ratios come from that one. The binary measured holds the try/catch fixes of native code, committed just
+before this baseline; a later change of the same day to `phg lift` and to URI hosts is not in it.

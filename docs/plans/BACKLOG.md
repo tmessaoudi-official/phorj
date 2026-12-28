@@ -27,8 +27,7 @@
 
 | Row | What | Detail |
 |---|---|---|
-| PHP 8.6 re-baseline | the microbench baseline is still measured against PHP 8.5: verify on 8.5, then a seven-run emit on 8.6 and the image switch | `docs/archive/plans/2026-11-23-php86-floor-and-bridge.plan.md` step 1c |
-| Five large carried losses | `coalesceor`, `constmap`, `mapunion`, `throwexpr`, `trimascii` are 14 to 125 times slower than PHP and were never investigated | same file; `_owed` in `bench/micro-baseline.json` |
+| Carried losses | the 22 losses and 4 ties of the PHP 8.6 baseline; the largest are `constmap`, `rngdraw`, `throwexpr` and `coalesceor`, 37 to 140 times slower than PHP | rows `PERF-LOSS-*` in `docs/plans/SLICE-STATE.md`; `_owed` in `bench/micro-baseline.json` |
 | Perf rows owed by closed fixes | init-chain, the two row-9 `finally` and match-binding fixes, if-class-arm, generic-payload, try-unwrap, untyped-decimal, hook-inheritance, the serve reason-phrase ratio, the hooked-string JIT row, cranelift (the 0.137 bump and the `is_pic` setting), Zone, TOML, Rng | the archived plan of each fix, under `docs/archive/plans/`; `docs/archive/plans/2026-11-19-dependency-refresh.plan.md`; `docs/archive/plans/2026-09-29-dependency-refresh.plan.md`; `docs/archive/plans/2026-11-18-init-chain.plan.md` |
 | HTTP throughput report | the first measured PC report against the PHP servers, then the serving-model ruling (DEC-638) | `docs/archive/plans/2026-12-09-http-throughput-bench.plan.md` step 6 |
 | IPv6 bind probe | readiness row R6 | `docs/plans/2026-12-09-first-real-app-readiness.plan.md` |

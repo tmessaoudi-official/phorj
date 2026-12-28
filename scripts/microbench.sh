@@ -3,7 +3,7 @@
 #
 # For each feature `bench/micro/<name>.phg` (with a hand-authored idiomatic `bench/micro/<name>.php`):
 #   - phorj: `phg run <name>.phg`  (the VM) — best-of-K on this host.
-#   - PHP:   `<name>.php` with opcache+JIT. Either `docker run php:8.5-cli`, or a LOCAL release php
+#   - PHP:   `<name>.php` with opcache+JIT. Either the official php:<minor>-cli image, or a LOCAL release php
 #            via MICROBENCH_PHP_BIN.
 #
 # ⚠ THE "local builds are all ZTS DEBUG, JIT off" NOTE THAT USED TO SIT HERE WAS STALE, and it cost
@@ -17,7 +17,7 @@
 #     source scripts/toolchain.env
 #     MICROBENCH_PHP_BIN="$PHORJ_PHP" scripts/microbench.sh
 #
-# Docker stays the CROSS-BOX reference (bench/micro-baseline.json was recorded against php:8.5-cli, so
+# Docker stays the CROSS-BOX reference (bench/micro-baseline.json names the build it was recorded against;
 # ratios from the two sources are not interchangeable); the local path is what makes the suite
 # runnable at all on a box without a daemon.
 #
@@ -55,7 +55,7 @@
 # container via `docker exec` per sample (launch/exec overhead never enters the self-timed ns).
 #
 # Env: PHG_BIN (default target/release/phg), MICROBENCH_RUNS (K, default 3),
-#      MICROBENCH_PHP_IMAGE (default php:8.5-cli),
+#      MICROBENCH_PHP_IMAGE (default php:<docker/Dockerfile's PHP_MINOR>-cli),
 #      MICROBENCH_CPU (pin core, default: last core). Flags: --json. Positional args run
 #      ONLY those micros (one-by-one measurement): `microbench.sh jsonround dbwork`.
 set -eEuo pipefail
@@ -65,7 +65,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="${PHG_BIN:-$ROOT/target/release/phg}"
 MICRO="$ROOT/bench/micro"
 K="${MICROBENCH_RUNS:-3}"
-PHP_IMAGE="${MICROBENCH_PHP_IMAGE:-php:8.5-cli}"
+PHP_IMAGE="${MICROBENCH_PHP_IMAGE:-php:$(sed -n 's/^ARG PHP_MINOR=//p' "$ROOT/docker/Dockerfile")-cli}"
 JIT_FLAGS="-dopcache.enable_cli=1 -dopcache.jit_buffer_size=128M -dopcache.jit=tracing"
 JSON=0
 # Positional args = run ONLY these micros (e.g. `microbench.sh jsonround dbwork`); --json composes.
@@ -121,7 +121,8 @@ fi
 features=()
 for f in "$MICRO"/*.phg; do
   name="$(basename "$f" .phg)"
-  [[ -f "$MICRO/$name.php" ]] && features+=("$name")
+  [[ -f "$MICRO/$name.php" ]] || { echo "microbench: $name.phg has no $name.php beside it" >&2; exit 2; }
+  features+=("$name")
 done
 [[ ${#features[@]} -gt 0 ]] || {
   echo "microbench: no paired *.phg/*.php micros in $MICRO" >&2
@@ -162,7 +163,7 @@ fi
 # best-of-3 lands well above the true minimum and the ratio comes out PESSIMISTIC. The spread cannot be
 # removed for free; it CAN be made visible, so a reader can tell a solid verdict from one measured
 # through a 40% swing. Costs nothing — the K samples are already being taken.
-declare -A vm_ns vm_sum vm_worst php_ns php_sum php_worst
+declare -A vm_ns vm_sum vm_worst php_ns php_sum php_worst differs
 for name in "${features[@]}"; do
   vbest=""
   vworst=""
@@ -170,6 +171,7 @@ for name in "${features[@]}"; do
   pbest=""
   pworst=""
   pcs=""
+  differ="" # the last round whose two outputs were not the same
   for ((k = 0; k < K; k++)); do
     # shellcheck disable=SC2086 # PHG_ARGS is a deliberate word-split flag list
     if [[ "$DOCKER_BOTH" == "1" ]]; then
@@ -194,6 +196,7 @@ for name in "${features[@]}"; do
     fi
     pns="$(printf '%s' "$pline" | cut -f2)"
     pcs="$(printf '%s' "$pline" | cut -f3)"
+    [[ "$vcs" == "$pcs" ]] || differ="vm=${vcs:-none} php=${pcs:-none}, round $((k + 1))"
     if [[ -z "$pbest" || "$pns" -lt "$pbest" ]]; then pbest="$pns"; fi
     if [[ -z "$pworst" || "$pns" -gt "$pworst" ]]; then pworst="$pns"; fi
   done
@@ -202,6 +205,7 @@ for name in "${features[@]}"; do
   vm_worst[$name]="$vworst"
   php_ns[$name]="$pbest"
   php_sum[$name]="$pcs"
+  differs[$name]="$differ"
   php_worst[$name]="$pworst"
 done
 cleanup_container
@@ -216,7 +220,7 @@ if [[ "$JSON" == 1 ]]; then
     p="${php_ns[$name]:-0}"
     vs="${vm_sum[$name]:-x}"
     ps="${php_sum[$name]:-y}"
-    ok=$([[ "$vs" == "$ps" ]] && echo true || echo false)
+    ok=$([[ "$vs" == "$ps" && -z "${differs[$name]}" ]] && echo true || echo false)
     ratio="$(awk -v v="$v" -v p="$p" 'BEGIN{if(v>0)printf "%.3f",p/v; else print 0}')"
     [[ $first == 1 ]] || printf ','
     first=0
@@ -234,12 +238,13 @@ for name in "${features[@]}"; do
   p="${php_ns[$name]:-?}"
   vs="${vm_sum[$name]:-x}"
   ps="${php_sum[$name]:-y}"
-  if [[ "$vs" != "$ps" ]]; then
-    printf '%-16s %12s %12s %9s  CHECKSUM MISMATCH (vm=%s php=%s)\n' "$name" "$v" "$p" "-" "$vs" "$ps"
+  if [[ "$vs" != "$ps" || -n "${differs[$name]}" ]]; then
+    printf '%-16s %12s %12s %9s  CHECKSUM MISMATCH (%s)\n' "$name" "$v" "$p" "-" "${differs[$name]:-vm=$vs php=$ps}"
     continue
   fi
   ratio="$(awk -v v="$v" -v p="$p" 'BEGIN{if(v>0)printf "%.2f",p/v; else print "inf"}')"
   verdict="$(awk -v v="$v" -v p="$p" 'BEGIN{print (v<p)?"WIN":"LOSS"}')"
+  [[ "$name" == *_repeat ]] && verdict="guard" # answered from memory: not a score
   # Observed spread across the K samples, per leg (DEC-430). A wide VM spread does not invalidate the
   # ratio — best-of-K is still the right estimator — it says this row was measured through noise and
   # the true VM number is at or below what is printed.

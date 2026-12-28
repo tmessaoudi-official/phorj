@@ -9,6 +9,8 @@
 #   - WIN->LOSS FLIP: a feature whose baseline ratio (php_ns/vm_ns) was a WIN (>= 1 — the VM beat php)
 #     now LOSES (< 1). This IS the G-8 ratchet: once the VM beats release-php+JIT on a feature, it must
 #     keep beating it. (The ratchet is ARMED: bench/micro-baseline.json records real WINs — e.g. floatarith ~4.2, closurecall ~2.1 — that a flip would block.)
+#   - A GUARD that lost its speed: a `<bench>_repeat` twin below half of its own baseline, or one that beat php and now
+#     loses (twin_lost). It is never scored.
 #
 # Per-feature ratio deltas are REPORTED, NOT blocked on: absolute microbench ns/ratio is too noisy to
 # gate on a shared dev machine — empirically 3-4x swings at load average ~7, with NO code change. The
@@ -48,6 +50,8 @@ malformed_ratio() {
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BASELINE="${MICROBENCH_BASELINE:-$ROOT/bench/micro-baseline.json}"
+# The php image a run outside the toolchain image measures against: the oracle's minor, never a literal that goes stale.
+PHP_IMAGE="${MICROBENCH_PHP_IMAGE:-php:$(sed -n 's/^ARG PHP_MINOR=//p' "$ROOT/docker/Dockerfile")-cli}"
 EMIT=0
 [[ "${1:-}" == "--emit" ]] && EMIT=1
 
@@ -66,6 +70,16 @@ OWED_EPSILON="${MICROBENCH_OWED_EPSILON:-0.75}"
 # A WIN->LOSS flip must also be a meaningful drop RELATIVE to the feature's own baseline. See the
 # comment at the flip check: an absolute band alone cannot tell a near-parity wobble from a regression.
 RELATIVE_DROP="${MICROBENCH_RELATIVE_DROP:-0.85}"
+
+# A `<bench>_repeat` twin guards the JIT's memory of repeated operands: that memory multiplies the ratio, so the twin is
+# read against its own baseline. Below this share of it, the memory is gone. One that beat php may not start losing either.
+TWIN_KEEP="${MICROBENCH_TWIN_KEEP:-0.5}"
+
+# twin_lost <baseline ratio> <ratio now>
+twin_lost() {
+  awk -v b="$1" -v r="$2" -v k="$TWIN_KEEP" -v eps="$FLIP_EPSILON" -v rel="$RELATIVE_DROP" \
+    'BEGIN{ lim = (b*rel < eps) ? b*rel : eps; exit (r < b*k || (b>=1.0 && r<lim))?0:1 }'
+}
 
 # Annotate `[noisy]` when the VM leg's slowest sample exceeds its fastest by this much. Changes NO
 # verdict — information only, and free (the harness already takes the K samples). phorj's short
@@ -100,7 +114,7 @@ _run_php_source() {
   if [[ -n "${PHORJ_PHP_SOURCE:-}" && -n "${MICROBENCH_PHP_BIN:-}" && "$MICROBENCH_PHP_BIN" == "${PHORJ_PHP:-}" ]]; then
     printf '%s' "$PHORJ_PHP_SOURCE"
   else
-    printf '%s' "${MICROBENCH_PHP_BIN:-docker ${MICROBENCH_PHP_IMAGE:-php:8.5-cli}}"
+    printf '%s' "${MICROBENCH_PHP_BIN:-docker $PHP_IMAGE}"
   fi
 }
 RUN_PHP_SOURCE="$(_run_php_source)"
@@ -284,18 +298,36 @@ else
   }
 fi
 
+# The first line of the comparator's `php -v`; empty when it does not answer.
+php_build() {
+  if [[ -n "${MICROBENCH_PHP_BIN:-}" ]]; then
+    "$MICROBENCH_PHP_BIN" -v 2>/dev/null | head -1 || true
+  else
+    docker run --rm "$PHP_IMAGE" php -v 2>/dev/null | head -1 || true
+  fi
+}
+
 if [[ "$EMIT" == 1 ]]; then
+  # What is written here is what every later run is judged by, so only a whole and clean run is.
+  refuse() { echo "microbench-gate: REFUSING to emit — $1" >&2; exit 2; }
+  [[ "$(jq 'length' <<<"$json")" -gt 0 ]] || refuse "the run measured nothing."
+  _differ="$(jq -r '[.[] | select(.identical != true) | .feature] | join(" ")' <<<"$json")"
+  [[ -z "$_differ" ]] || refuse "the outputs of VM and PHP differ (a correctness bug, not a timing): $_differ"
+  # The box was quiet before the run; it must still be after it. The run itself keeps one core busy.
+  if [[ -z "${MICROBENCH_GATE_JSON:-}" ]]; then
+    _load1="$(cut -d' ' -f1 "${MICROBENCH_LOADAVG:-/proc/loadavg}" 2>/dev/null || echo 0)"
+    if awk -v l="$_load1" -v m="$_maxload" 'BEGIN{exit (l>m+1.2)?0:1}'; then
+      refuse "the box got busy during the run: 1-min load $_load1, more than $_maxload and the run's own core."
+    fi
+  fi
   # PROVENANCE (DEC-516). `_baseline_php` alone could not be re-derived months later: "php:8.5-cli"
   # is a MOVING tag, and a phpbrew path can name a build that has since been deleted — which is
   # exactly what happened (`php-8.5.8` is gone from this box, so the baseline it recorded is now
   # unreproducible). Record the build banner and, for docker, the image digest: those pin it.
-  _baseline_build=""
+  _baseline_build="$(php_build)"
   _baseline_digest=""
-  if [[ -n "${MICROBENCH_PHP_BIN:-}" ]]; then
-    _baseline_build="$("$MICROBENCH_PHP_BIN" -v 2>/dev/null | head -1)"
-  else
-    _img="${MICROBENCH_PHP_IMAGE:-php:8.5-cli}"
-    _baseline_build="$(docker run --rm "$_img" php -v 2>/dev/null | head -1)"
+  if [[ -z "${MICROBENCH_PHP_BIN:-}" ]]; then
+    _img="$PHP_IMAGE"
     # A locally-built image has no RepoDigests at all, so the field is legitimately empty there —
     # this is "not applicable", not a swallowed failure.
     if _d="$(docker image inspect "$_img" --format '{{index .RepoDigests 0}}' 2>/dev/null)"; then
@@ -308,15 +340,19 @@ if [[ "$EMIT" == 1 ]]; then
   # written in as the new normal). The gate then reports every owed feature on EVERY run and BLOCKS if
   # one deepens — so a loss can be carried, but never quietly, and never further.
   jq --arg php "$RUN_PHP_SOURCE" --arg build "$_baseline_build" --arg digest "$_baseline_digest" '{
-    "_comment": "G-8 mandate ratchet baseline (scripts/microbench-gate.sh). Per-feature php/vm ratio + output-identity vs release-php+JIT. The gate BLOCKS on identity breaks, WIN->LOSS flips (ratio crossing 1.0 downward), and any _owed loss DEEPENING past MICROBENCH_OWED_EPSILON; a ratio here that is not a plain decimal is a setup error (exit 2). It does NOT block on ratio magnitude (too noisy on a shared machine; perf-gate.sh is the robust VM-regression gate). RATCHET: re-emit after a fix lands a WIN so the flip check protects it.",
-    "_owed_comment": "DERIVED at --emit from every feature with ratio < 1.0: the losses we are CARRYING, each with the ratio it lost by. Reported loudly every run and blocked from deepening. A feature leaves this list by being FIXED and re-emitted, never by being edited out — with ONE further case, added by DEC-516 because it happened: a row can also leave because the COMPARATOR changed (the 2026-09-09 re-emit moved the baseline from a phpbrew php-8.5.8 to dockerised php:8.5-cli, and mapget/mapinsert/floatloop/dbwork left `_owed` without anyone fixing anything). That is neither a fix nor a laundering, and it must be disclosed wherever the counts are quoted.",
+    "_comment": "G-8 mandate ratchet baseline (scripts/microbench-gate.sh). Per-feature php/vm ratio + output-identity vs release-php+JIT. The gate BLOCKS on identity breaks, WIN->LOSS flips (ratio crossing 1.0 downward), and any _owed loss DEEPENING past MICROBENCH_OWED_EPSILON, and a _repeat twin below MICROBENCH_TWIN_KEEP of its ratio or losing where it won; a ratio here that is not a plain decimal is a setup error (exit 2). Of a scored bench it does NOT block on ratio magnitude (too noisy on a shared machine; perf-gate.sh is the robust VM-regression gate). RATCHET: re-emit after a fix lands a WIN so the flip check protects it.",
+    "_owed_comment": "DERIVED at --emit from every feature with ratio < 1.0 (repeated-operand twins aside, which are never scored): the losses we are CARRYING, each with the ratio it lost by. Reported loudly every run and blocked from deepening. A feature leaves this list by being FIXED and re-emitted, never by being edited out — with ONE further case, added by DEC-516 because it happened: a row can also leave because the COMPARATOR changed (the 2026-09-09 re-emit moved the baseline from a phpbrew php-8.5.8 to dockerised php:8.5-cli, and mapget/mapinsert/floatloop/dbwork left `_owed` without anyone fixing anything). That is neither a fix nor a laundering, and it must be disclosed wherever the counts are quoted.",
     "_baseline_php_comment": "The php these ratios were measured against. The gate REFUSES to compare a run measured on a different source (DEC-516): ratios from two php builds are not interchangeable (DEC-423.1). `_baseline_php_build` and `_baseline_php_digest` are what make it re-derivable — the tag moves and a local path can be deleted.",
     "_baseline_php": $php,
     "_baseline_php_build": $build,
     "_baseline_php_digest": $digest,
-    _owed: (map(select(.ratio < 1.0) | { (.feature): { ratio: .ratio } }) | add // {}),
+    _owed: (map(select(.ratio < 1.0 and (.feature | endswith("_repeat") | not)) | { (.feature): { ratio: .ratio } }) | add // {}),
     features: (map({ (.feature): { ratio: .ratio, identical: .identical } }) | add)
-  }' <<<"$json" >"$BASELINE"
+  }' <<<"$json" >"$BASELINE.new" && mv -f -- "$BASELINE.new" "$BASELINE" || {
+    # Whole or not at all: a baseline cut short would know no bench, and find nothing wrong with any.
+    rm -f -- "$BASELINE.new"
+    refuse "the baseline could not be written; the old one is as it was."
+  }
   echo "microbench-gate: wrote baseline -> $BASELINE ($(jq '.features | length' "$BASELINE") features, $(jq '._owed | length' "$BASELINE") OWED loss(es))"
   jq -r '._owed | to_entries[] | "  OWED \(.key): ratio \(.value.ratio) — carried, must not deepen"' "$BASELINE"
   exit 0
@@ -327,9 +363,22 @@ fi
   exit 2
 }
 
+jq -e '.features | type == "object" and length > 0' "$BASELINE" >/dev/null 2>&1 || {
+  echo "microbench-gate: SETUP ERROR — malformed baseline: no benches in $BASELINE, so it can judge nothing" >&2
+  exit 2
+}
+
+# The source is the same path or tag, but a tag moves: say so when the php behind it is another build.
+_was="$(jq -r '._baseline_php_build // ""' "$BASELINE")"
+if [[ -z "${MICROBENCH_GATE_JSON:-}" && -n "$_was" ]]; then
+  _is="$(php_build)"
+  [[ -z "$_is" || "$_is" == "$_was" ]] || echo "microbench-gate: note — the baseline was measured on $_was, this run on $_is"
+fi
+
 fails=0
 malformed_base=0
 wins=0
+repeats=0 # `<bench>_repeat` twins: the same few operands every round, answered from the JIT's memory; guarded, never scored
 owed=0
 # Timing-based blocks are CONFIRMED before they block. An output-identity break is not timing and
 # blocks immediately; a flip or an owed deepening is re-measured first — see the confirmation pass.
@@ -367,9 +416,19 @@ while IFS=$'\t' read -r feat ratio identical vm_ns vm_worst; do
     continue
   fi
   win_now="$(awk -v r="$ratio" 'BEGIN{print (r>=1.0)?"WIN":"loss"}')"
-  [[ "$win_now" == "WIN" ]] && wins=$((wins + 1))
+  if [[ "$feat" == *_repeat ]]; then repeats=$((repeats + 1)); elif [[ "$win_now" == "WIN" ]]; then wins=$((wins + 1)); fi
   if [[ -z "$b_ratio" ]]; then
     echo "  note $feat: not in baseline (new) — ratio=$ratio ($win_now); run --emit to snapshot it"
+    continue
+  fi
+  if [[ "$feat" == *_repeat ]]; then
+    if twin_lost "$b_ratio" "$ratio"; then
+      echo "  susp $feat: the memory of repeated operands may be lost, whole or in part — was $b_ratio, now $ratio; re-measuring to confirm"
+      suspects+=("$feat")
+      suspect_kind+=("twin:$b_ratio:$ratio")
+    else
+      echo "  guard $feat: ratio $b_ratio -> $ratio (repeated operands; not scored)$noise"
+    fi
     continue
   fi
   # An OWED loss: carried deliberately, reported every run, blocked from deepening. Checked BEFORE the
@@ -416,6 +475,16 @@ while IFS=$'\t' read -r feat ratio identical vm_ns vm_worst; do
   echo "  ok   $feat: ratio $b_ratio -> $ratio ($win_now)$noise"
 done < <(jq -r '.[] | [.feature, .ratio, .identical, (.vm_ns // null), (.vm_worst_ns // null)] | @tsv' <<<"$json")
 
+# A bench of the baseline that this run did not measure (removed, renamed, or all of them) is not a pass. A run
+# of chosen benches (MICROBENCH_ONLY) leaves the others out on purpose.
+if [[ -z "${MICROBENCH_ONLY:-}" ]]; then
+  while IFS= read -r feat; do
+    [[ -n "$feat" ]] || continue
+    echo "  FAIL $feat: in the baseline, but this run did not measure it — restore the bench, or re-emit without it"
+    fails=$((fails + 1))
+  done < <(jq -r --argjson run "$json" '(.features | keys) - [$run[].feature] | .[]' "$BASELINE")
+fi
+
 # CONFIRMATION PASS. A timing-based verdict is re-measured before it blocks a push.
 #
 # Why: this gate compares ABSOLUTE native-vs-php ratios, which move with box load — that is why it has
@@ -430,13 +499,27 @@ done < <(jq -r '.[] | [.feature, .ratio, .identical, (.vm_ns // null), (.vm_wors
 if [[ ${#suspects[@]} -gt 0 && -z "${MICROBENCH_GATE_JSON:-}" ]]; then
   echo "microbench-gate: re-measuring ${#suspects[@]} suspect(s) to confirm: ${suspects[*]}"
   if confirm_json="$(bash "${MICROBENCH_HARNESS:-$ROOT/scripts/microbench.sh}" --json "${suspects[@]}" 2>/dev/null)"; then
-    while IFS=$'\t' read -r feat ratio; do
+    while IFS=$'\t' read -r feat ratio identical; do
       [[ -n "$feat" ]] || continue
+      if [[ "$identical" != "true" ]]; then
+        echo "  FAIL $feat: output-identity break (VM vs PHP checksum differ, seen on the re-measure) — a correctness bug, not a timing"
+        fails=$((fails + 1))
+        continue
+      fi
       b_ratio="$(jq -r --arg f "$feat" "$RATIO_OF" --arg t features "$BASELINE")"
       owed_ratio="$(jq -r --arg f "$feat" "$RATIO_OF" --arg t _owed "$BASELINE")"
       if bad_ratio="$(malformed_ratio "$b_ratio" "$owed_ratio")"; then
         printf '  FAIL %s: malformed baseline ratio %q in %s (need a plain decimal number)\n' "$feat" "$bad_ratio" "$BASELINE"
         malformed_base=$((malformed_base + 1))
+        continue
+      fi
+      if [[ "$feat" == *_repeat ]]; then
+        if twin_lost "$b_ratio" "$ratio"; then
+          echo "  FAIL $feat: the memory of repeated operands is lost, whole or in part — was $b_ratio, confirmed at $ratio"
+          fails=$((fails + 1))
+        else
+          echo "  ok   $feat: not confirmed on re-measure ($ratio) — load noise, not a regression"
+        fi
         continue
       fi
       if [[ -n "$owed_ratio" ]]; then
@@ -455,7 +538,7 @@ if [[ ${#suspects[@]} -gt 0 && -z "${MICROBENCH_GATE_JSON:-}" ]]; then
       else
         echo "  ok   $feat: not confirmed on re-measure ($ratio) — load noise, not a regression"
       fi
-    done < <(jq -r '.[] | [.feature, .ratio] | @tsv' <<<"$confirm_json")
+    done < <(jq -r '.[] | [.feature, .ratio, .identical] | @tsv' <<<"$confirm_json")
   else
     # Could not re-measure: report the suspects, do NOT block on an unconfirmed timing (DEC-365 —
     # unmeasurable is OWED, never a block and never a silent pass).
@@ -468,6 +551,8 @@ elif [[ ${#suspects[@]} -gt 0 ]]; then
     IFS=: read -r kind was now <<<"${suspect_kind[$i]}"
     if [[ "$kind" == "owed" ]]; then
       echo "  FAIL ${suspects[$i]}: an OWED loss DEEPENED — was $was, now $now"
+    elif [[ "$kind" == "twin" ]]; then
+      echo "  FAIL ${suspects[$i]}: the memory of repeated operands is lost, whole or in part — was $was, now $now"
     else
       echo "  FAIL ${suspects[$i]}: WIN->LOSS flip — baseline $was (WIN) now $now"
     fi
@@ -475,7 +560,7 @@ elif [[ ${#suspects[@]} -gt 0 ]]; then
   done
 fi
 
-echo "microbench-gate: $wins WIN / $(($(jq 'length' <<<"$json") - wins)) loss vs release-php+JIT; $owed OWED (carried); $fails blocking regression(s)"
+echo "microbench-gate: $wins WIN / $(($(jq 'length' <<<"$json") - wins - repeats)) loss vs release-php+JIT; $owed OWED (carried); $repeats repeated-operand guard(s) not counted; $fails blocking regression(s)"
 # Say once what the per-line `[noisy]` markers mean. Silent when nothing was noisy.
 if [[ "$noisy_n" -gt 0 ]]; then
   echo "microbench-gate: $noisy_n feature(s) measured with >${NOISE_PCT}% VM spread — their ratios are PESSIMISTIC"
@@ -487,7 +572,7 @@ if [[ "$malformed_base" -gt 0 ]]; then
   exit 2
 fi
 if [[ "$fails" -gt 0 ]]; then
-  echo "microbench-gate: FAIL — $fails regression(s) (WIN->LOSS flip or output-identity break)" >&2
+  echo "microbench-gate: FAIL — $fails regression(s), named in the FAIL lines above" >&2
   exit 1
 fi
 echo "microbench-gate: PASS (ratchet: no flips, all output-identical)"

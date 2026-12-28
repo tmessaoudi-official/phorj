@@ -6,24 +6,15 @@ import Core.Validation;
 import Core.Runtime;
 import Core.Runtime.Entry;
 
-// Microbench: `Core.Validation.isEmail` (hand-rolled Rust anchored-regex validator, provably ≡ the
-// emitted `preg_match(…/D)`). The probed address rotates through six candidates (two valid, four
-// invalid — consecutive-dot, no-@, dotless-domain cases) so php cannot hoist the check. No per-iteration
-// allocation. Idiomatic php for the SAME semantics is the identical anchored `preg_match` (NOT
-// `filter_var(FILTER_VALIDATE_EMAIL)`, which accepts dotless domains isEmail deliberately rejects).
-function bench(int iters): int {
-    List<string> probes = [
-        "a@b.co",
-        "user@localhost",
-        "a..b@c.com",
-        "x.y+z@mail.example.org",
-        "no-at-sign",
-        "bad@dom..com",
-    ];
+// Microbench: `Core.Validation.isEmail`, valid and invalid texts in turn; the checksum counts the valid.
+// A thousand different texts take turns, so nothing can be answered from memory. They are made BEFORE the clock
+// starts: making a text is faster here than in PHP, and inside the loop it would hide the cost of the call. The
+// repeated-operand case is isemail_repeat.phg.
+function bench(int iters, List<string> texts): int {
     mutable int acc = 0;
     mutable int i = 0;
     while (i < iters) {
-        if (Validation.isEmail(probes[i % 6])) {
+        if (Validation.isEmail(texts[i % 1000])) {
             acc = acc + 1;
         }
         i = i + 1;
@@ -33,11 +24,18 @@ function bench(int iters): int {
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
-    int iters = 3000000;
-    int warm = bench(iters);
+    mutable List<string> texts = new List<string>();
+    mutable int i = 0;
+    while (i < 500) {
+        texts = List.append(texts, "user{i}@b.co");
+        texts = List.append(texts, "user{i}@localhost");
+        i = i + 1;
+    }
+    int iters = 1000000;
+    int warm = bench(iters, texts);
     int guard = warm - warm;
     int t = Runtime.monotonicNanos();
-    int acc = bench(iters);
+    int acc = bench(iters, texts);
     int d = Runtime.monotonicNanos() - t;
     Output.printLine("isemail\t{d + guard}\t{acc}");
 }

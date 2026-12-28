@@ -26,7 +26,7 @@ fn assert_jit_hits(src: &str, label: &str) -> String {
 
 #[test]
 fn phg_run_hook_hits_the_jit_on_the_mapkeys_vertical() {
-    // The exact `bench/micro/mapkeys.phg` shape: rotating maps (a MapList index), `Map.keys`
+    // The exact `bench/micro/mapkeys_repeat.phg` shape: rotating maps (a MapList index), `Map.keys`
     // (memoized SHARED record), an indexed read of the keys list, `String.length`.
     const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         import Core.Output;\n\
@@ -54,7 +54,7 @@ fn phg_run_hook_hits_the_jit_on_the_mapkeys_vertical() {
 
 #[test]
 fn phg_run_hook_hits_the_jit_on_the_mapvalues_vertical() {
-    // The `bench/micro/mapvalues.phg` shape: `Map.values` (the memo entry's int twin) indexed
+    // The `bench/micro/mapvalues_repeat.phg` shape: `Map.values` (the memo entry's int twin) indexed
     // per iteration.
     const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         import Core.Output;\n\
@@ -81,7 +81,7 @@ fn phg_run_hook_hits_the_jit_on_the_mapvalues_vertical() {
 
 #[test]
 fn phg_run_hook_hits_the_jit_on_the_mapmerge_vertical() {
-    // The `bench/micro/mapmerge.phg` shape: a constant lhs merged with a rotating rhs, the
+    // The `bench/micro/mapmerge_repeat.phg` shape: a constant lhs merged with a rotating rhs, the
     // merged-key cardinality folded (`Map.size` — flat count bits inline).
     const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         import Core.Output;\n\

@@ -6,23 +6,15 @@ import Core.Validation;
 import Core.Runtime;
 import Core.Runtime.Entry;
 
-// Microbench: `Core.Validation.isUrl` (hand-rolled Rust anchored-regex validator, provably ≡ the emitted
-// `preg_match(…/D)`). Probe rotates through six candidates (three valid, three invalid — wrong scheme,
-// embedded space, non-url) so php cannot hoist. Idiomatic php for the SAME semantics is the identical
-// anchored `preg_match`.
-function bench(int iters): int {
-    List<string> probes = [
-        "https://x.io/p",
-        "http://a.b:8080/x",
-        "notaurl",
-        "https://ok.example.org",
-        "ftp://no.go",
-        "https://bad host/x",
-    ];
+// Microbench: `Core.Validation.isUrl`, valid and invalid texts in turn; the checksum counts the valid.
+// A thousand different texts take turns, so nothing can be answered from memory. They are made BEFORE the clock
+// starts: making a text is faster here than in PHP, and inside the loop it would hide the cost of the call. The
+// repeated-operand case is isurl_repeat.phg.
+function bench(int iters, List<string> texts): int {
     mutable int acc = 0;
     mutable int i = 0;
     while (i < iters) {
-        if (Validation.isUrl(probes[i % 6])) {
+        if (Validation.isUrl(texts[i % 1000])) {
             acc = acc + 1;
         }
         i = i + 1;
@@ -32,11 +24,18 @@ function bench(int iters): int {
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
-    int iters = 3000000;
-    int warm = bench(iters);
+    mutable List<string> texts = new List<string>();
+    mutable int i = 0;
+    while (i < 500) {
+        texts = List.append(texts, "https://x{i}.io/p");
+        texts = List.append(texts, "ftp://x{i}.io/p");
+        i = i + 1;
+    }
+    int iters = 1000000;
+    int warm = bench(iters, texts);
     int guard = warm - warm;
     int t = Runtime.monotonicNanos();
-    int acc = bench(iters);
+    int acc = bench(iters, texts);
     int d = Runtime.monotonicNanos() - t;
     Output.printLine("isurl\t{d + guard}\t{acc}");
 }

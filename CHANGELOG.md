@@ -232,6 +232,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Performance
 
+- The speed baseline is measured against PHP 8.6.1 with its JIT now: 37 of 63 benched features win, 4 tie, 22 lose. Ten
+  benches no longer time a kept result for a few repeated operands, which had hidden eight losses. Defects
+  PERF-MEMO-BENCHES, PERF-LOSS-STRAPPEND and PERF-EQ-QUADRATIC closed.
 - `xs = List.append(xs, v)`, `Map.set`, `Set.add` and the other updates change the collection where it is when nothing else
   holds it: 40,000 appends went from seconds to milliseconds. `Deque` and `PriorityQueue` no longer copy the whole queue.
 - A hot loop runs as native code even when the rest of its function cannot: a loop in `main`, or beside a call that can throw.

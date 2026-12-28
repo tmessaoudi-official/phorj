@@ -1,27 +1,21 @@
 package Main;
 
 import Core.Output;
-import Core.List;
 import Core.Map;
 import Core.Runtime;
 import Core.Runtime.Entry;
 
-// Microbench: `Map.union` (DEC-534, PHP's array `+`; the LEFT operand wins on a shared key). One operand
-// is constant, the second rotates through three precomputed maps (`others[i % 3]`) so php cannot hoist
-// the union. The checksum folds the union's CARDINALITY plus `u["a"]` — the left value `1` under a
-// union, `10` under a merge on every third pass — so a right-biased regression changes the output.
+// Microbench: `Map.union` (PHP array `+`); `u["b"]` is the LEFT value, so a right-biased union changes the output.
+// The operand is NEW every round, as in a real program, so nothing can be answered from memory; building it is
+// part of the time on both sides. The repeated-operand case is mapunion_repeat.phg.
 function bench(int iters): int {
     Map<string, int> a = ["a" => 1, "b" => 2, "c" => 3];
-    List<Map<string, int>> others = [
-        ["b" => 20, "d" => 4],
-        ["c" => 30, "e" => 5, "f" => 6],
-        ["a" => 10, "g" => 7]
-    ];
     mutable int acc = 0;
     mutable int i = 0;
     while (i < iters) {
-        Map<string, int> u = Map.union(a, others[i % 3]);
-        acc = acc + Map.size(u) + u["a"];
+        Map<string, int> m = ["b" => i, "k{i}" => 4];
+        Map<string, int> u = Map.union(a, m);
+        acc = acc + Map.size(u) + u["b"] % 7;
         i = i + 1;
     }
     return acc;
@@ -29,7 +23,7 @@ function bench(int iters): int {
 
 #[Entry(kind: EntryKind.Cli)]
 function main(): void {
-    int iters = 1000000;
+    int iters = 300000;
     int warm = bench(iters);
     int guard = warm - warm;
     int t = Runtime.monotonicNanos();

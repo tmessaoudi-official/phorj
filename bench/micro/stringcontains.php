@@ -1,19 +1,20 @@
 <?php
-// Idiomatic PHP counterpart of stringcontains.phg (hand-authored). `str_contains` is the PHP 8 C
-// builtin; the needle rotates (`$needles[$i % 6]`, constant haystack) so it cannot be hoisted. The
-// checksum counts hits. A native-vs-builtin substring-search probe.
-function bench(int $iters): int {
-    $hay = "the quick brown fox jumps over the lazy dog";
-    $needles = ["fox", "cat", "lazy", "zzz", "the", "qux"];
+// Idiomatic PHP counterpart of stringcontains.phg (hand-authored): the texts are made before the clock starts, as there.
+function bench(int $iters, array $texts): int {
+    $hay = "the quick brown k7 fox jumps k42 over the lazy k1999 dog";
     $acc = 0;
     for ($i = 0; $i < $iters; $i++) {
-        if (str_contains($hay, $needles[$i % 6])) {
+        if (str_contains($hay, $texts[$i % 1000])) {
             $acc = $acc + 1;
         }
     }
     return $acc;
 }
-$iters = 3000000;
-$warm = bench($iters); $guard = $warm - $warm;
-$t = hrtime(true); $acc = bench($iters); $d = hrtime(true) - $t;
+$texts = [];
+for ($i = 0; $i < 1000; $i++) {
+    $texts[] = "k$i";
+}
+$iters = 1000000;
+$warm = bench($iters, $texts); $guard = $warm - $warm;
+$t = hrtime(true); $acc = bench($iters, $texts); $d = hrtime(true) - $t;
 printf("stringcontains\t%d\t%d\n", $d + $guard, $acc);

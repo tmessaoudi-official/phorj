@@ -67,7 +67,7 @@ check() {
 owed_feat="$(jq -r '._owed | keys[0] // empty' "$BASELINE")"
 owed_ratio="$(jq -r --arg f "$owed_feat" '._owed[$f].ratio' "$BASELINE")"
 # The biggest WIN, for the flip test — likewise derived.
-win_feat="$(jq -r '[.features | to_entries[] | select(.value.ratio >= 2)] | sort_by(.value.ratio) | last | .key // empty' "$BASELINE")"
+win_feat="$(jq -r '[.features | to_entries[] | select(.value.ratio >= 2 and (.key | endswith("_repeat") | not))] | sort_by(.value.ratio) | last | .key // empty' "$BASELINE")"
 
 echo "test-microbench-gate: owed=$owed_feat ($owed_ratio) win=$win_feat"
 
@@ -160,7 +160,8 @@ fi
 # would go red the day the box's php is rebuilt NTS. The copy's ROOT is the tmpdir, where no
 # `toolchain.env` exists, so a stub is taken as given.
 ISO="$TMP/iso"
-mkdir -p "$ISO/scripts" "$ISO/bench" "$ISO/bin"
+mkdir -p "$ISO/scripts" "$ISO/bench" "$ISO/bin" "$ISO/docker"
+printf 'ARG PHP_MINOR=9.9\n' >"$ISO/docker/Dockerfile" # a minor nothing else names: case 23 sees it in the default image
 cp "$GATE" "$ISO/scripts/microbench-gate.sh"
 ISO_GATE="$ISO/scripts/microbench-gate.sh"
 
@@ -381,6 +382,104 @@ out21="$(MICROBENCH_ONLY=alpha MICROBENCH_BASELINE="$TMP/only-base.json" MICROBE
   MICROBENCH_HARNESS="$TMP/harness" HARNESS_JSON="$TMP/ident21.json" MICROBENCH_LOADAVG="$TMP/load-low" MICROBENCH_SETTLE_SECS=0 \
   timeout 60 bash "$GATE" --emit 2>&1)"; rc21=$?
 t21 "21i --emit with MICROBENCH_ONLY: REFUSED (exit 2), the harness never runs" '[[ $rc21 == 2 && "$out21" == *"MICROBENCH_ONLY"* && ! -s "$TMP/harness.calls" ]]'
+
+# 22. A `<bench>_repeat` twin repeats a few operands, so the JIT answers from memory: it is a guard on that memory
+#     (losing half its ratio blocks, above 1.0 or below) and never counts in the score nor as a carried loss.
+printf '{"_owed":{"beta":{"ratio":0.5}},"features":{"alpha":{"ratio":1.5},"alpha_repeat":{"ratio":50},"beta":{"ratio":0.5}}}\n' >"$TMP/rep-base.json"
+rep() { printf '[{"feature":"alpha","ratio":1.5,"identical":true},{"feature":"alpha_repeat","ratio":%s,"identical":true},{"feature":"beta","ratio":0.5,"identical":true}]\n' "$1"; }
+rep 50 >"$TMP/rep-ok.json"; rep 0.5 >"$TMP/rep-flip.json"; rep 24 >"$TMP/rep-half.json"; rep 26 >"$TMP/rep-near.json"
+MICROBENCH_BASELINE="$TMP/rep-base.json" check 0 ' 1 WIN / 1 loss .*; 1 repeated-operand guard\(s\) not counted' "22 a _repeat twin is not counted in the score" "$TMP/rep-ok.json"
+MICROBENCH_BASELINE="$TMP/rep-base.json" check 1 'FAIL alpha_repeat: the memory of repeated operands' "22b ...and losing its memory still blocks" "$TMP/rep-flip.json"
+MICROBENCH_BASELINE="$TMP/rep-base.json" check 1 'FAIL alpha_repeat: the memory of repeated operands' "22d ...also while it still beats php" "$TMP/rep-half.json"
+MICROBENCH_BASELINE="$TMP/rep-base.json" check 0 'guard alpha_repeat: ratio 50 -> 26' "22e ...but not within half of its baseline" "$TMP/rep-near.json"
+# 22g/h/i. A twin that beat php may not start losing, though it keeps half its ratio; a confirming run judges it alike.
+printf '{"_owed":{"beta":{"ratio":0.5}},"features":{"alpha":{"ratio":1.5},"alpha_repeat":{"ratio":1.142},"beta":{"ratio":0.5}}}\n' >"$TMP/rep-low.json"
+rep 0.6 >"$TMP/rep-lost.json"; rep 0.97 >"$TMP/rep-wobble.json"
+MICROBENCH_BASELINE="$TMP/rep-low.json" check 1 'FAIL alpha_repeat: the memory of repeated operands' "22g ...and a twin that beat php may not start losing" "$TMP/rep-lost.json"
+MICROBENCH_BASELINE="$TMP/rep-low.json" check 0 'guard alpha_repeat: ratio 1.142 -> 0.97' "22h ...but for the noise near 1.0" "$TMP/rep-wobble.json"
+out21="$(MICROBENCH_BASELINE="$TMP/rep-low.json" MICROBENCH_PHP_BIN="$TMP/fakephp" PHG_BIN="$TMP/fakephg" MICROBENCH_HARNESS="$TMP/harness" \
+  HARNESS_JSON="$TMP/rep-lost.json" MICROBENCH_LOADAVG="$TMP/load-low" MICROBENCH_SETTLE_SECS=0 timeout 60 bash "$GATE" 2>&1)"; rc21=$?
+t21 "22i ...and the confirming run blocks it too" '[[ $rc21 == 1 && "$out21" == *"re-measuring 1 suspect"* && "$out21" == *"FAIL alpha_repeat"*"confirmed at 0.6"* ]]'
+rep 0.9 >"$TMP/rep-emit.json"; : >"$TMP/harness.calls"
+MICROBENCH_BASELINE="$TMP/rep-new.json" MICROBENCH_PHP_BIN="$TMP/fakephp" PHG_BIN="$TMP/fakephg" MICROBENCH_HARNESS="$TMP/harness" \
+  HARNESS_JSON="$TMP/rep-emit.json" MICROBENCH_LOADAVG="$TMP/load-low" MICROBENCH_SETTLE_SECS=0 timeout 60 bash "$GATE" --emit >"$TMP/rep-emit.out" 2>&1 || true
+if [[ "$(jq -c '[(._owed | keys), (.features | keys)]' "$TMP/rep-new.json" 2>/dev/null)" == '[["beta"],["alpha","alpha_repeat","beta"]]' ]]; then echo "  ok   22f an emit never lists a twin as a carried loss"
+else echo "  FAIL 22f an emit lists a twin as a carried loss: $(tail -2 "$TMP/rep-emit.out")"; fails=$((fails + 1)); fi
+# 22c. The suffix may not hide a bench from the score: every twin has its counted bench beside it.
+orphans="$(for f in "$ROOT"/bench/micro/*_repeat.phg; do b="${f%_repeat.phg}"; [[ -f "$b.phg" && -f "$b.php" && -f "${f%.phg}.php" ]] || basename "$f"; done)"
+if [[ -z "$orphans" ]]; then echo "  ok   22c every _repeat bench has its counted bench"
+else echo "  FAIL 22c no counted bench beside: $orphans"; fails=$((fails + 1)); fi
+
+# 24. What the baseline holds must have been measured: a bench nobody ran is not a pass, and an emit records only a
+#     whole, clean run. The harness of 24e/f leaves another load behind, as a run disturbed half-way does.
+jq '.[1:]' "$TMP/clean.json" >"$TMP/less.json"; printf '[]\n' >"$TMP/none.json"
+check 1 "FAIL $any_feat: in the baseline, but this run did not measure it" "24a a baseline bench that was not measured blocks" "$TMP/less.json"
+check 1 'did not measure it' "24b ...and so does a run that measured nothing" "$TMP/none.json"
+printf '#!/bin/sh\ncp "$LOAD_AFTER" "$MICROBENCH_LOADAVG"\ncat "$HARNESS_JSON"\n' >"$TMP/harness-load"; chmod +x "$TMP/harness-load"
+emit24() {   # $1 = harness json, $2 = the load the run ends with
+  cp "$TMP/load-low" "$TMP/load-now"; printf 'untouched\n' >"$TMP/emit24.json"
+  out21="$(MICROBENCH_BASELINE="$TMP/emit24.json" MICROBENCH_PHP_BIN="$TMP/fakephp" PHG_BIN="$TMP/fakephg" MICROBENCH_HARNESS="$TMP/harness-load" \
+    HARNESS_JSON="$1" LOAD_AFTER="$2" MICROBENCH_LOADAVG="$TMP/load-now" MICROBENCH_SETTLE_SECS=0 timeout 60 bash "$GATE" --emit 2>&1)"; rc21=$?
+}
+kept='"$(cat "$TMP/emit24.json")" == untouched'
+printf '1.60 0.40 0.20 1/100 1\n' >"$TMP/load-own"
+emit24 "$TMP/ident.json" "$TMP/load-low"
+t21 "24c an emit refuses a bench whose outputs differ, and writes nothing" "[[ \$rc21 == 2 && \"\$out21\" == *\"REFUSING to emit\"*\"$any_feat\"* && $kept ]]"
+emit24 "$TMP/none.json" "$TMP/load-low"
+t21 "24d ...and an empty run" "[[ \$rc21 == 2 && \"\$out21\" == *\"REFUSING to emit\"* && $kept ]]"
+emit24 "$TMP/clean.json" "$TMP/load-high"
+t21 "24e ...and a run on a box that got busy meanwhile" "[[ \$rc21 == 2 && \"\$out21\" == *\"REFUSING to emit\"*\"9.99\"* && $kept ]]"
+emit24 "$TMP/clean.json" "$TMP/load-own"
+t21 "24f ...but not for the one core the run itself keeps busy" '[[ $rc21 == 0 && "$(jq ".features | length" "$TMP/emit24.json")" -gt 10 ]]'
+# 24h. The tag of the php image moves: another build than the baseline's is said, for the ratios may move with it.
+printf '#!/bin/sh\necho "PHP 8.6.9 (cli)"\n' >"$TMP/fakephp9"; chmod +x "$TMP/fakephp9"
+jq --arg p "$TMP/fakephp9" '._baseline_php = $p | ._baseline_php_build = "PHP 8.6.1 (cli)"' "$BASELINE" >"$TMP/base24.json"
+out21="$(MICROBENCH_BASELINE="$TMP/base24.json" MICROBENCH_PHP_BIN="$TMP/fakephp9" PHG_BIN="$TMP/fakephg" MICROBENCH_HARNESS="$TMP/harness" \
+  HARNESS_JSON="$TMP/clean.json" MICROBENCH_LOADAVG="$TMP/load-low" MICROBENCH_SETTLE_SECS=0 timeout 60 bash "$GATE" 2>&1)"; rc21=$?
+t21 "24h another php build than the baseline's is reported" '[[ $rc21 == 0 && "$out21" == *"PHP 8.6.1 (cli)"*"PHP 8.6.9 (cli)"* ]]'
+# 24g. A bench that lost its other half is an error of the harness, not a bench less.
+mkdir -p "$TMP/half/scripts" "$TMP/half/bench/micro" "$TMP/half/docker"
+cp "$ROOT/scripts/microbench.sh" "$TMP/half/scripts/"; cp "$ROOT/docker/Dockerfile" "$TMP/half/docker/"
+touch "$TMP/half/bench/micro/pair.phg" "$TMP/half/bench/micro/pair.php" "$TMP/half/bench/micro/alone.phg"
+out21="$(MICROBENCH_PHP_BIN="$TMP/fakephp" PHG_BIN="$TMP/fakephg" timeout 60 bash "$TMP/half/scripts/microbench.sh" --json 2>&1)"; rc21=$?
+t21 "24g a .phg without its .php stops the harness" '[[ $rc21 == 2 && "$out21" == *"alone"* ]]'
+
+# 24i-k. An emit replaces the baseline whole or not at all, and a baseline with no benches in it judges nothing.
+mkdir -p "$TMP/jqfail"; printf '#!/bin/sh\ncase "$*" in *_owed_comment*) exit 5;; esac\nexec "%s" "$@"\n' "$(command -v jq)" >"$TMP/jqfail/jq"; chmod +x "$TMP/jqfail/jq"
+PATH="$TMP/jqfail:$PATH" emit24 "$TMP/clean.json" "$TMP/load-low"
+t21 "24i an emit that dies while writing leaves the old baseline, and no half file" "[[ \$rc21 != 0 && $kept && -z \"\$(ls \"$TMP\" | grep '^emit24.json.')\" ]]"
+: >"$TMP/empty24.json"; printf '{}\n' >"$TMP/hollow24.json"; printf '{"features":{}}\n' >"$TMP/none24.json"
+for b24 in empty hollow none; do
+  MICROBENCH_BASELINE="$TMP/$b24"24.json check 2 'malformed baseline' "24j a baseline without benches ($b24) is a setup error" "$TMP/clean.json"
+done
+# 24k. The confirming re-run compares outputs too: a good ratio over differing outputs is no pass.
+printf '#!/bin/sh\n[ -e "%s/ran24" ] && f="$SECOND_JSON" || f="$HARNESS_JSON"\n: >"%s/ran24"\ncat "$f"\n' "$TMP" "$TMP" >"$TMP/harness-two"; chmod +x "$TMP/harness-two"
+jq --arg f "$win_feat" 'map(select(.feature == $f) | .identical = false)' "$TMP/clean.json" >"$TMP/second24.json"
+out21="$(MICROBENCH_BASELINE="$TMP/base21.json" MICROBENCH_PHP_BIN="$TMP/fakephp" PHG_BIN="$TMP/fakephg" MICROBENCH_HARNESS="$TMP/harness-two" \
+  HARNESS_JSON="$TMP/flip.json" SECOND_JSON="$TMP/second24.json" MICROBENCH_LOADAVG="$TMP/load-low" MICROBENCH_SETTLE_SECS=0 timeout 60 bash "$GATE" 2>&1)"; rc21=$?
+t21 "24k outputs that differ in the confirming run block" '[[ $rc21 == 1 && "$out21" == *"FAIL $win_feat: output-identity break"* ]]'
+# 24l. Every round compares outputs, not the last one alone: phg says b, a, a here and php always a.
+mkdir -p "$TMP/turn/scripts" "$TMP/turn/bench/micro" "$TMP/turn/docker"; : >"$TMP/turn/n"
+cp "$ROOT/scripts/microbench.sh" "$TMP/turn/scripts/"; cp "$ROOT/docker/Dockerfile" "$TMP/turn/docker/"
+touch "$TMP/turn/bench/micro/pair.phg" "$TMP/turn/bench/micro/pair.php"
+printf '#!/bin/sh\necho x >>"%s/turn/n"\n[ "$(wc -l <"%s/turn/n")" -eq 1 ] && s=b || s=a\nprintf "pair\\t100\\t$s\\n"\n' "$TMP" "$TMP" >"$TMP/turnphg"
+printf '#!/bin/sh\nprintf "pair\\t100\\ta\\n"\n' >"$TMP/turnphp"; chmod +x "$TMP/turnphg" "$TMP/turnphp"
+out21="$(MICROBENCH_PHP_BIN="$TMP/turnphp" PHG_BIN="$TMP/turnphg" MICROBENCH_RUNS=3 timeout 60 bash "$TMP/turn/scripts/microbench.sh" --json 2>&1)"; rc21=$?
+t21 "24l outputs that differ in one round only are not identical" '[[ $rc21 == 0 && "$out21" == *"\"identical\":false"* ]]'
+# 24m. ...and the note on another php build (24h) is printed for a docker comparator too.
+mkdir -p "$TMP/verdock"; printf '#!/bin/sh\ncase "$*" in *"php -v"*) echo "PHP 8.6.9 (cli)";; esac\nexit 0\n' >"$TMP/verdock/docker"; chmod +x "$TMP/verdock/docker"
+jq '._baseline_php = "docker php:9.9-cli" | ._baseline_php_build = "PHP 8.6.1 (cli)"' "$BASELINE" >"$TMP/dockbase.json"
+out21="$(env -u MICROBENCH_PHP_BIN -u PHORJ_PHP_SOURCE PATH="$TMP/verdock:$PATH" MICROBENCH_PHP_IMAGE=php:9.9-cli MICROBENCH_BASELINE="$TMP/dockbase.json" \
+  PHG_BIN="$TMP/fakephg" MICROBENCH_HARNESS="$TMP/harness" HARNESS_JSON="$TMP/clean.json" MICROBENCH_LOADAVG="$TMP/load-low" MICROBENCH_SETTLE_SECS=0 timeout 60 bash "$GATE" 2>&1)"; rc21=$?
+t21 "24m another php build is reported in docker mode too" '[[ $rc21 == 0 && "$out21" == *"PHP 8.6.1 (cli)"*"PHP 8.6.9 (cli)"* ]]'
+
+# 23. Outside the toolchain image the default comparator is docker/Dockerfile's PHP_MINOR, never a literal: a stale one
+#     made the gate skip on a source mismatch and its printed remedy (--emit) would have recorded the old php again.
+mkdir -p "$TMP/okdock"; printf '#!/bin/sh\nexit 0\n' >"$TMP/okdock/docker"; chmod +x "$TMP/okdock/docker"
+out23="$(env -u MICROBENCH_PHP_BIN -u MICROBENCH_PHP_IMAGE -u PHORJ_PHP_SOURCE PATH="$TMP/okdock:$PATH" \
+  MICROBENCH_BASELINE="$ISO/bench/micro-baseline.json" bash "$ISO_GATE" 2>&1)"
+if grep -qF 'would measure on:    docker php:9.9-cli' <<<"$out23"; then echo "  ok   23 the default php image follows docker/Dockerfile"
+else echo "  FAIL 23 the default php image does not follow docker/Dockerfile"; echo "$out23" | sed 's/^/        /' | tail -5; fails=$((fails + 1)); fi
 
 if [[ "$fails" -gt 0 ]]; then
   echo "test-microbench-gate: FAIL — $fails case(s)" >&2

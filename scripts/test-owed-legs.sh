@@ -30,6 +30,7 @@ echo "owed-legs — $ROOT/scripts/owed-legs.sh, $ROOT/scripts/microbench-leg.sh"
 R="$TMP/repo"; mkdir -p "$R/scripts" "$R/docs/plans" "$R/hooks"
 cp "$ROOT/scripts/owed-legs.sh" "$R/scripts/"; [[ -f "$ROOT/scripts/microbench-leg.sh" ]] && cp "$ROOT/scripts/microbench-leg.sh" "$R/scripts/"
 cp "$ROOT/scripts/microbench-gate.sh" "$R/scripts/"
+mkdir -p "$R/docker"; cp "$ROOT/docker/Dockerfile" "$R/docker/"   # the gate reads the oracle's PHP minor from it
 printf '# Slice state\n\nintro\n\n## DEFECT QUEUE (DEC-578)\n\n- one\n' >"$R/docs/plans/SLICE-STATE.md"
 printf '#!/usr/bin/env bash\nexec bash scripts/owed-legs.sh check-staged\n' >"$R/hooks/pre-commit"; chmod +x "$R/hooks/pre-commit"
 git -C "$R" init -q; git -C "$R" add -A; git -C "$R" commit -q -m "chore: the first commit of the fixture"
@@ -79,7 +80,9 @@ check "clear on a leg that is not open is a no-op" '[[ -z "$(owed clear nothing-
 # ── 3. the microbench leg ───────────────────────────────────────────────────────────────────────────────────
 B="$ROOT/bench/micro-baseline.json"
 jq -r '[.features | to_entries[] | {feature: .key, vm_ns: 1000, php_ns: 1000, ratio: .value.ratio, identical: true}]' "$B" >"$TMP/clean.json"
-win="$(jq -r '[.features | to_entries[] | select(.value.ratio >= 2)] | sort_by(.value.ratio) | last | .key' "$B")"
+win="$(jq -r '[.features | to_entries[] | select(.value.ratio >= 2 and (.key | endswith("_repeat") | not))] | sort_by(.value.ratio) | last | .key' "$B")"
+twin="$(jq -r '[.features | to_entries[] | select(.value.ratio >= 2 and (.key | endswith("_repeat")))] | sort_by(.value.ratio) | last | .key' "$B")"
+jq --arg f "$twin" 'map(if .feature == $f then .ratio = 0.3 else . end)' "$TMP/clean.json" >"$TMP/twin.json"
 jq --arg f "$win" 'map(if .feature == $f then .ratio = 0.3 else . end)' "$TMP/clean.json" >"$TMP/flip.json"
 jq --arg f "$win" 'map(if .feature == $f then .identical = false else . end)' "$TMP/clean.json" >"$TMP/ident.json"
 jq '. + [{feature: "brandnew", vm_ns: 1000, php_ns: 1000, ratio: 0.5, identical: true}]' "$TMP/clean.json" >"$TMP/new.json"
@@ -101,6 +104,10 @@ reset_owed; seam "$TMP/flip.json"; rc=$?
 check "PC: a flip blocks (exit 1, DEC-598) and records nothing" '[[ $rc == 1 ]] && ! grep -q "^- OPEN " "$O"'
 reset_owed; CLAUDE_CODE_REMOTE=true seam "$TMP/flip.json"; rc=$?
 check "cloud: a flip does not block; it is printed OWED, naming the bench, and nothing is written (DEC-597)" '[[ $rc == 0 ]] && ! grep -q "^- OPEN " "$O" && grep -qE "^microbench-leg: OWED \\(cloud, not recorded.*$win" "$TMP/legout"'
+reset_owed; CLAUDE_CODE_REMOTE=true seam "$TMP/twin.json"; rc=$?
+check "cloud: a guard bench that lost its speed is a timing verdict too: OWED, naming it" '[[ $rc == 0 && "$twin" == *_repeat ]] && ! grep -q "^- OPEN " "$O" && grep -qE "^microbench-leg: OWED \\(cloud, not recorded.*$twin" "$TMP/legout"'
+reset_owed; seam "$TMP/twin.json"; rc=$?
+check "PC: a guard bench that lost its speed blocks (exit 1)" '[[ $rc == 1 ]] && ! grep -q "^- OPEN " "$O"'
 reset_owed; CLAUDE_CODE_REMOTE=true seam "$TMP/clean.json"; rc=$?
 check "cloud: a clean pass is still printed OWED (ratios from a shared VM), nothing written" '[[ $rc == 0 ]] && ! grep -q "^- OPEN " "$O" && grep -qE "^microbench-leg: OWED \\(cloud, not recorded" "$TMP/legout"'
 reset_owed; owed record microbench pc 'an older skip' >/dev/null; seam "$TMP/clean.json"; rc=$?
@@ -184,16 +191,26 @@ reset_owed; (cd "$R" && CLAUDE_CODE_REMOTE=true MICROBENCH_BASELINE="$B" MICROBE
   bash scripts/microbench-leg.sh >"$TMP/legout" 2>&1); rc=$?
 check "cloud, real gate and harness: a phg that panics blocks (exit 2), named, never OWED (F2)" \
   '[[ $rc == 2 ]] && grep -q "microbench: phg failed on " "$TMP/legout" && ! grep -q "^microbench-leg: OWED" "$TMP/legout"'
+# ...and so does a bench whose .php is missing: an error of the repo, for which no output is compared at all.
+mkdir -p "$TMP/half/scripts" "$TMP/half/bench/micro" "$TMP/half/docker"
+cp "$ROOT/scripts/microbench.sh" "$TMP/half/scripts/"; cp "$ROOT/docker/Dockerfile" "$TMP/half/docker/"; touch "$TMP/half/bench/micro/alone.phg"
+reset_owed; (cd "$R" && CLAUDE_CODE_REMOTE=true MICROBENCH_BASELINE="$B" MICROBENCH_PHP_BIN="$TMP/fakephp" PHG_BIN="$TMP/fakephg" \
+  MICROBENCH_HARNESS="$TMP/half/scripts/microbench.sh" MICROBENCH_LOADAVG="$TMP/load-high" MICROBENCH_SETTLE_SECS=0 \
+  bash scripts/microbench-leg.sh >"$TMP/legout" 2>&1); rc=$?
+check "cloud, real gate and harness: a .phg without its .php blocks (exit 2), never OWED" \
+  '[[ $rc == 2 ]] && grep -q "alone.phg has no alone.php" "$TMP/legout" && ! grep -q "^microbench-leg: OWED" "$TMP/legout"'
 reset_owed; real "$TMP/flip.json"; rc=$?
 check "cloud, real gate, loaded, source mismatch: a flip is printed OWED, exit 0" '[[ $rc == 0 ]] && ! grep -q "^- OPEN " "$O" && grep -qE "^microbench-leg: OWED \\(cloud, not recorded.*$win" "$TMP/legout"'
 # The confirming re-run through the REAL gate (PC, quiet, matching source): a one-bench harness result still prints the
 # RECOVERED line and ends in PASS, so the leg opens microbench-baseline (6C 2026-11-23: only the fake gate had met it).
 own="$(jq -r '._owed | keys[0]' "$B")"
 jq --arg p "$TMP/fakephp" '._baseline_php = $p' "$B" >"$TMP/pc-base.json"
-jq --arg f "$own" '[.[] | select(.feature == $f) | .ratio = 1.5]' "$TMP/clean.json" >"$TMP/rec.json"
+jq --arg f "$own" 'map(if .feature == $f then .ratio = 1.5 else . end)' "$TMP/clean.json" >"$TMP/rec.json"
+# As the real harness: every bench, or those named after --json.
+printf '#!/bin/sh\nshift\njq --arg only "$*" "map(select((\\$only == \\"\\") or (.feature == \\$only)))" "$HARNESS_JSON"\n' >"$TMP/harness-only"; chmod +x "$TMP/harness-only"
 printf '0.10 0.10 0.10 1/100 1\n' >"$TMP/load-low"
 reset_owed; (cd "$R" && MICROBENCH_BASELINE="$TMP/pc-base.json" MICROBENCH_PHP_BIN="$TMP/fakephp" PHG_BIN="$TMP/fakephg" \
-  MICROBENCH_HARNESS="$TMP/harness" HARNESS_JSON="$TMP/rec.json" MICROBENCH_LOADAVG="$TMP/load-low" MICROBENCH_SETTLE_SECS=0 \
+  MICROBENCH_HARNESS="$TMP/harness-only" HARNESS_JSON="$TMP/rec.json" MICROBENCH_LOADAVG="$TMP/load-low" MICROBENCH_SETTLE_SECS=0 \
   bash scripts/microbench-leg.sh >"$TMP/legout" 2>&1); rc=$?
 check "PC, real gate: a confirmed RECOVERED bench ($own) opens microbench-baseline after the re-run" \
   '[[ $rc == 0 ]] && [[ $(grep -c "RECOVERED $own" "$TMP/legout") -ge 2 ]] && grep -q "re-measuring RECOVERED" "$TMP/legout" && grep -qE "^- OPEN microbench-baseline .*$own" "$O"'
