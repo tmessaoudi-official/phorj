@@ -147,8 +147,10 @@ pub(super) fn declare_ub_helper_ids(
         str_contains: declare(module, "rt_u_str_contains", &sig4)?,
         validate: declare(module, "rt_u_validate", &sig4)?,
         trim: declare(module, "rt_u_trim", &sig4)?,
-        set_diff: declare(module, "rt_u_set_diff", &sig4)?,
-        set_union: declare(module, "rt_u_set_union", &sig4)?,
+        set_op: declare(module, "rt_u_set_op", &sig4)?,
+        set_build: declare(module, "rt_u_set_build", &sig3)?,
+        set_list: declare(module, "rt_u_set_list", &sig2)?,
+        set_release: declare(module, "rt_u_set_release", &sig_free)?,
         // DEC-333: rt_u_json_parse(ctx, str_handle, free) -> (payload, tag) — the two-i64
         // return shape (mirrors sig_map_get: 3 params, 2 returns).
         json_parse: {

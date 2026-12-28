@@ -293,19 +293,16 @@ pub(crate) fn unboxed_native_is_map_has(id: usize) -> bool {
         .is_some_and(|nf| nf.module == "Core.Map" && nf.name == "has" && nf.pure)
 }
 
-/// Is native-registry entry `id` `Core.Set.of` (the setcontains vertical: re-tag a fresh OWNED
-/// flat int-list handle as an [`Kind::IntSet`] membership store — the sealed block IS the store,
-/// dedup-invariant for the sole consumer `Set.contains`; Borrowed / non-int input → VM fallback)?
+/// Is native-registry entry `id` `Core.Set.of` (a table built from an OWNED list of integers; any other input runs on
+/// the VM)?
 pub(crate) fn unboxed_native_is_set_of(id: usize) -> bool {
     crate::native::registry()
         .get(id)
         .is_some_and(|nf| nf.module == "Core.Set" && nf.name == "of" && nf.pure)
 }
 
-/// Is native-registry entry `id` `Core.Set.contains` (the setcontains vertical: an inline linear
-/// scan of the flat int block — byte-identical to the interpreter's `Vec<HKey::Int>::contains` —
-/// a HIT is `true`, an exhausted scan a clean `false` (never a fault); a non-flat, too-large set
-/// punts to a code-5 VM redo)?
+/// Is native-registry entry `id` `Core.Set.contains` (an inline probe of the set's table: a hit is `true`, an empty
+/// bucket `false`, never a fault)?
 pub(crate) fn unboxed_native_is_set_contains(id: usize) -> bool {
     crate::native::registry()
         .get(id)

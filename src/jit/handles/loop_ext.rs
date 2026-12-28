@@ -73,7 +73,8 @@ impl UbCtx {
     #[cfg(test)]
     pub(in crate::jit) fn note_held(&self) {
         let boxed = self.handles.len() - self.n_pinned - self.free.len();
-        let held = boxed + self.acc_next as usize - self.acc_free.len();
+        let records = self.acc_next as usize - self.acc_free.len();
+        let held = boxed + records + self.sets.held();
         MOST_HELD.with(|most| most.set(most.get().max(held)));
     }
 

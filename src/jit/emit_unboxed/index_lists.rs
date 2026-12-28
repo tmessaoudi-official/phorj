@@ -191,7 +191,7 @@ pub(super) fn arm_index_dispatch(
         // P-2c: int-list element read (`xs[i]` → Int, raw i64 at slot bytes 0..8).
         Some(Kind::IntList(_)) => arm_index_int_list(b, ec, h, vars, fvars, kinds, proven),
         Some(Kind::MapList(_)) => arm_index_map_list(b, ec, vars, fvars, kinds, proven),
-        Some(Kind::SetList(_)) => arm_index_set_list(b, ec, vars, fvars, kinds, proven),
+        Some(Kind::SetList(_)) => arm_index_set_list(b, ec, h, vars, fvars, kinds, proven),
         Some(Kind::IntListList(_)) => arm_index_int_list_list(b, ec, vars, fvars, kinds, proven),
         _ => arm_index_str_list(b, ec, h, vars, fvars, kinds, proven),
     }

@@ -1,9 +1,6 @@
-//! Set-OP verticals (DEC-332 setdifference/setunion flips) — delivery-path proofs (`hits>0` on
-//! both bench shapes: memoized flat×flat builds, inline `Set.size`) + the edges: memo-line
-//! collisions across BOTH ops on the same pair (difference vs union must never alias), results
-//! feeding `Set.contains` (the sealed result is a real flat set), disjoint/subset/empty-result
-//! pairs, and chained ops (a memoized result as an operand). Sibling of `map_materialize.rs`
-//! (Invariant 13).
+//! `Set.difference` and `Set.union` in compiled code: both bench shapes run natively (`hits>0`); both
+//! operations on one pair; a result asked by `Set.contains` and given to the next operation; disjoint,
+//! subset and empty results. What is given back, and when, is `set_reuse.rs`.
 
 use super::*;
 
@@ -83,8 +80,7 @@ fn phg_run_hook_hits_the_jit_on_the_setunion_vertical() {
 
 #[test]
 fn jit_set_ops_same_pair_both_ops_never_alias() {
-    // difference(a, b) AND union(a, b) on the SAME pair in one loop: the two ops memoize in
-    // SEPARATE entry ranges (24..32 vs 32..40) — an aliased line would swap counts (2 vs 12).
+    // Both on the same pair in one loop: neither may answer for the other (2 elements against 12).
     const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         import Core.Output;\n\
         import Core.Set;\n\
@@ -105,8 +101,7 @@ fn jit_set_ops_same_pair_both_ops_never_alias() {
 
 #[test]
 fn jit_set_op_results_answer_contains_and_chain() {
-    // A memoized RESULT is a real sealed flat set: `Set.contains` probes it inline, and it can
-    // be an OPERAND of the next op (chained difference-of-union).
+    // A result is a set like any other: `Set.contains` probes it, and the next operation takes it.
     const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         import Core.Output;\n\
         import Core.Set;\n\

@@ -986,15 +986,15 @@ pub(super) fn unboxed_analyze(
                         Some(Kind::Int) => match kinds.pop() {
                             Some(Kind::StrList(_)) => kinds.push(Kind::Str(Own::Owned)),
                             Some(Kind::IntList(_)) => kinds.push(Kind::Int),
-                            // MapList/SetList element: the loaded word is runtime-guarded FLAT
-                            // (immutable, bump-pinned — release no-ops), so an OWNED push is
-                            // aliasing-safe.
+                            // MapList element: the loaded word is runtime-guarded FLAT (immutable,
+                            // bump-pinned — release no-ops), so an OWNED push is aliasing-safe.
                             Some(Kind::MapList(_)) => kinds.push(Kind::StrIntMap(Own::Owned)),
+                            // One owner more for the element (`arm_index_set_list`).
                             Some(Kind::SetList(_)) => kinds.push(Kind::IntSet(Own::Owned)),
                             // DEC-520: the loaded word is runtime-guarded a FLAT INT list
                             // (`UB_TAG_FLAT` set, `UB_TAG_SLOT` clear), which is immutable and
                             // bump-pinned, so an OWNED push is aliasing-safe for the same reason
-                            // MapList/SetList's is — release no-ops on FLAT and every append path
+                            // MapList's is — release no-ops on FLAT and every append path
                             // copies out of it rather than into it.
                             Some(Kind::IntListList(_)) => kinds.push(Kind::IntList(Own::Owned)),
                             other => {
@@ -1281,10 +1281,7 @@ pub(super) fn unboxed_analyze(
                 Op::CallNative(id, 2) if unboxed_native_is_map_filter(*id) => {
                     admit_map_hof(program, info, disc, &mut kinds, true, "Map.filter")?;
                 }
-                Op::CallNative(id, 2)
-                    if unboxed_native_is_set_union(*id)
-                        || unboxed_native_is_set_difference(*id) =>
-                {
+                Op::CallNative(id, 2) if unboxed_native_set_op(*id).is_some() => {
                     admit_set_op(&mut kinds)?;
                 }
                 Op::CallNative(id, 1) if unboxed_native_is_set_size(*id) => {
@@ -1303,9 +1300,8 @@ pub(super) fn unboxed_analyze(
                     admit_map_has(&mut kinds)?;
                 }
                 Op::CallNative(id, 1) if unboxed_native_is_set_of(*id) => {
-                    // The setcontains vertical (Set.of): re-tag a FRESH OWNED flat int list as an IntSet
-                    // store. Owned-ONLY is the double-free gate (a Borrowed copy aliases its source
-                    // local); dedup is irrelevant to the sole consumer (Set.contains). Else → VM.
+                    // The setcontains vertical (Set.of) takes a FRESH OWNED int list and frees it.
+                    // Owned-ONLY is the double-free gate (a Borrowed copy aliases its source local).
                     match kinds.pop() {
                         Some(Kind::IntList(Own::Owned)) => {}
                         other => {
@@ -1603,6 +1599,8 @@ pub(super) fn unboxed_analyze(
                         return Err(JitError::Unsupported(
                             "unboxed: multi-use union (Dyn) param (deferred)".to_string(),
                         ));
+                    } else if matches!(k, Kind::IntSet(_) | Kind::SetList(_)) {
+                        kinds.push(set_copy(k, query_copy(program, code, &is_leader, ip)));
                     } else {
                         kinds.push(borrowed_copy(k));
                     }
@@ -1629,6 +1627,8 @@ pub(super) fn unboxed_analyze(
                             | Kind::StrIntMap(Own::Borrowed)
                             | Kind::IntList(Own::Borrowed)
                             | Kind::IntListList(Own::Borrowed)
+                            | Kind::IntSet(Own::Borrowed)
+                            | Kind::SetList(Own::Borrowed)
                             | Kind::DynList(Own::Borrowed)
                             | Kind::Inst(_, Own::Borrowed)
                     ) {

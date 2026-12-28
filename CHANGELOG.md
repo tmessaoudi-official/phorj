@@ -245,6 +245,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   HOT-LOOP-COUNTERS-COLLIDE, JIT-DECLARED-PARAM-NOT-SEEDED and JIT-LENGTH-RECOUNTS closed.
 - Native code frees a string given to a union parameter (`int|string`) that the function never reads: it was kept until the
   native run ended. Defect JIT-UNION-STRING-KEPT closed.
+- Native code gives the space of a set back as soon as nothing names the set, so a loop that builds sets stays native to
+  its end; `Set.intersection` runs natively, and a small `Set.of` is built without its list. An object made for one method
+  call is freed when that method throws. Defect JIT-THROWING-RECEIVER-KEPT closed.
+- `PHORJ_JIT_EXPLAIN=1` also names the loops and calls that native code gave back to the VM (a call the 1st, the 10th, the
+  100th time).
 - `s += "...{x}..."` in a loop writes straight into the string; `String.trim` and its variants and `Map.union` run as native
   code; `List.contains` on a list of integers and a `for` over `FileSystem.lines` are faster.
 

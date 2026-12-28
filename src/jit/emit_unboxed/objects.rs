@@ -289,6 +289,9 @@ pub(super) fn release_kinded(
     info: &UbGraphInfo,
     exclude: Option<usize>,
 ) {
+    if matches!(k, Kind::IntSet(_) | Kind::SetList(_)) {
+        return emit_set_release(b, ec, h, v, k);
+    }
     let (str_slots, wide): (Vec<usize>, bool) = match k {
         Kind::Inst(c, _) => (
             str_field_layout_slots(program, info, c)

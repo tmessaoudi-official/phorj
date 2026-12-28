@@ -1,16 +1,56 @@
-//! Set-OP emit arms (the DEC-332 setdifference/setunion flips): `Set.union` / `Set.difference`
-//! probe the set-op memo lines INLINE (a sealed flat set is immutable + bump-pinned, so a
-//! memoized result is exact) and only enter the `rt_u_set_*` helper on a miss / non-flat
-//! operand; `Set.size` reads the flat handle's count bits inline; `Index` over a
-//! [`Kind::SetList`] is the flat int-list load plus a FLAT_SET tag guard on the loaded word.
-//! Siblings of `verticals_map.rs` (Invariant 13).
+//! `Core.Set` in compiled code: the literal, the operations, `size`, `contains`, and reading a list of sets
+//! ([`Kind::SetList`]). Also the count of owners each block has (`handles/sets_region.rs`): a copy that is an owner
+//! adds one ([`emit_set_retain`]), and where an OWNED word ends one goes ([`emit_set_release`]). A query of a
+//! borrowed copy (`query_copy`) does neither.
 
 use super::*;
 
-/// `Op::CallNative(Core.Set.{difference,union}, 2)` — FLAT × FLAT probes the op's direct-mapped
-/// memo lines (entries 24..32 difference / 32..40 union: `{a, b, handle}`, Fibonacci-mixed pair
-/// index — MUST mirror `sets_ext::memo_setop_install` bit-for-bit) and calls the helper on a
-/// miss. A helper `-1` (boxed operand / arena guard) → code 5, the byte-identical VM redo.
+/// The address of the count of the block `word` names, a set or a list of sets.
+fn count_addr(b: &mut FunctionBuilder, ec: &Ec, word: ClValue) -> ClValue {
+    let counts = b.ins().load(types::I64, ec.stable, ec.ctx, 56);
+    let base = b.ins().band_imm_s(word, UB_IDX_MASK);
+    let at = b.ins().iadd_imm_s(base, -UB_SET_FIRST);
+    let off = b.ins().ishl_imm_s(at, 2);
+    b.ins().iadd(counts, off)
+}
+
+/// One owner more for the set or the list of sets `word`.
+pub(super) fn emit_set_retain(b: &mut FunctionBuilder, ec: &Ec, word: ClValue) {
+    let addr = count_addr(b, ec, word);
+    let count = b.ins().uload32(MemFlagsData::new(), addr, 0);
+    let more = b.ins().iadd_imm_s(count, 1);
+    b.ins().istore32(MemFlagsData::new(), more, addr, 0);
+}
+
+/// One owner less for the word `v` of kind `k`, `IntSet` or `SetList`: the helper frees what nobody owns.
+pub(super) fn emit_set_release(
+    b: &mut FunctionBuilder,
+    ec: &Ec,
+    h: &UbHelperRefs,
+    v: ClValue,
+    k: Kind,
+) {
+    let cont = b.create_block();
+    if matches!(k, Kind::IntSet(_)) {
+        // Another owner stays: count down here.
+        let addr = count_addr(b, ec, v);
+        let count = b.ins().uload32(MemFlagsData::new(), addr, 0);
+        let last = b.ins().icmp_imm_s(IntCC::UnsignedLessThan, count, 2);
+        let (free, less) = (b.create_block(), b.create_block());
+        b.ins().brif(last, free, &[], less, &[]);
+        b.switch_to_block(less);
+        let fewer = b.ins().iadd_imm_s(count, -1);
+        b.ins().istore32(MemFlagsData::new(), fewer, addr, 0);
+        b.ins().jump(cont, &[]);
+        b.switch_to_block(free);
+    }
+    b.ins().call(h.set_release, &[ec.ctx, v]);
+    b.ins().jump(cont, &[]);
+    b.switch_to_block(cont);
+}
+
+/// `Op::CallNative(Core.Set.{difference,union,intersection}, 2)`: the helper builds a new block. -1 (too many
+/// elements, no room) → code 5, the VM redo.
 pub(super) fn arm_set_op(
     b: &mut FunctionBuilder,
     ec: &Ec,
@@ -18,58 +58,25 @@ pub(super) fn arm_set_op(
     vars: &[Variable],
     fvars: &[Variable],
     kinds: &mut Vec<Kind>,
-    is_union: bool,
+    id: usize,
 ) -> Result<(), JitError> {
     let (bv, bk) = ub_pop(b, vars, fvars, kinds)?;
     let (av, ak) = ub_pop(b, vars, fvars, kinds)?;
-    if !matches!(ak, Kind::IntSet(_)) || !matches!(bk, Kind::IntSet(_)) {
+    let (Kind::IntSet(_), Kind::IntSet(_), Some(op)) = (ak, bk, unboxed_native_set_op(id)) else {
         return Err(JitError::Unsupported(format!(
             "unboxed Set op operand kinds ({ak:?}, {bk:?})"
         )));
-    }
-    let merge = b.create_block();
-    b.append_block_param(merge, types::I64);
-    let chk1 = b.create_block();
-    let chk2 = b.create_block();
-    let slow = b.create_block();
-    let memo = b.ins().load(types::I64, ec.stable, ec.ctx, 48);
-    let bs = b.ins().ishl_imm_s(bv, 1);
-    let x = b.ins().bxor(av, bs);
-    let mixed = b.ins().imul_imm_s(x, UB_SET_HASH_MULT);
-    let ei = b.ins().ushr_imm_s(mixed, 61);
-    let eoff = b.ins().imul_imm_s(ei, 24);
-    let ebase = b
-        .ins()
-        .iadd_imm_s(eoff, if is_union { 32 * 24 } else { 24 * 24 });
-    let eaddr = b.ins().iadd(memo, ebase);
-    let m0 = b.ins().load(types::I64, MemFlagsData::new(), eaddr, 0);
-    let aeq = b.ins().icmp(IntCC::Equal, m0, av);
-    b.ins().brif(aeq, chk1, &[], slow, &[]);
-    b.switch_to_block(chk1);
-    let m1 = b.ins().load(types::I64, MemFlagsData::new(), eaddr, 8);
-    let beq = b.ins().icmp(IntCC::Equal, m1, bv);
-    b.ins().brif(beq, chk2, &[], slow, &[]);
-    b.switch_to_block(chk2);
-    let hh = b.ins().load(types::I64, MemFlagsData::new(), eaddr, 16);
-    b.ins().brif(hh, merge, &[hh.into()], slow, &[]);
-    b.switch_to_block(slow);
-    // Flat operands' releases no-op; boxed operands never reach the sealed result leg (the
-    // helper returns -1 → VM redo), so the mask is symmetry-only.
-    let mask = (ak.is_owned_handle() as i64) | ((bk.is_owned_handle() as i64) << 1);
-    let maskv = b.ins().iconst(types::I64, mask);
-    let helper = if is_union { h.set_union } else { h.set_diff };
-    let call = b.ins().call(helper, &[ec.ctx, av, bv, maskv]);
-    let r = b.inst_results(call)[0];
-    let bad = b.ins().icmp_imm_s(IntCC::SignedLessThan, r, 0);
+    };
+    let how = op | ((ak.is_owned_handle() as i64) << 2) | ((bk.is_owned_handle() as i64) << 3);
+    let howv = b.ins().iconst(types::I64, how);
+    let call = b.ins().call(h.set_op, &[ec.ctx, av, bv, howv]);
+    let res = b.inst_results(call)[0];
+    let bad = b.ins().icmp_imm_s(IntCC::SignedLessThan, res, 0);
     ec.fault_if(b, bad, 5);
-    b.ins().jump(merge, &[r.into()]);
-    b.switch_to_block(merge);
-    let res = b.block_params(merge)[0];
     ub_push(b, vars, fvars, kinds, res, Kind::IntSet(Own::Owned))
 }
 
-/// `Op::CallNative(Core.Set.size, 1)` — FLAT_SET: the handle's 12-bit count field (two ops);
-/// anything else → code 5 (the VM redo renders the boxed count).
+/// `Op::CallNative(Core.Set.size, 1)`: the count field of the word (two ops); a word that is no flat set → code 5.
 pub(super) fn arm_set_size(
     b: &mut FunctionBuilder,
     ec: &Ec,
@@ -89,20 +96,93 @@ pub(super) fn arm_set_size(
     ec.fault_if(b, not_flat, 5);
     let cnt_raw = b.ins().ushr_imm_s(sv, UB_MAP_CNT_SHIFT);
     let cnt = b.ins().band_imm_s(cnt_raw, 0xFFF);
-    // The receiver was a QUERY; a flat set's release is a no-op (kind gate mirrors siblings).
     if sk.is_owned_handle() {
-        emit_release(b, ec, h, sv);
+        emit_set_release(b, ec, h, sv, sk);
     }
     ub_push(b, vars, fvars, kinds, cnt, Kind::Int)
 }
 
-/// `Op::Index` over a [`Kind::SetList`] — the flat int-list load (bounds check + one load of
-/// the SET handle word) plus a FLAT_SET tag guard on the loaded word: a boxed set element
-/// (possible only via the seal's fallback) is code 5, the byte-identical VM redo — which keeps
-/// the OWNED push aliasing-safe (flat set releases no-op). Mirrors `arm_index_map_list`.
+/// `Op::MakeList(n)` over sets: a block of `n` slots, one word in each. The owner each element had is the list's
+/// now. -1 (no room) → code 5.
+pub(super) fn arm_make_set_list(
+    b: &mut FunctionBuilder,
+    ec: &Ec,
+    h: &UbHelperRefs,
+    vars: &[Variable],
+    fvars: &[Variable],
+    kinds: &mut Vec<Kind>,
+    n: usize,
+) -> Result<(), JitError> {
+    let from = kinds.len() - n;
+    if !kinds[from..].iter().all(|k| *k == Kind::IntSet(Own::Owned)) {
+        return Err(JitError::Codegen(
+            "unboxed: a list of sets takes a set it does not own".to_string(),
+        ));
+    }
+    let len = b.ins().iconst(types::I64, n as i64);
+    let call = b.ins().call(h.set_list, &[ec.ctx, len]);
+    let list = b.inst_results(call)[0];
+    let bad = b.ins().icmp_imm_s(IntCC::SignedLessThan, list, 0);
+    ec.fault_if(b, bad, 5);
+    let buf = b.ins().load(types::I64, ec.stable, ec.ctx, 0);
+    let base = b.ins().band_imm_s(list, UB_IDX_MASK);
+    let off = b.ins().ishl_imm_s(base, 6);
+    let first = b.ins().iadd(buf, off);
+    for (i, var) in vars[from..from + n].iter().enumerate() {
+        let word = b.use_var(*var);
+        let at = b.ins().iadd_imm_s(first, (i * UB_SLOT_SIZE) as i64);
+        b.ins().store(MemFlagsData::new(), word, at, 0);
+    }
+    kinds.truncate(from);
+    ub_push(b, vars, fvars, kinds, list, Kind::SetList(Own::Owned))
+}
+
+/// Whether the `MakeList(n)` at `ip` only feeds a `Set.of`: up to [`SET_LITERAL_MAX`] integers.
+pub(super) fn set_literal(code: &[Op], is_leader: &[bool], ip: usize, kinds: &[Kind]) -> bool {
+    let (Op::MakeList(n), Some(Op::CallNative(id, 1))) = (&code[ip], code.get(ip + 1)) else {
+        return false;
+    };
+    (1..=SET_LITERAL_MAX.min(kinds.len())).contains(n)
+        && !is_leader.get(ip + 1).copied().unwrap_or(true)
+        && unboxed_native_is_set_of(*id)
+        && kinds[kinds.len() - n..].iter().all(|k| *k == Kind::Int)
+}
+
+/// `Set.of([a, b, …])` without the list: the `n` integers go to the frame, the helper puts them into the block.
+pub(super) fn arm_set_literal(
+    b: &mut FunctionBuilder,
+    ec: &Ec,
+    h: &UbHelperRefs,
+    vars: &[Variable],
+    fvars: &[Variable],
+    kinds: &mut Vec<Kind>,
+    n: usize,
+) -> Result<(), JitError> {
+    let from = kinds.len() - n;
+    let bytes = (8 * n) as u32;
+    let ss = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, bytes, 3));
+    let keys = b.ins().stack_addr(types::I64, ss, 0);
+    for (i, var) in vars[from..from + n].iter().enumerate() {
+        let key = b.use_var(*var);
+        b.ins()
+            .store(MemFlagsData::new(), key, keys, (8 * i) as i32);
+    }
+    let len = b.ins().iconst(types::I64, n as i64);
+    let call = b.ins().call(h.set_build, &[ec.ctx, keys, len]);
+    let set = b.inst_results(call)[0];
+    let bad = b.ins().icmp_imm_s(IntCC::SignedLessThan, set, 0);
+    ec.fault_if(b, bad, 5);
+    kinds.truncate(from);
+    ub_push(b, vars, fvars, kinds, set, Kind::IntSet(Own::Owned))
+}
+
+/// `Op::Index` over a [`Kind::SetList`]: bounds check, one load of the set's word, one owner more for it, then one
+/// less for a list that was only made to be read.
+#[allow(clippy::too_many_arguments)] // emit plumbing
 pub(super) fn arm_index_set_list(
     b: &mut FunctionBuilder,
     ec: &Ec,
+    h: &UbHelperRefs,
     vars: &[Variable],
     fvars: &[Variable],
     kinds: &mut Vec<Kind>,
@@ -133,16 +213,16 @@ pub(super) fn arm_index_set_list(
     let wtag = b.ins().band_imm_s(word, UB_TAG_FLAT_SET);
     let wbad = b.ins().icmp_imm_s(IntCC::NotEqual, wtag, UB_TAG_FLAT_SET);
     ec.fault_if(b, wbad, 5);
+    emit_set_retain(b, ec, word);
+    if lk.is_owned_handle() {
+        emit_set_release(b, ec, h, lv, lk);
+    }
     ub_push(b, vars, fvars, kinds, word, Kind::IntSet(Own::Owned))
 }
 
-/// `Core.Set.of(List<int>)` — the FORK-D setcontains vertical's producer. SEALS a FRESH OWNED flat
-/// int-list into an int-keyed packed OPEN-ADDRESSED hash table (via [`rt_u_set_seal`]) so
-/// `Set.contains` probes in O(1) — the prior linear-scan vertical could not beat php's C `in_array`.
-/// Returns a [`UB_TAG_FLAT_SET`] handle (base → the bucket table). Owned-ONLY input is the
-/// double-free gate (a Borrowed copy would alias its source local); `analyze` enforces the same, so
-/// this reject is defensive. A `-1` from the helper (non-int element, too-large, arena exhaustion) →
-/// code 5, the WHOLE call redoes on the VM (which builds a real `Value::Set` — byte-identical).
+/// `Core.Set.of(List<int>)` over a list that is not a literal: [`rt_u_set_seal`] builds the table from the list's
+/// integers. Only an OWNED list: a borrowed one has a local that still names it (`analyze` declines it, so the
+/// error here is a guard). -1 (an element that is no integer, too many, no room) → code 5, the VM redo.
 pub(super) fn arm_set_of(
     b: &mut FunctionBuilder,
     ec: &Ec,
@@ -164,22 +244,17 @@ pub(super) fn arm_set_of(
     ub_push(b, vars, fvars, kinds, sealed, Kind::IntSet(Own::Owned))
 }
 
-/// `Core.Set.contains(Set<int>, int)` — the FORK-D setcontains vertical: an INLINE O(1) probe of the
-/// int-keyed packed hash table built by [`rt_u_set_seal`]. Mirrors [`arm_maphas`] but keyed by a raw
-/// `i64` with a SEPARATE occupancy word (an int key of 0 is a valid member, unlike a map's never-0
-/// canon, so the probe tests OCCUPANCY FIRST — an empty bucket's zero key-word must never false-hit a
-/// needle of 0). A HIT pushes `1`; an empty bucket pushes `0` (a CLEAN false — a membership test never
-/// faults). The set is a QUERY — NOT consumed (mirrors `Map.has`); the needle is a raw scalar, so
-/// there is nothing to free (simpler than the map probe). A non-flat (boxed / seal-failed) set is
-/// undecidable here → code 5, the whole call redoes on the VM byte-identically.
+/// `Core.Set.contains(Set<int>, int)`: an inline probe of the set's table. As [`arm_maphas`], but keyed by an `i64`
+/// beside a word that says whether the bucket is used: 0 is a valid member, so the probe reads that word first. An
+/// empty bucket means no; it is never a fault. A set only this call was given is freed at the end.
 ///
-/// SAFETY: the flat handle's table lives in `[base, base + tslots)` arena slots, written whole by the
-/// seal and never mutated after; the probe reads only `{occupied, key}` at `tbase + t·16` for
-/// `t < tsize`, in bounds by the same cap check that bounded the seal's writes — no new `unsafe` here
-/// (the arena-buffer base load is the identical `ec.stable` pattern the map probe uses).
+/// SAFETY: the table is `1 << log2` buckets of 16 bytes from the block's first slot, written whole before the word
+/// for it exists and never changed while the set has an owner; the probe index is masked to the table, so no read
+/// leaves the block.
 pub(super) fn arm_setcontains(
     b: &mut FunctionBuilder,
     ec: &Ec,
+    h: &UbHelperRefs,
     vars: &[Variable],
     fvars: &[Variable],
     kinds: &mut Vec<Kind>,
@@ -195,7 +270,7 @@ pub(super) fn arm_setcontains(
     b.append_block_param(merge, types::I64); // 1 = present, 0 = absent
     let flat_blk = b.create_block();
     let slow_blk = b.create_block();
-    // FLAT-sealed set → inline probe; a boxed (seal-failed) set → helper-less code-5 redo.
+    // Every set is a table; a word without the bit would be a fault of the emitter, and leaves by code 5.
     let flat_bit = b.ins().band_imm_s(sv, UB_TAG_FLAT);
     b.ins().brif(flat_bit, flat_blk, &[], slow_blk, &[]);
     // FAST: O(1) packed-bucket probe. `base` (low 40) is the table start; `log2` (bits 52..57) sizes
@@ -241,11 +316,7 @@ pub(super) fn arm_setcontains(
     let t1 = b.ins().iadd_imm_s(t, 1);
     let tw = b.ins().band(t1, mask);
     b.ins().jump(head, &[tw.into()]);
-    // SLOW: UNREACHABLE BY CONSTRUCTION — kept as a defensive terminator. `rt_u_set_seal` returns
-    // either a FLAT-tagged handle or `-1` (which faults at `Set.of`, so the seal never yields a boxed
-    // set), and `Kind::IntSet` is produced ONLY by `arm_set_of` (borrowed copies keep the same word),
-    // so every live IntSet handle has the FLAT bit and `flat_bit` always takes `flat_blk`. If a future
-    // change ever routed a non-flat set here, this code-5 redoes the whole call on the VM byte-identically.
+    // Never taken: no helper returns a set in another form.
     b.switch_to_block(slow_blk);
     let always = b.ins().iconst(types::I64, 1);
     ec.fault_if(b, always, 5);
@@ -253,5 +324,8 @@ pub(super) fn arm_setcontains(
     b.ins().jump(merge, &[unreach.into()]); // unreachable terminator (fault_if diverges)
     b.switch_to_block(merge);
     let res = b.block_params(merge)[0];
+    if sk.is_owned_handle() {
+        emit_set_release(b, ec, h, sv, sk);
+    }
     ub_push(b, vars, fvars, kinds, res, Kind::Bool)
 }

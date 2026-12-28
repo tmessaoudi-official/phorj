@@ -14,6 +14,7 @@ mod map_lookup;
 mod maps_ext;
 mod native_bridge;
 mod sets_ext;
+mod sets_region;
 mod strings_ext;
 mod symbols;
 pub(super) use concat_ext::*;
@@ -26,6 +27,7 @@ pub(super) use map_lookup::*;
 pub(super) use maps_ext::*;
 pub(super) use native_bridge::*;
 pub(super) use sets_ext::*;
+pub(super) use sets_region::*;
 pub(super) use strings_ext::*;
 pub(super) use symbols::*;
 
@@ -126,12 +128,10 @@ pub(super) const UB_TAG_FLAT_MAP: i64 = UB_TAG_SLOT | UB_TAG_FLAT;
 /// [`UB_TAG_FLAT_MAP`], but the base points DIRECTLY at the open-addressed bucket TABLE (a set has no
 /// key/value PAIR region — there are no values). Each bucket is 16 bytes `{occupied: u64, key: i64}`;
 /// `occupied` 0 = empty (an int KEY can legitimately be 0, unlike a map's never-0 canon, so occupancy
-/// is a SEPARATE word and the probe tests it FIRST). Built by [`rt_u_set_seal`], probed inline by the
-/// setcontains vertical. SAFE to share the flat-map bit pattern because `Kind::IntSet` STATICALLY gates
-/// every use: the ONLY op that pops a `Kind::IntSet` is `Set.contains` (the setcontains arm); any other
-/// IntSet-popping op raises `Unsupported`, so the whole function fails to JIT and runs on the VM — a set
-/// handle can NEVER reach map-layout code (and `IntSet` returns are rejected, so it never escapes to a
-/// materialize/decode path either).
+/// is a SEPARATE word and the probe tests it FIRST). Its block lies in the region of the sets and is counted
+/// (`sets_region.rs`). SAFE to share the flat-map bit pattern because `Kind::IntSet` STATICALLY gates every
+/// use: only the `Core.Set` arms and `MakeList` take one; any other op raises `Unsupported`, so the whole
+/// function runs on the VM and a set word never reaches map-layout code (nor a return, a field or a call).
 pub(super) const UB_TAG_FLAT_SET: i64 = UB_TAG_SLOT | UB_TAG_FLAT;
 /// The fibonacci-hash multiplier (2^64 / golden ratio, odd) for an int-set bucket: `bucket =
 /// (key·MULT) >> (64 − log2)` takes the HIGH bits (well-mixed). Membership correctness does NOT depend
@@ -183,6 +183,9 @@ pub(super) struct UbCtx {
     /// `maps_ext.rs`; points into `memo_storage`, pre-allocated so it never moves). Probed
     /// INLINE by the `Map.keys`/`values`/`merge` emit arms; 0-words mean "empty".
     memo_base: *mut i64,
+    /// offset 56: the count of each block of the set region, by its first slot there (points into `sets`,
+    /// never resized).
+    set_counts: *mut u32,
     // --- Rust-only (helpers may touch; inline IR must not) ---
     /// Boxed-`Value` handles (untagged): long consts, heap concat results.
     handles: Vec<Value>,
@@ -215,8 +218,8 @@ pub(super) struct UbCtx {
     loop_outs: Vec<Option<Value>>,
     /// Next never-used accumulator record index (grows toward `UB_ACC_CAP`).
     acc_next: u32,
-    /// The memo words `memo_base` points into (120 = 40 × 3: map 0..16, string-predicate 16..24
-    /// (`strings_ext.rs`), set-op 24..32 difference / 32..40 union (`sets_ext.rs`)).
+    /// The memo words `memo_base` points into (72 = 24 × 3: map 0..16, string-predicate 16..24
+    /// (`strings_ext.rs`)).
     memo_storage: Vec<i64>,
     /// FULL keys/values memo behind the inline table: map handle → `(keys_h, values_h)` (0 = not
     /// built). An eviction re-installs from here — record/arena growth is bounded by DISTINCT maps.
@@ -226,8 +229,8 @@ pub(super) struct UbCtx {
     memo_merge: std::collections::HashMap<(i64, i64), i64>,
     /// FULL string-predicate memo behind entries 16..24: PINNED-word keys, value = result + 1.
     memo_str: std::collections::HashMap<(i64, i64), i64>,
-    /// FULL set-op memo behind entries 24..40: `(a, b, which)` → the sealed result handle.
-    memo_setop: std::collections::HashMap<(i64, i64, u8), i64>,
+    /// The blocks of the set region.
+    sets: SetRegion,
     /// `bump` after const seeding (the pinned prefix); past it is per-run state `reset_for_run` reclaims.
     const_bump: u64,
 }
@@ -249,7 +252,7 @@ impl UbCtx {
     /// order `compile_unboxed` assigned their compile-time handles: a ≤22-byte string const becomes
     /// a pinned arena slot (borrowed `SLOT` handle), anything else a pinned `handles` entry.
     pub(super) fn new(const_values: &[Value]) -> UbCtx {
-        let mut buf_storage = vec![0u8; UB_SLOT_CAP * UB_SLOT_SIZE];
+        let mut buf_storage = vec![0u8; (UB_SLOT_CAP + UB_SET_SLOTS) * UB_SLOT_SIZE];
         let mut free_storage = vec![0u32; UB_SLOT_CAP];
         let mut handles = Vec::new();
         let mut interned: std::collections::HashMap<Vec<u8>, u32> =
@@ -280,7 +283,8 @@ impl UbCtx {
                 cap: 0,
             })
             .collect();
-        let mut memo_storage = vec![0i64; 120];
+        let mut memo_storage = vec![0i64; 72];
+        let mut sets = SetRegion::new();
         UbCtx {
             buf: buf_storage.as_mut_ptr(),
             free_stack: free_storage.as_mut_ptr(),
@@ -289,6 +293,7 @@ impl UbCtx {
             cap: UB_SLOT_CAP as u64,
             acc_base: acc_recs.as_mut_ptr(),
             memo_base: memo_storage.as_mut_ptr(),
+            set_counts: sets.counts(),
             handles,
             free: Vec::new(),
             n_pinned,
@@ -305,7 +310,7 @@ impl UbCtx {
             memo_kv: std::collections::HashMap::new(),
             memo_merge: std::collections::HashMap::new(),
             memo_str: std::collections::HashMap::new(),
-            memo_setop: std::collections::HashMap::new(),
+            sets,
             const_bump: bump,
         }
     }
@@ -342,7 +347,7 @@ impl UbCtx {
         self.memo_kv.clear();
         self.memo_merge.clear();
         self.memo_str.clear();
-        self.memo_setop.clear();
+        self.sets.reset();
     }
 
     /// The compile-time handles for `const_values`, mirroring [`UbCtx::new`] exactly (same walk,

@@ -6,8 +6,8 @@ import Core.Set;
 import Core.Runtime;
 import Core.Runtime.Entry;
 
-// REPEATED-OPERAND TWIN of setunion.phg: the same few operands come back every round, so the JIT answers from
-// memory. It guards that memory (the gate blocks its loss) and is NOT counted as a win; setunion.phg is the score.
+// REPEATED-OPERAND TWIN of setunion.phg: the same few operands come back every round. The JIT kept their results until
+// 2026-12-28; it builds a new set each round now. A guard, NOT counted as a win; setunion.phg is the score.
 // Microbench: `Set.union` (distinct merge of two int sets). One operand (`a`) is constant; the SECOND
 // operand rotates through four precomputed sets (`bs[i % 4]`) so php's JIT cannot hoist the union out of
 // the loop (a loop-invariant operand is the stringsplit-423x hoisting trap). The checksum folds the

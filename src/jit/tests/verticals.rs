@@ -951,11 +951,10 @@ fn maphas_vertical_slow_path_canon0_key_matches_the_oracle() {
 
 #[test]
 fn phg_run_hook_hits_the_jit_on_the_setcontains_vertical() {
-    // Setcontains-vertical DELIVERY-PATH proof: the exact `bench/micro/setcontains.phg` shape — a
-    // `Set.of([int literals])` (MakeList → flat int block, re-tagged to an IntSet) and
-    // `Set.contains(s, i % 16)` in a hot `while` (the inline linear membership scan). The needle
+    // The shape of `bench/micro/setcontains.phg`: a `Set.of` of a literal and `Set.contains(s, i % 16)` in a
+    // hot `while` (the inline probe of the set's table). The needle
     // `i % 16` (0..15) both HITS (3,1,4,5,9,2,6 present) and MISSES (0,7,8,10..15 absent) across
-    // iterations — the miss exercises the exhausted-scan→CLEAN-false codegen. Must JIT through the
+    // iterations — a miss ends at an empty bucket. Must JIT through the
     // `Op::Call` hook AND stay byte-identical to the interpreter oracle. A silent VM fallback would
     // false-green the byte-identity assert, so `hits>0` is the load-bearing check (proves the flip).
     const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\

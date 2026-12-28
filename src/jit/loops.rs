@@ -203,18 +203,28 @@ impl LoopCode {
     /// entry was worth it: native code ran long enough to win back what going in and out took.
     pub(crate) fn run(&self, frame: &[Value], depth: usize) -> Option<(Vec<(usize, Value)>, bool)> {
         let start = Instant::now();
-        let args: Vec<Value> = self.slots.iter().map(|&s| frame[s].clone()).collect();
-        let same = args
-            .iter()
-            .zip(&self.kinds)
-            .all(|(v, k)| entry_kind(v) == Some(*k));
-        if !same {
+        if !self.takes(frame) {
             return None;
         }
+        let args: Vec<Value> = self.slots.iter().map(|&s| frame[s].clone()).collect();
         let (outs, native) = self.code.run_loop(&args, depth)?;
         let outs = self.outs.iter().copied().zip(outs).collect();
         let worth = native * VM_TIMES >= start.elapsed().saturating_sub(native);
         Some((outs, worth))
+    }
+
+    /// Whether the locals still hold values of the kinds the loop was compiled for.
+    fn takes(&self, frame: &[Value]) -> bool {
+        let mut locals = self.slots.iter().zip(&self.kinds);
+        locals.all(|(&s, k)| entry_kind(&frame[s]) == Some(*k))
+    }
+
+    /// Why the last [`run`](Self::run) on `frame` gave the loop back.
+    pub(crate) fn stop_cause(&self, frame: &[Value]) -> &'static str {
+        match self.takes(frame) {
+            true => self.code.stop_cause(),
+            false => "entered with other types",
+        }
     }
 }
 

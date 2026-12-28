@@ -1,219 +1,228 @@
-//! Set-OP runtime helpers (the DEC-332 setdifference/setunion flips + the relocated
-//! `rt_u_set_seal`): a sealed FLAT set is IMMUTABLE and bump-pinned, so `Set.union` /
-//! `Set.difference` over two of them are pure functions of the handle pair — each MEMOIZES its
-//! result (inline direct-mapped lines at memo entries 24..32 diff / 32..40 union, backed by the
-//! FULL `memo_setop` map: an eviction re-installs, never re-seals — the mapmerge discipline).
-//! The RESULT is a bucket table with no insertion order: sound because every admitted `IntSet`
-//! consumer (`size`/`contains`/these ops) is order-insensitive and set kinds never escape the
-//! unboxed graph; order-observing paths run on the VM. Kernel semantics single-sourced:
-//! `a`'s keys filtered by membership in `b` (difference) / `a`'s keys then `b`'s new ones
-//! (union) — table iteration order does not affect the SET, only the (unobservable) layout.
+//! `Set<int>` at run time: a table of `{occupied, key}` buckets, 16 bytes each, open addressing with a load of at
+//! most 1/2 (so a probe always ends at an empty bucket). The word: [`UB_TAG_FLAT_SET`], the count of elements, the
+//! log2 of the bucket count, the first slot of the block (`sets_region.rs`). Compiled code probes it inline
+//! (`verticals_set.rs`), bit for bit as [`UbCtx::set_has`] does.
+//!
+//! The elements have no order here. No set leaves compiled code and every operation taken there gives the same
+//! answer in any order.
 
 use super::*;
 
-/// FORK-D — the setcontains vertical's BUILDING helper: seal `Set.of(List<int>)` into an int-keyed
-/// packed OPEN-ADDRESSED hash table so `Set.contains` probes in O(1) (the linear-scan vertical could
-/// not beat php's C `in_array`). Mirrors [`rt_u_map_seal`] MINUS the key/value pair region — a set has
-/// no values, so the base points DIRECTLY at the table (see [`UB_TAG_FLAT_SET`]). Returns a
-/// `SLOT|FLAT` [`UB_TAG_FLAT_SET`] handle, or `-1` (→ code 5, whole call redoes on the VM) on a
-/// non-int element (analyzer-unreachable), too-many-elements, or arena exhaustion.
-///
-/// SAFETY (all new `unsafe` is the single `&mut *ctx` deref — same `extern "C"` contract as every
-/// sibling helper; keep this argument current if you touch the layout):
-///  * The ONLY arena writes are the `tsize` 16-byte buckets into slots `[base, base + tslots)`. The
-///    guard `ctx.bump + tslots > ctx.cap` returns BEFORE any write, so `(base + tslots) * 64 ≤
-///    cap * 64 = buf_storage.len()` — every written byte is in bounds.
-///  * Bucket `i` writes `toff + 16·i .. toff + 16·i + 16`; the max `i = tsize − 1` ends at
-///    `16·tsize ≤ tslots·64` (by `div_ceil`), inside the reserved region.
-///  * The staging `table` is indexed only by `t & (tsize − 1)`, always `< tsize` — no OOB Vec access;
-///    the linear probe terminates because keys are DEDUPED (so `≤ tsize/2` inserts, load factor ≤ 1/2,
-///    an empty bucket always exists). Every bucket is written from the staging Vec, so the arena's
-///    prior contents are never read (no reliance on zero-init) — exactly the map-seal discipline.
-///  * `n` (distinct count) ≤ 4095 fits the 12-bit count field; `log2 ≤ 13` fits the 5-bit field;
-///    `base < cap ≤ 4096` fits the 40-bit index. No field overflows the handle word.
-pub(in crate::jit) extern "C" fn rt_u_set_seal(ctx: *mut UbCtx, list: i64) -> i64 {
-    let ctx = unsafe { &mut *ctx };
-    // Materialize the elements (flat int-list / ACL builder / boxed) uniformly; the owned Vec ends the
-    // immutable borrow before any mutable arena write below.
-    let Some(vals) = ctx.list_values(list, false) else {
-        return -1;
-    };
-    // Dedup by i64 (set membership is over DISTINCT keys — sizing the table on the distinct count is
-    // what makes open-addressing termination, load factor ≤ 1/2, hold). A non-int element is
-    // analyzer-unreachable (the vertical only fires on a proven `IntList`); bail defensively → VM redo.
-    let mut seen = std::collections::HashSet::with_capacity(vals.len());
-    let mut keys: Vec<i64> = Vec::with_capacity(vals.len());
-    for v in vals {
-        match v {
-            Value::Int(k) => {
-                if seen.insert(k) {
-                    keys.push(k);
-                }
-            }
-            _ => return -1,
-        }
-    }
-    match seal_set_keys(ctx, &keys) {
-        Some(h) => {
-            ctx.release(list);
-            h
-        }
-        None => {
-            // Orphaned on the VM-redo path (the VM re-materializes the list from bytecode), so
-            // free it here — symmetric with the success-path release. For a flat list this is a
-            // no-op; for a builder/slot-backed list it recycles the record instead of leaking it
-            // on this rare (n≥4096 / arena-exhaustion) fallback.
-            ctx.release(list);
-            -1
-        }
-    }
+/// The operation of [`rt_u_set_op`], in the low two bits of its last argument.
+pub(in crate::jit) const SET_DIFFERENCE: i64 = 0;
+pub(in crate::jit) const SET_UNION: i64 = 1;
+pub(in crate::jit) const SET_INTERSECTION: i64 = 2;
+
+/// The largest set, plus one: the count field has 12 bits.
+const TOO_MANY: usize = 1 << 12;
+/// The longest literal compiled code hands over in its own frame ([`rt_u_set_build`]).
+pub(in crate::jit) const SET_LITERAL_MAX: usize = 64;
+
+/// A set's table: where it starts in the arena, and the log2 of its bucket count.
+#[derive(Clone, Copy)]
+struct Table {
+    off: usize,
+    log2: u32,
 }
 
-/// Write DEDUPED int `keys` as a fresh SEALED flat set — the packed open-addressed
-/// `{occupied, key}` bucket table (the [`rt_u_set_seal`] layout, extracted so
-/// `Set.union`/`Set.difference` share the exact writer). `None` = count/arena guard failed
-/// (caller falls back).
-pub(in crate::jit) fn seal_set_keys(ctx: &mut UbCtx, keys: &[i64]) -> Option<i64> {
-    let n = keys.len() as i64;
-    // Table sizing: load factor ≤ 1/2, minimum 4 buckets (an empty set still terminates its probe on
-    // an empty bucket). PACKED 16-byte buckets `{occupied: u64, key: i64}` in the slots at `base`.
-    let tsize = usize::max(4, (2 * keys.len()).next_power_of_two());
-    let tslots = (tsize * 16).div_ceil(UB_SLOT_SIZE) as u64; // 16-byte entries / 64-byte slots
-    if n >= 1 << 12 || ctx.bump + tslots > ctx.cap {
-        return None; // count / arena guard — the caller falls back (VM redo / boxed)
-    }
-    let base = ctx.bump as i64;
-    let log2 = tsize.trailing_zeros();
-    // Stage the table, then write it out whole (map-seal discipline — no reliance on arena zero-state).
-    let mut table = vec![(0u64, 0i64); tsize]; // (occupied, key)
-    for &key in keys {
-        // fibonacci high bits — see UB_SET_HASH_MULT. Identical bits to the inline probe (i64 imul
-        // low-64 == u64 wrapping_mul; logical shift == ushr).
-        let mut t = (key as u64).wrapping_mul(UB_SET_HASH_MULT as u64) as usize >> (64 - log2);
-        while table[t].0 != 0 {
-            t = (t + 1) & (tsize - 1);
+impl Table {
+    fn of(set: i64) -> Table {
+        Table {
+            off: (set & UB_IDX_MASK) as usize * UB_SLOT_SIZE,
+            log2: ((set >> UB_MAP_LOG_SHIFT) & 0x1F) as u32,
         }
-        table[t] = (1, key);
     }
-    let toff = ctx.bump as usize * UB_SLOT_SIZE;
-    for (i, (occ, key)) in table.iter().enumerate() {
-        ctx.buf_storage[toff + 16 * i..toff + 16 * i + 8].copy_from_slice(&occ.to_le_bytes());
-        ctx.buf_storage[toff + 16 * i + 8..toff + 16 * i + 16].copy_from_slice(&key.to_le_bytes());
-    }
-    ctx.bump += tslots;
-    Some(UB_TAG_FLAT_SET | (n << UB_MAP_CNT_SHIFT) | ((log2 as i64) << UB_MAP_LOG_SHIFT) | base)
-}
 
-/// Probe a flat set's bucket table for `key` (the `rt_u_set_contains` discipline: Fibonacci
-/// top-bits start, linear probe, empty bucket = absent).
-fn flat_set_has(ctx: &UbCtx, set: i64, key: i64) -> bool {
-    let log2 = ((set >> UB_MAP_LOG_SHIFT) & 0x1F) as u32;
-    let tsize = 1usize << log2;
-    let base = (set & UB_IDX_MASK) as usize * UB_SLOT_SIZE;
-    let mut t = (key as u64).wrapping_mul(UB_SET_HASH_MULT as u64) as usize >> (64 - log2);
-    loop {
-        let off = base + 16 * t;
-        let mut w = [0u8; 8];
-        w.copy_from_slice(&ctx.buf_storage[off..off + 8]);
-        if u64::from_le_bytes(w) == 0 {
-            return false;
-        }
-        w.copy_from_slice(&ctx.buf_storage[off + 8..off + 16]);
-        if i64::from_le_bytes(w) == key {
-            return true;
-        }
-        t = (t + 1) & (tsize - 1);
+    fn mask(self) -> usize {
+        (1 << self.log2) - 1
     }
-}
 
-/// A flat set's occupied keys, table order (the SET is order-free — see the module doc).
-fn flat_set_keys(ctx: &UbCtx, set: i64) -> Vec<i64> {
-    let log2 = ((set >> UB_MAP_LOG_SHIFT) & 0x1F) as u32;
-    let tsize = 1usize << log2;
-    let base = (set & UB_IDX_MASK) as usize * UB_SLOT_SIZE;
-    let mut out = Vec::with_capacity(((set >> UB_MAP_CNT_SHIFT) & 0xFFF) as usize);
-    for t in 0..tsize {
-        let off = base + 16 * t;
-        let mut w = [0u8; 8];
-        w.copy_from_slice(&ctx.buf_storage[off..off + 8]);
-        if u64::from_le_bytes(w) != 0 {
-            w.copy_from_slice(&ctx.buf_storage[off + 8..off + 16]);
-            out.push(i64::from_le_bytes(w));
-        }
+    /// Where the search for `key` starts.
+    fn start(self, key: i64) -> usize {
+        ((key as u64).wrapping_mul(UB_SET_HASH_MULT as u64) >> (64 - self.log2)) as usize
     }
-    out
-}
 
-/// Is `h` a sealed FLAT set word? (`SLOT|FLAT` both set — see [`UB_TAG_FLAT_SET`].)
-fn is_flat_set(h: i64) -> bool {
-    h & UB_TAG_FLAT_SET == UB_TAG_FLAT_SET
-}
-
-/// The shared memoized set-op body: `which` 0 = difference (`a`'s keys not in `b`), 1 = union
-/// (`a`'s keys + `b`'s new keys). FLAT × FLAT probes/installs the full memo + the inline line;
-/// anything else returns `-1` (code 5, byte-identical VM redo — boxed sets stay canonical).
-fn set_op(ctx: &mut UbCtx, a: i64, b: i64, which: i64) -> i64 {
-    if !is_flat_set(a) || !is_flat_set(b) {
-        return -1;
-    }
-    if let Some(&h) = ctx.memo_setop.get(&(a, b, which as u8)) {
-        ctx.memo_setop_install(a, b, which, h);
-        return h;
-    }
-    let ak = flat_set_keys(ctx, a);
-    let keys: Vec<i64> = if which == 0 {
-        ak.into_iter()
-            .filter(|&k| !flat_set_has(ctx, b, k))
-            .collect()
-    } else {
-        let mut out = ak;
-        for k in flat_set_keys(ctx, b) {
-            if !flat_set_has(ctx, a, k) {
-                out.push(k);
-            }
-        }
-        out
-    };
-    match seal_set_keys(ctx, &keys) {
-        Some(h) => {
-            ctx.memo_setop_install(a, b, which, h);
-            h
-        }
-        None => -1, // arena guard — VM redo renders the boxed result
+    fn bucket(self, t: usize) -> usize {
+        self.off + 16 * t
     }
 }
 
 impl UbCtx {
-    /// Install `(a, b, which) -> h` into the full memo + the inline direct-mapped line
-    /// (entries 24..32 for difference, 32..40 for union — `{a, b, h}`). MUST mirror the inline
-    /// probe in `emit_unboxed/verticals_set.rs` bit-for-bit.
-    fn memo_setop_install(&mut self, a: i64, b: i64, which: i64, h: i64) {
-        self.memo_setop.insert((a, b, which as u8), h);
-        let slot = ((a ^ (b << 1)).wrapping_mul(UB_SET_HASH_MULT) as u64 >> 61) as usize;
-        let e = (24 + which as usize * 8 + slot) * 3;
-        self.memo_storage[e] = a;
-        self.memo_storage[e + 1] = b;
-        self.memo_storage[e + 2] = h;
+    pub(super) fn word_at(&self, off: usize) -> i64 {
+        let mut w = [0u8; 8];
+        w.copy_from_slice(&self.buf_storage[off..off + 8]);
+        i64::from_le_bytes(w)
+    }
+
+    pub(super) fn set_word_at(&mut self, off: usize, w: i64) {
+        self.buf_storage[off..off + 8].copy_from_slice(&w.to_le_bytes());
+    }
+
+    /// The bucket of `key`, or the empty one where the search for it ends; and whether it is there.
+    fn set_find(&self, t: Table, key: i64) -> (usize, bool) {
+        let mut at = t.start(key);
+        loop {
+            let bucket = t.bucket(at);
+            if self.word_at(bucket) == 0 {
+                return (bucket, false);
+            }
+            if self.word_at(bucket + 8) == key {
+                return (bucket, true);
+            }
+            at = (at + 1) & t.mask();
+        }
+    }
+
+    fn set_has(&self, t: Table, key: i64) -> bool {
+        self.set_find(t, key).1
+    }
+
+    /// Adds `key`; whether it is new.
+    fn set_put(&mut self, t: Table, key: i64) -> bool {
+        let (bucket, there) = self.set_find(t, key);
+        if !there {
+            self.set_word_at(bucket, 1);
+            self.set_word_at(bucket + 8, key);
+        }
+        !there
+    }
+
+    /// The element in bucket `at`, if one is there.
+    fn set_key(&self, t: Table, at: usize) -> Option<i64> {
+        let bucket = t.bucket(at);
+        (self.word_at(bucket) != 0).then(|| self.word_at(bucket + 8))
+    }
+
+    /// An empty table with room for `n` elements. `None`: too many, or no block left.
+    fn new_table(&mut self, n: usize) -> Option<Table> {
+        if n >= TOO_MANY {
+            return None;
+        }
+        let log2 = usize::max(4, (2 * n).next_power_of_two()).trailing_zeros();
+        let base = self.new_set_block(log2)?;
+        let off = base as usize * UB_SLOT_SIZE;
+        Some(Table { off, log2 })
+    }
+
+    /// The elements of a list of integers, whatever its form (`list_values`); `None`: it is not one.
+    fn int_elements(&self, list: i64) -> Option<Vec<i64>> {
+        if list & UB_TAG_FLAT_SET == UB_TAG_FLAT {
+            let (n, base) = ((list >> 40) & 0xF_FFFF, list & UB_IDX_MASK);
+            let slots = base as usize..(base + n) as usize;
+            return Some(
+                slots
+                    .map(|slot| self.word_at(slot * UB_SLOT_SIZE))
+                    .collect(),
+            );
+        }
+        if list & UB_TAG_ACL != 0 {
+            let at = (list & UB_IDX_MASK) as usize;
+            if at >= UB_ACC_CAP || list & UB_TAG_ACLS != 0 {
+                return None;
+            }
+            let words = self.acc_bufs[at][..self.acc_recs[at].len as usize].chunks_exact(8);
+            return words
+                .map(|w| w.try_into().ok().map(i64::from_le_bytes))
+                .collect();
+        }
+        let Some(Value::List(xs)) = self.handles.get(list as usize) else {
+            return None;
+        };
+        let int = |x: &Value| match x {
+            Value::Int(n) => Some(*n),
+            _ => None,
+        };
+        xs.iter().map(int).collect()
+    }
+
+    /// The set of `keys`, some of which may be equal.
+    fn set_of(&mut self, keys: &[i64]) -> i64 {
+        let Some(t) = self.new_table(keys.len()) else {
+            return -1;
+        };
+        let n = keys.iter().filter(|&&key| self.set_put(t, key)).count();
+        set_word(t, n)
     }
 }
 
-/// `Set.difference(a, b)` — memoized flat×flat build; `-1` = non-flat operand / arena guard
-/// (code 5, VM redo). `free_mask` is accepted for arm symmetry: flat operands' releases no-op.
-pub(in crate::jit) extern "C" fn rt_u_set_diff(
-    ctx: *mut UbCtx,
-    a: i64,
-    b: i64,
-    _free_mask: i64,
-) -> i64 {
-    set_op(unsafe { &mut *ctx }, a, b, 0)
+fn set_word(t: Table, n: usize) -> i64 {
+    let base = (t.off / UB_SLOT_SIZE) as i64;
+    UB_TAG_FLAT_SET
+        | ((n as i64) << UB_MAP_CNT_SHIFT)
+        | (i64::from(t.log2) << UB_MAP_LOG_SHIFT)
+        | base
 }
 
-/// `Set.union(a, b)` — the union twin of [`rt_u_set_diff`].
-pub(in crate::jit) extern "C" fn rt_u_set_union(
-    ctx: *mut UbCtx,
-    a: i64,
-    b: i64,
-    _free_mask: i64,
-) -> i64 {
-    set_op(unsafe { &mut *ctx }, a, b, 1)
+/// `Set.of([a, b, …])`: the set of the `n` integers at `keys`, which lie in the caller's frame. -1: no room.
+pub(in crate::jit) extern "C" fn rt_u_set_build(ctx: *mut UbCtx, keys: *const i64, n: i64) -> i64 {
+    // SAFETY: `ctx` as in every helper. `keys` points at `n` integers compiled code has just written to a stack
+    // slot of exactly that size (`arm_set_literal`, which admits 1..=SET_LITERAL_MAX), alive for this call.
+    let (ctx, keys) = unsafe { (&mut *ctx, std::slice::from_raw_parts(keys, n as usize)) };
+    ctx.set_of(keys)
+}
+
+/// `Set.of(list)` for any list of integers; the list is freed. -1: something else in it, too many elements, or
+/// no room.
+pub(in crate::jit) extern "C" fn rt_u_set_seal(ctx: *mut UbCtx, list: i64) -> i64 {
+    let ctx = unsafe { &mut *ctx };
+    let Some(mut keys) = ctx.int_elements(list) else {
+        return -1;
+    };
+    // The table is sized by the number of keys: of a long list, only the different ones count.
+    if keys.len() > SET_LITERAL_MAX {
+        let mut seen = std::collections::HashSet::with_capacity(keys.len());
+        keys.retain(|key| seen.insert(*key));
+    }
+    let set = ctx.set_of(&keys);
+    ctx.release(list);
+    set
+}
+
+/// The union, the difference or the intersection of the sets `a` and `b`. `how`: the operation, plus 4 to give up
+/// one owner of `a` afterwards, and 8 for `b`. -1: too many elements, or no room.
+pub(in crate::jit) extern "C" fn rt_u_set_op(ctx: *mut UbCtx, a: i64, b: i64, how: i64) -> i64 {
+    let c = unsafe { &mut *ctx };
+    if a & b & UB_TAG_FLAT_SET != UB_TAG_FLAT_SET {
+        return -1;
+    }
+    let (ta, tb) = (Table::of(a), Table::of(b));
+    let op = how & 3;
+    // The operand whose elements are looked up in the other one, and what must come out of it.
+    let (from, other, wanted) = match op {
+        SET_UNION => (tb, ta, false),
+        SET_DIFFERENCE => (ta, tb, false),
+        _ => (ta, tb, true),
+    };
+    let taken = |c: &UbCtx, at: usize| {
+        let key = c.set_key(from, at);
+        key.filter(|key| c.set_has(other, *key) == wanted)
+    };
+    let mut n = (0..=from.mask())
+        .filter(|at| taken(c, *at).is_some())
+        .count();
+    if op == SET_UNION {
+        n += ((a >> UB_MAP_CNT_SHIFT) & 0xFFF) as usize;
+    }
+    let Some(result) = c.new_table(n) else {
+        return -1;
+    };
+    if op == SET_UNION {
+        for at in 0..=ta.mask() {
+            if let Some(key) = c.set_key(ta, at) {
+                c.set_put(result, key);
+            }
+        }
+    }
+    for at in 0..=from.mask() {
+        if let Some(key) = taken(c, at) {
+            c.set_put(result, key);
+        }
+    }
+    if how & 4 != 0 {
+        rt_u_set_release(c, a);
+    }
+    if how & 8 != 0 {
+        rt_u_set_release(c, b);
+    }
+    set_word(result, n)
 }

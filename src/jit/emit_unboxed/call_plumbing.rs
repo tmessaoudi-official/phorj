@@ -181,6 +181,7 @@ pub(super) fn pop_call_args(
     Ok(CallArgs {
         words: rev.into_iter().flatten().collect(),
         lent,
+        receiver: None,
     })
 }
 
@@ -190,12 +191,17 @@ pub(super) struct CallArgs {
     pub(super) words: Vec<ClValue>,
     /// Those the callee was only lent and nothing holds any longer: freed when it is back.
     lent: Vec<ClValue>,
+    /// The object the method is called on, when it dies with the call: a throw frees it here, a return at the
+    /// call site.
+    pub(super) receiver: Option<(ClValue, Kind)>,
 }
 
 impl From<Vec<ClValue>> for CallArgs {
     fn from(words: Vec<ClValue>) -> Self {
-        let lent = Vec::new();
-        CallArgs { words, lent }
+        CallArgs {
+            words,
+            ..CallArgs::default()
+        }
     }
 }
 
@@ -299,6 +305,9 @@ pub(super) fn emit_call_to(
             }
             if let Some(chain) = ts.open {
                 chain.undo(b, ec, ts.h, vars);
+            }
+            if let Some((word, k)) = cargs.receiver {
+                release_kinded(b, ec, ts.h, word, k, ts.program, ts.info, None);
             }
             match ts.pad {
                 Some((pad_blk, pad_h)) => {

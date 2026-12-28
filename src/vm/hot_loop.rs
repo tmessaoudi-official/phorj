@@ -144,8 +144,8 @@ impl Vm<'_> {
         let mut cache = cache.borrow_mut();
         let Some((outs, worth)) = outs else {
             // Stopped before the end, or entered with other types: it is not tried again.
-            cache.loop_redos += 1;
-            cache.loops.insert((func, head), None);
+            let cause = code.stop_cause(&self.stack[base..]);
+            cache.loop_redone(self.program, (func, head), cause);
             self.loop_rounds.as_mut()?.places[at].at = u32::MAX;
             return None;
         };

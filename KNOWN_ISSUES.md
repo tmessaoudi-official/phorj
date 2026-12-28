@@ -1080,7 +1080,9 @@ it. Verified above (773.83 ms -> 2.42 ms).
 
 **DIAGNOSE IT: `PHORJ_JIT_EXPLAIN=1 phg run <file>`** (added 2026-08-01, DEC-431.2) prints every hot
 function the JIT declined and why. On this shape it prints `work — Unsupported("unboxed Const Some(Unit)")`
-plus the two prelude declines; on the hoisted version it prints nothing.
+plus the two prelude declines; on the hoisted version it prints nothing. Since 2026-12-28 it also names a loop or a
+call that has native code and that the VM runs all the same ("jit gave a call of `f` back to the VM (1 so far)"; the
+1st, the 10th, the 100th call), with the cause. Mostly the native run had started, so it costs both.
 
 **MECHANISM CORRECTED (DEC-431.2) — read that entry, not just this one.** The first blocker is the caller's
 OWN `Const(Unit)` (the dummy receiver for a prelude-class static), not transitivity; supporting that alone

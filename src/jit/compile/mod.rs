@@ -4,6 +4,7 @@ use super::loops::LoopSeed;
 use super::*;
 
 mod run;
+mod stop_cause;
 
 /// A JIT-compiled function graph: the `entry` plus every function it transitively calls, all defined
 /// and finalized in one [`JITModule`]. Separating *compile* from *run* is the seam the honest

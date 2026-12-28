@@ -449,6 +449,11 @@ pub(super) fn build_body_unboxed(
                     }
                 }
                 let h = ub_ref(ub_refs.as_ref(), "MakeList")?;
+                if set_literal(code, &is_leader, ip, &kinds) {
+                    arm_set_literal(&mut b, &ec, h, &vars, &fvars, &mut kinds, *n)?;
+                    skip_ip = Some(ip + 1);
+                    continue;
+                }
                 arm_make_list(&mut b, &ec, h, &vars, &fvars, &mut kinds, *n)?;
             }
             Op::MakeMap(n) => {
@@ -564,7 +569,8 @@ pub(super) fn build_body_unboxed(
             }
             Op::CallNative(id, 2) if unboxed_native_is_set_contains(*id) => {
                 // setcontains vertical: inline O(1) packed-bucket probe → Bool `member?`; non-flat → code-5.
-                arm_setcontains(&mut b, &ec, &vars, &fvars, &mut kinds)?;
+                let h = ub_ref(ub_refs.as_ref(), "Set.contains")?;
+                arm_setcontains(&mut b, &ec, h, &vars, &fvars, &mut kinds)?;
             }
             Op::CallNative(id, 2) if unboxed_native_is_list_contains(*id) => {
                 let h = ub_ref(ub_refs.as_ref(), "List.contains")?;
@@ -671,12 +677,9 @@ pub(super) fn build_body_unboxed(
                     &mut b, &ec, h, &fn_refs, ctx, depth, &vars, &fvars, &mut kinds, info, hof,
                 )?;
             }
-            Op::CallNative(id, 2)
-                if unboxed_native_is_set_union(*id) || unboxed_native_is_set_difference(*id) =>
-            {
+            Op::CallNative(id, 2) if unboxed_native_set_op(*id).is_some() => {
                 let h = ub_ref(ub_refs.as_ref(), "Set op")?;
-                let is_union = unboxed_native_is_set_union(*id);
-                arm_set_op(&mut b, &ec, h, &vars, &fvars, &mut kinds, is_union)?;
+                arm_set_op(&mut b, &ec, h, &vars, &fvars, &mut kinds, *id)?;
             }
             Op::CallNative(id, 1) if unboxed_native_is_set_size(*id) => {
                 let h = ub_ref(ub_refs.as_ref(), "Set.size")?;
@@ -1044,6 +1047,12 @@ pub(super) fn build_body_unboxed(
                     return Err(JitError::Unsupported(
                         "unboxed: multi-use union (Dyn) param (deferred)".to_string(),
                     ));
+                } else if matches!(kind, Kind::IntSet(_) | Kind::SetList(_)) {
+                    let copy = set_copy(kind, query_copy(program, code, &is_leader, ip));
+                    if copy.is_owned_handle() {
+                        emit_set_retain(&mut b, &ec, v);
+                    }
+                    ub_push(&mut b, &vars, &fvars, &mut kinds, v, copy)?;
                 } else {
                     ub_push(&mut b, &vars, &fvars, &mut kinds, v, borrowed_copy(kind))?;
                 }
@@ -1081,6 +1090,8 @@ pub(super) fn build_body_unboxed(
                         | Kind::StrList(Own::Borrowed)
                         | Kind::StrIntMap(Own::Borrowed)
                         | Kind::IntList(Own::Borrowed)
+                        | Kind::IntSet(Own::Borrowed)
+                        | Kind::SetList(Own::Borrowed)
                         | Kind::DynList(Own::Borrowed)
                         | Kind::Inst(_, Own::Borrowed)
                 ) {
@@ -1287,7 +1298,19 @@ pub(super) fn build_body_unboxed(
                         "unboxed: CallMethod receiver kind drifted past analyze".to_string(),
                     ));
                 }
+                // L2b: a callee compiled with OWNED `this` (every site passes a dying owned
+                // receiver) TAKES the word — its Return teardown releases the husk, so the
+                // call site must NOT (double free). A borrowed-this callee leaves the dying
+                // temp to this site as before.
+                let callee_owns_this = matches!(pks.first(), Some(Kind::Inst(_, Own::Owned)));
+                if callee_owns_this && !rk.is_owned_handle() {
+                    return Err(JitError::Codegen(
+                        "unboxed: owned-this callee reached with a borrowed receiver".to_string(),
+                    ));
+                }
+                let dies_here = rk.is_owned_handle() && !callee_owns_this;
                 cargs.words.insert(0, rv);
+                cargs.receiver = dies_here.then_some((rv, rk));
                 emit_call_to(
                     &mut b,
                     &ec,
@@ -1303,17 +1326,7 @@ pub(super) fn build_body_unboxed(
                     info.ret_of(target),
                     throw_site(ip, &blocks, &leader_state, open)?,
                 )?;
-                // L2b: a callee compiled with OWNED `this` (every site passes a dying owned
-                // receiver) TAKES the word — its Return teardown releases the husk, so the
-                // call site must NOT (double free). A borrowed-this callee leaves the dying
-                // temp to this site as before.
-                let callee_owns_this = matches!(pks.first(), Some(Kind::Inst(_, Own::Owned)));
-                if callee_owns_this && !rk.is_owned_handle() {
-                    return Err(JitError::Codegen(
-                        "unboxed: owned-this callee reached with a borrowed receiver".to_string(),
-                    ));
-                }
-                if rk.is_owned_handle() && !callee_owns_this {
+                if dies_here {
                     let h = ub_ref(ub_refs.as_ref(), "CallMethod(receiver free)")?;
                     release_kinded(&mut b, &ec, h, rv, rk, program, info, None);
                 }

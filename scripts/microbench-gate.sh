@@ -71,8 +71,9 @@ OWED_EPSILON="${MICROBENCH_OWED_EPSILON:-0.75}"
 # comment at the flip check: an absolute band alone cannot tell a near-parity wobble from a regression.
 RELATIVE_DROP="${MICROBENCH_RELATIVE_DROP:-0.85}"
 
-# A `<bench>_repeat` twin guards the JIT's memory of repeated operands: that memory multiplies the ratio, so the twin is
-# read against its own baseline. Below this share of it, the memory is gone. One that beat php may not start losing either.
+# A `<bench>_repeat` twin repeats a few operands. For texts and maps the JIT keeps the result, which multiplies the
+# ratio, so a twin is read against its own baseline: below this share of it, the memory is gone. (Sets keep nothing
+# since 2026-12-28; their twins are ordinary guards.) One that beat php may not start losing either.
 TWIN_KEEP="${MICROBENCH_TWIN_KEEP:-0.5}"
 
 # twin_lost <baseline ratio> <ratio now>
@@ -378,7 +379,7 @@ fi
 fails=0
 malformed_base=0
 wins=0
-repeats=0 # `<bench>_repeat` twins: the same few operands every round, answered from the JIT's memory; guarded, never scored
+repeats=0 # `<bench>_repeat` twins: the same few operands every round; guarded, never scored (see TWIN_KEEP)
 owed=0
 # Timing-based blocks are CONFIRMED before they block. An output-identity break is not timing and
 # blocks immediately; a flip or an owed deepening is re-measured first — see the confirmation pass.

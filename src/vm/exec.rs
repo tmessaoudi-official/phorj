@@ -534,7 +534,8 @@ impl<'a> Vm<'a> {
                             }
                             crate::jit::JitRun::Fault(_) => {
                                 // Fall through to the VM (the redo renders any true fault).
-                                cache_rc.borrow_mut().redos += 1;
+                                let mut cache = cache_rc.borrow_mut();
+                                cache.call_redone(self.program, idx, || c.stop_cause());
                             }
                         }
                     }

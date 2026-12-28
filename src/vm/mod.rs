@@ -57,6 +57,8 @@ pub struct JitCache {
     /// each redo pays BOTH costs, so a hot function redoing every call is a net perf LOSS
     /// (the observability half of the JIT-coverage metric).
     pub redos: u64,
+    /// The redos of each function (`redo_notes.rs`).
+    stops: std::collections::HashMap<usize, u64>,
     /// The loops compiled on their own, by function and first op; `None` = the VM runs it.
     loops: std::collections::HashMap<(usize, usize), Option<Rc<crate::jit::LoopCode>>>,
     /// Loops native code ran to their end.
@@ -98,6 +100,7 @@ impl JitCache {
             attempts: std::collections::HashMap::new(),
             hits: 0,
             redos: 0,
+            stops: std::collections::HashMap::new(),
             loops: std::collections::HashMap::new(),
             loop_runs: 0,
             loop_redos: 0,
@@ -261,6 +264,8 @@ mod exec;
 #[cfg(feature = "jit")]
 mod hot_loop;
 mod live;
+#[cfg(feature = "jit")]
+mod redo_notes;
 mod reuse;
 mod runtime_class;
 

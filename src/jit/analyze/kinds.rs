@@ -47,17 +47,11 @@ pub(in crate::jit) enum Kind {
     /// bytes 0..8 (the flat-map VALUE-slot layout), so `Index` is an inline bounds check + one
     /// load; boxed fallbacks go through the two-return `rt_u_index_int` helper.
     IntList(Own),
-    /// A `Set<int>` membership handle (the setcontains vertical — DEC-311 flip campaign). A
-    /// NARROW kind: produced ONLY by `Core.Set.of` (which re-tags a fresh OWNED flat int-list
-    /// handle — same `UB_TAG_FLAT | count<<40 | base` arena encoding as [`Kind::IntList`], raw
-    /// `i64` per 64-byte slot at bytes 0..8), consumed ONLY by `Core.Set.contains` (an inline
-    /// linear membership scan — byte-identical to the interpreter's own `Vec<HKey::Int>::contains`).
-    /// It NEVER participates in any list op (a set is not a list), is never a param / call-arg /
-    /// return (rejected in the `Return` arm so the entry-decode default is unreachable), and its
-    /// release is generic (flat = a bump-pinned no-op via `emit_release`). Dedup is NOT applied at
-    /// `Set.of` — irrelevant to the sole consumer (membership is dedup-invariant) and the narrow
-    /// gating means no other op observes the store. Only requires an OWNED input (no live alias —
-    /// the double-free gate); a borrowed / non-int-list input falls back to the VM.
+    /// A `Set<int>`: a table of integers in an arena block of its own, with a count of owners
+    /// (`handles/sets_region.rs`). Built by `Set.of` and by the set operations; read by `Set.contains`,
+    /// `Set.size`, the operations and `match`. A local's copy is an owner, except one that is only asked
+    /// something (`query_copy`). Never a param, call-arg or return (the `Return` arm rejects it), and
+    /// never a list.
     IntSet(Own),
     /// A `List<Map<string,int>>` handle (the mapkeys/mapvalues/mapmerge rotating-operand shape
     /// `maps[i % 3]`): a NARROW kind produced ONLY by `MakeList` over `StrIntMap` operands —
@@ -68,11 +62,9 @@ pub(in crate::jit) enum Kind {
     /// COPIES). Never a param / call-arg / return (rejected like `IntSet`); a non-flat word at
     /// `Index` (a boxed map element) is code 5 — the byte-identical VM redo.
     MapList(Own),
-    /// A `List<Set<int>>` handle (the setdifference/setunion rotating-operand shape
-    /// `bs[i % 4]`): the exact [`Kind::MapList`] discipline over SET handle words — produced
-    /// ONLY by `MakeList` over `IntSet` operands, consumed ONLY by `Index` (runtime FLAT_SET
-    /// tag guard on the loaded word; a sealed flat set is immutable + bump-pinned, so an OWNED
-    /// aliased copy is sound). Never a param / call-arg / return.
+    /// A `List<Set<int>>` (`bs[i % 4]`): a block of set words, each of them an owner of its set, and itself
+    /// counted as a set is. Built only by `MakeList` over sets, read only by `Index`, whose result is one
+    /// more owner. Never a param, call-arg or return.
     SetList(Own),
     /// A `List<List<int>>` handle (DEC-520, lane L4c — the `nestedlist` / `namedtuplefield`
     /// two-level element read `rows[idx][1]`): the exact [`Kind::MapList`] discipline over INT-LIST
