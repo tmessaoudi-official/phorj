@@ -8,6 +8,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Security
 
+- A server that takes a connection and never answers no longer holds a program for good. A database connect ends after 30
+  seconds for each address, and the same again to look up its name (`connect_timeout`, `tcp_connect_timeout_ms` in the DSN), a git command of `phg add` and `phg install` after 10
+  minutes (`PHORJ_GIT_TIMEOUT`, in seconds), a download after a minute without a byte (DEC-909). Defect R9-D-1 closed.
+- `phg serve`: a visitor without a session cookie made the server look at every stored session, with all workers waiting.
+  40,000 such visits took 61 s and take 0.46 s. Defect R9-A-3 closed.
 - Native code kept no bounds check on a list read, and no overflow check, in some loops that need one: where a value set in
   one round is read in the next, after an inner loop that runs no round, where a list literal holds a value that is no
   constant, and with very large counts. A program that must stop with a fault could print a wrong result, read memory

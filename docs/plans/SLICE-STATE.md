@@ -6,14 +6,14 @@
 > cursor, the owed gate legs, and the defect queue. Earlier cursors (2026-08-23 to 2026-12-14) are in
 > `docs/archive/plans/SLICE-STATE-ARCHIVE.md`; rows that archived plans left open are in `docs/plans/BACKLOG.md`.
 
-- **Resume here (2026-12-27, the cloud session was stopped by the developer; nothing is half done).** Next is ALLOC-GROWTH-UNCHECKED. The order stands: every known issue,
+- **Resume here (2026-12-29, on the PC; the developer: "Everything on this PC").** The security rows come first, next is ALLOC-GROWTH-UNCHECKED, then the speed losses. The order stands: every known issue,
   with the certification rounds and the performance work, before any new feature. The run, its steps and the design of
   the import group are in `docs/plans/2026-12-23-empty-the-queue.plan.md`, section "Next": its first half (imports judged
   file by file) is built, the second comes after the open P1 rows.
   The three batches of 2026-12-22 are in, and groups of rows close one after another (the last rows of
   `docs/plans/DEFECTS-CLOSED.md`), each reviewed by the three reviewers before its push.
   Assumed and waiting for review: DEC-852 to DEC-856, DEC-858 to DEC-861, DEC-866, DEC-867, DEC-870 to DEC-873, DEC-875,
-  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-893, DEC-896 to DEC-908. Ruled on 2026-12-23, as proposed: built are DEC-857, DEC-864,
+  DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-893, DEC-896 to DEC-909. Ruled on 2026-12-23, as proposed: built are DEC-857, DEC-864,
   DEC-865, DEC-877, DEC-878 and DEC-887; DEC-869 and DEC-874 add surface and wait for the queue to be empty.
   Waiting for a ruling: DEC-894, DEC-895.
 - **Order (DEC-830).** (1) the P0 rows and the regressions; (2) the ruled rows on the port's path:
@@ -142,7 +142,7 @@
 |---|---|---|---|
 | DEP-ADVISORIES | KNOWN_ISSUES | P1 | by rule 1's letter (a security exposure). One advisory matters: `rsa` (a timing side channel), reached only through the non-default `mail` DKIM signer, with no patched release; `async-std` is never compiled. Conflicts, item 5. |
 
-**D. Membership unconfirmed (11)** — the grade says whether it is a defect under rule 1, and at what grade.
+**D. Membership unconfirmed (8)** — the grade says whether it is a defect under rule 1, and at what grade.
 
 | Entry | Where | Grade | Open point |
 |---|---|---|---|
@@ -152,9 +152,6 @@
 | QA-N3 LSP-HOVER-COMPLETION-GAPS | ground-prep row 8 (QA sweep, N-3); partly KNOWN_ISSUES § LSP-PRELUDE-DEFINITION (the native-hover part) | P2: mostly missing LSP surface (Invariant 17); the constructor signature-help answer is wrong, still not program output | missing surface or wrong output: Invariant 17's 100 % rule is a completeness bar, rule 1 counts wrong behaviour. New part: hover null on an instance field and an imported enum variant; completion empty after a `var`-inferred local and after an imported enum (`editors/vscode/README.md` says `myVar.` lists members); signature help on `new Rect(` shows the class, not the constructor. Record only (ruled 2026-11-16) |
 | QA-N8 HELP-AND-PACKAGING-DRIFT | ground-prep row 8 (QA sweep, N-8) | P2 (`phg extensions --help` exits 2; `phg add Acme/Greet@` is accepted), the rest P3 | help text and packaging, not program output: `phg extensions --help` exits 2; `phg serve --help` says `Connection: close` though the server keeps connections alive; `phg test --help` says "the current directory's `tests/`" but runs the enclosing project's; stale `.vsix` files beside a 0.7.0 `package.json` (MASTER-PLAN queues a rebuild); `phg parse` takes 64 s on a 500-term chain; lifter refusals print Rust debug text; `phg add Acme/Greet@` is accepted; the LSP `serverInfo` has no version; `phg --help` lists none of the four package-manager verbs `add`/`install`/`update`/`remove` (each has its own `--help`, exit 0; found 2026-12-05 preparing the launch README). Record only (ruled 2026-11-16) |
 | PKG-VERBS-HELP | KNOWN_ISSUES ("`phg --help` omits the four package-manager verbs", graded P1 there, open since 2026-07-25) | P2: a help listing, no program output; its KNOWN_ISSUES heading still says P1 (Conflicts, item 1) | missed by the 2026-11-13 seeding (in neither the tables nor the exclusions); found again by the 2026-11-16 QA sweep. A help listing, not wrong output: P1 under the old scale, likely not under rule 1 |
-| R9-A-2 HTTP-CLIENT-REQUEST | ground-prep row 9 (hunters, 2026-11-16; gitignored report), inspect A-2 | UNCONFIRMED; P1 if reproduced on a feature build, else leave | a security-shaped gap in the `http-client` feature, named by class; the detail stays in the gitignored row 9 report. |
-| R9-A-3 SESSION-STORE | ground-prep row 9 (hunters, 2026-11-16; gitignored report), inspect A-3 (= forge E-1) | UNCONFIRMED; P1 if reproduced, else leave | a security-shaped resource gap in the `serve` session store, named by class; the detail stays in the gitignored row 9 report. |
-| R9-D-1 FETCH-AND-CONNECT | ground-prep row 9 (hunters, 2026-11-16; gitignored report), inspect D-1, D-2 | UNCONFIRMED; P1 if reproduced, else leave | a possible hang in `git fetch` and in SQL connect, named by class; the detail stays in the gitignored row 9 report. |
 | LIFT-FINALLY-EXIT | found 2026-12-03 certifying step 1b (php86 plan, Fragile); not in KNOWN_ISSUES | proposed P3: no program output differs and nothing is silent, since the draft does not check | `phg lift` of a PHP `return` inside `finally` (legal in 8.5, deprecated in 8.6) emits the draft without a `lift …` refusal; `phg check` of that draft then fails `E-FINALLY-EXIT` with its hint (DEC-595). A PHP `break`/`continue` leaving a `finally` is already a PHP compile fatal. Needs a ruling: DEC-600 PENDING (Invariant 15): refuse at lift with a named reason the census can count, or keep emitting the draft (today). |
 | VSCODE-STRING-GRAMMAR | `editors/vscode/syntaxes/phorj.tmLanguage.json` | P2 (proposed 2026-12-14): no program output differs | The string rule begins with a word boundary before an optional prefix, so a plain string is scoped from its closing quote. Ruled with a fix on 2026-07-26 (DEC-341) and never shipped; the rule is unchanged on 2026-12-14. Editors only. |
 
@@ -175,7 +172,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (46 open here and 4 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (47 open here and 4 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -224,12 +221,15 @@ P1 (46 open here and 4 above, in the DEC-578 table; the performance losses count
 | MYSQL-TRANSPORT | `src/ext/database/natives/` | P1 (proposed) | security: cleartext transport (non-default database-mysql); no ruling covers it; detail withheld until the fix (DEC-645) |
 | ALLOC-GROWTH-UNCHECKED | `src/value/` `src/native/` (found 2026-12-22 closing ALLOC-ABORT-KILLS-PROCESS) | P1 (proposed); security, process abort; DEC-778 | rest of ALLOC-ABORT-KILLS-PROCESS: serializers over shared nodes, copies of an already large input, and growth one element at a time |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed); PENDING DEC-894 | security: denial of service class; detail withheld until the fix (DEC-645) |
+| SESSION-STORE-UNCAPPED | `src/ext/session/natives.rs` (found 2026-12-29 closing R9-A-3) | P1 (proposed) | security: denial of service class; the size of the session store has no limit but the machine's memory. Its value is a question for the developer |
 | LIFT-NAME-LANDS-ELSEWHERE | `src/lift/lifter/project_names/meanings.rs` | P1 (proposed) | A draft that checks clean and gives another result than the PHP, where a name lands on something of the project's (all five drafts are older than the rule of 2026-12-28, which refuses the rest of the class): (1) a method the draft writes for a function: `count($xs)` becomes `xs.length()`, and the project's own `length(…)` answers, also `str_contains` inside a function `contains`, which then calls itself; (2) an enum's method that differs by case only (`strToLower` beside `strtolower(…)`); (3) an enum's method named like a mapped function called with another number of arguments (`implode($xs)`); (4) a class named like an imported module that is global, or in a file not read (`\Math::abs(-1) + abs(-3)` in a namespace); (5) `use Exception as RuntimeException;`. One refusal too many: `trim($s, $n)` of the namespace itself (loud). Fix: judge the name the draft writes, not the one the PHP has, with its number of arguments. Found by review 2026-12-28 |
 
-P2 and P3 (120 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P2 and P3 (122 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
+| PG-SILENT-SERVER-NOT-SKIPPED | `src/ext/database/natives/postgres.rs` (found 2026-12-29 closing R9-D-1) | P2 (proposed) | A DSN names several servers and the first takes the connection but never speaks: the connect ends with a `ConnectionError` when its time is up, and the next server is not tried. One that refuses or cannot be reached is skipped |
+| GIT-SSH-OUTLIVES-LIMIT | `src/pm/git.rs` (found 2026-12-29 closing R9-D-1) | P3 (proposed) | A git command that is stopped at its limit leaves the helper it started (`ssh`, `git remote-https`) running until that connection ends |
 | ATTRIBUTE-IGNORES-IMPORTS | `src/checker/program/attributes.rs` `src/loader/resolve.rs` (found 2026-12-23 landing ATTRIBUTE-NAME-SHADOWED) | P2 (proposed): no output changes | the rest of DEC-846. An attribute finds its class by the end of its path among all the classes of the program: `import Acme.Marks.Config as Cfg;` with `#[Cfg(4)]` is refused (`E-UNKNOWN-ATTRIBUTE`), and an attribute class of a package the file does not import is accepted. The loader should resolve the name as it does a type's |
 | XPKG-VARIANT-AMBIENT | `src/checker/calls/variants.rs` (found 2026-12-26) | P2 (proposed): wider access than the import grants | a variant of an enum of another package is a name without an import: with only `import Acme.Lib.done;`, `new Success(3)` builds a variant of `Acme.Lib.Job`, and two such enums with one variant name make each other ambiguous. A bare variant should need its enum in the same package or imported in that file |
 | LIBRARY-TYPE-QUALIFIED-ANYWHERE | `src/checker/collapse_injected.rs` `src/checker/enforce_injected/` `src/checker/program/entry_points.rs` `src/checker/desugar_di/` (found 2026-12-26 by the review of the import group) | P2 (proposed): a name without its import, no wrong output | what DEC-905 does not reach yet. A qualified library type (`Time.Duration`) and the types with a module of their own (`Option`, `Result`, `Json`, `Secret`, `Mutable`, `Regex`), `EntryKind` and the names of dependency injection are names in every file once one file, or a prelude, imports them: deleting an import in one file breaks another. The last also refuses a valid program: an `inject()` of its own in a file that does not import the module |

@@ -140,6 +140,17 @@ fn downloads_are_https_only_including_redirects() {
     assert!(pair("--proto-redir"), "redirects not https-only: {args:?}");
 }
 
+/// A server that does not take the connection, or then sends nothing, does not hold the command for good.
+#[test]
+fn a_download_gives_up_on_a_silent_server() {
+    let cmd = curl_https("curl", Path::new("/dev/null"), "https://example.test/x");
+    let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy()).collect();
+    let all = args.join(" ");
+    for limit in ["--connect-timeout 30", "--speed-limit 1 --speed-time 60"] {
+        assert!(all.contains(limit), "{limit}: {all}");
+    }
+}
+
 /// Panel 2026-10-08 (safety F1): `target` is resolved, so a directory whose `target` is a symlink
 /// into the developer's real checkout used to pass — and `phg build --target` then ran ITS cargo
 /// build. The resolved `target` must sit directly inside the resolved directory.

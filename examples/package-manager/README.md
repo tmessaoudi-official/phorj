@@ -81,7 +81,8 @@ or the lock is touched, until `phg update` accepts the new tree. A dependency wh
 `phorj.json` changed re-resolves on its own; path dependencies are your own working trees and are
 not pinned. `install` rebuilds `vendor/` from the fetched sources, so hand edits under `vendor/` are
 overwritten, not reported. Git fetching shells out to the host `git` binary; `PHORJ_GIT`
-overrides which binary is run (security-sensitive — set it only to a git you trust).
+overrides which binary is run (security-sensitive — set it only to a git you trust). One git command may take
+10 minutes, and a server that says nothing is given up sooner over `http` and `https`; `PHORJ_GIT_TIMEOUT=3600` gives a large repository an hour, in seconds.
 
 ## How resolution works
 

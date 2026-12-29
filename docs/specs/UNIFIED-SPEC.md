@@ -2247,7 +2247,12 @@ per-slice realization notes — the authoritative slice-level record).
   scheme, a wrong case, PDO's `pgsql:host=…`, `host=… password=…`) is a `ConnectionError` that does not
   repeat it; it is never taken for a SQLite file name. The Postgres driver has no TLS yet, so a DSN that
   carries a password is refused over the network unless it says `sslmode=disable` (DEC-454.7, the
-  fail-closed half; a Unix socket and a DSN without a password connect as before).
+  fail-closed half; a Unix socket and a DSN without a password connect as before). A connect to a server that
+  does not answer is a `ConnectionError` after 30 seconds for each of its addresses (DEC-909); the DSN sets another limit:
+  `connect_timeout` in seconds for Postgres, `tcp_connect_timeout_ms` for MySQL. The lookup of its names
+  has the same time again. Once 32 given-up attempts for one DSN are still without an answer, a connect is refused at
+  once for 10 seconds after each further one that is given up, and for 10 seconds longer each time, unless the server
+  answers in between.
 - **Statements & binding**: prepared-first `db.prepare(sql)` → `Statement`; positional `.bind(v)` (`?`)
   and named `.bindNamed("n", v)` (`:name`); typed `IN`-list `.bindList([1,2,3])` auto-expands `IN (?)`
   (PDO can't bind arrays). Compile-time `W-SQL-INJECTION` lint on interpolated SQL (import-gated,

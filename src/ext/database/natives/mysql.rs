@@ -27,6 +27,7 @@
 //! like Postgres and unlike SQLite); and the query timeout is `max_execution_time` in ms (MySQL,
 //! SELECT-only) with a `max_statement_time` (seconds) MariaDB fallback.
 
+use super::connect;
 use super::driver::DriverConn;
 use super::dsn::redact_dsn_password;
 use super::handles::Binds;
@@ -34,7 +35,7 @@ use super::mysql_sql::{my_param, my_row_to_map, translate};
 use super::savepoint;
 use crate::value::Value;
 use mysql::prelude::Queryable;
-use mysql::{Conn, Opts, Params, Row};
+use mysql::{Conn, Opts, OptsBuilder, Params, Row};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -103,7 +104,10 @@ pub(super) fn open(dsn: &str) -> Result<Box<dyn DriverConn>, String> {
     let opts = Opts::from_url(&normalized).map_err(|e| {
         format!("<<ConnectionError>>Core.Database: invalid mysql DSN `{redacted}`: {e}")
     })?;
-    let conn = Conn::new(opts).map_err(|e| {
+    let limit = connect::limit(opts.get_tcp_connect_timeout());
+    let hosts = vec![opts.get_ip_or_hostname().to_string()];
+    let opts = OptsBuilder::from_opts(opts).tcp_connect_timeout(Some(limit));
+    let conn = connect::within(limit, hosts, &redacted, move || Conn::new(opts))?.map_err(|e| {
         let base = format!("Core.Database: cannot connect to `{redacted}`: {e}");
         match my_err_kind(&e) {
             Some(tag) => format!("<<{tag}>>{base}"),

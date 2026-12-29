@@ -99,10 +99,13 @@ pub(crate) fn target_lock(dir: &Path) -> Result<std::fs::File, String> {
     Ok(file)
 }
 
-/// The `curl` invocation every stub and registry download uses.
+/// The `curl` invocation every stub and registry download uses. It gives up on a server that does not
+/// take the connection within 30 seconds, or sends nothing for a minute.
 pub(crate) fn curl_https(curl: &str, dest: &Path, url: &str) -> std::process::Command {
     let mut cmd = std::process::Command::new(curl);
-    cmd.args(["-fSL", "--proto", "=https", "--proto-redir", "=https", "-o"])
+    cmd.args(["-fSL", "--proto", "=https", "--proto-redir", "=https"])
+        .args(["--connect-timeout", "30"])
+        .args(["--speed-limit", "1", "--speed-time", "60", "-o"])
         .arg(dest)
         .arg(url);
     cmd

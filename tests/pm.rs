@@ -17,7 +17,7 @@ fn workspace(tag: &str) -> PathBuf {
 
 fn git(dir: &Path, args: &[&str]) {
     let mut cmd = Command::new("git");
-    // Scrub every inherited `GIT_*` first, as `src/pm/fetch.rs::harden` does. Under a git hook the
+    // Scrub every inherited `GIT_*` first, as `src/pm/git.rs::harden` does. Under a git hook the
     // test inherits the CALLER's repository: a pathspec `git commit` hands its hooks an ABSOLUTE
     // `GIT_INDEX_FILE`, so `git add -A` here wrote this scratch repo's `greet.phg` into the phorj
     // commit's index and the commit died with `invalid object … for 'greet.phg'` (2026-09-27).
@@ -531,4 +531,81 @@ fn a_package_with_a_vendor_folder_of_its_own_installs() {
         ops::install(&app).expect(name);
     }
     let _ = std::fs::remove_dir_all(&ws);
+}
+
+/// A server that takes the connection and never answers does not hold `phg install` for good.
+#[test]
+fn a_silent_git_server_is_given_up() {
+    if !git_available() {
+        eprintln!("SKIP tests/pm.rs: git not on PATH");
+        return;
+    }
+    let app = workspace("silent").join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let install = |limit: &str, scheme: &str| {
+        let manifest = format!(
+            "{{\"name\":\"Acme/App\",\"require\":{{\"Acme/Far\":{{\"git\":\"{scheme}://127.0.0.1:{port}/x\",\"ref\":\"v1\"}}}}}}"
+        );
+        std::fs::write(app.join("phorj.json"), manifest).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_phg"))
+            .arg("install")
+            .env("PHORJ_GIT_TIMEOUT", limit)
+            .current_dir(&app)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    for scheme in ["git", "http", "https"] {
+        let start = std::time::Instant::now();
+        let err = install("1", scheme);
+        assert!(err.contains("git clone was stopped"), "{scheme}: {err}");
+        assert!(err.contains("PHORJ_GIT_TIMEOUT"), "{scheme}: {err}");
+        assert!(start.elapsed().as_secs() < 20, "{scheme}");
+    }
+    for wrong in ["0", "soon", "-1", "", "18446744073709551615"] {
+        let err = install(wrong, "git");
+        assert!(err.contains("takes a whole number"), "{wrong}: {err}");
+    }
+    assert!(!app.join("vendor").exists());
+    let _ = std::fs::remove_dir_all(app.parent().unwrap());
+}
+
+/// A `git` that closes its output and stays is stopped too, and it sees no `GIT_*` variable but the one
+/// that keeps it from asking.
+#[cfg(unix)]
+#[test]
+fn a_git_program_that_only_closes_its_output_is_given_up() {
+    use std::os::unix::fs::PermissionsExt;
+    let app = workspace("closes").join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let git = app.join("git.sh");
+    let script = "#!/bin/sh\nenv > \"$SEEN\"\nexec sleep 60 >&- 2>&-\n";
+    std::fs::write(&git, script).unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        app.join("phorj.json"),
+        r#"{"name":"Acme/App","require":{"Acme/Far":{"git":"https://127.0.0.1/x","ref":"v1"}}}"#,
+    )
+    .unwrap();
+    let start = std::time::Instant::now();
+    let out = Command::new(env!("CARGO_BIN_EXE_phg"))
+        .arg("install")
+        .env("PHORJ_GIT", &git)
+        .env("PHORJ_GIT_TIMEOUT", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_SSH_COMMAND", "false")
+        .env("SEEN", app.join("seen"))
+        .current_dir(&app)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("git clone was stopped"), "{err}");
+    assert!(start.elapsed().as_secs() < 30);
+    let seen = read(&app.join("seen"));
+    assert!(seen.contains("GIT_TERMINAL_PROMPT=0"), "{seen}");
+    assert!(!seen.contains("GIT_SSH_COMMAND"), "{seen}");
+    let _ = std::fs::remove_dir_all(app.parent().unwrap());
 }

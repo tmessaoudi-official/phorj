@@ -4,9 +4,8 @@
 //! (`pm::registry`) then come through [`fetch_git`], so there are only two real fetch mechanisms.
 
 use crate::bundle::sha256::sha256_hex;
-use crate::pm::resolve::is_remote;
+use crate::pm::git::{capture_git, run_git};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// A materialized package: where its tree now lives + the git commit it came from (none for a path
 /// dep) + the integrity hash of the tree.
@@ -229,7 +228,7 @@ fn collect_files(dir: &Path, within: &str, out: &mut Vec<(String, bool)>) -> Res
     Ok(())
 }
 
-fn dest_str(dest: &Path) -> Result<&str, String> {
+pub(super) fn dest_str(dest: &Path) -> Result<&str, String> {
     dest.to_str()
         .ok_or_else(|| "non-utf8 destination path".to_string())
 }
@@ -269,98 +268,6 @@ pub(crate) fn validate_git_target(url: &str, git_ref: &str) -> Result<(), String
         }
     }
     Ok(())
-}
-
-/// Config + environment hardening applied to EVERY `git` invocation (Q28 / P6): disable the `ext`
-/// protocol at the config level as defence in depth behind [`validate_git_target`]'s string check,
-/// and scrub the inherited `GIT_*` environment so an ambient `GIT_SSH_COMMAND`, `GIT_CONFIG_*`,
-/// `GIT_PROXY_COMMAND`, … cannot redirect or hijack the fetch.
-fn harden(cmd: &mut Command) {
-    for (k, _) in std::env::vars_os() {
-        if k.to_string_lossy().starts_with("GIT_") {
-            cmd.env_remove(&k);
-        }
-    }
-    if let Some(path) = std::env::var_os("PATH") {
-        cmd.env("PATH", whole_path(&path));
-    }
-}
-
-/// `PATH` with each relative entry taken from the folder `phg` runs in: git starts in the staging
-/// folder, where a fetched package may hold a folder of that name.
-fn whole_path(path: &std::ffi::OsStr) -> std::ffi::OsString {
-    let here = std::env::current_dir().ok();
-    let entries = std::env::split_paths(path)
-        .filter_map(|e| match &here {
-            _ if e.is_absolute() => Some(e),
-            Some(here) => Some(here.join(e)),
-            None => None,
-        })
-        // One that holds the separator cannot be written back.
-        .filter(|e| std::env::join_paths([e]).is_ok());
-    std::env::join_paths(entries).unwrap_or_default()
-}
-
-/// The leading args every invocation carries (see [`harden`]): `-c protocol.ext.allow=never`.
-const GIT_HARDENING_ARGS: [&str; 2] = ["-c", "protocol.ext.allow=never"];
-
-/// The program `git` names. A path to one (`./tools/git`) is taken from the folder `phg` runs in, also
-/// where git itself starts in another.
-fn git_program(git: &str) -> PathBuf {
-    let named = Path::new(git);
-    let is_path = named.components().count() > 1 || git.starts_with('.');
-    let whole = is_path.then(|| std::path::absolute(named).ok()).flatten();
-    whole.unwrap_or_else(|| named.to_path_buf())
-}
-
-fn run_git(git: &str, args: &[&str], dest: &Path, is_clone: bool) -> Result<(), String> {
-    let mut cmd = Command::new(git_program(git));
-    harden(&mut cmd);
-    cmd.args(GIT_HARDENING_ARGS);
-    cmd.args(args);
-    if is_clone {
-        // Git takes `host:path` as a folder where one of that name is in its start folder, so a remote
-        // address is cloned from the staging folder, which holds packages only.
-        let parent = dest.parent().filter(|p| p.is_dir());
-        let absolute = parent.and_then(|p| std::path::absolute(p).ok());
-        match (absolute, dest.file_name(), args.last()) {
-            (Some(parent), Some(name), Some(url)) if is_remote(url) => {
-                cmd.arg(dest_str(&parent.join(name))?).current_dir(parent);
-            }
-            _ => {
-                cmd.arg(dest_str(dest)?);
-            }
-        }
-    }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("cannot run `{git}` (needed to fetch git dependencies): {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git {} failed: {}",
-            args.first().copied().unwrap_or(""),
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    Ok(())
-}
-
-fn capture_git(git: &str, args: &[&str]) -> Result<String, String> {
-    let mut cmd = Command::new(git_program(git));
-    harden(&mut cmd);
-    let out = cmd
-        .args(GIT_HARDENING_ARGS)
-        .args(args)
-        .output()
-        .map_err(|e| format!("cannot run `{git}`: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git {} failed: {}",
-            args.first().copied().unwrap_or(""),
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    String::from_utf8(out.stdout).map_err(|e| format!("git output not utf-8: {e}"))
 }
 
 #[cfg(all(test, unix))]

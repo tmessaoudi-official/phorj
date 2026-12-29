@@ -8,6 +8,7 @@
 //!
 //! - [`driver`] — the [`driver::DriverConn`] trait, the DSN→backend dispatcher, and the password
 //!   injection.
+//! - `connect` — how long a network driver may take to connect.
 //! - [`dsn`] — which texts are a DSN of ours, and the redaction of the ones a diagnostic shows.
 //! - [`handles`] — the `DatabaseResult` value wrappers, the opaque connection / statement / cursor
 //!   handles (`DbConn`/`DbStmt`/`DbCursor`, carried by `Value::Db` via `DbObject`), the bind
@@ -42,6 +43,8 @@
 //! `interp ≡ VM` holds unconditionally (both backends call these one shared `eval` bodies). The `php`
 //! emitters (faithful PDO, DEC-208 LADDER case 1) are finalized in the DEC-208 transpile slice.
 
+#[cfg(any(feature = "database-mysql", feature = "database-postgres"))]
+mod connect;
 mod driver;
 mod dsn;
 mod handles;

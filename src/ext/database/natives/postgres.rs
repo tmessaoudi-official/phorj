@@ -22,6 +22,7 @@
 //! outside a transaction block (bulk insert opens its own `BEGIN` at depth 0); and rows are read by
 //! declared column type, not by a dynamic storage class.
 
+use super::connect;
 use super::driver::DriverConn;
 use super::dsn::redact_dsn_password;
 use super::handles::Binds;
@@ -94,7 +95,7 @@ impl std::fmt::Debug for PgConn {
 /// construction (a connect error prints the host but never the password, unlike PDO).
 pub(super) fn open(dsn: &str) -> Result<Box<dyn DriverConn>, String> {
     let redacted = redact_dsn_password(dsn);
-    let config = Config::from_str(dsn).map_err(|e| {
+    let mut config = Config::from_str(dsn).map_err(|e| {
         format!("<<ConnectionError>>Core.Database: invalid postgres DSN `{redacted}`: {e}")
     })?;
     if password_would_travel_in_clear(&config) {
@@ -104,7 +105,19 @@ pub(super) fn open(dsn: &str) -> Result<Box<dyn DriverConn>, String> {
              unencrypted connection, or use a Unix socket"
         ));
     }
-    let client = config.connect(NoTls).map_err(|e| {
+    let limit = connect::limit(config.get_connect_timeout().copied());
+    config.connect_timeout(limit);
+    // An address stands in for the name at its place.
+    let addresses = config.get_hostaddrs().iter().map(ToString::to_string);
+    let names = config.get_hosts().iter().skip(addresses.len());
+    let names = names.filter_map(|h| match h {
+        Host::Tcp(name) => Some(name.clone()),
+        #[cfg(unix)]
+        Host::Unix(_) => None,
+    });
+    let hosts = addresses.chain(names).collect();
+    let attempt = connect::within(limit, hosts, &redacted, move || config.connect(NoTls))?;
+    let client = attempt.map_err(|e| {
         let base = format!("Core.Database: cannot connect to `{redacted}`: {e}");
         match pg_err_kind(&e) {
             Some(tag) => format!("<<{tag}>>{base}"),

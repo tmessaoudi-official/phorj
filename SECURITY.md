@@ -58,8 +58,11 @@ Phorj is a language toolchain, so the relevant attack surface is **untrusted inp
   executed; `PHORJ_REGISTRY` replaces the package-name→git-URL index (the index itself carries no
   signature); `PHORJ_STUB_REGISTRY` redirects where stubs are fetched from; and
   `PHORJ_STUB_MANIFEST` substitutes the stub-hash manifest — overriding it replaces the baked
-  trust anchor of the sha256 check above. The spawned `git` also inherits the ambient
-  environment (`GIT_SSH_COMMAND` etc. are honoured — see KNOWN_ISSUES item 4b). A dependency's
+  trust anchor of the sha256 check above. The spawned `git` does not see the caller's `GIT_*`
+  variables (`GIT_SSH_COMMAND`, `GIT_CONFIG_*`, …), except `GIT_TERMINAL_PROMPT=0`. A server that takes the connection and
+  says nothing is given up: an HTTP transfer after a minute without a byte, a TLS handshake after five
+  minutes, any one git command after 10 minutes (`PHORJ_GIT_TIMEOUT` sets another limit, in seconds); a helper that
+  `git` started (`ssh`, `git remote-https`) may stay until its connection ends. A dependency's
   `git` URL and `ref` are passed to `git clone`/`git checkout`
   as given (`https://…`, `file://…`, and local paths are all supported), so treat a third-party
   `phorj.json` with the same care as any build manifest you did not write. `run`/`check`/

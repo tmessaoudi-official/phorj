@@ -30,14 +30,50 @@ struct Entry {
     ttl: Duration,
 }
 
-static STORE: Mutex<Option<HashMap<String, Entry>>> = Mutex::new(None);
+/// The sessions, and the count of them at which the next new one first drops those that ended. Looking at
+/// every session for each new one would make a visitor without a cookie cost more the more there are, with
+/// the lock of all workers held.
+#[derive(Default)]
+struct Store {
+    sessions: HashMap<String, Entry>,
+    sweep_at: usize,
+    swept: Option<Instant>,
+}
 
-/// Run `f` over the live store map (lazily initialized).
-fn with_store<T>(f: impl FnOnce(&mut HashMap<String, Entry>) -> T) -> T {
+/// The fewest sessions worth a sweep before [`SWEEP_AFTER`].
+const SWEEP_FROM: usize = 1024;
+
+/// A sweep is due after this time whatever the count is, so that a rush of visitors leaves nothing behind.
+const SWEEP_AFTER: Duration = Duration::from_secs(60);
+
+impl Store {
+    /// Drop the sessions that ended, once there are twice as many as the last sweep left or it was a while ago.
+    fn sweep_when_due(&mut self, now: Instant) {
+        let last = *self.swept.get_or_insert(now);
+        let few = self.sessions.len() < self.sweep_at.max(SWEEP_FROM);
+        if few && now.saturating_duration_since(last) < SWEEP_AFTER {
+            return;
+        }
+        self.sessions
+            .retain(|_, e| now.saturating_duration_since(e.last_access) <= e.ttl);
+        self.sweep_at = self.sessions.len().saturating_mul(2);
+        self.sessions.shrink_to(self.sweep_at);
+        self.swept = Some(now);
+    }
+}
+
+static STORE: Mutex<Option<Store>> = Mutex::new(None);
+
+fn with_whole_store<T>(f: impl FnOnce(&mut Store) -> T) -> T {
     let mut guard = STORE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    f(guard.get_or_insert_with(HashMap::new))
+    f(guard.get_or_insert_with(Store::default))
+}
+
+/// Run `f` over the live store map (lazily initialized).
+fn with_store<T>(f: impl FnOnce(&mut HashMap<String, Entry>) -> T) -> T {
+    with_whole_store(|store| f(&mut store.sessions))
 }
 
 /// A fresh 128-bit session id as 32 lowercase hex chars, from OS entropy (the CSPRNG used by
@@ -84,7 +120,7 @@ fn getrandom_fill(buf: &mut [u8]) -> Result<(), String> {
 }
 
 /// Is `sid` present and not idle-expired? An expired entry is removed en passant (lazy GC — the
-/// store also sweeps opportunistically on create).
+/// store also sweeps now and then on create).
 fn live<'a>(store: &'a mut HashMap<String, Entry>, sid: &str) -> Option<&'a mut Entry> {
     let expired = store
         .get(sid)
@@ -108,19 +144,19 @@ fn session_open(args: &[Value], _out: &mut String) -> Result<Value, String> {
         _ => return Err("Core.SessionModule.__acquire expects (string, int)".into()),
     };
     let ttl = Duration::from_secs(u64::try_from(ttl.max(1)).unwrap_or(1800));
-    with_store(|store| {
+    with_whole_store(|store| {
         if !cand.is_empty() {
-            if let Some(e) = live(store, cand) {
+            if let Some(e) = live(&mut store.sessions, cand) {
                 e.last_access = Instant::now();
                 e.ttl = ttl;
                 return Ok(Value::Str(cand.into()));
             }
         }
-        // Opportunistic sweep (bounded work: only on create) keeps the store from accumulating
-        // dead sessions between requests — the gc_maxlifetime shape without a background thread.
-        store.retain(|_, e| e.last_access.elapsed() <= e.ttl);
-        let sid = fresh_sid(store)?;
-        store.insert(
+        // The sweep keeps the store from accumulating dead sessions between requests — the
+        // gc_maxlifetime shape without a background thread.
+        store.sweep_when_due(Instant::now());
+        let sid = fresh_sid(&store.sessions)?;
+        store.sessions.insert(
             sid.clone(),
             Entry {
                 data: HashMap::new(),
@@ -343,6 +379,38 @@ mod tests {
             session_get(&[s(&fresh), s("user")], &mut o).unwrap(),
             Value::Null
         ));
+    }
+
+    /// At most twice the living while they come, and a look at all of them only each time their number has doubled.
+    #[test]
+    fn ended_sessions_go_without_a_look_at_all_for_each_new_one() {
+        let ended = Instant::now()
+            .checked_sub(Duration::from_secs(10))
+            .expect("the system runs for longer than that");
+        let start = Instant::now();
+        let mut store = Store::default();
+        let mut sweeps = 0;
+        for i in 0..100_000 {
+            let before = store.sweep_at;
+            store.sweep_when_due(start);
+            sweeps += usize::from(store.sweep_at != before);
+            let entry = Entry {
+                data: HashMap::new(),
+                last_access: if i % 4 == 0 { start } else { ended },
+                ttl: Duration::from_secs(if i % 4 == 0 { 1800 } else { 1 }),
+            };
+            store.sessions.insert(i.to_string(), entry);
+            let living = i / 4 + 1;
+            assert!(
+                store.sessions.len() <= SWEEP_FROM.max(living * 2 + 1),
+                "{i}"
+            );
+        }
+        assert!((5..40).contains(&sweeps), "{sweeps} sweeps");
+        // All of them end, and then one visitor comes.
+        store.sweep_when_due(start + Duration::from_secs(1801));
+        assert_eq!(store.sessions.len(), 0);
+        assert!(store.sessions.capacity() < SWEEP_FROM);
     }
 
     #[test]

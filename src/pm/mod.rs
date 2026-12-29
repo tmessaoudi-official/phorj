@@ -16,6 +16,7 @@
 //! update/remove` commands (`cli`) fetch, and only from an explicit source.
 
 pub mod fetch;
+mod git;
 pub mod json;
 pub mod lockfile;
 pub mod manifest;
