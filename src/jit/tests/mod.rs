@@ -26,6 +26,7 @@ mod json_adt;
 mod leaf_natives;
 mod listcontains;
 mod map_materialize;
+mod map_reuse;
 mod math_verticals;
 mod range_and_overflow;
 mod review_jit_defects;

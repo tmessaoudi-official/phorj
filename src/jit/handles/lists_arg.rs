@@ -82,7 +82,29 @@ impl UbCtx {
         let at = idx as usize * 8;
         let mut word = [0u8; 8];
         word.copy_from_slice(&self.acc_bufs[rec][at..at + 8]);
-        let Some(s) = self.string_value(i64::from_le_bytes(word)) else {
+        let word = i64::from_le_bytes(word);
+        if word & (UB_TAG_FLAT_MAP | UB_TAG_OWNED) == UB_TAG_SLOT | UB_TAG_OWNED {
+            // The registered slot of the text when this one names it, else a copy: to look for it costs more than most
+            // texts are worth (a lookup with the copy does, see `name_registered`).
+            let from = (word & UB_IDX_MASK) as usize * UB_SLOT_SIZE;
+            let own = match self.word_at(from + UB_SLOT_CANON_OFF) {
+                canon @ 1.. => UB_TAG_SLOT | (canon - 1),
+                _ => {
+                    let Some(copy) = self.alloc_slot() else {
+                        return -1;
+                    };
+                    let to = copy as usize * UB_SLOT_SIZE;
+                    self.buf_storage
+                        .copy_within(from..from + UB_SLOT_CANON_OFF + 8, to);
+                    UB_TAG_SLOT | UB_TAG_OWNED | copy as i64
+                }
+            };
+            if free_list {
+                self.release(list);
+            }
+            return own;
+        }
+        let Some(s) = self.string_value(word) else {
             return -1;
         };
         if free_list {

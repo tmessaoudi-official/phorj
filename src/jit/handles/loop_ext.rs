@@ -14,12 +14,21 @@ pub(in crate::jit) const LOOP_FLOAT: i64 = 3;
 thread_local! {
     /// The most values a loop or a function of this thread still held at its end, its arguments among them.
     static MOST_HELD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// What this thread did in a helper although native code can do it inline: a list of keys or values made for no
+    /// memo to keep, a lookup, and a write to a map.
+    pub(super) static SLOW_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The most values a loop or a function left behind since the last call: a leak changes no output.
 #[cfg(test)]
 pub(in crate::jit) fn take_most_held() -> usize {
     MOST_HELD.with(std::cell::Cell::take)
+}
+
+/// The reads and writes of a map that native code did not do inline, since the last call.
+#[cfg(test)]
+pub(in crate::jit) fn take_slow_calls() -> usize {
+    SLOW_CALLS.with(std::cell::Cell::take)
 }
 
 impl UbCtx {
@@ -52,11 +61,11 @@ impl UbCtx {
         }
     }
 
-    /// The map in the arena; `None` when a key is too long for a slot, or it would take more than a
-    /// quarter of the arena the loop itself needs.
+    /// The map in the arena; `None` when a key is too long for a slot, or it would take much of the
+    /// arena the loop itself needs.
     fn flat_loop_map(&mut self, m: &crate::value::ValueMap<Value>) -> Option<i64> {
         // Two slots for a pair, and at most one for its buckets.
-        if m.len() as u64 * 3 > self.cap / 4 {
+        if m.len() as u64 * 3 > UB_SEALED_SLOTS / 4 {
             return None;
         }
         let pair = |(k, v): &(HKey, Value)| match (k, v) {
@@ -73,8 +82,8 @@ impl UbCtx {
     #[cfg(test)]
     pub(in crate::jit) fn note_held(&self) {
         let boxed = self.handles.len() - self.n_pinned - self.free.len();
-        let records = self.acc_next as usize - self.acc_free.len();
-        let held = boxed + records + self.sets.held();
+        let records = self.acc_next as usize - self.acc_free.len() - self.memo_records;
+        let held = boxed + records + self.sets.held() + self.small_maps.held();
         MOST_HELD.with(|most| most.set(most.get().max(held)));
     }
 

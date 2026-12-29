@@ -51,7 +51,11 @@ pub(super) fn arm_make_list(
     // the kind stack is truncated once below). An OWNED element is consumed (moved).
     for j in 0..n {
         let depth_j = d - n + j;
-        let ev = b.use_var(vars[depth_j]);
+        let mut ev = b.use_var(vars[depth_j]);
+        if all_map {
+            // A list keeps no count of its maps, so it holds the form that is never freed.
+            ev = emit_sealed_map(b, ec, h, ev, kinds[depth_j]);
+        }
         let pc = if all_int || all_map || all_intlist {
             b.ins().call(h.list_push_int, &[ec.ctx, list_h, ev])
         } else {
@@ -115,6 +119,9 @@ pub(super) fn arm_make_map(
             )));
         }
     }
+    if n <= SMALL_MAP_PAIRS {
+        return arm_small_map_literal(b, ec, h, vars, fvars, kinds, n);
+    }
     // Scratch: an untagged list accumulating k1,v1,…  (reuses the list allocator).
     let capv = b.ins().iconst(types::I64, 2 * n as i64);
     let call = b.ins().call(h.list_new, &[ec.ctx, capv]);
@@ -141,4 +148,38 @@ pub(super) fn arm_make_map(
     ec.fault_if(b, bad, 5);
     kinds.truncate(d - 2 * n);
     ub_push(b, vars, fvars, kinds, sealed, Kind::StrIntMap(Own::Owned))
+}
+
+/// A map literal of a few pairs, their kinds already checked: the words go to the frame and one call builds the
+/// map, sealed or small ([`rt_u_map_build`]).
+fn arm_small_map_literal(
+    b: &mut FunctionBuilder,
+    ec: &Ec,
+    h: &UbHelperRefs,
+    vars: &[Variable],
+    fvars: &[Variable],
+    kinds: &mut Vec<Kind>,
+    n: usize,
+) -> Result<(), JitError> {
+    let from = kinds.len() - 2 * n;
+    let bytes = (16 * n.max(1)) as u32;
+    let ss = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, bytes, 3));
+    let words = b.ins().stack_addr(types::I64, ss, 0);
+    let mut free = 0;
+    for (i, var) in vars[from..from + 2 * n].iter().enumerate() {
+        let word = b.use_var(*var);
+        b.ins()
+            .store(MemFlagsData::new(), word, words, (8 * i) as i32);
+        if i % 2 == 0 && kinds[from + i].is_owned_handle() {
+            free |= 1 << (i / 2);
+        }
+    }
+    let len = b.ins().iconst(types::I64, n as i64);
+    let free = b.ins().iconst(types::I64, free);
+    let call = b.ins().call(h.map_build, &[ec.ctx, words, len, free]);
+    let map = b.inst_results(call)[0];
+    let bad = b.ins().icmp_imm_s(IntCC::SignedLessThan, map, 0);
+    ec.fault_if(b, bad, 5);
+    kinds.truncate(from);
+    ub_push(b, vars, fvars, kinds, map, Kind::StrIntMap(Own::Owned))
 }

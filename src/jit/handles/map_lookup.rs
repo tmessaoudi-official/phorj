@@ -5,6 +5,21 @@ use super::*;
 /// The handle is no map, or the key no string: the VM decides.
 pub(super) struct NoMap;
 
+/// What a lookup came to: the value, and the registered slot of the key's text where the lookup had to find it.
+struct Lookup {
+    value: Option<i64>,
+    registered: Option<usize>,
+}
+
+impl Lookup {
+    fn of(value: Option<i64>) -> Lookup {
+        Lookup {
+            value,
+            registered: None,
+        }
+    }
+}
+
 impl UbCtx {
     fn slot_word(&self, at: usize) -> u64 {
         let mut word = [0u8; 8];
@@ -13,8 +28,11 @@ impl UbCtx {
     }
 
     /// The value of the key `key` names in `map`.
-    fn map_lookup(&self, map: i64, key: i64) -> Result<Option<i64>, NoMap> {
+    fn map_lookup(&self, map: i64, key: i64) -> Result<Lookup, NoMap> {
         let bytes = self.str_bytes(key).ok_or(NoMap)?;
+        if let Some(found) = self.small_lookup(map, key) {
+            return Ok(Lookup::of(found));
+        }
         let at = (map & UB_IDX_MASK) as usize;
         let table: &[u8] = if map & UB_TAG_AMB != 0 {
             let buf = self.acc_bufs.get(at).ok_or(NoMap)?;
@@ -31,18 +49,18 @@ impl UbCtx {
             };
             let key = self.string_value(key).ok_or(NoMap)?;
             return match m.get(&crate::value::HKey::Str(key)) {
-                Some(Value::Int(v)) => Ok(Some(*v)),
+                Some(Value::Int(v)) => Ok(Lookup::of(Some(*v))),
                 Some(_) => Err(NoMap),
-                None => Ok(None),
+                None => Ok(Lookup::of(None)),
             };
         };
         // Every key of a table is registered, so one that is not is in none. A long one never is: it is not
         // even hashed.
         if bytes.len() > crate::phstr::INLINE_CAP {
-            return Ok(None);
+            return Ok(Lookup::of(None));
         }
         let Some(&slot) = self.interned.get(bytes) else {
-            return Ok(None);
+            return Ok(Lookup::of(None));
         };
         let hash = self.slot_word(slot as usize * UB_SLOT_SIZE + UB_SLOT_HASH_OFF);
         let mask = table.len() / 16 - 1;
@@ -53,25 +71,57 @@ impl UbCtx {
         };
         // At most half the buckets are taken, so the walk ends.
         let mut bucket = hash as usize & mask;
-        loop {
+        let value = loop {
             match word(bucket * 16) {
-                0 => return Ok(None),
-                canon if canon == u64::from(slot) + 1 => {
-                    return Ok(Some(word(bucket * 16 + 8) as i64))
-                }
+                0 => break None,
+                canon if canon == u64::from(slot) + 1 => break Some(word(bucket * 16 + 8) as i64),
                 _ => bucket = (bucket + 1) & mask,
             }
-        }
+        };
+        Ok(Lookup {
+            value,
+            registered: Some(slot as usize),
+        })
     }
 
-    /// Frees what a finished lookup consumed: bit 0 the key, bit 1 the map.
-    fn map_lookup_done(&mut self, map: i64, key: i64, free_mask: i64) {
+    /// Frees what a finished lookup consumed: bit 0 the key, bit 1 the map. A key that stays gets the two words the
+    /// inline probes read, so the next lookup with it is one of theirs.
+    fn map_lookup_done(&mut self, map: i64, key: i64, found: &Lookup, free_mask: i64) {
         if free_mask & 1 != 0 {
             self.release(key);
+        } else if let Some(slot) = found
+            .registered
+            .or_else(|| self.sealed_copy_key(map, key, found))
+        {
+            self.name_registered(key, slot);
         }
         if free_mask & 2 != 0 {
             self.release(map);
+        } else {
+            self.small_read(map);
         }
+    }
+}
+
+impl UbCtx {
+    /// The registered slot of a key found in a small map with a sealed copy, which the inline probes look in.
+    fn sealed_copy_key(&self, map: i64, key: i64, found: &Lookup) -> Option<usize> {
+        found
+            .value
+            .filter(|_| self.has_sealed_copy(map))
+            .and_then(|_| self.interned.get(self.str_bytes(key)?))
+            .map(|slot| *slot as usize)
+    }
+
+    /// Gives the slot of the text `key` the hash and the canon of `slot`, the registered one with the same text.
+    fn name_registered(&mut self, key: i64, slot: usize) {
+        let at = (key & UB_IDX_MASK) as usize * UB_SLOT_SIZE;
+        if key & UB_TAG_FLAT_MAP != UB_TAG_SLOT || self.word_at(at + UB_SLOT_CANON_OFF) != 0 {
+            return;
+        }
+        let hash = self.word_at(slot * UB_SLOT_SIZE + UB_SLOT_HASH_OFF);
+        self.set_word_at(at + UB_SLOT_HASH_OFF, hash);
+        self.set_word_at(at + UB_SLOT_CANON_OFF, slot as i64 + 1);
     }
 }
 
@@ -91,11 +141,16 @@ pub(in crate::jit) extern "C" fn rt_u_map_get(
     key: i64,
     free_mask: i64,
 ) -> UbMapGetRet {
+    #[cfg(test)]
+    loop_ext::SLOW_CALLS.with(|n| n.set(n.get() + 1));
     let ctx = unsafe { &mut *ctx };
-    let Ok(Some(value)) = ctx.map_lookup(map, key) else {
+    let Ok(found) = ctx.map_lookup(map, key) else {
         return UbMapGetRet { value: 0, code: 5 };
     };
-    ctx.map_lookup_done(map, key, free_mask);
+    let Some(value) = found.value else {
+        return UbMapGetRet { value: 0, code: 5 };
+    };
+    ctx.map_lookup_done(map, key, &found, free_mask);
     UbMapGetRet { value, code: 0 }
 }
 
@@ -106,13 +161,15 @@ pub(in crate::jit) extern "C" fn rt_u_map_has(
     key: i64,
     free_mask: i64,
 ) -> UbMapGetRet {
+    #[cfg(test)]
+    loop_ext::SLOW_CALLS.with(|n| n.set(n.get() + 1));
     let ctx = unsafe { &mut *ctx };
     let Ok(found) = ctx.map_lookup(map, key) else {
         return UbMapGetRet { value: 0, code: 5 };
     };
-    ctx.map_lookup_done(map, key, free_mask);
+    ctx.map_lookup_done(map, key, &found, free_mask);
     UbMapGetRet {
-        value: i64::from(found.is_some()),
+        value: i64::from(found.value.is_some()),
         code: 0,
     }
 }

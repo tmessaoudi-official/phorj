@@ -130,7 +130,7 @@ pub(super) fn arm_map_merge(
     b.switch_to_block(probe);
     let memo = b.ins().load(types::I64, ec.stable, ec.ctx, 48);
     let bkey = if union { b.ins().ineg(bv) } else { bv };
-    // Fibonacci top-3-bits pair index — MUST mirror `maps_ext::merge_slot` bit-for-bit.
+    // Fibonacci top-3-bits pair index — MUST mirror `map_merge::merge_slot` bit-for-bit.
     let bsh = b.ins().ishl_imm_s(bkey, 1);
     let x = b.ins().bxor(av, bsh);
     let mixed = b.ins().imul_imm_s(x, UB_SET_HASH_MULT);
@@ -176,7 +176,7 @@ pub(super) enum MapHof {
 /// over the FLAT receiver's pair slots — one value load + one DIRECT call per entry — building
 /// an AMB record (`rt_u_map_ext_new`/`_push`: canon+hash read straight off the parent's
 /// bump-pinned key slots, insertion order preserved). The result is a fresh RECYCLABLE record
-/// (released by its consumer — a hot loop never seals, so the arena cannot exhaust) that every
+/// (released by its consumer — the result is never sealed, a small receiver once per write) that every
 /// AMB consumer already understands (`Map.size` inline, `m[k]` probe, `m[k] = v` builder-set,
 /// `Map.values` rank walk). A non-FLAT receiver (boxed / AMB / long-key seal fallback) is
 /// code 5 BEFORE any calls — the byte-identical VM redo runs the canonical higher-order native
@@ -212,7 +212,8 @@ pub(super) fn arm_map_hof(
         )));
     }
     // FLAT-only, checked BEFORE any lambda call (a mid-loop deopt would be sound — pure graph —
-    // but a pre-loop check keeps the fallback a single branch).
+    // but a pre-loop check keeps the fallback a single branch). A small map is sealed first.
+    let mv = emit_sealed_map(b, ec, h, mv, mk);
     let tag = b.ins().band_imm_s(mv, UB_TAG_FLAT_MAP);
     let not_flat = b.ins().icmp_imm_s(IntCC::NotEqual, tag, UB_TAG_FLAT_MAP);
     ec.fault_if(b, not_flat, 5);
@@ -353,9 +354,80 @@ pub(super) fn arm_map_size(
     ub_push(b, vars, fvars, kinds, res, Kind::Int)
 }
 
+/// On to `fast` with the bucket table of a sealed map: its address, and its size less one. Taken from the word before
+/// the paths of a map and of a small map's copy meet, so a loop over one map works them out once.
+pub(super) fn jump_to_table(b: &mut FunctionBuilder, ec: &Ec, sealed: ClValue, fast: Block) {
+    let buf = b.ins().load(types::I64, ec.stable, ec.ctx, 0);
+    let cnt_raw = b.ins().ushr_imm_s(sealed, UB_MAP_CNT_SHIFT);
+    let cnt = b.ins().band_imm_s(cnt_raw, 0xFFF);
+    let lg_raw = b.ins().ushr_imm_s(sealed, UB_MAP_LOG_SHIFT);
+    let lg = b.ins().band_imm_s(lg_raw, 0x1F);
+    let base = b.ins().band_imm_s(sealed, UB_IDX_MASK);
+    let boff = b.ins().ishl_imm_s(base, 6);
+    let pbase = b.ins().iadd(buf, boff);
+    let tsoff = b.ins().ishl_imm_s(cnt, 7); // the table starts after the 2·cnt pair slots
+    let tbase = b.ins().iadd(pbase, tsoff);
+    let one = b.ins().iconst(types::I64, 1);
+    let tsize = b.ins().ishl(one, lg);
+    let mask = b.ins().iadd_imm_s(tsize, -1);
+    b.ins().jump(fast, &[tbase.into(), mask.into()]);
+}
+
+/// A lookup of `key` in `map`, which is not sealed: on to `fast` with the table of the sealed copy of a small map
+/// that has one, else to `slow`. The map keeps its owner.
+pub(super) fn jump_to_sealed_copy(
+    b: &mut FunctionBuilder,
+    ec: &Ec,
+    map: ClValue,
+    key: ClValue,
+    fast: Block,
+    slow: Block,
+) {
+    let (small, copied) = (b.create_block(), b.create_block());
+    let slot = b.ins().band_imm_s(key, UB_TAG_SLOT);
+    let tags = b.ins().band_imm_s(map, UB_TAG_FLAT_MAP | UB_TAG_SMALL_MAP);
+    let is_small = b.ins().icmp_imm_s(IntCC::Equal, tags, UB_TAG_SMALL_MAP);
+    let is_slot = b.ins().icmp_imm_s(IntCC::NotEqual, slot, 0);
+    let both = b.ins().band(is_small, is_slot);
+    b.ins().brif(both, small, &[], slow, &[]);
+    b.switch_to_block(small);
+    let copies = b.ins().load(types::I64, MemFlagsData::new(), ec.ctx, 64);
+    let at = b.ins().band_imm_s(map, UB_IDX_MASK);
+    let off = b.ins().ishl_imm_s(at, 3);
+    let addr = b.ins().iadd(copies, off);
+    let copy = b.ins().load(types::I64, MemFlagsData::new(), addr, 0);
+    b.ins().brif(copy, copied, &[], slow, &[]);
+    b.switch_to_block(copied);
+    jump_to_table(b, ec, copy, fast);
+}
+
+/// The map `v`, sealed if it is a small one, which is consumed then where `k` is owned. No room: 0, no sealed map.
+pub(super) fn emit_sealed_map(
+    b: &mut FunctionBuilder,
+    ec: &Ec,
+    h: &UbHelperRefs,
+    v: ClValue,
+    k: Kind,
+) -> ClValue {
+    let merge = b.create_block();
+    b.append_block_param(merge, types::I64);
+    let small = b.create_block();
+    // In a sealed map's word the bit is one of the table's size.
+    let tags = b.ins().band_imm_s(v, UB_TAG_FLAT_MAP | UB_TAG_SMALL_MAP);
+    let is_small = b.ins().icmp_imm_s(IntCC::Equal, tags, UB_TAG_SMALL_MAP);
+    b.ins().brif(is_small, small, &[], merge, &[v.into()]);
+    b.switch_to_block(small);
+    let free = b.ins().iconst(types::I64, k.is_owned_handle() as i64);
+    let call = b.ins().call(h.map_flat, &[ec.ctx, v, free]);
+    let sealed = b.inst_results(call)[0];
+    b.ins().jump(merge, &[sealed.into()]);
+    b.switch_to_block(merge);
+    b.block_params(merge)[0]
+}
+
 /// `Op::Index` over a [`Kind::MapList`] — the flat int-list load (bounds check + one load of
-/// the map HANDLE word) plus a FLAT-map tag guard on the loaded word: a boxed map element
-/// (possible only via the seal's arena-exhaustion fallback) is code 5, the byte-identical VM
+/// the map HANDLE word) plus a FLAT-map tag guard on the loaded word: any other word
+/// (a map that found no room in the arena when it was sealed) is code 5, the byte-identical VM
 /// redo — which is what keeps the OWNED push aliasing-safe (flat map releases no-op).
 pub(super) fn arm_index_map_list(
     b: &mut FunctionBuilder,

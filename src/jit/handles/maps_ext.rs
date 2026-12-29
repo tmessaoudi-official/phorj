@@ -3,7 +3,9 @@
 //! over it are pure functions of the handle word(s): each helper MEMOIZES its result in the
 //! JIT-visible memo table (`UbCtx::memo_base`, probed INLINE by the emit arms — a steady-state
 //! call never re-enters Rust). Results are builder RECORDS (`ACL[|ACLS]|SHARED`) or fresh sealed
-//! flat maps — never per-call bump slots, so a hot loop cannot exhaust the arena. The `SHARED`
+//! flat maps, once per operand while a record is free for it. Where the operands are new in every round, the sealed maps take a share of the
+//! arena, and then a list or a small map is made that its owner frees ([`UbCtx::small_list`],
+//! [`UbCtx::small_merge`]). The `SHARED`
 //! tag (bit 55) marks a record the MEMO owns: consumer releases no-op (`UbCtx::release` gate) and
 //! the in-place append paths copy instead of extending (see `rt_u_list_acc_append`) — a memoized
 //! record is immutable to everyone but the memo. Non-flat receivers (untagged boxed maps) take
@@ -22,13 +24,8 @@ fn memo_slot(map: i64) -> usize {
     (map.wrapping_mul(UB_SET_HASH_MULT) as u64 >> 61) as usize
 }
 
-/// Merge-memo slot — entries `8..16` hold `{a, b, merged_h}` (same mixing discipline).
-fn merge_slot(a: i64, b: i64) -> usize {
-    8 + ((a ^ (b << 1)).wrapping_mul(UB_SET_HASH_MULT) as u64 >> 61) as usize
-}
-
 /// Decode a FLAT map handle into `(pair count, base slot)`.
-fn flat_map_parts(map: i64) -> (usize, usize) {
+pub(super) fn flat_map_parts(map: i64) -> (usize, usize) {
     (
         ((map >> UB_MAP_CNT_SHIFT) & 0xFFF) as usize,
         (map & UB_IDX_MASK) as usize,
@@ -39,27 +36,18 @@ impl UbCtx {
     /// Read flat-map pair `i` as raw parts: key `(bytes, fnv hash, canon word)` + the value.
     /// Canon words are nonzero by seal construction and canon equality ⇔ byte equality (the
     /// interned-registry invariant) — merge matches keys by ONE canon compare.
-    fn flat_pair(&self, base: usize, i: usize) -> (Vec<u8>, u64, u64, i64) {
+    pub(super) fn flat_pair(&self, base: usize, i: usize) -> (Vec<u8>, u64, u64, i64) {
         let koff = (base + 2 * i) * UB_SLOT_SIZE;
         let len = self.buf_storage[koff] as usize;
         let bytes = self.buf_storage[koff + 1..koff + 1 + len].to_vec();
-        let mut h8 = [0u8; 8];
-        h8.copy_from_slice(&self.buf_storage[koff + UB_SLOT_HASH_OFF..koff + UB_SLOT_HASH_OFF + 8]);
-        let hash = u64::from_le_bytes(h8);
-        let mut c8 = [0u8; 8];
-        c8.copy_from_slice(
-            &self.buf_storage[koff + UB_SLOT_CANON_OFF..koff + UB_SLOT_CANON_OFF + 8],
-        );
-        let canon = u64::from_le_bytes(c8);
-        let voff = koff + UB_SLOT_SIZE;
-        let mut v8 = [0u8; 8];
-        v8.copy_from_slice(&self.buf_storage[voff..voff + 8]);
-        (bytes, hash, canon, i64::from_le_bytes(v8))
+        let hash = self.word_at(koff + UB_SLOT_HASH_OFF) as u64;
+        let canon = self.word_at(koff + UB_SLOT_CANON_OFF) as u64;
+        (bytes, hash, canon, self.word_at(koff + UB_SLOT_SIZE))
     }
 
     /// The pairs of any NON-builder map handle as boxed values (flat decode / untagged clone),
     /// insertion order — the boxed fallback legs' input. `None` = AMB builder / bad handle.
-    fn boxed_map_pairs(&self, h: i64) -> Option<Vec<(crate::value::HKey, Value)>> {
+    pub(super) fn boxed_map_pairs(&self, h: i64) -> Option<Vec<(crate::value::HKey, Value)>> {
         if h & UB_TAG_FLAT_MAP == UB_TAG_FLAT_MAP {
             let (n, base) = flat_map_parts(h);
             let mut out = Vec::with_capacity(n);
@@ -73,13 +61,56 @@ impl UbCtx {
             }
             return Some(out);
         }
-        if h & (UB_TAG_SLOT | UB_TAG_FLAT | UB_TAG_ACC | UB_TAG_ACL | UB_TAG_AMB) != 0 {
+        match self.handles.get(h as usize) {
+            Some(Value::Map(m)) if ub_is_untagged(h) => Some(m.iter().cloned().collect()),
+            _ => self.small_values(h),
+        }
+    }
+
+    /// `map[key] = value` for a boxed map, in place: a map that is written has one owner. `None`: another map, or one
+    /// of the program's constants.
+    pub(super) fn boxed_set(&mut self, map: i64, key: i64, value: i64) -> Option<i64> {
+        let at = usize::try_from(map)
+            .ok()
+            .filter(|at| *at >= self.n_pinned)?;
+        if !matches!(self.handles.get(at), Some(Value::Map(_))) {
             return None;
         }
-        match self.handles.get(h as usize) {
-            Some(Value::Map(m)) => Some(m.iter().cloned().collect()),
-            _ => None,
+        let key = crate::value::HKey::Str(self.string_value(key)?);
+        let Some(Value::Map(m)) = self.handles.get_mut(at) else {
+            return None;
+        };
+        std::rc::Rc::make_mut(m).insert(key, Value::Int(value));
+        Some(map)
+    }
+
+    /// A record for a memo to keep. The memos take half of the records at most: the rest are for lists in use.
+    fn take_memo_record(&mut self) -> Option<usize> {
+        if self.memo_records == UB_ACC_CAP / 2 {
+            return None;
         }
+        let idx = self.acc_take_record()?;
+        self.memo_records += 1;
+        Some(idx)
+    }
+
+    /// The keys, or the values, of a map that no memo keeps a list for; `free` != 0 consumes it. -1: a builder.
+    #[inline(never)]
+    fn new_map_list(&mut self, map: i64, keys: bool, free: i64) -> i64 {
+        #[cfg(test)]
+        loop_ext::SLOW_CALLS.with(|n| n.set(n.get() + 1));
+        let list = self.small_list(map, keys).or_else(|| {
+            let pairs = self.boxed_map_pairs(map)?.into_iter();
+            let list = match keys {
+                true => pairs.map(|(k, _)| k.to_value()).collect(),
+                false => pairs.map(|(_, v)| v).collect(),
+            };
+            Some(self.alloc(Value::List(std::rc::Rc::new(list))))
+        });
+        if list.is_some() && free != 0 {
+            self.release(map);
+        }
+        list.unwrap_or(-1)
     }
 }
 
@@ -133,6 +164,7 @@ pub(in crate::jit) fn seal_flat_entries(
         ctx.buf_storage[toff + 16 * i + 8..toff + 16 * i + 16].copy_from_slice(&v.to_le_bytes());
     }
     ctx.bump += tslots;
+    ctx.sealed_slots += 2 * n as u64 + tslots;
     let log2 = tsize.trailing_zeros() as i64;
     Some(UB_TAG_FLAT_MAP | (n << UB_MAP_CNT_SHIFT) | (log2 << UB_MAP_LOG_SHIFT) | base)
 }
@@ -159,7 +191,7 @@ pub(in crate::jit) extern "C" fn rt_u_map_keys(ctx: *mut UbCtx, map: i64, free_m
             }
         }
         let (n, base) = flat_map_parts(map);
-        if let Some(idx) = ctx.acc_take_record() {
+        if let Some(idx) = ctx.take_memo_record() {
             ctx.acc_grow_to(idx, (n * 8).max(64));
             ctx.acc_recs[idx].len = 0;
             for i in 0..n {
@@ -175,26 +207,8 @@ pub(in crate::jit) extern "C" fn rt_u_map_keys(ctx: *mut UbCtx, map: i64, free_m
             ctx.memo_storage[e + 2] = vh1; // the twin's word, if already built
             return h;
         }
-        // Record pool exhausted — boxed clone fallback (correct, un-memoized).
-        let mut out = Vec::with_capacity(n);
-        for i in 0..n {
-            let (bytes, _, _, _) = ctx.flat_pair(base, i);
-            match std::str::from_utf8(&bytes) {
-                Ok(s) => out.push(Value::Str(crate::phstr::PhStr::new(s))),
-                Err(_) => return -1,
-            }
-        }
-        return ctx.alloc(Value::List(std::rc::Rc::new(out)));
     }
-    let out: Vec<Value> = match ctx.handles.get(map as usize) {
-        Some(Value::Map(m)) if ub_is_untagged(map) => m.iter().map(|(k, _)| k.to_value()).collect(),
-        _ => return -1,
-    };
-    let h = ctx.alloc(Value::List(std::rc::Rc::new(out)));
-    if free_map != 0 {
-        ctx.release(map);
-    }
-    h
+    ctx.new_map_list(map, true, free_map)
 }
 
 /// `Map.values` — the int twin of [`rt_u_map_keys`]: a SHARED `ACL` record of the raw `i64`
@@ -215,7 +229,7 @@ pub(in crate::jit) extern "C" fn rt_u_map_values(ctx: *mut UbCtx, map: i64, free
             }
         }
         let (n, base) = flat_map_parts(map);
-        if let Some(idx) = ctx.acc_take_record() {
+        if let Some(idx) = ctx.take_memo_record() {
             ctx.acc_grow_to(idx, (n * 8).max(64));
             ctx.acc_recs[idx].len = 0;
             for i in 0..n {
@@ -232,12 +246,6 @@ pub(in crate::jit) extern "C" fn rt_u_map_values(ctx: *mut UbCtx, map: i64, free
             ctx.memo_storage[e + 2] = h;
             return h;
         }
-        let mut out = Vec::with_capacity(n);
-        for i in 0..n {
-            let (_, _, _, val) = ctx.flat_pair(base, i);
-            out.push(Value::Int(val));
-        }
-        return ctx.alloc(Value::List(std::rc::Rc::new(out)));
     }
     // AMB builder record (a `Map.map`/`Map.filter` result or a live mapinsert builder): walk the
     // RANKS (insertion order), probe the table per canon for the value. UN-memoized (the record
@@ -296,96 +304,7 @@ pub(in crate::jit) extern "C" fn rt_u_map_values(ctx: *mut UbCtx, map: i64, free
         }
         return h;
     }
-    let out: Vec<Value> = match ctx.handles.get(map as usize) {
-        Some(Value::Map(m)) if ub_is_untagged(map) => m.iter().map(|(_, v)| v.clone()).collect(),
-        _ => return -1,
-    };
-    let h = ctx.alloc(Value::List(std::rc::Rc::new(out)));
-    if free_map != 0 {
-        ctx.release(map);
-    }
-    h
-}
-
-/// `Map.merge(a, b)` — `a`'s entries with `b`'s merged in (shared key keeps `a`'s position,
-/// takes `b`'s value; new keys append — the canonical `map_merge` kernel order). FLAT × FLAT
-/// builds a fresh SEALED flat map (memoized per `(a, b)` pair — a rotating-operand loop pays the
-/// build once per distinct pair, then two loads); anything boxed merges through the kernel shape
-/// into an untagged `Value::Map`. `-1` = AMB / bad handle / non-flattenable (→ code 5, VM redo).
-/// Bit 2 of `free_mask` = `Map.union`: `a`'s value stays on a shared key (see the emit arm).
-pub(in crate::jit) extern "C" fn rt_u_map_merge(
-    ctx: *mut UbCtx,
-    a: i64,
-    b: i64,
-    free_mask: i64,
-) -> i64 {
-    let ctx = unsafe { &mut *ctx };
-    let union = free_mask & 4 != 0;
-    let bkey = if union { -b } else { b };
-    if a & UB_TAG_FLAT_MAP == UB_TAG_FLAT_MAP && b & UB_TAG_FLAT_MAP == UB_TAG_FLAT_MAP {
-        let e = merge_slot(a, bkey) * 3;
-        if ctx.memo_storage[e] == a
-            && ctx.memo_storage[e + 1] == bkey
-            && ctx.memo_storage[e + 2] != 0
-        {
-            return ctx.memo_storage[e + 2];
-        }
-        // Inline-cache miss ≠ unbuilt: colliding pairs would otherwise EVICT each other and
-        // re-seal fresh bump slots every iteration (the arena-exhaustion cliff) — the FULL
-        // memo makes an eviction cost one lookup, never a rebuild.
-        if let Some(&h) = ctx.memo_merge.get(&(a, bkey)) {
-            ctx.memo_storage[e] = a;
-            ctx.memo_storage[e + 1] = bkey;
-            ctx.memo_storage[e + 2] = h;
-            return h;
-        }
-        let (an, abase) = flat_map_parts(a);
-        let (bn, bbase) = flat_map_parts(b);
-        // Merge on CANON words (canon equality ⇔ byte equality — both maps sealed in this ctx).
-        let mut merged: Vec<(Vec<u8>, u64, u64, i64)> =
-            (0..an).map(|i| ctx.flat_pair(abase, i)).collect();
-        for i in 0..bn {
-            let (bytes, hash, canon, val) = ctx.flat_pair(bbase, i);
-            match merged.iter_mut().find(|(_, _, c, _)| *c == canon) {
-                Some(_) if union => {}
-                Some(slot) => slot.3 = val,
-                None => merged.push((bytes, hash, canon, val)),
-            }
-        }
-        let owned: Vec<(Vec<u8>, u64, i64)> =
-            merged.into_iter().map(|(s, h, _, v)| (s, h, v)).collect();
-        match seal_flat_entries(ctx, &owned) {
-            Some(h) => {
-                ctx.memo_merge.insert((a, bkey), h);
-                ctx.memo_storage[e] = a;
-                ctx.memo_storage[e + 1] = bkey;
-                ctx.memo_storage[e + 2] = h;
-                return h;
-            }
-            None => return -1, // arena guard — VM redo renders the boxed result
-        }
-    }
-    // Boxed leg: decode both sides (flat or untagged), merge through the kernel shape.
-    let Some(ap) = ctx.boxed_map_pairs(a) else {
-        return -1;
-    };
-    let Some(bp) = ctx.boxed_map_pairs(b) else {
-        return -1;
-    };
-    let mut out = crate::value::ValueMap::from(ap);
-    for (bk, bv) in bp {
-        if !(union && out.contains_key(&bk)) {
-            out.insert(bk, bv);
-        }
-    }
-    let h = ctx.alloc(Value::Map(std::rc::Rc::new(out)));
-    if free_mask & 1 != 0 {
-        ctx.release(a);
-    }
-    if free_mask & 2 != 0 {
-        ctx.release(b);
-    }
-    h
+    ctx.new_map_list(map, false, free_map)
 }
 
 /// `Map.map`/`Map.filter` output seed (the DEC-332 mapfilter/mapmap flips): take an AMB builder
@@ -393,7 +312,7 @@ pub(in crate::jit) extern "C" fn rt_u_map_merge(
 /// zero the table, count = 0. Table sizing mirrors [`rt_u_map_builder_set`]'s convert leg
 /// (`max(16, (2(n+1)).next_pow2)` — load ≤ 1/2 with one-set headroom), so a later `m[k] = v`
 /// onto the result extends it through the SAME layout. A fresh record per loop iteration is
-/// RECYCLED by the consumer's release — never sealed, so a hot loop cannot exhaust the arena
+/// RECYCLED by the consumer's release — never sealed, so it takes no arena slots
 /// (the mapmerge bring-up cliff, avoided by construction here). `-1` = record pool exhausted
 /// (→ code 5, byte-identical VM redo).
 pub(in crate::jit) extern "C" fn rt_u_map_ext_new(ctx: *mut UbCtx, n: i64) -> i64 {
@@ -473,9 +392,12 @@ pub(in crate::jit) extern "C" fn rt_u_map_ext_push(
 pub(in crate::jit) extern "C" fn rt_u_map_size(ctx: *mut UbCtx, map: i64, free_map: i64) -> i64 {
     let ctx = unsafe { &mut *ctx };
     let n = match ctx.handles.get(map as usize) {
-        Some(Value::Map(m)) if ub_is_untagged(map) => m.len() as i64,
-        _ => return -1,
-    };
+        Some(Value::Map(m)) if ub_is_untagged(map) => m.len(),
+        _ => match ctx.small_len(map) {
+            Some(n) => n,
+            None => return -1,
+        },
+    } as i64;
     if free_map != 0 {
         ctx.release(map);
     }

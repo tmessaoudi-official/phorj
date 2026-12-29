@@ -71,17 +71,21 @@ fn a_call_that_faults_is_named_with_the_general_cause() {
     );
 }
 
+/// Lists take half of the space at most: the call that asks for more stops with the other half free.
 #[test]
-fn a_call_that_runs_out_of_value_slots_says_so() {
-    // Three slots a list: one of the slots left over fits none.
-    let rows = "function rows(int n): int { mutable int t = 0; mutable int i = 0; \
-        while (i < n) { List<int> m = [i, 1, 2]; t = t + m[i % 3]; i = i + 1; } return t / (n - 3000); }";
-    let (_, err) = explained("slots", "", rows, "Output.printLine(\"{rows(3000)}\");");
+fn a_call_whose_lists_no_longer_fit_says_that_the_space_is_used_up() {
+    let fifty = vec!["i"; 50].join(", ");
+    let rows = format!(
+        "function rows(int n): int {{ mutable int t = 0; mutable int i = 0; \
+         while (i < n) {{ List<List<int>> r = [[{fifty}], [{fifty}]]; t = t + r[i % 2][7]; i = i + 1; }} return t; }}"
+    );
+    let (out, err) = explained("slots", "", &rows, "Output.printLine(\"{rows(200)}\");");
+    assert_eq!(out, "19900\n", "{err}");
     let lines = given_back(&err);
     assert!(!lines.is_empty(), "{err}");
     for line in lines {
         assert!(
-            line.ends_with("few or none of its value slots are left"),
+            line.ends_with("little or no space is left for its lists and maps"),
             "{line}"
         );
     }

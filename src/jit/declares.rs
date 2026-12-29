@@ -149,6 +149,8 @@ pub(super) fn declare_ub_helper_ids(
         trim: declare(module, "rt_u_trim", &sig4)?,
         set_op: declare(module, "rt_u_set_op", &sig4)?,
         set_build: declare(module, "rt_u_set_build", &sig3)?,
+        map_build: declare(module, "rt_u_map_build", &sig4)?,
+        map_flat: declare(module, "rt_u_map_flat", &sig3)?,
         set_list: declare(module, "rt_u_set_list", &sig2)?,
         set_release: declare(module, "rt_u_set_release", &sig_free)?,
         // DEC-333: rt_u_json_parse(ctx, str_handle, free) -> (payload, tag) — the two-i64

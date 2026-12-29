@@ -26,6 +26,9 @@ pub(super) fn arm_index_map(
     let merge = b.create_block();
     b.append_block_param(merge, types::I64);
     let fast_blk = b.create_block();
+    b.append_block_param(fast_blk, types::I64); // the table of the sealed map: this one, or a small map's copy
+    b.append_block_param(fast_blk, types::I64); // its mask
+    let own_blk = b.create_block();
     let slow_blk = b.create_block();
     // INLINE iff the map sealed FLAT and the key is an arena slot; the probe needs the
     // key's CANON word, so a canon-0 slot (an inline-concat result, an unregistered
@@ -38,7 +41,9 @@ pub(super) fn arm_index_map(
     let fused = b.ins().band(mv_flat_up, iv);
     let both = b.ins().band_imm_s(fused, UB_TAG_SLOT);
     let chk_amb = b.create_block();
-    b.ins().brif(both, fast_blk, &[], chk_amb, &[]);
+    b.ins().brif(both, own_blk, &[], chk_amb, &[]);
+    b.switch_to_block(own_blk);
+    jump_to_table(b, ec, mv, fast_blk);
     // AMB read leg (the mapinsert vertical): a MUTABLE builder record with a canonized slot
     // key probes ITS packed table inline — same walk, table at `record.ptr + 16` instead of
     // the sealed pairs' tail. The `m["alpha"]`/`m["theta"]` reads in a builder loop would
@@ -51,7 +56,10 @@ pub(super) fn arm_index_map(
         b.ins().jump(slow_blk, &[]);
     } else {
         let amb_bit = b.ins().band_imm_s(mv, UB_TAG_AMB);
-        b.ins().brif(amb_bit, chk_amb_key, &[], slow_blk, &[]);
+        let chk_small = b.create_block();
+        b.ins().brif(amb_bit, chk_amb_key, &[], chk_small, &[]);
+        b.switch_to_block(chk_small);
+        jump_to_sealed_copy(b, ec, mv, iv, fast_blk, slow_blk);
     }
     b.switch_to_block(chk_amb_key);
     let kslot_bit = b.ins().band_imm_s(iv, UB_TAG_SLOT);
@@ -135,18 +143,7 @@ pub(super) fn arm_index_map(
     let probe_blk = b.create_block();
     b.ins().brif(kcanon, probe_blk, &[], slow_blk, &[]);
     b.switch_to_block(probe_blk);
-    let cnt_raw = b.ins().ushr_imm_s(mv, UB_MAP_CNT_SHIFT);
-    let cnt = b.ins().band_imm_s(cnt_raw, 0xFFF);
-    let lg_raw = b.ins().ushr_imm_s(mv, UB_MAP_LOG_SHIFT);
-    let lg = b.ins().band_imm_s(lg_raw, 0x1F);
-    let base = b.ins().band_imm_s(mv, UB_IDX_MASK);
-    let boff = b.ins().ishl_imm_s(base, 6);
-    let pbase = b.ins().iadd(buf, boff);
-    let tsoff = b.ins().ishl_imm_s(cnt, 7); // table starts after the 2·cnt pair slots
-    let tbase = b.ins().iadd(pbase, tsoff);
-    let one = b.ins().iconst(types::I64, 1);
-    let tsize = b.ins().ishl(one, lg);
-    let mask = b.ins().iadd_imm_s(tsize, -1);
+    let (tbase, mask) = (b.block_params(fast_blk)[0], b.block_params(fast_blk)[1]);
     let t0 = b.ins().band(khash, mask);
     // PACKED bucket walk (the mapget vertical): each 16-byte bucket is `{canon, value}` —
     // a HIT is the canon compare plus ONE adjacent value load (one cache line, no pair
@@ -217,6 +214,9 @@ pub(super) fn arm_maphas(
     let merge = b.create_block();
     b.append_block_param(merge, types::I64); // 1 = present, 0 = absent
     let fast_blk = b.create_block();
+    b.append_block_param(fast_blk, types::I64); // the table of the sealed map: this one, or a small map's copy
+    b.append_block_param(fast_blk, types::I64); // its mask
+    let own_blk = b.create_block();
     let slow_blk = b.create_block();
     // INLINE iff the map sealed FLAT and the key is an arena slot — the SAME fused tag check as the
     // mapget vertical: `(mv & FLAT) != 0 && (iv & SLOT) != 0` in three ops (shift the map's FLAT bit
@@ -225,7 +225,16 @@ pub(super) fn arm_maphas(
     let mv_flat_up = b.ins().ishl_imm_s(mv, 1);
     let fused = b.ins().band(mv_flat_up, iv);
     let both = b.ins().band_imm_s(fused, UB_TAG_SLOT);
-    b.ins().brif(both, fast_blk, &[], slow_blk, &[]);
+    if mk.is_owned_handle() {
+        b.ins().brif(both, own_blk, &[], slow_blk, &[]);
+    } else {
+        let chk_small = b.create_block();
+        b.ins().brif(both, own_blk, &[], chk_small, &[]);
+        b.switch_to_block(chk_small);
+        jump_to_sealed_copy(b, ec, mv, iv, fast_blk, slow_blk);
+    }
+    b.switch_to_block(own_blk);
+    jump_to_table(b, ec, mv, fast_blk);
     // FAST: O(1) packed-bucket walk. The key's CANON word (slot byte 32 — nonzero only when
     // content-registered) picks the pair; the HASH picks the bucket, ONE canon compare decides. A
     // canon-0 key (inline-concat result, unregistered runtime string) punts to the helper.
@@ -246,18 +255,7 @@ pub(super) fn arm_maphas(
     let probe_blk = b.create_block();
     b.ins().brif(kcanon, probe_blk, &[], slow_blk, &[]);
     b.switch_to_block(probe_blk);
-    let cnt_raw = b.ins().ushr_imm_s(mv, UB_MAP_CNT_SHIFT);
-    let cnt = b.ins().band_imm_s(cnt_raw, 0xFFF);
-    let lg_raw = b.ins().ushr_imm_s(mv, UB_MAP_LOG_SHIFT);
-    let lg = b.ins().band_imm_s(lg_raw, 0x1F);
-    let base = b.ins().band_imm_s(mv, UB_IDX_MASK);
-    let boff = b.ins().ishl_imm_s(base, 6);
-    let pbase = b.ins().iadd(buf, boff);
-    let tsoff = b.ins().ishl_imm_s(cnt, 7); // table starts after the 2·cnt pair slots
-    let tbase = b.ins().iadd(pbase, tsoff);
-    let one = b.ins().iconst(types::I64, 1);
-    let tsize = b.ins().ishl(one, lg);
-    let mask = b.ins().iadd_imm_s(tsize, -1);
+    let (tbase, mask) = (b.block_params(fast_blk)[0], b.block_params(fast_blk)[1]);
     let t0 = b.ins().band(khash, mask);
     let head = b.create_block();
     b.append_block_param(head, types::I64); // bucket index

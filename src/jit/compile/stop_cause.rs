@@ -12,7 +12,7 @@ impl Compiled {
         };
         match (sets, slots) {
             (true, _) => "no room left for its sets",
-            (_, true) => "an exception, a fault, an overflow or a case native code does not take; few or none of its value slots are left",
+            (_, true) => "an exception, a fault, an overflow or a case native code does not take; little or no space is left for its lists and maps",
             _ => "an exception, a fault, an overflow or a case native code does not take",
         }
     }

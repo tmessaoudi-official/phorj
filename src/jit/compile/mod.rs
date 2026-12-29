@@ -269,16 +269,16 @@ impl Compiled {
         }
         // Each short string const is pinned in its own arena slot for the whole run, so a graph
         // with more of them than the arena holds indexed past its end (4097 consts: a panic,
-        // JIT-STRCONST-SLOT-PANIC, deep review 2026-12-09). Keep at least half the arena for
-        // run-time strings and run anything larger on the VM.
+        // JIT-STRCONST-SLOT-PANIC, deep review 2026-12-09). Keep most of the arena for
+        // what the run makes and run anything larger on the VM.
         let short_consts = const_handles
             .iter()
             .filter(|v| matches!(v, Value::Str(s) if s.len() <= crate::phstr::INLINE_CAP))
             .count();
-        if short_consts > crate::jit::handles::UB_SLOT_CAP / 2 {
+        if short_consts > crate::jit::handles::UB_SLOT_CAP / 8 {
             return Err(JitError::Unsupported(format!(
                 "unboxed: {short_consts} short string constants exceed the arena budget ({})",
-                crate::jit::handles::UB_SLOT_CAP / 2
+                crate::jit::handles::UB_SLOT_CAP / 8
             )));
         }
         let compile_handles = UbCtx::const_compile_handles(&const_handles);

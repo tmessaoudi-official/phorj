@@ -58,6 +58,8 @@ pub(in crate::jit) fn register_ub_symbols(builder: &mut JITBuilder) {
     builder.symbol("rt_u_trim", rt_u_trim as *const u8);
     builder.symbol("rt_u_set_op", rt_u_set_op as *const u8);
     builder.symbol("rt_u_set_build", rt_u_set_build as *const u8);
+    builder.symbol("rt_u_map_build", rt_u_map_build as *const u8);
+    builder.symbol("rt_u_map_flat", rt_u_map_flat as *const u8);
     builder.symbol("rt_u_set_list", rt_u_set_list as *const u8);
     builder.symbol("rt_u_set_release", rt_u_set_release as *const u8);
     builder.symbol("rt_u_json_parse", rt_u_json_parse as *const u8);

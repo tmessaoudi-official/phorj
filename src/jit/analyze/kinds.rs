@@ -40,8 +40,8 @@ pub(in crate::jit) enum Kind {
     /// A `Map<string, int>` handle (P-2b mapget vertical; same table, same ownership discipline).
     /// Key/value kinds are part of the variant — a `MakeMap` of anything else is rejected — so a
     /// string-subscripted `Index` result is provably `Int` without a type source. Runtime encoding:
-    /// all-short-key maps seal FLAT (`UB_TAG_FLAT_MAP` — inline hash-probe lookup), the rest stay
-    /// boxed `Value::Map` (helper lookup through the canonical `map_index` kernel).
+    /// all-short-key maps seal FLAT (`UB_TAG_FLAT_MAP` — inline hash-probe lookup) or, once those took
+    /// their slots, are small maps (`UB_TAG_SMALL_MAP`); the rest stay boxed `Value::Map` (helper lookup through the canonical `map_index` kernel).
     StrIntMap(Own),
     /// A `List<int>` handle (P-2c rollout): flat all-int lists store the raw `i64` in each slot's
     /// bytes 0..8 (the flat-map VALUE-slot layout), so `Index` is an inline bounds check + one

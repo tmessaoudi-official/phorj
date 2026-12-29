@@ -57,6 +57,7 @@ impl UbCtx {
         self.buf_storage[koff + UB_SLOT_CANON_OFF..koff + UB_SLOT_CANON_OFF + 8]
             .copy_from_slice(&canon1.to_le_bytes());
         self.bump += 1;
+        self.sealed_slots += 1;
         self.interned.insert(kb, kslot as u32);
         Some(kslot)
     }

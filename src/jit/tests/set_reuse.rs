@@ -184,7 +184,7 @@ fn a_choice_between_two_sets_can_be_asked_without_a_name() {
         "Set<int> a = Set.of([1, 2]);\n Set<int> b = Set.of([3, 4, 5]);\n\
          while (i < iters) { acc = acc + Set.size(match (i % 2) { 0 => a, default => b });\n\
          if (Set.contains(match (i % 3) { 0 => b, default => Set.of([i, 4]) }, 4)) { acc = acc + 10; } i = i + 1; }",
-        6000,
+        12000,
     );
 }
 
@@ -213,16 +213,16 @@ const THROWS: &str = "class BadError implements Error { constructor(public strin
     function chk(int n): int throws BadError { if (n % 3 == 0) { throw new BadError(\"bad\"); } return n; }\n";
 
 fn throwing_loop_is_the_oracles(body: &str, iters: usize) {
-    let (redos, hits) = throwing_source_is_the_oracles(body, iters);
+    let (redos, hits) = throwing_source_is_the_oracles("", body, iters);
     assert_eq!(redos, 0, "the native run was repeated");
     assert!(hits > 0, "bench must run natively");
 }
 
 /// The output is the oracle's; returns how often a native run was repeated and how many ran.
-fn throwing_source_is_the_oracles(body: &str, iters: usize) -> (u64, u64) {
+fn throwing_source_is_the_oracles(functions: &str, body: &str, iters: usize) -> (u64, u64) {
     let src = format!(
         "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
-         import Core.Output;\nimport Core.List;\nimport Core.Set;\nimport Core.Error;\n{THROWS}\
+         import Core.Output;\nimport Core.List;\nimport Core.Set;\nimport Core.Error;\n{THROWS}{functions}\
          function bench(int iters): int {{\n mutable int acc = 0;\n mutable int i = 0;\n{body}\n return acc;\n}}\n\
          #[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"{{bench({iters})}}\"); }}"
     );
@@ -242,6 +242,7 @@ fn throwing_source_is_the_oracles(body: &str, iters: usize) -> (u64, u64) {
 #[test]
 fn a_throw_past_an_emptied_list_of_sets_frees_nobody_elses_set() {
     throwing_source_is_the_oracles(
+        "",
         "while (i < iters) { mutable Set<int> keep = Set.of([0]); mutable List<Set<int>> t = [Set.of([i])];\n\
          try { t = new List<Set<int>>(); keep = Set.of([i, i + 1, i + 2]); acc = acc + chk(i); t = [Set.of([i, 5])]; }\n\
          catch (BadError e) { acc = acc + 1000; }\n\
@@ -260,6 +261,34 @@ fn a_throw_while_a_set_is_in_use_gives_it_back() {
          catch (BadError e) { acc = acc + 1000 + Set.size(a); } i = i + 1; }",
         6000,
     );
+}
+
+#[test]
+fn a_function_gives_its_sets_back_when_it_returns() {
+    // Sets alive in `f` at each of its returns, and a list of sets at one.
+    let f = "function f(int n): int { Set<int> s = Set.of([n, n + 1, n + 2]);\n\
+        if (n % 3 == 0) { return Set.size(s); } List<Set<int>> t = [s, Set.of([n])];\n\
+        if (n % 3 == 1) { return Set.size(t[1]) + 10; } return Set.size(Set.union(s, t[1])) + 100; }\n";
+    let (redos, hits) = throwing_source_is_the_oracles(
+        f,
+        "while (i < iters) { acc = acc + f(i); i = i + 1; }",
+        12000,
+    );
+    assert_eq!(redos, 0, "the native run was repeated");
+    assert!(hits > 0, "bench must run natively");
+}
+
+#[test]
+fn a_throw_that_leaves_a_function_gives_its_sets_back() {
+    let f = "function f(int n): int throws BadError { Set<int> s = Set.of([n, n + 1, n + 2]);\n\
+        List<Set<int>> t = [s, Set.of([n])]; int k = chk(n)?; return k + Set.size(t[1]) + Set.size(s); }\n";
+    let (redos, hits) = throwing_source_is_the_oracles(
+        f,
+        "while (i < iters) { try { acc = acc + f(i * 3) + f(i); } catch (BadError e) { acc = acc + 1000; } i = i + 1; }",
+        12000,
+    );
+    assert_eq!(redos, 0, "the native run was repeated");
+    assert!(hits > 0, "bench must run natively");
 }
 
 #[test]

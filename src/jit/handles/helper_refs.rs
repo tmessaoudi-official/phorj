@@ -55,6 +55,8 @@ pub(in crate::jit) struct UbHelperIds {
     pub(in crate::jit) trim: FuncId,
     pub(in crate::jit) set_op: FuncId,
     pub(in crate::jit) set_build: FuncId,
+    pub(in crate::jit) map_build: FuncId,
+    pub(in crate::jit) map_flat: FuncId,
     pub(in crate::jit) set_list: FuncId,
     pub(in crate::jit) set_release: FuncId,
     pub(in crate::jit) json_parse: FuncId,
@@ -110,6 +112,8 @@ pub(in crate::jit) struct UbHelperRefs {
     pub(in crate::jit) trim: FuncRef,
     pub(in crate::jit) set_op: FuncRef,
     pub(in crate::jit) set_build: FuncRef,
+    pub(in crate::jit) map_build: FuncRef,
+    pub(in crate::jit) map_flat: FuncRef,
     pub(in crate::jit) set_list: FuncRef,
     pub(in crate::jit) set_release: FuncRef,
     #[allow(dead_code)] // read by the 5b Json emit arms; unused until they land.

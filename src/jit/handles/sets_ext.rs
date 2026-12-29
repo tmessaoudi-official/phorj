@@ -120,10 +120,8 @@ impl UbCtx {
             if at >= UB_ACC_CAP || list & UB_TAG_ACLS != 0 {
                 return None;
             }
-            let words = self.acc_bufs[at][..self.acc_recs[at].len as usize].chunks_exact(8);
-            return words
-                .map(|w| w.try_into().ok().map(i64::from_le_bytes))
-                .collect();
+            let (words, _) = self.acc_bufs[at][..self.acc_recs[at].len as usize].as_chunks::<8>();
+            return Some(words.iter().map(|w| i64::from_le_bytes(*w)).collect());
         }
         let Some(Value::List(xs)) = self.handles.get(list as usize) else {
             return None;

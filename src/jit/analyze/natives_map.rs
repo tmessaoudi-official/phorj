@@ -159,7 +159,7 @@ pub(crate) fn admit_map_query1(
 }
 
 /// Admit `Map.merge(a, b)`: pop two `StrIntMap` operands, push the merged `StrIntMap` (Owned —
-/// a fresh sealed flat map / untagged boxed map at runtime; a memoized flat result's release is
+/// a fresh sealed flat map, a small map or a boxed one at runtime; a memoized flat result's release is
 /// a no-op, so Owned is sound for every leg).
 pub(crate) fn admit_map_merge(kinds: &mut Vec<Kind>) -> Result<(), JitError> {
     for side in ["second", "first"] {

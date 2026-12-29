@@ -57,6 +57,8 @@ pub(super) fn declare_ub_refs(
         trim: m.declare_func_in_func(ids.trim, f),
         set_op: m.declare_func_in_func(ids.set_op, f),
         set_build: m.declare_func_in_func(ids.set_build, f),
+        map_build: m.declare_func_in_func(ids.map_build, f),
+        map_flat: m.declare_func_in_func(ids.map_flat, f),
         set_list: m.declare_func_in_func(ids.set_list, f),
         set_release: m.declare_func_in_func(ids.set_release, f),
         json_parse: m.declare_func_in_func(ids.json_parse, f),

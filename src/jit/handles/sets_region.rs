@@ -94,10 +94,13 @@ impl SetRegion {
 }
 
 impl UbCtx {
-    /// Whether a set was refused for want of room, and whether the other slots are gone but for a few, which a
-    /// list or a map no longer fits in.
+    /// Whether a set was refused for want of room, and whether a list was or most of the other slots are taken: a
+    /// map needs its slots in one piece, so it can be refused before the last one is.
     pub(in crate::jit) fn what_is_full(&self) -> (bool, bool) {
-        (self.sets.full, self.cap - self.bump + self.free_top < 8)
+        (
+            self.sets.full,
+            self.lists_full || (self.bump - self.free_top) * 4 > self.cap * 3,
+        )
     }
 
     /// A zeroed block for a table of `1 << log2` buckets: its first slot. `None`: no room.

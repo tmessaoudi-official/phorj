@@ -11,10 +11,12 @@ mod list_builders;
 mod lists_arg;
 mod loop_ext;
 mod map_lookup;
+mod map_merge;
 mod maps_ext;
 mod native_bridge;
 mod sets_ext;
 mod sets_region;
+mod small_maps;
 mod strings_ext;
 mod symbols;
 pub(super) use concat_ext::*;
@@ -24,10 +26,12 @@ pub(super) use list_builders::*;
 pub(super) use lists_arg::*;
 pub(super) use loop_ext::*;
 pub(super) use map_lookup::*;
+pub(super) use map_merge::*;
 pub(super) use maps_ext::*;
 pub(super) use native_bridge::*;
 pub(super) use sets_ext::*;
 pub(super) use sets_region::*;
+pub(super) use small_maps::*;
 pub(super) use strings_ext::*;
 pub(super) use symbols::*;
 
@@ -107,12 +111,12 @@ pub(super) const UB_TAG_ACLS: i64 = 1 << 56;
 /// materialization verticals — `maps_ext.rs`): the memo table owns the record, so a consumer
 /// release is a NO-OP (the [`UbCtx::release`] gate) and the in-place list-append paths must COPY
 /// into a fresh record instead of extending (`rt_u_list_acc_append` / the inline `list_append_acc`
-/// exclusion). Bit 55 is below every dispatch tag and above the 40-bit index — never ambiguous.
+/// exclusion). Read only in a builder's word, where bit 55 is above the 40-bit index and below every tag.
 pub(super) const UB_TAG_SHARED: i64 = 1 << 55;
 /// Accumulator record-table capacity. Records are pre-allocated (`acc_base` must never move);
-/// live accumulators correspond to compile-time accumulator SITES — a handful at most.
-/// Exhaustion falls back to the plain concat path (correct, slower).
-pub(super) const UB_ACC_CAP: usize = 16;
+/// live accumulators correspond to compile-time accumulator SITES — a handful at most — and the
+/// memos keep up to half of the records. Exhaustion falls back to the plain concat path (correct, slower).
+pub(super) const UB_ACC_CAP: usize = 32;
 /// Slack bytes kept PAST every accumulator buffer's usable cap: the inline append's bounded
 /// 3×8-byte over-copy may write up to 24 bytes beyond the appended piece.
 const UB_ACC_SLACK: usize = 24;
@@ -155,9 +159,12 @@ pub(super) const UB_MAP_LOG_SHIFT: i64 = 52;
 /// 3×8-byte over-copies (a copy starting at `dst+1+la`, `la ≤ 22`, ends ≤ `dst+47`) stay inside
 /// the 64-byte slot. 64 also keeps every slot cache-line-aligned.
 pub(super) const UB_SLOT_SIZE: usize = 64;
-/// Arena capacity in slots (256 KiB). Exhaustion is NOT a fault the user sees — the inline alloc
-/// branches to code 5 and the whole call redoes on the VM.
-pub(super) const UB_SLOT_CAP: usize = 4096;
+/// Arena capacity in slots (1 MiB, touched only as far as a run goes). Exhaustion is NOT a fault the user sees — the
+/// inline alloc branches to code 5 and the whole call redoes on the VM. Lists stop at the half, and sealed maps at
+/// [`UB_SEALED_SLOTS`] when they are small ones, so the rest stays free for what has no other form.
+pub(super) const UB_SLOT_CAP: usize = 16384;
+/// The slots sealed maps take before a map of a few pairs is made as a small one (`small_maps.rs`).
+pub(super) const UB_SEALED_SLOTS: u64 = 4096;
 
 /// The per-run handle state for unboxed handle ops. Created by [`Compiled::run_unboxed`] iff the
 /// compiled graph uses handles; dropped when the run returns (all temps die with it — a fault path
@@ -186,6 +193,9 @@ pub(super) struct UbCtx {
     /// offset 56: the count of each block of the set region, by its first slot there (points into `sets`,
     /// never resized).
     set_counts: *mut u32,
+    /// offset 64: the sealed copy of each small map, by its place, 0 for none (points into `small_maps`, set
+    /// again whenever a place is taken).
+    small_sealed: *const i64,
     // --- Rust-only (helpers may touch; inline IR must not) ---
     /// Boxed-`Value` handles (untagged): long consts, heap concat results.
     handles: Vec<Value>,
@@ -222,7 +232,7 @@ pub(super) struct UbCtx {
     /// (`strings_ext.rs`)).
     memo_storage: Vec<i64>,
     /// FULL keys/values memo behind the inline table: map handle → `(keys_h, values_h)` (0 = not
-    /// built). An eviction re-installs from here — record/arena growth is bounded by DISTINCT maps.
+    /// built). An eviction re-installs from here; a map no record was left for has its list made each time.
     memo_kv: std::collections::HashMap<i64, (i64, i64)>,
     /// FULL merge memo behind the inline pair table: `(a, b)` → merged flat-map handle. Same
     /// discipline — an eviction re-installs, NEVER re-seals (the rebuild-per-iteration cliff).
@@ -231,6 +241,14 @@ pub(super) struct UbCtx {
     memo_str: std::collections::HashMap<(i64, i64), i64>,
     /// The blocks of the set region.
     sets: SetRegion,
+    /// The maps of a few pairs made once `sealed_slots` is past [`UB_SEALED_SLOTS`].
+    small_maps: SmallMaps,
+    /// The arena slots this run gave to sealed maps and to the keys of builders, none of which come back.
+    sealed_slots: u64,
+    /// The records the memos keep (`SHARED`), out of `UB_ACC_CAP`.
+    memo_records: usize,
+    /// Whether a list was refused its slots in this run.
+    lists_full: bool,
     /// `bump` after const seeding (the pinned prefix); past it is per-run state `reset_for_run` reclaims.
     const_bump: u64,
 }
@@ -294,6 +312,7 @@ impl UbCtx {
             acc_base: acc_recs.as_mut_ptr(),
             memo_base: memo_storage.as_mut_ptr(),
             set_counts: sets.counts(),
+            small_sealed: std::ptr::null(),
             handles,
             free: Vec::new(),
             n_pinned,
@@ -311,12 +330,16 @@ impl UbCtx {
             memo_merge: std::collections::HashMap::new(),
             memo_str: std::collections::HashMap::new(),
             sets,
+            small_maps: SmallMaps::new(),
+            sealed_slots: 0,
+            memo_records: 0,
+            lists_full: false,
             const_bump: bump,
         }
     }
 
     /// Reset a CACHED context back to its post-[`UbCtx::new`] state — the ctx-reuse lever: a
-    /// many-call graph must not pay the 256 KiB arena build + const seeding per call (measured:
+    /// many-call graph must not pay the arena build + const seeding per call (measured:
     /// it made JIT'd handle-methods SLOWER than `--no-jit` on the sqlbuild shape). Zeroes ONLY
     /// the region the previous run dirtied, truncates the handle table to the pinned consts,
     /// drops run-registered canons (their slots are reclaimed with the bump), clears both free
@@ -348,6 +371,10 @@ impl UbCtx {
         self.memo_merge.clear();
         self.memo_str.clear();
         self.sets.reset();
+        self.small_maps.reset();
+        self.sealed_slots = 0;
+        self.memo_records = 0;
+        self.lists_full = false;
     }
 
     /// The compile-time handles for `const_values`, mirroring [`UbCtx::new`] exactly (same walk,
@@ -385,13 +412,13 @@ impl UbCtx {
     /// UNBOUNDED (unlike the arena's `UB_SLOT_CAP` slots), so a runaway Json graph — one that
     /// mints a fresh handle per node per iteration without the differential's release plumbing
     /// keeping pace — would OOM rather than fault. Cap the LIVE untagged count
-    /// (`handles.len() - free.len()`) at `4 * UB_SLOT_CAP`; over it, return `-1` so the caller
+    /// (`handles.len() - free.len()`) at `UB_SLOT_CAP`; over it, return `-1` so the caller
     /// faults to code 5 (redo on VM). The shared [`Self::alloc`] stays infallible (bounding it
     /// would turn non-json `rt_u_native2` hits into bad handles — the v2 hazard this replaces).
     #[allow(dead_code)] // called by json_ext (feature `json`); unused in --no-default-features.
     pub(super) fn alloc_json(&mut self, v: Value) -> i64 {
         let live = self.handles.len().saturating_sub(self.free.len());
-        if live >= 4 * UB_SLOT_CAP {
+        if live >= UB_SLOT_CAP {
             return -1;
         }
         self.alloc(v)
@@ -594,7 +621,7 @@ impl UbCtx {
                 }
                 self.acc_free.push(idx);
             }
-        } else {
+        } else if !self.small_maps.release(h) {
             let i = h as usize;
             if h >= self.n_pinned as i64 && i < self.handles.len() {
                 self.handles[i] = Value::Unit;
@@ -613,6 +640,13 @@ impl UbCtx {
             self.acc_recs[idx].cap = new_cap as u64;
             self.acc_recs[idx].ptr = self.acc_bufs[idx].as_mut_ptr();
         }
+    }
+
+    /// Whether a list of `n` elements still fits in the half of the arena lists may take.
+    fn has_list_room(&mut self, n: i64) -> bool {
+        let fits = self.bump + n as u64 <= self.cap / 2;
+        self.lists_full |= !fits;
+        fits
     }
 
     /// Append `bytes` to accumulator `idx` (capacity must already fit — see [`Self::acc_grow_to`]).
@@ -643,7 +677,13 @@ impl UbCtx {
 #[inline]
 fn ub_is_untagged(h: i64) -> bool {
     h >= 0
-        && h & (UB_TAG_SLOT | UB_TAG_FLAT | UB_TAG_ACC | UB_TAG_ACL | UB_TAG_AMB | UB_TAG_OWNED)
+        && h & (UB_TAG_SLOT
+            | UB_TAG_FLAT
+            | UB_TAG_ACC
+            | UB_TAG_ACL
+            | UB_TAG_AMB
+            | UB_TAG_OWNED
+            | UB_TAG_SMALL_MAP)
             == 0
 }
 
@@ -708,7 +748,7 @@ pub(super) extern "C" fn rt_u_list_seal(ctx: *mut UbCtx, list: i64) -> i64 {
     };
     if let Some(vals) = ints {
         let n = vals.len() as i64;
-        if n >= 1 << 20 || ctx.bump + n as u64 > ctx.cap {
+        if !ctx.has_list_room(n) {
             return list;
         }
         let base = ctx.bump as i64;
@@ -734,8 +774,8 @@ pub(super) extern "C" fn rt_u_list_seal(ctx: *mut UbCtx, list: i64) -> i64 {
         return list; // not flattenable — stays a boxed list (helper-path Index)
     };
     let n = elems.len() as i64;
-    if n >= 1 << 20 || ctx.bump + n as u64 > ctx.cap {
-        return list; // too large to flatten — boxed path still works
+    if !ctx.has_list_room(n) {
+        return list; // no room left for lists — boxed path still works
     }
     let base = ctx.bump as i64;
     let owned: Vec<(Vec<u8>, u64)> = match ctx.handles.get(list as usize) {
@@ -1063,9 +1103,9 @@ pub(super) extern "C" fn rt_u_map_seal(ctx: *mut UbCtx, map: i64) -> i64 {
 /// insertion position), hole = INSERT (append rank canon + table entry, count++, doubling
 /// rebuild at load > 1/2); (2) map a SEALED flat map → CONVERT: take a record (recycled ones
 /// reuse their grown buffer), seed table + ranks from the pair slots (canon/hash were written
-/// at seal, order = the seal's insertion order), then apply the set; (3) boxed map / long key
-/// / record-table exhaustion → `-1` (code 5, the call redoes on the VM — correct,
-/// unspecialized). Canon resolution is registry adopt-or-register: a never-seen key registers
+/// at seal, order = the seal's insertion order), then apply the set; (3) a small map
+/// ([`UbCtx::small_set`]) and a boxed one ([`UbCtx::boxed_set`]) are written in place first; (4) a constant map /
+/// a long key for a builder / record-table exhaustion → `-1` (code 5, the call redoes on the VM). Canon resolution is registry adopt-or-register: a never-seen key registers
 /// a FRESH bump-pinned slot (never a recyclable one), preserving canon ⇔ byte equality.
 pub(super) extern "C" fn rt_u_map_builder_set(
     ctx: *mut UbCtx,
@@ -1073,7 +1113,15 @@ pub(super) extern "C" fn rt_u_map_builder_set(
     key: i64,
     val: i64,
 ) -> i64 {
+    #[cfg(test)]
+    loop_ext::SLOW_CALLS.with(|n| n.set(n.get() + 1));
     let ctx = unsafe { &mut *ctx };
+    if let Some(set) = ctx
+        .small_set(map, key, val)
+        .or_else(|| ctx.boxed_set(map, key, val))
+    {
+        return set;
+    }
     // Canon: adopt the registry entry, else register a fresh bump-pinned key slot. Both live in
     // `canon.rs` — see there for why the probe takes a BORROWED slice (DEC-433).
     let Some(kslot) = ctx.canon_key_slot(key) else {
@@ -1145,7 +1193,7 @@ pub(super) extern "C" fn rt_u_map_builder_set(
         // The sealed flat map is bump-pinned — nothing to release.
         idx
     } else {
-        return -1; // boxed map — stays on the VM
+        return -1; // a constant map — stays on the VM
     };
     let mut w8 = [0u8; 8];
     w8.copy_from_slice(&ctx.acc_bufs[idx][0..8]);
@@ -1254,7 +1302,8 @@ pub(super) extern "C" fn rt_u_map_builder_set(
 /// (the arena NEVER recycles bump slots) and a long run exhausts the arena → boxed map →
 /// permanent code-5 VM redo — the 1M-iteration cliff. Instead: release the old handle (an
 /// AMB record recycles, keeping its grown buffer; a sealed flat map is bump-pinned — no-op),
-/// take a record, seed the single pair — ZERO arena growth per reset. Emitted by the
+/// take a record, seed the single pair — ZERO arena growth per reset. Once no more maps are to be sealed it is a small
+/// map where that costs less space ([`UbCtx::small_seed`]). Emitted by the
 /// `MakeMap(1)` + `SetLocal` peephole (kind-gated to an already-`StrIntMap(Owned)` slot, so
 /// the INITIAL binding still seals normally). `-1` = exhaustion/bad key (code 5, VM redo).
 pub(super) extern "C" fn rt_u_map_builder_seed(
@@ -1265,6 +1314,9 @@ pub(super) extern "C" fn rt_u_map_builder_seed(
 ) -> i64 {
     let cx = unsafe { &mut *ctx };
     cx.release(old);
+    if let Some(small) = cx.small_seed(key, val) {
+        return small;
+    }
     let Some(idx) = cx.acc_take_record() else {
         return -1;
     };

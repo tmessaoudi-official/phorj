@@ -248,6 +248,11 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - Native code gives the space of a set back as soon as nothing names the set, so a loop that builds sets stays native to
   its end; `Set.intersection` runs natively, and a small `Set.of` is built without its list. An object made for one method
   call is freed when that method throws. Defect JIT-THROWING-RECEIVER-KEPT closed.
+- A call has four times the space for texts and maps in native code, and twice the space for lists. Once its maps have
+  taken what was all of it before, a new map of up to eight pairs is a small one that is given back when nothing names
+  it. A loop that builds, merges or reads new maps stays native to its end, also when the map starts empty. On the PC,
+  against PHP 8.6.1: `mapkeys` 0.24 to 0.98, `mapvalues` 0.22 to 1.44, `mapmerge` 0.16 to 1.17, `mapunion` 0.13 to
+  0.93 (above 1 is faster than PHP; the median of three measurements on a busy machine, the baseline is taken later).
 - `PHORJ_JIT_EXPLAIN=1` also names the loops and calls that native code gave back to the VM (a call the 1st, the 10th, the
   100th time).
 - `s += "...{x}..."` in a loop writes straight into the string; `String.trim` and its variants and `Map.union` run as native
