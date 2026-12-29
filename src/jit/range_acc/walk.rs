@@ -15,7 +15,7 @@ use super::*;
 /// multiplied by the region's trip count. `pass_a` = accumulator reads are UNKNOWN; otherwise
 /// full intervals flow and `proven` marks every fit `AddI`/`SubI`/`MulI`, every provable
 /// `RemI`-by-pow2, and every `Index` whose index interval sits in `[0, len)` of its
-/// collection. Returns the post-body locals env; `None` = out of scope (fail closed).
+/// collection. `None` = out of scope (fail closed).
 #[allow(clippy::too_many_arguments)] // analysis plumbing
 pub(super) fn walk_body(
     func: &crate::chunk::Function,
@@ -23,13 +23,14 @@ pub(super) fn walk_body(
     h: usize,
     e: usize,
     mut env: Vec<AbsVal>,
+    carried: &mut Carried,
     pass_a: bool,
     is_acc: &dyn Fn(usize) -> bool,
     counter: usize,
     inners: &[Inner],
     site_growth: &mut Vec<(usize, (i128, i128))>,
     mut proven: Option<&mut Vec<bool>>,
-) -> Option<Vec<AbsVal>> {
+) -> Option<()> {
     let code = &func.chunk.code;
     let mut st: Vec<AbsVal> = Vec::new();
     // Active inner regions: (region end, trip count) — the site multiplier is the product.
@@ -50,8 +51,15 @@ pub(super) fn walk_body(
         if !reach[ip] {
             return None;
         }
+        // Entering a loop: every local its body writes holds what any earlier round may have left in it.
+        if ip == h {
+            carried.enter((h, e), &mut env, &mut st, |s| is_acc(s) || s == counter);
+        }
         // Entering an inner region: resolve its trip count and pin its counter.
         if let Some(l) = inners.iter().find(|l| l.h == ip) {
+            carried.enter((l.h, l.e), &mut env, &mut st, |s| {
+                is_acc(s) || s == counter || s == l.counter
+            });
             let t: i128 = match code[ip + 1] {
                 Op::Const(ci) => match func.chunk.consts.get(ci) {
                     Some(Value::Int(c)) if *c >= 0 => *c as i128,
@@ -63,8 +71,7 @@ pub(super) fn walk_body(
                     } else {
                         *st.get(cs - env.len())?
                     };
-                    let (_, _, len) = cell.coll?;
-                    len as i128
+                    cell.coll?.len as i128
                 }
                 _ => return None,
             };
@@ -74,11 +81,14 @@ pub(super) fn walk_body(
             } else {
                 *st.get(l.counter - env.len())?
             };
-            if !matches!(jcell.iv, Some((lo, _)) if lo >= 0) {
+            let Some((0.., start)) = jcell.iv else {
                 return None;
-            }
+            };
+            // Once the loop has ended the counter holds its start or what the last round made of it.
+            let after = AbsVal::int(0, start.max(t));
             regions.push((l.e, t));
             pins.push((l.counter, t));
+            *cell(&mut env, &mut st, l.counter)? = after;
         }
         let pin_of = |s: usize, pins: &[(usize, i128)]| -> Option<(i128, i128)> {
             let (_, t) = pins.iter().find(|(p, _)| *p == s)?;
@@ -125,9 +135,11 @@ pub(super) fn walk_body(
                     if v.acc_src != Some(*s) {
                         return None;
                     }
-                    let mult: i128 = regions.iter().map(|(_, t)| *t).product();
-                    let gr = v.growth?;
-                    site_growth.push((*s, (gr.0 * mult, gr.1 * mult)));
+                    let mut grown = v.growth?;
+                    for (_, trips) in &regions {
+                        grown = times(grown, *trips)?;
+                    }
+                    site_growth.push((*s, grown));
                 } else if *s == counter || pin_of(*s, &pins).is_some() {
                     // Pinned cells (outer/inner counters) keep their envelope.
                 } else if *s < env.len() {
@@ -159,12 +171,13 @@ pub(super) fn walk_body(
                 let iv = match (av.iv, bv.iv) {
                     (Some(a), Some(b)) => {
                         let iv = combine(&code[ip], a, b);
-                        if fits_i64(iv) {
+                        // What does not fit wraps where overflow is unchecked: any value then.
+                        fits_i64(iv).then(|| {
                             if let Some(p) = proven.as_deref_mut() {
                                 p[ip] = true;
                             }
-                        }
-                        Some(iv)
+                            iv
+                        })
                     }
                     _ => None,
                 };
@@ -228,24 +241,28 @@ pub(super) fn walk_body(
                 let coll = st.pop()?;
                 // In-bounds elision: an index provably inside [0, len) drops the bounds
                 // branch at emit (the value interval is the collection's regardless).
-                if let (Some((lo, hi)), Some((_, _, len))) = (idx.iv, coll.coll) {
-                    if lo >= 0 && hi < len as i128 {
+                if let (Some((lo, hi)), Some(of)) = (idx.iv, coll.coll) {
+                    if !of.is_map && lo >= 0 && hi < of.len as i128 {
                         if let Some(p) = proven.as_deref_mut() {
                             p[ip] = true;
                         }
                     }
                 }
                 st.push(AbsVal {
-                    iv: coll.coll.map(|(lo, hi, _)| (lo as i128, hi as i128)),
+                    iv: coll
+                        .coll
+                        .and_then(|of| of.values)
+                        .map(|(lo, hi)| (lo as i128, hi as i128)),
                     coll: None,
                     acc_src: None,
                     growth: None,
                 });
             }
             Op::IterElems => {
-                // Identity over a flat-able collection — the coll facts (interval + len)
-                // ride along, so the inner guard's `Len` resolves.
-                let v = st.pop()?;
+                // Identity over a flat-able list — the coll facts (interval + len) ride along, so
+                // the inner guard's `Len` resolves. What a map gives is not its values.
+                let mut v = st.pop()?;
+                v.coll = v.coll.filter(|of| !of.is_map);
                 st.push(AbsVal {
                     acc_src: None,
                     growth: None,
@@ -254,7 +271,10 @@ pub(super) fn walk_body(
             }
             Op::Len => {
                 let v = st.pop()?;
-                let iv = v.coll.map(|(_, _, len)| (len as i128, len as i128));
+                let iv = v.coll.map(|of| {
+                    let least = if of.is_map { 1 } else { of.len };
+                    (least as i128, of.len as i128)
+                });
                 st.push(AbsVal {
                     iv,
                     coll: None,
@@ -281,7 +301,13 @@ pub(super) fn walk_body(
                     //     disagree about stack depth at the join (an expression `if` could);
                     //   * not already inside one — nested conditionals are refused rather than
                     //     approximated.
-                    if !(ip < *t && *t <= e && st.is_empty() && cond.is_none()) {
+                    //   * an inner loop around it ends after it and counts outside it: a counter that
+                    //     only sometimes moves bounds no trip count.
+                    let inside = |l: &Inner| l.h < ip && ip <= l.e;
+                    let counted = |l: &Inner| *t <= l.e && !(ip..*t).contains(&l.inc);
+                    if !(ip < *t && *t <= e && st.is_empty() && cond.is_none())
+                        || inners.iter().any(|l| inside(l) && !counted(l))
+                    {
                         return None;
                     }
                     cond = Some((*t, Vec::new()));
@@ -313,12 +339,19 @@ pub(super) fn walk_body(
                     return None;
                 }
                 for &w in written {
-                    if !is_acc(w) {
-                        env[w] = AbsVal::none();
+                    // A local declared inside the `if` is gone here.
+                    if let (false, Some(v)) = (is_acc(w), env.get_mut(w)) {
+                        *v = AbsVal::none();
                     }
                 }
                 cond = None;
             }
+        }
+        // The end of a loop: the next round starts with what this one left.
+        if ip == e {
+            carried.leave(h, &mut env, &mut st);
+        } else if let Some(l) = inners.iter().find(|l| l.e == ip) {
+            carried.leave(l.h, &mut env, &mut st);
         }
         // Leaving any region that ends here: unpin its counter, drop its multiplier.
         while let Some(&(re, _)) = regions.last() {
@@ -332,5 +365,5 @@ pub(super) fn walk_body(
             }
         }
     }
-    Some(env)
+    Some(())
 }

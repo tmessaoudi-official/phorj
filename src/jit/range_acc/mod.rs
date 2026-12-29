@@ -4,7 +4,8 @@
 //! and, when EVERY speculated op is proven, the sticky machinery itself) and that indexed
 //! reads sit inside their collection's bounds (the emitter drops the bounds branch).
 //!
-//! SOUNDNESS MODEL. All interval arithmetic runs in i128 (never wraps). The OUTER loop's trip
+//! SOUNDNESS MODEL. All interval arithmetic runs in i128: values are kept only while they fit an i64, and
+//! the growth of an accumulator, which is multiplied by trip counts, is checked (`times`). The OUTER loop's trip
 //! count and counter are bounded by `G`: a compile-time-const loop bound is exact; a
 //! never-written PARAM bound gains an ENTRY GUARD `param > G → code 5` (the call declines to
 //! the VM — correct, just unspecialized; `G` is picked from a ladder `2^31 → 2^24 → 2^20`,
@@ -14,8 +15,8 @@
 //! its counter is PINNED to `[0, T]` so one linear pass models every iteration, and an
 //! accumulator site inside it multiplies its growth by `T` (per outer iteration). An
 //! accumulator's whole-loop interval is `acc0 + G·envelope` where the per-iteration envelope
-//! includes 0. Env-STABILITY (the whole walk runs twice and must reproduce its post-state)
-//! rejects any hidden growing slot. Every eligibility condition FAILS CLOSED: a miss keeps
+//! includes 0. What any other local carries from one round of a loop to the next is a join the
+//! walk is repeated for until it stands still (`carried.rs`). Every eligibility condition FAILS CLOSED: a miss keeps
 //! the checked emission (a perf miss, never a miscompile). Fault behavior is unchanged by
 //! construction: ops are elided only where the fault is impossible, and the entry-guard
 //! decline redoes the call on the VM, which faults canonically.
@@ -40,10 +41,20 @@ pub(super) struct AccElision {
 enum Cell {
     /// Compile-time int constant.
     Int(i64),
-    /// Const-built collection: value/element interval + element count.
-    Coll(i64, i64, i64),
+    /// A collection built in the prefix.
+    Coll(Coll),
     /// Anything else (params, strings, runtime values).
     Other,
+}
+
+/// What the walk knows of a collection that nothing in the loop changes.
+#[derive(Clone, Copy, PartialEq)]
+struct Coll {
+    /// The interval of its values; `None` where one of them is no constant int.
+    values: Option<(i64, i64)>,
+    /// How many elements a list has. A map may have fewer: a key can be written twice.
+    len: i64,
+    is_map: bool,
 }
 
 /// A body-walk abstract stack/env value.
@@ -51,8 +62,8 @@ enum Cell {
 struct AbsVal {
     /// Int value interval (`None` = unknown / not an int).
     iv: Option<(i128, i128)>,
-    /// Const-collection (value interval, element count) — a handle awaiting `Index`/`Len`.
-    coll: Option<(i64, i64, i64)>,
+    /// A collection handle awaiting `Index`/`Len`.
+    coll: Option<Coll>,
     /// The accumulator/counter slot this value was read from (site detection / env pinning).
     acc_src: Option<usize>,
     /// Accumulated per-iteration GROWTH along an `acc + x + y + …` AddI chain rooted at a
@@ -91,6 +102,16 @@ struct Inner {
     /// The canonical increment's `SetLocal` ip — body reads BEFORE it see `[0, T-1]` (the
     /// passed guard refines the pin); the guard's own read and later ips see `[0, T]`.
     inc: usize,
+}
+
+/// The least and the greatest of these.
+fn hull(vs: &[i64]) -> Option<(i64, i64)> {
+    Some((*vs.iter().min()?, *vs.iter().max()?))
+}
+
+/// `n` times this growth; `None` when even i128 has no room for it.
+fn times(iv: (i128, i128), n: i128) -> Option<(i128, i128)> {
+    Some((iv.0.checked_mul(n)?, iv.1.checked_mul(n)?))
 }
 
 fn fits_i64(iv: (i128, i128)) -> bool {
@@ -189,11 +210,11 @@ pub(super) fn accumulator_elision(
         let Op::GetLocal(j) = code[hi] else {
             return None;
         };
-        // Guard: `GetLocal(j); Const(T); Lt; JIF(>e)` or `GetLocal(j); GetLocal(c); Len;
-        // Lt; JIF(>e)` — T resolves at walk time.
+        // Guard: `GetLocal(j); Const(T); Lt; JIF(e + 1)` or `GetLocal(j); GetLocal(c); Len;
+        // Lt; JIF(e + 1)` — T resolves at walk time; what follows the loop runs after every exit.
         let guard_len = match (code.get(hi + 1), code.get(hi + 2), code.get(hi + 3)) {
-            (Some(Op::Const(_)), Some(Op::Lt), Some(Op::JumpIfFalse(x))) if *x > ei => 4,
-            (Some(Op::GetLocal(_)), Some(Op::Len), Some(Op::Lt)) if matches!(code.get(hi + 4), Some(Op::JumpIfFalse(x)) if *x > ei) => {
+            (Some(Op::Const(_)), Some(Op::Lt), Some(Op::JumpIfFalse(x))) if *x == ei + 1 => 4,
+            (Some(Op::GetLocal(_)), Some(Op::Len), Some(Op::Lt)) if matches!(code.get(hi + 4), Some(Op::JumpIfFalse(x)) if *x == ei + 1) => {
                 5
             }
             _ => return None,
@@ -284,16 +305,11 @@ pub(super) fn accumulator_elision(
                         _ => None,
                     })
                     .collect();
-                slots.push(match ints {
-                    Some(vs) => Cell::Coll(
-                        *vs.iter().min().unwrap(),
-                        *vs.iter().max().unwrap(),
-                        *m as i64,
-                    ),
-                    // A non-int const list (e.g. strings) still has a KNOWN length — its
-                    // value interval is unusable but `Len`/for-in trip counts are exact.
-                    None => Cell::Coll(0, 0, *m as i64),
-                });
+                slots.push(Cell::Coll(Coll {
+                    values: ints.and_then(|vs| hull(&vs)),
+                    len: *m as i64,
+                    is_map: false,
+                }));
             }
             Op::MakeMap(m) => {
                 if *m == 0 || slots.len() < 2 * m {
@@ -310,11 +326,11 @@ pub(super) fn accumulator_elision(
                     })
                     .collect();
                 slots.push(match vals {
-                    Some(vs) => Cell::Coll(
-                        *vs.iter().min().unwrap(),
-                        *vs.iter().max().unwrap(),
-                        *m as i64,
-                    ),
+                    Some(vs) => Cell::Coll(Coll {
+                        values: hull(&vs),
+                        len: *m as i64,
+                        is_map: true,
+                    }),
                     None => Cell::Other,
                 });
             }
@@ -371,7 +387,9 @@ pub(super) fn accumulator_elision(
     None
 }
 
+mod carried;
 mod verify;
 mod walk;
+use carried::{cell, Carried};
 use verify::verify_with_g;
 use walk::walk_body;

@@ -12,6 +12,7 @@
 mod catches;
 mod copies;
 mod lending;
+mod loops;
 mod program;
 
 use std::time::Duration;

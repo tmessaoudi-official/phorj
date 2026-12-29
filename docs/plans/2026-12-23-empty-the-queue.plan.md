@@ -23,6 +23,7 @@ DEFECT QUEUE of `docs/plans/SLICE-STATE.md`.
 - [2026-12-28 10:20] AGREED: The PHP 8.6 speed baseline lands after its fifth review round, with that round's five script findings fixed test-first and not re-read (developer, 2026-12-28, at the 5-round cap).
 - [2026-12-28 12:57] AGREED: Review cap of the collection-parameter change (5 rounds): land it as reviewed; the older leak of a string in a union parameter is the next task (developer, 2026-12-28)
 - [2026-12-28 16:24] AGREED: Losses first, then the benches: land the set work, then maps, null, texts read from a list, constant maps and bit operations in native code; then the new baseline, the dependency-update bench and the web report. The downloads of both benches are approved (developer, 2026-12-28)
+- [2026-12-29 14:01] AGREED: Order of work on the PC (the developer, 2026-12-29): everything here, nothing to the cloud: the native loop fix and the bit operations, the 8 security defects, the 9 speed losses (ties close by proof, DEC-832), the other speed rows, then the small defects; the official speed run on a quiet PC
 
 ## Goal
 

@@ -4,15 +4,14 @@
 //! pushed the module past Invariant 13's hard cap. The division of labour: `mod.rs` decides whether a
 //! loop is in scope and walks the `G` ladder, `walk.rs` interprets one trip through the body, and this
 //! file is the two-pass attempt at a single `G` — collect site growths, solve the accumulator
-//! envelopes, re-walk with real intervals, then prove the environment is stable. Moved verbatim apart
-//! from this header.
+//! envelopes, re-walk with real intervals. Each pass repeats its walk until what the locals carry from
+//! one round to the next stands still (`carried.rs`).
 
 use super::*;
 
 /// One verification attempt at outer trip/counter bound `g`: pass A (collect site growths
 /// with accumulator reads unknown), solve the accumulator envelopes, pass B (full intervals +
-/// elide marks + i64-fit checks), then an env-STABILITY walk — pass B re-run from pass B's
-/// post-body env must reproduce it exactly.
+/// elide marks + i64-fit checks).
 #[allow(clippy::too_many_arguments)] // analysis plumbing
 pub(super) fn verify_with_g(
     func: &crate::chunk::Function,
@@ -46,9 +45,9 @@ pub(super) fn verify_with_g(
                 }
                 match slots[s] {
                     Cell::Int(c) => AbsVal::int(c as i128, c as i128),
-                    Cell::Coll(lo, hi, len) => AbsVal {
+                    Cell::Coll(coll) => AbsVal {
                         iv: None,
-                        coll: Some((lo, hi, len)),
+                        coll: Some(coll),
                         acc_src: None,
                         growth: None,
                     },
@@ -61,20 +60,24 @@ pub(super) fn verify_with_g(
     // Pass A: accumulator reads are UNKNOWN (poison) — collect per-site EFFECTIVE growth
     // intervals (already multiplied by the enclosing inner trip counts).
     let env_a = base_env(&|s| if is_acc(s) { Some((0, 0)) } else { None });
-    let mut site_growth: Vec<(usize, (i128, i128))> = Vec::new();
-    walk_body(
-        func,
-        reach,
-        h,
-        e,
-        env_a,
-        true,
-        &is_acc,
-        counter,
-        inners,
-        &mut site_growth,
-        None,
-    )?;
+    let site_growth = Carried::settle(code, reach, |carried| {
+        let mut sites: Vec<(usize, (i128, i128))> = Vec::new();
+        walk_body(
+            func,
+            reach,
+            h,
+            e,
+            env_a.clone(),
+            carried,
+            true,
+            &is_acc,
+            counter,
+            inners,
+            &mut sites,
+            None,
+        )?;
+        Some(sites)
+    })?;
 
     // Solve the envelopes: acc ∈ acc0 + G·[Σ min(growth.lo, 0), Σ max(growth.hi, 0)].
     let mut acc_iv: Vec<(usize, (i128, i128))> = Vec::new();
@@ -87,9 +90,11 @@ pub(super) fn verify_with_g(
         if sites.is_empty() {
             return None;
         }
-        let lo: i128 = sites.iter().map(|iv| iv.0.min(0)).sum();
-        let hi: i128 = sites.iter().map(|iv| iv.1.max(0)).sum();
-        let iv = (init as i128 + g as i128 * lo, init as i128 + g as i128 * hi);
+        let round = sites.iter().try_fold((0_i128, 0_i128), |(lo, hi), iv| {
+            Some((lo.checked_add(iv.0.min(0))?, hi.checked_add(iv.1.max(0))?))
+        })?;
+        let (lo, hi) = times(round, g as i128)?;
+        let iv = (lo.checked_add(init as i128)?, hi.checked_add(init as i128)?);
         if !fits_i64(iv) {
             return None;
         }
@@ -99,21 +104,24 @@ pub(super) fn verify_with_g(
     // Pass B: full intervals → elide marks + fit checks.
     let lookup = |s: usize| acc_iv.iter().find(|(a, _)| *a == s).map(|(_, iv)| *iv);
     let env_b = base_env(&lookup);
-    let mut sink: Vec<(usize, (i128, i128))> = Vec::new();
-    let mut proven = vec![false; code.len()];
-    let env_after = walk_body(
-        func,
-        reach,
-        h,
-        e,
-        env_b,
-        false,
-        &is_acc,
-        counter,
-        inners,
-        &mut sink,
-        Some(&mut proven),
-    )?;
+    let proven = Carried::settle(code, reach, |carried| {
+        let mut proven = vec![false; code.len()];
+        walk_body(
+            func,
+            reach,
+            h,
+            e,
+            env_b.clone(),
+            carried,
+            false,
+            &is_acc,
+            counter,
+            inners,
+            &mut Vec::new(),
+            Some(&mut proven),
+        )?;
+        Some(proven)
+    })?;
     // Every accumulator site must itself be proven (else its elision assumption is void).
     for (ip, op) in code.iter().enumerate() {
         if !(h..=e).contains(&ip) {
@@ -122,25 +130,6 @@ pub(super) fn verify_with_g(
         if matches!(op, Op::SetLocal(t) if is_acc(*t)) && !proven[ip - 1] {
             return None;
         }
-    }
-    // Env stability.
-    let mut sink2: Vec<(usize, (i128, i128))> = Vec::new();
-    let mut proven2 = vec![false; code.len()];
-    let env_after2 = walk_body(
-        func,
-        reach,
-        h,
-        e,
-        env_after.clone(),
-        false,
-        &is_acc,
-        counter,
-        inners,
-        &mut sink2,
-        Some(&mut proven2),
-    )?;
-    if env_after != env_after2 || proven != proven2 {
-        return None;
     }
     Some(AccElision {
         proven,

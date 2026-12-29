@@ -8,6 +8,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Security
 
+- Native code kept no bounds check on a list read, and no overflow check, in some loops that need one: where a value set in
+  one round is read in the next, after an inner loop that runs no round, where a list literal holds a value that is no
+  constant, and with very large counts. A program that must stop with a fault could print a wrong result, read memory
+  outside the list or crash. A loop with a local declared and changed inside an `if` could stop `phg run`. Defect JIT-LOOP-CARRIED-RANGE closed; `--no-jit` was never affected.
 - In the generated PHP, a path is always a file. PHP opens a stream for a name such as `php://stdin`, `http://…` or
   `data:…`, so a path that came from a user could read an address of the network. `FileSystem`, `Core.File`, log files
   and time-zone lookups are covered, and `phg lift` refuses a file call on a stream name the source spells. Defect

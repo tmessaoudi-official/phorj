@@ -27,6 +27,7 @@ mod hot_loops;
 mod json_adt;
 mod leaf_natives;
 mod listcontains;
+mod loop_carried;
 mod map_materialize;
 mod map_reuse;
 mod math_verticals;
