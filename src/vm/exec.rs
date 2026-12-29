@@ -517,6 +517,13 @@ impl<'a> Vm<'a> {
                     };
                     if let Some(c) = compiled {
                         let n = self.stack.len();
+                        if self.stack[n - arity..]
+                            .iter()
+                            .any(|v| matches!(v, Value::Null))
+                        {
+                            cache_rc.borrow_mut().call_with_null(self.program, idx);
+                            return self.enter_frame(idx, arity);
+                        }
                         let args: Vec<Value> = self.stack[n - arity..].to_vec();
                         // The callee is not yet pushed and the caller frames are still live, so the
                         // JIT entry is frame `frames.len() + 1`; its depth counter must equal
@@ -540,12 +547,7 @@ impl<'a> Vm<'a> {
                         }
                     }
                 }
-                let slot_base = self.pop_n_start(arity);
-                self.frames.push(Frame {
-                    func: idx,
-                    ip: 0,
-                    slot_base,
-                });
+                return self.enter_frame(idx, arity);
             }
             // `CallStaticOverload` (Statics-B) is byte-identical at runtime to `CallOverload`: the
             // compiler pushed a dummy receiver below the `argc` args, so selection (which peeks only

@@ -213,8 +213,8 @@ impl ConstPool {
             }
         }
         // Each short string is pinned in its own arena slot for the whole run, so a graph with more of them
-        // than the arena holds indexed past its end (JIT-STRCONST-SLOT-PANIC, deep review 2026-12-09). At
-        // least half the arena is kept for the strings of the run.
+        // than the arena holds indexed past its end (JIT-STRCONST-SLOT-PANIC, deep review 2026-12-09).
+        // Most of the arena is kept for what the run makes.
         let short = |v: &&Value| matches!(v, Value::Str(s) if s.len() <= crate::phstr::INLINE_CAP);
         let short = pool.strings.iter().filter(short).count();
         if short > UB_SLOT_CAP / 8 {

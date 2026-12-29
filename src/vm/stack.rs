@@ -32,6 +32,18 @@ impl<'a> Vm<'a> {
         self.stack.len() - n
     }
 
+    /// The call of `func`, whose `arity` arguments are on the stack, runs here.
+    #[inline]
+    pub(super) fn enter_frame(&mut self, func: usize, arity: usize) -> Result<super::Flow, String> {
+        let slot_base = self.pop_n_start(arity);
+        self.frames.push(super::Frame {
+            func,
+            ip: 0,
+            slot_base,
+        });
+        Ok(super::Flow::Next)
+    }
+
     /// `Op::Jump`. A jump back is one more round of a loop, which native code may take over.
     #[inline]
     pub(super) fn jump(&mut self, func: usize, target: usize, fr: usize) {

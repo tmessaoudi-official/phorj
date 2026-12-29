@@ -3,19 +3,23 @@
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
-/// Four times the input takes four times as long, or sixteen when each part reads all the others.
+/// Four times the input takes four times as long, or sixteen when each part reads all the others. The other tests run
+/// beside this one and only ever add time, so what counts is the shortest of up to three runs of each size.
 fn grows_with_its_input(what: &str, small: usize, run: impl Fn(usize)) {
     let time = |n: usize| {
         let started = Instant::now();
         run(n);
         started.elapsed()
     };
-    let (one, four) = (time(small), time(4 * small));
-    let most = one * 10 + Duration::from_secs(1);
-    assert!(
-        four < most,
-        "{what}: {small} in {one:?}, four times as many in {four:?}"
-    );
+    let (mut one, mut four) = (Duration::MAX, Duration::MAX);
+    for _ in 0..3 {
+        one = one.min(time(small));
+        four = four.min(time(4 * small));
+        if four < one * 10 + Duration::from_secs(1) {
+            return;
+        }
+    }
+    panic!("{what}: {small} in {one:?}, four times as many in {four:?}");
 }
 
 fn lines(n: usize, head: &str, line: impl Fn(&mut String, usize), tail: &str) -> String {

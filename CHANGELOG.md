@@ -297,7 +297,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   against PHP 8.6.1: `mapkeys` 0.24 to 0.98, `mapvalues` 0.22 to 1.44, `mapmerge` 0.16 to 1.17, `mapunion` 0.13 to
   0.93 (above 1 is faster than PHP; the median of three measurements on a busy machine, the baseline is taken later).
 - `PHORJ_JIT_EXPLAIN=1` also names the loops and calls that native code gave back to the VM (a call the 1st, the 10th, the
-  100th time).
+  100th time), and each function whose calls stay on the VM because an argument is `null`.
 - `s += "...{x}..."` in a loop writes straight into the string; `String.trim` and its variants and `Map.union` run as native
   code; `List.contains` on a list of integers and a `for` over `FileSystem.lines` are faster.
 - `??`, `?? throw …` and `if (var x = …)` on an optional parameter run as native code: 754 to 7 ms on the bench of `??`.

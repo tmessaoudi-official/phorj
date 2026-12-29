@@ -163,12 +163,17 @@ pub(in crate::lift::lifter) fn refuse_named_like_an_import(
                     .is_some_and(|l| l == name)
         });
         if (of_project || used) && named(name) {
-            return Err(format!(
-                "lift: `{name}` is a class of the project and also phorj's own `{}`, which this draft imports. Rename \
-                 the class, or import it under another name (`use … as Other;`).",
-                path.join(".")
-            ));
+            return Err(one_name_for_two(name, &path.join(".")));
         }
     }
     Ok(())
+}
+
+/// The refusal of a draft that imports `import` of phorj's own beside a type `name`.
+pub(in crate::lift::lifter) fn one_name_for_two(name: &str, import: &str) -> String {
+    format!(
+        "lift: this file sees a type `{name}` (its own, one beside it or from a `use`), and the draft imports phorj's own \
+         `{import}`, so one name would mean both. Rename the type and re-run; one from a `use` can be imported under \
+         another name instead (`use … as Other;`)."
+    )
 }

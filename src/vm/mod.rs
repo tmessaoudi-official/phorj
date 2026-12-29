@@ -57,6 +57,8 @@ pub struct JitCache {
     /// each redo pays BOTH costs, so a hot function redoing every call is a net perf LOSS
     /// (the observability half of the JIT-coverage metric).
     pub redos: u64,
+    /// The calls of each compiled function that the VM took because an argument was `null`.
+    pub nulls: Vec<u64>,
     /// The redos of each function (`redo_notes.rs`).
     stops: std::collections::HashMap<usize, u64>,
     /// The loops compiled on their own, by function and first op; `None` = the VM runs it.
@@ -100,6 +102,7 @@ impl JitCache {
             attempts: std::collections::HashMap::new(),
             hits: 0,
             redos: 0,
+            nulls: Vec::new(),
             stops: std::collections::HashMap::new(),
             loops: std::collections::HashMap::new(),
             loop_runs: 0,

@@ -264,8 +264,8 @@ fn an_unbounded_outer_guard_keeps_the_accumulator_checked() {
     }
 }
 
-/// JIT-STRCONST-SLOT-PANIC: more short string constants in one graph than the handle arena has
-/// slots indexed past its end.
+/// JIT-STRCONST-SLOT-PANIC: more short string constants in one graph than the handle arena has slots
+/// indexed past its end. A graph with more than an eighth of the slots is not compiled.
 #[test]
 fn many_short_string_constants_do_not_overrun_the_arena() {
     let mut body = String::from("function f(int n): int { mutable int t = 0; mutable int k = 0; while (k < n) { k = k + 1; }\n");
@@ -273,7 +273,15 @@ fn many_short_string_constants_do_not_overrun_the_arena() {
         body.push_str(&format!("t = t + String.length(\"s{i}\");\n"));
     }
     body.push_str("return t; }");
-    agree(&program(&body, "f(1)"), Ok("19890"));
+    let src = program(&body, "f(1)");
+    agree(&src, Ok("19890"));
+    let program = super::compile_source(&src);
+    let entry = super::func_index(&program, "f");
+    let refused = crate::jit::Compiled::compile_unboxed(&program, entry).err();
+    assert!(
+        format!("{refused:?}").contains("4200 short string constants"),
+        "{refused:?}"
+    );
 }
 
 /// JIT-FLOAT-ARITH-UNKNOWN-OPERAND (found by the generated differential, DEC-646): float arithmetic

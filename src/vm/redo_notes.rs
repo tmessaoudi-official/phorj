@@ -29,6 +29,26 @@ impl JitCache {
         }
     }
 
+    /// Native code holds no `null` (`null_test`), so a call of `func` that is given one is the VM's. Reported like
+    /// [`Self::call_redone`]; this is on the way of every such call, so its counts are found without a search.
+    pub(super) fn call_with_null(&mut self, program: &BytecodeProgram, func: usize) {
+        if self.nulls.len() <= func {
+            self.nulls.resize(program.functions.len(), 0);
+        }
+        self.nulls[func] += 1;
+        let times = self.nulls[func];
+        if times
+            .checked_ilog10()
+            .is_some_and(|e| times == 10u64.pow(e))
+            && explains()
+        {
+            eprintln!(
+                "phg: jit leaves a call of `{}` to the VM: an argument is `null` ({times} so far)",
+                program.functions[func].name
+            );
+        }
+    }
+
     /// The same for the loop of `func` at `head`, which is not tried again.
     pub(super) fn loop_redone(
         &mut self,

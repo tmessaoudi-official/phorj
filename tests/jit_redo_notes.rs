@@ -105,6 +105,22 @@ fn a_loop_entered_with_other_types_is_named_once() {
 }
 
 #[test]
+fn calls_with_null_are_named_for_each_function() {
+    let or = "function orElse(int? n): int { return n ?? 100; }\nfunction orOne(int? n): int { return n ?? 1; }";
+    let main = "int? none = null; mutable int t = orElse(1) + orElse(2) + orOne(1) + orOne(2);\n\
+        for (int i in 0..12) { t = t + orElse(none) + orOne(none); }\nOutput.printLine(\"{t}\");";
+    let (out, err) = explained("null", "", or, main);
+    assert_eq!(out, "1218\n", "{err}");
+    let lines: Vec<&str> = err.lines().filter(|l| l.contains("`null`")).collect();
+    assert_eq!(
+        lines,
+        [("orElse", 1), ("orOne", 1), ("orElse", 10), ("orOne", 10)].map(|(name, n)| format!(
+            "phg: jit leaves a call of `{name}` to the VM: an argument is `null` ({n} so far)"
+        ))
+    );
+}
+
+#[test]
 fn a_program_that_stays_native_is_not_named() {
     let (out, err) = explained("native", "Set", GROW, "Output.printLine(\"{grow(300)}\");");
     assert_eq!(

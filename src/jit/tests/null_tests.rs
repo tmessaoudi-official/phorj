@@ -5,7 +5,7 @@
 use super::*;
 
 /// What `main` prints, the same with the JIT and without it, and how many calls ran natively.
-fn agreed(functions: &str, main: &str) -> (String, usize) {
+pub(super) fn agreed(functions: &str, main: &str) -> (String, usize) {
     let program = compile_source(&format!(
         "package Main; import Core.Output; import Core.Runtime.Entry; import Core.Runtime.EntryKind; \
          {functions} #[Entry(kind: EntryKind.Cli)] function main(): void {{ {main} }}"

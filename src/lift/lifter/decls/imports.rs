@@ -275,11 +275,7 @@ fn refuse_module_clash(
 ) -> Result<(), String> {
     let name = module.rsplit('.').next().unwrap_or(module);
     if beside(name) || bound.iter().any(|b| b == name) {
-        return Err(format!(
-            "lift: this file has a type `{name}`, its own or of its namespace, and uses PHP functions that phorj has in its module \
-             `{module}`, so one name would mean both. Rename the type (or alias it in its `use`) and \
-             re-run."
-        ));
+        return Err(super::super::project_names::one_name_for_two(name, module));
     }
     Ok(())
 }
