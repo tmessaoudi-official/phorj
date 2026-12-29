@@ -17,6 +17,8 @@ thread_local! {
     /// What this thread did in a helper although native code can do it inline: a list of keys or values made for no
     /// memo to keep, a lookup, and a write to a map.
     pub(super) static SLOW_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The texts of a boxed list this thread read in the helper.
+    pub(super) static LIST_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The most values a loop or a function left behind since the last call: a leak changes no output.
@@ -29,6 +31,12 @@ pub(in crate::jit) fn take_most_held() -> usize {
 #[cfg(test)]
 pub(in crate::jit) fn take_slow_calls() -> usize {
     SLOW_CALLS.with(std::cell::Cell::take)
+}
+
+/// The texts read by [`rt_u_index`] since the last call.
+#[cfg(test)]
+pub(in crate::jit) fn take_list_reads() -> usize {
+    LIST_READS.with(std::cell::Cell::take)
 }
 
 impl UbCtx {

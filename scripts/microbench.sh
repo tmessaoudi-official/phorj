@@ -244,7 +244,7 @@ for name in "${features[@]}"; do
   fi
   ratio="$(awk -v v="$v" -v p="$p" 'BEGIN{if(v>0)printf "%.2f",p/v; else print "inf"}')"
   verdict="$(awk -v v="$v" -v p="$p" 'BEGIN{print (v<p)?"WIN":"LOSS"}')"
-  [[ "$name" == *_repeat ]] && verdict="guard" # answered from memory: not a score
+  [[ "$name" == *_repeat ]] && verdict="guard" # the same few operands every round: not a score
   # Observed spread across the K samples, per leg (DEC-430). A wide VM spread does not invalidate the
   # ratio — best-of-K is still the right estimator — it says this row was measured through noise and
   # the true VM number is at or below what is printed.

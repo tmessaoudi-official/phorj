@@ -369,8 +369,7 @@ pub(crate) fn unboxed_native_trim_which(id: usize) -> Option<i64> {
     }
 }
 
-/// Admit a trim: a `Str` in, an owned `Str` out (a memoized result is a pinned word at run time, whose
-/// release is a no-op).
+/// Admit a trim: a `Str` in, an owned `Str` out.
 pub(crate) fn admit_trim(kinds: &mut Vec<Kind>) -> Result<(), JitError> {
     match kinds.pop() {
         Some(Kind::Str(_)) => {

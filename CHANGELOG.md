@@ -296,6 +296,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   it. A loop that builds, merges or reads new maps stays native to its end, also when the map starts empty. On the PC,
   against PHP 8.6.1: `mapkeys` 0.24 to 0.98, `mapvalues` 0.22 to 1.44, `mapmerge` 0.16 to 1.17, `mapunion` 0.13 to
   0.93 (above 1 is faster than PHP; the median of three measurements on a busy machine, the baseline is taken later).
+- Native code reads a text from a list it was given without a copy per read: a list of texts of up to 22 bytes that is read
+  often gets one flat copy. `Validation.isEmail` and `isUrl` look the bytes up in a table and no longer split the text into
+  its parts, and `String.contains` looks at 16 places at a time.
+  On the PC, against PHP 8.6.1: `isemail` 0.59 to 2.5, `isurl` 0.87 to 3.8, `stringcontains` 0.47 to 1.3, `trimascii` 0.30
+  to 1.1 (measured as above). Native code no longer keeps the answers of these calls, so a loop that asks the same few texts
+  again and again is slower than it was: against PHP it is still ahead for `isemail` (3.2) and `isurl` (3.7), level for
+  `trimascii` (0.97) and behind for `stringcontains` (0.86; defect PERF-CONTAINS-CALL).
 - `PHORJ_JIT_EXPLAIN=1` also names the loops and calls that native code gave back to the VM (a call the 1st, the 10th, the
   100th time), and each function whose calls stay on the VM because an argument is `null`.
 - `s += "...{x}..."` in a loop writes straight into the string; `String.trim` and its variants and `Map.union` run as native

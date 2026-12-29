@@ -71,9 +71,9 @@ OWED_EPSILON="${MICROBENCH_OWED_EPSILON:-0.75}"
 # comment at the flip check: an absolute band alone cannot tell a near-parity wobble from a regression.
 RELATIVE_DROP="${MICROBENCH_RELATIVE_DROP:-0.85}"
 
-# A `<bench>_repeat` twin repeats a few operands. For texts and maps the JIT keeps the result, which multiplies the
-# ratio, so a twin is read against its own baseline: below this share of it, the memory is gone. (Sets keep nothing
-# since 2026-12-28; their twins are ordinary guards.) One that beat php may not start losing either.
+# A `<bench>_repeat` twin repeats a few operands. For maps the JIT keeps the result, which multiplies the ratio, so a
+# twin is read against its own baseline: below this share of it, the memory is gone. (Sets keep nothing since
+# 2026-12-28 and texts since 2026-12-29; their twins are ordinary guards.) One that beat php may not start losing either.
 TWIN_KEEP="${MICROBENCH_TWIN_KEEP:-0.5}"
 
 # twin_lost <baseline ratio> <ratio now>

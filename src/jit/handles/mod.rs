@@ -9,6 +9,7 @@ mod const_keys;
 mod helper_refs;
 mod json_ext;
 mod list_builders;
+mod list_copies;
 mod lists_arg;
 mod loop_ext;
 mod map_lookup;
@@ -20,11 +21,13 @@ mod sets_region;
 mod small_maps;
 mod strings_ext;
 mod symbols;
+mod text_search;
 pub(super) use concat_ext::*;
 pub(super) use const_keys::*;
 pub(in crate::jit) use helper_refs::*;
 pub(super) use json_ext::*;
 pub(super) use list_builders::*;
+pub(super) use list_copies::*;
 pub(super) use lists_arg::*;
 pub(super) use loop_ext::*;
 pub(super) use map_lookup::*;
@@ -58,7 +61,8 @@ pub(super) use symbols::*;
 //                             `Index` is INLINE: unsigned bounds check + base+idx (zero copy).
 //  - the arena header (`buf`, `free_stack`, `free_top`, `bump`, `cap`) leads the `#[repr(C)]`
 //    `UbCtx` at FIXED offsets so inline IR can load/store it directly.
-//  - every helper is defensive (a bad handle returns `-1` = fault → code 5 "redo on VM"), and
+//  - every helper is defensive (a bad handle returns `-1` = fault → code 5 "redo on VM"; that a slot
+//    named as a text holds one is the writers' promise, asserted in the test builds: `str_text`), and
 //    NOTHING observable escapes the private `UbCtx` — the fallback re-execution stays sound
 //    (arena exhaustion also just redoes on the VM).
 //  - the happy paths preserve byte semantics exactly (byte concat, byte `len`, the VM's `Index`
@@ -198,6 +202,8 @@ pub(super) struct UbCtx {
     /// offset 64: the sealed copy of each small map, by its place, 0 for none (points into `small_maps`, set
     /// again whenever a place is taken).
     small_sealed: *const i64,
+    /// offset 72: the flat copies of boxed lists, 16 bytes each (`list_copies.rs`).
+    list_copies: [ListCopy; LIST_COPIES],
     // --- Rust-only (helpers may touch; inline IR must not) ---
     /// Boxed-`Value` handles (untagged): long consts, heap concat results.
     handles: Vec<Value>,
@@ -232,8 +238,7 @@ pub(super) struct UbCtx {
     loop_outs: Vec<Option<Value>>,
     /// Next never-used accumulator record index (grows toward `UB_ACC_CAP`).
     acc_next: u32,
-    /// The memo words `memo_base` points into (72 = 24 × 3: map 0..16, string-predicate 16..24
-    /// (`strings_ext.rs`)).
+    /// The memo words `memo_base` points into (48 = 16 entries × 3).
     memo_storage: Vec<i64>,
     /// FULL keys/values memo behind the inline table: map handle → `(keys_h, values_h)` (0 = not
     /// built). An eviction re-installs from here; a map no record was left for has its list made each time.
@@ -241,12 +246,12 @@ pub(super) struct UbCtx {
     /// FULL merge memo behind the inline pair table: `(a, b)` → merged flat-map handle. Same
     /// discipline — an eviction re-installs, NEVER re-seals (the rebuild-per-iteration cliff).
     memo_merge: std::collections::HashMap<(i64, i64), i64>,
-    /// FULL string-predicate memo behind entries 16..24: PINNED-word keys, value = result + 1.
-    memo_str: std::collections::HashMap<(i64, i64), i64>,
     /// The blocks of the set region.
     sets: SetRegion,
     /// The maps of a few pairs made once `sealed_slots` is past [`UB_SEALED_SLOTS`].
     small_maps: SmallMaps,
+    /// The reads that lead to a copy in `list_copies`, place by place.
+    list_reads: [ListReads; LIST_COPIES],
     /// The arena slots this run gave to sealed maps and to the keys of builders, none of which come back.
     sealed_slots: u64,
     /// The records the memos keep (`SHARED`), out of `UB_ACC_CAP`.
@@ -314,7 +319,7 @@ impl UbCtx {
                 cap: 0,
             })
             .collect();
-        let mut memo_storage = vec![0i64; 72];
+        let mut memo_storage = vec![0i64; 48];
         let mut sets = SetRegion::new();
         UbCtx {
             buf: buf_storage.as_mut_ptr(),
@@ -326,6 +331,7 @@ impl UbCtx {
             memo_base: memo_storage.as_mut_ptr(),
             set_counts: sets.counts(),
             small_sealed: std::ptr::null(),
+            list_copies: NO_COPIES,
             handles,
             free: Vec::new(),
             n_pinned,
@@ -342,9 +348,9 @@ impl UbCtx {
             memo_storage,
             memo_kv: std::collections::HashMap::new(),
             memo_merge: std::collections::HashMap::new(),
-            memo_str: std::collections::HashMap::new(),
             sets,
             small_maps: SmallMaps::new(),
+            list_reads: NO_READS,
             sealed_slots: 0,
             memo_records: 0,
             lists_full: false,
@@ -384,9 +390,10 @@ impl UbCtx {
         self.memo_storage.fill(0);
         self.memo_kv.clear();
         self.memo_merge.clear();
-        self.memo_str.clear();
         self.sets.reset();
         self.small_maps.reset();
+        self.list_copies = NO_COPIES;
+        self.list_reads = NO_READS;
         self.sealed_slots = 0;
         self.memo_records = 0;
         self.lists_full = false;
@@ -538,16 +545,26 @@ impl UbCtx {
     /// `1+len..=23`) is ZEROED — the invariant the inline map probe whole-word compares rely on
     /// (a recycled slot may carry stale bytes).
     pub(super) fn alloc_slot_bytes(&mut self, bytes: &[u8], hash: u64, canon1: u64) -> Option<i64> {
+        self.alloc_slot_text(SlotText::new(bytes), hash, canon1)
+    }
+
+    fn alloc_slot_text(&mut self, text: SlotText, hash: u64, canon1: u64) -> Option<i64> {
         let slot = self.alloc_slot()?;
-        let off = slot as usize * UB_SLOT_SIZE;
-        self.buf_storage[off] = bytes.len() as u8;
-        self.buf_storage[off + 1..off + 1 + bytes.len()].copy_from_slice(bytes);
-        self.buf_storage[off + 1 + bytes.len()..off + UB_SLOT_HASH_OFF].fill(0);
-        self.buf_storage[off + UB_SLOT_HASH_OFF..off + UB_SLOT_HASH_OFF + 8]
-            .copy_from_slice(&hash.to_le_bytes());
-        self.buf_storage[off + UB_SLOT_CANON_OFF..off + UB_SLOT_CANON_OFF + 8]
-            .copy_from_slice(&canon1.to_le_bytes());
+        self.write_slot(slot, text, hash, canon1);
         Some(UB_TAG_SLOT | UB_TAG_OWNED | slot as i64)
+    }
+
+    fn write_slot(&mut self, slot: u64, text: SlotText, hash: u64, canon1: u64) {
+        let off = slot as usize * UB_SLOT_SIZE;
+        let to = &mut self.buf_storage[off..off + UB_SLOT_SIZE];
+        // The inline code reads a text in words from its first byte on: written in the same words, a read right
+        // after the write need not wait for it. The third ends in the first byte of the hash, written after it.
+        to[0] = text.len;
+        to[1..9].copy_from_slice(&text.pieces[0].to_le_bytes());
+        to[9..17].copy_from_slice(&text.pieces[1].to_le_bytes());
+        to[17..25].copy_from_slice(&text.pieces[2].to_le_bytes());
+        to[UB_SLOT_HASH_OFF..UB_SLOT_HASH_OFF + 8].copy_from_slice(&hash.to_le_bytes());
+        to[UB_SLOT_CANON_OFF..UB_SLOT_CANON_OFF + 8].copy_from_slice(&canon1.to_le_bytes());
     }
 
     /// The canon word (`slot + 1`) for `bytes` if some never-recycled slot canonically holds
@@ -558,16 +575,24 @@ impl UbCtx {
 
     /// The bytes any STRING handle refers to (slot-tagged or untagged), or `None` on a mismatch.
     /// The slot branch requires `FLAT` CLEAR: `SLOT|FLAT` is a flat MAP handle (P-2b), never a string.
+    #[inline(always)]
     pub(super) fn str_bytes(&self, h: i64) -> Option<&[u8]> {
-        if h & UB_TAG_SLOT != 0 && h & UB_TAG_FLAT == 0 {
-            let idx = (h & UB_IDX_MASK) as usize;
-            if idx >= self.cap as usize {
-                return None;
-            }
-            let off = idx * UB_SLOT_SIZE;
-            let len = self.buf_storage[off] as usize;
-            Some(&self.buf_storage[off + 1..off + 1 + len])
-        } else if h & UB_TAG_FLAT != 0 {
+        if h & UB_TAG_FLAT_MAP != UB_TAG_SLOT {
+            return self.long_str_bytes(h);
+        }
+        let idx = (h & UB_IDX_MASK) as usize;
+        // Past the slots lie the tables of the sets.
+        if idx >= UB_SLOT_CAP {
+            return None;
+        }
+        let off = idx * UB_SLOT_SIZE;
+        let slot = self.buf_storage.get(off..off + UB_SLOT_SIZE)?;
+        slot[1..].get(..slot[0] as usize)
+    }
+
+    /// [`UbCtx::str_bytes`] of a string that is not in a slot.
+    fn long_str_bytes(&self, h: i64) -> Option<&[u8]> {
+        if h & UB_TAG_FLAT != 0 {
             None
         } else if h & UB_TAG_ACC != 0 {
             let idx = (h & UB_IDX_MASK) as usize;
@@ -639,6 +664,7 @@ impl UbCtx {
         } else if !self.small_maps.release(h) {
             let i = h as usize;
             if h >= self.n_pinned as i64 && i < self.handles.len() {
+                self.forget_list(h);
                 self.handles[i] = Value::Unit;
                 self.free.push(i);
             }
@@ -729,6 +755,7 @@ pub(super) extern "C" fn rt_u_list_push(
             None => return -1,
         },
     };
+    ctx.forget_list(list);
     match ctx.handles.get_mut(list as usize) {
         Some(Value::List(xs)) => match std::rc::Rc::get_mut(xs) {
             Some(v) => v.push(ev),
@@ -827,6 +854,8 @@ pub(super) extern "C" fn rt_u_list_seal(ctx: *mut UbCtx, list: i64) -> i64 {
 /// redo. A short string element lands in an OWNED arena slot (fast for downstream inline ops);
 /// anything else becomes an untagged temp. `free_list != 0` consumes the list handle.
 pub(super) extern "C" fn rt_u_index(ctx: *mut UbCtx, list: i64, idx: i64, free_list: i64) -> i64 {
+    #[cfg(test)]
+    loop_ext::LIST_READS.with(|n| n.set(n.get() + 1));
     let ctx = unsafe { &mut *ctx };
     if list & (UB_TAG_SLOT | UB_TAG_FLAT) != 0 {
         // Defensive: the codegen sends flat lists down the inline path; mirror it here anyway.
@@ -843,17 +872,30 @@ pub(super) extern "C" fn rt_u_index(ctx: *mut UbCtx, list: i64, idx: i64, free_l
     if list & UB_TAG_ACLS != 0 {
         return ctx.string_record_index(list, idx, free_list != 0);
     }
-    let elem = match ctx.handles.get(list as usize) {
-        Some(Value::List(xs)) => match usize::try_from(idx).ok().filter(|i| *i < xs.len()) {
-            Some(i) => xs[i].clone(),
-            None => return -1,
-        },
-        _ => return -1,
+    let Some(Value::List(xs)) = ctx.handles.get(list as usize) else {
+        return -1;
     };
-    if free_list != 0 {
-        ctx.release(list);
+    let word = match usize::try_from(idx).ok().and_then(|i| xs.get(i)) {
+        // A copy without the registered slot of its text and without a hash that is not known yet: a map lookup
+        // finds both itself, and to every other use they are worth nothing.
+        Some(Value::Str(t)) if t.len() <= crate::phstr::INLINE_CAP => {
+            let (text, hash) = (SlotText::new(t.as_bytes()), t.known_hash());
+            ctx.alloc_slot_text(text, hash, 0).unwrap_or(-1)
+        }
+        Some(long) => {
+            let long = long.clone();
+            ctx.alloc(long)
+        }
+        None => -1,
+    };
+    if word < 0 {
+        return -1;
     }
-    ctx.string_word(elem)
+    match free_list {
+        0 => ctx.note_list_read(list),
+        _ => ctx.release(list),
+    }
+    word
 }
 
 /// `a + b` (string concat) — the helper (slow) path: any operand encoding, any length. Byte
@@ -1535,6 +1577,7 @@ pub(super) extern "C" fn rt_u_list_acc_reseed(ctx: *mut UbCtx, old: i64, v: i64)
 /// `Kind::IntList` twin of [`rt_u_list_push`]. `-1` = defensive bad-handle fault.
 pub(super) extern "C" fn rt_u_list_push_int(ctx: *mut UbCtx, list: i64, val: i64) -> i64 {
     let ctx = unsafe { &mut *ctx };
+    ctx.forget_list(list);
     match ctx.handles.get_mut(list as usize) {
         Some(Value::List(xs)) => match std::rc::Rc::get_mut(xs) {
             Some(v) => v.push(Value::Int(val)),

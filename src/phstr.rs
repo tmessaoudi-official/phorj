@@ -160,6 +160,15 @@ impl PhStr {
         self.len() == 0
     }
 
+    /// [`Self::cached_hash`] where no byte has to be looked at for it, else 0.
+    #[inline]
+    pub fn known_hash(&self) -> u64 {
+        match self {
+            PhStr::Inline { .. } => 0,
+            PhStr::Heap(h) => h.hash.get(),
+        }
+    }
+
     /// The cached-or-computed FNV-1a hash of the bytes. Heap caches; inline computes (≤ 22 bytes).
     #[inline]
     pub fn cached_hash(&self) -> u64 {

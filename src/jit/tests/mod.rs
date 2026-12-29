@@ -39,6 +39,7 @@ mod set_ops;
 mod set_reuse;
 mod string_scan;
 mod sumby;
+mod text_list_reads;
 mod throwing_receivers;
 mod tuple_ordering;
 mod unboxed_flow;

@@ -96,7 +96,7 @@ fn map_union_and_map_merge_on_the_same_maps_do_not_mix() {
     }
 }
 
-/// Every trim, on pinned operands (a list element, memoized) and on fresh ones, short and long.
+/// Every trim, on pinned operands (a list element) and on fresh ones, short and long.
 #[test]
 fn every_trim_runs_in_the_jit() {
     for trim in ["trimAscii", "trim", "trimStart", "trimEnd"] {

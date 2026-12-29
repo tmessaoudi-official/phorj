@@ -383,7 +383,7 @@ out21="$(MICROBENCH_ONLY=alpha MICROBENCH_BASELINE="$TMP/only-base.json" MICROBE
   timeout 60 bash "$GATE" --emit 2>&1)"; rc21=$?
 t21 "21i --emit with MICROBENCH_ONLY: REFUSED (exit 2), the harness never runs" '[[ $rc21 == 2 && "$out21" == *"MICROBENCH_ONLY"* && ! -s "$TMP/harness.calls" ]]'
 
-# 22. A `<bench>_repeat` twin repeats a few operands, so the JIT answers from memory: it is a guard on that memory
+# 22. A `<bench>_repeat` twin repeats a few operands (for maps the JIT keeps the result): it is a guard on that case
 #     (losing half its ratio blocks, above 1.0 or below) and never counts in the score nor as a carried loss.
 printf '{"_owed":{"beta":{"ratio":0.5}},"features":{"alpha":{"ratio":1.5},"alpha_repeat":{"ratio":50},"beta":{"ratio":0.5}}}\n' >"$TMP/rep-base.json"
 rep() { printf '[{"feature":"alpha","ratio":1.5,"identical":true},{"feature":"alpha_repeat","ratio":%s,"identical":true},{"feature":"beta","ratio":0.5,"identical":true}]\n' "$1"; }

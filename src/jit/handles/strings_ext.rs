@@ -1,9 +1,8 @@
 //! String-op runtime helpers (M-Decomp + the DEC-332 string-scan flips): the unboxed `==`/`!=`
-//! string kernel and the DEDICATED scan verticals — `String.contains` (was bridge2: two boxed
-//! `Value` materializations per call; now a zero-alloc byte read + the SAME `str::contains`
-//! kernel) and the `Core.Validation.isEmail`/`isUrl` predicates (the hand-rolled anchored
-//! validators called straight over the arena bytes). Byte-identity: every helper calls the
-//! native''s exact kernel — nothing is re-implemented here.
+//! string kernel and the DEDICATED scan verticals — `String.contains` (no `Value` is made; the search is
+//! `text_search.rs`, tested against `str::contains`) and the `Core.Validation.isEmail`/`isUrl` predicates (the hand-rolled anchored
+//! validators called straight over the arena bytes). Byte-identity: every other
+//! helper calls the native's exact kernel.
 
 use super::*;
 
@@ -28,6 +27,21 @@ impl UbCtx {
     }
 }
 
+impl UbCtx {
+    /// The text `h` names, or `None` where it is no string.
+    pub(super) fn str_text(&self, h: i64) -> Option<&str> {
+        let bytes = self.str_bytes(h)?;
+        debug_assert!(
+            std::str::from_utf8(bytes).is_ok(),
+            "a string word holds a whole text"
+        );
+        // SAFETY: what [`UbCtx::str_bytes`] returns was copied whole from a `str`, or joined from such copies, by
+        // every writer of a slot, a record and a handle; no word names a part of one. (Checking each
+        // time took as long as the scan of a short text; the assertion checks all of them in the test builds.)
+        Some(unsafe { std::str::from_utf8_unchecked(bytes) })
+    }
+}
+
 /// String equality for the unboxed `Op::Eq`/`Op::Ne` on two string operands — the shared
 /// [`Value::eq_val`] kernel (single-sourced, so `==` on strings can never drift from the VM).
 /// Returns 0/1; `-1` = defensive non-string operand (code 5).
@@ -46,39 +60,11 @@ pub(in crate::jit) extern "C" fn rt_u_str_eq(ctx: *mut UbCtx, a: i64, b: i64, me
     eq
 }
 
-impl UbCtx {
-    /// Is `h` a PINNED string word — one whose bytes provably cannot change for the rest of
-    /// the run, making it a sound memo key? Two producers qualify: an untagged CONST handle
-    /// (`h < n_pinned`, the interned prefix — never truncated mid-run) and a BORROWED arena
-    /// slot (`SLOT` set, `OWNED` clear — by construction those words come only from
-    /// bump-pinned storage: ≤22-byte string consts, sealed flat-list elements, sealed map key
-    /// slots; every recyclable scratch slot carries the `OWNED` bit on its word). An
-    /// OWNED/accumulator word can be recycled and refilled with different bytes, so it must
-    /// NEVER key a memo.
-    fn word_is_pinned_str(&self, h: i64) -> bool {
-        (h & UB_TAG_SLOT != 0 && h & UB_TAG_OWNED == 0)
-            || (ub_is_untagged(h) && (h as usize) < self.n_pinned)
-    }
-
-    /// Install `(a, b) -> r` into the string-predicate memo: the FULL map plus the
-    /// direct-mapped inline line (entries 16..24 of the memo table — `{a, b, r + 1}`; the emit
-    /// arms probe it in ~8 ops). MUST mirror the inline probe's mixing bit-for-bit.
-    fn memo_str_install(&mut self, a: i64, b: i64, r: i64) {
-        self.memo_str.insert((a, b), r + 1);
-        let e = (16 + ((a ^ (b << 1)).wrapping_mul(UB_SET_HASH_MULT) as u64 >> 61) as usize) * 3;
-        self.memo_storage[e] = a;
-        self.memo_storage[e + 1] = b;
-        self.memo_storage[e + 2] = r + 1;
-    }
-}
-
-/// `String.contains(hay, needle)` — the dedicated scan vertical: read both operands' bytes
-/// straight from the arena / handle table (NO boxed `Value`, no `PhStr` clone — the bridge2
-/// path this replaces paid both per call) and run the native's exact kernel
-/// (`str::contains`, `src/native/text.rs::text_contains`). A PINNED operand pair memoizes (the
-/// scan is a pure function of two immutable byte sequences); an inline-cache eviction
-/// re-installs from the full memo, never rescans. Returns 0/1; `-1` = defensive non-string
-/// operand (code 5, VM redo). `free_mask` bit 0 = release `hay`, bit 1 = `needle`.
+/// `String.contains(hay, needle)` with the answer of the native's `str::contains` (`text_search.rs`), straight over the operands' bytes.
+/// 0/1; `-1` = an operand that is no string (code 5, VM redo). Bit 0 of `free_mask` releases `hay`, bit 1 `needle`.
+///
+/// Nothing is kept from one call to the next, here and in the two below: a table of earlier answers cost two hash
+/// lookups a call, more than the scan, and was right only as long as no text ever changed its place.
 pub(in crate::jit) extern "C" fn rt_u_str_contains(
     ctx: *mut UbCtx,
     hay: i64,
@@ -86,102 +72,51 @@ pub(in crate::jit) extern "C" fn rt_u_str_contains(
     free_mask: i64,
 ) -> i64 {
     let ctx = unsafe { &mut *ctx };
-    // Pinned-ness is decided from the RUNTIME words alone — the compile-time free mask may
-    // say Owned for a borrowed flat-element word (the kinds are uniform across index legs).
-    // A memo hit early-returns past the mask releases: exact, because a hit implies both
-    // words are pinned and a pinned word's release is a no-op by construction.
-    let pinned = ctx.word_is_pinned_str(hay) && ctx.word_is_pinned_str(needle);
-    if pinned {
-        if let Some(&r1) = ctx.memo_str.get(&(hay, needle)) {
-            ctx.memo_str_install(hay, needle, r1 - 1); // inline-line eviction re-install
-            return r1 - 1;
-        }
-    }
-    let r = match (ctx.str_bytes(hay), ctx.str_bytes(needle)) {
-        (Some(h), Some(n)) => match (std::str::from_utf8(h), std::str::from_utf8(n)) {
-            (Ok(h), Ok(n)) => h.contains(n) as i64,
-            _ => -1,
-        },
-        _ => -1,
+    let (Some(h), Some(n)) = (ctx.str_text(hay), ctx.str_text(needle)) else {
+        return -1;
     };
-    if r >= 0 {
-        if pinned {
-            ctx.memo_str_install(hay, needle, r);
-        }
-        if free_mask & 1 != 0 {
-            ctx.release(hay);
-        }
-        if free_mask & 2 != 0 {
-            ctx.release(needle);
-        }
+    let r = text_search::contains(h, n) as i64;
+    if free_mask & 1 != 0 {
+        ctx.release(hay);
+    }
+    if free_mask & 2 != 0 {
+        ctx.release(needle);
     }
     r
 }
 
-/// `Core.Validation.isEmail` / `isUrl` — the predicate vertical: arena bytes → the exact
-/// hand-rolled kernel (`src/native/validate.rs::{is_email, is_url}`, the ones the boxed native
-/// wraps). The second arg is the memo pair key `key = -(which + 1)` (which = `-key - 1`; a
-/// negative word can never be a handle, so validate entries can't collide with
-/// `String.contains` pairs in the shared table — and the emit arm's uniform probe/slow-leg
-/// passes the same word both places). A PINNED operand memoizes under `(s, key)`. Returns
-/// 0/1; `-1` = defensive non-string operand / bad key (code 5). `free != 0` releases.
+/// `Core.Validation.isEmail` (`which` 0) and `isUrl` (1) by the kernels of the natives. 0/1; `-1` = an operand
+/// that is no string, or another `which` (code 5). `free != 0` releases the operand.
 pub(in crate::jit) extern "C" fn rt_u_validate(
     ctx: *mut UbCtx,
     s: i64,
-    key: i64,
+    which: i64,
     free: i64,
 ) -> i64 {
     let ctx = unsafe { &mut *ctx };
-    let which = -key - 1;
-    if !(0..=1).contains(&which) {
+    let Some(text) = ctx.str_bytes(s) else {
         return -1;
-    }
-    let pinned = ctx.word_is_pinned_str(s);
-    if pinned {
-        if let Some(&r1) = ctx.memo_str.get(&(s, key)) {
-            ctx.memo_str_install(s, key, r1 - 1);
-            return r1 - 1;
-        }
-    }
-    let r = match ctx.str_bytes(s).map(std::str::from_utf8) {
-        Some(Ok(t)) => {
-            if which == 0 {
-                crate::native::validate::is_email(t) as i64
-            } else {
-                crate::native::validate::is_url(t) as i64
-            }
-        }
-        _ => -1,
     };
-    if r >= 0 {
-        if pinned {
-            ctx.memo_str_install(s, key, r);
-        }
-        if free != 0 {
-            ctx.release(s);
-        }
+    let r = match which {
+        0 => crate::native::validate::is_email(text) as i64,
+        1 => crate::native::validate::is_url(text) as i64,
+        _ => return -1,
+    };
+    if free != 0 {
+        ctx.release(s);
     }
     r
 }
 
-/// `String.trimAscii` / `trim` / `trimStart` / `trimEnd` by the kernels of the natives, straight over
-/// the operand's bytes. `key` is the memo pair key `-(which + 3)`, as in [`rt_u_validate`]. The result
-/// for a PINNED operand is pinned too when it is short (interned: one arena slot per distinct text), so
-/// it can be memoized; any other result is a fresh owned string. `-1` = defensive non-string operand
-/// or arena full (code 5). `free != 0` releases the operand.
-pub(in crate::jit) extern "C" fn rt_u_trim(ctx: *mut UbCtx, s: i64, key: i64, free: i64) -> i64 {
+/// `String.trimAscii` / `trim` / `trimStart` / `trimEnd` (`which` 0 to 3) by the kernels of the natives. The
+/// result is a string of its own. `-1` = an operand that is no string, or a full arena (code 5). `free != 0`
+/// releases the operand.
+pub(in crate::jit) extern "C" fn rt_u_trim(ctx: *mut UbCtx, s: i64, which: i64, free: i64) -> i64 {
     let ctx = unsafe { &mut *ctx };
-    let pinned = ctx.word_is_pinned_str(s);
-    if pinned {
-        if let Some(&r1) = ctx.memo_str.get(&(s, key)) {
-            ctx.memo_str_install(s, key, r1 - 1);
-            return r1 - 1;
-        }
-    }
-    let Some(Ok(text)) = ctx.str_bytes(s).map(std::str::from_utf8) else {
+    let Some(text) = ctx.str_text(s) else {
         return -1;
     };
-    let cut = match -key - 3 {
+    let cut = match which {
         0 => crate::native::registry_modules::trim_ascii(text),
         1 => text.trim(),
         2 => text.trim_start(),
@@ -189,20 +124,10 @@ pub(in crate::jit) extern "C" fn rt_u_trim(ctx: *mut UbCtx, s: i64, key: i64, fr
         _ => return -1,
     };
     let r = if cut.len() <= crate::phstr::INLINE_CAP {
-        let mut small = [0u8; crate::phstr::INLINE_CAP];
-        let n = cut.len();
-        small[..n].copy_from_slice(cut.as_bytes());
-        let Some(fresh) = ctx.alloc_slot_bytes(&small[..n], 0, 0) else {
-            return -1;
-        };
-        match pinned.then(|| ctx.canon_key_slot(fresh)).flatten() {
-            Some(slot) => {
-                ctx.release(fresh);
-                let word = UB_TAG_SLOT | slot as i64;
-                ctx.memo_str_install(s, key, word);
-                word
-            }
-            None => fresh,
+        let text = SlotText::new(cut.as_bytes());
+        match ctx.alloc_slot_text(text, 0, 0) {
+            Some(fresh) => fresh,
+            None => return -1,
         }
     } else {
         let v = Value::Str(cut.into());
@@ -289,4 +214,39 @@ pub(in crate::jit) extern "C" fn rt_u_int_to_str(ctx: *mut UbCtx, v: i64) -> i64
     // the fnv1a + canon-registry probe here is the hot-path win.
     // arena exhausted → -1 → code 5, redo on VM
     ctx.alloc_slot_bytes(bytes, 0, 0).unwrap_or(-1)
+}
+
+#[cfg(test)]
+mod damaged_words {
+    use super::*;
+
+    /// A word that names no string gives no bytes: a slot past the last one (there the sets have their
+    /// tables), a stored length that no slot has, a list, a map, a handle and a record that are not there.
+    #[test]
+    fn give_no_bytes() {
+        let mut ctx = UbCtx::new(&[]);
+        let word = ctx.alloc_slot_bytes(b"whole", 0, 0).unwrap();
+        assert_eq!(ctx.str_text(word), Some("whole"));
+        let slot = |at: usize| UB_TAG_SLOT | at as i64;
+        ctx.buf_storage[UB_SLOT_CAP * UB_SLOT_SIZE] = 3;
+        for at in [
+            UB_SLOT_CAP,
+            UB_SLOT_CAP + UB_SET_SLOTS,
+            UB_IDX_MASK as usize,
+        ] {
+            assert_eq!(ctx.str_bytes(slot(at)), None, "slot {at}");
+        }
+        ctx.buf_storage[7 * UB_SLOT_SIZE] = 64;
+        assert_eq!(ctx.str_bytes(slot(7)), None);
+        ctx.buf_storage[7 * UB_SLOT_SIZE] = 63;
+        assert_eq!(ctx.str_bytes(slot(7)).map(<[u8]>::len), Some(63));
+        for none in [
+            UB_TAG_FLAT,
+            UB_TAG_FLAT_MAP,
+            UB_TAG_ACC | UB_ACC_CAP as i64,
+            1 << 30,
+        ] {
+            assert_eq!(ctx.str_bytes(none), None, "{none:#x}");
+        }
+    }
 }

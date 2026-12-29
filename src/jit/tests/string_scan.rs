@@ -135,10 +135,8 @@ fn phg_run_hook_hits_the_jit_on_the_isurl_vertical() {
 }
 
 #[test]
-fn jit_string_memo_survives_direct_mapped_collisions() {
-    // 12 distinct (hay, needle) pairs + interleaved isEmail probes share the 8-entry
-    // direct-mapped memo region: colliding lines EVICT and re-install from the full memo —
-    // results must stay exact through every eviction round.
+fn jit_string_scans_take_turns() {
+    // 12 distinct (hay, needle) pairs + interleaved isEmail probes: each round has operands of its own.
     const SRC: &str = "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
         import Core.Output;\n\
         import Core.List;\n\
@@ -163,7 +161,7 @@ fn jit_string_memo_survives_direct_mapped_collisions() {
           return acc;\n\
         }\n\
         #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"{bench(1200)}\"); }";
-    assert_jit_hits(SRC, "string memo collisions");
+    assert_jit_hits(SRC, "string scans in turn");
 }
 
 #[test]

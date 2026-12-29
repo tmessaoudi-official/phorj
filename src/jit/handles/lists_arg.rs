@@ -54,6 +54,43 @@ pub(in crate::jit) extern "C" fn rt_u_boxed_contains(
     0
 }
 
+/// Up to eight bytes as one word, the first byte lowest and zeros above the last.
+#[inline(always)]
+fn text_piece(bytes: &[u8]) -> u64 {
+    let n = bytes.len();
+    if let Some(all) = bytes.first_chunk::<8>() {
+        u64::from_le_bytes(*all)
+    } else if let (Some(head), Some(tail)) = (bytes.first_chunk::<4>(), bytes.last_chunk::<4>()) {
+        let tail = u64::from(u32::from_le_bytes(*tail));
+        u64::from(u32::from_le_bytes(*head)) | tail << (8 * (n - 4))
+    } else {
+        let at = |i: usize| bytes.get(i).map_or(0, |b| u64::from(*b) << (8 * i));
+        at(0) | at(1) | at(2)
+    }
+}
+
+/// A text of at most 22 bytes as a slot holds it.
+#[derive(Clone, Copy)]
+pub(super) struct SlotText {
+    pub(super) len: u8,
+    /// Its bytes, eight in each.
+    pub(super) pieces: [u64; 3],
+}
+
+impl SlotText {
+    /// The pieces stay in registers: an array filled in a loop is read back from the stack in larger parts
+    /// than it was written in, which takes longer than all the rest.
+    #[inline(always)]
+    pub(super) fn new(bytes: &[u8]) -> SlotText {
+        let (first, rest) = bytes.split_at(bytes.len().min(8));
+        let (second, third) = rest.split_at(rest.len().min(8));
+        SlotText {
+            len: bytes.len() as u8,
+            pieces: [text_piece(first), text_piece(second), text_piece(third)],
+        }
+    }
+}
+
 impl UbCtx {
     /// A word that owns `s`: a slot for a short string (the registered one, borrowed, when there is one),
     /// else a boxed value. -1: the arena is full.

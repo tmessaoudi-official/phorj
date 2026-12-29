@@ -22,11 +22,21 @@ use crate::native::*;
 use crate::types::Ty;
 use crate::value::Value;
 
-/// PHP 8.6's default `trim()` character list (DEC-588).
-const PHP_TRIM_SET: [char; 7] = [' ', '\t', '\n', '\r', '\0', '\u{0B}', '\u{0C}'];
+/// PHP 8.6's default `trim()` character list (DEC-588): space, tab, LF, VT, FF, CR and NUL.
+fn trimmed(c: &u8) -> bool {
+    matches!(c, b' ' | 9..=13 | 0)
+}
 
 pub(crate) fn trim_ascii(s: &str) -> &str {
-    s.trim_matches(&PHP_TRIM_SET[..])
+    let bytes = s.as_bytes();
+    let Some(from) = bytes.iter().position(|c| !trimmed(c)) else {
+        return "";
+    };
+    let to = bytes
+        .iter()
+        .rposition(|c| !trimmed(c))
+        .map_or(0, |last| last + 1);
+    &s[from..to]
 }
 
 fn text_trim_ascii(args: &[Value], _: &mut String) -> Result<Value, String> {
@@ -61,6 +71,21 @@ mod tests {
         assert_eq!(trim_ascii(" \t\n\r\0\x0B\x0Cx y \t\n\r\0\x0B\x0C"), "x y");
         assert_eq!(trim_ascii(""), "");
         assert_eq!(trim_ascii(" \t "), "");
+    }
+
+    /// The bytes looked at one by one, against the characters: each one below U+0180, alone and at both ends.
+    #[test]
+    fn strips_the_seven_characters_and_no_other() {
+        const SET: [char; 7] = [' ', '\t', '\n', '\r', '\0', '\u{0B}', '\u{0C}'];
+        for c in (0..0x180).filter_map(char::from_u32) {
+            for text in [
+                format!("{c}"),
+                format!("{c}{c}é{c}x{c} "),
+                format!(" {c}é{c}"),
+            ] {
+                assert_eq!(trim_ascii(&text), text.trim_matches(&SET[..]), "{text:?}");
+            }
+        }
     }
 
     /// DEC-588: PHP 8.6's default list strips the form feed (8.5's kept it), and so does this set.

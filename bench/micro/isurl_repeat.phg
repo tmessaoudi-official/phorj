@@ -6,8 +6,8 @@ import Core.Validation;
 import Core.Runtime;
 import Core.Runtime.Entry;
 
-// REPEATED-OPERAND TWIN of isurl.phg: the same few operands come back every round, so the JIT answers from
-// memory. It guards that memory (the gate blocks its loss) and is NOT counted as a win; isurl.phg is the score.
+// REPEATED-OPERAND TWIN of isurl.phg: the same few operands come back every round. The JIT kept their
+// answers until 2026-12-29; it asks each time now. A guard, NOT counted as a win; isurl.phg is the score.
 // Microbench: `Core.Validation.isUrl` (hand-rolled Rust anchored-regex validator, provably ≡ the emitted
 // `preg_match(…/D)`). Probe rotates through six candidates (three valid, three invalid — wrong scheme,
 // embedded space, non-url) so php cannot hoist. Idiomatic php for the SAME semantics is the identical

@@ -6,8 +6,8 @@ import Core.String;
 import Core.Runtime;
 import Core.Runtime.Entry;
 
-// REPEATED-OPERAND TWIN of trimascii.phg: the same few operands come back every round, so the JIT answers from
-// memory. It guards that memory (the gate blocks its loss) and is NOT counted as a win; trimascii.phg is the score.
+// REPEATED-OPERAND TWIN of trimascii.phg: the same few operands come back every round. The JIT kept their
+// answers until 2026-12-29; it asks each time now. A guard, NOT counted as a win; trimascii.phg is the score.
 // Microbench: `String.trimAscii` (DEC-545/549, PHP's `trim()` default set). Four inputs rotate
 // (`xs[i % 4]`) so php cannot hoist the call; the checksum folds each trimmed LENGTH, so a set that
 // strips too much or too little (the vertical-tab and NUL cases) changes the output. No form feed:

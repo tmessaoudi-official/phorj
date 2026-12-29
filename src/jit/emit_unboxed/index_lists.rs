@@ -112,8 +112,9 @@ pub(super) fn arm_index_str_list(
     let chk_acl = b.create_block();
     let acl_blk = b.create_block();
     let slow_blk = b.create_block();
+    b.append_block_param(flat_blk, types::I64);
     let flat_bit = b.ins().band_imm_s(lv, UB_TAG_FLAT);
-    b.ins().brif(flat_bit, flat_blk, &[], chk_acl, &[]);
+    b.ins().brif(flat_bit, flat_blk, &[lv.into()], chk_acl, &[]);
     // INLINE (SHARED ACLS record — a `Map.keys` result): the record is MEMO-pinned (immortal
     // for the run) and its words are borrowed bump-pinned slot handles, so handing a word out
     // with OWNED stripped is a sound zero-copy borrow. Non-SHARED records keep the helper leg
@@ -144,19 +145,33 @@ pub(super) fn arm_index_str_list(
     // zero copy, zero alloc. Out-of-range → code 5 → the VM redo renders the canonical
     // "list index out of range".
     b.switch_to_block(flat_blk);
+    let flat = b.block_params(flat_blk)[0];
     // Task-9 v2: a range-PROVEN in-bounds index (interval ⊆ [0, len)) drops the bounds branch.
     if !proven {
-        let cnt_raw = b.ins().ushr_imm_s(lv, 40);
+        let cnt_raw = b.ins().ushr_imm_s(flat, 40);
         let cnt = b.ins().band_imm_s(cnt_raw, 0xFFFFF);
         let oob = b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, iv, cnt);
         ec.fault_if(b, oob, 5);
     }
-    let base = b.ins().band_imm_s(lv, UB_IDX_MASK);
+    let base = b.ins().band_imm_s(flat, UB_IDX_MASK);
     let slot = b.ins().iadd(base, iv);
     let fres = b.ins().bor_imm_s(slot, UB_TAG_SLOT);
     b.ins().jump(merge, &[fres.into()]);
-    // SLOW (boxed list): the helper (element clone into a slot / untagged temp).
+    // A boxed list with a flat copy (`handles/list_copies.rs`) is read there; an owned one dies here, unread again.
     b.switch_to_block(slow_blk);
+    if !lk.is_owned_handle() {
+        let helper_blk = b.create_block();
+        let place = b.ins().band_imm_s(lv, LIST_COPIES as i64 - 1);
+        let place = b.ins().ishl_imm_s(place, 4);
+        let place = b.ins().iadd(ec.ctx, place);
+        let list = b.ins().load(types::I64, MemFlagsData::new(), place, 72);
+        let copied = b.ins().icmp(IntCC::Equal, list, lv);
+        let copy = b.ins().load(types::I64, MemFlagsData::new(), place, 80);
+        b.ins()
+            .brif(copied, flat_blk, &[copy.into()], helper_blk, &[]);
+        b.switch_to_block(helper_blk);
+    }
+    // SLOW (boxed list): the helper (element clone into a slot / untagged temp).
     let freev = b.ins().iconst(types::I64, lk.is_owned_handle() as i64);
     let call = b.ins().call(h.index, &[ec.ctx, lv, iv, freev]);
     let sres = b.inst_results(call)[0];
