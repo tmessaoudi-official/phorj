@@ -49,7 +49,7 @@ pub(super) fn arm_clone_instance(
         let roff = b.ins().ishl_imm_s(ri, 6);
         b.ins().iadd(buf, roff)
     };
-    for (j, name) in desc.fields.iter().enumerate() {
+    for (j, name) in inst_fields(desc).enumerate() {
         let slot = desc.layout.slot(name).ok_or_else(|| {
             JitError::Codegen("unboxed: CloneInstance field not in layout past analyze".to_string())
         })?;

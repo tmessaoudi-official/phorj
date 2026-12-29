@@ -23,7 +23,7 @@ pub(in crate::jit) fn owned_this_taken_fields(
     class: usize,
 ) -> Vec<Option<usize>> {
     let desc = &program.class_descs[class];
-    let nfields = desc.fields.len();
+    let nfields = desc.layout.len();
     let none: Vec<Option<usize>> = vec![None; nfields];
     let code = &program.functions[func_idx].chunk.code;
     // Backward-jump spans (loops): any field read inside one is excluded.
@@ -52,7 +52,7 @@ pub(in crate::jit) fn owned_this_taken_fields(
             | Op::CloneInstance => return none,
             Op::GetLocal(0) => match code.get(ip + 1) {
                 Some(Op::GetField(nidx)) if !is_leader.get(ip + 1).copied().unwrap_or(true) => {
-                    if let Some(j) = desc.fields.iter().position(|f| f == &program.names[*nidx]) {
+                    if let Some(j) = inst_field(desc, &program.names[*nidx]) {
                         let rip = ip + 1;
                         last_read[j] = Some(last_read[j].map_or(rip, |p: usize| p.max(rip)));
                         if loop_spans.iter().any(|(a, b)| (*a..=*b).contains(&rip)) {
@@ -96,8 +96,9 @@ fn this_is_receiver(program: &BytecodeProgram, code: &[Op], is_leader: &[bool], 
             Op::CallMethod(_, argc) if *argc == above => return true,
             Op::CallMethod(_, argc) => (argc + 1, 1),
             Op::Const(_) | Op::GetLocal(_) => (0, 1),
-            Op::GetField(_) | Op::Neg | Op::Not => (1, 1),
+            Op::GetField(_) | Op::Neg | Op::Not | Op::BitNot => (1, 1),
             Op::AddI | Op::SubI | Op::MulI | Op::DivI | Op::RemI => (2, 1),
+            Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr => (2, 1),
             Op::AddF | Op::SubF | Op::MulF | Op::DivF => (2, 1),
             Op::Eq | Op::Ne | Op::Lt | Op::Gt | Op::Le | Op::Ge => (2, 1),
             Op::Concat(n) | Op::MakeList(n) => (*n, 1),
@@ -136,7 +137,7 @@ fn mark_this_read_fields(
         match op {
             Op::GetLocal(0) => match code.get(ip + 1) {
                 Some(Op::GetField(nidx)) => {
-                    if let Some(j) = desc.fields.iter().position(|f| f == &program.names[*nidx]) {
+                    if let Some(j) = inst_field(desc, &program.names[*nidx]) {
                         out[j] = true;
                     }
                 }

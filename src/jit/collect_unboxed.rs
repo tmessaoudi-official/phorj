@@ -204,6 +204,12 @@ pub(super) fn collect_functions_unboxed(
                 | Op::MulI
                 | Op::DivI
                 | Op::RemI
+                | Op::BitAnd
+                | Op::BitOr
+                | Op::BitXor
+                | Op::Shl
+                | Op::Shr
+                | Op::BitNot
                 | Op::Neg
                 | Op::Not
                 | Op::Eq

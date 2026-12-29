@@ -154,12 +154,11 @@ pub(in crate::jit) enum Kind {
     DynList(Own),
     /// An INSTANCE handle (the object vertical): an arena SLOT (always slot-tagged — instances
     /// exist only via `MakeInstance` here or an injected method `this`), fields stored FLAT at
-    /// byte `8·layout_slot` (≤ 8 int fields; the class index rides in the compile-time kind, so
+    /// byte `8·layout_slot` (8 in one slot; with more, 7 and the index of a second slot, which holds up to 8; the class index rides in the compile-time kind, so
     /// `GetField`/`SetField` are ONE inline load/store with a static offset and `CallMethod` is
-    /// a statically-dispatched direct call). Subset gates: every field ctor-initialized
-    /// (`desc.fields.len() == layout.len()` — no `None` window, so `GetField` is total) and
-    /// int-valued. Ownership mirrors the string handles (`Owned` freed by consumer/`Pop` via
-    /// the inline recycle ladder; `GetLocal` copies are `Borrowed`); `SetLocal` of an instance
+    /// a statically-dispatched direct call). Subset gates: every field has its value before
+    /// anything can read it (`inst_fields.rs` — no `None` window, so `GetField` is total).
+    /// Ownership mirrors the string handles (`Owned` freed by consumer/`Pop` via the inline recycle ladder; `GetLocal` copies are `Borrowed`); `SetLocal` of an instance
     /// stays denied (aliasing). Returning an instance = OWNERSHIP TRANSFER, allowed only under
     /// the ctor-shaped gate in the `Return` arm.
     Inst(usize, Own),

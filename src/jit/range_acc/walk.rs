@@ -215,6 +215,24 @@ pub(super) fn walk_body(
                     growth: None,
                 });
             }
+            // `x & c` with a constant c of 0 or more lies in 0 to c, whatever x is. A shift can only
+            // fault, which stops the run; its value is unknown here, as that of `|` and `^`.
+            Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr => {
+                let bv = st.pop()?;
+                let av = st.pop()?;
+                let mask = |v: AbsVal| match v.iv {
+                    Some((lo, hi)) if lo == hi && lo >= 0 => Some(AbsVal::int(0, hi)),
+                    _ => None,
+                };
+                let known = matches!(code[ip], Op::BitAnd)
+                    .then(|| mask(bv).or_else(|| mask(av)))
+                    .flatten();
+                st.push(known.unwrap_or_else(AbsVal::none));
+            }
+            Op::BitNot => {
+                st.pop()?;
+                st.push(AbsVal::none());
+            }
             // Two-operand ops whose RESULT carries no integer interval. Float arithmetic and the
             // comparisons are pure and stack-only — they cannot write a slot or divert control — so
             // popping both operands and pushing "unknown" is sound and complete for this pass's

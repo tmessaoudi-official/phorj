@@ -20,7 +20,7 @@ use crate::jit::loops::LoopSeed;
 pub(in crate::jit) struct UbGraphInfo {
     pub(in crate::jit) ret_kinds: Vec<Option<Kind>>,
     pub(in crate::jit) this_inst: Vec<Option<usize>>,
-    /// Per-CLASS field kinds (layout-slot order NOT — ctor push order; every `MakeInstance`
+    /// Per-CLASS field kinds (not in layout order but numbered by `inst_fields.rs`; every `MakeInstance`
     /// site of a class must agree, ownership-normalized). `Int` fields are raw words; `Str`
     /// fields are handle words the instance OWNS (released with it, runtime-bit-gated).
     pub(in crate::jit) field_kinds: Vec<Option<Vec<Kind>>>,
@@ -90,7 +90,7 @@ impl UbGraphInfo {
             _ => &[],
         }
     }
-    /// The kind a `GetField` of ctor-push-position `j` on class `c` yields (`None` = the
+    /// The kind a `GetField` of the field numbered `j` (`inst_fields.rs`) of class `c` yields (`None` = the
     /// class's signature is not yet recorded — the fixpoint retries).
     pub(in crate::jit) fn field_kind(&self, c: usize, j: usize) -> Option<Kind> {
         self.field_kinds.get(c)?.as_ref()?.get(j).copied()

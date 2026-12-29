@@ -117,8 +117,8 @@ application (DEC-650). Its port listed ten gaps; this plan maps each to a defect
   the VM's spread.
 - **R7** `new Rng(seed)` (DEC-656, BUILT 2026-12-10: `import Core.Random.Rng;`, a Phorj class over the global's
   xorshift64; `tests/rng.rs` holds the four legs to the global stream of each seed and keeps the global stream
-  unmoved; DEC-685 RULED (a) 2026-12-12). Perf OWED: the JIT declines every function with a bitwise operator (JIT-BITWISE-OPS), so
-  `bench/micro/rngdraw` ran about 75 times slower than PHP's `Random\Randomizer` on the cloud VM (about 1 µs a draw).
+  unmoved; DEC-685 RULED (a) 2026-12-12). `bench/micro/rngdraw` ran
+  about 75 times slower than PHP's `Random\Randomizer` until native code learned the bit operations (2026-12-29: 1.6 times as fast).
 - **R8** `Json.stringifyWith(value, JsonOptions)` (DEC-657, BUILT 2026-12-10: `tests/json_options.rs` holds the four legs
   to one answer per option pair; DEC-682 RULED (a) 2026-12-12) and `Process.which(name): string?` (DEC-658, BUILT
   2026-12-10: `tests/process_which.rs` holds the three legs to one answer; DEC-681 RULED (1a)+(2a) 2026-12-12). Then re-measure the byte difference on a synthetic

@@ -298,7 +298,9 @@ impl Borrows {
                 End::Call(op) => {
                     let of = self.all(cells, &mut visits);
                     let fields = of.iter().filter_map(|o| match o {
-                        Owner::Field(c, f) => Some(program.class_descs[*c].fields[*f].as_str()),
+                        Owner::Field(c, f) => inst_fields(&program.class_descs[*c])
+                            .nth(*f)
+                            .map(String::as_str),
                         Owner::Cell(_) => None,
                     });
                     borrows_calls::may_write(program, op, &fields.collect())

@@ -40,8 +40,9 @@ pub(in crate::jit) fn query_copy(
         }
         let taken = match op {
             Op::Const(_) | Op::GetLocal(_) => 0,
-            Op::Neg | Op::Not | Op::GetField(_) => 1,
+            Op::Neg | Op::Not | Op::BitNot | Op::GetField(_) => 1,
             Op::AddI | Op::SubI | Op::MulI | Op::DivI | Op::RemI => 2,
+            Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr => 2,
             Op::Eq | Op::Ne | Op::Lt | Op::Gt | Op::Le | Op::Ge | Op::Index => 2,
             Op::MakeList(n) | Op::CallNative(_, n) => *n,
             Op::Call(f) => program.functions[*f].arity,

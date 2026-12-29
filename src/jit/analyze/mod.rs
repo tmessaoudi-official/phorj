@@ -16,6 +16,8 @@ pub(super) use natives_map::*;
 pub(super) use natives_set::*;
 mod graph_info;
 pub(in crate::jit) use graph_info::*;
+mod inst_fields;
+pub(super) use inst_fields::*;
 mod kinds;
 pub(super) use kinds::*;
 mod lent;
@@ -171,7 +173,16 @@ pub(super) fn unboxed_proven_param_kinds(
         match op {
             Op::GetLocal(slot) => stack.push(Prov::Param(*slot)),
             Op::Const(_) => stack.push(Prov::Other),
-            Op::AddI | Op::SubI | Op::MulI | Op::DivI | Op::RemI => {
+            Op::AddI
+            | Op::SubI
+            | Op::MulI
+            | Op::DivI
+            | Op::RemI
+            | Op::BitAnd
+            | Op::BitOr
+            | Op::BitXor
+            | Op::Shl
+            | Op::Shr => {
                 for _ in 0..2 {
                     let p = stack.pop().unwrap_or(Prov::Other);
                     mark(&mut proven, p, Kind::Int);
@@ -185,6 +196,12 @@ pub(super) fn unboxed_proven_param_kinds(
                     let p = stack.pop().unwrap_or(Prov::Other);
                     mark(&mut proven, p, Kind::Float);
                 }
+                stack.push(Prov::Other);
+            }
+            // `~` takes an int only, unlike `Neg` below.
+            Op::BitNot => {
+                let p = stack.pop().unwrap_or(Prov::Other);
+                mark(&mut proven, p, Kind::Int);
                 stack.push(Prov::Other);
             }
             // `Neg` is emitted for int AND float operands (`src/chunk/op.rs`: "int or float"), so the op
@@ -462,6 +479,11 @@ fn entry_prefix_const_inits(func: &crate::chunk::Function, reach: &[bool]) -> Ve
             | Op::MulI
             | Op::DivI
             | Op::RemI
+            | Op::BitAnd
+            | Op::BitOr
+            | Op::BitXor
+            | Op::Shl
+            | Op::Shr
             | Op::AddF
             | Op::SubF
             | Op::MulF
@@ -476,7 +498,7 @@ fn entry_prefix_const_inits(func: &crate::chunk::Function, reach: &[bool]) -> Ve
                 st.truncate(st.len().saturating_sub(2));
                 st.push(None);
             }
-            Op::Neg | Op::Not => {
+            Op::Neg | Op::Not | Op::BitNot => {
                 st.pop();
                 st.push(None);
             }
@@ -574,7 +596,7 @@ pub(super) struct UbAnalysis {
 pub(super) struct UbDiscovery {
     /// Statically-resolved `CallMethod` sites `(target fn, receiver class)`.
     pub(super) method_calls: Vec<(usize, usize)>,
-    /// Observed `MakeInstance` field-kind signatures `(class, kinds in ctor push order)`.
+    /// Observed `MakeInstance` field-kind signatures `(class, kinds as inst_fields.rs numbers them)`.
     pub(super) inst_fields: Vec<(usize, Vec<Kind>)>,
     /// Observed CALL argument signatures for calls passing handle args `(callee, arg kinds
     /// in declaration order, ownership-normalized)`.
@@ -1500,7 +1522,16 @@ pub(super) fn unboxed_analyze(
                     kinds.pop();
                     kinds.push(Kind::IterPtr);
                 }
-                Op::AddI | Op::SubI | Op::MulI | Op::DivI | Op::RemI => {
+                Op::AddI
+                | Op::SubI
+                | Op::MulI
+                | Op::DivI
+                | Op::RemI
+                | Op::BitAnd
+                | Op::BitOr
+                | Op::BitXor
+                | Op::Shl
+                | Op::Shr => {
                     let (b2, a2) = (kinds.pop(), kinds.pop());
                     if matches!(b2, Some(Kind::IterPtr | Kind::IterEnd))
                         || matches!(a2, Some(Kind::IterPtr | Kind::IterEnd))
@@ -1536,6 +1567,11 @@ pub(super) fn unboxed_analyze(
                 Op::Not => {
                     kinds.pop();
                     kinds.push(Kind::Bool);
+                }
+                // An int only, unlike `Neg`.
+                Op::BitNot => {
+                    kinds.pop();
+                    kinds.push(Kind::Int);
                 }
                 Op::Lt
                     if matches!(kinds.last(), Some(Kind::IterEnd))
@@ -1914,19 +1950,23 @@ pub(super) fn unboxed_analyze(
                     kinds.push(info.ret_of(*callee));
                 }
                 // Object vertical: flat arena instances + static field offsets + statically-
-                // dispatched methods. Gates: every field ctor-initialized (no `None` window),
-                // ≤ 8 int fields, int-only field values/args, non-overloaded methods.
+                // dispatched methods. Gates: every field a parameter or a constant (`inst_fields.rs`),
+                // at most 15 fields, non-overloaded methods.
                 Op::MakeInstance(cidx) => {
                     let desc = &program.class_descs[*cidx];
                     let nf = desc.fields.len();
                     // ≤ 15 fields: 0..6 in slot A, A[7] = the B-slot index, 7..14 in B
                     // (the two-slot layout — SelectQuery's 11 fields drove the widening).
-                    if desc.layout.len() != nf || nf > 15 {
-                        return Err(JitError::Unsupported(
-                            "unboxed: MakeInstance with non-ctor-initialized or >15 fields (deferred)"
-                                .to_string(),
-                        ));
-                    }
+                    let this = kinds.len().checked_sub(nf).ok_or_else(|| {
+                        JitError::Codegen("unboxed analyze: MakeInstance underflow".to_string())
+                    })?;
+                    let others = constant_fields(
+                        program,
+                        &program.functions[func_idx],
+                        &is_leader,
+                        (ip, this),
+                        desc,
+                    )?;
                     // Fields are Int words or Str handle words the instance takes OWNERSHIP of
                     // (a Borrowed str operand would alias a live local - its later field-free
                     // double-frees - DENY; ConstBorrow words are runtime-bit-clear, safe).
@@ -1960,6 +2000,7 @@ pub(super) fn unboxed_analyze(
                     }
                     // Operands popped top-first = REVERSE ctor push order; store push order.
                     sig.reverse();
+                    sig.extend(others);
                     disc.inst_fields.push((*cidx, sig));
                     kinds.push(Kind::Inst(*cidx, Own::Owned));
                 }
@@ -1980,19 +2021,15 @@ pub(super) fn unboxed_analyze(
                                 .to_string(),
                         ));
                     }
-                    // The field's kind comes from the fixpoint's per-class table (ctor push
-                    // order = desc.fields order). Not yet recorded -> held-Unsupported, the
+                    // The field's kind comes from the fixpoint's per-class table (numbered
+                    // by `inst_field`). Not yet recorded -> held-Unsupported, the
                     // fixpoint retries next round. A Str field read is a BORROW: the instance
                     // keeps ownership of the handle word.
-                    let j = desc
-                        .fields
-                        .iter()
-                        .position(|f| f == &program.names[*nidx])
-                        .ok_or_else(|| {
-                            JitError::Unsupported(
-                                "unboxed: GetField name not a ctor field (deferred)".to_string(),
-                            )
-                        })?;
+                    let j = inst_field(desc, &program.names[*nidx]).ok_or_else(|| {
+                        JitError::Unsupported(
+                            "unboxed: GetField name not a ctor field (deferred)".to_string(),
+                        )
+                    })?;
                     // A handle read from a BORROWED receiver borrows (the instance keeps
                     // the word); from an OWNED receiver (a dying temp — `new C(..).f`) the
                     // result TAKES the field's word (`field_read_kind`). L2b: a proven
@@ -2051,15 +2088,11 @@ pub(super) fn unboxed_analyze(
                             "unboxed: SetField name not in layout (VM no-op parity)".to_string(),
                         ));
                     }
-                    let j = desc
-                        .fields
-                        .iter()
-                        .position(|f| f == &program.names[*nidx])
-                        .ok_or_else(|| {
-                            JitError::Unsupported(
-                                "unboxed: SetField name not a ctor field (deferred)".to_string(),
-                            )
-                        })?;
+                    let j = inst_field(desc, &program.names[*nidx]).ok_or_else(|| {
+                        JitError::Unsupported(
+                            "unboxed: SetField name not a ctor field (deferred)".to_string(),
+                        )
+                    })?;
                     // The stored value must MATCH the class's field kind; a Str store takes
                     // ownership of the word (Borrowed would alias a live local - DENY).
                     match (info.field_kind(c, j), v) {

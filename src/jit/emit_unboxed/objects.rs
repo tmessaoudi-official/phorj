@@ -1,10 +1,10 @@
 //! UNBOXED object arms — the FLAT-ARENA object vertical. A [`Kind::Inst`] value is an arena
 //! SLOT handle (`SLOT|OWNED` tagged) whose fields live flat at byte `8·layout_slot` inside the
-//! 64-byte slot (≤ 8 int fields; the class rides in the compile-time kind). `MakeInstance` =
+//! 64-byte slot, the rest in a second (≤ 15 fields; the class rides in the compile-time kind). `MakeInstance` =
 //! one inline slot alloc + `n` stores; `GetField`/`SetField` = ONE load/store at a static
-//! offset (the subset gate guarantees every field is ctor-initialized, so a read can never see
-//! the VM's `None` window — `GetField` is total). No helper, no boxed fallback: instances exist
-//! only inside the JIT'd graph (an instance-returning ENTRY is rejected), and every fault path
+//! offset (the subset gate guarantees that every field has its value before anything can read it,
+//! so a read never sees the VM's `None` window — `GetField` is total). No helper, no boxed
+//! fallback: instances exist only inside the JIT'd graph (an instance-returning ENTRY is rejected), and every fault path
 //! (arena exhaustion) is code 5 = redo-on-VM. Ownership mirrors the string handles: `Owned` is
 //! recycled by its consumer / `Pop`; `GetLocal` copies are `Borrowed`; a temp receiver dying at
 //! `GetField`/`SetField`/`CallMethod` is freed by the consuming arm (the VM's `Rc` drop).
@@ -38,15 +38,18 @@ pub(super) fn field_addr(
 
 /// `Op::MakeInstance(cidx)` — allocate a slot, store the ctor field values (stack order =
 /// `desc.fields` order) each at its layout slot via the static permutation `perm`, push the
-/// `SLOT|OWNED` handle.
+/// `SLOT|OWNED` handle. `strings`: the layout slots of the strings that get their constant next.
+#[allow(clippy::too_many_arguments)] // emit plumbing
 pub(super) fn arm_make_instance(
     b: &mut FunctionBuilder,
     ec: &Ec,
     vars: &[Variable],
     fvars: &[Variable],
     kinds: &mut Vec<Kind>,
+    program: &BytecodeProgram,
     cidx: usize,
     perm: &[usize],
+    strings: &[usize],
 ) -> Result<(), JitError> {
     let nf = perm.len();
     let d = kinds.len();
@@ -61,7 +64,7 @@ pub(super) fn arm_make_instance(
     let pd = b.ins().iadd(buf, soff);
     // WIDE (> 8 fields): a second slot for fields 7.. — its raw index at A byte 56. (An
     // exhaustion mid-pair is code 5; the entry reset reclaims the half-built pair.)
-    let wide = nf > 8;
+    let wide = is_wide(program, cidx);
     let pb = if wide {
         let bidx = ec.slot_alloc(b);
         b.ins().store(MemFlagsData::new(), bidx, pd, 56);
@@ -73,14 +76,24 @@ pub(super) fn arm_make_instance(
     // Field j (push order) → byte offset 8·perm[j] (routed to A or B for a wide class);
     // values read straight from their depth-indexed Variables (no pops — the kind stack is
     // truncated once below).
-    for (j, &slot) in perm.iter().enumerate() {
-        let v = b.use_var(vars[d - nf + j]);
+    let store = |b: &mut FunctionBuilder, slot: usize, v: ClValue| {
         let (dst, off) = if !wide || slot < 7 {
             (pd, (8 * slot) as i32)
         } else {
             (pb.expect("wide pair allocated"), (8 * (slot - 7)) as i32)
         };
         b.ins().store(MemFlagsData::new(), v, dst, off);
+    };
+    for (j, &slot) in perm.iter().enumerate() {
+        let v = b.use_var(vars[d - nf + j]);
+        store(b, slot, v);
+    }
+    // The write of a string releases the word that is there: one that names nothing, not what the slot held.
+    if !strings.is_empty() {
+        let nothing = b.ins().iconst(types::I64, UB_TAG_SLOT | UB_IDX_MASK);
+        for &slot in strings {
+            store(b, slot, nothing);
+        }
     }
     kinds.truncate(d - nf);
     let h_raw = b.ins().bor_imm_s(sidx, UB_TAG_SLOT);
@@ -116,13 +129,9 @@ pub(super) fn arm_get_field(
     // Result kind mirrors the analyze arm: Int fields load a raw word; a Str field read
     // BORROWS from a live receiver, but TAKES the word from a dying OWNED temp (whose
     // kinded release below then skips that field).
-    let j = desc
-        .fields
-        .iter()
-        .position(|f| f == &program.names[nidx])
-        .ok_or_else(|| {
-            JitError::Codegen("unboxed: GetField field unresolved past analyze".to_string())
-        })?;
+    let j = inst_field(desc, &program.names[nidx]).ok_or_else(|| {
+        JitError::Codegen("unboxed: GetField field unresolved past analyze".to_string())
+    })?;
     let fk = info.field_kind(c, j).ok_or_else(|| {
         JitError::Codegen("unboxed: GetField before signature past analyze".to_string())
     })?;
@@ -259,8 +268,8 @@ pub(super) fn str_field_layout_slots(
     };
     let desc = &program.class_descs[c];
     sig.iter()
-        .enumerate()
-        .filter(|(_, k)| {
+        .zip(inst_fields(desc))
+        .filter(|(k, _)| {
             matches!(
                 k,
                 Kind::Str(_)
@@ -270,7 +279,7 @@ pub(super) fn str_field_layout_slots(
                     | Kind::DynList(_)
             )
         })
-        .filter_map(|(j, _)| desc.fields.get(j).and_then(|n| desc.layout.slot(n)))
+        .filter_map(|(_, name)| desc.layout.slot(name))
         .collect()
 }
 

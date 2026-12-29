@@ -12,9 +12,11 @@ use crate::value::Value;
 
 mod accumulator_elision;
 mod append_chains;
+mod bit_ops;
 mod boxed;
 mod catch_pads;
 mod collection_params;
+mod const_fields;
 mod const_tables;
 mod declared_kinds;
 mod declared_params;

@@ -93,7 +93,7 @@ pub(in crate::jit) fn clone_repr(fk: Kind) -> Result<Option<i64>, JitError> {
 
 /// Analyze `Op::CloneInstance` (step 5b) — the stack effect and gates the emit arm
 /// (`emit_unboxed/clone.rs`) relies on: an exact `Kind::Inst(c)` receiver, a class `MakeInstance`
-/// could build (every field ctor-initialized, ≤ 15), and every field kind known and copyable. Pushes
+/// could build (its kinds are known only then), and every field kind copyable. Pushes
 /// the OWNED copy.
 pub(in crate::jit) fn analyze_clone_instance(
     program: &BytecodeProgram,
@@ -109,14 +109,7 @@ pub(in crate::jit) fn analyze_clone_instance(
         )));
     };
     let desc = &program.class_descs[c];
-    let nf = desc.fields.len();
-    if desc.layout.len() != nf || nf > 15 {
-        return Err(JitError::Unsupported(
-            "unboxed: CloneInstance of a non-ctor-initialized or >15-field class (deferred)"
-                .to_string(),
-        ));
-    }
-    for j in 0..nf {
+    for j in 0..desc.layout.len() {
         let fk = info.field_kind(c, j).ok_or_else(|| {
             JitError::Unsupported(
                 "unboxed: CloneInstance before class signature is known (fixpoint retry)"

@@ -10,6 +10,7 @@
 use super::*;
 
 mod acc_chain;
+mod bits;
 mod call_plumbing;
 mod clone;
 mod concat;
@@ -32,6 +33,7 @@ mod verticals_map;
 mod verticals_set;
 
 use acc_chain::*;
+use bits::*;
 use call_plumbing::*;
 use clone::*;
 use concat::*;
@@ -955,6 +957,19 @@ pub(super) fn build_body_unboxed(
                     proven_ops[ip],
                 )?;
             }
+            Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr => {
+                let count = match code.get(ip.wrapping_sub(1)) {
+                    Some(Op::Const(c)) if !is_leader[ip] => match func.chunk.consts.get(*c) {
+                        Some(Value::Int(n)) => Some(*n),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                arm_bits(&mut b, &ec, &vars, &fvars, &mut kinds, op, count)?;
+            }
+            Op::BitNot => {
+                arm_bit_not(&mut b, &vars, &fvars, &mut kinds)?;
+            }
             Op::AddF | Op::SubF | Op::MulF => {
                 arm_float_arith(&mut b, &vars, &fvars, &mut kinds, op)?;
             }
@@ -1200,7 +1215,13 @@ pub(super) fn build_body_unboxed(
                         })
                     })
                     .collect::<Result<_, _>>()?;
-                arm_make_instance(&mut b, &ec, &vars, &fvars, &mut kinds, *cidx, &perm)?;
+                let strings: Vec<usize> = str_field_layout_slots(program, info, *cidx)
+                    .into_iter()
+                    .filter(|slot| !perm.contains(slot))
+                    .collect();
+                arm_make_instance(
+                    &mut b, &ec, &vars, &fvars, &mut kinds, program, *cidx, &perm, &strings,
+                )?;
             }
             Op::CloneInstance => arm_clone_instance(
                 &mut b,
@@ -1225,10 +1246,7 @@ pub(super) fn build_body_unboxed(
                         let Some(Kind::Inst(c, _)) = kinds.last() else {
                             return false;
                         };
-                        program.class_descs[*c]
-                            .fields
-                            .iter()
-                            .position(|f| f == &program.names[*nidx])
+                        inst_field(&program.class_descs[*c], &program.names[*nidx])
                             .is_some_and(|j| m.get(j).copied().flatten() == Some(ip))
                     });
                 arm_get_field(

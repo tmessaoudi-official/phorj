@@ -63,7 +63,9 @@ impl Gen {
                 format!("({}) % {by}", self.expr(vars, depth - 1))
             }
             _ => {
-                let op = self.rng.pick(&["+", "+", "-", "*"]);
+                let op = self
+                    .rng
+                    .pick(&["+", "+", "-", "*", "&", "&", "|", "^", "<<", ">>"]);
                 format!(
                     "({} {op} {})",
                     self.expr(vars, depth - 1),

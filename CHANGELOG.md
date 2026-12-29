@@ -307,6 +307,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   to 1.1 (measured as above). Native code no longer keeps the answers of these calls, so a loop that asks the same few texts
   again and again is slower than it was: against PHP it is still ahead for `isemail` (3.2) and `isurl` (3.7), level for
   `trimascii` (0.97) and behind for `stringcontains` (0.86; defect PERF-CONTAINS-CALL).
+- `&`, `|`, `^`, `~`, `<<` and `>>` run as native code, and so do objects with fields that start with a constant whole number
+  or text and are no constructor parameter. On the PC, against PHP 8.6.1: `rngdraw` 0.02 to 1.6 (a million draws of an `Rng`,
+  about 2 s before, 16 ms now). Defect JIT-BITWISE-OPS closed.
 - `PHORJ_JIT_EXPLAIN=1` also names the loops and calls that native code gave back to the VM (a call the 1st, the 10th, the
   100th time), and each function whose calls stay on the VM because an argument is `null`.
 - `s += "...{x}..."` in a loop writes straight into the string; `String.trim` and its variants and `Map.union` run as native
