@@ -4,7 +4,7 @@ use super::*;
 // Wire framing lives in the sibling `framing` module (Invariant 13 carve-out, S3.5): same functions,
 // same behaviour, moved so this file could take TLS without growing past its ratchet.
 use super::deadline::read_request;
-use super::framing::{finish_response, request_wants_keepalive, Framed};
+use super::framing::{request_wants_keepalive, send_response, Framed};
 use super::idle::{await_next_request, Demand, Next};
 use super::wake::AcceptWaker;
 
@@ -289,13 +289,13 @@ fn worker_loop(
                         let response = respond_once(&mut handler, &raw, dev);
                         served += 1;
                         let wants = request_wants_keepalive(&raw);
-                        let (bytes, keep) = finish_response(&response, keepalive, served, wants);
-                        if let Err(e) = stream.write_all(&bytes).and_then(|()| stream.flush()) {
-                            eprintln!("serve: send failed (connection dropped): {e}");
-                            break;
-                        }
-                        if !keep {
-                            break;
+                        match send_response(&mut stream, &response, keepalive, served, wants) {
+                            Ok(true) => {}
+                            Ok(false) => break,
+                            Err(e) => {
+                                eprintln!("serve: send failed (connection dropped): {e}");
+                                break;
+                            }
                         }
                     }
                     Err(e) => {

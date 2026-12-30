@@ -312,29 +312,29 @@ impl Instance {
 
     /// The fields the program sees, by slot, each with its value (`None`: unset): the hidden ones left
     /// out, and a `Deque`'s `items` from where they begin. Dumps, the inspector and `==` read an
-    /// instance through this.
-    pub fn own_fields(&self) -> Vec<(usize, Option<Value>)> {
+    /// instance through this. The fault: no memory for the rest of a `Deque`.
+    pub fn own_fields(&self) -> Result<Vec<(usize, Option<Value>)>, String> {
         let names = self.layout.names();
         (0..names.len())
             .filter(|&i| !crate::ast::is_hidden_field(&names[i]))
-            .map(|i| (i, self.own_field(&names[i])))
+            .map(|i| Ok((i, self.own_field(&names[i])?)))
             .collect()
     }
 
     /// Field `name` as [`Self::own_fields`] gives it.
-    pub fn own_field(&self, name: &str) -> Option<Value> {
+    pub fn own_field(&self, name: &str) -> Result<Option<Value>, String> {
         let held = self.get_field(name);
         if name != "items" {
-            return held;
+            return Ok(held);
         }
-        match (held, self.get_field(crate::ast::ITEMS_FROM_FIELD)) {
+        Ok(match (held, self.get_field(crate::ast::ITEMS_FROM_FIELD)) {
             (Some(Value::List(xs)), Some(Value::Int(taken))) if taken > 0 => {
-                let taken = usize::try_from(taken).unwrap_or(0);
-                let rest = xs.get(taken..).unwrap_or_default().to_vec();
+                let taken = usize::try_from(taken).unwrap_or(0).min(xs.len());
+                let rest = super::alloc::collect(xs.len() - taken, 0, xs[taken..].iter().cloned())?;
                 Some(Value::List(Rc::new(rest)))
             }
             (held, _) => held,
-        }
+        })
     }
 
     /// Read field `name`, cloning the value out (and dropping the borrow before returning, preserving

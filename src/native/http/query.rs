@@ -9,14 +9,15 @@
 //!     (parity-safe rule — phorj strings are UTF-8; PHP checks `preg_match('//u')` the same way);
 //!   * duplicate keys: FIRST-occurrence key order, values appended (D8b first-wins + getAll).
 
+use crate::value::alloc;
 use std::collections::HashMap;
 
 /// Form-decode one component per the module rules; `None` = decoded bytes are not valid UTF-8.
 /// `plus_is_space` distinguishes form components (true) from path segments (false — a literal
 /// `+` in a path stays `+`, per RFC 3986; only `%XX` decodes there).
-fn pct_decode(s: &str, plus_is_space: bool) -> Option<String> {
+fn pct_decode(s: &str, plus_is_space: bool) -> Result<Option<String>, String> {
     let raw = s.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(raw.len());
+    let mut out: Vec<u8> = alloc::vec(raw.len())?;
     let mut i = 0;
     while i < raw.len() {
         match raw[i] {
@@ -45,36 +46,58 @@ fn pct_decode(s: &str, plus_is_space: bool) -> Option<String> {
             }
         }
     }
-    String::from_utf8(out).ok()
+    Ok(String::from_utf8(out).ok())
 }
 
 /// Decode with the undecoded-original fallback (module doc rule 4).
-fn decode_component(s: &str) -> String {
-    pct_decode(s, true).unwrap_or_else(|| s.to_string())
+fn decode_component(s: &str) -> Result<String, String> {
+    decoded(s, true)
+}
+
+fn decoded(s: &str, plus_is_space: bool) -> Result<String, String> {
+    match pct_decode(s, plus_is_space)? {
+        Some(text) => Ok(text),
+        None => alloc::joined(&[s], ""),
+    }
 }
 
 /// Decode a request-target PATH (`%XX` only, `+` literal; same fallback rule).
-pub(crate) fn decode_path(s: &str) -> String {
-    pct_decode(s, false).unwrap_or_else(|| s.to_string())
+pub(crate) fn decode_path(s: &str) -> Result<String, String> {
+    decoded(s, false)
 }
 
 /// `(key, values)` pairs in the order each key FIRST appears (D8b first-wins), every later value appended to
-/// its key. `at` finds a key's place: a client picks the keys, and a search of the list for each one would
-/// cost it the square of their number.
+/// its key. `at` finds a key's place among more than [`FEW`]: a client picks the keys, and a search of the
+/// list for each one would cost it the square of their number.
 #[derive(Default)]
 pub(super) struct FirstWins {
     pairs: Vec<(String, Vec<String>)>,
     at: HashMap<String, usize>,
 }
 
+/// So many keys are found sooner by looking at each than by a table.
+const FEW: usize = 8;
+
 impl FirstWins {
-    pub(super) fn push(&mut self, key: String, val: String) {
-        if let Some(&i) = self.at.get(&key) {
-            self.pairs[i].1.push(val);
+    pub(super) fn push(&mut self, key: String, val: String) -> Result<(), String> {
+        let held = if self.pairs.len() > FEW {
+            self.at.get(&key).copied()
         } else {
-            self.at.insert(key.clone(), self.pairs.len());
-            self.pairs.push((key, vec![val]));
+            self.pairs.iter().position(|(k, _)| *k == key)
+        };
+        if let Some(i) = held {
+            return alloc::push(&mut self.pairs[i].1, val);
         }
+        alloc::admit::<[String; 2]>(1)?; // the list of its values
+        alloc::push(&mut self.pairs, (key, vec![val]))?;
+        if self.pairs.len() > FEW {
+            for (i, (k, _)) in self.pairs.iter().enumerate().skip(self.at.len()) {
+                // The key once more, and a place in the table, which may have just doubled.
+                alloc::admit::<u8>(k.len() + std::mem::size_of::<[String; 6]>())?;
+                self.at.insert(k.clone(), i);
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn into_pairs(self) -> Vec<(String, Vec<String>)> {
@@ -83,7 +106,7 @@ impl FirstWins {
 }
 
 /// Parse a query/form string into first-wins-ordered `(key, values)` pairs.
-pub(crate) fn parse_query_pairs(s: &str) -> Vec<(String, Vec<String>)> {
+pub(crate) fn parse_query_pairs(s: &str) -> Result<Vec<(String, Vec<String>)>, String> {
     let mut pairs = FirstWins::default();
     for seg in s.split('&') {
         if seg.is_empty() {
@@ -93,9 +116,9 @@ pub(crate) fn parse_query_pairs(s: &str) -> Vec<(String, Vec<String>)> {
             Some(eq) => (&seg[..eq], &seg[eq + 1..]),
             None => (seg, ""),
         };
-        pairs.push(decode_component(k), decode_component(v));
+        pairs.push(decode_component(k)?, decode_component(v)?)?;
     }
-    pairs.into_pairs()
+    Ok(pairs.into_pairs())
 }
 
 /// Whether `n` is a method or a header name (an RFC 9110 `token`): no blank, no control character, no

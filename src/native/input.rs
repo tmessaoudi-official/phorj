@@ -26,7 +26,7 @@
 
 use super::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 use std::rc::Rc;
 use std::sync::RwLock;
 
@@ -108,26 +108,34 @@ fn strip_eol(mut line: Vec<u8>) -> Vec<u8> {
     line
 }
 
-fn read_all_bytes() -> Vec<u8> {
+fn read_all_bytes() -> Result<Vec<u8>, String> {
     if disabled() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     if let Some(rest) = override_read_all() {
-        return rest;
+        return Ok(rest);
     }
     super::input_wait::read_to_end()
 }
 
+/// `bytes` as a text, U+FFFD in place of what is not UTF-8.
+fn lossy(bytes: Vec<u8>) -> Result<Value, String> {
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(e) => {
+            alloc::admit::<[u8; 6]>(e.as_bytes().len())?; // three for a byte, in a buffer that doubled
+            String::from_utf8_lossy(e.as_bytes()).into_owned()
+        }
+    };
+    Ok(Value::Str(text.into()))
+}
+
 fn input_read_all(_args: &[Value], _: &mut String) -> Result<Value, String> {
-    Ok(Value::Str(
-        String::from_utf8_lossy(&read_all_bytes())
-            .into_owned()
-            .into(),
-    ))
+    lossy(read_all_bytes()?)
 }
 
 fn input_read_all_bytes(_args: &[Value], _: &mut String) -> Result<Value, String> {
-    Ok(Value::Bytes(Rc::new(read_all_bytes())))
+    Ok(Value::Bytes(Rc::new(read_all_bytes()?)))
 }
 
 fn input_read_line(_args: &[Value], _: &mut String) -> Result<Value, String> {
@@ -137,16 +145,12 @@ fn input_read_line(_args: &[Value], _: &mut String) -> Result<Value, String> {
     let raw = if let Some(over) = override_read_line() {
         over
     } else {
-        super::input_wait::read_line()
+        super::input_wait::read_line()?
     };
-    Ok(match raw {
-        None => Value::Null,
-        Some(bytes) => Value::Str(
-            String::from_utf8_lossy(&strip_eol(bytes))
-                .into_owned()
-                .into(),
-        ),
-    })
+    match raw {
+        None => Ok(Value::Null),
+        Some(bytes) => lossy(strip_eol(bytes)),
+    }
 }
 
 fn input_is_interactive(_args: &[Value], _: &mut String) -> Result<Value, String> {

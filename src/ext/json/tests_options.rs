@@ -94,3 +94,39 @@ fn a_parsed_document_takes_the_options() {
         "{\"p/a\":[\"é\",{\"q\":\"/\"}]}"
     );
 }
+
+/// Each character alone, between others and twice in a row, against the rules written one by one.
+#[test]
+fn every_character_is_escaped_by_its_own_rule() {
+    let units = |c: char| -> String {
+        let hex = |u: &u16| format!("\\u{u:04x}");
+        c.encode_utf16(&mut [0; 2]).iter().map(hex).collect()
+    };
+    let one = |c: char, unicode: bool, slashes: bool| match c {
+        '"' | '\\' => format!("\\{c}"),
+        '/' if slashes => "\\/".to_string(),
+        '\u{08}' => "\\b".to_string(),
+        '\u{0c}' => "\\f".to_string(),
+        '\n' => "\\n".to_string(),
+        '\r' => "\\r".to_string(),
+        '\t' => "\\t".to_string(),
+        '\0'..='\u{1f}' | '\u{2028}' | '\u{2029}' => units(c),
+        c if unicode && !c.is_ascii() => units(c),
+        c => c.to_string(),
+    };
+    let chars = (0..0x3000)
+        .chain(0xd700..0xe100)
+        .chain(0xff00..0x1_0100)
+        .chain(0x10_ff00..0x11_0000)
+        .filter_map(char::from_u32);
+    for c in chars {
+        for (unicode, slashes) in [(true, true), (true, false), (false, true), (false, false)] {
+            let e = one(c, unicode, slashes);
+            assert_eq!(
+                enc_with(&jstr(&format!("{c}ab{c}{c}é")), unicode, slashes),
+                format!("\"{e}ab{e}{e}{}\"", one('é', unicode, slashes)),
+                "{c:?} {unicode} {slashes}"
+            );
+        }
+    }
+}

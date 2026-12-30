@@ -24,6 +24,28 @@ fn memo_slot(map: i64) -> usize {
     (map.wrapping_mul(UB_SET_HASH_MULT) as u64 >> 61) as usize
 }
 
+/// A table by the words of this run's maps: no input picks those, so one multiplication spreads them.
+pub(super) type ByWord<V> =
+    std::collections::HashMap<i64, V, std::hash::BuildHasherDefault<WordHasher>>;
+
+#[derive(Default)]
+pub(super) struct WordHasher(u64);
+
+impl std::hash::Hasher for WordHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_i64(i64::from(*b));
+        }
+    }
+    fn write_i64(&mut self, word: i64) {
+        let h = (self.0 as i64 ^ word).wrapping_mul(UB_SET_HASH_MULT) as u64;
+        self.0 = h ^ (h >> 32); // the table reads the low bits too
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 /// Decode a FLAT map handle into `(pair count, base slot)`.
 pub(super) fn flat_map_parts(map: i64) -> (usize, usize) {
     (
@@ -62,7 +84,9 @@ impl UbCtx {
             return Some(out);
         }
         match self.handles.get(h as usize) {
-            Some(Value::Map(m)) if ub_is_untagged(h) => Some(m.iter().cloned().collect()),
+            Some(Value::Map(m)) if ub_is_untagged(h) => {
+                crate::value::alloc::collect(m.len(), 0, m.iter().cloned()).ok()
+            }
             _ => self.small_values(h),
         }
     }
@@ -80,16 +104,17 @@ impl UbCtx {
         let Some(Value::Map(m)) = self.handles.get_mut(at) else {
             return None;
         };
-        std::rc::Rc::make_mut(m).insert(key, Value::Int(value));
+        let m = crate::value::alloc::own(m).ok()?;
+        m.insert(key, Value::Int(value)).ok()?;
         Some(map)
     }
 
     /// A record for a memo to keep. The memos take half of the records at most: the rest are for lists in use.
-    fn take_memo_record(&mut self) -> Option<usize> {
+    fn take_memo_record(&mut self, need: usize) -> Option<usize> {
         if self.memo_records == UB_ACC_CAP / 2 {
             return None;
         }
-        let idx = self.acc_take_record()?;
+        let idx = self.acc_take_record(need)?;
         self.memo_records += 1;
         Some(idx)
     }
@@ -100,11 +125,12 @@ impl UbCtx {
         #[cfg(test)]
         loop_ext::SLOW_CALLS.with(|n| n.set(n.get() + 1));
         let list = self.small_list(map, keys).or_else(|| {
-            let pairs = self.boxed_map_pairs(map)?.into_iter();
-            let list = match keys {
-                true => pairs.map(|(k, _)| k.to_value()).collect(),
-                false => pairs.map(|(_, v)| v).collect(),
-            };
+            let pairs = self.boxed_map_pairs(map)?;
+            let mut list = crate::value::alloc::vec(pairs.len()).ok()?;
+            list.extend(pairs.into_iter().map(|(k, v)| match keys {
+                true => k.to_value(),
+                false => v,
+            }));
             Some(self.alloc(Value::List(std::rc::Rc::new(list))))
         });
         if list.is_some() && free != 0 {
@@ -191,8 +217,7 @@ pub(in crate::jit) extern "C" fn rt_u_map_keys(ctx: *mut UbCtx, map: i64, free_m
             }
         }
         let (n, base) = flat_map_parts(map);
-        if let Some(idx) = ctx.take_memo_record() {
-            ctx.acc_grow_to(idx, (n * 8).max(64));
+        if let Some(idx) = ctx.take_memo_record(n * 8) {
             ctx.acc_recs[idx].len = 0;
             for i in 0..n {
                 let w = UB_TAG_SLOT | (base + 2 * i) as i64; // borrowed: bump-pinned key slot
@@ -229,8 +254,7 @@ pub(in crate::jit) extern "C" fn rt_u_map_values(ctx: *mut UbCtx, map: i64, free
             }
         }
         let (n, base) = flat_map_parts(map);
-        if let Some(idx) = ctx.take_memo_record() {
-            ctx.acc_grow_to(idx, (n * 8).max(64));
+        if let Some(idx) = ctx.take_memo_record(n * 8) {
             ctx.acc_recs[idx].len = 0;
             for i in 0..n {
                 let voff = (base + 2 * i + 1) * UB_SLOT_SIZE;
@@ -285,8 +309,7 @@ pub(in crate::jit) extern "C" fn rt_u_map_values(ctx: *mut UbCtx, map: i64, free
                 t = (t + 1) & (tsize - 1);
             }
         }
-        if let Some(out_idx) = ctx.acc_take_record() {
-            ctx.acc_grow_to(out_idx, (count * 8).max(64));
+        if let Some(out_idx) = ctx.acc_take_record(count * 8) {
             ctx.acc_recs[out_idx].len = 0;
             for v in &vals {
                 ctx.acc_push(out_idx, &v.to_le_bytes());
@@ -320,11 +343,10 @@ pub(in crate::jit) extern "C" fn rt_u_map_ext_new(ctx: *mut UbCtx, n: i64) -> i6
     if !(0..1 << 12).contains(&n) {
         return -1;
     }
-    let Some(idx) = ctx.acc_take_record() else {
+    let tsize = usize::max(16, (2 * (n as usize + 1)).next_power_of_two());
+    let Some(idx) = ctx.acc_take_record(16 + tsize * 16 + n as usize * 8) else {
         return -1;
     };
-    let tsize = usize::max(16, (2 * (n as usize + 1)).next_power_of_two());
-    ctx.acc_grow_to(idx, 16 + tsize * 16 + n as usize * 8);
     let lg = tsize.trailing_zeros() as u64;
     ctx.acc_bufs[idx][0..8].copy_from_slice(&lg.to_le_bytes());
     ctx.acc_bufs[idx][8..16].copy_from_slice(&0u64.to_le_bytes());
@@ -379,7 +401,9 @@ pub(in crate::jit) extern "C" fn rt_u_map_ext_push(
         }
         t = (t + 1) & (tsize - 1);
     }
-    ctx.acc_grow_to(idx, 16 + tsize * 16 + (count + 1) * 8);
+    if !ctx.acc_grow_to(idx, 16 + tsize * 16 + (count + 1) * 8) {
+        return -1;
+    }
     let roff = 16 + tsize * 16 + count * 8;
     ctx.acc_bufs[idx][roff..roff + 8].copy_from_slice(&canon1.to_le_bytes());
     ctx.acc_bufs[idx][8..16].copy_from_slice(&((count as u64) + 1).to_le_bytes());

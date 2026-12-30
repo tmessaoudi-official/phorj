@@ -25,7 +25,7 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::{HKey, Instance, Value};
+use crate::value::{alloc, HKey, Instance, Value};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -81,11 +81,19 @@ fn opts_from(v: &Value) -> Result<Opts, String> {
         _ => 0,
     };
     let cwd = match inst.get_field("cwd") {
-        Some(Value::Str(s)) => Some(s.to_string()),
+        Some(Value::Str(s)) => {
+            alloc::admit::<Copies>(s.len())?;
+            Some(s.to_string())
+        }
         _ => None,
     };
     let mut env = Vec::new();
     if let Some(Value::Map(m)) = inst.get_field("env") {
+        let size = |(k, v): (&HKey, &Value)| match (k, v) {
+            (HKey::Str(k), Value::Str(v)) => k.len() + v.len() + 64,
+            _ => 0,
+        };
+        alloc::admit::<Copies>(m.iter().map(|(k, v)| size((k, v))).sum())?;
         for (k, val) in m.iter() {
             if let (HKey::Str(k), Value::Str(v)) = (k, val) {
                 env.push((k.to_string(), v.to_string()));
@@ -100,7 +108,10 @@ fn opts_from(v: &Value) -> Result<Opts, String> {
         _ => DEFAULT_MAX_OUTPUT,
     };
     let stdin = match inst.get_field("stdin") {
-        Some(Value::Bytes(b)) => Some(Arc::from(b.as_slice())),
+        Some(Value::Bytes(b)) => {
+            alloc::admit::<u8>(b.len())?;
+            Some(Arc::from(b.as_slice()))
+        }
         _ => None,
     };
     Ok(Opts {
@@ -112,18 +123,25 @@ fn opts_from(v: &Value) -> Result<Opts, String> {
     })
 }
 
+/// What a text for the child is held as: ours, and the one the system takes.
+type Copies = [u8; 2];
+
 fn strings(v: &Value, who: &str) -> Result<Vec<String>, String> {
     match v {
-        Value::List(items) => items
-            .iter()
-            .map(|i| match i {
-                Value::Str(s) => Ok(s.to_string()),
-                other => Err(format!(
-                    "{who}: every argument must be a string, got {}",
-                    other.type_name()
-                )),
-            })
-            .collect(),
+        Value::List(items) => {
+            let size = |i: &Value| 32 + if let Value::Str(s) = i { s.len() } else { 0 };
+            alloc::admit::<Copies>(items.iter().map(size).sum())?;
+            items
+                .iter()
+                .map(|i| match i {
+                    Value::Str(s) => Ok(s.to_string()),
+                    other => Err(format!(
+                        "{who}: every argument must be a string, got {}",
+                        other.type_name()
+                    )),
+                })
+                .collect()
+        }
         other => Err(format!(
             "{who} expects a List<string>, got {}",
             other.type_name()
@@ -170,8 +188,15 @@ fn failure(who: &str, program: &str, o: &Opts, end: &End) -> Option<(i64, String
 }
 
 /// Captured bytes as text: what is not UTF-8 becomes U+FFFD.
-fn text(b: &[u8]) -> Value {
-    Value::Str(String::from_utf8_lossy(b).into_owned().into())
+fn text(b: Vec<u8>) -> Result<Value, String> {
+    let text = match String::from_utf8(b) {
+        Ok(text) => text,
+        Err(e) => {
+            alloc::admit::<[u8; 3]>(e.as_bytes().len())?; // each bad byte becomes three
+            String::from_utf8_lossy(e.as_bytes()).into_owned()
+        }
+    };
+    Ok(Value::Str(text.into()))
 }
 
 fn instance(class: &str, fields: Vec<(&str, Value)>) -> Value {
@@ -190,14 +215,15 @@ fn n_run(args: &[Value], _: &mut String) -> Result<Value, String> {
     let [Value::Str(p), list] = args else {
         return Err("Process.run expects (string, List<string>)".into());
     };
+    alloc::admit::<[u8; 4]>(p.len())?; // copies for the system and for a message
     let o = Opts::default();
     let (end, [out, err]) = spawn_and_wait(p, &strings(list, "Process.run")?, &o)?;
     match (&end, failure("Process.run", p, &o, &end)) {
         (End::Done(code), _) => Ok(instance(
             "ProcessResult",
             vec![
-                ("stdout", text(&out)),
-                ("stderr", text(&err)),
+                ("stdout", text(out)?),
+                ("stderr", text(err)?),
                 ("exitCode", Value::Int(*code)),
             ],
         )),
@@ -213,6 +239,7 @@ fn n_run_with(args: &[Value], _: &mut String) -> Result<Value, String> {
     let [Value::Str(p), list, opts] = args else {
         return Err("Process.runWith expects (string, List<string>, ProcessOptions)".into());
     };
+    alloc::admit::<[u8; 4]>(p.len())?;
     let o = opts_from(opts)?;
     let (end, [out, err]) = spawn_and_wait(p, &strings(list, "Process.runWith")?, &o)?;
     let (kind, message) = failure("Process.runWith", p, &o, &end).unwrap_or_default();
@@ -222,8 +249,8 @@ fn n_run_with(args: &[Value], _: &mut String) -> Result<Value, String> {
         vec![
             ("kind", Value::Int(kind)),
             ("message", Value::Str(message.into())),
-            ("stdout", text(&out)),
-            ("stderr", text(&err)),
+            ("stdout", text(out)?),
+            ("stderr", text(err)?),
             ("exitCode", Value::Int(code)),
         ],
     ))

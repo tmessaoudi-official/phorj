@@ -40,11 +40,13 @@ impl Vm<'_> {
         self.capturing.push(std::mem::take(&mut self.out));
         let r = self.call_closure_value(fv, &[]);
         let captured = self.end_capture();
-        if r.is_err() {
-            // Nothing receives the text: it stays in the output, where the closure wrote it.
-            self.out.push_str(&captured);
+        match r {
+            Ok(_) => Ok(captured),
+            Err(e) => {
+                crate::live_out::give_back(&mut self.out, captured);
+                Err(e)
+            }
         }
-        r.map(|_| captured)
     }
 
     /// Close the innermost `Output.capture`: its text comes back and the buffer it set aside is the

@@ -40,17 +40,17 @@ impl Interp<'_> {
         self.capturing.push(std::mem::take(&mut self.out));
         let r = self.call_closure(rc, Vec::new());
         let captured = self.end_capture();
-        if r.is_err() {
-            // Nothing receives the text: it stays in the output, where the closure wrote it.
-            self.out.push_str(&captured);
-        }
-        match r {
-            Ok(_) => Ok(captured),
-            Err(Signal::Throw(v)) => {
+        let ended = match r {
+            Ok(_) => return Ok(captured),
+            Err(ended) => ended,
+        };
+        crate::live_out::give_back(&mut self.out, captured);
+        match ended {
+            Signal::Throw(v) => {
                 self.pending_throw = Some(v);
                 Err(THROW_SENTINEL.to_string())
             }
-            Err(other) => Err(signal_msg(other)),
+            other => Err(signal_msg(other)),
         }
     }
 

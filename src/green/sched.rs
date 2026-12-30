@@ -10,6 +10,7 @@
 //! same kernel, they pick the same task at every step ⇒ identical interleaving ⇒ byte-identical output
 //! (the `interp ≡ VM` spine). No `unsafe`, no backend types — pure data + logic, unit-tested in isolation.
 
+use crate::value::alloc;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Opaque handle for a green task. `TaskId(0)` is the entry (`main`) task by convention.
@@ -56,6 +57,21 @@ impl Scheduler {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Room for one more task in each table.
+    pub fn grow(&mut self) -> Result<(), String> {
+        // All that live may be woken at once.
+        let live = self.next_task - self.done.len();
+        let more = (live + 1).saturating_sub(self.ready.len());
+        alloc::queue_room(&mut self.ready, more)?;
+        for set in [&mut self.done, &mut self.waiting_native] {
+            let count = set.len() + 1;
+            alloc::set_room(set, count)?;
+        }
+        let (recv, join) = (self.waiting_recv.len() + 1, self.waiting_join.len() + 1);
+        alloc::map_room(&mut self.waiting_recv, recv)?;
+        alloc::map_room(&mut self.waiting_join, join)
     }
 
     /// Register a new task and enqueue it ready. The first call returns `TaskId(0)` — the convention for

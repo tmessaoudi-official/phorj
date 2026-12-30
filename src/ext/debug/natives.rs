@@ -23,6 +23,7 @@
 use crate::limits::NativeStack;
 use crate::native::{NativeEval, NativeFn};
 use crate::types::Ty;
+use crate::value::alloc::{admit, push_str, reserve_str, vec};
 use crate::value::{HKey, Value};
 
 /// Inline-vs-multiline threshold for containers.
@@ -37,8 +38,9 @@ pub(super) fn render(
     stack: NativeStack,
 ) -> Result<String, String> {
     stack.check()?;
+    admit::<[u8; 64]>(1)?; // the text of one value, kept until its container is written
     Ok(match v {
-        Value::Str(s) => quote(s.as_str()),
+        Value::Str(s) => quote(s.as_str())?,
         Value::Null => "null".into(),
         Value::Unit => "empty".into(),
         Value::Bytes(b) => {
@@ -59,11 +61,12 @@ pub(super) fn render(
                 return Ok("*RECURSION*".into());
             }
             seen.push(addr);
-            let parts = (items.iter())
-                .map(|e| render(e, indent + 1, seen, stack))
-                .collect::<Result<Vec<_>, _>>()?;
+            let mut parts = vec(items.len())?;
+            for e in items.iter() {
+                parts.push(render(e, indent + 1, seen, stack)?);
+            }
             seen.pop();
-            wrap_container("[", "]", &parts, indent)
+            wrap_container("[", "]", &parts, indent)?
         }
         Value::Map(pairs) => {
             let addr = std::rc::Rc::as_ptr(pairs) as usize;
@@ -71,17 +74,23 @@ pub(super) fn render(
                 return Ok("*RECURSION*".into());
             }
             seen.push(addr);
-            let mut parts = Vec::new();
+            let mut parts = vec(pairs.len())?;
             for (k, e) in pairs.iter() {
                 let value = render(e, indent + 1, seen, stack)?;
-                parts.push(format!("{} => {value}", render_key(k)));
+                let mut part = render_key(k)?;
+                push_str(&mut part, " => ")?;
+                push_str(&mut part, &value)?;
+                parts.push(part);
             }
             seen.pop();
-            wrap_container("{", "}", &parts, indent)
+            wrap_container("{", "}", &parts, indent)?
         }
         Value::Set(items) => {
-            let parts: Vec<String> = items.iter().map(render_key).collect();
-            wrap_container("Set {", "}", &parts, indent)
+            let mut parts = vec(items.len())?;
+            for key in items.iter() {
+                parts.push(render_key(key)?);
+            }
+            wrap_container("Set {", "}", &parts, indent)?
         }
         Value::Instance(inst) => {
             // DEC-263: a `Secret<T>` NEVER reveals its wrapped value on any render surface — redact
@@ -97,17 +106,18 @@ pub(super) fn render(
             seen.push(addr);
             let mut parts = Vec::new();
             for (name, label) in crate::ast::shown_fields(inst.layout.shown()) {
-                let field = match inst.own_field(name) {
-                    Some(fv) => render(&fv, indent + 1, seen, stack)?,
-                    None => "<unset>".into(),
-                };
-                parts.push(format!("{label}: {field}"));
+                let mut part = format!("{label}: ");
+                match inst.own_field(name)? {
+                    Some(fv) => push_str(&mut part, &render(&fv, indent + 1, seen, stack)?)?,
+                    None => part.push_str("<unset>"),
+                }
+                parts.push(part);
             }
             seen.pop();
             if parts.is_empty() {
                 format!("{} {{}}", inst.class)
             } else {
-                wrap_container(&format!("{} {{", inst.class), "}", &parts, indent)
+                wrap_container(&format!("{} {{", inst.class), "}", &parts, indent)?
             }
         }
         Value::Enum(e) => {
@@ -119,17 +129,22 @@ pub(super) fn render(
             let out = if e.payload.is_empty() {
                 format!("{}.{}", e.ty, e.variant)
             } else {
-                let parts = (e.payload.iter())
-                    .map(|p| render(p, indent + 1, seen, stack))
-                    .collect::<Result<Vec<_>, _>>()?;
-                format!("{}.{}({})", e.ty, e.variant, parts.join(", "))
+                let mut out = format!("{}.{}(", e.ty, e.variant);
+                for (i, p) in e.payload.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    push_str(&mut out, &render(p, indent + 1, seen, stack)?)?;
+                }
+                push_str(&mut out, ")")?;
+                out
             };
             seen.pop();
             out
         }
         // A lazy Json node (DEC-294) materializes one level, then renders like the enum it is.
         #[cfg(feature = "json")]
-        Value::JsonLazy(l) => render(&crate::ext::json::materialize_lazy(l), indent, seen, stack)?,
+        Value::JsonLazy(l) => render(&crate::ext::json::materialize_lazy(l)?, indent, seen, stack)?,
         Value::Closure(_) => "<function>".into(),
         Value::Channel(..) => "<channel>".into(),
         Value::Task(_) => "<task>".into(),
@@ -142,15 +157,22 @@ pub(super) fn render(
     })
 }
 
-fn render_key(k: &HKey) -> String {
+fn render_key(k: &HKey) -> Result<String, String> {
     match k {
         HKey::Str(s) => quote(s.as_str()),
-        other => other.to_value().as_display().unwrap_or_default(),
+        other => {
+            admit::<[u8; 64]>(1)?;
+            Ok(other.to_value().as_display().unwrap_or_default())
+        }
     }
 }
 
-fn quote(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
+fn quote(s: &str) -> Result<String, String> {
+    let escapes = (s.bytes())
+        .filter(|b| matches!(b, b'"' | b'\\' | b'\n' | b'\r' | b'\t'))
+        .count();
+    let mut out = String::new();
+    reserve_str(&mut out, s.len() + escapes + 2)?;
     out.push('"');
     for c in s.chars() {
         match c {
@@ -163,26 +185,42 @@ fn quote(s: &str) -> String {
         }
     }
     out.push('"');
-    out
+    Ok(out)
 }
 
 /// Join container parts inline when short, else one per line at the next indent level.
-fn wrap_container(open: &str, close: &str, parts: &[String], indent: usize) -> String {
+fn wrap_container(
+    open: &str,
+    close: &str,
+    parts: &[String],
+    indent: usize,
+) -> Result<String, String> {
     if parts.is_empty() {
-        return format!("{open}{close}");
+        return Ok(format!("{open}{close}"));
     }
     // Built directly, as `__phorj_debug_wrap` does: a brace container pads both sides with a space.
     // (DEBUG-DUMP-DROPS-CLOSING-BRACE: it used to append `close` and then `trim_end_matches(close)`,
     // which also ate the `}` of a last part that is itself a map or an instance.)
     let pad = if open.ends_with('{') { " " } else { "" };
-    let inline = format!("{open}{pad}{}{pad}{close}", parts.join(", "));
-    if inline.len() <= INLINE_MAX && !inline.contains('\n') {
-        return inline;
+    let commas = 2 * (parts.len() - 1);
+    let len = open.len() + close.len() + 2 * pad.len() + commas;
+    if parts.iter().fold(len, |n, p| n.saturating_add(p.len())) <= INLINE_MAX
+        && !parts.iter().any(|p| p.contains('\n'))
+    {
+        return Ok(format!("{open}{pad}{}{pad}{close}", parts.join(", ")));
     }
     let pad = "    ".repeat(indent + 1);
     let end_pad = "    ".repeat(indent);
-    let body: Vec<String> = parts.iter().map(|p| format!("{pad}{p}")).collect();
-    format!("{open}\n{}\n{end_pad}{close}", body.join("\n"))
+    let mut out = open.to_string();
+    for part in parts {
+        push_str(&mut out, "\n")?;
+        push_str(&mut out, &pad)?;
+        push_str(&mut out, part)?;
+    }
+    for end in ["\n", &end_pad, close] {
+        push_str(&mut out, end)?;
+    }
+    Ok(out)
 }
 
 /// `DebugSys.render(v)` → the deterministic rendering (PURE — same value, same string).

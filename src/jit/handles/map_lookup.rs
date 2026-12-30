@@ -48,7 +48,7 @@ impl UbCtx {
                 return Err(NoMap);
             };
             let key = self.string_value(key).ok_or(NoMap)?;
-            return match m.get(&crate::value::HKey::Str(key)) {
+            return match m.get(&crate::value::HKey::Str(key)).map_err(|_| NoMap)? {
                 Some(Value::Int(v)) => Ok(Lookup::of(Some(*v))),
                 Some(_) => Err(NoMap),
                 None => Ok(Lookup::of(None)),

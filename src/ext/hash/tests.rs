@@ -107,7 +107,7 @@ fn hkdf_sha256_rfc5869_tc1() {
     let ikm = [0x0b; 22];
     let salt: Vec<u8> = (0x00..=0x0c).collect();
     let info: Vec<u8> = (0xf0..=0xf9).collect();
-    let okm = hkdf_sha256(&ikm, &salt, &info, 42);
+    let okm = hkdf_sha256(&ikm, &salt, &info, 42).unwrap();
     assert_eq!(
         to_hex(&okm),
         "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"

@@ -5,15 +5,34 @@
 
 #![cfg(all(unix, not(target_arch = "wasm32")))]
 
+mod beside;
+mod built;
+
 use std::process::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_phg");
 
 /// The address space each program gets, in KiB: about 2 GB, under every size asked for below.
-const LIMIT_KIB: u64 = 2_000_000;
+const LIMIT_KIB: u64 = 2_130_000;
+
+/// The same for a program that fills its memory before it is stopped: less to write.
+const SMALL_KIB: u64 = 930_000;
 
 /// Run `body` (the statements of `main`) with `imports` on `leg`: (stdout, exit code, stderr).
 fn run_limited(
+    limit_kib: u64,
+    tag: &str,
+    imports: &[&str],
+    body: &str,
+    leg: Option<&str>,
+) -> (String, i32, String) {
+    run_limited_with("", limit_kib, tag, imports, body, leg)
+}
+
+/// The same with `tunables` for the C library.
+fn run_limited_with(
+    tunables: &str,
+    limit_kib: u64,
     tag: &str,
     imports: &[&str],
     body: &str,
@@ -37,8 +56,9 @@ fn run_limited(
     )
     .expect("write program");
     let mut cmd = Command::new("sh");
-    cmd.arg("-c")
-        .arg(format!("ulimit -v {LIMIT_KIB} && exec \"$0\" \"$@\""))
+    cmd.env("GLIBC_TUNABLES", tunables)
+        .arg("-c")
+        .arg(format!("ulimit -v {limit_kib} && exec \"$0\" \"$@\""))
         .arg(BIN)
         .arg("run");
     if let Some(flag) = leg {
@@ -54,8 +74,12 @@ fn run_limited(
 
 /// `body` faults with `out of memory` and exit code 1 on every native leg, output kept.
 fn refuses(tag: &str, imports: &[&str], body: &str) {
+    refuses_at(LIMIT_KIB, tag, imports, body);
+}
+
+fn refuses_at(limit_kib: u64, tag: &str, imports: &[&str], body: &str) {
     for leg in [None, Some("--no-jit"), Some("--tree-walker")] {
-        let (stdout, code, stderr) = run_limited(tag, imports, body, leg);
+        let (stdout, code, stderr) = run_limited(limit_kib, tag, imports, body, leg);
         let name = leg.unwrap_or("vm");
         assert_eq!(code, 1, "{tag} {name}: exit code; stderr: {stderr}");
         assert!(
@@ -63,6 +87,10 @@ fn refuses(tag: &str, imports: &[&str], body: &str) {
                 && !stderr.contains("panicked")
                 && !stderr.contains("memory allocation of"),
             "{tag} {name}: {stderr}"
+        );
+        // The text to take apart is built: the refusal is of its parts.
+        assert!(
+            !stderr.contains("String.repeat(\"a,\"") && !stderr.contains("String.repeat(\"1,\"")
         );
         assert_eq!(stdout, "before\n", "{tag} {name}: output before the fault");
     }
@@ -226,5 +254,119 @@ fn a_derived_key_past_the_limit_is_refused() {
         "pbkdf2",
         &["Core.Hash", "Core.Bytes"],
         "Output.printLine(\"{Bytes.length(Hash.pbkdf2(b\"pw\", b\"salt\", 1, 4000000000))}\");",
+    );
+}
+
+/// What a program builds one small piece at a time is refused too, in whatever it keeps the pieces.
+#[test]
+fn a_collection_grown_past_the_limit_is_refused() {
+    for (tag, module, start, step) in [
+        (
+            "map",
+            "Core.Map",
+            "Map<int, int> all = [0 => 0]",
+            "all[i] = i;",
+        ),
+        (
+            "map-text",
+            "Core.Map",
+            "Map<string, int> all = [\"\" => 0]",
+            "all[\"{long}{i}\"] = i;",
+        ),
+        (
+            "set",
+            "Core.Set",
+            "Set<string> all = Set.of([\"\"])",
+            "all = Set.add(all, \"{long}{i}\");",
+        ),
+        (
+            "list",
+            "Core.List",
+            "List<int> all = [0]",
+            "all = List.append(all, i);",
+        ),
+        (
+            "list-text",
+            "Core.List",
+            "List<string> all = [\"\"]",
+            "all = List.append(all, \"{long}{i}\");",
+        ),
+        (
+            "list-list",
+            "Core.List",
+            "List<List<int>> all = [[0]]",
+            "all = List.append(all, [i, i, i, i]);",
+        ),
+        (
+            "list-copy",
+            "Core.List",
+            "List<int> one = List.fill(0, 1000000);\nmutable List<List<int>> all = [one]",
+            "mutable List<int> next = one; next[0] = i; all = List.append(all, next);",
+        ),
+    ] {
+        refuses_at(
+            SMALL_KIB,
+            &format!("grown-{tag}"),
+            &[module, "Core.String"],
+            &format!("string long = String.repeat(\"x\", 200);\nmutable {start};\nfor (int i in 0..1000000000) {{ {step} }}"),
+        );
+    }
+}
+
+#[test]
+fn objects_past_the_limit_are_refused() {
+    refuses_at(
+        SMALL_KIB,
+        "grown-objects",
+        &[],
+        // The body closes `main` and leaves the class open for the closing brace of the program.
+        "mutable Node? head = null;\nfor (int i in 0..1000000000) { head = new Node(i, head); }\n}\n\
+         class Node { constructor(public int v, public Node? next) {}",
+    );
+}
+
+/// A short text that stands for many values.
+#[test]
+fn a_text_taken_apart_past_the_limit_is_refused() {
+    refuses_at(
+        SMALL_KIB,
+        "apart-split",
+        &["Core.String"],
+        "string s = String.repeat(\"a,\", 8000000);\nList<string> all = String.split(s, \",\");",
+    );
+    refuses_at(
+        SMALL_KIB,
+        "apart-regex",
+        &["Core.String", "Core.Regex"],
+        "string s = String.repeat(\"a,\", 8000000);\n\
+         List<string> all = Regex.split(Regex.compile(\",\"), s);",
+    );
+    refuses_at(
+        SMALL_KIB,
+        "apart-json",
+        &["Core.String", "Core.Json", "Core.Result"],
+        "string s = \"[\" + String.repeat(\"1,\", 8000000) + \"1]\";\n\
+         Json j = match (Json.parse(s)) { Result.Success(v) => v, Result.Failure(_) => new Json.Null() };\n\
+         Output.printLine(match (j) { Json.Array(xs) => \"list\", default => \"\" });",
+    );
+    refuses_at(
+        SMALL_KIB,
+        "apart-json-equal",
+        &["Core.String", "Core.Json", "Core.Result"],
+        "string s = \"[\" + String.repeat(\"1,\", 8000000) + \"1]\";\n\
+         Output.printLine(\"{parsed(s) == parsed(s)}\");\n}\n\
+         function parsed(string s): Json {\nreturn match (Json.parse(s)) {\n\
+         Result.Success(v) => v, Result.Failure(_) => new Json.Null() };",
+    );
+}
+
+/// Each list holds the one before it twice: small in memory, endless as a text.
+#[test]
+fn a_json_text_past_the_limit_is_refused() {
+    refuses(
+        "json-text",
+        &["Core.String", "Core.Json"],
+        "mutable Json j = new Json.Int(12345678);\nfor (int i in 0..40) { j = new Json.Array([j, j]); }\n\
+         Output.printLine(\"{String.length(Json.stringify(j))}\");",
     );
 }

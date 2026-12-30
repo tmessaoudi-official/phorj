@@ -20,7 +20,7 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 /// PHP 8.6's default `trim()` character list (DEC-588): space, tab, LF, VT, FF, CR and NUL.
 fn trimmed(c: &u8) -> bool {
@@ -41,7 +41,7 @@ pub(crate) fn trim_ascii(s: &str) -> &str {
 
 fn text_trim_ascii(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(trim_ascii(s).into())),
+        [Value::Str(s)] => alloc::text(trim_ascii(s)),
         _ => Err("String.trimAscii expects (string)".into()),
     }
 }

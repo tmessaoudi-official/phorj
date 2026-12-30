@@ -22,17 +22,18 @@ use crate::value::{alloc, Value};
 
 /// PHP's `wordwrap` control flow over a code-point slice.
 pub(crate) fn word_wrap(text: &str, width: i64, brk: &str, cut: bool) -> Result<String, String> {
-    let cs: Vec<char> = text.chars().collect();
-    let bs: Vec<char> = brk.chars().collect();
+    let mut out = alloc::string(text.len())?;
+    if text.is_empty() || brk.is_empty() {
+        out.push_str(text);
+        return Ok(out);
+    }
+    let cs = alloc::collect(text.chars().count(), 0, text.chars())?;
+    let bs = alloc::collect(brk.chars().count(), 0, brk.chars())?;
     // A zero-or-negative width would make "current - laststart >= width" true at every position and
     // emit a break between every character; PHP raises a ValueError for width 0 with cut. Clamp to 1,
     // which is the smallest width that still makes progress, and matches PHP's own behaviour at 1.
     let width = width.max(1) as usize;
-    if cs.is_empty() || bs.is_empty() {
-        return Ok(text.to_string());
-    }
-    let (mut out, mut laststart, mut lastspace) =
-        (String::with_capacity(text.len()), 0usize, 0usize);
+    let (mut laststart, mut lastspace) = (0usize, 0usize);
     let mut current = 0usize;
     // One wrapped line: its characters, then the text that ends it.
     let push = |out: &mut String, line: &[char], end: &str| -> Result<(), String> {

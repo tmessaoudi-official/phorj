@@ -1,3 +1,4 @@
+use crate::phstr::PhStr;
 use crate::value::{alloc, Value};
 // The `String.format` renderer lives in the sibling `text_format` module (M-Decomp, Invariant 13);
 // `text_natives()` below registers it as `Core.String.format`.
@@ -10,19 +11,25 @@ pub(super) fn text_len(args: &[Value], _: &mut String) -> Result<Value, String> 
 }
 pub(super) fn text_upper(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(s.to_ascii_uppercase().into())),
+        [Value::Str(s)] => {
+            alloc::admit::<u8>(s.len())?;
+            Ok(Value::Str(s.to_ascii_uppercase().into()))
+        }
         _ => Err("String.upperCase expects (string)".into()),
     }
 }
 pub(super) fn text_lower(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(s.to_ascii_lowercase().into())),
+        [Value::Str(s)] => {
+            alloc::admit::<u8>(s.len())?;
+            Ok(Value::Str(s.to_ascii_lowercase().into()))
+        }
         _ => Err("String.lowerCase expects (string)".into()),
     }
 }
 pub(super) fn text_trim(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(s.trim().into())),
+        [Value::Str(s)] => alloc::text(s.trim()),
         _ => Err("String.trim expects (string)".into()),
     }
 }
@@ -37,7 +44,11 @@ pub(super) fn text_contains(args: &[Value], _: &mut String) -> Result<Value, Str
 // ASCII letters (== PHP `strcasecmp`/`stripos` in the C locale). Non-ASCII is a documented edge.
 pub(super) fn text_reverse(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(s.chars().rev().collect())),
+        [Value::Str(s)] => {
+            let mut out = alloc::string(s.len())?;
+            out.extend(s.chars().rev());
+            Ok(Value::Str(out.into()))
+        }
         _ => Err("String.reverse expects (string)".into()),
     }
 }
@@ -49,9 +60,11 @@ pub(super) fn text_equals_ignore_case(args: &[Value], _: &mut String) -> Result<
 }
 pub(super) fn text_contains_ignore_case(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(h), Value::Str(n)] => Ok(Value::Bool(
-            h.to_ascii_lowercase().contains(&n.to_ascii_lowercase()),
-        )),
+        [Value::Str(h), Value::Str(n)] => {
+            alloc::admit::<u8>(h.len().saturating_add(n.len()))?;
+            let found = h.to_ascii_lowercase().contains(&n.to_ascii_lowercase());
+            Ok(Value::Bool(found))
+        }
         _ => Err("String.containsIgnoreCase expects (string, string)".into()),
     }
 }
@@ -65,10 +78,7 @@ pub(super) fn text_split(args: &[Value], _: &mut String) -> Result<Value, String
             if sep.is_empty() {
                 return Err("String.split: separator must not be empty".into());
             }
-            let parts: Vec<Value> = s
-                .split(sep.as_str())
-                .map(|p| Value::Str(p.into()))
-                .collect();
+            let parts = alloc::texts(s.split(sep.as_str()))?;
             Ok(Value::List(std::rc::Rc::new(parts)))
         }
         _ => Err("String.split expects (string, string)".into()),
@@ -81,11 +91,12 @@ pub(super) fn text_split(args: &[Value], _: &mut String) -> Result<Value, String
 /// `__phorj_text_reverse`).
 pub(super) fn text_characters(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::List(std::rc::Rc::new(
+        [Value::Str(s)] => Ok(Value::List(std::rc::Rc::new(alloc::collect(
+            s.char_count(),
+            0,
             s.chars()
-                .map(|c| Value::Str(crate::phstr::PhStr::new(c.encode_utf8(&mut [0u8; 4]))))
-                .collect(),
-        ))),
+                .map(|c| Value::Str(crate::phstr::PhStr::new(c.encode_utf8(&mut [0u8; 4])))),
+        )?))),
         _ => Err("String.characters expects (string)".into()),
     }
 }
@@ -102,11 +113,16 @@ pub(super) fn text_chunk(args: &[Value], _: &mut String) -> Result<Value, String
                 return Err("String.chunk size must be at least 1".into());
             }
             let size = *n as usize;
-            let cps: Vec<char> = s.chars().collect();
-            let groups: Vec<Value> = cps
-                .chunks(size)
-                .map(|g| Value::Str(g.iter().collect::<String>().into()))
-                .collect();
+            let mut rest = s.as_str();
+            let groups = alloc::texts(std::iter::from_fn(|| {
+                let end = rest
+                    .char_indices()
+                    .nth(size)
+                    .map_or(rest.len(), |(at, _)| at);
+                let (group, after) = rest.split_at(end);
+                rest = after;
+                (!group.is_empty()).then_some(group)
+            }))?;
             Ok(Value::List(std::rc::Rc::new(groups)))
         }
         _ => Err("String.chunk expects (string, int)".into()),
@@ -125,7 +141,7 @@ pub(super) fn text_split_once(args: &[Value], _: &mut String) -> Result<Value, S
                 return Err(FAULT_SPLIT_ONCE.into());
             }
             let parts: Vec<Value> = match s.split_once(sep.as_str()) {
-                Some((head, tail)) => vec![Value::Str(head.into()), Value::Str(tail.into())],
+                Some((head, tail)) => vec![alloc::text(head)?, alloc::text(tail)?],
                 None => vec![Value::Str(s.clone())],
             };
             Ok(Value::List(std::rc::Rc::new(parts)))
@@ -141,6 +157,7 @@ pub(super) fn text_capitalize(args: &[Value], _: &mut String) -> Result<Value, S
         [Value::Str(s)] => {
             let out = match s.as_bytes().first() {
                 Some(b) if b.is_ascii_lowercase() => {
+                    alloc::admit::<u8>(s.len())?;
                     let mut v = s.as_bytes().to_vec();
                     v[0] = b - 32;
                     String::from_utf8(v)
@@ -161,6 +178,7 @@ pub(super) fn text_capitalize(args: &[Value], _: &mut String) -> Result<Value, S
 pub(super) fn text_capitalize_words(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(s)] => {
+            alloc::admit::<u8>(s.len())?;
             let mut v = s.as_bytes().to_vec();
             let mut prev_delim = true; // string start counts as a word boundary
             for b in v.iter_mut() {
@@ -199,7 +217,12 @@ pub(super) fn text_translate(args: &[Value], _: &mut String) -> Result<Value, St
                 Some(b) => *b,
                 None => rest.get(&c).copied().unwrap_or(c),
             };
-            Ok(Value::Str(s.chars().map(of).collect::<String>().into()))
+            let mut out = alloc::string(s.len())?;
+            for c in s.chars() {
+                alloc::reserve_str(&mut out, 4)?;
+                out.push(of(c));
+            }
+            Ok(Value::Str(out.into()))
         }
         _ => Err("String.translate expects (string, string, string)".into()),
     }
@@ -209,7 +232,7 @@ pub(super) fn text_translate(args: &[Value], _: &mut String) -> Result<Value, St
 pub(super) fn text_lines(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(s)] => {
-            let parts: Vec<Value> = s.split('\n').map(|p| Value::Str(p.into())).collect();
+            let parts = alloc::texts(s.split('\n'))?;
             Ok(Value::List(std::rc::Rc::new(parts)))
         }
         _ => Err("String.lines expects (string)".into()),
@@ -218,7 +241,7 @@ pub(super) fn text_lines(args: &[Value], _: &mut String) -> Result<Value, String
 pub(super) fn text_join(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::List(items), Value::Str(sep)] => {
-            let mut parts: Vec<&str> = Vec::with_capacity(items.len());
+            let mut parts: Vec<&str> = alloc::vec(items.len())?;
             for it in items.iter() {
                 match it {
                     Value::Str(s) => parts.push(s.as_str()),
@@ -271,24 +294,43 @@ pub(super) fn text_codepoint_length(args: &[Value], _: &mut String) -> Result<Va
 /// DEC-256 — the codepoints as their scalar values (transpilable via the gated PHP helper).
 pub(super) fn text_codepoints(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::List(std::rc::Rc::new(
-            s.chars().map(|c| Value::Int(c as i64)).collect(),
-        ))),
+        [Value::Str(s)] => Ok(Value::List(std::rc::Rc::new(alloc::collect(
+            s.char_count(),
+            0,
+            s.chars().map(|c| Value::Int(c as i64)),
+        )?))),
         _ => Err("String.codepoints expects (string)".into()),
     }
+}
+
+/// Room for `s` with `cased` in place of each character.
+fn room_for_case<I: Iterator<Item = char>>(s: &str, cased: fn(char) -> I) -> Result<(), String> {
+    let size = if s.is_ascii() {
+        s.len()
+    } else {
+        s.chars().flat_map(cased).map(char::len_utf8).sum()
+    };
+    // Written into a buffer as long as `s`, which grows when that is not enough.
+    alloc::admit::<u8>(if size > s.len() { 2 * size } else { s.len() })
 }
 
 /// DEC-256 — FULL Unicode case mapping (native-only: one-to-many expansions like ß→SS).
 pub(super) fn text_unicode_upper(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(s.to_uppercase().into())),
+        [Value::Str(s)] => {
+            room_for_case(s, char::to_uppercase)?;
+            Ok(Value::Str(s.to_uppercase().into()))
+        }
         _ => Err("String.unicodeUpper expects (string)".into()),
     }
 }
 
 pub(super) fn text_unicode_lower(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(s.to_lowercase().into())),
+        [Value::Str(s)] => {
+            room_for_case(s, char::to_lowercase)?;
+            Ok(Value::Str(s.to_lowercase().into()))
+        }
         _ => Err("String.unicodeLower expects (string)".into()),
     }
 }
@@ -307,11 +349,9 @@ pub(super) fn text_grapheme_length(args: &[Value], _: &mut String) -> Result<Val
 pub(super) fn text_graphemes(args: &[Value], _: &mut String) -> Result<Value, String> {
     use unicode_segmentation::UnicodeSegmentation;
     match args {
-        [Value::Str(s)] => Ok(Value::List(std::rc::Rc::new(
-            s.graphemes(true)
-                .map(|g| Value::Str(g.to_string().into()))
-                .collect(),
-        ))),
+        [Value::Str(s)] => Ok(Value::List(std::rc::Rc::new(alloc::texts(
+            s.graphemes(true),
+        )?))),
         _ => Err("String.graphemes expects (string)".into()),
     }
 }
@@ -332,10 +372,10 @@ pub(super) fn text_repeat(args: &[Value], _: &mut String) -> Result<Value, Strin
 /// Pads `s` to `width` characters (DEC-775 (2); `__phorj_text_pad` in the generated PHP): unchanged when
 /// it is already that wide, else `pad` repeated, its last copy cut to fit, on the left or the right. An
 /// empty pad faults, as PHP's `str_pad` does.
-pub(super) fn text_pad(s: &str, width: i64, pad: &str, left: bool) -> Result<Value, String> {
+pub(super) fn text_pad(s: &PhStr, width: i64, pad: &str, left: bool) -> Result<Value, String> {
     let missing = width.saturating_sub(super::text_substring::cp_len(s));
     let Ok(missing @ 1..) = usize::try_from(missing) else {
-        return Ok(Value::Str(s.into()));
+        return Ok(Value::Str(s.clone()));
     };
     if pad.is_empty() {
         return Err("String.pad: pad string must not be empty".into());
@@ -409,9 +449,10 @@ pub(super) fn text_last_index_of(args: &[Value], _: &mut String) -> Result<Value
 /// unchanged (Kotlin/Swift ergonomics; PHP `str_starts_with` + `substr`). An empty prefix is a no-op.
 pub(super) fn text_remove_prefix(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s), Value::Str(pre)] => {
-            Ok(Value::Str(s.strip_prefix(pre.as_str()).unwrap_or(s).into()))
-        }
+        [Value::Str(s), Value::Str(pre)] => match s.strip_prefix(pre.as_str()) {
+            Some(rest) => alloc::text(rest),
+            None => Ok(Value::Str(s.clone())),
+        },
         _ => Err("String.removePrefix expects (string, string)".into()),
     }
 }
@@ -419,9 +460,10 @@ pub(super) fn text_remove_prefix(args: &[Value], _: &mut String) -> Result<Value
 /// unchanged (PHP `str_ends_with` + `substr`). An empty suffix is a no-op.
 pub(super) fn text_remove_suffix(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s), Value::Str(suf)] => {
-            Ok(Value::Str(s.strip_suffix(suf.as_str()).unwrap_or(s).into()))
-        }
+        [Value::Str(s), Value::Str(suf)] => match s.strip_suffix(suf.as_str()) {
+            Some(rest) => alloc::text(rest),
+            None => Ok(Value::Str(s.clone())),
+        },
         _ => Err("String.removeSuffix expects (string, string)".into()),
     }
 }
@@ -509,14 +551,14 @@ pub(super) fn text_is_empty(args: &[Value], _: &mut String) -> Result<Value, Str
 
 pub(super) fn text_trim_start(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(s.trim_start().into())),
+        [Value::Str(s)] => alloc::text(s.trim_start()),
         _ => Err("String.trimStart expects (string)".into()),
     }
 }
 
 pub(super) fn text_trim_end(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(s.trim_end().into())),
+        [Value::Str(s)] => alloc::text(s.trim_end()),
         _ => Err("String.trimEnd expects (string)".into()),
     }
 }

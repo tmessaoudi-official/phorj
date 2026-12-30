@@ -17,6 +17,15 @@ impl<'a> Vm<'a> {
         self.stack.pop().expect("vm stack underflow (compiler bug)")
     }
 
+    /// The value on top, opened one level when it is a `Json` node (DEC-294).
+    #[inline]
+    pub(super) fn open_top(&mut self) -> Result<&mut Value, String> {
+        let top = self.stack.last_mut();
+        let top = top.expect("vm stack underflow (compiler bug)");
+        crate::value::open_lazy(top)?;
+        Ok(top)
+    }
+
     /// Start index for popping the top `n` values. Real work in every build (`len - n`); the
     /// debug-only guard turns a compiler-bug underflow (which would wrap and then panic with a
     /// bare `index out of bounds`) into a labelled stack-desync assert. The compiler guarantees
@@ -46,17 +55,19 @@ impl<'a> Vm<'a> {
 
     /// `Op::Jump`. A jump back is one more round of a loop, which native code may take over.
     #[inline]
-    pub(super) fn jump(&mut self, func: usize, target: usize, fr: usize) {
-        #[cfg(feature = "jit")]
+    pub(super) fn jump(&mut self, func: usize, target: usize, fr: usize) -> Result<(), String> {
         if target < self.frames[fr].ip {
+            crate::value::alloc::round()?;
+            #[cfg(feature = "jit")]
             if let Some(end) = self.loop_round(func, target, fr) {
                 self.frames[fr].ip = end;
-                return;
+                return Ok(());
             }
         }
         #[cfg(not(feature = "jit"))]
         let _ = func;
         self.frames[fr].ip = target;
+        Ok(())
     }
 
     /// Absolute stack index of local `slot` within the frame whose window opens at `base`. The

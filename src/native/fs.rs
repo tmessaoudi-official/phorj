@@ -22,7 +22,7 @@ use crate::value::Value;
 macro_rules! fs_native {
     ($name:ident, $inner:ident) => {
         fn $name(args: &[Value], _out: &mut String) -> Result<Value, String> {
-            Ok(wrap($inner(args)))
+            wrap($inner(args))
         }
     };
 }
@@ -61,8 +61,8 @@ fn fs_split_lines(args: &[Value], _out: &mut String) -> Result<Value, String> {
 // hand a user's own error to a `catch (FileSystemError e)` that has nothing to do with it.
 fn fs_for_each_line(args: &[Value], call: &mut super::ClosureInvoker) -> Result<Value, String> {
     match for_each_line_inner(args, call) {
-        ForEachEnd::Done => Ok(wrap(Ok(Value::Null))),
-        ForEachEnd::Io(msg) => Ok(wrap(Err(msg))),
+        ForEachEnd::Done => wrap(Ok(Value::Null)),
+        ForEachEnd::Io(msg) => wrap(Err(msg)),
         ForEachEnd::Closure(msg) => Err(msg),
     }
 }
@@ -70,7 +70,7 @@ fn fs_for_each_line(args: &[Value], call: &mut super::ClosureInvoker) -> Result<
 fn fs_lock_acquire(args: &[Value], _out: &mut String) -> Result<Value, String> {
     match lock_acquire_inner(args) {
         Err(m) if m == crate::green::wait::WAIT_SENTINEL => Err(m),
-        r => Ok(wrap(r)),
+        r => wrap(r),
     }
 }
 fs_native!(fs_lock_try_acquire, lock_try_acquire_inner);

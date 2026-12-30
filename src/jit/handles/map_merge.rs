@@ -16,8 +16,12 @@ impl UbCtx {
         };
         let mut out = crate::value::ValueMap::from(ap);
         for (key, value) in bp {
-            if !(union && out.contains_key(&key)) {
-                out.insert(key, value);
+            let kept = match union {
+                true => out.contains_key(&key),
+                false => Ok(false),
+            };
+            if kept != Ok(true) && (kept.is_err() || out.insert(key, value).is_err()) {
+                return -1;
             }
         }
         self.alloc(Value::Map(std::rc::Rc::new(out)))

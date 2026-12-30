@@ -17,7 +17,7 @@ fn pretty(v: &Value) -> String {
 }
 /// Parse a JSON string, then re-encode it compactly (round-trip through both kernels).
 fn roundtrip(src: &str) -> Option<String> {
-    parse_json(src).map(|v| enc(&v))
+    parse_json(src).unwrap().map(|v| enc(&v))
 }
 
 #[test]
@@ -131,14 +131,14 @@ fn parse_string_escapes() {
 
 #[test]
 fn parse_malformed_is_none() {
-    assert!(parse_json("").is_none());
-    assert!(parse_json("nul").is_none());
-    assert!(parse_json("[1,2").is_none());
-    assert!(parse_json("{\"a\":}").is_none());
-    assert!(parse_json("01").is_none()); // leading zero
-    assert!(parse_json("1.").is_none()); // bare decimal point
-    assert!(parse_json("42 junk").is_none()); // trailing junk
-    assert!(parse_json("\"\\ud83d\"").is_none()); // lone surrogate
+    assert!(parse_json("").unwrap().is_none());
+    assert!(parse_json("nul").unwrap().is_none());
+    assert!(parse_json("[1,2").unwrap().is_none());
+    assert!(parse_json("{\"a\":}").unwrap().is_none());
+    assert!(parse_json("01").unwrap().is_none()); // leading zero
+    assert!(parse_json("1.").unwrap().is_none()); // bare decimal point
+    assert!(parse_json("42 junk").unwrap().is_none()); // trailing junk
+    assert!(parse_json("\"\\ud83d\"").unwrap().is_none()); // lone surrogate
 }
 
 /// DEC-294 lazy/eager equivalence guard. The lazy skip-scanner (`validate_json` + the `skip_*`
@@ -180,7 +180,9 @@ fn lazy_matches_eager_on_corpus() {
         r#"{"deep":[[[[[[[[[[1]]]]]]]]]]}"#, // deep nesting
     ];
     for s in valid {
-        let eager = parse_json(s).unwrap_or_else(|| panic!("eager rejected a valid doc: {s}"));
+        let eager = parse_json(s)
+            .unwrap()
+            .unwrap_or_else(|| panic!("eager rejected a valid doc: {s}"));
         let lazy = parse_lazy(s).unwrap_or_else(|| panic!("validate rejected a valid doc: {s}"));
         // `enc` recurses + fully materializes the lazy tree — proves deep equivalence AND that no
         // node panics inside `materialize_lazy`.
@@ -220,7 +222,7 @@ fn lazy_matches_eager_on_corpus() {
     for s in corpus {
         assert_eq!(
             validate_json(s).is_some(),
-            parse_json(s).is_some(),
+            parse_json(s).unwrap().is_some(),
             "lazy/eager acceptance disagreement for: {s:?}"
         );
     }
@@ -230,6 +232,7 @@ fn lazy_matches_eager_on_corpus() {
 fn pretty_matches_json_pretty_print_layout() {
     // {"name":"phorj","nums":[1,2],"meta":{"ok":true,"empty":[]}} pretty-printed (verified vs PHP).
     let v = parse_json("{\"name\":\"phorj\",\"nums\":[1,2],\"meta\":{\"ok\":true,\"empty\":[]}}")
+        .unwrap()
         .unwrap();
     let expected = "{\n    \"name\": \"phorj\",\n    \"nums\": [\n        1,\n        2\n    ],\n    \"meta\": {\n        \"ok\": true,\n        \"empty\": []\n    }\n}";
     assert_eq!(pretty(&v), expected);

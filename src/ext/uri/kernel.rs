@@ -127,6 +127,10 @@ fn valid_ip_literal_inner(s: &str) -> bool {
 
 /// Parse an IPv6 address (with optional embedded IPv4 tail) into its eight u16 hextets.
 pub(super) fn parse_ipv6(s: &str) -> Option<[u16; 8]> {
+    const LONGEST: usize = "ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255".len();
+    if s.len() > LONGEST {
+        return None;
+    }
     let (head, tail) = match s.find("::") {
         Some(i) => (&s[..i], Some(&s[i + 2..])),
         None => (s, None),

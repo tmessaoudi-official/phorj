@@ -1,20 +1,26 @@
 use super::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 fn bytes_from_string(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Bytes(std::rc::Rc::new(s.as_bytes().to_vec()))),
+        [Value::Str(s)] => {
+            alloc::admit::<u8>(s.len())?;
+            Ok(Value::Bytes(std::rc::Rc::new(s.as_bytes().to_vec())))
+        }
         _ => Err("Bytes.fromString expects (string)".into()),
     }
 }
 fn bytes_to_string(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         // Invalid UTF-8 → `null` (the `string?` absent case), never a fault.
-        [Value::Bytes(b)] => Ok(match std::str::from_utf8(b) {
-            Ok(s) => Value::Str(s.into()),
-            Err(_) => Value::Null,
-        }),
+        [Value::Bytes(b)] => match std::str::from_utf8(b) {
+            Ok(s) => {
+                alloc::admit::<u8>(s.len())?;
+                Ok(Value::Str(s.into()))
+            }
+            Err(_) => Ok(Value::Null),
+        },
         _ => Err("Bytes.toString expects (bytes)".into()),
     }
 }
@@ -27,7 +33,7 @@ fn bytes_len(args: &[Value], _: &mut String) -> Result<Value, String> {
 fn bytes_concat(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Bytes(a), Value::Bytes(b)] => {
-            let mut out = crate::value::alloc::vec(a.len() + b.len())?;
+            let mut out = alloc::vec(a.len() + b.len())?;
             out.extend_from_slice(a);
             out.extend_from_slice(b);
             Ok(Value::Bytes(std::rc::Rc::new(out)))
@@ -62,7 +68,9 @@ fn bytes_slice(args: &[Value], _: &mut String) -> Result<Value, String> {
             let len = b.len() as i64;
             let s = (*start).clamp(0, len) as usize;
             let e = (*end).clamp(0, len) as usize;
-            let out = if s >= e { Vec::new() } else { b[s..e].to_vec() };
+            let out = if s >= e { &[] } else { &b[s..e] };
+            alloc::admit::<u8>(out.len())?;
+            let out = out.to_vec();
             Ok(Value::Bytes(std::rc::Rc::new(out)))
         }
         _ => Err("Bytes.slice expects (bytes, int, int)".into()),

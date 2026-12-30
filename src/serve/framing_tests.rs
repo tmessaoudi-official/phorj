@@ -235,3 +235,79 @@ fn the_request_says_whether_the_connection_stays() {
         assert_eq!(request_wants_keepalive(raw.as_bytes()), want, "{head:?}");
     }
 }
+
+/// Keeps what is written, and how often.
+#[derive(Default)]
+struct Sent {
+    bytes: Vec<u8>,
+    writes: usize,
+}
+
+impl Write for Sent {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.bytes.extend_from_slice(buf);
+        self.writes += 1;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A response with `body` bytes that are not UTF-8.
+fn answer(extra: &str, body: usize) -> Vec<u8> {
+    let head = format!("HTTP/1.1 200 OK\r\n{extra}Content-Length: {body}\r\n\r\n");
+    [head.into_bytes(), vec![0xff; body]].concat()
+}
+
+#[test]
+fn the_last_response_says_that_it_is_the_last() {
+    for body in [0, 5, ONE_WRITE, ONE_WRITE + 1, 3 << 20] {
+        let resp = answer("", body);
+        let mut open = Sent::default();
+        assert!(send_response(&mut open, &resp, true, 1, true).unwrap());
+        assert_eq!((open.bytes == resp, open.writes), (true, 1), "{body}");
+
+        let mut last = Sent::default();
+        assert!(!send_response(&mut last, &resp, true, 1, false).unwrap());
+        let end = resp.len() - body - 2;
+        let said = [&resp[..end], b"Connection: close\r\n", &resp[end..]].concat();
+        assert!(last.bytes == said, "{body}");
+
+        let given = answer("Connection: Close\r\n", body);
+        let mut closed = Sent::default();
+        assert!(!send_response(&mut closed, &given, true, 1, true).unwrap());
+        assert!(closed.bytes == given, "{body}");
+    }
+    let mut broken = Sent::default();
+    assert!(!send_response(&mut broken, b"no head", false, 1, true).unwrap());
+    assert_eq!(broken.bytes, b"no head");
+}
+
+/// The cap on a body may be more than the machine has: the client is told, and the server goes on.
+#[test]
+fn a_body_past_the_memory_is_refused() {
+    crate::native::http::set_body_cap(usize::MAX);
+    crate::value::alloc::on_machine(|| 100_000);
+    let head = |n: usize| format!("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: {n}\r\n\r\n");
+    let mut long = Cursor::new(head(1 << 20)).chain(std::io::repeat(b'a'));
+    let got = read_http_request(&mut long, &mut Vec::new()).unwrap();
+    assert!(matches!(got, Framed::Reject(REJECT_503)));
+    let mut endless =
+        Cursor::new("GET / HTTP/1.1\r\nA: ").chain(std::io::repeat(b'a').take(900_000));
+    let got = read_http_request(&mut endless, &mut Vec::new()).unwrap();
+    assert!(matches!(got, Framed::Reject(REJECT_503)));
+    let mut short = Cursor::new(head(50_000)).chain(std::io::repeat(b'a'));
+    let got = read_http_request(&mut short, &mut Vec::new()).unwrap();
+    assert!(matches!(got, Framed::Request(r) if r.len() == head(50_000).len() + 50_000));
+}
+
+/// A body may be most of what the memory holds: no copy of it is made to look at the head or to add a line.
+#[test]
+fn a_large_body_is_not_copied() {
+    let resp = answer("", 3 << 20);
+    assert!(matches!(head_of(&resp), std::borrow::Cow::Borrowed(_)));
+    let [first, rest] = announce_close(&resp);
+    assert!(first.len() < ONE_WRITE + 200);
+    assert!(matches!(rest, std::borrow::Cow::Borrowed(_)));
+}

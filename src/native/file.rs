@@ -1,27 +1,34 @@
 use super::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 use std::io::Write as _;
+
+/// `path` for the system, which takes a copy of it.
+fn sys(path: &str) -> Result<&str, String> {
+    alloc::admit::<u8>(path.len())?;
+    Ok(path)
+}
 
 fn file_read(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         // Any read failure maps to `null` (the `string?` absent case), never a fault.
-        [Value::Str(path)] => Ok(match std::fs::read_to_string(path) {
-            Ok(s) => Value::Str(s.into()),
-            Err(_) => Value::Null,
-        }),
+        [Value::Str(path)] => {
+            let read = super::read::read_file(sys(path)?)?;
+            let text = read.ok().and_then(|bytes| String::from_utf8(bytes).ok());
+            Ok(text.map_or(Value::Null, |s| Value::Str(s.into())))
+        }
         _ => Err("File.read expects (string)".into()),
     }
 }
 fn file_exists(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(path)] => Ok(Value::Bool(std::path::Path::new(path).exists())),
+        [Value::Str(path)] => Ok(Value::Bool(std::path::Path::new(sys(path)?).exists())),
         _ => Err("File.exists expects (string)".into()),
     }
 }
 fn file_write(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(path), Value::Str(contents)] => match std::fs::write(path, contents) {
+        [Value::Str(path), Value::Str(contents)] => match std::fs::write(sys(path)?, contents) {
             Ok(()) => Ok(Value::Unit),
             Err(e) => Err(format!("File.write failed: {e}")),
         },
@@ -34,7 +41,7 @@ fn file_append(args: &[Value], _: &mut String) -> Result<Value, String> {
             let r = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(path)
+                .open(sys(path)?)
                 .and_then(|mut f| f.write_all(contents.as_bytes()));
             match r {
                 Ok(()) => Ok(Value::Unit),
@@ -46,7 +53,7 @@ fn file_append(args: &[Value], _: &mut String) -> Result<Value, String> {
 }
 fn file_delete(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(path)] => match std::fs::remove_file(path) {
+        [Value::Str(path)] => match std::fs::remove_file(sys(path)?) {
             Ok(()) => Ok(Value::Unit),
             Err(e) => Err(format!("File.delete failed: {e}")),
         },
@@ -55,7 +62,7 @@ fn file_delete(args: &[Value], _: &mut String) -> Result<Value, String> {
 }
 fn file_rename(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(from), Value::Str(to)] => match std::fs::rename(from, to) {
+        [Value::Str(from), Value::Str(to)] => match std::fs::rename(sys(from)?, sys(to)?) {
             Ok(()) => Ok(Value::Unit),
             Err(e) => Err(format!("File.rename failed: {e}")),
         },
@@ -66,10 +73,12 @@ fn file_copy(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         // Returns the number of bytes copied (PHP `copy` returns a bool; the byte count is the more
         // useful, still-deterministic-for-a-fixed-source value).
-        [Value::Str(from), Value::Str(to)] => match super::fs_bodies::copy_file(from, to) {
-            Ok(n) => Ok(Value::Int(i64::try_from(n).unwrap_or(i64::MAX))),
-            Err(e) => Err(format!("File.copy failed: {e}")),
-        },
+        [Value::Str(from), Value::Str(to)] => {
+            match super::fs_bodies::copy_file(sys(from)?, sys(to)?) {
+                Ok(n) => Ok(Value::Int(i64::try_from(n).unwrap_or(i64::MAX))),
+                Err(e) => Err(format!("File.copy failed: {e}")),
+            }
+        }
         _ => Err("File.copy expects (string, string)".into()),
     }
 }
@@ -77,7 +86,7 @@ fn file_size(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         // `int?` — `null` when the path is missing/unreadable (composes with `??` / if-let), never a
         // fault. A file larger than i64::MAX bytes clamps (a 9-exabyte file is not a realistic input).
-        [Value::Str(path)] => Ok(match std::fs::metadata(path) {
+        [Value::Str(path)] => Ok(match std::fs::metadata(sys(path)?) {
             Ok(m) => Value::Int(i64::try_from(m.len()).unwrap_or(i64::MAX)),
             Err(_) => Value::Null,
         }),

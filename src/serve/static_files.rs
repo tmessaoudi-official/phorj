@@ -12,7 +12,8 @@
 //! Deliberately OUT (later, on demand): Range requests, compression, Cache-Control config,
 //! custom error pages, TLS — the correctness + security core only.
 
-use std::io::Read;
+use crate::native::read::read_all;
+use crate::value::alloc;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -194,26 +195,33 @@ pub fn try_static(docroot: &Path, raw: &[u8]) -> Option<Vec<u8>> {
         );
     }
     let mut body = Vec::new();
-    let length = if method == "HEAD" {
-        meta.len()
-    } else {
-        file.read_to_end(&mut body).ok()? as u64
-    };
+    let mut length = meta.len();
+    if method != "HEAD" {
+        match read_all(&mut file, usize::try_from(length).unwrap_or(usize::MAX)) {
+            Ok(read) => body = read.ok()?,
+            Err(_) => return Some(plain_response(503, "out of memory")),
+        }
+        length = body.len() as u64;
+    }
     // `nosniff`: a browser takes the type as stated, and never runs what was served as an image or text.
     let mut resp = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {length}\r\nETag: {etag}\r\nLast-Modified: {last_modified}\r\nX-Content-Type-Options: nosniff\r\n\r\n",
         mime_of(&real),
     )
     .into_bytes();
+    if alloc::reserve(&mut resp, body.len()).is_err() {
+        return Some(plain_response(503, "out of memory"));
+    }
     resp.append(&mut body);
     Some(resp)
 }
 
-fn plain_response(status: u16, reason: &str) -> Vec<u8> {
+pub(super) fn plain_response(status: u16, reason: &str) -> Vec<u8> {
     format!(
         "HTTP/1.1 {status} {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{reason}",
         match status {
             404 => "Not Found",
+            503 => "Service Unavailable",
             _ => "Error",
         },
         reason.len()

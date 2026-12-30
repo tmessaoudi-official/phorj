@@ -46,6 +46,9 @@ impl UbCtx {
         if self.bump + 1 > self.cap {
             return None;
         }
+        let known = self.interned.len() + 1;
+        alloc::map_room(&mut self.interned, known).ok()?;
+        alloc::reserve(&mut self.minted, 1).ok()?;
         let kslot = self.bump as usize;
         let koff = kslot * UB_SLOT_SIZE;
         let hash = crate::phstr::PhStr::new(ks).cached_hash();

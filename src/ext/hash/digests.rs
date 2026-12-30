@@ -31,6 +31,20 @@ pub(super) fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
+/// What a digest reads, one block of 64 bytes at a time: `head` (whole blocks), `msg`, then the padding,
+/// which ends with the length in bits. Nothing is copied but the last bytes.
+fn blocks(head: &[u8], msg: &[u8], bits: fn(u64) -> [u8; 8], mut each: impl FnMut(&[u8])) {
+    let (whole, rest) = msg.split_at(msg.len() / 64 * 64);
+    head.chunks(64).chain(whole.chunks(64)).for_each(&mut each);
+    let mut last = [0u8; 128];
+    last[..rest.len()].copy_from_slice(rest);
+    last[rest.len()] = 0x80;
+    let end = if rest.len() < 56 { 64 } else { 128 };
+    let length = (head.len() as u64 + msg.len() as u64).wrapping_mul(8);
+    last[end - 8..end].copy_from_slice(&bits(length));
+    last[..end].chunks(64).for_each(each);
+}
+
 const MD5_K: [u32; 64] = [
     0xd76a_a478,
     0xe8c7_b756,
@@ -110,14 +124,7 @@ pub(super) fn md5(msg: &[u8]) -> [u8; 16] {
         0x98ba_dcfeu32,
         0x1032_5476u32,
     );
-    let mut m = msg.to_vec();
-    let bitlen = (msg.len() as u64).wrapping_mul(8);
-    m.push(0x80);
-    while m.len() % 64 != 56 {
-        m.push(0);
-    }
-    m.extend_from_slice(&bitlen.to_le_bytes());
-    for chunk in m.chunks(64) {
+    blocks(&[], msg, u64::to_le_bytes, |chunk| {
         let mut w = [0u32; 16];
         for (i, word) in w.iter_mut().enumerate() {
             *word = u32::from_le_bytes([
@@ -148,7 +155,7 @@ pub(super) fn md5(msg: &[u8]) -> [u8; 16] {
         b0 = b0.wrapping_add(b);
         c0 = c0.wrapping_add(c);
         d0 = d0.wrapping_add(d);
-    }
+    });
     let mut out = [0u8; 16];
     out[0..4].copy_from_slice(&a0.to_le_bytes());
     out[4..8].copy_from_slice(&b0.to_le_bytes());
@@ -165,14 +172,7 @@ pub(super) fn sha1(msg: &[u8]) -> [u8; 20] {
         0x1032_5476,
         0xC3D2_E1F0,
     ];
-    let mut m = msg.to_vec();
-    let bitlen = (msg.len() as u64).wrapping_mul(8);
-    m.push(0x80);
-    while m.len() % 64 != 56 {
-        m.push(0);
-    }
-    m.extend_from_slice(&bitlen.to_be_bytes());
-    for chunk in m.chunks(64) {
+    blocks(&[], msg, u64::to_be_bytes, |chunk| {
         let mut w = [0u32; 80];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -213,7 +213,7 @@ pub(super) fn sha1(msg: &[u8]) -> [u8; 20] {
         h[2] = h[2].wrapping_add(c);
         h[3] = h[3].wrapping_add(d);
         h[4] = h[4].wrapping_add(e);
-    }
+    });
     let mut out = [0u8; 20];
     for (i, word) in h.iter().enumerate() {
         out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
@@ -289,6 +289,11 @@ const SHA256_K: [u32; 64] = [
 ];
 
 pub(super) fn sha256(msg: &[u8]) -> [u8; 32] {
+    sha256_after(&[], msg)
+}
+
+/// The digest of `head`, a whole number of blocks, followed by `msg`.
+pub(super) fn sha256_after(head: &[u8], msg: &[u8]) -> [u8; 32] {
     let mut h: [u32; 8] = [
         0x6a09_e667,
         0xbb67_ae85,
@@ -299,14 +304,7 @@ pub(super) fn sha256(msg: &[u8]) -> [u8; 32] {
         0x1f83_d9ab,
         0x5be0_cd19,
     ];
-    let mut m = msg.to_vec();
-    let bitlen = (msg.len() as u64).wrapping_mul(8);
-    m.push(0x80);
-    while m.len() % 64 != 56 {
-        m.push(0);
-    }
-    m.extend_from_slice(&bitlen.to_be_bytes());
-    for chunk in m.chunks(64) {
+    blocks(head, msg, u64::to_be_bytes, |chunk| {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -354,7 +352,7 @@ pub(super) fn sha256(msg: &[u8]) -> [u8; 32] {
         h[5] = h[5].wrapping_add(f);
         h[6] = h[6].wrapping_add(g);
         h[7] = h[7].wrapping_add(hh);
-    }
+    });
     let mut out = [0u8; 32];
     for (i, word) in h.iter().enumerate() {
         out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());

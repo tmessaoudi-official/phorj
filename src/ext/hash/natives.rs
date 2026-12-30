@@ -70,7 +70,7 @@ fn hkdf_native(a: &[Value], _: &mut String) -> Result<Value, String> {
             if ikm.is_empty() {
                 return Err(HKDF_NO_KEY.to_string());
             }
-            let okm = hkdf_sha256(ikm, salt, info, length);
+            let okm = hkdf_sha256(ikm, salt, info, length)?;
             Ok(Value::Bytes(std::rc::Rc::new(okm)))
         }
         _ => Err("Hash.hkdf expects (bytes ikm, bytes salt, bytes info, int length)".to_string()),

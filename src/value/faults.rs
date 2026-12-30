@@ -25,6 +25,19 @@ pub use super::arith::{
     FAULT_MOD_ZERO, FAULT_NEGATIVE_EXPONENT, FAULT_NEGATIVE_SHIFT,
 };
 
+/// Whether there is room for the copies of a `text` that a body carries: the body, and its reports.
+fn has_room(text: &str) -> bool {
+    text.len() < 4096 || super::alloc::fits(text.len().saturating_mul(4))
+}
+
+/// `head`, then a `text` the program made; where that has no room, [`FAULT_OUT_OF_MEMORY`].
+fn carrying(head: &str, text: &str, tail: &str) -> String {
+    if !has_room(text) {
+        return FAULT_OUT_OF_MEMORY.to_string();
+    }
+    format!("{head}{text}{tail}")
+}
+
 /// An error nobody caught: the class of the thrown value, and its message where it holds one. An engine
 /// asks a `message` hook first (`Interp::uncaught`, `Vm::uncaught`).
 pub fn uncaught(thrown: &super::Value) -> String {
@@ -39,7 +52,7 @@ pub fn uncaught(thrown: &super::Value) -> String {
 
 /// An error of `class` nobody caught, whose message is `text`.
 pub fn uncaught_as(class: &str, text: &str) -> String {
-    format!("uncaught exception `{class}`: {text}")
+    carrying(&format!("uncaught exception `{class}`: "), text, "")
 }
 
 /// Call depth exceeded `limits::MAX_CALL_DEPTH`. Raised at five VM call sites and mirrored by the JIT's
@@ -105,7 +118,7 @@ pub const FAULT_STATIC_UNSET: &str = "read before it is set";
 /// `panic("msg")`'s full body.
 #[must_use]
 pub fn panic_with(msg: &str) -> String {
-    format!("{FAULT_PANIC_PREFIX}{msg}")
+    carrying(FAULT_PANIC_PREFIX, msg, "")
 }
 
 /// `assert(cond, "msg")`'s full body. An empty `msg` degrades to the bare [`FAULT_ASSERT`], which is
@@ -115,7 +128,7 @@ pub fn assert_with(msg: &str) -> String {
     if msg.is_empty() {
         FAULT_ASSERT.to_string()
     } else {
-        format!("{FAULT_ASSERT}: {msg}")
+        carrying(&format!("{FAULT_ASSERT}: "), msg, "")
     }
 }
 
@@ -142,6 +155,13 @@ pub fn method_arity(name: &str, want: usize, got: usize) -> String {
 #[must_use]
 pub fn static_unset(class: &str, field: &str) -> String {
     format!("static `{class}.{field}` {FAULT_STATIC_UNSET}")
+}
+
+/// [`no_enum_case`] for a text, shown in quotes.
+#[must_use]
+pub fn no_enum_text(enum_name: &str, text: &str) -> String {
+    let head = no_enum_case(enum_name, "\"");
+    carrying(&head, text, "\"")
 }
 
 /// The no-matching-enum-case body. `shown` is the already-rendered offending value.

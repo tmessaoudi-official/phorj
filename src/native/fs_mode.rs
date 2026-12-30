@@ -50,7 +50,7 @@ pub(super) fn fs_set_mode(args: &[Value], _: &mut String) -> Result<Value, Strin
     let [Value::Str(p), Value::Int(mode)] = args else {
         return Err("Core.FileSystemModule.__setMode expects (string path, int mode)".into());
     };
-    Ok(wrap(checked("setMode", p, *mode).and_then(|m| set(p, m))))
+    wrap(checked("setMode", p, *mode).and_then(|m| set(p, m)))
 }
 
 fn set(p: &str, mode: u32) -> Result<Value, String> {
@@ -71,9 +71,7 @@ pub(super) fn fs_create_dir_mode(args: &[Value], _: &mut String) -> Result<Value
     let [Value::Str(p), Value::Int(mode)] = args else {
         return Err("Core.FileSystemModule.__createDirMode expects (string path, int mode)".into());
     };
-    Ok(wrap(
-        checked("createDir", p, *mode).and_then(|m| create_dir(p, m)),
-    ))
+    wrap(checked("createDir", p, *mode).and_then(|m| create_dir(p, m)))
 }
 
 /// An empty path names no folder to make.

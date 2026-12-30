@@ -7,7 +7,7 @@
 //! construction); each row carries a `php:` mapping so the class-shape transpile keeps working.
 use super::{parg, NativeEval, NativeFn};
 use crate::types::Ty;
-use crate::value::{HKey, Value};
+use crate::value::{alloc, HKey, Value};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -71,27 +71,26 @@ pub const FAULT_MALFORMED_MULTIPART: &str = "malformed multipart body";
 
 /// Build a phorj `Map<string, List<string>>` value from accumulated (key, values) pairs,
 /// preserving FIRST-occurrence key order (D8b first-wins) with duplicate values appended.
-pub(super) fn pairs_to_map(pairs: Vec<(String, Vec<String>)>) -> Value {
-    let entries: Vec<(HKey, Value)> = pairs
-        .into_iter()
-        .map(|(k, vs)| {
-            let list: Vec<Value> = vs.into_iter().map(|v| Value::Str(v.into())).collect();
-            (HKey::Str(k.into()), Value::List(Rc::new(list)))
-        })
-        .collect();
-    Value::Map(Rc::new(entries.into()))
+pub(super) fn pairs_to_map(pairs: Vec<(String, Vec<String>)>) -> Result<Value, String> {
+    let mut entries: Vec<(HKey, Value)> = alloc::vec(pairs.len())?;
+    for (k, vs) in pairs {
+        alloc::note(alloc::PAIR);
+        let list = alloc::collect(vs.len(), 0, vs.into_iter().map(|v| Value::Str(v.into())))?;
+        entries.push((HKey::Str(k.into()), Value::List(Rc::new(list))));
+    }
+    Ok(Value::Map(Rc::new(entries.into())))
 }
 
 fn native_parse_query(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(pairs_to_map(parse_query_pairs(s.as_str()))),
+        [Value::Str(s)] => pairs_to_map(parse_query_pairs(s.as_str())?),
         _ => Err("Http.parseQuery expects (string)".into()),
     }
 }
 
 fn native_decode_path(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(decode_path(s.as_str()).into())),
+        [Value::Str(s)] => Ok(Value::Str(decode_path(s.as_str())?.into())),
         _ => Err("Http.decodePath expects (string)".into()),
     }
 }
@@ -99,10 +98,13 @@ fn native_decode_path(args: &[Value], _: &mut String) -> Result<Value, String> {
 fn native_parse_multipart(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Bytes(body), Value::Str(boundary)] => {
-            Ok(match parse_multipart(body, boundary.as_str()) {
-                Some(parts) => Value::List(Rc::new(parts.into_iter().map(part_value).collect())),
-                None => Value::Null,
-            })
+            alloc::admit::<[u8; 2]>(body.len().saturating_add(boundary.len()))?;
+            let Some(parts) = parse_multipart(body, boundary.as_str()) else {
+                return Ok(Value::Null);
+            };
+            Ok(Value::List(Rc::new(
+                parts.into_iter().map(part_value).collect(),
+            )))
         }
         _ => Err("Http.parseMultipart expects (bytes, string)".into()),
     }
@@ -308,7 +310,7 @@ mod tests;
 /// single-sourced there alongside the policy.
 fn native_header_fault(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(msg)] => Err(msg.to_string()),
+        [Value::Str(msg)] => Err(alloc::joined(&[msg], "")?),
         _ => Err("Core.Native.Http.headerFault expects (string)".into()),
     }
 }

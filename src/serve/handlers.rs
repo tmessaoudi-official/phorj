@@ -137,7 +137,12 @@ fn answer_once(handler: &mut Handler, raw: &[u8], dev: bool) -> Vec<u8> {
                 eprintln!("{}", no_final_answer(&b));
                 return http_500();
             }
-            b.as_ref().clone()
+            std::rc::Rc::try_unwrap(b).unwrap_or_else(|b| {
+                match crate::value::alloc::fits(b.len()) {
+                    true => b.as_ref().clone(),
+                    false => super::static_files::plain_response(503, "out of memory"),
+                }
+            })
         }
         Ok((other, _)) => {
             eprintln!(

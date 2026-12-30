@@ -8,7 +8,7 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 use std::rc::Rc;
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -40,49 +40,30 @@ fn b64_encode(data: &[u8]) -> String {
 /// Strict base64 decode: `None` on any character outside the alphabet, misplaced padding, or a bad
 /// length. PHP's strict `base64_decode` also takes white space and missing padding; the PHP twin
 /// refuses them as this does.
-fn b64_decode_strict(s: &str) -> Option<Vec<u8>> {
+fn b64_decode_strict(s: &str) -> Result<Option<Vec<u8>>, String> {
     let mut rev = [255u8; 256];
-    let mut i = 0;
-    while i < 64 {
-        rev[B64[i] as usize] = i as u8;
-        i += 1;
+    for (i, c) in B64.iter().enumerate() {
+        rev[*c as usize] = i as u8;
     }
-    let raw = s.as_bytes();
-    let mut sextets: Vec<u8> = Vec::with_capacity(raw.len());
-    let mut pad = 0usize;
-    for &c in raw {
-        if c == b'=' {
-            pad += 1;
-            continue;
-        }
-        if pad > 0 {
-            return None; // data after padding
-        }
-        let v = rev[c as usize];
-        if v == 255 {
-            return None; // outside the alphabet (incl. whitespace — strict)
-        }
-        sextets.push(v);
+    // Padding makes the total a multiple of 4; a lone leftover sextet is invalid. An `=` further left
+    // is outside the alphabet.
+    let data = s.trim_end_matches('=').as_bytes();
+    if s.len() - data.len() > 2 || !s.len().is_multiple_of(4) || data.len() % 4 == 1 {
+        return Ok(None);
     }
-    // Padding makes the total a multiple of 4; a lone leftover sextet is invalid.
-    if pad > 2 || !(sextets.len() + pad).is_multiple_of(4) || sextets.len() % 4 == 1 {
-        return None;
-    }
-    let mut out = Vec::with_capacity(sextets.len() / 4 * 3);
-    for group in sextets.chunks(4) {
-        let n = group
-            .iter()
-            .enumerate()
-            .fold(0u32, |acc, (j, &v)| acc | (u32::from(v) << (18 - 6 * j)));
-        out.push((n >> 16) as u8);
-        if group.len() > 2 {
-            out.push((n >> 8) as u8);
+    let mut out = alloc::vec(data.len() / 4 * 3 + (data.len() % 4).saturating_sub(1))?;
+    for group in data.chunks(4) {
+        let mut n = 0u32;
+        for (j, c) in group.iter().enumerate() {
+            let v = rev[*c as usize];
+            if v == 255 {
+                return Ok(None); // outside the alphabet (incl. whitespace — strict)
+            }
+            n |= u32::from(v) << (18 - 6 * j);
         }
-        if group.len() > 3 {
-            out.push(n as u8);
-        }
+        out.extend_from_slice(&n.to_be_bytes()[1..group.len()]);
     }
-    Some(out)
+    Ok(Some(out))
 }
 
 /// Lowercase hex — identical to PHP `bin2hex`.
@@ -98,10 +79,10 @@ fn hex_encode(data: &[u8]) -> String {
 
 /// Hex decode — `None` on an odd length or a non-hex digit. Mirrors PHP `hex2bin` (which accepts both
 /// cases and returns false otherwise).
-fn hex_decode(s: &str) -> Option<Vec<u8>> {
+fn hex_decode(s: &str) -> Result<Option<Vec<u8>>, String> {
     let raw = s.as_bytes();
     if !raw.len().is_multiple_of(2) {
-        return None;
+        return Ok(None);
     }
     let nib = |c: u8| -> Option<u8> {
         match c {
@@ -111,22 +92,28 @@ fn hex_decode(s: &str) -> Option<Vec<u8>> {
             _ => None,
         }
     };
-    let mut out = Vec::with_capacity(raw.len() / 2);
+    let mut out = alloc::vec(raw.len() / 2)?;
     for pair in raw.chunks(2) {
-        out.push((nib(pair[0])? << 4) | nib(pair[1])?);
+        let (Some(high), Some(low)) = (nib(pair[0]), nib(pair[1])) else {
+            return Ok(None);
+        };
+        out.push((high << 4) | low);
     }
-    Some(out)
+    Ok(Some(out))
 }
 
 pub(super) fn base64_encode_native(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Bytes(b)] => Ok(Value::Str(b64_encode(b).into())),
+        [Value::Bytes(b)] => {
+            alloc::admit::<[u8; 4]>(b.len().div_ceil(3))?;
+            Ok(Value::Str(b64_encode(b).into()))
+        }
         _ => Err("Encoding.base64Encode expects (bytes)".into()),
     }
 }
 pub(super) fn base64_decode_native(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(match b64_decode_strict(s) {
+        [Value::Str(s)] => Ok(match b64_decode_strict(s)? {
             Some(bytes) => Value::Bytes(Rc::new(bytes)),
             None => Value::Null,
         }),
@@ -135,13 +122,16 @@ pub(super) fn base64_decode_native(args: &[Value], _: &mut String) -> Result<Val
 }
 pub(super) fn hex_encode_native(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Bytes(b)] => Ok(Value::Str(hex_encode(b).into())),
+        [Value::Bytes(b)] => {
+            alloc::admit::<[u8; 2]>(b.len())?;
+            Ok(Value::Str(hex_encode(b).into()))
+        }
         _ => Err("Encoding.hexEncode expects (bytes)".into()),
     }
 }
 pub(super) fn hex_decode_native(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(match hex_decode(s) {
+        [Value::Str(s)] => Ok(match hex_decode(s)? {
             Some(bytes) => Value::Bytes(Rc::new(bytes)),
             None => Value::Null,
         }),

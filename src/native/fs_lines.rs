@@ -21,12 +21,16 @@
 //! `\n` is ASCII and cannot appear inside a multi-byte sequence.
 
 use super::fs_error::{classify, marker, NOT_UTF8};
-use crate::value::Value;
-use std::io::{Read, Seek, SeekFrom};
+use super::read::read_line;
+use crate::value::{alloc, Value};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 
 /// The read-ahead target. Not a hard cap: a chunk grows past it to finish the line in progress (see
 /// the module note), so a file of one enormous line still streams correctly rather than stalling.
 const CHUNK_TARGET: usize = 64 * 1024;
+
+/// How much is read at once to finish that line.
+const REST_STEP: usize = 4 * 1024;
 
 /// `readLinesChunk(path, offset)` — the bytes from `offset` up to a line boundary at or after
 /// [`CHUNK_TARGET`], as a UTF-8 string, or `null` at end of file.
@@ -53,34 +57,17 @@ pub(super) fn read_lines_chunk_inner(args: &[Value]) -> Result<Value, String> {
     f.seek(SeekFrom::Start(offset as u64))
         .map_err(|e| classify("lines", path, &e))?;
 
-    let mut buf: Vec<u8> = Vec::with_capacity(CHUNK_TARGET);
-    let mut window = [0u8; 8192];
     // Phase 1: read up to the target.
-    while buf.len() < CHUNK_TARGET {
-        let want = (CHUNK_TARGET - buf.len()).min(window.len());
-        let n = f
-            .read(&mut window[..want])
-            .map_err(|e| classify("lines", path, &e))?;
-        if n == 0 {
-            break; // EOF
-        }
-        buf.extend_from_slice(&window[..n]);
-    }
-    // Phase 2: if we stopped mid-line, keep going to the next `\n` (or EOF). Byte-at-a-time is right
-    // here: it must not overshoot the newline, since anything past it belongs to the NEXT chunk and
-    // there is no handle to push it back into.
+    let mut buf: Vec<u8> = alloc::vec(CHUNK_TARGET + REST_STEP)?;
+    f.by_ref()
+        .take(CHUNK_TARGET as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| classify("lines", path, &e))?;
+    // Phase 2: if we stopped mid-line, keep going to the next `\n`, or to EOF: the last line may have no
+    // terminator. What is read past it is dropped, since the next call seeks to where this chunk ends.
     if !buf.is_empty() && !buf.ends_with(b"\n") {
-        let mut one = [0u8; 1];
-        loop {
-            let n = f.read(&mut one).map_err(|e| classify("lines", path, &e))?;
-            if n == 0 {
-                break; // EOF mid-line: the last line has no terminator, which is legal
-            }
-            buf.push(one[0]);
-            if one[0] == b'\n' {
-                break;
-            }
-        }
+        let mut rest = BufReader::with_capacity(REST_STEP, &mut f);
+        read_line(&mut rest, &mut buf)?.map_err(|e| classify("lines", path, &e))?;
     }
     if buf.is_empty() {
         return Ok(Value::Null); // at or past EOF — the iterator's termination signal
@@ -110,31 +97,17 @@ pub(super) fn split_lines_inner(args: &[Value]) -> Result<Value, String> {
         [Value::Str(s)] => s.as_str(),
         _ => return Err("Core.FileSystemModule.__splitLines expects (string chunk)".to_string()),
     };
-    let mut parts: Vec<&str> = chunk.split('\n').collect();
-    // The chunk ends with `\n` unless it ended at EOF; that terminator leaves a trailing "".
-    if parts.last() == Some(&"") {
-        parts.pop();
-    }
-    // Only a piece a `\n` ended loses its `\r`: a final piece with no terminator keeps it, as
-    // `forEachLine` does (a bare `\r` is data).
-    let ended = if chunk.ends_with('\n') {
-        parts.len()
-    } else {
-        parts.len().saturating_sub(1)
-    };
-    let out: Vec<Value> = parts
-        .into_iter()
-        .enumerate()
-        .map(|(i, l)| {
-            let l = if i < ended {
-                l.strip_suffix('\r').unwrap_or(l)
-            } else {
-                l
-            };
-            Value::Str(l.into())
-        })
-        .collect();
-    Ok(Value::List(std::rc::Rc::new(out)))
+    let ends = chunk.bytes().filter(|b| *b == b'\n').count();
+    let count = ends + usize::from(!chunk.is_empty() && !chunk.ends_with('\n'));
+    let lines = chunk
+        .split_inclusive('\n')
+        .map(|line| match line.strip_suffix('\n') {
+            Some(ended) => ended.strip_suffix('\r').unwrap_or(ended),
+            // A final piece with no terminator keeps its `\r`, as `forEachLine` does: it is data.
+            None => line,
+        });
+    let lines = alloc::texts_of(count, chunk.len(), lines)?;
+    Ok(Value::List(std::rc::Rc::new(lines)))
 }
 
 #[cfg(test)]
@@ -209,6 +182,31 @@ mod tests {
         let c = chunk(&p, 0).expect("a chunk");
         assert_eq!(c.len(), CHUNK_TARGET * 3 + 1, "the long line was split");
         assert!(c.ends_with('\n'));
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// A line that ends just before, at and after the target, and after each step of what follows it: the
+    /// chunks together are the file, and none has more than the line it had to finish.
+    #[test]
+    fn the_chunks_are_the_file_wherever_a_line_ends() {
+        let p = tmp("edges");
+        for past in [0, REST_STEP, 2 * REST_STEP] {
+            for end in CHUNK_TARGET + past - 2..=CHUNK_TARGET + past + 2 {
+                for tail in ["", "\n", "é\nlast", "b\n\nc\n"] {
+                    let body = format!("{}\n{tail}", "x".repeat(end - 1));
+                    std::fs::write(&p, &body).unwrap();
+                    let first = chunk(&p, 0).expect("a chunk");
+                    let mut read = first.clone();
+                    while let Some(next) = chunk(&p, read.len() as i64) {
+                        read.push_str(&next);
+                    }
+                    assert_eq!(read, body, "a line of {end} bytes, then {tail:?}");
+                    if end >= CHUNK_TARGET {
+                        assert_eq!(first.len(), end, "then {tail:?}");
+                    }
+                }
+            }
+        }
         let _ = std::fs::remove_file(&p);
     }
 

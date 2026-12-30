@@ -85,25 +85,17 @@ impl<'c> Interp<'c> {
         let Some(split) = split else {
             // The front end turned the call into a plain value: the task is finished as it starts.
             let result = self.eval(call)?;
-            return Ok(self.finished_task(result));
+            return self.ended_task(Ok(result));
         };
         let mut operands = Vec::with_capacity(split.operands.len());
         for (i, e) in split.operands.iter().enumerate() {
             let v = self.eval(e)?;
             if i == 0 && split.null_skips && matches!(v, Value::Null) {
-                return Ok(self.finished_task(Value::Null));
+                return self.ended_task(Ok(Value::Null));
             }
             operands.push(v);
         }
         self.defer_call(split.call, operands)
-    }
-
-    /// The handle of a task that has nothing left to run, with `result` as its result.
-    pub(super) fn finished_task(&mut self, result: Value) -> Value {
-        let mut coop = self.coop.borrow_mut();
-        let id = coop.sched.spawn_finished();
-        coop.results.insert(id, result);
-        Value::Task(id)
     }
 
     /// Queue `call`, which names its already evaluated `operands` (`ast::spawn_operand`), as a new
@@ -137,12 +129,9 @@ impl<'c> Interp<'c> {
             return rt(crate::value::faults::FAULT_TASK_STACK);
         };
         // The id is taken once the task exists, so a stack that cannot be mapped leaves no task behind.
-        let id = self.coop.borrow_mut().sched.spawn();
-        self.coop
-            .borrow_mut()
-            .spawned
-            .push((id, Box::new(CoroutineTask::new(coro))));
-        Ok(Value::Task(id))
+        let task = Box::new(CoroutineTask::new(coro));
+        let id = self.coop.borrow_mut().defer(task);
+        id.map(Value::Task).or_else(rt)
     }
 }
 
@@ -241,18 +230,18 @@ pub fn run_cooperative_interp(
         });
         task_or_fault(coro)
     });
-    match ended {
+    match crate::live_out::with_tail(ended, tail) {
         Ok(out) => {
             let exit = coop.borrow().results.get(&t0).map_or(0, exit_code_of);
-            Ok((out + &tail, handlers.exit_code(exit)))
+            Ok((out, handlers.exit_code(exit)))
         }
         // `Runtime.exit(code)` in ANY task (DEC-238): `run_loop` stops at the first task that ends
         // in an error, so the exit is immediate, PHP's `exit()`, and it is a clean completion.
         Err((msg, out)) => match crate::chunk::exit_sentinel_code(&msg) {
-            Some(code) => Ok((out + &tail, handlers.exit_code(code))),
+            Some(code) => Ok((out, handlers.exit_code(code))),
             None => Err(crate::diagnostic::Fault::new(
                 Diagnostic::runtime(msg),
-                out + &tail,
+                out,
                 handlers.exit,
             )),
         },

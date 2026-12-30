@@ -17,7 +17,7 @@ fn nested_objects(n: usize) -> String {
 fn json_accepts_511_nested_containers_like_php() {
     for doc in [nested_arrays(511), nested_objects(511)] {
         assert!(
-            parse_json(&doc).is_some(),
+            parse_json(&doc).unwrap().is_some(),
             "eager parser rejected depth 511"
         );
         assert!(
@@ -31,7 +31,7 @@ fn json_accepts_511_nested_containers_like_php() {
 fn json_rejects_512_nested_containers_like_php() {
     for doc in [nested_arrays(512), nested_objects(512)] {
         assert!(
-            parse_json(&doc).is_none(),
+            parse_json(&doc).unwrap().is_none(),
             "eager parser accepted depth 512"
         );
         assert!(
@@ -45,6 +45,6 @@ fn json_rejects_512_nested_containers_like_php() {
 fn json_rejects_a_hostile_depth_without_exhausting_the_stack() {
     // 200 000 levels used to parse (on the 256 MB pipeline thread) — no bound at all.
     let doc = nested_arrays(200_000);
-    assert!(parse_json(&doc).is_none());
+    assert!(parse_json(&doc).unwrap().is_none());
     assert!(validate_json(&doc).is_none());
 }

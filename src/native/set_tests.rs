@@ -60,7 +60,10 @@ fn set_natives_eval_and_emit() {
 fn set_algebra_union_intersection_difference() {
     use crate::value::HKey;
     let mut o = String::new();
-    let set = |ns: &[i64]| Value::Set(std::rc::Rc::new(ns.iter().map(|n| HKey::Int(*n)).collect()));
+    let set = |ns: &[i64]| {
+        let made = crate::value::build_set(ns.iter().map(|n| Value::Int(*n)).collect());
+        Value::Set(std::rc::Rc::new(made.expect("a set")))
+    };
     let ints = |v: &Value| match v {
         Value::Set(s) => s
             .iter()
@@ -101,18 +104,14 @@ fn set_algebra_union_intersection_difference() {
 
 #[test]
 fn set_is_empty_and_to_list() {
-    use crate::value::HKey;
     let mut o = String::new();
     assert!(matches!(
         set_is_empty(&[Value::Set(Rc::default())], &mut o).unwrap(),
         Value::Bool(true)
     ));
     // toList preserves insertion order
-    let s = Value::Set(Rc::new(
-        [HKey::Int(3), HKey::Int(1), HKey::Int(2)]
-            .into_iter()
-            .collect(),
-    ));
+    let made = crate::value::build_set([3, 1, 2].map(Value::Int).to_vec());
+    let s = Value::Set(Rc::new(made.expect("a set")));
     assert!(matches!(
         set_is_empty(std::slice::from_ref(&s), &mut o).unwrap(),
         Value::Bool(false)

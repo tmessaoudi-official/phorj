@@ -19,7 +19,7 @@
 
 use crate::native::{NativeEval, NativeFn};
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -178,7 +178,7 @@ fn session_get(args: &[Value], _out: &mut String) -> Result<Value, String> {
             Some(e) => {
                 e.last_access = Instant::now();
                 match e.data.get(key) {
-                    Some(v) => Value::Str(v.as_str().into()),
+                    Some(v) => alloc::text(v)?,
                     None => Value::Null,
                 }
             }
@@ -192,6 +192,7 @@ fn session_set(args: &[Value], _out: &mut String) -> Result<Value, String> {
         [Value::Str(s), Value::Str(k), Value::Str(v)] => (s.as_str(), k.as_str(), v.as_str()),
         _ => return Err("Core.SessionModule.__set expects (string, string, string)".into()),
     };
+    alloc::admit::<u8>(key.len().saturating_add(val.len()))?;
     with_store(|store| {
         if let Some(e) = live(store, sid) {
             e.last_access = Instant::now();
@@ -222,14 +223,14 @@ fn session_keys(args: &[Value], _out: &mut String) -> Result<Value, String> {
         _ => return Err("Core.SessionModule.__keys expects (string)".into()),
     };
     with_store(|store| {
-        let mut keys: Vec<String> = match live(store, sid) {
-            Some(e) => e.data.keys().cloned().collect(),
-            None => Vec::new(),
-        };
-        keys.sort();
-        Ok(Value::List(std::rc::Rc::new(
-            keys.into_iter().map(|k| Value::Str(k.into())).collect(),
-        )))
+        let mut keys = Vec::new();
+        for key in live(store, sid).into_iter().flat_map(|e| e.data.keys()) {
+            alloc::push(&mut keys, key.as_str())?;
+        }
+        keys.sort_unstable();
+        Ok(Value::List(std::rc::Rc::new(alloc::texts(
+            keys.into_iter(),
+        )?)))
     })
 }
 

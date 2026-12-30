@@ -56,15 +56,18 @@ pub(super) fn engine_of(v: &Value) -> Result<Rc<Compiled>, String> {
 }
 
 /// The participating NAMED captures of one match as `(name, text)` pairs, in group-index order.
-pub(super) fn named_pairs(s: &str, names: &[String], caps: &Caps) -> Vec<(Value, Value)> {
-    names
-        .iter()
-        .zip(&caps.groups)
-        .filter(|(name, _)| !name.is_empty())
-        .filter_map(|(name, g)| {
-            g.map(|(a, b)| (Value::Str(name.as_str().into()), Value::Str(s[a..b].into())))
-        })
-        .collect()
+pub(super) fn named_pairs(
+    s: &str,
+    names: &[String],
+    caps: &Caps,
+) -> Result<Vec<(Value, Value)>, String> {
+    let mut out = Vec::new();
+    for (name, g) in names.iter().zip(&caps.groups) {
+        if let (false, Some((a, b))) = (name.is_empty(), g) {
+            alloc::push(&mut out, (alloc::text(name)?, alloc::text(&s[*a..*b])?))?;
+        }
+    }
+    Ok(out)
 }
 
 // ---- natives ------------------------------------------------------------------------------------
@@ -104,9 +107,10 @@ pub(super) fn regex_matches(args: &[Value], _: &mut String) -> Result<Value, Str
 /// `Regex.find(Regex, string) -> string?` — the first whole match, else `null`.
 pub(super) fn regex_find(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [re, Value::Str(s)] => Ok(engine_of(re)?
-            .find(s)?
-            .map_or(Value::Null, |(a, b)| Value::Str(s[a..b].into()))),
+        [re, Value::Str(s)] => match engine_of(re)?.find(s)? {
+            Some((a, b)) => alloc::text(&s[a..b]),
+            None => Ok(Value::Null),
+        },
         _ => Err("Regex.find expects (Regex, string)".into()),
     }
 }
@@ -115,11 +119,8 @@ pub(super) fn regex_find(args: &[Value], _: &mut String) -> Result<Value, String
 pub(super) fn regex_find_all(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [re, Value::Str(s)] => {
-            let out: Vec<Value> = engine_of(re)?
-                .find_all(s)?
-                .into_iter()
-                .map(|(a, b)| Value::Str(s[a..b].into()))
-                .collect();
+            let hits = engine_of(re)?.find_all(s)?;
+            let out = alloc::texts(hits.into_iter().map(|(a, b)| &s[a..b]))?;
             Ok(Value::List(Rc::new(out)))
         }
         _ => Err("Regex.findAll expects (Regex, string)".into()),
@@ -138,7 +139,7 @@ pub(super) fn regex_find_groups(args: &[Value], _: &mut String) -> Result<Value,
                     s,
                     &engine.group_names(),
                     &caps,
-                ))?))),
+                )?)?))),
             }
         }
         _ => Err("Regex.findGroups expects (Regex, string)".into()),
@@ -156,9 +157,9 @@ pub(super) fn regex_find_all_groups(args: &[Value], _: &mut String) -> Result<Va
             let names = engine.group_names();
             let mut out: Vec<Value> = Vec::new();
             for caps in engine.captures_all(s)? {
-                out.push(Value::Map(Rc::new(build_map(named_pairs(
-                    s, &names, &caps,
-                ))?)));
+                let map = Value::Map(Rc::new(build_map(named_pairs(s, &names, &caps)?)?));
+                alloc::admit::<u8>(alloc::MAP)?;
+                alloc::push(&mut out, map)?;
             }
             Ok(Value::List(Rc::new(out)))
         }
@@ -192,7 +193,7 @@ pub(super) fn regex_replace(args: &[Value], _: &mut String) -> Result<Value, Str
                 expand_replacement(&mut out, repl, &text)?;
                 last_end = caps.whole.1;
             }
-            out.push_str(&s[last_end..]);
+            alloc::push_str(&mut out, &s[last_end..])?;
             Ok(Value::Str(out.into()))
         }
         _ => Err("Regex.replace expects (Regex, string, string)".into()),
@@ -203,11 +204,7 @@ pub(super) fn regex_replace(args: &[Value], _: &mut String) -> Result<Value, Str
 pub(super) fn regex_split(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [re, Value::Str(s)] => {
-            let out: Vec<Value> = engine_of(re)?
-                .split(s)?
-                .into_iter()
-                .map(|p| Value::Str(p.into()))
-                .collect();
+            let out = alloc::texts(engine_of(re)?.split(s)?.into_iter())?;
             Ok(Value::List(Rc::new(out)))
         }
         _ => Err("Regex.split expects (Regex, string)".into()),
@@ -221,7 +218,12 @@ pub(super) fn regex_split(args: &[Value], _: &mut String) -> Result<Value, Strin
 /// not a `Regex` — you quote text *before* building a pattern from it.
 pub(super) fn regex_quote_meta(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(::regex::escape(s).into())),
+        [Value::Str(s)] => {
+            // Written into a buffer as long as `s`, which doubles at the first escape.
+            let grows = s.contains(|c| r"\.+*?()|[]{}^$#&-~".contains(c));
+            alloc::admit::<u8>(s.len() * (1 + usize::from(grows)))?;
+            Ok(Value::Str(::regex::escape(s).into()))
+        }
         _ => Err("Regex.quoteMeta expects (string)".into()),
     }
 }
@@ -244,10 +246,10 @@ pub(super) fn regex_replace_callback(
             let mut last_end = 0;
             for caps in engine.captures_all(s)? {
                 let (ws, we) = caps.whole;
-                out.push_str(&s[last_end..ws]);
+                alloc::push_str(&mut out, &s[last_end..ws])?;
                 let m_val = super::captures::match_value(s, &names, &caps)?;
                 match call(cb, &[m_val])? {
-                    Value::Str(r) => out.push_str(&r),
+                    Value::Str(r) => alloc::push_str(&mut out, &r)?,
                     other => {
                         return Err(format!(
                             "Regex.replaceCallback callback must return string, got {}",
@@ -257,7 +259,7 @@ pub(super) fn regex_replace_callback(
                 }
                 last_end = we;
             }
-            out.push_str(&s[last_end..]);
+            alloc::push_str(&mut out, &s[last_end..])?;
             Ok(Value::Str(out.into()))
         }
         _ => Err("Regex.replaceCallback expects (Regex, string, (RegexMatch) -> string)".into()),

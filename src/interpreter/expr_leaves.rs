@@ -10,6 +10,12 @@
 use super::*;
 
 impl<'c> Interp<'c> {
+    /// The handle of a task that has nothing left to run: its result, or its error and the report of it.
+    pub(super) fn ended_task(&mut self, ended: Result<Value, (Value, String)>) -> R<Value> {
+        let id = self.coop.borrow_mut().ended(ended);
+        id.map(Value::Task).or_else(rt)
+    }
+
     pub(super) fn eval_ident(&mut self, name: &str) -> R<Value> {
         if let Some(v) = self.frame.lookup(name) {
             return Ok(v.clone());
@@ -104,8 +110,10 @@ impl<'c> Interp<'c> {
         match op {
             Add | Sub | Mul | Pow | Div | Rem => arith(op, l, r, self.cur_unchecked),
             BitAnd | BitOr | BitXor | Shl | Shr => bitwise(op, l, r),
-            Eq => Ok(Value::Bool(l.eq_val(&r))),
-            NotEq => Ok(Value::Bool(!l.eq_val(&r))),
+            Eq | NotEq => match l.equals(&r) {
+                Ok(equal) => Ok(Value::Bool(equal == matches!(op, Eq))),
+                Err(e) => rt(e),
+            },
             Lt | Gt | Le | Ge => compare(op, l, r),
             // `<=>` yields an `int`, so it takes the shared `value::three_way` projection rather
             // than `compare`'s op->bool one (DEC-505/DEC-512).

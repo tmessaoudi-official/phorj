@@ -3,19 +3,22 @@
 //! its storage is reused when the caller holds the only reference and copied otherwise, so
 //! `m = Map.set(m, k, v)` in a loop is O(1) amortized (PERF-MAP-INSERT-QUADRATIC).
 
-use crate::value::{HKey, Value, ValueMap};
+use crate::value::{alloc, HKey, Value, ValueMap};
 use std::rc::Rc;
 
 /// Run `change` on `map`, on its own storage when nothing else holds it, else on a copy, and hand the
 /// map over.
-pub(super) fn update(map: &mut Value, change: impl FnOnce(&mut ValueMap<Value>)) -> Value {
+pub(super) fn update(
+    map: &mut Value,
+    change: impl FnOnce(&mut ValueMap<Value>) -> Result<(), String>,
+) -> Result<Value, String> {
     if let Value::Map(rc) = map {
         if Rc::get_mut(rc).is_none() {
             crate::value::note_copy(rc.len());
         }
-        change(Rc::make_mut(rc));
+        change(alloc::own(rc)?)?;
     }
-    std::mem::replace(map, Value::Unit)
+    Ok(std::mem::replace(map, Value::Unit))
 }
 
 fn key_of(v: &Value) -> Result<HKey, String> {
@@ -29,9 +32,7 @@ pub(super) fn map_set(args: &mut [Value]) -> Result<Value, String> {
         [m @ Value::Map(_), key, v] => {
             let key = key_of(key)?;
             let v = std::mem::replace(v, Value::Unit);
-            Ok(update(m, |entries| {
-                entries.insert(key, v);
-            }))
+            update(m, |entries| entries.insert(key, v).map(drop))
         }
         _ => Err("Map.set expects (Map<K, V>, K, V)".into()),
     }
@@ -43,12 +44,13 @@ pub(super) fn map_remove(args: &mut [Value]) -> Result<Value, String> {
     match args {
         [m @ Value::Map(_), key] => {
             let key = key_of(key)?;
-            if matches!(m, Value::Map(entries) if !entries.contains_key(&key)) {
+            if matches!(m, Value::Map(entries) if !entries.contains_key(&key)?) {
                 return Ok(std::mem::replace(m, Value::Unit)); // nothing to change, nothing to copy
             }
-            Ok(update(m, |entries| {
-                entries.remove(&key);
-            }))
+            update(m, |entries| {
+                entries.remove(&key)?;
+                Ok(())
+            })
         }
         _ => Err("Map.remove expects (Map<K, V>, K)".into()),
     }
@@ -59,11 +61,12 @@ pub(super) fn map_remove(args: &mut [Value]) -> Result<Value, String> {
 /// int keys).
 pub(super) fn map_merge(args: &mut [Value]) -> Result<Value, String> {
     match args {
-        [a @ Value::Map(_), Value::Map(b)] => Ok(update(a, |entries| {
+        [a @ Value::Map(_), Value::Map(b)] => update(a, |entries| {
             for (k, v) in b.iter() {
-                entries.insert(k.clone(), v.clone());
+                entries.insert(k.clone(), v.clone())?;
             }
-        })),
+            Ok(())
+        }),
         _ => Err("Map.merge expects (Map<K, V>, Map<K, V>)".into()),
     }
 }

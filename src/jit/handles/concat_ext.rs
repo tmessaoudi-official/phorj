@@ -201,7 +201,7 @@ pub(in crate::jit) extern "C" fn rt_u_acc_open(ctx: *mut UbCtx, a: i64, keep: i6
     let Some(len) = ctx.str_bytes(a).map(<[u8]>::len) else {
         return bad;
     };
-    let record = ctx.acc_take_record();
+    let record = ctx.acc_take_record(len);
     // Appending nothing succeeds only on a heap string that nothing else holds.
     if record.is_none() && keep == 0 && ctx.try_append_in_place(a, &[]) {
         let len = len as i64;
@@ -214,7 +214,6 @@ pub(in crate::jit) extern "C" fn rt_u_acc_open(ctx: *mut UbCtx, a: i64, keep: i6
     };
     let word = match record {
         Some(idx) => {
-            ctx.acc_grow_to(idx, len.max(64));
             ctx.acc_recs[idx].len = 0;
             ctx.acc_push(idx, text.as_bytes());
             UB_TAG_ACC | idx as i64

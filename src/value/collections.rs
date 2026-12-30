@@ -12,22 +12,27 @@ use super::*;
 /// `Err` with a `"cannot iterate over <type>"` body when `v` is not an iterable collection.
 pub fn iter_elements(v: &Value) -> Result<Vec<Value>, String> {
     match v {
-        Value::List(items) => Ok((**items).clone()),
-        Value::Set(elems) => Ok(elems.iter().map(HKey::to_value).collect()),
+        Value::List(items) => alloc::collect(items.len(), 0, items.iter().cloned()),
+        Value::Set(elems) => alloc::collect(elems.len(), 0, elems.iter().map(HKey::to_value)),
         // B1: a `string` iterates its characters as 1-char strings (ASCII-domain like the rest of the
         // String stdlib — Unicode scalars; the transpiler emits PHP `str_split`, byte-identical for
         // ASCII). An empty string yields no elements (matches PHP 8 `str_split("")` == []).
-        Value::Str(s) => Ok(s
-            .chars()
-            .map(|c| Value::Str(PhStr::new(c.encode_utf8(&mut [0u8; 4]))))
-            .collect()),
+        Value::Str(s) => alloc::collect(
+            s.char_count(),
+            0,
+            s.chars()
+                .map(|c| Value::Str(PhStr::new(c.encode_utf8(&mut [0u8; 4])))),
+        ),
         // B1: a `Map<K, V>` iterates as `[key, value]` 2-element lists in insertion order — the
         // two-binding `for (k, v in map)` form destructures each pair (the VM indexes [0]/[1], the
         // interpreter unpacks below). Single-sourced so interp ≡ VM.
-        Value::Map(entries) => Ok(entries
-            .iter()
-            .map(|(k, v)| Value::List(Rc::new(vec![k.to_value(), v.clone()])))
-            .collect()),
+        Value::Map(entries) => alloc::collect(
+            entries.len(),
+            alloc::PAIR,
+            entries
+                .iter()
+                .map(|(k, v)| Value::List(Rc::new(vec![k.to_value(), v.clone()]))),
+        ),
         other => Err(format!("cannot iterate over {}", other.type_name())),
     }
 }
@@ -38,11 +43,11 @@ pub fn iter_elements(v: &Value) -> Result<Vec<Value>, String> {
 /// interpreter (`Expr::Map`) and the VM (`Op::MakeMap`) dedup identically — `interp ≡ VM` (and a
 /// non-`HKey` key, checker-unreachable, faults cleanly rather than panicking, EV-7).
 pub fn build_map(pairs: Vec<(Value, Value)>) -> Result<ValueMap<Value>, String> {
-    let mut out = ValueMap::with_capacity(pairs.len());
+    let mut out = ValueMap::with_room(pairs.len())?;
     for (k, v) in pairs {
         let key =
             HKey::from_value(&k).ok_or_else(|| format!("invalid map key: {}", k.type_name()))?;
-        out.insert(key, v); // an existing key keeps its position and takes the last value
+        out.insert(key, v)?; // an existing key keeps its position and takes the last value
     }
     Ok(out)
 }
@@ -54,11 +59,11 @@ pub fn build_map(pairs: Vec<(Value, Value)>) -> Result<ValueMap<Value>, String> 
 /// (checker-unreachable, the checker constrains a `Set<T>` element to the hashable subset) faults
 /// cleanly rather than panicking (EV-7).
 pub fn build_set(elems: Vec<Value>) -> Result<ValueSet, String> {
-    let mut out = ValueSet::with_capacity(elems.len());
+    let mut out = ValueSet::with_room(elems.len())?;
     for e in elems {
         let key = HKey::from_value(&e)
             .ok_or_else(|| format!("invalid set element: {}", e.type_name()))?;
-        out.insert(key);
+        out.insert(key)?;
     }
     Ok(out)
 }
@@ -70,7 +75,7 @@ pub fn build_set(elems: Vec<Value>) -> Result<ValueSet, String> {
 pub fn map_index(map: &ValueMap<Value>, index: &Value) -> Result<Value, String> {
     let key =
         HKey::from_value(index).ok_or_else(|| format!("invalid map key: {}", index.type_name()))?;
-    map.get(&key)
+    map.get(&key)?
         .cloned()
         .ok_or_else(|| "map key not found".to_string())
 }
@@ -93,7 +98,7 @@ pub fn list_set(list: &mut [Value], idx: i64, v: Value) -> Result<(), String> {
 /// owns the COW. A non-`HKey` key is checker-unreachable (EV-7).
 pub fn map_set(map: &mut ValueMap<Value>, key: &Value, v: Value) -> Result<(), String> {
     let k = HKey::from_value(key).ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-    map.insert(k, v);
+    map.insert(k, v)?;
     Ok(())
 }
 
@@ -109,7 +114,7 @@ pub fn set_nested(container: &mut Value, indices: &[Value], v: Value) -> Result<
         .expect("set_nested requires at least one index");
     match container {
         Value::List(xs) => {
-            let list = std::rc::Rc::make_mut(xs);
+            let list = super::alloc::own(xs)?;
             let i = match idx {
                 Value::Int(n) => *n,
                 other => return Err(format!("expected int index, found {}", other.type_name())),
@@ -126,14 +131,14 @@ pub fn set_nested(container: &mut Value, indices: &[Value], v: Value) -> Result<
             }
         }
         Value::Map(m) => {
-            let map = std::rc::Rc::make_mut(m);
+            let map = super::alloc::own(m)?;
             if rest.is_empty() {
                 map_set(map, idx, v)
             } else {
                 let k = HKey::from_value(idx)
                     .ok_or_else(|| format!("invalid map key: {}", idx.type_name()))?;
                 let slot = map
-                    .get_mut(&k)
+                    .get_mut(&k)?
                     .ok_or_else(|| "map key not found".to_string())?;
                 set_nested(slot, rest, v)
             }
@@ -156,7 +161,7 @@ pub fn unshared_element<'a>(container: &'a mut Value, indices: &[Value]) -> Opti
         }
         Value::Map(m) => {
             let k = HKey::from_value(idx)?;
-            Rc::get_mut(m)?.get_mut(&k)?
+            Rc::get_mut(m)?.get_mut(&k).ok()??
         }
         _ => return None,
     };

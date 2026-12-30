@@ -93,8 +93,9 @@ fn render_into(value: &Value, caps: &RenderCaps, depth: usize, out: &mut String)
                 out.push_str(label);
                 out.push_str(": ");
                 match inst.own_field(name) {
-                    Some(v) => render_into(&v, caps, depth + 1, out),
-                    None => out.push_str("<unset>"),
+                    Ok(Some(v)) => render_into(&v, caps, depth + 1, out),
+                    Ok(None) => out.push_str("<unset>"),
+                    Err(fault) => out.push_str(&format!("<{fault}>")),
                 }
             });
         }
@@ -108,9 +109,10 @@ fn render_into(value: &Value, caps: &RenderCaps, depth: usize, out: &mut String)
         }
         // A lazy Json node (DEC-294) materializes one level, then renders like the enum it is.
         #[cfg(feature = "json")]
-        Value::JsonLazy(l) => {
-            render_into(&crate::ext::json::materialize_lazy(l), caps, depth, out);
-        }
+        Value::JsonLazy(l) => match crate::ext::json::materialize_lazy(l) {
+            Ok(v) => render_into(&v, caps, depth, out),
+            Err(fault) => out.push_str(&format!("<{fault}>")),
+        },
         // Opaque handles — never carry inspectable structure, and rendering an address/id would
         // break determinism. A stable type tag is the whole safe surface.
         Value::Closure(_) => out.push_str("<function>"),
@@ -258,7 +260,8 @@ mod tests {
         ));
         // Insertion order preserved (b before a), not sorted — determinism is the value's own order.
         assert_eq!(render(&map), "[\"b\" => 2, \"a\" => 1]");
-        let set = Value::Set(Rc::new([HKey::Int(3), HKey::Int(1)].into_iter().collect()));
+        let set = crate::value::build_set(vec![Value::Int(3), Value::Int(1)]);
+        let set = Value::Set(Rc::new(set.expect("a set")));
         assert_eq!(render(&set), "Set{3, 1}");
     }
 

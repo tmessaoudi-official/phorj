@@ -1,4 +1,4 @@
-//! `==` on two values (`Value::eq_val`), shared by every backend.
+//! `==` on two values (`Value::equals`), shared by every backend.
 
 use super::*;
 use std::collections::HashSet;
@@ -17,6 +17,8 @@ struct Compared {
     later: Vec<(Value, Value)>,
     few: Vec<Pair>,
     many: HashSet<Pair>,
+    /// The memory is used up, and the answer says nothing.
+    refused: bool,
 }
 
 impl Compared {
@@ -29,7 +31,25 @@ impl Compared {
             self.few.push(pair);
             return true;
         }
+        if self.many.contains(&pair) {
+            return false;
+        }
+        // As many again, with the control byte of each place.
+        let more = self.many.capacity().max(32);
+        if self.many.len() == self.many.capacity()
+            && (alloc::admit::<(Pair, u64)>(2 * more).is_err()
+                || self.many.try_reserve(more).is_err())
+        {
+            self.refused = true;
+            return false;
+        }
         self.many.insert(pair)
+    }
+
+    /// Whether to go on: a comparison that is refused has no answer to look for.
+    fn put_off(&mut self, a: &Value, b: &Value) -> bool {
+        self.refused |= alloc::push(&mut self.later, (a.clone(), b.clone())).is_err();
+        !self.refused
     }
 }
 
@@ -38,19 +58,51 @@ impl Value {
     /// b.next = a` can form a cycle: a pair met again counts as equal (co-inductive bisimulation, the
     /// standard cyclic equality), so `==` always ends, on every backend alike. PHP `==` is likewise
     /// cycle-protected.
-    pub fn eq_val(&self, other: &Value) -> bool {
+    ///
+    /// The fault is that of two values the memory has no room to compare.
+    #[inline]
+    pub fn equals(&self, other: &Value) -> Result<bool, String> {
+        match (self, other) {
+            (Value::Int(a), Value::Int(b)) => Ok(a == b),
+            (Value::Str(a), Value::Str(b)) => Ok(a == b),
+            _ => self.equals_deep(other),
+        }
+    }
+
+    fn equals_deep(&self, other: &Value) -> Result<bool, String> {
         let mut at = Compared::default();
-        self.eq_val_rec(other, &mut at)
+        let equal = self.eq_val_rec(other, &mut at)
             && std::iter::from_fn(|| at.later.pop().map(|(a, b)| a.eq_val_rec(&b, &mut at)))
-                .all(|equal| equal)
+                .all(|equal| equal);
+        if at.refused {
+            return Err(faults::FAULT_OUT_OF_MEMORY.to_string());
+        }
+        Ok(equal)
+    }
+
+    /// [`Value::equals`] for constants, keys and what backs an enum: it has no fault to report.
+    pub fn eq_val(&self, other: &Value) -> bool {
+        self.equals(other).unwrap_or(false)
+    }
+
+    /// The place of the first of `xs` that equals `self`.
+    pub fn place_in<'a>(
+        &self,
+        xs: impl IntoIterator<Item = &'a Value>,
+    ) -> Result<Option<usize>, String> {
+        for (i, x) in xs.into_iter().enumerate() {
+            if x.equals(self)? {
+                return Ok(Some(i));
+            }
+        }
+        Ok(None)
     }
 
     /// Past [`MAX_EQ_DEPTH`] levels a pair waits in `at.later`, so a chain of any length needs no more
     /// stack.
     fn eq_val_rec(&self, other: &Value, at: &mut Compared) -> bool {
         if at.depth >= MAX_EQ_DEPTH && self.holds_values() {
-            at.later.push((self.clone(), other.clone()));
-            return true;
+            return at.put_off(self, other);
         }
         at.depth += 1;
         let equal = self.eq_one(other, at);
@@ -74,11 +126,16 @@ impl Value {
         // recurse (children materialize as they are compared). Keeps `==` byte-identical to eager Json.
         #[cfg(feature = "json")]
         {
+            let open = |l: &LazyJson, at: &mut Compared| {
+                let opened = crate::ext::json::materialize_lazy(l);
+                at.refused |= opened.is_err();
+                opened.ok()
+            };
             if let Value::JsonLazy(l) = self {
-                return crate::ext::json::materialize_lazy(l).eq_val_rec(other, at);
+                return open(l, at).is_some_and(|v| v.eq_val_rec(other, at));
             }
             if let Value::JsonLazy(l) = other {
-                return self.eq_val_rec(&crate::ext::json::materialize_lazy(l), at);
+                return open(l, at).is_some_and(|v| self.eq_val_rec(&v, at));
             }
         }
         use Value::*;
@@ -107,13 +164,23 @@ impl Value {
             // identity): same key set with `eq_val` values. This matches PHP associative `==`.
             (Map(a), Map(b)) => {
                 a.len() == b.len()
-                    && a.iter()
-                        .all(|(k, v)| b.get(k).is_some_and(|bv| v.eq_val_rec(bv, at)))
+                    && a.iter().all(|(k, v)| {
+                        let other = b.get(k);
+                        at.refused |= other.is_err();
+                        matches!(other, Ok(Some(bv)) if v.eq_val_rec(bv, at))
+                    })
             }
             // Sets compare **order-independently** (insertion order is iteration, not identity):
             // same cardinality and same membership. Both are deduped by `build_set`, so a one-way
             // containment check at equal length suffices.
-            (Set(a), Set(b)) => a.len() == b.len() && a.iter().all(|k| b.contains(k)),
+            (Set(a), Set(b)) => {
+                a.len() == b.len()
+                    && a.iter().all(|k| {
+                        let held = b.contains(k);
+                        at.refused |= held.is_err();
+                        held == Ok(true)
+                    })
+            }
             (Enum(a), Enum(b)) => {
                 a.ty == b.ty
                     && a.variant == b.variant
@@ -138,13 +205,18 @@ impl Value {
                 // pre-S1b key-set comparison (a `None` slot was an absent HashMap key there).
                 // The lowering's initializer guard is not compared (DEC-674 (a)), nor is a slot a hook
                 // replaces: no code can read it (DEC-817).
+                let counted = (!a.layout.every_slot_counts())
+                    .then(|| (a.own_fields().ok(), b.own_fields().ok()));
+                if let Some((None, _) | (_, None)) = counted {
+                    at.refused = true;
+                    return false;
+                }
                 let mut same = |x: &Option<Value>, y: &Option<Value>| match (x, y) {
                     (Some(xv), Some(yv)) => xv.eq_val_rec(yv, at),
                     (None, None) => true,
                     _ => false,
                 };
-                if !a.layout.every_slot_counts() {
-                    let (fa, fb) = (a.own_fields(), b.own_fields());
+                if let Some((Some(fa), Some(fb))) = counted {
                     return fa.len() == fb.len()
                         && (fa.iter().zip(&fb))
                             .filter(|((i, _), _)| !a.layout.is_hooked(*i))
@@ -160,5 +232,30 @@ impl Value {
             (Closure(_), _) | (_, Closure(_)) => false,
             _ => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `n` objects, each with a list of its own: a comparison remembers those that hold others.
+    fn objects(n: i64) -> Value {
+        let layout = ClassLayout::from_sorted_names(&["ids"]);
+        let object = |id| {
+            let made = Instance::new("Node".into(), layout.clone());
+            made.set_field("ids", Value::List(Rc::new(vec![Value::Int(id)])));
+            Value::Instance(Rc::new(made))
+        };
+        Value::List(Rc::new((0..n).map(object).collect()))
+    }
+
+    /// What a comparison remembers of the objects it met is asked for.
+    #[test]
+    fn a_comparison_without_room_for_its_pairs_is_the_fault() {
+        let (a, b) = (objects(50_000), objects(50_000));
+        assert_eq!(a.equals(&b), Ok(true));
+        alloc::on_machine(|| 100_000);
+        assert_eq!(a.equals(&b), Err(faults::FAULT_OUT_OF_MEMORY.to_string()));
     }
 }

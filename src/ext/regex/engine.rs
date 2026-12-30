@@ -18,11 +18,12 @@
 //! dynamic one; the PHP twin `__phorj_regex_compile` ports the same scan, so a dynamic pattern faults on
 //! every leg (`tests/differential.rs`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use super::memory::{self, Part, Parts};
+use super::memory::{self, Memory, Part, Parts};
 use super::reject::{linear_unsupported, pcre_divergent, RejectKind};
+use crate::value::alloc;
 
 /// A refused pattern: the kind (for the checker's code + hint) and the fault text every leg raises.
 #[derive(Debug)]
@@ -70,16 +71,34 @@ pub const STEP_BUDGET: usize = 1_000_000;
 pub const STEP_BUDGET_FAULT: &str =
     "regex step budget exceeded: the pattern backtracks catastrophically on this subject";
 
-/// A compiled pattern on either engine.
-pub enum Compiled {
+/// A pattern compiled by either engine.
+enum Matcher {
     Linear(::regex::Regex),
     Backtracking(fancy_regex::Regex),
+}
+
+/// A compiled pattern.
+pub struct Compiled {
+    matcher: Matcher,
+    /// What its searches may keep, asked for at the first one: it is not there when the pattern is made.
+    tables: Cell<usize>,
+    /// The groups of a pattern whose searches take a stack besides.
+    repeats: Option<usize>,
 }
 
 /// One match's captures: the whole match plus every group by index (`None` = did not participate).
 pub struct Caps {
     pub whole: (usize, usize),
     pub groups: Vec<Option<(usize, usize)>>,
+}
+
+impl Caps {
+    /// One more match of `out`, or the fault when there is no memory for it.
+    fn keep(self, out: &mut Vec<Caps>) -> Result<(), String> {
+        const BLOCK: usize = 16; // what the allocator takes for each block
+        alloc::admit::<u8>(std::mem::size_of_val(self.groups.as_slice()) + BLOCK)?;
+        alloc::push(out, self)
+    }
 }
 
 thread_local! {
@@ -92,19 +111,36 @@ pub fn validate(pattern: &str, engine: Engine) -> Result<(), RegexError> {
     build(pattern, engine, memory::TABLE).map(|_| ())
 }
 
+/// Room for what the scan of `pattern` keeps: what is open around it and the names of the groups.
+pub(super) fn scan_room(pattern: &str) -> Result<(), String> {
+    alloc::admit::<[u8; 40]>(pattern.len())
+}
+
 /// Compile `pattern`, with at most `table` bytes for each table a search fills, and say how much memory
 /// it may take.
 fn build(pattern: &str, engine: Engine, table: usize) -> Result<(Compiled, usize), RegexError> {
-    refuse(pattern, engine)?;
-    let made = match engine {
+    let scan = scan_room(pattern);
+    if scan.is_ok() {
+        refuse(pattern, engine)?;
+    }
+    let made = scan.and_then(|()| match engine {
         Engine::Linear => linear(pattern, table),
         Engine::Backtracking => backtracking(pattern, table),
-    };
-    made.and_then(|(re, bytes)| Ok((re, bytes.ok_or(TOO_MANY_GROUPS)?)))
-        .map_err(|message| RegexError {
-            kind: RejectKind::Invalid,
-            message,
-        })
+    });
+    let made = made.and_then(|(matcher, bytes, repeats)| {
+        let bytes = bytes.ok_or(TOO_MANY_GROUPS)?;
+        let tables = Cell::new(bytes.search);
+        let re = Compiled {
+            matcher,
+            tables,
+            repeats,
+        };
+        Ok((re, bytes.program.saturating_add(bytes.search)))
+    });
+    made.map_err(|message| RegexError {
+        kind: RejectKind::Invalid,
+        message,
+    })
 }
 
 #[cfg(test)]
@@ -113,13 +149,16 @@ thread_local! {
     pub(super) static TRIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-type Made = (Compiled, Option<usize>);
+/// The memory is `None` for a pattern with too many groups; last, [`Compiled::repeats`].
+type Made = (Matcher, Option<Memory>, Option<usize>);
 
 fn linear(pattern: &str, table: usize) -> Result<Made, String> {
+    let reading = memory::to_read(pattern, Engine::Linear);
     let mut refused = String::new();
     for size in memory::SIZES {
         #[cfg(test)]
         TRIED.set(TRIED.get() + 1);
+        alloc::admit::<u8>(memory::to_build(reading, [size].into_iter()))?;
         let mut builder = ::regex::RegexBuilder::new(pattern);
         match builder.size_limit(size).dfa_size_limit(table).build() {
             Ok(re) => {
@@ -130,7 +169,7 @@ fn linear(pattern: &str, table: usize) -> Result<Made, String> {
                     groups,
                 };
                 let bytes = memory::memory(&[part], table, pattern.len());
-                return Ok((Compiled::Linear(re), bytes));
+                return Ok((Matcher::Linear(re), bytes, None));
             }
             Err(e) => {
                 refused = format!("invalid or unsupported regex: {e}");
@@ -144,8 +183,15 @@ fn linear(pattern: &str, table: usize) -> Result<Made, String> {
 }
 
 fn backtracking(pattern: &str, table: usize) -> Result<Made, String> {
+    let reading = memory::to_read(pattern, Engine::Backtracking);
+    alloc::admit::<u8>(reading)?;
     let parts = Parts::of(pattern);
     let table = memory::table(parts.count(), table);
+    let repeats = parts.repeats;
+    let room = |parts: &[Part]| {
+        let each = |p: &Part| std::iter::repeat_n(p.size, p.copies);
+        alloc::admit::<u8>(memory::to_build(reading, parts.iter().flat_map(each)))
+    };
     let build = |most: usize| {
         #[cfg(test)]
         TRIED.set(TRIED.get() + 1);
@@ -157,9 +203,10 @@ fn backtracking(pattern: &str, table: usize) -> Result<Made, String> {
             .build()
             .map_err(|e| build_err(&e))
     };
-    let made = |re, parts: Vec<Part>| {
+    let made = |re: fancy_regex::Regex, parts: Vec<Part>| {
+        let repeats = repeats.then(|| re.captures_len() - 1);
         let bytes = memory::memory(&parts, table, pattern.len());
-        Ok((Compiled::Backtracking(re), bytes))
+        Ok((Matcher::Backtracking(re), bytes, repeats))
     };
     // Small first: only the parts of a pattern that needs more are measured.
     let [small @ .., largest] = memory::SIZES;
@@ -167,18 +214,22 @@ fn backtracking(pattern: &str, table: usize) -> Result<Made, String> {
         let Some(parts) = parts.all_of(size) else {
             break;
         };
+        room(&parts)?;
         match build(size) {
             Ok(re) => match made(re, parts)? {
-                (_, None) => break,
+                (_, None, _) => break,
                 made => return Ok(made),
             },
             Err((false, text)) => return Err(format!("invalid regex: {text}")),
             Err((true, _)) => {}
         }
     }
+    // Each part is built alone to measure it.
+    alloc::admit::<u8>(memory::to_build(reading, [largest].into_iter()))?;
     let Some(parts) = parts.measured() else {
         return Err(format!("invalid regex: {TOO_LARGE}"));
     };
+    room(&parts)?;
     match build(largest) {
         Ok(re) => made(re, parts),
         Err((_, text)) => Err(format!("invalid regex: {text}")),
@@ -221,6 +272,7 @@ fn refuse(pattern: &str, engine: Engine) -> Result<(), RegexError> {
 
 /// Compile `pattern` on `engine`, memoized. Returns a clean fault on an invalid/unsupported pattern.
 pub fn compiled(pattern: &str, engine: Engine) -> Result<Rc<Compiled>, String> {
+    alloc::admit::<u8>(pattern.len())?;
     let key = (engine, pattern.to_string());
     let (kept, table) = CACHE.with(|c| (c.borrow().get(&key), c.borrow().table()));
     if let Some(re) = kept {
@@ -265,9 +317,9 @@ impl Compiled {
     /// Every capture group's name by INDEX (groups 1..), `""` for an unnamed group — aligned with
     /// [`Caps::groups`], so a named-only view is a zip + filter (the natives' `findGroups` API).
     pub fn group_names(&self) -> Vec<String> {
-        let all: Vec<Option<&str>> = match self {
-            Compiled::Linear(re) => re.capture_names().collect(),
-            Compiled::Backtracking(re) => re.capture_names().collect(),
+        let all: Vec<Option<&str>> = match &self.matcher {
+            Matcher::Linear(re) => re.capture_names().collect(),
+            Matcher::Backtracking(re) => re.capture_names().collect(),
         };
         all.into_iter()
             .skip(1)
@@ -275,35 +327,55 @@ impl Compiled {
             .collect()
     }
 
+    /// Ask for what a search of `s` takes.
+    fn room(&self, s: &str) -> Result<(), String> {
+        let stack = self
+            .repeats
+            .map_or(0, |groups| memory::stack(s.len(), groups));
+        let tables = self.tables.get();
+        if tables + stack > 0 {
+            alloc::admit::<u8>(tables.saturating_add(stack))?;
+            self.tables.set(0);
+        }
+        Ok(())
+    }
+
     pub fn is_match(&self, s: &str) -> Result<bool, String> {
-        match self {
-            Compiled::Linear(re) => Ok(re.is_match(s)),
-            Compiled::Backtracking(re) => re.is_match(s).map_err(fancy_err),
+        self.room(s)?;
+        match &self.matcher {
+            Matcher::Linear(re) => Ok(re.is_match(s)),
+            Matcher::Backtracking(re) => re.is_match(s).map_err(fancy_err),
         }
     }
 
     /// Every non-overlapping match with its captures, left to right.
     pub fn captures_all(&self, s: &str) -> Result<Vec<Caps>, String> {
-        match self {
-            Compiled::Linear(re) => Ok(re
-                .captures_iter(s)
-                .map(|c| Caps {
-                    whole: c.get(0).map(|m| (m.start(), m.end())).unwrap_or((0, 0)),
-                    groups: (1..c.len())
-                        .map(|i| c.get(i).map(|m| (m.start(), m.end())))
-                        .collect(),
-                })
-                .collect()),
-            Compiled::Backtracking(re) => {
+        self.room(s)?;
+        match &self.matcher {
+            Matcher::Linear(re) => {
                 let mut out = Vec::new();
                 for c in re.captures_iter(s) {
-                    let c = c.map_err(fancy_err)?;
-                    out.push(Caps {
+                    let caps = Caps {
                         whole: c.get(0).map(|m| (m.start(), m.end())).unwrap_or((0, 0)),
                         groups: (1..c.len())
                             .map(|i| c.get(i).map(|m| (m.start(), m.end())))
                             .collect(),
-                    });
+                    };
+                    caps.keep(&mut out)?;
+                }
+                Ok(out)
+            }
+            Matcher::Backtracking(re) => {
+                let mut out = Vec::new();
+                for c in re.captures_iter(s) {
+                    let c = c.map_err(fancy_err)?;
+                    let caps = Caps {
+                        whole: c.get(0).map(|m| (m.start(), m.end())).unwrap_or((0, 0)),
+                        groups: (1..c.len())
+                            .map(|i| c.get(i).map(|m| (m.start(), m.end())))
+                            .collect(),
+                    };
+                    caps.keep(&mut out)?;
                 }
                 Ok(out)
             }
@@ -312,14 +384,15 @@ impl Compiled {
 
     /// The first match's captures, if any.
     pub fn captures_first(&self, s: &str) -> Result<Option<Caps>, String> {
-        match self {
-            Compiled::Linear(re) => Ok(re.captures(s).map(|c| Caps {
+        self.room(s)?;
+        match &self.matcher {
+            Matcher::Linear(re) => Ok(re.captures(s).map(|c| Caps {
                 whole: c.get(0).map(|m| (m.start(), m.end())).unwrap_or((0, 0)),
                 groups: (1..c.len())
                     .map(|i| c.get(i).map(|m| (m.start(), m.end())))
                     .collect(),
             })),
-            Compiled::Backtracking(re) => Ok(re.captures(s).map_err(fancy_err)?.map(|c| Caps {
+            Matcher::Backtracking(re) => Ok(re.captures(s).map_err(fancy_err)?.map(|c| Caps {
                 whole: c.get(0).map(|m| (m.start(), m.end())).unwrap_or((0, 0)),
                 groups: (1..c.len())
                     .map(|i| c.get(i).map(|m| (m.start(), m.end())))
@@ -330,20 +403,32 @@ impl Compiled {
 
     /// Every whole-match span, left to right.
     pub fn find_all(&self, s: &str) -> Result<Vec<(usize, usize)>, String> {
-        match self {
-            Compiled::Linear(re) => Ok(re.find_iter(s).map(|m| (m.start(), m.end())).collect()),
-            Compiled::Backtracking(re) => re
-                .find_iter(s)
-                .map(|m| m.map(|m| (m.start(), m.end())).map_err(fancy_err))
-                .collect(),
+        self.room(s)?;
+        match &self.matcher {
+            Matcher::Linear(re) => {
+                let mut out = Vec::new();
+                for m in re.find_iter(s) {
+                    alloc::push(&mut out, (m.start(), m.end()))?;
+                }
+                Ok(out)
+            }
+            Matcher::Backtracking(re) => {
+                let mut out = Vec::new();
+                for m in re.find_iter(s) {
+                    let m = m.map_err(fancy_err)?;
+                    alloc::push(&mut out, (m.start(), m.end()))?;
+                }
+                Ok(out)
+            }
         }
     }
 
     /// The first whole-match span, if any.
     pub fn find(&self, s: &str) -> Result<Option<(usize, usize)>, String> {
-        match self {
-            Compiled::Linear(re) => Ok(re.find(s).map(|m| (m.start(), m.end()))),
-            Compiled::Backtracking(re) => {
+        self.room(s)?;
+        match &self.matcher {
+            Matcher::Linear(re) => Ok(re.find(s).map(|m| (m.start(), m.end()))),
+            Matcher::Backtracking(re) => {
                 Ok(re.find(s).map_err(fancy_err)?.map(|m| (m.start(), m.end())))
             }
         }
@@ -351,14 +436,15 @@ impl Compiled {
 
     /// Split `s` on every match — the pieces BETWEEN matches (empty pieces included), assembled here
     /// so both engines share one definition (the `regex` crate's `split` semantics).
-    pub fn split(&self, s: &str) -> Result<Vec<String>, String> {
-        let mut out = Vec::new();
+    pub fn split<'s>(&self, s: &'s str) -> Result<Vec<&'s str>, String> {
+        let hits = self.find_all(s)?;
+        let mut out = alloc::vec(hits.len() + 1)?;
         let mut last = 0;
-        for (start, end) in self.find_all(s)? {
-            out.push(s[last..start].to_string());
+        for (start, end) in hits {
+            out.push(&s[last..start]);
             last = end;
         }
-        out.push(s[last..].to_string());
+        out.push(&s[last..]);
         Ok(out)
     }
 }

@@ -1,7 +1,7 @@
 //! Bytecode VM — exec (M-Decomp W4). See mod.rs for the struct + core + entry points.
 
 use super::*;
-use crate::value::faults;
+use crate::value::{alloc, faults};
 
 impl<'a> Vm<'a> {
     /// Execute one instruction in the current frame (`fr` = top of `frames`, in function `func`).
@@ -152,12 +152,12 @@ impl<'a> Vm<'a> {
             Op::Eq => {
                 let b = self.pop();
                 let a = self.pop();
-                self.stack.push(Value::Bool(a.eq_val(&b)));
+                self.stack.push(Value::Bool(a.equals(&b)?));
             }
             Op::Ne => {
                 let b = self.pop();
                 let a = self.pop();
-                self.stack.push(Value::Bool(!a.eq_val(&b)));
+                self.stack.push(Value::Bool(!a.equals(&b)?));
             }
             Op::Lt | Op::Gt | Op::Le | Op::Ge => {
                 let b = self.pop();
@@ -195,7 +195,7 @@ impl<'a> Vm<'a> {
                 self.stack[idx] = v;
             }
 
-            Op::Jump(target) => self.jump(func, target, fr),
+            Op::Jump(target) => self.jump(func, target, fr)?,
             Op::JumpIfFalse(target) => match self.pop() {
                 Value::Bool(false) => self.frames[fr].ip = target,
                 Value::Bool(true) => {}
@@ -204,12 +204,14 @@ impl<'a> Vm<'a> {
 
             Op::Concat(n) => self.exec_concat(n, (func, fr))?,
             Op::MakeList(n) => {
+                alloc::admit::<Value>(n)?;
                 let items = self.split_off(n);
                 self.stack.push(Value::List(Rc::new(items)));
             }
             Op::MakeMap(n) => {
                 // The 2n operands are k1,v1,…,kn,vn (vn on top). Pair them up and build the
                 // insertion-ordered map via the shared kernel (same dedup as the interpreter).
+                alloc::admit::<[Value; 4]>(n)?;
                 let flat = self.split_off(2 * n);
                 let mut pairs = Vec::with_capacity(n);
                 let mut it = flat.into_iter();
@@ -254,11 +256,11 @@ impl<'a> Vm<'a> {
                                 return Err(format!("expected int index, found {}", x.type_name()))
                             }
                         };
-                        crate::value::list_set(Rc::make_mut(&mut xs).as_mut_slice(), idx, v)?;
+                        crate::value::list_set(alloc::own(&mut xs)?, idx, v)?;
                         self.stack.push(Value::List(xs));
                     }
                     Value::Map(mut m) => {
-                        crate::value::map_set(Rc::make_mut(&mut m), &index, v)?;
+                        crate::value::map_set(alloc::own(&mut m)?, &index, v)?;
                         self.stack.push(Value::Map(m));
                     }
                     v => return Err(format!("cannot index-assign {}", v.type_name())),
@@ -282,10 +284,10 @@ impl<'a> Vm<'a> {
                                 return Err(format!("expected int index, found {}", x.type_name()))
                             }
                         };
-                        crate::value::list_set(Rc::make_mut(xs).as_mut_slice(), i, v)?;
+                        crate::value::list_set(alloc::own(xs)?, i, v)?;
                     }
                     Value::Map(m) => {
-                        crate::value::map_set(Rc::make_mut(m), &index, v)?;
+                        crate::value::map_set(alloc::own(m)?, &index, v)?;
                     }
                     other => return Err(format!("cannot index-assign {}", other.type_name())),
                 }
@@ -324,8 +326,7 @@ impl<'a> Vm<'a> {
                 // A task with nothing left to run: `o?.m()` on `null`, or a call the front end turned
                 // into a value. Register it finished, with the value on top as its result.
                 let result = self.pop();
-                let id = self.coop.borrow_mut().sched.spawn_finished();
-                self.coop.borrow_mut().results.insert(id, result);
+                let id = self.coop.borrow_mut().ended(Ok(result))?;
                 self.stack.push(Value::Task(id));
             }
             Op::SpawnCall(func_idx, argc) => {
@@ -359,7 +360,7 @@ impl<'a> Vm<'a> {
                 let value = self.pop();
                 match self.pop() {
                     Value::Channel(id, buf) => {
-                        buf.borrow_mut().push_back(value);
+                        crate::value::alloc::push_back(&mut buf.borrow_mut(), value)?;
                         // Cooperative cutover (S4.3): wake the first task blocked receiving on this
                         // channel (no-op when none waits / on the synchronous path). Mirrors the interp.
                         if self.coop_suspend.is_some() {
@@ -472,6 +473,7 @@ impl<'a> Vm<'a> {
                         f(&args, &mut capture)?
                     }
                 };
+                alloc::note_made(&result);
                 self.stack.push(result);
             }
 
@@ -594,6 +596,7 @@ impl<'a> Vm<'a> {
             }
 
             Op::Return => {
+                alloc::round()?;
                 let rv = self.pop();
                 // Batch-1 B: when the entry (`main`) frame is about to pop, stash its return value
                 // as the exit code before `do_return` discards it (it only re-pushes a return value
@@ -612,6 +615,7 @@ impl<'a> Vm<'a> {
                 // Clone the small descriptor (two `String`s) so the `&self.program` borrow ends
                 // before `split_off` takes `&mut self`.
                 let desc = self.program.enum_descs[idx].clone();
+                alloc::note(alloc::ENUM);
                 let payload = crate::value::Payload::from_vec(self.split_off(desc.arity));
                 self.stack.push(Value::Enum(Rc::new(EnumVal {
                     ty: desc.ty,
@@ -654,35 +658,32 @@ impl<'a> Vm<'a> {
                 }
             }
             Op::MatchTag(idx) => {
-                // Pop the scrutinee copy the compiler pushed per arm (lazy Json materializes one
-                // level, DEC-294); DEC-329.3: (ty, variant) test — precise under shared names.
+                // The answer takes the place of the scrutinee copy the compiler pushed per arm.
+                // DEC-329.3: (ty, variant) test — precise under shared names.
                 let d = &self.program.enum_descs[idx];
-                let (want_ty, want) = (d.ty.clone(), d.variant.clone());
-                let scrut = crate::value::materialize_if_lazy(self.pop());
+                let top = self.open_top()?;
                 let matched =
-                    matches!(scrut, Value::Enum(ev) if ev.ty == want_ty && ev.variant == want);
-                self.stack.push(Value::Bool(matched));
+                    matches!(top, Value::Enum(ev) if ev.variant == d.variant && ev.ty == d.ty);
+                *top = Value::Bool(matched);
             }
             // Duck-typed `?` (DEC-329.3): variant NAME only — interp `Propagate` parity.
             Op::MatchTagName(idx) => {
-                let want = self.program.enum_descs[idx].variant.clone();
-                let scrut = crate::value::materialize_if_lazy(self.pop());
-                let matched = matches!(scrut, Value::Enum(ev) if ev.variant == want);
-                self.stack.push(Value::Bool(matched));
+                let want = &self.program.enum_descs[idx].variant;
+                let top = self.open_top()?;
+                *top = Value::Bool(matches!(top, Value::Enum(ev) if ev.variant == *want));
             }
-            Op::GetEnumField(i) => match crate::value::materialize_if_lazy(self.pop()) {
-                Value::Enum(ev) => {
-                    // Clone the element out of the shared payload (`Rc`-shared if compound — O(1), P5a).
-                    let v = ev
-                        .payload
-                        .as_slice()
-                        .get(i)
-                        .cloned()
-                        .ok_or_else(|| format!("enum payload index {i} out of range"))?;
-                    self.stack.push(v);
-                }
-                v => return Err(format!("cannot extract enum field from {}", v.type_name())),
-            },
+            Op::GetEnumField(i) => {
+                let top = self.open_top()?;
+                let Value::Enum(ev) = top else {
+                    return Err(format!(
+                        "cannot extract enum field from {}",
+                        top.type_name()
+                    ));
+                };
+                // Clone the element out of the shared payload (`Rc`-shared if compound — O(1), P5a).
+                let v = ev.payload.as_slice().get(i).cloned();
+                *top = v.ok_or_else(|| format!("enum payload index {i} out of range"))?;
+            }
             // A fixed runtime fault (match backstop / `opt!`-on-null), byte-identical to the
             // interpreter's fault for the same cause; single-sourced on `FaultMsg` (M3 S2.5).
             Op::Fault(ref m) => return Err(m.message()),
@@ -699,6 +700,7 @@ impl<'a> Vm<'a> {
                 // M-perf S1b: place each promoted-field value at its slot in the shared layout —
                 // `slot(name)` maps push order to slot order, so construction and access agree.
                 let layout = desc.layout.clone();
+                alloc::note_object(layout.len());
                 let mut slots: Vec<Option<Value>> = vec![None; layout.len()];
                 for (name, val) in desc.fields.iter().zip(values) {
                     if let Some(i) = layout.slot(name) {
@@ -953,6 +955,7 @@ impl<'a> Vm<'a> {
             // `Value::Closure(ClosureData::Byte { func: idx, captures })`.
             Op::MakeClosure(idx) => {
                 let n_captures = self.program.functions[idx].n_captures;
+                alloc::admit::<Value>(n_captures + 2)?;
                 let captures = self.split_off(n_captures);
                 self.stack
                     .push(Value::Closure(Rc::new(crate::value::ClosureData::Byte {

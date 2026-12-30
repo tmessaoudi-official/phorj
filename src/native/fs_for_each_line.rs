@@ -32,9 +32,10 @@
 //! of them, which is exactly what `tests/fs.rs` asserts by running both over the same fixtures.
 
 use super::fs_error::{classify, marker, NOT_UTF8};
+use super::read::read_line;
 use crate::native::ClosureInvoker;
-use crate::value::Value;
-use std::io::{BufRead, BufReader};
+use crate::value::{alloc, Value};
+use std::io::BufReader;
 
 /// How a `forEachLine` read ended. The two failure kinds must NOT be conflated, which is why this is
 /// an enum rather than a `Result<Value, String>`:
@@ -85,16 +86,17 @@ pub(super) fn for_each_line_inner(args: &[Value], call: &mut ClosureInvoker) -> 
         Ok(f) => f,
         Err(e) => return ForEachEnd::Io(classify("forEachLine", path, &e)),
     };
-    let mut reader = BufReader::new(file);
+    let mut reader = BufReader::with_capacity(64 << 10, file);
     // Read as BYTES, not `lines()`: a UTF-8 failure must be reported as this module's own error rather
     // than as an `io::Error` with a different kind, and `read_until` lets the terminator strip and the
     // UTF-8 check sit in one place.
     let mut buf: Vec<u8> = Vec::with_capacity(256);
     loop {
         buf.clear();
-        let n = match reader.read_until(b'\n', &mut buf) {
-            Ok(n) => n,
-            Err(e) => return ForEachEnd::Io(classify("forEachLine", path, &e)),
+        let n = match read_line(&mut reader, &mut buf) {
+            Ok(Ok(n)) => n,
+            Ok(Err(e)) => return ForEachEnd::Io(classify("forEachLine", path, &e)),
+            Err(fault) => return ForEachEnd::Closure(fault),
         };
         if n == 0 {
             break; // EOF. A final line with no terminator was already delivered by the previous pass.
@@ -111,7 +113,11 @@ pub(super) fn for_each_line_inner(args: &[Value], call: &mut ClosureInvoker) -> 
         let Ok(text) = std::str::from_utf8(line) else {
             return ForEachEnd::Io(marker("FileSystemIoError", "forEachLine", path, NOT_UTF8));
         };
-        if let Err(e) = call(f, &[Value::Str(text.into())]) {
+        let called = match alloc::text_room(text.len()) {
+            Ok(()) => call(f, &[Value::Str(text.into())]),
+            Err(fault) => Err(fault),
+        };
+        if let Err(e) = called {
             return ForEachEnd::Closure(e);
         }
     }

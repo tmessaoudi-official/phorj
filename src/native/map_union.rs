@@ -10,13 +10,14 @@ use crate::value::Value;
 /// shared key the LEFT value wins, the mirror of `Map.merge`.
 fn map_union(args: &mut [Value]) -> Result<Value, String> {
     match args {
-        [a @ Value::Map(_), Value::Map(b)] => Ok(update(a, |entries| {
+        [a @ Value::Map(_), Value::Map(b)] => update(a, |entries| {
             for (k, v) in b.iter() {
-                if !entries.contains_key(k) {
-                    entries.insert(k.clone(), v.clone());
+                if !entries.contains_key(k)? {
+                    entries.insert(k.clone(), v.clone())?;
                 }
             }
-        })),
+            Ok(())
+        }),
         _ => Err("Map.union expects (Map<K, V>, Map<K, V>)".into()),
     }
 }

@@ -18,5 +18,4 @@ pub use natives::json_natives;
 pub(crate) use natives::json_parse_result;
 #[cfg(any(feature = "jit", test))]
 pub(crate) use natives::json_parse_str;
-pub use natives::materialize_if_lazy;
 pub use parser::materialize_lazy;

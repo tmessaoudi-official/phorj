@@ -59,7 +59,7 @@ fn the_fault_scan_refuses_exactly_what_the_parser_refuses() {
                 for e in edits {
                     let ok = json_fault(&e).is_none();
                     assert_eq!(ok, validate_json(&e).is_some(), "validator: {e:?}");
-                    assert_eq!(ok, parse_json(&e).is_some(), "builder: {e:?}");
+                    assert_eq!(ok, parse_json(&e).unwrap().is_some(), "builder: {e:?}");
                     if ok {
                         good += 1;
                     } else {

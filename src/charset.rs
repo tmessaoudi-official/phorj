@@ -26,6 +26,8 @@
 //! (code point == byte, by definition of ISO-8859-1), Latin-9 differs from it in eight positions,
 //! and Windows-1252 differs from it only inside 0x80..=0x9F.
 
+use crate::value::alloc;
+
 /// ISO-8859-15 (Latin-9) as a delta against Latin-1: exactly eight positions differ. Every other
 /// byte decodes to itself, as in Latin-1.
 pub(crate) const LATIN9_DIFF: &[(u8, u32)] = &[
@@ -139,52 +141,64 @@ fn single_byte_byte(cs: Charset, cp: u32) -> Option<u8> {
 
 /// Decode a UTF-16 code-unit sequence, honouring surrogate pairs. `None` on an odd byte count, an
 /// unpaired surrogate, or a low surrogate in lead position.
-fn utf16_decode(bytes: &[u8], little: bool) -> Option<String> {
+fn utf16_decode(bytes: &[u8], little: bool) -> Result<Option<String>, String> {
     if !bytes.len().is_multiple_of(2) {
-        return None;
+        return Ok(None);
     }
-    let units: Vec<u16> = bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| {
-            if little {
-                u16::from_le_bytes([p[0], p[1]])
-            } else {
-                u16::from_be_bytes([p[0], p[1]])
-            }
-        })
-        .collect();
-    char::decode_utf16(units)
-        .collect::<Result<String, _>>()
-        .ok()
+    let units = bytes.as_chunks::<2>().0.iter().map(|p| {
+        if little {
+            u16::from_le_bytes(*p)
+        } else {
+            u16::from_be_bytes(*p)
+        }
+    });
+    let mut out = alloc::string(bytes.len() / 2)?;
+    for c in char::decode_utf16(units) {
+        let Ok(c) = c else {
+            return Ok(None);
+        };
+        push(&mut out, c)?;
+    }
+    Ok(Some(out))
+}
+
+fn push(out: &mut String, c: char) -> Result<(), String> {
+    alloc::reserve_str(out, c.len_utf8())?;
+    out.push(c);
+    Ok(())
 }
 
 /// Bytes in `cs` → a UTF-8 `string`, or `None` when they are not valid in that charset.
-pub(crate) fn decode(bytes: &[u8], cs: Charset) -> Option<String> {
+pub(crate) fn decode(bytes: &[u8], cs: Charset) -> Result<Option<String>, String> {
     match cs {
         // Already UTF-8: the only question is validity, and phorj's `string` is UTF-8 by
         // construction, so a successful conversion IS the decode.
-        Charset::Utf8 => std::str::from_utf8(bytes).ok().map(str::to_owned),
+        Charset::Utf8 => match std::str::from_utf8(bytes) {
+            Ok(s) => alloc::joined(&[s], "").map(Some),
+            Err(_) => Ok(None),
+        },
         Charset::Utf16Le => utf16_decode(bytes, true),
         Charset::Utf16Be => utf16_decode(bytes, false),
         _ => {
-            let mut out = String::with_capacity(bytes.len());
+            let mut out = alloc::string(bytes.len())?;
             for &b in bytes {
-                out.push(char::from_u32(single_byte_cp(cs, b)?)?);
+                let Some(c) = single_byte_cp(cs, b).and_then(char::from_u32) else {
+                    return Ok(None);
+                };
+                push(&mut out, c)?;
             }
-            Some(out)
+            Ok(Some(out))
         }
     }
 }
 
 /// A UTF-8 `string` → bytes in `cs`, or `None` when some character has no representation there.
-pub(crate) fn encode(s: &str, cs: Charset) -> Option<Vec<u8>> {
+pub(crate) fn encode(s: &str, cs: Charset) -> Result<Option<Vec<u8>>, String> {
     match cs {
-        Charset::Utf8 => Some(s.as_bytes().to_vec()),
+        Charset::Utf8 => alloc::collect(s.len(), 0, s.bytes()).map(Some),
         Charset::Utf16Le | Charset::Utf16Be => {
             let little = cs == Charset::Utf16Le;
-            let mut out = Vec::with_capacity(s.len() * 2);
+            let mut out = alloc::vec(alloc::product(s.encode_utf16().count(), 2)?)?;
             for u in s.encode_utf16() {
                 out.extend_from_slice(&if little {
                     u.to_le_bytes()
@@ -192,14 +206,17 @@ pub(crate) fn encode(s: &str, cs: Charset) -> Option<Vec<u8>> {
                     u.to_be_bytes()
                 });
             }
-            Some(out)
+            Ok(Some(out))
         }
         _ => {
-            let mut out = Vec::with_capacity(s.len());
+            let mut out = alloc::vec(s.chars().count())?;
             for c in s.chars() {
-                out.push(single_byte_byte(cs, u32::from(c))?);
+                let Some(b) = single_byte_byte(cs, u32::from(c)) else {
+                    return Ok(None);
+                };
+                out.push(b);
             }
-            Some(out)
+            Ok(Some(out))
         }
     }
 }

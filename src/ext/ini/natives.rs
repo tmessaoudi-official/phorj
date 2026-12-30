@@ -15,39 +15,37 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::{build_map, Value};
+use crate::value::{alloc, HKey, Value, ValueMap};
 use std::rc::Rc;
+
+/// PHP `trim()`'s default set (`\n` is already split out).
+fn trimmed(t: &str) -> &str {
+    t.trim_matches([' ', '\t', '\r', '\u{0b}', '\0'])
+}
 
 pub(super) fn ini_parse(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(s)] => {
-            let mut pairs: Vec<(Value, Value)> = Vec::new();
-            let mut section = String::new();
+            let mut out = ValueMap::with_room(0)?;
+            let mut section = "";
             for line in s.split('\n') {
-                // Match PHP `trim()`'s default set exactly (space, \t, \r, \v, \0 — \n already split).
-                let t = line.trim_matches([' ', '\t', '\r', '\u{0b}', '\0']);
+                let t = trimmed(line);
                 if t.is_empty() || t.starts_with(';') || t.starts_with('#') {
                     continue;
                 }
                 if t.starts_with('[') && t.ends_with(']') {
-                    section = t[1..t.len() - 1]
-                        .trim_matches([' ', '\t', '\r', '\u{0b}', '\0'])
-                        .to_string();
+                    section = trimmed(&t[1..t.len() - 1]);
                     continue;
                 }
-                if let Some(eq) = t.find('=') {
-                    let key = t[..eq].trim_matches([' ', '\t', '\r', '\u{0b}', '\0']);
-                    let val = t[eq + 1..].trim_matches([' ', '\t', '\r', '\u{0b}', '\0']);
-                    let full = if section.is_empty() {
-                        key.to_string()
-                    } else {
-                        format!("{section}.{key}")
-                    };
-                    pairs.push((Value::Str(full.into()), Value::Str(val.into())));
+                if let Some((key, val)) = t.split_once('=') {
+                    // A long section is there again for each of its keys.
+                    let dot = if section.is_empty() { "" } else { "." };
+                    let key = alloc::joined(&[section, trimmed(key)], dot)?;
+                    out.insert(HKey::Str(key.into()), alloc::text(trimmed(val))?)?;
                 }
                 // else: not a comment / section / key=value → skipped
             }
-            Ok(Value::Map(Rc::new(build_map(pairs)?)))
+            Ok(Value::Map(Rc::new(out)))
         }
         _ => Err("Ini.parse expects (string)".into()),
     }

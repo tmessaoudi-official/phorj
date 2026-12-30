@@ -11,7 +11,7 @@
 //! Write errors are swallowed (a failed log must never abort the program — the DEC-220 stance);
 //! configuration SHAPE errors (unknown handler/formatter kind) are loud `Err`s at `configure` time.
 
-use crate::value::Value;
+use crate::value::{alloc, Value};
 use std::io::Write;
 use std::sync::Mutex;
 
@@ -78,35 +78,52 @@ pub(super) fn install(channels: ChannelTable) {
     *guard = Some(channels);
 }
 
-/// Frame the DEC-220 fallback line: `[LEVEL] msg`.
-pub(super) fn format_line_default(level: &str, msg: &str) -> String {
-    format!("[{level}] {msg}")
-}
-
 /// The `line` format: the DEC-220 frame for the `default` channel (back-compat byte-for-byte),
 /// `[LEVEL] name: msg` for a named channel.
-fn format_line(channel: &str, level: &str, msg: &str) -> String {
-    if channel == "default" {
-        format_line_default(level, msg)
-    } else {
-        format!("[{level}] {channel}: {msg}")
+fn format_line(channel: &str, level: &str, msg: &str) -> Result<String, String> {
+    let named = channel != "default";
+    let mut line = alloc::string(level.len() + channel.len() + msg.len() + AROUND)?;
+    line.push('[');
+    line.push_str(level);
+    line.push_str("] ");
+    if named {
+        line.push_str(channel);
+        line.push_str(": ");
     }
+    line.push_str(msg);
+    Ok(line)
 }
+
+/// Room for what a format puts around the message, the process information included.
+const AROUND: usize = 128;
 
 /// The `json` format — fixed key order, minimal escaper (`"`/`\`/`\n`/`\r`/`\t`, other control
 /// chars as `\u00XX`). Hand-rolled IDENTICALLY in the PHP `__phorj_log_json` helper (PHP's
 /// `json_encode` escapes `/` and unicode differently — never use it for this contract).
-fn format_json(channel: &str, level: &str, msg: &str) -> String {
-    format!(
-        "{{\"channel\":\"{}\",\"level\":\"{}\",\"message\":\"{}\"}}",
-        json_escape(channel),
-        level,
-        json_escape(msg)
-    )
+fn format_json(channel: &str, level: &str, msg: &str) -> Result<String, String> {
+    let size = escaped_len(channel) + level.len() + escaped_len(msg) + AROUND;
+    let mut line = alloc::string(size)?;
+    line.push_str("{\"channel\":\"");
+    json_escape(&mut line, channel);
+    line.push_str("\",\"level\":\"");
+    line.push_str(level);
+    line.push_str("\",\"message\":\"");
+    json_escape(&mut line, msg);
+    line.push_str("\"}");
+    Ok(line)
 }
 
-fn json_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
+/// How many bytes [`json_escape`] writes for `s`.
+fn escaped_len(s: &str) -> usize {
+    let len = |b: u8| match b {
+        b'"' | b'\\' | b'\n' | b'\r' | b'\t' => 2,
+        0..0x20 => 6,
+        _ => 1,
+    };
+    s.bytes().map(len).sum()
+}
+
+fn json_escape(out: &mut String, s: &str) {
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
@@ -118,7 +135,6 @@ fn json_escape(s: &str) -> String {
             c => out.push(c),
         }
     }
-    out
 }
 
 /// The emit kernel: route one record through the configured handlers of `channel` (or the DEC-220
@@ -145,7 +161,7 @@ pub(super) fn emit_channel(
     match handlers {
         None => {
             // Unconfigured (or unknown channel): the DEC-220 default — `[LEVEL] msg` on stderr.
-            let _ = writeln!(std::io::stderr(), "{}", format_line(channel, tag, msg));
+            let _ = writeln!(std::io::stderr(), "{}", format_line(channel, tag, msg)?);
         }
         Some(hs) => {
             for h in hs {
@@ -153,9 +169,9 @@ pub(super) fn emit_channel(
                     continue;
                 }
                 let mut line = if h.format == "json" {
-                    format_json(channel, tag, msg)
+                    format_json(channel, tag, msg)?
                 } else {
-                    format_line(channel, tag, msg)
+                    format_line(channel, tag, msg)?
                 };
                 if h.process_info {
                     let ms = std::time::SystemTime::now()
@@ -169,17 +185,19 @@ pub(super) fn emit_channel(
                         line.push_str(&format!(" | ts={ms} pid={pid}"));
                     }
                 }
-                write_sink(&h.kind, &line, out);
+                write_sink(&h.kind, &line, out)?;
             }
         }
     }
     Ok(Value::Unit)
 }
 
-/// Write one formatted line (plus `\n`) to a sink. Errors are swallowed (see module docs).
-fn write_sink(kind: &SinkKind, line: &str, out: &mut String) {
+/// Write one formatted line (plus `\n`) to a sink. What a sink answers is swallowed (see module docs); the
+/// fault: the program's own output has no room for the line.
+fn write_sink(kind: &SinkKind, line: &str, out: &mut String) -> Result<(), String> {
     match kind {
         SinkKind::Stream(s) if s == "stdout" => {
+            alloc::reserve_str(out, line.len() + 1)?;
             out.push_str(line);
             out.push('\n');
         }
@@ -196,6 +214,7 @@ fn write_sink(kind: &SinkKind, line: &str, out: &mut String) {
             append_line(path, line);
         }
     }
+    Ok(())
 }
 
 fn append_line(path: &str, line: &str) {
@@ -241,9 +260,9 @@ mod tests {
 
     #[test]
     fn line_format_keeps_dec220_default_and_prefixes_named_channels() {
-        assert_eq!(format_line("default", "INFO", "hi"), "[INFO] hi");
+        assert_eq!(format_line("default", "INFO", "hi").unwrap(), "[INFO] hi");
         assert_eq!(
-            format_line("payments", "WARN", "late"),
+            format_line("payments", "WARN", "late").unwrap(),
             "[WARN] payments: late"
         );
     }
@@ -251,10 +270,14 @@ mod tests {
     #[test]
     fn json_format_is_deterministic_and_minimally_escaped() {
         assert_eq!(
-            format_json("app", "ERROR", "a\"b\\c\nd"),
+            format_json("app", "ERROR", "a\"b\\c\nd").unwrap(),
             "{\"channel\":\"app\",\"level\":\"ERROR\",\"message\":\"a\\\"b\\\\c\\nd\"}"
         );
-        assert_eq!(json_escape("\u{1}"), "\\u0001");
+        let every: String = (0..0x250).filter_map(char::from_u32).collect();
+        let mut out = String::new();
+        json_escape(&mut out, &every);
+        assert_eq!(&out[..12], "\\u0000\\u0001");
+        assert_eq!(out.len(), escaped_len(&every));
     }
 
     #[test]

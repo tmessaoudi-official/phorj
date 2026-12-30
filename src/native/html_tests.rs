@@ -5,14 +5,14 @@ fn html_natives_eval_and_emit() {
     let mut o = String::new();
     // THE byte-identity contract: the Rust escape table must match `htmlspecialchars(_, ENT_QUOTES,
     // 'UTF-8')` exactly. All five chars + a realistic XSS payload, with `&` first (no double-escape).
-    assert_eq!(html_escape("&<>\"'"), "&amp;&lt;&gt;&quot;&#039;");
+    assert_eq!(html_escape("&<>\"'").unwrap(), "&amp;&lt;&gt;&quot;&#039;");
     assert_eq!(
-        html_escape("<script>alert(\"x\")</script>"),
+        html_escape("<script>alert(\"x\")</script>").unwrap(),
         "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"
     );
-    assert_eq!(html_escape("a & b"), "a &amp; b"); // inserted `&` is not re-escaped
-    assert_eq!(html_escape("plain text"), "plain text"); // no-op on safe input
-                                                         // text escapes; raw + render are identities on the underlying string.
+    assert_eq!(html_escape("a & b").unwrap(), "a &amp; b"); // inserted `&` is not re-escaped
+    assert_eq!(html_escape("plain text").unwrap(), "plain text"); // no-op on safe input
+                                                                  // text escapes; raw + render are identities on the underlying string.
     assert!(
         matches!(html_text(&[Value::Str("a<b".into())], &mut o), Ok(Value::Str(s)) if s == "a&lt;b")
     );

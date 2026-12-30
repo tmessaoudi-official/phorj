@@ -2,17 +2,17 @@
 
 use super::*;
 
-/// If `v` is a lazy `Json` node (DEC-294), materialize one level to a `Value::Enum`; otherwise return
-/// it unchanged. Always compiled (the VM's `MatchTag`/`GetEnumField` call it unconditionally): with the
-/// `json` feature off there is no `JsonLazy` variant, so this is the identity.
-#[cfg(feature = "json")]
-pub fn materialize_if_lazy(v: Value) -> Value {
-    crate::ext::json::materialize_if_lazy(v)
-}
-#[cfg(not(feature = "json"))]
+/// Open `v` one level when it is a `Json` node that is not parsed yet (DEC-294); the fault is that of a
+/// memory with no room for the level. In place: a value moved through a `Result` costs every match on
+/// an enum a copy.
 #[inline]
-pub fn materialize_if_lazy(v: Value) -> Value {
-    v
+pub fn open_lazy(v: &mut Value) -> Result<(), String> {
+    #[cfg(feature = "json")]
+    if let Value::JsonLazy(l) = v {
+        *v = crate::ext::json::materialize_lazy(l)?;
+    }
+    let _ = v;
+    Ok(())
 }
 
 impl Value {
@@ -105,7 +105,7 @@ impl Value {
 /// quoted string, a bare int); any other `Value` is checker-unreachable for a backed-enum arg.
 pub fn enum_from_miss(enum_name: &str, value: &Value) -> String {
     let shown = match value {
-        Value::Str(s) => format!("\"{}\"", s.as_str()),
+        Value::Str(s) => return super::faults::no_enum_text(enum_name, s),
         Value::Int(n) => n.to_string(),
         other => other.type_name().to_string(),
     };

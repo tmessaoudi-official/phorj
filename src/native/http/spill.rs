@@ -109,7 +109,7 @@ pub(super) fn read(handle: i64) -> Result<Vec<u8>, String> {
             );
         };
         let size = usize::try_from(span.len).map_err(|e| e.to_string());
-        let mut out = vec![0; size?];
+        let mut out = crate::value::alloc::filled(&0, size?)?;
         file.seek(SeekFrom::Start(span.at))
             .and_then(|_| file.read_exact(&mut out))
             .map_err(|e| format!("request body spill read failed: {e}"))?;

@@ -9,7 +9,8 @@
 //! which is exactly why they were already the unit-testable part of the module. Behaviour is
 //! unchanged by the move; the tests moved with them.
 use super::head::framing_verdict;
-use std::io::{self, Read};
+use crate::value::alloc;
+use std::io::{self, Read, Write};
 
 /// The most bytes a request's head may take: a hostile or runaway client must not exhaust the memory
 /// (EV-7). The body's cap is `ServeConfig.maxBodySize` ([`crate::native::http::body_cap`]).
@@ -38,6 +39,9 @@ pub(super) const REJECT_413: &[u8] =
 /// `431` + close: a head over [`MAX_HEAD`], or with too many header lines.
 pub(super) const REJECT_431: &[u8] =
     b"HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+/// `503` + close: there is no memory for the request.
+pub(super) const REJECT_503: &[u8] =
+    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 /// `505` + close: a major version other than 1.
 pub(super) const REJECT_505: &[u8] =
     b"HTTP/1.1 505 HTTP Version Not Supported\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -83,6 +87,9 @@ pub(super) fn read_http_request<R: Read>(
                 Framed::Reject(REJECT_400) // the head was cut short
             });
         }
+        if alloc::reserve(&mut buf, n).is_err() {
+            return Ok(Framed::Reject(REJECT_503));
+        }
         buf.extend_from_slice(&chunk[..n]);
     };
     if head_end > MAX_HEAD {
@@ -104,6 +111,10 @@ pub(super) fn read_http_request<R: Read>(
         if n == 0 {
             // A declared body cut short: §6.3 ¶6 — MUST NOT process it as complete.
             return Ok(Framed::Reject(REJECT_400));
+        }
+        // The cap is the program's, and may be more than the machine has.
+        if alloc::reserve(&mut buf, n).is_err() {
+            return Ok(Framed::Reject(REJECT_503));
         }
         buf.extend_from_slice(&chunk[..n]);
     }
@@ -130,8 +141,8 @@ pub const MAX_REQUESTS_PER_CONN: usize = 100;
 /// `Connection: keep-alive`. Header value matched case-insensitively (a comma-list like
 /// `keep-alive, foo` counts). Framing-only parse over the raw bytes — mirrors `parse_content_length`.
 pub(super) fn request_wants_keepalive(raw: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(raw);
-    let head = text.split("\r\n\r\n").next().unwrap_or("");
+    let head = head_of(raw);
+    let head = &*head;
     let line = head.split("\r\n").next().unwrap_or("");
     if connection_has(head, "close") {
         return false;
@@ -145,46 +156,57 @@ pub(super) fn request_wants_keepalive(raw: &[u8]) -> bool {
 /// kept-alive response must be self-delimiting; every Phorj response carries `Content-Length` (set by
 /// `serialize_response` / the error helpers), so reuse is safe.
 pub(super) fn response_keeps_alive(resp: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(resp);
-    let head = text.split("\r\n\r\n").next().unwrap_or("");
-    !connection_has(head, "close")
+    !connection_has(&head_of(resp), "close")
 }
+
+/// What stands before the first empty line of `message`. The body after it may be large, and is not looked at.
+fn head_of(message: &[u8]) -> std::borrow::Cow<'_, str> {
+    let end = find_subslice(message, b"\r\n\r\n").unwrap_or(message.len());
+    String::from_utf8_lossy(&message[..end])
+}
+
+/// The most of a response that is copied to send its parts in one write.
+const ONE_WRITE: usize = 64 * 1024;
 
 /// RFC 9112 §9.6: the response after which the server closes the connection says so, or a keep-alive
 /// client writes its next request into a dead socket. Inserts `Connection: close` as the last header line
-/// unless the response already carries one; a response with no head end is returned as it is.
-pub(super) fn announce_close(resp: &[u8]) -> Vec<u8> {
-    let end = resp.windows(4).position(|w| w == b"\r\n\r\n");
-    match end {
-        Some(end) if response_keeps_alive(resp) => {
-            let mut out = Vec::with_capacity(resp.len() + 19);
-            out.extend_from_slice(&resp[..end + 2]);
-            out.extend_from_slice(b"Connection: close\r\n");
-            out.extend_from_slice(&resp[end + 2..]);
-            out
-        }
-        _ => resp.to_vec(),
-    }
+/// unless the response already carries one; a response with no head end is sent as it is. The parts are to
+/// be written one after the other: a large body is not copied for one line.
+pub(super) fn announce_close(resp: &[u8]) -> [std::borrow::Cow<'_, [u8]>; 2] {
+    let end = find_subslice(resp, b"\r\n\r\n").filter(|_| response_keeps_alive(resp));
+    let Some(end) = end else {
+        return [resp.into(), (&[][..]).into()];
+    };
+    let first = resp.len().min(end + 4 + ONE_WRITE);
+    let mut out = Vec::with_capacity(first + 19);
+    out.extend_from_slice(&resp[..end + 2]);
+    out.extend_from_slice(b"Connection: close\r\n");
+    out.extend_from_slice(&resp[end + 2..first]);
+    [out.into(), (&resp[first..]).into()]
 }
 
-/// S4.1: whether the connection stays open after this response, and the bytes to write for it. It stays
-/// open only when keep-alive is on (a timeout is configured, so an idle client is reaped), the request
-/// and the response both permit it, and the per-connection cap is not reached; otherwise the response
-/// announces `Connection: close` ([`announce_close`]) and the caller closes after writing it.
-pub(super) fn finish_response(
+/// S4.1: send `resp`; whether the connection stays open after it. It stays open only when keep-alive is on
+/// (a timeout is configured, so an idle client is reaped), the request and the response both permit it, and
+/// the per-connection cap is not reached; otherwise the response announces `Connection: close`
+/// ([`announce_close`]) and the caller closes after this.
+pub(super) fn send_response(
+    to: &mut impl Write,
     resp: &[u8],
     keepalive: bool,
     served: usize,
     request_wants: bool,
-) -> (std::borrow::Cow<'_, [u8]>, bool) {
+) -> io::Result<bool> {
     let keep =
         keepalive && served < MAX_REQUESTS_PER_CONN && request_wants && response_keeps_alive(resp);
-    let out = if keep {
-        std::borrow::Cow::Borrowed(resp)
+    if keep {
+        to.write_all(resp)?;
     } else {
-        std::borrow::Cow::Owned(announce_close(resp))
-    };
-    (out, keep)
+        for part in announce_close(resp) {
+            to.write_all(&part)?;
+        }
+    }
+    to.flush()?;
+    Ok(keep)
 }
 
 /// Whether a `Connection` header of `head` lists `token`, as `Connection: keep-alive, Upgrade` lists

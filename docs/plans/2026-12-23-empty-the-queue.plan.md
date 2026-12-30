@@ -73,7 +73,7 @@ reviewers on a frozen commit; fixes; push; CI read to the end.
 ## Next (written 2026-12-27)
 
 The developer stopped the session on 2026-12-27; nothing is half built. The open P1 rows come first:
-ALLOC-GROWTH-UNCHECKED (not started; its design is in the private notes, DEC-645), then the performance rows of
+ALLOC-GROWTH-UNCHECKED (closed 2026-12-30), then the performance rows of
 `docs/plans/SLICE-STATE.md`. Constant maps are built (PERF-LOSS-CONSTMAP waits for its PC measurement). Then:
 
 1. The review round above: done 2026-12-26, twice.

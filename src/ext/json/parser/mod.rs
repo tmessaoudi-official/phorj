@@ -4,7 +4,8 @@
 
 use super::natives::jnode;
 use crate::limits::MAX_JSON_DEPTH;
-use crate::value::{build_map, Payload, Value};
+use crate::phstr::{PhStr, INLINE_CAP};
+use crate::value::{alloc, faults::FAULT_OUT_OF_MEMORY, HKey, LazyJson, Payload, Value, ValueMap};
 use std::rc::Rc;
 
 mod fault;
@@ -16,22 +17,21 @@ pub(super) use lazy::validate_json;
 /// Std-only recursive-descent JSON parser → a `Json` enum value, or `None` on any syntax error
 /// (including trailing non-whitespace). Mirrors `json_decode`: `{}`≠`[]`, integers without a
 /// `.`/`e` are `Int` (overflow falls back to `Float`), duplicate object keys keep first position /
-/// last value (via `build_map`).
-pub(super) fn parse_json(s: &str) -> Option<Value> {
-    let mut p = JParser {
-        src: s,
-        b: s.as_bytes(),
-        i: 0,
-        depth: 0,
-    };
+/// last value (as PHP's array). `Err`: the document does not fit in the memory.
+pub(super) fn parse_json(s: &str) -> Result<Option<Value>, String> {
+    let mut p = JParser::at(s, 0);
     p.ws();
-    let v = p.value()?;
-    p.ws();
-    if p.i != p.b.len() {
-        return None; // trailing junk
+    let v = p.value();
+    if p.full {
+        return Err(FAULT_OUT_OF_MEMORY.to_string());
     }
-    Some(v)
+    p.ws();
+    let whole = p.i == p.b.len(); // else trailing junk
+    Ok(v.filter(|_| whole))
 }
+
+/// What one value of a document takes: its place in the list or map, and a node of its own.
+const NODE: usize = std::mem::size_of::<Value>() + 2 * std::mem::size_of::<LazyJson>();
 
 /// Byte-cursor parser. JSON structure is ASCII, so we scan `&[u8]` and slice-borrow directly from
 /// the source `&str` for number tokens and unescaped string runs; only `\`-escapes and `\u` build
@@ -43,9 +43,37 @@ struct JParser<'a> {
     i: usize,
     /// Open arrays/objects around the cursor, bounded by [`MAX_JSON_DEPTH`] like `json_decode`.
     depth: usize,
+    /// The memory is used up: the `None` that follows says nothing about the text.
+    full: bool,
+}
+
+impl<'a> JParser<'a> {
+    fn at(src: &'a str, i: usize) -> Self {
+        JParser {
+            src,
+            b: src.as_bytes(),
+            i,
+            depth: 0,
+            full: false,
+        }
+    }
 }
 
 impl JParser<'_> {
+    /// `None`, and [`JParser::full`], when the memory was refused.
+    fn room<T>(&mut self, asked: Result<T, String>) -> Option<T> {
+        self.full |= asked.is_err();
+        asked.ok()
+    }
+
+    /// Room for one more value of a list or an object that holds `held`: asked for 16 at a time.
+    fn node(&mut self, held: usize) -> Option<()> {
+        if held.is_multiple_of(16) {
+            self.room(alloc::admit::<[u8; NODE]>(16))?;
+        }
+        Some(())
+    }
+
     fn peek(&self) -> Option<u8> {
         self.b.get(self.i).copied()
     }
@@ -81,8 +109,8 @@ impl JParser<'_> {
             b't' => self.lit(b"true", jnode("Bool", Payload::One(Value::Bool(true)))),
             b'f' => self.lit(b"false", jnode("Bool", Payload::One(Value::Bool(false)))),
             b'"' => {
-                let s = self.string()?;
-                Some(jnode("String", Payload::One(Value::Str(s.into()))))
+                let s = self.text()?;
+                Some(jnode("String", Payload::One(Value::Str(s))))
             }
             b'[' => self.nested(Self::array),
             b'{' => self.nested(Self::object),
@@ -157,21 +185,42 @@ impl JParser<'_> {
         }
     }
 
+    /// [`JParser::string`], cut out of the source as it is when it has no escape.
+    fn text(&mut self) -> Option<PhStr> {
+        let from = self.i + 1;
+        let end = self.b.get(from..)?.iter();
+        let end = from
+            + end
+                .take_while(|b| **b >= 0x20 && !matches!(b, b'"' | b'\\'))
+                .count();
+        if self.peek() != Some(b'"') || self.b.get(end) != Some(&b'"') {
+            return self.string().map(PhStr::from);
+        }
+        self.i = end + 1;
+        if end - from > INLINE_CAP {
+            self.room(alloc::admit::<u8>(end - from))?;
+        }
+        Some(PhStr::new(&self.src[from..end]))
+    }
+
     fn string(&mut self) -> Option<String> {
         if self.bump() != Some(b'"') {
             return None;
         }
         let mut s = String::new();
+        let src = self.src;
         let mut run = self.i; // start of the current unescaped byte run
         loop {
             match self.peek()? {
                 b'"' => {
-                    s.push_str(&self.src[run..self.i]);
+                    self.room(alloc::push_str(&mut s, &src[run..self.i]))?;
                     self.i += 1;
                     return Some(s);
                 }
                 b'\\' => {
-                    s.push_str(&self.src[run..self.i]); // flush the run before the escape
+                    // Flush the run before the escape, with room for the character it stands for.
+                    self.room(alloc::reserve_str(&mut s, self.i - run + 4))?;
+                    s.push_str(&src[run..self.i]);
                     self.i += 1; // consume '\'
                     match self.bump()? {
                         b'"' => s.push('"'),
@@ -238,7 +287,9 @@ impl JParser<'_> {
             return Some(jnode("Array", Payload::One(Value::List(Rc::new(xs)))));
         }
         loop {
-            xs.push(self.value()?);
+            self.node(xs.len())?;
+            let x = self.value()?;
+            self.room(alloc::push(&mut xs, x))?;
             self.ws();
             match self.bump()? {
                 b',' => self.ws(),
@@ -251,35 +302,34 @@ impl JParser<'_> {
     fn object(&mut self) -> Option<Value> {
         self.bump(); // '{'
         self.ws();
-        let mut pairs: Vec<(Value, Value)> = Vec::new();
+        let mut map = ValueMap::default();
         if self.peek() == Some(b'}') {
             self.bump();
-            return self.make_obj(pairs);
+            return Some(object_of(map));
         }
         loop {
             self.ws();
             if self.peek() != Some(b'"') {
                 return None;
             }
-            let key = self.string()?;
+            let key = self.text()?;
             self.ws();
             if self.bump()? != b':' {
                 return None;
             }
+            self.node(map.len())?;
             let val = self.value()?;
-            pairs.push((Value::Str(key.into()), val));
+            self.room(map.insert(HKey::Str(key), val))?;
             self.ws();
             match self.bump()? {
                 b',' => {}
-                b'}' => return self.make_obj(pairs),
+                b'}' => return Some(object_of(map)),
                 _ => return None,
             }
         }
     }
+}
 
-    fn make_obj(&self, pairs: Vec<(Value, Value)>) -> Option<Value> {
-        // String keys ⇒ `build_map` never rejects; it dedups first-position/last-value (PHP assoc).
-        let entries = build_map(pairs).ok()?;
-        Some(jnode("Object", Payload::One(Value::Map(Rc::new(entries)))))
-    }
+fn object_of(entries: ValueMap<Value>) -> Value {
+    jnode("Object", Payload::One(Value::Map(Rc::new(entries))))
 }

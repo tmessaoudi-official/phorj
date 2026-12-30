@@ -23,7 +23,9 @@ impl UbCtx {
             };
         }
         let text = std::str::from_utf8(self.str_bytes(h)?).ok()?;
-        Some(crate::phstr::PhStr::new(text))
+        // The text of a record is copied.
+        let room = text.len() <= crate::phstr::INLINE_CAP || crate::value::alloc::fits(text.len());
+        room.then(|| crate::phstr::PhStr::new(text))
     }
 }
 
@@ -130,8 +132,10 @@ pub(in crate::jit) extern "C" fn rt_u_trim(ctx: *mut UbCtx, s: i64, which: i64, 
             None => return -1,
         }
     } else {
-        let v = Value::Str(cut.into());
-        ctx.alloc(v)
+        match crate::value::alloc::text(cut) {
+            Ok(v) => ctx.keep(v),
+            Err(_) => return -1,
+        }
     };
     if free != 0 {
         ctx.release(s);

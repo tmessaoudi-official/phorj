@@ -2,7 +2,9 @@
 //! `FileSystemResult` wrap helpers and the per-native `*_inner` implementations the `fs.rs` registry rows call.
 
 use super::fs_error::{classify, marker, NOT_UTF8};
-use crate::value::{EnumVal, Payload, Value};
+use super::read::read_file;
+use crate::value::faults::FAULT_OUT_OF_MEMORY;
+use crate::value::{alloc, EnumVal, Payload, Value};
 use std::rc::Rc;
 
 pub(super) fn success(v: Value) -> Value {
@@ -21,16 +23,21 @@ pub(super) fn failure(msg: String) -> Value {
     }))
 }
 
-pub(super) fn wrap(inner: Result<Value, String>) -> Value {
+/// What the operation gave or its failure as a `FileSystemResult`; no memory is a fault, not a failure.
+pub(super) fn wrap(inner: Result<Value, String>) -> Result<Value, String> {
     match inner {
-        Ok(v) => success(v),
-        Err(msg) => failure(msg),
+        Ok(v) => Ok(success(v)),
+        Err(msg) if msg == FAULT_OUT_OF_MEMORY => Err(msg),
+        Err(msg) => Ok(failure(msg)),
     }
 }
 
 pub(super) fn one_path<'a>(args: &'a [Value], who: &str) -> Result<&'a str, String> {
     match args {
-        [Value::Str(p)] => Ok(p.as_str()),
+        [Value::Str(p)] => {
+            alloc::admit::<[u8; 4]>(p.len())?; // copies for the system and for a message
+            Ok(p.as_str())
+        }
         _ => Err(format!(
             "Core.FileSystemModule.__{who} expects (string path)"
         )),
@@ -39,7 +46,10 @@ pub(super) fn one_path<'a>(args: &'a [Value], who: &str) -> Result<&'a str, Stri
 
 pub(super) fn two_paths<'a>(args: &'a [Value], who: &str) -> Result<(&'a str, &'a str), String> {
     match args {
-        [Value::Str(a), Value::Str(b)] => Ok((a.as_str(), b.as_str())),
+        [Value::Str(a), Value::Str(b)] => {
+            alloc::admit::<[u8; 4]>(a.len().saturating_add(b.len()))?;
+            Ok((a.as_str(), b.as_str()))
+        }
         _ => Err(format!(
             "Core.FileSystemModule.__{who} expects (string, string)"
         )),
@@ -50,7 +60,7 @@ pub(super) fn two_paths<'a>(args: &'a [Value], who: &str) -> Result<(&'a str, &'
 
 pub(super) fn read_text_inner(args: &[Value]) -> Result<Value, String> {
     let p = one_path(args, "readText")?;
-    match std::fs::read(p) {
+    match read_file(p)? {
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(s) => Ok(Value::Str(s.into())),
             Err(_) => Err(marker("FileSystemIoError", "readText", p, NOT_UTF8)),
@@ -61,7 +71,7 @@ pub(super) fn read_text_inner(args: &[Value]) -> Result<Value, String> {
 
 pub(super) fn read_bytes_inner(args: &[Value]) -> Result<Value, String> {
     let p = one_path(args, "readBytes")?;
-    std::fs::read(p)
+    read_file(p)?
         .map(|b| Value::Bytes(Rc::new(b)))
         .map_err(|e| classify("readBytes", p, &e))
 }
@@ -211,12 +221,29 @@ pub(super) fn list_dir_inner(args: &[Value]) -> Result<Value, String> {
     let mut names: Vec<String> = Vec::new();
     for entry in rd {
         let entry = entry.map_err(|e| classify("listDir", p, &e))?;
-        names.push(entry.file_name().to_string_lossy().into_owned());
+        push_name(&mut names, entry.file_name().to_string_lossy().into_owned())?;
     }
-    names.sort();
-    Ok(Value::List(Rc::new(
-        names.into_iter().map(|n| Value::Str(n.into())).collect(),
-    )))
+    sorted_names(names)
+}
+
+/// One more name of a listing, whose length a directory chooses.
+fn push_name(names: &mut Vec<String>, name: String) -> Result<(), String> {
+    alloc::admit::<u8>(name.len() + HEADERS)?;
+    alloc::push(names, name)
+}
+
+/// What the allocator and a heap text take around the bytes of a name.
+const HEADERS: usize = 64;
+
+/// The names in order, as a list.
+fn sorted_names(mut names: Vec<String>) -> Result<Value, String> {
+    names.sort_unstable();
+    let list = names.into_iter().map(|n| Value::Str(n.into()));
+    Ok(Value::List(Rc::new(alloc::collect(
+        list.len(),
+        HEADERS,
+        list,
+    )?)))
 }
 
 /// The directories a walk has entered.
@@ -279,7 +306,9 @@ fn walk_into(
         let plain = entry
             .file_type()
             .is_ok_and(|t| !t.is_dir() && !t.is_symlink());
-        names.push((entry.file_name(), plain));
+        let name = entry.file_name();
+        alloc::admit::<u8>(name.len() + HEADERS)?;
+        alloc::push(&mut names, (name, plain))?;
     }
     names.sort();
     for (name, plain) in names {
@@ -290,7 +319,7 @@ fn walk_into(
             format!("{rel}/{shown}")
         };
         if plain {
-            out.push(child_rel);
+            push_name(out, child_rel)?;
             continue;
         }
         let path = dir.join(&name);
@@ -300,7 +329,7 @@ fn walk_into(
         {
             Some(true) => walk_into(root, &path, &child_rel, entered, out)?,
             Some(false) => {}
-            None => out.push(child_rel),
+            None => push_name(out, child_rel)?,
         }
     }
     Ok(())
@@ -314,10 +343,7 @@ pub(super) fn walk_inner(args: &[Value]) -> Result<Value, String> {
     let first = entered.enter(&start);
     first.map_err(|e| classify("walk", root, &e))?;
     walk_into(root, &start, "", &mut entered, &mut out)?;
-    out.sort();
-    Ok(Value::List(Rc::new(
-        out.into_iter().map(|n| Value::Str(n.into())).collect(),
-    )))
+    sorted_names(out)
 }
 
 pub(super) fn temp_dir_inner(args: &[Value]) -> Result<Value, String> {

@@ -20,60 +20,22 @@ pub(in crate::jit) extern "C" fn rt_u_list_acc_append(ctx: *mut UbCtx, a: i64, v
             return -1;
         }
         let need = ctx.acc_recs[idx].len as usize + 8;
-        ctx.acc_grow_to(idx, need);
+        if !ctx.acc_grow_to(idx, need) {
+            return -1;
+        }
         ctx.acc_push(idx, &v.to_le_bytes());
         return a;
     }
     // Conversion leg: collect the current elements (flat arena slots, a SHARED memo-owned
     // record — immutable to consumers, so append COPIES it — or a boxed int list).
-    let elems: Vec<i64> = if a & UB_TAG_FLAT != 0 && a & UB_TAG_SLOT == 0 {
-        let n = ((a >> 40) & 0xFFFFF) as usize;
-        let base = (a & UB_IDX_MASK) as usize;
-        (0..n)
-            .map(|i| {
-                let off = (base + i) * UB_SLOT_SIZE;
-                let mut b8 = [0u8; 8];
-                b8.copy_from_slice(&ctx.buf_storage[off..off + 8]);
-                i64::from_le_bytes(b8)
-            })
-            .collect()
-    } else if a & UB_TAG_ACL != 0 {
-        let idx = (a & UB_IDX_MASK) as usize;
-        if idx >= UB_ACC_CAP || a & UB_TAG_ACLS != 0 {
-            return -1;
-        }
-        let n = (ctx.acc_recs[idx].len / 8) as usize;
-        (0..n)
-            .map(|i| {
-                let mut b8 = [0u8; 8];
-                b8.copy_from_slice(&ctx.acc_bufs[idx][i * 8..i * 8 + 8]);
-                i64::from_le_bytes(b8)
-            })
-            .collect()
-    } else {
-        match ctx.handles.get(a as usize) {
-            Some(Value::List(xs)) => {
-                let ints: Option<Vec<i64>> = xs
-                    .iter()
-                    .map(|e| match e {
-                        Value::Int(n) => Some(*n),
-                        _ => None,
-                    })
-                    .collect();
-                match ints {
-                    Some(v) => v,
-                    None => return -1,
-                }
-            }
-            _ => return -1,
-        }
+    let Some(elems) = ctx.int_elements(a) else {
+        return -1;
     };
-    let Some(idx) = ctx.acc_take_record() else {
+    let Some(idx) = ctx.acc_take_record((elems.len() + 1) * 8) else {
         // Pool exhausted — fall back to the general clone-append (raw i64 elements are
         // plain words: nothing extra to release).
         return rt_u_list_append_clone(ctx, a, v, 0b100);
     };
-    ctx.acc_grow_to(idx, ((elems.len() + 1) * 8).max(64));
     ctx.acc_recs[idx].len = 0;
     for e in &elems {
         ctx.acc_push(idx, &e.to_le_bytes());
@@ -103,7 +65,9 @@ pub(in crate::jit) extern "C" fn rt_u_str_list_acc_append(ctx: *mut UbCtx, a: i6
             return -1;
         }
         let need = ctx.acc_recs[idx].len as usize + 8;
-        ctx.acc_grow_to(idx, need);
+        if !ctx.acc_grow_to(idx, need) {
+            return -1;
+        }
         ctx.acc_push(idx, &v.to_le_bytes());
         return a;
     }
@@ -119,6 +83,9 @@ pub(in crate::jit) extern "C" fn rt_u_str_list_acc_append(ctx: *mut UbCtx, a: i6
             return -1;
         }
         let n = (ctx.acc_recs[idx].len / 8) as usize;
+        if !alloc::fits(n * 8) {
+            return -1;
+        }
         (0..n)
             .map(|i| {
                 let mut b8 = [0u8; 8];
@@ -128,7 +95,8 @@ pub(in crate::jit) extern "C" fn rt_u_str_list_acc_append(ctx: *mut UbCtx, a: i6
             .collect()
     } else {
         let strs: Vec<Value> = match ctx.handles.get(a as usize) {
-            Some(Value::List(xs)) => {
+            // The list, its words and a place for each text that has none yet.
+            Some(Value::List(xs)) if alloc::fits(xs.len() * 128) => {
                 let all: Option<Vec<Value>> = xs
                     .iter()
                     .map(|e| match e {
@@ -143,9 +111,12 @@ pub(in crate::jit) extern "C" fn rt_u_str_list_acc_append(ctx: *mut UbCtx, a: i6
             }
             _ => return -1,
         };
-        strs.into_iter().map(|s| ctx.alloc(s)).collect()
+        if !ctx.has_room(strs.len()) {
+            return -1;
+        }
+        strs.into_iter().map(|s| ctx.keep(s)).collect()
     };
-    let Some(idx) = ctx.acc_take_record() else {
+    let Some(idx) = ctx.acc_take_record((words.len() + 1) * 8) else {
         // Pool exhausted — fall back to the general clone-append (boxed result, same
         // MOVE semantics: elem word + lhs consumed). Correct bytes at degraded speed,
         // NEVER a code-5 redo storm — mirrors rt_u_acc_append's plain-concat fallback.
@@ -154,7 +125,6 @@ pub(in crate::jit) extern "C" fn rt_u_str_list_acc_append(ctx: *mut UbCtx, a: i6
         }
         return rt_u_list_append_clone(ctx, a, v, 0b111);
     };
-    ctx.acc_grow_to(idx, ((words.len() + 1) * 8).max(64));
     ctx.acc_recs[idx].len = 0;
     for w in &words {
         ctx.acc_push(idx, &w.to_le_bytes());

@@ -43,6 +43,37 @@ pub(super) const SIZES: [usize; 3] = [64 << 10, 512 << 10, PART_LIMIT];
 /// The first size tried when each part is measured.
 const LEAST_PART: usize = 4 << 10;
 
+/// The most an engine takes to read `pattern`, whether it accepts it or not (measured over 70 shapes,
+/// 2026-12-30): so many bytes for each of its bytes, twice that when a letter stands for its other case as
+/// well, and a table of ranges for each class of Unicode characters.
+pub(super) fn to_read(pattern: &str, engine: Engine) -> usize {
+    let per_byte = match engine {
+        Engine::Linear => 550,
+        Engine::Backtracking => 750,
+    };
+    let flags = |group: &str| {
+        group
+            .bytes()
+            .take_while(u8::is_ascii_alphabetic)
+            .any(|b| b == b'i')
+    };
+    let folds = pattern.split("(?").skip(1).any(flags);
+    let pairs = pattern.as_bytes().windows(2);
+    let class = |w: &&[u8]| w[0] == b'\\' && b"wWdDsSpP".contains(&w[1]);
+    let (times, table) = if folds { (2, 50_000) } else { (1, 35_000) };
+    let texts = pattern.len().saturating_mul(per_byte * times);
+    texts.saturating_add(pairs.filter(class).count().saturating_mul(table))
+}
+
+/// The most the building of a pattern takes that reads in `reading` and whose parts may each compile to
+/// one of `sizes`: two programs for each part, and as much again twice for the one that is being made.
+pub(super) fn to_build(reading: usize, sizes: impl Iterator<Item = usize> + Clone) -> usize {
+    let largest = sizes.clone().max().unwrap_or(0);
+    let programs = sizes.fold(0usize, usize::saturating_add);
+    let programs = programs.saturating_mul(2);
+    reading.saturating_add(programs).saturating_add(4 * largest)
+}
+
 /// Whether `size` is enough for `part` alone.
 fn is_enough(part: &str, size: usize) -> bool {
     let made = regex::RegexBuilder::new(part).size_limit(size).build();
@@ -73,7 +104,11 @@ pub(super) struct Part {
 
 /// The parts of a pattern: the text of each, the times the pattern holds it, and its groups.
 #[derive(Default)]
-pub(super) struct Parts(BTreeMap<String, (usize, usize)>);
+pub(super) struct Parts {
+    each: BTreeMap<String, (usize, usize)>,
+    /// Whether the backtracking engine repeats something itself: it keeps a place to go back to for each round.
+    pub repeats: bool,
+}
 
 impl Parts {
     /// What the backtracking engine hands over of `pattern`.
@@ -89,7 +124,7 @@ impl Parts {
     }
 
     pub fn count(&self) -> usize {
-        let copies = self.0.values().map(|(copies, _)| *copies);
+        let copies = self.each.values().map(|(copies, _)| *copies);
         copies.fold(0, usize::saturating_add)
     }
 
@@ -114,7 +149,7 @@ impl Parts {
 
     fn by_size(&self, size: impl Fn(&str, usize) -> usize) -> Option<Vec<Part>> {
         let mut left = PARTS_LIMIT;
-        let each = self.0.iter().map(|(text, &(copies, groups))| {
+        let each = self.each.iter().map(|(text, &(copies, groups))| {
             let size = size(text, groups);
             left = left.checked_sub(copies.checked_mul(size)?)?;
             Some(Part {
@@ -145,7 +180,10 @@ impl Parts {
                 self.each(middle, true, copies);
                 self.add(after, copies);
             }
-            Expr::Repeat { .. } => self.each(&info.children, backed || info.hard, copies),
+            Expr::Repeat { .. } => {
+                self.repeats = true;
+                self.each(&info.children, backed || info.hard, copies);
+            }
             // Each alternative of a look-behind is one of its own.
             Expr::LookAround(_, LookAround::LookBehind | LookAround::LookBehindNeg) => {
                 let inner = &info.children[0];
@@ -188,7 +226,7 @@ impl Parts {
             info.expr.to_str(&mut text, 1);
         }
         let groups = infos.iter().map(|i| i.end_group() - i.start_group());
-        let part = self.0.entry(text).or_insert((0, 0));
+        let part = self.each.entry(text).or_insert((0, 0));
         part.0 = part.0.saturating_add(copies);
         part.1 = part.1.max(groups.sum::<usize>());
     }
@@ -208,18 +246,37 @@ fn places(size: usize, groups: usize) -> usize {
     positions.saturating_mul(groups)
 }
 
+/// What a compiled pattern may take.
+#[derive(Clone, Copy)]
+pub(super) struct Memory {
+    /// Its programs.
+    pub program: usize,
+    /// What the searches fill and keep.
+    pub search: usize,
+}
+
 /// The memory a pattern of `text` characters may take when each table takes at most `table`. `None` when
 /// its groups would need more than the cache may hold.
-pub(super) fn memory(parts: &[Part], table: usize, text: usize) -> Option<usize> {
-    let (mut groups, mut rest) = (0usize, text.saturating_mul(TEXT_COST));
+pub(super) fn memory(parts: &[Part], table: usize, text: usize) -> Option<Memory> {
+    let (mut groups, mut tables) = (0usize, 0usize);
+    let mut program = text.saturating_mul(TEXT_COST);
     for part in parts {
         let places = places(part.size, part.groups).saturating_mul(part.copies);
         groups = groups.saturating_add(places);
-        let programs = 2 * (part.copies * part.size);
-        let tables = part.copies.saturating_mul(TABLES_OF_A_PART * table);
-        rest = rest.saturating_add(programs).saturating_add(tables);
+        program = program.saturating_add(2 * (part.copies * part.size));
+        tables = tables.saturating_add(part.copies.saturating_mul(TABLES_OF_A_PART * table));
     }
-    (groups <= CACHE_LIMIT).then_some(rest.saturating_add(groups))
+    let search = tables.saturating_add(groups);
+    (groups <= CACHE_LIMIT).then_some(Memory { program, search })
+}
+
+/// What one search of `text` bytes may take when the backtracking engine repeats something itself, with `groups`
+/// groups: the places it can go back to, at most [`STACK`], and what it must restore at each. (Measured over ten
+/// shapes, 2026-12-30: up to 113 bytes for each byte.)
+pub(super) fn stack(text: usize, groups: usize) -> usize {
+    const STACK: usize = 1_000_000; // the engine's own limit
+    let each = groups.saturating_mul(16).saturating_add(128);
+    text.saturating_add(1).min(STACK).saturating_mul(each)
 }
 
 fn is_text(e: &Expr) -> bool {

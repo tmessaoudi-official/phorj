@@ -64,7 +64,7 @@ cannot find a difference nobody wrote down. The test a row names shows its nativ
 | Resource limits | A program that compiles to more than 10,000,000 instructions is refused by `phg run`; the tree-walker and PHP compile none | DEC-892 | `tests/copy_limits.rs::the_instructions_of_a_program_are_bounded` |
 | Resource limits | A value nested too deep for `Json.stringify` or `Debug.dump` to write faults natively with `stack overflow`; PHP goes on until its memory limit | DEC-842 | `tests/deep_inputs.rs::a_value_nested_too_deep_to_write_is_a_fault` |
 | Resource limits | `==` on a chain of tens of thousands of instances takes more than PHP's default 128 MB there | DEC-842 | `tests/byte_identity_exceptions.rs::a_very_long_chain_is_compared_natively_only` |
-| Resource limits | Memory: the native legs ask the machine, PHP stops at its `memory_limit` | DEC-842 | `tests/alloc_limit.rs::a_native_sized_by_a_number_past_the_limit_is_refused` |
+| Resource limits | Memory: the native legs ask the machine, PHP stops at its `memory_limit` | DEC-842 | `tests/alloc_limit/main.rs::a_native_sized_by_a_number_past_the_limit_is_refused` |
 | Resource limits | A regex too large for the native engines is refused there; PCRE takes it or has limits of its own | DEC-884 | `src/ext/regex/tests_memory.rs::a_pattern_too_large_to_compile_is_refused` |
 <!-- /byte-identity-exceptions -->
 

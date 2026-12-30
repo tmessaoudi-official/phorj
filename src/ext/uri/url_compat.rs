@@ -16,14 +16,15 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 /// Percent-encode `s`. `raw` selects RFC-3986 form (space → `%20`, `~` unreserved); otherwise the
 /// form-encoded variant (space → `+`, `~` encoded). Uppercase hex, matching PHP.
-fn pct_encode(s: &str, raw: bool) -> String {
+fn pct_encode(s: &str, raw: bool) -> Result<String, String> {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut out = String::with_capacity(s.len());
+    let mut out = alloc::string(s.len())?;
     for &b in s.as_bytes() {
+        alloc::reserve_str(&mut out, 3)?;
         let unreserved =
             b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') || (raw && b == b'~');
         if unreserved {
@@ -36,12 +37,12 @@ fn pct_encode(s: &str, raw: bool) -> String {
             out.push(HEX[(b & 0xf) as usize] as char);
         }
     }
-    out
+    Ok(out)
 }
 
 /// Percent-decode `s` (lenient, like PHP: an invalid `%` escape is left literal). `raw=false` also
 /// turns `+` into a space. Returns `None` when the decoded bytes are not valid UTF-8.
-fn pct_decode(s: &str, raw: bool) -> Option<String> {
+fn pct_decode(s: &str, raw: bool) -> Result<Option<String>, String> {
     let bytes = s.as_bytes();
     let hexval = |c: u8| -> Option<u8> {
         match c {
@@ -51,7 +52,7 @@ fn pct_decode(s: &str, raw: bool) -> Option<String> {
             _ => None,
         }
     };
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut out: Vec<u8> = alloc::vec(bytes.len())?;
     let mut i = 0;
     while i < bytes.len() {
         let b = bytes[i];
@@ -71,18 +72,18 @@ fn pct_decode(s: &str, raw: bool) -> Option<String> {
             i += 1;
         }
     }
-    String::from_utf8(out).ok()
+    Ok(String::from_utf8(out).ok())
 }
 
 fn encode_native(args: &[Value], raw: bool, who: &str) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(pct_encode(s, raw).into())),
+        [Value::Str(s)] => Ok(Value::Str(pct_encode(s, raw)?.into())),
         _ => Err(format!("Uri.{who} expects (string)")),
     }
 }
 fn decode_native(args: &[Value], raw: bool, who: &str) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(match pct_decode(s, raw) {
+        [Value::Str(s)] => Ok(match pct_decode(s, raw)? {
             Some(d) => Value::Str(d.into()),
             None => Value::Null,
         }),

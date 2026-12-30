@@ -8,6 +8,26 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Security
 
+- A program that uses up the memory in small pieces stops with the fault `out of memory`; it ended the whole process, and
+  `phg serve` with it. This holds for literals, objects, closures, growing maps, sets, lists, texts, channels and tasks,
+  caught output, dumps, files and input read as a whole, and every library function that only computes. Defect
+  ALLOC-GROWTH-UNCHECKED closed; a database result, an answer from the network, a parsed HTML page and the copies made
+  of what is sent out are not counted yet (ALLOC-FROM-OUTSIDE), nor is what
+  `phg` needs to check and compile a source (CHECK-OUT-OF-MEMORY-ABORTS).
+- What that costs: 16 MB stay free, so a program is refused a little before the memory is really gone. Under a limit on
+  the address space (`ulimit -v`, `LimitAS`) 128 MB more stay free on Linux with glibc, which needs that much to begin the
+  next block for small values; give such a limit 150 MB more than the program itself needs. `FileSystem.lines` takes about 7 %
+  longer in native code, some 14 ns for each line. A regular
+  expression that needs a program of more than 512 KB asks for about 60 MB, and a `compileBacktracking` pattern that
+  repeats something asks for 144 bytes or more for each byte of a text it searches, up to the engine's limit of a million
+  steps. Within a tight memory limit both can be refused where they would have fitted.
+- A program in a service or container with a memory limit may use the swap that is allowed there; the check counts it.
+- `phg serve` answers 503 for a request body or a static file that does not fit into the free memory (a body is up to
+  `maxBodySize`, 8 MiB unless the program raises it), and sends a large response without
+  copying it (the last one on a connection was copied up to three times).
+- After a function that built millions of texts, a program gives the memory back where the C library can: with glibc 2.43,
+  21 MB stay after 6 million texts in native code (320 before) and 16 to 83 MB on the VM (553 to 687 before). With glibc 2.41 (Debian
+  13) most of it stays for the next values, as before: 754 MB (1,086 before) and 859 MB (860 before).
 - A server that takes a connection and never answers no longer holds a program for good. A database connect ends after 30
   seconds for each address, and the same again to look up its name (`connect_timeout`, `tcp_connect_timeout_ms` in the DSN), a git command of `phg add` and `phg install` after 10
   minutes (`PHORJ_GIT_TIMEOUT`, in seconds), a download after a minute without a byte (DEC-909). Defect R9-D-1 closed.
@@ -215,8 +235,7 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A native asked for more memory than the machine has faults with `out of memory` (DEC-778) instead of ending the
   process, so one request cannot stop `phg serve` through one of these: repeat, pad, join, replace, word wrap, format, list
   fill/concat/flatten, ranges, random bytes, key derivation, regex replace and string concatenation share one check
-  (`src/value/alloc.rs`). Defect ALLOC-ABORT-KILLS-PROCESS closed;
-  a value grown another way can still end the process (ALLOC-GROWTH-UNCHECKED, KNOWN_ISSUES).
+  (`src/value/alloc.rs`). Defect ALLOC-ABORT-KILLS-PROCESS closed.
 - `Hash.pbkdf2` and `Hash.hkdf` fault on a length outside their range, 0 included, on every leg (DEC-781). Length 0
   gave an empty key natively and a full digest on PHP; a huge PBKDF2 length aborted the process. Defects
   PBKDF2-HUGE-LENGTH-ABORT and KDF-LENGTH-ZERO-PARITY closed.

@@ -16,6 +16,7 @@ impl Vm<'_> {
     pub(super) fn op_clone_instance(&mut self) -> Result<(), String> {
         match self.pop() {
             Value::Instance(base) => {
+                crate::value::alloc::note_object(base.layout.len());
                 let copy = Instance {
                     class: base.class.clone(),
                     layout: base.layout.clone(),

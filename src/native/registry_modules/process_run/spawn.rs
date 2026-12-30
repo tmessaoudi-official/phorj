@@ -21,7 +21,9 @@
 
 use super::Opts;
 use crate::shutdown::Watch;
-use std::io::{Read, Write};
+use crate::value::alloc;
+use crate::value::faults::FAULT_OUT_OF_MEMORY;
+use std::io::{ErrorKind, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -48,6 +50,8 @@ pub(super) enum End {
 enum Event {
     Eof,
     Over(usize),
+    /// There is no memory for more of it.
+    Full,
 }
 
 /// What one stream wrote so far; `None` once the call has returned.
@@ -58,7 +62,7 @@ type Shared = Arc<Mutex<Option<Vec<u8>>>>;
 const SETTLE: Duration = Duration::from_millis(200);
 
 /// Read `r` into `buf` to its end, or stop as soon as `buf` would hold more than `cap` bytes
-/// (`cap == 0`: no bound), keeping the first `cap`. Reports which. Returns, closing the pipe, when the
+/// (`cap == 0`: no bound), keeping the first `cap`, or when there is no memory for more. Reports which. Returns, closing the pipe, when the
 /// call is over.
 fn drain(mut r: impl Read, cap: usize, idx: usize, buf: &Shared, tx: &Sender<Event>) {
     let mut chunk = [0u8; 64 * 1024];
@@ -72,6 +76,10 @@ fn drain(mut r: impl Read, cap: usize, idx: usize, buf: &Shared, tx: &Sender<Eve
             return;
         };
         let room = if cap > 0 { cap - held.len() } else { n };
+        if alloc::reserve(held, n.min(room)).is_err() {
+            let _ = tx.send(Event::Full);
+            return;
+        }
         held.extend_from_slice(&chunk[..n.min(room)]);
         if n > room {
             let _ = tx.send(Event::Over(idx));
@@ -149,8 +157,10 @@ pub(super) fn spawn_and_wait(
         std::thread::spawn(move || drain(p, cap, 1, &buf, &tx));
     }
     drop(tx);
-    let end = wait(&mut child, &rx, o)
-        .map_err(|e| format!("Process.run: `{program}` failed while running ({e})"))?;
+    let end = wait(&mut child, &rx, o).map_err(|e| match e.kind() {
+        ErrorKind::OutOfMemory => FAULT_OUT_OF_MEMORY.to_string(),
+        _ => format!("Process.run: `{program}` failed while running ({e})"),
+    })?;
     Ok((end, bufs.map(|b| take(&b))))
 }
 
@@ -185,8 +195,8 @@ fn past(deadline: Option<Instant>) -> bool {
     deadline.is_some_and(|d| Instant::now() >= d)
 }
 
-/// Wait until both streams end and the child is gone, or kill it at the deadline, past the cap, or when
-/// this program is asked to stop.
+/// Wait until both streams end and the child is gone, or kill it at the deadline, past the cap, when there
+/// is no memory for its output (`ErrorKind::OutOfMemory`), or when this program is asked to stop.
 fn wait(child: &mut Child, rx: &Receiver<Event>, o: &Opts) -> std::io::Result<End> {
     // A deadline past what `Instant` can hold is never reached, so it is no deadline; adding it
     // unchecked panicked the native legs (PROCESS-TIMEOUT-VALUE-OVERFLOW) where PHP waited.
@@ -205,6 +215,10 @@ fn wait(child: &mut Child, rx: &Receiver<Event>, o: &Opts) -> std::io::Result<En
             Woke::Event(Event::Over(i)) => {
                 open -= 1;
                 End::Over(i)
+            }
+            Woke::Event(Event::Full) => {
+                kill(child, rx, open - 1);
+                return Err(ErrorKind::OutOfMemory.into());
             }
             Woke::Deadline if child.try_wait()?.is_some() => End::Open,
             Woke::Deadline => End::Timeout,

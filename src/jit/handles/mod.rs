@@ -2,6 +2,7 @@
 //! registry) and the `rt_u_*` slow-path helpers the inline fast paths fall back to.
 
 use super::*;
+use crate::value::alloc::{self, Held};
 
 mod canon;
 mod concat_ext;
@@ -242,7 +243,7 @@ pub(super) struct UbCtx {
     memo_storage: Vec<i64>,
     /// FULL keys/values memo behind the inline table: map handle → `(keys_h, values_h)` (0 = not
     /// built). An eviction re-installs from here; a map no record was left for has its list made each time.
-    memo_kv: std::collections::HashMap<i64, (i64, i64)>,
+    memo_kv: maps_ext::ByWord<(i64, i64)>,
     /// FULL merge memo behind the inline pair table: `(a, b)` → merged flat-map handle. Same
     /// discipline — an eviction re-installs, NEVER re-seals (the rebuild-per-iteration cliff).
     memo_merge: std::collections::HashMap<(i64, i64), i64>,
@@ -312,6 +313,7 @@ impl UbCtx {
             }
         }
         let (n_pinned, const_texts) = (handles.len(), interned.len());
+        let room = handles.capacity();
         let mut acc_recs: Vec<AccRec> = (0..UB_ACC_CAP)
             .map(|_| AccRec {
                 ptr: std::ptr::null_mut(),
@@ -333,7 +335,7 @@ impl UbCtx {
             small_sealed: std::ptr::null(),
             list_copies: NO_COPIES,
             handles,
-            free: Vec::new(),
+            free: Vec::with_capacity(room),
             n_pinned,
             buf_storage,
             free_storage,
@@ -346,7 +348,7 @@ impl UbCtx {
             loop_outs: Vec::new(),
             acc_next: 0,
             memo_storage,
-            memo_kv: std::collections::HashMap::new(),
+            memo_kv: maps_ext::ByWord::default(),
             memo_merge: std::collections::HashMap::new(),
             sets,
             small_maps: SmallMaps::new(),
@@ -420,10 +422,42 @@ impl UbCtx {
         out
     }
 
+    /// The word of `v`, which this run made; -1 (redo on the VM, which reports it) when the memory is used up.
     pub(super) fn alloc(&mut self, v: Value) -> i64 {
+        alloc::note_made(&v);
+        match alloc::round() {
+            Ok(()) => self.keep(v),
+            Err(_) => -1,
+        }
+    }
+
+    /// Whether `more` values have a place, and `free` has room for the places of all values. One request for
+    /// both.
+    #[inline]
+    pub(in crate::jit) fn has_room(&mut self, more: usize) -> bool {
+        self.handles.capacity() - self.handles.len() >= more || self.grow_handles(more)
+    }
+
+    #[cold]
+    fn grow_handles(&mut self, more: usize) -> bool {
+        let (len, cap) = (self.handles.len(), self.handles.capacity());
+        let Ok(extra) = alloc::growth::<(Value, usize)>(len, cap, more) else {
+            return false;
+        };
+        extra.is_none_or(|extra| {
+            let free = len + extra - self.free.len();
+            self.handles.try_reserve_exact(extra).is_ok()
+                && self.free.try_reserve_exact(free).is_ok()
+        })
+    }
+
+    /// The word of `v`, whose memory is somebody else's; -1 when there is no memory for its place.
+    pub(super) fn keep(&mut self, v: Value) -> i64 {
         if let Some(i) = self.free.pop() {
             self.handles[i] = v;
             i as i64
+        } else if !self.has_room(1) {
+            -1
         } else {
             self.handles.push(v);
             (self.handles.len() - 1) as i64
@@ -435,8 +469,8 @@ impl UbCtx {
     /// mints a fresh handle per node per iteration without the differential's release plumbing
     /// keeping pace — would OOM rather than fault. Cap the LIVE untagged count
     /// (`handles.len() - free.len()`) at `UB_SLOT_CAP`; over it, return `-1` so the caller
-    /// faults to code 5 (redo on VM). The shared [`Self::alloc`] stays infallible (bounding it
-    /// would turn non-json `rt_u_native2` hits into bad handles — the v2 hazard this replaces).
+    /// faults to code 5 (redo on VM). The shared [`Self::alloc`] refuses only when the memory is
+    /// used up.
     #[allow(dead_code)] // called by json_ext (feature `json`); unused in --no-default-features.
     pub(super) fn alloc_json(&mut self, v: Value) -> i64 {
         let live = self.handles.len().saturating_sub(self.free.len());
@@ -449,12 +483,12 @@ impl UbCtx {
     /// Materialize ANY int/str list handle (flat slots, ACL builder record, boxed) into a fresh
     /// `Vec<Value>` — the clone half of PHP value semantics for the GENERAL `List.append`
     /// (`str_elems` = the compile-time element kind; a flat handle does not encode it).
-    /// `None` = not a list handle (defensive → code 5, redo on VM).
-    fn list_values(&self, h: i64, str_elems: bool) -> Option<Vec<Value>> {
+    /// `None` = no room for it, or not a list handle (code 5, redo on VM).
+    pub(in crate::jit) fn list_values(&self, h: i64, str_elems: bool) -> Option<Vec<Value>> {
         if h & UB_TAG_FLAT != 0 && h & UB_TAG_SLOT == 0 {
             let n = ((h >> 40) & 0xFFFFF) as usize;
             let base = (h & UB_IDX_MASK) as usize;
-            let mut out = Vec::with_capacity(n + 1);
+            let mut out = alloc::vec(n + 1).ok()?;
             for i in 0..n {
                 let off = (base + i) * UB_SLOT_SIZE;
                 if str_elems {
@@ -478,7 +512,7 @@ impl UbCtx {
                 return None;
             }
             let n = (self.acc_recs[idx].len / 8) as usize;
-            let mut out = Vec::with_capacity(n + 1);
+            let mut out = alloc::vec(n + 1).ok()?;
             for i in 0..n {
                 let mut b = [0u8; 8];
                 b.copy_from_slice(&self.acc_bufs[idx][i * 8..i * 8 + 8]);
@@ -492,14 +526,14 @@ impl UbCtx {
             return Some(out);
         }
         match self.handles.get(h as usize) {
-            Some(Value::List(xs)) => Some(xs.as_ref().clone()),
+            Some(Value::List(xs)) if alloc::fits(xs.held()) => Some(xs.as_ref().clone()),
             _ => None,
         }
     }
 
     /// Materialize a DYN list (boxed by construction; the one flat form is the empty
-    /// literal) into a fresh `Vec<Value>`. `None` = defensive mismatch.
-    fn dyn_list_values(&self, h: i64) -> Option<Vec<Value>> {
+    /// literal) into a fresh `Vec<Value>`. `None` = no room for it, or a defensive mismatch.
+    pub(in crate::jit) fn dyn_list_values(&self, h: i64) -> Option<Vec<Value>> {
         if h & UB_TAG_FLAT != 0 && h & UB_TAG_SLOT == 0 {
             if (h >> 40) & 0xFFFFF != 0 {
                 return None;
@@ -507,7 +541,7 @@ impl UbCtx {
             return Some(Vec::new());
         }
         match self.handles.get(h as usize) {
-            Some(Value::List(xs)) => Some(xs.as_ref().clone()),
+            Some(Value::List(xs)) if alloc::fits(xs.held()) => Some(xs.as_ref().clone()),
             _ => None,
         }
     }
@@ -516,6 +550,13 @@ impl UbCtx {
     /// str/list return decode — a raw handle printed as an int was the conformance break this
     /// fixes). `repr`: 2 = str, 3 = str-list, 4 = int-list. `None` = defensive mismatch.
     pub(super) fn materialize(&self, h: i64, repr: i64) -> Option<Value> {
+        // A boxed list is shared, as [`rt_u_clone_value`] shares it.
+        if matches!(repr, 3..=5) && ub_is_untagged(h) {
+            return match self.handles.get(h as usize) {
+                Some(v @ Value::List(_)) => Some(v.clone()),
+                _ => None,
+            };
+        }
         match repr {
             2 => self.string_value(h).map(Value::Str),
             3 => Some(Value::List(std::rc::Rc::new(self.list_values(h, true)?))),
@@ -674,13 +715,23 @@ impl UbCtx {
     /// Ensure accumulator `idx`'s usable cap ≥ `need` (doubling growth; the buffer always holds
     /// `cap + UB_ACC_SLACK` zero-filled bytes — the inline over-copy may touch the slack).
     /// Growth preserves content (`Vec::resize` extends) and refreshes the JIT-visible `ptr`.
-    fn acc_grow_to(&mut self, idx: usize, need: usize) {
-        if (self.acc_recs[idx].cap as usize) < need {
-            let new_cap = need.max(self.acc_recs[idx].cap as usize * 2).max(64);
-            self.acc_bufs[idx].resize(new_cap + UB_ACC_SLACK, 0);
+    /// `false`: there is no memory for it, and nothing changed.
+    #[must_use]
+    fn acc_grow_to(&mut self, idx: usize, need: usize) -> bool {
+        let old_cap = self.acc_recs[idx].cap as usize;
+        if old_cap < need {
+            let new_cap = need.max(old_cap * 2).max(64);
+            let buf = &mut self.acc_bufs[idx];
+            let more = new_cap + UB_ACC_SLACK - buf.len();
+            // The old buffer is still there while the new one is written.
+            if !alloc::fits(new_cap + UB_ACC_SLACK) || buf.try_reserve(more).is_err() {
+                return false;
+            }
+            buf.resize(new_cap + UB_ACC_SLACK, 0);
             self.acc_recs[idx].cap = new_cap as u64;
             self.acc_recs[idx].ptr = self.acc_bufs[idx].as_mut_ptr();
         }
+        true
     }
 
     /// Whether a list of `n` elements still fits in the half of the arena lists may take.
@@ -697,9 +748,10 @@ impl UbCtx {
         self.acc_recs[idx].len = (len + bytes.len()) as u64;
     }
 
-    /// Take a free accumulator record (recycled first — its buffer keeps the grown capacity),
-    /// or `None` when all `UB_ACC_CAP` records are live (fall back to the plain concat path).
-    fn acc_take_record(&mut self) -> Option<usize> {
+    /// Take a free accumulator record with room for `need` bytes (recycled first — its buffer keeps the
+    /// grown capacity), or `None` when all `UB_ACC_CAP` records are live (fall back to the plain concat
+    /// path) or there is no memory for it.
+    fn acc_take_record(&mut self, need: usize) -> Option<usize> {
         let i = match self.acc_free.pop() {
             Some(i) => i as usize,
             None if (self.acc_next as usize) < UB_ACC_CAP => {
@@ -709,6 +761,11 @@ impl UbCtx {
             None => return None,
         };
         self.acc_cp[i] = (0, 0);
+        // A record of nothing has a buffer too: native code copies a first piece in without a look at it.
+        if !self.acc_grow_to(i, need.max(1)) {
+            self.acc_free.push(i as u32);
+            return None;
+        }
         Some(i)
     }
 }
@@ -734,9 +791,10 @@ fn ub_is_untagged(h: i64) -> bool {
 /// `-1` (fault → redo on VM) rather than panicking across the `extern "C"` boundary.
 pub(super) extern "C" fn rt_u_list_new(ctx: *mut UbCtx, cap: i64) -> i64 {
     let ctx = unsafe { &mut *ctx };
-    ctx.alloc(Value::List(std::rc::Rc::new(Vec::with_capacity(
-        cap.max(0) as usize,
-    ))))
+    match alloc::vec(cap.max(0) as usize) {
+        Ok(empty) => ctx.keep(Value::List(std::rc::Rc::new(empty))),
+        Err(_) => -1,
+    }
 }
 
 /// Append the string at handle `elem` (any encoding) to the (uniquely-owned, still-building,
@@ -758,7 +816,11 @@ pub(super) extern "C" fn rt_u_list_push(
     ctx.forget_list(list);
     match ctx.handles.get_mut(list as usize) {
         Some(Value::List(xs)) => match std::rc::Rc::get_mut(xs) {
-            Some(v) => v.push(ev),
+            Some(v) => {
+                if alloc::push(v, ev).is_err() {
+                    return -1;
+                }
+            }
             None => return -1,
         },
         _ => return -1,
@@ -778,6 +840,10 @@ pub(super) extern "C" fn rt_u_list_seal(ctx: *mut UbCtx, list: i64) -> i64 {
     // P-2c: an all-INT list flattens too — each element's raw `i64` in its slot's bytes 0..8
     // (the flat-map VALUE-slot layout); `Index` on a `Kind::IntList` then reads it inline. The
     // handle encoding is the same `FLAT` shape; the compile-time `Kind` picks the read path.
+    if !matches!(ctx.handles.get(list as usize), Some(Value::List(xs)) if alloc::fits(xs.len() * 64))
+    {
+        return -1;
+    }
     let ints: Option<Vec<i64>> = match ctx.handles.get(list as usize) {
         Some(Value::List(xs)) if !xs.is_empty() => xs
             .iter()
@@ -1000,8 +1066,10 @@ pub(super) extern "C" fn rt_u_acc_append(ctx: *mut UbCtx, a: i64, b: i64, free_m
         };
         if bb.len() <= small.len() {
             small[..bb.len()].copy_from_slice(bb);
-        } else {
+        } else if alloc::fits(bb.len()) {
             spill = bb.to_vec();
+        } else {
+            return -1;
         }
         bb.len()
     };
@@ -1017,29 +1085,27 @@ pub(super) extern "C" fn rt_u_acc_append(ctx: *mut UbCtx, a: i64, b: i64, free_m
             return -1;
         }
         let need = ctx_ref.acc_recs[idx].len as usize + rhs_len;
-        // Asked only when the buffer must grow: the answer is a read of `/proc`.
-        if need > ctx_ref.acc_recs[idx].cap as usize && !text_fits(need) {
+        if !ctx_ref.acc_grow_to(idx, need) {
             return -1;
         }
-        ctx_ref.acc_grow_to(idx, need);
         ctx_ref.acc_push(idx, rhs);
         a
     } else {
         // Conversion leg: the first append onto a non-ACC lhs (fn entry / post-reset).
-        let Some(idx) = ctx_ref.acc_take_record() else {
+        let Some(lhs_len) = ctx_ref.str_bytes(a).map(<[u8]>::len) else {
+            return -1;
+        };
+        let Some(idx) = ctx_ref.acc_take_record(lhs_len + rhs_len) else {
             // Record table exhausted — the plain concat path handles masks itself.
+            // Nothing may hold the text now: it is appended to in place while it has one owner.
             return rt_u_concat(ctx, a, b, free_mask);
         };
-        let lhs_owned: Vec<u8> = match ctx_ref.str_bytes(a) {
-            Some(bytes) => bytes.to_vec(),
-            None => {
-                ctx_ref.acc_free.push(idx as u32); // put the record back
-                return -1;
-            }
+        let Some(lhs) = ctx_ref.string_value(a) else {
+            ctx_ref.acc_free.push(idx as u32);
+            return -1;
         };
-        ctx_ref.acc_grow_to(idx, (lhs_owned.len() + rhs_len).max(64));
         ctx_ref.acc_recs[idx].len = 0;
-        ctx_ref.acc_push(idx, &lhs_owned);
+        ctx_ref.acc_push(idx, lhs.as_bytes());
         ctx_ref.acc_push(idx, rhs);
         if free_mask & 1 != 0 {
             ctx_ref.release(a);
@@ -1092,6 +1158,9 @@ pub(super) extern "C" fn rt_u_map_push_pair(
     match ctx.handles.get_mut(map as usize) {
         Some(Value::List(xs)) => match std::rc::Rc::get_mut(xs) {
             Some(v) => {
+                if alloc::reserve(v, 2).is_err() {
+                    return -1;
+                }
                 v.push(kv);
                 v.push(Value::Int(val));
             }
@@ -1116,7 +1185,7 @@ pub(super) extern "C" fn rt_u_map_push_pair(
 pub(super) extern "C" fn rt_u_map_seal(ctx: *mut UbCtx, map: i64) -> i64 {
     let ctx = unsafe { &mut *ctx };
     let pairs: Vec<(Value, Value)> = match ctx.handles.get(map as usize) {
-        Some(Value::List(xs)) if xs.len() % 2 == 0 => {
+        Some(Value::List(xs)) if xs.len() % 2 == 0 && alloc::fits(xs.len() * 128) => {
             let (pairs, _) = xs.as_chunks::<2>();
             pairs.iter().map(|[k, v]| (k.clone(), v.clone())).collect()
         }
@@ -1199,12 +1268,11 @@ pub(super) extern "C" fn rt_u_map_builder_set(
     } else if map & UB_TAG_FLAT_MAP == UB_TAG_FLAT_MAP {
         let n = ((map >> UB_MAP_CNT_SHIFT) & 0xFFF) as usize;
         let base = (map & UB_IDX_MASK) as usize;
-        let Some(idx) = ctx.acc_take_record() else {
-            return -1;
-        };
         // Seed sizing keeps load ≤ 1/2 with headroom for the set about to happen.
         let tsize = usize::max(16, (2 * (n + 1)).next_power_of_two());
-        ctx.acc_grow_to(idx, 16 + tsize * 16 + (n + 1) * 8);
+        let Some(idx) = ctx.acc_take_record(16 + tsize * 16 + (n + 1) * 8) else {
+            return -1;
+        };
         let lg = tsize.trailing_zeros() as u64;
         ctx.acc_bufs[idx][0..8].copy_from_slice(&lg.to_le_bytes());
         ctx.acc_bufs[idx][8..16].copy_from_slice(&(n as u64).to_le_bytes());
@@ -1277,6 +1345,10 @@ pub(super) extern "C" fn rt_u_map_builder_set(
     // INSERT — doubling rebuild first if the new count would break load ≤ 1/2.
     if 2 * (count + 1) > tsize {
         let old_tsize = tsize;
+        // The two tables below, for each entry.
+        if alloc::admit::<[u64; 6]>(count).is_err() {
+            return -1;
+        }
         let mut vals: std::collections::HashMap<u64, [u8; 8]> =
             std::collections::HashMap::with_capacity(count);
         for i in 0..old_tsize {
@@ -1300,7 +1372,9 @@ pub(super) extern "C" fn rt_u_map_builder_set(
             .collect();
         tsize *= 2;
         lg += 1;
-        ctx.acc_grow_to(idx, 16 + tsize * 16 + (count + 1) * 8);
+        if !ctx.acc_grow_to(idx, 16 + tsize * 16 + (count + 1) * 8) {
+            return -1;
+        }
         ctx.acc_bufs[idx][0..8].copy_from_slice(&lg.to_le_bytes());
         ctx.acc_bufs[idx][16..16 + tsize * 16].fill(0);
         for (i, &rc) in ranks.iter().enumerate() {
@@ -1342,7 +1416,9 @@ pub(super) extern "C" fn rt_u_map_builder_set(
     } else {
         // Ranks may need one more word (Vec::resize preserves content; the probe position
         // stays valid — the table itself is untouched by the grow).
-        ctx.acc_grow_to(idx, 16 + tsize * 16 + (count + 1) * 8);
+        if !ctx.acc_grow_to(idx, 16 + tsize * 16 + (count + 1) * 8) {
+            return -1;
+        }
     }
     let eoff = 16 + t * 16;
     ctx.acc_bufs[idx][eoff..eoff + 8].copy_from_slice(&canon1.to_le_bytes());
@@ -1374,11 +1450,10 @@ pub(super) extern "C" fn rt_u_map_builder_seed(
     if let Some(small) = cx.small_seed(key, val) {
         return small;
     }
-    let Some(idx) = cx.acc_take_record() else {
+    let tsize = 16usize;
+    let Some(idx) = cx.acc_take_record(16 + tsize * 16 + 8) else {
         return -1;
     };
-    let tsize = 16usize;
-    cx.acc_grow_to(idx, 16 + tsize * 16 + 8);
     let lg = tsize.trailing_zeros() as u64;
     cx.acc_bufs[idx][0..8].copy_from_slice(&lg.to_le_bytes());
     cx.acc_bufs[idx][8..16].copy_from_slice(&0u64.to_le_bytes());
@@ -1414,20 +1489,10 @@ pub(super) extern "C" fn rt_u_list_append_dyn(
             Some(v) => v,
             None => return -1,
         },
-        5 => {
-            // Dyn lists are boxed by construction; the one flat form is the EMPTY literal.
-            if list & UB_TAG_FLAT != 0 && list & UB_TAG_SLOT == 0 {
-                if (list >> 40) & 0xFFFFF != 0 {
-                    return -1;
-                }
-                Vec::new()
-            } else {
-                match ctx.handles.get(list as usize) {
-                    Some(Value::List(xs)) => xs.as_ref().clone(),
-                    _ => return -1,
-                }
-            }
-        }
+        5 => match ctx.dyn_list_values(list) {
+            Some(v) => v,
+            None => return -1,
+        },
         _ => return -1,
     };
     let ev = match tag {
@@ -1440,7 +1505,9 @@ pub(super) extern "C" fn rt_u_list_append_dyn(
         },
         _ => return -1,
     };
-    vals.push(ev);
+    if alloc::push(&mut vals, ev).is_err() {
+        return -1;
+    }
     if tag == 3 {
         ctx.release(payload); // runtime-bit-gated: const/borrowed words no-op
     }
@@ -1537,8 +1604,14 @@ pub(super) extern "C" fn rt_u_list_append_clone(
         ctx.release(list);
     }
     if let Some(mut rc) = boxed_lhs {
-        std::rc::Rc::make_mut(&mut rc).push(ev);
-        return ctx.alloc(Value::List(rc));
+        let Ok(xs) = alloc::own(&mut rc) else {
+            return -1;
+        };
+        if alloc::reserve(xs, 1).is_err() {
+            return -1;
+        }
+        xs.push(ev);
+        return ctx.keep(Value::List(rc));
     }
     let mut vals = vals_fallback.expect("non-boxed lhs materialized above");
     vals.push(ev);
@@ -1549,10 +1622,9 @@ pub(super) extern "C" fn rt_u_list_append_clone(
 /// record (recycled ones reuse their grown buffer), len 0. `-1` = pool exhaustion (code 5).
 pub(super) extern "C" fn rt_u_list_builder_new(ctx: *mut UbCtx) -> i64 {
     let ctx = unsafe { &mut *ctx };
-    let Some(idx) = ctx.acc_take_record() else {
+    let Some(idx) = ctx.acc_take_record(0) else {
         return -1;
     };
-    ctx.acc_grow_to(idx, 64);
     ctx.acc_recs[idx].len = 0;
     UB_TAG_ACL | idx as i64
 }
@@ -1564,10 +1636,9 @@ pub(super) extern "C" fn rt_u_list_builder_new(ctx: *mut UbCtx) -> i64 {
 pub(super) extern "C" fn rt_u_list_acc_reseed(ctx: *mut UbCtx, old: i64, v: i64) -> i64 {
     let ctx = unsafe { &mut *ctx };
     ctx.release(old);
-    let Some(idx) = ctx.acc_take_record() else {
+    let Some(idx) = ctx.acc_take_record(0) else {
         return -1;
     };
-    ctx.acc_grow_to(idx, 64);
     ctx.acc_recs[idx].len = 0;
     ctx.acc_push(idx, &v.to_le_bytes());
     UB_TAG_ACL | idx as i64
@@ -1580,7 +1651,11 @@ pub(super) extern "C" fn rt_u_list_push_int(ctx: *mut UbCtx, list: i64, val: i64
     ctx.forget_list(list);
     match ctx.handles.get_mut(list as usize) {
         Some(Value::List(xs)) => match std::rc::Rc::get_mut(xs) {
-            Some(v) => v.push(Value::Int(val)),
+            Some(v) => {
+                if alloc::push(v, Value::Int(val)).is_err() {
+                    return -1;
+                }
+            }
             None => return -1,
         },
         _ => return -1,

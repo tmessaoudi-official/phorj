@@ -1,29 +1,40 @@
 use super::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 /// HTML-escape `s` exactly as PHP's `htmlspecialchars($s, ENT_QUOTES, 'UTF-8')` does for valid UTF-8
 /// (Phorj strings are always valid UTF-8, so the invalid-byte/ENT_SUBSTITUTE path is unreachable).
 /// `&` MUST be replaced first — otherwise the `&` this function inserts gets double-escaped. This
 /// five-char table is THE byte-identity contract with the `php` emission below; the unit test pins it.
-fn html_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
+fn html_escape(s: &str) -> Result<String, String> {
+    let mut out = alloc::string(s.len())?;
+    escape_into(&mut out, s)?;
+    Ok(out)
+}
+
+/// `s` escaped, at the end of `out`.
+fn escape_into(out: &mut String, s: &str) -> Result<(), String> {
     for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#039;"),
-            _ => out.push(c),
-        }
+        let entity = match c {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            '\'' => "&#039;",
+            _ => {
+                alloc::reserve_str(out, c.len_utf8())?;
+                out.push(c);
+                continue;
+            }
+        };
+        alloc::push_str(out, entity)?;
     }
-    out
+    Ok(())
 }
 
 fn html_text(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(html_escape(s).into())),
+        [Value::Str(s)] => Ok(Value::Str(html_escape(s)?.into())),
         _ => Err("Html.text expects (string)".into()),
     }
 }
@@ -38,22 +49,58 @@ fn html_identity(args: &[Value], _: &mut String) -> Result<Value, String> {
     }
 }
 
-/// Concatenate a list of `Html`/`Attr` fragments (each erased to `Value::Str`) with no separator —
-/// the runtime half of `el`/`void_el`/`concat`. PHP-side this is `implode('', $list)`.
-fn html_join_fragments(items: &[Value]) -> Result<String, String> {
-    let mut out = String::new();
+/// One `Html`/`Attr` fragment (each erased to `Value::Str`).
+fn fragment(v: &Value) -> Result<&str, String> {
+    match v {
+        Value::Str(s) => Ok(s),
+        other => Err(format!(
+            "html builder expects rendered string fragments, found {}",
+            other.type_name()
+        )),
+    }
+}
+
+/// The bytes of all `items` and `more`.
+fn size_of(items: &[Value], more: usize) -> Result<usize, String> {
+    let mut size = more;
     for it in items {
-        match it {
-            Value::Str(s) => crate::value::alloc::push_str(&mut out, s)?,
-            other => {
-                return Err(format!(
-                    "html builder expects rendered string fragments, found {}",
-                    other.type_name()
-                ))
-            }
-        }
+        size = size.saturating_add(fragment(it)?.len());
+    }
+    Ok(size)
+}
+
+/// The fragments with no separator. PHP-side this is `implode('', $list)`.
+fn html_join_fragments(items: &[Value]) -> Result<String, String> {
+    let mut out = alloc::string(size_of(items, 0)?)?;
+    for it in items {
+        out.push_str(fragment(it)?);
     }
     Ok(out)
+}
+
+/// `<tag ATTRS>CHILDREN</tag>`, or `<tag ATTRS/>` without `children`: the runtime half of every element
+/// builder. Attributes already carry their leading space.
+fn html_tag(tag: &str, attrs: &[Value], children: Option<&[Value]>) -> Result<Value, String> {
+    let inner = children.unwrap_or_default();
+    let size = size_of(attrs, size_of(inner, "<></>".len())?)?;
+    let mut out = alloc::string(size.saturating_add(2 * tag.len()))?;
+    out.push('<');
+    out.push_str(tag);
+    for it in attrs {
+        out.push_str(fragment(it)?);
+    }
+    if children.is_none() {
+        out.push_str("/>");
+        return Ok(Value::Str(out.into()));
+    }
+    out.push('>');
+    for it in inner {
+        out.push_str(fragment(it)?);
+    }
+    out.push_str("</");
+    out.push_str(tag);
+    out.push('>');
+    Ok(Value::Str(out.into()))
 }
 
 /// `attr(name, value)` -> ` name="ESC(value)"` (leading space, so attrs concatenate directly between
@@ -61,9 +108,15 @@ fn html_join_fragments(items: &[Value]) -> Result<String, String> {
 /// VALUE is escaped — the same `htmlspecialchars(_, ENT_QUOTES)` boundary as `text`.
 fn html_attr(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(name), Value::Str(value)] => Ok(Value::Str(
-            format!(" {name}=\"{}\"", html_escape(value)).into(),
-        )),
+        [Value::Str(name), Value::Str(value)] => {
+            let mut out = alloc::string(name.len().saturating_add(value.len() + " =\"\"".len()))?;
+            out.push(' ');
+            out.push_str(name);
+            out.push_str("=\"");
+            escape_into(&mut out, value)?;
+            alloc::push_str(&mut out, "\"")?;
+            Ok(Value::Str(out.into()))
+        }
         _ => Err("Html.attribute expects (string, string)".into()),
     }
 }
@@ -71,7 +124,7 @@ fn html_attr(args: &[Value], _: &mut String) -> Result<Value, String> {
 /// `bool_attr(name)` -> ` name` — a valueless boolean attribute (`disabled`, `checked`, `required`).
 fn html_bool_attr(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(name)] => Ok(Value::Str(format!(" {name}").into())),
+        [Value::Str(name)] => Ok(Value::Str(alloc::joined(&["", name], " ")?.into())),
         _ => Err("Html.booleanAttribute expects (string)".into()),
     }
 }
@@ -81,9 +134,7 @@ fn html_bool_attr(args: &[Value], _: &mut String) -> Result<Value, String> {
 fn html_el(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Str(tag), Value::List(attrs), Value::List(children)] => {
-            let a = html_join_fragments(attrs)?;
-            let c = html_join_fragments(children)?;
-            Ok(Value::Str(format!("<{tag}{a}>{c}</{tag}>").into()))
+            html_tag(tag, attrs, Some(children))
         }
         _ => Err("Html.element expects (string, List<Attr>, List<Html>)".into()),
     }
@@ -92,10 +143,7 @@ fn html_el(args: &[Value], _: &mut String) -> Result<Value, String> {
 /// `void_el(tag, attrs)` -> `<tag ATTRS/>` — a self-closing void element (`br`, `hr`, `img`, …).
 fn html_void_el(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(tag), Value::List(attrs)] => {
-            let a = html_join_fragments(attrs)?;
-            Ok(Value::Str(format!("<{tag}{a}/>").into()))
-        }
+        [Value::Str(tag), Value::List(attrs)] => html_tag(tag, attrs, None),
         _ => Err("Html.voidElement expects (string, List<Attr>)".into()),
     }
 }
@@ -124,11 +172,7 @@ macro_rules! tag_el {
         fn ev(args: &[Value], _: &mut String) -> Result<Value, String> {
             match args {
                 [Value::List(attrs), Value::List(children)] => {
-                    let a = html_join_fragments(attrs)?;
-                    let c = html_join_fragments(children)?;
-                    Ok(Value::Str(
-                        format!(concat!("<", $tag, "{}>{}</", $tag, ">"), a, c).into(),
-                    ))
+                    html_tag($tag, attrs, Some(children))
                 }
                 _ => Err(concat!("Html.", $tag, " expects (List<Attr>, List<Html>)").into()),
             }
@@ -165,10 +209,7 @@ macro_rules! tag_void {
     ($tag:literal) => {{
         fn ev(args: &[Value], _: &mut String) -> Result<Value, String> {
             match args {
-                [Value::List(attrs)] => {
-                    let a = html_join_fragments(attrs)?;
-                    Ok(Value::Str(format!(concat!("<", $tag, "{}/>"), a).into()))
-                }
+                [Value::List(attrs)] => html_tag($tag, attrs, None),
                 _ => Err(concat!("Html.", $tag, " expects (List<Attr>)").into()),
             }
         }

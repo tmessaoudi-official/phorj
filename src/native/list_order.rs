@@ -12,7 +12,7 @@
 //! to [`stable_order`] is made in both.
 
 use super::*;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 use std::cmp::Ordering;
 
 /// The SORT comparator: a total order over the ordered types (DEC-826), the one `__phorj_order` gives
@@ -169,18 +169,29 @@ pub(super) fn stable_order(
 }
 
 /// `xs` in the stable order of `cmp` (see [`stable_order`]).
-fn sorted_by(xs: &[Value], cmp: impl FnMut(&Value, &Value) -> Ordering) -> Vec<Value> {
-    stable_order(xs, cmp)
-        .into_iter()
-        .map(|i| xs[i].clone())
-        .collect()
+fn sorted_by(
+    xs: &[Value],
+    cmp: impl FnMut(&Value, &Value) -> Ordering,
+) -> Result<Vec<Value>, String> {
+    taken(xs, xs, cmp)
+}
+
+/// The elements of `xs` in the stable order of their `keys`.
+fn taken(
+    xs: &[Value],
+    keys: &[Value],
+    cmp: impl FnMut(&Value, &Value) -> Ordering,
+) -> Result<Vec<Value>, String> {
+    alloc::admit::<[usize; 3]>(xs.len())?; // the two index lists of `stable_order` and its runs
+    let order = stable_order(keys, cmp).into_iter();
+    alloc::collect(xs.len(), 0, order.map(|i| xs[i].clone()))
 }
 
 /// `List.sort(List<T>) -> List<T>` — a new list in natural ascending order, stable (≡ PHP 8.0+ `usort`
 /// for this total comparator); returns a fresh list (Phorj lists are immutable).
 pub(super) fn list_sort(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::List(xs)] => Ok(Value::List(std::rc::Rc::new(sorted_by(xs, natural_cmp)))),
+        [Value::List(xs)] => Ok(Value::List(std::rc::Rc::new(sorted_by(xs, natural_cmp)?))),
         _ => Err("List.sort expects (List<T>)".into()),
     }
 }
@@ -190,7 +201,7 @@ pub(super) fn list_sort(args: &[Value], _: &mut String) -> Result<Value, String>
 pub(super) fn list_sort_descending(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::List(xs)] => {
-            let mut ys = sorted_by(xs, natural_cmp);
+            let mut ys = sorted_by(xs, natural_cmp)?;
             ys.reverse();
             Ok(Value::List(std::rc::Rc::new(ys)))
         }
@@ -204,14 +215,11 @@ pub(super) fn list_sort_descending(args: &[Value], _: &mut String) -> Result<Val
 pub(super) fn list_sort_by(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String> {
     match args {
         [Value::List(xs), f] => {
-            let keys = xs
-                .iter()
-                .map(|x| call(f, std::slice::from_ref(x)))
-                .collect::<Result<Vec<_>, _>>()?;
-            let ys = stable_order(&keys, natural_cmp)
-                .into_iter()
-                .map(|i| xs[i].clone())
-                .collect();
+            let mut keys = alloc::vec(xs.len())?;
+            for x in xs.iter() {
+                keys.push(call(f, std::slice::from_ref(x))?);
+            }
+            let ys = taken(xs, &keys, natural_cmp)?;
             Ok(Value::List(std::rc::Rc::new(ys)))
         }
         _ => Err("List.sortBy expects (List<T>, (T) -> K)".into()),
@@ -244,7 +252,7 @@ pub(super) fn list_sort_with(args: &[Value], call: &mut ClosureInvoker) -> Resul
             });
             match err {
                 Some(e) => Err(e),
-                None => Ok(Value::List(std::rc::Rc::new(ys))),
+                None => Ok(Value::List(std::rc::Rc::new(ys?))),
             }
         }
         _ => Err("List.sortWith expects (List<T>, (T, T) -> int)".into()),

@@ -49,7 +49,7 @@ fn strip_verbatim(s: &str) -> String {
 }
 
 fn fs_real_path(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(real_path_inner(args)))
+    wrap(real_path_inner(args))
 }
 
 /// The registry row, appended to `Core.Native.FileSystem` by `registry_modules.rs`.

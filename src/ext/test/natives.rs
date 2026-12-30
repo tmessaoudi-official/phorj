@@ -11,13 +11,29 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
+use Shown::{Of, Text};
 
-/// Render a value for an assertion message — its display form, or its type name when it has none
-/// (e.g. a class instance), so the message is always informative and never fails.
-fn shown(v: &Value) -> String {
-    v.as_display()
-        .unwrap_or_else(|| format!("<{}>", v.type_name()))
+/// The message of a failed assertion, or the fault when there is no memory for it: `parts` one after
+/// the other, a value in its display form, or as its type name when it has none (e.g. a class instance).
+fn failed(parts: &[Shown]) -> Result<Value, String> {
+    let mut out = String::from("assertion failed: ");
+    for part in parts {
+        match part {
+            Shown::Text(s) => alloc::push_str(&mut out, s)?,
+            Shown::Of(Value::Str(s)) => alloc::push_str(&mut out, s)?,
+            Shown::Of(v) => match v.as_display() {
+                Some(s) => alloc::push_str(&mut out, &s)?,
+                None => out.push_str(&format!("<{}>", v.type_name())),
+            },
+        }
+    }
+    Err(out)
+}
+
+enum Shown<'a> {
+    Text(&'a str),
+    Of(&'a Value),
 }
 
 pub(super) fn test_assert(args: &[Value], _: &mut String) -> Result<Value, String> {
@@ -26,7 +42,7 @@ pub(super) fn test_assert(args: &[Value], _: &mut String) -> Result<Value, Strin
             if *c {
                 Ok(Value::Unit)
             } else {
-                Err(format!("assertion failed: {msg}"))
+                failed(&[Text(msg)])
             }
         }
         _ => Err("Test.assert expects (bool, string)".into()),
@@ -54,14 +70,10 @@ pub(super) fn test_assert_equals(args: &[Value], _: &mut String) -> Result<Value
         // Value equality via the shared `eq_val` kernel (the same equality `==` uses), so the two
         // backends agree. The message names both operands without claiming which is "expected".
         [a, b] => {
-            if a.eq_val(b) {
+            if a.equals(b)? {
                 Ok(Value::Unit)
             } else {
-                Err(format!(
-                    "assertion failed: {} is not equal to {}",
-                    shown(a),
-                    shown(b)
-                ))
+                failed(&[Of(a), Text(" is not equal to "), Of(b)])
             }
         }
         _ => Err("Test.assertEquals expects (T, T)".into()),
@@ -71,12 +83,8 @@ pub(super) fn test_assert_equals(args: &[Value], _: &mut String) -> Result<Value
 pub(super) fn test_assert_not_equals(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [a, b] => {
-            if a.eq_val(b) {
-                Err(format!(
-                    "assertion failed: {} is unexpectedly equal to {}",
-                    shown(a),
-                    shown(b)
-                ))
+            if a.equals(b)? {
+                failed(&[Of(a), Text(" is unexpectedly equal to "), Of(b)])
             } else {
                 Ok(Value::Unit)
             }
@@ -88,7 +96,7 @@ pub(super) fn test_assert_not_equals(args: &[Value], _: &mut String) -> Result<V
 pub(super) fn test_assert_null(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Null] => Ok(Value::Unit),
-        [v] => Err(format!("assertion failed: expected null, got {}", shown(v))),
+        [v] => failed(&[Text("expected null, got "), Of(v)]),
         _ => Err("Test.assertNull expects (T?)".into()),
     }
 }

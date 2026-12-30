@@ -3,7 +3,7 @@
 //! of SERVE-IDLE-KEEPALIVE-STARVATION (DEC-641) would have pushed it past the hard cap.
 
 use super::deadline::read_request;
-use super::framing::{finish_response, request_wants_keepalive, Framed};
+use super::framing::{request_wants_keepalive, send_response, Framed};
 use super::idle::{await_next_request, Next};
 use super::wake::AcceptWaker;
 use super::*;
@@ -203,14 +203,13 @@ impl Transport for TcpTransport {
             // S4.1 keep-alive needs a timeout, so an idle client never wedges the single-threaded server;
             // a closing response announces `Connection: close` (RFC 9112 §9.6), then the stream drops.
             self.served_on_current += 1;
-            let (bytes, keep) = finish_response(
+            let keep = send_response(
+                &mut stream,
                 response,
                 self.timeout.is_some(),
                 self.served_on_current,
                 self.req_wants_keepalive,
-            );
-            stream.write_all(&bytes)?;
-            stream.flush()?;
+            )?;
             if keep {
                 self.current = Some(stream);
             } else {

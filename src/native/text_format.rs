@@ -263,7 +263,7 @@ pub(crate) fn text_format(args: &[Value], _: &mut String) -> Result<Value, Strin
     let mut ai = 0usize;
     let mut saw_seq = false;
     let mut saw_pos = false;
-    let mut used = vec![false; items.len()];
+    let mut used = alloc::filled(&false, items.len())?;
     while let Some(c) = chars.next() {
         if c != '%' {
             alloc::push_str(&mut out, c.encode_utf8(&mut [0; 4]))?;

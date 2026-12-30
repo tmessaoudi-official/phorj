@@ -10,7 +10,7 @@
 
 use super::kernel::{self, Parts, UriErr};
 use super::withers::{self, MSG_PORT_RANGE};
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 const EMARK: &str = "<<E>>";
 const MSG_MALFORMED: &str = "The specified URI is malformed";
@@ -28,9 +28,21 @@ fn arg_str<'a>(a: &'a [Value], what: &str) -> Result<&'a str, String> {
     }
 }
 
+/// Room for what a call makes of these texts: they are taken apart, changed and put together again, and
+/// the segments of a path are listed.
+fn room(texts: &[&str]) -> Result<(), String> {
+    for s in texts {
+        let segments = s.bytes().filter(|b| *b == b'/').count();
+        alloc::admit::<[u8; 4]>(s.len())?;
+        alloc::admit::<[&str; 2]>(segments)?;
+    }
+    Ok(())
+}
+
 /// Parse a STORED raw form — always valid by construction (only `parse`/withers mint them), so a
 /// failure here is a phorj bug, surfaced loudly rather than masked.
 fn stored(raw: &str) -> Result<Parts, String> {
+    room(&[raw])?;
     kernel::parse(raw).map_err(|e| {
         format!("Core.UriModule internal: stored raw re-parse failed ({e:?}) for {raw:?}")
     })
@@ -47,6 +59,7 @@ pub(super) fn opt_str(v: Option<String>) -> Value {
 
 pub(super) fn uri_parse(a: &[Value], _: &mut String) -> Result<Value, String> {
     let s = arg_str(a, "Uri.parse")?;
+    room(&[s])?;
     Ok(match kernel::parse(s) {
         Ok(_) => Value::Str(s.into()),
         Err(UriErr::Malformed) => err_value(MSG_MALFORMED),
@@ -105,6 +118,7 @@ pub(super) fn with_text(
         Some(Value::Null) => None,
         _ => return Err(format!("{what}: expected a string argument")),
     };
+    room(&[v.unwrap_or_default()])?;
     changed(a, what, |p| with(p, v))
 }
 
@@ -125,6 +139,7 @@ pub(super) fn uri_resolve(a: &[Value], _: &mut String) -> Result<Value, String> 
         Some(Value::Str(s)) => s,
         _ => return Err("Uri.resolve: expected a string reference".into()),
     };
+    room(&[r])?;
     // The twin reads the reference first, then looks at the base, then at the reference's port.
     Ok(match kernel::parse(r) {
         Err(UriErr::Malformed) => err_value(MSG_MALFORMED),

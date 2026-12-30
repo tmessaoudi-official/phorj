@@ -14,11 +14,11 @@
 //! `parser`. This file owns the node constructors, the native wrappers, and the registry.
 
 use super::encode::{encode, encode_pretty, encode_with, Esc};
-use super::parser::{json_fault, materialize_lazy, parse_json, validate_json};
+use super::parser::{json_fault, parse_json, validate_json};
 use crate::native::*;
 use crate::phstr::PhStr;
 use crate::types::Ty;
-use crate::value::{ClassLayout, EnumVal, Instance, LazyJson, Payload, Value};
+use crate::value::{alloc, ClassLayout, EnumVal, Instance, LazyJson, Payload, Value};
 use std::rc::Rc;
 
 thread_local! {
@@ -151,8 +151,8 @@ pub(super) fn json_parse_lines(args: &[Value], _: &mut String) -> Result<Value, 
                 if t.is_empty() {
                     continue;
                 }
-                match parse_json(t) {
-                    Some(v) => out.push(v),
+                match parse_json(t)? {
+                    Some(v) => alloc::push(&mut out, v)?,
                     None => {
                         let lead = line.len() - line.trim_start_matches(trimmed).len();
                         return failure(t, line_start + lead);
@@ -168,13 +168,14 @@ pub(super) fn json_parse_lines(args: &[Value], _: &mut String) -> Result<Value, 
 pub(super) fn json_stringify_lines(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::List(xs)] => {
-            let mut lines: Vec<String> = Vec::with_capacity(xs.len());
-            for x in xs.iter() {
-                let mut s = String::new();
-                encode(x, &mut s)?;
-                lines.push(s);
+            let mut out = String::new();
+            for (i, x) in xs.iter().enumerate() {
+                if i > 0 {
+                    alloc::push_str(&mut out, "\n")?;
+                }
+                encode(x, &mut out)?;
             }
-            Ok(Value::Str(lines.join("\n").into()))
+            Ok(Value::Str(out.into()))
         }
         _ => Err("Json.stringifyLines expects (List<Json>)".into()),
     }
@@ -255,7 +256,7 @@ fn json_parse(args: &[Value], _: &mut String) -> Result<Value, String> {
 /// first bad byte.
 pub(crate) fn json_parse_result(b: &[u8]) -> Result<Value, String> {
     match std::str::from_utf8(b) {
-        Ok(s) => json_parse(&[Value::Str(s.into())], &mut String::new()),
+        Ok(s) => json_parse(&[alloc::text(s)?], &mut String::new()),
         Err(e) => Ok(json_error(e.valid_up_to(), "invalid UTF-8")),
     }
 }
@@ -265,15 +266,6 @@ pub(crate) fn json_parse_result(b: &[u8]) -> Result<Value, String> {
 #[cfg(any(feature = "jit", test))]
 pub(crate) fn json_parse_str(s: &str) -> Option<Value> {
     lazy_root(&s.into())
-}
-
-/// Owned-value form of [`materialize_lazy`]: if `v` is a lazy Json node, materialize one level;
-/// otherwise return it unchanged. For deconstruction sites that already own the value (VM ops).
-pub fn materialize_if_lazy(v: Value) -> Value {
-    match &v {
-        Value::JsonLazy(l) => materialize_lazy(l),
-        _ => v,
-    }
 }
 
 // ---- registry -----------------------------------------------------------------------------------

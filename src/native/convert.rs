@@ -14,6 +14,7 @@ use crate::value::Value;
 /// `#[ToString]` class is rewritten to its method first), so the fault arm below is a backstop.
 fn convert_to_string(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
+        [Value::Str(s)] => Ok(Value::Str(s.clone())),
         [v] => v
             .as_display()
             .map(|s| Value::Str(s.into()))

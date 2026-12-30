@@ -5,7 +5,7 @@
 
 use super::{parg, NativeEval, NativeFn};
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 /// Run `f` on the two texts as units that are whole characters.
 macro_rules! by_code_point {
@@ -13,16 +13,16 @@ macro_rules! by_code_point {
         if $a.is_ascii() && $b.is_ascii() {
             $f($a.as_bytes(), $b.as_bytes())
         } else {
-            let (a, b): (Vec<char>, Vec<char>) = ($a.chars().collect(), $b.chars().collect());
-            $f(&a, &b)
+            let chars = |s: &str| alloc::collect(s.chars().count(), 0, s.chars());
+            $f(&chars($a)?, &chars($b)?)
         }
     };
 }
 
 /// Wagner-Fischer with unit costs over two rows of the table.
-fn edit_distance<T: PartialEq>(a: &[T], b: &[T]) -> i64 {
-    let mut prev: Vec<i64> = (0..=b.len() as i64).collect();
-    let mut cur = vec![0i64; b.len() + 1];
+fn edit_distance<T: PartialEq>(a: &[T], b: &[T]) -> Result<i64, String> {
+    let mut prev = alloc::collect(b.len() + 1, 0, 0..=b.len() as i64)?;
+    let mut cur = alloc::filled(&0i64, b.len() + 1)?;
     for (i, ca) in a.iter().enumerate() {
         cur[0] = i as i64 + 1;
         for (j, cb) in b.iter().enumerate() {
@@ -31,7 +31,7 @@ fn edit_distance<T: PartialEq>(a: &[T], b: &[T]) -> i64 {
         }
         std::mem::swap(&mut prev, &mut cur);
     }
-    prev[b.len()]
+    Ok(prev[b.len()])
 }
 
 /// PHP's `php_similar_str`: the longest common run, then the same on both sides of it.
@@ -62,7 +62,7 @@ fn common_units<T: PartialEq>(a: &[T], b: &[T]) -> i64 {
 
 fn text_levenshtein(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(a), Value::Str(b)] => Ok(Value::Int(by_code_point!(a, b, edit_distance))),
+        [Value::Str(a), Value::Str(b)] => Ok(Value::Int(by_code_point!(a, b, edit_distance)?)),
         _ => Err("String.levenshtein expects (string, string)".into()),
     }
 }

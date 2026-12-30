@@ -84,7 +84,15 @@ fn decode_invalid_is_null() {
 // legs are wrong together and stay green. The fixtures below are therefore checked against the
 // PUBLISHED code points, which is the only thing that can catch a transcription error.
 
-use crate::charset::{decode, encode, Charset};
+use crate::charset::Charset;
+
+fn decode(bytes: &[u8], cs: Charset) -> Option<String> {
+    crate::charset::decode(bytes, cs).unwrap()
+}
+
+fn encode(s: &str, cs: Charset) -> Option<Vec<u8>> {
+    crate::charset::encode(s, cs).unwrap()
+}
 
 /// Every one of the 256 byte values, under each single-byte charset, against the standard.
 ///

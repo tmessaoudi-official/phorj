@@ -14,7 +14,7 @@
 
 use crate::ast::Item;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -61,6 +61,7 @@ mod process;
 pub(crate) mod process_prelude;
 mod random;
 pub(crate) mod random_prelude;
+pub(crate) mod read;
 mod reflect;
 pub(crate) mod registry_modules;
 pub(crate) use registry_modules::DEFAULT_MAX_OUTPUT;
@@ -277,34 +278,33 @@ pub const CONSOLE_PRINTLN: usize = 0;
 /// builtin_println` / VM `Op::Print` body); the space-join over multiple args is dead generality
 /// (the checker fixes the arity at one `string`) kept for a future variadic.
 fn console_println(args: &[Value], out: &mut String) -> Result<Value, String> {
-    let mut line = String::new();
-    for (i, a) in args.iter().enumerate() {
-        if i > 0 {
-            line.push(' ');
-        }
-        match a.as_display() {
-            Some(t) => line.push_str(&t),
-            None => return Err(format!("println cannot print {}", a.type_name())),
-        }
-    }
-    out.push_str(&line);
-    out.push('\n');
+    show(args, "println", out)?;
+    alloc::push_str(out, "\n")?;
     Ok(Value::Unit)
 }
 
 /// `Output.print` — like `println` but with no trailing newline (primitives P3). Space-joins multiple
 /// args, same as `println`; transpiles to a bare PHP `echo`.
 fn console_print(args: &[Value], out: &mut String) -> Result<Value, String> {
-    for (i, a) in args.iter().enumerate() {
-        if i > 0 {
-            out.push(' ');
-        }
-        match a.as_display() {
-            Some(t) => out.push_str(&t),
-            None => return Err(format!("print cannot print {}", a.type_name())),
-        }
-    }
+    show(args, "print", out)?;
     Ok(Value::Unit)
+}
+
+/// `args` with a space between them at the end of the output: a text is not copied on its way.
+fn show(args: &[Value], who: &str, out: &mut String) -> Result<(), String> {
+    for (i, v) in args.iter().enumerate() {
+        if i > 0 {
+            alloc::push_str(out, " ")?;
+        }
+        let Value::Str(s) = v else {
+            let shown = v.as_display();
+            let shown = shown.ok_or_else(|| format!("{who} cannot print {}", v.type_name()))?;
+            alloc::push_str(out, &shown)?;
+            continue;
+        };
+        alloc::push_str(out, s)?;
+    }
+    Ok(())
 }
 
 /// `Output.capture(() -> void) -> string` (DEC-220-S3) — run the zero-arg closure and return the

@@ -104,9 +104,12 @@ impl Compiled {
             .take()
             .unwrap_or_else(|| Box::new(UbCtx::new(&self.const_handles)));
         ctx.reset_for_run();
-        let words: Vec<i64> = args.iter().map(|v| ctx.loop_arg(v)).collect();
+        let room = ctx.has_room(args.len());
+        let words: Option<Vec<i64>> = room.then(|| args.iter().map(|v| ctx.loop_arg(v)).collect());
         let start = Instant::now();
-        let ret = self.enter_unboxed(std::ptr::from_mut(&mut *ctx), depth as i64, &words);
+        let ret = words.and_then(|words| {
+            self.enter_unboxed(std::ptr::from_mut(&mut *ctx), depth as i64, &words)
+        });
         let native = start.elapsed();
         let outs = ctx.end_loop();
         *self.ub_ctx_cache.borrow_mut() = Some(ctx);
@@ -154,6 +157,10 @@ impl Compiled {
                 .take()
                 .unwrap_or_else(|| Box::new(UbCtx::new(&self.const_handles)));
             c.reset_for_run();
+            if !c.has_room(args.len()) {
+                *self.ub_ctx_cache.borrow_mut() = Some(c);
+                return JitRun::Fault(REDO_ON_VM.to_string());
+            }
             Some(c)
         } else {
             None
@@ -174,7 +181,7 @@ impl Compiled {
                 Value::Bool(b) => *b as i64,
                 Value::Float(f) => f.to_bits() as i64,
                 Value::Str(_) => match cached.as_deref_mut() {
-                    Some(ctx) => ctx.alloc(v.clone()),
+                    Some(ctx) => ctx.keep(v.clone()),
                     // No ctx ⇒ the graph uses no handle ops ⇒ this str param is unused (a used
                     // str param forces `uses_handles`); the word is never dereferenced.
                     None => 0,
@@ -221,8 +228,9 @@ impl Compiled {
             5 => JitRun::Fault(REDO_ON_VM.to_string()),
             other => JitRun::Fault(format!("jit: unboxed unknown fault code {other}")),
         };
-        // Stash the reused ctx back for the next call (arena + record buffers keep their growth).
-        if let Some(c) = cached.take() {
+        // Stash the reused ctx back for the next call (arena + small record buffers keep their growth).
+        if let Some(mut c) = cached.take() {
+            c.let_go();
             *self.ub_ctx_cache.borrow_mut() = Some(c);
         }
         decoded

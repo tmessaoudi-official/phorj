@@ -193,8 +193,7 @@ pub(super) extern "C" fn rt_not(p: *mut JitCtx) -> i64 {
 }
 
 /// Equality (`negate == 0`) or inequality (`negate != 0`). Pops two operands, pushes the `Bool`.
-/// Bridge for `Op::Eq`/`Op::Ne`; uses the single-sourced [`Value::eq_val`] (infallible except on the
-/// defensive underflow).
+/// Bridge for `Op::Eq`/`Op::Ne`; uses the single-sourced [`Value::equals`].
 pub(super) extern "C" fn rt_eqne(p: *mut JitCtx, negate: i64) -> i64 {
     let c = cx(p);
     let Some(b) = c.stack.pop() else {
@@ -203,9 +202,10 @@ pub(super) extern "C" fn rt_eqne(p: *mut JitCtx, negate: i64) -> i64 {
     let Some(a) = c.stack.pop() else {
         return fault(c, FAULT_UNDERFLOW.to_string());
     };
-    let eq = a.eq_val(&b);
-    c.stack
-        .push(Value::Bool(if negate != 0 { !eq } else { eq }));
+    match a.equals(&b) {
+        Ok(eq) => c.stack.push(Value::Bool(eq == (negate == 0))),
+        Err(e) => return fault(c, e),
+    }
     STATUS_OK
 }
 

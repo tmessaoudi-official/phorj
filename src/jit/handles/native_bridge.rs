@@ -67,5 +67,8 @@ pub(in crate::jit) extern "C" fn rt_u_native2(
         (3 | 4, v @ Value::List(_)) => ctx.alloc(v),
         _ => return miss, // repr mismatch: defensive, VM redo
     };
+    if value == -1 && (meta >> 6) & 7 != 0 {
+        return miss; // no memory left for the result
+    }
     UbMapGetRet { value, code: 0 }
 }

@@ -1,6 +1,7 @@
 //! Tree-walking interpreter — expr (M-Decomp W4). See mod.rs for the struct + core + entry points.
 
 use super::*;
+use crate::value::alloc;
 
 impl<'c> Interp<'c> {
     pub(super) fn eval(&mut self, e: &Expr) -> R<Value> {
@@ -23,21 +24,15 @@ impl<'c> Interp<'c> {
                 if self.coop_suspend.is_some() {
                     return self.spawn_cooperative(call);
                 }
-                let ended = self.eval(call);
-                let report = match &ended {
-                    Err(Signal::Throw(v)) => self.uncaught(v),
-                    _ => String::new(),
-                };
-                let mut coop = self.coop.borrow_mut();
-                let id = coop.sched.spawn_finished();
-                match ended {
-                    Ok(result) => {
-                        coop.results.insert(id, result);
+                let ended = match self.eval(call) {
+                    Ok(result) => Ok(result),
+                    Err(Signal::Throw(v)) => {
+                        let report = self.uncaught(&v);
+                        Err((v, report))
                     }
-                    Err(Signal::Throw(v)) => coop.threw(id, v, report),
                     Err(other) => return Err(other),
-                }
-                Ok(Value::Task(id))
+                };
+                self.ended_task(ended)
             }
             Expr::Null(_) => Ok(Value::Null),
             Expr::Str(parts, _) => self.eval_str(parts),
@@ -48,7 +43,7 @@ impl<'c> Interp<'c> {
                 None => rt("`this` used outside a method"),
             },
             Expr::List(items, _) => {
-                let mut out = Vec::with_capacity(items.len());
+                let mut out = alloc::vec(items.len()).or_else(rt)?;
                 for it in items {
                     out.push(self.eval(it)?);
                 }
@@ -72,7 +67,7 @@ impl<'c> Interp<'c> {
                 // Evaluate key then value (source order — matches the compiler's emit and the VM's
                 // pop order, so side effects fire identically), then build via the shared kernel so
                 // dedup is byte-identical to `Op::MakeMap` (M-RT S3).
-                let mut evaled = Vec::with_capacity(pairs.len());
+                let mut evaled = alloc::vec(pairs.len()).or_else(rt)?;
                 for (k, v) in pairs {
                     let kv = self.eval(k)?;
                     let vv = self.eval(v)?;
@@ -274,6 +269,7 @@ impl<'c> Interp<'c> {
                 };
                 // S1b: a `with` clone reuses the base's shared layout (same class ⇒ same slots), so
                 // copy the slot `Vec` and overwrite the named slots by name.
+                alloc::note_object(base.layout.len());
                 let new_inst = Rc::new(Instance {
                     class: base.class.clone(),
                     layout: base.layout.clone(),
@@ -352,6 +348,9 @@ impl<'c> Interp<'c> {
                 } else {
                     (None, None)
                 };
+                // The closure keeps a copy of its code.
+                alloc::note(crate::ast::code_size(params, body));
+                alloc::admit::<(String, Value)>(env.len() + 2).or_else(rt)?;
                 Ok(Value::Closure(Rc::new(ClosureData::Tree {
                     params: params.clone(),
                     ret: ret.clone(),

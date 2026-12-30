@@ -24,7 +24,8 @@ impl<'c> Interp<'c> {
                             // higher-order native (`List.map`/etc.) is handed an invoker that runs a
                             // closure argument via `call_closure` — the same body the VM drives with
                             // its re-entrant `call_closure_value` (structural parity, M-RT S7b-3).
-                            let result = match crate::native::registry()[idx].eval {
+                            let eval = &crate::native::registry()[idx].eval;
+                            let result = match *eval {
                                 crate::native::NativeEval::Pure(f) => {
                                     self.call_pure_live(idx, f, &argv)
                                 }
@@ -78,7 +79,13 @@ impl<'c> Interp<'c> {
                                 }
                             };
                             return match result {
-                                Ok(v) => Ok(v),
+                                Ok(v) => {
+                                    // An update asked for what it added.
+                                    if !matches!(eval, crate::native::NativeEval::Update(_)) {
+                                        crate::value::alloc::note_made(&v);
+                                    }
+                                    Ok(v)
+                                }
                                 Err(msg) => {
                                     // Reconstruct a throw that unwound out of a higher-order native.
                                     if msg == THROW_SENTINEL {
@@ -141,6 +148,7 @@ impl<'c> Interp<'c> {
                                     argv.len()
                                 ));
                             }
+                            crate::value::alloc::note(crate::value::alloc::ENUM);
                             return Ok(Value::Enum(Rc::new(EnumVal {
                                 ty: en.as_str().into(),
                                 variant: name.as_str().into(),
@@ -215,6 +223,7 @@ impl<'c> Interp<'c> {
                         argv.len()
                     ));
                 }
+                crate::value::alloc::note(crate::value::alloc::ENUM);
                 return Ok(Value::Enum(Rc::new(EnumVal {
                     ty: enum_name.as_str().into(),
                     variant: name.as_str().into(),
@@ -335,6 +344,8 @@ impl<'c> Interp<'c> {
         if self.depth >= crate::limits::MAX_CALL_DEPTH {
             return rt(faults::FAULT_STACK_OVERFLOW);
         }
+        // An expression body has no statement that pays for what it builds.
+        crate::value::alloc::round().or_else(rt)?;
         self.depth += 1;
         let saved_frame = std::mem::replace(&mut self.frame, CallScopes::new());
         // Restore the captured receiver (if any) as `this` for the duration of the body.
@@ -385,8 +396,8 @@ impl<'c> Interp<'c> {
             Value::Channel(id, buf) => {
                 return match name {
                     "send" => {
-                        buf.borrow_mut()
-                            .push_back(args.into_iter().next().expect("send arity checked"));
+                        let value = args.into_iter().next().expect("send arity checked");
+                        crate::value::alloc::push_back(&mut buf.borrow_mut(), value).or_else(rt)?;
                         // Cooperative cutover (S4.3): wake the first task blocked receiving on this
                         // channel. A no-op when none is waiting or on the synchronous path (where a
                         // `recv`-on-empty faults instead of blocking, so the wait-list is always empty).

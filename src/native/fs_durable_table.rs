@@ -15,15 +15,13 @@ use crate::value::Value;
 use std::io::Write;
 
 fn fs_write_atomic(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(
-        text_args(args, "writeAtomic").and_then(|(p, d)| write_atomic_with(p, d, &sync_folder)),
-    ))
+    wrap(text_args(args, "writeAtomic").and_then(|(p, d)| write_atomic_with(p, d, &sync_folder)))
 }
 fn fs_create_new(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(create_new("createNew", args)))
+    wrap(create_new("createNew", args))
 }
 fn fs_create_new_bytes(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(create_new("createNewBytes", args)))
+    wrap(create_new("createNewBytes", args))
 }
 /// `(path, contents, int? mode)` (DEC-763).
 fn create_new(op: &str, args: &[Value]) -> Result<Value, String> {
@@ -37,9 +35,10 @@ fn create_new(op: &str, args: &[Value]) -> Result<Value, String> {
     create_new_with(op, p, d, mode, &sync_folder)
 }
 fn fs_append_durable(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(text_args(args, "appendDurable").and_then(|(p, d)| {
-        append_durable_with(p, d, &mut |f, b| f.write_all(b))
-    })))
+    wrap(
+        text_args(args, "appendDurable")
+            .and_then(|(p, d)| append_durable_with(p, d, &mut |f, b| f.write_all(b))),
+    )
 }
 fn two_strings<'a>(args: &'a [Value], op: &str) -> Result<(&'a str, &'a str), String> {
     match args {
@@ -50,20 +49,22 @@ fn two_strings<'a>(args: &'a [Value], op: &str) -> Result<(&'a str, &'a str), St
     }
 }
 fn fs_copy_atomic(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(two_strings(args, "copyAtomic").and_then(|(f, t)| {
-        copy_durable_with("copyAtomic", f, t, true, &sync_folder)
-    })))
+    wrap(
+        two_strings(args, "copyAtomic")
+            .and_then(|(f, t)| copy_durable_with("copyAtomic", f, t, true, &sync_folder)),
+    )
 }
 fn fs_copy_new(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(two_strings(args, "copyNew").and_then(|(f, t)| {
-        copy_durable_with("copyNew", f, t, false, &sync_folder)
-    })))
+    wrap(
+        two_strings(args, "copyNew")
+            .and_then(|(f, t)| copy_durable_with("copyNew", f, t, false, &sync_folder)),
+    )
 }
 fn fs_link_info(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(link_info_inner(args)))
+    wrap(link_info_inner(args))
 }
 fn fs_lock_for_process(args: &[Value], _out: &mut String) -> Result<Value, String> {
-    Ok(wrap(super::fs_lock::lock_for_process_inner(args)))
+    wrap(super::fs_lock::lock_for_process_inner(args))
 }
 
 /// The PHP call site: the helper returns `[ok, payload]`, wrapped into `FileSystemResult` HERE so the

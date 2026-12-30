@@ -12,29 +12,61 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::Value;
-use std::collections::HashSet;
+use crate::value::{alloc, Value};
+use std::fmt::Write as _;
 
 /// PHP `strpbrk` over characters: the substring starting at the first character that appears in `chars`.
 /// `None` where PHP returns `false` — the module's optional convention (developer-ruled), not a fault.
-pub(crate) fn substring_from_any<'s>(s: &'s str, chars: &str) -> Option<&'s str> {
-    let set: HashSet<char> = chars.chars().collect();
-    s.find(|c| set.contains(&c)).map(|i| &s[i..])
+pub(crate) fn substring_from_any<'s>(s: &'s str, chars: &str) -> Result<Option<&'s str>, String> {
+    let set = Chars::of(chars)?;
+    Ok(s.find(|c| set.has(c)).map(|i| &s[i..]))
 }
 
 /// PHP `strspn` over characters: how many leading characters are drawn only from `chars`.
-pub(crate) fn count_leading_in(s: &str, chars: &str) -> i64 {
-    let set: HashSet<char> = chars.chars().collect();
-    s.chars().take_while(|c| set.contains(c)).count() as i64
+pub(crate) fn count_leading_in(s: &str, chars: &str) -> Result<i64, String> {
+    let set = Chars::of(chars)?;
+    Ok(s.chars().take_while(|c| set.has(*c)).count() as i64)
+}
+
+/// The characters of a text, to look one up.
+struct Chars {
+    ascii: [bool; 128],
+    others: Vec<char>,
+}
+
+impl Chars {
+    fn of(s: &str) -> Result<Chars, String> {
+        let (mut ascii, mut others) = ([false; 128], Vec::new());
+        for c in s.chars() {
+            match ascii.get_mut(c as usize) {
+                Some(there) => *there = true,
+                None => alloc::push(&mut others, c)?,
+            }
+        }
+        others.sort_unstable();
+        Ok(Chars { ascii, others })
+    }
+
+    fn has(&self, c: char) -> bool {
+        match self.ascii.get(c as usize) {
+            Some(there) => *there,
+            None => self.others.binary_search(&c).is_ok(),
+        }
+    }
 }
 
 fn alnum_or_err(s: &str, who: &str) -> Result<Vec<u8>, String> {
     if s.is_empty() || !s.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err(format!(
+        let mut message = alloc::quoting(s)?;
+        let _ = write!(
+            message,
             "String.{who} expects a non-empty alphanumeric string, got {s:?}"
-        ));
+        );
+        return Err(message);
     }
-    Ok(s.as_bytes().to_vec())
+    let mut b = alloc::vec(s.len() + 1)?; // one more for a carry
+    b.extend_from_slice(s.as_bytes());
+    Ok(b)
 }
 
 /// PHP `str_increment`. Carries right-to-left; a carry out of the leading position PREPENDS a
@@ -79,9 +111,12 @@ pub(crate) fn decrement(s: &str) -> Result<String, String> {
     let mut b = alnum_or_err(s, "decrement")?;
     // PHP refuses a leading `0` on anything longer than one character ("out of decrement range").
     if b.len() > 1 && b[0] == b'0' {
-        return Err(format!(
+        let mut message = alloc::quoting(s)?;
+        let _ = write!(
+            message,
             "String.decrement: {s:?} is out of range (a leading 0 before other characters)"
-        ));
+        );
+        return Err(message);
     }
     let mut i = b.len();
     let mut borrow = true;
@@ -110,16 +145,16 @@ pub(crate) fn decrement(s: &str) -> Result<String, String> {
 
 fn n_substring_from_any(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s), Value::Str(c)] => Ok(match substring_from_any(s, c) {
-            Some(v) => Value::Str(v.into()),
-            None => Value::Null,
-        }),
+        [Value::Str(s), Value::Str(c)] => match substring_from_any(s, c)? {
+            Some(v) => alloc::text(v),
+            None => Ok(Value::Null),
+        },
         _ => Err("String.substringFromAny expects (string, string)".into()),
     }
 }
 fn n_count_leading_in(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s), Value::Str(c)] => Ok(Value::Int(count_leading_in(s, c))),
+        [Value::Str(s), Value::Str(c)] => Ok(Value::Int(count_leading_in(s, c)?)),
         _ => Err("String.countLeadingIn expects (string, string)".into()),
     }
 }
@@ -265,29 +300,29 @@ mod tests {
     #[test]
     fn set_membership_matches_php() {
         assert_eq!(
-            substring_from_any("This is a test", "st"),
+            substring_from_any("This is a test", "st").unwrap(),
             Some("s is a test")
         );
-        assert_eq!(substring_from_any("abc", "xyz"), None);
-        assert_eq!(substring_from_any("", "a"), None);
-        assert_eq!(count_leading_in("42 apples", "1234567890"), 2);
-        assert_eq!(count_leading_in("abc", "xyz"), 0);
-        assert_eq!(count_leading_in("aaabbb", "a"), 3);
-        assert_eq!(count_leading_in("", "x"), 0);
+        assert_eq!(substring_from_any("abc", "xyz").unwrap(), None);
+        assert_eq!(substring_from_any("", "a").unwrap(), None);
+        assert_eq!(count_leading_in("42 apples", "1234567890").unwrap(), 2);
+        assert_eq!(count_leading_in("abc", "xyz").unwrap(), 0);
+        assert_eq!(count_leading_in("aaabbb", "a").unwrap(), 3);
+        assert_eq!(count_leading_in("", "x").unwrap(), 0);
         // An empty set matches nothing, and must not loop or panic.
-        assert_eq!(count_leading_in("abc", ""), 0);
-        assert_eq!(substring_from_any("abc", ""), None);
+        assert_eq!(count_leading_in("abc", "").unwrap(), 0);
+        assert_eq!(substring_from_any("abc", "").unwrap(), None);
     }
 
     /// `é` is `C3 A9` and `©` is `C2 A9`: a set of bytes matched inside another character.
     #[test]
     fn a_set_holds_characters_not_bytes() {
-        assert_eq!(substring_from_any("a\u{a9}b", "\u{e9}"), None);
+        assert_eq!(substring_from_any("a\u{a9}b", "\u{e9}").unwrap(), None);
         assert_eq!(
-            substring_from_any("a\u{a9}b\u{e9}c", "\u{e9}"),
+            substring_from_any("a\u{a9}b\u{e9}c", "\u{e9}").unwrap(),
             Some("\u{e9}c")
         );
-        assert_eq!(count_leading_in("\u{e9}\u{e9}a", "\u{e9}"), 2);
-        assert_eq!(count_leading_in("\u{a9}a", "\u{e9}\u{c2}"), 0);
+        assert_eq!(count_leading_in("\u{e9}\u{e9}a", "\u{e9}").unwrap(), 2);
+        assert_eq!(count_leading_in("\u{a9}a", "\u{e9}\u{c2}").unwrap(), 0);
     }
 }

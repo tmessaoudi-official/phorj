@@ -51,14 +51,28 @@ impl Drop for Server {
 }
 
 fn start(tag: &str, cap: Option<i64>, workers: usize) -> Server {
+    start_limited(tag, cap, workers, "unlimited", "10")
+}
+
+/// The same under `ulimit -v`, with `timeout` seconds for a request to be whole.
+fn start_limited(
+    tag: &str,
+    cap: Option<i64>,
+    workers: usize,
+    limit: &str,
+    timeout: &str,
+) -> Server {
     let dir = std::env::temp_dir().join(format!("phorj-body-cap-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let file = dir.join("serve.phg");
     std::fs::write(&file, program(cap)).expect("write program");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_phg"))
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(format!("ulimit -v {limit} && exec \"$0\" \"$@\""))
+        .arg(env!("CARGO_BIN_EXE_phg"))
         .arg("serve")
         .arg(&file)
-        .args(["--address", "127.0.0.1:0", "--timeout", "10"])
+        .args(["--address", "127.0.0.1:0", "--timeout", timeout])
         .args(["--workers", &workers.to_string()])
         .env("TMPDIR", &dir)
         .stdout(Stdio::null())
@@ -194,4 +208,38 @@ fn an_unset_cap_is_the_8_mib_default() {
         status.starts_with("HTTP/1.1 413 "),
         "one byte over the default: {status}"
     );
+}
+
+/// A cap of more than the machine has: a body that does not fit, or fits once and not twice (the program gets
+/// a copy), ends its request and not the server.
+#[test]
+fn a_body_past_the_memory_ends_its_request_only() {
+    let s = start_limited("memory", Some(2_000_000_000), 1, "1600000", "120");
+    for (n, says) in [(1_200_000_000, "503"), (500_000_000, "500")] {
+        let mut c = connect(&s);
+        c.set_read_timeout(Some(Duration::from_secs(120)))
+            .expect("client timeout");
+        let head = format!("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: {n}\r\n\r\n");
+        c.write_all(head.as_bytes()).expect("write the head");
+        let piece = vec![b'A'; 1 << 20];
+        let mut left = n;
+        // The server stops reading when it has no room: the rest cannot be written then.
+        while left > 0 && c.write_all(&piece[..left.min(piece.len())]).is_ok() {
+            left -= left.min(piece.len());
+        }
+        let mut answer = Vec::new();
+        let _ = c.read_to_end(&mut answer);
+        let answer = String::from_utf8_lossy(&answer);
+        // A connection closed with bytes unread may lose the answer on the way.
+        assert!(
+            (left > 0 && answer.is_empty()) || answer.starts_with(&format!("HTTP/1.1 {says} ")),
+            "{n}: {answer:.200}"
+        );
+        let (status, body) = post(&mut connect(&s), 1000);
+        assert_eq!(
+            (status.as_str(), body.as_str()),
+            ("HTTP/1.1 200 OK", "1000"),
+            "after {n}"
+        );
+    }
 }

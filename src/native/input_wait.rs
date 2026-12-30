@@ -8,7 +8,9 @@
 //!
 //! Without the handler a signal ends the process by itself, and stdin is read directly.
 
-use std::io::{BufRead, Read};
+use super::read;
+use crate::value::alloc;
+use std::io::BufRead;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -39,24 +41,28 @@ static READER: Mutex<Option<Reader>> = Mutex::new(None);
 
 /// One line with its terminator; `None` at end of input, or when a signal ends the wait for it. The
 /// start of a line that a signal cuts short stays for a later read: it is not a line.
-pub(super) fn read_line() -> Option<Vec<u8>> {
+pub(super) fn read_line() -> Result<Option<Vec<u8>>, String> {
     with_reader(Reader::line).unwrap_or_else(|| {
         // Bytes, not a `String`: `read_line` fails on invalid UTF-8, and that error used to
         // read as end of input, losing every later line.
         let mut line = Vec::new();
-        match std::io::stdin().lock().read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => None,
-            Ok(_) => Some(line),
-        }
+        let read = read::read_line(&mut std::io::stdin().lock(), &mut line)?;
+        Ok(read.is_ok_and(|n| n > 0).then_some(line))
     })
 }
 
 /// The rest of the input; when a signal ends the wait, what came before it.
-pub(super) fn read_to_end() -> Vec<u8> {
+pub(super) fn read_to_end() -> Result<Vec<u8>, String> {
     with_reader(Reader::rest).unwrap_or_else(|| {
         let mut buf = Vec::new();
-        let _ = std::io::stdin().lock().read_to_end(&mut buf);
-        buf
+        loop {
+            let chunk = next_chunk();
+            if chunk.is_empty() {
+                return Ok(buf);
+            }
+            alloc::reserve(&mut buf, chunk.len())?;
+            buf.extend_from_slice(&chunk);
+        }
     })
 }
 
@@ -94,75 +100,81 @@ impl Reader {
     }
 
     /// Wait for more input, until it comes, ends, or the process is signalled.
-    fn more(&mut self) -> More {
+    fn more(&mut self) -> Result<More, String> {
         loop {
             if self.asked {
                 match self.chunks.try_recv() {
                     Ok(chunk) => return self.take(&chunk),
-                    Err(TryRecvError::Disconnected) => return More::End,
+                    Err(TryRecvError::Disconnected) => return Ok(More::End),
                     Err(TryRecvError::Empty) => {}
                 }
             }
             if crate::shutdown::signalled() {
-                return More::Signalled;
+                return Ok(More::Signalled);
             }
             if !self.asked {
                 if self.ask.send(()).is_err() {
-                    return More::End;
+                    return Ok(More::End);
                 }
                 self.asked = true;
             }
             match self.chunks.recv_timeout(SLICE) {
                 Ok(chunk) => return self.take(&chunk),
-                Err(RecvTimeoutError::Disconnected) => return More::End,
+                Err(RecvTimeoutError::Disconnected) => return Ok(More::End),
                 Err(RecvTimeoutError::Timeout) => {}
             }
         }
     }
 
     /// The helper's answer: an empty chunk is the end of the input.
-    fn take(&mut self, chunk: &[u8]) -> More {
+    fn take(&mut self, chunk: &[u8]) -> Result<More, String> {
         self.asked = false;
         if chunk.is_empty() {
-            return More::End;
+            return Ok(More::End);
         }
         if self.pos == self.buf.len() {
             self.buf.clear();
             self.pos = 0;
         }
+        alloc::reserve(&mut self.buf, chunk.len())?;
         self.buf.extend_from_slice(chunk);
-        More::Data
+        Ok(More::Data)
     }
 
-    fn line(&mut self) -> Option<Vec<u8>> {
+    fn line(&mut self) -> Result<Option<Vec<u8>>, String> {
         let mut seen = 0;
         loop {
             let unread = &self.buf[self.pos..];
             if let Some(i) = unread[seen..].iter().position(|&b| b == b'\n') {
-                let line = unread[..=seen + i].to_vec();
+                let mut line = alloc::vec(seen + i + 1)?;
+                line.extend_from_slice(&unread[..=seen + i]);
                 self.pos += line.len();
-                return Some(line);
+                return Ok(Some(line));
             }
             seen = unread.len();
-            match self.more() {
+            match self.more()? {
                 More::Data => {}
-                More::End => return Some(self.unread()).filter(|l| !l.is_empty()),
-                More::Signalled => return None,
+                More::End => return Ok(Some(self.unread()?).filter(|l| !l.is_empty())),
+                More::Signalled => return Ok(None),
             }
         }
     }
 
-    fn rest(&mut self) -> Vec<u8> {
-        while matches!(self.more(), More::Data) {}
+    fn rest(&mut self) -> Result<Vec<u8>, String> {
+        while matches!(self.more()?, More::Data) {}
         self.unread()
     }
 
     /// Everything read and not taken yet.
-    fn unread(&mut self) -> Vec<u8> {
-        let rest = self.buf.split_off(self.pos);
+    fn unread(&mut self) -> Result<Vec<u8>, String> {
+        if self.pos == 0 {
+            return Ok(std::mem::take(&mut self.buf));
+        }
+        let mut rest = alloc::vec(self.buf.len() - self.pos)?;
+        rest.extend_from_slice(&self.buf[self.pos..]);
         self.buf.clear();
         self.pos = 0;
-        rest
+        Ok(rest)
     }
 }
 

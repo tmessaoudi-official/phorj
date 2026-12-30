@@ -18,7 +18,7 @@
 use super::multipart::Part;
 use super::query::{decode_path, parse_query_pairs, FirstWins};
 use super::{pairs_to_map, parse_multipart, stash_decision, MAX_FIELDS};
-use crate::value::{ClassLayout, Instance, Value};
+use crate::value::{alloc, ClassLayout, Instance, Value};
 use std::rc::Rc;
 
 // Per-CLASS layout cache. A `ClassLayout` is a sorted `Vec<String>` plus a name→slot map, and it
@@ -83,20 +83,22 @@ fn too_many(s: &str, separator: char) -> bool {
     s.matches(separator).count() > MAX_FIELDS
 }
 
+type Pairs = Vec<(String, Vec<String>)>;
+
 /// `Request.headerPairs` — lowercased-key bag over the header lines (first-wins order, values trimmed).
-fn header_pairs(lines: &[&str]) -> Vec<(String, Vec<String>)> {
+fn header_pairs(lines: &[&str]) -> Result<Pairs, String> {
     let mut out = FirstWins::default();
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
-            out.push(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            out.push(k.trim().to_ascii_lowercase(), v.trim().to_string())?;
         }
     }
-    out.into_pairs()
+    Ok(out.into_pairs())
 }
 
 /// `Request.cookiePairs` — every `cookie` header, pieces split on `;`, FIRST `=` only, names
 /// case-SENSITIVE, values verbatim (first-wins key order).
-fn cookie_pairs(header_map: &[(String, Vec<String>)]) -> Vec<(String, Vec<String>)> {
+fn cookie_pairs(header_map: &[(String, Vec<String>)]) -> Result<Pairs, String> {
     let mut out = FirstWins::default();
     let lines = header_map.iter().find(|(k, _)| k == "cookie");
     if let Some((_, values)) = lines {
@@ -107,23 +109,23 @@ fn cookie_pairs(header_map: &[(String, Vec<String>)]) -> Vec<(String, Vec<String
                     continue;
                 }
                 match p.find('=') {
-                    Some(eq) => out.push(p[..eq].to_string(), p[eq + 1..].to_string()),
-                    None => out.push(p.to_string(), String::new()),
+                    Some(eq) => out.push(p[..eq].to_string(), p[eq + 1..].to_string())?,
+                    None => out.push(p.to_string(), String::new())?,
                 }
             }
         }
     }
-    out.into_pairs()
+    Ok(out.into_pairs())
 }
 
 /// `Request.multipartFields` — non-file parts fold into the form bag (values verbatim, NOT urlencoded).
-fn multipart_fields(parts: &[Part]) -> Vec<(String, Vec<String>)> {
+fn multipart_fields(parts: &[Part]) -> Result<Pairs, String> {
     let mut out = FirstWins::default();
     for p in parts.iter().filter(|p| p.file_name.is_empty()) {
         let val = std::str::from_utf8(p.content).unwrap_or("");
-        out.push(p.name.clone(), val.to_string());
+        out.push(p.name.clone(), val.to_string())?;
     }
-    out.into_pairs()
+    Ok(out.into_pairs())
 }
 
 /// Whether `content_type` starts with the media type `kind`, whatever the case of its letters.
@@ -160,7 +162,8 @@ pub(super) fn native_parse_request(args: &[Value], _: &mut String) -> Result<Val
 }
 
 fn parse_request(raw: &[u8]) -> Result<Value, String> {
-    // Head/body split on the first CRLFCRLF; absent → malformed.
+    alloc::admit::<[u8; 4]>(raw.len())?; // the body and each part of the head, taken out and kept
+                                         // Head/body split on the first CRLFCRLF; absent → malformed.
     let Some(sep) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
         return Ok(Value::Null);
     };
@@ -193,10 +196,10 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
     if header_lines.len() > MAX_FIELDS {
         return Ok(Value::Null);
     }
-    let header_map = header_pairs(&header_lines);
+    let header_map = header_pairs(&header_lines)?;
     let headers = inst(
         "HeaderBag",
-        vec![("data", pairs_to_map(header_map.clone()))],
+        vec![("data", pairs_to_map(header_map.clone())?)],
     );
 
     // Target → decoded path + query bag.
@@ -213,11 +216,11 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
     }
     let query = inst(
         "ParamBag",
-        vec![("data", pairs_to_map(parse_query_pairs(query_string)))],
+        vec![("data", pairs_to_map(parse_query_pairs(query_string)?)?)],
     );
     let cookies = inst(
         "ParamBag",
-        vec![("data", pairs_to_map(cookie_pairs(&header_map)))],
+        vec![("data", pairs_to_map(cookie_pairs(&header_map)?)?)],
     );
 
     let content_type = header_map
@@ -227,7 +230,7 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
         .map_or("", |s| s.as_str());
 
     // Form + files by content type (urlencoded + multipart, D8c/D8d).
-    let mut form_map: Vec<(String, Vec<String>)> = Vec::new();
+    let mut form_map: Pairs = Vec::new();
     let mut file_items: Vec<Value> = Vec::new();
     let mut file_fields: Vec<Value> = Vec::new();
     if is_media_type(content_type, "application/x-www-form-urlencoded") {
@@ -235,7 +238,7 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
         if too_many(form, '&') {
             return Ok(Value::Null);
         }
-        form_map = parse_query_pairs(form);
+        form_map = parse_query_pairs(form)?;
     }
     if is_media_type(content_type, "multipart/form-data") && !body_bytes.is_empty() {
         let boundary = boundary_of(content_type);
@@ -244,7 +247,7 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
         }
         match parse_multipart(body_bytes, &boundary) {
             Some(parts) => {
-                form_map = multipart_fields(&parts);
+                form_map = multipart_fields(&parts)?;
                 for p in parts.into_iter().filter(|p| !p.file_name.is_empty()) {
                     let fh = stash_decision(p.content)?;
                     if fh == -2 {
@@ -275,13 +278,13 @@ fn parse_request(raw: &[u8]) -> Result<Value, String> {
         "Request",
         vec![
             ("method", Value::Str(method.into())),
-            ("path", Value::Str(decode_path(path).into())),
+            ("path", Value::Str(decode_path(path)?.into())),
             ("query", query),
             ("headers", headers),
             ("cookies", cookies),
             (
                 "form",
-                inst("ParamBag", vec![("data", pairs_to_map(form_map))]),
+                inst("ParamBag", vec![("data", pairs_to_map(form_map)?)]),
             ),
             (
                 "files",

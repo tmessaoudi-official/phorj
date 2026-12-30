@@ -10,11 +10,14 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 fn fold_accents_native(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(crate::fold_accents::fold_accents(s).into())),
+        [Value::Str(s)] => {
+            alloc::admit::<u8>(s.len())?; // no character folds to a longer text
+            Ok(Value::Str(crate::fold_accents::fold_accents(s).into()))
+        }
         _ => Err("String.foldAccents expects (string)".into()),
     }
 }

@@ -23,6 +23,7 @@ pub(super) fn crypto_hash_password(args: &[Value], _: &mut String) -> Result<Val
     match args {
         [Value::Str(pw)] => {
             // argon2 0.6 draws the salt itself, from the OS RNG (`getrandom`, a default feature).
+            room(Params::DEFAULT.m_cost())?;
             let hash = Argon2::default()
                 .hash_password(pw.as_bytes())
                 .map_err(|e| format!("password hashing failed: {e}"))?
@@ -53,11 +54,16 @@ struct Stated {
     digest: Vec<u8>,
 }
 
+/// The memory a call of argon2 works in.
+fn room(kib: u32) -> Result<(), String> {
+    crate::value::alloc::admit::<[u8; 1024]>(kib as usize)
+}
+
 /// The argon2 hash `hash` as PHP's `password_verify` takes it: `argon2i` or `argon2id`, a version (1.0 when
 /// it states none), then `m`, `t` and `p` in this order and nothing else, a salt of 8 bytes or more and a
 /// digest of 4 or more. `None` for any other text. The PHP twin reads the same grammar.
 fn as_php_reads_it(hash: &str) -> Option<Stated> {
-    let words: Vec<&str> = hash.split('$').collect();
+    let words: Vec<&str> = hash.splitn(7, '$').collect();
     let (algorithm, version, costs, salt, digest) = match words[..] {
         ["", a, v, c, s, d] => (a, v, c, s, d),
         ["", a, c, s, d] => (a, "v=16", c, s, d),
@@ -145,10 +151,7 @@ fn admit_cost(params: &Params) -> Result<(), String> {
                 .into(),
         );
     }
-    if !crate::value::alloc::fits(memory as usize * 1024) {
-        return Err(crate::value::faults::FAULT_OUT_OF_MEMORY.into());
-    }
-    Ok(())
+    room(params.m_cost())
 }
 
 /// `Crypto.verifyPassword(string password, string hash) -> bool` — constant-time verify against a PHC
@@ -165,6 +168,7 @@ pub(super) fn crypto_verify_password(args: &[Value], _: &mut String) -> Result<V
                         .into(),
                 );
             }
+            crate::value::alloc::admit::<u8>(hash.len())?; // its salt and digest, decoded
             let Some(stated) = as_php_reads_it(hash) else {
                 return Ok(Value::Bool(false));
             };

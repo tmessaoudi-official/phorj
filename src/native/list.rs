@@ -1,12 +1,13 @@
 use super::list_order::fold_cmp;
 use super::*;
-use crate::value::{alloc, HKey, Value};
+use crate::value::alloc::{self, Held};
+use crate::value::{HKey, Value};
 use std::cmp::Ordering;
 
 pub(super) fn list_reverse(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::List(xs)] => {
-            let mut v = (**xs).clone();
+            let mut v = alloc::collect(xs.len(), 0, xs.iter().cloned())?;
             v.reverse();
             Ok(Value::List(std::rc::Rc::new(v)))
         }
@@ -20,9 +21,9 @@ pub(super) fn list_zip(args: &[Value], _: &mut String) -> Result<Value, String> 
     match args {
         [Value::List(a), Value::List(b)] => {
             let n = a.len().min(b.len());
-            let out: Vec<Value> = (0..n)
-                .map(|i| Value::List(std::rc::Rc::new(vec![a[i].clone(), b[i].clone()])))
-                .collect();
+            let pairs =
+                (0..n).map(|i| Value::List(std::rc::Rc::new(vec![a[i].clone(), b[i].clone()])));
+            let out = alloc::collect(n, alloc::PAIR, pairs)?;
             Ok(Value::List(std::rc::Rc::new(out)))
         }
         _ => Err("List.zip expects (List<A>, List<B>)".into()),
@@ -38,8 +39,8 @@ pub(super) fn list_partition(args: &[Value], call: &mut ClosureInvoker) -> Resul
             let mut no = Vec::new();
             for x in xs.iter() {
                 match call(f, std::slice::from_ref(x))? {
-                    Value::Bool(true) => yes.push(x.clone()),
-                    Value::Bool(false) => no.push(x.clone()),
+                    Value::Bool(true) => alloc::push(&mut yes, x.clone())?,
+                    Value::Bool(false) => alloc::push(&mut no, x.clone())?,
                     other => {
                         return Err(format!(
                             "List.partition predicate must return bool, got {}",
@@ -62,11 +63,9 @@ pub(super) fn list_partition(args: &[Value], call: &mut ClosureInvoker) -> Resul
 pub(super) fn list_enumerate(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::List(xs)] => {
-            let pairs: Vec<(HKey, Value)> = xs
-                .iter()
-                .enumerate()
-                .map(|(i, v)| (HKey::Int(i as i64), v.clone()))
-                .collect();
+            let pairs = xs.iter().enumerate();
+            let pairs = pairs.map(|(i, v)| (HKey::Int(i as i64), v.clone()));
+            let pairs = alloc::collect(xs.len(), 0, pairs)?;
             Ok(Value::Map(std::rc::Rc::new(pairs.into())))
         }
         _ => Err("List.enumerate expects (List<T>)".into()),
@@ -101,7 +100,7 @@ pub(super) fn list_length(args: &[Value], _: &mut String) -> Result<Value, Strin
 }
 pub(super) fn list_contains(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::List(xs), needle] => Ok(Value::Bool(xs.iter().any(|x| x.eq_val(needle)))),
+        [Value::List(xs), needle] => Ok(Value::Bool(needle.place_in(xs.iter())?.is_some())),
         _ => Err("List.contains expects (List<T>, T)".into()),
     }
 }
@@ -117,10 +116,11 @@ pub(super) fn list_chunk(args: &[Value], _: &mut String) -> Result<Value, String
                 return Err("List.chunk size must be at least 1".into());
             }
             let size = *n as usize;
-            let groups: Vec<Value> = xs
-                .chunks(size)
-                .map(|g| Value::List(std::rc::Rc::new(g.to_vec())))
-                .collect();
+            let count = xs.len().div_ceil(size);
+            let inner = xs.held() + alloc::product(count, alloc::HEADERS)?;
+            let groups = xs.chunks(size);
+            let groups = groups.map(|g| Value::List(std::rc::Rc::new(g.to_vec())));
+            let groups = alloc::collect_of(count, inner, groups)?;
             Ok(Value::List(std::rc::Rc::new(groups)))
         }
         _ => Err("List.chunk expects (List<T>, int)".into()),
@@ -131,9 +131,8 @@ pub(super) fn list_chunk(args: &[Value], _: &mut String) -> Result<Value, String
 /// (the comparison follows the element kind, LIST-CONTAINS-INSTANCES; `false` on miss maps to `null`).
 pub(super) fn list_index_of(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::List(xs), needle] => Ok(xs
-            .iter()
-            .position(|x| x.eq_val(needle))
+        [Value::List(xs), needle] => Ok(needle
+            .place_in(xs.iter())?
             .map_or(Value::Null, |i| Value::Int(i as i64))),
         _ => Err("List.indexOf expects (List<T>, T)".into()),
     }
@@ -144,10 +143,9 @@ pub(super) fn list_index_of(args: &[Value], _: &mut String) -> Result<Value, Str
 /// reversed list, keys kept → the last index, or `null` when none match).
 pub(super) fn list_last_index_of(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::List(xs), needle] => Ok(xs
-            .iter()
-            .rposition(|x| x.eq_val(needle))
-            .map_or(Value::Null, |i| Value::Int(i as i64))),
+        [Value::List(xs), needle] => Ok(needle
+            .place_in(xs.iter().rev())?
+            .map_or(Value::Null, |i| Value::Int((xs.len() - 1 - i) as i64))),
         _ => Err("List.lastIndexOf expects (List<T>, T)".into()),
     }
 }
@@ -234,7 +232,7 @@ pub(super) fn list_product(args: &[Value], _: &mut String) -> Result<Value, Stri
 pub(super) fn list_map(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String> {
     match args {
         [Value::List(xs), f] => {
-            let mut out = Vec::with_capacity(xs.len());
+            let mut out = alloc::vec(xs.len())?;
             for x in xs.iter() {
                 out.push(call(f, std::slice::from_ref(x))?);
             }
@@ -249,7 +247,7 @@ pub(super) fn list_filter(args: &[Value], call: &mut ClosureInvoker) -> Result<V
             let mut out = Vec::new();
             for x in xs.iter() {
                 match call(f, std::slice::from_ref(x))? {
-                    Value::Bool(true) => out.push(x.clone()),
+                    Value::Bool(true) => alloc::push(&mut out, x.clone())?,
                     Value::Bool(false) => {}
                     other => {
                         return Err(format!(
@@ -342,7 +340,7 @@ pub(super) fn list_take_while(args: &[Value], call: &mut ClosureInvoker) -> Resu
             let mut out = Vec::new();
             for x in xs.iter() {
                 match call(f, std::slice::from_ref(x))? {
-                    Value::Bool(true) => out.push(x.clone()),
+                    Value::Bool(true) => alloc::push(&mut out, x.clone())?,
                     Value::Bool(false) => break,
                     other => {
                         return Err(format!(
@@ -379,7 +377,7 @@ pub(super) fn list_drop_while(args: &[Value], call: &mut ClosureInvoker) -> Resu
                         }
                     }
                 }
-                out.push(x.clone());
+                alloc::push(&mut out, x.clone())?;
             }
             Ok(Value::List(std::rc::Rc::new(out)))
         }
@@ -400,17 +398,20 @@ pub(super) fn list_group_by(args: &[Value], call: &mut ClosureInvoker) -> Result
                 let key = HKey::from_value(&kv).ok_or_else(|| {
                     format!("List.groupBy key must be hashable, got {}", kv.type_name())
                 })?;
-                match groups.get_mut(&key) {
-                    Some(group) => group.push(x.clone()),
+                match groups.get_mut(&key)? {
+                    Some(group) => {
+                        alloc::reserve(group, 1)?;
+                        group.push(x.clone());
+                    }
                     None => {
-                        groups.insert(key, vec![x.clone()]);
+                        groups.insert(key, vec![x.clone()])?;
                     }
                 }
             }
-            let entries: Vec<(HKey, Value)> = groups
-                .into_entries()
-                .map(|(k, vs)| (k, Value::List(std::rc::Rc::new(vs))))
-                .collect();
+            let n = groups.len();
+            let lists = groups.into_entries();
+            let lists = lists.map(|(k, vs)| (k, Value::List(std::rc::Rc::new(vs))));
+            let entries: Vec<(HKey, Value)> = alloc::collect(n, alloc::HEADERS, lists)?;
             Ok(Value::Map(std::rc::Rc::new(entries.into())))
         }
         _ => Err("List.groupBy expects (List<T>, (T) -> U)".into()),

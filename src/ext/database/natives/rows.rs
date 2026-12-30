@@ -13,7 +13,7 @@ fn row_cell<'a>(args: &'a [Value], who: &str) -> Result<(&'a Value, &'a str), St
         [Value::Map(pairs), Value::Str(key)] => {
             let k = key.as_str();
             pairs
-                .get(&HKey::Str(key.clone()))
+                .get(&HKey::Str(key.clone()))?
                 .map(|v| (v, k))
                 .ok_or_else(|| format!("Core.Database.{who}: no column `{k}` in this row"))
         }

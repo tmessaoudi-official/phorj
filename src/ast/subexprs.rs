@@ -187,3 +187,22 @@ fn push_stmt_exprs<'a>(stmts: &'a [Stmt], out: &mut Vec<&'a Expr>) {
         }
     }
 }
+
+/// Memory a copy of a lambda takes, estimated on the high side.
+pub fn code_size(params: &[Param], body: &LambdaBody) -> usize {
+    const NODE: usize = 512;
+    let mut nodes = params.len() + 1;
+    let mut open = Vec::new();
+    match body {
+        LambdaBody::Expr(x) => open.push(&**x),
+        LambdaBody::Block(stmts) => {
+            nodes += stmts.len();
+            push_stmt_exprs(stmts, &mut open);
+        }
+    }
+    while let Some(e) = open.pop() {
+        nodes += 1;
+        push_subexprs(e, &mut open);
+    }
+    nodes * NODE
+}

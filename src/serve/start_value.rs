@@ -74,11 +74,11 @@ fn value(p: &Plain) -> Value {
         Plain::Str(s) => Value::Str(s.as_str().into()),
         Plain::Bytes(b) => Value::Bytes(Rc::new(b.clone())),
         Plain::List(l) => Value::List(Rc::new(l.iter().map(value).collect())),
-        Plain::Map(m) => Value::Map(Rc::new(
-            m.iter()
-                .filter_map(|(k, v)| Some((HKey::from_value(&value(k))?, value(v))))
-                .collect(),
-        )),
+        Plain::Map(m) => {
+            let entry = |(k, v): &(Plain, Plain)| Some((HKey::from_value(&value(k))?, value(v)));
+            let entries: Vec<_> = m.iter().filter_map(entry).collect();
+            Value::Map(Rc::new(entries.into()))
+        }
     }
 }
 
@@ -96,7 +96,7 @@ mod tests {
             (HKey::Int(7), Value::Bytes(Rc::new(vec![0, 255]))),
             (HKey::Bool(true), Value::Str("é".into())),
         ];
-        let v = Value::Map(Rc::new(entries.into_iter().collect()));
+        let v = Value::Map(Rc::new(entries.into()));
         let started = StartValue::run(Some("start"), |_| Ok((v.clone(), String::new())))
             .unwrap_or_else(|e| panic!("{e}"));
         let back = started.args();

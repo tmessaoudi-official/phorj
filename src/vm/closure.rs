@@ -187,19 +187,11 @@ impl<'a> Vm<'a> {
             (Err(msg), Some(error)) => Err((error, self.fault_body(msg))),
             (Err(msg), None) => return Err(msg),
         };
-        let mut coop = self.coop.borrow_mut();
-        let id = coop.sched.spawn_finished();
-        match ended {
-            Ok(result) => {
-                coop.results.insert(id, result);
-            }
-            Err((error, report)) => {
-                coop.threw(id, error, report);
-                self.frames.truncate(frames);
-                self.stack.truncate(stack);
-            }
+        if ended.is_err() {
+            self.frames.truncate(frames);
+            self.stack.truncate(stack);
         }
-        Ok(id)
+        self.coop.borrow_mut().ended(ended)
     }
 
     /// Before a frame of `func_idx` is pushed: a `<spawn>` function's frame does not count against the

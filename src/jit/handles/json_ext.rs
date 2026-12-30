@@ -70,7 +70,19 @@ pub(in crate::jit) extern "C" fn rt_u_json_parse(ctx: *mut UbCtx, s: i64, free: 
     // Valid → JsonLazy root; malformed → the absent tag.
     let parsed = crate::ext::json::json_parse_str(&doc).unwrap_or(Value::Null);
     // Force ONE level (root variant + its immediate payload); container children stay lazy.
-    encode_json_value(ctx, crate::ext::json::materialize_if_lazy(parsed))
+    encode_json_level(ctx, parsed)
+}
+
+/// [`encode_json_value`] of `v`, built one level; no memory for the level: the VM reports it.
+#[cfg(feature = "json")]
+fn encode_json_level(ctx: &mut UbCtx, mut v: Value) -> UbJsonRet {
+    match crate::value::open_lazy(&mut v) {
+        Ok(()) => encode_json_value(ctx, v),
+        Err(_) => UbJsonRet {
+            payload: 0,
+            tag: -1,
+        },
+    }
 }
 
 /// Map a MATERIALIZED (one-level) Json `Value` to the `(payload, tag)` pair. A container payload
@@ -136,7 +148,7 @@ fn encode_json_value(ctx: &mut UbCtx, v: Value) -> UbJsonRet {
             }
             UbJsonRet { payload, tag }
         }
-        // A JsonLazy that survived `materialize_if_lazy` (shouldn't happen) or any non-Json value.
+        // A JsonLazy that survived `open_lazy` (shouldn't happen) or any non-Json value.
         _ => fault,
     }
 }
@@ -174,11 +186,14 @@ pub(in crate::jit) extern "C" fn rt_u_json_map_get(
     }
     // Clone the matching VALUE out so the immutable `handles` borrow ends before the mint.
     let found: Option<Value> = match ctx.handles.get(map_h as usize) {
-        Some(Value::Map(m)) => m.get(&HKey::Str(key.as_str().into())).cloned(),
+        Some(Value::Map(m)) => match m.get(&HKey::Str(key.as_str().into())) {
+            Ok(found) => found.cloned(),
+            Err(_) => return fault,
+        },
         _ => return fault,
     };
     match found {
-        Some(v) => encode_json_value(ctx, crate::ext::json::materialize_if_lazy(v)),
+        Some(v) => encode_json_level(ctx, v),
         None => UbJsonRet {
             payload: 0,
             tag: JSON_TAG_PHNULL,
@@ -218,7 +233,7 @@ pub(in crate::jit) extern "C" fn rt_u_json_list_get(
         },
         _ => return fault,
     };
-    encode_json_value(ctx, crate::ext::json::materialize_if_lazy(elem))
+    encode_json_level(ctx, elem)
 }
 
 /// `cfg(not(feature = "json"))` runtime-dead stub — keeps `register_ub_symbols` linking when the

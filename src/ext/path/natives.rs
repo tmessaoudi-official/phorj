@@ -11,72 +11,54 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 /// PHP `basename($p)`: strip trailing `/`, then the component after the last `/`. All-slash (or
 /// empty) input → `""`. Examples: `/a/b.txt`→`b.txt`, `/a/b/`→`b`, `/a//b//`→`b`, `/`→`""`.
-fn php_basename(p: &str) -> String {
+fn php_basename(p: &str) -> &str {
     let t = p.trim_end_matches('/');
-    if t.is_empty() {
-        return String::new();
-    }
-    match t.rfind('/') {
-        Some(i) => t[i + 1..].to_string(),
-        None => t.to_string(),
-    }
+    t.rfind('/').map_or(t, |i| &t[i + 1..])
 }
 
 /// PHP `dirname($p)`: the directory part. Empty → `""`; all-slash → `/`; no slash → `.`; otherwise
 /// the prefix before the last slash with its own trailing slashes stripped (empty prefix → `/`).
 /// Examples: `/a/b.txt`→`/a`, `/a`→`/`, `a/b`→`a`, `a`→`.`, `./a`→`.`, `/a//b//`→`/a`.
-fn php_dirname(p: &str) -> String {
+fn php_dirname(p: &str) -> &str {
     if p.is_empty() {
-        return String::new();
+        return "";
     }
     let t = p.trim_end_matches('/');
     if t.is_empty() {
-        return "/".to_string(); // input was all slashes
+        return "/"; // input was all slashes
     }
-    match t.rfind('/') {
-        None => ".".to_string(),
-        Some(i) => {
-            let pre = t[..i].trim_end_matches('/');
-            if pre.is_empty() {
-                "/".to_string() // last slash was the leading root
-            } else {
-                pre.to_string()
-            }
-        }
+    match t.rfind('/').map(|i| t[..i].trim_end_matches('/')) {
+        None => ".",
+        Some("") => "/", // last slash was the leading root
+        Some(pre) => pre,
     }
 }
 
 /// PHP `pathinfo($p, PATHINFO_EXTENSION)`: the chars after the last `.` **in the basename**, or `""`
 /// when the basename has no dot. A leading-dot basename (`.hidden`) is all-extension (`hidden`); a
 /// trailing dot (`a.`) yields `""`. Examples: `a.b.c`→`c`, `/a/b.txt`→`txt`, `a`→`""`.
-fn php_extension(p: &str) -> String {
+fn php_extension(p: &str) -> &str {
     let b = php_basename(p);
-    match b.rfind('.') {
-        Some(j) => b[j + 1..].to_string(),
-        None => String::new(),
-    }
+    b.rfind('.').map_or("", |j| &b[j + 1..])
 }
 
 /// PHP `pathinfo($p, PATHINFO_FILENAME)`: the basename with its extension removed (everything before
 /// the last `.`). No dot → the whole basename; leading-dot basename (`.hidden`) → `""`. Examples:
 /// `/a/b.txt`→`b`, `a.b.c`→`a.b`, `noext`→`noext`.
-fn php_stem(p: &str) -> String {
+fn php_stem(p: &str) -> &str {
     let b = php_basename(p);
-    match b.rfind('.') {
-        Some(j) => b[..j].to_string(),
-        None => b,
-    }
+    b.rfind('.').map_or(b, |j| &b[..j])
 }
 
 /// Join two path segments with a single `/`: the left's trailing slashes and the right's leading
 /// slashes are collapsed to one separator (PHP has no builtin; emitted as `rtrim/ltrim` so it is
 /// single-eval and byte-identical). Examples: `(a, b)`→`a/b`, `(a/, /b)`→`a/b`, `("", b)`→`/b`.
-fn path_join_str(a: &str, b: &str) -> String {
-    format!("{}/{}", a.trim_end_matches('/'), b.trim_start_matches('/'))
+fn path_join_str(a: &str, b: &str) -> Result<String, String> {
+    alloc::joined(&[a.trim_end_matches('/'), b.trim_start_matches('/')], "/")
 }
 
 /// POSIX `normpath` by the text alone (DEC-743), the rules of Python's `posixpath.normpath`: `.` and
@@ -84,10 +66,7 @@ fn path_join_str(a: &str, b: &str) -> String {
 /// front of a relative path), `""` read as `.`. Exactly two leading slashes stay two (POSIX leaves
 /// `//` implementation-defined); one, or three and more, become one. Only `/` separates.
 /// Examples: `a/./b/../c`→`a/c`, `/../a`→`/a`, `../a/..`→`..`, `//a/`→`//a`, `///a`→`/a`.
-fn path_normalize_str(p: &str) -> String {
-    if p.is_empty() {
-        return ".".to_string();
-    }
+fn path_normalize_str(p: &str) -> Result<String, String> {
     let lead = if p.starts_with("//") && !p.starts_with("///") {
         2
     } else {
@@ -99,52 +78,58 @@ fn path_normalize_str(p: &str) -> String {
             continue;
         }
         if c != ".." || (lead == 0 && out.is_empty()) || out.last() == Some(&"..") {
-            out.push(c);
+            alloc::push(&mut out, c)?;
         } else {
             out.pop();
         }
     }
-    let s = format!("{}{}", "/".repeat(lead), out.join("/"));
-    if s.is_empty() {
-        ".".to_string()
-    } else {
-        s
+    if lead == 0 && out.is_empty() {
+        return Ok(".".to_string());
     }
+    let mut s = alloc::string(p.len())?; // no longer than what was written
+    s.push_str(&"//"[..lead]);
+    for (i, part) in out.iter().enumerate() {
+        if i > 0 {
+            s.push('/');
+        }
+        s.push_str(part);
+    }
+    Ok(s)
 }
 
 pub(super) fn path_basename(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(p)] => Ok(Value::Str(php_basename(p).into())),
+        [Value::Str(p)] => alloc::text(php_basename(p)),
         _ => Err("Path.baseName expects (string)".into()),
     }
 }
 pub(super) fn path_dirname(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(p)] => Ok(Value::Str(php_dirname(p).into())),
+        [Value::Str(p)] => alloc::text(php_dirname(p)),
         _ => Err("Path.directoryName expects (string)".into()),
     }
 }
 pub(super) fn path_extension(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(p)] => Ok(Value::Str(php_extension(p).into())),
+        [Value::Str(p)] => alloc::text(php_extension(p)),
         _ => Err("Path.extension expects (string)".into()),
     }
 }
 pub(super) fn path_stem(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(p)] => Ok(Value::Str(php_stem(p).into())),
+        [Value::Str(p)] => alloc::text(php_stem(p)),
         _ => Err("Path.fileStem expects (string)".into()),
     }
 }
 pub(super) fn path_normalize(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(p)] => Ok(Value::Str(path_normalize_str(p).into())),
+        [Value::Str(p)] => Ok(Value::Str(path_normalize_str(p)?.into())),
         _ => Err("Path.normalize expects (string)".into()),
     }
 }
 pub(super) fn path_join(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(a), Value::Str(b)] => Ok(Value::Str(path_join_str(a, b).into())),
+        [Value::Str(a), Value::Str(b)] => Ok(Value::Str(path_join_str(a, b)?.into())),
         _ => Err("Path.join expects (string, string)".into()),
     }
 }

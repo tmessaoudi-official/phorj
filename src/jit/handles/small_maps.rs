@@ -367,8 +367,7 @@ impl UbCtx {
     /// room for the list.
     pub(super) fn small_list(&mut self, map: i64, keys: bool) -> Option<i64> {
         let n = self.few_pairs(map).filter(|n| *n <= SMALL_MAP_PAIRS)?;
-        let idx = self.acc_take_record()?;
-        self.acc_grow_to(idx, SMALL_MAP_PAIRS * 8);
+        let idx = self.acc_take_record(SMALL_MAP_PAIRS * 8)?;
         self.acc_recs[idx].len = 0;
         let list = UB_TAG_ACL | if keys { UB_TAG_ACLS } else { 0 } | idx as i64;
         for i in 0..n {

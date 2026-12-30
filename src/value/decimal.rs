@@ -319,11 +319,10 @@ pub fn decimal_of(s: &str) -> Option<(i128, u8)> {
     }
     let frac = frac_part.unwrap_or("");
     let scale = u8::try_from(frac.len()).ok()?;
-    let combined = format!("{int_part}{frac}");
-    if combined.is_empty() {
-        return None;
-    }
-    let magnitude: i128 = combined.parse().ok()?;
+    let digits = int_part.bytes().chain(frac.bytes());
+    let magnitude = digits
+        .map(|d| i128::from(d - b'0'))
+        .try_fold(0i128, |n, d| n.checked_mul(10)?.checked_add(d))?;
     let unscaled = if neg {
         magnitude.checked_neg()?
     } else {

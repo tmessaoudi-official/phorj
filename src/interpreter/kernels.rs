@@ -192,8 +192,10 @@ pub(super) fn match_pattern(
             // A lazy Json node (DEC-294) materializes one level here, before the variant test.
             #[cfg(feature = "json")]
             if let Value::JsonLazy(l) = value {
-                let m = crate::ext::json::materialize_lazy(l);
-                return match_pattern(pat, &m, implements, out, unset);
+                return match crate::ext::json::materialize_lazy(l) {
+                    Ok(m) => match_pattern(pat, &m, implements, out, unset),
+                    Err(e) => rt(e),
+                };
             }
             if let Value::Enum(ev) = value {
                 // DEC-329.3: a qualified pattern also tests the OWNING enum — `A.Dup(..)` must not

@@ -38,7 +38,7 @@ pub(super) fn text_substring(args: &[Value], _: &mut String) -> Result<Value, St
                     s.char_indices().nth(k as usize).map_or(s.len(), |(i, _)| i)
                 }
             };
-            Ok(Value::Str(s[at(begin)..at(end)].into()))
+            alloc::text(&s[at(begin)..at(end)])
         }
         _ => Err("String.substring expects (string, int, int)".into()),
     }

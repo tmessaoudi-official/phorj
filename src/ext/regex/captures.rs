@@ -8,35 +8,44 @@
 
 use super::engine::Caps;
 use super::natives::{engine_of, named_pairs};
-use crate::value::{build_map, Instance, Value};
+use crate::value::{alloc, build_map, ClassLayout, Instance, Value};
 use std::rc::Rc;
 
-/// The hand-built `RegexMatch`: sorted names, matching what `class_field_layout` derives for the
-/// prelude's promoted constructor, so eq/reflect parity holds.
+thread_local! {
+    /// The class of every `RegexMatch`: sorted names, matching what `class_field_layout` derives for the
+    /// prelude's promoted constructor, so eq/reflect parity holds.
+    static MATCH: (Rc<str>, Rc<ClassLayout>) = (
+        "RegexMatch".into(),
+        ClassLayout::from_sorted_names(&["groups", "matched", "starts", "texts"]),
+    );
+}
+
+/// What a `RegexMatch` without groups takes: the object, its four fields, a map and two lists of one.
+const MATCH_SIZE: usize = 448;
+
+/// The hand-built `RegexMatch`.
 pub(super) fn match_value(s: &str, names: &[String], caps: &Caps) -> Result<Value, String> {
     let (ws, we) = caps.whole;
-    let inst = Instance::new(
-        "RegexMatch".into(),
-        crate::value::ClassLayout::from_sorted_names(&["groups", "matched", "starts", "texts"]),
-    );
-    inst.set_field("matched", Value::Str(s[ws..we].into()));
+    alloc::admit::<u8>(MATCH_SIZE)?;
+    let (class, layout) = MATCH.with(Clone::clone);
+    let inst = Instance::new(class, layout);
+    let matched = alloc::text(&s[ws..we])?;
+    inst.set_field("matched", matched.clone());
     inst.set_field(
         "groups",
-        Value::Map(Rc::new(build_map(named_pairs(s, names, caps))?)),
+        Value::Map(Rc::new(build_map(named_pairs(s, names, caps)?)?)),
     );
-    let (mut texts, mut starts) = (Vec::new(), Vec::new());
-    for g in std::iter::once(Some(caps.whole)).chain(caps.groups.iter().copied()) {
-        match g {
-            Some((a, b)) => {
-                texts.push(Value::Str(s[a..b].into()));
-                let at = i64::try_from(a).map_err(|_| "Regex: a match offset overflows int")?;
-                starts.push(Value::Int(at));
-            }
-            None => {
-                texts.push(Value::Null);
-                starts.push(Value::Null);
-            }
-        }
+    let mut texts = alloc::vec(caps.groups.len() + 1)?;
+    let mut starts = alloc::vec(caps.groups.len() + 1)?;
+    let start = |at: usize| {
+        let at = i64::try_from(at).map_err(|_| "Regex: a match offset overflows int")?;
+        Ok::<Value, String>(Value::Int(at))
+    };
+    texts.push(matched);
+    starts.push(start(ws)?);
+    for g in &caps.groups {
+        texts.push(g.map_or(Ok(Value::Null), |(a, b)| alloc::text(&s[a..b]))?);
+        starts.push(g.map_or(Ok(Value::Null), |(a, _)| start(a))?);
     }
     inst.set_field("texts", Value::List(Rc::new(texts)));
     inst.set_field("starts", Value::List(Rc::new(starts)));
@@ -63,11 +72,11 @@ pub(super) fn regex_all(args: &[Value], _: &mut String) -> Result<Value, String>
         [re, Value::Str(s)] => {
             let engine = engine_of(re)?;
             let names = engine.group_names();
-            let out = engine
-                .captures_all(s)?
-                .iter()
-                .map(|caps| match_value(s, &names, caps))
-                .collect::<Result<Vec<_>, _>>()?;
+            let all = engine.captures_all(s)?;
+            let mut out = alloc::vec(all.len())?;
+            for caps in &all {
+                out.push(match_value(s, &names, caps)?);
+            }
             Ok(Value::List(Rc::new(out)))
         }
         _ => Err("Regex.all expects (Regex, string)".into()),

@@ -47,12 +47,8 @@ impl<'a> Vm<'a> {
             (result, std::mem::take(&mut task.out))
         })?;
         // The id is taken once the task exists, so a stack that cannot be mapped leaves no task behind.
-        let id = self.coop.borrow_mut().sched.spawn();
-        self.coop
-            .borrow_mut()
-            .spawned
-            .push((id, Box::new(CoroutineTask::new(coro))));
-        Ok(id)
+        let task = Box::new(CoroutineTask::new(coro));
+        self.coop.borrow_mut().defer(task)
     }
 
     /// Run a spawned function (by table index) as this task-VM's root frame, returning its value.
@@ -143,18 +139,18 @@ pub fn run_cooperative_vm(
         });
         task_or_fault(coro)
     });
-    match ended {
+    match crate::live_out::with_tail(ended, tail) {
         Ok(out) => {
             let exit = coop.borrow().results.get(&t0).map_or(0, exit_code_of);
-            Ok((out + &tail, handlers.exit_code(exit)))
+            Ok((out, handlers.exit_code(exit)))
         }
         // `Runtime.exit(code)` in ANY task (DEC-238): `run_loop` stops at the first task that ends
         // in an error, so the exit is immediate, PHP's `exit()`, and it is a clean completion.
         Err((msg, out)) => match crate::chunk::exit_sentinel_code(&msg) {
-            Some(code) => Ok((out + &tail, handlers.exit_code(code))),
+            Some(code) => Ok((out, handlers.exit_code(code))),
             None => Err(crate::diagnostic::Fault::new(
                 Diagnostic::runtime(msg),
-                out + &tail,
+                out,
                 handlers.exit,
             )),
         },

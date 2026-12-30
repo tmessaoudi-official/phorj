@@ -39,6 +39,12 @@ pub(in crate::jit) fn take_list_reads() -> usize {
     LIST_READS.with(std::cell::Cell::take)
 }
 
+/// How many places for values a context keeps from one run to the next.
+const KEPT_HANDLES: usize = 1 << 14;
+
+/// How much the buffers a context keeps from one run to the next take together.
+const KEPT_BUFFERS: u64 = 4 << 20;
+
 impl UbCtx {
     /// The word of an argument. A list of integers is copied into a record, which the code reads with
     /// one load per element; `SHARED` keeps a release from recycling it. A small map with short keys is
@@ -49,10 +55,9 @@ impl UbCtx {
             Value::Bool(b) => i64::from(*b),
             Value::Float(f) => f.to_bits() as i64,
             Value::List(xs) if matches!(xs.first(), Some(Value::Int(_))) => {
-                let Some(idx) = self.acc_take_record() else {
-                    return self.alloc(v.clone());
+                let Some(idx) = self.acc_take_record(xs.len() * 8) else {
+                    return self.keep(v.clone());
                 };
-                self.acc_grow_to(idx, xs.len() * 8);
                 self.acc_recs[idx].len = 0;
                 for x in xs.iter() {
                     let Value::Int(n) = x else {
@@ -64,8 +69,8 @@ impl UbCtx {
             }
             Value::Map(m) => self
                 .flat_loop_map(m)
-                .unwrap_or_else(|| self.alloc(v.clone())),
-            other => self.alloc(other.clone()),
+                .unwrap_or_else(|| self.keep(v.clone())),
+            other => self.keep(other.clone()),
         }
     }
 
@@ -95,13 +100,46 @@ impl UbCtx {
         MOST_HELD.with(|most| most.set(most.get().max(held)));
     }
 
+    /// For how many boxed values there is room.
+    #[cfg(test)]
+    pub(in crate::jit) fn places(&self) -> usize {
+        self.handles.capacity().max(self.free.capacity())
+    }
+
+    /// How large the buffer of each record is.
+    #[cfg(test)]
+    pub(in crate::jit) fn buffers(&self) -> Vec<usize> {
+        self.acc_bufs.iter().map(Vec::capacity).collect()
+    }
+
     /// The locals handed back, once the code has returned; `None` when one could not be read.
     pub(in crate::jit) fn end_loop(&mut self) -> Option<Vec<Value>> {
         #[cfg(test)]
         self.note_held();
+        self.let_go();
+        self.loop_outs.drain(..).collect()
+    }
+
+    /// The code has returned and its result is read: the context waits for the next run without the values
+    /// and the large buffers of this one, which the rest of the program may need the memory of.
+    pub(in crate::jit) fn let_go(&mut self) {
         self.handles.truncate(self.n_pinned);
         self.free.clear();
-        self.loop_outs.drain(..).collect()
+        if self.handles.capacity() > KEPT_HANDLES + self.n_pinned {
+            self.handles.shrink_to(KEPT_HANDLES + self.n_pinned);
+            self.free.shrink_to(KEPT_HANDLES + self.n_pinned);
+            alloc::tidy();
+        }
+        let mut kept = 0;
+        for i in 0..self.acc_next as usize {
+            kept += self.acc_recs[i].cap;
+            if kept > KEPT_BUFFERS {
+                kept -= self.acc_recs[i].cap;
+                self.acc_bufs[i] = Vec::new();
+                self.acc_recs[i].cap = 0;
+                self.acc_recs[i].ptr = std::ptr::null_mut();
+            }
+        }
     }
 }
 

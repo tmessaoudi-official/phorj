@@ -96,6 +96,7 @@ impl<'c> Interp<'c> {
             .get(class_name)
             .cloned()
             .unwrap_or_else(|| crate::value::ClassLayout::new(vec![]));
+        crate::value::alloc::note_object(layout.len());
         let inst = Instance::new(class_name.into(), layout);
         for (field, v) in self.field_constants.get(class_name).into_iter().flatten() {
             inst.set_field(field, v.clone());
@@ -319,6 +320,7 @@ impl<'c> Interp<'c> {
         if self.depth >= crate::limits::MAX_CALL_DEPTH {
             return rt(faults::FAULT_STACK_OVERFLOW);
         }
+        crate::value::alloc::round().or_else(rt)?;
         self.depth += 1;
         let saved_frame = std::mem::replace(&mut self.frame, CallScopes::new());
         let saved_this = self.this.replace(recv);

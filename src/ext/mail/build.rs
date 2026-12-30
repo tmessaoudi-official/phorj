@@ -122,7 +122,7 @@ pub(super) fn email_html_inner(args: &[Value]) -> Result<Value, String> {
 /// Read a file attachment's bytes, guessing the MIME from the extension when the caller passed `""`
 /// (a small, honest table — pass an explicit MIME for anything exotic).
 fn read_attachment(path: &str, mime: &str) -> Result<(String, String, Vec<u8>), String> {
-    let bytes = std::fs::read(path)
+    let bytes = crate::native::read::read_file(path)?
         .map_err(|e| format!("<<Io>>Core.Mail: cannot read attachment `{path}`: {e}"))?;
     let filename = std::path::Path::new(path)
         .file_name()

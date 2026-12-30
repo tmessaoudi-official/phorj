@@ -186,3 +186,64 @@ fn a_pattern_refused_for_another_reason_is_tried_once() {
         assert_eq!(TRIED.get() - before, 1, "{engine:?}");
     }
 }
+
+/// What a search keeps is not there when the pattern is made: the first one asks for it, and once.
+#[test]
+fn a_search_asks_for_its_tables_and_its_stack() {
+    use crate::value::alloc::on_machine;
+    let full = Some(crate::value::faults::FAULT_OUT_OF_MEMORY.to_string());
+    let made = |pattern: &str, engine| {
+        on_machine(|| 64 << 20);
+        compiled(pattern, engine).unwrap()
+    };
+    let linear = made("(a)(b)", Engine::Linear);
+    on_machine(|| 1 << 20);
+    assert_eq!(linear.captures_first("ab").err(), full);
+    assert_eq!(linear.is_match("ab").err(), full, "still not asked for");
+    on_machine(|| 8 << 20);
+    assert!(linear.captures_first("ab").unwrap().is_some());
+    on_machine(|| 1 << 20);
+    assert_eq!(linear.is_match("ab"), Ok(true), "asked for before");
+
+    let text = "ab".repeat(100_000);
+    let repeats = made("(?:(?=a)ab)+", Engine::Backtracking);
+    assert_eq!(repeats.is_match("ab"), Ok(true));
+    on_machine(|| 1 << 20);
+    assert_eq!(repeats.is_match("ab"), Ok(true));
+    for asks in [
+        repeats.find(&text).err(),
+        repeats.find_all(&text).err(),
+        repeats.captures_all(&text).err(),
+        repeats.captures_first(&text).err(),
+        repeats.is_match(&text).err(),
+    ] {
+        assert_eq!(asks, full);
+    }
+    let once = made("(?=a)ab", Engine::Backtracking);
+    assert_eq!(once.is_match("ab"), Ok(true));
+    on_machine(|| 1 << 20);
+    assert_eq!(once.is_match(&text), Ok(true), "nothing to go back to");
+}
+
+/// Reading a pattern asks for the table of each class it names, and for the places of its scan.
+#[test]
+fn a_pattern_asks_for_what_reading_it_takes() {
+    use super::memory::to_read;
+    use crate::value::alloc::on_machine;
+    for (engine, least) in [(Engine::Linear, 30_000), (Engine::Backtracking, 30_000)] {
+        let (classes, plain) = (r"\w".repeat(1_000), "ab".repeat(1_000));
+        assert!(to_read(&classes, engine) >= to_read(&plain, engine) + 1_000 * least);
+        let folds = to_read(&format!("(?i){classes}"), engine);
+        assert!(folds > to_read(&classes, engine) + 10_000_000);
+    }
+    // The scan alone takes 40 bytes for each byte of the text.
+    let long = "a".repeat(1 << 20);
+    on_machine(|| 30 << 20);
+    let asked = super::engine::scan_room(&long);
+    assert_eq!(
+        asked,
+        Err(crate::value::faults::FAULT_OUT_OF_MEMORY.to_string())
+    );
+    on_machine(|| 50 << 20);
+    assert_eq!(super::engine::scan_room(&long), Ok(()));
+}

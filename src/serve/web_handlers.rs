@@ -119,6 +119,13 @@ fn answer(
     run()
 }
 
+/// `raw` as the program gets it. The body may be as large as `maxBodySize` says.
+fn request_value(raw: &[u8]) -> Result<Value, Diagnostic> {
+    let mut own = crate::value::alloc::vec(raw.len()).map_err(Diagnostic::runtime)?;
+    own.extend_from_slice(raw);
+    Ok(Value::Bytes(Rc::new(own)))
+}
+
 /// Take what the web entry `run` registers on THIS thread; `why` is the message when it registers
 /// nothing.
 ///
@@ -194,7 +201,7 @@ pub fn web_interp_factory(program: Arc<Program>) -> Result<HandlerFactory, Diagn
                     crate::interpreter::call_closure_in(
                         &program,
                         &closure,
-                        vec![Value::Bytes(Rc::new(raw.to_vec()))],
+                        vec![request_value(raw)?],
                     )
                 })
             }),
@@ -248,8 +255,7 @@ pub fn web_vm_factory(
         let handler: Handler = match registered {
             Ok(Registered { closure, pins }) => Box::new(move |raw: &[u8]| {
                 answer(&pins, || {
-                    Vm::new(&compiled)
-                        .run_closure_entry(&closure, &[Value::Bytes(Rc::new(raw.to_vec()))])
+                    Vm::new(&compiled).run_closure_entry(&closure, &[request_value(raw)?])
                 })
             }),
             Err(d) => Box::new(move |_raw: &[u8]| Err(d.clone())),

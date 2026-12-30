@@ -104,16 +104,14 @@ impl UbCtx {
         Some(Table { off, log2 })
     }
 
-    /// The elements of a list of integers, whatever its form (`list_values`); `None`: it is not one.
-    fn int_elements(&self, list: i64) -> Option<Vec<i64>> {
+    /// The elements of a list of integers, whatever its form (`list_values`); `None`: it is not one, or there
+    /// is no memory for them.
+    pub(super) fn int_elements(&self, list: i64) -> Option<Vec<i64>> {
         if list & UB_TAG_FLAT_SET == UB_TAG_FLAT {
             let (n, base) = ((list >> 40) & 0xF_FFFF, list & UB_IDX_MASK);
             let slots = base as usize..(base + n) as usize;
-            return Some(
-                slots
-                    .map(|slot| self.word_at(slot * UB_SLOT_SIZE))
-                    .collect(),
-            );
+            let word = |slot| self.word_at(slot * UB_SLOT_SIZE);
+            return alloc::collect(slots.len(), 0, slots.map(word)).ok();
         }
         if list & UB_TAG_ACL != 0 {
             let at = (list & UB_IDX_MASK) as usize;
@@ -121,16 +119,18 @@ impl UbCtx {
                 return None;
             }
             let (words, _) = self.acc_bufs[at][..self.acc_recs[at].len as usize].as_chunks::<8>();
-            return Some(words.iter().map(|w| i64::from_le_bytes(*w)).collect());
+            let words = words.iter().map(|w| i64::from_le_bytes(*w));
+            return alloc::collect(words.len(), 0, words).ok();
         }
         let Some(Value::List(xs)) = self.handles.get(list as usize) else {
             return None;
         };
-        let int = |x: &Value| match x {
-            Value::Int(n) => Some(*n),
-            _ => None,
-        };
-        xs.iter().map(int).collect()
+        let mut ints = alloc::vec(xs.len()).ok()?;
+        for x in xs.iter() {
+            let Value::Int(n) = x else { return None };
+            ints.push(*n);
+        }
+        Some(ints)
     }
 
     /// The set of `keys`, some of which may be equal.
@@ -168,6 +168,9 @@ pub(in crate::jit) extern "C" fn rt_u_set_seal(ctx: *mut UbCtx, list: i64) -> i6
     };
     // The table is sized by the number of keys: of a long list, only the different ones count.
     if keys.len() > SET_LITERAL_MAX {
+        if !alloc::fits(keys.len() * 24) {
+            return -1;
+        }
         let mut seen = std::collections::HashSet::with_capacity(keys.len());
         keys.retain(|key| seen.insert(*key));
     }

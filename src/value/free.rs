@@ -13,7 +13,26 @@ const MAX_DEPTH: u32 = 256;
 
 thread_local! {
     static DEPTH: Cell<u32> = const { Cell::new(0) };
-    static LATER: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
+    static LATER: RefCell<Vec<Vec<Value>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How many waiting values share a block. The list is written when the memory may be used up: it grows
+/// without a large request, by memory that the values freed meanwhile leave behind.
+const BLOCK: usize = 1024;
+
+/// Put `v` last on the list. With no memory even for that `v` is not freed.
+fn wait(later: &mut Vec<Vec<Value>>, v: Value) {
+    match later.last_mut() {
+        Some(block) if block.len() < BLOCK => block.push(v),
+        _ => {
+            let mut block = Vec::new();
+            if block.try_reserve_exact(BLOCK).is_err() || later.try_reserve(1).is_err() {
+                return std::mem::forget(v);
+            }
+            block.push(v);
+            later.push(block);
+        }
+    }
 }
 
 impl Value {
@@ -39,7 +58,7 @@ fn free(v: Value) {
     let depth = DEPTH.get();
     if depth >= MAX_DEPTH {
         // Only at the end of the thread is the list gone: then `v` is dropped here after all.
-        let _ = LATER.try_with(|l| l.borrow_mut().push(v));
+        let _ = LATER.try_with(|l| wait(&mut l.borrow_mut(), v));
         return;
     }
     DEPTH.set(depth + 1);
@@ -52,7 +71,16 @@ fn free(v: Value) {
 
 #[cold]
 fn next() -> Option<Value> {
-    LATER.try_with(|l| l.borrow_mut().pop()).ok().flatten()
+    let last = LATER.try_with(|l| {
+        let mut later = l.borrow_mut();
+        let v = later.last_mut()?.pop();
+        // The last block stays until nothing waits: the next value may need it at once.
+        if v.is_none() || later.len() > 1 && later.last().is_some_and(Vec::is_empty) {
+            later.pop();
+        }
+        v
+    });
+    last.ok().flatten()
 }
 
 #[inline]
@@ -146,6 +174,24 @@ mod tests {
             drop(shared);
             assert_eq!(Rc::strong_count(&end), 1, "kind {kind}");
             assert_eq!(DEPTH.get(), 0);
+            assert_eq!(LATER.with_borrow(Vec::len), 0);
+        }
+    }
+
+    /// Many values wait at once: what the last link holds, where the chain is as long as one drop follows.
+    #[test]
+    fn what_waits_is_freed_whole() {
+        for links in MAX_DEPTH - 3..MAX_DEPTH + 3 {
+            let end = Rc::new(vec![Value::Unit]);
+            let wide = (0..5_000).map(|_| link(0, link(2, Value::List(end.clone()))));
+            let mut chain = Value::List(Rc::new(wide.collect()));
+            for _ in 0..links {
+                chain = link(1, chain);
+            }
+            assert_eq!(Rc::strong_count(&end), 5_001);
+            drop(chain);
+            assert_eq!(Rc::strong_count(&end), 1, "{links} links");
+            assert_eq!(LATER.with_borrow(Vec::len), 0, "{links} links");
         }
     }
 }

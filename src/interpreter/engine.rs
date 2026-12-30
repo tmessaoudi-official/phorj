@@ -261,6 +261,7 @@ impl<'c> Interp<'c> {
         if self.depth >= crate::limits::MAX_CALL_DEPTH {
             return rt(faults::FAULT_STACK_OVERFLOW);
         }
+        crate::value::alloc::reserve(&mut self.trace_stack, 1).or_else(rt)?;
         self.depth += 1;
         // Push a trace frame (line is filled in by `exec_stmt` as the body runs). Popped only on the
         // success arms below — an error leaves it on `trace_stack` for the top-level snapshot.

@@ -8,7 +8,7 @@ use crate::value::Value;
 use std::time::{Duration, Instant};
 
 fn pairs(s: &str) -> Vec<(String, Vec<String>)> {
-    parse_query_pairs(s)
+    parse_query_pairs(s).unwrap()
 }
 
 #[test]
@@ -22,6 +22,23 @@ fn query_first_wins_order_and_dup_accumulation() {
             ("c".into(), vec![String::new()]),
         ]
     );
+}
+
+/// The keys are looked at one by one while they are few and found by a table after that: both see the same.
+#[test]
+fn a_key_is_found_again_however_many_there_are() {
+    for n in 1..=20 {
+        let query: String = (0..3 * n).map(|i| format!("k{}={i}&", i % n)).collect();
+        let want: Vec<_> = (0..n)
+            .map(|k| {
+                (
+                    format!("k{k}"),
+                    [k, k + n, k + 2 * n].map(|v| v.to_string()).to_vec(),
+                )
+            })
+            .collect();
+        assert_eq!(pairs(&query), want, "{n} keys");
+    }
 }
 
 #[test]
@@ -267,7 +284,7 @@ fn rich_request_example_fixture_never_spills() {
 fn a_query_of_many_keys_is_read_in_linear_time() {
     let query: String = (0..200_000).map(|i| format!("key{i}=v&")).collect();
     let start = Instant::now();
-    let pairs = parse_query_pairs(&format!("{query}key7=w"));
+    let pairs = parse_query_pairs(&format!("{query}key7=w")).unwrap();
     assert!(
         start.elapsed() < Duration::from_secs(20),
         "{:?}",

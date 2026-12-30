@@ -1,21 +1,25 @@
 use super::map_update::{map_merge, map_remove, map_set};
 use super::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 fn map_keys(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Map(m)] => Ok(Value::List(std::rc::Rc::new(
-            m.iter().map(|(k, _)| k.to_value()).collect(),
-        ))),
+        [Value::Map(m)] => Ok(Value::List(std::rc::Rc::new(alloc::collect(
+            m.len(),
+            0,
+            m.iter().map(|(k, _)| k.to_value()),
+        )?))),
         _ => Err("Map.keys expects (Map<K, V>)".into()),
     }
 }
 fn map_values(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Map(m)] => Ok(Value::List(std::rc::Rc::new(
-            m.iter().map(|(_, v)| v.clone()).collect(),
-        ))),
+        [Value::Map(m)] => Ok(Value::List(std::rc::Rc::new(alloc::collect(
+            m.len(),
+            0,
+            m.iter().map(|(_, v)| v.clone()),
+        )?))),
         _ => Err("Map.values expects (Map<K, V>)".into()),
     }
 }
@@ -25,11 +29,12 @@ fn map_values(args: &[Value], _: &mut String) -> Result<Value, String> {
 /// `array_keys` coerces `true`/`false` to `1`/`0`) — see KNOWN_ISSUES "Bool map keys". Use string/int keys.
 fn map_entries(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Map(m)] => Ok(Value::List(std::rc::Rc::new(
+        [Value::Map(m)] => Ok(Value::List(std::rc::Rc::new(alloc::collect(
+            m.len(),
+            alloc::PAIR,
             m.iter()
-                .map(|(k, v)| Value::List(std::rc::Rc::new(vec![k.to_value(), v.clone()])))
-                .collect(),
-        ))),
+                .map(|(k, v)| Value::List(std::rc::Rc::new(vec![k.to_value(), v.clone()]))),
+        )?))),
         _ => Err("Map.entries expects (Map<K, V>)".into()),
     }
 }
@@ -38,7 +43,7 @@ fn map_has(args: &[Value], _: &mut String) -> Result<Value, String> {
         [Value::Map(m), key] => {
             let hk = crate::value::HKey::from_value(key)
                 .ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-            Ok(Value::Bool(m.contains_key(&hk)))
+            Ok(Value::Bool(m.contains_key(&hk)?))
         }
         _ => Err("Map.has expects (Map<K, V>, K)".into()),
     }
@@ -50,7 +55,10 @@ fn map_has(args: &[Value], _: &mut String) -> Result<Value, String> {
 /// Phorj structural — the same documented caveat as `List.contains`).
 fn map_contains_value(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Map(m), needle] => Ok(Value::Bool(m.iter().any(|(_, v)| v.eq_val(needle)))),
+        [Value::Map(m), needle] => {
+            let values = m.iter().map(|(_, v)| v);
+            Ok(Value::Bool(needle.place_in(values)?.is_some()))
+        }
         _ => Err("Map.containsValue expects (Map<K, V>, V)".into()),
     }
 }
@@ -68,7 +76,7 @@ fn map_get(args: &[Value], _: &mut String) -> Result<Value, String> {
         [Value::Map(m), key] => {
             let hk = crate::value::HKey::from_value(key)
                 .ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-            Ok(m.get(&hk).cloned().unwrap_or(Value::Null))
+            Ok(m.get(&hk)?.cloned().unwrap_or(Value::Null))
         }
         _ => Err("Map.get expects (Map<K, V>, K)".into()),
     }
@@ -80,7 +88,7 @@ fn map_get_or(args: &[Value], _: &mut String) -> Result<Value, String> {
         [Value::Map(m), key, default] => {
             let hk = crate::value::HKey::from_value(key)
                 .ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-            Ok(m.get(&hk).unwrap_or(default).clone())
+            Ok(m.get(&hk)?.unwrap_or(default).clone())
         }
         _ => Err("Map.getOrDefault expects (Map<K, V>, K, V)".into()),
     }
@@ -90,7 +98,7 @@ fn map_get_or(args: &[Value], _: &mut String) -> Result<Value, String> {
 fn map_map(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String> {
     match args {
         [Value::Map(m), f] => {
-            let mut out = Vec::with_capacity(m.len());
+            let mut out = alloc::vec(m.len())?;
             for (k, v) in m.iter() {
                 out.push((k.clone(), call(f, std::slice::from_ref(v))?));
             }
@@ -107,7 +115,7 @@ fn map_filter(args: &[Value], call: &mut ClosureInvoker) -> Result<Value, String
             let mut out = Vec::new();
             for (k, v) in m.iter() {
                 match call(f, std::slice::from_ref(v))? {
-                    Value::Bool(true) => out.push((k.clone(), v.clone())),
+                    Value::Bool(true) => alloc::push(&mut out, (k.clone(), v.clone()))?,
                     Value::Bool(false) => {}
                     other => {
                         return Err(format!(

@@ -167,10 +167,7 @@ fn eq_val_matches_by_value() {
 fn type_name_is_stable() {
     assert_eq!(Value::Unit.type_name(), "unit");
     assert_eq!(Value::List(Rc::new(vec![])).type_name(), "list");
-    assert_eq!(
-        Value::Set(Rc::new(vec![].into_iter().collect())).type_name(),
-        "set"
-    );
+    assert_eq!(Value::Set(Rc::new(ValueSet::default())).type_name(), "set");
 }
 
 #[test]
@@ -191,19 +188,11 @@ fn build_set_dedups_first_seen() {
 
 #[test]
 fn eq_val_sets_are_order_independent() {
-    let a = Value::Set(Rc::new(
-        vec![HKey::Int(1), HKey::Int(2), HKey::Int(3)]
-            .into_iter()
-            .collect(),
-    ));
-    let b = Value::Set(Rc::new(
-        vec![HKey::Int(3), HKey::Int(1), HKey::Int(2)]
-            .into_iter()
-            .collect(),
-    ));
-    let c = Value::Set(Rc::new(
-        vec![HKey::Int(1), HKey::Int(2)].into_iter().collect(),
-    ));
+    let set = |of: &[i64]| {
+        let made = build_set(of.iter().copied().map(Value::Int).collect());
+        Value::Set(Rc::new(made.expect("a set")))
+    };
+    let (a, b, c) = (set(&[1, 2, 3]), set(&[3, 1, 2]), set(&[1, 2]));
     assert!(a.eq_val(&b)); // same membership, different order
     assert!(!a.eq_val(&c)); // different cardinality
 }

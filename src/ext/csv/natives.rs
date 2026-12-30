@@ -17,7 +17,7 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 const SEP: u8 = b',';
 const QUOTE: u8 = b'"';
@@ -41,20 +41,23 @@ fn is_c_space(c: u8) -> bool {
 
 /// Parse a single CSV row, mirroring PHP `str_getcsv($s, ",", "\"", "")`. Only ASCII control bytes
 /// are ever inspected or cut on, so every field slice falls on a UTF-8 boundary.
-fn parse_row(s: &str) -> Vec<String> {
+fn parse_row(s: &str) -> Result<Vec<Value>, String> {
     let b = s.as_bytes();
-    let n = b.len();
     // The row's own line ending is not part of it. Empty input, or a row that is only a line
     // ending, gives zero fields (an empty list); `str_getcsv` would give `[null]`, and the PHP
     // emission special-cases both to agree.
     let lim = cut_line_end(b);
+    let mut fields: Vec<Value> = Vec::new();
     if lim == 0 {
-        return Vec::new();
+        return Ok(fields);
     }
-    let mut fields: Vec<String> = Vec::new();
+    // Where `c` is next in the row, from `from` on.
+    let next = |c: u8, from: usize| {
+        let at = b[from..lim].iter().position(|x| *x == c);
+        at.map(|p| from + p)
+    };
     let mut i = 0usize;
     loop {
-        let mut field: Vec<u8> = Vec::new();
         // Peek past leading whitespace (C `isspace`, never the separator): an enclosure there opens a
         // *quoted* field (the whitespace is discarded); anything else means the field is unquoted
         // (and that whitespace is part of it).
@@ -62,83 +65,63 @@ fn parse_row(s: &str) -> Vec<String> {
         while j < lim && b[j] != SEP && is_c_space(b[j]) {
             j += 1;
         }
-        let next_i = if j < lim && b[j] == QUOTE {
+        let end = if j < lim && b[j] == QUOTE {
+            let mut field = String::new();
             let mut k = j + 1;
-            let mut closed = false;
-            while k < lim {
-                if b[k] == QUOTE {
-                    if k + 1 < lim && b[k + 1] == QUOTE {
-                        field.push(QUOTE); // doubled quote → one literal quote
-                        k += 2;
-                    } else {
-                        k += 1; // closing quote
-                        closed = true;
-                        break;
-                    }
-                } else {
-                    field.push(b[k]);
-                    k += 1;
+            let end = loop {
+                let Some(q) = next(QUOTE, k) else {
+                    // Unterminated quote: the content runs to the end of the input, the line ending
+                    // put back (as `str_getcsv` does).
+                    alloc::push_str(&mut field, &s[k..])?;
+                    break lim;
+                };
+                if q + 1 < lim && b[q + 1] == QUOTE {
+                    alloc::push_str(&mut field, &s[k..=q])?; // doubled quote → one literal quote
+                    k = q + 2;
+                    continue;
                 }
-            }
-            if !closed {
-                // Unterminated quote: the content runs to the end of the input, the line ending
-                // put back (as `str_getcsv` does).
-                field.extend_from_slice(&b[lim..n]);
-                n
-            } else {
+                alloc::push_str(&mut field, &s[k..q])?;
                 // After the closing quote, any trailing bytes up to the separator are appended
                 // literally (str_getcsv quirk: `"a" b` → `a b`).
-                while k < lim && b[k] != SEP {
-                    field.push(b[k]);
-                    k += 1;
-                }
-                k
-            }
+                let end = next(SEP, q + 1).unwrap_or(lim);
+                alloc::push_str(&mut field, &s[q + 1..end])?;
+                break end;
+            };
+            alloc::push(&mut fields, Value::Str(field.into()))?;
+            end
         } else {
             // Unquoted field: read from `i` (leading whitespace kept) to the separator or the end,
             // then cut one trailing line ending from it.
-            let mut k = i;
-            while k < lim && b[k] != SEP {
-                k += 1;
-            }
-            field.extend_from_slice(&b[i..i + cut_line_end(&b[i..k])]);
-            k
+            let end = next(SEP, i).unwrap_or(lim);
+            let kept = i + cut_line_end(&b[i..end]);
+            alloc::push(&mut fields, alloc::text(&s[i..kept])?)?;
+            end
         };
-        // The control bytes guarantee a valid-UTF-8 field; build losslessly.
-        fields.push(String::from_utf8(field).unwrap_or_default());
-        if next_i < lim {
-            i = next_i + 1; // consume the separator and parse one more field
-        } else {
-            break;
+        if end >= lim {
+            return Ok(fields);
         }
+        i = end + 1; // consume the separator and parse one more field
     }
-    fields
 }
 
 /// Format one field for RFC-4180 output: quote (and double internal quotes) iff it contains the
 /// separator, the enclosure, or a line break; otherwise emit it verbatim.
-fn format_field(out: &mut String, f: &str) {
+fn format_field(out: &mut String, f: &str) -> Result<(), String> {
     let needs_quote = f
         .bytes()
         .any(|c| c == SEP || c == QUOTE || c == b'\n' || c == b'\r');
     if needs_quote {
-        out.push('"');
-        out.push_str(&f.replace('"', "\"\""));
-        out.push('"');
+        alloc::push_str(out, "\"")?;
+        alloc::push_str(out, &alloc::replaced(f, "\"", "\"\"")?)?;
+        alloc::push_str(out, "\"")
     } else {
-        out.push_str(f);
+        alloc::push_str(out, f)
     }
 }
 
 pub(super) fn csv_parse(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => {
-            let fields = parse_row(s)
-                .into_iter()
-                .map(|f| Value::Str(f.into()))
-                .collect();
-            Ok(Value::List(std::rc::Rc::new(fields)))
-        }
+        [Value::Str(s)] => Ok(Value::List(std::rc::Rc::new(parse_row(s)?))),
         _ => Err("Csv.parse expects (string)".into()),
     }
 }
@@ -155,9 +138,9 @@ pub(super) fn csv_format(args: &[Value], _: &mut String) -> Result<Value, String
                     ));
                 };
                 if idx > 0 {
-                    out.push(',');
+                    alloc::push_str(&mut out, ",")?;
                 }
-                format_field(&mut out, f);
+                format_field(&mut out, f)?;
             }
             Ok(Value::Str(out.into()))
         }

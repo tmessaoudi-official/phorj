@@ -21,7 +21,7 @@ fn charset_arg(v: &Value) -> Result<Charset, String> {
 
 pub(super) fn charset_decode_native(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Bytes(b), cs] => Ok(match decode(b, charset_arg(cs)?) {
+        [Value::Bytes(b), cs] => Ok(match decode(b, charset_arg(cs)?)? {
             Some(s) => Value::Str(s.into()),
             None => Value::Null,
         }),
@@ -31,7 +31,7 @@ pub(super) fn charset_decode_native(args: &[Value], _: &mut String) -> Result<Va
 
 pub(super) fn charset_encode_native(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s), cs] => Ok(match encode(s, charset_arg(cs)?) {
+        [Value::Str(s), cs] => Ok(match encode(s, charset_arg(cs)?)? {
             Some(b) => Value::Bytes(Rc::new(b)),
             None => Value::Null,
         }),

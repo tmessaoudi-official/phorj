@@ -21,6 +21,7 @@ impl<'c> Interp<'c> {
         if let Some(fr) = self.trace_stack.last_mut() {
             fr.line = line;
         }
+        crate::value::alloc::round().or_else(rt)?;
         // M-DX S5: an attached interactive debugger pauses before a statement. The hot path is a cheap
         // `Option` check; the pause machinery is a `#[cold]` helper so it never bloats this recursive
         // frame (same discipline as S3's dump capture).

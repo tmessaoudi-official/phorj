@@ -1,12 +1,12 @@
 use super::set_update::{set_add, set_remove, set_union};
 use super::*;
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, HKey, NoRoom, Value, ValueSet};
 
 fn set_of(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::List(xs)] => {
-            let s = crate::value::build_set((**xs).clone())?;
+            let s = crate::value::build_set(alloc::collect(xs.len(), 0, xs.iter().cloned())?)?;
             Ok(Value::Set(std::rc::Rc::new(s)))
         }
         _ => Err("Set.of expects (List<T>)".into()),
@@ -17,7 +17,7 @@ fn set_contains(args: &[Value], _: &mut String) -> Result<Value, String> {
         [Value::Set(s), elem] => {
             let hk = crate::value::HKey::from_value(elem)
                 .ok_or_else(|| format!("invalid set element: {}", elem.type_name()))?;
-            Ok(Value::Bool(s.contains(&hk)))
+            Ok(Value::Bool(s.contains(&hk)?))
         }
         _ => Err("Set.contains expects (Set<T>, T)".into()),
     }
@@ -28,24 +28,36 @@ fn set_size(args: &[Value], _: &mut String) -> Result<Value, String> {
         _ => Err("Set.size expects (Set<T>)".into()),
     }
 }
+/// The elements of `a` that `wanted` takes, in `a`'s order.
+fn kept(a: &ValueSet, wanted: impl Fn(&HKey) -> Result<bool, NoRoom>) -> Result<Value, String> {
+    let mut out = ValueSet::default();
+    for k in a.iter() {
+        if wanted(k)? {
+            out.insert(k.clone())?;
+        }
+    }
+    Ok(Value::Set(std::rc::Rc::new(out)))
+}
+/// Whether `all` holds every element of `part`.
+fn holds(all: &ValueSet, part: &ValueSet) -> Result<Value, String> {
+    for k in part.iter() {
+        if !all.contains(k)? {
+            return Ok(Value::Bool(false));
+        }
+    }
+    Ok(Value::Bool(true))
+}
 /// `intersection(a, b) -> Set<T>` — elements of `a` that are also in `b`, in `a`'s order.
 fn set_intersection(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Set(a), Value::Set(b)] => {
-            let out: crate::value::ValueSet = a.iter().filter(|k| b.contains(k)).cloned().collect();
-            Ok(Value::Set(std::rc::Rc::new(out)))
-        }
+        [Value::Set(a), Value::Set(b)] => kept(a, |k| b.contains(k)),
         _ => Err("Set.intersection expects (Set<T>, Set<T>)".into()),
     }
 }
 /// `difference(a, b) -> Set<T>` — elements of `a` not in `b`, in `a`'s order.
 fn set_difference(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Set(a), Value::Set(b)] => {
-            let out: crate::value::ValueSet =
-                a.iter().filter(|k| !b.contains(k)).cloned().collect();
-            Ok(Value::Set(std::rc::Rc::new(out)))
-        }
+        [Value::Set(a), Value::Set(b)] => kept(a, |k| Ok(!b.contains(k)?)),
         _ => Err("Set.difference expects (Set<T>, Set<T>)".into()),
     }
 }
@@ -53,7 +65,7 @@ fn set_difference(args: &[Value], _: &mut String) -> Result<Value, String> {
 /// `isSubset(a, b) -> bool` — every element of `a` is in `b`.
 fn set_is_subset(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Set(a), Value::Set(b)] => Ok(Value::Bool(a.iter().all(|k| b.contains(k)))),
+        [Value::Set(a), Value::Set(b)] => holds(b, a),
         _ => Err("Set.isSubset expects (Set<T>, Set<T>)".into()),
     }
 }
@@ -61,7 +73,7 @@ fn set_is_subset(args: &[Value], _: &mut String) -> Result<Value, String> {
 /// `b.isSubset(a)`): every element of `b` is in `a`.
 fn set_is_superset(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Set(a), Value::Set(b)] => Ok(Value::Bool(b.iter().all(|k| a.contains(k)))),
+        [Value::Set(a), Value::Set(b)] => holds(a, b),
         _ => Err("Set.isSuperset expects (Set<T>, Set<T>)".into()),
     }
 }
@@ -76,9 +88,11 @@ fn set_is_empty(args: &[Value], _: &mut String) -> Result<Value, String> {
 /// `Set.toList(Set<T>) -> List<T>` — the elements as a list in insertion order (the set's stored order).
 fn set_to_list(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Set(s)] => Ok(Value::List(std::rc::Rc::new(
-            s.iter().map(crate::value::HKey::to_value).collect(),
-        ))),
+        [Value::Set(s)] => Ok(Value::List(std::rc::Rc::new(alloc::collect(
+            s.len(),
+            0,
+            s.iter().map(HKey::to_value),
+        )?))),
         _ => Err("Set.toList expects (Set<T>)".into()),
     }
 }
