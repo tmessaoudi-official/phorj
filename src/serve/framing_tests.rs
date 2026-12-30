@@ -287,7 +287,6 @@ fn the_last_response_says_that_it_is_the_last() {
 /// The cap on a body may be more than the machine has: the client is told, and the server goes on.
 #[test]
 fn a_body_past_the_memory_is_refused() {
-    crate::native::http::set_body_cap(usize::MAX);
     crate::value::alloc::on_machine(|| 100_000);
     let head = |n: usize| format!("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: {n}\r\n\r\n");
     let mut long = Cursor::new(head(1 << 20)).chain(std::io::repeat(b'a'));
