@@ -305,6 +305,9 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Performance
 
+- A loss against PHP no longer enters `master` (DEC-910). A push that changes the engine needs a measurement of these very sources on a
+  quiet PC (`scripts/microbench-leg.sh --verify`); the known losses stand in a list that only gets shorter,
+  repeated-input benches count, and only a ruling of the developer lets a named bench through, once and down to a named ratio.
 - The speed baseline is measured against PHP 8.6.1 with its JIT now: 37 of 63 benched features win, 4 tie, 22 lose. Ten
   benches no longer time a kept result for a few repeated operands, which had hidden eight losses. Defects
   PERF-MEMO-BENCHES, PERF-LOSS-STRAPPEND and PERF-EQ-QUADRATIC closed.

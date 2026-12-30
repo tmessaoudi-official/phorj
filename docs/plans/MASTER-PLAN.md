@@ -59,12 +59,12 @@ entries that exist.
 
 This list is the only statement of order in the repository. A spec, the backlog and the queue say what and how,
 never when. **DEC-830 (2026-12-21) puts one thing before every row:** the P0 rows and the regressions the deep
-review of that day found (the top of SLICE-STATE). Then take the first row that is not done; a row marked *on the developer's word* is skipped until given.
+review of that day found (the top of SLICE-STATE). The speed losses against PHP come first now (developer, 2026-12-30: `docs/plans/2026-12-30-no-loss.plan.md`). Then take the first row that is not done; a row marked *on the developer's word* is skipped until given.
 
 | # | Work | Kind | Where it is specified |
 |---|---|---|---|
 | 1 | Comment lines that still name an archived plan are re-pointed (17 lines, 14 files), under the full gate | code, no ruling | `docs/specs/build/cleanup-comments.md` |
-| 2 | Speed step 1 (DEC-755): the defect fast lane, no commit hashes in prose, the microbench leg off the push path, the short reading rule, CI brought up to the stated gate | hooks, CI, rules | spec owed (unification plan, Resume); the ruling is DEC-755 |
+| 2 | Speed step 1 (DEC-755): the defect fast lane, no commit hashes in prose, the short reading rule, CI brought up to the stated gate | hooks, CI, rules | spec owed (unification plan, Resume); the ruling is DEC-755 |
 | 3 | Rulings the developer gave on 2026-12-14 and on 2026-12-21 (DEC-823 to DEC-852) are built, the port's first (DEC-503, 758 to 763: built 2026-12-22); the questions still open are PENDING rows in the register | per ruling | section 5 below |
 | 4 | The defects and unbuilt rulings on the first application's path: a write to a captured local is refused (DEC-357, built 2026-12-21); `Json.parse` returns a Result (DEC-503, built 2026-12-22); the G8 HTML-document rows; the serve, process, lock and closure rows the port leans on | code | `docs/specs/2026-07-26-capture-write-rejection.md` (to re-validate); the two live plans `docs/plans/2026-12-13-html-document.plan.md` and `docs/plans/2026-12-09-first-real-app-readiness.plan.md`; other specs owed |
 | 5 | Speed step 2: the integration-test binaries merged, the defect queue as data, one generated LSP conformance test | code | spec owed |
@@ -103,7 +103,7 @@ Target: a small fix lands in 20 minutes or less, of which 5 minutes or less is m
 |---|---|---|
 | 1 | Defect fast lane: failing test, fix, green, commit; one record (the queue row closes in place); no plan file for a fix with no design question | ruled: DEC-755, to build |
 | 1 | Evidence is the commit, found by defect id; documents stop citing commit hashes | ruled: DEC-755, to build |
-| 1 | The microbench leg leaves the push path and runs nightly on a quiet box | ruled: DEC-755, to build |
+| 1 | The speed is measured off the push path, on the idle PC; a push of an engine change needs the result | ruled: DEC-910 (replaces DEC-755 (3)), built 2026-12-30 |
 | 1 | Required reading is this file and the SLICE-STATE cursor | ruled: DEC-755; the files exist since 2026-12-14, the rule text changes with the build |
 | 1 | CI catches up with the stated gate: all features, nextest, the PHP 8.5 job runs only the PHP-leg binaries, the redundant JIT job is dropped | no ruling needed |
 | 2 | Gate once per tree: a tree CI already passed is not re-run in full at landing | needs ruling |

@@ -1683,7 +1683,7 @@ Dev to choose. Not a correctness issue; interp ≡ VM≡php byte-identical throu
   (were 0.03/0.02 losses) → both are WIN→LOSS-ratchet-protected. Gate re-run at the pre-push default K=3 PASSED
   (maphas 1.516, setcontains 1.022; 26 WIN / 14 loss; 0 blocking flips; all output-identical). ⚠ **setcontains is
   marginal (1.02×) — a LOADED pre-push box could dip its best-of-3 below 1.0 and trip a spurious flip** (same boundary
-  class as floatloop 1.009); re-`--emit` on a quiet box if that ever blocks a push, or the dev may bump pre-push K.
+  class as floatloop 1.009); (since 2026-12-30 only what three runs agree on counts, DEC-910).
 - **`Map.values`/`Map.keys` = FLAGGED (NO vertical built), verified 2026-07-20.** Byte-identity is structurally
   FEASIBLE (the `UB_TAG_FLAT_MAP` PAIR region at `base+2i`/`base+2i+1` is insertion-ordered = `m.iter()` order; a
   helper composing `rt_u_list_new`/`push_int`/`seal` would match the interpreter exactly). But TWO blockers make the

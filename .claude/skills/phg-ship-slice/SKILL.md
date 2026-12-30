@@ -59,7 +59,7 @@ Load `/phg-lenses` first if a review round follows; this skill does not replace 
    `phg benchmark --vs-php <file>` runs the bare `php` on PATH with no JIT flags, so it is a smoke check
    and an output-identity check, never the verdict. A win is recorded; a
    loss is FLAGGED and fixed, never suppressed; an unmeasurable bench is an OWED verdict, never
-   "passed", never re-baselined via `--emit`. No perf claim above [Inferred] without a measured
+   "passed", and `bench/micro-baseline.json` is never edited by hand. No perf claim above [Inferred] without a measured
    before/after.
 9. **Fresh release binary** — `scripts/dk cargo build --release` in THIS repo (there is no `/stack/projects/phorge`;
    older notes that cd there are stale), then tell the developer the path: `target/release/phg`. A

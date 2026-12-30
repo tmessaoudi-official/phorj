@@ -128,7 +128,7 @@ These are narrow but real, and each has a defence that a diff can quietly remove
   A new crate needs a policy row and a domain justification. A restated count anywhere else is drift —
   and an *understated* one has already been wrong by ~3×, which the policy says must not be repeated.
 - **NO-HIDDEN-LOSS (DEC-365).** An unmeasurable or failing bench is an OWED verdict, never "passed",
-  and never re-baselined via `--emit` to make a number go away. Grep the diff for a touched
+  and `bench/micro-baseline.json` is never edited by hand to make a number go away. Grep the diff for a touched
   `bench/*-baseline.json`, and treat it as a finding until the author shows the recovery was real.
 - **Invariant 11.** No perf claim above [Inferred] without a measured before/after from
   `phg benchmark`. A commit message asserting a speedup with no numbers is a finding.

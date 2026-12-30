@@ -11,6 +11,7 @@
 # cleanly at this ~10-20-commit boundary); both feature configs are linted. cargo-nextest is preferred
 # with a `cargo test` fallback — zero hard dependency.
 set -euo pipefail
+[[ ! -t 0 ]] || exec </dev/null   # started by hand in a terminal: no ref list, and nobody to end one
 
 # ── Run in phorj's toolchain container (docs/plans/2026-11-19-dockerize.plan.md) ──────────────────────
 # The host needs docker, bash and git; the hook re-executes itself through scripts/dk, which mounts the repo at the
@@ -26,8 +27,8 @@ if [[ "${PHORJ_IN_DOCKER:-}" != 1 && "$(git config --get phorj.runner || true)" 
   exec "$(git rev-parse --show-toplevel)/scripts/dk" "$_hook" "$@"
 fi
 
-# git feeds the pushed-ref list on stdin; we gate the whole push, not per-ref, so drain it.
-cat >/dev/null || true
+# git feeds the pushed-ref list on stdin. The gate is for the whole push; only the speed ratchet asks what is pushed.
+_refs="$(cat)"
 
 # Build NON-incrementally for the gate. This box links with `mold` (machine-local, gitignored
 # config), and `mold` + rustc incremental compilation intermittently fail to link with
@@ -113,13 +114,21 @@ bash "$_gate_root/scripts/doc-guards.sh"
 echo "[pre-push] claude-config-guard (rules files, quoted anchors, line-cite ratchet, derived claims)"
 python3 "$_gate_root/scripts/claude-config-guard.py"
 
-# The G-8 ratchet's OWN behaviour tests (DEC-423). The gate below is the only thing between a perf
-# regression and master, and it had no tests — which is how it stayed DARK for weeks without anyone
-# noticing. These drive it through its JSON seam: no docker, no php, no timing, ~1s, fully
-# deterministic. If the gate stops blocking, THIS fails first.
-echo "[pre-push] test-microbench-gate (the ratchet's own behaviour tests)"
+# The speed ratchet (DEC-910). A push of master that changes what decides the speed needs a measurement of these very
+# sources in which no bench lost ground against PHP: `scripts/microbench-leg.sh --verify` on the quiet PC. Nothing is
+# measured here, so a busy PC is no excuse and no debt. It is early because a refusal must not cost the whole suite.
+echo "[pre-push] microbench-ratchet (no loss against PHP enters master, DEC-910)"
+bash "$_gate_root/scripts/microbench-ratchet.sh" push <<<"$_refs"
+
+# The speed gate's own behaviour tests. It is the only thing between a loss and master, and once had none, which is how
+# it stayed dark for weeks (DEC-423). Stand-ins for docker, php, cargo and the benches: no build, no timing.
+echo "[pre-push] test-microbench-ratchet (the speed ratchet's own behaviour tests)"
+bash "$_gate_root/scripts/test-microbench-ratchet.sh"
+echo "[pre-push] test-microbench-gate (one measurement: its own behaviour tests)"
 bash "$_gate_root/scripts/test-microbench-gate.sh"
-echo "[pre-push] test-owed-legs (the OWED list and the microbench leg's own behaviour tests, DEC-597)"
+echo "[pre-push] test-microbench-leg (when it is measured, and what becomes of it: its own behaviour tests)"
+bash "$_gate_root/scripts/test-microbench-leg.sh"
+echo "[pre-push] test-owed-legs (the OWED list's own behaviour tests, DEC-597)"
 bash "$_gate_root/scripts/test-owed-legs.sh"
 echo "[pre-push] test-gate-legs (every pre-push leg classified in scripts/gate-legs.tsv, DEC-597)"
 bash "$_gate_root/scripts/test-gate-legs.sh"
@@ -212,17 +221,12 @@ fi
 echo "[pre-push] cargo build --release"
 cargo build --release
 
-echo "[pre-push] microbench-gate (G-8 mandate ratchet — no WIN->LOSS flip, output-identity holds)"
-# Through scripts/microbench-leg.sh (DEC-597, DEC-598): the gate blocks with exit 1 on a VM-vs-php output-identity
-# break (everywhere) and on a confirmed WIN->LOSS flip or an OWED loss deepening (on the PC; in a cloud session a ratio
-# verdict is printed OWED instead and the push goes on), and with exit 2 on a malformed bench/micro-baseline.json ratio
-# or a phg that fails inside the harness (everywhere: a defect, never infra).
-# On the PC, whatever it could not judge (load, no comparator, an unconfirmed suspect, a bench missing from the
-# baseline) becomes an OWED entry in docs/plans/SLICE-STATE.md, cleared only by a real PC pass
-# (`scripts/microbench-leg.sh --verify`); a cloud session writes none, the push after landing records it (DEC-597).
-# VM-perf regression is gated robustly by perf-gate.sh (same-process tree÷VM). Ratchet: after the JIT lands a WIN,
-# run `bash scripts/microbench-gate.sh --emit` on a quiet PC so the flip check protects it.
-bash "$_gate_root/scripts/microbench-leg.sh"
+# A cloud session cannot judge a speed (a shared machine), but it can see that phorj and PHP print the same in every
+# bench; the speed is printed OWED there. On the PC the ratchet above has already asked for a full measurement.
+if [[ "${CLAUDE_CODE_REMOTE:-}" == true ]]; then
+  echo "[pre-push] microbench-identity (a cloud session: phorj and PHP print the same in every bench, DEC-597)"
+  bash "$_gate_root/scripts/microbench-leg.sh" --identity
+fi
 
 # Disk cap (plan docs/plans/2026-12-10-disk-and-docs-cleanup.plan.md, row 4): the last leg, after every leg that
 # builds into target/. Cargo 1.100 keeps one directory per build unit, so target/ only grows; on 2026-12-10 the cloud

@@ -206,7 +206,7 @@ CI `unsafe-island` gate); `[lints] warnings = "deny"` + `clippy.all = "deny"` in
 warning *fails the build*); the toolchain is pinned (`rust-toolchain.toml`) to keep that gate
 reproducible. The tracked git hooks are tiered (2026-07-08): `pre-commit` runs `fmt --check` +
 `phg format --check` + the fast nextest tier; `pre-push` runs the FULL suite + `clippy -Dwarnings`
-(both feature configs) + size-gate + validate-infra + the PHP-oracle spine check + microbench-gate.
+(both feature configs) + size-gate + validate-infra + the PHP-oracle spine check + the speed ratchet.
 Green means: `cargo test` + `cargo clippy --all-targets` + `cargo fmt --check` + `cargo build
 --release`, all clean. As of 2026-07-09 `jit` is a **default feature**, so those bare commands include
 native codegen; additionally verify the jit-off path with `cargo check --no-default-features` (with

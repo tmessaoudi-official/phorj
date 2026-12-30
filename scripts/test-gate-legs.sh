@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every pre-push leg is classified in scripts/gate-legs.tsv (DEC-597), so a new leg cannot go uncovered in a cloud
 # session without anyone deciding it: checked both ways (a leg with no row, a row with no leg), each class is valid,
-# an `owed` leg's script records an OWED entry (scripts/owed-legs.sh), and a `pc-only` leg runs before the hook's
+# a `cloud-only` leg stands directly inside an `if` on CLAUDE_CODE_REMOTE, and a `pc-only` leg runs before the hook's
 # dk re-exec, guarded by the runner check. Static (no build, no network); the fixture cases prove each check fires.
 set -uo pipefail
 export LC_ALL=C   # sort and comm must collate alike
@@ -24,8 +24,8 @@ verify() {
     [[ -z "$k" || "$k" == \#* ]] && continue
     case "$cls" in
       everywhere|info) ;;
-      owed) [[ -f "$root/$note" ]] && grep -q 'owed-legs.sh' "$root/$note" && grep -qE '(owed|owed-legs\.sh) record ' "$root/$note" \
-              || echo "owed leg '$k' does not record OWED in its script '$note'" ;;
+      cloud-only) grep -B1 -F "echo \"[pre-push] $k" "$hook" | head -1 | grep -qE '^if .*CLAUDE_CODE_REMOTE.* == true ' \
+              || echo "cloud-only leg '$k' is not directly inside an if on CLAUDE_CODE_REMOTE" ;;
       pc-only)
         line="$(grep -nF "echo \"[pre-push] $k" "$hook" | head -1 | cut -d: -f1)"
         if [[ -z "$line" || -z "$exec_line" ]] || (( line > exec_line )); then echo "pc-only leg '$k' is not before the dk re-exec"
@@ -51,21 +51,22 @@ if [[ "$(git config --get phorj.runner || true)" != host ]]; then
 fi
 echo "[pre-push] REFUSED: a message" >&2
 echo "[pre-push] alpha (a leg)"
-echo "[pre-push] bench (an owed leg)"
+if [[ "${CLAUDE_CODE_REMOTE:-}" == true ]]; then
+  echo "[pre-push] bench (a cloud-only leg)"
+fi
 echo "[pre-push] late (pc-only, but after the re-exec)"
 EOF
-printf 'bash scripts/owed-legs.sh record bench pc x\n' >"$TMP/scripts/records.sh"; : >"$TMP/scripts/silent.sh"
 f() { printf '%s\n' "$@" >"$TMP/t.tsv"; verify "$TMP/hook" "$TMP/t.tsv" "$TMP"; }
 T=$'\t'
-good=("early${T}pc-only${T}x" "alpha${T}everywhere${T}-" "bench${T}owed${T}scripts/records.sh" "late${T}everywhere${T}-")
+good=("early${T}pc-only${T}x" "alpha${T}everywhere${T}-" "bench${T}cloud-only${T}x" "late${T}everywhere${T}-")
 [[ -z "$(f "${good[@]}")" ]] && ok "fixture: a consistent table passes" || bad "fixture: consistent table: $(f "${good[@]}")"
 [[ "$(f "${good[@]:1}")" == *"leg with no row: early"* ]] && ok "fixture: a leg with no row fails" || bad "fixture: missing row not caught"
 [[ "$(f "${good[@]}" "ghost${T}everywhere${T}-")" == *"row with no leg: ghost"* ]] && ok "fixture: a row with no leg fails" || bad "fixture: ghost row not caught"
-[[ "$(f "early${T}pc-only${T}x" "alpha${T}sometimes${T}-" "bench${T}owed${T}scripts/records.sh" "late${T}everywhere${T}-")" == *"unknown class"* ]] \
+[[ "$(f "early${T}pc-only${T}x" "alpha${T}sometimes${T}-" "bench${T}cloud-only${T}x" "late${T}everywhere${T}-")" == *"unknown class"* ]] \
   && ok "fixture: an unknown class fails" || bad "fixture: unknown class not caught"
-[[ "$(f "early${T}pc-only${T}x" "alpha${T}everywhere${T}-" "bench${T}owed${T}scripts/silent.sh" "late${T}everywhere${T}-")" == *"does not record OWED"* ]] \
-  && ok "fixture: an owed leg whose script records nothing fails" || bad "fixture: silent owed script not caught"
-[[ "$(f "early${T}pc-only${T}x" "alpha${T}everywhere${T}-" "bench${T}owed${T}scripts/records.sh" "late${T}pc-only${T}x")" == *"not before the dk re-exec"* ]] \
+[[ "$(f "early${T}pc-only${T}x" "alpha${T}cloud-only${T}x" "bench${T}cloud-only${T}x" "late${T}everywhere${T}-")" == *"'alpha' is not directly inside"* ]] \
+  && ok "fixture: a cloud-only leg that runs everywhere fails" || bad "fixture: unguarded cloud-only not caught"
+[[ "$(f "early${T}pc-only${T}x" "alpha${T}everywhere${T}-" "bench${T}cloud-only${T}x" "late${T}pc-only${T}x")" == *"not before the dk re-exec"* ]] \
   && ok "fixture: a pc-only leg after the re-exec fails" || bad "fixture: late pc-only not caught"
 [[ "$(legs "$TMP/hook" | grep -c REFUSED)" == 0 ]] && ok "fixture: a stderr message is not a leg" || bad "fixture: a stderr line was read as a leg"
 

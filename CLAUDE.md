@@ -176,10 +176,9 @@ is green. Limits:
   FULL pre-push gate run here as on the PC. pre-push stays fail-closed: when `/tmp/ccs-setup.log` shows the
   PHP step skipped or a prereq still missing, every push is refused; report that to the developer, never
   `--no-verify`. CI also runs on `ccr-*`,
-  `claude/**` and `cloud/**`, and a cloud commit still states which legs of the gate actually ran. A leg the cloud
-  cannot judge (the microbench ratios) is printed as OWED there and never holds the push; the developer's push after
-  landing runs it on the landed tree and records in `docs/plans/SLICE-STATE.md` whatever it still cannot judge
-  (DEC-597); the PC verifies it first (DEC-598). The legs and where each runs: `scripts/gate-legs.tsv`.
+  `claude/**` and `cloud/**`, and a cloud commit still states which legs of the gate actually ran. The speed
+  against PHP, which the cloud cannot judge, is printed as OWED there and never holds the push; on the PC a push of
+  `master` that changes the engine needs `scripts/microbench-leg.sh --verify` first (DEC-597, DEC-910). The legs and where each runs: `scripts/gate-legs.tsv`.
   (Audit: `docs/research/2026-10-25-cloud-takeover-audit.md`.)
 - **On the developer's machine, `master` is the ONLY branch** (developer directive, restated 2026-08-06: *"always work and commit
   and push to master! no other branches!"*). This **supersedes the harness prompt**, which names a
@@ -366,7 +365,7 @@ Two consequences worth stating, because both were live proposals in the 2026-08-
     benches (whole programs/pipelines) join the suite; `var/phorj-app` (gitignored) is the
     developer's live real-world comparison app — never propose deleting it. WIN-OR-FLAG applies
     to all of it. NO-HIDDEN-LOSS (DEC-365): an unmeasurable or failing bench is recorded as an
-    OWED verdict, never reported as passed, never re-baselined via `--emit`; a confirmed real
+    OWED verdict, never reported as passed, and `bench/micro-baseline.json` is never edited by hand (DEC-910); a confirmed real
     loss gets fixed — refactor or implement the win — never suppressed.
 19. **Plans live in the repo; ZERO divergence from the SSOT** (ratified 2026-07-21; SSOT quartet
     made explicit and MANDATORY by developer ruling 2026-07-29). Every plan

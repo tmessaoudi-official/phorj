@@ -117,7 +117,7 @@ intadd                    239            1     0.00x  LOSS     # iterative — s
 
 **`fibrec` (recursive `int` fib) is a WIN vs release php+JIT** — ~2.4× best-case on a shared box;
 the robust claim is the WIN itself (per-feature WIN/LOSS is the gated signal — absolute ratios swing
-with machine load, so `microbench-gate.sh` ratchets WIN→LOSS flips, not magnitude). The other micros
+with machine load, so `microbench-ratchet.sh` judges winning and losing over several runs, not magnitude). The other micros
 still LOSE because they are *iterative* (`mutable`/`while` = `SetLocal`, outside the current unboxed
 subset) and so still run on the VM — widening the subset to loops is future work.
 

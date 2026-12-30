@@ -6,7 +6,7 @@
 > cursor, the owed gate legs, and the defect queue. Earlier cursors (2026-08-23 to 2026-12-14) are in
 > `docs/archive/plans/SLICE-STATE-ARCHIVE.md`; rows that archived plans left open are in `docs/plans/BACKLOG.md`.
 
-- **Resume here (2026-12-29, on the PC; the developer: "Everything on this PC").** The security rows come first, ALLOC-GROWTH-UNCHECKED is closed (2026-12-30), ALLOC-FROM-OUTSIDE is next, then the speed losses. The order stands: every known issue,
+- **Resume here (2026-12-30, on the PC; the developer: "Everything on this PC").** The speed losses come first (`docs/plans/2026-12-30-no-loss.plan.md`: the strict gate DEC-910, JSON, query strings and sorting, files, lists, a new baseline with no loss), then the security rows, ALLOC-FROM-OUTSIDE first. The order stands: every known issue,
   with the certification rounds and the performance work, before any new feature. The run, its steps and the design of
   the import group are in `docs/plans/2026-12-23-empty-the-queue.plan.md`, section "Next": its first half (imports judged
   file by file) is built, the second comes after the open P1 rows.
@@ -41,9 +41,11 @@
   `docs/plans/2026-12-09-first-real-app-readiness.plan.md`.
 - **Starts on the developer's word.** The port slices (DEC-754) and the code-side review (DEC-756).
 - **Not in force yet.** DEC-755 (speed step 1) is ruled and takes effect when its build changes the hooks and the
-  rules files; until then the existing gate and reading rules bind.
+  rules files; until then the existing gate and reading rules bind. Its part (3), the speed leg, is replaced by DEC-910.
 
 ## OWED GATE LEGS (DEC-597) — legs that could not run where they were; the FIRST work of a PC session that can run them (DEC-598)
+
+The two OPEN speed entries below were written before DEC-910: `--emit`, which one of them names, is gone. `scripts/microbench-leg.sh --verify` on the quiet PC clears both.
 
 <!-- owed-legs -->
 - CLEARED microbench since 9bf7fc57 `fix(cloud): dk resolves the PHP oracle on the host runner; the microbe` (2026-11-23, pc) by a PASS at d66c0787 (2026-11-23, microbench-gate PASS)

@@ -19,7 +19,7 @@ not in `CLAUDE.md`.
   pre-push also runs `fmt --check`, the size-gate, `validate-infra.sh` (DEC-388.4), doc-tests and
   `cargo build --release` — the hooks are the SSOT of their own steps). **pre-push** runs the FULL
   suite (those two included) + `clippy` (`--no-default-features`
-  AND `--all-features`) + the PHP-oracle spine check + `microbench-gate`. Test-speed rests on
+  AND `--all-features`) + the PHP-oracle spine check + the speed ratchet. Test-speed rests on
   `Cargo.toml [profile.dev]` (deps opt-2, workspace opt-1, **deps `debug = false`** — that last one cut
   `target/debug` from 24 GB to 7.4 GB, which is what keeps `target/` warm instead of being cleared for
   disk; phorj's own debuginfo is untouched on the dev profile); `cargo-nextest` is the parallel runner (fallback:
@@ -54,15 +54,23 @@ not in `CLAUDE.md`.
   machine with a newer PHP, so it turns red in the commit that fixes PHP86-DEPRECATED-NAMES and changes there.
   At write time `.claude/hooks/lint-on-write.sh` relays both, warn-only, for the file just written.
 
-- **Owed legs and the leg table** (DEC-597, DEC-598, DEC-599, 2026-11-23). pre-push runs the microbench through
-  `scripts/microbench-leg.sh`, which blocks on an output-identity break and on a phg that fails inside the harness
-  everywhere (`scripts/microbench.sh` names it: a defect, never infra), and on a confirmed flip on the PC,
-  and records anything it could not judge (a load skip, no comparator, a cloud session's ratios, an unconfirmed
-  suspect, a bench missing from the baseline) with `scripts/owed-legs.sh` in SLICE-STATE's OWED GATE LEGS section.
-  Only a real PC pass clears an entry (`microbench-leg.sh --verify`). A RECOVERED bench opens `microbench-baseline` only
-  when a re-run of the gate on it alone (`MICROBENCH_ONLY`, which `--emit` refuses) agrees: one sample flapped it. pre-commit's `owed-legs.sh check-staged`
+- **The speed gate** (DEC-910, 2026-12-30, plan `docs/plans/2026-12-30-no-loss.plan.md`). The list of known losses only gets
+  shorter. `scripts/microbench-leg.sh --verify`, on the quiet PC (load 0.7 or less) and from the main checkout, lints,
+  builds, measures all benches, measures again twice what one run does not settle (it refuses at once while a file that counts is ignored or not added), and writes `bench/micro-baseline.json`
+  when the judge allows it; nothing else writes that file, and its `_digest` gives an edit or a merge away. pre-push runs
+  `scripts/microbench-ratchet.sh push`: a push of `master` passes when nothing that decides the speed changed
+  (`microbench-ratchet.sh files` lists it), or when these very sources were measured and no bench lost ground. It measures nothing, so a busy PC is no
+  excuse and leaves no debt. The rules are in `scripts/microbench-ratchet.jq`: a bench loses when its best run is
+  below 1.0, surely wins when its worst is 1.05 or more. The one exception is a register row the DEVELOPER ruled, marked
+  `SPEED-EXCUSED: <bench> <ratio>`, exactly so, in backticks and once for each bench: it lets the bench in once, down to that ratio less 15 %. Ask for it, never write it, and keep the marker out of a row that refuses. After it, `--judge-again` judges
+  the kept runs without measuring. A cloud session only compares outputs (`--identity`) and prints the speed OWED. Cloud commits
+  that touch the engine therefore need a measurement on the PC before they are pushed to `master`.
+
+- **Owed legs and the leg table** (DEC-597, DEC-598, DEC-599, 2026-11-23). `scripts/owed-legs.sh` keeps what could not run where
+  it was in SLICE-STATE's OWED GATE LEGS section; pre-commit's `owed-legs.sh check-staged`
   refuses a commit that deletes an OPEN entry or leaves a new one uncommitted. A cloud session writes no entry and
-  is never refused for one: the leg prints what is owed there, and the PC push after landing records it (DEC-597). Every pre-push leg has a row in `scripts/gate-legs.tsv` (everywhere / owed / pc-only / info),
+  is never refused for one: the leg prints what is owed there. Every pre-push leg has a row in
+  `scripts/gate-legs.tsv` (everywhere / cloud-only / pc-only / info),
   checked both ways by `scripts/test-gate-legs.sh`: a new leg fails pre-push until it is classified. `test-docker.sh`
   is the one pc-only leg: it runs before the dk re-exec, stdin closed.
 

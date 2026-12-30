@@ -3,8 +3,7 @@
 # key = the text of the leg's `echo "[pre-push] …"` line up to " (" ; columns are TAB-separated.
 #   everywhere  runs in every pre-push, PC and cloud (a skip inside it is the leg's own, loud). CI is a separate list:
 #               its gate job runs fmt, clippy and the test suite, none of the script suites below
-#   owed        may not run where it is; on the PC its script MUST record an OWED entry (scripts/owed-legs.sh) when it
-#               does not; in a cloud session it prints the OWED verdict and the PC push after landing records it
+#   cloud-only  runs in a cloud session only, inside an `if` on CLAUDE_CODE_REMOTE; the note says what covers it on the PC
 #   pc-only     runs on every PC push, before the dk re-exec; a cloud session never runs it, and its work reaches master
 #               only through a PC push, which does
 #   info        a message, not a leg
@@ -17,7 +16,10 @@ validate-infra	everywhere	shellcheck, yamllint and hadolint are loud skips where
 wasm-check	everywhere	loud skip without the wasm32 target
 doc-guards	everywhere	-
 claude-config-guard	everywhere	-
+microbench-ratchet	everywhere	judges a push of master only, so a cloud branch passes; it measures nothing
+test-microbench-ratchet	everywhere	-
 test-microbench-gate	everywhere	-
+test-microbench-leg	everywhere	-
 test-owed-legs	everywhere	-
 test-validate-infra	everywhere	-
 test-cloud-ready	everywhere	-
@@ -40,7 +42,7 @@ cargo nextest run --all-features	everywhere	the live DB and mail round-trips sel
 cargo test --doc --all-features	everywhere	-
 cargo test --all-features	everywhere	the fallback when cargo-nextest is absent
 cargo build --release	everywhere	-
-microbench-gate	owed	scripts/microbench-leg.sh
+microbench-identity	cloud-only	on the PC microbench-ratchet asks for a full measurement, which compares outputs too
 target-cap	everywhere	the disk cap: past PHORJ_TARGET_CAP_GB it cleans this workspace's own artifacts, dependencies kept
 test-docker	pc-only	the scripts/dk host contract needs the host's docker (DEC-599)
 OK	info	the last line
