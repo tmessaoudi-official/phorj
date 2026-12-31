@@ -658,11 +658,21 @@ pub(super) fn compile_program_with(
     }
     let static_init = own_init(&mut functions, "<static-init>")?;
 
+    // A free function is compiled at its place in `order`.
+    let place = |entry: Option<(Option<&str>, &FunctionDecl)>| {
+        let (_, entry) = entry?;
+        order.iter().position(|f| std::ptr::eq(*f, entry))
+    };
+    let web = place(crate::ast::entry_for(program, crate::ast::EntryRole::Web));
+    let web_start = place(crate::ast::web_start_for(program));
+
     Ok(BytecodeProgram {
         functions,
         main,
         main_is_static,
         main_params,
+        web,
+        web_start,
         enum_descs,
         class_descs,
         names,

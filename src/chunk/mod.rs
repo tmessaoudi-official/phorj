@@ -281,6 +281,10 @@ pub struct BytecodeProgram {
     /// The entry's **user-declared** parameter count (0 or 1), independent of the `$this` slot a static
     /// method carries — the VM pushes argv as the next slot iff this is 1 (`E-MAIN-SIGNATURE` bounds it).
     pub main_params: usize,
+    /// The function that is the web entry, and the one that is its start function (DEC-761): `phg serve` runs
+    /// these two. Others may have the same name.
+    pub web: Option<usize>,
+    pub web_start: Option<usize>,
     pub enum_descs: Vec<EnumDesc>,
     pub class_descs: Vec<ClassDesc>,
     pub names: Vec<String>,

@@ -32,6 +32,7 @@
 
 use super::start_value::StartValue;
 use super::{compile_with, Diagnostic, Handler, HandlerFactory, Program, Reified, Value, Vm};
+use crate::ast::FunctionDecl;
 use crate::native::freeze::{self, Pins};
 use crate::native::http::{serve_register, spill};
 use std::rc::Rc;
@@ -48,7 +49,7 @@ use std::sync::Arc;
 /// migrate a retired shape.
 pub(super) const E_SERVE_NO_HANDLER: &str = "E-SERVE-NO-HANDLER";
 
-/// Resolve the program's `Web` entry to a free-function name, and REFUSE the shapes this factory
+/// Resolve the program's `Web` entry to a free function, and REFUSE the shapes this factory
 /// cannot run.
 ///
 /// A CLASS-BOUND web entry (`entry_for` returning `Some(class)`) is refused with a named error rather
@@ -66,12 +67,12 @@ pub(super) const E_SERVE_NO_HANDLER: &str = "E-SERVE-NO-HANDLER";
 /// takes. Note the CHECKER still accepts the legacy shape for `kind: Web` — narrowing it there is
 /// S3.3d's job, in the same change that migrates the examples.
 ///
-/// With a start function (DEC-761) the entry takes one parameter, its value; the second name returned.
-fn web_entry_name(program: &Program) -> Result<(String, Option<String>), Diagnostic> {
-    let start = crate::ast::web_start_for(program).map(|(_, f)| f.name.clone());
+/// With a start function (DEC-761) the entry takes one parameter, its value; the second function returned.
+fn web_entry(program: &Program) -> Result<(&FunctionDecl, Option<&FunctionDecl>), Diagnostic> {
+    let start = crate::ast::web_start_for(program).map(|(_, f)| f);
     match crate::ast::entry_for(program, crate::ast::EntryRole::Web) {
         Some((None, f)) if f.params.len() == usize::from(start.is_some()) => {
-            Ok((f.name.clone(), start))
+            Ok((f, start))
         }
         Some((None, f)) => Err(Diagnostic::runtime(format!(
             "serve: the web entry `{}` takes {} parameter(s) — the `respond`/`handle` \
@@ -152,15 +153,16 @@ fn register(
 /// Run the web entry on THIS thread, on the tree-walker.
 fn register_on_this_thread(
     program: &Program,
-    entry: &str,
     started: &StartValue,
 ) -> Result<Registered, Diagnostic> {
+    let (entry, _) = web_entry(program)?;
     register(
-        || crate::interpreter::call_named(program, entry, started.args()).map(drop),
+        || crate::interpreter::call_declared(program, entry, started.args()).map(drop),
         || {
             format!(
-                "serve: the web entry `{entry}` returned without calling `Http.serve(cfg, handler)` — \
-                 nothing was registered to handle requests"
+                "serve: the web entry `{}` returned without calling `Http.serve(cfg, handler)` — \
+                 nothing was registered to handle requests",
+                entry.name
             )
         },
     )
@@ -187,14 +189,14 @@ fn register_on_this_thread_vm(
 /// The entry is run ONCE up front as well, purely to surface a registration failure as a startup
 /// error before any socket binds. That run is discarded; each worker registers its own.
 pub fn web_interp_factory(program: Arc<Program>) -> Result<HandlerFactory, Diagnostic> {
-    let (entry, start) = web_entry_name(&program)?;
-    let started = Arc::new(StartValue::run(start.as_deref(), |name| {
-        crate::interpreter::call_named(&program, name, vec![])
+    let (_, start) = web_entry(&program)?;
+    let started = Arc::new(StartValue::run(start, |f| {
+        crate::interpreter::call_declared(&program, f, vec![])
     })?);
-    register_on_this_thread(&program, &entry, &started)?;
+    register_on_this_thread(&program, &started)?;
     Ok(Box::new(move || {
         let program = Arc::clone(&program);
-        let registered = register_on_this_thread(&program, &entry, &started);
+        let registered = register_on_this_thread(&program, &started);
         let handler: Handler = match registered {
             Ok(Registered { closure, pins }) => Box::new(move |raw: &[u8]| {
                 answer(&pins, || {
@@ -223,7 +225,7 @@ pub fn web_vm_factory(
     program: Arc<Program>,
     reified: Arc<Reified>,
 ) -> Result<HandlerFactory, Diagnostic> {
-    let (entry_name, start) = web_entry_name(&program)?;
+    web_entry(&program)?;
     let program = if crate::ast::entry_for(&program, crate::ast::EntryRole::Cli).is_none() {
         let mut p = (*program).clone();
         p.items.push(crate::ast::synth_empty_main());
@@ -233,17 +235,12 @@ pub fn web_vm_factory(
     };
     let compiled =
         compile_with(&program, &reified).map_err(|e| Diagnostic::runtime(e.to_string()))?;
-    let index_of = |name: &str| {
-        let found = compiled.functions.iter().position(|f| f.name == name);
-        found.ok_or_else(|| {
-            Diagnostic::runtime(format!(
-                "serve: the web entry `{name}` has no compiled function"
-            ))
-        })
-    };
-    let entry = index_of(&entry_name)?;
-    let started = Arc::new(StartValue::run(start.as_deref(), |name| {
-        Vm::new(&compiled).run_entry(index_of(name)?, vec![])
+    let missing =
+        || Diagnostic::runtime("serve: the web entry has no compiled function".to_string());
+    let entry = compiled.web.ok_or_else(missing)?;
+    let start = crate::ast::web_start_for(&program).map(|(_, f)| f);
+    let started = Arc::new(StartValue::run(start, |_| {
+        Vm::new(&compiled).run_entry(compiled.web_start.ok_or_else(missing)?, vec![])
     })?);
     // Startup validation run, discarded — same purpose as the interpreter factory's.
     register_on_this_thread_vm(&compiled, entry, &started)?;

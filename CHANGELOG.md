@@ -16,7 +16,8 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - The same holds for what comes from outside and for what is sent: the rows of a query, its bound values, the answer to a
   web request, a mail with its attachments. Such a program ended the whole process; it now stops with the fault `out of
   memory`, which `catch (DatabaseError e)` or `catch (MailError e)` does not take: until now a SQLite result that did
-  not fit could be caught. A mail needs four to seven times the size of its encoded parts while it is sent. Defect
+  not fit could be caught. A mail needs four to seven times the size of its encoded parts while it is sent, and a
+  statement for PostgreSQL or MySQL some 64 to 96 bytes for each `:name`. Defect
   ALLOC-FROM-OUTSIDE closed; a single row of PostgreSQL or MySQL larger than the free memory still ends the process
   (ALLOC-ONE-ROW-IN-DRIVER).
 - What that costs: 16 MB stay free, so a program is refused a little before the memory is really gone. Under a limit on
@@ -518,6 +519,13 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   FAULT-REPLACED-IN-FINALLY closed.
 - A program that calls its own `main` no longer sets the computed statics again under `phg run`, and an entry that shares
   its name with other functions is the one that starts. Defects STATICS-SET-AGAIN and ENTRY-FIRST-OVERLOAD closed.
+- `phg serve` starts the function marked as the web entry, and the one marked as its start, also when others have the same
+  name; it started the first of them. The checker no longer refuses such a program, except where the shared
+  name is `main`: in `package Main` that name keeps the signature of a command-line entry for now (DEC-912). Defect WEB-ENTRY-BY-NAME closed.
+- A served program may call a function of its own named `main`; each such request ended in an error. Defect
+  HELPER-NAMED-MAIN-UNDER-SERVE closed.
+- A computed static counts as one call on both engines: `--tree-walker` let a program call one level deeper from there
+  than the default engine. Defect STATIC-INIT-ONE-CALL-DEEPER closed.
 - `#[UncheckedOverflow]` holds for the function it stands on and the lambdas written in it, and for nothing else, on every
   engine: not for a lambda given to it, an initializer or a getter it runs, or an entry that is a method. Defects
   UNCHECKED-IN-LAMBDA and UNCHECKED-REACHES-INITIALIZERS closed.

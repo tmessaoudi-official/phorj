@@ -2,6 +2,7 @@
 //! once, before the first web entry, its value copied to every worker. A [`Value`] is shared by `Rc` and
 //! cannot leave its thread, so it travels as [`Plain`].
 
+use crate::ast::FunctionDecl;
 use crate::diagnostic::Diagnostic;
 use crate::value::{HKey, Value};
 use std::io::Write;
@@ -23,13 +24,13 @@ impl StartValue {
     /// Run the start function through `call` when the program has one. What it printed goes to the
     /// server's stdout: a banner belongs there, once.
     pub(super) fn run(
-        start: Option<&str>,
-        call: impl FnOnce(&str) -> Result<(Value, String), Diagnostic>,
+        start: Option<&FunctionDecl>,
+        call: impl FnOnce(&FunctionDecl) -> Result<(Value, String), Diagnostic>,
     ) -> Result<StartValue, Diagnostic> {
-        let Some(name) = start else {
+        let Some(start) = start else {
             return Ok(StartValue(None));
         };
-        let (value, out) = call(name)?;
+        let (value, out) = call(start)?;
         if !out.is_empty() {
             // A closed stdout loses the text and stops nothing, as for a request's output.
             let mut so = std::io::stdout().lock();
@@ -39,7 +40,8 @@ impl StartValue {
             Some(p) => Ok(StartValue(Some(p))),
             // The checker allows plain data only.
             None => Err(Diagnostic::runtime(format!(
-                "serve: the start function `{name}` returned {}, which cannot be copied to a worker",
+                "serve: the start function `{}` returned {}, which cannot be copied to a worker",
+                start.name,
                 value.type_name()
             ))),
         }
@@ -85,6 +87,7 @@ fn value(p: &Plain) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::token::Span;
 
     #[test]
     fn a_nested_value_survives_the_copy_and_anything_else_is_refused() {
@@ -97,15 +100,25 @@ mod tests {
             (HKey::Bool(true), Value::Str("é".into())),
         ];
         let v = Value::Map(Rc::new(entries.into()));
-        let started = StartValue::run(Some("start"), |_| Ok((v.clone(), String::new())))
+        let start = FunctionDecl::synthetic(
+            "start".into(),
+            vec![],
+            None,
+            vec![],
+            Span {
+                start: 0,
+                len: 0,
+                line: 1,
+                col: 1,
+            },
+        );
+        let started = StartValue::run(Some(&start), |_| Ok((v.clone(), String::new())))
             .unwrap_or_else(|e| panic!("{e}"));
         let back = started.args();
         assert_eq!(back.len(), 1);
         assert_eq!(format!("{:?}", back[0]), format!("{v:?}"));
         assert!(StartValue::run(None, |_| panic!("no start function"))
             .is_ok_and(|s| s.args().is_empty()));
-        assert!(
-            StartValue::run(Some("start"), |_| Ok((Value::Float(1.0), String::new()))).is_err()
-        );
+        assert!(StartValue::run(Some(&start), |_| Ok((Value::Float(1.0), String::new()))).is_err());
     }
 }

@@ -93,11 +93,10 @@ impl FunctionDecl {
     }
 }
 
-/// A synthetic, inert `function main(): void {}` item. The bytecode compiler requires an entry
+/// A synthetic, inert function that does nothing. The bytecode compiler requires an entry
 /// (`ast::entry_point`), but a serve/web program legitimately has none — its entry is the `Web` one, run
 /// via [`crate::vm::Vm::run_entry`], never `main`. Injecting this satisfies the compiler while staying
-/// byte-inert: the synthetic `main` is never invoked, exactly as the interpreter's `call_named` never
-/// runs `main`. (The future JIT's library/serve compile will reuse it.)
+/// byte-inert: it is never invoked. Its name is one that no program can write, so it joins no overloads. (The future JIT's library/serve compile will reuse it.)
 #[must_use]
 pub fn synth_empty_main() -> Item {
     Item::Function(FunctionDecl {
@@ -113,7 +112,7 @@ pub fn synth_empty_main() -> Item {
             },
         )],
         vis: Visibility::Public,
-        name: "main".to_string(),
+        name: "<no-main>".to_string(),
         type_params: Vec::new(),
         type_param_bounds: Vec::new(),
         params: Vec::new(),

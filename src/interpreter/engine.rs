@@ -219,6 +219,14 @@ impl<'c> Interp<'c> {
     /// may read an earlier one (already stored). Runs after `collect`, so every function is available.
     /// Serve runs no `main`: its fresh interpreters run this too, per request (`entry.rs`).
     pub(super) fn eval_static_inits(&mut self, program: &Program, caller: &str) -> R<()> {
+        // It is a call of its own on the VM, and counts as one here.
+        self.depth += 1;
+        let done = self.set_statics(program, caller);
+        self.depth -= 1;
+        done
+    }
+
+    fn set_statics(&mut self, program: &Program, caller: &str) -> R<()> {
         for (class, field, e) in crate::ast::static_runtime_inits(program) {
             // The frame a fault here is reported in: the VM runs the initializers inside `caller`.
             let at = crate::checker::Checker::expr_span(e);

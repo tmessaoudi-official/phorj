@@ -1851,7 +1851,7 @@ import Core.Abort.panic;
 /// S3.3c — the RETIRED `(Request): Response` web entry is refused at startup with a NAMED code and a
 /// migration message.
 ///
-/// Without this shape check the failure is an ARITY FAULT: `web_entry_name` resolves the legacy entry
+/// Without this shape check the failure is an ARITY FAULT: `web_entry` resolves the legacy entry
 /// (S3.3b deliberately kept that shape legal for `kind: Web`), the factory calls it with no arguments,
 /// and the user's "startup error" is an opaque complaint about parameter counts on a program that was
 /// perfectly well-formed one release ago. Every pre-D5 serve program takes this path exactly once, so

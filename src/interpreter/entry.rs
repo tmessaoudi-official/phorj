@@ -9,7 +9,9 @@
 //! interpreter would silently change per-request semantics on a leg the byte-identity differential
 //! cannot see.
 
-use super::{attrs_unchecked, CallScopes, Diagnostic, Interp, Program, Signal, Value};
+use super::{
+    attrs_unchecked, CallScopes, Diagnostic, FunctionDecl, Interp, Program, Signal, Value,
+};
 use std::collections::HashMap;
 
 /// Build a fresh [`Interp`] over `program`, collected, its computed statics set, and ready to call
@@ -123,7 +125,7 @@ pub fn call_named(
     name: &str,
     args: Vec<Value>,
 ) -> Result<(Value, String), Diagnostic> {
-    let mut interp = fresh_interp(program)?;
+    let interp = fresh_interp(program)?;
     let set = match interp.funcs.get(name) {
         Some(v) => v.clone(),
         None => return Err(Diagnostic::runtime(format!("no `{name}` function"))),
@@ -135,9 +137,27 @@ pub fn call_named(
         Err(Signal::Runtime(d)) => return Err(d),
         Err(_) => return Err(Diagnostic::runtime(format!("cannot resolve `{name}`"))),
     };
+    call_in(interp, &f, args)
+}
+
+/// [`call_named`] for a function of `program` itself: another may have its name.
+pub fn call_declared(
+    program: &Program,
+    f: &FunctionDecl,
+    args: Vec<Value>,
+) -> Result<(Value, String), Diagnostic> {
+    call_in(fresh_interp(program)?, f, args)
+}
+
+fn call_in(
+    mut interp: Interp,
+    f: &FunctionDecl,
+    args: Vec<Value>,
+) -> Result<(Value, String), Diagnostic> {
     if f.params.len() != args.len() {
         return Err(Diagnostic::runtime(format!(
-            "`{name}` expects {} argument(s), got {}",
+            "`{}` expects {} argument(s), got {}",
+            f.name,
             f.params.len(),
             args.len()
         )));

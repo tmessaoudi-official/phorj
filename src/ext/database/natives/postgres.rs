@@ -44,6 +44,7 @@ use std::str::FromStr;
 const COPIES: Copies = Copies {
     sql: 10,
     mark: 64,
+    name: 64,
     values: 3,
     place: 192,
     packet: 0,

@@ -112,7 +112,7 @@ pub(crate) fn prepare_serve(
     tree_walker: bool,
 ) -> Result<PreparedServe, String> {
     // S3.4 (DEC-331 D6): the wrong-verb refusal comes FIRST — before the check, and before the
-    // factory whose `web_entry_name` would otherwise report the absence with `E-SERVE-NO-HANDLER`.
+    // factory whose `web_entry` would otherwise report the absence with `E-SERVE-NO-HANDLER`.
     // The two diagnoses differ: `E-SERVE-NO-HANDLER` means *nothing will answer a request*, which is
     // the right answer for a library; a program with a `Cli` entry and no `Web` one is a user who
     // typed `serve` when they meant `run`, and telling them to write an `Http.serve` call sends them

@@ -2101,7 +2101,7 @@ not a panic:
   List<User>`) is not resolved (this pass runs before alias expansion, same limitation `desugar_di`
   discloses). (4) A hand-written `phorjQueryIntoList…`/`phorjQueryOneInto…` free function (`phorjSnakeToCamelQueryIntoList…` and so on
   under a naming strategy) could collide
-  with a synthesized helper name (astronomically unlikely; matches the `phorjInject…` convention).
+  with a synthesized helper name (astronomically unlikely; matches the `phorjInject…` convention, and `phorjJson…`, which `Json.decode<T>` adds).
 
 - **`Core.Database` transactions & correctness (DEC-208 slice C) — shipped subset + one PENDING adjudication.**
   Shipped (`examples/database/transactions.phg`, `tests/database.rs`): manual PDO-faithful transaction control

@@ -45,6 +45,7 @@ use std::rc::Rc;
 const COPIES: Copies = Copies {
     sql: 10,
     mark: 16,
+    name: 96,
     values: 1,
     place: 4 * std::mem::size_of::<mysql::Value>(),
     packet: 1 << 24,

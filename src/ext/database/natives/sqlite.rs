@@ -25,6 +25,7 @@ use std::rc::Rc;
 const COPIES: Copies = Copies {
     sql: 8,
     mark: 0,
+    name: 0,
     values: 1,
     place: std::mem::size_of::<(String, ValueRef)>() + std::mem::size_of::<[usize; 4]>(),
     packet: 0,

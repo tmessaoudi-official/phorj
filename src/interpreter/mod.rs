@@ -435,7 +435,7 @@ fn catch_type_names(ty: &crate::ast::Type) -> Vec<String> {
 
 // cohesion split (M-Decomp W4): stmt/expr/call/construct clusters.
 mod entry;
-pub use entry::{call_closure_in, call_named};
+pub use entry::{call_closure_in, call_declared, call_named};
 mod call;
 mod helpers;
 mod live;

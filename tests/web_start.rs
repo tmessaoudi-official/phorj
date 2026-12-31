@@ -254,3 +254,54 @@ fn only_serve_runs_it() {
     let err = cmd_transpile(&src).expect_err("a served program does not transpile");
     assert!(err.contains("E-TRANSPILE"), "{err}");
 }
+
+/// The web entry and the start function are the ones declared so, wherever others of the same name stand.
+#[test]
+fn an_entry_that_shares_its_name() {
+    let web = |params: &str, says: &str| {
+        format!(
+            "#[Entry(kind: EntryKind.Web)]\nfunction web({params}): void {{\nHttp.serve(new ServeConfig(port: 0), \
+             function(Request req): Response {{ return Response.text(200, {says}); }});\n}}\n"
+        )
+    };
+    let start =
+        "#[Entry(kind: EntryKind.WebStart)]\nfunction start(): string { return \"right\"; }\n";
+    let other_webs = "function web(int n): void { panic(\"int\"); }\n\
+                      function web(bool b): void { panic(\"bool\"); }\n";
+    let other_starts = "function start(int n): string { return \"wrong\"; }\n";
+    let given = (
+        format!("{start}{}", web("string token", "token")),
+        format!("{other_starts}{other_webs}"),
+    );
+    let alone = (web("", "\"right\""), other_webs.to_string());
+    for engine in [&[][..], &["--tree-walker"]] {
+        for (k, (own, others)) in [&given, &alone].into_iter().enumerate() {
+            for (j, src) in [format!("{own}{others}"), format!("{others}{own}")]
+                .iter()
+                .enumerate()
+            {
+                let tag = format!("shared-{k}-{j}-{}", engine.len());
+                let src = format!("{HEAD}import Core.Abort.panic;\n{src}");
+                let (answers, ..) = served(&tag, engine, &src, 3);
+                assert_eq!(answers, ["right"], "{engine:?}\n{src}");
+            }
+        }
+    }
+}
+
+/// A served program without a `Cli` entry may have a function named `main`, and call it.
+#[test]
+fn a_helper_named_main_is_called() {
+    let src = r#"function main(): int { return 7; }
+#[Entry(kind: EntryKind.Web)]
+function web(): void {
+    int early = main();
+    Http.serve(new ServeConfig(port: 0), function(Request req): Response { return Response.text(200, "{early} {main()}"); });
+}
+"#;
+    for engine in [&[][..], &["--tree-walker"]] {
+        let tag = format!("helper-main-{}", engine.len());
+        let (answers, ..) = served(&tag, engine, &format!("{HEAD}{src}"), 3);
+        assert_eq!(answers, ["7 7"], "{engine:?}");
+    }
+}

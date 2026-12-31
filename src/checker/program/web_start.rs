@@ -4,6 +4,7 @@
 //! thread with its own copy of the program, so the value crosses threads: only plain data does.
 
 use super::*;
+use crate::ast::FunctionDecl;
 
 impl Checker {
     /// The shapes of the start function and of the web entry that takes its value. The at-most-one rule
@@ -29,7 +30,7 @@ impl Checker {
             );
             return;
         }
-        let Some(value) = self.entry_fn_sig(name).map(|(_, ret)| ret) else {
+        let Some(value) = self.entry_fn_sig(start).map(|(_, ret)| ret) else {
             return; // reported with the function itself
         };
         if matches!(value, Ty::Error) {
@@ -53,7 +54,7 @@ impl Checker {
             return;
         };
         let takes_it = self
-            .entry_fn_sig(&web.name)
+            .entry_fn_sig(web)
             .is_none_or(|(params, ret)| params == [value.clone()] && ret == Ty::Void);
         if !takes_it {
             self.entry_sig(
@@ -67,8 +68,10 @@ impl Checker {
         }
     }
 
-    fn entry_fn_sig(&self, name: &str) -> Option<(Vec<Ty>, Ty)> {
-        let sig = self.funcs.get(name)?.first()?;
+    /// The signature of `f` itself: others may have its name.
+    fn entry_fn_sig(&self, f: &FunctionDecl) -> Option<(Vec<Ty>, Ty)> {
+        let own = |s: &&FnSig| matches!(&s.decl, Some((_, at)) if *at == f.span.start);
+        let sig = self.funcs.get(&f.name)?.iter().find(own)?;
         Some((sig.params.clone(), sig.ret.clone()))
     }
 

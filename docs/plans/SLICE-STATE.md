@@ -15,7 +15,7 @@
   Assumed and waiting for review: DEC-852 to DEC-856, DEC-858 to DEC-861, DEC-866, DEC-867, DEC-870 to DEC-873, DEC-875,
   DEC-876, DEC-879 to DEC-886, DEC-888 to DEC-893, DEC-896 to DEC-909. Ruled on 2026-12-23, as proposed: built are DEC-857, DEC-864,
   DEC-865, DEC-877, DEC-878 and DEC-887; DEC-869 and DEC-874 add surface and wait for the queue to be empty.
-  Waiting for a ruling: DEC-894, DEC-895.
+  Waiting for a ruling: DEC-894, DEC-895, DEC-912.
 - **Order (DEC-830).** (1) the P0 rows and the regressions; (2) the ruled rows on the port's path:
   DEC-503, DEC-758 to DEC-761 and DEC-763 (all built 2026-12-22); (3) security, wrong output on the default engine, crashes, the PHP side. One
   specification settles DEC-818 to DEC-827 together (private members, renames, overloads, several parents):
@@ -174,7 +174,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (28 open here and 4 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (26 open here and 4 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -203,14 +203,13 @@ P1 (28 open here and 4 above, in the DEC-578 table; the performance losses count
 | ALLOC-ONE-ROW-IN-DRIVER | `src/ext/database/natives/` (found 2026-12-31 by the review of ALLOC-FROM-OUTSIDE) | P1 (proposed); security, process abort; DEC-778 | The rows of a result are counted one by one, but the PostgreSQL and MySQL drivers read a row in full before Phorj can ask: one row larger than the free memory still ends the process. SQLite counts its own memory; only a text of a UTF-16 database file that it has no room to convert can still panic in the driver. Needs our own connection layer, the work of POSTGRES-TLS and MYSQL-TRANSPORT |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed); PENDING DEC-894 | security: denial of service class; detail withheld until the fix (DEC-645) |
 | SESSION-STORE-UNCAPPED | `src/ext/session/natives.rs` (found 2026-12-29 closing R9-A-3) | P1 (proposed) | security: denial of service class; the size of the session store has no limit but the machine's memory. Its value is a question for the developer |
-| STATIC-INIT-ONE-CALL-DEEPER | `src/interpreter/engine.rs` (`eval_static_inits`; found 2026-12-31 by the review of the no-loss work, older) | P1 (proposed): the engines disagree at the limit of nested calls | The tree-walker does not count the function that sets the computed statics as a call: `static int c = f(4095);` with a function that calls itself 4,095 times prints 4095 there and ends with `stack overflow` on the VM, and an endless one shows 4,097 lines of trace against 4,096. Way: count one level while the initializers run |
-| WEB-ENTRY-BY-NAME | `src/serve/web_handlers.rs` (`index_of`; found 2026-12-31 closing ENTRY-FIRST-OVERLOAD, older; by reading, not run) | P1 (proposed): the wrong function would run | `phg serve` looks for the function of a web entry by its name and takes the first: with overloads, or a function of that name declared before, that may be another one than the entry |
 | LIFT-NAME-LANDS-ELSEWHERE | `src/lift/lifter/project_names/meanings.rs` | P1 (proposed) | A draft that checks clean and gives another result than the PHP, where a name lands on something of the project's (all five drafts are older than the rule of 2026-12-28, which refuses the rest of the class): (1) a method the draft writes for a function: `count($xs)` becomes `xs.length()`, and the project's own `length(…)` answers, also `str_contains` inside a function `contains`, which then calls itself; (2) an enum's method that differs by case only (`strToLower` beside `strtolower(…)`); (3) an enum's method named like a mapped function called with another number of arguments (`implode($xs)`); (4) a class named like an imported module that is global, or in a file not read (`\Math::abs(-1) + abs(-3)` in a namespace); (5) `use Exception as RuntimeException;`. One refusal too many: `trim($s, $n)` of the namespace itself (loud). Fix: judge the name the draft writes, not the one the PHP has, with its number of arguments. Found by review 2026-12-28 |
 
-P2 and P3 (125 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P2 and P3 (126 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
+| MAIN-NAME-RESERVED | `src/checker/program/type_bodies.rs` (`is_entry_main`; known since 2026-07-25, met again 2026-12-31) | P2 (proposed): a valid program is refused, loudly; PENDING DEC-912 | In `package Main` every function named `main`, and everywhere every static method of that name, is held to the signature of a command-line entry, marked or not: a web entry named `main` cannot take the value of a start function, and `main(int n)` cannot stand beside a marked `main()` |
 | REFUSED-QUERY-DRAINS | `src/ext/database/natives/` (found 2026-12-31 by the review of ALLOC-FROM-OUTSIDE) | P3 (proposed): time only | A PostgreSQL or MySQL query refused for memory still reads the rows that are left before the program stops, as the drivers do for every result that is dropped. Closing the connection would end it at once |
 | UNCHECKED-ON-METHOD-IGNORED | `src/checker/` (found 2026-12-31 by the review of the no-loss work, older) | P2 (proposed): no engine disagrees | `#[UncheckedOverflow]` on a method is accepted and does nothing: it is for free functions (`phg explain`, `examples/README.md`). A refusal at check time would say so |
 | PG-SILENT-SERVER-NOT-SKIPPED | `src/ext/database/natives/postgres.rs` (found 2026-12-29 closing R9-D-1) | P2 (proposed) | A DSN names several servers and the first takes the connection but never speaks: the connect ends with a `ConnectionError` when its time is up, and the next server is not tried. One that refuses or cannot be reached is skipped |

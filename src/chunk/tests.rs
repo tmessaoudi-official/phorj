@@ -9,6 +9,8 @@ fn bare_program() -> BytecodeProgram {
         main: 0,
         main_is_static: false,
         main_params: 0,
+        web: None,
+        web_start: None,
         enum_descs: Vec::new(),
         class_descs: Vec::new(),
         names: Vec::new(),
