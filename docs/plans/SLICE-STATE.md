@@ -6,7 +6,7 @@
 > cursor, the owed gate legs, and the defect queue. Earlier cursors (2026-08-23 to 2026-12-14) are in
 > `docs/archive/plans/SLICE-STATE-ARCHIVE.md`; rows that archived plans left open are in `docs/plans/BACKLOG.md`.
 
-- **Resume here (2026-12-30, on the PC; the developer: "Everything on this PC").** The speed losses come first (`docs/plans/2026-12-30-no-loss.plan.md`: the strict gate DEC-910, JSON, query strings and sorting, files, lists, a new baseline with no loss), then the security rows, ALLOC-FROM-OUTSIDE first. The order stands: every known issue,
+- **Resume here (2026-12-30, on the PC; the developer: "Everything on this PC").** The speed losses come first (`docs/plans/2026-12-30-no-loss.plan.md`: the strict gate DEC-910, JSON, query strings and sorting, files, lists, a new baseline with no loss; built on 2026-12-31 but NOT on `master`: the official measurement refused it, 70 of 77 benches win, 3 are level, 4 lose; state and next steps in the last section of that plan), then the security rows, ALLOC-FROM-OUTSIDE first. The order stands: every known issue,
   with the certification rounds and the performance work, before any new feature. The run, its steps and the design of
   the import group are in `docs/plans/2026-12-23-empty-the-queue.plan.md`, section "Next": its first half (imports judged
   file by file) is built, the second comes after the open P1 rows.
@@ -174,7 +174,7 @@ P0 (0 open in this table; the four found by the deep review of 2026-12-21 are cl
 
 None open.
 
-P1 (48 open here and 4 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
+P1 (53 open here and 4 above, in the DEC-578 table; the performance losses count here since DEC-832; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
 
 | Entry | Where | Grade | Note |
 |---|---|---|---|
@@ -225,6 +225,11 @@ P1 (48 open here and 4 above, in the DEC-578 table; the performance losses count
 | ALLOC-FROM-OUTSIDE | `src/ext/database/` `src/ext/http_client/` `src/ext/html/` `src/ext/mail/` (found 2026-12-30 closing ALLOC-GROWTH-UNCHECKED) | P1 (proposed); security, process abort; DEC-778 | What comes from outside is not taken off the free memory yet: the rows of a query, the body of an answer, the tree of an HTML page. Each is read in full by a library that asks nobody. Nor are the copies made for what is sent out: a mail with its attachments, the values bound to a query, the body and headers of a request |
 | SERVE-SLOW-READER-HOLDS-WORKER | `src/serve/handlers.rs` (found 2026-12-22 by panel round 14; older) | P1 (proposed); PENDING DEC-894 | security: denial of service class; detail withheld until the fix (DEC-645) |
 | SESSION-STORE-UNCAPPED | `src/ext/session/natives.rs` (found 2026-12-29 closing R9-A-3) | P1 (proposed) | security: denial of service class; the size of the session store has no limit but the machine's memory. Its value is a question for the developer |
+| ASSERT-FAULTS-KEEPS-CALLBACK | `src/vm/closure.rs` `src/vm/exec.rs` (found 2026-12-31) | P1 (proposed) | Under `phg run`, a program that calls `Test.assertFaults` can go on inside the closure that failed: the VM leaves its calls standing. The tree-walker, on which `phg test` runs, is right. Fixed in the unlanded no-loss work. |
+| FAULT-REPLACED-IN-FINALLY | `src/vm/unwind.rs` `src/vm/closure.rs` (found 2026-12-31) | P1 (proposed) | A fault runs a `finally`; a second fault that is settled inside it still replaces the message and trace of the first on the VM. With `Test.assertFaults`: fixed in the unlanded no-loss work. When the second fault passes a `finally` that throws and that error is caught: open. Way: a pending fault belongs to the handler it landed on, and an error that lands drops only the ones raised above it. |
+| REFLECT-CLASSNAME-UNREAD-JSON | `src/ext/json/` (found 2026-12-31) | P1 (proposed) | `Reflection.className` of an array or object inside a parsed JSON text gives `null` natively until something has read it, and `Array` or `Object` in the generated PHP. Fixed in the unlanded no-loss work. |
+| UNCHECKED-IN-LAMBDA | `src/compiler/expr/lambda.rs` (found 2026-12-31 by random programs) | P1 (proposed) | A lambda in an `#[UncheckedOverflow]` function: `List.map(xs, function(int x) => x * 9223372036854775807)` faults with "integer overflow" on the VM and wraps on the tree-walker. `examples/guide/unchecked.phg` says the attribute holds for the whole function, so the VM is the wrong one. |
+| PERF-LOSS-QUERYALL | `src/cli/http_request_prelude.rs` (found 2026-12-31) | P1 (DEC-832): slower than PHP, no output difference | Reading every query value and header of a request: 0.89 of PHP with the unlanded no-loss work, not measured on `master`, which has no bench for it (`queryparse` reads three values and hid it). |
 | LIFT-NAME-LANDS-ELSEWHERE | `src/lift/lifter/project_names/meanings.rs` | P1 (proposed) | A draft that checks clean and gives another result than the PHP, where a name lands on something of the project's (all five drafts are older than the rule of 2026-12-28, which refuses the rest of the class): (1) a method the draft writes for a function: `count($xs)` becomes `xs.length()`, and the project's own `length(…)` answers, also `str_contains` inside a function `contains`, which then calls itself; (2) an enum's method that differs by case only (`strToLower` beside `strtolower(…)`); (3) an enum's method named like a mapped function called with another number of arguments (`implode($xs)`); (4) a class named like an imported module that is global, or in a file not read (`\Math::abs(-1) + abs(-3)` in a namespace); (5) `use Exception as RuntimeException;`. One refusal too many: `trim($s, $n)` of the namespace itself (loud). Fix: judge the name the draft writes, not the one the PHP has, with its number of arguments. Found by review 2026-12-28 |
 
 P2 and P3 (124 open; closed rows are in `docs/plans/DEFECTS-CLOSED.md`):
