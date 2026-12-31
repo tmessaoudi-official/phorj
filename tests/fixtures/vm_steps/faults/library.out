@@ -1,0 +1,7 @@
+start
+7
+runtime error at 10: division by zero
+    int d = Math.integerDivide(a, b);
+stack trace (most recent call first):
+  → f                  line 10
+    main               line 18

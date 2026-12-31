@@ -1,0 +1,7 @@
+start
+8 0
+runtime error at 10: integer overflow
+    return match (j) {
+stack trace (most recent call first):
+  → f                  line 10
+    main               line 21

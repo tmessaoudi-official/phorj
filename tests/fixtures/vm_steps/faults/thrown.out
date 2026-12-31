@@ -1,0 +1,7 @@
+start
+2
+caught n is 3
+runtime error at 22: modulo by zero
+    Output.printLine("{1 % zero}");
+stack trace (most recent call first):
+  → main               line 22

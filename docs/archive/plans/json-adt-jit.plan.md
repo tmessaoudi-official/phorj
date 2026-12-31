@@ -177,7 +177,7 @@ region. GetEnumField on Any declines. Non-Json JumpIfFalse behavior byte-identic
   objects.rs:304 would free a scalar payload). evars threaded into arm_pop,
   emit_unwind_releases, SetLocal-release, and emit_call_to (throw-routing sites pass the tag).
 
-## Natives + helpers (rt_u_json_*, new src/jit/handles/json_ext.rs; feature `json` bodies +
+## Natives + helpers (rt_u_json_*, new jit/handles/json_ext.rs (deleted 2026-12-31); feature `json` bodies +
 cfg(not(json)) STUBS sharing ONE signature declaration + a type-anchor const so drift is a
 compile error [R2-safety-F5c]; stubs are runtime-dead — Core.Json imports are E-EXTENSION-
 DISABLED without the feature, and canonical_json is never stamped)
@@ -275,7 +275,7 @@ CallNative json ids (uses_handles), MakeEnum canonical range arity ≤1, Index/L
 already op-accepted (kind-gated in analyze).
 
 ## Files + size-gate reality [R2-comp-F3]
-NEW: src/jit/analyze/json.rs, src/jit/emit_unboxed/json.rs, src/jit/handles/json_ext.rs,
+NEW: src/jit/analyze/json.rs, src/jit/emit_unboxed/json.rs, jit/handles/json_ext.rs (deleted 2026-12-31),
 src/jit/tests/json_adt.rs, PLUS an M-Decomp split of src/jit/compile.rs (at 498 of HARD 500;
 the entry/run_unboxed/make_fn_sig work lands there → split the run/entry half into
 src/jit/compile/ mod + run.rs BEFORE feature work, split-as-you-go per Inv 13).

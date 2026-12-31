@@ -53,6 +53,43 @@ impl Compared {
     }
 }
 
+fn same_list(a: &[Value], b: &[Value], at: &mut Compared) -> bool {
+    a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.eq_val_rec(y, at))
+}
+
+/// Maps compare **order-independently** (insertion order is part of iteration, not of identity): same key set
+/// with equal values. This matches PHP associative `==`.
+fn same_map(a: &ValueMap<Value>, b: &ValueMap<Value>, at: &mut Compared) -> bool {
+    a.len() == b.len()
+        && a.iter().all(|(k, v)| {
+            let other = b.get(k);
+            at.refused |= other.is_err();
+            matches!(other, Ok(Some(bv)) if v.eq_val_rec(bv, at))
+        })
+}
+
+/// Two JSON nodes, as two enum values: the same variant, and equal payloads.
+#[allow(clippy::float_cmp)] // intentional: language-level float equality
+fn same_node(a: &JsonNode, b: &JsonNode, at: &mut Compared) -> bool {
+    if a.case() != b.case() {
+        return false;
+    }
+    let (Ok(a), Ok(b)) = (a.opened(), b.opened()) else {
+        at.refused = true;
+        return false;
+    };
+    match (a, b) {
+        (JsonNode::Null, JsonNode::Null) => true,
+        (JsonNode::Bool(a), JsonNode::Bool(b)) => a == b,
+        (JsonNode::Int(a), JsonNode::Int(b)) => a == b,
+        (JsonNode::Float(a), JsonNode::Float(b)) => a == b,
+        (JsonNode::Str(a), JsonNode::Str(b)) => a == b,
+        (JsonNode::Array(a), JsonNode::Array(b)) => same_list(a, b, at),
+        (JsonNode::Object(a), JsonNode::Object(b)) => same_map(a, b, at),
+        _ => false,
+    }
+}
+
 impl Value {
     /// Structural value equality for `==` / `!=`. Instances are shared handles, so `a.next = b;
     /// b.next = a` can form a cycle: a pair met again counts as equal (co-inductive bisimulation, the
@@ -114,30 +151,13 @@ impl Value {
     fn holds_values(&self) -> bool {
         match self {
             Value::List(_) | Value::Map(_) | Value::Enum(_) | Value::Instance(_) => true,
-            #[cfg(feature = "json")]
-            Value::JsonLazy(_) => true,
+            Value::Json(node) => node.holds_values(),
             _ => false,
         }
     }
 
     #[allow(clippy::float_cmp)] // intentional: language-level float equality
     fn eq_one(&self, other: &Value, at: &mut Compared) -> bool {
-        // A lazy Json node (DEC-294) compares as the enum it materializes to — one level here, then
-        // recurse (children materialize as they are compared). Keeps `==` byte-identical to eager Json.
-        #[cfg(feature = "json")]
-        {
-            let open = |l: &LazyJson, at: &mut Compared| {
-                let opened = crate::ext::json::materialize_lazy(l);
-                at.refused |= opened.is_err();
-                opened.ok()
-            };
-            if let Value::JsonLazy(l) = self {
-                return open(l, at).is_some_and(|v| v.eq_val_rec(other, at));
-            }
-            if let Value::JsonLazy(l) = other {
-                return open(l, at).is_some_and(|v| self.eq_val_rec(&v, at));
-            }
-        }
         use Value::*;
         match (self, other) {
             (Int(a), Int(b)) => a == b,
@@ -157,19 +177,9 @@ impl Value {
             (Str(a), Str(b)) => a == b,
             (Bytes(a), Bytes(b)) => a == b,
             (Unit, Unit) => true,
-            (List(a), List(b)) => {
-                a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.eq_val_rec(y, at))
-            }
-            // Maps compare **order-independently** (insertion order is part of iteration, not of
-            // identity): same key set with `eq_val` values. This matches PHP associative `==`.
-            (Map(a), Map(b)) => {
-                a.len() == b.len()
-                    && a.iter().all(|(k, v)| {
-                        let other = b.get(k);
-                        at.refused |= other.is_err();
-                        matches!(other, Ok(Some(bv)) if v.eq_val_rec(bv, at))
-                    })
-            }
+            (List(a), List(b)) => same_list(a, b, at),
+            (Map(a), Map(b)) => same_map(a, b, at),
+            (Json(a), Json(b)) => same_node(a, b, at),
             // Sets compare **order-independently** (insertion order is iteration, not identity):
             // same cardinality and same membership. Both are deduped by `build_set`, so a one-way
             // containment check at equal length suffices.
@@ -192,6 +202,10 @@ impl Value {
             }
             (Instance(a), Instance(b)) => {
                 if a.class != b.class {
+                    return false;
+                }
+                if a.make_all().and_then(|()| b.make_all()).is_err() {
+                    at.refused = true;
                     return false;
                 }
                 // Met before (a cycle, or a shared part): assume equal.

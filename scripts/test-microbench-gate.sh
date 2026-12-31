@@ -73,8 +73,17 @@ touch "$G/bench/micro/alone.phg"; real --; check "a .phg without its .php: exit 
 touch "$G/bench/micro/alone.php"; real PHG_BIN="$TMP/crash" --; check "a phg that fails: exit 2, named" '[[ $rc == 2 && "$out" == *"phg failed on alone"* ]]'
 printf '#!/bin/sh\nprintf "alone\\t5\\t1\\n"\n' >"$TMP/answers"; printf '#!/bin/sh\nprintf "oops\\nalone\\t5\\t1\\n"\n' >"$TMP/chatty"; chmod +x "$TMP/answers" "$TMP/chatty"
 sed 's/^exit 0$/exit 255/' "$TMP/php-ok" >"$TMP/php-dies"; chmod +x "$TMP/php-dies"
-real PHG_BIN="$TMP/answers" MICROBENCH_PHP_BIN="$TMP/php-dies" --; check "a PHP program that dies: exit 2" '[[ $rc == 2 ]] && nothing'
-real PHG_BIN="$TMP/chatty" --; check "a phg that prints more than its result: exit 2" '[[ $rc == 2 ]] && nothing'
+real PHG_BIN="$TMP/answers" MICROBENCH_PHP_BIN="$TMP/php-dies" --; check "a PHP program that dies: exit 2, named" '[[ $rc == 2 && "$out" == *"php failed on alone"* ]] && nothing'
+real PHG_BIN="$TMP/answers" --; check "a PHP program that prints nothing: exit 2, named" '[[ $rc == 2 && "$out" == *"php printed no result on alone"* ]] && nothing'
+real PHG_BIN="$TMP/chatty" --; check "a phg that prints more than its result: exit 2, named" '[[ $rc == 2 && "$out" == *"phg printed no result on alone"* ]] && nothing'
+printf '#!/bin/sh\nprintf "alone\\t5\\t1\\tmore\\n"\n' >"$TMP/wider"; chmod +x "$TMP/wider"
+real PHG_BIN="$TMP/wider" --; check "a phg that prints a fourth column: exit 2, named" '[[ $rc == 2 && "$out" == *"phg printed no result on alone"* ]] && nothing'
+# the table: a bench with repeated input is scored like every other
+printf '#!/bin/sh\nn=$(basename "$2" .phg)\nprintf "%%s\\t9\\t1\\n" "$n"\n' >"$TMP/slow"; chmod +x "$TMP/slow"
+printf '#!/bin/sh\nfor a; do case "$a" in *.php) printf "%%s\\t5\\t1\\n" "$(basename "$a" .php)";; esac; done\n' >"$TMP/php-fast"; chmod +x "$TMP/php-fast"
+touch "$G/bench/micro/again_repeat.phg" "$G/bench/micro/again_repeat.php"
+out="$(PHG_BIN="$TMP/slow" MICROBENCH_PHP_BIN="$TMP/php-fast" bash "$G/scripts/microbench.sh" 2>&1)"; rc=$?
+check "a loss is called LOSS, with repeated input too" '[[ $rc == 0 && "$(grep -c "LOSS$" <<<"$out")" == 2 ]]'
 real -- typo; check "a bench that does not exist: exit 2" '[[ $rc == 2 && "$out" == *"no micro named"* ]]'
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"

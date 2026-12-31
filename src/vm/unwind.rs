@@ -17,7 +17,7 @@ use super::*;
 use crate::chunk::THROW_SENTINEL;
 
 /// The error text of a pending fault that goes on after a `finally` ran; the fault itself waits in
-/// [`Vm::pending_fault`]. Never shown: [`Vm::fault_body`] puts the real message back.
+/// [`Vm::pending_faults`]. Never shown: [`Vm::fault_body`] puts the real message back.
 const FAULT_SENTINEL: &str = "__phorj_fault__";
 
 /// The line of the `Op::Throw` that ends a catch pad: the error it raises was thrown elsewhere.
@@ -32,8 +32,10 @@ pub(super) struct Landed {
     at: Vec<(usize, usize)>,
 }
 
-/// A fault on its way out: what it said, and the call stack at the point it happened.
+/// A fault on its way out: the stack slot of the pad it landed on, what it said, and the call stack at the point it
+/// happened. The `finally` that runs there may have faults of its own; those land above it.
 pub(super) struct PendingFault {
+    slot: usize,
     msg: String,
     frames: Vec<crate::diagnostic::Frame>,
 }
@@ -49,20 +51,24 @@ impl Vm<'_> {
         if self.handlers.last().is_none_or(|h| h.frame_depth <= floor) {
             return false;
         }
+        let slot = self.handlers.last().map_or(0, |h| h.stack_height);
         let landed = if msg == THROW_SENTINEL {
             self.keep_place();
+            self.drop_faults(slot);
             self.pending_throw
                 .take()
                 .expect("the throw sentinel implies a pending value")
         } else if crate::chunk::exit_sentinel_code(msg).is_some() {
             return false;
         } else {
-            if msg != FAULT_SENTINEL {
-                self.pending_fault = Some(Box::new(PendingFault {
-                    msg: msg.to_string(),
-                    frames: self.live_frames(),
-                }));
-            }
+            let goes_on = (msg == FAULT_SENTINEL).then(|| self.pending_faults.pop());
+            let fault = goes_on.flatten().unwrap_or_else(|| PendingFault {
+                slot,
+                msg: msg.to_string(),
+                frames: self.live_frames(),
+            });
+            self.drop_faults(slot);
+            self.pending_faults.push(PendingFault { slot, ..fault });
             Value::Unit
         };
         let h = self.handlers.pop().expect("checked above");
@@ -78,10 +84,19 @@ impl Vm<'_> {
     /// the pending fault again.
     pub(super) fn raise(&mut self, v: Value) -> String {
         if matches!(v, Value::Unit) {
+            // It lies in the slot `v` came from; what is above was settled in the `finally`.
+            self.drop_faults(self.stack.len() + 1);
             return FAULT_SENTINEL.to_string();
         }
         self.pending_throw = Some(v);
         THROW_SENTINEL.to_string()
+    }
+
+    /// Forget the faults that landed at stack slot `slot` or above: what is there now is something else.
+    pub(super) fn drop_faults(&mut self, slot: usize) {
+        while self.pending_faults.last().is_some_and(|f| f.slot >= slot) {
+            self.pending_faults.pop();
+        }
     }
 
     /// A throw is about to land on the topmost handler: remember where it was thrown.
@@ -162,10 +177,10 @@ impl Vm<'_> {
                 None => "uncaught exception".into(),
             };
         }
-        match self.pending_fault.take() {
-            Some(f) if msg == FAULT_SENTINEL => f.msg,
-            _ => msg,
+        if msg != FAULT_SENTINEL {
+            return msg;
         }
+        self.pending_faults.pop().map_or(msg, |f| f.msg)
     }
 
     /// What an error nobody caught says ([`crate::value::faults::uncaught`]), a `message` hook included.
@@ -186,7 +201,7 @@ impl Vm<'_> {
 
     /// The positioned diagnostic of an error no handler took, with the trace of where it happened.
     pub(super) fn escaped_diagnostic(&mut self, msg: String) -> Diagnostic {
-        let frames = match &mut self.pending_fault {
+        let frames = match self.pending_faults.last_mut() {
             Some(f) if msg == FAULT_SENTINEL => std::mem::take(&mut f.frames),
             _ if msg == THROW_SENTINEL => match self.thrown_on() {
                 Some(l) => {

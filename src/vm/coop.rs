@@ -73,17 +73,15 @@ impl<'a> Vm<'a> {
     /// Run `main` as task 0's root, mirroring [`run_main`](Vm::run_main)'s entry-slot setup (static-main
     /// dummy receiver + argv param) but capturing the return `Value` (the scheduler reads its exit code).
     fn run_main_task(&mut self) -> Result<Value, String> {
-        if self.program.main_is_static {
-            self.stack.push(Value::Unit);
+        if let Some(func) = self.program.init_before_main {
+            self.frames.push(Frame {
+                func,
+                ip: 0,
+                slot_base: 0,
+            });
+            self.run_until(0).map_err(|m| self.fault_body(m))?;
         }
-        if self.program.main_params == 1 {
-            self.stack.push(crate::native::process_args_value());
-        }
-        self.frames.push(Frame {
-            func: self.program.main,
-            ip: 0,
-            slot_base: 0,
-        });
+        self.enter_main();
         self.run_until(0).map_err(|m| self.fault_body(m))?;
         Ok(std::mem::replace(&mut self.exit_value, Value::Unit))
     }

@@ -141,9 +141,9 @@ fn bare_program() -> BytecodeProgram {
         class_tables: crate::native::ClassTables::default(),
         static_slots: Vec::new(),
         static_init: None,
+        init_before_main: None,
         overloads: Vec::new(),
         method_overloads: HashMap::new(),
-        canonical_json: None,
     }
 }
 
@@ -391,6 +391,7 @@ fn make_enum_then_match_tag_and_get_field() {
             variant: "Some".into(),
             arity: 1,
             backing: None,
+            json: None,
         }],
         ..bare_program()
     };
@@ -415,12 +416,14 @@ fn match_tag_is_false_for_a_different_variant() {
                 variant: "None".into(),
                 arity: 0,
                 backing: None,
+                json: None,
             },
             EnumDesc {
                 ty: "Opt".into(),
                 variant: "Some".into(),
                 arity: 1,
                 backing: None,
+                json: None,
             },
         ],
         ..bare_program()
@@ -444,11 +447,11 @@ fn make_instance_then_get_field() {
     term(&mut c);
     let program = BytecodeProgram {
         functions: vec![plain_fn("main", 0, c)],
-        class_descs: vec![ClassDesc {
-            class: "Point".into(),
-            fields: vec!["x".into(), "y".into()],
-            layout: crate::value::ClassLayout::new(vec!["x".into(), "y".into()]),
-        }],
+        class_descs: vec![ClassDesc::new(
+            "Point".into(),
+            vec!["x".into(), "y".into()],
+            crate::value::ClassLayout::new(vec!["x".into(), "y".into()]),
+        )],
         names: vec!["x".into()],
         ..bare_program()
     };
@@ -467,11 +470,11 @@ fn get_field_absent_faults_like_interpreter() {
     term(&mut c);
     let program = BytecodeProgram {
         functions: vec![plain_fn("main", 0, c)],
-        class_descs: vec![ClassDesc {
-            class: "Empty".into(),
-            fields: Vec::new(),
-            layout: crate::value::ClassLayout::new(vec![]),
-        }],
+        class_descs: vec![ClassDesc::new(
+            "Empty".into(),
+            Vec::new(),
+            crate::value::ClassLayout::new(vec![]),
+        )],
         names: vec!["tag".into()],
         ..bare_program()
     };

@@ -1,10 +1,7 @@
-//! DEC-333 Json-ADT JIT slice tests. Built increment-by-increment; this file OPENS with the
-//! ENTRY STR-PARAM ABI — the `deepjson` prerequisite. `bench(string doc, int iters)` reaches the
+//! The entry string-parameter ABI (DEC-333), a prerequisite of the `deepjson` bench. `bench(string doc, int iters)` reaches the
 //! compiled body with `doc` marshalled into a FRESH untagged `UbCtx` handle (allocated past
 //! `n_pinned`, reclaimed by the next entry's `reset_for_run`); the body borrows it and never
-//! releases it (the entry str param compiles `Str(Borrowed)`). The Json-VALUE arms (MakeEnum /
-//! MatchTag / parse / map_get / …) land in later increments and add their tests here.
-
+//! releases it (the entry str param compiles `Str(Borrowed)`).
 use super::*;
 
 /// The delivery-path assertion the sibling vertical tests use: the JIT-wired run and the manual

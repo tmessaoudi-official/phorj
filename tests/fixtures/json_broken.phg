@@ -1,0 +1,39 @@
+package Main;
+
+import Core.Bytes;
+import Core.Json;
+import Core.Output;
+import Core.Result;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.String;
+
+function told(string text): string {
+    return match (Json.parse(text)) {
+        Result.Success(v) => Json.stringify(v),
+        Result.Failure(e) => "failed: {e.message}"
+    };
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    List<string> texts = [
+        "\{\"a\": [1, -2.5e3, true, null, \{\"b\": \"x\\n\\u00e9\\ud83d\\ude00\"\}], \"a key that is long enough for the heap\": \"héé\", \"a\": false\}",
+        " [ [ ] , \{ \} , \"\" , 0 , -0 , 1E+2 , 9223372036854775807, 9223372036854775808 ] "
+    ];
+    for (string text in texts) {
+        bytes whole = Bytes.fromString(text);
+        int n = Bytes.length(whole);
+        mutable int i = 0;
+        while (i <= n) {
+            if (var cut = Bytes.toString(Bytes.slice(whole, 0, i))) { Output.printLine("{i}: {told(cut)}"); }
+            for (string other in ["\"", "\\", ",", ":", "]", "\}", "[", "\{", "0", "-", "e", ".", " ", "x", "\u{1}", "\n", "u", "é"]) {
+                if (i < n) {
+                    bytes changed = Bytes.concat(Bytes.concat(Bytes.slice(whole, 0, i), Bytes.fromString(other)), Bytes.slice(whole, i + 1, n - i - 1));
+                    if (var s = Bytes.toString(changed)) { Output.printLine("{i} {other}: {told(s)}"); }
+                }
+            }
+            i = i + 1;
+        }
+    }
+}

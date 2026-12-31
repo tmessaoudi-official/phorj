@@ -72,10 +72,7 @@ fn is_borrow(k: &Kind) -> bool {
         | Kind::SetList(o)
         | Kind::IntListList(o)
         | Kind::DynList(o)
-        | Kind::Inst(_, o)
-        | Kind::JMap(o)
-        | Kind::JList(o)
-        | Kind::Json(_, o) => *o == Own::Borrowed,
+        | Kind::Inst(_, o) => *o == Own::Borrowed,
         // The cursor of a `for` walks the list's own cells; a union value may be one of them.
         Kind::IterPtr | Kind::IterEnd | Kind::Dyn => true,
         _ => false,

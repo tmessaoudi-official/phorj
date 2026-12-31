@@ -17,9 +17,9 @@ fn bare_program() -> BytecodeProgram {
         class_tables: crate::native::ClassTables::default(),
         static_slots: Vec::new(),
         static_init: None,
+        init_before_main: None,
         overloads: Vec::new(),
         method_overloads: HashMap::new(),
-        canonical_json: None,
     }
 }
 

@@ -137,9 +137,7 @@ fn kind_matches(k: &ParamKind, v: &Value, oracle: &BTreeMap<String, Vec<String>>
         // The two built-in handle types (`Task<T>`, `Channel<T>`): no user type may take their names.
         (ParamKind::Named(n), Value::Task(_)) => n.as_str() == "Task",
         (ParamKind::Named(n), Value::Channel(..)) => n.as_str() == "Channel",
-        // A lazy Json node's type is always the `Json` enum (DEC-294) — match without materializing.
-        #[cfg(feature = "json")]
-        (ParamKind::Named(n), Value::JsonLazy(_)) => n.as_str() == "Json",
+        (ParamKind::Named(n), Value::Json(_)) => n.as_str() == "Json",
         _ => false,
     }
 }

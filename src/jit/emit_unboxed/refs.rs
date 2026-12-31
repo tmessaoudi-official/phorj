@@ -62,9 +62,5 @@ pub(super) fn declare_ub_refs(
         map_flat: m.declare_func_in_func(ids.map_flat, f),
         set_list: m.declare_func_in_func(ids.set_list, f),
         set_release: m.declare_func_in_func(ids.set_release, f),
-        json_parse: m.declare_func_in_func(ids.json_parse, f),
-        json_map_get: m.declare_func_in_func(ids.json_map_get, f),
-        json_list_len: m.declare_func_in_func(ids.json_list_len, f),
-        json_list_get: m.declare_func_in_func(ids.json_list_get, f),
     }
 }

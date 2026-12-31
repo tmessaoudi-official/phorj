@@ -732,8 +732,8 @@ compiled; 0.2 s against 12–24 s under `--no-jit`). Per DEC-365 both benches sh
 `bench/micro-baseline.json`) and `--emit` was not run.
 
 BUILT 2026-12-26 for a value that arrives: no `null` enters native code, so a comparison with it is a constant there,
-and a call that passes `null` runs on the VM. One cloud box: 754 to 7.0 ms and 742 to 7.1 ms, PHP 16.5 and 16.2; the
-PC comparison is owed (PERF-LOSS-COALESCEOR, PERF-LOSS-THROWEXPR). A function that itself makes a `null` (`return null`,
+and a call that passes `null` runs on the VM. One cloud box: 754 to 7.0 ms and 742 to 7.1 ms, PHP 16.5 and 16.2; both
+beat PHP on the PC since 2026-12-31 (2.1 times). A function that itself makes a `null` (`return null`,
 a local that starts as one) still runs on the VM (PERF-JIT-LEAVES).
 
 ## RESERVED-WORD NAMES — what DEC-531 (scout row 5k) does NOT cover
@@ -4293,26 +4293,13 @@ These entries were FIXED with no open remainder and moved verbatim to `docs/KNOW
 
 ## Performance losses against PHP (DEC-777)
 
-Of 63 benchmarked features, 37 beat release PHP with its JIT, 4 tie (within 5 %) and 22 are slower. Each loss and each
-tie is a defect-queue row (`PERF-LOSS-*` and `PERF-TIE-*` in `docs/plans/SLICE-STATE.md`). The php/vm ratios below
-1.0, measured on the PC on 2026-12-28 against PHP 8.6.1: `coalesceor` (0.027), `constmap` (0.007), `deepjson` (0.949),
-`floatloop` (0.988), `floatmul` (0.995), `fsforeachline` (0.332), `fslines` (0.385), `isemail` (0.585), `isurl`
-(0.874), `jsonopts` (0.476), `jsonround` (0.295), `listcontains` (0.966), `mapkeys` (0.234), `mapmerge` (0.165),
-`mapunion` (0.144), `mapvalues` (0.262), `queryparse` (0.215), `rngdraw` (0.017), `setdifference` (0.298),
-`setintersection` (0.305), `setunion` (0.365), `spaceshipsort` (0.573), `stringcontains` (0.472), `throwexpr` (0.027),
-`trimascii` (0.299). Source: `bench/micro-baseline.json` `_owed`.
+Of 77 benchmarked features, 71 beat release PHP with its JIT, 4 are level and 2 are 1.5 % slower (PHP 8.6.1, thread-safe,
+the full measurement of 2026-12-31 on the PC). The slower ones are `floatmul` (0.984) and `floatloop` (0.986): a loop of float
+additions waits for each sum before the next, on both sides. Level: `stringcontains_repeat` (1.006 to 1.656), `jsonround`
+(1.016 to 1.086), `listcontains` (1.043 to 1.078), and `namedtuplefield`, whose three runs gave 0.706 to 1.329; three more, by hand,
+gave 1.27 to 1.34, so the low one was a disturbance. A bench under 1.0 that is not in `_owed` of
+`bench/micro-baseline.json` cannot be pushed (DEC-910).
 
-Two things changed with this baseline, so it does not compare row by row with the one before it. PHP moved from 8.5.13
-(not thread-safe) to 8.6.1 (thread-safe, the toolchain image). Ten benches repeated a few operands and timed a kept
-result; they have new ones now, and eight recorded wins were losses. Some benches whose files did not change fell too.
-`strbuild` 2.28 to 1.172, `interp` 2.79 to 1.992, `stringconcat` 1.75 to 1.239 and `webish` 2.261 to 1.767 are phorj's
-own cost: `String.length` counts characters since DEC-677 (row TEXT-LENGTH-JIT-COST). For `setintersection`, 1.53 to
-0.305, PHP got faster (a debug build of 8.5.14 takes four times as long as one of 8.6.1). `queryparse` 0.29 to 0.215
-(25 %), `constmap` 0.008 to 0.007 (the last digit), `mathabs` (11 %), `mapget` (9 %), `methodcall` (8 %), `intadd` (6 %), `jsonround`, `enum` and `fibrec` (5 %) are not
-traced; a fall under 5 % is not listed.
-
-Four runs on a quiet machine put every bench on the same side of 1.0, but for `listcontains` (0.89 to 1.03) and
-`setcontains` (0.98 to 1.19). One bench moved by up to a fifth between runs (`setdifference` 0.298 to 0.356), and `trycatch`, which
-wins, by more (36 to 63 times). `trimascii`, `stringcontains`, `isemail` and `isurl` got their last form before the
-fourth run, so their ratios come from that one. The binary measured holds the try/catch fixes of native code, committed just
-before this baseline; a later change of the same day to `phg lift` and to URI hosts is not in it.
+The benches are small programs. Larger inputs and other shapes that are slower than PHP are rows of their own in
+`docs/plans/SLICE-STATE.md` (`PERF-*`): lists, maps and queues that grow long, errors thrown through many calls, regular
+expressions, `decimal` comparisons, functions native code refuses.

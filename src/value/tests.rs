@@ -451,3 +451,35 @@ fn float_pow_matches_powf() {
     assert_eq!(float_pow(3.0, 2.0), 9.0);
     assert_eq!(float_pow(2.0, 10.0), 1024.0);
 }
+
+/// There is no memory for its fields the first time.
+#[derive(Debug)]
+struct Short(std::cell::Cell<bool>);
+
+impl LaterFields for Short {
+    fn make(self: Rc<Self>, _: usize, to: &mut Value) -> Result<(), String> {
+        if !self.0.replace(true) {
+            return Err("out of memory".into());
+        }
+        *to = Value::Int(7);
+        Ok(())
+    }
+
+    fn make_part(self: Rc<Self>, _: Part, to: &mut Value) -> Result<(), String> {
+        self.make(0, to)
+    }
+}
+
+/// A field that could not be made is still to be made: a program that caught the fault reads the right value.
+#[test]
+fn a_field_there_was_no_memory_for_is_made_the_next_time() {
+    let source = || Rc::new(Short(std::cell::Cell::new(false)));
+    let fields = Fields::Later([None, None].into_iter().collect(), source());
+    let whole = library_object_of(Library::Logger, &["level", "name"], fields);
+    let (part, _) =
+        library_object_later(Library::ParamBag, &["data"], source(), Part::Second, false);
+    for object in [whole, part] {
+        assert_eq!(object.read(0).unwrap_err(), "out of memory");
+        assert!(matches!(object.read(0), Ok(Some(Value::Int(7)))));
+    }
+}

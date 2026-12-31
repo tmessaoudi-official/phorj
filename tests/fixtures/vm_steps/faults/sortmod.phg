@@ -1,0 +1,15 @@
+package Main;
+
+import Core.List;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function by(int a, int b): int { return a % b <=> b; }
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{List.length(List.sortWith([3, 2, 1], by))}");
+    Output.printLine("{List.length(List.sortWith([3, 0, 1], by))}");
+}

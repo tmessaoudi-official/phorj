@@ -1,0 +1,12 @@
+none: true 0 
+one: true 1 1
+: true 2 e|f
+One: false 0 
+missing: false 0 
+None: true 0 
+ONE: true 2 1|2
+one: true 2 1|2
+Two: false 0 
+missing: false 0 
+1 1 1 1
+- ? - ?

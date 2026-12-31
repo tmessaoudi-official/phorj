@@ -26,7 +26,11 @@ impl BytecodeProgram {
                 self.main
             ));
         }
-        if let Some(si) = self.static_init.filter(|&si| si >= nfns) {
+        if let Some(si) = [self.static_init, self.init_before_main]
+            .into_iter()
+            .flatten()
+            .find(|&si| si >= nfns)
+        {
             return Err(format!(
                 "invalid bytecode: static-init index {si} out of range ({nfns} functions)"
             ));

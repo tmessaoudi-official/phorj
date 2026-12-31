@@ -106,6 +106,19 @@ fn a_map_that_grows_past_a_small_one_keeps_every_pair() {
     );
 }
 
+/// How large its table is stands in the word that names the map: every growth must give a new word, and each read and
+/// write after it must use that one.
+#[test]
+fn a_map_is_read_and_written_between_its_growths() {
+    stays_native(
+        "mutable Map<string, int> m = [\"a\" => 1]; mutable Map<string, int> n = [\"a\" => 5];\n\
+         while (i < iters) { m[\"k{i}\"] = i; m[\"a\"] = m[\"a\"] + 1; if (i % 3 == 0) { n[\"k{i}\"] = m[\"a\"]; }\n\
+         acc = acc + m[\"a\"] % 7 + m[\"k{i}\"] % 5 + m[\"k{i / 2}\"] % 3 + n[\"k{i - i % 3}\"] % 11 + n[\"a\"]; i = i + 1; }\n\
+         acc = acc + Map.size(m) * 100 + Map.size(n);",
+        1500,
+    );
+}
+
 #[test]
 fn a_map_set_to_one_new_pair_each_round_stays_native() {
     stays_native(

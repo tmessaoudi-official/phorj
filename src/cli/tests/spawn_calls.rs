@@ -219,3 +219,40 @@ fn an_eager_spawn_shows_no_frame_of_its_own() {
     assert_eq!(vm, [("A::bad".to_string(), 4), ("main".to_string(), 8)]);
     assert_eq!(vm, tree);
 }
+
+/// An error that an initializer's spawned call ended in is the program's to join, also where an unchecked `main` has the
+/// initializers run before it. It is reported when the program is over and nothing did.
+#[test]
+fn an_initializer_may_leave_a_spawned_error_to_main() {
+    let head = "import Core.Runtime.Integer.UncheckedOverflow;
+        class BadError implements Error { constructor(public string message) {} }
+        function bad(): int throws BadError { throw new BadError(\"b\"); }
+        function kick(): () => int {
+            Task<int> t = spawn bad();
+            return function(): int { try { return t.join(); } catch (BadError e) { return 9; } };
+        }
+        class Kept { static () => int late = kick(); }";
+    for attr in ["", "#[UncheckedOverflow] "] {
+        for (body, joined) in [
+            (
+                "() => int late = Kept.late; Output.printLine(\"{late()}\");",
+                true,
+            ),
+            ("Output.printLine(\"9\");", false),
+        ] {
+            let src = format!(
+                "{HEAD}{head}\n#[Entry(kind: EntryKind.Cli)] {attr}function main(): void {{\n{body}\n}}\n"
+            );
+            let src = match attr {
+                "" => src.replace("import Core.Runtime.Integer.UncheckedOverflow;", ""),
+                _ => src,
+            };
+            let program = crate::cli::parse_checked_program(&src).unwrap();
+            let bytecode = crate::compiler::compile(&program).unwrap();
+            let vm = crate::vm::Vm::new(&bytecode).run().map_err(|d| d.message);
+            let tree = crate::interpreter::interpret(&program).map_err(|d| d.message);
+            assert_eq!(vm, tree, "{src}");
+            assert_eq!(vm.is_ok(), joined, "{vm:?}\n{src}");
+        }
+    }
+}

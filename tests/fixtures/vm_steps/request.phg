@@ -1,0 +1,102 @@
+package Main;
+
+import Core.Http.Request;
+import Core.Bytes;
+import Core.DebugModule;
+import Core.DebugModule.Debug;
+import Core.List;
+import Core.Map;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.String;
+
+function looked(Request r): void {
+    for (string key in ["a", "b", "é", "a b", "", "none", "1", "eq", "A"]) {
+        Output.printLine(
+            "{key}: {r.query.get(key) ?? \"-\"} {List.length(r.query.getAll(key))} {r.query.has(key)} {r.query.getOrDefault(key, \"?\")}"
+        );
+    }
+    for (string key in ["Host", "x-two", "X-Two", "none", "cookie"]) {
+        Output.printLine(
+            "{key}: {r.headers.get(key) ?? \"-\"} {String.join(r.headers.getAll(key), \"|\")} {r.headers.has(key)}"
+        );
+    }
+    for (string key in ["s", "t", "none", ""]) {
+        Output.printLine(
+            "{key}: {r.cookies.get(key) ?? \"-\"} {List.length(r.cookies.getAll(key))}"
+        );
+    }
+}
+
+function whole(Request r): void {
+    discard Debug.dump(r.query.all());
+    discard Debug.dump(r.headers.all());
+    discard Debug.dump(r.cookies.all());
+    discard Debug.dump(r.form.all());
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    string long = String.repeat("0123456789", 200);
+    List<string> targets = [
+        "/",
+        "/s?a=1",
+        "/s?a=1&a=2&b=&b",
+        "/s?a+b=c+d&%C3%A9=%c3%a9&=x",
+        "/s?eq=1=2&&&1=one&01=two",
+        "/s?a=%zz&b=%",
+        "/s?a=%FF&b=1",
+        "/s?",
+        "/s?a={long}&b=2",
+        "/s?none={long}",
+        "/s?A=1&a=2"
+    ];
+    for (string target in targets) {
+        Request r = Request
+            .fake("GET", target)
+            .withHeader("Host", "h")
+            .withHeader("X-Two", "1")
+            .withHeader("x-two", " 2 ")
+            .withCookie("s", "1=2")
+            .withCookie("t", "")
+            .withCookie("s", "3");
+        looked(r);
+        whole(r);
+        looked(r);
+    }
+    Request first = Request
+        .fake("POST", "/f?a=1")
+        .withHeader("Content-Type", "application/x-www-form-urlencoded")
+        .withBody(b"a=1&b=x+y&a=%31");
+    Output.printLine(
+        "{first.form.get(\"a\") ?? \"-\"} {first.form.get(\"b\") ?? \"-\"} {List.length(first.form.getAll(\"a\"))} {first.body.text()}"
+    );
+    // A copy shares the attributes, whether they were asked for before it was made or not.
+    Request second = first.withLocalPort(80);
+    second.attributes.set("k", "v");
+    Output.printLine(
+        "{first.attributes.get(\"k\") ?? \"-\"} {second.attributes.get(\"k\") ?? \"-\"} {second.param(\"k\") ?? \"-\"} {second.localPort}"
+    );
+    Request third = Request.fake("GET", "/x?a=7");
+    Request fourth = third.withLocalPort(81);
+    third.attributes.set("k", "w");
+    Output.printLine(
+        "{fourth.attributes.get(\"k\") ?? \"-\"} {fourth.query.get(\"a\") ?? \"-\"} {third.query.get(\"a\") ?? \"-\"}"
+    );
+    Output.printLine("{Map.size(fourth.attributes.all())} {fourth == third}");
+    for (bytes raw in [b"", b"GET", b"GET / HTTP/1.1", b"GET / HTTP/1.1\x0d\x0abad\x0d\x0a\x0d\x0a", b"GET /\xff?a=\xff HTTP/1.1\x0d\x0aHost: h\x0d\x0a\x0d\x0a"]) {
+        if (var r = Request.parse(raw)) {
+            Output.printLine("parsed {r.path} {r.query.get(\"a\") ?? \"-\"}");
+        } else {
+            Output.printLine("null");
+        }
+    }
+    bytes blanks = b"GET / HTTP/1.1\x0d\x0aHost:h\x0d\x0aX-One: 1 \x0d\x0aX-Two:\x092\x0d\x0a X-Three : 3 3\x0d\x0aX-Four:\x0d\x0aX-Five:   \x0d\x0aX-Six: \xc2\xa06\xc2\xa0\x0d\x0a\x0d\x0a";
+    if (var r = Request.parse(blanks)) {
+        for (string key in ["host", "x-one", "x-two", "x-three", "x-four", "x-five", "x-six"]) {
+            Output.printLine("{key}: [{r.headers.get(key) ?? \"-\"}]");
+        }
+        discard Debug.dump(r.headers.all());
+    }
+}

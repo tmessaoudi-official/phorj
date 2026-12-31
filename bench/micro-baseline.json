@@ -1,379 +1,412 @@
 {
-  "_comment": "G-8 mandate ratchet baseline (scripts/microbench-gate.sh). Per-feature php/vm ratio + output-identity vs release-php+JIT. The gate BLOCKS on identity breaks, WIN->LOSS flips (ratio crossing 1.0 downward), and any _owed loss DEEPENING past MICROBENCH_OWED_EPSILON, and a _repeat twin below MICROBENCH_TWIN_KEEP of its ratio or losing where it won; a ratio here that is not a plain decimal is a setup error (exit 2). Of a scored bench it does NOT block on ratio magnitude (too noisy on a shared machine; perf-gate.sh is the robust VM-regression gate). RATCHET: re-emit after a fix lands a WIN so the flip check protects it.",
-  "_owed_comment": "DERIVED at --emit from every feature with ratio < 1.0 (repeated-operand twins aside, which are never scored): the losses we are CARRYING, each with the ratio it lost by. Reported loudly every run and blocked from deepening. A feature leaves this list by being FIXED and re-emitted, never by being edited out — with ONE further case, added by DEC-516 because it happened: a row can also leave because the COMPARATOR changed (the 2026-09-09 re-emit moved the baseline from a phpbrew php-8.5.8 to dockerised php:8.5-cli, and mapget/mapinsert/floatloop/dbwork left `_owed` without anyone fixing anything). That is neither a fix nor a laundering, and it must be disclosed wherever the counts are quoted.",
-  "_baseline_php_comment": "The php these ratios were measured against. The gate REFUSES to compare a run measured on a different source (DEC-516): ratios from two php builds are not interchangeable (DEC-423.1). `_baseline_php_build` and `_baseline_php_digest` are what make it re-derivable — the tag moves and a local path can be deleted.",
-  "_baseline_php": "docker php:8.6-cli",
-  "_baseline_php_build": "PHP 8.6.1 (cli) (built: Dec 19 2026 02:20:30) (ZTS)",
-  "_baseline_php_digest": "",
+  "_comment": "The speed ratchet (scripts/microbench-ratchet.sh; the rules: scripts/microbench-ratchet.jq). Written by scripts/microbench-leg.sh --verify on the PC and by nothing else: _digest gives an edit by hand away. features: the lowest and the highest ratio php / phorj of the runs, and a hash of the two programs. _owed: the known losses, until they surely win, with the floor each may not fall under; the list only gets shorter. _excused: a register row the developer ruled, the bench it lets in and the ratio he allowed; each row counts once. _sources: a hash of everything that decides the speed (microbench-ratchet.sh sources).",
+  "_php": {
+    "source": "docker php:8.6-cli",
+    "build": "PHP 8.6.1 (cli) (built: Dec 19 2026 02:20:30) (ZTS)",
+    "digest": ""
+  },
+  "_sources": "d4a6c4120070f15a2a88568ba80f1d7c91a39b04e846736040962f3785543139",
+  "_excused": [],
   "_owed": {
-    "coalesceor": {
-      "ratio": 0.027
-    },
-    "constmap": {
-      "ratio": 0.007
-    },
-    "deepjson": {
-      "ratio": 0.949
-    },
     "floatloop": {
-      "ratio": 0.988
+      "floor": 0.988
     },
     "floatmul": {
-      "ratio": 0.995
-    },
-    "fsforeachline": {
-      "ratio": 0.332
-    },
-    "fslines": {
-      "ratio": 0.385
-    },
-    "isemail": {
-      "ratio": 0.585
-    },
-    "isurl": {
-      "ratio": 0.874
-    },
-    "jsonopts": {
-      "ratio": 0.476
+      "floor": 0.995
     },
     "jsonround": {
-      "ratio": 0.295
+      "floor": 1.0
     },
     "listcontains": {
-      "ratio": 0.966
-    },
-    "mapkeys": {
-      "ratio": 0.234
-    },
-    "mapmerge": {
-      "ratio": 0.165
-    },
-    "mapunion": {
-      "ratio": 0.144
-    },
-    "mapvalues": {
-      "ratio": 0.262
-    },
-    "queryparse": {
-      "ratio": 0.215
-    },
-    "rngdraw": {
-      "ratio": 0.017
-    },
-    "setdifference": {
-      "ratio": 0.298
-    },
-    "setintersection": {
-      "ratio": 0.305
-    },
-    "setunion": {
-      "ratio": 0.365
-    },
-    "spaceshipsort": {
-      "ratio": 0.573
-    },
-    "stringcontains": {
-      "ratio": 0.472
-    },
-    "throwexpr": {
-      "ratio": 0.027
-    },
-    "trimascii": {
-      "ratio": 0.299
+      "floor": 0.966
     }
   },
   "features": {
     "closurecall": {
-      "ratio": 2.176,
-      "identical": true
+      "worst": 2.114,
+      "best": 2.114,
+      "pair": "8d49ca0805f0932a007c0d568f0727d26979347b-0650bb49ac9eb5d6fea7855754f1129b4fe61f4b"
     },
     "coalesceor": {
-      "ratio": 0.027,
-      "identical": true
+      "worst": 2.101,
+      "best": 2.176,
+      "pair": "bbee8d4294a9e5d5c1bf54bba6436f897acc88f2-0a80b418b84ce37e411bf683cfbe0b003c894615"
     },
     "constmap": {
-      "ratio": 0.007,
-      "identical": true
+      "worst": 1.303,
+      "best": 1.415,
+      "pair": "be8f56c10965df9c5f7c8d171a03d95b47f31585-6c261f408e4d6fc193a769d158def0e52f72b871"
+    },
+    "constmapstr": {
+      "worst": 1.293,
+      "best": 1.313,
+      "pair": "6bee066289bf032bc664fdca3cc34ff96c7b5b1e-7355f7a1e88f1fea24eb38705aae1c32beda1637"
     },
     "dbwork": {
-      "ratio": 1.009,
-      "identical": true
+      "worst": 1.327,
+      "best": 1.327,
+      "pair": "71069b725fc3b338ede503af0ca916c412e9a7a0-35c454caf57dfe48e82404e4ae21c3f11b9bee3a"
     },
     "deepjson": {
-      "ratio": 0.949,
-      "identical": true
+      "worst": 1.922,
+      "best": 2.290,
+      "pair": "858a4e1441b56934e32435db6136697c02967723-dc57126c88cae249b82c99d0694250e2f202c180"
     },
     "enum": {
-      "ratio": 1.851,
-      "identical": true
+      "worst": 1.912,
+      "best": 1.912,
+      "pair": "41980b9cb786d17b7a46f87bcc1363269cf5b2e6-ee36c693ade4c0dd4dc38d70435e3dec578d43ac"
     },
     "fibrec": {
-      "ratio": 1.832,
-      "identical": true
+      "worst": 1.821,
+      "best": 1.821,
+      "pair": "aa0b9759037e46c2be5a52a32edaf5c949dcdb7d-f71cc4636f756f1243e38dc5fe73fdf20dbb17d6"
     },
     "floatarith": {
-      "ratio": 4.153,
-      "identical": true
+      "worst": 5.048,
+      "best": 5.048,
+      "pair": "a1119138e1919412079f56bbe34c79459e82f833-b44ed453023ca1678c859dc168cbfdc49b10eaa5"
     },
     "floatloop": {
-      "ratio": 0.988,
-      "identical": true
+      "worst": 0.986,
+      "best": 0.986,
+      "pair": "6f1ec290c658d87be71c7b3bc58246316a06a809-960d3a2a8e8ef577f4098f179d168dbc2e10af65"
     },
     "floatmul": {
-      "ratio": 0.995,
-      "identical": true
+      "worst": 0.984,
+      "best": 0.984,
+      "pair": "90e2488a0077ec4b3e8d57d90594ffe89f336548-5d826cd7baa8bbe90632d89c2e901a617d3521f4"
     },
     "forin": {
-      "ratio": 2.543,
-      "identical": true
+      "worst": 3.254,
+      "best": 3.254,
+      "pair": "f6b0b6bf934cc8164bf2460de4e56b55ab0b69b9-83bbdb7fdb158bba7f8676383e6a3b0e9c929f55"
     },
     "fsforeachline": {
-      "ratio": 0.332,
-      "identical": true
+      "worst": 1.065,
+      "best": 1.113,
+      "pair": "a35c2a92d6369c8054afccff88f5f11456391532-295401b28afe89c1e11361b85fc2d837e6d891f4"
     },
     "fslines": {
-      "ratio": 0.385,
-      "identical": true
+      "worst": 1.100,
+      "best": 1.171,
+      "pair": "42f4231e597c768f4e3cc43e0be0eb51b15b2bcf-3ddda099f9baeccf2f02e740eb1dab355603c640"
     },
     "hofpipe": {
-      "ratio": 7.401,
-      "identical": true
+      "worst": 6.668,
+      "best": 6.668,
+      "pair": "344f290af2bee271611f1f5d9566aa928c2e1d9a-9bb0208247a05b113b59cd30b05ca20da24d6989"
     },
     "intadd": {
-      "ratio": 1.375,
-      "identical": true
+      "worst": 1.445,
+      "best": 1.445,
+      "pair": "bee4973b93e777f112f21d671629e40b3e432b6a-834c3ff848634cfdf411ebbbe15ca511d45a55de"
     },
     "interp": {
-      "ratio": 1.992,
-      "identical": true
+      "worst": 1.978,
+      "best": 1.978,
+      "pair": "92c2082e7be60e6ee1204940c4fc0cf40342f841-472dda4b76f71f12985605045175e3c72276239a"
     },
     "isemail": {
-      "ratio": 0.585,
-      "identical": true
+      "worst": 2.649,
+      "best": 2.845,
+      "pair": "86a9d7bf59d300a8cf07f2ded92c5339cde99090-ccad6049251e0df2f2b59a50bab916a59089f1fd"
     },
     "isemail_repeat": {
-      "ratio": 15.585,
-      "identical": true
+      "worst": 3.732,
+      "best": 3.732,
+      "pair": "61e713c72fccb4f4940ee3f60bccba1c62cad398-7e9f6062e0171d6a2b55aad5a677488ac93ff2a7"
     },
     "isurl": {
-      "ratio": 0.874,
-      "identical": true
+      "worst": 3.995,
+      "best": 4.094,
+      "pair": "23cb22878ab45f8cebc7ba4a285fcd66ffd45ab6-52b1345e6340e48c588323330c656c95219ab0e7"
     },
     "isurl_repeat": {
-      "ratio": 13.886,
-      "identical": true
+      "worst": 4.388,
+      "best": 4.388,
+      "pair": "5461c71efb8e6e97f032d433d102e7e5b01882aa-aaea2ec4f2724bb4b0d738a8f4fbecfec3590cd2"
     },
     "jsonopts": {
-      "ratio": 0.476,
-      "identical": true
+      "worst": 1.287,
+      "best": 1.296,
+      "pair": "ab69c59a681133ac22c48fb53d197ec1bb007bbc-fd4a1f0931822bcd6a136fa4856b723c503eed0e"
     },
     "jsonround": {
-      "ratio": 0.295,
-      "identical": true
+      "worst": 1.016,
+      "best": 1.086,
+      "pair": "c4f53086318ec46be74dc23eeab9056359f7e659-5cbb0d155facc79a1d8ec43722ca7b66020a1b92"
     },
     "listappend": {
-      "ratio": 1.803,
-      "identical": true
+      "worst": 1.747,
+      "best": 1.747,
+      "pair": "67fee1b3aa219cc282ca791af6ddf1010d6a626c-6c79d3bdc6243c9c228d9c653afd8bfc2663a328"
     },
     "listcontains": {
-      "ratio": 0.966,
-      "identical": true
+      "worst": 1.043,
+      "best": 1.078,
+      "pair": "44d3362b5028581fc929cf2855019863e69794f1-2e0f10895961fdc0035ea01b59886059c2bf102d"
     },
     "listfilter": {
-      "ratio": 11.133,
-      "identical": true
+      "worst": 11.412,
+      "best": 11.412,
+      "pair": "5410b1bfe7226f090b6ebd843a3d08356d13d7be-3ec49e2b0b2c38df1849e43b2849ea48827e99e7"
     },
     "listindex": {
-      "ratio": 1.773,
-      "identical": true
+      "worst": 1.732,
+      "best": 1.732,
+      "pair": "549074587f05471d74ab09c79ca3530aab508e8e-532cc8895ab8158823a8e0242f8d51588151a0f8"
     },
     "listmap": {
-      "ratio": 9.629,
-      "identical": true
+      "worst": 9.186,
+      "best": 9.186,
+      "pair": "7571b101db22a51b902903e9bc2ca5a0f7d5a6f7-2e833e2a56ba05621e75ed69907b4a7c20d32edd"
+    },
+    "listparam": {
+      "worst": 2.405,
+      "best": 2.405,
+      "pair": "6fa37db888c50567b7ace0e6b5b47eb0c053e947-f8fb9a6328c3493e5bc67159cea96e70fe6fe00e"
     },
     "listreduce": {
-      "ratio": 16.394,
-      "identical": true
+      "worst": 16.010,
+      "best": 16.010,
+      "pair": "0204776054f8e3af9e3bc7480bec81db7c56159e-2bf0d11dd951e981a421e59ff82bc71a52cf5797"
     },
     "mapfilter": {
-      "ratio": 5.460,
-      "identical": true
+      "worst": 4.817,
+      "best": 4.817,
+      "pair": "c323c0fc866b4df4781908864e5bc7fccbbba54c-c1fa733f3f35c91d2143a79a2d63c6cfd3450bd1"
     },
     "mapget": {
-      "ratio": 1.138,
-      "identical": true
+      "worst": 1.096,
+      "best": 1.206,
+      "pair": "a6fb83858cc3de14372f776d5855e7eda411fa00-c99fbe0a3a84f4bf018ce5394c5a74791b725eb5"
     },
     "maphas": {
-      "ratio": 1.771,
-      "identical": true
+      "worst": 1.925,
+      "best": 1.925,
+      "pair": "d93344654e7f3658f755b9254c3505e96a6b928b-083e7c11ba33be8d18589897ddf47dc5ea93f754"
     },
     "mapinsert": {
-      "ratio": 1.170,
-      "identical": true
+      "worst": 1.170,
+      "best": 1.224,
+      "pair": "b007a507dcb18681d37949d2f2584e6adda5e68c-680d39400f573d7f2d6bd7bd0b44e1bcd764ee37"
     },
     "mapkeys": {
-      "ratio": 0.234,
-      "identical": true
+      "worst": 1.177,
+      "best": 1.231,
+      "pair": "7c399c0b003835c07f1702516d3a469e7fd01f24-56b44f0ebc3e9bf4e2aba1aae61ad4cbdaf2bcdc"
     },
     "mapkeys_repeat": {
-      "ratio": 1.142,
-      "identical": true
+      "worst": 1.546,
+      "best": 1.546,
+      "pair": "ab3a8e55d5565a3fb8f209dce6b350edac10d6c2-b39155ca373d4ad853f20bf7f613d0c952b7e7ed"
     },
     "mapmap": {
-      "ratio": 2.512,
-      "identical": true
+      "worst": 2.421,
+      "best": 2.421,
+      "pair": "dd00af7a3e6bd7eab857331064a4bfd3b830aa56-f4b7d7e1773cb1911bb9150f8128b52e4ec4568d"
     },
     "mapmerge": {
-      "ratio": 0.165,
-      "identical": true
+      "worst": 1.352,
+      "best": 1.402,
+      "pair": "79128506ad4c81fffb1be1b11ad5783ae8909468-3e5d9ddc76eef245648499ea8c8839de26dd85d2"
     },
     "mapmerge_repeat": {
-      "ratio": 2.201,
-      "identical": true
+      "worst": 2.226,
+      "best": 2.226,
+      "pair": "1f81773d079ad249631d97f9f0878828096cf624-d9a06f2db80d835991e7379c65c852eb290a405b"
+    },
+    "mapparam": {
+      "worst": 1.459,
+      "best": 1.459,
+      "pair": "237a15f9610cde2c1f7910d040ad418f0504c725-c296baab4ede686c66585f51e0c3a73c0fd5b3ea"
     },
     "mapunion": {
-      "ratio": 0.144,
-      "identical": true
+      "worst": 1.195,
+      "best": 1.244,
+      "pair": "67f21c6b773eaf3cbe1609b503d94f9dd670bdc2-a30314e2983ae7751e875c91709b25d1f320db8a"
     },
     "mapunion_repeat": {
-      "ratio": 3.400,
-      "identical": true
+      "worst": 3.690,
+      "best": 3.690,
+      "pair": "bc7459ed54b240910a469bd98801a02dc8be6fa5-e3216157a6b12e4d26e2a33a13c265e071290e38"
     },
     "mapvalues": {
-      "ratio": 0.262,
-      "identical": true
+      "worst": 1.544,
+      "best": 1.653,
+      "pair": "f8e38af3d75e21f5a53aedec2882360838b2f10c-489cc06e419b158e0d9be476c496f2ddafdc2831"
     },
     "mapvalues_repeat": {
-      "ratio": 1.168,
-      "identical": true
+      "worst": 1.558,
+      "best": 1.558,
+      "pair": "1789ae785cce061c6acace20f93b5a303a01e9c4-768f9980194c2747c6d7c89e17d4b7580e5f1a58"
     },
     "match": {
-      "ratio": 8.872,
-      "identical": true
+      "worst": 9.641,
+      "best": 9.641,
+      "pair": "e720e644249a4499d27738ac7929b4e70ba1e3f4-69ce0113815380a79e3aa65412c6de1f82ab5539"
     },
     "mathabs": {
-      "ratio": 1.741,
-      "identical": true
+      "worst": 1.831,
+      "best": 1.831,
+      "pair": "cf0670e21c3472c29101f1e0251d6cd56440d7ff-04f5a2ab17d4967ff7c57bb661a65ed4564f8913"
     },
     "mathmax": {
-      "ratio": 1.678,
-      "identical": true
+      "worst": 1.668,
+      "best": 1.668,
+      "pair": "40217e49e4765d310e06dd000f2d6b6666e8a1e8-bd76def4c9acbdcccc40eb4d2d71c004fdc839b4"
     },
     "mathmin": {
-      "ratio": 1.674,
-      "identical": true
+      "worst": 1.718,
+      "best": 1.718,
+      "pair": "f5e361adbaac53f1854b2cc85b2ccc5caa9c7b5b-54dd01397334e94805d0ef1b3e308c06453850d3"
     },
     "mathsign": {
-      "ratio": 2.077,
-      "identical": true
+      "worst": 2.192,
+      "best": 2.192,
+      "pair": "3834a1f9426f5b4aa73cb4248bf87179053c2d83-4e18d784b8c9fc176ded43430ccf561d5ce3634c"
     },
     "maxby": {
-      "ratio": 7.188,
-      "identical": true
+      "worst": 7.330,
+      "best": 7.330,
+      "pair": "55d8b5d5a40940b319b0194abde9ce97f16e5bcb-a2cca14e39fd8d73e40c965cc35e42761dca8dab"
     },
     "methodcall": {
-      "ratio": 2.571,
-      "identical": true
+      "worst": 2.748,
+      "best": 2.748,
+      "pair": "8bbbb676af40618fe7f6bc2c49672448d588d701-e63642dcd12cdbb196594d2cb1afc76868d9759f"
     },
     "minby": {
-      "ratio": 7.250,
-      "identical": true
+      "worst": 7.263,
+      "best": 7.263,
+      "pair": "ebcc60afecf5cef6fc54a793b4e208a1688036e6-c253538707a65388576c3cd2e7c458e1127551ba"
     },
     "namedtuplefield": {
-      "ratio": 1.327,
-      "identical": true
+      "worst": 0.706,
+      "best": 1.329,
+      "pair": "3ac013666e418ee27a439d77088e225ff8132087-2a24d15ba563bafb3611675a64b1aed7ffb2cdc9"
     },
     "nestedlist": {
-      "ratio": 1.130,
-      "identical": true
+      "worst": 1.065,
+      "best": 1.125,
+      "pair": "7390588046c87c13959d89b5170172adb233095e-a43e560034d55c14f6140e09179a0a6ca78091fe"
     },
     "objalloc": {
-      "ratio": 9.666,
-      "identical": true
+      "worst": 8.995,
+      "best": 8.995,
+      "pair": "1c6ecd8273414df84a2ba49f1607993d36ce22c0-4847042921c155af189ab0637910587b5f0d74f3"
+    },
+    "queryall": {
+      "worst": 1.148,
+      "best": 1.331,
+      "pair": "b283a570e95eae19cc87268bca4cc7cc67f96ab1-fca6aff925c5c596ccc08d09ea48e78dc5880cb0"
     },
     "queryparse": {
-      "ratio": 0.215,
-      "identical": true
+      "worst": 1.429,
+      "best": 1.795,
+      "pair": "80e3297ef7013a58639f8f03d5444fc3aecebfc0-a38303fd492fdd0e0d8c26a41ce0577bebea29c0"
     },
     "rngdraw": {
-      "ratio": 0.017,
-      "identical": true
+      "worst": 1.640,
+      "best": 1.707,
+      "pair": "9ae64a4f505aa44b9f50c561d87ca6568683a70e-f0eef1d64902623d8315a8c3ee6a759dc31f7d6a"
     },
     "setcontains": {
-      "ratio": 1.173,
-      "identical": true
+      "worst": 1.065,
+      "best": 1.135,
+      "pair": "60083a4efc44ed8ab1a66e2816eb4ba9ef2bc040-5f6543b7d2b6880bfc2ab342e5cf470306988421"
     },
     "setdifference": {
-      "ratio": 0.298,
-      "identical": true
+      "worst": 1.431,
+      "best": 1.504,
+      "pair": "1d00d9a5cd0a148120fb03dcac47d6218dc94484-cd3635fbd0e09d94fed85a24d089104063574198"
     },
     "setdifference_repeat": {
-      "ratio": 30.168,
-      "identical": true
+      "worst": 1.526,
+      "best": 1.526,
+      "pair": "2db3820953bc5c5c32d80eae013891d5c9778f09-ce0e7ea8a0d8a8e121114dad090eea8557ce1449"
     },
     "setintersection": {
-      "ratio": 0.305,
-      "identical": true
+      "worst": 1.127,
+      "best": 1.170,
+      "pair": "88aebc97863601a041349236a224230e5dd34c2b-059e676f8ecba81fa4d437aba6a0afa3624d3394"
     },
     "setunion": {
-      "ratio": 0.365,
-      "identical": true
+      "worst": 1.425,
+      "best": 1.503,
+      "pair": "7028a3b74e97d7f17b79a62b22116c477d623708-00bb2170c647d97781043dfe2310068cbffe61c8"
     },
     "setunion_repeat": {
-      "ratio": 51.494,
-      "identical": true
+      "worst": 2.408,
+      "best": 2.408,
+      "pair": "e3b3f2c056fff5db3b3534c67a0d4b57c309415c-9db7597f585417aa8a32252a544f00db90386fc1"
     },
     "spaceshipsort": {
-      "ratio": 0.573,
-      "identical": true
+      "worst": 2.364,
+      "best": 2.432,
+      "pair": "56b92e422a4b71f7c72701ad57d579200c26779e-449456c9c2b0ac20a694deffa28170e789a05ac8"
     },
     "strappend": {
-      "ratio": 1.299,
-      "identical": true
+      "worst": 1.396,
+      "best": 1.396,
+      "pair": "a0d4c88b1a3a58f2368e757fb9bd59095eacab8b-6fa51beb862c8a34aa6b6709dcc3d50f2f808e17"
     },
     "strbuild": {
-      "ratio": 1.172,
-      "identical": true
+      "worst": 1.220,
+      "best": 1.552,
+      "pair": "59192add42389e3f32d6c321f0c59d1a00ca8517-fb11b146082605db3f375ac4931625d88b77b7a4"
     },
     "stringconcat": {
-      "ratio": 1.239,
-      "identical": true
+      "worst": 1.196,
+      "best": 1.361,
+      "pair": "5383ec615b5af73e97b8aec10896a950001945f9-a77adc7e3d542915186a1fbaa98d57ed06908340"
     },
     "stringcontains": {
-      "ratio": 0.472,
-      "identical": true
+      "worst": 1.715,
+      "best": 1.962,
+      "pair": "f93b8ba3c7d43532ea21b3edb189e97a06186258-5dcb1f3a799cd24e84409034b4d271304e475157"
     },
     "stringcontains_repeat": {
-      "ratio": 3.975,
-      "identical": true
+      "worst": 1.006,
+      "best": 1.656,
+      "pair": "bdd9ae426b99e13e94cd3e1f815b5f5893fa6bbc-ff2a86a0202bdb65faf74a9c286a6fbac4fd453d"
     },
     "sumby": {
-      "ratio": 17.725,
-      "identical": true
+      "worst": 15.832,
+      "best": 15.832,
+      "pair": "6da064f5ca7dadf079b49528f1df0b4a5fcf4fcf-2c3cf3d9e570669c064036529bca199a8b39f873"
     },
     "throwexpr": {
-      "ratio": 0.027,
-      "identical": true
+      "worst": 2.139,
+      "best": 2.348,
+      "pair": "a9b2a1d0cf642a8a6931495a67b98b80802860f6-676334fbcbfc0dd0957c9258c96766fe0fba8fda"
     },
     "trimascii": {
-      "ratio": 0.299,
-      "identical": true
+      "worst": 1.224,
+      "best": 1.564,
+      "pair": "6c53cbc2fed4808056be2049baf461782d3c4363-5c00070ad1d6da5a21c9ae69a1ba35c464f00a2c"
     },
     "trimascii_repeat": {
-      "ratio": 2.477,
-      "identical": true
+      "worst": 1.306,
+      "best": 1.306,
+      "pair": "d9d3daa1f966d500856ab1be63116822a1745a53-88a682a974b5f7d3c340f801ba4d1720edc856e9"
     },
     "trycatch": {
-      "ratio": 36.290,
-      "identical": true
+      "worst": 24.313,
+      "best": 24.313,
+      "pair": "a220d8eba11c004e87f1fdcd219dc92418ccec73-ebc28c0cda63639ddad497dd3a5e1551f8c6f3fe"
     },
     "userhof": {
-      "ratio": 13.500,
-      "identical": true
+      "worst": 13.463,
+      "best": 13.463,
+      "pair": "652b801a12f71e9f938ab4de56ac54b1f551b653-2f018ffabfe6df9e077e04f082e2226df2149f0a"
     },
     "webish": {
-      "ratio": 1.767,
-      "identical": true
+      "worst": 1.792,
+      "best": 1.792,
+      "pair": "de49d89f04c0c3b72ee94657fad8cad1ed8a2c06-2a0bc0b84c739a94bb235e128d83323570f56c0d"
     }
-  }
+  },
+  "_digest": "f171371de548c03cd75f1803e1c4687525d701bfac12051809516a8c5df67839"
 }

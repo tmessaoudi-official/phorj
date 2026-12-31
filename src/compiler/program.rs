@@ -22,9 +22,6 @@ pub(super) fn compile_program_with(
     // Enum pre-pass: one `EnumDesc` per variant + the two-way `VariantIndex` construction and
     // `match` resolve through (P4-2; DEC-329.3).
     let mut enum_descs: Vec<EnumDesc> = Vec::new();
-    // DEC-333 Json-ADT JIT: the descriptor base of the canonical injected `Core.Json`, stamped in
-    // the enum arm below (three conjuncts — injected + name + shape). See `BytecodeProgram::canonical_json`.
-    let mut canonical_json: Option<u32> = None;
     let mut variants = VariantIndex::default();
     // M-RT S8: each trait becomes a synthetic method-bearing decl so its methods are registered and
     // compiled under the trait name; `class_method_origins` then aliases every using class's trait
@@ -80,18 +77,8 @@ pub(super) fn compile_program_with(
                 order.push(f);
             }
             Item::Enum(e) => {
-                // DEC-333 [R4-corr-2]: stamp canonical_json ONLY for the injected Core.Json —
-                // `injected` alone is true for RoundingMode/Option/Result, so name + the exact
-                // 7-variant prelude shape (Null/Bool/Int/Float/String/Array/Object; arities
-                // 0,1,1,1,1,1,1) are required conjuncts. Recorded at the base BEFORE its variants push.
-                if canonical_json.is_none()
-                    && e.injected
-                    && e.name.as_str() == "Json"
-                    && super::variants::is_canonical_json_shape(&e.variants)
-                {
-                    canonical_json = Some(enum_descs.len() as u32);
-                }
-                for v in &e.variants {
+                let json = e.is_json();
+                for (at, v) in e.variants.iter().enumerate() {
                     variants.insert(
                         &e.name,
                         &v.name,
@@ -104,6 +91,7 @@ pub(super) fn compile_program_with(
                         ty: e.name.as_str().into(),
                         variant: v.name.as_str().into(),
                         arity: v.fields.len(),
+                        json: json.then(|| crate::value::JsonCase::ALL[at]),
                         // DEC-302: the variant's scalar backing (from the AST literal via
                         // `const_literal`, `None` for a plain enum) — identical to the interpreter.
                         backing: v
@@ -143,8 +131,6 @@ pub(super) fn compile_program_with(
             .to_string()
     })?;
     let entry_class: Option<String> = entry_class.map(str::to_string);
-    // DEC-191: the entry is attribute-declared — its NAME is whatever the program chose.
-    let entry_name = entry_decl.name.clone();
     let main_is_static = entry_class.is_some();
     let main_params = entry_decl.params.len();
 
@@ -285,11 +271,11 @@ pub(super) fn compile_program_with(
                 intern(as_name, &mut names);
             }
         }
-        class_descs.push(ClassDesc {
-            class: c.name.as_str().into(),
+        class_descs.push(ClassDesc::new(
+            c.name.as_str().into(),
             fields,
-            layout: field_layouts.get(&c.name).cloned().unwrap_or_default(),
-        });
+            field_layouts.get(&c.name).cloned().unwrap_or_default(),
+        ));
         class_field_ctys.insert(c.name.clone(), tags);
     }
     // `e.message` on a value known only as an `Error` reads by name, also where no class is one.
@@ -487,6 +473,9 @@ pub(super) fn compile_program_with(
     // when an earlier function defines a lambda). Each function's lambdas are numbered from
     // `next_idx + lambdas.len()` and accumulated here; appended to `functions` once all are compiled.
     let mut lambdas: Vec<Function> = Vec::new();
+    // The entry is a declaration, not a name: others may be overloads of it.
+    let is_entry = |f: &FunctionDecl| std::ptr::eq(f, entry_decl);
+    let mut main = None;
     let mut written = 0;
     for f in &order {
         // This function's lambda sub-functions are numbered starting at `next_idx + lambdas.len()`
@@ -511,22 +500,18 @@ pub(super) fn compile_program_with(
             base,
         );
         c.class_parents_all = Some(&class_parents); // row 4b class exactness
+                                                    // `#[UncheckedOverflow]` (import Core.Runtime.Integer.UncheckedOverflow): the checker has
+                                                    // already validated the attribute (recognized + import-gated), so its mere presence flips the
+                                                    // whole function's int arithmetic to the wrapping kernels on every backend. Recognition is
+                                                    // single-sourced in `Attribute::is_unchecked_overflow` (checker/compiler/interp/transpile agree).
+        c.unchecked = f.attrs.iter().any(|a| a.is_unchecked_overflow());
         for p in &f.params {
             c.add_local(&p.name, resolve_cty(&p.ty));
         }
         c.height = c.locals.len(); // params occupy slots `0..arity` (decision P3-1)
         let last_line = f.span.line;
-        // Feature B-static: evaluate the non-literal static initializers once, at the very start of
-        // `main`, in declaration order — `<init>` then `SetStatic(slot)` — before any user code. A
-        // later static may read an earlier one (its slot is already set). No `this`/locals are needed
-        // (statics are class-level); the compiler context here has none.
-        // Only a *top-level* `main` is the entry here; a class-static entry gets the same prelude in
-        // its `compile_method` call below (Batch-1 D).
-        if f.name == entry_name && entry_class.is_none() {
-            for (slot, init) in &static_runtime_inits {
-                c.expr(init)?; // [value]
-                c.emit(Op::SetStatic(*slot), last_line); // pop into the static slot
-            }
+        if is_entry(f) {
+            main = Some(functions.len());
         }
         for s in &f.body {
             c.stmt(s)?;
@@ -537,11 +522,7 @@ pub(super) fn compile_program_with(
             name: f.name.clone(),
             arity: f.params.len(),
             n_captures: 0, // named free functions are never constructed as closures
-            // `#[UncheckedOverflow]` (import Core.Runtime.Integer.UncheckedOverflow): the checker has
-            // already validated the attribute (recognized + import-gated), so its mere presence flips the
-            // whole function's int arithmetic to the wrapping kernels on every backend. Recognition is
-            // single-sourced in `Attribute::is_unchecked_overflow` (checker/compiler/interp/transpile agree).
-            unchecked: f.attrs.iter().any(|a| a.is_unchecked_overflow()),
+            unchecked: c.unchecked,
             dyn_params: f.params.iter().map(|p| is_scalar_union(&p.ty)).collect(),
             str_params: f.params.iter().map(|p| is_string_type(&p.ty)).collect(),
             param_scalars: f.params.iter().map(|p| decl_scalar(&p.ty)).collect(),
@@ -586,16 +567,9 @@ pub(super) fn compile_program_with(
     for (ci, f) in &methods_to_compile {
         let class_name = &class_decls[*ci].name;
         let base = next_idx + lambdas.len();
-        // Batch-1 D: a class-static `main` entry runs the non-literal static-init prelude at its start
-        // (the same prelude a top-level `main` gets above); every other method gets none.
-        let prelude: &[(usize, &Expr)] = if main_is_static
-            && entry_class.as_deref() == Some(class_name.as_str())
-            && f.name == entry_name
-        {
-            &static_runtime_inits
-        } else {
-            &[]
-        };
+        if is_entry(f) {
+            main = Some(functions.len());
+        }
         let (func, extras) = compile_method(
             class_name,
             f,
@@ -616,7 +590,6 @@ pub(super) fn compile_program_with(
             &method_overloads,
             &class_parents,
             base,
-            prelude,
         )?;
         written += Compiler::ops(&func, &extras);
         Compiler::within_size(written)?;
@@ -624,30 +597,21 @@ pub(super) fn compile_program_with(
         lambdas.extend(extras);
     }
 
-    // Batch-1 D: resolve the entry index now the methods table is complete — a top-level `main` keeps
-    // its free-function index; a class-static `main` is its `(class, "main")` entry.
-    let main = match &entry_class {
-        None => fns
-            .get(entry_name.as_str())
-            .map(|m| m.index)
-            .expect("entry_for reported a top-level entry"),
-        Some(class) => *methods
-            .get(&(class.clone(), entry_name.clone()))
-            .expect("entry_for reported a class-static entry"),
-    };
+    let main = main.ok_or("internal error: the entry function was not compiled")?;
+    let main_name = functions[main].name.clone();
 
     // Append the trailing lambda block. Named functions occupy `0..next_idx` (hoist order); every
     // lambda follows at the index it was numbered with (`next_idx + its position within lambdas`).
     functions.extend(lambdas);
 
-    // SERVE-COMPUTED-STATICS-UNSET: the same prelude once more, as a function of its own that the
-    // serve entry points (`Vm::run_entry`, `Vm::run_closure_entry`) run first, since serve never runs
-    // `main`. Emitted only when a computed static exists, after the lambda block so no index above
-    // moves; its own lambdas follow it. The `<...>` name is no user identifier, so no entry
-    // resolved by name can match it.
-    let static_init = if static_runtime_inits.is_empty() {
-        None
-    } else {
+    // The computed statics are set by a function of their own, once, before the entry of a run: a program may call its
+    // `main` again, and nothing of them is written in it. It stands after the lambda block, so that no index above
+    // moves, with its own lambdas behind it. It carries the name of the entry it runs before, which is what a trace
+    // shows; `phg serve` never runs `main`, and the `<...>` of its own is no name of a program.
+    let own_init = |functions: &mut Vec<Function>, name: &str| -> Result<Option<usize>, String> {
+        if static_runtime_inits.is_empty() {
+            return Ok(None);
+        }
         let idx = functions.len();
         let mut c = Compiler::new(
             &fns,
@@ -675,7 +639,7 @@ pub(super) fn compile_program_with(
         c.emit_const(Value::Unit, 0);
         c.emit(Op::Return, 0);
         functions.push(Function {
-            name: "<static-init>".to_string(),
+            name: name.to_string(),
             arity: 0,
             n_captures: 0,
             unchecked: false,
@@ -685,8 +649,14 @@ pub(super) fn compile_program_with(
             chunk: c.chunk,
         });
         functions.extend(c.extra_functions);
-        Some(idx)
+        Ok(Some(idx))
     };
+    let init_before_main = own_init(&mut functions, &main_name)?;
+    if let Some(from) = init_before_main {
+        written += Compiler::ops(&functions[from], &functions[from + 1..]);
+        Compiler::within_size(written)?;
+    }
+    let static_init = own_init(&mut functions, "<static-init>")?;
 
     Ok(BytecodeProgram {
         functions,
@@ -697,7 +667,6 @@ pub(super) fn compile_program_with(
         class_descs,
         names,
         methods,
-        canonical_json,
         // The single shared runtime subtype oracle (M-RT S6c.3) — parent classes AND interfaces —
         // same algorithm as the interpreter, so the VM's `Op::IsInstance`/match/overload-dispatch
         // against a class ancestor (not just an interface) is byte-identical.
@@ -705,6 +674,7 @@ pub(super) fn compile_program_with(
         class_tables: crate::native::ClassTables::from_program(program),
         static_slots,
         static_init,
+        init_before_main,
         overloads,
         method_overloads,
     })

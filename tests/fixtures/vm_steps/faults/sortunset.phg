@@ -1,0 +1,23 @@
+package Main;
+
+import Core.List;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class Row {
+    public mutable int late;
+    constructor(public int n, Row? other) {
+        if (var o = other) { Output.printLine("{List.length(List.sortWith([o, this], by))}"); }
+        this.late = n;
+    }
+}
+function by(Row a, Row b): int { return (a.n, a.late) <=> (b.n, b.late); }
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Row a = new Row(1, null);
+    Output.printLine("{by(a, a)}");
+    Row b = new Row(2, a);
+}

@@ -3,6 +3,29 @@
 use super::*;
 
 impl<'c> Interp<'c> {
+    /// What the constructor of a variant makes of its arguments, whose number was checked.
+    pub(super) fn make_variant(
+        &self,
+        enum_name: &str,
+        variant: &str,
+        mut argv: Vec<Value>,
+    ) -> R<Value> {
+        if self.json_enum && enum_name == "Json" {
+            if let Some(case) = JsonCase::named(variant) {
+                return match JsonNode::made(case, argv.pop()) {
+                    Ok(node) => Ok(Value::Json(node)),
+                    Err(e) => rt(e),
+                };
+            }
+        }
+        crate::value::alloc::note(crate::value::alloc::ENUM);
+        Ok(Value::Enum(Rc::new(EnumVal {
+            ty: enum_name.into(),
+            variant: variant.into(),
+            payload: crate::value::Payload::from_vec(argv),
+        })))
+    }
+
     /// DEC-302 enum static methods. `cases()` builds a `List` of every variant (payload-less,
     /// declaration order). `from(x)`/`tryFrom(x)` scan the variants for one whose backing equals `x`
     /// — `from` faults (single-sourced [`crate::value::enum_from_miss`], byte-identical to the VM) on
@@ -18,6 +41,10 @@ impl<'c> Interp<'c> {
             .get(enum_name)
             .cloned()
             .unwrap_or_default();
+        debug_assert!(
+            !self.json_enum || enum_name != "Json",
+            "`Json` has no backing"
+        );
         let make = |variant: &str| {
             Value::Enum(Rc::new(EnumVal {
                 ty: enum_name.into(),

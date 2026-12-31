@@ -24,10 +24,23 @@ impl UbCtx {
         }
     }
 
+    /// The interned slot that the slot of `key` names: a load, where the registry has to hash the text.
+    #[inline(always)]
+    pub(super) fn canon_of(&self, key: i64) -> Option<usize> {
+        let at = (key & UB_IDX_MASK) as usize;
+        if key & UB_TAG_FLAT_MAP != UB_TAG_SLOT || at >= UB_SLOT_CAP {
+            return None;
+        }
+        (self.word_at(at * UB_SLOT_SIZE + UB_SLOT_CANON_OFF) as usize).checked_sub(1)
+    }
+
     /// The interned slot for the string handle `key`, registering a fresh bump-pinned key slot if the
     /// content is new. `None` = not representable here (bad handle, over [`crate::phstr::INLINE_CAP`],
     /// non-UTF-8, or the arena is full) — every one of those is a VM-fallback, never a fault.
     pub(super) fn canon_key_slot(&mut self, key: i64) -> Option<usize> {
+        if let Some(slot) = self.canon_of(key) {
+            return Some(slot);
+        }
         // PROBE by BORROWED slice — no allocation on the hot path, which is every touch after the
         // first. The block scopes the shared borrow so the cold arm below can take `&mut self`.
         let probe = {

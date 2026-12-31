@@ -1,0 +1,90 @@
+package Main;
+
+import Core.List;
+import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class Row {
+    constructor(public int tier, public float share, public string name, public bool open) {}
+}
+
+class Hooked {
+    constructor(private int n) {}
+    int shown {
+        get => 0 - this.n;
+    }
+}
+
+function show(List<Row> rows): void {
+    Output.printLine(String.join(List.map(rows, function(Row r) => r.name), " "));
+}
+
+function byTierThenName(Row a, Row b): int {
+    return (a.tier, String.length(a.name)) <=> (b.tier, String.length(b.name));
+}
+
+function byShareDown(Row a, Row b): int {
+    return b.share <=> a.share;
+}
+
+function byShareThenTier(Row a, Row b): int {
+    return (a.share, a.tier) <=> (b.share, b.tier);
+}
+
+function ints(int a, int b): int {
+    return a <=> b;
+}
+
+function texts(string a, string b): int {
+    return String.length(b) <=> String.length(a);
+}
+
+function hooks(Hooked a, Hooked b): int {
+    return a.shown <=> b.shown;
+}
+
+function computed(Row a, Row b): int {
+    return a.tier % 3 <=> b.tier % 3;
+}
+
+function before(int a, int b, int c, int d): bool {
+    return (a, b) < (c, d);
+}
+
+function atLeast(int a, int b, int c, int d): bool {
+    return (a, b) >= (c, d);
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    List<Row> rows = [
+        new Row(3, 0.5, "delta", true),
+        new Row(1, 2.5, "héé", false),
+        new Row(3, 0.5, "alpha", true),
+        new Row(2, -1.0, "a name that is too long to be kept inside a value", false),
+        new Row(1, 0.0, "beta", true)
+    ];
+    mutable int round = 0;
+    while (round < 2) {
+        show(List.sortWith(rows, byTierThenName));
+        show(List.sortWith(rows, byShareDown));
+        show(List.sortWith(rows, byShareThenTier));
+        show(List.sortWith(rows, computed));
+        int side = if (round == 0) { 1 } else { -1 };
+        show(List.sortWith(rows, function(Row a, Row b) => side * (a.tier <=> b.tier)));
+        Output.printLine(String.join(List.sortWith(["b", "", "aa", "héé"], texts), ","));
+        for (int n in List.sortWith([5, -2, 9, 0], ints)) {
+            Output.printLine("{n}");
+        }
+        for (Hooked h in List.sortWith([new Hooked(1), new Hooked(3), new Hooked(2)], hooks)) {
+            Output.printLine("{h.shown}");
+        }
+        Output.printLine(
+            "{before(1, 2, 1, 3)} {before(1, 3, 1, 3)} {atLeast(1, 3, 1, 3)} {atLeast(0, 9, 1, 0)}"
+        );
+        round = round + 1;
+    }
+    show(rows);
+}

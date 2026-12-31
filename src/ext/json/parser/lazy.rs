@@ -1,36 +1,36 @@
-//! Lazy JSON parsing (DEC-294): the alloc-free skip-scan validator + one-level materialization
-//! over the shared `JParser` cursor, plus `validate_json`/`materialize_lazy` entry points.
+//! Lazy JSON parsing (DEC-294): a document is checked and its outermost level built in one walk (`parse_level`),
+//! and each level inside it is built when it is read (`read_level`). What is only checked goes through the
+//! `skip_*` family, which builds nothing.
 
-use super::{object_of, JParser};
-use crate::ext::json::natives::jnode;
+use super::{plain_run, JParser, UNREAD};
 use crate::phstr::PhStr;
-use crate::value::{alloc, faults::FAULT_OUT_OF_MEMORY, HKey, LazyJson, Payload, Value, ValueMap};
+use crate::value::{alloc, faults::FAULT_OUT_OF_MEMORY, JsonNode, LazyJson};
 use std::cell::OnceCell;
 use std::rc::Rc;
 
 impl JParser<'_> {
     // ---- lazy skip-scan (DEC-294) --------------------------------------------------------------
     // Advance the cursor past ONE complete value, validating it WITHOUT building — byte-identical
-    // ACCEPTANCE with `value()` (mirrors its grammar exactly), but alloc-free. Used both by the
-    // parse-time whole-doc validation (to preserve null-on-malformed) and by `materialize_*` to
-    // delimit a child's byte range.
+    // ACCEPTANCE with `value()` (mirrors its grammar exactly), but alloc-free. `parse_level`
+    // passes over each container inside the outermost level with it, so a malformed text is refused as a whole.
     //
     // ⚠ INVARIANT (guarded by the `lazy_matches_eager_on_corpus` test): the `skip_*` family must
     // accept EXACTLY what the eager builders (`value`/`string`/`number`) accept. If they ever diverge,
-    // `validate_json` accepts a doc whose child then fails the real builder in `materialize_lazy` →
+    // `parse_level` accepts a doc whose child then fails the real builder in `read_level` →
     // its `.expect("re-parse cannot fail")` PANICS. Touch `value`/`string`/`number` ⇒ touch `skip_*`
     // (and vice versa) and re-run that corpus test.
 
-    fn skip_value(&mut self) -> Option<()> {
+    /// How many elements or members it holds.
+    fn skip_value(&mut self) -> Option<usize> {
         self.ws();
         match self.peek()? {
-            b'n' => self.skip_lit(b"null"),
-            b't' => self.skip_lit(b"true"),
-            b'f' => self.skip_lit(b"false"),
-            b'"' => self.skip_string(),
+            b'n' => self.skip_lit(b"null").map(|()| 0),
+            b't' => self.skip_lit(b"true").map(|()| 0),
+            b'f' => self.skip_lit(b"false").map(|()| 0),
+            b'"' => self.skip_string().map(|()| 0),
             b'[' => self.nested(Self::skip_array),
             b'{' => self.nested(Self::skip_object),
-            b'-' | b'0'..=b'9' => self.skip_number(),
+            b'-' | b'0'..=b'9' => self.skip_number().map(|()| 0),
             _ => None,
         }
     }
@@ -95,12 +95,7 @@ impl JParser<'_> {
             return None;
         }
         loop {
-            while let Some(&b) = self.b.get(self.i) {
-                if b == b'"' || b == b'\\' || b < 0x20 {
-                    break;
-                }
-                self.i += 1;
-            }
+            self.i += plain_run(self.b.get(self.i..)?);
             match self.peek()? {
                 b'"' => {
                     self.i += 1;
@@ -145,31 +140,34 @@ impl JParser<'_> {
         }
     }
 
-    fn skip_array(&mut self) -> Option<()> {
+    fn skip_array(&mut self) -> Option<usize> {
         self.bump(); // '['
         self.ws();
         if self.peek() == Some(b']') {
             self.bump();
-            return Some(());
+            return Some(0);
         }
+        let mut held = 0;
         loop {
             self.skip_value()?;
+            held += 1;
             self.ws();
             match self.bump()? {
                 b',' => self.ws(),
-                b']' => return Some(()),
+                b']' => return Some(held),
                 _ => return None,
             }
         }
     }
 
-    fn skip_object(&mut self) -> Option<()> {
+    fn skip_object(&mut self) -> Option<usize> {
         self.bump(); // '{'
         self.ws();
         if self.peek() == Some(b'}') {
             self.bump();
-            return Some(());
+            return Some(0);
         }
+        let mut held = 0;
         loop {
             self.ws();
             if self.peek() != Some(b'"') {
@@ -181,10 +179,11 @@ impl JParser<'_> {
                 return None;
             }
             self.skip_value()?;
+            held += 1;
             self.ws();
             match self.bump()? {
                 b',' => {}
-                b'}' => return Some(()),
+                b'}' => return Some(held),
                 _ => return None,
             }
         }
@@ -192,83 +191,29 @@ impl JParser<'_> {
 
     // ---- one-level materialization (DEC-294) ----------------------------------------------------
     // Build exactly ONE level at the cursor: its scalars fully, its containers LAZY (each a
-    // `Value::JsonLazy` over the child's byte range), so unread subtrees never allocate. Byte-identical
+    // `JsonNode::Later` where the child begins), so unread subtrees never allocate. Byte-identical
     // to `value()` except that the containers inside are lazy until deconstructed.
 
-    fn materialize_one(&mut self, src: &PhStr) -> Option<Value> {
+    fn level(&mut self, src: &PhStr, held: Option<usize>) -> Option<JsonNode> {
         self.ws();
         match self.peek()? {
-            b'[' => self.materialize_array(src),
-            b'{' => self.materialize_object(src),
+            b'[' => self.nested(|p| p.array(Some(src), held)),
+            b'{' => self.nested(|p| p.object(Some(src), held)),
             _ => self.value(),
         }
     }
 
-    /// One element or member: a container stays unread, anything else costs less to read than to
-    /// remember.
-    fn child(&mut self, src: &PhStr) -> Option<Value> {
-        self.ws();
-        if !matches!(self.peek()?, b'[' | b'{') {
-            return self.value();
-        }
+    /// The container at the cursor, checked and counted.
+    pub(super) fn unread(&mut self, src: &PhStr) -> Option<JsonNode> {
         let start = self.i;
-        self.skip_value()?;
-        Some(Value::JsonLazy(Rc::new(LazyJson {
+        let held = self.skip_value()?;
+        self.room(alloc::admit::<u8>(UNREAD))?;
+        Some(JsonNode::Later(Rc::new(LazyJson {
             src: src.clone(),
             start,
+            held,
             cached: OnceCell::new(),
         })))
-    }
-
-    fn materialize_array(&mut self, src: &PhStr) -> Option<Value> {
-        self.bump(); // '['
-        self.ws();
-        let mut xs = Vec::new();
-        if self.peek() == Some(b']') {
-            self.bump();
-            return Some(jnode("Array", Payload::One(Value::List(Rc::new(xs)))));
-        }
-        loop {
-            self.node(xs.len())?;
-            let x = self.child(src)?;
-            self.room(alloc::push(&mut xs, x))?;
-            self.ws();
-            match self.bump()? {
-                b',' => self.ws(),
-                b']' => return Some(jnode("Array", Payload::One(Value::List(Rc::new(xs))))),
-                _ => return None,
-            }
-        }
-    }
-
-    fn materialize_object(&mut self, src: &PhStr) -> Option<Value> {
-        self.bump(); // '{'
-        self.ws();
-        let mut map = ValueMap::default();
-        if self.peek() == Some(b'}') {
-            self.bump();
-            return Some(object_of(map));
-        }
-        loop {
-            self.ws();
-            if self.peek() != Some(b'"') {
-                return None;
-            }
-            let key = self.text()?;
-            self.ws();
-            if self.bump()? != b':' {
-                return None;
-            }
-            self.node(map.len())?;
-            let val = self.child(src)?;
-            self.room(map.insert(HKey::Str(key), val))?;
-            self.ws();
-            match self.bump()? {
-                b',' => {}
-                b'}' => return Some(object_of(map)),
-                _ => return None,
-            }
-        }
     }
 }
 
@@ -288,18 +233,36 @@ pub(in crate::ext::json) fn validate_json(s: &str) -> Option<usize> {
     Some(root)
 }
 
-/// Materialize ONE level of a lazy node (DEC-294). `start` points at a value already accepted by
-/// [`validate_json`] (the only producer of `LazyJson`), so the re-parse cannot fail — a `None` here
-/// would be an internal invariant break, not a user error. `Err`: the level does not fit in the memory.
-pub fn materialize_lazy(lazy: &LazyJson) -> Result<Value, String> {
-    if let Some(v) = lazy.cached.get() {
-        return Ok(v.clone());
+/// Check the whole text `s` and build its outermost level in the same walk: the containers inside it are
+/// checked now and built when they are read (DEC-294). `None`: the text is malformed, in exactly the
+/// cases [`validate_json`] and [`super::parse_json`] refuse. `Err`: the level does not fit in the memory.
+pub(in crate::ext::json) fn parse_level(s: &PhStr) -> Result<Option<JsonNode>, String> {
+    let mut p = JParser::at(s, 0);
+    let made = p.level(s, None);
+    if p.full {
+        // A malformed text is refused as one, however little memory there is.
+        return match validate_json(s) {
+            Some(_) => Err(FAULT_OUT_OF_MEMORY.to_string()),
+            None => Ok(None),
+        };
+    }
+    p.ws();
+    let whole = p.i == p.b.len(); // else trailing junk
+    Ok(made.filter(|_| whole))
+}
+
+/// One level of a node that was not read yet (DEC-294), read the first time it is asked for. `start` points at a
+/// value that was accepted when the text was parsed (nothing else makes a `LazyJson`), so the walk cannot fail: a
+/// `None` here would be an internal invariant break, not a user error. `Err`: the level does not fit in the memory.
+pub fn read_level(lazy: &LazyJson) -> Result<&JsonNode, String> {
+    if let Some(read) = lazy.cached.get() {
+        return Ok(read);
     }
     let mut p = JParser::at(lazy.src.as_str(), lazy.start);
-    let made = p.materialize_one(&lazy.src);
+    let made = p.level(&lazy.src, Some(lazy.held));
     if p.full {
         return Err(FAULT_OUT_OF_MEMORY.to_string());
     }
-    let made = made.expect("materialize_lazy: node was validated at parse, re-parse cannot fail");
-    Ok(lazy.cached.get_or_init(|| made).clone())
+    let made = made.expect("read_level: node was validated at parse, re-parse cannot fail");
+    Ok(lazy.cached.get_or_init(|| made))
 }

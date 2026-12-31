@@ -1,0 +1,7 @@
+start
+5
+runtime error at 9: list index out of range
+    int b = xs[3];
+stack trace (most recent call first):
+  → f                  line 9
+    main               line 17

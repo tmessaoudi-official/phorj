@@ -90,9 +90,7 @@ pub(super) fn arm_index_map(
     let aroff = b.ins().imul_imm_s(aridx, 24);
     let aprec = b.ins().iadd(abase, aroff);
     let aptr = b.ins().load(types::I64, MemFlagsData::new(), aprec, 0);
-    let alg = b.ins().load(types::I64, MemFlagsData::new(), aptr, 0);
-    let aone = b.ins().iconst(types::I64, 1);
-    let atsize = b.ins().ishl(aone, alg);
+    let atsize = builder_size(b, mv);
     let amask = b.ins().iadd_imm_s(atsize, -1);
     let at0 = b.ins().band(akhash, amask);
     let ahead = b.create_block();
@@ -444,6 +442,15 @@ pub(super) fn list_append_acc(
     Ok(b.block_params(merge)[0])
 }
 
+/// How many buckets the table of a map builder has, from its word: read from the table it would wait for the write
+/// before it, whose place came from the same read.
+fn builder_size(b: &mut FunctionBuilder, builder: ClValue) -> ClValue {
+    // A shift takes the low six bits of its count, and the log has no more.
+    let log = b.ins().ushr_imm_s(builder, UB_AMB_LOG_SHIFT);
+    let one = b.ins().iconst(types::I64, 1);
+    b.ins().ishl(one, log)
+}
+
 /// `Op::SetIndexLocal` on a `Map<string,int>` local — the mapinsert vertical (`m[k] = v`,
 /// php's `$m[$k] = $v`): the map local is uniquely owned (analyze admits only
 /// `StrIntMap(Owned)` slots — aliasing is impossible in the subset, so in-place mutation is
@@ -513,9 +520,7 @@ pub(super) fn arm_set_index_map_local(
     let roff = b.ins().imul_imm_s(ridx, 24);
     let prec = b.ins().iadd(abase, roff);
     let ptr = b.ins().load(types::I64, MemFlagsData::new(), prec, 0);
-    let lg = b.ins().load(types::I64, MemFlagsData::new(), ptr, 0);
-    let one = b.ins().iconst(types::I64, 1);
-    let tsize = b.ins().ishl(one, lg);
+    let tsize = builder_size(b, mv);
     let mask = b.ins().iadd_imm_s(tsize, -1);
     let t0 = b.ins().band(khash, mask);
     // Packed bucket walk (the mapget probe shape): HIT = overwrite the value word in place;

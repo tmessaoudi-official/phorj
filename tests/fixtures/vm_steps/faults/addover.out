@@ -1,0 +1,7 @@
+start
+3
+runtime error at 9: integer overflow
+        + b;
+stack trace (most recent call first):
+  → f                  line 9
+    main               line 16

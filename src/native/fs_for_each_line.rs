@@ -32,10 +32,12 @@
 //! of them, which is exactly what `tests/fs.rs` asserts by running both over the same fixtures.
 
 use super::fs_error::{classify, marker, NOT_UTF8};
+use super::fs_lines::first_line;
 use super::read::read_line;
 use crate::native::ClosureInvoker;
-use crate::value::{alloc, Value};
-use std::io::BufReader;
+use crate::phstr::PhStr;
+use crate::value::Value;
+use std::io::{BufRead, BufReader};
 
 /// How a `forEachLine` read ended. The two failure kinds must NOT be conflated, which is why this is
 /// an enum rather than a `Result<Value, String>`:
@@ -88,37 +90,51 @@ pub(super) fn for_each_line_inner(args: &[Value], call: &mut ClosureInvoker) -> 
     };
     let mut reader = BufReader::with_capacity(64 << 10, file);
     // Read as BYTES, not `lines()`: a UTF-8 failure must be reported as this module's own error rather
-    // than as an `io::Error` with a different kind, and `read_until` lets the terminator strip and the
-    // UTF-8 check sit in one place.
-    let mut buf: Vec<u8> = Vec::with_capacity(256);
+    // than as an `io::Error` with a different kind.
+    let mut across: Vec<u8> = Vec::new(); // a line that goes past what was read ahead
+    let mut arg = [Value::Str(PhStr::empty())]; // written over for each line that nobody kept
+    let mut give = |line: &str, ascii: bool| {
+        if let [Value::Str(place)] = &mut arg {
+            place.refill(line, ascii)?;
+        }
+        call(f, &arg)
+    };
     loop {
-        buf.clear();
-        let n = match read_line(&mut reader, &mut buf) {
-            Ok(Ok(n)) => n,
+        let ahead = match reader.fill_buf() {
+            Ok([]) => break, // EOF. A final line with no terminator was already delivered.
+            Ok(ahead) => ahead,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return ForEachEnd::Io(classify("forEachLine", path, &e)),
+        };
+        // All lines that end in it, up to the first bytes that are no text.
+        let text = match std::str::from_utf8(ahead) {
+            Ok(text) => text,
+            Err(e) => std::str::from_utf8(&ahead[..e.valid_up_to()]).unwrap_or_default(),
+        };
+        let (ascii, mut rest) = (text.is_ascii(), text);
+        while let Some((line, behind)) = first_line(rest) {
+            if let Err(fault) = give(line, ascii) {
+                return ForEachEnd::Closure(fault);
+            }
+            rest = behind;
+        }
+        let read = text.len() - rest.len();
+        if read > 0 {
+            reader.consume(read);
+            continue;
+        }
+        across.clear();
+        match read_line(&mut reader, &mut across) {
+            Ok(Ok(_)) => {}
             Ok(Err(e)) => return ForEachEnd::Io(classify("forEachLine", path, &e)),
             Err(fault) => return ForEachEnd::Closure(fault),
-        };
-        if n == 0 {
-            break; // EOF. A final line with no terminator was already delivered by the previous pass.
         }
-        // Strip in this order: the `\n` first, then a `\r` that preceded it. A lone `\r` in the middle
-        // of a line is DATA and is left alone — same rule as `split_lines_inner`.
-        let mut line: &[u8] = &buf;
-        if line.last() == Some(&b'\n') {
-            line = &line[..line.len() - 1];
-            if line.last() == Some(&b'\r') {
-                line = &line[..line.len() - 1];
-            }
-        }
-        let Ok(text) = std::str::from_utf8(line) else {
+        let Ok(text) = std::str::from_utf8(&across) else {
             return ForEachEnd::Io(marker("FileSystemIoError", "forEachLine", path, NOT_UTF8));
         };
-        let called = match alloc::text_room(text.len()) {
-            Ok(()) => call(f, &[Value::Str(text.into())]),
-            Err(fault) => Err(fault),
-        };
-        if let Err(e) = called {
-            return ForEachEnd::Closure(e);
+        let (line, _) = first_line(text).unwrap_or((text, ""));
+        if let Err(fault) = give(line, line.is_ascii()) {
+            return ForEachEnd::Closure(fault);
         }
     }
     ForEachEnd::Done
@@ -191,6 +207,46 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert_eq!(got[0].len(), 300_000);
         assert_eq!(got[1], "short");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// The file is read in blocks of 64 KiB, and no line may notice where one ends: in the middle of a character, between
+    /// `\r` and `\n`, before or behind the end of a line.
+    #[test]
+    fn no_line_changes_where_a_block_ends() {
+        let p = tmp("edges");
+        for short in 0..8 {
+            let first = "x".repeat((64 << 10) - short);
+            for tail in ["é€\r\nnext\n", "\r\n\r\nb", "\n\nc\r", "😀\n\r\r\nd\n"] {
+                let body = format!("{first}{tail}");
+                std::fs::write(&p, &body).unwrap();
+                let mut want: Vec<&str> = body.split('\n').collect();
+                let open = want.pop().filter(|last| !last.is_empty());
+                let mut want: Vec<&str> = want
+                    .into_iter()
+                    .map(|l| l.strip_suffix('\r').unwrap_or(l))
+                    .collect();
+                want.extend(open);
+                assert_eq!(lines_of(&p).unwrap(), want, "{short} {tail:?}");
+            }
+        }
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// The lines before bytes that are no text are given, the one that has them ends in the error.
+    #[test]
+    fn bytes_that_are_no_text_end_it_at_their_line() {
+        let p = tmp("no-text");
+        std::fs::write(&p, b"a\nb\nc \xff d\ne\n").unwrap();
+        let mut seen = 0;
+        let mut invoke = |_f: &Value, _args: &[Value]| {
+            seen += 1;
+            Ok(Value::Null)
+        };
+        let args = [Value::Str(p.clone().into()), Value::Bool(true)];
+        let end = for_each_line_inner(&args, &mut invoke);
+        assert!(matches!(end, ForEachEnd::Io(e) if e.starts_with("<<FileSystemIoError")));
+        assert_eq!(seen, 2);
         let _ = std::fs::remove_file(&p);
     }
 

@@ -59,7 +59,7 @@ class FileLines implements ThrowingIterator<string, FileSystemError> {
         // Advance by the chunk's BYTE length — the native kept the terminators precisely so this is
         // exact. A character count would desynchronise on the first non-ASCII line.
         this.offset = this.offset + Bytes.length(Bytes.fromString(chunk));
-        this.buffer = NativeFileSystem.splitLines(chunk);
+        this.buffer = NativeFileSystem.splitLines(this.buffer, chunk);
         this.count = List.length(this.buffer);
         this.index = 0;
       } else {

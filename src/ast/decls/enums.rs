@@ -1,6 +1,7 @@
 //! AST — enum declarations.
 
 use super::*;
+use crate::value::JsonCase;
 
 /// One variant of an enum, with optional associated data fields (`Circle(float radius)`).
 #[derive(Debug, Clone, PartialEq)]
@@ -44,4 +45,17 @@ pub struct EnumDecl {
     /// rule (variant-qualification B): an injected name a user never wrote must carry its enum.
     pub injected: bool,
     pub span: Span,
+}
+
+impl EnumDecl {
+    /// Whether this is the `Json` that `import Core.Json` brings, whose values are
+    /// [`Value::Json`](crate::value::Value::Json). The library's other enums are injected too, and a program may
+    /// declare a `Json` of its own: so all three, where it comes from, its name and its variants in order.
+    pub fn is_json(&self) -> bool {
+        self.injected
+            && self.name == "Json"
+            && self.variants.len() == JsonCase::ALL.len()
+            && (self.variants.iter().zip(JsonCase::ALL))
+                .all(|(v, case)| v.name == case.name() && v.fields.len() == case.arity())
+    }
 }

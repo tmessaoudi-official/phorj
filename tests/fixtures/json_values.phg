@@ -1,0 +1,120 @@
+package Main;
+
+import Core.Output;
+import Core.Json;
+import Core.Result;
+import Core.List;
+import Core.Map;
+import Core.DebugModule;
+import Core.DebugModule.Debug;
+import Core.Reflection;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class Holder {
+    constructor(public Json held, public Json? maybe = null) {}
+}
+
+enum Shape { Dot, Wrap(Json inner) }
+
+function caseOf(Json j): string {
+    return match (j) {
+        Json.Null() => "null",
+        Json.Bool(b) => "bool {b}",
+        Json.Int(n) => "int {n + 1}",
+        Json.Float(f) => "float {f + 0.5}",
+        Json.String(s) => "string {s}",
+        Json.Array(xs) => "array {List.length(xs)}",
+        Json.Object(es) => "object {Map.size(es)}"
+    };
+}
+
+function loose(Json j): string {
+    return match (j) {
+        Json.Int(7) => "seven",
+        Json.Array(xs) when List.length(xs) > 2 => "long",
+        Json.String(_) => "text",
+        other => "other " + Json.stringify(other)
+    };
+}
+
+function pick(string s): string {
+    return "string " + s;
+}
+
+function pick(Json j): string {
+    return "json " + Json.stringify(j);
+}
+
+function parsed(string doc): Json {
+    return match (Json.parse(doc)) { Result.Success(j) => j, Result.Failure(_) => new Json.Null() };
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    List<Json> built = [
+        new Json.Null(),
+        new Json.Bool(true),
+        new Json.Bool(false),
+        new Json.Int(1),
+        new Json.Int(9223372036854775807 - 1),
+        new Json.Float(1.0),
+        new Json.Float(2.5),
+        new Json.String(""),
+        new Json.String("a text longer than twenty-two bytes"),
+        new Json.Array(new List<Json>()),
+        new Json.Array([new Json.Int(1), new Json.Array([new Json.Null()])]),
+        new Json.Object(["k" => new Json.Int(1)])
+    ];
+    List<Json> read = [
+        parsed("null"),
+        parsed("true"),
+        parsed("false"),
+        parsed("1"),
+        parsed("9223372036854775806"),
+        parsed("1.0"),
+        parsed("2.5"),
+        parsed("\"\""),
+        parsed("\"a text longer than twenty-two bytes\""),
+        parsed(" [ ] "),
+        parsed("[1, [null]]"),
+        parsed("\{\"k\": 1\}")
+    ];
+    mutable int i = 0;
+    while (i < List.length(built)) {
+        Json a = built[i];
+        Json b = read[i];
+        Output.printLine(
+            "{i} {caseOf(a)} | {caseOf(b)} | {loose(a)} | {loose(b)} | {pick(b)} | {Reflection.kind(a)} {Reflection.kind(b)}"
+        );
+        discard Debug.dump(a);
+        discard Debug.dump(b);
+        mutable string row = "";
+        for (Json other in read) {
+            row = row + (if (a == other) { "1" } else { "0" });
+        }
+        Output.printLine(row + (if (b == a) { " same" } else { " differs" }));
+        i = i + 1;
+    }
+    Holder h = new Holder(parsed("\{\"a\": \{\"b\": [1, 2, 3]\}, \"a\": 5, \"c\": [4]\}"));
+    Output.printLine(
+        Json.stringify(h.held) + " " + Json.stringify(h.maybe ?? new Json.String("none"))
+    );
+    Holder n = new Holder(new Json.Null(), new Json.Null());
+    Output.printLine(Json.stringify(n.maybe ?? new Json.String("none")));
+    Shape s = new Shape.Wrap(parsed("[[1], \{\"x\": [2]\}]"));
+    Output.printLine(
+        match (s) {
+            Shape.Wrap(Json.Array(xs)) => "wrapped " + Json.stringify(xs[1]),
+            Shape.Wrap(_) => "wrapped other",
+            Shape.Dot() => "dot"
+        }
+    );
+    Json seen = parsed("[1, 2]");
+    (int) => string say = function(int k) => caseOf(seen) + " {k}";
+    Output.printLine(say(1) + say(2));
+    Map<string, Json> m = ["one" => parsed("1"), "list" => parsed("[1]")];
+    Output.printLine(Json.stringifyPretty(new Json.Object(m)));
+    Output.printLine(if (new Json.Int(1) == parsed("1.0")) { "equal" } else { "int is not float" });
+    Output.printLine(Json.stringify(parsed("123456789012345678901234567890")));
+}

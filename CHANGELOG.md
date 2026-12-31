@@ -305,6 +305,21 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Performance
 
+- The nine benches that lost against PHP 8.6.1 with its JIT on 2026-12-30, measured again on 2026-12-31 with
+  `scripts/microbench-leg.sh --verify` (above 1 is faster than PHP; the slowest of three runs): `queryparse` 0.22 to 1.429,
+  `jsonround` 0.27 to 1.016, `fsforeachline` 0.29 to 1.065, `fslines` 0.37 to 1.1, `jsonopts` 0.46 to 1.287,
+  `spaceshipsort` 0.55 to 2.364, `listcontains` 0.79 to 1.043, `mapunion` 0.95 to 1.195, `trimascii` 0.98 to 1.224. Of 77 benches
+  71 win, 4 are level and 2 are 1.5 % behind (`floatmul`, `floatloop`). The list of known losses goes from 25 names to 4.
+- The VM runs rows of common ops as one step, answers small functions (getters, comparators, callbacks that only look and
+  calculate) without a call, and writes values where they stay. A parsed JSON text is kept as it was read until the program
+  looks inside. `Request` makes its query, headers and cookies when they are first read. Design: `docs/specs/build/vm-steps.md`
+  and `json-values.md`.
+- A trace that passes through the library's own `ParamBag` or `HeaderBag` names other lines of that source than before, and
+  `getOrDefault` no longer shows a frame of `get`. The message and the lines of the program stay the same.
+- New bench `queryall` reads every value and header of a request: `queryparse` asks for three, and hid that reading them all
+  was slower than PHP (0.89). It is faster now (1.148): the objects of a small request serve the next one.
+- `cargo build --release` optimizes the program as a whole: 10 to 17 % on code that crosses many modules, for a build of 5 to 7
+  minutes instead of 2.
 - A loss against PHP no longer enters `master` (DEC-910). A push that changes the engine needs a measurement of these very sources on a
   quiet PC (`scripts/microbench-leg.sh --verify`); the known losses stand in a list that only gets shorter,
   repeated-input benches count, and only a ruling of the developer lets a named bench through, once and down to a named ratio.
@@ -488,6 +503,17 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 
 ### Fixed — natives on every leg
 
+- Under `phg run`, a program that calls `Test.assertFaults` could go on inside the closure that had failed. Defect
+  ASSERT-FAULTS-KEEPS-CALLBACK closed.
+- Under `phg run`, a fault keeps its own message and trace when a `finally` it runs settles a second fault. Defect
+  FAULT-REPLACED-IN-FINALLY closed.
+- A program that calls its own `main` no longer sets the computed statics again under `phg run`, and an entry that shares
+  its name with other functions is the one that starts. Defects STATICS-SET-AGAIN and ENTRY-FIRST-OVERLOAD closed.
+- `#[UncheckedOverflow]` holds for the function it stands on and the lambdas written in it, and for nothing else, on every
+  engine: not for a lambda given to it, an initializer or a getter it runs, or an entry that is a method. Defects
+  UNCHECKED-IN-LAMBDA and UNCHECKED-REACHES-INITIALIZERS closed.
+- `Reflection.className` of an array or object in a parsed JSON text no longer gives `null` before it is read. Defect
+  REFLECT-CLASSNAME-UNREAD-JSON closed.
 - The message of a `FileSystemError` is the same on every system and in the generated PHP: the operation, the path and
   Phorj's own reason. What the operating system said is in the new `systemMessage` (`string?`, DEC-907). **Breaking.** for
   a program that reads the system's words in `message`. Example `examples/fs/errors.phg`. Defect FILE-ERROR-TEXT closed.

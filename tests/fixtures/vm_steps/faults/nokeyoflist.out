@@ -1,0 +1,7 @@
+start
+6
+runtime error at 8: map key not found
+    int a = m["a"][0];
+stack trace (most recent call first):
+  → f                  line 8
+    main               line 17

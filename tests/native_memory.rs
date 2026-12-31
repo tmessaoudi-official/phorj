@@ -11,6 +11,8 @@ use phorj::types::Ty;
 use phorj::value::faults::FAULT_OUT_OF_MEMORY;
 use phorj::value::{alloc, ClassLayout, ClosureData, EnumVal, HKey, Instance, Payload};
 use phorj::value::{build_set, Value, ValueMap};
+#[cfg(feature = "json")]
+use phorj::value::{JsonNode, LazyJson};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -135,8 +137,10 @@ fn variant(ty: &str, name: &str, payload: Payload) -> Value {
     }))
 }
 
-/// What the library function `name` gives for `arg`; a `Result` is unwrapped.
+/// What the library function `name` gives for `arg`; a `Result` is unwrapped. It has all the memory it
+/// wants, whatever the last check left.
 fn made_by(name: &str, arg: Value) -> Value {
+    alloc::on_machine(|| 1 << 50);
     let of_name = |nf: &&NativeFn| format!("{}.{}", nf.module, nf.name) == name;
     let nf = registry().iter().find(of_name).expect(name);
     let NativeEval::Pure(f) = nf.eval else {
@@ -416,10 +420,29 @@ fn every_pure_library_function_asks_for_the_memory_it_uses() {
     }
     #[cfg(feature = "json")]
     for doc in small_nodes() {
-        let Value::JsonLazy(closed) = made_by("Core.Json.parse", text(&doc)) else {
-            panic!("a document is opened when it is read");
+        let parse = registry()
+            .iter()
+            .find(|nf| (nf.module, nf.name) == ("Core.Json", "parse"));
+        let parse = parse.expect("Core.Json.parse");
+        let read = fault_in("parse", || call(parse, &mut [text(&doc)], &Value::Null));
+        wrong.extend(read.map(|fault| format!("reading {}: {fault}", &doc[..20])));
+        let outer = made_by("Core.Json.parse", text(&format!("[{doc}]")));
+        let Value::Json(JsonNode::Array(inner)) = outer else {
+            panic!("the outermost level is read at once");
         };
-        let opened = fault_in("open", || Some(phorj::ext::json::materialize_lazy(&closed)));
+        let Value::Json(JsonNode::Later(closed)) = &inner[0] else {
+            panic!("an inner container is opened when it is read");
+        };
+        // A copy each time: a level is kept once it was read.
+        let opened = fault_in("open", || {
+            let unread = JsonNode::Later(Rc::new(LazyJson {
+                src: closed.src.clone(),
+                start: closed.start,
+                held: closed.held,
+                cached: Default::default(),
+            }));
+            Some(unread.payload().map(|held| held.unwrap_or(Value::Null)))
+        });
         wrong.extend(opened.map(|fault| format!("opening {}: {fault}", &doc[..20])));
     }
     eprintln!("called {called}, not: {skipped:?}");

@@ -333,7 +333,6 @@ pub(super) fn resolve_unboxed_graph(
         program.functions.len(),
         program.class_descs.len(),
         entry_idx,
-        program.canonical_json,
     );
     info.entry_loop = entry_loop.cloned();
     info.settle_lent(program, &order);

@@ -1,0 +1,19 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function g(int a, int b): int { return a * b; }
+function f(int a): int {
+    int x = g(a, 2);
+    return g(x,
+        a);
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{f(3)}");
+    Output.printLine("{f(4611686018427387903)}");
+}

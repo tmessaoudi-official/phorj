@@ -1,0 +1,7 @@
+start
+2
+runtime error at 8: division by zero
+function f(int a, int b): int { return Math.integerDivide(a, b); }
+stack trace (most recent call first):
+  → f                  line 8
+    main               line 14

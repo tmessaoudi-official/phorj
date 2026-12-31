@@ -1,0 +1,14 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function f(Map<string, int> m, string k): int { return m[k]; }
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{f(["a" => 1], "a")}");
+    Output.printLine("{f(["a" => 1], "b")}");
+}

@@ -114,6 +114,8 @@ pub struct Chunk {
     /// repeated literals instead of growing the pool per occurrence. Not part of the emitted
     /// bytecode — it only steers `add_const` while a `Chunk` is under construction.
     const_index: HashMap<ConstKey, usize>,
+    /// The code as the VM's loops read it, once it ran.
+    pub(crate) steps: crate::vm::StepsOnce,
 }
 
 impl Chunk {
@@ -179,7 +181,7 @@ pub struct Function {
     /// never land, so the later chain sites that would prove the union are never reached).
     /// Interp/VM/transpiler ignore it. Empty ⇒ no union params (the common case).
     pub dyn_params: Vec<bool>,
-    /// DEC-333 Json-ADT (entry-str ABI): `true` per frame slot whose DECLARED param type is
+    /// DEC-333 (entry-str ABI): `true` per frame slot whose DECLARED param type is
     /// `string` or `string?`. Slot-aligned exactly like [`Self::dyn_params`] (method slot 0 `this`
     /// is `false`; lambdas record none). Compiler-stamped checker fact, read ONLY by the unboxed
     /// JIT and ONLY for the graph ROOT (the entry has no in-graph caller to prove its param
@@ -215,6 +217,9 @@ pub struct EnumDesc {
     /// enum. Read by `Op::EnumValue` (`s.value`) and `Op::EnumFrom` (`from`/`tryFrom`); single-sourced
     /// from the AST literal via `const_literal`, byte-identical to the interpreter's `enum_backing`.
     pub backing: Option<crate::value::Value>,
+    /// Which node of a document it makes, for the variants of the library's `Json` alone
+    /// ([`EnumDecl::is_json`](crate::ast::EnumDecl::is_json)): their values are `Value::Json`.
+    pub json: Option<crate::value::JsonCase>,
 }
 
 /// A static descriptor for one class: its name and the ordered list of promoted-field names a
@@ -230,6 +235,24 @@ pub struct ClassDesc {
     /// builds. Built from [`crate::ast::class_field_layout`] so it is identical to the layout the
     /// interpreter uses for the same class — the two backends agree on `name → slot`.
     pub layout: std::rc::Rc<crate::value::ClassLayout>,
+    /// The slot of each of `fields`.
+    pub places: Vec<Option<usize>>,
+}
+
+impl ClassDesc {
+    pub fn new(
+        class: std::rc::Rc<str>,
+        fields: Vec<String>,
+        layout: std::rc::Rc<crate::value::ClassLayout>,
+    ) -> ClassDesc {
+        let places = fields.iter().map(|name| layout.slot(name)).collect();
+        ClassDesc {
+            class,
+            fields,
+            layout,
+            places,
+        }
+    }
 }
 
 /// A whole compiled program: every top-level function (free functions, then synthetic
@@ -276,10 +299,11 @@ pub struct BytecodeProgram {
     /// by `Op::GetStatic`/`Op::SetStatic`. The VM seeds its runtime `statics` from them at startup
     /// ([`Self::static_seeds`]), so static state begins at the once-at-load literal values.
     pub static_slots: Vec<StaticSlot>,
-    /// The function that sets the computed statics (the `main` prelude as a function of its own), or
-    /// `None` when every static is a literal. `main` carries the prelude inline; the serve entry
-    /// points, which never run `main`, run this first (SERVE-COMPUTED-STATICS-UNSET).
+    /// The function that sets the computed statics , or `None` when every static is a literal. The serve
+    /// entry points, which never run `main`, run it first (SERVE-COMPUTED-STATICS-UNSET).
     pub static_init: Option<usize>,
+    /// The same function under the name of `main`, which it runs before: a trace shows it as that.
+    pub init_before_main: Option<usize>,
     /// Overload dispatch tables (M-RT method/function overloading), indexed by the set id an
     /// `Op::CallOverload` carries (free functions) or a `method_overloads` value (methods). Each entry
     /// pairs an overload's parameter kinds with the function index to call; `dispatch::select_overload`
@@ -290,16 +314,6 @@ pub struct BytecodeProgram {
     /// over the set by the argument values; absent ⇒ the single-method `methods` entry. Empty in the
     /// common program.
     pub method_overloads: HashMap<(String, String), usize>,
-    /// The `enum_descs` base index of the canonical injected `Core.Json` ADT, when this program
-    /// contains it (`None` otherwise). Stamped by the compiler pre-pass ONLY for the enum that is
-    /// BOTH `injected` (prelude-provenance — a user `enum Json` never is) AND named `Json` AND
-    /// matches the 7-variant prelude shape; the three conjuncts are load-bearing because `injected`
-    /// alone is true for every prelude enum (RoundingMode/Option/Result). The Json-ADT JIT slice
-    /// (DEC-333) reads this to map absolute variant descriptor indices to relative tags 0..6
-    /// (Null,Bool,Int,Float,String,Array,Object) — never shape-sniffing `enum_descs`, which cannot
-    /// distinguish a same-named same-arity user look-alike. `u32` base; the 7 variants are
-    /// contiguous from it in prelude order.
-    pub canonical_json: Option<u32>,
 }
 
 impl BytecodeProgram {

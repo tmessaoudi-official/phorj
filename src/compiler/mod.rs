@@ -140,6 +140,8 @@ struct MatchBinding {
 
 struct Compiler<'a> {
     chunk: Chunk,
+    /// `#[UncheckedOverflow]` on the function whose code this is; its lambdas are part of it.
+    unchecked: bool,
     /// The property whose hook body this is: `this.<it>` is its stored value (DEC-608).
     own_hook: Option<String>,
     locals: Vec<Local>,

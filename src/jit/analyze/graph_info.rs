@@ -42,14 +42,6 @@ pub(in crate::jit) struct UbGraphInfo {
     /// receive their str kinds from `param_over` (call-site facts); only the root, whose args
     /// arrive marshalled by `run_unboxed`, is seeded here. [DEC-333 R3-comp-F1 / R2-B6]
     pub(in crate::jit) entry_idx: usize,
-    /// The `enum_descs` base index of the injected canonical `Core.Json` ADT, iff the program
-    /// stamped [`BytecodeProgram::canonical_json`] (three-conjunct: `injected` + name `Json` +
-    /// the 7-variant prelude shape). `None` = no canonical Json in the program (a user look-alike
-    /// `enum Json` never sets it). The Json-ADT op arms read THIS to map a `MakeEnum`/`MatchTag`
-    /// descriptor index to its relative tag 0..6 (Null..Object) — never by sniffing `enum_descs`
-    /// shape. [DEC-333 R2-safety-F5 / R4-corr-2]
-    #[allow(dead_code)] // read by the 5b Json-ADT arms; kept dead until they land.
-    pub(in crate::jit) canonical_json: Option<u32>,
     /// Set by [`Self::ret_of`] when it answers the `Int` PLACEHOLDER (the callee's return kind is
     /// not resolved yet). A walk resets it at its start; once it is set, a call sig the walk
     /// records may carry the placeholder as if it were a real `Int` (`h(g(y))` with `g` a float
@@ -63,12 +55,7 @@ pub(in crate::jit) struct UbGraphInfo {
 }
 
 impl UbGraphInfo {
-    pub(in crate::jit) fn new(
-        n: usize,
-        n_classes: usize,
-        entry_idx: usize,
-        canonical_json: Option<u32>,
-    ) -> Self {
+    pub(in crate::jit) fn new(n: usize, n_classes: usize, entry_idx: usize) -> Self {
         Self {
             ret_kinds: vec![None; n],
             this_inst: vec![None; n],
@@ -78,7 +65,6 @@ impl UbGraphInfo {
             lent: vec![None; n],
             thrown_class: None,
             entry_idx,
-            canonical_json,
             placeholder_read: std::cell::Cell::new(false),
             entry_loop: None,
         }

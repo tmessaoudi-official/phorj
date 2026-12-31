@@ -3,10 +3,12 @@
 //! An object that is the last holder of another frees it, which frees the next: Rust's own drop recurses
 //! once per link, and a list of a few million nodes overflowed any stack (DROP-CHAIN-OVERFLOW). Past
 //! [`MAX_DEPTH`] links the rest waits in a list that the outermost drop empties. A type can only refer
-//! to itself through an object, an enum value or a closure, so those three are where every chain passes.
+//! to itself through an object, an enum value, a closure or a container of a JSON document, so those are where
+//! every chain passes.
 
-use super::{ClosureData, EnumVal, Instance, Value};
+use super::{ClosureData, EnumVal, Instance, Linked, Links, Value};
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 /// How many links one drop follows on the native stack.
 const MAX_DEPTH: u32 = 256;
@@ -14,6 +16,8 @@ const MAX_DEPTH: u32 = 256;
 thread_local! {
     static DEPTH: Cell<u32> = const { Cell::new(0) };
     static LATER: RefCell<Vec<Vec<Value>>> = const { RefCell::new(Vec::new()) };
+    /// Whether that list may hold something: asked at every outermost drop.
+    static WAITING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// How many waiting values share a block. The list is written when the memory may be used up: it grows
@@ -39,6 +43,9 @@ impl Value {
     /// Whether freeing this value can free others.
     #[inline]
     fn holds_more(&self) -> bool {
+        if let Value::Json(node) = self {
+            return node.holds_values();
+        }
         !matches!(
             self,
             Value::Int(_)
@@ -57,6 +64,7 @@ impl Value {
 fn free(v: Value) {
     let depth = DEPTH.get();
     if depth >= MAX_DEPTH {
+        WAITING.set(true);
         // Only at the end of the thread is the list gone: then `v` is dropped here after all.
         let _ = LATER.try_with(|l| wait(&mut l.borrow_mut(), v));
         return;
@@ -64,7 +72,7 @@ fn free(v: Value) {
     DEPTH.set(depth + 1);
     drop(v);
     DEPTH.set(depth);
-    if depth == 0 {
+    if depth == 0 && WAITING.get() {
         empty_list();
     }
 }
@@ -83,15 +91,14 @@ fn next() -> Option<Value> {
     last.ok().flatten()
 }
 
-#[inline]
+#[cold]
 fn empty_list() {
-    let waiting = LATER.try_with(|l| !l.borrow().is_empty());
-    while waiting == Ok(true) {
-        let Some(v) = next() else { return };
+    while let Some(v) = next() {
         DEPTH.set(1);
         drop(v);
         DEPTH.set(0);
     }
+    WAITING.set(false);
 }
 
 #[inline]
@@ -117,6 +124,15 @@ impl Drop for EnumVal {
     }
 }
 
+impl<T: Linked> Drop for Links<T> {
+    #[inline]
+    fn drop(&mut self) {
+        if let Some(last) = Rc::get_mut(&mut self.0) {
+            last.each_value(free_from);
+        }
+    }
+}
+
 impl Drop for ClosureData {
     fn drop(&mut self) {
         match self {
@@ -135,15 +151,16 @@ impl Drop for ClosureData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::value::{ClassLayout, Payload};
-    use std::rc::Rc;
+    #[cfg(feature = "json")]
+    use crate::value::LazyJson;
+    use crate::value::{ClassLayout, HKey, JsonNode, Payload, ValueMap};
 
     fn link(kind: usize, rest: Value) -> Value {
         match kind {
             0 => Value::Instance(Rc::new(Instance {
                 class: "Node".into(),
                 layout: ClassLayout::new(vec!["next".into()]),
-                fields: RefCell::new(vec![Some(rest)]),
+                fields: RefCell::new([Some(rest)].into()),
             })),
             1 => Value::Enum(Rc::new(EnumVal {
                 ty: "Chain".into(),
@@ -154,14 +171,34 @@ mod tests {
                 func: 0,
                 captures: vec![rest],
             })),
-            _ => link(0, Value::List(Rc::new(vec![rest]))),
+            3 => link(0, Value::List(Rc::new(vec![rest]))),
+            4 => Value::Json(JsonNode::Array(Links::new(vec![Value::Unit, rest]))),
+            5 => {
+                let mut map = ValueMap::default();
+                map.insert(HKey::Int(0), rest).unwrap();
+                Value::Json(JsonNode::Object(Links::new(map)))
+            }
+            #[cfg(feature = "json")]
+            _ => {
+                let Value::Json(read) = link(4, rest) else {
+                    unreachable!()
+                };
+                Value::Json(JsonNode::Later(Rc::new(LazyJson {
+                    src: "[".into(),
+                    start: 0,
+                    held: 0,
+                    cached: read.into(),
+                })))
+            }
+            #[cfg(not(feature = "json"))]
+            _ => link(4, rest),
         }
     }
 
     /// Every link is freed, once, and none takes a stack frame of its own: this thread has 2 MB.
     #[test]
     fn a_long_chain_is_freed_whole() {
-        for kind in 0..4 {
+        for kind in 0..7 {
             let end = Rc::new(vec![Value::Unit]);
             let mut chain = Value::List(end.clone());
             for _ in 0..200_000 {

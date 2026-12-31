@@ -209,9 +209,6 @@ pub(super) fn compile_method<'a>(
     method_overloads: &'a HashMap<(String, String), usize>,
     parent_parents: &'a std::collections::BTreeMap<String, Vec<String>>,
     base_fn_idx: usize,
-    // Batch-1 D: the non-literal static-init prelude, non-empty only for a class-static `main` entry
-    // (emitted before the body, exactly as a top-level `main` does it). `&[]` for every other method.
-    static_prelude: &[(usize, &Expr)],
 ) -> Result<(Function, Vec<Function>), String> {
     let mut comp = Compiler::new(
         fns,
@@ -240,17 +237,10 @@ pub(super) fn compile_method<'a>(
         comp.add_local(&p.name, resolve_cty(&p.ty));
     }
     // Slot 0 still exists in a static method's frame, but there is no instance: with no receiver
-    // slot a bare name never resolves to a field there (it is the function, as on the tree-walker),
-    // and the class-static `main`'s static-init prelude below does not read the entry class's fields.
+    // slot a bare name never resolves to a field there (it is the function, as on the tree-walker).
     comp.this_slot = (!f.modifiers.contains(&crate::ast::Modifier::Static)).then_some(0);
     comp.height = comp.locals.len();
     let last_line = f.span.line;
-    // Static-init prelude (class-static `main` entry only) — `<init>` then `SetStatic(slot)`, before
-    // any user code; the statics are class-level so no `this`/locals are read.
-    for (slot, init) in static_prelude {
-        comp.expr(init)?;
-        comp.emit(Op::SetStatic(*slot), last_line);
-    }
     for s in &f.body {
         comp.stmt(s)?;
     }
@@ -261,7 +251,7 @@ pub(super) fn compile_method<'a>(
             name: format!("{class_name}::{}", f.name),
             arity: 1 + f.params.len(),
             n_captures: 0,    // methods are never closures
-            unchecked: false, // `#[UncheckedOverflow]` is free-function-only (parser rejects it on methods)
+            unchecked: false, // `#[UncheckedOverflow]` is for free functions
             // Slot-aligned with the frame: slot 0 = `this` (never a union), params at 1..
             dyn_params: std::iter::once(false)
                 .chain(f.params.iter().map(|p| is_scalar_union(&p.ty)))

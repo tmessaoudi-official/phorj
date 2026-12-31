@@ -114,3 +114,38 @@ fn char_count_is_cached_and_kept_right_by_in_place_appends() {
     assert_eq!(PhStr::new("café").char_count(), 4);
     assert_eq!(PhStr::literal(&"ñ".repeat(20)).char_count(), 20);
 }
+
+#[test]
+fn a_refilled_text_is_the_new_one_and_nobody_else_sees_it() {
+    let long = |c: &str| c.repeat(40);
+    let same = |a: &PhStr, b: &str| {
+        let b = PhStr::new(b);
+        assert_eq!(a, &b);
+        assert_eq!(a.cached_hash(), b.cached_hash());
+        assert_eq!(a.char_count(), b.char_count());
+    };
+    let mut s = PhStr::heap(long("x"));
+    let (_, _) = (s.cached_hash(), s.char_count());
+    for next in [
+        long("y"),
+        "é".repeat(20),
+        "z".repeat(23),
+        "short".into(),
+        long("w"),
+    ] {
+        s.refill(&next, next.is_ascii()).expect("room");
+        same(&s, &next);
+    }
+    // Held twice: the other one keeps its text.
+    let other = s.clone();
+    s.refill(&long("v"), true).expect("room");
+    same(&other, &long("w"));
+    same(&s, &long("v"));
+    // A buffer much larger than the text is not kept for it.
+    let mut big = PhStr::heap("b".repeat(10_000));
+    big.refill(&long("c"), true).expect("room");
+    let PhStr::Heap(held) = &big else {
+        panic!("a long text is on the heap");
+    };
+    assert!(held.s.capacity() < 200, "{}", held.s.capacity());
+}

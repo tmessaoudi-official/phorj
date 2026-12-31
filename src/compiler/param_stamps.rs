@@ -34,7 +34,7 @@ fn when_present(ty: &Type) -> &Type {
 }
 
 /// DEC-333: is this param's DECLARED type exactly `string` or `string?`? The recognizer behind
-/// `Function::str_params` — the entry-str-param seed the Json-ADT JIT reads for the graph root
+/// `Function::str_params` — the entry-str-param seed the JIT reads for the graph root
 /// (a root has no call site to prove its param kinds). Sibling of [`is_scalar_union`].
 pub(super) fn is_string_type(ty: &Type) -> bool {
     matches!(when_present(ty), Type::Named { name, args, .. } if args.is_empty() && name.as_str() == "string")

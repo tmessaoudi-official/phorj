@@ -304,17 +304,43 @@ pub fn product(a: usize, b: usize) -> Result<usize, String> {
     a.checked_mul(b).ok_or_else(|| refused(()))
 }
 
+/// So many bytes are moved to another block to grow. The allocator keeps blocks of this size at hand, but to make one
+/// larger it takes a way that costs several times as much.
+const SMALL: usize = 512;
+
 /// Room for `more` elements after what `out` holds: `Vec::reserve` with a refused growth as the fault.
 pub fn reserve<T>(out: &mut Vec<T>, more: usize) -> Result<(), String> {
-    match growth::<T>(out.len(), out.capacity(), more)? {
-        Some(extra) => out.try_reserve_exact(extra).map_err(refused),
-        None => Ok(()),
+    let Some(extra) = growth::<T>(out.len(), out.capacity(), more)? else {
+        return Ok(());
+    };
+    if out.is_empty() || out.capacity() * std::mem::size_of::<T>() > SMALL {
+        return out.try_reserve_exact(extra).map_err(refused);
     }
+    let mut larger = Vec::new();
+    larger
+        .try_reserve_exact(out.len() + extra)
+        .map_err(refused)?;
+    larger.append(out);
+    *out = larger;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A small block is moved to a larger one by hand, a large one by the allocator: the elements are the same.
+    #[test]
+    fn a_growing_list_keeps_its_elements() {
+        let (mut xs, mut grown) = (Vec::new(), 0);
+        for i in 0..5_000u64 {
+            let before = xs.capacity();
+            push(&mut xs, Box::new(i)).expect("room");
+            grown += usize::from(xs.capacity() != before);
+        }
+        assert!(xs.iter().map(|x| **x).eq(0..5_000));
+        assert!((5..40).contains(&grown), "{grown}");
+    }
 
     /// More than any machine's address space holds.
     const ABSURD: usize = 1 << 62;

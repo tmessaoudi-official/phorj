@@ -1,0 +1,25 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class Box {
+    public mutable int n = 0;
+    public mutable int d = 0;
+    constructor(public mutable float share) {}
+}
+function f(Box b, int by): void {
+    b.d = 1;
+    b.n = b.n
+        + by;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Box b = new Box(0.5);
+    f(b, 9223372036854775807);
+    Output.printLine("{b.n} {b.d}");
+    f(b, 1);
+}

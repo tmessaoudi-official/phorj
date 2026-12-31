@@ -1,0 +1,18 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function f(List<int> xs): int {
+    int a = xs[0];
+    int b = xs[3];
+    return a + b;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{f([1, 2, 3, 4])}");
+    Output.printLine("{f([1, 2, 3])}");
+}

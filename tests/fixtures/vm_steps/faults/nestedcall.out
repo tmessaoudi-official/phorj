@@ -1,0 +1,8 @@
+start
+18
+runtime error at 7: integer overflow
+function g(int a, int b): int { return a * b; }
+stack trace (most recent call first):
+  → g                  line 7
+    f                  line 10
+    main               line 18

@@ -2,7 +2,6 @@
 //! type-checker (`crate::checker`) is the gate; this stage assumes type-correct input and never panics on
 //! the faults types can't catch — those become a runtime `Diagnostic`. Spec: `2026-06-15-m1-plan5-evaluator-design.md`.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 
 use crate::ast::{
@@ -11,7 +10,7 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 pub(super) use crate::value::faults;
-use crate::value::{ClosureData, EnumVal, Instance, Value};
+use crate::value::{ClosureData, EnumVal, Instance, JsonCase, JsonNode, Value};
 use std::rc::Rc;
 
 /// Non-local control flow threaded through `Result::Err` (EV-3). The runtime fault carries a
@@ -138,6 +137,8 @@ pub struct Interp<'c> {
     /// DEC-302: enum -> `(variant, arity)` in DECLARATION order (`cases()` matches the VM's
     /// `enum_descs`); also the DEC-329.3 qualified-construction resolver.
     enum_variants: HashMap<String, Vec<(String, usize)>>,
+    /// The enum named `Json` is the library's, whose values are [`Value::Json`].
+    json_enum: bool,
     /// DEC-302: `(enum, variant)` -> scalar backing value (backed enums only). Read by `s.value`
     /// and `from`/`tryFrom`; single-sourced via `const_literal`, identical to `EnumDesc.backing`.
     enum_backing: HashMap<(String, String), Value>,
@@ -307,6 +308,7 @@ fn run_program_main(
         hook_origins: HashMap::new(),
         variants: HashMap::new(),
         enum_variants: HashMap::new(),
+        json_enum: false,
         enum_backing: HashMap::new(),
         statics: Statics::default(),
         consts: HashMap::new(),
@@ -367,7 +369,7 @@ fn run_program_main(
             args,
             None,
             None,
-            attrs_unchecked(&main.attrs),
+            entry_class.is_none() && attrs_unchecked(&main.attrs), // a method never is
         ),
         Err(sig) => Err(sig),
     };

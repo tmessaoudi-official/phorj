@@ -25,8 +25,7 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::{alloc, HKey, Instance, Value};
-use std::rc::Rc;
+use crate::value::{alloc, library, HKey, Value};
 use std::sync::Arc;
 
 mod spawn;
@@ -199,18 +198,6 @@ fn text(b: Vec<u8>) -> Result<Value, String> {
     Ok(Value::Str(text.into()))
 }
 
-fn instance(class: &str, fields: Vec<(&str, Value)>) -> Value {
-    let names: Vec<&str> = fields.iter().map(|(n, _)| *n).collect();
-    let inst = Instance::new(
-        class.into(),
-        crate::value::ClassLayout::from_sorted_names(&names),
-    );
-    for (name, v) in fields {
-        inst.set_field(name, v);
-    }
-    Value::Instance(Rc::new(inst))
-}
-
 fn n_run(args: &[Value], _: &mut String) -> Result<Value, String> {
     let [Value::Str(p), list] = args else {
         return Err("Process.run expects (string, List<string>)".into());
@@ -219,14 +206,11 @@ fn n_run(args: &[Value], _: &mut String) -> Result<Value, String> {
     let o = Opts::default();
     let (end, [out, err]) = spawn_and_wait(p, &strings(list, "Process.run")?, &o)?;
     match (&end, failure("Process.run", p, &o, &end)) {
-        (End::Done(code), _) => Ok(instance(
-            "ProcessResult",
-            vec![
-                ("stdout", text(out)?),
-                ("stderr", text(err)?),
-                ("exitCode", Value::Int(*code)),
-            ],
-        )),
+        (End::Done(code), _) => Ok(library!(ProcessResult {
+            exitCode: Value::Int(*code),
+            stderr: text(err)?,
+            stdout: text(out)?
+        })),
         (End::NoStart(why), Some((_, m))) => Err(format!("{m} ({why})")),
         (_, Some((_, m))) => Err(m),
         (_, None) => Err("Process.run: the call ended without a result (internal error)".into()),
@@ -244,16 +228,13 @@ fn n_run_with(args: &[Value], _: &mut String) -> Result<Value, String> {
     let (end, [out, err]) = spawn_and_wait(p, &strings(list, "Process.runWith")?, &o)?;
     let (kind, message) = failure("Process.runWith", p, &o, &end).unwrap_or_default();
     let code = if let End::Done(c) = end { c } else { -1 };
-    Ok(instance(
-        "ProcessOutcome",
-        vec![
-            ("kind", Value::Int(kind)),
-            ("message", Value::Str(message.into())),
-            ("stdout", text(out)?),
-            ("stderr", text(err)?),
-            ("exitCode", Value::Int(code)),
-        ],
-    ))
+    Ok(library!(ProcessOutcome {
+        exitCode: Value::Int(code),
+        kind: Value::Int(kind),
+        message: Value::Str(message.into()),
+        stderr: text(err)?,
+        stdout: text(out)?
+    }))
 }
 
 pub(super) fn process_run_natives() -> Vec<NativeFn> {

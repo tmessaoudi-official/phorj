@@ -1,0 +1,7 @@
+start
+8 0
+runtime error at 11: integer overflow
+        Json.Int(n) => n * 2,
+stack trace (most recent call first):
+  → f                  line 11
+    main               line 21

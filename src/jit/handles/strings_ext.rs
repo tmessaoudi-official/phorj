@@ -31,6 +31,7 @@ impl UbCtx {
 
 impl UbCtx {
     /// The text `h` names, or `None` where it is no string.
+    #[inline(always)]
     pub(super) fn str_text(&self, h: i64) -> Option<&str> {
         let bytes = self.str_bytes(h)?;
         debug_assert!(
@@ -54,10 +55,10 @@ pub(in crate::jit) extern "C" fn rt_u_str_eq(ctx: *mut UbCtx, a: i64, b: i64, me
     };
     let eq = Value::Str(va).eq_val(&Value::Str(vb)) as i64;
     if meta & 1 != 0 {
-        ctx.release(a);
+        ctx.release_here(a);
     }
     if meta & 2 != 0 {
-        ctx.release(b);
+        ctx.release_here(b);
     }
     eq
 }
@@ -74,15 +75,30 @@ pub(in crate::jit) extern "C" fn rt_u_str_contains(
     free_mask: i64,
 ) -> i64 {
     let ctx = unsafe { &mut *ctx };
+    // A borrowed slot has nothing to release, and a short needle is in a slot.
+    let slot = |word: i64| word & (UB_TAG_FLAT_MAP | UB_TAG_OWNED) == UB_TAG_SLOT;
+    if slot(needle) && (free_mask & 1 == 0 || slot(hay)) {
+        if let (Some(h), Some(n)) = (ctx.str_bytes(hay), ctx.str_bytes(needle)) {
+            if let Some(answer) = text_search::quick(h, n) {
+                return answer as i64;
+            }
+        }
+    }
+    str_contains(ctx, hay, needle, free_mask)
+}
+
+/// [`rt_u_str_contains`] for every text, and with something to release.
+#[inline(never)]
+fn str_contains(ctx: &mut UbCtx, hay: i64, needle: i64, free_mask: i64) -> i64 {
     let (Some(h), Some(n)) = (ctx.str_text(hay), ctx.str_text(needle)) else {
         return -1;
     };
     let r = text_search::contains(h, n) as i64;
     if free_mask & 1 != 0 {
-        ctx.release(hay);
+        ctx.release_here(hay);
     }
     if free_mask & 2 != 0 {
-        ctx.release(needle);
+        ctx.release_here(needle);
     }
     r
 }
@@ -105,40 +121,7 @@ pub(in crate::jit) extern "C" fn rt_u_validate(
         _ => return -1,
     };
     if free != 0 {
-        ctx.release(s);
-    }
-    r
-}
-
-/// `String.trimAscii` / `trim` / `trimStart` / `trimEnd` (`which` 0 to 3) by the kernels of the natives. The
-/// result is a string of its own. `-1` = an operand that is no string, or a full arena (code 5). `free != 0`
-/// releases the operand.
-pub(in crate::jit) extern "C" fn rt_u_trim(ctx: *mut UbCtx, s: i64, which: i64, free: i64) -> i64 {
-    let ctx = unsafe { &mut *ctx };
-    let Some(text) = ctx.str_text(s) else {
-        return -1;
-    };
-    let cut = match which {
-        0 => crate::native::registry_modules::trim_ascii(text),
-        1 => text.trim(),
-        2 => text.trim_start(),
-        3 => text.trim_end(),
-        _ => return -1,
-    };
-    let r = if cut.len() <= crate::phstr::INLINE_CAP {
-        let text = SlotText::new(cut.as_bytes());
-        match ctx.alloc_slot_text(text, 0, 0) {
-            Some(fresh) => fresh,
-            None => return -1,
-        }
-    } else {
-        match crate::value::alloc::text(cut) {
-            Ok(v) => ctx.keep(v),
-            Err(_) => return -1,
-        }
-    };
-    if free != 0 {
-        ctx.release(s);
+        ctx.release_here(s);
     }
     r
 }
@@ -166,7 +149,7 @@ pub(in crate::jit) extern "C" fn rt_u_str_len(ctx: *mut UbCtx, h: i64, free: i64
         } as i64;
         ctx.acc_cp[idx] = (len, n);
         if free != 0 {
-            ctx.release(h);
+            ctx.release_here(h);
         }
         return n;
     }
@@ -182,7 +165,7 @@ pub(in crate::jit) extern "C" fn rt_u_str_len(ctx: *mut UbCtx, h: i64, free: i64
         None => return -1,
     };
     if free != 0 {
-        ctx.release(h);
+        ctx.release_here(h);
     }
     n
 }

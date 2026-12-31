@@ -11,7 +11,10 @@
 //! one place, and each lookup would walk past every one of them. A walk longer than [`CROWDED`] moves
 //! the map to a second table, whose hash is keyed with a secret of this process.
 
-use super::{alloc, HKey};
+mod fill;
+
+use super::{alloc, HKey, Value};
+use crate::phstr::same_bytes;
 use std::cell::OnceCell;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::OnceLock;
@@ -204,7 +207,10 @@ impl<V> ValueMap<V> {
             false => Err(NoRoom),
         };
         if self.slots.len() <= SCAN_LIMIT {
-            return Ok((0..self.slots.len()).find(|i| is_it(*i)));
+            return Ok(match key {
+                HKey::Str(s) => self.scan_text(s.as_bytes()),
+                _ => (0..self.slots.len()).find(|i| is_it(*i)),
+            });
         }
         if self.keyed.get().is_none() {
             if self.index.get().is_none() {
@@ -224,6 +230,25 @@ impl<V> ValueMap<V> {
         let keyed = self.keyed.get_or_init(keyed);
         let found = keyed.find(key.keyed_hash32(), usize::MAX, is_it);
         Ok(found.unwrap_or_default())
+    }
+
+    /// Where the text `key` is, in a map of a few entries.
+    #[inline]
+    fn scan_text(&self, key: &[u8]) -> Option<usize> {
+        self.slots.iter().position(
+            |slot| matches!(slot, Some((HKey::Str(k), _)) if same_bytes(k.as_bytes(), key)),
+        )
+    }
+
+    /// The entry of the key `key`, without a copy of it where the map is small. `None`: no value of its
+    /// type is a key.
+    #[inline]
+    pub fn find(&self, key: &Value) -> Option<Result<Option<&V>, NoRoom>> {
+        if let (Value::Str(s), true) = (key, self.slots.len() <= SCAN_LIMIT) {
+            let at = self.scan_text(s.as_bytes());
+            return Some(Ok(at.and_then(|i| self.slots[i].as_ref().map(|(_, v)| v))));
+        }
+        HKey::from_value(key).map(|k| self.get(&k))
     }
 
     /// The table of the entries under `hash`, left half done when a walk in it goes past `limit`.
@@ -263,6 +288,13 @@ impl<V> ValueMap<V> {
             *held = v;
             return Ok(false);
         }
+        self.insert_new(key, v)?;
+        Ok(true)
+    }
+
+    /// Put `key`, which is not there, last, or fail as [`Self::insert`].
+    #[inline]
+    pub fn insert_new(&mut self, key: HKey, v: V) -> Result<(), String> {
         if self.slots.len() == self.slots.capacity() {
             let more = if self.slots.is_empty() { 4 } else { 1 };
             alloc::reserve(&mut self.slots, more)?;
@@ -272,7 +304,7 @@ impl<V> ValueMap<V> {
             alloc::admit::<u64>(full.cells.len() * 2)?;
         }
         self.push(key, v);
-        Ok(true)
+        Ok(())
     }
 
     /// Put `key`, which is not there, last.
@@ -332,6 +364,13 @@ impl<V> std::ops::Index<usize> for ValueMap<V> {
             self.iter().nth(i)
         };
         entry.expect("entry index within the map's length")
+    }
+}
+
+impl<V> ValueMap<V> {
+    /// The values, to be freed one by one.
+    pub(super) fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        self.slots.iter_mut().flatten().map(|(_, v)| v)
     }
 }
 

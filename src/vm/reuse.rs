@@ -47,7 +47,7 @@ impl Vm<'_> {
         });
         let result = f(&mut self.stack[start..]);
         if let (Err(_), true, Some(at)) = (&result, released, store) {
-            // The native left its arguments as they were: so must the place be.
+            // The place gets its value back as the native left it (`NativeEval::Update`).
             let old = self.stack[start].clone();
             self.with_place(at, start, (func, fr), |place| {
                 *place = old;

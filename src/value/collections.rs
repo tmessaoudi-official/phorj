@@ -44,10 +44,8 @@ pub fn iter_elements(v: &Value) -> Result<Vec<Value>, String> {
 /// non-`HKey` key, checker-unreachable, faults cleanly rather than panicking, EV-7).
 pub fn build_map(pairs: Vec<(Value, Value)>) -> Result<ValueMap<Value>, String> {
     let mut out = ValueMap::with_room(pairs.len())?;
-    for (k, v) in pairs {
-        let key =
-            HKey::from_value(&k).ok_or_else(|| format!("invalid map key: {}", k.type_name()))?;
-        out.insert(key, v)?; // an existing key keeps its position and takes the last value
+    for (mut k, mut v) in pairs {
+        out.insert_from(&mut k, &mut v)?; // an existing key keeps its position and takes the last value
     }
     Ok(out)
 }
@@ -73,9 +71,8 @@ pub fn build_set(elems: Vec<Value>) -> Result<ValueSet, String> {
 /// present-key path is byte-identical to PHP `$m[$k]`. A non-`HKey` index is checker-unreachable
 /// (`m[k]` types `k` against the map's key type) but handled defensively (EV-7).
 pub fn map_index(map: &ValueMap<Value>, index: &Value) -> Result<Value, String> {
-    let key =
-        HKey::from_value(index).ok_or_else(|| format!("invalid map key: {}", index.type_name()))?;
-    map.get(&key)?
+    map.find(index)
+        .ok_or_else(|| format!("invalid map key: {}", index.type_name()))??
         .cloned()
         .ok_or_else(|| "map key not found".to_string())
 }

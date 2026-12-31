@@ -131,24 +131,6 @@ impl ClassLayout {
     }
 }
 
-/// A lazily-parsed `Json` node's backing (DEC-294): the whole parsed document's bytes (shared by every
-/// lazy node of one `Json.parse`) plus the byte offset where THIS node begins (at a validated value).
-/// `crate::ext::json` owns the parse/materialize logic (`materialize_lazy`); this struct is pure data.
-/// Gated on the `json` feature (the only producer is `Core.Json` parse) — with `json` off there is no
-/// lazy node and the [`Value::JsonLazy`] variant does not exist.
-#[cfg(feature = "json")]
-#[derive(Debug)]
-pub struct LazyJson {
-    /// The parsed document, shared by every lazy node of one parse. Stored as the input [`PhStr`]
-    /// itself so a heap-backed doc is an Rc bump (no per-parse full-doc copy) — DEC-294 residual fix.
-    pub src: PhStr,
-    pub start: usize,
-    /// Memoizes this node's one-level materialization (DEC-294). Shared via the enclosing `Rc<LazyJson>`
-    /// (cloning the `Value::JsonLazy` shares this cache), so the VM's separate `MatchTag` + `GetEnumField`
-    /// reloads of the same scrutinee — and repeated matches — build the node ONCE, then Rc-clone it.
-    pub cached: std::cell::OnceCell<Value>,
-}
-
 #[derive(Debug, Clone)]
 pub enum Value {
     Int(i64),
@@ -188,14 +170,8 @@ pub enum Value {
     Set(Rc<ValueSet>),
     Instance(Rc<Instance>),
     Enum(Rc<EnumVal>),
-    /// A lazily-parsed `Json` node (DEC-294): the shared parsed source bytes + this node's byte offset.
-    /// It materializes to a `Value::Enum` (`Json.*`) ONE LEVEL at a time when a `match`/encode/compare
-    /// deconstructs it (via `crate::ext::json::materialize_lazy`), so `Json.parse` never eagerly
-    /// allocates the subtrees a program does not read. Behaves EXACTLY like the eager `Value::Enum` it
-    /// materializes to — the Json ADT is immutable, and every deconstruction site materializes before
-    /// inspecting, so byte-identity holds. Only ever produced by `Core.Json` parse (`json` feature).
-    #[cfg(feature = "json")]
-    JsonLazy(Rc<LazyJson>),
+    /// A value of the library's `Json` ([`JsonNode`]).
+    Json(JsonNode),
     /// A first-class function value: either a tree-walking closure (interpreter),
     /// a bare named-function reference, or a VM bytecode closure (Task 4).
     Closure(Rc<ClosureData>),
@@ -247,6 +223,8 @@ pub enum ClosureData {
         /// the interpreter's `cur_class` while the body runs, so `parent` inside it resolves against
         /// the lambda's own class wherever it is called (PARENT-IN-LAMBDA).
         class_capture: Option<String>,
+        /// Written in an `#[UncheckedOverflow]` function: its sums wrap wherever it is called.
+        unchecked: bool,
     },
     Named(String),
     /// Bytecode closure — constructed by the VM (Task 4). The interpreter never constructs
@@ -255,129 +233,6 @@ pub enum ClosureData {
         func: usize,
         captures: Vec<Value>,
     },
-}
-
-/// A class instance — a **shared-mutable handle** (M-mut.6). The `class` is immutable (set once at
-/// construction); only `fields` mutates, so it alone is interior-mutable (`RefCell`). Held in
-/// `Rc<Instance>`, so cloning a `Value::Instance` shares the *same* cell: a field write through one
-/// binding (`o.f = e`) is visible through every other binding — PHP/Java object semantics (F2).
-/// Field reads clone the value out and drop the borrow immediately; writes take a `borrow_mut` only
-/// after the value is fully evaluated, so a borrow is never held across a re-entrant `eval`/`run`.
-#[derive(Debug, Clone)]
-pub struct Instance {
-    /// The class name, shared as `Rc<str>` so construction is a refcount bump, not a fresh `String`
-    /// allocation per instance (the VM clones it from the compile-time `ClassDesc.class`). Content-
-    /// equal to the old `String` on every surface — eq/hash/Display are byte-identical.
-    pub class: Rc<str>,
-    /// The shared `name → slot` layout for `class` (M-perf S1b). Every instance of one class shares the
-    /// same `Rc`, so field access resolves a slot against the receiver's own runtime layout.
-    pub layout: Rc<ClassLayout>,
-    /// Slot-indexed field storage, `len() == layout.len()`. The `None` sentinel = an unset field
-    /// (preserves the old "read of an unpopulated field faults" semantics — an absent HashMap key
-    /// before S1b). Interior-mutable for shared-handle field writes (`o.f = e`), same as before.
-    pub fields: RefCell<Vec<Option<Value>>>,
-}
-
-/// The class name of the injected `Core.Secret` opaque wrapper (`docs/specs` Fork B). Single-sourced
-/// here so every value-render surface (`Debug.dump`, the fault-frame `inspect` dump, the debugger REPL,
-/// the transpiled PHP twin) recognizes a secret identically — DEC-263. The DRY divergence that let
-/// `Debug.dump` leak a secret's plaintext (`src/ext/debug/natives.rs` had a *separate* renderer that missed
-/// the redaction `src/inspect.rs` already had) is closed by routing all of them through [`Instance::is_secret`].
-pub const SECRET_CLASS: &str = "Secret";
-
-/// The universal redaction sentinel a `Secret<T>` renders as on EVERY surface (DEC-263). Never the
-/// wrapped value — `.expose()` is the sole read path. Byte-identical to the string the transpiled PHP
-/// twin emits, so a dumped secret agrees across interp/VM/PHP.
-pub const SECRET_REDACTED: &str = "Secret(<redacted>)";
-
-impl Instance {
-    /// True when this instance is the injected `Core.Secret` wrapper — the single redaction predicate
-    /// shared by every render surface (DEC-263). Over-redaction is security-safe: a user's own class
-    /// named `Secret` would also redact (never leak), whereas a missed real secret is the vulnerability.
-    /// A future `#[Redacted]` attribute could generalize this to any opt-in type (recorded REOPENABLE
-    /// in DEC-263); today the security primitive is the sole redacted type.
-    pub fn is_secret(&self) -> bool {
-        self.class.as_ref() == SECRET_CLASS
-    }
-
-    /// Allocate an instance of `class` with every slot unset (`None`).
-    pub fn new(class: Rc<str>, layout: Rc<ClassLayout>) -> Self {
-        let n = layout.len();
-        Instance {
-            class,
-            layout,
-            fields: RefCell::new(vec![None; n]),
-        }
-    }
-
-    /// The fields the program sees, by slot, each with its value (`None`: unset): the hidden ones left
-    /// out, and a `Deque`'s `items` from where they begin. Dumps, the inspector and `==` read an
-    /// instance through this. The fault: no memory for the rest of a `Deque`.
-    pub fn own_fields(&self) -> Result<Vec<(usize, Option<Value>)>, String> {
-        let names = self.layout.names();
-        (0..names.len())
-            .filter(|&i| !crate::ast::is_hidden_field(&names[i]))
-            .map(|i| Ok((i, self.own_field(&names[i])?)))
-            .collect()
-    }
-
-    /// Field `name` as [`Self::own_fields`] gives it.
-    pub fn own_field(&self, name: &str) -> Result<Option<Value>, String> {
-        let held = self.get_field(name);
-        if name != "items" {
-            return Ok(held);
-        }
-        Ok(match (held, self.get_field(crate::ast::ITEMS_FROM_FIELD)) {
-            (Some(Value::List(xs)), Some(Value::Int(taken))) if taken > 0 => {
-                let taken = usize::try_from(taken).unwrap_or(0).min(xs.len());
-                let rest = super::alloc::collect(xs.len() - taken, 0, xs[taken..].iter().cloned())?;
-                Some(Value::List(Rc::new(rest)))
-            }
-            (held, _) => held,
-        })
-    }
-
-    /// Read field `name`, cloning the value out (and dropping the borrow before returning, preserving
-    /// handle semantics). `None` if the name is not in the layout *or* the slot is unset — the caller
-    /// turns that into the same runtime fault as a pre-S1b absent key.
-    pub fn get_field(&self, name: &str) -> Option<Value> {
-        self.layout
-            .slot(name)
-            .and_then(|i| self.fields.borrow()[i].clone())
-    }
-
-    /// Write field `name`. Returns `false` when `name` is not a declared storage slot — checker-
-    /// unreachable for a valid program (the layout is a superset of declared fields), so callers may
-    /// ignore the result; surfacing it keeps the write total/panic-free (EV-7).
-    /// Construct with every slot already filled — one allocation and no per-field `RefCell` borrow.
-    ///
-    /// [`Instance::new`] + a `set_field` per field takes a fresh `borrow_mut` for EACH field, which is
-    /// pure overhead when the caller is building a fresh instance nobody else can see yet. Natives that
-    /// hand-build prelude objects (`Core.Native.Http.parseRequest` builds a dozen bags per request) go
-    /// through here instead. `fields` must be in SLOT order and `layout.len()` long — the assert holds
-    /// callers to it, since a short vector would silently leave trailing fields unset.
-    pub fn from_slots(class: Rc<str>, layout: Rc<ClassLayout>, fields: Vec<Option<Value>>) -> Self {
-        assert_eq!(
-            fields.len(),
-            layout.len(),
-            "Instance::from_slots needs one entry per slot, in slot order"
-        );
-        Instance {
-            class,
-            layout,
-            fields: RefCell::new(fields),
-        }
-    }
-
-    pub fn set_field(&self, name: &str, v: Value) -> bool {
-        match self.layout.slot(name) {
-            Some(i) => {
-                self.fields.borrow_mut()[i] = Some(v);
-                true
-            }
-            None => false,
-        }
-    }
 }
 
 /// The associated data of an enum variant. Most variants carry ZERO or ONE value — every `Json` node,

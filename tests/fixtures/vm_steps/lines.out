@@ -1,0 +1,66 @@
+lines: 658172
+[line 0 with some more text behind it]
+[line 3 with some more text behind it]
+[line 4 é]
+[line 7 é]
+[line 8 é]
+each: 658172
+[line 0 with some more text behind it]
+[line 3 with some more text behind it]
+[line 4 é]
+[line 7 é]
+[line 8 é]
+4000 [line 3998 é]
+lines: 403286
+[line 0 with some more text behind it]
+[line 3 with some more text behind it]
+[line 4 é]
+[line 7 é]
+[line 8 é]
+each: 403286
+[line 0 with some more text behind it]
+[line 3 with some more text behind it]
+[line 4 é]
+[line 7 é]
+[line 8 é]
+4001 [no end of line]
+lines: 0
+each: 0
+0 [none]
+lines: 0
+[]
+each: 0
+[]
+1 []
+lines: 0
+[]
+[]
+[]
+each: 0
+[]
+[]
+[]
+3 []
+lines: 3
+[one]
+each: 3
+[one]
+1 [one]
+lines: 3
+[one]
+each: 3
+[one]
+1 [one]
+lines: 32
+each: 32
+2 [a]
+lines: 93
+[ab]
+[]
+each: 93
+[ab]
+[]
+2 [ab]
+lines: 1
+each: 1
+1 []

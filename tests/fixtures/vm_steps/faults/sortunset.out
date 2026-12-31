@@ -1,0 +1,8 @@
+start
+0
+runtime error at 15: no field `late` on `Row`
+function by(Row a, Row b): int { return (a.n, a.late) <=> (b.n, b.late); }
+stack trace (most recent call first):
+  → by                 line 15
+    Row::new           line 11
+    main               line 22

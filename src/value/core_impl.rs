@@ -2,19 +2,6 @@
 
 use super::*;
 
-/// Open `v` one level when it is a `Json` node that is not parsed yet (DEC-294); the fault is that of a
-/// memory with no room for the level. In place: a value moved through a `Result` costs every match on
-/// an enum a copy.
-#[inline]
-pub fn open_lazy(v: &mut Value) -> Result<(), String> {
-    #[cfg(feature = "json")]
-    if let Value::JsonLazy(l) = v {
-        *v = crate::ext::json::materialize_lazy(l)?;
-    }
-    let _ = v;
-    Ok(())
-}
-
 impl Value {
     /// Short name for diagnostics. Composite types fold to a constant so the
     /// return can stay `&'static str`.
@@ -32,9 +19,7 @@ impl Value {
             Value::Map(_) => "map",
             Value::Set(_) => "set",
             Value::Instance(_) => "instance",
-            Value::Enum(_) => "enum",
-            #[cfg(feature = "json")]
-            Value::JsonLazy(_) => "enum", // a lazy Json node IS an enum (DEC-294) — no materialize needed
+            Value::Enum(_) | Value::Json(_) => "enum",
             Value::Closure(_) => "function",
             Value::Channel(..) => "channel",
             Value::Task(_) => "task",

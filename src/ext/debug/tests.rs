@@ -3,7 +3,7 @@
 
 use super::natives::*;
 use crate::value::Value;
-use crate::value::{ClassLayout, EnumVal, Instance};
+use crate::value::{ClassLayout, EnumVal, Instance, JsonNode};
 use std::rc::Rc;
 
 fn r(v: &Value) -> String {
@@ -80,12 +80,30 @@ fn enums_render_qualified_with_payload() {
         payload: crate::value::Payload::Zero,
     }));
     assert_eq!(r(&bare), "Color.Red");
-    let with = Value::Enum(Rc::new(EnumVal {
-        ty: "Json".into(),
-        variant: "Int".into(),
-        payload: crate::value::Payload::One(Value::Int(7)),
-    }));
-    assert_eq!(r(&with), "Json.Int(7)");
+    let with = |payload| {
+        Value::Enum(Rc::new(EnumVal {
+            ty: "Shape".into(),
+            variant: "Of".into(),
+            payload,
+        }))
+    };
+    let two = vec![Value::Int(7), Value::Bool(true)];
+    assert_eq!(
+        r(&with(crate::value::Payload::from_vec(two))),
+        "Shape.Of(7, true)"
+    );
+    assert_eq!(r(&Value::Json(JsonNode::Null)), "Json.Null");
+    let seven = Value::Json(JsonNode::Int(7));
+    assert_eq!(r(&seven), "Json.Int(7)");
+    let held = JsonNode::Array(crate::value::Links::new(vec![seven]));
+    let of_enum = with(crate::value::Payload::One(Value::List(Rc::new(vec![
+        Value::Int(7),
+    ]))));
+    // A node is written like the enum value it stands for.
+    assert_eq!(
+        r(&Value::Json(held)).replace("Json.Array", "Shape.Of"),
+        r(&of_enum).replace("7", "Json.Int(7)")
+    );
 }
 
 #[test]

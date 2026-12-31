@@ -1,7 +1,7 @@
 //! `Core.Json` — JSON parse / stringify over a compiler-injected `Json` enum value model
 //! (`docs/specs/2026-06-26-core-json-design.md`). The `Json` enum is injected by
-//! `cli::inject_core_modules` (`Core.Json` row) when a program imports `Core.Json`, so these natives can construct +
-//! receive ordinary `Value::Enum { ty: "Json", … }` values.
+//! `cli::inject_core_modules` (`Core.Json` row) when a program imports `Core.Json`, and its values are
+//! [`JsonNode`]s, which these natives make and take.
 //!
 //! The one `eval` body per native is shared by both Rust backends (the parity guarantee). The PHP
 //! transpile of each native delegates to a `__phorj_json_*` helper (`transpile/program.rs`) that
@@ -11,97 +11,25 @@
 //! insertion order, and number decoding distinguishes `Int` from `Float` exactly as `json_decode`.
 //!
 //! The encode tree walkers live in the sibling `encode` module; the parser (eager + lazy) in
-//! `parser`. This file owns the node constructors, the native wrappers, and the registry.
+//! `parser`. This file owns the native wrappers and the registry.
 
-use super::encode::{encode, encode_pretty, encode_with, Esc};
-use super::parser::{json_fault, parse_json, validate_json};
+use super::encode::{encode, encode_pretty, written, Esc};
+use super::parser::{json_fault, parse_json, parse_level};
 use crate::native::*;
-use crate::phstr::PhStr;
 use crate::types::Ty;
-use crate::value::{alloc, ClassLayout, EnumVal, Instance, LazyJson, Payload, Value};
+use crate::value::{alloc, library, EnumVal, Payload, Value};
 use std::rc::Rc;
 
 thread_local! {
-    /// Perf (jsonround alloc-bound, DEC-266): the `Json` type name and the fixed variant names,
-    /// each interned as ONE `Rc<str>` per thread. `jnode` clones these (a refcount bump) instead of
-    /// `"Json".into()` / `variant.into()` — which allocated a FRESH `Rc<str>` per node (~2 heap
-    /// allocs × ~9 nodes per parsed doc). The produced `EnumVal` is byte-identical (same ty/variant
-    /// content); this only removes the redundant allocation the VM's own enum path already avoids
-    /// via its cached `EnumDesc`. Natives run one-thread-per-VM, so thread_local is sound.
-    static JSON_TY: Rc<str> = Rc::from("Json");
-    static JSON_VARIANTS: [(&'static str, Rc<str>); 7] = [
-        ("Null", Rc::from("Null")),
-        ("Bool", Rc::from("Bool")),
-        ("Int", Rc::from("Int")),
-        ("Float", Rc::from("Float")),
-        ("String", Rc::from("String")),
-        ("Array", Rc::from("Array")),
-        ("Object", Rc::from("Object")),
-    ];
-}
-
-/// Build a `Json` enum node. `variant` is the Phorj variant name (`Null`/`Bool`/`Int`/`Float`/
-/// `String`/`Array`/`Object`); the transpiler mangles reserved ones to PHP class names, the
-/// backends use this string directly. Interned `Rc<str>` (see [`JSON_VARIANTS`]) — a refcount
-/// clone, not a fresh allocation.
-pub(super) fn jnode(variant: &str, payload: Payload) -> Value {
-    // Intern the immutable scalar nodes — `Json.Null`, `Json.Bool(true/false)`, and small
-    // `Json.Int(n)` — so `parse` clones a cached node (an Rc bump) instead of allocating a fresh
-    // `Rc<EnumVal>` per occurrence (the Json ADT is immutable, so a shared node is byte-identical:
-    // match/encode/eq_val all read ty+variant+payload content, never node identity). DEC-293 parse
-    // alloc lever. Small ints (ids, counts, HTTP codes) dominate real JSON payloads.
-    match (variant, &payload) {
-        ("Null", _) => return JSON_NULL.with(Value::clone),
-        ("Bool", Payload::One(Value::Bool(true))) => return JSON_TRUE.with(Value::clone),
-        ("Bool", Payload::One(Value::Bool(false))) => return JSON_FALSE.with(Value::clone),
-        ("Int", Payload::One(Value::Int(n))) if (SMALL_INT_MIN..=SMALL_INT_MAX).contains(n) => {
-            return JSON_SMALL_INTS
-                .with(|c| c[usize::try_from(*n - SMALL_INT_MIN).unwrap()].clone())
-        }
-        _ => {}
-    }
-    jnode_fresh(variant, payload)
-}
-
-const SMALL_INT_MIN: i64 = -16;
-const SMALL_INT_MAX: i64 = 256;
-
-thread_local! {
-    static JSON_NULL: Value = jnode_fresh("Null", Payload::Zero);
-    static JSON_TRUE: Value = jnode_fresh("Bool", Payload::One(Value::Bool(true)));
-    static JSON_FALSE: Value = jnode_fresh("Bool", Payload::One(Value::Bool(false)));
-    /// Cached `Json.Int(n)` for `n` in `[SMALL_INT_MIN, SMALL_INT_MAX]`, indexed by `n - MIN`.
-    static JSON_SMALL_INTS: Vec<Value> = (SMALL_INT_MIN..=SMALL_INT_MAX)
-        .map(|n| jnode_fresh("Int", Payload::One(Value::Int(n))))
-        .collect();
-}
-
-/// Always-allocating node constructor (the pre-DEC-293 `jnode` body). Used directly to build the
-/// interned singletons above, and for every non-cacheable node (containers, floats, strings, large ints).
-fn jnode_fresh(variant: &str, payload: Payload) -> Value {
-    let ty = JSON_TY.with(Rc::clone);
-    let variant = JSON_VARIANTS.with(|vs| {
-        vs.iter()
-            .find(|(name, _)| *name == variant)
-            .map(|(_, rc)| Rc::clone(rc))
-            .unwrap_or_else(|| Rc::from(variant))
-    });
-    Value::Enum(Rc::new(EnumVal {
-        ty,
-        variant,
-        payload,
-    }))
+    /// The names of a `Result`, made once: every parse makes one.
+    static RESULT_NAMES: [Rc<str>; 3] = ["Result", "Success", "Failure"].map(Rc::from);
 }
 
 // ---- encode (stringify) natives -----------------------------------------------------------------
 
 fn json_stringify(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [j] => {
-            let mut s = String::with_capacity(64);
-            encode(j, &mut s)?;
-            Ok(Value::Str(s.into()))
-        }
+        [j] => written(|out| encode(j, Esc::php(), out)),
         _ => Err("Json.stringify expects (Json)".into()),
     }
 }
@@ -111,20 +39,18 @@ fn json_stringify(args: &[Value], _: &mut String) -> Result<Value, String> {
 fn json_stringify_with(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [j, Value::Instance(o)] => {
-            let flag = |name: &str| match o.get_field(name) {
-                Some(Value::Bool(b)) => Ok(b),
-                other => Err(format!(
-                    "Json.stringifyWith: JsonOptions.{name} is not a bool ({other:?})"
-                )),
+            // By place, and those are in the order of the names: this is asked for each text that is made.
+            let [Some(Value::Bool(slashes)), Some(Value::Bool(unicode))] = o.fields.borrow()[..]
+            else {
+                return Err("Json.stringifyWith: a JsonOptions holds two bools".into());
             };
+            let stack = crate::limits::NativeStack::here();
             let esc = Esc {
-                unicode: flag("escapeUnicode")?,
-                slashes: flag("escapeSlashes")?,
-                stack: crate::limits::NativeStack::here(),
+                unicode,
+                slashes,
+                stack,
             };
-            let mut s = String::with_capacity(64);
-            encode_with(j, esc, &mut s)?;
-            Ok(Value::Str(s.into()))
+            written(|out| encode(j, esc, out))
         }
         _ => Err("Json.stringifyWith expects (Json, JsonOptions)".into()),
     }
@@ -152,7 +78,7 @@ pub(super) fn json_parse_lines(args: &[Value], _: &mut String) -> Result<Value, 
                     continue;
                 }
                 match parse_json(t)? {
-                    Some(v) => alloc::push(&mut out, v)?,
+                    Some(v) => alloc::push(&mut out, Value::Json(v))?,
                     None => {
                         let lead = line.len() - line.trim_start_matches(trimmed).len();
                         return failure(t, line_start + lead);
@@ -167,50 +93,31 @@ pub(super) fn json_parse_lines(args: &[Value], _: &mut String) -> Result<Value, 
 
 pub(super) fn json_stringify_lines(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::List(xs)] => {
-            let mut out = String::new();
+        [Value::List(xs)] => written(|out| {
+            let esc = Esc::php();
             for (i, x) in xs.iter().enumerate() {
                 if i > 0 {
-                    alloc::push_str(&mut out, "\n")?;
+                    alloc::push_str(out, "\n")?;
                 }
-                encode(x, &mut out)?;
+                encode(x, esc, out)?;
             }
-            Ok(Value::Str(out.into()))
-        }
+            Ok(())
+        }),
         _ => Err("Json.stringifyLines expects (List<Json>)".into()),
     }
 }
 
 fn json_stringify_pretty(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [j] => {
-            let mut s = String::new();
-            encode_pretty(j, &mut s)?;
-            Ok(Value::Str(s.into()))
-        }
+        [j] => written(|out| encode_pretty(j, out)),
         _ => Err("Json.stringifyPretty expects (Json)".into()),
     }
 }
 
 // ---- decode (parse) natives ---------------------------------------------------------------------
 
-/// Lazy parse (DEC-294): validate the WHOLE document up front (alloc-free skip-scan), then return a
-/// top-level LAZY node over the source. Nodes materialize to `Value::Enum` one level at a time on
-/// deconstruction, so unread subtrees never allocate. `None` = malformed (byte-identical acceptance to
-/// the eager `parse_json`).
-fn lazy_root(s: &PhStr) -> Option<Value> {
-    // Share the input `PhStr` (Rc bump for a heap doc — no full-doc copy) as the lazy backing.
-    validate_json(s).map(|root| {
-        Value::JsonLazy(Rc::new(LazyJson {
-            src: s.clone(),
-            start: root,
-            cached: std::cell::OnceCell::new(),
-        }))
-    })
-}
-
 fn success(v: Value) -> Value {
-    result_value("Success", v)
+    result_value(true, v)
 }
 
 /// The `Result.Failure(JsonError)` of the malformed text `s` (DEC-503); `base` = where `s` starts in
@@ -223,28 +130,29 @@ fn failure(s: &str, base: usize) -> Result<Value, String> {
 
 /// `Result.Failure(JsonError)` for a fault at byte `at`.
 fn json_error(at: usize, reason: &str) -> Value {
-    let e = Instance::new(
-        "JsonError".into(),
-        ClassLayout::from_sorted_names(&["message", "offset", "reason"]),
-    );
-    e.set_field("message", Value::Str(format!("byte {at}: {reason}").into()));
-    e.set_field("reason", Value::Str(reason.into()));
-    e.set_field("offset", Value::Int(i64::try_from(at).unwrap_or(i64::MAX)));
-    result_value("Failure", Value::Instance(Rc::new(e)))
+    let offset = i64::try_from(at).unwrap_or(i64::MAX);
+    let error = library!(JsonError {
+        message: Value::Str(format!("byte {at}: {reason}").into()),
+        offset: Value::Int(offset),
+        reason: Value::Str(reason.into()),
+    });
+    result_value(false, error)
 }
 
-fn result_value(variant: &str, payload: Value) -> Value {
-    Value::Enum(Rc::new(EnumVal {
-        ty: "Result".into(),
-        variant: variant.into(),
-        payload: Payload::One(payload),
-    }))
+fn result_value(ok: bool, payload: Value) -> Value {
+    RESULT_NAMES.with(|[ty, success, failure]| {
+        Value::Enum(Rc::new(EnumVal {
+            ty: Rc::clone(ty),
+            variant: Rc::clone(if ok { success } else { failure }),
+            payload: Payload::One(payload),
+        }))
+    })
 }
 
 fn json_parse(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => match lazy_root(s) {
-            Some(root) => Ok(success(root)),
+        [Value::Str(s)] => match parse_level(s)? {
+            Some(root) => Ok(success(Value::Json(root))),
             None => failure(s, 0),
         },
         _ => Err("Json.parse expects (string)".into()),
@@ -259,13 +167,6 @@ pub(crate) fn json_parse_result(b: &[u8]) -> Result<Value, String> {
         Ok(s) => json_parse(&[alloc::text(s)?], &mut String::new()),
         Err(e) => Ok(json_error(e.valid_up_to(), "invalid UTF-8")),
     }
-}
-
-/// The parsed node itself, or `None` when `s` is malformed: the JIT's entry, which carries a `Json` as
-/// a register pair with its own tag for "absent".
-#[cfg(any(feature = "jit", test))]
-pub(crate) fn json_parse_str(s: &str) -> Option<Value> {
-    lazy_root(&s.into())
 }
 
 // ---- registry -----------------------------------------------------------------------------------

@@ -1,0 +1,329 @@
+package Main;
+
+import Core.DebugModule;
+import Core.DebugModule.Debug;
+import Core.Json;
+import Core.List;
+import Core.Map;
+import Core.Output;
+import Core.Result;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.String;
+
+enum Shape { Dot, Circle(float radius), Box(int width, int height), Named(string name, Shape inner) }
+
+class Counter {
+    public mutable int total = 0;
+    public mutable float share = 0.5;
+    public mutable string label = "none";
+    public mutable int? last = null;
+    constructor(public mutable bool open) {}
+    public function sum(): int {
+        return this.total;
+    }
+}
+
+function area(Shape s): int {
+    return match (s) {
+        Shape.Dot() => 0,
+        Shape.Circle(r) => 1,
+        Shape.Box(w, h) => w * h,
+        Shape.Named(n, inner) => String.length(n)
+    };
+}
+
+function width(Shape s): int {
+    return match (s) { Shape.Box(w, _) => w, default => -1 };
+}
+
+function pick(Json j, string key): int {
+    return match (j) {
+        Json.Object(es) => match (Map.get(es, key) ?? new Json.Null()) {
+            Json.Int(n) => n,
+            Json.Bool(b) => if (b) { 1 } else { 2 },
+            Json.Null() => -1,
+            Json.String(s) => String.length(s),
+            default => -2
+        },
+        Json.Array(xs) => -3,
+        default => -4
+    };
+}
+
+function entry(Json j, string key): Json {
+    return match (j) { Json.Object(es) => Map.get(es, key) ?? new Json.Null(), default => j };
+}
+
+function named(Map<string, int> m, string key): int {
+    return Map.get(m, key) ?? -1;
+}
+
+function numbered(Map<int, string> m, int key): string {
+    return Map.get(m, key) ?? "none";
+}
+
+function flagged(Map<bool, int> m, bool key): int? {
+    return Map.get(m, key);
+}
+
+function clamp(int n, int low, int high): int {
+    if (n < low) {
+        return low;
+    }
+    if (n > high) {
+        return high;
+    }
+    return n;
+}
+
+function larger(int a, int b): int {
+    mutable int r = a;
+    if (b > a) {
+        r = b;
+    }
+    return r;
+}
+
+function swapped(int a, int b): int {
+    mutable int x = a;
+    mutable int y = b;
+    int z = x;
+    x = y;
+    y = z;
+    return x * 10 + y;
+}
+
+function mean(float a, float b): float {
+    return (a + b) / 2.0;
+}
+
+function floats(float a, float b): float {
+    return a * b - a % b;
+}
+
+function same(float a, float b): bool {
+    return a == b;
+}
+
+function differ(float a, float b): bool {
+    return a != b;
+}
+
+function below(float a, float b): bool {
+    return a < b;
+}
+
+function sameInt(int a, int b): bool {
+    return a == b;
+}
+
+function sameBool(bool a, bool b): bool {
+    return a == b;
+}
+
+function sameText(string a, string b): bool {
+    return a == b;
+}
+
+function no(bool a): bool {
+    return !a;
+}
+
+function given(string s): string {
+    return s;
+}
+
+function fixedText(int n): string {
+    return "a text that is too long to be kept inside a value";
+}
+
+function nothing(int? n): int {
+    return n ?? 7;
+}
+
+function isNothing(int? n): bool {
+    if (var known = n) {
+        return false;
+    }
+    return true;
+}
+
+function listOf(Json j): int {
+    return match (j) { Json.Array(xs) => List.length(xs), default => 0 };
+}
+
+function setTotal(Counter c, int n): void {
+    c.total = c.total + n;
+}
+
+function setShare(Counter c, float n): void {
+    c.share = c.share * n;
+}
+
+function setLabel(Counter c, string s): void {
+    c.label = s;
+}
+
+function setLast(Counter c, int? n): void {
+    c.last = n;
+}
+
+function setFrom(Counter c, Counter d): void {
+    c.total = d.total - c.total;
+}
+
+function flip(Counter c): void {
+    c.open = !c.open;
+}
+
+function labelOf(Counter c): string {
+    return c.label;
+}
+
+function lastOf(Counter c): int? {
+    return c.last;
+}
+
+function shapes(): void {
+    List<Shape> all = [
+        new Shape.Dot(),
+        new Shape.Circle(1.5),
+        new Shape.Box(3, 4),
+        new Shape.Named("abc", new Shape.Dot())
+    ];
+    for (Shape s in all) {
+        Output.printLine("{area(s)} {width(s)}");
+    }
+}
+
+function documents(): void {
+    string text = "\{\"a\": 5, \"b\": true, \"c\": null, \"d\": \"héé\", \"e\": [1, [2]], \"f\": \{\"a\": 1\}, \"a\": 6, \"g\": false\}";
+    Json read = match (Json.parse(text)) {
+        Result.Success(v) => v,
+        Result.Failure(_) => new Json.Null()
+    };
+    Json made = new Json.Object(["a" => new Json.Int(9), "z" => new Json.Array([new Json.Int(1)])]);
+    for (string key in ["a", "b", "c", "d", "e", "f", "g", "z", ""]) {
+        Output.printLine(
+            "{key}: {pick(read, key)} {pick(made, key)} {pick(entry(read, key), \"a\")} {listOf(entry(read, key))}"
+        );
+        Output.printLine(Json.stringify(entry(read, key)));
+    }
+    for (Json j in [new Json.Null(), new Json.Int(1), new Json.Float(0.5), new Json.String("x"), new Json.Array(new List<Json>())]) {
+        Output.printLine("{pick(j, \"a\")} {Json.stringify(entry(j, \"a\"))} {listOf(j)}");
+    }
+}
+
+function lookups(): void {
+    mutable Map<string, int> many = ["k0" => 0];
+    mutable int i = 1;
+    while (i < 40) {
+        many["k{i}"] = i;
+        i = i + 1;
+    }
+    Map<string, int> few = ["one" => 1, "a key that is too long to be kept inside a value" => 2];
+    for (string key in ["k0", "k39", "k40", "one", "a key that is too long to be kept inside a value"]) {
+        Output.printLine("{named(many, key)} {named(few, key)}");
+    }
+    Map<int, string> ints = [1 => "x", -5 => "a text that is too long to be kept inside a value"];
+    Output.printLine("{numbered(ints, 1)} {numbered(ints, -5)} {numbered(ints, 0)}");
+    Map<bool, int> flags = [true => 1];
+    Output.printLine("{flagged(flags, true) ?? -9} {flagged(flags, false) ?? -9}");
+}
+
+function numbers(): void {
+    for (int n in [-3, 0, 4, 11]) {
+        Output.printLine(
+            "{clamp(n, 0, 10)} {larger(n, 2)} {swapped(n, 7)} {sameInt(n, 4)} {nothing(n)} {isNothing(n)}"
+        );
+    }
+    Output.printLine("{nothing(null)} {isNothing(null)}");
+    float nan = 0.0 * (1.0e308 * 10.0);
+    for (float x in [0.0, -0.0, 2.5, nan]) {
+        Output.printLine(
+            "{mean(x, 1.0)} {floats(x, 2.0)} {same(x, 0.0)} {same(x, x)} {differ(x, x)} {below(x, 1.0)}"
+        );
+    }
+    Output.printLine("{sameBool(true, true)} {sameBool(true, false)} {no(true)} {no(false)}");
+    Output.printLine(
+        "{sameText(\"a\", \"a\")} {sameText(\"a\", \"b\")} {given(\"short\")} {given(fixedText(1))}"
+    );
+}
+
+function fields(): void {
+    Counter c = new Counter(true);
+    Counter d = new Counter(false);
+    setTotal(c, 5);
+    setTotal(d, 30);
+    setFrom(c, d);
+    setFrom(d, d);
+    setShare(c, 0.25);
+    setLabel(c, fixedText(0));
+    setLabel(d, "short");
+    setLabel(d, labelOf(c));
+    setLast(c, 3);
+    setLast(d, 3);
+    setLast(d, null);
+    flip(c);
+    Output.printLine("{c.total} {c.share} {c.label} {lastOf(c) ?? -1} {c.open} {c.sum()}");
+    Output.printLine("{d.total} {d.share} {d.label} {lastOf(d) ?? -1} {d.open} {d.sum()}");
+    discard Debug.dump(c);
+}
+
+function callbacks(): void {
+    int step = 3;
+    List<int> xs = [4, -1, 9, 0];
+    Counter c = new Counter(true);
+    discard Debug.dump(List.map(xs, function(int x) => x * step + 1));
+    discard Debug.dump(List.filter(xs, function(int x) => x > step));
+    discard Debug.dump(List.map(xs, function(int x) => x > 0 && x < 9));
+    discard Debug.dump(List.map(["a", "héé", ""], function(string s) => String.length(s)));
+    Output.printLine("{List.reduce(xs, 0, function(int a, int b) => a + b * step)}");
+    var add = function(int x): void { c.total = c.total + x; };
+    for (int x in xs) {
+        add(x);
+    }
+    Output.printLine("{c.total}");
+}
+
+/// With a loop in it, a function does more than look.
+function told(int rounds, Shape s, Json j, Map<string, int> m, string key, string other): string {
+    mutable string out = "";
+    mutable int i = 0;
+    while (i < rounds) {
+        out = match (s) {
+            Shape.Box(w, h) => "{out}{h}-{w} ",
+            Shape.Named(n, inner) => "{out}{n}{area(inner)} ",
+            default => "{out}. "
+        };
+        int found = Map.get(m, key) ?? -1;
+        int fixed = Map.get(m, "fixed") ?? -2;
+        Json held = match (j) {
+            Json.Object(es) => Map.get(es, other) ?? new Json.Null(),
+            default => j
+        };
+        out = "{out}{found} {fixed} {Json.stringify(held)};";
+        i = i + 1;
+    }
+    return out;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Json object = new Json.Object(["b" => new Json.Int(5), "a" => new Json.String("x")]);
+    Map<string, int> held = ["a" => 1, "b" => 2, "fixed" => 3];
+    Output.printLine(told(3, new Shape.Box(3, 4), object, held, "a", "b"));
+    Output.printLine(told(2, new Shape.Named("n", new Shape.Box(2, 5)), object, held, "b", "none"));
+    Output.printLine(told(2, new Shape.Dot(), new Json.Bool(true), held, "none", "a"));
+    mutable int round = 0;
+    while (round < 2) {
+        shapes();
+        documents();
+        lookups();
+        numbers();
+        fields();
+        callbacks();
+        round = round + 1;
+    }
+}

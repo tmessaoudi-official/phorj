@@ -1,8 +1,9 @@
 //! The VM's side of the live stdout drain (`crate::live_out`, DEC-673): a pure native call
 //! wrapped by the drain, and `Output.capture`'s diversion, which holds the drain while it runs.
 
+use super::steps::put;
 use super::Vm;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 
 impl Vm<'_> {
     /// Whether the output buffer is not (yet) the program's stdout: inside `Output.capture`, or in
@@ -11,18 +12,20 @@ impl Vm<'_> {
         !self.capturing.is_empty() || self.coop_suspend.is_some()
     }
 
-    /// Run pure native `idx` on the args at `stack[start..]`, draining finished output around it.
+    /// Run pure native `idx` on the args at `stack[args]`, draining finished output around it. What it made is on top
+    /// of the `left` lowest values of the stack afterwards; the fault leaves those.
     pub(super) fn call_pure_live(
         &mut self,
         idx: usize,
         f: fn(&[Value], &mut String) -> Result<Value, String>,
-        start: usize,
-    ) -> Result<Value, String> {
+        args: std::ops::Range<usize>,
+        left: usize,
+    ) -> Result<(), String> {
         loop {
             let held = self.output_held();
             crate::live_out::before_native(idx, held, &mut self.out);
             let from = self.out.len();
-            let r = f(&self.stack[start..], &mut self.out);
+            let r = f(&self.stack[args.clone()], &mut self.out);
             crate::live_out::after_native(held, &mut self.out, from);
             // The native waits for another task (`green::wait`): suspend, then call it again.
             match (&r, self.coop_suspend) {
@@ -30,7 +33,13 @@ impl Vm<'_> {
                     let frag = self.take_fragment();
                     s.suspend(crate::green::sched::Trap::Wait, frag);
                 }
-                _ => return r,
+                _ => {
+                    self.stack.truncate(left);
+                    if let Ok(made) = &r {
+                        alloc::note_made(made);
+                    }
+                    return put::result(&mut self.stack, r);
+                }
             }
         }
     }

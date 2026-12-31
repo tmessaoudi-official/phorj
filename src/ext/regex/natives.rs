@@ -18,24 +18,21 @@
 
 use crate::native::*;
 use crate::types::Ty;
-use crate::value::{alloc, build_map, Instance, Value};
+use crate::value::{alloc, build_map, library, Value};
 use std::rc::Rc;
 
 use super::engine::{compiled, Caps, Compiled, Engine};
 use super::replace::{expand_replacement, GroupRef};
 
 /// Build the opaque `Regex` value: the bare pattern + the engine that compiled it (DEC-461). S1b: a
-/// native carrier builds its own [`crate::value::ClassLayout`] — sorted names, matching what
+/// native carrier has its own layout ([`library`]) — sorted names, matching what
 /// `class_field_layout` derives for the injected `class Regex { constructor(public string pattern,
 /// public string engine) {} }`, so eq/reflect parity holds (every `Regex` shares one layout).
 fn regex_value(pattern: &str, engine: Engine) -> Value {
-    let inst = Instance::new(
-        "Regex".into(),
-        crate::value::ClassLayout::from_sorted_names(&["engine", "pattern"]),
-    );
-    inst.set_field("pattern", Value::Str(pattern.into()));
-    inst.set_field("engine", Value::Str(engine.name().into()));
-    Value::Instance(Rc::new(inst))
+    library!(Regex {
+        engine: Value::Str(engine.name().into()),
+        pattern: Value::Str(pattern.into())
+    })
 }
 
 /// The compiled engine behind a `Regex` instance argument (pattern + engine read off the value).

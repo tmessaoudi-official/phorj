@@ -46,18 +46,14 @@ pub(in crate::jit) fn constant_fields(
     let mut kinds: Vec<Option<Kind>> = vec![None; desc.layout.len() - taken];
     let code = &func.chunk.code;
     let mut at = ip + 1;
-    while let [Op::GetLocal(s), Op::Const(c), rest @ ..] = &code[at..] {
-        let negated = usize::from(matches!(rest, [Op::Neg, ..]));
-        let Some(Op::SetField(name)) = rest.get(negated) else {
-            break;
-        };
-        let end = at + 3 + negated;
+    while let [Op::GetLocal(s), Op::Const(c), Op::SetField(name), ..] = &code[at..] {
+        let end = at + 3;
         if *s != this || is_leader[at..end].contains(&true) {
             break;
         }
         let kind = match func.chunk.consts.get(*c) {
             Some(Value::Int(_)) => Kind::Int,
-            Some(Value::Str(_)) if negated == 0 => Kind::Str(Own::Owned),
+            Some(Value::Str(_)) => Kind::Str(Own::Owned),
             _ => break,
         };
         if let Some(j) = inst_field(desc, &program.names[*name]).filter(|j| *j >= taken) {

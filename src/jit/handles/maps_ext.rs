@@ -352,7 +352,7 @@ pub(in crate::jit) extern "C" fn rt_u_map_ext_new(ctx: *mut UbCtx, n: i64) -> i6
     ctx.acc_bufs[idx][8..16].copy_from_slice(&0u64.to_le_bytes());
     ctx.acc_bufs[idx][16..16 + tsize * 16].fill(0);
     ctx.acc_recs[idx].len = (16 + tsize * 16) as u64;
-    UB_TAG_AMB | idx as i64
+    amb_word(idx, lg)
 }
 
 /// Append pair `(parent key slot, val)` to an [`rt_u_map_ext_new`] record: canon + hash are READ

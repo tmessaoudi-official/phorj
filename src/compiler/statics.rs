@@ -1,8 +1,7 @@
 //! The static-field tables the VM program carries (M-mut.7): one slot per `(class, static)` with its
 //! owner and literal seed (`static_slots`, no seed for a computed one), the `(class, field)` index
-//! — inherited statics aliasing their owner's slot — and the `main` prelude that evaluates the computed
-//! initializers (emitted a second time as the `<static-init>` function the serve entry points run,
-//! `program.rs`). Split from `program.rs` (Invariant 13; plan row 4c items 1 and 2).
+//! — inherited statics aliasing their owner's slot — and the computed initializers, which a function of
+//! their own evaluates before the entry runs (`program.rs`). Split from `program.rs` (Invariant 13; plan row 4c items 1 and 2).
 
 use super::*;
 use crate::chunk::StaticSlot;
@@ -11,7 +10,7 @@ use crate::chunk::StaticSlot;
 /// class's trait copies) and its literal initializer const-folded into its `StaticSlot`, which the
 /// VM seeds its `statics` vector from at startup; the interpreter seeds its map from the same
 /// `const_literal` kernel (F3). A computed initializer has no seed (a read before it runs faults)
-/// and runs in the `main` prelude.
+/// and runs before `main`.
 ///
 /// `(statics_index, static_slots, static_runtime_inits)` for `program`. `class_decls` holds the classes
 /// and the trait synthetics, in that order.
@@ -27,8 +26,8 @@ pub(super) fn build<'p>(
     let mut statics_index: HashMap<(String, String), (usize, CTy)> = HashMap::new();
     let mut static_slots: Vec<StaticSlot> = Vec::new();
     // Feature B-static: a static whose initializer is NOT a compile-time literal gets no seed in
-    // `static_slots` and a `(slot, init expr)` entry here; a `SetStatic` prelude is
-    // emitted at the start of `main` (declaration order) to evaluate it once before any user code —
+    // `static_slots` and a `(slot, init expr)` entry here; a function of its own
+    // evaluates them (declaration order) once, before any user code —
     // matching the interpreter's `eval_static_inits` and the transpiler's `__phorj_init_statics`.
     for c in class_decls {
         for m in &c.members {
@@ -43,7 +42,7 @@ pub(super) fn build<'p>(
                 if modifiers.contains(&Modifier::Static) {
                     let slot = static_slots.len();
                     statics_index.insert((c.name.clone(), name.clone()), (slot, resolve_cty(ty)));
-                    // A non-literal has no seed and is set by the main prelude; which initializers
+                    // A non-literal has no seed and is set before `main`; which initializers
                     // run, and in what order, is `ast::static_runtime_inits` (below).
                     static_slots.push(StaticSlot {
                         class: c.name.clone(),

@@ -1,12 +1,19 @@
-use super::encode::{encode, encode_pretty};
+use super::encode::{encode, encode_pretty, written, Esc};
 use super::natives::*;
-use super::parser::{parse_json, validate_json};
-use crate::value::Value;
+use super::parser::{parse_json, parse_level, validate_json};
+use crate::value::{JsonCase, JsonNode, Payload, Value};
+
+/// The `Json` value that `new Json.<variant>(…)` makes.
+pub(super) fn jnode(variant: &str, payload: Payload) -> Value {
+    let case = JsonCase::named(variant).expect("a variant of Json");
+    let node = JsonNode::made(case, payload.first().cloned());
+    Value::Json(node.expect("its payload"))
+}
 
 /// Encode a `Json` value to its compact string (the `stringify` kernel).
 fn enc(v: &Value) -> String {
     let mut s = String::new();
-    encode(v, &mut s).expect("encode");
+    encode(v, Esc::php(), &mut s).expect("encode");
     s
 }
 /// Pretty-encode (the `stringifyPretty` kernel).
@@ -17,7 +24,7 @@ fn pretty(v: &Value) -> String {
 }
 /// Parse a JSON string, then re-encode it compactly (round-trip through both kernels).
 fn roundtrip(src: &str) -> Option<String> {
-    parse_json(src).unwrap().map(|v| enc(&v))
+    parse_json(src).unwrap().map(|v| enc(&Value::Json(v)))
 }
 
 #[test]
@@ -60,6 +67,43 @@ fn encode_scalars() {
         )),
         "3.5"
     );
+    for n in [i64::MIN, -100, -1, 0, 9, 10, 99, 257, i64::MAX] {
+        let node = jnode("Int", crate::value::Payload::One(Value::Int(n)));
+        assert_eq!(enc(&node), n.to_string());
+    }
+}
+
+/// Each text begins empty, whatever the one before it was or how it ended.
+#[test]
+fn a_text_holds_nothing_of_the_one_before() {
+    for len in [0, 5, 22, 23, 300, 4095, 4096, 4097, 9000, 3, 0] {
+        let text = "é".repeat(len / 2);
+        let made = written(|out| {
+            assert_eq!(out, "");
+            out.push_str(&text);
+            Ok(())
+        });
+        assert!(matches!(made, Ok(Value::Str(s)) if s.as_str() == text));
+        let refused = written(|out| {
+            out.push_str("half");
+            Err("no".into())
+        });
+        assert_eq!(refused.unwrap_err(), "no");
+    }
+}
+
+/// What is not a `Json` is refused, also when it holds what a `Json` could.
+#[test]
+fn only_a_json_is_encoded() {
+    let other = Value::Enum(std::rc::Rc::new(crate::value::EnumVal {
+        ty: "Result".into(),
+        variant: "Success".into(),
+        payload: crate::value::Payload::One(Value::Int(1)),
+    }));
+    for v in [other, Value::Int(1)] {
+        assert!(encode(&v, Esc::php(), &mut String::new()).is_err());
+        assert!(encode_pretty(&v, &mut String::new()).is_err());
+    }
 }
 
 #[test]
@@ -141,24 +185,14 @@ fn parse_malformed_is_none() {
     assert!(parse_json("\"\\ud83d\"").unwrap().is_none()); // lone surrogate
 }
 
-/// DEC-294 lazy/eager equivalence guard. The lazy skip-scanner (`validate_json` + the `skip_*`
-/// family) must accept EXACTLY what the eager builder (`parse_json` / `value`/`string`/`number`)
+/// DEC-294 lazy/eager equivalence guard. The skip-scanner (`validate_json` + the `skip_*`
+/// family) and the one-walk reader (`parse_level`) must accept EXACTLY what the eager builder (`parse_json` / `value`/`string`/`number`)
 /// accepts, and a lazily-parsed doc must MATERIALIZE (deeply) to byte-identical output. This guards
-/// `materialize_lazy`'s `.expect("re-parse cannot fail")` against a skip-vs-build divergence on
+/// `read_level`'s `.expect("re-parse cannot fail")` against a skip-vs-build divergence on
 /// adversarial input — the "two hand-written parsers must agree" risk. The per-example differential
 /// only exercises well-formed inputs, so this corpus is the real coverage.
 #[test]
 fn lazy_matches_eager_on_corpus() {
-    // Build a lazy value exactly as `Json.parse` does (validate → top `JsonLazy` over the source).
-    fn parse_lazy(s: &str) -> Option<Value> {
-        validate_json(s).map(|start| {
-            Value::JsonLazy(std::rc::Rc::new(crate::value::LazyJson {
-                src: s.into(),
-                start,
-                cached: std::cell::OnceCell::new(),
-            }))
-        })
-    }
     let valid = [
         r#"{"id":7,"qty":3,"name":"widget","tags":["a","b"],"price":9.5}"#,
         r#"[1,2,3,[4,[5,[6]]],{"x":{"y":{"z":true}}}]"#,
@@ -182,10 +216,15 @@ fn lazy_matches_eager_on_corpus() {
     for s in valid {
         let eager = parse_json(s)
             .unwrap()
+            .map(Value::Json)
             .unwrap_or_else(|| panic!("eager rejected a valid doc: {s}"));
-        let lazy = parse_lazy(s).unwrap_or_else(|| panic!("validate rejected a valid doc: {s}"));
+        assert!(validate_json(s).is_some(), "validate rejected {s}");
+        let lazy = parse_level(&s.into())
+            .unwrap()
+            .map(Value::Json)
+            .unwrap_or_else(|| panic!("parse_level rejected a valid doc: {s}"));
         // `enc` recurses + fully materializes the lazy tree — proves deep equivalence AND that no
-        // node panics inside `materialize_lazy`.
+        // node panics inside `read_level`.
         assert_eq!(
             enc(&lazy),
             enc(&eager),
@@ -225,7 +264,34 @@ fn lazy_matches_eager_on_corpus() {
             parse_json(s).unwrap().is_some(),
             "lazy/eager acceptance disagreement for: {s:?}"
         );
+        assert_eq!(
+            parse_level(&s.into()).unwrap().is_some(),
+            parse_json(s).unwrap().is_some(),
+            "one-walk/eager acceptance disagreement for: {s:?}"
+        );
     }
+}
+
+/// What does not fit is refused, but a malformed text is malformed however little memory there is.
+#[test]
+fn a_malformed_text_is_no_lack_of_memory() {
+    let numbers = "1,".repeat(100_000);
+    let members: String = (0..100_000).map(|i| format!("\"{i}\":1,")).collect();
+    let full = || Err(crate::value::faults::FAULT_OUT_OF_MEMORY.to_string());
+    let read = |doc: &str| parse_level(&doc.into()).map(|v| v.is_some());
+    crate::value::alloc::on_machine(|| 1_000_000);
+    for (good, bad) in [
+        (format!("[{numbers}1]"), format!("[{numbers}]")),
+        (
+            format!("{{{members}\"a\":1}}"),
+            format!("{{{members}\"a\"}}"),
+        ),
+        (format!(" [{numbers}1] "), format!("[{numbers}1] x")),
+    ] {
+        assert_eq!(read(&good), full());
+        assert_eq!(read(&bad), Ok(false));
+    }
+    assert_eq!(read("[1,2]"), Ok(true));
 }
 
 #[test]
@@ -234,6 +300,7 @@ fn pretty_matches_json_pretty_print_layout() {
     let v = parse_json("{\"name\":\"phorj\",\"nums\":[1,2],\"meta\":{\"ok\":true,\"empty\":[]}}")
         .unwrap()
         .unwrap();
+    let v = Value::Json(v);
     let expected = "{\n    \"name\": \"phorj\",\n    \"nums\": [\n        1,\n        2\n    ],\n    \"meta\": {\n        \"ok\": true,\n        \"empty\": []\n    }\n}";
     assert_eq!(pretty(&v), expected);
 }
@@ -334,4 +401,60 @@ fn ndjson_round_trips_through_both_kernels() {
         matches!(redumped, Value::Str(ref t) if t == src),
         "{redumped:?}"
     );
+}
+
+/// A text is written the same whether it is a value, a key or a member, and byte by byte as the rules say: the writer
+/// looks at eight bytes at once, so each place in such a group and each kind of byte is tried.
+#[test]
+fn every_character_is_written_by_its_rule_wherever_it_is() {
+    let rule = |c: char, all: bool| match c {
+        '"' => "\\\"".to_string(),
+        '\\' => "\\\\".to_string(),
+        '/' if all => "\\/".to_string(),
+        '\u{08}' => "\\b".to_string(),
+        '\u{0c}' => "\\f".to_string(),
+        '\n' => "\\n".to_string(),
+        '\r' => "\\r".to_string(),
+        '\t' => "\\t".to_string(),
+        c if (' '..='\u{7f}').contains(&c) => c.to_string(),
+        c if !all && c > '\u{7f}' && !matches!(c, '\u{2028}' | '\u{2029}') => c.to_string(),
+        c => c
+            .encode_utf16(&mut [0; 2])
+            .iter()
+            .map(|unit| format!("\\u{unit:04x}"))
+            .collect(),
+    };
+    let plain = Esc {
+        slashes: false,
+        unicode: false,
+        ..Esc::php()
+    };
+    let odd = [
+        '"',
+        '\\',
+        '/',
+        '\u{0}',
+        '\u{1f}',
+        '\u{7f}',
+        '\u{80}',
+        '\u{e9}',
+        '\u{2027}',
+        '\u{2028}',
+        '\u{2029}',
+        '\u{1f600}',
+        '\n',
+        '\t',
+    ];
+    for c in odd.into_iter().chain('\u{0}'..='\u{ff}') {
+        for at in 0..19 {
+            let text: String = "a".repeat(at) + &c.to_string() + &"b".repeat(18 - at);
+            for (esc, all) in [(Esc::php(), true), (plain, false)] {
+                let want: String = text.chars().map(|c| rule(c, all)).collect();
+                let v = jnode("String", Payload::One(Value::Str(text.as_str().into())));
+                let mut out = String::new();
+                encode(&v, esc, &mut out).expect("room");
+                assert_eq!(out, format!("\"{want}\""));
+            }
+        }
+    }
 }

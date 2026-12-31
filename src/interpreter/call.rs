@@ -148,12 +148,7 @@ impl<'c> Interp<'c> {
                                     argv.len()
                                 ));
                             }
-                            crate::value::alloc::note(crate::value::alloc::ENUM);
-                            return Ok(Value::Enum(Rc::new(EnumVal {
-                                ty: en.as_str().into(),
-                                variant: name.as_str().into(),
-                                payload: crate::value::Payload::from_vec(argv),
-                            })));
+                            return self.make_variant(en, name, argv);
                         }
                     }
                 }
@@ -223,12 +218,7 @@ impl<'c> Interp<'c> {
                         argv.len()
                     ));
                 }
-                crate::value::alloc::note(crate::value::alloc::ENUM);
-                return Ok(Value::Enum(Rc::new(EnumVal {
-                    ty: enum_name.as_str().into(),
-                    variant: name.as_str().into(),
-                    payload: crate::value::Payload::from_vec(argv),
-                })));
+                return self.make_variant(&enum_name, name, argv);
             }
             // The name might be a local variable holding a closure value (e.g. `var f = fn…`).
             if let Some(Value::Closure(rc)) = self.frame.lookup(name).cloned() {
@@ -290,6 +280,7 @@ impl<'c> Interp<'c> {
                 env,
                 this_capture,
                 class_capture,
+                unchecked,
                 ..
             } => {
                 if args.len() != params.len() {
@@ -300,7 +291,7 @@ impl<'c> Interp<'c> {
                     ));
                 }
                 let receiver = (this_capture.clone(), class_capture.clone());
-                self.call_tree_closure(params, body, env, receiver, args)
+                self.call_tree_closure(params, body, env, receiver, *unchecked, args)
             }
             ClosureData::Named(name) => {
                 // A first-class named-function value never refers to an overloaded function
@@ -318,7 +309,7 @@ impl<'c> Interp<'c> {
                 }
                 let names: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
                 // A closure over a named `#[UncheckedOverflow]` free function must wrap on this leg too (byte-
-                // identity with the VM, which reads the callee's fn flag); a plain lambda has no attrs.
+                // identity with the VM, which reads the callee's fn flag).
                 let unchecked = super::attrs_unchecked(&f.attrs);
                 self.run_call(&f.name, &names, &f.body, args, None, None, unchecked)
             }
@@ -339,6 +330,7 @@ impl<'c> Interp<'c> {
         body: &LambdaBody,
         env: &[(String, Value)],
         (this_capture, class_capture): (Option<Value>, Option<String>),
+        unchecked: bool,
         args: Vec<Value>,
     ) -> R<Value> {
         if self.depth >= crate::limits::MAX_CALL_DEPTH {
@@ -352,6 +344,7 @@ impl<'c> Interp<'c> {
         let saved_this = std::mem::replace(&mut self.this, this_capture);
         // ... and its lexical class, which `parent` resolves against (`None` when the body uses neither).
         let saved_class = std::mem::replace(&mut self.cur_class, class_capture);
+        let saved_unchecked = std::mem::replace(&mut self.cur_unchecked, unchecked);
         // Inject captured environment first so params can shadow captures of the same name.
         for (k, v) in env {
             self.frame.declare(k, v.clone());
@@ -376,6 +369,7 @@ impl<'c> Interp<'c> {
         self.frame = saved_frame;
         self.this = saved_this;
         self.cur_class = saved_class;
+        self.cur_unchecked = saved_unchecked;
         self.depth -= 1;
         result
     }

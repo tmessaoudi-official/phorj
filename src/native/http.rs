@@ -7,11 +7,13 @@
 //! construction); each row carries a `php:` mapping so the class-shape transpile keeps working.
 use super::{parg, NativeEval, NativeFn};
 use crate::types::Ty;
-use crate::value::{alloc, HKey, Value};
+use crate::value::{alloc, Value};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod head;
 mod local_port;
+mod lookup;
 mod multipart;
 mod query;
 mod request;
@@ -19,8 +21,9 @@ pub(crate) mod serve_register;
 pub(crate) mod spill;
 pub use local_port::{local_port, set_local_port};
 use multipart::{parse_multipart, part_value};
-pub(crate) use query::{decode_path, is_token, parse_query_pairs};
-use request::native_parse_request;
+pub(crate) use query::is_token;
+use query::{decode_path, parse_query};
+use request::{native_parse_request, no_items};
 
 /// The request-body cap when `ServeConfig.maxBodySize` is unset (D4), and outside `phg serve`.
 pub const DEFAULT_MAX_BODY_SIZE: usize = 8_388_608;
@@ -69,28 +72,16 @@ pub const FAULT_BODY_TOO_LARGE: &str = "request body exceeds maxBodySize";
 )]
 pub const FAULT_MALFORMED_MULTIPART: &str = "malformed multipart body";
 
-/// Build a phorj `Map<string, List<string>>` value from accumulated (key, values) pairs,
-/// preserving FIRST-occurrence key order (D8b first-wins) with duplicate values appended.
-pub(super) fn pairs_to_map(pairs: Vec<(String, Vec<String>)>) -> Result<Value, String> {
-    let mut entries: Vec<(HKey, Value)> = alloc::vec(pairs.len())?;
-    for (k, vs) in pairs {
-        alloc::note(alloc::PAIR);
-        let list = alloc::collect(vs.len(), 0, vs.into_iter().map(|v| Value::Str(v.into())))?;
-        entries.push((HKey::Str(k.into()), Value::List(Rc::new(list))));
-    }
-    Ok(Value::Map(Rc::new(entries.into())))
-}
-
 fn native_parse_query(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => pairs_to_map(parse_query_pairs(s.as_str())?),
+        [Value::Str(s)] => Ok(parse_query(s.as_str())?.into_value()),
         _ => Err("Http.parseQuery expects (string)".into()),
     }
 }
 
 fn native_decode_path(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(s)] => Ok(Value::Str(decode_path(s.as_str())?.into())),
+        [Value::Str(s)] => Ok(Value::Str(decode_path(s.as_str())?)),
         _ => Err("Http.decodePath expects (string)".into()),
     }
 }
@@ -169,7 +160,7 @@ pub(crate) fn http_natives() -> Vec<NativeFn> {
         Box::new(Ty::String),
         Box::new(Ty::List(Box::new(Ty::String))),
     );
-    vec![
+    let mut rows = vec![
         // DEC-363 — the fault-raising primitive for the response-header injection guard.
         //
         // The character POLICY lives in phorj (`HeaderSafety.isValidName`/`isValidValue` in the
@@ -285,7 +276,9 @@ pub(crate) fn http_natives() -> Vec<NativeFn> {
         // because the state it owns (a thread-local handler slot + a process-global config) needs
         // the safety argument written down beside it, not in a registry list.
         serve_register::row(),
-    ]
+    ];
+    rows.extend(lookup::rows());
+    rows
 }
 
 #[cfg(test)]

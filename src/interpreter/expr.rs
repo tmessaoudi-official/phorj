@@ -174,7 +174,7 @@ impl<'c> Interp<'c> {
                             }
                             // Clone the value out and drop the borrow (handle semantics: the shared
                             // cell stays available for later mutation).
-                            match inst.get_field(name) {
+                            match inst.read_named(name).or_else(rt)? {
                                 Some(v) => Ok(v),
                                 None => rt(faults::no_field(name, &inst.class)),
                             }
@@ -269,12 +269,7 @@ impl<'c> Interp<'c> {
                 };
                 // S1b: a `with` clone reuses the base's shared layout (same class ⇒ same slots), so
                 // copy the slot `Vec` and overwrite the named slots by name.
-                alloc::note_object(base.layout.len());
-                let new_inst = Rc::new(Instance {
-                    class: base.class.clone(),
-                    layout: base.layout.clone(),
-                    fields: RefCell::new(base.fields.borrow().clone()),
-                });
+                let new_inst = Rc::new(base.copied().or_else(rt)?);
                 // DEC-571: every override is evaluated first, then applied in source order, a set hook
                 // on the runtime class running for its field, as PHP's `clone($o, [...])` does.
                 let mut vals = Vec::with_capacity(fields.len());
@@ -358,6 +353,7 @@ impl<'c> Interp<'c> {
                     env,
                     this_capture,
                     class_capture,
+                    unchecked: self.cur_unchecked,
                 })))
             }
             // `html"…"` literals are erased to `html.concat([…])` kernel calls by

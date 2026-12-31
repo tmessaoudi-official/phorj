@@ -1,0 +1,5 @@
+start
+runtime error at 14: integer overflow
+    Output.printLine("{List.reduce(xs, 0, function(int a, int b) => a + b)}");
+stack trace (most recent call first):
+  → main               line 14

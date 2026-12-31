@@ -1,0 +1,6 @@
+start
+runtime error at 7: integer overflow
+function f(int a): int { return a * 3 + 1; }
+stack trace (most recent call first):
+  → f                  line 7
+    main               line 13

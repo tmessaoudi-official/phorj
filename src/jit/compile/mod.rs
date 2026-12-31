@@ -209,7 +209,7 @@ impl Compiled {
         // `(value, code)`, decoded by `run_unboxed` (run.rs). It decodes ONLY these kinds:
         // Int/Float/Bool as the raw value word, and Str/StrList/IntList/DynList as a ctx handle
         // it materializes. EVERYTHING ELSE — an instance, an EnumInt/Dyn register-PAIR (whose tag
-        // word has nowhere to travel in a 2-return ABI), a Json-ADT node, a Set/Map/MapList
+        // word has nowhere to travel in a 2-return ABI), a Set/Map/MapList
         // handle — has no decode: `run_unboxed`'s `_ => Value::Int` default would silently
         // mis-decode the payload word as a plain Int. Gate to the decodable set BEFORE building,
         // so the byte-identical VM fallback is provably the only path for the rest. [DEC-333 —
@@ -289,7 +289,7 @@ impl Compiled {
         // on by the existing int benches); and a `GetLocal` of an `Unknown` used as a container
         // DECLINES at the `Index`/handle op, so it never dereferences a bogus word. What this
         // gate DOES kill (the R2-B4 silent-zero) is a HANDLE-typed entry param — `Str(Owned)`,
-        // a list/map/instance, or a Json-ADT kind — whose container arg would hit the hook's
+        // a list/map/instance — whose container arg would hit the hook's
         // `_ => 0`: those have no scalar marshalling and now decline BEFORE `make_fn_sig`.
         for pk in &entry_pks {
             let scalar = matches!(

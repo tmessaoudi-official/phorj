@@ -2177,7 +2177,7 @@ so hashes churn; each item below is green + pushed, verify via `git log`):**
 - (5b-i) DONE — `UbGraphInfo.canonical_json: Option<u32>` threaded from `program.canonical_json`
   (via `UbGraphInfo::new`); `#[allow(dead_code)]` until the arms read it. No behavior change (no
   arm constructs/reads a Json kind yet); build + jit 156 + differential green.
-- (5b-ii) DONE — `src/jit/handles/json_ext.rs`: **`rt_u_json_parse(ctx, str_handle, free) ->
+- (5b-ii) DONE — `jit/handles/json_ext.rs (deleted 2026-12-31)`: **`rt_u_json_parse(ctx, str_handle, free) ->
   (payload, tag)`** (the first Json helper) + `UbCtx::alloc_json` (the R2-safety-F1 LIVE-handle
   mint cap → `-1`/code 5) + full 5-site wiring (helper_refs ×2 / declares 2-i64 sig / symbols /
   refs) + `cfg(not(json))` runtime-dead stub sharing the one signature. Encodes a materialized
@@ -2214,7 +2214,7 @@ Core.List.length-JList / Core.Map.get-JMap / Eq-Ne(Json,NullMark) / GetLocal-Set
 (tag-gated, clone-before-release) / Call-CallMethod Json args (top-level pk==Json branch) /
 3-return internal ABI (make_fn_sig ret-kind + emit_call_to evars/results[2] + fault-exit/Return
 arity) / join_unknown_bottom Json arms (entry gates + str marshal in compile/run.rs are DONE in
-5a); then `src/jit/handles/json_ext.rs` helpers (5-site wiring + cfg-json stubs); then tests
+5a); then `jit/handles/json_ext.rs (deleted 2026-12-31)` helpers (5-site wiring + cfg-json stubs); then tests
 (src/jit/tests/json_adt.rs); then the WIN-OR-FLAG perf measurement. v7 plan below is COMPLETE — no
 gate rounds owed (6C MAXIMAL panel owed AFTER the build). Baseline measured this container:
 jsonround 0.30x, deepjson 0.90x (php-8.5.8+opcache local, scratchpad build — rebuild via

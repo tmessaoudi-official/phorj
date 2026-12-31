@@ -1,0 +1,95 @@
+package Main;
+
+import Core.Json;
+import Core.List;
+import Core.Map;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.Set;
+import Core.String;
+
+class Box {
+    constructor(private List<int> items, private Map<string, int> named, public Box? inner) {}
+    function all(): List<int> {
+        return this.items;
+    }
+    function names(): Map<string, int> {
+        return this.named;
+    }
+    function many(): int {
+        return List.length(this.items) + Map.size(this.named);
+    }
+    function deep(): Box? {
+        return this.inner;
+    }
+}
+
+function sized(Json j): int {
+    return match (j) {
+        Json.Object(m) => Map.size(m),
+        Json.Array(xs) => List.length(xs),
+        Json.String(s) => String.length(s),
+        default => -1
+    };
+}
+
+function grown(int n): List<int> {
+    mutable List<int> out = new List<int>();
+    mutable int i = 0;
+    while (i < n) {
+        out = List.append(out, i * i);
+        i = i + 1;
+    }
+    return out;
+}
+
+function told(Map<string, List<string>> texts, Map<int, string> numbered, List<string> row, Set<int> set, Box box): string {
+    mutable string out = "";
+    mutable int i = 0;
+    while (i < 3) {
+        List<string> held = texts["b"];
+        out = "{out}{texts[\"a\"][0]} {List.length(texts[\"a\"])} {List.length(held)} {held[1]} {row[2]} {String.length(row[1])} ";
+        out = "{out}{numbered[7]} {numbered[i]} {String.length(numbered[-1])} {Map.size(numbered)} {Set.size(set)} ";
+        out = "{out}{Set.size(Set.of([i, i, 9]))} {List.length(box.all())} {box.all()[i]} {box.names()[\"n\"]} {box.many()} ";
+        if (var inner = box.deep()) {
+            out = "{out}{List.length(inner.all())}";
+        }
+        out = "{out}\n";
+        i = i + 1;
+    }
+    return out;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Map<string, List<string>> texts = [
+        "a" => ["é", "b"],
+        "b" => ["x", "yy", "zzz"],
+        "a key of more than twenty-two bytes" => ["long"]
+    ];
+    Map<int, string> numbered = [7 => "seven", 0 => "zero", 1 => "one", 2 => "two", -1 => "ünder"];
+    Box inner = new Box([1], ["n" => 1], null);
+    Output.printLine(
+        told(
+            texts,
+            numbered,
+            ["", "añb", "third"],
+            Set.of([1, 2, 3, 2]),
+            new Box([4, 5, 6, 7], ["n" => 3, "m" => 4], inner)
+        )
+    );
+    Json some = new Json.Array([new Json.Int(1), new Json.Null()]);
+    for (Json j in [new Json.Object(["a" => some, "b" => some, "c" => some]), some, new Json.String("éa"), new Json.Int(7)]) {
+        Output.printLine("{sized(j)} {sized(j) + 1}");
+    }
+    Output.printLine(texts["a key of more than twenty-two bytes"][0]);
+    mutable int sum = 0;
+    for (int n in [0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64, 65]) {
+        List<int> xs = grown(n);
+        for (int x in xs) {
+            sum = sum + x;
+        }
+        Output.printLine("{n} {List.length(xs)} {sum}");
+    }
+}

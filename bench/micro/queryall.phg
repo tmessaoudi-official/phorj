@@ -1,0 +1,33 @@
+package Main;
+
+import Core.Http.Request;
+import Core.List;
+import Core.Map;
+import Core.Output;
+import Core.Runtime;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.String;
+
+function bench(int iters): int {
+    bytes raw = b"GET /s?page=2&tag=a+b&tag=c%21&q=hello%20world&eq=1=2 HTTP/1.1\x0d\x0aHost: localhost\x0d\x0a\x0d\x0a";
+    mutable int acc = 0;
+    mutable int i = 0;
+    while (i < iters) {
+        if (var req = Request.parse(raw)) {
+            Map<string, List<string>> all = req.query.all();
+            acc = acc + Map.size(all) + List.length(all["tag"]) + String.length(all["q"][0]) + Map.size(req.headers.all());
+        }
+        i = i + 1;
+    }
+    return acc;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    int warm = bench(200000);
+    int t = Runtime.monotonicNanos();
+    int acc = bench(200000);
+    int d = Runtime.monotonicNanos() - t;
+    Output.printLine("queryall\t{d}\t{acc}");
+}

@@ -154,22 +154,5 @@ pub(super) fn declare_ub_helper_ids(
         map_flat: declare(module, "rt_u_map_flat", &sig3)?,
         set_list: declare(module, "rt_u_set_list", &sig2)?,
         set_release: declare(module, "rt_u_set_release", &sig_free)?,
-        // DEC-333: rt_u_json_parse(ctx, str_handle, free) -> (payload, tag) — the two-i64
-        // return shape (mirrors sig_map_get: 3 params, 2 returns).
-        json_parse: {
-            let mut s = make_sig(module, &[ptr, types::I64, types::I64], Some(types::I64));
-            s.returns.push(AbiParam::new(types::I64));
-            declare(module, "rt_u_json_parse", &s)?
-        },
-        // rt_u_json_map_get(ctx, map, key, free_mask) -> (payload, tag): 4 params, 2 returns.
-        json_map_get: declare(module, "rt_u_json_map_get", &sig_map_get)?,
-        // rt_u_json_list_len(ctx, list) -> i64: 2 params, 1 return.
-        json_list_len: declare(module, "rt_u_json_list_len", &sig2)?,
-        // rt_u_json_list_get(ctx, list, idx) -> (payload, tag): 3 params, 2 returns.
-        json_list_get: {
-            let mut s = make_sig(module, &[ptr, types::I64, types::I64], Some(types::I64));
-            s.returns.push(AbiParam::new(types::I64));
-            declare(module, "rt_u_json_list_get", &s)?
-        },
     })
 }

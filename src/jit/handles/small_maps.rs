@@ -23,6 +23,13 @@ const READS_TO_SEAL: u32 = 16;
 type Key = [u64; 3];
 const _: () = assert!(crate::phstr::INLINE_CAP < 24 && UB_SLOT_HASH_OFF == 24);
 
+/// Whether two keys are one, from registers: a key that was just made and is read back as a whole waits for its words
+/// to reach the memory. For that reason the steps below that hand on a key are inlined, too.
+#[inline(always)]
+fn same(a: &Key, b: &Key) -> bool {
+    (a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) == 0
+}
+
 #[derive(Clone, Copy)]
 struct SmallMap {
     /// [`FREE`] while nobody owns the record.
@@ -46,8 +53,10 @@ impl SmallMap {
     }
 
     /// `m[key] = value`, or with `keep` only where the key is new. False: no room for one more pair.
+    #[inline(always)]
     fn put(&mut self, key: Key, value: i64, keep: bool) -> bool {
-        if let Some(pair) = self.pairs[..self.len].iter_mut().find(|p| p.0 == key) {
+        let pairs = &mut self.pairs[..self.len];
+        if let Some(pair) = pairs.iter_mut().find(|p| same(&p.0, &key)) {
             if !keep {
                 pair.1 = value;
             }
@@ -146,6 +155,7 @@ impl SmallMaps {
 }
 
 /// Three words of a slot as a key: what lies behind the text is not always zero there.
+#[inline(always)]
 fn key_of_slot(words: Key) -> Option<Key> {
     let used = (words[0] & 0xFF) as usize + 1;
     if used > crate::phstr::INLINE_CAP + 1 {
@@ -195,6 +205,7 @@ impl UbCtx {
     }
 
     /// The pair `i` of a map [`UbCtx::few_pairs`] counts.
+    #[inline(always)]
     fn few_pair(&self, map: i64, i: usize) -> (Key, i64) {
         let at = (map & UB_IDX_MASK) as usize;
         if map & UB_TAG_FLAT_MAP != UB_TAG_FLAT_MAP {
@@ -204,11 +215,13 @@ impl UbCtx {
         (self.slot_words(at), self.word_at(at + UB_SLOT_SIZE))
     }
 
+    #[inline(always)]
     fn slot_words(&self, at: usize) -> Key {
         [0, 8, 16].map(|off| self.word_at(at + off) as u64)
     }
 
     /// The text of a string word as a key; `None` when it is too long for a slot, or no string.
+    #[inline(always)]
     fn small_key(&self, text: i64) -> Option<Key> {
         let at = (text & UB_IDX_MASK) as usize;
         if text & UB_TAG_FLAT_MAP == UB_TAG_SLOT && at < self.cap as usize {
@@ -286,13 +299,15 @@ impl UbCtx {
     /// `[key => value]` as a small map when no more are to be sealed. With a known key a builder takes no space, and
     /// native code writes it inline; but the keys it is given later take a place each, so not once few are left.
     pub(super) fn small_seed(&mut self, key: i64, value: i64) -> Option<i64> {
-        let known = self
-            .str_bytes(key)
-            .is_some_and(|text| self.interned.contains_key(text));
-        let builder = known && self.bump <= self.cap / 4 * 3;
-        (self.seals_used_up() && !builder)
-            .then(|| self.small_from(&[[key, value]]))
-            .flatten()
+        if !self.seals_used_up() {
+            return None;
+        }
+        let known = self.canon_of(key).is_some()
+            || (self.str_bytes(key)).is_some_and(|text| self.interned.contains_key(text));
+        match known && self.bump <= self.cap / 4 * 3 {
+            true => None,
+            false => self.small_from(&[[key, value]]),
+        }
     }
 
     fn small_from(&mut self, pairs: &[[i64; 2]]) -> Option<i64> {
@@ -336,11 +351,12 @@ impl UbCtx {
     }
 
     /// `m[key]`: `None` when `map` is not a small one.
+    #[inline(always)]
     pub(super) fn small_lookup(&self, map: i64, key: i64) -> Option<Option<i64>> {
         let m = self.small_maps.get(map)?;
         let found = self
             .small_key(key)
-            .and_then(|key| m.pairs().iter().find(|p| p.0 == key));
+            .and_then(|key| m.pairs().iter().find(|p| same(&p.0, &key)));
         Some(found.map(|p| p.1))
     }
 

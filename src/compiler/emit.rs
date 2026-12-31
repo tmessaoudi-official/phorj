@@ -42,6 +42,7 @@ impl<'a> Compiler<'a> {
             consts_index,
             class_descs,
             names_index,
+            unchecked: false,
             own_hook: None,
             this_slot: None,
             class_field_ctys,

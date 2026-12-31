@@ -1,14 +1,22 @@
 //! Unit tests for the `Core.Native.Http` wire natives (DEC-331 slice 2) — decode edge cases,
 //! multipart acceptance (small / spill / over-cap / malformed), and the spill store.
 use super::{
-    parse_multipart, parse_query_pairs, part_value, MAX_FIELDS, MULTIPART_MAX_PARTS,
-    SPILL_THRESHOLD,
+    parse_multipart, parse_query, part_value, MAX_FIELDS, MULTIPART_MAX_PARTS, SPILL_THRESHOLD,
 };
-use crate::value::Value;
+use crate::value::{HKey, Value};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 fn pairs(s: &str) -> Vec<(String, Vec<String>)> {
-    parse_query_pairs(s).unwrap()
+    let Value::Map(bag) = parse_query(s).unwrap().into_value() else {
+        panic!("a bag is a map");
+    };
+    let values = |held: &Value| match held {
+        Value::List(xs) => xs.iter().map(|v| v.as_display().unwrap()).collect(),
+        v => panic!("a bag holds lists, not {v:?}"),
+    };
+    let key = |k: &HKey| k.to_value().as_display().unwrap();
+    bag.iter().map(|(k, v)| (key(k), values(v))).collect()
 }
 
 #[test]
@@ -253,6 +261,61 @@ fn parse_request_urlencoded_form_body() {
     assert_eq!(bag_first(&form, "x").as_deref(), Some("1"));
 }
 
+/// What is used again for the next request stays only where it is small: a large request, and one that the program can
+/// have put something in, are freed when the program is done with them.
+#[test]
+fn only_a_small_request_stays_for_the_next_one() {
+    let holders = |target: &str, reads: &[&str]| {
+        let raw = Rc::new(format!("GET {target} HTTP/1.1\r\nHost: h\r\n\r\n").into_bytes());
+        let request = super::request::parse_request(&raw).unwrap().unwrap();
+        for name in reads {
+            if let Value::Instance(bag) = field(&request, name) {
+                assert!(*name == "body" || bag.get_field("data").is_some());
+            }
+        }
+        drop(request);
+        Rc::strong_count(&raw) - 1
+    };
+    let large = format!("/s?a={}", "x".repeat(5_000));
+    assert_eq!(holders("/s?a=1", &["query", "headers", "cookies"]), 1);
+    assert_eq!(holders(&large, &["query", "headers", "cookies"]), 0);
+    assert_eq!(holders("/s?a=1", &["attributes"]), 0);
+    assert_eq!(holders("/s?a=1", &["body"]), 0);
+    assert_eq!(holders(&large, &[]), 0);
+    // A large one does not take the place of a small one for good.
+    assert_eq!(holders("/s", &[]), 1);
+}
+
+/// The object of a small request serves the next one, which shows nothing of the one before.
+#[test]
+fn a_request_shows_nothing_of_the_one_before() {
+    let told = |request: &Value| -> Vec<String> {
+        let name = |name: &&str| !["attributes", "body"].contains(name);
+        let names = super::request::REQUEST_FIELDS.iter().filter(|n| name(n));
+        let shown = |name: &&str| match field(request, name) {
+            Value::Instance(bag) => format!("{name} {:?}", bag.get_field("data")),
+            v => format!("{name} {v:?}"),
+        };
+        names.map(shown).collect()
+    };
+    let at = |request: &Value| match request {
+        Value::Instance(object) => Rc::as_ptr(object),
+        v => panic!("no request: {v:?}"),
+    };
+    let first = parse_req(b"GET /a?q=one HTTP/1.1\r\nHost: a\r\nCookie: sid=secret\r\n\r\n");
+    let (before, place) = (told(&first), at(&first));
+    drop(first);
+    const NEXT: &[u8] = b"PUT /b?p=two HTTP/1.1\r\nHost: b\r\nX-N: 1\r\n\r\n";
+    let next = parse_req(NEXT);
+    assert_eq!(at(&next), place, "the object is used again");
+    // Another thread has no object to use again.
+    let alone = std::thread::spawn(move || told(&parse_req(NEXT)))
+        .join()
+        .unwrap();
+    assert_eq!(told(&next), alone);
+    assert!(before.join(" ").contains("secret") && !alone.join(" ").contains("secret"));
+}
+
 #[test]
 fn parse_request_null_on_malformed() {
     // No CRLFCRLF head/body separator → null (the eager D8a contract, never a fault).
@@ -284,7 +347,7 @@ fn rich_request_example_fixture_never_spills() {
 fn a_query_of_many_keys_is_read_in_linear_time() {
     let query: String = (0..200_000).map(|i| format!("key{i}=v&")).collect();
     let start = Instant::now();
-    let pairs = parse_query_pairs(&format!("{query}key7=w")).unwrap();
+    let pairs = pairs(&format!("{query}key7=w"));
     assert!(
         start.elapsed() < Duration::from_secs(20),
         "{:?}",

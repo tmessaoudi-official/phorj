@@ -1,0 +1,7 @@
+start
+3
+runtime error at 16: modulo by zero
+    List<int> ys = List.map(xs, function(int x) => x % by);
+stack trace (most recent call first):
+  → <lambda@16>        line 16
+    main               line 16

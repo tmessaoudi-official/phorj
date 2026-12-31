@@ -1,0 +1,15 @@
+package Main;
+
+import Core.List;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    List<int> xs = [9223372036854775807, 2, 1];
+    Output.printLine("{List.reduce(xs, 0, function(int a, int b) => a + b)}");
+}

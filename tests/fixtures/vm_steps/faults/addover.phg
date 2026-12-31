@@ -1,0 +1,17 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function f(int a, int b): int {
+    return a
+        + b;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{f(1, 2)}");
+    Output.printLine("{f(9223372036854775807, 1)}");
+}

@@ -1,0 +1,7 @@
+start
+3
+runtime error at 8: modulo by zero
+function by(int a, int b): int { return a % b <=> b; }
+stack trace (most recent call first):
+  → by                 line 8
+    main               line 14

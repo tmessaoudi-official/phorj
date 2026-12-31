@@ -16,13 +16,7 @@ impl Vm<'_> {
     pub(super) fn op_clone_instance(&mut self) -> Result<(), String> {
         match self.pop() {
             Value::Instance(base) => {
-                crate::value::alloc::note_object(base.layout.len());
-                let copy = Instance {
-                    class: base.class.clone(),
-                    layout: base.layout.clone(),
-                    fields: RefCell::new(base.fields.borrow().clone()),
-                };
-                self.stack.push(Value::Instance(Rc::new(copy)));
+                self.stack.push(Value::Instance(Rc::new(base.copied()?)));
                 Ok(())
             }
             // Same text as the interpreter's `with` on a non-instance.
@@ -155,10 +149,11 @@ impl Vm<'_> {
             Value::Instance(inst) => match self.runtime_hook(inst, hook, site) {
                 Some(f) => Err(f),
                 // An absent slot faults exactly as `GetField` does (`no field … on …`).
-                None => Ok(self
-                    .cached_slot(inst, field, site)
-                    .and_then(|s| inst.fields.borrow()[s].clone())
-                    .ok_or_else(|| faults::no_field(&self.program.names[field], &inst.class))),
+                None => Ok(match self.cached_slot(inst, field, site) {
+                    Some(slot) => inst.read(slot)?,
+                    None => None,
+                }
+                .ok_or_else(|| faults::no_field(&self.program.names[field], &inst.class))),
             },
             Value::Enum(ev) if self.program.names[field] == "value" => Ok(self.enum_backing(ev)),
             v => {

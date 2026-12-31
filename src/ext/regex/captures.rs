@@ -8,17 +8,8 @@
 
 use super::engine::Caps;
 use super::natives::{engine_of, named_pairs};
-use crate::value::{alloc, build_map, ClassLayout, Instance, Value};
+use crate::value::{alloc, build_map, library, Value};
 use std::rc::Rc;
-
-thread_local! {
-    /// The class of every `RegexMatch`: sorted names, matching what `class_field_layout` derives for the
-    /// prelude's promoted constructor, so eq/reflect parity holds.
-    static MATCH: (Rc<str>, Rc<ClassLayout>) = (
-        "RegexMatch".into(),
-        ClassLayout::from_sorted_names(&["groups", "matched", "starts", "texts"]),
-    );
-}
 
 /// What a `RegexMatch` without groups takes: the object, its four fields, a map and two lists of one.
 const MATCH_SIZE: usize = 448;
@@ -27,29 +18,26 @@ const MATCH_SIZE: usize = 448;
 pub(super) fn match_value(s: &str, names: &[String], caps: &Caps) -> Result<Value, String> {
     let (ws, we) = caps.whole;
     alloc::admit::<u8>(MATCH_SIZE)?;
-    let (class, layout) = MATCH.with(Clone::clone);
-    let inst = Instance::new(class, layout);
     let matched = alloc::text(&s[ws..we])?;
-    inst.set_field("matched", matched.clone());
-    inst.set_field(
-        "groups",
-        Value::Map(Rc::new(build_map(named_pairs(s, names, caps)?)?)),
-    );
+    let groups = build_map(named_pairs(s, names, caps)?)?;
     let mut texts = alloc::vec(caps.groups.len() + 1)?;
     let mut starts = alloc::vec(caps.groups.len() + 1)?;
     let start = |at: usize| {
         let at = i64::try_from(at).map_err(|_| "Regex: a match offset overflows int")?;
         Ok::<Value, String>(Value::Int(at))
     };
-    texts.push(matched);
+    texts.push(matched.clone());
     starts.push(start(ws)?);
     for g in &caps.groups {
         texts.push(g.map_or(Ok(Value::Null), |(a, b)| alloc::text(&s[a..b]))?);
         starts.push(g.map_or(Ok(Value::Null), |(a, _)| start(a))?);
     }
-    inst.set_field("texts", Value::List(Rc::new(texts)));
-    inst.set_field("starts", Value::List(Rc::new(starts)));
-    Ok(Value::Instance(Rc::new(inst)))
+    Ok(library!(RegexMatch {
+        groups: Value::Map(Rc::new(groups)),
+        matched: matched,
+        starts: Value::List(Rc::new(starts)),
+        texts: Value::List(Rc::new(texts))
+    }))
 }
 
 /// `Regex.first(Regex, string) -> RegexMatch?` — the first match, else `null`.

@@ -28,6 +28,11 @@ use std::hash::{Hash, Hasher};
 use std::ops::Deref;
 use std::rc::Rc;
 
+mod bytes;
+
+use bytes::{count_cps, short_copy};
+pub use bytes::{fnv1a, same_bytes};
+
 /// Max bytes stored inline. 22 + the 1-byte length + the enum tag = 24 bytes total,
 /// which keeps `size_of::<Value>()` at 32 (asserted in the tests below).
 pub const INLINE_CAP: usize = 22;
@@ -49,26 +54,6 @@ pub enum PhStr {
     Heap(Rc<HeapStr>),
 }
 
-/// The codepoints in valid UTF-8 `bytes`: every byte that is not a continuation byte.
-fn count_cps(bytes: &[u8]) -> usize {
-    if bytes.is_ascii() {
-        bytes.len()
-    } else {
-        bytes.iter().filter(|&&b| (b & 0xC0) != 0x80).count()
-    }
-}
-
-/// FNV-1a over raw bytes — the one hash function both variants (and the map index) use.
-#[inline]
-pub fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for b in bytes {
-        h ^= u64::from(*b);
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
-}
-
 impl PhStr {
     /// Empty string (inline, no allocation).
     pub fn empty() -> PhStr {
@@ -80,16 +65,21 @@ impl PhStr {
 
     /// Construct from borrowed text: short → inline (zero alloc beyond the copy), long → heap.
     /// This is the default runtime constructor (`From<&str>`/`From<String>` route here).
+    #[inline]
     pub fn new(s: &str) -> PhStr {
         if s.len() <= INLINE_CAP {
-            let mut buf = [0u8; INLINE_CAP];
-            buf[..s.len()].copy_from_slice(s.as_bytes());
-            PhStr::Inline {
-                len: s.len() as u8,
-                buf,
-            }
+            PhStr::short(s)
         } else {
             PhStr::heap(s.to_string())
+        }
+    }
+
+    /// [`PhStr::new`] of a text that is known to be short.
+    #[inline(always)]
+    pub(crate) fn short(s: &str) -> PhStr {
+        PhStr::Inline {
+            len: s.len() as u8,
+            buf: short_copy(s.as_bytes()),
         }
     }
 
@@ -225,6 +215,30 @@ impl PhStr {
         false
     }
 
+    /// Make this the text `s`, in the buffer it has when that is its own and of about the size: for a value that is
+    /// made anew each round of a loop, like the lines of a file. One that somebody else holds as well stays as it is
+    /// there.
+    /// `ascii`: whether it is known that `s` has no other characters, so that nobody has to count them.
+    pub fn refill(&mut self, s: &str, ascii: bool) -> Result<(), String> {
+        let cps = if ascii { s.len() as u64 + 1 } else { 0 };
+        let fits = |cap: usize| s.len() <= cap && cap <= 2 * s.len() + 32;
+        if let (true, PhStr::Heap(rc)) = (s.len() > INLINE_CAP, &mut *self) {
+            if let Some(h) = Rc::get_mut(rc).filter(|h| fits(h.s.capacity())) {
+                h.s.clear();
+                h.s.push_str(s);
+                h.hash.set(0);
+                h.cps.set(cps);
+                return Ok(());
+            }
+        }
+        crate::value::alloc::text_room(s.len())?;
+        *self = PhStr::new(s);
+        if let PhStr::Heap(h) = self {
+            h.cps.set(cps);
+        }
+        Ok(())
+    }
+
     /// Undo [`PhStr::append_in_place`]: back to the first `len` bytes. A string held elsewhere stays.
     pub fn truncate_in_place(&mut self, len: usize) {
         if let PhStr::Heap(rc) = self {
@@ -334,7 +348,7 @@ impl PartialEq for PhStr {
                 return true;
             }
         }
-        self.as_bytes() == other.as_bytes()
+        same_bytes(self.as_bytes(), other.as_bytes())
     }
 }
 impl Eq for PhStr {}

@@ -53,7 +53,7 @@ impl Interp<'_> {
             });
         native(&mut argv).or_else(|msg| {
             if released {
-                // The native left its arguments as they were: so must the place be.
+                // The place gets its value back as the native left it (`NativeEval::Update`).
                 let old = argv.swap_remove(0);
                 self.with_place(place, |held| {
                     *held = old;

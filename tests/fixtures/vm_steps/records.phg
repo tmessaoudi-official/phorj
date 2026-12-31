@@ -1,0 +1,143 @@
+package Main;
+
+import Core.DebugModule;
+import Core.DebugModule.Debug;
+import Core.Json;
+import Core.List;
+import Core.Map;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.String;
+
+class Item {
+    constructor(public string name, public int price, public float weight, public bool fresh) {}
+}
+
+function record(Item it, int n): Map<string, int> {
+    return [
+        "price" => it.price,
+        "times" => it.price * n,
+        "same" => n,
+        "seven" => 7,
+        "less" => n - it.price
+    ];
+}
+
+function document(Item it, int n): Json {
+    return new Json.Object(
+        [
+            "name" => new Json.String(it.name),
+            "price" => new Json.Int(it.price * n),
+            "weight" => new Json.Float(it.weight / 2.0),
+            "fresh" => new Json.Bool(it.fresh),
+            "never" => new Json.Null(),
+            "long" => new Json.String("a text that is too long to be kept inside a value"),
+            "inner" => new Json.Object(
+                ["n" => new Json.Int(n), "xs" => new Json.Array([new Json.Int(n), new Json.Int(1)])]
+            ),
+            "a key that is too long to be kept inside a value" => new Json.Bool(n > 3),
+            "ninth" => new Json.Int(9)
+        ]
+    );
+}
+
+function twice(int n): Map<string, int> {
+    return ["a" => n, "b" => 2, "a" => n + 1, "c" => 3];
+}
+
+function twiceJson(int n): Json {
+    return new Json.Object(
+        ["a" => new Json.Int(n), "a" => new Json.Null(), "b" => new Json.Bool(true)]
+    );
+}
+
+function texts(string s, int n): Map<string, string> {
+    return ["given" => s, "made" => "{s}-{n}", "fixed" => "x"];
+}
+
+function lists(List<int> xs): Map<string, List<int>> {
+    return ["one" => xs, "two" => xs, "three" => [1, 2]];
+}
+
+function wide(int n): Map<string, int> {
+    return [
+        "k00" => n,
+        "k01" => n + 1,
+        "k02" => n + 2,
+        "k03" => n + 3,
+        "k04" => n + 4,
+        "k05" => n + 5,
+        "k06" => n + 6,
+        "k07" => n + 7,
+        "k08" => n + 8,
+        "k09" => n + 9,
+        "k10" => n + 10,
+        "k11" => n + 11,
+        "k12" => n + 12,
+        "k13" => n + 13,
+        "k14" => n + 14,
+        "k15" => n + 15,
+        "k16" => n + 16,
+        "k17" => n + 17,
+        "k18" => n + 18,
+        "k19" => n + 19,
+        "k20" => n + 20,
+        "k21" => n + 21,
+        "k22" => n + 22,
+        "k23" => n + 23,
+        "k24" => n + 24,
+        "k25" => n + 25,
+        "k26" => n + 26,
+        "k27" => n + 27,
+        "k28" => n + 28,
+        "k29" => n + 29,
+        "k30" => n + 30,
+        "k31" => n + 31,
+        "k32" => n + 32,
+        "k33" => n + 33
+    ];
+}
+
+function changed(int n): void {
+    // Each round gets a map of its own.
+    mutable List<Map<string, int>> all = new List<Map<string, int>>();
+    mutable int i = 0;
+    while (i < 3) {
+        mutable Map<string, int> m = ["i" => i, "n" => n];
+        m["i"] = m["i"] + 10;
+        m["new{i}"] = i;
+        all = List.append(all, m);
+        i = i + 1;
+    }
+    discard Debug.dump(all);
+}
+
+function shared(): void {
+    mutable List<int> xs = [1, 2];
+    Map<string, List<int>> m = lists(xs);
+    xs[0] = 9;
+    discard Debug.dump(m);
+    discard Debug.dump(xs);
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Item it = new Item("héé \"q\" /", 4, 2.5, true);
+    mutable int n = 2;
+    while (n < 5) {
+        discard Debug.dump(record(it, n));
+        Output.printLine(Json.stringify(document(it, n)));
+        Output.printLine(Json.stringifyPretty(document(it, n)));
+        discard Debug.dump(twice(n));
+        Output.printLine(Json.stringify(twiceJson(n)));
+        discard Debug.dump(texts("s", n));
+        n = n + 2;
+    }
+    Map<string, int> w = wide(100);
+    Output.printLine(
+        "{Map.size(w)} {w[\"k00\"]} {w[\"k07\"]} {w[\"k08\"]} {w[\"k33\"]} {Map.has(w, \"k34\")}"
+    );
+    changed(5);
+    shared();
+}

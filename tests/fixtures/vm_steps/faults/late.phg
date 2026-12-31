@@ -1,0 +1,21 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class Box {
+    public mutable string text;
+    constructor(bool early) {
+        if (early) { Output.printLine(f(this)); }
+        this.text = "x";
+    }
+}
+function f(Box b): string { return b.text; }
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine(f(new Box(false)));
+    Output.printLine(f(new Box(true)));
+}

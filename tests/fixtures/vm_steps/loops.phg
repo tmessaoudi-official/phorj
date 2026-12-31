@@ -1,0 +1,96 @@
+package Main;
+
+import Core.List;
+import Core.Map;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class Bag {
+    public mutable List<int> xs = [1, 2, 3];
+    constructor(public string name) {}
+}
+
+function grown(): void {
+    mutable List<int> xs = [1, 2, 3];
+    mutable int seen = 0;
+    for (int x in xs) {
+        xs = List.append(xs, x * 10);
+        xs[0] = xs[0] + 100;
+        seen = seen * 10 + x;
+    }
+    Output.printLine("{seen} {List.length(xs)} {xs[0]} {xs[5]}");
+}
+
+function replaced(Bag b): int {
+    mutable int seen = 0;
+    for (int x in b.xs) {
+        b.xs = [x];
+        seen = seen * 10 + x;
+        for (int y in b.xs) {
+            seen = seen + y;
+        }
+    }
+    return seen;
+}
+
+function keys(): void {
+    mutable Map<string, int> m = ["a" => 1, "b" => 2];
+    mutable string seen = "";
+    for (string k in Map.keys(m)) {
+        m["{k}{k}"] = 3;
+        seen = "{seen}{k}";
+    }
+    Output.printLine("{seen} {Map.size(m)}");
+}
+
+function early(List<int> xs): int {
+    for (int x in xs) {
+        if (x == 2) {
+            continue;
+        }
+        if (x > 2) {
+            return x;
+        }
+    }
+    return -1;
+}
+
+function nested(int n): int {
+    mutable int total = 0;
+    mutable int i = 0;
+    while (i < n) {
+        mutable int j = i;
+        while (j > 0) {
+            total = total + i % j;
+            j = j - 1;
+        }
+        i = i + 1;
+    }
+    return total;
+}
+
+function counted(List<int> xs): int {
+    mutable int total = 0;
+    mutable int i = 0;
+    while (i < List.length(xs)) {
+        total = total * 3 + xs[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    mutable int round = 0;
+    while (round < 3) {
+        grown();
+        Bag b = new Bag("b");
+        Output.printLine("{replaced(b)} {List.length(b.xs)} {replaced(b)}");
+        keys();
+        Output.printLine(
+            "{early([1, 2, 3])} {early([2])} {early(new List<int>())} {nested(30)} {counted([1, 2, 3])}"
+        );
+        round = round + 1;
+    }
+}

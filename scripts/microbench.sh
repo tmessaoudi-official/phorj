@@ -6,38 +6,15 @@
 #   - PHP:   `<name>.php` with opcache+JIT. Either the official php:<minor>-cli image, or a LOCAL release php
 #            via MICROBENCH_PHP_BIN.
 #
-# ⚠ THE "local builds are all ZTS DEBUG, JIT off" NOTE THAT USED TO SIT HERE WAS STALE, and it cost
-# this project every perf verdict it had. The stack's own oracle php IS a valid baseline — verified
-# 2026-08-01 on `scripts/toolchain.env`'s php-8.5.8: `Debug Build => no`, `Thread Safety => disabled`
-# (NTS), Zend OPcache present, and `opcache_get_status()["jit"]["on"] === true` with a 128 MB buffer.
-# Because the note said otherwise, nobody tried it; docker is absent in the dev container, so the
-# harness and the G-8 ratchet both SKIPPED, every verdict sat OWED, and a real WIN->LOSS flip
-# (floatloop 1.011 -> 0.48) went unseen. Run the whole suite with no docker:
+# A local PHP counts only as a release build with its JIT on. Docker needs neither checked; a local one does, and neither
+# `php -v` nor the JIT alone tells (measured 2026-09-09: a phpbrew 8.5.9 had the JIT on and was a DEBUG build, which would
+# have flattered every ratio):
 #
-#     source scripts/toolchain.env
-#     MICROBENCH_PHP_BIN="$PHORJ_PHP" scripts/microbench.sh
+#     "$PHP" -r 'exit(PHP_DEBUG ? 1 : 0);' && echo "release build" || echo "DEBUG: not a baseline"
 #
-# Docker stays the CROSS-BOX reference (bench/micro-baseline.json names the build it was recorded against;
-# ratios from the two sources are not interchangeable); the local path is what makes the suite
-# runnable at all on a box without a daemon.
+# scripts/microbench-gate.sh makes that check. Ratios from two PHP builds are not interchangeable; bench/micro-baseline.json
+# names the one it was measured on.
 #
-# ⚠ AMENDED 2026-09-09 (DEC-516) — THE PARAGRAPH ABOVE IS HISTORY, NOT CURRENT STATE. Every receipt
-# in it was true of `php-8.5.8`. **That build no longer exists**: `/stack/tools/phpbrew/php/` holds
-# `php-8.4.24`, `php-8.5.9` and `php-master` [Verified 2026-09-09; since then `php-8.5.11` is
-# newest and is what it resolves to — still `Debug Build => yes`, so the disqualification stands], and `toolchain.env` globs
-# `php-8.5.*` newest-first, so `$PHORJ_PHP` resolves to **8.5.9 — `Debug Build => yes`, ZTS, GCOV**.
-# The invitation above therefore now points at a build DEC-507 disqualifies, and following it would
-# INFLATE every phorj ratio. Two further corrections, both to sentences above:
-#   - "docker is absent in the dev container" is FALSE on this box: docker 29.8.0 runs, `php:8.5-cli`
-#     is present, and `php -dopcache.enable_cli=1 -dopcache.jit=tracing` inside it answers
-#     `jit.on === true` [Verified 2026-09-09] — the image ships opcache loaded, no enable step.
-#   - the baseline was NOT recorded against `php:8.5-cli` when this was written: `_baseline_php` named
-#     the vanished phpbrew 8.5.8 while every run since measured on docker. DEC-516 re-emitted it on
-#     docker and `microbench-gate.sh` now REFUSES to compare across the two sources.
-# The one-line check before trusting ANY local path as a baseline — never `php -v` text, and never the
-# JIT probe alone, because 8.5.9 passes that while being a debug build:
-#
-#     "$PHORJ_PHP" -r 'exit(PHP_DEBUG ? 1 : 0);' && echo "release build" || echo "DEBUG — not a baseline"
 # Each micro self-times (warmup call + timed call) and prints `name<TAB>total_ns<TAB>checksum` — TOTAL
 # self-timed nanoseconds, NOT ns/op: the old integer per-op (`d / iters`) floored sub-2ns/op workloads
 # to `1`, collapsing distinct timings to a meaningless 1.00× tie (it masked intadd's true verdict). The
@@ -163,6 +140,10 @@ fi
 # best-of-3 lands well above the true minimum and the ratio comes out PESSIMISTIC. The spread cannot be
 # removed for free; it CAN be made visible, so a reader can tell a solid verdict from one measured
 # through a 40% swing. Costs nothing — the K samples are already being taken.
+# A result is one line: the bench's name, nanoseconds, a checksum. Anything else is a defect of the program that printed it.
+result() { # <phg|php> <bench> <what it printed>
+  [[ "$3" =~ ^"$2"$'\t'[1-9][0-9]*$'\t'[^$'\t\n']+$ ]] || { echo "microbench: $1 printed no result on $2: ${3:0:200}" >&2; exit 3; }
+}
 declare -A vm_ns vm_sum vm_worst php_ns php_sum php_worst differs
 for name in "${features[@]}"; do
   vbest=""
@@ -184,16 +165,20 @@ for name in "${features[@]}"; do
         rc=$?; echo "microbench: phg failed on $name (exit $rc): a phorj defect, not infra" >&2; exit 3
       }
     fi
+    result phg "$name" "$line"
     ns="$(printf '%s' "$line" | cut -f2)"
     vcs="$(printf '%s' "$line" | cut -f3)"
     if [[ -z "$vbest" || "$ns" -lt "$vbest" ]]; then vbest="$ns"; fi
     if [[ -z "$vworst" || "$ns" -gt "$vworst" ]]; then vworst="$ns"; fi
+    prc=0
     # shellcheck disable=SC2086 # JIT_FLAGS / OPCACHE_ARG are deliberate word-split flag lists
     if [[ -n "$LOCAL_PHP" ]]; then
-      pline="$(taskset -c "$CPU" "$LOCAL_PHP" $OPCACHE_ARG $JIT_FLAGS "$MICRO/$name.php" 2>/dev/null)"
+      pline="$(taskset -c "$CPU" "$LOCAL_PHP" $OPCACHE_ARG $JIT_FLAGS "$MICRO/$name.php" 2>/dev/null)" || prc=$?
     else
-      pline="$(docker exec "$CONTAINER" php $JIT_FLAGS "/w/$name.php" 2>/dev/null)"
+      pline="$(docker exec "$CONTAINER" php $JIT_FLAGS "/w/$name.php" 2>/dev/null)" || prc=$?
     fi
+    [[ $prc == 0 ]] || { echo "microbench: php failed on $name (exit $prc): ${pline:0:200}" >&2; exit 3; }
+    result php "$name" "$pline"
     pns="$(printf '%s' "$pline" | cut -f2)"
     pcs="$(printf '%s' "$pline" | cut -f3)"
     [[ "$vcs" == "$pcs" ]] || differ="vm=${vcs:-none} php=${pcs:-none}, round $((k + 1))"
@@ -244,7 +229,6 @@ for name in "${features[@]}"; do
   fi
   ratio="$(awk -v v="$v" -v p="$p" 'BEGIN{if(v>0)printf "%.2f",p/v; else print "inf"}')"
   verdict="$(awk -v v="$v" -v p="$p" 'BEGIN{print (v<p)?"WIN":"LOSS"}')"
-  [[ "$name" == *_repeat ]] && verdict="guard" # the same few operands every round: not a score
   # Observed spread across the K samples, per leg (DEC-430). A wide VM spread does not invalidate the
   # ratio — best-of-K is still the right estimator — it says this row was measured through noise and
   # the true VM number is at or below what is printed.

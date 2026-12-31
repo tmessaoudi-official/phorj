@@ -16,7 +16,7 @@
 //! (`content`, `contentType`, `fileName`, `name` — see `cli::http_request_prelude`); the checker
 //! cannot catch a mismatch (it would surface as a runtime field-miss; the bag conformance golden
 //! and `examples/web/rich_request.phg` are the gate). The Regex-carrier precedent (S1b).
-use crate::value::{Instance, Value};
+use crate::value::{library, Value};
 use std::rc::Rc;
 
 /// Find `needle` in `haystack[from..]`, returning the absolute offset.
@@ -40,20 +40,12 @@ pub(super) struct Part<'b> {
 
 /// The phorj carrier of a part (`Core.Native.Http.parseMultipart`).
 pub(super) fn part_value(p: Part) -> Value {
-    let inst = Instance::new(
-        "MultipartPart".into(),
-        crate::value::ClassLayout::from_sorted_names(&[
-            "content",
-            "contentType",
-            "fileName",
-            "name",
-        ]),
-    );
-    inst.set_field("content", Value::Bytes(Rc::new(p.content.to_vec())));
-    inst.set_field("contentType", Value::Str(p.content_type.into()));
-    inst.set_field("fileName", Value::Str(p.file_name.into()));
-    inst.set_field("name", Value::Str(p.name.into()));
-    Value::Instance(Rc::new(inst))
+    library!(MultipartPart {
+        content: Value::Bytes(Rc::new(p.content.to_vec())),
+        contentType: Value::Str(p.content_type.into()),
+        fileName: Value::Str(p.file_name.into()),
+        name: Value::Str(p.name.into())
+    })
 }
 
 /// Pull the quoted value of `key="…"` out of a Content-Disposition line (no escape handling).

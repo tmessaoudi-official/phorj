@@ -22,8 +22,11 @@
 
 use super::fs_error::{classify, marker, NOT_UTF8};
 use super::read::read_line;
+use crate::phstr::PhStr;
+use crate::scan::{first, is};
 use crate::value::{alloc, Value};
 use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::rc::Rc;
 
 /// The read-ahead target. Not a hard cap: a chunk grows past it to finish the line in progress (see
 /// the module note), so a file of one enormous line still streams correctly rather than stalling.
@@ -80,7 +83,15 @@ pub(super) fn read_lines_chunk_inner(args: &[Value]) -> Result<Value, String> {
     Ok(Value::Str(text.into()))
 }
 
-/// `splitLines(chunk)` — the chunk's complete lines, terminators STRIPPED, as a `List<string>`.
+/// The first line of `text` that ends in it, without what ends it, and what comes behind. A `\r` goes with the `\n` it
+/// stands before; any other is data.
+pub(super) fn first_line(text: &str) -> Option<(&str, &str)> {
+    let end = first(text.as_bytes(), |word| is(word, b'\n'))?;
+    let line = &text[..end];
+    Some((line.strip_suffix('\r').unwrap_or(line), &text[end + 1..]))
+}
+
+/// `splitLines(old, chunk)` — the chunk's complete lines, terminators STRIPPED, as a `List<string>`.
 ///
 /// **This is a PERFORMANCE fix, and it is why it exists in Rust** (measured 2026-07-31). The prelude
 /// originally did this split itself, appending each line with `List.append` — which CLONES the whole
@@ -92,22 +103,47 @@ pub(super) fn read_lines_chunk_inner(args: &[Value]) -> Result<Value, String> {
 /// Three rules, matching what the prelude used to do — kept together so the PHP twin has ONE thing to
 /// mirror: split on `\n`; drop the trailing EMPTY element the final terminator produces (otherwise a
 /// file of N lines yields N+1); strip a `\r` that precedes a `\n` so CRLF reads identically to LF.
-pub(super) fn split_lines_inner(args: &[Value]) -> Result<Value, String> {
-    let chunk = match args {
-        [Value::Str(s)] => s.as_str(),
-        _ => return Err("Core.FileSystemModule.__splitLines expects (string chunk)".to_string()),
+///
+/// `old` is the list of the chunk before, whose lines were all handed out. What nobody holds any more of it is
+/// written over: the lines of a long file need the memory of one chunk, and none is given back and asked for again
+/// for each line (PERF-LOSS-FSLINES). After a fault `old` may hold lines of both chunks; its reader has no line left
+/// to read in it.
+pub(super) fn split_lines_inner(args: &mut [Value]) -> Result<Value, String> {
+    let [Value::List(old), Value::Str(chunk)] = args else {
+        let expected = "(List<string> old, string chunk)";
+        return Err(format!(
+            "Core.FileSystemModule.__splitLines expects {expected}"
+        ));
     };
-    let ends = chunk.bytes().filter(|b| *b == b'\n').count();
-    let count = ends + usize::from(!chunk.is_empty() && !chunk.ends_with('\n'));
-    let lines = chunk
-        .split_inclusive('\n')
-        .map(|line| match line.strip_suffix('\n') {
-            Some(ended) => ended.strip_suffix('\r').unwrap_or(ended),
-            // A final piece with no terminator keeps its `\r`, as `forEachLine` does: it is data.
-            None => line,
-        });
-    let lines = alloc::texts_of(count, chunk.len(), lines)?;
-    Ok(Value::List(std::rc::Rc::new(lines)))
+    let chunk = chunk.as_str();
+    let ascii = chunk.is_ascii();
+    let mut fresh = None;
+    let places = match Rc::get_mut(old) {
+        Some(places) if !places.is_empty() => places,
+        _ => {
+            let ends = chunk.bytes().filter(|b| *b == b'\n').count();
+            fresh.insert(alloc::vec(ends + 1)?)
+        }
+    };
+    let (mut rest, mut count) = (chunk, 0);
+    while !rest.is_empty() {
+        // A final piece with no terminator keeps its `\r`, as `forEachLine` does.
+        let (line, behind) = first_line(rest).unwrap_or((rest, ""));
+        rest = behind;
+        if count == places.len() {
+            alloc::push(places, Value::Str(PhStr::empty()))?;
+        }
+        match &mut places[count] {
+            Value::Str(text) => text.refill(line, ascii)?,
+            other => *other = alloc::text(line)?,
+        }
+        count += 1;
+    }
+    places.truncate(count);
+    Ok(Value::List(match fresh {
+        Some(lines) => Rc::new(lines),
+        None => Rc::clone(old),
+    }))
 }
 
 #[cfg(test)]
@@ -240,15 +276,55 @@ mod tests {
     }
 
     fn lines_of(chunk: &str) -> Vec<String> {
-        match split_lines_inner(&[Value::Str(chunk.into())]).unwrap() {
-            Value::List(xs) => xs
-                .iter()
-                .map(|v| match v {
-                    Value::Str(s) => s.as_str().to_string(),
-                    other => panic!("unexpected {other:?}"),
-                })
-                .collect(),
+        let none = Value::List(Rc::new(Vec::new()));
+        match split_lines_inner(&mut [none, Value::Str(chunk.into())]).unwrap() {
+            Value::List(xs) => xs.iter().map(text_of).collect(),
             other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    fn text_of(v: &Value) -> String {
+        match v {
+            Value::Str(s) => s.as_str().to_string(),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// Lines that somebody still holds stay as they are when the next chunk is split, and the others take its lines:
+    /// more or fewer of them, short ones over long ones and the reverse.
+    #[test]
+    fn a_line_that_is_held_is_not_written_over() {
+        let long = "a line of more than twenty-two bytes";
+        let chunks = [
+            format!("{long}\nb\n{long}\nd\n"),
+            format!("e\n{long} é\n"),
+            format!("1\n2\n3\n4\n5\n{long}!\n"),
+            String::new(),
+        ];
+        for hold in [false, true] {
+            let mut old = Value::List(Rc::new(Vec::new()));
+            let mut held: Vec<(Value, String)> = Vec::new();
+            // The list as a whole, when the last chunk comes, which has no line.
+            let mut lists = Vec::new();
+            for chunk in &chunks {
+                let mut args = [old, Value::Str(chunk.as_str().into())];
+                old = split_lines_inner(&mut args).unwrap();
+                drop(args);
+                let Value::List(lines) = &old else {
+                    panic!("a list")
+                };
+                let texts: Vec<String> = lines.iter().map(text_of).collect();
+                assert_eq!(texts, chunk.lines().collect::<Vec<_>>());
+                if hold {
+                    if chunk.starts_with('1') {
+                        lists.push(old.clone());
+                    }
+                    held.extend(lines.iter().cloned().zip(texts).step_by(2));
+                }
+            }
+            for (line, text) in &held {
+                assert_eq!(text_of(line), *text);
+            }
         }
     }
 

@@ -50,7 +50,7 @@ fs_native!(fs_read_lines_chunk, read_lines_chunk_inner);
 // NOT `fs_native!`: that macro wraps the result into a `FileSystemResult`, and `splitLines` cannot
 // fail — it takes a string and returns its lines. Wrapping it produced an ENUM where the prelude
 // expected a `List`, which surfaced as `List.length expects (List<T>)` at runtime.
-fn fs_split_lines(args: &[Value], _out: &mut String) -> Result<Value, String> {
+fn fs_split_lines(args: &mut [Value]) -> Result<Value, String> {
     split_lines_inner(args)
 }
 // DEC-422(a) — the higher-order line reader. NOT `fs_native!`: that macro is for `Pure` bodies with an
@@ -230,22 +230,20 @@ pub fn fs_natives() -> Vec<NativeFn> {
         ),
         // DEC-347 — the chunk splitter. In Rust because the prelude's own loop was O(n²) via
         // `List.append`'s copy-per-call: 58x slower than PHP's `fgets` before this moved down.
-        entry(
-            "splitLines",
-            vec![Ty::String],
-            Ty::List(Box::new(Ty::String)),
-            fs_split_lines,
-            &[],
+        // `Update`: it writes over the lines of the chunk before.
+        NativeFn {
+            module: "Core.Native.FileSystem",
+            name: "splitLines",
+            params: vec![Ty::List(Box::new(Ty::String)), Ty::String],
+            ret: Ty::List(Box::new(Ty::String)),
+            pure: false,
+            eval: NativeEval::Update(fs_split_lines),
+            lift_from: &[],
             // A PLAIN call, not `wrapped!`: this native returns a `List`, not a `FileSystemResult`, so
             // the Result-pair wrapper would hand the prelude a `FileSystemResult_Ok` where it expects an
             // array (`Cannot assign FileSystemResult_Ok to property FileLines::$buffer of type array`).
-            |a: &[String]| {
-                format!(
-                    "__phorj_fs_split_lines({})",
-                    a.first().map_or("''", |s| s.as_str())
-                )
-            },
-        ),
+            php: |a: &[String]| format!("__phorj_fs_split_lines({})", super::parg(a, 1)),
+        },
         // DEC-422(a) — the native-driven line reader. Unlike the other rows this is HIGHER-ORDER: the
         // whole read loop runs in Rust and calls the closure per line, which is what removes the two
         // phorj-level virtual calls per element that made `lines` 4x slower than PHP's `fgets`.

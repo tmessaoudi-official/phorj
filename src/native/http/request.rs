@@ -10,122 +10,71 @@
 //! →`str::find` (byte offset), `String.substring`→byte slicing at the ASCII delimiter, `String.trim`
 //! →`str::trim` (Unicode White_Space, matching `__phorj_text_trim`), `String.lowerCase`
 //! →`to_ascii_lowercase`. The bags are hand-built [`Value::Instance`]s of the (kept) prelude classes;
-//! field access is runtime-slot-resolved (`value::types` doc) so `from_sorted_names` layouts are
-//! method-dispatchable identically to phorj-constructed ones (the multipart-carrier precedent).
+//! field access is runtime-slot-resolved (`value::types` doc), so they are method-dispatchable
+//! identically to phorj-constructed ones.
 //!
 //! `null` (→ `Value::Null`) = malformed/oversize (the eager D8a contract — NEVER a fault, so the
 //! serve bridge 400s it); a spill-store IO failure is the sole genuine `Err` (an ambient error).
+use super::head::{line_end, lines, name_and_value, Head};
 use super::multipart::Part;
-use super::query::{decode_path, parse_query_pairs, FirstWins};
-use super::{pairs_to_map, parse_multipart, stash_decision, MAX_FIELDS};
-use crate::value::{alloc, ClassLayout, Instance, Value};
+use super::query::{find, parse_query, room_for, Bag, Sent};
+use super::{parse_multipart, stash_decision, MAX_FIELDS};
+use crate::value::{
+    alloc, keep_spare, library, library_object_of, place, spare, Fields, Library, Value,
+};
 use std::rc::Rc;
 
-// Per-CLASS layout cache. A `ClassLayout` is a sorted `Vec<String>` plus a name→slot map, and it
-// depends only on the class's field set — yet `inst` rebuilt one for EVERY instance, so a single
-// `Request.parse` allocated a fresh string vector, sorted it, and built a fresh hash map once per bag
-// in the graph. Measured on `queryparse` (callgrind): malloc/free was ~38% of all instructions
-// retired, with `HashMap::insert` and `Rc<ClassLayout>::drop_slow` right behind it. Caching it took
-// the bench from 1839 ms to 1177 ms (-36%).
-//
-// A `Vec` with a linear scan, NOT a `HashMap`: there are under a dozen classes here, and the first
-// version of this cache used a `std::collections::HashMap` whose SipHash of the class name promptly
-// showed up as 3% of the profile — more than the lookup it was replacing. A short `memcmp` scan is
-// cheaper than hashing at this size.
-//
-// Thread-local: `Value`/`Rc` are single-threaded by construction here.
-thread_local! {
-    static LAYOUTS: std::cell::RefCell<Vec<(&'static str, Rc<ClassLayout>)>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Hand-build a `Value::Instance` of a (kept) prelude class from `(field, value)` pairs.
-///
-/// Field order at the CALL SITE is irrelevant — the values are placed into their layout slots here, so
-/// the instance is born fully populated. That is also why this does not use `set_field`: that takes a
-/// fresh `RefCell` borrow per field, which is a dozen borrows per bag for an object nobody else can
-/// see yet.
-fn inst(class: &'static str, fields: Vec<(&str, Value)>) -> Value {
-    let layout = LAYOUTS.with(|c| {
-        let mut cache = c.borrow_mut();
-        if let Some((_, l)) = cache.iter().find(|(k, _)| *k == class) {
-            return Rc::clone(l);
-        }
-        let names: Vec<&str> = fields.iter().map(|(n, _)| *n).collect();
-        let l = ClassLayout::from_sorted_names(&names);
-        cache.push((class, Rc::clone(&l)));
-        l
-    });
-    let mut slots: Vec<Option<Value>> = vec![None; layout.len()];
-    for (n, v) in fields {
-        // A name with no slot means the cached layout and this call disagree on the field set — only
-        // possible if a class is built two different ways, which these fixed prelude classes never
-        // are. Fail loudly in debug rather than silently dropping the value.
-        match layout.slot(n) {
-            Some(i) => slots[i] = Some(v),
-            None => debug_assert!(false, "class `{class}` has no slot for field `{n}`"),
-        }
-    }
-    Value::Instance(Rc::new(Instance::from_slots(class.into(), layout, slots)))
-}
+/// The fields of the prelude's `Request`, sorted.
+pub(super) const REQUEST_FIELDS: [&str; 12] = [
+    "attributes",
+    "body",
+    "cookies",
+    "files",
+    "form",
+    "headers",
+    "localPort",
+    "method",
+    "path",
+    "query",
+    "rawHeaderLines",
+    "rawTarget",
+];
 
 /// `b""` when spilled (`handle >= 0`), else the raw bytes inline — the phorj `if (stash >= 0) { b"" }`.
-fn inline_bytes(handle: i64, bytes: &[u8]) -> Value {
-    Value::Bytes(Rc::new(if handle >= 0 {
-        Vec::new()
-    } else {
-        bytes.to_vec()
-    }))
+pub(super) fn inline_bytes(handle: i64, bytes: &[u8]) -> Value {
+    if handle >= 0 || bytes.is_empty() {
+        return NO_BYTES.with(Value::clone);
+    }
+    Value::Bytes(Rc::new(bytes.to_vec()))
+}
+
+/// The head of a request, parted from the body by the first empty line; where its first line ends; and the body.
+fn head_and_body(raw: &[u8]) -> Option<(&[u8], usize, &[u8])> {
+    let line = line_end(raw)?;
+    let mut at = line;
+    while !raw[at + 2..].starts_with(b"\r\n") {
+        at += 2 + line_end(&raw[at + 2..])?;
+    }
+    Some((&raw[..at], line, &raw[at + 4..]))
 }
 
 /// Whether `s` holds more pairs than a request may ([`MAX_FIELDS`]).
-fn too_many(s: &str, separator: char) -> bool {
-    s.matches(separator).count() > MAX_FIELDS
+fn too_many(s: &str, separator: u8) -> bool {
+    s.len() > MAX_FIELDS && separators(s, separator) > MAX_FIELDS
 }
 
-type Pairs = Vec<(String, Vec<String>)>;
-
-/// `Request.headerPairs` — lowercased-key bag over the header lines (first-wins order, values trimmed).
-fn header_pairs(lines: &[&str]) -> Result<Pairs, String> {
-    let mut out = FirstWins::default();
-    for line in lines {
-        if let Some((k, v)) = line.split_once(':') {
-            out.push(k.trim().to_ascii_lowercase(), v.trim().to_string())?;
-        }
-    }
-    Ok(out.into_pairs())
+fn separators(s: &str, separator: u8) -> usize {
+    s.bytes().filter(|b| *b == separator).count()
 }
 
-/// `Request.cookiePairs` — every `cookie` header, pieces split on `;`, FIRST `=` only, names
-/// case-SENSITIVE, values verbatim (first-wins key order).
-fn cookie_pairs(header_map: &[(String, Vec<String>)]) -> Result<Pairs, String> {
-    let mut out = FirstWins::default();
-    let lines = header_map.iter().find(|(k, _)| k == "cookie");
-    if let Some((_, values)) = lines {
-        for line in values {
-            for piece in line.split(';') {
-                let p = piece.trim();
-                if p.is_empty() {
-                    continue;
-                }
-                match p.find('=') {
-                    Some(eq) => out.push(p[..eq].to_string(), p[eq + 1..].to_string())?,
-                    None => out.push(p.to_string(), String::new())?,
-                }
-            }
-        }
-    }
-    Ok(out.into_pairs())
-}
-
-/// `Request.multipartFields` — non-file parts fold into the form bag (values verbatim, NOT urlencoded).
-fn multipart_fields(parts: &[Part]) -> Result<Pairs, String> {
-    let mut out = FirstWins::default();
+/// Non-file parts fold into the form bag (values verbatim, NOT urlencoded).
+fn multipart_fields(parts: &[Part]) -> Result<Bag, String> {
+    let mut out = Bag::default();
     for p in parts.iter().filter(|p| p.file_name.is_empty()) {
         let val = std::str::from_utf8(p.content).unwrap_or("");
-        out.push(p.name.clone(), val.to_string())?;
+        out.add(Sent::plain(&p.name), Sent::plain(val))?;
     }
-    Ok(out.into_pairs())
+    Ok(out)
 }
 
 /// Whether `content_type` starts with the media type `kind`, whatever the case of its letters.
@@ -156,154 +105,162 @@ fn boundary_of(content_type: &str) -> String {
 /// The `parseRequest(bytes) -> Request?` native (interpreter AND VM share this one body).
 pub(super) fn native_parse_request(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Bytes(raw)] => parse_request(raw),
+        [Value::Bytes(raw)] => Ok(parse_request(raw)?.unwrap_or(Value::Null)),
         _ => Err("Http.parseRequest expects (bytes)".into()),
     }
 }
 
-fn parse_request(raw: &[u8]) -> Result<Value, String> {
-    alloc::admit::<[u8; 4]>(raw.len())?; // the body and each part of the head, taken out and kept
-                                         // Head/body split on the first CRLFCRLF; absent → malformed.
-    let Some(sep) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
-        return Ok(Value::Null);
-    };
-    let body_bytes = &raw[sep + 4..];
-    let head = std::str::from_utf8(&raw[..sep]).unwrap_or("");
-    let mut lines = head.split("\r\n");
-    let request_line = lines.next().unwrap_or("");
-    let rl: Vec<&str> = request_line.split(' ').collect();
-    if rl.len() < 2 {
-        return Ok(Value::Null);
-    }
-    let method = rl[0];
-    let target = rl[1];
+thread_local! {
+    static NO_BYTES: Value = Value::Bytes(Rc::default());
+    static NO_ITEMS: Value = Value::List(Rc::default());
+}
+
+/// The empty list, which all requests share, as `no_values` is.
+pub(super) fn no_items() -> Value {
+    NO_ITEMS.with(Value::clone)
+}
+
+pub(super) fn param_bag(data: Bag) -> Value {
+    library!(ParamBag {
+        data: data.into_value()
+    })
+}
+
+/// What a request with a body has in its fields `body`, `files` and `form`. `None`: malformed.
+fn body_fields(content_type: &str, sent: &[u8]) -> Result<Option<[(usize, Value); 3]>, String> {
+    alloc::admit::<[u8; 4]>(sent.len())?; // the body and each part of it, taken out and kept
 
     // Body stash: -2 oversize (malformed), -1 inline, else a spill handle.
-    let stash = stash_decision(body_bytes)?;
+    let stash = stash_decision(sent)?;
     if stash == -2 {
-        return Ok(Value::Null);
+        return Ok(None);
     }
-    let body = inst(
-        "RequestBody",
-        vec![
-            ("inline", inline_bytes(stash, body_bytes)),
-            ("spillHandle", Value::Int(stash)),
-            ("cachedJson", Value::Null),
-        ],
-    );
-
-    let header_lines: Vec<&str> = lines.collect();
-    if header_lines.len() > MAX_FIELDS {
-        return Ok(Value::Null);
-    }
-    let header_map = header_pairs(&header_lines)?;
-    let headers = inst(
-        "HeaderBag",
-        vec![("data", pairs_to_map(header_map.clone())?)],
-    );
-
-    // Target → decoded path + query bag.
-    let (path, query_string) = match target.find('?') {
-        Some(q) => (&target[..q], &target[q + 1..]),
-        None => (target, ""),
-    };
-    let mut cookie_lines = header_map.iter().filter(|(k, _)| k == "cookie");
-    let cookie_text = cookie_lines
-        .next()
-        .map_or(String::new(), |(_, v)| v.join(";"));
-    if too_many(query_string, '&') || too_many(&cookie_text, ';') {
-        return Ok(Value::Null);
-    }
-    let query = inst(
-        "ParamBag",
-        vec![("data", pairs_to_map(parse_query_pairs(query_string)?)?)],
-    );
-    let cookies = inst(
-        "ParamBag",
-        vec![("data", pairs_to_map(cookie_pairs(&header_map)?)?)],
-    );
-
-    let content_type = header_map
-        .iter()
-        .find(|(k, _)| k == "content-type")
-        .and_then(|(_, vs)| vs.first())
-        .map_or("", |s| s.as_str());
-
     // Form + files by content type (urlencoded + multipart, D8c/D8d).
-    let mut form_map: Pairs = Vec::new();
-    let mut file_items: Vec<Value> = Vec::new();
-    let mut file_fields: Vec<Value> = Vec::new();
+    let mut form = Bag::default();
+    let mut items: Vec<Value> = Vec::new();
+    let mut names: Vec<Value> = Vec::new();
     if is_media_type(content_type, "application/x-www-form-urlencoded") {
-        let form = std::str::from_utf8(body_bytes).unwrap_or("");
-        if too_many(form, '&') {
-            return Ok(Value::Null);
+        let sent = std::str::from_utf8(sent).unwrap_or("");
+        if too_many(sent, b'&') {
+            return Ok(None);
         }
-        form_map = parse_query_pairs(form)?;
+        form = parse_query(sent)?;
     }
-    if is_media_type(content_type, "multipart/form-data") && !body_bytes.is_empty() {
+    if is_media_type(content_type, "multipart/form-data") {
         let boundary = boundary_of(content_type);
         if boundary.is_empty() {
-            return Ok(Value::Null);
+            return Ok(None);
         }
-        match parse_multipart(body_bytes, &boundary) {
-            Some(parts) => {
-                form_map = multipart_fields(&parts)?;
-                for p in parts.into_iter().filter(|p| !p.file_name.is_empty()) {
-                    let fh = stash_decision(p.content)?;
-                    if fh == -2 {
-                        return Ok(Value::Null);
-                    }
-                    file_items.push(inst(
-                        "UploadedFile",
-                        vec![
-                            ("name", Value::Str(p.file_name.into())),
-                            ("size", Value::Int(p.content.len() as i64)),
-                            ("contentType", Value::Str(p.content_type.into())),
-                            ("inline", inline_bytes(fh, p.content)),
-                            ("spillHandle", Value::Int(fh)),
-                        ],
-                    ));
-                    file_fields.push(Value::Str(p.name.into()));
-                }
+        let Some(parts) = parse_multipart(sent, &boundary) else {
+            return Ok(None);
+        };
+        form = multipart_fields(&parts)?;
+        for p in parts.into_iter().filter(|p| !p.file_name.is_empty()) {
+            let fh = stash_decision(p.content)?;
+            if fh == -2 {
+                return Ok(None);
             }
-            None => return Ok(Value::Null),
+            items.push(library!(UploadedFile {
+                contentType: Value::Str(p.content_type.into()),
+                inline: inline_bytes(fh, p.content),
+                name: Value::Str(p.file_name.into()),
+                size: Value::Int(p.content.len() as i64),
+                spillHandle: Value::Int(fh)
+            }));
+            names.push(Value::Str(p.name.into()));
         }
     }
+    let body = library!(RequestBody {
+        cachedJson: Value::Null,
+        inline: inline_bytes(stash, sent),
+        spillHandle: Value::Int(stash)
+    });
+    let files = library!(FileBag {
+        fieldNames: Value::List(Rc::new(names)),
+        items: Value::List(Rc::new(items))
+    });
+    Ok(Some([(1, body), (3, files), (4, param_bag(form))]))
+}
 
-    let raw_header_lines: Vec<Value> = header_lines
-        .iter()
-        .map(|l| Value::Str((*l).into()))
-        .collect();
-    Ok(inst(
-        "Request",
-        vec![
-            ("method", Value::Str(method.into())),
-            ("path", Value::Str(decode_path(path)?.into())),
-            ("query", query),
-            ("headers", headers),
-            ("cookies", cookies),
-            (
-                "form",
-                inst("ParamBag", vec![("data", pairs_to_map(form_map)?)]),
-            ),
-            (
-                "files",
-                inst(
-                    "FileBag",
-                    vec![
-                        ("items", Value::List(Rc::new(file_items))),
-                        ("fieldNames", Value::List(Rc::new(file_fields))),
-                    ],
-                ),
-            ),
-            ("body", body),
-            (
-                "attributes",
-                inst("AttrBag", vec![("data", Value::Map(Rc::default()))]),
-            ),
-            ("localPort", Value::Int(i64::from(super::local_port()))),
-            ("rawTarget", Value::Str(target.into())),
-            ("rawHeaderLines", Value::List(Rc::new(raw_header_lines))),
-        ],
-    ))
+/// `None`: malformed.
+pub(super) fn parse_request(raw: &Rc<Vec<u8>>) -> Result<Option<Value>, String> {
+    let Some((head, line, sent)) = head_and_body(raw) else {
+        return Ok(None);
+    };
+    let Ok(text_of_head) = std::str::from_utf8(head) else {
+        return Ok(None);
+    };
+    let mut words = text_of_head[..line].split(' ');
+    let (Some(method), Some(target)) = (words.next(), words.next()) else {
+        return Ok(None);
+    };
+
+    // Every limit is checked here: what the fields are made of later cannot be refused any more.
+    let header_lines = (line < head.len()).then(|| line + 2..head.len());
+    let (mut count, mut cookies, mut content_type) = (0, 0, None);
+    for line in lines(header_lines.clone().map(|at| &text_of_head[at])) {
+        count += 1;
+        match name_and_value(line) {
+            Some((name, value)) if name.eq_ignore_ascii_case("cookie") => {
+                cookies += separators(value, b';') + 1;
+            }
+            Some((name, value)) if name.eq_ignore_ascii_case("content-type") => {
+                content_type.get_or_insert(value);
+            }
+            _ => {}
+        }
+    }
+    let mark = find(target, b'?');
+    let query = mark.map_or(target.len(), |at| at + 1);
+    if count > MAX_FIELDS || cookies > MAX_FIELDS + 1 || too_many(&target[query..], b'&') {
+        return Ok(None);
+    }
+    let made = match sent {
+        [] => None,
+        _ => match body_fields(content_type.unwrap_or(""), sent)? {
+            Some(made) => Some(made),
+            None => return Ok(None),
+        },
+    };
+
+    let from = method.len() + 1;
+    let source = Head {
+        // Without its body the request is little more than its head.
+        sent: match sent {
+            [] => Rc::clone(raw),
+            _ => Rc::new(alloc::collect(head.len(), 0, head.iter().copied())?),
+        },
+        target: from..from + target.len(),
+        path_end: from + mark.unwrap_or(target.len()),
+        query: from + query,
+        lines: header_lines,
+    };
+    room_for(method)?;
+    let source = Rc::new(source);
+    let small = made.is_none() && source.is_small();
+    let used = small.then(|| spare(Library::Request)).flatten();
+    let mut request = used.unwrap_or_else(|| {
+        let fields = REQUEST_FIELDS.iter().map(|_| None).collect();
+        let fields = Fields::Later(fields, Rc::clone(&source) as _);
+        library_object_of(Library::Request, &REQUEST_FIELDS, fields)
+    });
+    if let Some(new) = Rc::get_mut(&mut request) {
+        let fields = new.fields.get_mut();
+        fields.iter_mut().for_each(|field| *field = None);
+        if let Fields::Later(_, from) = fields {
+            *from = source;
+        }
+        place::fill(
+            fields[6].insert(Value::Unit),
+            Value::Int(i64::from(super::local_port())),
+        );
+        place::text(fields[7].insert(Value::Unit), method);
+        for (slot, v) in made.into_iter().flatten() {
+            fields[slot] = Some(v);
+        }
+    }
+    if small {
+        keep_spare(Library::Request, &request);
+    }
+    Ok(Some(Value::Instance(request)))
 }

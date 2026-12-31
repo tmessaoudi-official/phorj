@@ -1,0 +1,60 @@
+0 null | null | other null | other null | json null | object object
+Json.Null
+Json.Null
+100000000000 same
+1 bool true | bool true | other true | other true | json true | object object
+Json.Bool(true)
+Json.Bool(true)
+010000000000 same
+2 bool false | bool false | other false | other false | json false | object object
+Json.Bool(false)
+Json.Bool(false)
+001000000000 same
+3 int 2 | int 2 | other 1 | other 1 | json 1 | object object
+Json.Int(1)
+Json.Int(1)
+000100000000 same
+4 int 9223372036854775807 | int 9223372036854775807 | other 9223372036854775806 | other 9223372036854775806 | json 9223372036854775806 | object object
+Json.Int(9223372036854775806)
+Json.Int(9223372036854775806)
+000010000000 same
+5 float 1.5 | float 1.5 | other 1 | other 1 | json 1 | object object
+Json.Float(1)
+Json.Float(1)
+000001000000 same
+6 float 3 | float 3 | other 2.5 | other 2.5 | json 2.5 | object object
+Json.Float(2.5)
+Json.Float(2.5)
+000000100000 same
+7 string  | string  | text | text | json "" | object object
+Json.String("")
+Json.String("")
+000000010000 same
+8 string a text longer than twenty-two bytes | string a text longer than twenty-two bytes | text | text | json "a text longer than twenty-two bytes" | object object
+Json.String("a text longer than twenty-two bytes")
+Json.String("a text longer than twenty-two bytes")
+000000001000 same
+9 array 0 | array 0 | other [] | other [] | json [] | object object
+Json.Array([])
+Json.Array([])
+000000000100 same
+10 array 2 | array 2 | other [1,[null]] | other [1,[null]] | json [1,[null]] | object object
+Json.Array([Json.Int(1), Json.Array([Json.Null])])
+Json.Array([Json.Int(1), Json.Array([Json.Null])])
+000000000010 same
+11 object 1 | object 1 | other {"k":1} | other {"k":1} | json {"k":1} | object object
+Json.Object({ "k" => Json.Int(1) })
+Json.Object({ "k" => Json.Int(1) })
+000000000001 same
+{"a":5,"c":[4]} "none"
+null
+wrapped {"x":[2]}
+array 2 1array 2 2
+{
+    "one": 1,
+    "list": [
+        1
+    ]
+}
+int is not float
+123456789012345680000000000000

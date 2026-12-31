@@ -37,6 +37,7 @@ fn fresh_interp(program: &Program) -> Result<Interp<'_>, Diagnostic> {
         hook_origins: HashMap::new(),
         variants: HashMap::new(),
         enum_variants: HashMap::new(),
+        json_enum: false,
         enum_backing: HashMap::new(),
         statics: super::Statics::default(),
         consts: HashMap::new(),

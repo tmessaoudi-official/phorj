@@ -13,7 +13,7 @@
 use crate::chunk::{BytecodeProgram, Op, SeqOrd};
 use crate::diagnostic::{Diagnostic, Fault};
 use crate::limits::MAX_CALL_DEPTH;
-use crate::value::{EnumVal, Instance, Value};
+use crate::value::{EnumVal, Instance, JsonNode, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -132,6 +132,7 @@ impl Default for JitCache {
 
 /// A live call frame: which function, the instruction pointer into its chunk, and the index
 /// in the value stack where this frame's locals window begins (decision P3-1).
+#[derive(Clone, Copy)]
 struct Frame {
     func: usize,
     ip: usize,
@@ -176,7 +177,7 @@ pub struct Vm<'a> {
     /// Where the errors a pad holds now were thrown, by the stack slot each is in (`vm::unwind`).
     landed: Vec<unwind::Landed>,
     /// The fault whose pending `finally` blocks are running (DEC-762), see `vm::unwind`.
-    pending_fault: Option<Box<unwind::PendingFault>>,
+    pending_faults: Vec<unwind::PendingFault>,
     /// How many frames may be live: `MAX_CALL_DEPTH`, plus one under a `<spawn>` function, whose frame
     /// is no call of the program's (`chunk::SPAWN_CALL_NAME`).
     max_frames: usize,
@@ -239,6 +240,9 @@ pub struct Vm<'a> {
     /// Rounds per loop ([`hot_loop`]); `None` without a JIT.
     #[cfg(feature = "jit")]
     loop_rounds: Option<hot_loop::LoopRounds>,
+    /// The functions native code does not take, for good.
+    #[cfg(feature = "jit")]
+    plain: Vec<bool>,
 }
 
 /// One inline-cache slot (M-perf S2): the `ClassLayout` pointer last seen at a field site and the
@@ -271,6 +275,8 @@ mod live;
 mod redo_notes;
 mod reuse;
 mod runtime_class;
+mod steps;
+pub use steps::StepsOnce;
 
 // Cooperative green-thread driver (M6 W4 / S4.3) — native + `green` only (stackful coroutines, which
 // corosensei cannot provide on wasm32; the wasm VM keeps the eager model).
@@ -290,13 +296,15 @@ impl<'a> Vm<'a> {
             handlers: Vec::new(),
             pending_throw: None,
             landed: Vec::new(),
-            pending_fault: None,
+            pending_faults: Vec::new(),
             max_frames: MAX_CALL_DEPTH,
             exit_value: Value::Unit,
             concat_in_place: 0,
             capturing: Vec::new(),
             // One cache cell per op in every function (sparse use — only field sites read it — but a
             // one-time, per-run allocation keyed directly by `ip`, so the hot path is a flat index).
+            #[cfg(feature = "jit")]
+            plain: vec![false; program.functions.len()],
             own_hooks: program
                 .functions
                 .iter()
@@ -392,6 +400,21 @@ impl<'a> Vm<'a> {
         self.run_main_inner().map_err(|f| f.diag)
     }
 
+    /// Put `main`'s arguments and its frame on the empty stack.
+    fn enter_main(&mut self) {
+        if self.program.main_is_static {
+            self.stack.push(Value::Unit);
+        }
+        if self.program.main_params == 1 {
+            self.stack.push(crate::native::process_args_value());
+        }
+        self.frames.push(Frame {
+            func: self.program.main,
+            ip: 0,
+            slot_base: 0,
+        });
+    }
+
     fn run_main_inner(mut self) -> Result<(String, i64, u64), crate::diagnostic::Faulted> {
         crate::native::forget_program();
         // Fail fast on malformed bytecode (a compiler bug) with a clean error instead of a panic
@@ -404,18 +427,12 @@ impl<'a> Vm<'a> {
         // reserves slot 0 for `$this` (a dummy receiver — a static method never reads it), so push a
         // placeholder first. Then a one-parameter `main` receives the program argv as the next slot;
         // a zero-parameter `main` gets nothing. `E-MAIN-SIGNATURE` bounds the params to 0 or 1.
-        if self.program.main_is_static {
-            self.stack.push(Value::Unit);
-        }
-        if self.program.main_params == 1 {
-            self.stack.push(crate::native::process_args_value());
-        }
-        self.frames.push(Frame {
-            func: self.program.main,
-            ip: 0,
-            slot_base: 0,
+        let ran = self.run_static_init(self.program.init_before_main);
+        let ran = ran.and_then(|()| {
+            self.enter_main();
+            self.run_to_completion()
         });
-        match self.run_to_completion() {
+        match ran {
             Ok(()) => {}
             // `Runtime.exit(code)` (DEC-238): the clean-exit sentinel is a NORMAL completion — and
             // it is a shutdown, so the handlers run before the output is handed back (DEC-204).
@@ -461,7 +478,7 @@ impl<'a> Vm<'a> {
         args: Vec<Value>,
     ) -> Result<(Value, String), Diagnostic> {
         self.program.validate().map_err(Diagnostic::runtime)?;
-        self.run_static_init()?;
+        self.run_static_init(self.program.static_init)?;
         // The callee window: args occupy slots `0..arity` at `slot_base = 0` (the entry frame is the
         // bottom frame, so its base is the empty stack). The compiler laid out `entry`'s body to read
         // its parameters from exactly these slots.
@@ -486,57 +503,38 @@ impl<'a> Vm<'a> {
     /// — the caller sets up the entry frame + args, then reads the results it wants. Returns a
     /// positioned runtime `Diagnostic` on an uncaught fault.
     fn run_to_completion(&mut self) -> Result<(), Diagnostic> {
-        // Copy the program reference out of `self` (it is `&'a`, so this is a pointer copy, not a
-        // borrow of `self`): `code`/`op` below then borrow `program` (lifetime `'a`), leaving `self`
-        // free for the `&mut` `exec_op` call — so the op need not be cloned each fetch (M-perf).
-        let program = self.program;
-        // DISPATCH CACHE (DEC-448). `func → code` is IMMUTABLE for the program's lifetime, so caching
-        // the last one is sound whatever the frame stack does — including recursion, where a new frame
-        // with the same `func` wants the very same slice. Without it every single op re-walked
-        // `program.functions[func].chunk.code`: a bounds-checked index plus a two-hop deref, per
-        // instruction.
-        let mut cached: Option<(usize, &'a [Op])> = None;
+        self.run_frames()?;
+        self.finished()
+    }
+
+    /// [`Self::run_to_completion`] of what is not the end of the run.
+    fn run_frames(&mut self) -> Result<(), Diagnostic> {
+        let entry = self.frames[self.frames.len() - 1].func;
+        let mut now = self.running(entry);
         loop {
-            // ONE `last_mut` instead of three bounds-checked `self.frames[fr]` indexes: read `func`
-            // and `ip`, and do the pre-increment, inside a single borrow. The borrow ends here so
-            // `self` is free for the `&mut exec_op` call below.
-            let fr = self.frames.len() - 1;
-            let (func, ip) = {
-                let f = self
-                    .frames
-                    .last_mut()
-                    .expect("vm frame stack empty (compiler bug)");
-                let ip = f.ip;
-                f.ip = ip + 1;
-                (f.func, ip)
+            let ran = match self.run_steps(&mut now, 0) {
+                // A frame at the bottom returns by `exec_op`.
+                Ok(steps::Stop::Done) => return Ok(()),
+                Ok(steps::Stop::Op(ip)) => match now.code.get(ip) {
+                    // Borrow the op from `program` (no clone — see the note on `exec_op`). `ip` is where it
+                    // stands: on a fault, `Chunk.lines[ip]` is its line. (The tree-walker can't supply a line — a
+                    // deliberate backend asymmetry the `agree_err` oracle tolerates: it classifies by fault body.)
+                    Some(op) => self.exec_op(op, self.frames.len() - 1, now.func),
+                    // The compiler emits a trailing `Return` for every function (P3-7); reaching
+                    // the end without one is a compiler bug — treat as an implicit `Unit` return.
+                    None => {
+                        self.do_return(Value::Unit);
+                        if self.frames.is_empty() {
+                            return Ok(());
+                        }
+                        continue;
+                    }
+                },
+                Err(msg) => Err(msg),
             };
-            let code = match cached {
-                Some((cf, c)) if cf == func => c,
-                _ => {
-                    let c = program.functions[func].chunk.code.as_slice();
-                    cached = Some((func, c));
-                    c
-                }
-            };
-            if ip >= code.len() {
-                // The compiler emits a trailing `Return` for every function (P3-7); reaching
-                // the end without one is a compiler bug — treat as an implicit `Unit` return.
-                // `ip` was pre-incremented above; nothing reads it again on this path.
-                self.do_return(Value::Unit);
-                if self.frames.is_empty() {
-                    return self.finished();
-                }
-                continue;
-            }
-            // Borrow the op from `program` (no clone — see the note on `exec_op`).
-            let op = &code[ip];
-            // `ip` is the *pre-increment* index — the op that actually executes. On a fault,
-            // locate it via this function's `Chunk.lines[ip]` and surface a positioned runtime
-            // `Diagnostic`. (The tree-walker can't supply a line — a deliberate backend
-            // asymmetry the `agree_err` oracle tolerates: it classifies by fault body, not text.)
-            match self.exec_op(op, fr, func) {
+            match ran {
                 Ok(Flow::Next) => {}
-                Ok(Flow::Done) => return self.finished(),
+                Ok(Flow::Done) => return Ok(()),
                 Err(msg) => {
                     // A throw or a fault: unwind to the nearest handler (any handler, floor 0) and
                     // resume at its landing pad. With none left, report it.
@@ -566,6 +564,15 @@ impl<'a> Vm<'a> {
             self.frames.last().map_or(usize::MAX, |f| f.func)
         );
         self.stack.truncate(base);
+        self.left();
+        if !self.frames.is_empty() {
+            self.stack.push(rv);
+        }
+    }
+
+    /// The frame on top has returned, and what it had on the stack is gone.
+    #[inline]
+    fn left(&mut self) {
         self.frames.pop();
         // Drop any handler that belonged to the frame just popped (defensive: the compiler emits a
         // `PopHandler` on every normal/transfer exit from a try body, so a live handler should not
@@ -575,9 +582,6 @@ impl<'a> Vm<'a> {
         // They sit on top: a deeper frame's handlers were installed after a shallower one's.
         while self.handlers.last().is_some_and(|h| h.frame_depth > depth) {
             self.handlers.pop();
-        }
-        if !self.frames.is_empty() {
-            self.stack.push(rv);
         }
     }
 }

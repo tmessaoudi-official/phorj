@@ -1,0 +1,18 @@
+package Main;
+
+import Core.List;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    int by = 0;
+    List<int> xs = [3, 2, 1];
+    Output.printLine("{List.length(List.map(xs, function(int x) => x * 2))}");
+    List<int> ys = List.map(xs, function(int x) => x % by);
+    Output.printLine("{List.length(ys)}");
+}

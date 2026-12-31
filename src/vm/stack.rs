@@ -10,6 +10,7 @@
 //! touches `self.stack` positionally, and nothing else.
 
 use super::*;
+use crate::value::{alloc, Fields, ValueMap};
 
 impl<'a> Vm<'a> {
     #[inline(always)]
@@ -17,13 +18,11 @@ impl<'a> Vm<'a> {
         self.stack.pop().expect("vm stack underflow (compiler bug)")
     }
 
-    /// The value on top, opened one level when it is a `Json` node (DEC-294).
+    /// The value on top.
     #[inline]
-    pub(super) fn open_top(&mut self) -> Result<&mut Value, String> {
+    pub(super) fn top(&mut self) -> &mut Value {
         let top = self.stack.last_mut();
-        let top = top.expect("vm stack underflow (compiler bug)");
-        crate::value::open_lazy(top)?;
-        Ok(top)
+        top.expect("vm stack underflow (compiler bug)")
     }
 
     /// Start index for popping the top `n` values. Real work in every build (`len - n`); the
@@ -39,6 +38,21 @@ impl<'a> Vm<'a> {
             self.frames.last().map_or(usize::MAX, |f| f.func)
         );
         self.stack.len() - n
+    }
+
+    /// `Op::MakeMap`: the 2n operands are k1,v1,…,kn,vn (vn on top), and the map keeps their order, by the
+    /// interpreter's kernel.
+    pub(super) fn make_map(&mut self, n: usize) -> Result<(), String> {
+        let start = self.pop_n_start(2 * n);
+        let mut map = ValueMap::with_room(n)?;
+        let (pairs, _) = self.stack[start..].as_chunks_mut::<2>();
+        let filled = pairs
+            .iter_mut()
+            .try_for_each(|[k, v]| map.insert_from(k, v));
+        self.stack.truncate(start);
+        filled?;
+        self.stack.push(Value::Map(Rc::new(map)));
+        Ok(())
     }
 
     /// The call of `func`, whose `arity` arguments are on the stack, runs here.
@@ -90,6 +104,24 @@ impl<'a> Vm<'a> {
     pub(super) fn split_off(&mut self, n: usize) -> Vec<Value> {
         let start = self.pop_n_start(n);
         self.stack.split_off(start)
+    }
+
+    /// `Op::MakeInstance`: the values on the stack, in the order of the constructor's fields, each at its slot.
+    pub(super) fn make_instance(&mut self, idx: usize) {
+        let desc = &self.program.class_descs[idx];
+        alloc::note_object(desc.layout.len());
+        let mut fields = Fields::unset(desc.layout.len());
+        let from = self.stack.len() - desc.places.len();
+        for (place, v) in desc.places.iter().zip(self.stack.drain(from..)) {
+            if let Some(at) = place {
+                fields[*at] = Some(v);
+            }
+        }
+        self.stack.push(Value::Instance(Rc::new(Instance {
+            class: desc.class.clone(),
+            layout: desc.layout.clone(),
+            fields: RefCell::new(fields),
+        })));
     }
 
     /// Pop two ints in operand order: returns `(lhs, rhs)` for `lhs OP rhs`.

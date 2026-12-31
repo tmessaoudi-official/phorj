@@ -1,0 +1,8 @@
+start
+x
+runtime error at 14: no field `text` on `Box`
+function f(Box b): string { return b.text; }
+stack trace (most recent call first):
+  → f                  line 14
+    Box::new           line 10
+    main               line 20

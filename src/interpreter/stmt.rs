@@ -277,7 +277,7 @@ impl<'c> Interp<'c> {
             } => match v {
                 Value::Instance(inst) => {
                     for f in fields {
-                        let fv = inst.get_field(&f.field);
+                        let fv = inst.read_named(&f.field).or_else(rt)?;
                         match fv {
                             Some(val) => self.frame.declare(&f.binding, val),
                             None => return rt(faults::no_field(&f.field, &inst.class)),

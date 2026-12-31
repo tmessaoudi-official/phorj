@@ -142,9 +142,16 @@ pub(super) fn render(
             seen.pop();
             out
         }
-        // A lazy Json node (DEC-294) materializes one level, then renders like the enum it is.
-        #[cfg(feature = "json")]
-        Value::JsonLazy(l) => render(&crate::ext::json::materialize_lazy(l)?, indent, seen, stack)?,
+        // A document cannot hold itself, so nothing to look for in `seen`.
+        Value::Json(node) => {
+            let mut out = format!("Json.{}", node.case().name());
+            if let Some(held) = node.payload()? {
+                out.push('(');
+                push_str(&mut out, &render(&held, indent + 1, seen, stack)?)?;
+                push_str(&mut out, ")")?;
+            }
+            out
+        }
         Value::Closure(_) => "<function>".into(),
         Value::Channel(..) => "<channel>".into(),
         Value::Task(_) => "<task>".into(),

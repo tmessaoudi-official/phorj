@@ -1,0 +1,7 @@
+start
+0 2
+runtime error at 14: modulo by zero
+    b.n = b.n % by;
+stack trace (most recent call first):
+  → f                  line 14
+    main               line 25

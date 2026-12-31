@@ -45,8 +45,9 @@ pub enum NativeEval {
     /// by this argument alone is reused, shared storage is copied first. A backend about to store the
     /// result where the argument came from releases that place before the call (`vm::reuse`, the
     /// tree-walker's `reuse`), so the argument is the only reference. Contract: such a native writes
-    /// no output, runs no program code, and its only failure is an argument of the wrong type, which
-    /// it reports with the arguments untouched.
+    /// no output and runs no program code. After a failure the place gets the first argument back as
+    /// the native left it: as it was, except that `Core.Native.FileSystem.splitLines`, out of memory,
+    /// leaves a list with lines of both chunks.
     Update(fn(&mut [Value]) -> Result<Value, String>),
     /// `(args, invoke) -> result`, where `invoke(closure, call_args)` executes a `Value::Closure`
     /// on the calling backend and returns its value. The native never touches the output buffer

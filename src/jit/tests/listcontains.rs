@@ -104,3 +104,43 @@ fn jit_listcontains_two_lists_same_needles_stay_exact() {
     let oracle = crate::cli::cmd_treewalk(SRC).expect("interpreter oracle ok");
     assert_eq!(jit_out, oracle, "memo eviction rounds must stay exact");
 }
+
+/// The search takes four elements at once: every length up to nine, with the value at each place, twice and nowhere.
+#[test]
+fn a_value_is_found_at_every_place_of_every_length() {
+    let mut calls = String::new();
+    for len in 0..10 {
+        let mut xs: Vec<String> = (10..10 + len).map(|n: i32| n.to_string()).collect();
+        let list = |xs: &[String]| match xs {
+            [] => "new List<int>()".to_string(),
+            xs => format!("[{}]", xs.join(", ")),
+        };
+        calls += &format!("told({});\n", list(&xs));
+        for at in 0..xs.len() {
+            let held = std::mem::replace(&mut xs[at], "3".into());
+            calls += &format!("told({});\n", list(&xs));
+            xs[at] = held;
+        }
+    }
+    let src = format!(
+        "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;\n\
+        import Core.Output;\n\
+        import Core.List;\n\
+        function count(List<int> xs, int iters): int {{\n\
+          mutable int acc = 0;\n\
+          mutable int i = 0;\n\
+          while (i < iters) {{\n\
+            if (List.contains(xs, i % 25)) {{ acc = acc + i % 25 + 1; }}\n\
+            if (List.contains(xs, 3)) {{ acc = acc + 1000; }}\n\
+            i = i + 1;\n\
+          }}\n\
+          return acc;\n\
+        }}\n\
+        function told(List<int> xs): void {{ Output.printLine(\"{{count(xs, 100)}}\"); }}\n\
+        #[Entry(kind: EntryKind.Cli)] function main(): void {{ {calls} }}"
+    );
+    let jit_out = crate::cli::cmd_run(&src).expect("jit run ok");
+    assert_eq!(jit_out, crate::cli::cmd_treewalk(&src).expect("oracle ok"));
+    let found = jit_out.lines().filter(|l| l.len() > 5).count();
+    assert_eq!((jit_out.lines().count(), found), (55, 45));
+}

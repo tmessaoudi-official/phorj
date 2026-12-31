@@ -3,9 +3,10 @@
 //! output for the same input (8.6 and 8.5 agree, probed 2026-12-10), so the Rust kernel is held to
 //! the PHP leg byte for byte.
 
-use super::encode::{encode, encode_with, Esc};
-use super::natives::*;
-use crate::value::{Payload, Value};
+use super::encode::{encode, Esc};
+use super::parser::parse_level;
+use super::tests::jnode;
+use crate::value::{JsonNode, Payload, Value};
 use std::rc::Rc;
 
 fn jstr(t: &str) -> Value {
@@ -20,7 +21,7 @@ fn enc_with(v: &Value, unicode: bool, slashes: bool) -> String {
         slashes,
         stack,
     };
-    encode_with(v, esc, &mut s).expect("encode_with");
+    encode(v, esc, &mut s).expect("encode");
     s
 }
 
@@ -53,7 +54,7 @@ fn each_flag_matches_php_json_encode() {
 fn the_php_defaults_are_stringify() {
     let v = jstr(MIXED);
     let mut plain = String::new();
-    encode(&v, &mut plain).unwrap();
+    encode(&v, Esc::php(), &mut plain).unwrap();
     assert_eq!(enc_with(&v, true, true), plain);
 }
 
@@ -84,13 +85,20 @@ fn keys_and_nested_values_take_the_options() {
     );
 }
 
-/// A parsed document is a lazy node (DEC-294): the options reach the values below it too.
+/// The containers of a parsed document are not read yet (DEC-294): the options reach the values below them too.
 #[test]
 fn a_parsed_document_takes_the_options() {
-    let lazy = json_parse_str("{\"p/a\":[\"é\",{\"q\":\"/\"}]}").unwrap();
-    assert!(matches!(lazy, Value::JsonLazy(_)));
+    let doc = "{\"p/a\":[\"é\",{\"q\":\"/\"}]}";
+    let doc = parse_level(&doc.into()).unwrap().unwrap();
+    let JsonNode::Object(members) = &doc else {
+        panic!("the outermost level is read at once");
+    };
+    assert!(members
+        .iter()
+        .all(|(_, v)| matches!(v, Value::Json(JsonNode::Later(_)))));
+    let doc = Value::Json(doc);
     assert_eq!(
-        enc_with(&lazy, false, false),
+        enc_with(&doc, false, false),
         "{\"p/a\":[\"é\",{\"q\":\"/\"}]}"
     );
 }
@@ -127,6 +135,29 @@ fn every_character_is_escaped_by_its_own_rule() {
                 format!("\"{e}ab{e}{e}{}\"", one('é', unicode, slashes)),
                 "{c:?} {unicode} {slashes}"
             );
+        }
+    }
+}
+
+/// Texts are looked through sixteen bytes at a time: every place in and around such a run.
+#[test]
+fn a_character_is_escaped_wherever_it_stands() {
+    for c in [
+        '"', '\\', '/', '\n', '\u{01}', 'é', '日', '😀', '\u{2028}', 'â', '~', ' ',
+    ] {
+        for (unicode, slashes) in [(true, true), (true, false), (false, true), (false, false)] {
+            let whole = enc_with(&jstr(&c.to_string()), unicode, slashes);
+            let e = &whole[1..whole.len() - 1];
+            for before in 0..36 {
+                for after in [0, 1, 15, 16, 17] {
+                    let (a, b) = ("x".repeat(before), "y".repeat(after));
+                    assert_eq!(
+                        enc_with(&jstr(&format!("{a}{c}{b}{c}")), unicode, slashes),
+                        format!("\"{a}{e}{b}{e}\""),
+                        "{c:?} after {before}, before {after}"
+                    );
+                }
+            }
         }
     }
 }

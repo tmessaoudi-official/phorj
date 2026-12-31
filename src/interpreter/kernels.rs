@@ -189,12 +189,18 @@ pub(super) fn match_pattern(
             enum_qualifier,
             ..
         } => {
-            // A lazy Json node (DEC-294) materializes one level here, before the variant test.
-            #[cfg(feature = "json")]
-            if let Value::JsonLazy(l) = value {
-                return match crate::ext::json::materialize_lazy(l) {
-                    Ok(m) => match_pattern(pat, &m, implements, out, unset),
-                    Err(e) => rt(e),
+            if let Value::Json(node) = value {
+                let of_json = enum_qualifier.as_ref().is_none_or(|q| q == "Json");
+                if !of_json || node.case().name() != name.as_str() {
+                    return Ok(false);
+                }
+                return match (node.payload(), fields.as_slice()) {
+                    (Ok(None), []) => Ok(true),
+                    (Ok(Some(held)), [field]) => {
+                        match_pattern(field, &held, implements, out, unset)
+                    }
+                    (Ok(_), _) => Ok(false),
+                    (Err(e), _) => rt(e),
                 };
             }
             if let Value::Enum(ev) = value {
@@ -266,7 +272,7 @@ pub(super) fn match_pattern(
             }
             if let Value::Instance(inst) = value {
                 for fp in fields {
-                    let fv = inst.get_field(&fp.field);
+                    let fv = inst.read_named(&fp.field).or_else(rt)?;
                     match fv {
                         Some(v) => {
                             if !match_pattern(&fp.pat, &v, implements, out, unset)? {

@@ -1,10 +1,10 @@
-//! Where and why a JSON text is malformed (DEC-503): the cold half of `Json.parse`, run only once the
-//! validator has refused a document. `super::lazy::validate_json` stays free of any error bookkeeping, so a
+//! Where and why a JSON text is malformed (DEC-503): the cold half of `Json.parse`, run only once
+//! `super::lazy::parse_level` has refused a document. That walk stays free of any error bookkeeping, so a
 //! valid document pays nothing for it.
 //!
 //! The scan is iterative over an explicit stack of open brackets, so the PHP twin
 //! (`transpile::json_fault_php`) is the same loop, statement for statement; the reasons below are the
-//! text of both. It must refuse EXACTLY what the validator refuses (`tests_fault.rs` compares the two
+//! text of both. It must refuse EXACTLY what `super::lazy` refuses (`tests_fault.rs` compares the two
 //! over mutated documents).
 
 use crate::limits::MAX_JSON_DEPTH;

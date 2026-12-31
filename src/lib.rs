@@ -52,6 +52,7 @@ pub mod php_names;
 pub mod phstr;
 pub mod pm;
 pub mod profile;
+pub(crate) mod scan;
 pub mod serve;
 // The process-wide registration of the stop signals (DEC-204/DEC-487/DEC-877), shared by `serve`'s accept loop and
 // `Runtime.isShuttingDown()` (which `Time.sleep` then reads).

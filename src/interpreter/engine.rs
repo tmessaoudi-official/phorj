@@ -37,6 +37,7 @@ impl<'c> Interp<'c> {
                         }
                     }
                     self.enum_variants.insert(e.name.clone(), order);
+                    self.json_enum |= e.is_json();
                 }
                 Item::Class(c) => {
                     // Seed `static` field storage once at load from the literal-const initializer

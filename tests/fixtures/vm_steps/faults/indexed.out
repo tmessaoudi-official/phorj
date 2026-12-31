@@ -1,0 +1,7 @@
+start
+3
+runtime error at 7: list index out of range
+function f(List<int> xs, int i): int { return xs[i] + 1; }
+stack trace (most recent call first):
+  → f                  line 7
+    main               line 13

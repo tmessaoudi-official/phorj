@@ -140,6 +140,16 @@ impl Compiler<'_> {
                 self.emit(Op::MakeMap(pairs.len()), sp.line);
             }
             Expr::Unary { op, expr, span } => {
+                // A negative number is a constant.
+                let negative = match (op, &**expr) {
+                    (UnaryOp::Neg, Expr::Int(n, _)) => n.checked_neg().map(Value::Int),
+                    (UnaryOp::Neg, Expr::Float(x, _)) => Some(Value::Float(-x)),
+                    _ => None,
+                };
+                if let Some(v) = negative {
+                    self.emit_const(v, span.line);
+                    return Ok(());
+                }
                 self.expr(expr)?;
                 match op {
                     UnaryOp::Neg => self.emit(Op::Neg, span.line),

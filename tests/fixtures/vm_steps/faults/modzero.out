@@ -1,0 +1,7 @@
+start
+1
+runtime error at 7: modulo by zero
+function f(int a, int b): int { return a % b; }
+stack trace (most recent call first):
+  → f                  line 7
+    main               line 13

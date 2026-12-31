@@ -1,0 +1,17 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function f(int n, int by): int {
+    if (n < 0) { return 0; }
+    return f(n, 1);
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{f(-1, 1)}");
+    Output.printLine("{f(1, 1)}");
+}

@@ -20,9 +20,8 @@ pub use state::reset as reset_channels;
 
 use super::{NativeEval, NativeFn};
 use crate::types::Ty;
-use crate::value::{ClassLayout, Instance, Value};
+use crate::value::{library, Instance, Value};
 use std::collections::HashSet;
-use std::rc::Rc;
 
 fn ty_class(name: &str) -> Ty {
     Ty::Named(name.to_string(), vec![])
@@ -63,11 +62,9 @@ level_fn!(log_emergency, 7);
 /// `Logger` (the Monolog term) because `Channel` is the concurrency built-in `Channel<T>`.
 fn log_channel(args: &[Value], _out: &mut String) -> Result<Value, String> {
     match args {
-        [Value::Str(name)] => {
-            let inst = Instance::new("Logger".into(), ClassLayout::from_sorted_names(&["name"]));
-            inst.set_field("name", Value::Str(name.clone()));
-            Ok(Value::Instance(Rc::new(inst)))
-        }
+        [Value::Str(name)] => Ok(library!(Logger {
+            name: Value::Str(name.clone())
+        })),
         _ => Err("Log.channel expects (string name)".into()),
     }
 }

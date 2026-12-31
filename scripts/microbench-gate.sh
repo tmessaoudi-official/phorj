@@ -70,7 +70,7 @@ cat "$OUT.err" >&2
 if [[ "$rc" != 0 ]]; then
   # With a local PHP, which answered above, only a defect of this repository is left: a program that dies or prints something else
   # than its result. With docker the daemon can fail too, so there the harness has to name the defect.
-  if [[ -n "${MICROBENCH_PHP_BIN:-}" ]] || grep -aqE '^microbench: (phg failed on |[a-z0-9_]+\.phg has no |no micro named )' "$OUT.err"; then rm -f -- "$OUT.err"; say "the harness failed (exit $rc)"; exit 2; fi
+  if [[ -n "${MICROBENCH_PHP_BIN:-}" ]] || grep -aqE '^microbench: (phg failed on |ph[gp] printed no result on |[a-z0-9_]+\.phg has no |no micro named )' "$OUT.err"; then rm -f -- "$OUT.err"; say "the harness failed (exit $rc)"; exit 2; fi
   rm -f -- "$OUT.err"; cannot "the harness could not run (exit $rc)"
 fi
 rm -f -- "$OUT.err"

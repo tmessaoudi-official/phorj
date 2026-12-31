@@ -1,0 +1,7 @@
+start
+2
+runtime error at 10: integer overflow
+        "b" => a * 2,
+stack trace (most recent call first):
+  → f                  line 10
+    main               line 19

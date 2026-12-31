@@ -28,11 +28,19 @@ impl UbCtx {
     }
 
     /// The value of the key `key` names in `map`.
+    #[inline(always)]
     fn map_lookup(&self, map: i64, key: i64) -> Result<Lookup, NoMap> {
-        let bytes = self.str_bytes(key).ok_or(NoMap)?;
-        if let Some(found) = self.small_lookup(map, key) {
-            return Ok(Lookup::of(found));
+        match self.small_lookup(map, key) {
+            Some(Some(value)) => Ok(Lookup::of(Some(value))),
+            // The key is no string, or it is not there.
+            Some(None) => self.str_bytes(key).map(|_| Lookup::of(None)).ok_or(NoMap),
+            None => self.big_lookup(map, key),
         }
+    }
+
+    /// [`UbCtx::map_lookup`] in a map that is not a small one.
+    fn big_lookup(&self, map: i64, key: i64) -> Result<Lookup, NoMap> {
+        let bytes = self.str_bytes(key).ok_or(NoMap)?;
         let at = (map & UB_IDX_MASK) as usize;
         let table: &[u8] = if map & UB_TAG_AMB != 0 {
             let buf = self.acc_bufs.get(at).ok_or(NoMap)?;

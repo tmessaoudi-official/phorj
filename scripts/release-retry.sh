@@ -15,7 +15,7 @@ run="${1:?usage: release-retry.sh <run-id>}"
 repo="${GITHUB_REPOSITORY:?}"
 poll="${RELEASE_RETRY_POLL_SECONDS:-60}"
 MAX_ATTEMPT=3 # the first run and two re-runs
-MAX_POLLS=45  # at 60 s: 15 minutes without a runner, or a wait in the queue and the build
+MAX_POLLS=90  # at 60 s: 15 minutes without a runner, or a wait in the queue and the build (up to an hour on a Mac)
 
 stop() { echo "release-retry: run $run: $1"; exit 0; }
 

@@ -1,0 +1,7 @@
+start
+9223372036854775807 1
+runtime error at 14: integer overflow
+    b.n = b.n
+stack trace (most recent call first):
+  → f                  line 14
+    main               line 24

@@ -1,0 +1,7 @@
+start
+1.3333333333333333
+runtime error at 7: division by zero
+function f(float a, float b): float { return a / b; }
+stack trace (most recent call first):
+  → f                  line 7
+    main               line 13

@@ -1,0 +1,20 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function f(int a): Map<string, int> {
+    return [
+        "a" => a,
+        "b" => a * 2,
+        "c" => a + 1
+    ];
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{f(1)["b"]}");
+    Output.printLine("{f(9223372036854775807)["b"]}");
+}

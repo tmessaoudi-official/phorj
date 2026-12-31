@@ -1,7 +1,7 @@
 //! Where and why a text is malformed (DEC-503), and that the fault scan refuses exactly what the
 //! validator and the builder refuse.
 
-use super::parser::{json_fault, parse_json, validate_json};
+use super::parser::{json_fault, parse_json, parse_level, validate_json};
 
 #[test]
 fn the_fault_names_the_byte_and_the_reason() {
@@ -39,7 +39,7 @@ fn the_fault_names_the_byte_and_the_reason() {
     }
 }
 
-/// Every one-byte edit of some documents: the three scanners must agree on each result.
+/// Every one-byte edit of some documents: the four scanners must agree on each result.
 #[test]
 fn the_fault_scan_refuses_exactly_what_the_parser_refuses() {
     let (mut good, mut bad) = (0, 0);
@@ -60,6 +60,8 @@ fn the_fault_scan_refuses_exactly_what_the_parser_refuses() {
                     let ok = json_fault(&e).is_none();
                     assert_eq!(ok, validate_json(&e).is_some(), "validator: {e:?}");
                     assert_eq!(ok, parse_json(&e).unwrap().is_some(), "builder: {e:?}");
+                    let level = parse_level(&e.as_str().into()).unwrap();
+                    assert_eq!(ok, level.is_some(), "one-walk reader: {e:?}");
                     if ok {
                         good += 1;
                     } else {

@@ -1,0 +1,7 @@
+start
+runtime error at 9: stack overflow
+    return f(n + 1) + 1;
+stack trace (most recent call first):
+  → f                  line 9
+    f                  line 9
+    main               line 15

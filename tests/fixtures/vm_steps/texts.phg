@@ -1,0 +1,160 @@
+package Main;
+
+import Core.List;
+import Core.Output;
+import Core.String;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function found(string hay, List<string> needles, int rounds): int {
+    mutable int hits = 0;
+    mutable int i = 0;
+    int n = List.length(needles);
+    while (i < rounds) {
+        if (String.contains(hay, needles[i % n])) {
+            hits = hits + 1;
+        }
+        i = i + 1;
+    }
+    return hits;
+}
+
+function foundMade(string hay, int rounds): int {
+    mutable int hits = 0;
+    mutable int i = 0;
+    while (i < rounds) {
+        if (String.contains("{hay}{i}", "x{i % 7}")) {
+            hits = hits + 1;
+        }
+        i = i + 1;
+    }
+    return hits;
+}
+
+function trimmed(List<string> texts, int rounds): int {
+    mutable int size = 0;
+    mutable int i = 0;
+    int n = List.length(texts);
+    while (i < rounds) {
+        string cut = String.trimAscii(texts[i % n]);
+        size = size * 3 % 1000003 + String.length(cut);
+        if (String.contains(cut, "a")) {
+            size = size + 1;
+        }
+        i = i + 1;
+    }
+    return size;
+}
+
+function trimmedMade(int rounds): int {
+    mutable int size = 0;
+    mutable int i = 0;
+    while (i < rounds) {
+        size = size + String.length(String.trimAscii("  {i}\t ")) * (i % 5);
+        i = i + 1;
+    }
+    return size;
+}
+
+function has(List<int> xs, int rounds): int {
+    mutable int hits = 0;
+    mutable int i = 0;
+    while (i < rounds) {
+        if (List.contains(xs, i - 5)) {
+            hits = hits * 2 % 1000003 + i;
+        }
+        i = i + 1;
+    }
+    return hits;
+}
+
+/// Each list lies beside one that holds only the number that is not in it.
+function beside(int a, int b, int rounds): int {
+    mutable int hits = 0;
+    mutable int i = 0;
+    while (i < rounds) {
+        List<int> other = [b, b, b, b, b, b, b, b];
+        List<int> one = [a];
+        List<int> more = [b, b, b, b, b, b, b, b];
+        List<int> two = [a, a];
+        List<int> again = [b, b, b, b, b, b, b, b];
+        List<int> three = [a, a, a];
+        List<int> once = [b, b, b, b, b, b, b, b];
+        List<int> five = [a, a, a, a, a];
+        List<int> last = [b, b, b, b, b, b, b, b];
+        List<int> seven = [a, a, a, a, a, a, a];
+        List<int> end = [b, b, b, b, b, b, b, b];
+        if (List.contains(one, b)) {
+            hits = hits + 1;
+        }
+        if (List.contains(two, b)) {
+            hits = hits + 10;
+        }
+        if (List.contains(three, b)) {
+            hits = hits + 100;
+        }
+        if (List.contains(five, b)) {
+            hits = hits + 1000;
+        }
+        if (List.contains(seven, b)) {
+            hits = hits + 10000;
+        }
+        i = i + List.length(
+            other
+        ) + List.length(
+            more
+        ) + List.length(again) + List.length(once) + List.length(last) + List.length(end);
+    }
+    return hits;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("{beside(3, 4, 5000)} {beside(3, 3, 48)}");
+    string words = "the quick brown fox jumps over the lazy dog, and again: the quick brown fox";
+    List<string> needles = [
+        "fox",
+        "x",
+        "dog,",
+        "lazy do",
+        "",
+        "over the lazy",
+        "again: the quick brown fox",
+        "nowhere",
+        "fo",
+        "xof",
+        "the quick brown fox jumps over the lazy dog, and again: the quick brown fox and more"
+    ];
+    Output.printLine(
+        "{found(words, needles, 1100)} {found(\"fox\", needles, 1100)} {found(\"\", needles, 1100)}"
+    );
+    Output.printLine(
+        "{found(\"héé wörld, ça va? {words\}\", [\"é\", \"éé w\", \"ö\", \"ça va\", \"Ã\"], 500)} {foundMade(words, 700)}"
+    );
+    List<string> spaced = [
+        "  a b  ",
+        "\t\n",
+        "",
+        " ",
+        "abc",
+        "  a text that is too long to be kept inside a value  ",
+        " é ",
+        "a ",
+        "\u{85}a ",
+        "12345678901234567890  ",
+        " 1234567890123456789012",
+        "a  ",
+        "  a"
+    ];
+    Output.printLine("{trimmed(spaced, 1300)} {trimmedMade(1000)}");
+    for (string s in spaced) {
+        Output.printLine("[{String.trimAscii(s)}] [{String.trim(s)}]");
+    }
+    mutable List<int> xs = new List<int>();
+    mutable int n = 0;
+    while (n < 14) {
+        Output.printLine("{n}: {has(xs, 30)}");
+        xs = List.append(xs, n * 7 % 11 - 3);
+        n = n + 1;
+    }
+}

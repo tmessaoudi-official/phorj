@@ -1,0 +1,84 @@
+package Main;
+
+import Core.Bytes;
+import Core.FileSystemModule;
+import Core.FileSystemModule.FileSystem;
+import Core.FileSystemModule.FileSystemError;
+import Core.List;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.String;
+
+class Kept {
+    public mutable List<string> lines = new List<string>();
+    public mutable int size = 0;
+    constructor(public int every) {}
+    public function take(string line): void {
+        this.size = this.size * 31 % 1000003 + String.length(line);
+        if (List.length(this.lines) < 5 && this.size % this.every == 0) {
+            this.lines = List.append(this.lines, line);
+        }
+    }
+}
+
+function report(string of, Kept k): void {
+    Output.printLine("{of}: {k.size}");
+    for (string line in k.lines) {
+        Output.printLine("[{line}]");
+    }
+}
+
+/// Lines that are kept must not change when the next ones are read.
+function read(string path): void throws FileSystemError {
+    Kept a = new Kept(3);
+    for (string line in FileSystem.lines(path)) {
+        a.take(line);
+    }
+    report("lines", a);
+    Kept b = new Kept(3);
+    FileSystem.forEachLine(path, function(string line): void { b.take(line); })?;
+    report("each", b);
+    mutable string last = "none";
+    mutable int n = 0;
+    for (string line in FileSystem.lines(path)) {
+        if (n % 2 == 0) {
+            last = line;
+        }
+        n = n + 1;
+    }
+    Output.printLine("{n} [{last}]");
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    try {
+        string path = "{FileSystem.tempDir()}/phorj-steps-lines.txt";
+        mutable string body = "";
+        mutable int i = 0;
+        while (i < 4000) {
+            string more = if (i % 3 == 0) { "with some more text behind it" } else { "é" };
+            body = "{body}line {i} {more}\n";
+            i = i + 1;
+        }
+        List<string> texts = [
+            body,
+            "{body}no end of line",
+            "",
+            "\n",
+            "\n\n\n",
+            "one",
+            "one\n",
+            "a\r\nb\r\n",
+            "a\rb\n\r\n",
+            "\r"
+        ];
+        for (string text in texts) {
+            FileSystem.writeText(path, text);
+            read(path);
+        }
+        FileSystem.delete(path);
+    } catch (FileSystemError e) {
+        Output.printLine("failed: {e.message}");
+    }
+}

@@ -26,29 +26,19 @@ import Core.Result;
 import Core.Map;
 class ParamBag {
   constructor(private Map<string, List<string>> data) {}
-  function get(string key): string? {
-    if (var vs = Map.get(this.data, key)) { return vs[0]; }
-    return null;
-  }
-  function getOrDefault(string key, string fallback): string { return this.get(key) ?? fallback; }
-  function getAll(string key): List<string> {
-    return Map.get(this.data, key) ?? new List<string>();
-  }
-  function has(string key): bool { return Map.has(this.data, key); }
+  function get(string key): string? { return NativeHttp.paramFirst(this, key); }
+  function getOrDefault(string key, string fallback): string { return NativeHttp.paramFirst(this, key) ?? fallback; }
+  function getAll(string key): List<string> { return NativeHttp.paramAll(this, key); }
+  function has(string key): bool { return NativeHttp.paramHas(this, key); }
   function all(): Map<string, List<string>> { return this.data; }
 }
 class HeaderBag {
   // Keys are stored lowercased by the parser; every lookup lowercases (case-INSENSITIVE, D8d).
   constructor(private Map<string, List<string>> data) {}
-  function get(string name): string? {
-    if (var vs = Map.get(this.data, String.lowerCase(name))) { return vs[0]; }
-    return null;
-  }
+  function get(string name): string? { return NativeHttp.headerFirst(this, String.lowerCase(name)); }
   function getOrDefault(string name, string fallback): string { return this.get(name) ?? fallback; }
-  function getAll(string name): List<string> {
-    return Map.get(this.data, String.lowerCase(name)) ?? new List<string>();
-  }
-  function has(string name): bool { return Map.has(this.data, String.lowerCase(name)); }
+  function getAll(string name): List<string> { return NativeHttp.headerAll(this, String.lowerCase(name)); }
+  function has(string name): bool { return NativeHttp.headerHas(this, String.lowerCase(name)); }
   function all(): Map<string, List<string>> { return this.data; }
 }
 // The ONE documented mutable bag (§7 P3): middleware scratch + route params (PSR-7 convention).

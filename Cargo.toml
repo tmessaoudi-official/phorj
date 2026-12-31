@@ -22,8 +22,8 @@ rust-version = "1.100.1"
 #     essentially free on incremental builds and reclaims the KDF + codegen time outright;
 #   - workspace at opt-level 1: a light tier that speeds the interpreter/VM/formatter dispatch loops
 #     (the sweep bottleneck) at a modest incremental-compile cost.
-# Behaviour is opt-level-invariant (byte-identity unaffected); `[profile.release]` is untouched, so the
-# shipped binary and the correctness gate's release build are unchanged.
+# Behaviour is opt-level-invariant (byte-identity unaffected); the shipped
+# binary has a profile of its own, below.
 [profile.dev]
 opt-level = 1
 
@@ -45,6 +45,14 @@ debug = false
 # their `file:line`; `cargo build`/`cargo run` on the dev profile keep the full `debug = 2` above for a debugger.
 [profile.test]
 debug = "line-tables-only"
+
+# The shipped binary is optimized as one program (measured 2026-12-31 against the default of 16 units: jsonround 1.11x,
+# queryparse 1.17x, dbwork 1.13x, thirteen others within 3 %; 0.7 MB smaller). One unit alone gave 1.05x, 1.13x and 1.11x,
+# "thin" 1.09x, 1.16x and 1.10x. The price: a rebuild takes about 5 minutes instead of 2. For a quick trial:
+# CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 ("off" is slower than cargo's default).
+[profile.release]
+lto = "fat"
+codegen-units = 1
 
 [lib]
 name = "phorj"

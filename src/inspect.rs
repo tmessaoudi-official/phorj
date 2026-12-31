@@ -107,12 +107,16 @@ fn render_into(value: &Value, caps: &RenderCaps, depth: usize, out: &mut String)
                 });
             }
         }
-        // A lazy Json node (DEC-294) materializes one level, then renders like the enum it is.
-        #[cfg(feature = "json")]
-        Value::JsonLazy(l) => match crate::ext::json::materialize_lazy(l) {
-            Ok(v) => render_into(&v, caps, depth, out),
-            Err(fault) => out.push_str(&format!("<{fault}>")),
-        },
+        Value::Json(node) => {
+            out.push_str(node.case().name());
+            match node.payload() {
+                Ok(None) => {}
+                Ok(Some(held)) => push_seq(out, '(', ')', 1, caps, depth, |_, out| {
+                    render_into(&held, caps, depth + 1, out);
+                }),
+                Err(fault) => out.push_str(&format!("(<{fault}>)")),
+            }
+        }
         // Opaque handles — never carry inspectable structure, and rendering an address/id would
         // break determinism. A stable type tag is the whole safe surface.
         Value::Closure(_) => out.push_str("<function>"),

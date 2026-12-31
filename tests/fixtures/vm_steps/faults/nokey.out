@@ -1,0 +1,7 @@
+start
+1
+runtime error at 7: map key not found
+function f(Map<string, int> m, string k): int { return m[k]; }
+stack trace (most recent call first):
+  → f                  line 7
+    main               line 13

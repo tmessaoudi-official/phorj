@@ -16,6 +16,4 @@ mod tests_options;
 
 pub use natives::json_natives;
 pub(crate) use natives::json_parse_result;
-#[cfg(any(feature = "jit", test))]
-pub(crate) use natives::json_parse_str;
-pub use parser::materialize_lazy;
+pub use parser::read_level;

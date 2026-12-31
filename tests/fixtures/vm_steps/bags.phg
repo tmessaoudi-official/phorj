@@ -1,0 +1,35 @@
+package Main;
+
+import Core.Http.HeaderBag;
+import Core.Http.ParamBag;
+import Core.List;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.String;
+
+// Bags that the program makes: a name can be there without a value.
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    ParamBag params = new ParamBag(
+        ["none" => new List<string>(), "one" => ["1"], "" => ["e", "f"]]
+    );
+    for (string key in ["none", "one", "", "One", "missing"]) {
+        Output.printLine(
+            "{key}: {params.has(key)} {List.length(params.getAll(key))} {String.join(params.getAll(key), \"|\")}"
+        );
+    }
+    HeaderBag headers = new HeaderBag(
+        ["none" => new List<string>(), "one" => ["1", "2"], "Two" => ["3"]]
+    );
+    for (string key in ["None", "ONE", "one", "Two", "missing"]) {
+        Output.printLine(
+            "{key}: {headers.has(key)} {List.length(headers.getAll(key))} {String.join(headers.getAll(key), \"|\")}"
+        );
+    }
+    for (string key in ["one", "missing"]) {
+        Output.printLine(
+            "{params.get(key) ?? \"-\"} {params.getOrDefault(key, \"?\")} {headers.get(key) ?? \"-\"} {headers.getOrDefault(key, \"?\")}"
+        );
+    }
+}

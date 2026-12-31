@@ -1,0 +1,18 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function f(Map<string, List<int>> m): int {
+    int a = m["a"][0];
+    int b = m["a"][a];
+    return a + b;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{f(["a" => [1, 5]])}");
+    Output.printLine("{f(["b" => [1, 2]])}");
+}

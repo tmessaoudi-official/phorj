@@ -208,19 +208,7 @@ impl<'a> Vm<'a> {
                 let items = self.split_off(n);
                 self.stack.push(Value::List(Rc::new(items)));
             }
-            Op::MakeMap(n) => {
-                // The 2n operands are k1,v1,…,kn,vn (vn on top). Pair them up and build the
-                // insertion-ordered map via the shared kernel (same dedup as the interpreter).
-                alloc::admit::<[Value; 4]>(n)?;
-                let flat = self.split_off(2 * n);
-                let mut pairs = Vec::with_capacity(n);
-                let mut it = flat.into_iter();
-                while let (Some(k), Some(v)) = (it.next(), it.next()) {
-                    pairs.push((k, v));
-                }
-                let map = crate::value::build_map(pairs)?;
-                self.stack.push(Value::Map(Rc::new(map)));
-            }
+            Op::MakeMap(n) => self.make_map(n)?,
             Op::Index => {
                 // Polymorphic (M-RT S3): a list uses an int index with bounds; a map looks the key up.
                 let index = self.pop();
@@ -345,7 +333,12 @@ impl<'a> Vm<'a> {
             Op::IterElems => {
                 // B1 iteration protocol: normalize the iterable on top to a plain element list (shared
                 // `value::iter_elements` kernel — byte-identical order to the interpreter's `for`-`in`).
+                // A list goes as it is: whoever changes it while the loop holds it changes a copy.
                 let v = self.pop();
+                if matches!(v, Value::List(_)) {
+                    self.stack.push(v);
+                    return Ok(Flow::Next);
+                }
                 let elems = crate::value::iter_elements(&v)?;
                 self.stack.push(Value::List(Rc::new(elems)));
             }
@@ -436,9 +429,8 @@ impl<'a> Vm<'a> {
                         // the prior `split_off` order (which removed the args before the call), so a
                         // native `Err` unwinds with exactly the stack the interpreter/old VM had.
                         let start = self.pop_n_start(argc);
-                        let r = self.call_pure_live(idx, f, start);
-                        self.stack.truncate(start);
-                        r?
+                        self.call_pure_live(idx, f, start..start + argc, start)?;
+                        return Ok(Flow::Next);
                     }
                     // `xs = List.append(xs, v)`: the native may take over its first argument.
                     crate::native::NativeEval::Update(f) => {
@@ -453,14 +445,19 @@ impl<'a> Vm<'a> {
                     }
                     crate::native::NativeEval::HigherOrder(f) => {
                         // A closure argument is run re-entrantly on *this* VM via
-                        // `call_closure_value` — the same `exec_op` core the main loop drives, so a
+                        // `call_again` — the same `exec_op` core the main loop drives, so a
                         // closure fault and its result are byte-identical to the interpreter's
                         // `call_closure` path (M-RT S7b-3). The invoker borrows `&mut self`, so the
                         // args must be OWNED first (the stack is mutated during the call).
                         let args = self.split_off(argc);
+                        let (frames, stack) = (self.frames.len(), self.stack.len());
+                        let mut kept = None;
                         let mut invoke =
-                            |fv: &Value, cargs: &[Value]| self.call_closure_value(fv, cargs);
-                        f(&args, &mut invoke)?
+                            |fv: &Value, cargs: &[Value]| self.call_again(&mut kept, fv, cargs);
+                        let result = f(&args, &mut invoke)?;
+                        // `Test.assertFaults` is content with a fault.
+                        self.cut_back(frames, stack);
+                        result
                     }
                     crate::native::NativeEval::Capturing(f) => {
                         // Capturing native (`Output.capture`, DEC-220-S3): run the zero-arg closure
@@ -482,6 +479,10 @@ impl<'a> Vm<'a> {
                     return Err(faults::FAULT_STACK_OVERFLOW.to_string());
                 }
                 let arity = self.program.functions[idx].arity;
+                #[cfg(feature = "jit")]
+                if self.plain[idx] {
+                    return self.enter_frame(idx, arity);
+                }
                 // JIT hot-function hook (b3b): if a shared cache is wired and this callee (+ its
                 // transitive graph) is unboxed-eligible, run it natively instead of pushing a VM
                 // frame. On any fault we fall through to the VM, which re-executes the
@@ -511,6 +512,7 @@ impl<'a> Vm<'a> {
                                     crate::jit::Compiled::compile_or_explain(self.program, idx)
                                         .map(Rc::new);
                                 cache.compiled.insert(idx, comp.clone());
+                                self.plain[idx] = comp.is_none();
                                 comp
                             } else {
                                 None
@@ -612,16 +614,25 @@ impl<'a> Vm<'a> {
 
             // --- P4a: enums + match ---
             Op::MakeEnum(idx) => {
-                // Clone the small descriptor (two `String`s) so the `&self.program` borrow ends
-                // before `split_off` takes `&mut self`.
-                let desc = self.program.enum_descs[idx].clone();
+                if let Some(case) = self.program.enum_descs[idx].json {
+                    let payload = (case.arity() > 0).then(|| self.pop());
+                    self.stack.push(Value::Json(JsonNode::made(case, payload)?));
+                    return Ok(Flow::Next);
+                }
+                // One value goes straight into the payload, without a list around it on the way.
+                let payload = match self.program.enum_descs[idx].arity {
+                    0 => crate::value::Payload::Zero,
+                    1 => crate::value::Payload::One(self.pop()),
+                    n => crate::value::Payload::from_vec(self.split_off(n)),
+                };
                 alloc::note(alloc::ENUM);
-                let payload = crate::value::Payload::from_vec(self.split_off(desc.arity));
-                self.stack.push(Value::Enum(Rc::new(EnumVal {
-                    ty: desc.ty,
-                    variant: desc.variant,
+                let desc = &self.program.enum_descs[idx];
+                let made = EnumVal {
+                    ty: Rc::clone(&desc.ty),
+                    variant: Rc::clone(&desc.variant),
                     payload,
-                })));
+                };
+                self.stack.push(Value::Enum(Rc::new(made)));
             }
             // DEC-302 `s.value`: pop the enum, look its variant's scalar backing up in `enum_descs`
             // (by `(ty, variant)`), push it. The checker only compiles `.value` for a backed enum, so
@@ -644,6 +655,10 @@ impl<'a> Vm<'a> {
                     .iter()
                     .find(|d| d.backing.as_ref().is_some_and(|b| b.eq_val(&arg)))
                     .cloned();
+                debug_assert!(
+                    hit.as_ref().is_none_or(|d| d.json.is_none()),
+                    "`Json` has no backing"
+                );
                 match hit {
                     Some(desc) => self.stack.push(Value::Enum(Rc::new(EnumVal {
                         ty: desc.ty,
@@ -661,27 +676,38 @@ impl<'a> Vm<'a> {
                 // The answer takes the place of the scrutinee copy the compiler pushed per arm.
                 // DEC-329.3: (ty, variant) test — precise under shared names.
                 let d = &self.program.enum_descs[idx];
-                let top = self.open_top()?;
-                let matched =
-                    matches!(top, Value::Enum(ev) if ev.variant == d.variant && ev.ty == d.ty);
+                let top = self.top();
+                let matched = match top {
+                    Value::Enum(ev) => ev.variant == d.variant && ev.ty == d.ty,
+                    // The level is read now: a memory with no room for it says so here, as in the
+                    // tree-walker, and not where a binding is first used.
+                    Value::Json(node) if d.json == Some(node.case()) => {
+                        node.opened()?;
+                        true
+                    }
+                    _ => false,
+                };
                 *top = Value::Bool(matched);
             }
             // Duck-typed `?` (DEC-329.3): variant NAME only — interp `Propagate` parity.
             Op::MatchTagName(idx) => {
                 let want = &self.program.enum_descs[idx].variant;
-                let top = self.open_top()?;
+                let top = self.top();
                 *top = Value::Bool(matches!(top, Value::Enum(ev) if ev.variant == *want));
             }
             Op::GetEnumField(i) => {
-                let top = self.open_top()?;
-                let Value::Enum(ev) = top else {
-                    return Err(format!(
-                        "cannot extract enum field from {}",
-                        top.type_name()
-                    ));
-                };
+                let top = self.top();
                 // Clone the element out of the shared payload (`Rc`-shared if compound — O(1), P5a).
-                let v = ev.payload.as_slice().get(i).cloned();
+                let v = match top {
+                    Value::Enum(ev) => ev.payload.as_slice().get(i).cloned(),
+                    Value::Json(node) => node.payload()?.filter(|_| i == 0),
+                    _ => {
+                        return Err(format!(
+                            "cannot extract enum field from {}",
+                            top.type_name()
+                        ))
+                    }
+                };
                 *top = v.ok_or_else(|| format!("enum payload index {i} out of range"))?;
             }
             // A fixed runtime fault (match backstop / `opt!`-on-null), byte-identical to the
@@ -689,31 +715,7 @@ impl<'a> Vm<'a> {
             Op::Fault(ref m) => return Err(m.message()),
 
             // --- P4b: classes ---
-            Op::MakeInstance(idx) => {
-                // Split the field values off the stack first — needs only the field COUNT (a
-                // scoped immutable borrow), so `split_off`'s `&mut self` has no outstanding
-                // borrow; then re-borrow the descriptor to map name→slot. Avoids cloning the
-                // whole `ClassDesc` per construction (its `fields` Vec is transient here) — only
-                // the cheap `layout` Rc bump + one class-name clone remain. Byte-identical.
-                let values = self.split_off(self.program.class_descs[idx].fields.len());
-                let desc = &self.program.class_descs[idx];
-                // M-perf S1b: place each promoted-field value at its slot in the shared layout —
-                // `slot(name)` maps push order to slot order, so construction and access agree.
-                let layout = desc.layout.clone();
-                alloc::note_object(layout.len());
-                let mut slots: Vec<Option<Value>> = vec![None; layout.len()];
-                for (name, val) in desc.fields.iter().zip(values) {
-                    if let Some(i) = layout.slot(name) {
-                        slots[i] = Some(val);
-                    }
-                }
-                let class = desc.class.clone();
-                self.stack.push(Value::Instance(Rc::new(Instance {
-                    class,
-                    layout,
-                    fields: RefCell::new(slots),
-                })));
-            }
+            Op::MakeInstance(idx) => self.make_instance(idx),
             Op::GetField(idx) => {
                 // S2 inline cache: this op's site is `(func, ip - 1)` (`ip` was pre-incremented).
                 let site = self.frames[fr].ip - 1;
@@ -747,7 +749,7 @@ impl<'a> Vm<'a> {
                         // `slot < layout.len() == fields.len()` (slot came from this instance's layout),
                         // so the index is in-bounds. An in-layout-but-unset slot (`None`) faults exactly
                         // like a pre-S1b absent key (byte-identical to the interpreter's `Expr::Member`).
-                        match inst.fields.borrow()[slot].clone() {
+                        match inst.read(slot)? {
                             Some(v) => self.stack.push(v),
                             None => {
                                 return Err(faults::no_field(&self.program.names[idx], &inst.class))

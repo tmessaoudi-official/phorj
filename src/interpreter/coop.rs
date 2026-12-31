@@ -42,6 +42,7 @@ impl<'c> Interp<'c> {
             hook_origins: HashMap::new(),
             variants: HashMap::new(),
             enum_variants: HashMap::new(),
+            json_enum: false,
             enum_backing: HashMap::new(),
             statics: Statics::default(),
             consts: HashMap::new(),
@@ -185,6 +186,7 @@ pub fn run_cooperative_interp(
         None => main.name.clone(),
     };
     let body = main.body.clone();
+    let unchecked = entry_class.is_none() && super::attrs_unchecked(&main.attrs);
 
     let prog0 = prog.clone();
     let coop0 = coop.clone();
@@ -206,7 +208,7 @@ pub fn run_cooperative_interp(
             };
             return (Err(msg), std::mem::take(&mut task.out));
         }
-        let ended = task.run_call(&call_name, &names, &body, args, None, None, false);
+        let ended = task.run_call(&call_name, &names, &body, args, None, None, unchecked);
         let result = task_result(&mut task, ended);
         (result, std::mem::take(&mut task.out))
     })

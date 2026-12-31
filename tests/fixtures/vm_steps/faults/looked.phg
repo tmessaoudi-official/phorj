@@ -1,0 +1,22 @@
+package Main;
+
+import Core.Json;
+import Core.List;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function f(Json j): int {
+    return match (j) {
+        Json.Int(n) => n * 2,
+        Json.Array(xs) => List.length(xs),
+        default => 0
+    };
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{f(new Json.Int(4))} {f(new Json.Null())}");
+    Output.printLine("{f(new Json.Int(9223372036854775807))}");
+}

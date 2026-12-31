@@ -80,9 +80,7 @@ fn reflect_kind(args: &[Value], _: &mut String) -> Result<Value, String> {
             Value::List(_) | Value::Map(_) | Value::Set(_) => "array",
             // A closure is `is_callable` in PHP; instances and enum variants are plain objects.
             Value::Closure(_) => "callable",
-            Value::Instance(_) | Value::Enum(_) => "object",
-            #[cfg(feature = "json")]
-            Value::JsonLazy(_) => "object", // a lazy Json node's kind = enum's kind (DEC-294)
+            Value::Instance(_) | Value::Enum(_) | Value::Json(_) => "object",
             // Green-thread handles (M6 W4) are not transpilable — they never reach the PHP `kind`
             // helper. Mapped to "object" defensively so this arm stays total (the checker excludes
             // a channel/task from arithmetic/display; reflection over one is an edge, not a goal).
@@ -108,6 +106,7 @@ fn reflect_class_name(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Instance(i)] => Ok(Value::Str(i.class.to_string().into())),
         [Value::Enum(e)] => Ok(Value::Str(e.variant.to_string().into())),
+        [Value::Json(node)] => Ok(Value::Str(node.case().name().into())),
         // A scalar / collection / closure is not a class instance → `null` (string?).
         [_] => Ok(Value::Null),
         _ => Err("Reflect.className expects (T)".into()),
@@ -139,9 +138,7 @@ fn reflect_type_name(args: &[Value], _: &mut String) -> Result<Value, String> {
             Value::Instance(i) => &i.class,
             // The static type is the *enum*, so the precise name is the enum's name (not the variant).
             Value::Enum(e) => &e.ty,
-            // A lazy Json node's type is always the `Json` enum (DEC-294) — no materialize needed.
-            #[cfg(feature = "json")]
-            Value::JsonLazy(_) => "Json",
+            Value::Json(_) => "Json",
             Value::Closure(_) => "function",
             // Green-thread handles (M6 W4) — precise names; defensive (a channel/task is excluded
             // from `typeName`'s UFCS and never transpiles, so this arm is effectively dead).

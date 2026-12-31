@@ -25,7 +25,7 @@ jobs:
   retry:
     if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 100 # two re-runs of at most 45 minutes each
+    timeout-minutes: 190 # two re-runs of at most 90 minutes each
     steps:
       - uses: actions/checkout@v7
       - name: Re-run the jobs that got no runner

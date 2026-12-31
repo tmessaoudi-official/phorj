@@ -2,23 +2,27 @@
 //! eager `value`/`number`/`string`/`array`/`object` grammar. The lazy skip-scan + one-level
 //! materialization halves live in the sibling `lazy` submodule.
 
-use super::natives::jnode;
 use crate::limits::MAX_JSON_DEPTH;
 use crate::phstr::{PhStr, INLINE_CAP};
-use crate::value::{alloc, faults::FAULT_OUT_OF_MEMORY, HKey, LazyJson, Payload, Value, ValueMap};
-use std::rc::Rc;
+use crate::scan::{first, special};
+use crate::value::place::{fill, give};
+use crate::value::{
+    alloc, faults::FAULT_OUT_OF_MEMORY, HKey, JsonNode, LazyJson, Links, Value, ValueMap,
+};
 
 mod fault;
 mod lazy;
 pub(super) use fault::json_fault;
-pub use lazy::materialize_lazy;
+pub(super) use lazy::parse_level;
+pub use lazy::read_level;
+#[cfg(test)]
 pub(super) use lazy::validate_json;
 
-/// Std-only recursive-descent JSON parser → a `Json` enum value, or `None` on any syntax error
+/// Std-only recursive-descent JSON parser → a `Json` value, or `None` on any syntax error
 /// (including trailing non-whitespace). Mirrors `json_decode`: `{}`≠`[]`, integers without a
 /// `.`/`e` are `Int` (overflow falls back to `Float`), duplicate object keys keep first position /
 /// last value (as PHP's array). `Err`: the document does not fit in the memory.
-pub(super) fn parse_json(s: &str) -> Result<Option<Value>, String> {
+pub(super) fn parse_json(s: &str) -> Result<Option<JsonNode>, String> {
     let mut p = JParser::at(s, 0);
     p.ws();
     let v = p.value();
@@ -30,8 +34,23 @@ pub(super) fn parse_json(s: &str) -> Result<Option<Value>, String> {
     Ok(v.filter(|_| whole))
 }
 
-/// What one value of a document takes: its place in the list or map, and a node of its own.
-const NODE: usize = std::mem::size_of::<Value>() + 2 * std::mem::size_of::<LazyJson>();
+/// What an unread container keeps for itself.
+const UNREAD: usize = 2 * std::mem::size_of::<LazyJson>();
+
+/// The members or elements to make room for in the outermost container, whose number is not known: a member takes about
+/// eight bytes of the text. The others were counted when they were checked.
+const FIRST: usize = 8;
+
+/// The bytes before the first quote, backslash or control character.
+#[inline]
+fn plain_run(text: &[u8]) -> usize {
+    first(text, special).unwrap_or(text.len())
+}
+
+/// The powers of ten that a `float` holds exactly, as far as [`JParser::number`] needs them.
+const POWERS: [f64; 16] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+];
 
 /// Byte-cursor parser. JSON structure is ASCII, so we scan `&[u8]` and slice-borrow directly from
 /// the source `&str` for number tokens and unescaped string runs; only `\`-escapes and `\u` build
@@ -66,17 +85,11 @@ impl JParser<'_> {
         asked.ok()
     }
 
-    /// Room for one more value of a list or an object that holds `held`: asked for 16 at a time.
-    fn node(&mut self, held: usize) -> Option<()> {
-        if held.is_multiple_of(16) {
-            self.room(alloc::admit::<[u8; NODE]>(16))?;
-        }
-        Some(())
-    }
-
+    #[inline]
     fn peek(&self) -> Option<u8> {
         self.b.get(self.i).copied()
     }
+    #[inline]
     fn bump(&mut self) -> Option<u8> {
         let c = self.peek();
         if c.is_some() {
@@ -84,6 +97,7 @@ impl JParser<'_> {
         }
         c
     }
+    #[inline]
     fn ws(&mut self) {
         while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
             self.i += 1;
@@ -102,24 +116,21 @@ impl JParser<'_> {
         out
     }
 
-    fn value(&mut self) -> Option<Value> {
+    fn value(&mut self) -> Option<JsonNode> {
         self.ws();
         match self.peek()? {
-            b'n' => self.lit(b"null", jnode("Null", Payload::Zero)),
-            b't' => self.lit(b"true", jnode("Bool", Payload::One(Value::Bool(true)))),
-            b'f' => self.lit(b"false", jnode("Bool", Payload::One(Value::Bool(false)))),
-            b'"' => {
-                let s = self.text()?;
-                Some(jnode("String", Payload::One(Value::Str(s))))
-            }
-            b'[' => self.nested(Self::array),
-            b'{' => self.nested(Self::object),
+            b'n' => self.lit(b"null", JsonNode::Null),
+            b't' => self.lit(b"true", JsonNode::Bool(true)),
+            b'f' => self.lit(b"false", JsonNode::Bool(false)),
+            b'"' => self.text().map(JsonNode::Str),
+            b'[' => self.nested(|p| p.array(None, None)),
+            b'{' => self.nested(|p| p.object(None, None)),
             b'-' | b'0'..=b'9' => self.number(),
             _ => None,
         }
     }
 
-    fn lit(&mut self, kw: &[u8], v: Value) -> Option<Value> {
+    fn lit(&mut self, kw: &[u8], v: JsonNode) -> Option<JsonNode> {
         for &ch in kw {
             if self.bump()? != ch {
                 return None;
@@ -128,71 +139,76 @@ impl JParser<'_> {
         Some(v)
     }
 
-    fn number(&mut self) -> Option<Value> {
+    #[inline(always)]
+    fn number(&mut self) -> Option<JsonNode> {
         let start = self.i;
-        if self.peek() == Some(b'-') {
-            self.i += 1;
+        let minus = self.peek() == Some(b'-');
+        self.i += usize::from(minus);
+        let first = self.i;
+        let mut n = 0;
+        if self.peek()? == b'0' {
+            self.i += 1; // a leading 0 must stand alone (no `01`)
+        } else {
+            self.digits(&mut n)?;
         }
-        match self.peek()? {
-            b'0' => self.i += 1, // a leading 0 must stand alone (no `01`)
-            b'1'..=b'9' => {
-                while matches!(self.peek(), Some(b'0'..=b'9')) {
-                    self.i += 1;
-                }
-            }
-            _ => return None,
-        }
-        let mut is_float = false;
+        // Up to 18 digits need no second look: they fit an `int` whatever they are.
+        let whole = self.i - first;
+        let mut fraction = 0;
         if self.peek() == Some(b'.') {
-            is_float = true;
             self.i += 1;
-            if !matches!(self.peek(), Some(b'0'..=b'9')) {
-                return None;
-            }
-            while matches!(self.peek(), Some(b'0'..=b'9')) {
-                self.i += 1;
-            }
+            fraction = self.digits(&mut n)?;
         }
-        if matches!(self.peek(), Some(b'e' | b'E')) {
-            is_float = true;
+        let exponent = matches!(self.peek(), Some(b'e' | b'E'));
+        if exponent {
             self.i += 1;
-            if matches!(self.peek(), Some(b'+' | b'-')) {
-                self.i += 1;
-            }
-            if !matches!(self.peek(), Some(b'0'..=b'9')) {
-                return None;
-            }
-            while matches!(self.peek(), Some(b'0'..=b'9')) {
-                self.i += 1;
-            }
+            self.i += usize::from(matches!(self.peek(), Some(b'+' | b'-')));
+            self.digits(&mut 0)?;
+        }
+        if fraction == 0 && !exponent && whole <= 18 {
+            return Some(JsonNode::Int(if minus { -n } else { n }));
+        }
+        // Both numbers are exact as `float`s, so their quotient is the nearest one to the text's number.
+        if !exponent && whole + fraction <= 15 {
+            let f = n as f64 / POWERS[fraction];
+            return Some(JsonNode::Float(if minus { -f } else { f }));
         }
         // The number token is pure ASCII, so the byte range is a valid str slice (no alloc).
         let tok = &self.src[start..self.i];
-        if is_float {
-            Some(jnode(
-                "Float",
-                Payload::One(Value::Float(tok.parse::<f64>().ok()?)),
-            ))
-        } else {
-            // Integer; an i64 overflow falls back to Float, matching `json_decode`.
-            match tok.parse::<i64>() {
-                Ok(n) => Some(jnode("Int", Payload::One(Value::Int(n)))),
-                Err(_) => Some(jnode(
-                    "Float",
-                    Payload::One(Value::Float(tok.parse::<f64>().ok()?)),
-                )),
-            }
+        // An integer over 64 bits falls back to Float, matching `json_decode`.
+        match tok.parse::<i64>() {
+            Ok(n) if fraction == 0 && !exponent => Some(JsonNode::Int(n)),
+            _ => tok.parse::<f64>().ok().map(JsonNode::Float),
         }
     }
 
+    /// One digit or more, put after those of `n`; how many. Past 18 digits `n` is no number any more.
+    #[inline]
+    fn digits(&mut self, n: &mut i64) -> Option<usize> {
+        let from = self.i;
+        while let Some(d @ b'0'..=b'9') = self.peek() {
+            *n = n.wrapping_mul(10).wrapping_add(i64::from(d - b'0'));
+            self.i += 1;
+        }
+        (self.i > from).then_some(self.i - from)
+    }
+
+    /// Past the text at the cursor, when it is short and has no escape: from where to where it goes.
+    #[inline(always)]
+    fn plain_text(&mut self) -> Option<(usize, usize)> {
+        let from = self.i + 1;
+        let end = from + plain_run(self.b.get(from..)?);
+        if self.b.get(end) != Some(&b'"') || end - from > INLINE_CAP {
+            return None;
+        }
+        self.i = end + 1;
+        Some((from, end))
+    }
+
     /// [`JParser::string`], cut out of the source as it is when it has no escape.
+    #[inline(always)]
     fn text(&mut self) -> Option<PhStr> {
         let from = self.i + 1;
-        let end = self.b.get(from..)?.iter();
-        let end = from
-            + end
-                .take_while(|b| **b >= 0x20 && !matches!(b, b'"' | b'\\'))
-                .count();
+        let end = from + plain_run(self.b.get(from..)?);
         if self.peek() != Some(b'"') || self.b.get(end) != Some(&b'"') {
             return self.string().map(PhStr::from);
         }
@@ -278,58 +294,115 @@ impl JParser<'_> {
         }
     }
 
-    fn array(&mut self) -> Option<Value> {
+    /// How many entries to make room for in the container that begins here, `held` when they were counted.
+    fn entries(&self, held: Option<usize>) -> usize {
+        held.unwrap_or(FIRST.min((self.b.len() - self.i) / 8 + 1))
+    }
+
+    /// The array at the cursor. With `whole`, the text itself, the containers inside it are checked and stay unread.
+    fn array(&mut self, whole: Option<&PhStr>, held: Option<usize>) -> Option<JsonNode> {
         self.bump(); // '['
+        self.room(alloc::admit::<u8>(alloc::HEADERS))?;
         self.ws();
-        let mut xs = Vec::new();
         if self.peek() == Some(b']') {
             self.bump();
-            return Some(jnode("Array", Payload::One(Value::List(Rc::new(xs)))));
+            return Some(JsonNode::Array(Links::new(Vec::new())));
         }
+        let mut xs = self.room(alloc::vec(self.entries(held)))?;
         loop {
-            self.node(xs.len())?;
-            let x = self.value()?;
-            self.room(alloc::push(&mut xs, x))?;
+            self.room(alloc::push(&mut xs, Value::Unit))?;
+            self.child_to(whole, xs.last_mut()?)?;
             self.ws();
             match self.bump()? {
-                b',' => self.ws(),
-                b']' => return Some(jnode("Array", Payload::One(Value::List(Rc::new(xs))))),
+                b',' => {}
+                b']' => return Some(JsonNode::Array(Links::new(xs))),
                 _ => return None,
             }
         }
     }
 
-    fn object(&mut self) -> Option<Value> {
+    /// The object at the cursor, as [`Self::array`].
+    fn object(&mut self, whole: Option<&PhStr>, held: Option<usize>) -> Option<JsonNode> {
         self.bump(); // '{'
+        self.room(alloc::admit::<u8>(alloc::MAP))?;
         self.ws();
-        let mut map = ValueMap::default();
         if self.peek() == Some(b'}') {
             self.bump();
-            return Some(object_of(map));
+            return Some(JsonNode::Object(Links::new(ValueMap::default())));
         }
+        let mut map = self.room(ValueMap::with_room(self.entries(held)))?;
         loop {
             self.ws();
             if self.peek() != Some(b'"') {
                 return None;
             }
-            let key = self.text()?;
+            // A short key without an escape is cut out of the source when its entry is made.
+            let plain = self.plain_text();
+            let key = match plain {
+                Some(_) => None,
+                None => Some(self.text()?),
+            };
             self.ws();
             if self.bump()? != b':' {
                 return None;
             }
-            self.node(map.len())?;
-            let val = self.value()?;
-            self.room(map.insert(HKey::Str(key), val))?;
+            let (from, end) = plain.unwrap_or_default();
+            if plain.is_some() {
+                if let Some(to) = map.new_text(&self.src[from..end]) {
+                    self.child_to(whole, to)?;
+                    self.ws();
+                    match self.bump()? {
+                        b',' => continue,
+                        b'}' => return Some(JsonNode::Object(Links::new(map))),
+                        _ => return None,
+                    }
+                }
+            }
+            let val = self.child(whole)?;
+            let added = match key {
+                None => map.insert_text(&self.src[from..end], Value::Json(val)),
+                Some(key) => map.insert(HKey::Str(key), Value::Json(val)).map(|_| ()),
+            };
+            self.room(added)?;
             self.ws();
             match self.bump()? {
                 b',' => {}
-                b'}' => return Some(object_of(map)),
+                b'}' => return Some(JsonNode::Object(Links::new(map))),
                 _ => return None,
             }
         }
     }
-}
 
-fn object_of(entries: ValueMap<Value>) -> Value {
-    jnode("Object", Payload::One(Value::Map(Rc::new(entries))))
+    /// [`Self::child`] in `to`, which holds nothing.
+    #[inline]
+    fn child_to(&mut self, whole: Option<&PhStr>, to: &mut Value) -> Option<()> {
+        self.ws();
+        match self.peek()? {
+            b'-' | b'0'..=b'9' => match self.number()? {
+                JsonNode::Int(n) => fill(to, Value::Json(JsonNode::Int(n))),
+                JsonNode::Float(x) => fill(to, Value::Json(JsonNode::Float(x))),
+                other => fill(to, Value::Json(other)),
+            },
+            b'"' => match self.plain_text() {
+                Some((from, end)) => {
+                    let text = PhStr::new(&self.src[from..end]);
+                    fill(to, Value::Json(JsonNode::Str(text)));
+                }
+                None => fill(to, Value::Json(JsonNode::Str(self.text()?))),
+            },
+            _ => give(to, Value::Json(self.child(whole)?)),
+        }
+        Some(())
+    }
+
+    /// One element or member. With `whole` a container stays unread; anything else costs less to read than to
+    /// remember.
+    #[inline]
+    fn child(&mut self, whole: Option<&PhStr>) -> Option<JsonNode> {
+        self.ws();
+        match (whole, self.peek()?) {
+            (Some(src), b'[' | b'{') => self.unread(src),
+            _ => self.value(),
+        }
+    }
 }

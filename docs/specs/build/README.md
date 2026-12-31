@@ -51,6 +51,8 @@ Each prints its output and exit code; an entry's "Output" section shows what the
 | File | What |
 |---|---|
 | [`cleanup-comments.md`](cleanup-comments.md) | plan row 4: seventeen comment lines that name an archived plan |
+| [`json-values.md`](json-values.md) | the no-loss plan, step 2: `Json` values held in place instead of on the heap (PERF-LOSS rows of `jsonround`, `jsonopts`) |
+| [`vm-steps.md`](vm-steps.md) | the no-loss plan, steps 2 to 5: fused steps, functions answered in place, faster kernels, request fields made when read, the release build (the other PERF-LOSS rows) |
 | [`members-family.md`](members-family.md) | private members, overloads chosen at check time, several parents (DEC-779, 816, 818 to 820, 824, 825, 827, 852 to 854) |
 | `docs/specs/2026-07-26-capture-write-rejection.md` (outside this folder) | DEC-357, the capture-write refusal: an older spec, not yet re-validated against today's code |
 

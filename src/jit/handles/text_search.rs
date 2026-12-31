@@ -5,61 +5,64 @@
 //! often in vain is left to the library.
 
 /// Whether `needle` is somewhere in `hay`.
-#[inline]
 pub(super) fn contains(hay: &str, needle: &str) -> bool {
-    let (h, n) = (hay.as_bytes(), needle.as_bytes());
-    let Some((&first, rest)) = n.split_first() else {
-        return true;
-    };
-    if h.len() < n.len() {
-        return false;
-    }
-    if n.len() > LONG_NEEDLE {
-        return hay.contains(needle);
-    }
-    let places = h.len() - rest.len();
-    #[cfg(target_arch = "x86_64")]
-    if (BLOCK..=LONG).contains(&places) {
-        return in_blocks(hay, needle, places);
-    }
-    if places > SHORT {
-        return hay.contains(needle);
-    }
-    (0..places).any(|at| h[at] == first && h[at + 1..].starts_with(rest))
+    quick(hay.as_bytes(), needle.as_bytes()).unwrap_or_else(|| {
+        let (h, n) = (hay.as_bytes(), needle.as_bytes());
+        let Some((&first, rest)) = n.split_first() else {
+            return true;
+        };
+        if h.len() < n.len() {
+            return false;
+        }
+        let places = h.len() - rest.len();
+        if places > SHORT {
+            return hay.contains(needle);
+        }
+        (0..places).any(|at| h[at] == first && h[at + 1..].starts_with(rest))
+    })
 }
 
+/// Up to here every place is looked at on its own, where no block is.
+const SHORT: usize = 24;
 /// The places looked at together.
 #[cfg(target_arch = "x86_64")]
 const BLOCK: usize = 16;
-/// Up to here every place is looked at on its own, where no block is.
-const SHORT: usize = 24;
-/// A longer needle is left to the library's search, whose time does not grow with it: here each place could cost
-/// its whole length.
-const LONG_NEEDLE: usize = 64;
-/// With more places than this the library's search is used as well: such a text pays for its preparation.
+/// With more places than this the library's search is used: such a text pays for its preparation.
 #[cfg(target_arch = "x86_64")]
 const LONG: usize = 1024;
-
-/// After this many places where both bytes were right and the text was not, the library's search does the rest.
+/// A longer needle is left to the library's search as well. Two words that may overlap compare this many bytes.
+#[cfg(target_arch = "x86_64")]
+const LONG_NEEDLE: usize = 16;
+/// After this many places where both bytes were right and the text was not, the library's search has to decide.
 #[cfg(target_arch = "x86_64")]
 const IN_VAIN: usize = 16;
 
-/// `contains` where the needle can start at `places` places, 16 or more, and is not empty.
+/// The answer of [`contains`] for a needle of 1 to 16 bytes that can start at 16 to 1024 places, most often. It calls
+/// nothing, so a function that is no more than this has nothing to save and to restore: that took a fifth of its time.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)] // its one caller
-fn in_blocks(hay: &str, needle: &str, places: usize) -> bool {
+#[inline(always)]
+pub(super) fn quick(h: &[u8], n: &[u8]) -> Option<bool> {
     use std::arch::x86_64::{
         __m128i, _mm_and_si128, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
     };
-    let (h, n) = (hay.as_bytes(), needle.as_bytes());
+    let places = (h.len() + 1).wrapping_sub(n.len());
+    if !(1..=LONG_NEEDLE).contains(&n.len()) || !(BLOCK..=LONG).contains(&places) {
+        return None;
+    }
     // The first byte and the last one unlike it: in a run of spaces or zeros the ends of the needle say nothing.
-    let other = n.iter().rposition(|c| *c != n[0]).unwrap_or(n.len() - 1);
-    assert!(places >= BLOCK && places + n.len() - 1 == h.len());
+    let mut other = n.len() - 1;
+    while other > 0 && n[other] == n[0] {
+        other -= 1;
+    }
+    if other == 0 {
+        other = n.len() - 1;
+    }
     let mut in_vain = 0;
     let mut from = 0;
     loop {
         // SAFETY: SSE2 is part of x86_64. `from + BLOCK <= places` holds on entry and after each step below, so the
-        // two reads end at `places` and at `places + other`, which is not past the end of `h`.
+        // two reads end at `places` and at `places + other`. `other` is below the needle's length, and `places` and
+        // that length make one more than the length of `h`: neither read goes past its end.
         let mut found = unsafe {
             let at = h.as_ptr().add(from);
             let starts = _mm_loadu_si128(at.cast::<__m128i>());
@@ -71,20 +74,38 @@ fn in_blocks(hay: &str, needle: &str, places: usize) -> bool {
         };
         while found != 0 {
             let at = from + found.trailing_zeros() as usize;
-            if h[at..].starts_with(n) {
-                return true;
+            if same(&h[at..at + n.len()], n) {
+                return Some(true);
             }
             in_vain += 1;
             if in_vain == IN_VAIN {
-                // A character starts at `at`, as one does at the start of the needle.
-                return hay[at..].contains(needle);
+                return None;
             }
             found &= found - 1;
         }
         if from + BLOCK == places {
-            return false;
+            return Some(false);
         }
         from = (from + BLOCK).min(places - BLOCK);
+    }
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+pub(super) fn quick(_: &[u8], _: &[u8]) -> Option<bool> {
+    None
+}
+
+/// Whether two texts of one length, 1 to 16 bytes, are equal.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn same(a: &[u8], b: &[u8]) -> bool {
+    let four = |t: &[u8], at: usize| t[at..].first_chunk::<4>().map(|w| u32::from_ne_bytes(*w));
+    let eight = |t: &[u8], at: usize| t[at..].first_chunk::<8>().map(|w| u64::from_ne_bytes(*w));
+    let len = b.len();
+    match len {
+        0..=3 => a[0] == b[0] && a[len / 2] == b[len / 2] && a[len - 1] == b[len - 1],
+        4..=7 => four(a, 0) == four(b, 0) && four(a, len - 4) == four(b, len - 4),
+        _ => eight(a, 0) == eight(b, 0) && eight(a, len - 8) == eight(b, len - 8),
     }
 }
 

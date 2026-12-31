@@ -8,7 +8,6 @@ mod canon;
 mod concat_ext;
 mod const_keys;
 mod helper_refs;
-mod json_ext;
 mod list_builders;
 mod list_copies;
 mod lists_arg;
@@ -23,10 +22,10 @@ mod small_maps;
 mod strings_ext;
 mod symbols;
 mod text_search;
+mod text_trim;
 pub(super) use concat_ext::*;
 pub(super) use const_keys::*;
 pub(in crate::jit) use helper_refs::*;
-pub(super) use json_ext::*;
 pub(super) use list_builders::*;
 pub(super) use list_copies::*;
 pub(super) use lists_arg::*;
@@ -40,6 +39,7 @@ pub(super) use sets_region::*;
 pub(super) use small_maps::*;
 pub(super) use strings_ext::*;
 pub(super) use symbols::*;
+pub(super) use text_trim::*;
 
 // ===========================================================================================
 // P-2a handle space (+ P-2a-inline): the per-run side state + `rt_u_*` helpers that let the
@@ -108,6 +108,15 @@ pub(super) const UB_TAG_ACL: i64 = 1 << 58;
 /// Like ACC/ACL, deliberately NOT OWNED-tagged — the release ladders route it to the helper,
 /// which recycles the record and keeps its grown buffer (the `m = [...]` reset reuse trick).
 pub(super) const UB_TAG_AMB: i64 = 1 << 57;
+/// Where a map builder's word holds the log2 of its table's size, six bits. The table holds it as well.
+pub(super) const UB_AMB_LOG_SHIFT: i64 = 40;
+
+/// The word of the map builder in record `idx`, whose table has `1 << log` buckets. A table that grows gives its
+/// builder another word: whoever has the old one must take it.
+fn amb_word(idx: usize, log: u64) -> i64 {
+    UB_TAG_AMB | (log as i64) << UB_AMB_LOG_SHIFT | idx as i64
+}
+
 /// STR-ELEMENT marker for an ACL list-builder record (L2a — set ALONGSIDE `UB_TAG_ACL`):
 /// the record's i64s are STRING WORDS the record OWNS (Owned words freed on record release;
 /// borrowed-slot/const words no-op), not raw ints. Bit 56 is safe here: a flat word's 20-bit
@@ -464,22 +473,6 @@ impl UbCtx {
         }
     }
 
-    /// DEC-333 [R2-safety-F1]: the json-only minting path. Untagged `handles` entries are
-    /// UNBOUNDED (unlike the arena's `UB_SLOT_CAP` slots), so a runaway Json graph — one that
-    /// mints a fresh handle per node per iteration without the differential's release plumbing
-    /// keeping pace — would OOM rather than fault. Cap the LIVE untagged count
-    /// (`handles.len() - free.len()`) at `UB_SLOT_CAP`; over it, return `-1` so the caller
-    /// faults to code 5 (redo on VM). The shared [`Self::alloc`] refuses only when the memory is
-    /// used up.
-    #[allow(dead_code)] // called by json_ext (feature `json`); unused in --no-default-features.
-    pub(super) fn alloc_json(&mut self, v: Value) -> i64 {
-        let live = self.handles.len().saturating_sub(self.free.len());
-        if live >= UB_SLOT_CAP {
-            return -1;
-        }
-        self.alloc(v)
-    }
-
     /// Materialize ANY int/str list handle (flat slots, ACL builder record, boxed) into a fresh
     /// `Vec<Value>` — the clone half of PHP value semantics for the GENERAL `List.append`
     /// (`str_elems` = the compile-time element kind; a flat handle does not encode it).
@@ -632,6 +625,7 @@ impl UbCtx {
     }
 
     /// [`UbCtx::str_bytes`] of a string that is not in a slot.
+    #[inline(always)]
     fn long_str_bytes(&self, h: i64) -> Option<&[u8]> {
         if h & UB_TAG_FLAT != 0 {
             None
@@ -668,15 +662,26 @@ impl UbCtx {
     /// Release any OWNED handle: an owned arena slot recycles onto the free stack; an untagged
     /// temp releases its `handles` entry; borrowed slots / flat lists / pinned entries are no-ops.
     pub(super) fn release(&mut self, h: i64) {
-        if h & UB_TAG_SLOT != 0 {
-            if h & UB_TAG_OWNED != 0 {
-                let idx = (h & UB_IDX_MASK) as u64;
-                if idx < self.cap && (self.free_top as usize) < self.free_storage.len() {
-                    self.free_storage[self.free_top as usize] = idx as u32;
-                    self.free_top += 1;
-                }
+        self.release_here(h);
+    }
+
+    /// [`UbCtx::release`] without a call for a slot, most often a borrowed one: for the helpers that do little else.
+    #[inline(always)]
+    pub(super) fn release_here(&mut self, h: i64) {
+        if h & UB_TAG_SLOT == 0 {
+            self.release_other(h);
+        } else if h & UB_TAG_OWNED != 0 {
+            let idx = (h & UB_IDX_MASK) as u64;
+            if idx < self.cap && (self.free_top as usize) < self.free_storage.len() {
+                self.free_storage[self.free_top as usize] = idx as u32;
+                self.free_top += 1;
             }
-        } else if h & UB_TAG_FLAT != 0 {
+        }
+    }
+
+    /// [`UbCtx::release`] of a word that is no slot.
+    fn release_other(&mut self, h: i64) {
+        if h & UB_TAG_FLAT != 0 {
             // Flat-list slots are bump-pinned for the run (built once per call) — no recycling.
         } else if h & (UB_TAG_ACC | UB_TAG_ACL | UB_TAG_AMB) != 0 {
             // A SHARED record is MEMO-owned (maps_ext): live handles to it may exist anywhere,
@@ -697,7 +702,7 @@ impl UbCtx {
                     for i in 0..n {
                         let mut b8 = [0u8; 8];
                         b8.copy_from_slice(&self.acc_bufs[idx as usize][i * 8..i * 8 + 8]);
-                        self.release(i64::from_le_bytes(b8));
+                        self.release_here(i64::from_le_bytes(b8));
                     }
                 }
                 self.acc_free.push(idx);
@@ -1242,11 +1247,11 @@ pub(super) extern "C" fn rt_u_map_builder_set(
     #[cfg(test)]
     loop_ext::SLOW_CALLS.with(|n| n.set(n.get() + 1));
     let ctx = unsafe { &mut *ctx };
-    if let Some(set) = ctx
-        .small_set(map, key, val)
-        .or_else(|| ctx.boxed_set(map, key, val))
-    {
-        return set;
+    if map & UB_TAG_AMB == 0 {
+        let small = ctx.small_set(map, key, val);
+        if let Some(set) = small.or_else(|| ctx.boxed_set(map, key, val)) {
+            return set;
+        }
     }
     // Canon: adopt the registry entry, else register a fresh bump-pinned key slot. Both live in
     // `canon.rs` — see there for why the probe takes a BORROWED slice (DEC-433).
@@ -1323,6 +1328,10 @@ pub(super) extern "C" fn rt_u_map_builder_set(
     let mut w8 = [0u8; 8];
     w8.copy_from_slice(&ctx.acc_bufs[idx][0..8]);
     let mut lg = u64::from_le_bytes(w8);
+    debug_assert!(
+        map & UB_TAG_AMB == 0 || map == amb_word(idx, lg),
+        "the word of a builder says how large its table is"
+    );
     let mut tsize = 1usize << lg;
     w8.copy_from_slice(&ctx.acc_bufs[idx][8..16]);
     let count = u64::from_le_bytes(w8) as usize;
@@ -1335,7 +1344,7 @@ pub(super) extern "C" fn rt_u_map_builder_set(
         let ec = u64::from_le_bytes(eb);
         if ec == canon1 {
             ctx.acc_bufs[idx][eoff + 8..eoff + 16].copy_from_slice(&val.to_le_bytes());
-            return UB_TAG_AMB | idx as i64;
+            return amb_word(idx, lg);
         }
         if ec == 0 {
             break;
@@ -1427,7 +1436,7 @@ pub(super) extern "C" fn rt_u_map_builder_set(
     ctx.acc_bufs[idx][roff..roff + 8].copy_from_slice(&canon1.to_le_bytes());
     ctx.acc_bufs[idx][8..16].copy_from_slice(&((count as u64) + 1).to_le_bytes());
     ctx.acc_recs[idx].len = (16 + tsize * 16 + (count + 1) * 8) as u64;
-    UB_TAG_AMB | idx as i64
+    amb_word(idx, lg)
 }
 
 /// BUILDER RESEED (map) — the `m = [k => v]` RESET in a builder loop (the mapinsert micro's
@@ -1460,7 +1469,7 @@ pub(super) extern "C" fn rt_u_map_builder_seed(
     cx.acc_bufs[idx][16..16 + tsize * 16].fill(0);
     cx.acc_recs[idx].len = (16 + tsize * 16) as u64;
     // Delegate the single insert to the canonical set path (canon adopt-or-register).
-    rt_u_map_builder_set(ctx, UB_TAG_AMB | idx as i64, key, val)
+    rt_u_map_builder_set(ctx, amb_word(idx, lg), key, val)
 }
 
 /// Tag-dispatched `List.append` for DYN elements / DynList receivers (W7): materialize the

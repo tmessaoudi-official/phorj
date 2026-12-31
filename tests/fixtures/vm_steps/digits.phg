@@ -1,0 +1,54 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function text(int n): string {
+    return "k{n}.";
+}
+
+function two(int a, int b): string {
+    return "{a}/{b}";
+}
+
+function check(int from, int step, int count): int {
+    mutable int sum = 0;
+    mutable int n = from;
+    mutable int i = 0;
+    while (i < count) {
+        string s = "k{n}.";
+        if (s == "k0.") {
+            sum = sum + 1;
+        }
+        n = n + step;
+        i = i + 1;
+    }
+    return sum;
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    mutable int p = 1;
+    mutable int i = 0;
+    while (i < 18) {
+        for (int d in [-2, -1, 0, 1, 2]) {
+            int n = p + d;
+            Output.printLine("{text(n)} {text(0 - n)} {two(n, 0 - n)} {two(p * 9, n)}");
+        }
+        p = p * 10;
+        i = i + 1;
+    }
+    Output.printLine("{text(9223372036854775807)} {text(-9223372036854775807 - 1)}");
+    mutable int n = 0;
+    while (n < 100000000) {
+        Output.printLine(text(n));
+        n = n + 9973;
+    }
+    n = 0;
+    while (n < 10000) {
+        Output.printLine(two(n, n * 10000));
+        n = n + 1;
+    }
+    Output.printLine("{check(-5, 1, 100)}");
+}

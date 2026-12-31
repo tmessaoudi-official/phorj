@@ -1,0 +1,55 @@
+package Main;
+import Core.DebugModule;
+import Core.DebugModule.Debug;
+import Core.Json;
+import Core.List;
+import Core.Map;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.Runtime.Integer.UncheckedOverflow;
+import Core.String;
+
+enum Shape { Dot, Circle(int r), Box(int w, int h), Named(string name) }
+
+class TrialError implements Error { constructor(public string message) {} }
+
+class Node {
+    constructor(public mutable int n, public mutable string s, public mutable bool b) {}
+    public function sum(int k): int { return this.n + k; }
+    public function text(): string { return this.s; }
+    public function put(int v): void { this.n = v; }
+}
+
+function maybe(int n): int? {
+    if (n % 2 == 0) { return null; }
+    return n;
+}
+
+function json(int n): Json {
+    if (n % 7 == 0) {
+        return new Json.Null();
+    }
+    if (n % 7 == 1) {
+        return new Json.Int(n);
+    }
+    if (n % 7 == 2) {
+        return new Json.String("t{n}");
+    }
+    if (n % 7 == 3) {
+        return new Json.Bool(n > 5);
+    }
+    if (n % 7 == 4) {
+        return new Json.Array([new Json.Int(n), new Json.Null()]);
+    }
+    if (n % 7 == 5) {
+        return new Json.Float(0.5);
+    }
+    return new Json.Object(["a" => new Json.Int(n), "bb" => new Json.Bool(true)]);
+}
+
+#[UncheckedOverflow]
+function wrap(int a, int b): int {
+    return a * b * 4611686018427387904 + a - b;
+}
+

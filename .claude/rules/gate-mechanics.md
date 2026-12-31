@@ -25,6 +25,12 @@ not in `CLAUDE.md`.
   disk; phorj's own debuginfo is untouched on the dev profile); `cargo-nextest` is the parallel runner (fallback:
   `cargo test`) and IS installed — a warm full-suite cycle is ~43 s.
 
+- **The release build is optimized as one program** (`[profile.release]` `lto = "fat"`, `codegen-units = 1`, 2026-12-31,
+  `docs/specs/build/vm-steps.md` section 7): `cargo build --release` takes 5 to 7 minutes instead of 2, on every rebuild, however
+  small the change. For a trial build set `CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; a number
+  measured on one says nothing about the shipped binary. The CPU is still hot right after such a build: wait a minute
+  before you measure.
+
 - **Disk: one feature set, line tables, a cap** (2026-12-10, `docs/archive/plans/2026-12-10-disk-and-docs-cleanup.plan.md`).
   `target/` had reached 34 GB: the hooks built the ~60 test binaries (100-190 MB each, 86 % debug info) under
   several feature sets. Three changes hold it down. `[profile.test] debug = "line-tables-only"` keeps `file:line` in

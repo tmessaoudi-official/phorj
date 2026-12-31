@@ -102,7 +102,7 @@ impl Compiler<'_> {
             arity: n_captures + params.len(),
             n_captures,
 
-            unchecked: false,
+            unchecked: self.unchecked,
             // Lambdas record no union-param stamps (v1: the JIT's Dyn seeding covers named
             // functions/methods; a lambda union param stays Unknown — fail-closed decline).
             dyn_params: Vec::new(),
@@ -157,6 +157,7 @@ impl Compiler<'_> {
         );
         // Row 4b: class exactness, so the lambda body dispatches `with` and hooks as its encloser does.
         sub.class_parents_all = self.class_parents_all;
+        sub.unchecked = self.unchecked;
         // PARENT-IN-LAMBDA: the parent graph, so `parent.m()` in the body resolves as in its encloser.
         sub.parent_parents = self.parent_parents;
         sub

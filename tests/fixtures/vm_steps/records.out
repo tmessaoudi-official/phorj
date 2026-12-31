@@ -1,0 +1,64 @@
+{
+    "price" => 4
+    "times" => 8
+    "same" => 2
+    "seven" => 7
+    "less" => -2
+}
+{"name":"h\u00e9\u00e9 \"q\" \/","price":8,"weight":1.25,"fresh":true,"never":null,"long":"a text that is too long to be kept inside a value","inner":{"n":2,"xs":[2,1]},"a key that is too long to be kept inside a value":false,"ninth":9}
+{
+    "name": "h\u00e9\u00e9 \"q\" \/",
+    "price": 8,
+    "weight": 1.25,
+    "fresh": true,
+    "never": null,
+    "long": "a text that is too long to be kept inside a value",
+    "inner": {
+        "n": 2,
+        "xs": [
+            2,
+            1
+        ]
+    },
+    "a key that is too long to be kept inside a value": false,
+    "ninth": 9
+}
+{ "a" => 3, "b" => 2, "c" => 3 }
+{"a":null,"b":true}
+{ "given" => "s", "made" => "s-2", "fixed" => "x" }
+{
+    "price" => 4
+    "times" => 16
+    "same" => 4
+    "seven" => 7
+    "less" => 0
+}
+{"name":"h\u00e9\u00e9 \"q\" \/","price":16,"weight":1.25,"fresh":true,"never":null,"long":"a text that is too long to be kept inside a value","inner":{"n":4,"xs":[4,1]},"a key that is too long to be kept inside a value":true,"ninth":9}
+{
+    "name": "h\u00e9\u00e9 \"q\" \/",
+    "price": 16,
+    "weight": 1.25,
+    "fresh": true,
+    "never": null,
+    "long": "a text that is too long to be kept inside a value",
+    "inner": {
+        "n": 4,
+        "xs": [
+            4,
+            1
+        ]
+    },
+    "a key that is too long to be kept inside a value": true,
+    "ninth": 9
+}
+{ "a" => 5, "b" => 2, "c" => 3 }
+{"a":null,"b":true}
+{ "given" => "s", "made" => "s-4", "fixed" => "x" }
+34 100 107 108 133 false
+[
+    { "i" => 10, "n" => 5, "new0" => 0 }
+    { "i" => 11, "n" => 5, "new1" => 1 }
+    { "i" => 12, "n" => 5, "new2" => 2 }
+]
+{ "one" => [1, 2], "two" => [1, 2], "three" => [1, 2] }
+[9, 2]

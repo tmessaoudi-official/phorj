@@ -1,0 +1,7 @@
+start
+-4
+runtime error at 7: integer overflow
+function f(int a): int { return -a; }
+stack trace (most recent call first):
+  → f                  line 7
+    main               line 13

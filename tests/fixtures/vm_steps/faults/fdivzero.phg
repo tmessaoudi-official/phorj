@@ -1,0 +1,14 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function f(float a, float b): float { return a / b; }
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{f(4.0, 3.0)}");
+    Output.printLine("{f(4.0, 0.0)}");
+}

@@ -38,26 +38,63 @@ pub(super) fn arm_listcontains(
     let IntWalk {
         first, end, step, ..
     } = int_walk(b, ec, h, lv);
-    // Tested at the bottom: a load, a compare and an add per element.
-    let body = b.create_block();
-    b.append_block_param(body, types::I64);
-    let next_blk = b.create_block();
-    let absent = b.ins().iconst(types::I64, 0);
-    let present = b.ins().iconst(types::I64, 1);
-    let any = b.ins().icmp(IntCC::NotEqual, first, end);
-    b.ins()
-        .brif(any, body, &[first.into()], merge, &[absent.into()]);
-    b.switch_to_block(body);
-    let at = b.block_params(body)[0];
-    let elem = b.ins().load(types::I64, MemFlagsData::new(), at, 0);
-    let hit = b.ins().icmp(IntCC::Equal, elem, needle);
-    b.ins().brif(hit, merge, &[present.into()], next_blk, &[]);
-    b.switch_to_block(next_blk);
+    // Four elements a turn, then what is left one by one; the answer is made after the search, not in it.
+    let (hit, miss) = (b.create_block(), b.create_block());
+    let (fours, four, rest, one) = (
+        b.create_block(),
+        b.create_block(),
+        b.create_block(),
+        b.create_block(),
+    );
+    for head in [fours, four, rest, one] {
+        b.append_block_param(head, types::I64);
+    }
+    let twice = b.ins().ishl_imm_u(step, 1);
+    let thrice = b.ins().iadd(twice, step);
+    let turn = b.ins().ishl_imm_u(step, 2);
+    b.ins().jump(fours, &[first.into()]);
+
+    b.switch_to_block(fours);
+    let at = b.block_params(fours)[0];
+    let left = b.ins().isub(end, at);
+    let room = b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, left, turn);
+    b.ins().brif(room, four, &[at.into()], rest, &[at.into()]);
+
+    b.switch_to_block(four);
+    let at = b.block_params(four)[0];
+    for ahead in [None, Some(step), Some(twice), Some(thrice)] {
+        let place = ahead.map_or(at, |ahead| b.ins().iadd(at, ahead));
+        search_one(b, place, needle, hit);
+    }
+    let next = b.ins().iadd(at, turn);
+    b.ins().jump(fours, &[next.into()]);
+
+    b.switch_to_block(rest);
+    let at = b.block_params(rest)[0];
+    let more = b.ins().icmp(IntCC::NotEqual, at, end);
+    b.ins().brif(more, one, &[at.into()], miss, &[]);
+
+    b.switch_to_block(one);
+    let at = b.block_params(one)[0];
+    search_one(b, at, needle, hit);
     let next = b.ins().iadd(at, step);
-    let more = b.ins().icmp(IntCC::NotEqual, next, end);
-    b.ins()
-        .brif(more, body, &[next.into()], merge, &[absent.into()]);
+    b.ins().jump(rest, &[next.into()]);
+
+    for (end, found) in [(hit, 1), (miss, 0)] {
+        b.switch_to_block(end);
+        let found = b.ins().iconst(types::I64, found);
+        b.ins().jump(merge, &[found.into()]);
+    }
     b.switch_to_block(merge);
     let res = b.block_params(merge)[0];
     ub_push(b, vars, fvars, kinds, res, Kind::Bool)
+}
+
+/// Goes to `hit` when the number at `place` is `needle`, else on in a new block.
+fn search_one(b: &mut FunctionBuilder, place: ClValue, needle: ClValue, hit: Block) {
+    let elem = b.ins().load(types::I64, MemFlagsData::new(), place, 0);
+    let same = b.ins().icmp(IntCC::Equal, elem, needle);
+    let on = b.create_block();
+    b.ins().brif(same, hit, &[], on, &[]);
+    b.switch_to_block(on);
 }

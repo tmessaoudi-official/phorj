@@ -1,0 +1,15 @@
+package Main;
+
+import Core.Math;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+function f(int a, int b): int { return Math.integerDivide(a, b); }
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    Output.printLine("{f(4, 2)}");
+    Output.printLine("{f(4, 0)}");
+}

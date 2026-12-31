@@ -74,9 +74,10 @@ fn map_size(args: &[Value], _: &mut String) -> Result<Value, String> {
 fn map_get(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Map(m), key] => {
-            let hk = crate::value::HKey::from_value(key)
+            let found = m
+                .find(key)
                 .ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-            Ok(m.get(&hk)?.cloned().unwrap_or(Value::Null))
+            Ok(found?.cloned().unwrap_or(Value::Null))
         }
         _ => Err("Map.get expects (Map<K, V>, K)".into()),
     }
@@ -86,9 +87,10 @@ fn map_get(args: &[Value], _: &mut String) -> Result<Value, String> {
 fn map_get_or(args: &[Value], _: &mut String) -> Result<Value, String> {
     match args {
         [Value::Map(m), key, default] => {
-            let hk = crate::value::HKey::from_value(key)
+            let found = m
+                .find(key)
                 .ok_or_else(|| format!("invalid map key: {}", key.type_name()))?;
-            Ok(m.get(&hk)?.unwrap_or(default).clone())
+            Ok(found?.unwrap_or(default).clone())
         }
         _ => Err("Map.getOrDefault expects (Map<K, V>, K, V)".into()),
     }

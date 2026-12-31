@@ -1,0 +1,23 @@
+package Main;
+
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+
+class BadError implements Error { constructor(public string message) {} }
+function f(int n): int throws BadError {
+    if (n > 2) { throw new BadError("n is {n}"); }
+    return n;
+}
+function g(int n): int throws BadError { return f(n)? + 1; }
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    Output.printLine("start");
+    try {
+        Output.printLine("{g(1)}");
+        Output.printLine("{g(3)}");
+    } catch (BadError e) { Output.printLine("caught {e.message}"); }
+    int zero = 0;
+    Output.printLine("{1 % zero}");
+}

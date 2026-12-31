@@ -324,7 +324,10 @@ impl<'c> Interp<'c> {
         self.depth += 1;
         let saved_frame = std::mem::replace(&mut self.frame, CallScopes::new());
         let saved_this = self.this.replace(recv);
+        // It is not written in the function that reads the property or makes the object.
+        let saved_unchecked = std::mem::replace(&mut self.cur_unchecked, false);
         let result = self.eval(get);
+        self.cur_unchecked = saved_unchecked;
         self.frame = saved_frame;
         self.this = saved_this;
         self.depth -= 1;

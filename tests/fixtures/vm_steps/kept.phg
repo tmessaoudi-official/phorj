@@ -1,0 +1,111 @@
+package Main;
+
+import Core.Http.HeaderBag;
+import Core.Http.ParamBag;
+import Core.Http.Request;
+import Core.Bytes;
+import Core.List;
+import Core.Map;
+import Core.Output;
+import Core.Runtime.Entry;
+import Core.Runtime.EntryKind;
+import Core.String;
+
+// The objects of one request are used again for the next. What the program keeps stays what it was.
+function raw(int n): bytes {
+    string tail = String.repeat("&more{n}=1", n % 12);
+    return Bytes.fromString(
+        "GET /p{n}?a={n}&b=x{n}&a=last{n}{tail} HTTP/1.1\r\nHost: h{n}\r\nX-N: {n}\r\nCookie: c={n}\r\n\r\n"
+    );
+}
+
+function posted(int n): bytes {
+    return Bytes.fromString(
+        "POST /f{n} HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 3\r\n\r\nq={n % 10}"
+    );
+}
+
+function shown(Request r): string {
+    return "{r.method} {r.path} {r.query.get(\"b\") ?? \"-\"} {String.join(r.query.getAll(\"a\"), \"|\")} {r.headers.get(\"x-n\") ?? \"-\"} {r.cookies.get(\"c\") ?? \"-\"} {r.form.get(\"q\") ?? \"-\"} {Map.size(r.query.all())} {Map.size(r.headers.all())}";
+}
+
+#[Entry(kind: EntryKind.Cli)]
+function main(): void {
+    mutable List<Request> requests = new List<Request>();
+    mutable List<ParamBag> queries = new List<ParamBag>();
+    mutable List<HeaderBag> headers = new List<HeaderBag>();
+    mutable List<Map<string, List<string>>> maps = new List<Map<string, List<string>>>();
+    mutable List<List<string>> values = new List<List<string>>();
+    mutable List<Request> copies = new List<Request>();
+    mutable List<() => string> later = new List<() => string>();
+    mutable int i = 0;
+    while (i < 40) {
+        if (var r = Request.parse(raw(i))) {
+            // Each kind of thing is kept alone in some round, so that the others are free to be used again.
+            if (i % 7 == 0) {
+                requests = List.append(requests, r);
+            }
+            if (i % 7 == 1) {
+                queries = List.append(queries, r.query);
+            }
+            if (i % 7 == 2) {
+                headers = List.append(headers, r.headers);
+            }
+            if (i % 7 == 3) {
+                maps = List.append(maps, r.query.all());
+            }
+            if (i % 7 == 4) {
+                maps = List.append(maps, r.headers.all());
+            }
+            if (i % 7 == 5) {
+                values = List.append(values, r.query.getAll("a"));
+                discard r.cookies.all();
+            }
+            if (i % 7 == 6) {
+                copies = List.append(copies, r.withLocalPort(i));
+                later = List.append(later, function(): string => shown(r));
+            }
+            if (i % 2 == 0) {
+                r.attributes.set("seen", "{i}");
+            }
+            if (i % 5 == 0) {
+                Output.printLine(shown(r));
+            }
+        }
+        if (var r = Request.parse(posted(i))) {
+            if (i % 9 == 0) {
+                requests = List.append(requests, r);
+            }
+            if (i % 5 == 1) {
+                Output.printLine(shown(r));
+            }
+            Output.printLine(
+                "{r.attributes.get(\"seen\") ?? \"-\"} {r.query.has(\"a\")} {r.headers.has(\"x-n\")}"
+            );
+        }
+        i = i + 1;
+    }
+    for (Request r in requests) {
+        Output.printLine("{shown(r)} {r.attributes.get(\"seen\") ?? \"-\"}");
+    }
+    for (Request r in copies) {
+        Output.printLine("{shown(r)} {r.localPort} {r.attributes.get(\"seen\") ?? \"-\"}");
+    }
+    for (() => string shows in later) {
+        Output.printLine(shows());
+    }
+    for (ParamBag q in queries) {
+        Output.printLine("{q.get(\"b\") ?? \"-\"} {String.join(Map.keys(q.all()), \",\")}");
+    }
+    for (HeaderBag h in headers) {
+        Output.printLine("{h.get(\"host\") ?? \"-\"} {String.join(Map.keys(h.all()), \",\")}");
+    }
+    for (Map<string, List<string>> m in maps) {
+        for (string key in Map.keys(m)) {
+            Output.printLine("{key}={String.join(m[key], \"|\")}");
+        }
+    }
+    for (List<string> v in values) {
+        Output.printLine(String.join(v, "|"));
+    }
+}
