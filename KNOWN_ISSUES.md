@@ -4293,11 +4293,10 @@ These entries were FIXED with no open remainder and moved verbatim to `docs/KNOW
 
 ## Performance losses against PHP (DEC-777)
 
-Of 77 benchmarked features, 71 beat release PHP with its JIT, 4 are level and 2 are 1.5 % slower (PHP 8.6.1, thread-safe,
-the full measurement of 2026-12-31 on the PC). The slower ones are `floatmul` (0.984) and `floatloop` (0.986): a loop of float
-additions waits for each sum before the next, on both sides. Level: `stringcontains_repeat` (1.006 to 1.656), `jsonround`
-(1.016 to 1.086), `listcontains` (1.043 to 1.078), and `namedtuplefield`, whose three runs gave 0.706 to 1.329; three more, by hand,
-gave 1.27 to 1.34, so the low one was a disturbance. A bench under 1.0 that is not in `_owed` of
+Of 77 benchmarked features, 72 beat release PHP with its JIT, 4 are level and 1 is 0.4 % slower (PHP 8.6.1, thread-safe,
+the second full measurement of 2026-12-31 on the PC). The slower one is `floatmul` (0.996; 0.984 in the first measurement of that
+day), and `floatloop` is its twin (1.011; 0.986): a loop of float additions waits for each sum before the next, on both sides.
+The other level ones: `stringcontains_repeat` (1.008), `jsonround` (1.034), `listcontains` (1.041 to 1.089). A bench under 1.0 that is not in `_owed` of
 `bench/micro-baseline.json` cannot be pushed (DEC-910).
 
 The benches are small programs. Larger inputs and other shapes that are slower than PHP are rows of their own in

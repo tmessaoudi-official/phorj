@@ -318,6 +318,10 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   `getOrDefault` no longer shows a frame of `get`. The message and the lines of the program stay the same.
 - New bench `queryall` reads every value and header of a request: `queryparse` asks for three, and hid that reading them all
   was slower than PHP (0.89). It is faster now (1.148): the objects of a small request serve the next one.
+- `Set.difference`, `Set.intersection` and `Set.union` of small sets in native code are 1.5 to 2.2 times as fast as in the first measurement of 2026-12-31:
+  `setunion` 1.425 to 2.197 times as fast as PHP, `setdifference` 1.431 to 2.259, `setintersection` 1.127 to 2.532. The new release
+  build had turned the search for each element into a call; a result of up to 16 elements is also searched for only once. Of 77 benches
+  72 win now, 4 are level and 1 is 0.4 % behind (`floatmul`).
 - `cargo build --release` optimizes the program as a whole: 10 to 17 % on code that crosses many modules, for a build of 5 to 7
   minutes instead of 2.
 - A loss against PHP no longer enters `master` (DEC-910). A push that changes the engine needs a measurement of these very sources on a

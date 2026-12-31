@@ -36,6 +36,8 @@ A value that is written in parts and then moved as a whole makes the processor w
 
 ## 5. Kernels
 
+The release build optimizes the program as one piece, and may then call a small function or closure it used to write into the loop. In a loop that runs for each element, write a plain `for` and mark the small functions it uses `#[inline(always)]`; compare every bench with the engine from before, since the gate only sees losses against PHP.
+
 | What | How | Where |
 |---|---|---|
 | search a byte, find what JSON escapes, tell ASCII | eight bytes at once, in safe Rust | `src/scan.rs` |

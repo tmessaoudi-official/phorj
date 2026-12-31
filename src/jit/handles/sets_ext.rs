@@ -48,6 +48,7 @@ impl Table {
 }
 
 impl UbCtx {
+    #[inline(always)]
     pub(super) fn word_at(&self, off: usize) -> i64 {
         let mut w = [0u8; 8];
         w.copy_from_slice(&self.buf_storage[off..off + 8]);
@@ -59,6 +60,9 @@ impl UbCtx {
     }
 
     /// The bucket of `key`, or the empty one where the search for it ends; and whether it is there.
+    // The build decides anew where this is called instead of written out: a call for each element cost a set
+    // difference 27 % (2026-12-31).
+    #[inline(always)]
     fn set_find(&self, t: Table, key: i64) -> (usize, bool) {
         let mut at = t.start(key);
         loop {
@@ -73,6 +77,7 @@ impl UbCtx {
         }
     }
 
+    #[inline(always)]
     fn set_has(&self, t: Table, key: i64) -> bool {
         self.set_find(t, key).1
     }
@@ -88,9 +93,17 @@ impl UbCtx {
     }
 
     /// The element in bucket `at`, if one is there.
+    #[inline(always)]
     fn set_key(&self, t: Table, at: usize) -> Option<i64> {
         let bucket = t.bucket(at);
         (self.word_at(bucket) != 0).then(|| self.word_at(bucket + 8))
+    }
+
+    /// The element in bucket `at` of `from`, if there is one and it is in `other` as `wanted` says.
+    #[inline(always)]
+    fn set_taken(&self, from: Table, at: usize, other: Table, wanted: bool) -> Option<i64> {
+        let key = self.set_key(from, at)?;
+        (self.set_has(other, key) == wanted).then_some(key)
     }
 
     /// An empty table with room for `n` elements. `None`: too many, or no block left.
@@ -194,13 +207,18 @@ pub(in crate::jit) extern "C" fn rt_u_set_op(ctx: *mut UbCtx, a: i64, b: i64, ho
         SET_DIFFERENCE => (ta, tb, false),
         _ => (ta, tb, true),
     };
-    let taken = |c: &UbCtx, at: usize| {
-        let key = c.set_key(from, at);
-        key.filter(|key| c.set_has(other, *key) == wanted)
-    };
-    let mut n = (0..=from.mask())
-        .filter(|at| taken(c, *at).is_some())
-        .count();
+    let mut n = 0;
+    // The first of them, so that a small set is searched once.
+    let mut first = [0; 16];
+    for at in 0..=from.mask() {
+        if let Some(key) = c.set_taken(from, at, other, wanted) {
+            if let Some(place) = first.get_mut(n) {
+                *place = key;
+            }
+            n += 1;
+        }
+    }
+    let taken = n;
     if op == SET_UNION {
         n += ((a >> UB_MAP_CNT_SHIFT) & 0xFFF) as usize;
     }
@@ -214,9 +232,15 @@ pub(in crate::jit) extern "C" fn rt_u_set_op(ctx: *mut UbCtx, a: i64, b: i64, ho
             }
         }
     }
-    for at in 0..=from.mask() {
-        if let Some(key) = taken(c, at) {
-            c.set_put(result, key);
+    if let Some(keys) = first.get(..taken) {
+        for key in keys {
+            c.set_put(result, *key);
+        }
+    } else {
+        for at in 0..=from.mask() {
+            if let Some(key) = c.set_taken(from, at, other, wanted) {
+                c.set_put(result, key);
+            }
         }
     }
     if how & 4 != 0 {

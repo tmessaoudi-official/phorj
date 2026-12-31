@@ -152,3 +152,48 @@ fn jit_set_difference_disjoint_subset_and_empty_results() {
         #[Entry(kind: EntryKind.Cli)] function main(): void { Output.printLine(\"{bench(700)}\"); }";
     assert_jit_hits(SRC, "set ops edges");
 }
+
+/// The first sixteen elements of a result are remembered, a longer result is searched for again: every element is
+/// there on both sides of that length, and nothing else. What a result holds is counted by looking each element up,
+/// and by going through the result itself (`others`, `rest`).
+#[test]
+fn jit_set_ops_hold_every_element_around_sixteen() {
+    for n in [1, 15, 16, 17, 40] {
+        let list = |from: i32| {
+            let numbers: Vec<String> = (from..from + n).map(|k| (k * 3).to_string()).collect();
+            numbers.join(", ")
+        };
+        let src = format!(
+            "package Main; import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+            import Core.Output;
+            import Core.Set;
+            function bench(int iters): int {{
+              Set<int> a = Set.of([{}]);
+              Set<int> b = Set.of([{}]);
+              mutable int acc = 0;
+              mutable int i = 0;
+              while (i < iters) {{
+                Set<int> all = Set.union(a, b);
+                Set<int> left = Set.difference(all, b);
+                Set<int> both = Set.intersection(all, a);
+                acc = acc + Set.size(Set.intersection(a, all)) + Set.size(Set.intersection(b, all)) * 100;
+                Set<int> none = Set.difference(a, a);
+                int others = Set.size(Set.difference(left, none)) - Set.size(Set.intersection(a, left));
+                int rest = Set.size(Set.difference(both, none)) - Set.size(Set.intersection(a, both));
+                acc = acc + (others + rest + Set.size(Set.difference(none, b))) * 7;
+                acc = acc + Set.size(Set.intersection(a, left)) * 10000 + Set.size(Set.intersection(a, both)) * 1000000;
+                i = i + 1;
+              }}
+              return acc;
+            }}
+            #[Entry(kind: EntryKind.Cli)] function main(): void {{ Output.printLine(\"{{bench(300)}}\"); }}",
+            list(0),
+            list(n),
+        );
+        let want = 300 * i64::from(n) * 1_010_101;
+        assert_eq!(
+            assert_jit_hits(&src, &format!("{n} elements")).trim(),
+            want.to_string()
+        );
+    }
+}
