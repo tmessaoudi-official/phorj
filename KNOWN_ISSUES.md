@@ -557,14 +557,15 @@ call returns, so it is walked once (0.4 s, pinned by the example and `tests/tran
 (PERF-EQ-QUADRATIC, closed).
 Ruled a resource limit (DEC-842): a row of the table in `docs/INVARIANTS.md`, § T-1.
 
-## ALLOC-FROM-OUTSIDE — a very large answer from outside, or a very large mail, query value or request, can still end the process (found 2026-12-30)
+## ALLOC-ONE-ROW-IN-DRIVER — one very large row of PostgreSQL or MySQL can still end the process (found 2026-12-31)
 
-DEC-778 turns memory a program cannot have into the fault `out of memory`. A database result, an answer of the HTTP
-client and a parsed HTML page are not counted yet, nor the copies made of what a program sends: a mail with its
-attachments, the values bound to a query, the body of a request. A `LIMIT` in the query and a memory limit on the
-service contain it. What is counted is refused while 16 MB are still free (144 MB under a limit on the address space,
-`ulimit -v`, with glibc), and the check asks the machine: another
-process that takes the memory at that moment can still win.
+DEC-778 turns memory a program cannot have into the fault `out of memory`. The rows of a result are counted one by one,
+but these two drivers read a row in full before Phorj can ask, so a single row larger than the free memory ends the
+process. SQLite counts its own memory; a text of a UTF-16 database file that it has no room to convert can still panic. A
+limit on the size of the column, or `left(column, n)` in the query, contains it.
+
+What is counted is refused while 16 MB are still free (144 MB under a limit on the address space, `ulimit -v`, with
+glibc), and the check asks the machine: another process that takes the memory at that moment can still win.
 
 ## SIGNAL-WAIT-PHP-LEG — a signal ends a waiting read of stdin on the native legs only (DEC-798)
 

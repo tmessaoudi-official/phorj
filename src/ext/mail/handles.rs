@@ -1,7 +1,8 @@
 //! `Core.Mail` handle types + `MailResult` wrappers — the opaque `Value::Db` payloads (transport +
 //! draft) and the `DatabaseResult`-mechanism Ok|Err constructors (split per Invariant 13).
 
-use crate::value::{DbObject, EnumVal, Value};
+use crate::phstr::PhStr;
+use crate::value::{faults::FAULT_OUT_OF_MEMORY, DbObject, EnumVal, Value};
 use lettre::message::Mailbox;
 use lettre::{SendmailTransport, SmtpTransport};
 use std::any::Any;
@@ -27,10 +28,12 @@ fn failure(msg: String) -> Value {
     }))
 }
 
-pub(super) fn wrap(inner: Result<Value, String>) -> Value {
+/// No memory is a fault, not a failure (DEC-778).
+pub(super) fn wrap(inner: Result<Value, String>) -> Result<Value, String> {
     match inner {
-        Ok(v) => success(v),
-        Err(msg) => failure(msg),
+        Ok(v) => Ok(success(v)),
+        Err(msg) if msg == FAULT_OUT_OF_MEMORY => Err(msg),
+        Err(msg) => Ok(failure(msg)),
     }
 }
 
@@ -86,10 +89,10 @@ impl DbObject for MailerObj {
 /// attachment (multipart/mixed).
 #[derive(Debug, Clone)]
 pub(super) struct Att {
-    pub(super) cid: Option<String>,
-    pub(super) filename: String,
-    pub(super) mime: String,
-    pub(super) bytes: Vec<u8>,
+    pub(super) cid: Option<PhStr>,
+    pub(super) filename: PhStr,
+    pub(super) mime: PhStr,
+    pub(super) bytes: Rc<Vec<u8>>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -99,9 +102,9 @@ pub(super) struct Draft {
     pub(super) to: Vec<Mailbox>,
     pub(super) cc: Vec<Mailbox>,
     pub(super) bcc: Vec<Mailbox>,
-    pub(super) subject: Option<String>,
-    pub(super) text: Option<String>,
-    pub(super) html: Option<String>,
+    pub(super) subject: Option<PhStr>,
+    pub(super) text: Option<PhStr>,
+    pub(super) html: Option<PhStr>,
     pub(super) attachments: Vec<Att>,
 }
 

@@ -28,7 +28,7 @@ use super::handles::*;
 use super::mime::*;
 use crate::native::{NativeEval, NativeFn};
 use crate::types::Ty;
-use crate::value::Value;
+use crate::value::{alloc, faults::FAULT_OUT_OF_MEMORY, Value};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{Message, SendmailTransport, SmtpTransport, Transport};
@@ -56,6 +56,9 @@ fn smtp_inner(args: &[Value]) -> Result<Value, String> {
             )
         }
     };
+    // Each is kept, and the host stands in messages too.
+    let given = host.len() + user.len() + pw.len();
+    alloc::admit::<u8>(alloc::product(given, 4)?)?;
     let port = u16::try_from(port)
         .map_err(|_| format!("<<ConnectionFailedError>>Core.Mail: invalid SMTP port {port}"))?;
     let mut builder = SmtpTransport::builder_dangerous(host).port(port);
@@ -131,6 +134,8 @@ fn dkim_inner(args: &[Value]) -> Result<Value, String> {
         _ => return Err("Core.Mail.__dkim expects (Mailer, string, string, string)".into()),
     };
     let mailer = as_mailer(m)?;
+    let given = domain.len() + selector.len() + pem.len();
+    alloc::admit::<u8>(alloc::product(given, 4)?)?;
     let key = DkimSigningKey::new(pem, DkimSigningAlgorithm::Rsa)
         .map_err(|e| format!("<<MessageBuildFailedError>>Core.Mail: invalid DKIM key: {e}"))?;
     *mailer.dkim.borrow_mut() = Some(DkimConfig::default_config(
@@ -192,8 +197,9 @@ fn send_all_inner(args: &[Value]) -> Result<Value, String> {
     };
     for (i, v) in list.iter().enumerate() {
         let e = as_email(v)?;
-        send_one(m, e).map_err(|err| {
-            format!("{err} (batch aborted at message {i}; {i} message(s) already sent)")
+        send_one(m, e).map_err(|err| match err.as_str() {
+            FAULT_OUT_OF_MEMORY => err,
+            _ => format!("{err} (batch aborted at message {i}; {i} message(s) already sent)"),
         })?;
     }
     Ok(Value::Int(i64::try_from(list.len()).unwrap_or(i64::MAX)))
@@ -204,7 +210,7 @@ fn send_all_inner(args: &[Value]) -> Result<Value, String> {
 macro_rules! mail_native {
     ($name:ident, $inner:ident) => {
         fn $name(args: &[Value], _out: &mut String) -> Result<Value, String> {
-            Ok(wrap($inner(args)))
+            wrap($inner(args))
         }
     };
 }

@@ -7,7 +7,7 @@ use super::handles::{
     as_conn, as_cursor, as_stmt, conn_closed, wrap, Binds, DbConn, DbCursor, DbStmt, PosBind,
 };
 use crate::native::ClosureInvoker;
-use crate::value::Value;
+use crate::value::{alloc, faults::FAULT_OUT_OF_MEMORY, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -71,15 +71,9 @@ pub(super) fn bind_inner(args: &[Value]) -> Result<Value, String> {
         [s, v] => (as_stmt(s)?, v),
         _ => return Err("Core.Database.__bind expects (Statement, value)".into()),
     };
-    let mut binds = stmt.binds.borrow_mut();
-    match &mut *binds {
-        Binds::None => *binds = Binds::Positional(vec![PosBind::One(val.clone())]),
-        Binds::Positional(v) => v.push(PosBind::One(val.clone())),
-        Binds::Named(_) => {
-            return Err("Core.Database: cannot mix positional bind() with named bindNamed()".into())
-        }
-    }
-    drop(binds);
+    let mixed = "Core.Database: cannot mix positional bind() with named bindNamed()";
+    let bind = PosBind::One(val.clone());
+    stmt.binds.borrow_mut().push(bind, mixed)?;
     // The prelude discards this payload (`Ok(_) => this`), so return a cheap unit rather than cloning
     // the handle — routed through `wrap_unit` to the cached carrier (DEC-292 dbwork alloc lever).
     Ok(Value::Null)
@@ -96,25 +90,16 @@ pub(super) fn bind_list_inner(args: &[Value]) -> Result<Value, String> {
         [s, Value::List(vs)] => (as_stmt(s)?, vs),
         _ => return Err("Core.Database.__bindList expects (Statement, List<value>)".into()),
     };
-    let entry = PosBind::List(vals.iter().cloned().collect());
-    let mut binds = stmt.binds.borrow_mut();
-    match &mut *binds {
-        Binds::None => *binds = Binds::Positional(vec![entry]),
-        Binds::Positional(v) => v.push(entry),
-        Binds::Named(_) => {
-            return Err(
-                "Core.Database: cannot mix positional bindList() with named bindNamed()".into(),
-            )
-        }
-    }
-    drop(binds);
+    let mixed = "Core.Database: cannot mix positional bindList() with named bindNamed()";
+    let bind = PosBind::List(Rc::clone(vals));
+    stmt.binds.borrow_mut().push(bind, mixed)?;
     Ok(Value::Null) // payload discarded by the prelude (see bind_inner)
 }
 
 /// `stmt.bindNamed(name, value)` → append a named bind; returns the same shared handle (chainable).
 pub(super) fn bind_named_inner(args: &[Value]) -> Result<Value, String> {
     let (stmt, name, val) = match args {
-        [s, Value::Str(n), v] => (as_stmt(s)?, n.as_str().to_string(), v),
+        [s, Value::Str(n), v] => (as_stmt(s)?, n.clone(), v),
         _ => {
             return Err("Core.Database.__bindNamed expects (Statement, string name, value)".into())
         }
@@ -122,7 +107,7 @@ pub(super) fn bind_named_inner(args: &[Value]) -> Result<Value, String> {
     let mut binds = stmt.binds.borrow_mut();
     match &mut *binds {
         Binds::None => *binds = Binds::Named(vec![(name, val.clone())]),
-        Binds::Named(v) => v.push((name, val.clone())),
+        Binds::Named(all) => alloc::push(all, (name, val.clone()))?,
         Binds::Positional(_) => {
             return Err("Core.Database: cannot mix named bindNamed() with positional bind()".into())
         }
@@ -316,7 +301,7 @@ pub(super) fn remap_timeout(res: Result<Value, String>, active: bool) -> Result<
 /// swallowed — swallowing would strand the backend's throw sentinel. `elapsed_ms` is wall-clock and
 /// thus NON-deterministic across the two backends: examples/tests must never print it raw, or
 /// `interp ≡ VM` breaks. When no hook is set and no timeout is armed, this is byte-identical to the old
-/// `Ok(wrap(inner(args)))`.
+/// `wrap(inner(args))`.
 pub(super) fn with_hook(
     args: &[Value],
     invoke: &mut ClosureInvoker,
@@ -329,10 +314,13 @@ pub(super) fn with_hook(
     // case (DEC-292 dbwork lever).
     let instrument = stmt.is_some_and(|s| s.timeout_ms.get() > 0 || s.hook.borrow().is_some());
     if !instrument {
-        return Ok(wrap(inner(args)));
+        return wrap(inner(args));
     }
     let start = std::time::Instant::now();
     let mut result = inner(args);
+    if matches!(&result, Err(msg) if msg == FAULT_OUT_OF_MEMORY) {
+        return result; // the program ends: there is no memory to call its hook with
+    }
     if let Some(s) = stmt {
         result = remap_timeout(result, s.timeout_ms.get() > 0);
         let ms = i64::try_from(start.elapsed().as_millis()).unwrap_or(i64::MAX);
@@ -342,12 +330,12 @@ pub(super) fn with_hook(
         // hook is restored afterward (even if it faulted, so the error still propagates).
         let hook = s.hook.borrow_mut().take();
         if let Some(h) = hook {
-            let fired = invoke(&h, &[Value::Str(s.sql.as_str().into()), Value::Int(ms)]);
+            let fired = invoke(&h, &[Value::Str(s.sql.clone()), Value::Int(ms)]);
             *s.hook.borrow_mut() = Some(h);
             fired?;
         }
     }
-    Ok(wrap(result))
+    wrap(result)
 }
 
 /// Run one portable SQL control statement (`BEGIN`/`COMMIT`/`SAVEPOINT`/`RELEASE`/`ROLLBACK[ TO]`) on

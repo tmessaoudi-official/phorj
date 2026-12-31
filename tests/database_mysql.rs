@@ -151,16 +151,20 @@ import Core.Runtime.Entry; import Core.Runtime.EntryKind;
 import Core.Output;
 import Core.Database;
 import Core.Database.Connection;
+import Core.Database.Statement;
 import Core.Database.Row;
 import Core.Database.DatabaseError;
 
 function bal(Connection db): int throws DatabaseError {{
-    List<Row> rows = db.prepare("SELECT bal FROM phorj_my_sp WHERE id = 1")?.query()?;
-    return rows[0].getInt("bal");
+    Statement s = db.prepare("SELECT bal FROM phorj_my_sp WHERE id = 1")?;
+    List<Row> rows = s.query()?;
+    return rows[0].getInt("bal")?;
 }}
 
 function put(Connection db, int n): void throws DatabaseError {{
-    discard db.prepare("UPDATE phorj_my_sp SET bal = ? WHERE id = 1")?.bind(n)?.exec()?;
+    Statement s = db.prepare("UPDATE phorj_my_sp SET bal = ? WHERE id = 1")?;
+    Statement bound = s.bind(n)?;
+    discard bound.exec()?;
 }}
 
 #[Entry(kind: EntryKind.Cli)] function main(): void {{

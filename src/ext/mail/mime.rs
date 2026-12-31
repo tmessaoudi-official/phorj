@@ -2,9 +2,12 @@
 //! `Message` composition, and the SMTP error/TLS-posture classifiers (split per Invariant 13).
 
 use super::handles::{Att, Draft};
+use super::room;
+use crate::value::alloc;
 use lettre::message::header::ContentType;
 use lettre::message::{Attachment as MimeAttachment, Mailbox, MultiPart, SinglePart};
 use lettre::Message;
+use std::borrow::Cow;
 
 // ── Address parsing (typed, injection-safe by construction) ─────────────────────────────────────────
 
@@ -12,6 +15,8 @@ use lettre::Message;
 /// recipient/sender passes, so raw-header injection (`"a@b\r\nBcc: attacker"`) is structurally
 /// impossible — lettre rejects control characters and folds the display name per RFC 2047.
 pub(super) fn parse_mailbox(email: &str, name: &str) -> Result<Mailbox, String> {
+    // The parts of the address, its form for the wire, and the message that refuses it.
+    alloc::admit::<u8>(alloc::product(email.len() + name.len(), 8)?)?;
     let addr: lettre::Address = email
         .parse()
         .map_err(|e| format!("<<InvalidAddressError>>Core.Mail: invalid address `{email}`: {e}"))?;
@@ -129,12 +134,21 @@ pub(super) fn build_message(draft: &Draft) -> Result<Message, String> {
     let err = |m: String| format!("<<MessageBuildFailedError>>Core.Mail: {m}");
     let from = draft
         .from
-        .clone()
+        .as_ref()
         .ok_or_else(|| err("the email has no `from` address".into()))?;
     if draft.to.is_empty() && draft.cc.is_empty() && draft.bcc.is_empty() {
         return Err(err("the email has no recipients (`to`/`cc`/`bcc`)".into()));
     }
-    let mut b = Message::builder().from(from);
+    let plain = match (&draft.text, &draft.html) {
+        (Some(text), _) => Some(Cow::Borrowed(text.as_str())),
+        (None, Some(html)) => {
+            room::of_derived(html.as_str())?;
+            Some(Cow::Owned(html_to_text(html.as_str())))
+        }
+        (None, None) => None,
+    };
+    room::of_draft(draft, plain.as_deref())?;
+    let mut b = Message::builder().from(from.clone());
     if let Some(r) = &draft.reply_to {
         b = b.reply_to(r.clone());
     }
@@ -147,12 +161,12 @@ pub(super) fn build_message(draft: &Draft) -> Result<Message, String> {
     for m in &draft.bcc {
         b = b.bcc(m.clone());
     }
-    b = b.subject(draft.subject.clone().unwrap_or_default());
+    b = b.subject(draft.subject.as_ref().map_or("", |s| s.as_str()));
 
     let (inlines, files): (Vec<&Att>, Vec<&Att>) =
         draft.attachments.iter().partition(|a| a.cid.is_some());
     let mime_of = |a: &Att| -> Result<ContentType, String> {
-        a.mime.parse::<ContentType>().map_err(|_| {
+        a.mime.as_str().parse::<ContentType>().map_err(|_| {
             err(format!(
                 "attachment `{}` has an invalid MIME type `{}`",
                 a.filename, a.mime
@@ -165,48 +179,44 @@ pub(super) fn build_message(draft: &Draft) -> Result<Message, String> {
         Text(String),
         Alt(MultiPart),
     }
-    let core = match (&draft.text, &draft.html) {
-        (_, Some(html)) => {
-            let plain = draft.text.clone().unwrap_or_else(|| html_to_text(html));
-            Core::Alt(MultiPart::alternative_plain_html(plain, html.clone()))
+    let plain = plain.map_or_else(String::new, Cow::into_owned);
+    let core = match &draft.html {
+        Some(html) => {
+            let html = html.as_str().to_string();
+            Core::Alt(MultiPart::alternative_plain_html(plain, html))
         }
-        (Some(text), None) => Core::Text(text.clone()),
-        (None, None) => Core::Text(String::new()),
+        None => Core::Text(plain),
     };
 
     // Wrap inline CIDs under `related`.
-    let with_inlines: Result<Option<MultiPart>, String> = if inlines.is_empty() {
-        Ok(None)
+    let core = if inlines.is_empty() {
+        core
     } else {
         let mut related = match core {
-            Core::Alt(ref alt) => MultiPart::related().multipart(alt.clone()),
-            Core::Text(ref t) => MultiPart::related().singlepart(SinglePart::plain(t.clone())),
+            Core::Alt(alt) => MultiPart::related().multipart(alt),
+            Core::Text(t) => MultiPart::related().singlepart(SinglePart::plain(t)),
         };
         for a in &inlines {
-            let cid = a.cid.clone().expect("partitioned on cid");
-            related = related
-                .singlepart(MimeAttachment::new_inline(cid).body(a.bytes.clone(), mime_of(a)?));
+            let cid = a.cid.as_ref().expect("partitioned on cid");
+            let inline = MimeAttachment::new_inline(cid.as_str().to_string());
+            related = related.singlepart(inline.body(a.bytes.to_vec(), mime_of(a)?));
         }
-        Ok(Some(related))
+        Core::Alt(related)
     };
-    let with_inlines = with_inlines?;
 
     let msg = if files.is_empty() {
-        match (with_inlines, core) {
-            (Some(related), _) => b.multipart(related),
-            (None, Core::Alt(alt)) => b.multipart(alt),
-            (None, Core::Text(t)) => b.body(t),
+        match core {
+            Core::Alt(alt) => b.multipart(alt),
+            Core::Text(t) => b.body(t),
         }
     } else {
-        let mut mixed = match (with_inlines, core) {
-            (Some(related), _) => MultiPart::mixed().multipart(related),
-            (None, Core::Alt(alt)) => MultiPart::mixed().multipart(alt),
-            (None, Core::Text(t)) => MultiPart::mixed().singlepart(SinglePart::plain(t)),
+        let mut mixed = match core {
+            Core::Alt(alt) => MultiPart::mixed().multipart(alt),
+            Core::Text(t) => MultiPart::mixed().singlepart(SinglePart::plain(t)),
         };
         for a in &files {
-            mixed = mixed.singlepart(
-                MimeAttachment::new(a.filename.clone()).body(a.bytes.clone(), mime_of(a)?),
-            );
+            let file = MimeAttachment::new(a.filename.as_str().to_string());
+            mixed = mixed.singlepart(file.body(a.bytes.to_vec(), mime_of(a)?));
         }
         b.multipart(mixed)
     };

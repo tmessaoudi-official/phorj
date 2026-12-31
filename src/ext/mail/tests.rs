@@ -97,13 +97,13 @@ fn attachments_and_inline_cids_nest_correctly() {
             cid: Some("logo".into()),
             filename: "logo.png".into(),
             mime: "image/png".into(),
-            bytes: vec![1, 2, 3],
+            bytes: vec![1, 2, 3].into(),
         });
         d.attachments.push(Att {
             cid: None,
             filename: "doc.pdf".into(),
             mime: "application/pdf".into(),
-            bytes: vec![4, 5],
+            bytes: vec![4, 5].into(),
         });
     });
     let msg = build_message(&d).unwrap();

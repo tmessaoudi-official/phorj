@@ -1,5 +1,6 @@
 //! `Core.HttpClientModule` wire protocol: HTTP/1.1 response reading.
 
+use crate::value::alloc;
 use std::io::Read;
 
 /// Response size cap: 64 MB — a DoS bound (PHP's curl has none by default; ours is explicit).
@@ -39,9 +40,14 @@ fn read_head(r: &mut impl Read, buf: &mut Vec<u8>, room: &mut usize) -> Result<H
                     .into(),
             );
         }
+        alloc::reserve(buf, n)?;
         buf.extend_from_slice(&chunk[..n]);
     };
     *room = room.checked_sub(head_end + 4).ok_or_else(headers_err)?;
+    // Its text, where a wrong byte becomes three, then a name and a value for each line.
+    let lines = buf[..head_end].iter().filter(|b| **b == b'\n').count();
+    let line = 2 * (std::mem::size_of::<(String, String)>() + alloc::HEADERS);
+    alloc::admit::<u8>(4 * head_end + lines * line)?;
     let head = parse_head(&String::from_utf8_lossy(&buf[..head_end]))?;
     buf.drain(..head_end + 4);
     Ok(head)
@@ -178,6 +184,7 @@ pub(crate) fn read_response(r: &mut impl Read, method: &str) -> Result<RawRespon
                 if n == 0 {
                     return Err(cut_short());
                 }
+                alloc::reserve(&mut body, n)?;
                 body.extend_from_slice(&chunk[..n]);
             }
             body.truncate(len);
@@ -195,6 +202,7 @@ pub(crate) fn read_response(r: &mut impl Read, method: &str) -> Result<RawRespon
             if n == 0 {
                 break;
             }
+            alloc::reserve(&mut body, n)?;
             body.extend_from_slice(&chunk[..n]);
         },
     }

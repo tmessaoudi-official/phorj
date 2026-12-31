@@ -52,6 +52,7 @@ mod ops;
 mod ops_tx;
 mod registry;
 mod registry_rows;
+mod room;
 mod rows;
 mod savepoint;
 mod wrappers;
@@ -62,6 +63,8 @@ mod mysql;
 mod mysql_sql;
 #[cfg(feature = "database-postgres")]
 mod postgres;
+#[cfg(feature = "database-postgres")]
+mod postgres_rows;
 #[cfg(feature = "database-postgres")]
 mod postgres_sql;
 mod sqlite;

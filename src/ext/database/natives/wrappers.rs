@@ -4,7 +4,7 @@
 //! `HigherOrder` (they route through [`with_hook`] to fire the `onQuery` hook + timeout classification);
 //! `dsnWithPassword` returns a plain string; `transaction` is the closure-form transactional attempt.
 
-use super::handles::{failure, success, wrap, wrap_unit};
+use super::handles::{refusal, success, wrap, wrap_unit};
 use super::ops::*;
 use super::ops_tx::*; // DEC-340: the transaction/depth ops moved out of `ops.rs` (Inv 13)
 use super::rows::*;
@@ -14,7 +14,7 @@ use crate::value::Value;
 macro_rules! db_native {
     ($name:ident, $inner:ident) => {
         pub(super) fn $name(args: &[Value], _out: &mut String) -> Result<Value, String> {
-            Ok(wrap($inner(args)))
+            wrap($inner(args))
         }
     };
 }
@@ -23,7 +23,7 @@ macro_rules! db_native {
 macro_rules! db_native_unit {
     ($name:ident, $inner:ident) => {
         pub(super) fn $name(args: &[Value], _out: &mut String) -> Result<Value, String> {
-            Ok(wrap_unit($inner(args)))
+            wrap_unit($inner(args))
         }
     };
 }
@@ -127,11 +127,11 @@ pub(super) fn db_transaction(args: &[Value], invoke: &mut ClosureInvoker) -> Res
     // authority over.
     let entry_depth = match tx_depth_of(db) {
         Ok(d) => d,
-        Err(msg) => return Ok(failure(msg)),
+        Err(msg) => return refusal(msg),
     };
     // BEGIN. A DB error opening the (save)point is a catchable `DatabaseResult.Err`, never a hard fault.
     if let Err(msg) = begin_inner(std::slice::from_ref(db)) {
-        return Ok(failure(msg));
+        return refusal(msg);
     }
     match invoke(fnv, &[]) {
         // Normal return: COMMIT and hand back the closure's value. If the COMMIT itself fails, roll
@@ -144,7 +144,7 @@ pub(super) fn db_transaction(args: &[Value], invoke: &mut ClosureInvoker) -> Res
                 // closure would otherwise consume the single rollback and leave this transaction's own
                 // level open with its writes live.
                 let _ = unwind_to_inner(db, entry_depth);
-                Ok(failure(msg))
+                refusal(msg)
             }
         },
         // The closure threw (sentinel + `pending_throw`) or hard-faulted: roll back best-effort — a

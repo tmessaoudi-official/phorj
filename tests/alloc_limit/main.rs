@@ -7,6 +7,8 @@
 
 mod beside;
 mod built;
+#[cfg(feature = "database")]
+mod outside;
 
 use std::process::Command;
 

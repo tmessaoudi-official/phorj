@@ -3,7 +3,8 @@
 
 use super::handles::{as_email, Att, Draft, EmailObj};
 use super::mime::parse_mailbox;
-use crate::value::Value;
+use crate::phstr::PhStr;
+use crate::value::{alloc, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -68,31 +69,28 @@ pub(super) fn email_reply_to_inner(args: &[Value]) -> Result<Value, String> {
 pub(super) fn email_to_inner(args: &[Value]) -> Result<Value, String> {
     with_draft(args, "to", |d, rest| {
         let (e, n) = two_strs(rest, "to")?;
-        d.to.push(parse_mailbox(e, n)?);
-        Ok(())
+        alloc::push(&mut d.to, parse_mailbox(e, n)?)
     })
 }
 
 pub(super) fn email_cc_inner(args: &[Value]) -> Result<Value, String> {
     with_draft(args, "cc", |d, rest| {
         let (e, n) = two_strs(rest, "cc")?;
-        d.cc.push(parse_mailbox(e, n)?);
-        Ok(())
+        alloc::push(&mut d.cc, parse_mailbox(e, n)?)
     })
 }
 
 pub(super) fn email_bcc_inner(args: &[Value]) -> Result<Value, String> {
     with_draft(args, "bcc", |d, rest| {
         let (e, n) = two_strs(rest, "bcc")?;
-        d.bcc.push(parse_mailbox(e, n)?);
-        Ok(())
+        alloc::push(&mut d.bcc, parse_mailbox(e, n)?)
     })
 }
 
 pub(super) fn email_subject_inner(args: &[Value]) -> Result<Value, String> {
     with_draft(args, "subject", |d, rest| match rest {
         [Value::Str(s)] => {
-            d.subject = Some(s.as_str().to_string());
+            d.subject = Some(s.clone());
             Ok(())
         }
         _ => Err("Core.Mail.__subject expects (string)".into()),
@@ -102,7 +100,7 @@ pub(super) fn email_subject_inner(args: &[Value]) -> Result<Value, String> {
 pub(super) fn email_text_inner(args: &[Value]) -> Result<Value, String> {
     with_draft(args, "text", |d, rest| match rest {
         [Value::Str(s)] => {
-            d.text = Some(s.as_str().to_string());
+            d.text = Some(s.clone());
             Ok(())
         }
         _ => Err("Core.Mail.__text expects (string)".into()),
@@ -112,7 +110,7 @@ pub(super) fn email_text_inner(args: &[Value]) -> Result<Value, String> {
 pub(super) fn email_html_inner(args: &[Value]) -> Result<Value, String> {
     with_draft(args, "html", |d, rest| match rest {
         [Value::Str(s)] => {
-            d.html = Some(s.as_str().to_string());
+            d.html = Some(s.clone());
             Ok(())
         }
         _ => Err("Core.Mail.__html expects (string)".into()),
@@ -121,14 +119,13 @@ pub(super) fn email_html_inner(args: &[Value]) -> Result<Value, String> {
 
 /// Read a file attachment's bytes, guessing the MIME from the extension when the caller passed `""`
 /// (a small, honest table — pass an explicit MIME for anything exotic).
-fn read_attachment(path: &str, mime: &str) -> Result<(String, String, Vec<u8>), String> {
+fn read_attachment(path: &str, mime: &PhStr) -> Result<(PhStr, PhStr, Rc<Vec<u8>>), String> {
     let bytes = crate::native::read::read_file(path)?
         .map_err(|e| format!("<<Io>>Core.Mail: cannot read attachment `{path}`: {e}"))?;
     let filename = std::path::Path::new(path)
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or(path)
-        .to_string();
+        .unwrap_or(path);
     let mime = if mime.is_empty() {
         match filename
             .rsplit('.')
@@ -148,37 +145,39 @@ fn read_attachment(path: &str, mime: &str) -> Result<(String, String, Vec<u8>), 
             "zip" => "application/zip",
             _ => "application/octet-stream",
         }
-        .to_string()
+        .into()
     } else {
-        mime.to_string()
+        mime.clone()
     };
-    Ok((filename, mime, bytes))
+    Ok((filename.into(), mime, Rc::new(bytes)))
 }
 
 pub(super) fn email_attach_file_inner(args: &[Value]) -> Result<Value, String> {
-    with_draft(args, "attach", |d, rest| {
-        let (path, mime) = two_strs(rest, "attach")?;
-        let (filename, mime, bytes) = read_attachment(path, mime)?;
-        d.attachments.push(Att {
-            cid: None,
-            filename,
-            mime,
-            bytes,
-        });
-        Ok(())
+    with_draft(args, "attach", |d, rest| match rest {
+        [Value::Str(path), Value::Str(mime)] => {
+            let (filename, mime, bytes) = read_attachment(path.as_str(), mime)?;
+            let att = Att {
+                cid: None,
+                filename,
+                mime,
+                bytes,
+            };
+            alloc::push(&mut d.attachments, att)
+        }
+        _ => Err("Core.Mail.__attach expects (string, string)".into()),
     })
 }
 
 pub(super) fn email_attach_bytes_inner(args: &[Value]) -> Result<Value, String> {
     with_draft(args, "attachBytes", |d, rest| match rest {
         [Value::Str(name), Value::Str(mime), Value::Bytes(b)] => {
-            d.attachments.push(Att {
+            let att = Att {
                 cid: None,
-                filename: name.as_str().to_string(),
-                mime: mime.as_str().to_string(),
-                bytes: (**b).clone(),
-            });
-            Ok(())
+                filename: name.clone(),
+                mime: mime.clone(),
+                bytes: b.clone(),
+            };
+            alloc::push(&mut d.attachments, att)
         }
         _ => Err("Core.Mail.__attachBytes expects (string, string, bytes)".into()),
     })
@@ -187,13 +186,13 @@ pub(super) fn email_attach_bytes_inner(args: &[Value]) -> Result<Value, String> 
 pub(super) fn email_attach_inline_bytes_inner(args: &[Value]) -> Result<Value, String> {
     with_draft(args, "attachInlineBytes", |d, rest| match rest {
         [Value::Str(cid), Value::Str(mime), Value::Bytes(b)] => {
-            d.attachments.push(Att {
-                cid: Some(cid.as_str().to_string()),
-                filename: String::new(),
-                mime: mime.as_str().to_string(),
-                bytes: (**b).clone(),
-            });
-            Ok(())
+            let att = Att {
+                cid: Some(cid.clone()),
+                filename: "".into(),
+                mime: mime.clone(),
+                bytes: b.clone(),
+            };
+            alloc::push(&mut d.attachments, att)
         }
         _ => Err("Core.Mail.__attachInlineBytes expects (string cid, string mime, bytes)".into()),
     })
@@ -202,14 +201,14 @@ pub(super) fn email_attach_inline_bytes_inner(args: &[Value]) -> Result<Value, S
 pub(super) fn email_attach_inline_inner(args: &[Value]) -> Result<Value, String> {
     with_draft(args, "attachInline", |d, rest| match rest {
         [Value::Str(cid), Value::Str(path), Value::Str(mime)] => {
-            let (filename, mime, bytes) = read_attachment(path.as_str(), mime.as_str())?;
-            d.attachments.push(Att {
-                cid: Some(cid.as_str().to_string()),
+            let (filename, mime, bytes) = read_attachment(path.as_str(), mime)?;
+            let att = Att {
+                cid: Some(cid.clone()),
                 filename,
                 mime,
                 bytes,
-            });
-            Ok(())
+            };
+            alloc::push(&mut d.attachments, att)
         }
         _ => Err("Core.Mail.__attachInline expects (string cid, string path, string mime)".into()),
     })

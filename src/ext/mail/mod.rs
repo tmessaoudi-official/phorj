@@ -5,6 +5,7 @@ mod build;
 mod handles;
 mod mime;
 pub mod natives;
+mod room;
 #[cfg(test)]
 mod tests;
 

@@ -31,13 +31,35 @@ use super::connect;
 use super::driver::DriverConn;
 use super::dsn::redact_dsn_password;
 use super::handles::Binds;
-use super::mysql_sql::{my_param, my_row_to_map, translate};
+use super::mysql_sql::{my_params, my_row_to_map, translate};
+use super::room::{self, Copies};
 use super::savepoint;
-use crate::value::Value;
+use crate::value::{alloc, Value};
 use mysql::prelude::Queryable;
-use mysql::{Conn, Opts, OptsBuilder, Params, Row};
+use mysql::{Conn, Opts, OptsBuilder, Params};
 use std::cell::RefCell;
 use std::rc::Rc;
+
+/// A text is walked as characters and written again, with a place for each name in it, then copied for the
+/// statement cache and to be sent; a value is copied once, then sent in packets.
+const COPIES: Copies = Copies {
+    sql: 10,
+    mark: 16,
+    values: 1,
+    place: 4 * std::mem::size_of::<mysql::Value>(),
+    packet: 1 << 24,
+};
+
+/// `sql` and `binds` in the driver's form, asked for first. A name can stand in the text more than once,
+/// and its value is copied for each place.
+fn driver_form(sql: &str, binds: &Binds) -> Result<(String, Params), String> {
+    COPIES.of_statement(sql, binds)?;
+    let (sql, values) = translate(sql, binds)?;
+    if matches!(binds, Binds::Named(_)) {
+        COPIES.of_values(values.iter().copied())?;
+    }
+    Ok((sql, Params::from(my_params(values)?)))
+}
 
 /// Classify a `mysql` error into the DEC-208 taxonomy marker (spec §6), keyed off the server error
 /// code: `1062`/`1586` duplicate entry → `UniqueViolationError`; `1213` deadlock → `SerializationFailureError`
@@ -122,21 +144,25 @@ pub(super) fn open(dsn: &str) -> Result<Box<dyn DriverConn>, String> {
 
 impl DriverConn for MyConn {
     fn query(&self, sql: &str, binds: &Binds) -> Result<Value, String> {
-        let (tsql, params) = translate(sql, binds)?;
+        let (tsql, params) = driver_form(sql, binds)?;
         let mut conn = self.conn.borrow_mut();
-        let rows: Vec<Row> = conn.exec(&tsql, Params::from(params)).map_err(my_sql_err)?;
-        let mut out = Vec::with_capacity(rows.len());
-        for row in rows {
-            out.push(my_row_to_map(row)?);
+        // One row at a time; what is left when one is refused is read and dropped with `rows`.
+        let mut rows = conn.exec_iter(&tsql, params).map_err(my_sql_err)?;
+        let columns = rows.columns();
+        let names: Vec<_> = columns.as_ref().iter().map(|c| c.name_str()).collect();
+        let names = room::names(names.iter().map(AsRef::as_ref))?;
+        let mut out = Vec::new();
+        for row in rows.by_ref() {
+            let row = my_row_to_map(row.map_err(my_sql_err)?, &names)?;
+            alloc::push(&mut out, row)?;
         }
         Ok(Value::List(Rc::new(out)))
     }
 
     fn exec(&self, sql: &str, binds: &Binds) -> Result<i64, String> {
-        let (tsql, params) = translate(sql, binds)?;
+        let (tsql, params) = driver_form(sql, binds)?;
         let mut conn = self.conn.borrow_mut();
-        conn.exec_drop(&tsql, Params::from(params))
-            .map_err(my_sql_err)?;
+        conn.exec_drop(&tsql, params).map_err(my_sql_err)?;
         Ok(i64::try_from(conn.affected_rows()).unwrap_or(i64::MAX))
     }
 
@@ -171,6 +197,7 @@ impl DriverConn for MyConn {
                 "ROLLBACK".to_string(),
             )
         };
+        COPIES.of_statement(sql, &Binds::None)?;
         self.control(&open)?;
         let run = || -> Result<i64, String> {
             let mut conn = self.conn.borrow_mut();
@@ -187,8 +214,8 @@ impl DriverConn for MyConn {
                         ))
                     }
                 };
-                let params: Vec<mysql::Value> =
-                    vals.iter().map(my_param).collect::<Result<_, _>>()?;
+                COPIES.of_values(vals.iter())?;
+                let params = my_params(vals.iter().collect())?;
                 conn.exec_drop(&stmt, Params::from(params))
                     .map_err(my_sql_err)?;
                 total += i64::try_from(conn.affected_rows()).unwrap_or(i64::MAX);
@@ -238,19 +265,17 @@ mod tests {
 
     #[test]
     fn positional_passes_qmarks_through_and_expands_lists() {
-        let (sql, params) = expand_positional(
-            "SELECT * FROM t WHERE id IN (?) AND k = ?",
-            &[
-                PosBind::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)]),
-                PosBind::One(Value::Int(9)),
-            ],
-        )
-        .unwrap();
+        let binds = [
+            PosBind::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)].into()),
+            PosBind::One(Value::Int(9)),
+        ];
+        let (sql, params) =
+            expand_positional("SELECT * FROM t WHERE id IN (?) AND k = ?", &binds).unwrap();
         assert_eq!(sql, "SELECT * FROM t WHERE id IN (?,?,?) AND k = ?");
         assert_eq!(params.len(), 4);
         // Empty list → NULL, no param; a `?` inside a string literal is not a placeholder.
-        let (sql, params) =
-            expand_positional("SELECT '?', x WHERE id IN (?)", &[PosBind::List(vec![])]).unwrap();
+        let binds = [PosBind::List(vec![].into())];
+        let (sql, params) = expand_positional("SELECT '?', x WHERE id IN (?)", &binds).unwrap();
         assert_eq!(sql, "SELECT '?', x WHERE id IN (NULL)");
         assert!(params.is_empty());
     }
@@ -263,14 +288,12 @@ mod tests {
 
     #[test]
     fn named_translates_to_qmarks_in_order() {
-        let (sql, params) = translate_named(
-            "UPDATE t SET a = :a WHERE b = :b AND a2 = :a",
-            &[
-                ("a".into(), Value::Int(1)),
-                ("b".into(), Value::Str("x".into())),
-            ],
-        )
-        .unwrap();
+        let pairs = [
+            ("a".into(), Value::Int(1)),
+            ("b".into(), Value::Str("x".into())),
+        ];
+        let (sql, params) =
+            translate_named("UPDATE t SET a = :a WHERE b = :b AND a2 = :a", &pairs).unwrap();
         assert_eq!(sql, "UPDATE t SET a = ? WHERE b = ? AND a2 = ?");
         // A repeated :name re-pushes its value — every `?` gets its own slot.
         assert_eq!(params.len(), 3);

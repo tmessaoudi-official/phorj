@@ -2,6 +2,7 @@
 //! follows the size of the body however the server cuts it up.
 
 use super::protocol::{classify_io, size_err, trim_blanks, MAX_RESPONSE};
+use crate::value::alloc;
 use std::io::Read;
 
 /// The longest chunk-size line (with its extensions) or trailer line accepted.
@@ -66,6 +67,7 @@ impl<R: Read> Source<'_, R> {
                 self.fill()?;
             }
             let have = n.min(self.buf.len() - self.pos);
+            alloc::reserve(out, have)?;
             out.extend_from_slice(&self.buf[self.pos..self.pos + have]);
             self.pos += have;
             n -= have;

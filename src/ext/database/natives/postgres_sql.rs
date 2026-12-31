@@ -6,12 +6,13 @@
 
 use super::handles::{Binds, PosBind};
 use super::postgres::pg_sql_err;
+use crate::phstr::PhStr;
 use crate::value::{HKey, Value};
 use postgres::types::{ToSql, Type};
 use postgres::Row;
 use std::rc::Rc;
 
-/// Phorj value → an owned Postgres bind parameter, encoded as the EXACT Rust type the server inferred
+/// Phorj value → a Postgres bind parameter (a text or bytes value is lent, not copied), encoded as the EXACT Rust type the server inferred
 /// for that placeholder (`expected`, read from `Statement::params()` after a prepare). This is the fix
 /// for the central tokio-postgres gotcha: the crate encodes each param with `ToSql` against the inferred
 /// column type, and `i64`'s `ToSql` accepts ONLY `int8` — so binding a phorj `int` into the far more
@@ -21,7 +22,7 @@ use std::rc::Rc;
 /// `int` binds correctly into ANY integer column. A range overflow (an i64 that does not fit `int4`) is
 /// a clean, catchable DB error. The bindable scalar set matches the SQLite driver
 /// (int/float/string/bool/bytes/null); a non-scalar is a clean error, never a silent coercion.
-fn pg_param(v: &Value, expected: &Type) -> Result<Box<dyn ToSql + Sync>, String> {
+fn pg_param<'a>(v: &'a Value, expected: &Type) -> Result<Box<dyn ToSql + Sync + 'a>, String> {
     let overflow = |n: i64, t: &str| format!("Core.Database: int {n} does not fit the {t} column");
     Ok(match v {
         Value::Int(n) => match *expected {
@@ -40,9 +41,9 @@ fn pg_param(v: &Value, expected: &Type) -> Result<Box<dyn ToSql + Sync>, String>
             Type::NUMERIC => Box::new(f.to_string()),
             _ => Box::new(*f),
         },
-        Value::Str(s) => Box::new(s.as_str().to_string()),
+        Value::Str(s) => Box::new(s.as_str()),
         Value::Bool(b) => Box::new(*b),
-        Value::Bytes(b) => Box::new((**b).clone()),
+        Value::Bytes(b) => Box::new(b.as_slice()),
         // A NULL's wire encoding is type-independent, but `ToSql::accepts` must match the inferred type,
         // so pick an `Option<T>` of the expected width.
         Value::Null => match *expected {
@@ -64,12 +65,12 @@ fn pg_param(v: &Value, expected: &Type) -> Result<Box<dyn ToSql + Sync>, String>
     })
 }
 
-/// Build the owned bind parameters for `values`, typed against the prepared statement's inferred
+/// Build the bind parameters for `values`, typed against the prepared statement's inferred
 /// parameter types (`expected`). A count mismatch is a clean DB error (never a silent misbind).
-pub(super) fn pg_params(
-    values: &[Value],
+pub(super) fn pg_params<'a>(
+    values: &'a [Value],
     expected: &[Type],
-) -> Result<Vec<Box<dyn ToSql + Sync>>, String> {
+) -> Result<Vec<Box<dyn ToSql + Sync + 'a>>, String> {
     if values.len() != expected.len() {
         return Err(format!(
             "Core.Database: {} bound value(s) for {} placeholder(s) in the SQL",
@@ -127,9 +128,9 @@ pub(super) fn pg_cell(row: &Row, i: usize, ty: &Type, name: &str) -> Result<Valu
         Type::FLOAT4 => read!(f32, |x| Value::Float(f64::from(x))),
         Type::FLOAT8 => read!(f64, Value::Float),
         Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME | Type::UNKNOWN => {
-            read!(String, |x: String| Value::Str(x.into()))
+            read!(&str, |x: &str| Value::Str(x.into()))
         }
-        Type::BYTEA => read!(Vec<u8>, |x| Value::Bytes(Rc::new(x))),
+        Type::BYTEA => read!(&[u8], |x: &[u8]| Value::Bytes(Rc::new(x.to_vec()))),
         // ARRAY columns (DEC-208 slice K): the common scalar arrays map to a `Value::List` (a NULL
         // ELEMENT maps to `Value::Null` here; the typed `getXList` accessors then reject or steer —
         // strictness lives in ONE place, the accessor layer, like scalar NULLs). A whole-array SQL
@@ -153,13 +154,13 @@ pub(super) fn pg_cell(row: &Row, i: usize, ty: &Type, name: &str) -> Result<Valu
     })
 }
 
-/// A `postgres::Row` → a `Value::Map` (column-name → value), selection-ordered — the same `Row` shape
+/// A `postgres::Row` → a `Value::Map` (column-name of `names` → value), selection-ordered — the same `Row` shape
 /// the SQLite driver produces, so the generic row accessors are backend-agnostic.
-pub(super) fn pg_row_to_map(row: &Row) -> Result<Value, String> {
+pub(super) fn pg_row_to_map(row: &Row, names: &[HKey]) -> Result<Value, String> {
     let mut pairs = Vec::with_capacity(row.len());
-    for (i, col) in row.columns().iter().enumerate() {
+    for (i, (col, name)) in row.columns().iter().zip(names).enumerate() {
         let val = pg_cell(row, i, col.type_(), col.name())?;
-        pairs.push((HKey::Str(col.name().into()), val));
+        pairs.push((name.clone(), val));
     }
     Ok(Value::Map(Rc::new(pairs.into())))
 }
@@ -232,7 +233,7 @@ pub(super) fn translate_positional(
 /// (no silent misbind).
 pub(super) fn translate_named(
     sql: &str,
-    pairs: &[(String, Value)],
+    pairs: &[(PhStr, Value)],
 ) -> Result<(String, Vec<Value>), String> {
     let chars: Vec<char> = sql.chars().collect();
     let mut out = String::with_capacity(sql.len());
@@ -279,7 +280,7 @@ pub(super) fn translate_named(
                     None => {
                         let v = pairs
                             .iter()
-                            .find(|(n, _)| *n == name)
+                            .find(|(n, _)| n.as_str() == name)
                             .map(|(_, v)| v.clone())
                             .ok_or_else(|| {
                                 format!("Core.Database: named parameter `:{name}` was not bound")
@@ -301,7 +302,7 @@ pub(super) fn translate_named(
     }
     if let Some((n, _)) = pairs
         .iter()
-        .find(|(n, _)| !assigned.iter().any(|(a, _)| a == n))
+        .find(|(n, _)| !assigned.iter().any(|(a, _)| a == n.as_str()))
     {
         return Err(format!(
             "Core.Database: bound named parameter `:{n}` does not appear in the SQL"
@@ -372,6 +373,8 @@ pub(super) fn translate(sql: &str, binds: &Binds) -> Result<(String, Vec<Value>)
 }
 
 /// Borrow the boxed params as the `&[&(dyn ToSql + Sync)]` the `postgres` API wants.
-pub(super) fn param_refs(boxes: &[Box<dyn ToSql + Sync>]) -> Vec<&(dyn ToSql + Sync)> {
+pub(super) fn param_refs<'a>(
+    boxes: &'a [Box<dyn ToSql + Sync + 'a>],
+) -> Vec<&'a (dyn ToSql + Sync)> {
     boxes.iter().map(|b| b.as_ref()).collect()
 }

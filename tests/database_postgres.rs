@@ -30,6 +30,7 @@ fn program(dsn: &str) -> String {
 package Main;
 import Core.Runtime.Entry; import Core.Runtime.EntryKind;
 import Core.Output;
+import Core.List;
 import Core.Database;
 import Core.Database.Connection;
 import Core.Database.Statement;
@@ -159,16 +160,20 @@ import Core.Runtime.Entry; import Core.Runtime.EntryKind;
 import Core.Output;
 import Core.Database;
 import Core.Database.Connection;
+import Core.Database.Statement;
 import Core.Database.Row;
 import Core.Database.DatabaseError;
 
 function bal(Connection db): int throws DatabaseError {{
-    List<Row> rows = db.prepare("SELECT bal FROM phorj_pg_sp WHERE id = 1")?.query()?;
-    return rows[0].getInt("bal");
+    Statement s = db.prepare("SELECT bal FROM phorj_pg_sp WHERE id = 1")?;
+    List<Row> rows = s.query()?;
+    return rows[0].getInt("bal")?;
 }}
 
 function put(Connection db, int n): void throws DatabaseError {{
-    discard db.prepare("UPDATE phorj_pg_sp SET bal = ? WHERE id = 1")?.bind(n)?.exec()?;
+    Statement s = db.prepare("UPDATE phorj_pg_sp SET bal = ? WHERE id = 1")?;
+    Statement bound = s.bind(n)?;
+    discard bound.exec()?;
 }}
 
 #[Entry(kind: EntryKind.Cli)] function main(): void {{
@@ -238,4 +243,48 @@ fn nested_savepoints_compose_on_a_live_postgres() {
         tree,
         "interp ≡ VM"
     );
+}
+
+/// A value of a type Phorj cannot read ends the query with an error a program can catch. The rows after it
+/// are more than the connection holds, and the server keeps the locks until they are read.
+#[test]
+fn a_refused_row_leaves_no_lock_on_a_live_postgres() {
+    let Ok(dsn) = std::env::var("PHORJ_PG_TEST_DSN") else {
+        eprintln!("db_postgres: SKIP — set PHORJ_PG_TEST_DSN to a live Postgres DSN");
+        return;
+    };
+    let src = format!(
+        r#"
+package Main;
+import Core.Runtime.Entry; import Core.Runtime.EntryKind;
+import Core.Output;
+import Core.Database;
+import Core.Database.Connection;
+import Core.Database.DatabaseError;
+
+#[Entry(kind: EntryKind.Cli)] function main(): void {{
+    try {{
+        Connection one = new Connection("{dsn}");
+        Connection two = new Connection("{dsn}");
+        discard one.prepare("DROP TABLE IF EXISTS phorj_pg_lock").exec();
+        discard one.prepare("CREATE TABLE phorj_pg_lock(id INT)").exec();
+        discard one.prepare("INSERT INTO phorj_pg_lock SELECT generate_series(1, 300)").exec();
+        discard two.prepare("SET lock_timeout = '4s'").exec();
+        try {{
+            discard one.prepare("UPDATE phorj_pg_lock SET id = id + 1 RETURNING now(), repeat('x', 100000)").query();
+        }} catch (DatabaseError e) {{ Output.printLine("refused"); }}
+        int n = two.prepare("UPDATE phorj_pg_lock SET id = id + 1").exec();
+        Output.printLine("free {{n}}");
+        discard one.prepare("DROP TABLE phorj_pg_lock").exec();
+        one.close();
+        two.close();
+    }} catch (DatabaseError e) {{
+        Output.printLine("unexpected: {{e.message}}");
+    }}
+}}
+"#
+    );
+    for run in [cmd_treewalk, cmd_run] {
+        assert_eq!(run(&src).expect("the program runs"), "refused\nfree 300\n");
+    }
 }

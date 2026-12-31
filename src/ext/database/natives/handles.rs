@@ -6,7 +6,7 @@
 
 use super::driver::DriverConn;
 use crate::phstr::PhStr;
-use crate::value::{DbObject, EnumVal, Value};
+use crate::value::{alloc, faults::FAULT_OUT_OF_MEMORY, DbObject, EnumVal, Value};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -26,7 +26,7 @@ pub(super) fn success(v: Value) -> Value {
 }
 
 /// Wrap a DB error message as `DatabaseResult.Err(msg)` — the prelude turns this into `throw DatabaseError`.
-pub(super) fn failure(msg: String) -> Value {
+fn failure(msg: String) -> Value {
     Value::Enum(Rc::new(EnumVal {
         ty: "DatabaseResult".into(),
         variant: "Err".into(),
@@ -56,21 +56,29 @@ fn success_unit() -> Value {
 /// Like [`wrap`], but for ops whose Ok payload the prelude ignores: the success arm returns the
 /// cached [`success_unit`] carrier instead of allocating a fresh one, and the inner body's Ok value
 /// (if any) is discarded. The Err path is unchanged (a real message the prelude throws on).
-pub(super) fn wrap_unit(inner: Result<Value, String>) -> Value {
+pub(super) fn wrap_unit(inner: Result<Value, String>) -> Result<Value, String> {
     match inner {
-        Ok(_) => success_unit(),
-        Err(msg) => failure(msg),
+        Ok(_) => Ok(success_unit()),
+        Err(msg) => refusal(msg),
     }
+}
+
+/// A database error as the value the prelude throws on; no memory is a fault, not a failure (DEC-778).
+pub(super) fn refusal(msg: String) -> Result<Value, String> {
+    if msg == FAULT_OUT_OF_MEMORY {
+        return Err(msg);
+    }
+    Ok(failure(msg))
 }
 
 /// Map an inner body's `Result<payload, db-error-message>` onto the returned `Result<T, string>` VALUE:
 /// `Ok(v) → Success(v)`, `Err(msg) → Failure(msg)`. A DB error thus becomes a value the prelude throws
 /// on, never an uncatchable native fault. (An arity/shape bug the checker forbids stays an `Err` — a
 /// hard fault — because it is a program-construction error, not a recoverable DB error.)
-pub(super) fn wrap(inner: Result<Value, String>) -> Value {
+pub(super) fn wrap(inner: Result<Value, String>) -> Result<Value, String> {
     match inner {
-        Ok(v) => success(v),
-        Err(msg) => failure(msg),
+        Ok(v) => Ok(success(v)),
+        Err(msg) => refusal(msg),
     }
 }
 
@@ -118,7 +126,7 @@ impl DbObject for DbConn {
 #[derive(Debug, Clone)]
 pub(super) enum PosBind {
     One(Value),
-    List(Vec<Value>),
+    List(Rc<Vec<Value>>),
 }
 
 /// Accumulated bind parameters for a prepared statement. Positional and named are mutually exclusive
@@ -128,7 +136,7 @@ pub(super) enum Binds {
     #[default]
     None,
     Positional(Vec<PosBind>),
-    Named(Vec<(String, Value)>),
+    Named(Vec<(PhStr, Value)>),
 }
 
 /// A lazily-executed prepared statement handle. rusqlite's `Statement` borrows its `Connection`, so
@@ -153,6 +161,18 @@ pub(super) struct DbStmt {
     /// The shared transaction depth (see [`DbConn::tx_depth`]) — `executeMany` reads it to decide whether
     /// to open its own transaction (Postgres) or ride an existing one (savepoint).
     pub(super) tx_depth: Rc<Cell<u32>>,
+}
+
+impl Binds {
+    /// One more positional value, or `mixed` when the statement has named ones.
+    pub(super) fn push(&mut self, bind: PosBind, mixed: &str) -> Result<(), String> {
+        match self {
+            Binds::None => *self = Binds::Positional(vec![bind]),
+            Binds::Positional(all) => alloc::push(all, bind)?,
+            Binds::Named(_) => return Err(mixed.into()),
+        }
+        Ok(())
+    }
 }
 
 impl DbStmt {

@@ -134,7 +134,7 @@ pub(crate) fn run_request(
     method: &str,
     url_str: &str,
     headers: &[(String, String)],
-    body: &[u8],
+    mut body: &[u8],
     timeout_ms: u64,
     max_redirects: u32,
     policy: Policy,
@@ -143,13 +143,12 @@ pub(crate) fn run_request(
     let end = Deadline::after(timeout_ms);
     let mut url = parse_url(url_str)?;
     let mut method = method.to_string();
-    let mut body = body.to_vec();
     // Working header set — narrowed (never widened) as redirects cross origins. Once a credential is
     // dropped at a cross-origin hop it stays dropped, even if a later hop returns to the first origin.
     let mut headers = headers.to_vec();
     let mut hops = 0u32;
     loop {
-        let resp = exchange(&url, &method, &headers, &body, end, policy)?;
+        let resp = exchange(&url, &method, &headers, body, end, policy)?;
         let redirect = matches!(resp.status, 301 | 302 | 303 | 307 | 308);
         if !redirect {
             return Ok(resp);
@@ -181,7 +180,7 @@ pub(crate) fn run_request(
             || (matches!(resp.status, 301 | 302) && method == "POST")
         {
             method = "GET".into();
-            body.clear();
+            body = &[];
             headers::without_body(&mut headers);
         }
         hops += 1;

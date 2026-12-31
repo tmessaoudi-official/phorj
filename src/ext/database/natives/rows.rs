@@ -4,14 +4,21 @@
 //! introspection primitives (`columnNames`/`isNull`). Each returns `Ok(payload)` on success and
 //! `Err(db-error-message)` on a DB error; the public natives ([`super::wrappers`]) `wrap` them.
 
-use crate::value::{HKey, Value};
+use crate::value::{alloc, HKey, Value};
 use std::rc::Rc;
+
+/// A name of a column that is asked for: a shorter one is not worth the question.
+const LONG: usize = 1024;
 
 /// Look up a column in a `Row` (a `Map`), or a DB error if the column is absent.
 fn row_cell<'a>(args: &'a [Value], who: &str) -> Result<(&'a Value, &'a str), String> {
     match args {
         [Value::Map(pairs), Value::Str(key)] => {
             let k = key.as_str();
+            // Each accessor can refuse with a message that holds the name, which is copied, too.
+            if k.len() > LONG {
+                alloc::admit::<u8>(alloc::product(k.len(), 4)?)?;
+            }
             pairs
                 .get(&HKey::Str(key.clone()))?
                 .map(|v| (v, k))
@@ -163,9 +170,12 @@ fn decimal_from_cell(v: &Value, k: &str, who: &str, null_ok: bool) -> Result<Val
         // The money path: parse the exact decimal grammar from the stored text (no float round-trip).
         Value::Str(s) => match crate::value::decimal_of(s) {
             Some((unscaled, scale)) => Ok(Value::Decimal { unscaled, scale }),
-            None => Err(format!(
-                "Core.Database.{who}: column `{k}` value `{s}` is not a valid decimal"
-            )),
+            None => {
+                alloc::admit::<u8>(alloc::product(s.len(), 4)?)?; // the message is copied, too
+                Err(format!(
+                    "Core.Database.{who}: column `{k}` value `{s}` is not a valid decimal"
+                ))
+            }
         },
         // Best-effort REAL → shortest round-trip decimal string → exact decimal of THAT string.
         Value::Float(f) => match crate::value::decimal_of(&format!("{f}")) {

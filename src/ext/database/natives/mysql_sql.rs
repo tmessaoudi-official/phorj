@@ -4,6 +4,8 @@
 //! mapping ([`my_param`]/[`my_cell`]/[`my_row_to_map`], with the blob-family [`is_binary_blob`] guard).
 
 use super::handles::{Binds, PosBind};
+use super::room;
+use crate::phstr::PhStr;
 use crate::value::{HKey, Value};
 use mysql::consts::{ColumnFlags, ColumnType};
 use mysql::Row;
@@ -29,16 +31,21 @@ pub(super) fn my_param(v: &Value) -> Result<mysql::Value, String> {
     })
 }
 
+/// [`my_param`] of each value.
+pub(super) fn my_params(values: Vec<&Value>) -> Result<Vec<mysql::Value>, String> {
+    values.into_iter().map(my_param).collect()
+}
+
 /// Expand the accumulated positional binds against the SQL's `?` placeholders: a
 /// [`One`](PosBind::One) keeps its `?`; a [`List`](PosBind::List) expands its single `?` to
 /// `?,?,…` (`NULL` when empty) — the typed `IN`-list bind (slice D). Quote-aware; a `?`/bind count
 /// mismatch is a clean DB error, mirroring the SQLite driver's `expand_placeholders`.
-pub(super) fn expand_positional(
+pub(super) fn expand_positional<'a>(
     sql: &str,
-    pbs: &[PosBind],
-) -> Result<(String, Vec<mysql::Value>), String> {
+    pbs: &'a [PosBind],
+) -> Result<(String, Vec<&'a Value>), String> {
     let mut out = String::with_capacity(sql.len());
-    let mut params: Vec<mysql::Value> = Vec::new();
+    let mut params: Vec<&Value> = Vec::new();
     let mut consumed = 0usize;
     let mut in_s = false;
     let mut in_d = false;
@@ -59,7 +66,7 @@ pub(super) fn expand_positional(
                 consumed += 1;
                 match b {
                     PosBind::One(v) => {
-                        params.push(my_param(v)?);
+                        params.push(v);
                         out.push('?');
                     }
                     PosBind::List(vs) if vs.is_empty() => out.push_str("NULL"),
@@ -68,7 +75,7 @@ pub(super) fn expand_positional(
                             if j > 0 {
                                 out.push(',');
                             }
-                            params.push(my_param(v)?);
+                            params.push(v);
                             out.push('?');
                         }
                     }
@@ -90,13 +97,13 @@ pub(super) fn expand_positional(
 /// Rewrite `:name` named binds to positional `?` in first-appearance order (MySQL has no native named
 /// parameters). Quote-aware; a repeated `:name` re-pushes its value (each `?` needs its own slot). A
 /// `:name` with no matching bind, or a bound name never referenced, is a clean DB error.
-pub(super) fn translate_named(
+pub(super) fn translate_named<'a>(
     sql: &str,
-    pairs: &[(String, Value)],
-) -> Result<(String, Vec<mysql::Value>), String> {
+    pairs: &'a [(PhStr, Value)],
+) -> Result<(String, Vec<&'a Value>), String> {
     let chars: Vec<char> = sql.chars().collect();
     let mut out = String::with_capacity(sql.len());
-    let mut params: Vec<mysql::Value> = Vec::new();
+    let mut params: Vec<&Value> = Vec::new();
     let mut used: Vec<String> = Vec::new();
     let mut in_s = false;
     let mut in_d = false;
@@ -132,10 +139,10 @@ pub(super) fn translate_named(
             }
             let v = pairs
                 .iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, v)| v.clone())
+                .find(|(n, _)| n.as_str() == name)
+                .map(|(_, v)| v)
                 .ok_or_else(|| format!("Core.Database: named parameter `:{name}` was not bound"))?;
-            params.push(my_param(&v)?);
+            params.push(v);
             if !used.contains(&name) {
                 used.push(name);
             }
@@ -146,7 +153,10 @@ pub(super) fn translate_named(
         out.push(c);
         i += 1;
     }
-    if let Some((n, _)) = pairs.iter().find(|(n, _)| !used.contains(n)) {
+    if let Some((n, _)) = pairs
+        .iter()
+        .find(|(n, _)| !used.iter().any(|u| u == n.as_str()))
+    {
         return Err(format!(
             "Core.Database: bound named parameter `:{n}` does not appear in the SQL"
         ));
@@ -154,8 +164,11 @@ pub(super) fn translate_named(
     Ok((out, params))
 }
 
-/// Rewrite `sql` + the accumulated [`Binds`] into `?`-form SQL and the ordered MySQL params.
-pub(super) fn translate(sql: &str, binds: &Binds) -> Result<(String, Vec<mysql::Value>), String> {
+/// Rewrite `sql` + the accumulated [`Binds`] into `?`-form SQL and the ordered values for it.
+pub(super) fn translate<'a>(
+    sql: &str,
+    binds: &'a Binds,
+) -> Result<(String, Vec<&'a Value>), String> {
     match binds {
         Binds::None => Ok((sql.to_string(), Vec::new())),
         Binds::Positional(pbs) => expand_positional(sql, pbs),
@@ -225,17 +238,22 @@ pub(super) fn my_cell(
     })
 }
 
-/// A `mysql::Row` → a `Value::Map` (column-name → value), selection-ordered — the same `Row` shape
+/// A `mysql::Row` → a `Value::Map` (column-name of `names` → value), selection-ordered — the same `Row` shape
 /// the sibling drivers produce, so the generic row accessors stay backend-agnostic.
-pub(super) fn my_row_to_map(row: Row) -> Result<Value, String> {
+pub(super) fn my_row_to_map(row: Row, names: &[HKey]) -> Result<Value, String> {
     let columns = row.columns();
     let mut vals = row.unwrap();
+    // The driver made the texts; they are asked for all the same, as part of what the list takes.
+    let bytes = vals.iter().map(|v| match v {
+        mysql::Value::Bytes(b) => b.len(),
+        _ => 0,
+    });
+    room::row(vals.len(), bytes.sum())?;
     let mut pairs = Vec::with_capacity(vals.len());
-    for (i, col) in columns.iter().enumerate() {
+    for (i, (col, name)) in columns.iter().zip(names).enumerate() {
         let v = std::mem::replace(&mut vals[i], mysql::Value::NULL);
-        let name = col.name_str().to_string();
-        let val = my_cell(v, col.column_type(), col.flags(), &name)?;
-        pairs.push((HKey::Str(name.into()), val));
+        let val = my_cell(v, col.column_type(), col.flags(), &col.name_str())?;
+        pairs.push((name.clone(), val));
     }
     Ok(Value::Map(Rc::new(pairs.into())))
 }

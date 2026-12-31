@@ -13,22 +13,34 @@
 
 use super::driver::DriverConn;
 use super::handles::{Binds, PosBind};
+use super::room::{self, Copies};
 use super::savepoint;
-use crate::value::{HKey, Value};
+use crate::value::{alloc, faults::FAULT_OUT_OF_MEMORY, HKey, Value};
+use rusqlite::types::ValueRef;
+use std::borrow::Cow;
 use std::rc::Rc;
+
+/// The text of a statement is copied for its list binds, for the cache, and twice by SQLite, or with the
+/// message that quotes it when it is refused; a value once, by SQLite.
+const COPIES: Copies = Copies {
+    sql: 8,
+    mark: 0,
+    values: 1,
+    place: std::mem::size_of::<(String, ValueRef)>() + std::mem::size_of::<[usize; 4]>(),
+    packet: 0,
+};
 
 /// Phorj value → SQLite storage value (bind side). Only the storable scalars are bindable; anything
 /// else (list/map/instance/…) is a clean DB error, never a silent coercion (DEC-208 "no silent coercion").
-fn to_sql(v: &Value) -> Result<rusqlite::types::Value, String> {
-    use rusqlite::types::Value as S;
+fn to_sql(v: &Value) -> Result<ValueRef<'_>, String> {
     Ok(match v {
-        Value::Int(n) => S::Integer(*n),
-        Value::Float(f) => S::Real(*f),
-        Value::Str(s) => S::Text(s.as_str().to_string()),
+        Value::Int(n) => ValueRef::Integer(*n),
+        Value::Float(f) => ValueRef::Real(*f),
+        Value::Str(s) => ValueRef::Text(s.as_bytes()),
         // SQLite has no boolean storage class — PDO/rusqlite both store it as an integer 0/1.
-        Value::Bool(b) => S::Integer(i64::from(*b)),
-        Value::Null => S::Null,
-        Value::Bytes(b) => S::Blob((**b).clone()),
+        Value::Bool(b) => ValueRef::Integer(i64::from(*b)),
+        Value::Null => ValueRef::Null,
+        Value::Bytes(b) => ValueRef::Blob(b),
         other => {
             return Err(format!(
                 "Core.Database: cannot bind a {} value",
@@ -38,17 +50,23 @@ fn to_sql(v: &Value) -> Result<rusqlite::types::Value, String> {
     })
 }
 
-/// SQLite storage value → phorj value (fetch side). The dynamic `query()` path returns each column's
-/// natural type; `Row.getInt`/etc. then assert the expected type at the accessor (no silent coercion).
-fn from_sql(v: rusqlite::types::Value) -> Value {
-    use rusqlite::types::Value as S;
-    match v {
-        S::Null => Value::Null,
-        S::Integer(n) => Value::Int(n),
-        S::Real(f) => Value::Float(f),
-        S::Text(s) => Value::Str(s.into()),
-        S::Blob(b) => Value::Bytes(Rc::new(b)),
-    }
+/// SQLite storage value → phorj value (fetch side) of column `i`. The dynamic `query()` path returns each
+/// column's natural type; `Row.getInt`/etc. then assert the expected type at the accessor (no silent
+/// coercion).
+fn from_sql(v: ValueRef, i: usize) -> Result<Value, String> {
+    Ok(match v {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(n) => Value::Int(n),
+        ValueRef::Real(f) => Value::Float(f),
+        ValueRef::Text(s) => {
+            let text = std::str::from_utf8(s);
+            Value::Str(
+                text.map_err(|e| format!("Core.Database: {e} at index {i}"))?
+                    .into(),
+            )
+        }
+        ValueRef::Blob(b) => Value::Bytes(Rc::new(b.to_vec())),
+    })
 }
 
 /// Classify a `rusqlite` error into the taxonomy marker the prelude's `DatabaseError.fail` reads (DEC-208
@@ -90,6 +108,9 @@ fn err_kind(e: &rusqlite::Error) -> Option<&'static str> {
 /// `<<Kind>>` marker when the error classifies into the typed taxonomy (see [`err_kind`]). The prelude's
 /// single `DatabaseError.fail` classification point strips the marker and throws the matching subtype.
 pub(super) fn sql_err(e: rusqlite::Error) -> String {
+    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory) {
+        return FAULT_OUT_OF_MEMORY.to_string();
+    }
     let kind = err_kind(&e);
     let base = format!("Core.Database: {e}");
     match kind {
@@ -104,51 +125,44 @@ pub(super) fn sql_err(e: rusqlite::Error) -> String {
 /// and binds one value; a [`List`](PosBind::List) expands to `(?,?,…)` (or `(NULL)` when empty) and
 /// binds each element. Returns the effective SQL + the flattened parameter vector. A `?`/bind count
 /// mismatch is a clean DB error (catchable), never a silent misbind.
-pub(super) fn expand_placeholders(
-    sql: &str,
-    binds: &[PosBind],
-) -> Result<(String, Vec<rusqlite::types::Value>), String> {
-    let mut out = String::with_capacity(sql.len());
-    let mut params: Vec<rusqlite::types::Value> = Vec::new();
+pub(super) fn expand_placeholders<'a>(
+    sql: &'a str,
+    binds: &'a [PosBind],
+) -> Result<(Cow<'a, str>, Vec<ValueRef<'a>>), String> {
+    let mut out = String::new();
+    let mut params = Vec::with_capacity(binds.len());
     let mut idx = 0usize;
     let mut in_squote = false;
     let mut in_dquote = false;
-    for c in sql.chars() {
+    let mut copied = 0; // what of `sql` is in `out`: only a list changes the text
+    for (at, c) in sql.bytes().enumerate() {
         match c {
-            '\'' if !in_dquote => {
-                in_squote = !in_squote;
-                out.push(c);
-            }
-            '"' if !in_squote => {
-                in_dquote = !in_dquote;
-                out.push(c);
-            }
-            '?' if !in_squote && !in_dquote => {
+            b'\'' if !in_dquote => in_squote = !in_squote,
+            b'"' if !in_squote => in_dquote = !in_dquote,
+            b'?' if !in_squote && !in_dquote => {
                 let b = binds.get(idx).ok_or_else(|| {
                     "Core.Database: more ? placeholders than bound values".to_string()
                 })?;
                 idx += 1;
                 match b {
-                    PosBind::One(v) => {
-                        out.push('?');
-                        params.push(to_sql(v)?);
-                    }
+                    PosBind::One(v) => params.push(to_sql(v)?),
                     // A list expands the SINGLE `?` in place to a comma list of placeholders, reusing the
                     // user's surrounding parens (`… IN (?)` → `… IN (?,?,?)`). An EMPTY list becomes the
                     // literal `NULL` (`… IN (NULL)` — a never-true membership, the sane empty-IN default).
-                    PosBind::List(vs) if vs.is_empty() => out.push_str("NULL"),
                     PosBind::List(vs) => {
+                        out.push_str(&sql[copied..at]);
+                        copied = at + 1;
+                        if vs.is_empty() {
+                            out.push_str("NULL");
+                        }
                         for (i, v) in vs.iter().enumerate() {
-                            if i > 0 {
-                                out.push(',');
-                            }
-                            out.push('?');
+                            out.push_str(if i > 0 { ",?" } else { "?" });
                             params.push(to_sql(v)?);
                         }
                     }
                 }
             }
-            _ => out.push(c),
+            _ => {}
         }
     }
     if idx != binds.len() {
@@ -158,26 +172,47 @@ pub(super) fn expand_placeholders(
             idx
         ));
     }
-    Ok((out, params))
+    if copied == 0 {
+        return Ok((Cow::Borrowed(sql), params));
+    }
+    out.push_str(&sql[copied..]);
+    Ok((Cow::Owned(out), params))
 }
 
 /// Materialize a rusqlite `Rows` cursor into a `List<Row>` (each `Row` is a column-name→value `Map`).
-fn collect_rows(rows: &mut rusqlite::Rows, cols: &[String]) -> Result<Vec<Value>, String> {
+/// SQLite holds one row at a time, and each asks for its room before its cells are copied.
+fn collect_rows(rows: &mut rusqlite::Rows, cols: &[HKey]) -> Result<Vec<Value>, String> {
     let mut out = Vec::new();
     while let Some(row) = rows.next().map_err(sql_err)? {
+        let mut bytes = 0;
+        for i in 0..cols.len() {
+            if let ValueRef::Text(b) | ValueRef::Blob(b) = row.get_ref(i).map_err(sql_err)? {
+                bytes += b.len();
+            }
+        }
+        room::row(cols.len(), bytes)?;
         let mut pairs = Vec::with_capacity(cols.len());
         for (i, name) in cols.iter().enumerate() {
-            let cell: rusqlite::types::Value = row.get(i).map_err(sql_err)?;
-            pairs.push((HKey::Str(name.as_str().into()), from_sql(cell)));
+            let cell = from_sql(row.get_ref(i).map_err(sql_err)?, i)?;
+            pairs.push((name.clone(), cell));
         }
-        out.push(Value::Map(Rc::new(pairs.into())));
+        alloc::push(&mut out, Value::Map(Rc::new(pairs.into())))?;
     }
     Ok(out)
 }
 
-/// The selection-ordered column names of a prepared statement.
-fn col_names(prepared: &rusqlite::Statement) -> Vec<String> {
-    prepared.column_names().map(|s| s.to_string()).collect()
+/// The values of a named-bind statement with their names as SQLite has them.
+fn named<'a>(
+    pairs: &'a [(crate::phstr::PhStr, Value)],
+) -> Result<Vec<(String, ValueRef<'a>)>, String> {
+    let one = |(k, v): &'a (_, Value)| Ok((format!(":{k}"), to_sql(v)?));
+    pairs.iter().map(one).collect()
+}
+
+/// [`named`] as the pairs rusqlite takes.
+fn named_refs<'a>(named: &'a [(String, ValueRef)]) -> Vec<(&'a str, &'a dyn rusqlite::ToSql)> {
+    let one = |(k, v): &'a (String, ValueRef)| (k.as_str(), v as &dyn rusqlite::ToSql);
+    named.iter().map(one).collect()
 }
 
 /// Prepare `sql`, bind `binds`, and execute a write on `conn`, returning the affected-row count.
@@ -190,6 +225,7 @@ fn col_names(prepared: &rusqlite::Statement) -> Vec<String> {
 /// on identical code. Byte-identical: the cached statement is reset + re-bound per execute (rusqlite
 /// resets on return-to-cache), so results are unchanged; validated by `tests/database.rs` on both backends.
 fn exec_bound(conn: &rusqlite::Connection, sql: &str, binds: &Binds) -> Result<usize, String> {
+    COPIES.of_statement(sql, binds)?;
     match binds {
         Binds::None => {
             let mut prepared = conn.prepare_cached(sql).map_err(sql_err)?;
@@ -204,15 +240,10 @@ fn exec_bound(conn: &rusqlite::Connection, sql: &str, binds: &Binds) -> Result<u
         }
         Binds::Named(pairs) => {
             let mut prepared = conn.prepare_cached(sql).map_err(sql_err)?;
-            let sv: Vec<(String, rusqlite::types::Value)> = pairs
-                .iter()
-                .map(|(k, v)| Ok((format!(":{k}"), to_sql(v)?)))
-                .collect::<Result<_, String>>()?;
-            let refs: Vec<(&str, &dyn rusqlite::ToSql)> = sv
-                .iter()
-                .map(|(k, v)| (k.as_str(), v as &dyn rusqlite::ToSql))
-                .collect();
-            prepared.execute(refs.as_slice()).map_err(sql_err)
+            let sv = named(pairs)?;
+            prepared
+                .execute(named_refs(&sv).as_slice())
+                .map_err(sql_err)
         }
     }
 }
@@ -240,38 +271,20 @@ pub(super) fn open(dsn: &str) -> Result<Box<dyn DriverConn>, String> {
 
 impl DriverConn for SqliteConn {
     fn query(&self, sql: &str, binds: &Binds) -> Result<Value, String> {
-        let rows = match binds {
-            Binds::None => {
-                let mut prepared = self.conn.prepare_cached(sql).map_err(sql_err)?;
-                let cols = col_names(&prepared);
-                let mut r = prepared.query([]).map_err(sql_err)?;
-                collect_rows(&mut r, &cols)?
-            }
-            Binds::Positional(pbs) => {
-                let (esql, sv) = expand_placeholders(sql, pbs)?;
-                let mut prepared = self.conn.prepare_cached(&esql).map_err(sql_err)?;
-                let cols = col_names(&prepared);
-                let mut r = prepared
-                    .query(rusqlite::params_from_iter(sv.iter()))
-                    .map_err(sql_err)?;
-                collect_rows(&mut r, &cols)?
-            }
-            Binds::Named(pairs) => {
-                let mut prepared = self.conn.prepare_cached(sql).map_err(sql_err)?;
-                let cols = col_names(&prepared);
-                let sv: Vec<(String, rusqlite::types::Value)> = pairs
-                    .iter()
-                    .map(|(k, v)| Ok((format!(":{k}"), to_sql(v)?)))
-                    .collect::<Result<_, String>>()?;
-                let refs: Vec<(&str, &dyn rusqlite::ToSql)> = sv
-                    .iter()
-                    .map(|(k, v)| (k.as_str(), v as &dyn rusqlite::ToSql))
-                    .collect();
-                let mut r = prepared.query(refs.as_slice()).map_err(sql_err)?;
-                collect_rows(&mut r, &cols)?
-            }
+        COPIES.of_statement(sql, binds)?;
+        let (sql, positional) = match binds {
+            Binds::Positional(pbs) => expand_placeholders(sql, pbs)?,
+            Binds::None | Binds::Named(_) => (Cow::Borrowed(sql), Vec::new()),
         };
-        Ok(Value::List(Rc::new(rows)))
+        let mut prepared = self.conn.prepare_cached(&sql).map_err(sql_err)?;
+        let cols = room::names(prepared.column_names())?;
+        let mut rows = if let Binds::Named(pairs) = binds {
+            prepared.query(named_refs(&named(pairs)?).as_slice())
+        } else {
+            prepared.query(rusqlite::params_from_iter(positional.iter()))
+        }
+        .map_err(sql_err)?;
+        Ok(Value::List(Rc::new(collect_rows(&mut rows, &cols)?)))
     }
 
     fn exec(&self, sql: &str, binds: &Binds) -> Result<i64, String> {
@@ -297,6 +310,7 @@ impl DriverConn for SqliteConn {
         // unconditionally here (byte-identical to the shipped runtime; `_in_transaction` is only used by
         // Postgres, which rejects a savepoint outside a transaction block). The SQL comes from the
         // single-sourced portable vocabulary (DEC-351 D5) — this path used to spell a bare `RELEASE`.
+        COPIES.of_statement(sql, &Binds::None)?;
         self.conn
             .execute_batch(&savepoint::open(savepoint::BULK))
             .map_err(sql_err)?;
@@ -313,8 +327,8 @@ impl DriverConn for SqliteConn {
                         ))
                     }
                 };
-                let sv: Vec<rusqlite::types::Value> =
-                    vals.iter().map(to_sql).collect::<Result<_, _>>()?;
+                COPIES.of_values(vals.iter())?;
+                let sv: Vec<ValueRef> = vals.iter().map(to_sql).collect::<Result<_, _>>()?;
                 let n = prepared
                     .execute(rusqlite::params_from_iter(sv.iter()))
                     .map_err(sql_err)?;
@@ -366,25 +380,24 @@ mod tests {
     /// `NULL` when empty; a `?`/bind mismatch is a clean error. (SQLite-specific `?` placeholder form.)
     #[test]
     fn bind_list_placeholder_expansion() {
-        let one = PosBind::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)]);
-        let (sql, params) = expand_placeholders("SELECT * FROM t WHERE id IN (?)", &[one]).unwrap();
+        let one = [PosBind::List(
+            vec![Value::Int(1), Value::Int(2), Value::Int(3)].into(),
+        )];
+        let (sql, params) = expand_placeholders("SELECT * FROM t WHERE id IN (?)", &one).unwrap();
         assert_eq!(sql, "SELECT * FROM t WHERE id IN (?,?,?)");
         assert_eq!(params.len(), 3);
         // Empty list → `IN (NULL)`, no params.
-        let empty = PosBind::List(vec![]);
-        let (sql, params) =
-            expand_placeholders("SELECT * FROM t WHERE id IN (?)", &[empty]).unwrap();
+        let empty = [PosBind::List(vec![].into())];
+        let (sql, params) = expand_placeholders("SELECT * FROM t WHERE id IN (?)", &empty).unwrap();
         assert_eq!(sql, "SELECT * FROM t WHERE id IN (NULL)");
         assert!(params.is_empty());
         // Mixed with a positional One, left-to-right; a `?` inside a string literal is NOT a placeholder.
-        let (sql, params) = expand_placeholders(
-            "SELECT '?' , x WHERE a = ? AND b IN (?)",
-            &[
-                PosBind::One(Value::Str("hi".into())),
-                PosBind::List(vec![Value::Int(9)]),
-            ],
-        )
-        .unwrap();
+        let mixed = [
+            PosBind::One(Value::Str("hi".into())),
+            PosBind::List(vec![Value::Int(9)].into()),
+        ];
+        let (sql, params) =
+            expand_placeholders("SELECT '?' , x WHERE a = ? AND b IN (?)", &mixed).unwrap();
         assert_eq!(sql, "SELECT '?' , x WHERE a = ? AND b IN (?)");
         assert_eq!(params.len(), 2);
         // Too few binds for the ? count is a clean error.

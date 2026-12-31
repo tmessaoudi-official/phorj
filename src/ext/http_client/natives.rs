@@ -18,7 +18,7 @@ use super::guard::Policy;
 use super::protocol::RawResponse;
 use crate::native::{NativeEval, NativeFn};
 use crate::types::Ty;
-use crate::value::{DbObject, EnumVal, Value};
+use crate::value::{alloc, faults::FAULT_OUT_OF_MEMORY, DbObject, EnumVal, Value};
 use std::any::Any;
 use std::rc::Rc;
 
@@ -40,10 +40,12 @@ fn failure(msg: String) -> Value {
     }))
 }
 
-fn wrap(inner: Result<Value, String>) -> Value {
+/// No memory is a fault, not a failure (DEC-778).
+fn wrap(inner: Result<Value, String>) -> Result<Value, String> {
     match inner {
-        Ok(v) => success(v),
-        Err(msg) => failure(msg),
+        Ok(v) => Ok(success(v)),
+        Err(msg) if msg == FAULT_OUT_OF_MEMORY => Err(msg),
+        Err(msg) => Ok(failure(msg)),
     }
 }
 
@@ -78,6 +80,13 @@ fn as_resp(v: &Value) -> Result<&HttpRespObj, String> {
     }
 }
 
+fn text_len(v: &Value) -> usize {
+    match v {
+        Value::Str(s) => s.len(),
+        _ => 0,
+    }
+}
+
 /// `HttpClientSys.request(method, url, headerNames, headerValues, body, timeoutMs, maxRedirects,
 /// allowPrivateHosts, allowLoopback, allowInsecureRedirects)` → an opaque response handle the typed
 /// accessors below read.
@@ -98,6 +107,15 @@ fn request_inner(args: &[Value]) -> Result<Value, String> {
             )
         }
     };
+    // The address in its parts and in messages; each header as given, as sent on and after a redirect, and
+    // in the head, which doubles as it grows. A message that refuses an address or a name shows each byte as
+    // up to six. The body is lent.
+    let given: usize = hn.iter().chain(hv.iter()).map(text_len).sum();
+    let line = 3 * (std::mem::size_of::<(String, String)>() + alloc::HEADERS);
+    let lines = alloc::product(hn.len(), line)?;
+    let shown = url.len() + hn.iter().map(text_len).sum::<usize>();
+    let texts = alloc::product(method.len() + given, 6)?.saturating_add(alloc::product(shown, 24)?);
+    alloc::admit::<u8>(texts.saturating_add(lines))?;
     let method_up = method.to_ascii_uppercase();
     if !matches!(
         method_up.as_str(),
@@ -120,10 +138,10 @@ fn request_inner(args: &[Value]) -> Result<Value, String> {
             _ => return Err("Core.HttpClientModule.__request: headers must be strings".into()),
         }
     }
-    let body_bytes: Vec<u8> = match body {
-        Value::Bytes(b) => (**b).clone(),
-        Value::Str(s) => s.as_bytes().to_vec(),
-        Value::Null => Vec::new(),
+    let body: &[u8] = match body {
+        Value::Bytes(b) => b,
+        Value::Str(s) => s.as_bytes(),
+        Value::Null => &[],
         other => {
             return Err(format!(
                 "Core.HttpClientModule.__request: body must be string/bytes/null, got {}",
@@ -137,7 +155,7 @@ fn request_inner(args: &[Value]) -> Result<Value, String> {
         &method_up,
         url,
         &headers,
-        &body_bytes,
+        body,
         timeout_ms,
         max_redirects,
         policy,
@@ -155,15 +173,17 @@ fn status_inner(args: &[Value]) -> Result<Value, String> {
 
 fn header_inner(args: &[Value]) -> Result<Value, String> {
     let (r, name) = match args {
-        [h, Value::Str(n)] => (as_resp(h)?, n.as_str().to_ascii_lowercase()),
+        [h, Value::Str(n)] => {
+            alloc::admit::<u8>(n.len())?;
+            (as_resp(h)?, n.as_str().to_ascii_lowercase())
+        }
         _ => return Err("Core.HttpClientModule.__header expects (handle, string)".into()),
     };
-    Ok(r.resp
-        .headers
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, v)| Value::Str(v.as_str().into()))
-        .unwrap_or(Value::Null))
+    let mut headers = r.resp.headers.iter();
+    match headers.find(|(n, _)| *n == name) {
+        Some((_, v)) => alloc::text(v),
+        None => Ok(Value::Null),
+    }
 }
 
 fn header_names_inner(args: &[Value]) -> Result<Value, String> {
@@ -171,13 +191,11 @@ fn header_names_inner(args: &[Value]) -> Result<Value, String> {
         [h] => as_resp(h)?,
         _ => return Err("Core.HttpClientModule.__headerNames expects (handle)".into()),
     };
-    Ok(Value::List(Rc::new(
-        r.resp
-            .headers
-            .iter()
-            .map(|(n, _)| Value::Str(n.as_str().into()))
-            .collect(),
-    )))
+    let headers = &r.resp.headers;
+    let len = headers.iter().map(|(n, _)| n.len()).sum();
+    let names = headers.iter().map(|(n, _)| n.as_str());
+    let names = alloc::texts_of(headers.len(), len, names)?;
+    Ok(Value::List(Rc::new(names)))
 }
 
 fn body_bytes_inner(args: &[Value]) -> Result<Value, String> {
@@ -185,6 +203,7 @@ fn body_bytes_inner(args: &[Value]) -> Result<Value, String> {
         [h] => as_resp(h)?,
         _ => return Err("Core.HttpClientModule.__bodyBytes expects (handle)".into()),
     };
+    alloc::admit::<u8>(r.resp.body.len())?;
     Ok(Value::Bytes(Rc::new(r.resp.body.clone())))
 }
 
@@ -193,8 +212,8 @@ fn body_text_inner(args: &[Value]) -> Result<Value, String> {
         [h] => as_resp(h)?,
         _ => return Err("Core.HttpClientModule.__bodyText expects (handle)".into()),
     };
-    match String::from_utf8(r.resp.body.clone()) {
-        Ok(s) => Ok(Value::Str(s.into())),
+    match std::str::from_utf8(&r.resp.body) {
+        Ok(s) => alloc::text(s),
         Err(_) => Err(
             "<<ProtocolError>>Core.HttpClientModule: response body is not UTF-8 — read bodyBytes()"
                 .into(),
@@ -205,7 +224,7 @@ fn body_text_inner(args: &[Value]) -> Result<Value, String> {
 macro_rules! hc_native {
     ($name:ident, $inner:ident) => {
         pub(super) fn $name(args: &[Value], _out: &mut String) -> Result<Value, String> {
-            Ok(wrap($inner(args)))
+            wrap($inner(args))
         }
     };
 }

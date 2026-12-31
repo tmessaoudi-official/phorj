@@ -11,9 +11,14 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
 - A program that uses up the memory in small pieces stops with the fault `out of memory`; it ended the whole process, and
   `phg serve` with it. This holds for literals, objects, closures, growing maps, sets, lists, texts, channels and tasks,
   caught output, dumps, files and input read as a whole, and every library function that only computes. Defect
-  ALLOC-GROWTH-UNCHECKED closed; a database result, an answer from the network, a parsed HTML page and the copies made
-  of what is sent out are not counted yet (ALLOC-FROM-OUTSIDE), nor is what
-  `phg` needs to check and compile a source (CHECK-OUT-OF-MEMORY-ABORTS).
+  ALLOC-GROWTH-UNCHECKED closed; what `phg` needs to check and compile a source is not counted yet
+  (CHECK-OUT-OF-MEMORY-ABORTS).
+- The same holds for what comes from outside and for what is sent: the rows of a query, its bound values, the answer to a
+  web request, a mail with its attachments. Such a program ended the whole process; it now stops with the fault `out of
+  memory`, which `catch (DatabaseError e)` or `catch (MailError e)` does not take: until now a SQLite result that did
+  not fit could be caught. A mail needs four to seven times the size of its encoded parts while it is sent. Defect
+  ALLOC-FROM-OUTSIDE closed; a single row of PostgreSQL or MySQL larger than the free memory still ends the process
+  (ALLOC-ONE-ROW-IN-DRIVER).
 - What that costs: 16 MB stay free, so a program is refused a little before the memory is really gone. Under a limit on
   the address space (`ulimit -v`, `LimitAS`) 128 MB more stay free on Linux with glibc, which needs that much to begin the
   next block for small values; give such a limit 150 MB more than the program itself needs. `FileSystem.lines` takes about 7 %

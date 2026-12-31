@@ -26,9 +26,11 @@ use super::connect;
 use super::driver::DriverConn;
 use super::dsn::redact_dsn_password;
 use super::handles::Binds;
+use super::postgres_rows::{collect, first};
 use super::postgres_sql::{
-    has_returning_clause, number_qmarks, param_refs, pg_cell, pg_params, pg_row_to_map, translate,
+    has_returning_clause, number_qmarks, param_refs, pg_cell, pg_params, translate,
 };
+use super::room::{self, Copies};
 use super::savepoint;
 use crate::value::Value;
 use postgres::config::{Host, SslMode};
@@ -36,6 +38,16 @@ use postgres::{Config, NoTls};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::str::FromStr;
+
+/// A text is walked as characters, written again, then written to be sent, twice; each `?` becomes a number of
+/// up to ten bytes. The values are written to be sent in a buffer that doubles, then copied to the connection's.
+const COPIES: Copies = Copies {
+    sql: 10,
+    mark: 64,
+    values: 3,
+    place: 192,
+    packet: 0,
+};
 
 /// Classify a `postgres` error into the DEC-208 taxonomy marker (spec §6), keyed off the SQLSTATE code:
 /// `23505` unique_violation → `UniqueViolationError`; other `23xxx` integrity → `ConstraintViolationError`;
@@ -145,22 +157,20 @@ fn password_would_travel_in_clear(config: &Config) -> bool {
 
 impl DriverConn for PgConn {
     fn query(&self, sql: &str, binds: &Binds) -> Result<Value, String> {
+        COPIES.of_statement(sql, binds)?;
         let (tsql, values) = translate(sql, binds)?;
         let mut client = self.client.borrow_mut();
         // Prepare first so each value is boxed as the exact type the server inferred for its `$n` (the
         // i64→int4 fix — see `pg_param`).
         let stmt = client.prepare(&tsql).map_err(pg_sql_err)?;
         let boxes = pg_params(&values, stmt.params())?;
-        let refs = param_refs(&boxes);
-        let rows = client.query(&stmt, &refs).map_err(pg_sql_err)?;
-        let mut out = Vec::with_capacity(rows.len());
-        for row in &rows {
-            out.push(pg_row_to_map(row)?);
-        }
-        Ok(Value::List(Rc::new(out)))
+        let rows = client.query_raw(&stmt, boxes).map_err(pg_sql_err)?;
+        let names = room::names(stmt.columns().iter().map(|c| c.name()))?;
+        Ok(Value::List(Rc::new(collect(rows, &names)?)))
     }
 
     fn exec(&self, sql: &str, binds: &Binds) -> Result<i64, String> {
+        COPIES.of_statement(sql, binds)?;
         let (tsql, values) = translate(sql, binds)?;
         let mut client = self.client.borrow_mut();
         let stmt = client.prepare(&tsql).map_err(pg_sql_err)?;
@@ -175,14 +185,14 @@ impl DriverConn for PgConn {
         // FIRST column of the FIRST row as the id (the caller names the PK, e.g.
         // `INSERT … RETURNING id`); otherwise run the write and fall back to `lastval()` (the last
         // sequence value produced on this session). This never silently assumes a `RETURNING id`.
+        COPIES.of_statement(sql, binds)?;
         if has_returning_clause(sql) {
             let (tsql, values) = translate(sql, binds)?;
             let mut client = self.client.borrow_mut();
             let stmt = client.prepare(&tsql).map_err(pg_sql_err)?;
             let boxes = pg_params(&values, stmt.params())?;
-            let refs = param_refs(&boxes);
-            let rows = client.query(&stmt, &refs).map_err(pg_sql_err)?;
-            let row = rows.first().ok_or_else(|| {
+            let rows = client.query_raw(&stmt, boxes).map_err(pg_sql_err)?;
+            let row = &first(rows)?.ok_or_else(|| {
                 "<<ConstraintViolationError>>Core.Database: RETURNING produced no row".to_string()
             })?;
             if row.is_empty() {
@@ -237,6 +247,7 @@ impl DriverConn for PgConn {
                 vec!["ROLLBACK".to_string()],
             )
         };
+        COPIES.of_statement(sql, &Binds::None)?;
         // Best-effort unwind: every statement attempted, each failure discarded, so a rollback error can
         // never mask the original one.
         let undo = || {
@@ -273,6 +284,7 @@ impl DriverConn for PgConn {
                         ))
                     }
                 };
+                COPIES.of_values(vals.iter())?;
                 let boxes = pg_params(vals, &param_types)?;
                 let refs = param_refs(&boxes);
                 let n = client.execute(&stmt, &refs).map_err(pg_sql_err)?;
@@ -339,7 +351,7 @@ mod tests {
         let (sql, params) = translate_positional(
             "SELECT * FROM t WHERE id IN (?) AND k = ?",
             &[
-                PosBind::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)]),
+                PosBind::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)].into()),
                 PosBind::One(Value::Int(9)),
             ],
         )
@@ -347,9 +359,11 @@ mod tests {
         assert_eq!(sql, "SELECT * FROM t WHERE id IN ($1,$2,$3) AND k = $4");
         assert_eq!(params.len(), 4);
         // Empty list → NULL, no param; a `?` inside a string literal is not a placeholder.
-        let (sql, params) =
-            translate_positional("SELECT '?', x WHERE id IN (?)", &[PosBind::List(vec![])])
-                .unwrap();
+        let (sql, params) = translate_positional(
+            "SELECT '?', x WHERE id IN (?)",
+            &[PosBind::List(vec![].into())],
+        )
+        .unwrap();
         assert_eq!(sql, "SELECT '?', x WHERE id IN (NULL)");
         assert!(params.is_empty());
         // Too few binds is a clean error.
@@ -362,8 +376,8 @@ mod tests {
         let (sql, params) = translate_named(
             "SELECT id::text FROM t WHERE id = :id AND n = :name OR pid = :id",
             &[
-                ("id".to_string(), Value::Int(7)),
-                ("name".to_string(), Value::Str("a".into())),
+                ("id".into(), Value::Int(7)),
+                ("name".into(), Value::Str("a".into())),
             ],
         )
         .unwrap();
@@ -381,10 +395,7 @@ mod tests {
         // A bound name that never appears in the SQL.
         assert!(translate_named(
             "WHERE a = :a",
-            &[
-                ("a".to_string(), Value::Int(1)),
-                ("ghost".to_string(), Value::Int(2))
-            ],
+            &[("a".into(), Value::Int(1)), ("ghost".into(), Value::Int(2))],
         )
         .is_err());
     }
